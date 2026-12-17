@@ -4,8 +4,10 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -30,6 +32,7 @@ func TestAPIE14ParseCurlTableAndSecurity(t *testing.T) {
 		{"round2_userinfo_flags_urlencode_and_sanitization", testParseCurlRound2Cases},
 		{"round3_scheme_short_secrets_flags_and_urlencode", testParseCurlRound3Cases},
 		{"round4_root_cause_authority_and_nf", testParseCurlRound4Cases},
+		{"round5_templates_n1_n2_and_oracle", testParseCurlRound5Cases},
 		{"size_limit_and_invalid_inputs", testParseCurlLimitsAndInvalid},
 	} {
 		t.Run(sub.name, func(t *testing.T) {
@@ -372,12 +375,8 @@ func assertFuzzCurlInvariants(t *testing.T, rawInput string, res *ParseCurlResul
 	if !ok {
 		t.Fatal("expected HTTPTarget")
 	}
-	if _, _, _, hasUser := extractURLUserinfo(ht.URL); hasUser {
-		t.Fatalf("URL userinfo leaked into draft URL: %q", ht.URL)
-	}
-	normURL, _ := neutralizeTemplates(strings.TrimSpace(ht.URL))
-	if u, uerr := url.Parse(normURL); uerr == nil && u.User != nil {
-		t.Fatalf("URL userinfo leaked into draft URL (url.Parse): %q", ht.URL)
+	if independentOracleHasUserinfo(ht.URL) {
+		t.Fatalf("independent oracle detected URL userinfo leaked into draft URL: %q", ht.URL)
 	}
 	if res.Request.Auth != nil {
 		if err := validateAuthUsername(res.Request.Auth.Username); err != nil {
@@ -395,6 +394,87 @@ func assertFuzzCurlInvariants(t *testing.T, rawInput string, res *ParseCurlResul
 			t.Fatalf("header %q contains CR/LF/NUL", h.Key)
 		}
 	}
+}
+
+var oracleSchemeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:/`)
+
+func oracleNormalizeVariants(rawURL string) []string {
+	cleaned := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, strings.TrimSpace(rawURL))
+	cleaned = strings.ReplaceAll(cleaned, `\`, `/`)
+	out := make([]string, 0, 3)
+	for _, repl := range []string{"a", "", "/"} {
+		v := varRefValidRe.ReplaceAllString(cleaned, repl)
+		out = append(out, v)
+	}
+	return out
+}
+
+func oracleCutAuth(rest string) string {
+	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+		return rest[:end]
+	}
+	return rest
+}
+
+func oracleSkipTwoSlashes(v string, from int) string {
+	i := from
+	for i < len(v) && i-from < 2 && v[i] == '/' {
+		i++
+	}
+	return oracleCutAuth(v[i:])
+}
+
+func oracleAuthority(v string) (auth, withScheme string, ok bool) {
+	if v == "" {
+		return "", "", false
+	}
+	switch {
+	case oracleSchemeRe.MatchString(v):
+		return oracleSkipTwoSlashes(v, strings.IndexByte(v, ':')+1), v, true
+	case strings.HasPrefix(v, "//"):
+		return oracleSkipTwoSlashes(v, 0), v, true
+	case strings.HasPrefix(v, ":/"):
+		return oracleSkipTwoSlashes(v, 1), v, true
+	case v[0] == '/' || v[0] == '?' || v[0] == '#':
+		return "", v, false
+	default:
+		return oracleCutAuth(v), "https://" + v, true
+	}
+}
+
+func independentOracleHasUserinfo(rawURL string) bool {
+	for _, v := range oracleNormalizeVariants(rawURL) {
+		auth, withScheme, ok := oracleAuthority(v)
+		if ok && strings.ContainsRune(auth, '@') {
+			return true
+		}
+		if u, err := url.Parse(withScheme); err == nil && u.User != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func independentOracleExtractUserPass(rawURL string) (user, pass string, hasUser bool) {
+	for _, v := range oracleNormalizeVariants(rawURL) {
+		auth, withScheme, ok := oracleAuthority(v)
+		if ok {
+			if at := strings.LastIndexByte(auth, '@'); at >= 0 {
+				u, p, _ := strings.Cut(auth[:at], ":")
+				return u, p, true
+			}
+		}
+		if u, err := url.Parse(withScheme); err == nil && u.User != nil {
+			p, _ := u.User.Password()
+			return u.User.Username(), p, true
+		}
+	}
+	return "", "", false
 }
 
 func assertFuzzDraftNoUserinfoPass(t *testing.T, rawInput string, req *Request) {
@@ -423,7 +503,7 @@ func assertNoPassLeakForURL(t *testing.T, urlTok string, req *Request, ht *HTTPT
 	if urlTok == "" {
 		return
 	}
-	_, user, pass, hasUser := extractURLUserinfo(urlTok)
+	user, pass, hasUser := independentOracleExtractUserPass(urlTok)
 	if !hasUser || len(pass) < 4 || varRefExact.MatchString(pass) {
 		return
 	}

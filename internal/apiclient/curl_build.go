@@ -62,17 +62,36 @@ func resolveAndSplitCurlURL(st *curlState) (cleanURL string, query []KeyValue, u
 	if rawURL == "" {
 		return "", nil, "", "", false, errcode.New(errcode.APIClientInvalid, "curl command does not include a URL")
 	}
-	if !looksLikeURL(rawURL) && !strings.HasPrefix(rawURL, "//") && !hasSchemeWithSlash(rawURL) && !hasLeadingTemplateSlashSlash(rawURL) && (looksLikeHostURL(rawURL) || firstSegmentHasAt(rawURL)) {
+	if hasMalformedScheme(rawURL) {
+		return "", nil, "", "", false, errcode.New(errcode.APIClientInvalid, "curl URL has invalid scheme")
+	}
+	if !looksLikeURL(rawURL) && !hasLeadingDoubleSlash(rawURL) && !hasSchemeWithSlash(rawURL) && !hasLeadingTemplateSlashSlash(rawURL) && (looksLikeHostURL(rawURL) || firstSegmentHasAt(rawURL)) {
 		rawURL = "https://" + rawURL
 	}
 	if err := validateNoCRLFNUL("URL", rawURL); err != nil {
 		return "", nil, "", "", false, err
 	}
+	rawURL = stripInvisibleURLChars(rawURL, &st.warnings)
 	cleanURL, query, user, pass, hasUser = splitCurlURL(rawURL, &st.warnings)
 	if _, _, _, stillHas := extractURLUserinfo(cleanURL); stillHas {
 		return "", nil, "", "", false, errcode.New(errcode.APIClientInvalid, "curl URL contains malformed authority")
 	}
 	return cleanURL, query, user, pass, hasUser, nil
+}
+
+func stripInvisibleURLChars(raw string, warnings *[]string) string {
+	changed := false
+	out := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			changed = true
+			return -1
+		}
+		return r
+	}, raw)
+	if changed {
+		*warnings = append(*warnings, "stripped invisible format/control characters from URL")
+	}
+	return out
 }
 
 func buildCurlAuth(st *curlState, userinfoUser, userinfoPass string, hasUserinfo bool) *Auth {

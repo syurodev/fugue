@@ -308,11 +308,11 @@ func (r *Resolver) displayLookup(scope map[string]varEntry) (func(string) (strin
 			if ok {
 				return val, nil
 			}
-			return "", errcode.New(errcode.APIClientMissingVariable, fmt.Sprintf("unknown dynamic variable %q", name))
+			return "", missingVariableErr(true, name)
 		}
 		entry, ok := scope[name]
 		if !ok {
-			return "", errcode.New(errcode.APIClientMissingVariable, fmt.Sprintf("variable %q is not defined", name))
+			return "", missingVariableErr(false, name)
 		}
 		if entry.secret {
 			if !secretSeen[name] {
@@ -398,11 +398,11 @@ func (r *Resolver) sendLookup(ctx context.Context, workspaceID string, scope map
 			if ok {
 				return val, nil
 			}
-			return "", errcode.New(errcode.APIClientMissingVariable, fmt.Sprintf("unknown dynamic variable %q", name))
+			return "", missingVariableErr(true, name)
 		}
 		entry, ok := scope[name]
 		if !ok {
-			return "", errcode.New(errcode.APIClientMissingVariable, fmt.Sprintf("variable %q is not defined", name))
+			return "", missingVariableErr(false, name)
 		}
 		if !entry.secret {
 			return entry.value, nil

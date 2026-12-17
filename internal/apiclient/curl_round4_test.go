@@ -42,8 +42,10 @@ func testRound4TemplatedAndSchemelessUserinfo(t *testing.T) {
 	} {
 		assertUserinfoRejectedAndExtracted(t, tc.raw, tc.wantURL, tc.wantUser, pw)
 	}
-	if _, err := ParseCurl("curl '0.@/@'"); errcode.CodeOf(err) != errcode.APIClientInvalid {
-		t.Fatalf("expected invalid error for 0.@/@, got %v", err)
+	if resZero, err := ParseCurl("curl '0.@/@'"); err != nil {
+		t.Fatalf("ParseCurl('0.@/@'): %v", err)
+	} else if ht, _ := httpTargetOf(&resZero.Request); ht.URL != "https:///@" || resZero.Request.Auth == nil || resZero.Request.Auth.Username != "0." {
+		t.Fatalf("unexpected 0.@/@ result: url=%q auth=%+v", ht.URL, resZero.Request.Auth)
 	}
 }
 

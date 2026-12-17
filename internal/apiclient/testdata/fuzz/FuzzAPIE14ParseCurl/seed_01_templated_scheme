@@ -1,2 +1,2 @@
 go test fuzz v1
-string("{{proto}}://u:p@h")
+string("curl {{proto}}://u:pw1234@h")

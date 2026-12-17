@@ -83,3 +83,16 @@ func validateNoControl(what, s string) error {
 	}
 	return nil
 }
+
+func missingVariableErr(dynamic bool, name string) error {
+	if !varRefNameRe.MatchString(name) {
+		if dynamic {
+			return errcode.New(errcode.APIClientMissingVariable, "unknown dynamic variable")
+		}
+		return errcode.New(errcode.APIClientMissingVariable, "referenced variable is not defined")
+	}
+	if dynamic {
+		return errcode.New(errcode.APIClientMissingVariable, fmt.Sprintf("unknown dynamic variable %q", name))
+	}
+	return errcode.New(errcode.APIClientMissingVariable, fmt.Sprintf("variable %q is not defined", name))
+}

@@ -1,2 +1,2 @@
 go test fuzz v1
-string("u:p@localhost:8080/x")
+string("curl u:pw1234@localhost:8080/x")

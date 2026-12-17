@@ -1,2 +1,2 @@
 go test fuzz v1
-string("a:b@c")
+string("curl a:pw1234@c")

@@ -274,6 +274,12 @@ func (s *Service) executeExchange(ctx context.Context, in *SendInput, caller Cal
 		s.recordPreExchangeError(ctx, in, plan, err)
 		return err
 	}
+	if _, _, _, hasUser := extractURLUserinfo(plan.display.URL); hasUser {
+		return errcode.New(errcode.APIClientContainsSecret, "request URL must not contain userinfo credentials; use Basic auth with a secret variable instead")
+	}
+	if _, _, _, hasUser := extractURLUserinfo(sv.URL.Reveal()); hasUser {
+		return errcode.New(errcode.APIClientContainsSecret, "request URL must not contain userinfo credentials; use Basic auth with a secret variable instead")
+	}
 	prep, err := s.buildPreparedSend(ctx, in, &sv, metaConfirmed)
 	if err != nil {
 		s.recordPreExchangeError(ctx, in, plan, err)

@@ -1,2 +1,2 @@
 go test fuzz v1
-string("{{x}}{{y}}://u:p@h")
+string("curl {{x}}{{y}}://u:pw1234@h")

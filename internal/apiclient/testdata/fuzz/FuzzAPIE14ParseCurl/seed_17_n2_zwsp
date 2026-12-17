@@ -1,0 +1,2 @@
+go test fuzz v1
+string("curl '\u200bhttp://alice:pw1234@h/x'")

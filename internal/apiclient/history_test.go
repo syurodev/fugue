@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
+	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/testutil"
@@ -109,6 +110,44 @@ func TestAPIE12SealedHistoryNoSecretsAndLimits(t *testing.T) {
 		t.Parallel()
 		testHistoryCorruptRowsBinaryUTF8AndBoundaries(t)
 	})
+	t.Run("n1_recorder_defense_in_depth", func(t *testing.T) {
+		t.Parallel()
+		testHistoryN1RecorderDefenseInDepth(t)
+	})
+}
+
+func testHistoryN1RecorderDefenseInDepth(t *testing.T) {
+	t.Helper()
+	f := newHistoryFixture(t)
+	pw := curlTestSecret("l2rec")
+	rawURL := "http:{{e}}//" + "alice:" + pw + "@127.0.0.1:8080/x"
+	plan := &sendPlan{
+		req: Request{
+			Schema: 1, Name: "N1Bypass", Protocol: ProtocolHTTP,
+			Target: &HTTPTarget{Method: http.MethodGet, URL: rawURL},
+		},
+		ht:      HTTPTarget{Method: http.MethodGet, URL: rawURL},
+		display: DisplayView{Method: http.MethodGet, URL: rawURL},
+	}
+	col := newHistoryCollector(f.clk.Now().UTC(), "ws-l2", "", plan, NewRedactor(nil))
+	f.svc.recordExchangeHistory(t.Context(), col, nil, errcode.New(errcode.APIClientInvalid, "err "+pw))
+	sum, ok := findHistorySummaryByName(t, f, "ws-l2", "N1Bypass")
+	if !ok {
+		t.Fatal("N1Bypass summary not found")
+	}
+	if strings.Contains(sum.DisplayURL, pw) {
+		t.Fatalf("summary DisplayURL leaked password: %q", sum.DisplayURL)
+	}
+	entry, err := f.svc.GetHistoryEntry(t.Context(), "ws-l2", sum.HistoryID)
+	if err != nil {
+		t.Fatalf("GetHistoryEntry: %v", err)
+	}
+	if ht, _ := httpTargetOf(&entry.Request); strings.Contains(ht.URL, pw) {
+		t.Fatalf("sealed body Request.URL leaked password: %q", ht.URL)
+	}
+	if strings.Contains(entry.ErrorMessage, pw) {
+		t.Fatalf("sealed body ErrorMessage leaked password: %q", entry.ErrorMessage)
+	}
 }
 
 func runtimeSentinel(tag string) string {

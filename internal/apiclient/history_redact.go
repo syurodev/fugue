@@ -2,7 +2,9 @@ package apiclient
 
 import (
 	"encoding/base64"
+	"net/url"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -119,12 +121,32 @@ func redactVariables(r *Redactor, vars []Variable) []Variable {
 }
 
 func sanitizeHistoryURL(r *Redactor, raw string) string {
+	if raw == "" {
+		return ""
+	}
 	stripped, _, _, hasUser := extractURLUserinfo(raw)
 	target := raw
 	if hasUser {
 		target = stripped
 	}
+	if !isValidHistoryURL(target) {
+		return "[invalid URL]"
+	}
 	return r.Redact(target)
+}
+
+func isValidHistoryURL(raw string) bool {
+	for _, ch := range raw {
+		if unicode.IsControl(ch) || unicode.Is(unicode.Cf, ch) {
+			return false
+		}
+	}
+	norm, _ := neutralizeValidTemplates(strings.TrimSpace(raw), "a")
+	u, err := url.Parse(norm)
+	if err != nil {
+		return false
+	}
+	return (strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https")) && u.Hostname() != ""
 }
 
 func redactHTTPTarget(r *Redactor, ht *HTTPTarget) (*HTTPTarget, bool) {

@@ -16,10 +16,12 @@ var (
 	// varRefExact matches a string composed of one or more {{name}} references
 	// (with optional whitespace around them), optionally preceded by an HTTP
 	// auth scheme prefix such as "Bearer " or "Basic ".
-	varRefExact = regexp.MustCompile(`^(?:(?:[A-Za-z][A-Za-z0-9_-]{0,31}\s+)?\{\{\s*\$?[A-Za-z_][A-Za-z0-9_.-]{0,63}\s*\}\}\s*)+$`)
-	varRefAny   = regexp.MustCompile(`\{\{\s*(\$?[A-Za-z_][^}\s]{0,127})\s*\}\}`)
-	varNameRe   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`)
-	uuidRe      = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	varRefExact   = regexp.MustCompile(`^(?:(?:[A-Za-z][A-Za-z0-9_-]{0,31}\s+)?\{\{\s*\$?[A-Za-z_][A-Za-z0-9_.-]{0,63}\s*\}\}\s*)+$`)
+	varRefAny     = regexp.MustCompile(`\{\{\s*(\$?[A-Za-z_][^}\s]{0,127})\s*\}\}`)
+	varRefNameRe  = regexp.MustCompile(`^\$?[A-Za-z_][A-Za-z0-9_.-]{0,63}$`)
+	varRefValidRe = regexp.MustCompile(`\{\{\s*\$?[A-Za-z_][A-Za-z0-9_.-]{0,63}\s*\}\}`)
+	varNameRe     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,63}$`)
+	uuidRe        = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
 func isSensitiveHeader(name string) bool {
@@ -251,7 +253,7 @@ func validateHTTPTarget(t *HTTPTarget) error {
 	if t.Method != "" && !isHTTPToken(t.Method) {
 		return errcode.New(errcode.APIClientInvalid, "HTTP method must be a valid token")
 	}
-	if err := validateNoCRLFNUL("request URL", t.URL); err != nil {
+	if err := validateNoControl("request URL", t.URL); err != nil {
 		return err
 	}
 	if _, _, _, hasUser := extractURLUserinfo(t.URL); hasUser {

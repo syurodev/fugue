@@ -5,54 +5,88 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 var urlSchemeWithSlashRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:[/\\]`)
 
-// neutralizeTemplates replaces every balanced {{...}} span (with no nested braces)
-// with a single neutral byte 'a' and returns the byte [start, end] span in s
-// for each byte of norm.
-func neutralizeTemplates(s string) (norm string, spans [][2]int) {
+func isURLSlash(c byte) bool {
+	return c == '/' || c == '\\'
+}
+
+// neutralizeValidTemplates replaces every valid {{var}} reference (matching
+// varRefValidRe) with repl and strips control/format characters, returning
+// the normalized string and the [start, end] byte span in s for each byte of norm.
+func neutralizeValidTemplates(s, repl string) (norm string, spans [][2]int) {
+	matches := varRefValidRe.FindAllStringIndex(s, -1)
 	var b strings.Builder
 	b.Grow(len(s))
 	spans = make([][2]int, 0, len(s))
-	for i := 0; i < len(s); {
-		if i+1 < len(s) && s[i] == '{' && s[i+1] == '{' {
-			if end, ok := findBalancedTemplateEnd(s, i); ok {
-				b.WriteByte('a')
-				spans = append(spans, [2]int{i, end})
-				i = end
-				continue
-			}
+	pos := 0
+	for _, m := range matches {
+		appendLiteralStripped(&b, &spans, s, pos, m[0])
+		for k := range len(repl) {
+			b.WriteByte(repl[k])
+			spans = append(spans, [2]int{m[0], m[1]})
 		}
-		b.WriteByte(s[i])
-		spans = append(spans, [2]int{i, i + 1})
-		i++
+		pos = m[1]
 	}
+	appendLiteralStripped(&b, &spans, s, pos, len(s))
 	return b.String(), spans
 }
 
-func findBalancedTemplateEnd(s string, start int) (int, bool) {
-	for j := start + 2; j+1 < len(s); j++ {
-		if s[j] == '{' {
-			return 0, false
+func appendLiteralStripped(b *strings.Builder, spans *[][2]int, s string, from, to int) {
+	for i := from; i < to; {
+		r, size := utf8.DecodeRuneInString(s[i:to])
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			i += size
+			continue
 		}
-		if s[j] == '}' && s[j+1] == '}' {
-			return j + 2, true
+		for k := range size {
+			b.WriteByte(s[i+k])
+			*spans = append(*spans, [2]int{i, i + size})
 		}
+		i += size
 	}
-	return 0, false
 }
 
 func hasSchemeWithSlash(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
-	norm, _ := neutralizeTemplates(trimmed)
-	return urlSchemeWithSlashRe.MatchString(norm)
+	for _, repl := range []string{"a", "", "/"} {
+		norm, _ := neutralizeValidTemplates(trimmed, repl)
+		if urlSchemeWithSlashRe.MatchString(norm) {
+			return true
+		}
+		if repl == "" && len(norm) >= 2 && norm[0] == ':' && isURLSlash(norm[1]) && hasLeadingValidTemplate(trimmed) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasLeadingValidTemplate(s string) bool {
+	loc := varRefValidRe.FindStringIndex(s)
+	return loc != nil && loc[0] == 0
+}
+
+func hasLeadingDoubleSlash(raw string) bool {
+	norm, _ := neutralizeValidTemplates(strings.TrimSpace(raw), "")
+	return len(norm) >= 2 && isURLSlash(norm[0]) && isURLSlash(norm[1])
+}
+
+func hasMalformedScheme(raw string) bool {
+	base, _, _ := strings.Cut(strings.TrimSpace(raw), "?")
+	base, _, _ = strings.Cut(base, "#")
+	idx := strings.Index(base, "://")
+	if idx < 0 || strings.ContainsAny(base[:idx], `/\`) {
+		return false
+	}
+	return !hasSchemeWithSlash(raw) && !hasLeadingTemplateSlashSlash(raw)
 }
 
 func hasLeadingTemplateSlashSlash(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
-	norm, spans := neutralizeTemplates(trimmed)
+	norm, spans := neutralizeValidTemplates(trimmed, "a")
 	_, ok := leadingTemplateAuthorityStart(norm, spans)
 	return ok
 }
@@ -65,15 +99,15 @@ func leadingTemplateAuthorityStart(norm string, spans [][2]int) (int, bool) {
 	if i == 0 || i+1 >= len(norm) {
 		return 0, false
 	}
-	if (norm[i] == '/' && norm[i+1] == '/') || (norm[i] == '\\' && norm[i+1] == '\\') {
-		return skipAuthoritySlashes(norm, i), true
+	if isURLSlash(norm[i]) && isURLSlash(norm[i+1]) {
+		return skipUpToTwoSlashes(norm, i), true
 	}
 	return 0, false
 }
 
-func skipAuthoritySlashes(norm string, start int) int {
+func skipUpToTwoSlashes(norm string, start int) int {
 	i := start
-	for i < len(norm) && (norm[i] == '/' || norm[i] == '\\') {
+	for i < len(norm) && i-start < 2 && isURLSlash(norm[i]) {
 		i++
 	}
 	return i
@@ -81,7 +115,11 @@ func skipAuthoritySlashes(norm string, start int) int {
 
 func firstSegmentHasAt(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
-	norm, _ := neutralizeTemplates(trimmed)
+	norm, _ := neutralizeValidTemplates(trimmed, "a")
+	return firstNormSegmentHasAt(norm)
+}
+
+func firstNormSegmentHasAt(norm string) bool {
 	if norm == "" || strings.ContainsRune(`/?#\`, rune(norm[0])) {
 		return false
 	}
@@ -92,45 +130,47 @@ func firstSegmentHasAt(raw string) bool {
 	return strings.ContainsRune(seg, '@')
 }
 
-func splitNormAuthorityStart(norm string, spans [][2]int) (int, bool) {
+func splitNormAuthorityStart(orig, norm string, spans [][2]int) (int, bool) {
 	if urlSchemeWithSlashRe.MatchString(norm) {
 		colon := strings.IndexByte(norm, ':')
-		return skipAuthoritySlashes(norm, colon+1), true
+		return skipUpToTwoSlashes(norm, colon+1), true
 	}
-	if strings.HasPrefix(norm, "//") {
-		return skipAuthoritySlashes(norm, 2), true
+	if len(norm) >= 2 && norm[0] == ':' && isURLSlash(norm[1]) && hasLeadingValidTemplate(orig) {
+		return skipUpToTwoSlashes(norm, 1), true
+	}
+	if len(norm) >= 2 && isURLSlash(norm[0]) && isURLSlash(norm[1]) {
+		return skipUpToTwoSlashes(norm, 0), true
 	}
 	if start, ok := leadingTemplateAuthorityStart(norm, spans); ok {
 		return start, true
 	}
-	if norm != "" && !strings.ContainsRune(`/?#\`, rune(norm[0])) {
-		seg := norm
-		if idx := strings.IndexAny(norm, `/?#\`); idx >= 0 {
-			seg = norm[:idx]
-		}
-		if strings.ContainsRune(seg, '@') {
-			return 0, true
-		}
+	if firstNormSegmentHasAt(norm) {
+		return 0, true
 	}
 	return 0, false
 }
 
-// extractURLUserinfo inspects the URL authority directly while treating
-// balanced {{...}} template spans as opaque atoms, and also checks url.Parse on
-// the template-neutralized form.
+// extractURLUserinfo inspects the URL authority across three valid-template
+// expansions ("a", "", "/") and also runs url.Parse on each normalized form.
+// Note: curl reads http:\\u:pw@h as user "http" and password "\\u:pw"; both
+// interpretations are caught so neither form can leak credentials.
 func extractURLUserinfo(raw string) (stripped, user, pass string, hasUser bool) {
 	trimmed := strings.TrimSpace(raw)
-	norm, spans := neutralizeTemplates(trimmed)
-	if authStart, ok := splitNormAuthorityStart(norm, spans); ok {
-		if stripped, user, pass, hasUser = extractNormAuthorityUserinfo(trimmed, norm, spans, authStart); hasUser {
-			return stripped, user, pass, true
+	for _, repl := range []string{"a", "", "/"} {
+		norm, spans := neutralizeValidTemplates(trimmed, repl)
+		if authStart, ok := splitNormAuthorityStart(trimmed, norm, spans); ok {
+			if stripped, user, pass, hasUser = extractNormAuthorityUserinfo(trimmed, norm, spans, authStart); hasUser {
+				return stripped, user, pass, true
+			}
 		}
-	}
-	if u, err := url.Parse(norm); err == nil && u.User != nil {
-		user = u.User.Username()
-		pass, _ = u.User.Password()
-		u.User = nil
-		return u.String(), user, pass, true
+		// Belt-and-suspenders check via stdlib url.Parse; our text detector is
+		// strictly a superset for RFC 3986 scheme/slash userinfo.
+		if u, err := url.Parse(norm); err == nil && u.User != nil {
+			user = u.User.Username()
+			pass, _ = u.User.Password()
+			u.User = nil
+			return u.String(), user, pass, true
+		}
 	}
 	return trimmed, "", "", false
 }

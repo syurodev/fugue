@@ -113,7 +113,7 @@ func consumeCurlPrefix(tokens []string) ([]string, error) {
 		}
 		return tokens[1:], nil
 	}
-	if !strings.HasPrefix(first, "-") && !looksLikeURL(first) && !strings.HasPrefix(first, "//") && !hasSchemeWithSlash(first) && !hasLeadingTemplateSlashSlash(first) && !firstSegmentHasAt(first) && !looksLikeHostURL(first) {
+	if !strings.HasPrefix(first, "-") && !looksLikeURL(first) && !hasLeadingDoubleSlash(first) && !hasSchemeWithSlash(first) && !hasLeadingTemplateSlashSlash(first) && !firstSegmentHasAt(first) && !looksLikeHostURL(first) {
 		return nil, errcode.New(errcode.APIClientInvalid, "command must start with curl or a URL/flag")
 	}
 	return tokens, nil
@@ -125,7 +125,7 @@ func looksLikeURL(s string) bool {
 }
 
 func looksLikeHostURL(s string) bool {
-	if s == "" || strings.ContainsAny(s, " \t\r\n") {
+	if s == "" || strings.ContainsAny(s, " \t\r\n") || hasMalformedScheme(s) {
 		return false
 	}
 	if strings.HasPrefix(s, "localhost") {
