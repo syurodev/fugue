@@ -1,0 +1,11 @@
+[package]
+name = "fugue-store"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+fugue-hostlink.workspace = true
+hl = { path = "../fugue-hostlink" }
+
+[lints]
+workspace = true

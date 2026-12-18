@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "crates/fugue-modules/*"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"

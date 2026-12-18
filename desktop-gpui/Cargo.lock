@@ -1609,19 +1609,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "fugue-desktop-gpui"
+name = "fugue-app"
 version = "0.0.0"
 dependencies = [
- "base64 0.22.1",
- "bytes",
+ "fugue-kit",
+ "fugue-module-session",
+ "fugue-store",
  "gpui",
  "gpui-component",
  "gpui-kit-assets",
  "gpui_platform",
+]
+
+[[package]]
+name = "fugue-hostlink"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
  "http-body-util",
  "hyper",
  "hyper-util",
- "image",
  "prost",
  "prost-build",
  "prost-types",
@@ -1632,7 +1640,40 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "fugue-kit"
+version = "0.0.0"
+dependencies = [
+ "gpui",
+ "gpui-component",
+ "gpui-kit-assets",
+]
+
+[[package]]
+name = "fugue-module-session"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "fugue-kit",
+ "fugue-store",
+ "gpui",
+ "gpui-component",
+ "gpui-kit-assets",
+ "image",
  "url",
+]
+
+[[package]]
+name = "fugue-store"
+version = "0.0.0"
+dependencies = [
+ "fugue-hostlink",
+ "gpui",
+ "gpui-component",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

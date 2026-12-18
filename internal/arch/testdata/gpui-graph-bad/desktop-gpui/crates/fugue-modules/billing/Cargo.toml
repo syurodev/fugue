@@ -1,0 +1,10 @@
+[package]
+name = "fugue-module-billing"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+fugue-store.workspace = true
+
+[lints]
+workspace = true
