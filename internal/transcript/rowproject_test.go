@@ -220,7 +220,7 @@ func TestParentSubagentRowsWithChildrenAreNotFolded(t *testing.T) {
 		task := "task-" + string(rune('1'+n))
 		items = append(items, b.make("p", ToolCall, func(i *RowItem) { i.Meta.Tool, i.Meta.TaskID = toolTask, task }))
 	}
-	child := b.make("c", ToolCall, func(i *RowItem) { i.Meta.Tool, i.Meta.TaskID = toolRead, "task-1" })
+	child := b.make("c", ToolCall, func(i *RowItem) { i.Meta.Tool, i.Meta.TaskID = toolRead, taskOne })
 	p := project(append(items, child)...)
 	g := group(t, &p.Rows[0])
 	if len(g.Entries) != 4 || g.Entries[0].Summary || !slices.Equal(g.Entries[0].Children, []string{child.ID}) {

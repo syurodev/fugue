@@ -203,16 +203,50 @@ message TranscriptDelta {
 // draws and never classifies, groups, folds or words. Everything below is additive: the page, the item
 // read and the topics are unchanged, and a client that ignores these messages keeps working.
 //
-// Live updates. A group's boundary, its header and its duration change as items arrive, and a fold
-// grows from three neighbours to four. The projection is a pure function of the stored items and the
-// session state, so a client never patches it: after a durable transcript event (an item or a state
-// event) it asks TranscriptRows again with from_sequence set to the sequence of the first item of the
-// newest row it holds, and replaces every row it already has by key. The response lists whole rows, so a
-// group is always complete, and has_more and next_before_sequence page older rows exactly as
-// TranscriptPage pages items. A row key is stable while the row exists (an item id, or "work:" plus the
-// id of the group's first item). A delta for an item no listed row names means the projection is stale;
-// the client asks again. Rows and their groups never span two turns, so a window always starts at the
-// start of a turn.
+// Reading and live updates. The projection is a pure function of the stored items and the session state,
+// and a group's boundary, its header and its duration change as items arrive (a fold grows from three
+// neighbours to four, a trailing thought folds into the group once more work follows, an empty thought
+// becomes hidden). So a client never patches a row and never replaces rows one by one by key. It keeps its
+// rows in order and does a "tail replace":
+//
+//   1. Ask for the window: before_sequence 0 for the newest rows, from_sequence to refresh a tail,
+//      turn_of_sequence to read one turn.
+//   2. Drop every row it holds that names an item whose sequence is at or after the response's
+//      start_sequence, or is 0 (an item still streaming has no sequence yet and counts as at the tail); it
+//      knows each item's sequence from the items lists of earlier responses. Then it puts the response's
+//      rows in their place. A row that vanished from the host's answer is dropped by this,
+//      so no stale or duplicate row can stay.
+//   3. Older pages (has_more, next_before_sequence) prepend. Their rows never overlap the rows already held,
+//      except in one case: when partial_turn is set, the group the cut ran through keeps the key of the
+//      item that truly starts it, so an older page can bring a group of the same key. The client keeps the
+//      row it already has.
+//
+// When to ask again. After a durable transcript event (an item or a state event) the client asks for the
+// tail with from_sequence set to the start_sequence of its newest window (or to the sequence of its newest
+// item). If the event is for an item that sits in an older turn (items[item_id].sequence is below that
+// start), it asks turn_of_sequence for that item's turn, which returns only that turn's rows with its
+// start_sequence and end_sequence, and replaces that turn's rows as above; it asks for the newest turn too.
+//
+// Streaming. The host appends the items that stream and are not durable yet at the tail of a tail window,
+// as items with sequence 0 and rows like any other (their rows name them). The delta topic carries their
+// text. The client applies a delta to an item it holds, and asks for the tail again once per new item id
+// that no items list names, never once per delta. When the item becomes durable its event arrives and the
+// tail replace gives it its sequence. A delta for an item that is already durable is superseded by it: the
+// host does not apply an older view to a durable item.
+//
+// Windows. A window starts at the start of a turn, found from metadata only, however long the turn is; so
+// a group, a fold and a footer are not cut. Only when a turn holds more items than the host projects at
+// once does the window start inside it: partial_turn is set and that turn has no footer. Footers
+// (the quiet line of a completed assistant turn) appear only on turns that are over; the host leaves out
+// the newest turn's footer only in a window that reaches the session's tail while the session works, and
+// in no window of an older page. A row key is stable while the row exists: an item id, or "work:" plus the
+// id of the group's first item.
+//
+// Facts a client may rely on without re-deriving them. The footer reads "model - duration - tokens" and
+// falls back to the sum of the tool durations when the host has no start and end times. running on a
+// group or a row is true while an item is streaming, running, pending or waiting for the user. A
+// compaction row's token count is the number in the last parenthesis of the vendor's text. A subagent's
+// avatar initial is its title's first Unicode letter or digit.
 message TranscriptRowsRequest {
   string session_id = 1;
   // before_sequence pages older rows: 0 is the newest window, else the value of next_before_sequence.
@@ -222,6 +256,9 @@ message TranscriptRowsRequest {
   // from_sequence, when above 0, asks for every row from the turn that holds this sequence to the end.
   // It wins over before_sequence and limit.
   uint64 from_sequence = 4;
+  // turn_of_sequence, when above 0, asks for only the turn that holds the item at this sequence. It wins
+  // over every other field and fails with the transcript.item_not_found code when no item has that sequence.
+  uint64 turn_of_sequence = 5;
 }
 message TranscriptRowsResponse {
   // rows are in display order, oldest first.
@@ -233,9 +270,22 @@ message TranscriptRowsResponse {
   int64 next_before_sequence = 4;
   // sequence is the session's last store sequence the projection read.
   uint64 sequence = 5;
+  // start_sequence is the sequence of the window's first stored item, the start of a turn (or of the cut
+  // when partial_turn). The client drops every row that names an item at or after it before it inserts
+  // rows; see the tail replace above. 0 when the window holds no stored item.
+  uint64 start_sequence = 6;
+  // end_sequence is the sequence of the window's last stored item.
+  uint64 end_sequence = 8;
+  // partial_turn is true when the window starts inside a turn too long to project whole; that turn has no
+  // footer.
+  bool partial_turn = 7;
 }
 message TranscriptSubagentsRequest {
   string session_id = 1;
+  // background_fallback_count is how many background runs the client knows of from another source, for
+  // runs whose items are older than anything the host reads. The summary (total, active_count, headline,
+  // tooltip, aria_label, overflow) counts at least that many, all of them active.
+  int64 background_fallback_count = 2;
 }
 message TranscriptSubagentsResponse {
   // runs are active first, then newest first.
@@ -327,6 +377,8 @@ message TranscriptHookRow {
 message TranscriptCompactedRow {
   // phase is running, done or failed. The time a running compaction has taken stays with the client.
   string phase = 1;
+  // title carries the token count the compaction freed as the number in the last parenthesis of the
+  // vendor's text.
   string title = 2;
   // body is the CLI's own summary: untrusted vendor text, drawn as plain text.
   string body = 3;

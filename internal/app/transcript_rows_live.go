@@ -1,0 +1,104 @@
+package app
+
+// The rows of items still streaming: the host holds their latest text in memory, and a client that asks for
+// the rows must see them without joining the delta stream first.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/syurodev/fugue/internal/transcript"
+	"github.com/syurodev/fugue/internal/vendorstore"
+)
+
+// liveView is the latest delta the host holds for one item, at the revision it was published for.
+type liveView struct {
+	view     transcript.View
+	revision uint64
+	kind     transcript.Kind
+}
+
+// rowItems builds the projection input of stored items, oldest first. A live view replaces a durable item's
+// text only when it is not older than the durable revision: the durable state supersedes an older delta.
+func (t *Transcripts) rowItems(ctx context.Context, session string, stored []vendorstore.StoredItem) ([]transcript.RowItem, error) {
+	locked := !t.unlocked()
+	live := t.liveViews(session, locked)
+	items := make([]transcript.RowItem, 0, len(stored))
+	for i := range stored {
+		entry, err := t.entryWithView(ctx, session, &stored[i], locked)
+		if err != nil {
+			return nil, err
+		}
+		item := rowItemOf(&entry)
+		if current, streaming := live[entry.ID]; streaming && current.revision >= entry.Revision {
+			item.Streaming = true
+			item.View.Text = current.view.Text
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+// liveViews is the latest delta view per item the host holds in memory. While the vault is locked no delta
+// flows and there is none.
+func (t *Transcripts) liveViews(session string, locked bool) map[string]liveView {
+	out := map[string]liveView{}
+	if locked {
+		return out
+	}
+	t.mu.Lock()
+	st := t.sessions[session]
+	t.mu.Unlock()
+	if st == nil {
+		return out
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for id, view := range st.views {
+		out[id] = liveView{view: view, revision: st.revisions[id], kind: st.kinds[id]}
+	}
+	return out
+}
+
+// liveItems are the items that stream and are not durable yet, as streaming items after the window, in
+// the order of their ids. They belong to the turn the window ends in: a stream starts after its turn's
+// items, and the turn is still open. Their sequence is zero (they have none yet).
+func (t *Transcripts) liveItems(ctx context.Context, session string, window []transcript.RowItem) ([]transcript.RowItem, error) {
+	live := t.liveViews(session, !t.unlocked())
+	if len(live) == 0 {
+		return nil, nil
+	}
+	inWindow := make(map[string]bool, len(window))
+	for i := range window {
+		inWindow[window[i].ID] = true
+	}
+	turn := "live"
+	if len(window) > 0 {
+		turn = window[len(window)-1].TurnID
+	}
+	ids := make([]string, 0, len(live))
+	for id := range live {
+		if !inWindow[id] && live[id].kind != "" {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	var out []transcript.RowItem
+	for _, id := range ids {
+		_, err := t.deps.Store.StoredItemMeta(ctx, session, id)
+		switch {
+		case err == nil:
+			continue // durable already: the stored row has it
+		case !errors.Is(err, vendorstore.ErrItemNotFound):
+			return nil, fmt.Errorf("check whether the streaming item is durable: %w", err)
+		}
+		view := live[id]
+		out = append(out, transcript.RowItem{
+			ID: id, TurnID: turn, Kind: view.kind, Revision: view.revision, Streaming: true,
+			View: transcript.RowView{Text: view.view.Text, Files: view.view.Files},
+		})
+	}
+	return out, nil
+}

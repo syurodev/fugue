@@ -215,7 +215,11 @@ func summarizeCodeChange(item *RowItem) CodeChangeSummary {
 	if item.Locked {
 		return CodeChangeSummary{Text: "Code change published"}
 	}
-	return CodeChangeSummary{Text: first(item.View.Text, "Code change published"), Link: item.View.Link}
+	link := item.View.Link
+	if !IsPublicHTTPSURL(link) {
+		link = ""
+	}
+	return CodeChangeSummary{Text: first(item.View.Text, "Code change published"), Link: link}
 }
 
 // TurnDiffSummary is a turn's file diff as a quiet row (git-guard §3.2): counts and paths, no diff text.
@@ -316,6 +320,21 @@ func SubagentPhase(item *RowItem) string {
 	return PhaseEnded
 }
 
+// subagentHeadline is the first words of a subagent row's status line, by phase.
+func subagentHeadline(phase string) string {
+	switch phase {
+	case PhaseBackground:
+		return "In background"
+	case PhaseFinished:
+		return "Finished"
+	case PhaseFailed:
+		return "Failed"
+	case PhaseStopped:
+		return "Stopped"
+	}
+	return "Ended"
+}
+
 // subagentStatusLine is the right-hand text of a subagent row: "In background · 12 steps · 3m 2s · Bash".
 // A foreground run that has not ended returns false: it keeps the plain "running…" and the step badge.
 func subagentStatusLine(item *RowItem) (string, bool, bool) {
@@ -323,11 +342,7 @@ func subagentStatusLine(item *RowItem) (string, bool, bool) {
 	if phase == "" || phase == PhaseRunning {
 		return "", false, false
 	}
-	headline := map[string]string{
-		PhaseBackground: "In background", PhaseFinished: "Finished", PhaseFailed: "Failed",
-		PhaseStopped: "Stopped", PhaseEnded: "Ended",
-	}[phase]
-	parts := []string{headline}
+	parts := []string{subagentHeadline(phase)}
 	if item.Meta.StepCount > 0 {
 		parts = append(parts, plural(item.Meta.StepCount, "step", "steps"))
 	}

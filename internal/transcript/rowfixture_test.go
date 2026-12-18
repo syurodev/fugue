@@ -100,6 +100,7 @@ const (
 	hookName       = "SessionStart · startup"
 	titleExited    = "Claude exited"
 	nameStreaming  = "streaming"
+	taskOne        = "task-1"
 )
 
 const (

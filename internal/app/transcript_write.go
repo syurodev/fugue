@@ -223,6 +223,11 @@ func (t *Transcripts) completeDelta(session, itemID string, revision uint64) {
 	if st == nil {
 		return
 	}
+	// The sink checks this pin under the same lock before it stores a view, so a view the coalescer had
+	// already taken when the item completed cannot land after clearDeltaView.
+	st.mu.Lock()
+	st.completed[itemID] = revision
+	st.mu.Unlock()
 	if co := t.coalescerOf(st); co != nil {
 		co.Complete(itemID, revision)
 	}

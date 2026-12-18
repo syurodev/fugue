@@ -87,6 +87,8 @@ type sessionTopics struct {
 	views     map[string]transcript.View
 	revisions map[string]uint64
 	kinds     map[string]transcript.Kind
+	// completed is the revision each finished item was pinned at: a view whose base is below it is stale.
+	completed map[string]uint64
 	coalescer *transcript.DeltaCoalescer
 }
 
@@ -181,7 +183,7 @@ func (t *Transcripts) locked(snap vault.Snapshot) {
 		pending = append(pending, st)
 		// Preserve the session registration with empty views and nil coalescer so
 		// post-unlock resumes do not try to re-register still-live EventHub topics.
-		t.sessions[session] = &sessionTopics{views: map[string]transcript.View{}, revisions: map[string]uint64{}, kinds: map[string]transcript.Kind{}}
+		t.sessions[session] = &sessionTopics{views: map[string]transcript.View{}, revisions: map[string]uint64{}, kinds: map[string]transcript.Kind{}, completed: map[string]uint64{}}
 	}
 	t.mu.Unlock()
 	if len(pending) == 0 {
@@ -219,7 +221,7 @@ func (t *Transcripts) RegisterSession(session string) error {
 		t.mu.Unlock()
 		return nil
 	}
-	st := &sessionTopics{views: map[string]transcript.View{}, revisions: map[string]uint64{}, kinds: map[string]transcript.Kind{}}
+	st := &sessionTopics{views: map[string]transcript.View{}, revisions: map[string]uint64{}, kinds: map[string]transcript.Kind{}, completed: map[string]uint64{}}
 	t.sessions[session] = st
 	t.mu.Unlock()
 	if err := t.deps.Hub.RegisterDurable(TopicTranscript+session, &transcriptDurable{t: t, session: session}); err != nil {

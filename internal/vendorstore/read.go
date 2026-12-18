@@ -140,23 +140,7 @@ func (s *Store) Transcript(ctx context.Context, session string, before int64, li
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	defer closeRows(ctx, rows)
-	result := []StoredItem{}
-	for rows.Next() {
-		var item StoredItem
-		var metadata string
-		if err = scanItem(rows, &item, &metadata); err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
-		}
-		if decodeErr := json.Unmarshal([]byte(metadata), &item.Metadata); decodeErr != nil {
-			return nil, fmt.Errorf("%w: %w", ErrUnavailable, decodeErr)
-		}
-		result = append(result, item)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
-	}
-	return result, nil
+	return collectItems(ctx, rows)
 }
 
 // ReadItem returns one item and its protected content while the vault is open.
@@ -237,21 +221,5 @@ func (s *Store) SubagentItems(ctx context.Context, session string, limit int) ([
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	defer closeRows(ctx, rows)
-	result := []StoredItem{}
-	for rows.Next() {
-		var item StoredItem
-		var metadata string
-		if err = scanItem(rows, &item, &metadata); err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
-		}
-		if decodeErr := json.Unmarshal([]byte(metadata), &item.Metadata); decodeErr != nil {
-			return nil, fmt.Errorf("%w: %w", ErrUnavailable, decodeErr)
-		}
-		result = append(result, item)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
-	}
-	return result, nil
+	return collectItems(ctx, rows)
 }

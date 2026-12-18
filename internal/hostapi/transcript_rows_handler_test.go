@@ -33,6 +33,50 @@ func TestTranscriptRowsRPCReturnsRowsAndPresentation(t *testing.T) {
 	if !hasPresentation(rows.Msg.Items, user.ItemId) {
 		t.Fatalf("the user row has no presentation: %+v", rows.Msg.Items)
 	}
+	assertRowsHaveItems(t, rows.Msg.Rows, rows.Msg.Items)
+	if rows.Msg.StartSequence == 0 || rows.Msg.EndSequence < rows.Msg.StartSequence || rows.Msg.PartialTurn {
+		t.Fatalf("window bounds = %d..%d partial %v", rows.Msg.StartSequence, rows.Msg.EndSequence, rows.Msg.PartialTurn)
+	}
+}
+
+// assertRowsHaveItems checks that every item id a row, a group or one of its entries names has an item.
+func assertRowsHaveItems(t *testing.T, rows []*transcriptv1.TranscriptRowRecord, items []*transcriptv1.TranscriptRowItem) {
+	t.Helper()
+	have := map[string]bool{}
+	for _, item := range items {
+		have[item.ItemId] = true
+	}
+	var named []string
+	for _, row := range rows {
+		named = append(named, row.ItemId)
+		if row.Group == nil {
+			continue
+		}
+		named = append(named, row.Group.ItemIds...)
+		for _, entry := range row.Group.Entries {
+			named = append(named, entry.ItemId)
+			named = append(named, entry.ChildItemIds...)
+			named = append(named, entry.ItemIds...)
+		}
+	}
+	for _, id := range named {
+		if id != "" && !have[id] {
+			t.Errorf("a row names %q and the response has no item for it", id)
+		}
+	}
+}
+
+func TestTranscriptSubagentRowsResponseCarriesTheItemsOfItsRows(t *testing.T) {
+	t.Parallel()
+	result := app.TranscriptRowsResult{
+		Rows:  []app.TranscriptRow{{Key: "work:s1", Group: &app.TranscriptRowGroup{ItemIDs: []string{"s1", "s2"}, Entries: []app.TranscriptRowGroupEntry{{Key: "s1", ItemID: "s1", Children: []string{"s2"}}}}}},
+		Items: []app.TranscriptRowItem{{ID: "s1", Sequence: 1, Revision: 1}, {ID: "s2", Sequence: 2, Revision: 1}},
+	}
+	out := protoSubagentRows(&result)
+	if len(out.Items) != 2 {
+		t.Fatalf("items = %+v", out.Items)
+	}
+	assertRowsHaveItems(t, out.Rows, out.Items)
 }
 
 func hasPresentation(items []*transcriptv1.TranscriptRowItem, id string) bool {

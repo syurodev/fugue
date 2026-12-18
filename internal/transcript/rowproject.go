@@ -1,5 +1,7 @@
 package transcript
 
+import "maps"
+
 // The transcript as rows (desktop-app §5.4): messages stand alone and the work items of one turn between
 // two messages fold into one "Worked for …" group. A thought between two work items belongs to that group;
 // a thought before the first one, or after the last one, keeps its own row. Inside a group, four or more
@@ -83,6 +85,14 @@ type ProjectOptions struct {
 	Running bool
 	// NoFooters leaves the completed-turn footers out, as a subagent transcript does.
 	NoFooters bool
+	// KnownParents maps the ids and task ids of the session's subagent items, found outside the window, to
+	// the subagent item's id: a child whose parent is known but outside the window is not a row of its own.
+	KnownParents map[string]string
+	// PartialTurn is true when the window starts inside a turn (the turn was longer than the host reads at
+	// once): that turn has no footer, and a group that starts at the window's first item is keyed by HeadID,
+	// the id of the item that truly starts it, so its key does not change when the window moves.
+	PartialTurn bool
+	HeadID      string
 }
 
 // Project builds the rows of items, oldest first. The window should start at the start of a turn, so
@@ -96,10 +106,14 @@ func Project(items []RowItem, options ProjectOptions) Projection {
 		spec.Hidden = IsEmptyReasoning(item) || isInvisible(item)
 		specs[item.ID] = spec
 	}
-	builder := newRowBuilder(items, specs)
+	builder := newRowBuilder(items, specs, &options)
 	footers := map[string]string{}
 	if !options.NoFooters {
-		footers = turnFooters(items, options.Running)
+		skip := ""
+		if options.PartialTurn && len(items) > 0 {
+			skip = items[0].TurnID
+		}
+		footers = turnFooters(items, options.Running, skip)
 	}
 	builder.walk(footers)
 	projection := Projection{Rows: builder.rows, Specs: specs, Order: make([]ItemRef, len(items))}
@@ -123,12 +137,16 @@ type rowBuilder struct {
 	rows            []Row
 	pending         []*RowItem
 	pendingIDs      map[string]bool
+	headID          string
 }
 
-func newRowBuilder(items []RowItem, specs map[string]RowSpec) *rowBuilder {
+func newRowBuilder(items []RowItem, specs map[string]RowSpec, options *ProjectOptions) *rowBuilder {
 	b := &rowBuilder{
 		items: items, specs: specs, byID: make(map[string]*RowItem, len(items)), compactionTurns: map[string]bool{},
 		pendingIDs: map[string]bool{},
+	}
+	if options.PartialTurn {
+		b.headID = options.HeadID
 	}
 	for i := range items {
 		b.byID[items[i].ID] = &items[i]
@@ -136,7 +154,11 @@ func newRowBuilder(items []RowItem, specs map[string]RowSpec) *rowBuilder {
 			b.compactionTurns[items[i].TurnID] = true
 		}
 	}
-	b.parents = subagentParents(pointers(items), specs)
+	b.parents = maps.Clone(options.KnownParents)
+	if b.parents == nil {
+		b.parents = map[string]string{}
+	}
+	maps.Copy(b.parents, subagentParents(pointers(items), specs))
 	return b
 }
 
@@ -213,11 +235,20 @@ func (b *rowBuilder) flush() {
 		for i, item := range b.pending[:end] {
 			ids[i] = item.ID
 		}
-		b.rows = append(b.rows, Row{Key: "work:" + ids[0], Type: RowWork, Group: &Group{ItemIDs: ids}})
+		b.rows = append(b.rows, Row{Key: "work:" + b.groupHead(ids[0]), Type: RowWork, Group: &Group{ItemIDs: ids}})
 	}
 	for _, thought := range b.pending[end:] {
 		b.rows = append(b.rows, Row{Key: thought.ID, Type: RowReasoning, ItemID: thought.ID})
 	}
+}
+
+// groupHead is the id a group's key is built from: its first item, except that the first group of a window
+// cut inside a turn is keyed by the item that truly starts it.
+func (b *rowBuilder) groupHead(first string) string {
+	if b.headID != "" && len(b.rows) == 0 && b.pending[0].TurnID == b.items[0].TurnID {
+		return b.headID
+	}
+	return first
 }
 
 func allHooks(items []*RowItem) bool {
@@ -281,140 +312,4 @@ func (b *rowBuilder) standalone(item *RowItem, footers map[string]string) {
 	default:
 		b.rows = append(b.rows, Row{Key: item.ID, Type: RowOther, ItemID: item.ID})
 	}
-}
-
-// finishGroup fills a group's entries, header, running state and duration.
-func (b *rowBuilder) finishGroup(group *Group, specs map[string]RowSpec) {
-	members := make([]*RowItem, len(group.ItemIDs))
-	for i, id := range group.ItemIDs {
-		members[i] = b.byID[id]
-	}
-	group.Entries = groupEntries(members, specs)
-	for _, item := range members {
-		if item.IsRunning() {
-			group.Running = true
-		}
-		if item.Meta.Status == statusFailed {
-			group.Failed++
-		}
-	}
-	group.DurationMillis = workedMillis(members)
-	group.Header = workedLabel(group.DurationMillis)
-	if group.Running {
-		group.Header = currentStep(members, specs)
-	}
-	for _, entry := range group.Entries {
-		if entry.Summary || len(entry.Children) == 0 {
-			continue
-		}
-		spec := specs[entry.ItemID]
-		if spec.Verb == VerbSubagent && spec.StatusLine == "" {
-			spec.Tally = max(int64(len(entry.Children)), b.byID[entry.ItemID].Meta.StepCount)
-			specs[entry.ItemID] = spec
-		}
-	}
-}
-
-// groupEntries splits the items of a group into single lines and folds.
-func groupEntries(items []*RowItem, specs map[string]RowSpec) []GroupEntry {
-	parents := subagentParents(items, specs)
-	children := map[string][]string{}
-	var top []*RowItem
-	for _, item := range items {
-		if parent := parentOf(item, parents); parent != "" {
-			children[parent] = append(children[parent], item.ID)
-			continue
-		}
-		top = append(top, item)
-	}
-	verbs := make([]string, len(top))
-	for i, item := range top {
-		verbs[i] = specs[item.ID].Verb
-		if item.Kind == Reasoning {
-			verbs[i] = verbThought
-		}
-	}
-	var out []GroupEntry
-	for start := 0; start < len(top); {
-		end := start
-		for end < len(top) && verbs[end] == verbs[start] {
-			end++
-		}
-		out = appendRun(out, top[start:end], verbs[start], children)
-		start = end
-	}
-	return out
-}
-
-// appendRun folds a run of one verb when it is long enough. Rows that wait for the user or carry nested
-// subagent work stay visible; they are never folded away.
-func appendRun(out []GroupEntry, run []*RowItem, verb string, children map[string][]string) []GroupEntry {
-	nested := false
-	for _, item := range run {
-		nested = nested || len(children[item.ID]) > 0
-	}
-	foldable := verb != verbThought && verb != VerbApproval && verb != VerbQuestion
-	if foldable && len(run) >= SummaryMinRun && !nested {
-		ids := make([]string, len(run))
-		for i, item := range run {
-			ids[i] = item.ID
-		}
-		return append(out, GroupEntry{
-			Key: "sum:" + ids[0], Summary: true, Verb: verb, Label: SummaryLabel(verb, int64(len(run))), ItemIDs: ids,
-		})
-	}
-	for _, item := range run {
-		out = append(out, GroupEntry{Key: item.ID, ItemID: item.ID, Children: children[item.ID]})
-	}
-	return out
-}
-
-// workedMillis is the first item's start to the last item's end when the host gave times, else the sum of
-// the tool durations.
-func workedMillis(items []*RowItem) int64 {
-	if len(items) == 0 {
-		return 0
-	}
-	start, end := items[0].CreatedAt, items[len(items)-1].UpdatedAt
-	if !start.IsZero() && !end.IsZero() && end.After(start) {
-		if wall := end.Sub(start).Milliseconds(); wall > 0 {
-			return wall
-		}
-	}
-	var total int64
-	for _, item := range items {
-		total += item.Meta.DurationMillis
-	}
-	return total
-}
-
-func workedLabel(millis int64) string {
-	if millis > 0 {
-		return "Worked for " + FormatDuration(millis)
-	}
-	return "Worked"
-}
-
-// currentStep is the step in progress, for the header of a running group.
-func currentStep(items []*RowItem, specs map[string]RowSpec) string {
-	var live *RowItem
-	for i := len(items) - 1; i >= 0 && live == nil; i-- {
-		if items[i].IsRunning() {
-			live = items[i]
-		}
-	}
-	if live == nil && len(items) > 0 {
-		live = items[len(items)-1]
-	}
-	switch {
-	case live == nil:
-		return "Working…"
-	case live.Kind == Reasoning:
-		return labelThinking
-	}
-	spec := specs[live.ID]
-	if spec.Object == "" {
-		return spec.Label
-	}
-	return spec.Label + " " + CommandTitle(spec.Object)
 }

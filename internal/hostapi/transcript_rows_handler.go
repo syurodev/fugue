@@ -19,6 +19,7 @@ func (h *transcriptHandler) TranscriptRows(ctx context.Context, req *connect.Req
 	limit := min(req.Msg.Limit, 500)
 	result, err := svc.TranscriptRowsFor(ctx, principal, app.TranscriptRowsParams{
 		Session: req.Msg.SessionId, Before: req.Msg.BeforeSequence, Limit: int(limit), From: req.Msg.FromSequence,
+		TurnOfSequence: req.Msg.TurnOfSequence,
 	})
 	if err != nil {
 		return nil, toConnectError(ctx, h.backend, err)
@@ -33,7 +34,7 @@ func (h *transcriptHandler) TranscriptSubagents(ctx context.Context, req *connec
 	}
 	ctx, cancel := context.WithTimeout(ctx, transcriptUnaryLimit)
 	defer cancel()
-	view, err := svc.TranscriptSubagentsFor(ctx, principal, req.Msg.SessionId)
+	view, err := svc.TranscriptSubagentsFor(ctx, principal, req.Msg.SessionId, max(req.Msg.BackgroundFallbackCount, 0))
 	if err != nil {
 		return nil, toConnectError(ctx, h.backend, err)
 	}
@@ -58,13 +59,18 @@ func (h *transcriptHandler) TranscriptSubagentRows(ctx context.Context, req *con
 	if err != nil {
 		return nil, toConnectError(ctx, h.backend, err)
 	}
-	rows := protoTranscriptRows(&result)
-	return connect.NewResponse(&transcriptv1.TranscriptSubagentRowsResponse{Rows: rows.Rows, Items: rows.Items}), nil
+	return connect.NewResponse(protoSubagentRows(&result)), nil
+}
+
+func protoSubagentRows(result *app.TranscriptRowsResult) *transcriptv1.TranscriptSubagentRowsResponse {
+	rows := protoTranscriptRows(result)
+	return &transcriptv1.TranscriptSubagentRowsResponse{Rows: rows.Rows, Items: rows.Items}
 }
 
 func protoTranscriptRows(result *app.TranscriptRowsResult) *transcriptv1.TranscriptRowsResponse {
 	out := &transcriptv1.TranscriptRowsResponse{
 		HasMore: result.HasMore, NextBeforeSequence: result.NextBefore, Sequence: result.Sequence,
+		StartSequence: result.StartSequence, EndSequence: result.EndSequence, PartialTurn: result.PartialTurn,
 	}
 	for i := range result.Rows {
 		out.Rows = append(out.Rows, protoRowRecord(&result.Rows[i]))

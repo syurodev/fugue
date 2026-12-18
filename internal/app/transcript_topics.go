@@ -306,6 +306,11 @@ func (t *Transcripts) deltaSink(session string) transcript.DeltaSink {
 			return
 		}
 		st.mu.Lock()
+		if d.BaseRevision < st.completed[d.ItemID] {
+			// The item completed while this view was on its way: the durable state supersedes it.
+			st.mu.Unlock()
+			return
+		}
 		st.views[d.ItemID] = d.View
 		st.revisions[d.ItemID] = d.BaseRevision
 		st.kinds[d.ItemID] = d.Kind

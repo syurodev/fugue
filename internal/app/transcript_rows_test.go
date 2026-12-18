@@ -27,6 +27,9 @@ const (
 	rowsRunning   = "running"
 	rowsTask      = "task-1"
 	rowsLead      = "lead"
+	rowsExplore   = "Explore"
+	rowsFind      = "Find auth handlers"
+	rowsBAnswer   = "b-answer"
 )
 
 type rowsTurn struct {
@@ -140,7 +143,7 @@ func TestTranscriptRowsTailRefreshReturnsWholeRowsFromTheTurnOfTheCursor(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"b-user", "work:b-tool-0", "b-answer"}; !slices.Equal(rowKeys(tail.Rows), want) {
+	if want := []string{"b-user", "work:b-tool-0", rowsBAnswer}; !slices.Equal(rowKeys(tail.Rows), want) {
 		t.Fatalf("tail rows %v, want %v", rowKeys(tail.Rows), want)
 	}
 	group := tail.Rows[1].Group
@@ -183,7 +186,7 @@ func TestTranscriptSubagentsReadTheRunsAndTheirTranscript(t *testing.T) {
 	recordItems(t, f, []transcript.Item{
 		{
 			ID: rowsRun, Kind: transcript.Subagent, Metadata: transcript.SubagentMetadata{Status: rowsRunning, TaskID: rowsTask, Background: true, Steps: 1},
-			Content: transcript.SubagentContent{Name: "Explore", Description: "Find auth handlers", Result: ""},
+			Content: transcript.SubagentContent{Name: rowsExplore, Description: rowsFind, Result: ""},
 		},
 		{
 			ID: "step", Kind: transcript.ToolCall, Metadata: transcript.ToolCallMetadata{ToolName: rowsTool, Status: rowsRunning, TaskID: rowsTask},
@@ -191,7 +194,7 @@ func TestTranscriptSubagentsReadTheRunsAndTheirTranscript(t *testing.T) {
 		},
 		{ID: rowsLead, Kind: transcript.UserMessage, Metadata: transcript.UserMessageMetadata{Origin: rowsUser}, Content: transcript.UserMessageContent{Text: "not a subagent item"}},
 	})
-	view, err := f.service.TranscriptSubagentsFor(t.Context(), string(KindApp), testSession)
+	view, err := f.service.TranscriptSubagentsFor(t.Context(), string(KindApp), testSession, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +211,7 @@ func TestTranscriptSubagentsReadTheRunsAndTheirTranscript(t *testing.T) {
 	if _, err = f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), testSession, rowsLead); errcode.CodeOf(err) != errcode.TranscriptItemNotFound {
 		t.Fatalf("a run that is not a subagent: %v", err)
 	}
-	if _, err = f.service.TranscriptSubagentsFor(t.Context(), adapterSession, testSession); errcode.CodeOf(err) != errcode.PermissionDenied {
+	if _, err = f.service.TranscriptSubagentsFor(t.Context(), adapterSession, testSession, 0); errcode.CodeOf(err) != errcode.PermissionDenied {
 		t.Fatalf("a non-local principal: %v", err)
 	}
 }

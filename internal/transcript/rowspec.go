@@ -166,6 +166,7 @@ func classifyTool(name string) string {
 		return VerbCalled
 	}
 	words := toolWords(name)
+	// A local table of constants stays on the stack, so a call allocates nothing.
 	table := []struct {
 		verb   string
 		tokens []string
@@ -190,35 +191,6 @@ func classifyTool(name string) string {
 		}
 	}
 	return VerbCalled
-}
-
-func verbLabel(verb string, running bool) string {
-	if running {
-		if label := runningLabels()[verb]; label != "" {
-			return label
-		}
-	}
-	if label := verbLabels()[verb]; label != "" {
-		return label
-	}
-	return "Called"
-}
-
-func verbLabels() map[string]string {
-	return map[string]string{
-		VerbRead: "Read", VerbEdited: "Edited", VerbCreated: "Created", VerbDeleted: "Deleted",
-		VerbSearched: "Searched", VerbListed: "Listed", VerbRan: "Ran", VerbFetched: "Fetched",
-		VerbWeb: "Searched the web", VerbSubagent: "Ran subagent", VerbPlan: "Updated plan",
-		VerbApproval: "Waiting for approval", VerbQuestion: "Asked you", VerbHook: "Hook",
-	}
-}
-
-// runningLabels are the labels of the verbs that have a running form; the others read the same either way.
-func runningLabels() map[string]string {
-	return map[string]string{
-		VerbRead: "Reading", VerbSearched: "Searching", VerbListed: "Listing", VerbRan: "Running",
-		VerbFetched: "Fetching", VerbWeb: "Searching the web", VerbSubagent: "Running subagent",
-	}
 }
 
 // IsRunning is still working: streaming, running, pending or waiting. The row label, the group header and

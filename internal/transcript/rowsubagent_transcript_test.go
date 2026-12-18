@@ -22,7 +22,7 @@ func transcriptOf(t *testing.T, spec runSpec) []Row {
 	parent := subagentItem("run", 1, func(i *RowItem) {
 		i.Meta.TaskID, i.Meta.Status, i.View.Input, i.View.Text = runTask, status, spec.prompt, spec.output
 	})
-	view := ExtractSubagents(append([]RowItem{parent}, spec.children...))
+	view := ExtractSubagents(append([]RowItem{parent}, spec.children...), 0)
 	projection, ok := view.SubagentTranscript("run")
 	if !ok {
 		t.Fatal("the run is missing")
@@ -163,7 +163,7 @@ func TestSubagentTranscriptGroupHeaders(t *testing.T) {
 
 func TestSubagentTranscriptOfAnUnknownRun(t *testing.T) {
 	t.Parallel()
-	view := ExtractSubagents(nil)
+	view := ExtractSubagents(nil, 0)
 	if _, ok := view.SubagentTranscript("nope"); ok {
 		t.Fatal("an unknown run has no transcript")
 	}

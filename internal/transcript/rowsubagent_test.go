@@ -67,17 +67,17 @@ func TestExtractSubagentsGroupsChildrenAndSortsActiveFirst(t *testing.T) {
 	t.Parallel()
 	items := []RowItem{
 		subagentItem("sa-done", 1, func(i *RowItem) {
-			i.Meta.TaskID, i.Meta.StepCount, i.Meta.DurationMillis = "task-1", 2, 1500
+			i.Meta.TaskID, i.Meta.StepCount, i.Meta.DurationMillis = taskOne, 2, 1500
 			i.View = RowView{Title: "Explore auth", Input: "Find auth handlers", Text: "Done report"}
 		}),
-		childOf("child-1", ToolCall, 2, "task-1", func(i *RowItem) { i.Meta.Tool, i.View.Title = toolRead, "Read auth.ts" }),
+		childOf("child-1", ToolCall, 2, taskOne, func(i *RowItem) { i.Meta.Tool, i.View.Title = toolRead, "Read auth.ts" }),
 		subagentItem("sa-bg", 3, func(i *RowItem) {
 			i.Meta = RowMeta{Status: statusRunning, Background: true, TaskID: "task-2", StepCount: 4, Tool: toolBash}
 			i.View = RowView{Title: "Run test suite", Input: "Run go test ./..."}
 		}),
 		childOf("child-2", ToolCall, 4, "task-2", func(i *RowItem) { i.Meta.Tool, i.Meta.Status, i.View.Title = toolBash, statusRunning, cmdGoTest }),
 	}
-	view := ExtractSubagents(items)
+	view := ExtractSubagents(items, 0)
 	if len(view.Runs) != 2 || view.Runs[0].ID != "sa-bg" || view.Runs[1].ID != "sa-done" {
 		t.Fatalf("runs %+v", view.Runs)
 	}
@@ -118,7 +118,7 @@ func TestExtractSubagentsMatchesByParentIDAndCountsWorkSteps(t *testing.T) {
 		childOf("child-tool", ToolCall, 4, parent, func(i *RowItem) { i.Meta.Tool, i.View.Title = toolGrep, toolGrep }),
 		childOf("child-msg", AssistantMessage, 5, parent, func(i *RowItem) { i.View.Text = "Found two matches." }),
 	}
-	view := ExtractSubagents(items)
+	view := ExtractSubagents(items, 0)
 	if len(view.Runs) != 1 || !slices.Equal(view.Runs[0].ChildIDs, []string{"child-thought", "child-tool", "child-msg"}) || view.Runs[0].StepCount != 1 {
 		t.Fatalf("runs %+v", view.Runs)
 	}
@@ -132,17 +132,17 @@ func TestSubagentsHeaderSummary(t *testing.T) {
 	mk := func(id, status, title string) RowItem {
 		return subagentItem(id, 1, func(i *RowItem) { i.Meta.Status, i.View.Title = status, title })
 	}
-	view := ExtractSubagents([]RowItem{mk("sa-1", statusSucceeded, "Audit OAuth"), mk("sa-2", statusFailed, "Check guard")})
+	view := ExtractSubagents([]RowItem{mk("sa-1", statusSucceeded, "Audit OAuth"), mk("sa-2", statusFailed, "Check guard")}, 0)
 	if view.Total != 2 || view.ActiveCount != 0 || view.Failed != 1 || view.Headline != "Check guard" {
 		t.Fatalf("summary %+v", view)
 	}
 	if view.Tooltip != "Check guard · 2 total, 1 failed" || view.AriaLabel != "2 subagents, 1 failed. Open subagents" {
 		t.Fatalf("tooltip %q aria %q", view.Tooltip, view.AriaLabel)
 	}
-	if empty := ExtractSubagents(nil); empty.Total != 0 || empty.Headline != "" || empty.Tooltip != "" {
+	if empty := ExtractSubagents(nil, 0); empty.Total != 0 || empty.Headline != "" || empty.Tooltip != "" {
 		t.Fatalf("empty %+v", empty)
 	}
-	active := ExtractSubagents([]RowItem{mk("a", statusRunning, "Explore the repo")})
+	active := ExtractSubagents([]RowItem{mk("a", statusRunning, "Explore the repo")}, 0)
 	if active.Tooltip != "Explore the repo · 1 running, 1 total" || active.AriaLabel != "1 running subagent, 1 total. Open subagents" {
 		t.Fatalf("active tooltip %q aria %q", active.Tooltip, active.AriaLabel)
 	}
@@ -157,7 +157,7 @@ func TestSubagentAvatars(t *testing.T) {
 	}
 	items[1].Meta.Status = statusFailed
 	items[4].Meta.Status = statusRunning
-	view := ExtractSubagents(items)
+	view := ExtractSubagents(items, 0)
 	if view.Overflow != 2 || view.OverflowLabel != "+2" {
 		t.Fatalf("overflow %d %q", view.Overflow, view.OverflowLabel)
 	}
@@ -168,7 +168,7 @@ func TestSubagentAvatars(t *testing.T) {
 	if want := []string{"active", avatarNone, avatarNone, "danger", avatarNone}; !slices.Equal(got, want) {
 		t.Fatalf("avatar statuses %v, want %v", got, want)
 	}
-	if again := ExtractSubagents(items); again.Runs[0].Avatar != view.Runs[0].Avatar {
+	if again := ExtractSubagents(items, 0); again.Runs[0].Avatar != view.Runs[0].Avatar {
 		t.Fatal("a run keeps its tint")
 	}
 	for title, want := range map[string]string{"explore": "E", "  9 lives": "9", "!!!": "", "ß": "ß"} {

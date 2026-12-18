@@ -49,7 +49,7 @@ func newFooterFixture(t *testing.T) footerFixture {
 func TestFooterIsOnTheLastAssistantMessageOfAFinishedTurn(t *testing.T) {
 	t.Parallel()
 	f := newFooterFixture(t)
-	footers := turnFooters([]RowItem{f.user, f.a1, f.a2, f.usage}, false)
+	footers := turnFooters([]RowItem{f.user, f.a1, f.a2, f.usage}, false, "")
 	if len(footers) != 1 || footers["a2"] != "m1 · 12s · 1.2k tokens" {
 		t.Fatalf("footers %v", footers)
 	}
@@ -60,7 +60,7 @@ func TestRunningSessionHasNoFooterOnItsNewestTurn(t *testing.T) {
 	f := newFooterFixture(t)
 	u2 := RowItem{ID: "u2", TurnID: "t2", Kind: UserMessage}
 	b1 := RowItem{ID: "b1", TurnID: "t2", Kind: AssistantMessage, Meta: RowMeta{Model: "m2"}}
-	footers := turnFooters([]RowItem{f.user, f.a1, u2, b1}, true)
+	footers := turnFooters([]RowItem{f.user, f.a1, u2, b1}, true, "")
 	if _, ok := footers["a1"]; !ok {
 		t.Fatal("the older turn lost its footer")
 	}
@@ -75,7 +75,7 @@ func TestStreamingTurnAndBareTurnHaveNoFooter(t *testing.T) {
 	streaming := f.a1
 	streaming.Streaming = true
 	bare := RowItem{ID: "x", TurnID: "t1", Kind: AssistantMessage}
-	if len(turnFooters([]RowItem{f.user, streaming}, false)) != 0 || len(turnFooters([]RowItem{f.user, bare}, false)) != 0 {
+	if len(turnFooters([]RowItem{f.user, streaming}, false, "")) != 0 || len(turnFooters([]RowItem{f.user, bare}, false, "")) != 0 {
 		t.Fatal("expected no footer")
 	}
 }
@@ -85,7 +85,7 @@ func TestFooterFallsBackToAModelAnotherItemReports(t *testing.T) {
 	f := newFooterFixture(t)
 	bare := RowItem{ID: "x", TurnID: "t1", Kind: AssistantMessage}
 	thought := RowItem{ID: "r", TurnID: "t1", Kind: Reasoning, Meta: RowMeta{Model: "m3"}}
-	if got := turnFooters([]RowItem{f.user, bare, thought}, false)["x"]; got != "m3" {
+	if got := turnFooters([]RowItem{f.user, bare, thought}, false, "")["x"]; got != "m3" {
 		t.Fatalf("footer %q", got)
 	}
 }

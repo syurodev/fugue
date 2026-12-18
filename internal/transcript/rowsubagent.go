@@ -131,7 +131,7 @@ func newestStep(steps []*RowItem, specs map[string]RowSpec) *RowItem {
 
 // ExtractSubagents reads the subagent runs of items (oldest first), attaching the nested items matched by
 // task id or parent id. Active runs come first, then newest first.
-func ExtractSubagents(items []RowItem) SubagentsView {
+func ExtractSubagents(items []RowItem, backgroundFallback int64) SubagentsView {
 	specs := make(map[string]RowSpec, len(items))
 	parentByKey := map[string]string{}
 	var parents []*RowItem
@@ -163,7 +163,7 @@ func ExtractSubagents(items []RowItem) SubagentsView {
 	sort.SliceStable(view.Runs, func(a, b int) bool {
 		return isActivePhase(view.Runs[a].Phase) && !isActivePhase(view.Runs[b].Phase)
 	})
-	view.summarize()
+	view.summarize(backgroundFallback)
 	return view
 }
 
@@ -279,11 +279,10 @@ func clip(text string) string {
 	return strings.TrimRight(string(runes[:maxHeadline-1]), " \t\n") + "…"
 }
 
-func (v *SubagentsView) summarize() {
-	v.Total = int64(len(v.Runs))
-	if v.Total == 0 {
-		return
-	}
+// summarize fills the header summary. backgroundFallback is how many background runs the client knows of
+// from another source (the vendor's own task list): the view counts at least that many, and counts them as
+// active, though their items may be older than anything the host scanned.
+func (v *SubagentsView) summarize(backgroundFallback int64) {
 	for i := range v.Runs {
 		if isActivePhase(v.Runs[i].Phase) {
 			v.ActiveCount++
@@ -292,7 +291,16 @@ func (v *SubagentsView) summarize() {
 			v.Failed++
 		}
 	}
-	v.Headline = v.Runs[0].Title
+	v.Total = max(int64(len(v.Runs)), backgroundFallback)
+	v.ActiveCount = max(v.ActiveCount, backgroundFallback)
+	if v.Total == 0 {
+		return
+	}
+	if len(v.Runs) > 0 {
+		v.Headline = v.Runs[0].Title
+	} else {
+		v.Headline = itoa(v.ActiveCount) + " running"
+	}
 	shown := min(len(v.Runs), maxAvatars)
 	v.Overflow = v.Total - int64(shown)
 	v.OverflowLabel = "+" + itoa(v.Overflow)
@@ -308,7 +316,7 @@ func (v *SubagentsView) summarize() {
 	}
 	counts := strings.Join(parts, ", ")
 	v.Tooltip = counts
-	if v.Headline != "" {
+	if len(v.Runs) > 0 && v.Headline != "" {
 		v.Tooltip = clip(v.Headline) + " · " + counts
 	}
 	v.AriaLabel = ariaLabel(v)
@@ -373,7 +381,7 @@ func (v *SubagentsView) SubagentTranscript(runID string) (Projection, bool) {
 		texts[body[i].ID] = body[i].View.Text
 	}
 	rows = append(rows, tailRows(run, inner.Rows, texts)...)
-	return Projection{Rows: rows, Specs: inner.Specs}, true
+	return Projection{Rows: rows, Specs: inner.Specs, Order: inner.Order}, true
 }
 
 // decorate gives a group of a subagent transcript its failure suffix and open state: a group opens by
