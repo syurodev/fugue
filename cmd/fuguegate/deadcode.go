@@ -19,7 +19,7 @@ func runDeadcode(ctx context.Context, args []string, stdout io.Writer) error {
 	}
 	patterns := fs.Args()
 	if len(patterns) == 0 {
-		patterns = []string{"./..."}
+		patterns = []string{allPackages}
 	}
 	bin, err := toolPath(ctx, "deadcode")
 	if err != nil {

@@ -2,6 +2,7 @@ package quality
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -17,6 +18,12 @@ const (
 	osUbuntu     = "ubuntu-latest"
 	osMacOS      = "macos-latest"
 	changesCmd   = "fuguegate changes"
+
+	jobLint      = "lint"
+	jobVet       = "vet"
+	jobArch      = "arch"
+	jobCoverage  = "coverage"
+	jobFuzzShort = "fuzz-short"
 
 	desktopGate = "needs.changes.outputs.desktop == 'true'"
 	bunInstall  = "bun install --frozen-lockfile"
@@ -54,7 +61,7 @@ func readWorkflow(t *testing.T, name string) string {
 // they are the jobs of pr.yml, and their test-shaped members are also the
 // heavy tasks of section 6.
 func prGateTasks() []string {
-	return []string{"fmt", "lint", "vet", "arch", "test", "coverage", "deadcode", "mod", "proto", "fuzz-short", "mutation-changed", "gate-guard", "commit-lint"}
+	return []string{"fmt", jobLint, jobVet, jobArch, "test", jobCoverage, "deadcode", "mod", "proto", jobFuzzShort, "mutation-changed", "gate-guard", "commit-lint"}
 }
 
 // quality-gates section 9 lists the jobs a PR must pass; each is a job in pr.yml
@@ -124,7 +131,7 @@ func TestPRWorkflowsSplitByTrigger(t *testing.T) {
 func TestTagBuildRunsTestsWhilePRTestsArePaused(t *testing.T) {
 	t.Parallel()
 	pr := readWorkflow(t, "pr.yml")
-	for _, job := range []string{"\n  test:\n", "\n  test-macos:\n", "\n  stress:\n", "\n  stress-macos:\n", "\n  coverage:\n"} {
+	for _, job := range []string{"\n  test-shard:\n", "\n  test:\n", "\n  stress:\n", "\n  coverage:\n"} {
 		_, body, ok := strings.Cut(pr, job)
 		body, _, _ = strings.Cut(body, "\n\n  ")
 		if !ok || !strings.Contains(body, "vars.PR_TESTS == 'on'") {
@@ -269,30 +276,151 @@ func TestCacheWorkflowWarmsTheDefaultBranch(t *testing.T) {
 	}
 }
 
-// The coverage profile is its own run without the race detector, beside the
-// race test shards: atomic counters under -race made the test job the slowest
-// of the PR (FUG-236). The race test run writes no profile.
-func TestCoverageJobTakesItsOwnProfileWithoutRace(t *testing.T) {
+// jobBody is the text of one job of a workflow, from its header to the next
+// job (a blank line followed by a two-space key).
+func jobBody(workflow, job string) string {
+	_, body, ok := strings.Cut(workflow, "\n  "+job+":\n")
+	if !ok {
+		return ""
+	}
+	body, _, _ = strings.Cut(body, "\n\n  ")
+	return body
+}
+
+// The PR suite runs once, in the test shards, with the race detector, a fresh
+// shuffle and a cover profile; the coverage job runs no test, downloads and
+// merges the shard profiles and applies the same floor and baseline as `task
+// coverage` (FUG-381). `task test` and `task test-pkg` stay profile-free.
+func TestCoverageJobMergesTheShardProfiles(t *testing.T) {
 	t.Parallel()
 	pr := readWorkflow(t, "pr.yml")
-	_, coverage, _ := strings.Cut(pr, "\n  coverage:\n")
-	coverage, _, _ = strings.Cut(coverage, "\n  deadcode:\n")
-	if !strings.Contains(coverage, "task coverage") || strings.Contains(coverage, "task test") || strings.Contains(coverage, "download-artifact") {
-		t.Error("the coverage job must run `task coverage` alone: its own profile, no test run, no artifact")
+	coverage := jobBody(pr, jobCoverage)
+	for _, want := range []string{"needs: [changes, test-shard]", "actions/download-artifact@", "pattern: cover-*", "needs.test-shard.result", `"$SHARDS" != "success"`, "Require every shard"} {
+		if !strings.Contains(coverage, want) {
+			t.Errorf("the coverage job lacks %q", want)
+		}
 	}
-	task, err := os.ReadFile("../Taskfile.yml")
+	// The merge must see one profile per shard group: -expect is the size of the matrix.
+	groups := regexp.MustCompile(`group: \[([^\]]+)\]`).FindStringSubmatch(jobBody(pr, "test-shard"))
+	if groups == nil {
+		t.Fatal("the test-shard job has no group matrix")
+	}
+	wantCmd := fmt.Sprintf("go tool task coverage-merge -- -expect %d cover-profiles/*/cover.out", len(strings.Split(groups[1], ",")))
+	if !strings.Contains(coverage, wantCmd) {
+		t.Errorf("the coverage job must run %q: every shard's profile is required", wantCmd)
+	}
+	for _, banned := range []string{"task test", "go test", "task coverage ", "task coverage\n", "services:", "-race"} {
+		if strings.Contains(coverage, banned) {
+			t.Errorf("the coverage job contains %q: it must only merge the shard profiles, never run the suite again", banned)
+		}
+	}
+}
+
+// The shards write the profiles the coverage job merges.
+func TestShardsWriteTheProfilesAndTasksKeepTheFloor(t *testing.T) {
+	t.Parallel()
+	pr := readWorkflow(t, "pr.yml")
+	shard := jobBody(pr, "test-shard")
+	for _, want := range []string{"COVERPROFILE: cover.out", "name: cover-${{ matrix.group }}", "path: cover.out", "quality/test-group.sh"} {
+		if !strings.Contains(shard, want) {
+			t.Errorf("the test-shard job lacks %q", want)
+		}
+	}
+	script, err := os.ReadFile("test-group.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, testTask, _ := strings.Cut(string(task), "\n  test:\n")
-	testTask, _, _ = strings.Cut(testTask, "\n  test-pkg:\n")
-	if strings.Contains(testTask, "coverprofile") || !strings.Contains(testTask, "-race") {
-		t.Error("`task test` must run with -race and without a cover profile")
+	for _, want := range []string{"-covermode=atomic", "-coverprofile=", "task test-pkg"} {
+		if !strings.Contains(string(script), want) {
+			t.Errorf("test-group.sh lacks %q", want)
+		}
 	}
-	_, coverTask, _ := strings.Cut(string(task), "\n  coverage:\n")
-	coverTask, _, _ = strings.Cut(coverTask, "\n  deadcode:\n")
+}
+
+// `task test` and `task test-pkg` stay profile-free; `task coverage` keeps its
+// own profile without the race detector, and `task coverage-merge` applies the
+// same floor and baseline to the merged one.
+func TestCoverageTasksKeepTheFloor(t *testing.T) {
+	t.Parallel()
+	task := readRepoFile(t, "Taskfile.yml")
+	_, testTask, _ := strings.Cut(task, "\n  test:\n")
+	testTask, _, _ = strings.Cut(testTask, "\n  coverage:\n")
+	if strings.Contains(testTask, "coverprofile") || strings.Count(testTask, "go test -race -shuffle=on -count=") != 2 {
+		t.Error("`task test` and `task test-pkg` must run with -race and -shuffle=on and without a cover profile: the shards add the profile through COVERPROFILE")
+	}
+	_, coverTask, _ := strings.Cut(task, "\n  coverage:\n")
+	coverTask, _, _ = strings.Cut(coverTask, "\n  coverage-merge:\n")
 	if strings.Contains(coverTask, "-race") || !strings.Contains(coverTask, "-coverprofile=cover.out") {
 		t.Error("`task coverage` must write cover.out without the race detector")
+	}
+	_, mergeTask, _ := strings.Cut(task, "\n  coverage-merge:\n")
+	mergeTask, _, _ = strings.Cut(mergeTask, "\n  deadcode:\n")
+	floor := "go run ./cmd/fuguegate coverage -profile cover.out -baseline quality/coverage.json"
+	if !strings.Contains(coverTask, floor) || !strings.Contains(mergeTask, floor) {
+		t.Errorf("`task coverage` and `task coverage-merge` must both run %q: the floor and baseline are the same", floor)
+	}
+	if !strings.Contains(mergeTask, "go run ./cmd/fuguegate covermerge -out cover.out {{.CLI_ARGS}}") || strings.Contains(mergeTask, "go test") {
+		t.Error("`task coverage-merge` must merge the profiles it is given and run no test")
+	}
+}
+
+// macOS tests never run on a pull request (FUG-381): pr.yml has no macOS
+// runner, and the required check `test (macos-latest)` is a job that passes on
+// ubuntu, because dropping the job would leave the required check pending.
+// main.yml and nightly.yml keep the macOS runs (TestPRWorkflowsSplitByTrigger,
+// TestNightlyStressRunsTwentyCountsOnUbuntuAndMacOS).
+func TestPRWorkflowRunsNoMacOSRunner(t *testing.T) {
+	t.Parallel()
+	pr := readWorkflow(t, "pr.yml")
+	for _, banned := range []string{"runs-on: macos", "test-shard-macos", "stress-macos", "matrix.os"} {
+		if strings.Contains(pr, banned) {
+			t.Errorf("pr.yml contains %q: macOS runs on main and nightly, never on a pull request", banned)
+		}
+	}
+	body := jobBody(pr, "test-macos")
+	if !strings.Contains(body, "name: test (macos-latest)") || !strings.Contains(body, "runs-on: ubuntu-latest") || strings.Contains(body, "exit 1") {
+		t.Error("the test-macos job must keep the required check name `test (macos-latest)` and pass on ubuntu")
+	}
+}
+
+// Only desktop-gpui/ and documentation no Go test reads skip the Go jobs. Each
+// of them waits for the changes job and runs when it fails (fail safe); fmt
+// and arch always run.
+func TestPRGoJobsSkipWhenNoGoInputChanged(t *testing.T) {
+	t.Parallel()
+	pr := readWorkflow(t, "pr.yml")
+	for _, job := range []string{jobLint, jobVet, "test-shard", jobCoverage, "deadcode", "mod", "proto", "stress", jobFuzzShort} {
+		body := jobBody(pr, job)
+		if !strings.Contains(body, "needs: ") || !strings.Contains(body, "needs.changes.result != 'success'") || !strings.Contains(body, "!cancelled()") {
+			t.Errorf("pr.yml job %q is not gated on the changes job with the fail-safe condition", job)
+		}
+		if job != jobFuzzShort && !strings.Contains(body, "needs.changes.outputs.code == 'true'") {
+			t.Errorf("pr.yml job %q does not skip when no Go input changed", job)
+		}
+	}
+	for _, job := range []string{"fmt", jobArch} {
+		if strings.Contains(jobBody(pr, job), "needs.changes") {
+			t.Errorf("pr.yml job %q must run on every pull request", job)
+		}
+	}
+}
+
+// A PR fuzzes only the changed packages that declare a fuzz target; the
+// nightly fuzzes every target for ten minutes.
+func TestPRFuzzsOnlyChangedPackages(t *testing.T) {
+	t.Parallel()
+	fuzz := jobBody(readWorkflow(t, "pr.yml"), jobFuzzShort)
+	for _, want := range []string{"needs.changes.outputs.fuzz_pkgs != ''", `task fuzz-short PKG="$FUZZ_PKGS"`} {
+		if !strings.Contains(fuzz, want) {
+			t.Errorf("the fuzz-short job lacks %q", want)
+		}
+	}
+	task := readRepoFile(t, "Taskfile.yml")
+	if !strings.Contains(task, "fuguegate fuzz -time 20s {{if .PKG}}{{.PKG}}{{else}}./...{{end}}") {
+		t.Error("`task fuzz-short` must fuzz the packages of PKG, and every package without it")
+	}
+	if !strings.Contains(readWorkflow(t, "nightly.yml"), "fuguegate fuzz -time 10m ./...") {
+		t.Error("nightly.yml must fuzz every package")
 	}
 }
 
