@@ -1748,7 +1748,9 @@ func (x *TranscriptDelta) GetKind() TranscriptKind {
 // once does the window start inside it: partial_turn is set and that turn has no footer. Footers
 // (the quiet line of a completed assistant turn) appear only on turns that are over; the host leaves out
 // the newest turn's footer only in a window that reaches the session's tail while the session works, and
-// in no window of an older page. A row key is stable while the row exists: an item id, or "work:" plus the
+// in no window of an older page, except one case: an older page whose last turn goes on in the next page
+// (the next page started inside that turn) has no footer for that turn, since the page holds only the turn's
+// first part. A row key is stable while the row exists: an item id, or "work:" plus the
 // id of the group's first item.
 //
 // Facts a client may rely on without re-deriving them. The footer reads "model - duration - tokens" and
@@ -1856,8 +1858,9 @@ type TranscriptRowsResponse struct {
 	StartSequence uint64 `protobuf:"varint,6,opt,name=start_sequence,json=startSequence,proto3" json:"start_sequence,omitempty"`
 	// end_sequence is the sequence of the window's last stored item.
 	EndSequence uint64 `protobuf:"varint,8,opt,name=end_sequence,json=endSequence,proto3" json:"end_sequence,omitempty"`
-	// partial_turn is true when the window starts inside a turn too long to project whole; that turn has no
-	// footer.
+	// partial_turn is true when the window starts inside a turn too long to project whole (a window the cap
+	// cuts exactly at the start of a turn is not partial); that turn has no footer. The last turn of a window
+	// that goes on in the next page has no footer either, without partial_turn.
 	PartialTurn   bool `protobuf:"varint,7,opt,name=partial_turn,json=partialTurn,proto3" json:"partial_turn,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

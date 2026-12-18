@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 
 	"github.com/syurodev/fugue/internal/platform/redact"
 	"github.com/syurodev/fugue/internal/platform/supervise"
@@ -34,6 +35,9 @@ type SecretRedactor struct {
 	known KnownValues
 	wake  chan struct{}
 
+	// generation moves every time the detector is replaced: a view redacted under an older one is stale.
+	generation atomic.Uint64
+
 	mu        sync.Mutex
 	detector  *secrets.Detector
 	ephemeral []secrets.KnownValue
@@ -57,6 +61,7 @@ func NewSecretRedactor(ctx context.Context, v *vault.Service, known KnownValues)
 			}
 			r.mu.Lock()
 			r.detector = &secrets.Detector{}
+			r.generation.Add(1)
 			r.ephemeral = nil
 			r.mu.Unlock()
 		})
@@ -132,6 +137,7 @@ func (r *SecretRedactor) AddEphemeral(ctx context.Context, val []byte) {
 		r.ephemeral = r.ephemeral[1:]
 	}
 	r.ephemeral = append(r.ephemeral, secrets.KnownValue{Kind: "vault", Value: redact.NewSecret(string(val))})
+	r.generation.Add(1)
 	r.mu.Unlock()
 	r.RefreshSync(ctx)
 }
@@ -152,6 +158,7 @@ func (r *SecretRedactor) rebuild(ctx context.Context) error {
 	detector := secrets.New(values, secrets.Options{})
 	r.mu.Lock()
 	r.detector = detector
+	r.generation.Add(1)
 	r.mu.Unlock()
 	return nil
 }

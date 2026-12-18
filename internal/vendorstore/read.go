@@ -125,18 +125,35 @@ func scanItem(row rowScanner, item *StoredItem, metadata *string) error {
 	return nil
 }
 
-// Transcript returns items before the cursor, oldest first.
+// The statements that read the newest items of a range, oldest first. They differ only in the bound, so each
+// is a plain reverse range scan of the sequence index.
+const (
+	newestHead = `SELECT ` + qualifiedItemColumns + `
+		FROM (SELECT * FROM vendor_transcript_items WHERE session_id=? `
+	newestTail = ` ORDER BY sequence DESC LIMIT ?)
+		AS i LEFT JOIN vendor_turns t ON t.session_id=i.session_id AND t.turn_id=i.turn_id
+		ORDER BY i.sequence`
+	newestAll     = newestHead + newestTail
+	newestBefore  = newestHead + `AND sequence<? ` + newestTail
+	newestFrom    = newestHead + `AND sequence>=? ` + newestTail
+	newestBetween = newestHead + `AND sequence>=? AND sequence<? ` + newestTail
+)
+
+// Transcript returns items before the cursor, oldest first. A zero cursor means the tail; the two cases are
+// two statements, so the sequence index serves each.
 func (s *Store) Transcript(ctx context.Context, session string, before int64, limit int) ([]StoredItem, error) {
 	if limit < 1 || limit > 1000 {
 		return nil, errcode.New(errcode.InvalidArgument, "invalid page limit")
 	}
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+qualifiedItemColumns+`
-		FROM (SELECT * FROM vendor_transcript_items
-			WHERE session_id=? AND (?=0 OR sequence<?) ORDER BY sequence DESC LIMIT ?)
-			AS i LEFT JOIN vendor_turns t ON t.session_id=i.session_id AND t.turn_id=i.turn_id
-		ORDER BY i.sequence`,
-		session, before, before, limit)
+	if before == 0 {
+		return s.queryItems(ctx, newestAll, session, limit)
+	}
+	return s.queryItems(ctx, newestBefore, session, before, limit)
+}
+
+// queryItems runs one of the item statements and collects its rows.
+func (s *Store) queryItems(ctx context.Context, query string, args ...any) ([]StoredItem, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
@@ -206,7 +223,8 @@ func (s *Store) LatestPlanItem(ctx context.Context, session string) (StoredItem,
 }
 
 // SubagentItems returns the session's newest Subagent items (metadata only,
-// oldest first, at most limit), for a resume that must reopen them.
+// oldest first, at most limit), for a resume that must reopen them. The kind is a
+// literal, not a parameter, so the partial index of migration 0041 serves it.
 func (s *Store) SubagentItems(ctx context.Context, session string, limit int) ([]StoredItem, error) {
 	if limit < 1 || limit > 1000 {
 		return nil, errcode.New(errcode.InvalidArgument, "invalid page limit")
@@ -214,10 +232,10 @@ func (s *Store) SubagentItems(ctx context.Context, session string, limit int) ([
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+qualifiedItemColumns+`
 		FROM (SELECT * FROM vendor_transcript_items
-			WHERE session_id=? AND kind=? ORDER BY sequence DESC LIMIT ?)
+			WHERE session_id=? AND kind='subagent' ORDER BY sequence DESC LIMIT ?)
 			AS i LEFT JOIN vendor_turns t ON t.session_id=i.session_id AND t.turn_id=i.turn_id
 		ORDER BY i.sequence`,
-		session, KindSubagent, limit)
+		session, limit)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}

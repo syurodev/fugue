@@ -89,10 +89,15 @@ type ProjectOptions struct {
 	// the subagent item's id: a child whose parent is known but outside the window is not a row of its own.
 	KnownParents map[string]string
 	// PartialTurn is true when the window starts inside a turn (the turn was longer than the host reads at
-	// once): that turn has no footer, and a group that starts at the window's first item is keyed by HeadID,
-	// the id of the item that truly starts it, so its key does not change when the window moves.
+	// once): that turn has no footer, and a group that starts at the window's first item is keyed by the id of
+	// the item that truly starts it, so its key does not change when the window moves.
 	PartialTurn bool
-	HeadID      string
+	// Older holds, when PartialTurn, the items of the cut turn that lie before the window (metadata is enough).
+	// The projection finds the true head of the cut group from them with its own skip and walk rules.
+	Older []RowItem
+	// OpenTailTurn is true when the window's last turn goes on in items newer than the window (the next
+	// page): that turn is not over here, so it has no footer on this page.
+	OpenTailTurn bool
 }
 
 // Project builds the rows of items, oldest first. The window should start at the start of a turn, so
@@ -108,13 +113,12 @@ func Project(items []RowItem, options ProjectOptions) Projection {
 		specs[item.ID] = spec
 	}
 	builder := newRowBuilder(items, specs, &options)
+	if options.PartialTurn && len(options.Older) > 0 {
+		builder.headID = cutHead(options.Older, items, specs, options.KnownParents)
+	}
 	footers := map[string]string{}
 	if !options.NoFooters {
-		skip := ""
-		if options.PartialTurn && len(items) > 0 {
-			skip = items[0].TurnID
-		}
-		footers = turnFooters(items, options.Running, skip)
+		footers = turnFooters(items, options.Running, cutTurns(items, &options))
 	}
 	builder.walk(footers)
 	projection := Projection{Rows: builder.rows, Specs: specs, Order: make([]ItemRef, len(items))}
@@ -127,6 +131,22 @@ func Project(items []RowItem, options ProjectOptions) Projection {
 		}
 	}
 	return projection
+}
+
+// cutTurns are the turns of the window a footer would misstate: the first when the window starts inside it,
+// the last when it goes on past the window's end.
+func cutTurns(items []RowItem, options *ProjectOptions) map[string]bool {
+	skip := map[string]bool{}
+	if len(items) == 0 {
+		return skip
+	}
+	if options.PartialTurn {
+		skip[items[0].TurnID] = true
+	}
+	if options.OpenTailTurn {
+		skip[items[len(items)-1].TurnID] = true
+	}
+	return skip
 }
 
 type rowBuilder struct {
@@ -145,9 +165,6 @@ func newRowBuilder(items []RowItem, specs map[string]RowSpec, options *ProjectOp
 	b := &rowBuilder{
 		items: items, specs: specs, byID: make(map[string]*RowItem, len(items)), compactionTurns: map[string]bool{},
 		pendingIDs: map[string]bool{},
-	}
-	if options.PartialTurn {
-		b.headID = options.HeadID
 	}
 	for i := range items {
 		b.byID[items[i].ID] = &items[i]
