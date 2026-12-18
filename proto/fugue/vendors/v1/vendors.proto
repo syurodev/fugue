@@ -366,13 +366,17 @@ message ListSessionTreeRequest {
   string workspace_id = 1;
   // query keeps the sessions whose title, role, branch, vendor, model or status
   // contains it (case-insensitive), plus the leads of the members that match.
-  // Empty keeps every session.
+  // Empty keeps every session. At most 256 bytes.
   string query = 2;
-  // filtering lists every session with no closed fold, as while a filter is typed.
+  // filtering lists every session with no closed fold, as while a filter is
+  // typed. It pairs with query: a client sends both while the user types a
+  // filter, and sends filtering=true with an empty query when the filter
+  // matches the workspace's own name, so every session of it is listed.
   bool filtering = 3;
   // pinned_session_ids stay in the open part even when closed (the selected
   // session and the ones in a slot); seen_session_ids are the sessions closed
-  // by an error that the user already opened, so they may fold away.
+  // by an error that the user already opened, so they may fold away. Each list
+  // holds at most 256 ids.
   repeated string pinned_session_ids = 4;
   repeated string seen_session_ids = 5;
   // closed_expanded shows the closed fold; closed_pages is how many pages of
@@ -383,9 +387,14 @@ message ListSessionTreeRequest {
 
 // ListSessionTreeResponse is the workspace's sidebar. open is the tree of the
 // sessions above the fold; closed is the flat, newest-first part of the closed
-// fold that is shown. The sequence is the vendor-sessions topic sequence read
-// before the sessions, as in ListSessions; a pending request changes a row's
-// status on the interaction topic, so a client reads the tree again on either.
+// fold that is shown. sequence is the vendor-sessions topic sequence and
+// interaction_sequence the interaction topic sequence, each read before its data,
+// as in ListSessions and ListPending. A client reads the tree again on any of
+// three triggers: a vendor-sessions event after sequence, an interaction event
+// after interaction_sequence, and a vendor_session.activity live event (it does
+// not bump either sequence and is what changes "N in background"). The age in
+// status_line is computed when the call is made, so a client that shows the tree
+// also reads it again on a timer of at most 60 seconds.
 message ListSessionTreeResponse {
   repeated SessionTreeNode open = 1;
   repeated SessionRow closed = 2;
@@ -394,6 +403,7 @@ message ListSessionTreeResponse {
   uint32 closed_count = 3;
   uint32 closed_remaining = 4;
   uint64 sequence = 5;
+  uint64 interaction_sequence = 6;
 }
 
 message ListCommandsRequest {

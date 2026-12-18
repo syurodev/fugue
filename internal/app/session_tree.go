@@ -33,8 +33,11 @@ type SessionTreeView struct {
 	Closed          []SessionRow
 	ClosedCount     int
 	ClosedRemaining int
-	// Sequence is the vendor-sessions topic sequence read before the sessions.
-	Sequence EventSeq
+	// Sequence is the vendor-sessions topic sequence read before the sessions;
+	// InteractionSequence the interaction topic sequence read before the pending
+	// requests.
+	Sequence            EventSeq
+	InteractionSequence EventSeq
 }
 
 // filterRows keeps the rows that match the query, plus the lead of every
@@ -118,6 +121,15 @@ func buildSessionTreeView(rows []SessionRow, q *SessionTreeQuery) SessionTreeVie
 	return view
 }
 
+// pendingBySession counts the pending requests of each session.
+func pendingBySession(requests []PendingInteractionView) map[string]int {
+	out := make(map[string]int, len(requests))
+	for i := range requests {
+		out[requests[i].SessionID]++
+	}
+	return out
+}
+
 // ListSessionTree reads a workspace's sidebar: every session with its status,
 // title and status line decided here, grouped branch > lead > members. Pending
 // requests come from the interaction service, so a row needing the user reads
@@ -133,15 +145,11 @@ func (rt *HostRuntime) ListSessionTree(ctx context.Context, principal string, q 
 	if err != nil {
 		return SessionTreeView{}, err
 	}
-	requests, _, err := rt.ListPendingInteractions(ctx, principal)
+	requests, interactionSeq, err := rt.ListPendingInteractions(ctx, principal)
 	if err != nil {
 		return SessionTreeView{}, err
 	}
-	pending := make(map[string]int, len(requests))
-	for i := range requests {
-		pending[requests[i].SessionID]++
-	}
-	view := buildSessionTreeView(buildSessionRows(views, pending, rt.clk.Now()), q)
-	view.Sequence = seq
+	view := buildSessionTreeView(buildSessionRows(views, pendingBySession(requests), rt.clk.Now()), q)
+	view.Sequence, view.InteractionSequence = seq, interactionSeq
 	return view, nil
 }

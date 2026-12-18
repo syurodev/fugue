@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
@@ -132,7 +133,7 @@ func sessionStatus(v *VendorSessionView, pending int) (SessionStatus, string) {
 // failed, or the session cannot resume and the host says why. host_stop,
 // user_request and an empty reason are quiet closes.
 func closedByRealError(v *VendorSessionView) bool {
-	if v.CloseReason == "vendor_exit" || v.CloseReason == "actor_failure" {
+	if v.CloseReason == string(vendor.CloseVendorExit) || v.CloseReason == string(vendor.CloseActorFailure) {
 		return true
 	}
 	return !v.Resumable && v.ResumeBlock != ""

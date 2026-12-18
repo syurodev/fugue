@@ -16,6 +16,13 @@ type sessionTreeProvider interface {
 	ListSessionTree(ctx context.Context, principal string, q *app.SessionTreeQuery) (app.SessionTreeView, error)
 }
 
+// Input caps of ListSessionTree: the lists are the ids a client pins or has
+// opened, far fewer than a sidebar shows, and the query is a typed filter.
+const (
+	sessionTreeMaxIDs        = 256
+	sessionTreeMaxQueryBytes = 256
+)
+
 func (h *vendorHandler) ListSessionTree(ctx context.Context, req *connect.Request[vendorsv1.ListSessionTreeRequest]) (*connect.Response[vendorsv1.ListSessionTreeResponse], error) {
 	principal, authErr := localSessionPrincipal(ctx, h.backend, "vendor sessions")
 	if authErr != nil {
@@ -26,6 +33,9 @@ func (h *vendorHandler) ListSessionTree(ctx context.Context, req *connect.Reques
 		return nil, toConnectError(ctx, h.backend, errcode.New(errcode.Unavailable, "the session tree is unavailable"))
 	}
 	m := req.Msg
+	if len(m.PinnedSessionIds) > sessionTreeMaxIDs || len(m.SeenSessionIds) > sessionTreeMaxIDs || len(m.Query) > sessionTreeMaxQueryBytes {
+		return nil, toConnectError(ctx, h.backend, errcode.New(errcode.InvalidArgument, "the session tree request is over its limits"))
+	}
 	view, err := provider.ListSessionTree(ctx, principal, &app.SessionTreeQuery{
 		WorkspaceID: m.WorkspaceId, Query: m.Query, Filtering: m.Filtering,
 		Pinned: m.PinnedSessionIds, Seen: m.SeenSessionIds,
@@ -36,7 +46,7 @@ func (h *vendorHandler) ListSessionTree(ctx context.Context, req *connect.Reques
 	}
 	out := &vendorsv1.ListSessionTreeResponse{
 		Open: protoTreeNodes(view.Open), ClosedCount: clampUint32(view.ClosedCount),
-		ClosedRemaining: clampUint32(view.ClosedRemaining), Sequence: view.Sequence,
+		ClosedRemaining: clampUint32(view.ClosedRemaining), Sequence: view.Sequence, InteractionSequence: view.InteractionSequence,
 	}
 	for i := range view.Closed {
 		out.Closed = append(out.Closed, protoSessionRow(&view.Closed[i]))

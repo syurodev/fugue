@@ -1,6 +1,8 @@
 package hostapi
 
 import (
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -92,4 +94,64 @@ func TestListSessionTreeDeniesNonLocalPrincipals(t *testing.T) {
 	v.srv.mu.Unlock()
 	_, err := v.vendors.ListSessionTree(t.Context(), connect.NewRequest(&vendorsv1.ListSessionTreeRequest{WorkspaceId: "ws"}))
 	assertConnectCode(t, err, connect.CodePermissionDenied, errcode.PermissionDenied)
+}
+
+func TestListSessionTreeRefusesOversizedInput(t *testing.T) {
+	t.Parallel()
+	v := startVendorHost(t, true)
+	ids := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = "s"
+		}
+		return out
+	}
+	tests := []struct {
+		name string
+		req  *vendorsv1.ListSessionTreeRequest
+	}{
+		{"pinned ids", &vendorsv1.ListSessionTreeRequest{WorkspaceId: "ws", PinnedSessionIds: ids(sessionTreeMaxIDs + 1)}},
+		{"seen ids", &vendorsv1.ListSessionTreeRequest{WorkspaceId: "ws", SeenSessionIds: ids(sessionTreeMaxIDs + 1)}},
+		{"query", &vendorsv1.ListSessionTreeRequest{WorkspaceId: "ws", Query: strings.Repeat("q", sessionTreeMaxQueryBytes+1)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := v.vendors.ListSessionTree(t.Context(), connect.NewRequest(tt.req))
+			assertConnectCode(t, err, connect.CodeInvalidArgument, errcode.InvalidArgument)
+		})
+	}
+	atCap := &vendorsv1.ListSessionTreeRequest{
+		WorkspaceId: "ws", PinnedSessionIds: ids(sessionTreeMaxIDs), SeenSessionIds: ids(sessionTreeMaxIDs),
+		Query: strings.Repeat("q", sessionTreeMaxQueryBytes),
+	}
+	listTree(t, v, atCap)
+}
+
+func TestListSessionTreeShowsAPendingRequestAsNeedsApproval(t *testing.T) {
+	t.Parallel()
+	var ran atomic.Bool
+	v, toolName := newDrainConfirmHost(t, &ran)
+	// The session tool call stays pending on its confirmation: a real request in
+	// the interaction service, bound to the session the token belongs to.
+	startPendingToolCall(t, v, toolName)
+
+	listed, err := v.vendors.ListSessions(t.Context(), connect.NewRequest(&vendorsv1.ListSessionsRequest{}))
+	if err != nil || len(listed.Msg.Sessions) != 1 {
+		t.Fatalf("ListSessions = %v, %v, want one session", listed, err)
+	}
+	session := listed.Msg.Sessions[0]
+
+	tree := listTree(t, v, &vendorsv1.ListSessionTreeRequest{WorkspaceId: session.WorkspaceId})
+	if len(tree.Open) != 1 {
+		t.Fatalf("tree = %+v, want one open row", tree)
+	}
+	row := tree.Open[0].GetSession()
+	if row.SessionId != session.SessionId || row.Status != vendorsv1.SessionStatus_SESSION_STATUS_NEEDS_APPROVAL ||
+		row.StatusDetail != "1 request" || row.PendingCount != 1 || row.StatusLine != "needs you · 1 request" {
+		t.Fatalf("row = %+v, want needs_approval, \"1 request\", 1 pending, \"needs you · 1 request\"", row)
+	}
+	if tree.InteractionSequence == 0 {
+		t.Fatal("the tree carries no interaction sequence")
+	}
 }

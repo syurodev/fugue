@@ -523,7 +523,7 @@ func foldRows() []SessionRow {
 }
 
 // topIDs are the session ids of the open tree, in screen order.
-func topIDs(v SessionTreeView) []string {
+func topIDs(v *SessionTreeView) []string {
 	keys := nodeKeys(v.Open)
 	out := make([]string, 0, len(keys))
 	for _, k := range keys {
@@ -537,7 +537,7 @@ func foldQuery() *SessionTreeQuery { return &SessionTreeQuery{WorkspaceID: treeW
 func TestSessionTreeViewFoldCollapsed(t *testing.T) {
 	t.Parallel()
 	v := buildSessionTreeView(foldRows(), foldQuery())
-	if diff := cmp.Diff([]string{"o1", "o2", "o3"}, topIDs(v)); diff != "" {
+	if diff := cmp.Diff([]string{"o1", "o2", "o3"}, topIDs(&v)); diff != "" {
 		t.Fatalf("open (-want +got):\n%s", diff)
 	}
 	if len(v.Closed) != 0 || v.ClosedCount != 25 || v.ClosedRemaining != 0 {
@@ -576,7 +576,7 @@ func TestSessionTreeViewFailedCloseStaysUntilOpenedOnce(t *testing.T) {
 	failed := closedView("f", func(v *VendorSessionView) { v.CloseReason = closeVendor })
 	rows := treeRows(failed, closedView("q", nil))
 	before := buildSessionTreeView(rows, foldQuery())
-	if diff := cmp.Diff([]string{"f"}, topIDs(before)); diff != "" {
+	if diff := cmp.Diff([]string{"f"}, topIDs(&before)); diff != "" {
 		t.Fatalf("before open (-want +got):\n%s", diff)
 	}
 	q := foldQuery()
@@ -592,7 +592,7 @@ func TestSessionTreeViewPinnedClosedSessionStaysOpen(t *testing.T) {
 	q := foldQuery()
 	q.Pinned = []string{"b"}
 	v := buildSessionTreeView(treeRows(closedView("a", nil), closedView("b", nil)), q)
-	if diff := cmp.Diff([]string{"b"}, topIDs(v)); diff != "" || v.ClosedCount != 1 {
+	if diff := cmp.Diff([]string{"b"}, topIDs(&v)); diff != "" || v.ClosedCount != 1 {
 		t.Fatalf("open (-want +got):\n%s\nfold %d, want 1", diff, v.ClosedCount)
 	}
 }
@@ -615,7 +615,7 @@ func TestSessionTreeViewClosedLeadStaysWhileAMemberIsOpen(t *testing.T) {
 		closedView("stray", nil),
 	)
 	v := buildSessionTreeView(rows, foldQuery())
-	if diff := cmp.Diff([]string{idLead, "m"}, topIDs(v)); diff != "" {
+	if diff := cmp.Diff([]string{idLead, "m"}, topIDs(&v)); diff != "" {
 		t.Fatalf("open (-want +got):\n%s", diff)
 	}
 	if v.ClosedCount != 1 {
@@ -627,7 +627,7 @@ func TestSessionTreeViewListsOnlyTheAskedWorkspace(t *testing.T) {
 	t.Parallel()
 	rows := treeRows(sess("a", nil), sess("b", func(v *VendorSessionView) { v.WorkspaceID = "ws2" }))
 	v := buildSessionTreeView(rows, &SessionTreeQuery{WorkspaceID: "ws2"})
-	if diff := cmp.Diff([]string{"b"}, topIDs(v)); diff != "" {
+	if diff := cmp.Diff([]string{"b"}, topIDs(&v)); diff != "" {
 		t.Fatalf("open (-want +got):\n%s", diff)
 	}
 }
@@ -658,6 +658,29 @@ func TestSessionTreeQueryKeepsTheLeadOfAMatch(t *testing.T) {
 			v := buildSessionTreeView(rows, &SessionTreeQuery{WorkspaceID: treeWorkspace, Query: tt.query, Filtering: true})
 			if diff := cmp.Diff(tt.want, nodeKeys(v.Open)); diff != "" {
 				t.Fatalf("keys (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestPendingBySession(t *testing.T) {
+	t.Parallel()
+	req := func(session string) PendingInteractionView { return PendingInteractionView{SessionID: session} }
+	tests := []struct {
+		name string
+		in   []PendingInteractionView
+		want map[string]int
+	}{
+		{"none", nil, map[string]int{}},
+		{"one session one request", []PendingInteractionView{req("a")}, map[string]int{"a": 1}},
+		{"counts per session", []PendingInteractionView{req("a"), req("b"), req("a")}, map[string]int{"a": 2, "b": 1}},
+		{"a request of no session is counted under the empty id", []PendingInteractionView{req("")}, map[string]int{"": 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if diff := cmp.Diff(tt.want, pendingBySession(tt.in)); diff != "" {
+				t.Fatalf("pendingBySession (-want +got):\n%s", diff)
 			}
 		})
 	}

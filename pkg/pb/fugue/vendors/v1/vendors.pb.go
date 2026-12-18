@@ -2420,13 +2420,17 @@ type ListSessionTreeRequest struct {
 	WorkspaceId string `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
 	// query keeps the sessions whose title, role, branch, vendor, model or status
 	// contains it (case-insensitive), plus the leads of the members that match.
-	// Empty keeps every session.
+	// Empty keeps every session. At most 256 bytes.
 	Query string `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
-	// filtering lists every session with no closed fold, as while a filter is typed.
+	// filtering lists every session with no closed fold, as while a filter is
+	// typed. It pairs with query: a client sends both while the user types a
+	// filter, and sends filtering=true with an empty query when the filter
+	// matches the workspace's own name, so every session of it is listed.
 	Filtering bool `protobuf:"varint,3,opt,name=filtering,proto3" json:"filtering,omitempty"`
 	// pinned_session_ids stay in the open part even when closed (the selected
 	// session and the ones in a slot); seen_session_ids are the sessions closed
-	// by an error that the user already opened, so they may fold away.
+	// by an error that the user already opened, so they may fold away. Each list
+	// holds at most 256 ids.
 	PinnedSessionIds []string `protobuf:"bytes,4,rep,name=pinned_session_ids,json=pinnedSessionIds,proto3" json:"pinned_session_ids,omitempty"`
 	SeenSessionIds   []string `protobuf:"bytes,5,rep,name=seen_session_ids,json=seenSessionIds,proto3" json:"seen_session_ids,omitempty"`
 	// closed_expanded shows the closed fold; closed_pages is how many pages of
@@ -2518,20 +2522,26 @@ func (x *ListSessionTreeRequest) GetClosedPages() uint32 {
 
 // ListSessionTreeResponse is the workspace's sidebar. open is the tree of the
 // sessions above the fold; closed is the flat, newest-first part of the closed
-// fold that is shown. The sequence is the vendor-sessions topic sequence read
-// before the sessions, as in ListSessions; a pending request changes a row's
-// status on the interaction topic, so a client reads the tree again on either.
+// fold that is shown. sequence is the vendor-sessions topic sequence and
+// interaction_sequence the interaction topic sequence, each read before its data,
+// as in ListSessions and ListPending. A client reads the tree again on any of
+// three triggers: a vendor-sessions event after sequence, an interaction event
+// after interaction_sequence, and a vendor_session.activity live event (it does
+// not bump either sequence and is what changes "N in background"). The age in
+// status_line is computed when the call is made, so a client that shows the tree
+// also reads it again on a timer of at most 60 seconds.
 type ListSessionTreeResponse struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Open   []*SessionTreeNode     `protobuf:"bytes,1,rep,name=open,proto3" json:"open,omitempty"`
 	Closed []*SessionRow          `protobuf:"bytes,2,rep,name=closed,proto3" json:"closed,omitempty"`
 	// closed_count counts every folded session, shown or not; closed_remaining
 	// those still hidden behind "Show more". The fold exists when closed_count > 0.
-	ClosedCount     uint32 `protobuf:"varint,3,opt,name=closed_count,json=closedCount,proto3" json:"closed_count,omitempty"`
-	ClosedRemaining uint32 `protobuf:"varint,4,opt,name=closed_remaining,json=closedRemaining,proto3" json:"closed_remaining,omitempty"`
-	Sequence        uint64 `protobuf:"varint,5,opt,name=sequence,proto3" json:"sequence,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	ClosedCount         uint32 `protobuf:"varint,3,opt,name=closed_count,json=closedCount,proto3" json:"closed_count,omitempty"`
+	ClosedRemaining     uint32 `protobuf:"varint,4,opt,name=closed_remaining,json=closedRemaining,proto3" json:"closed_remaining,omitempty"`
+	Sequence            uint64 `protobuf:"varint,5,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	InteractionSequence uint64 `protobuf:"varint,6,opt,name=interaction_sequence,json=interactionSequence,proto3" json:"interaction_sequence,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ListSessionTreeResponse) Reset() {
@@ -2595,6 +2605,13 @@ func (x *ListSessionTreeResponse) GetClosedRemaining() uint32 {
 func (x *ListSessionTreeResponse) GetSequence() uint64 {
 	if x != nil {
 		return x.Sequence
+	}
+	return 0
+}
+
+func (x *ListSessionTreeResponse) GetInteractionSequence() uint64 {
+	if x != nil {
+		return x.InteractionSequence
 	}
 	return 0
 }
@@ -4439,13 +4456,14 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x12pinned_session_ids\x18\x04 \x03(\tR\x10pinnedSessionIds\x12(\n" +
 	"\x10seen_session_ids\x18\x05 \x03(\tR\x0eseenSessionIds\x12'\n" +
 	"\x0fclosed_expanded\x18\x06 \x01(\bR\x0eclosedExpanded\x12!\n" +
-	"\fclosed_pages\x18\a \x01(\rR\vclosedPages\"\xf0\x01\n" +
+	"\fclosed_pages\x18\a \x01(\rR\vclosedPages\"\xa3\x02\n" +
 	"\x17ListSessionTreeResponse\x125\n" +
 	"\x04open\x18\x01 \x03(\v2!.fugue.vendors.v1.SessionTreeNodeR\x04open\x124\n" +
 	"\x06closed\x18\x02 \x03(\v2\x1c.fugue.vendors.v1.SessionRowR\x06closed\x12!\n" +
 	"\fclosed_count\x18\x03 \x01(\rR\vclosedCount\x12)\n" +
 	"\x10closed_remaining\x18\x04 \x01(\rR\x0fclosedRemaining\x12\x1a\n" +
-	"\bsequence\x18\x05 \x01(\x04R\bsequence\"4\n" +
+	"\bsequence\x18\x05 \x01(\x04R\bsequence\x121\n" +
+	"\x14interaction_sequence\x18\x06 \x01(\x04R\x13interactionSequence\"4\n" +
 	"\x13ListCommandsRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\"E\n" +
