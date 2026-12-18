@@ -103,7 +103,7 @@ func TestComposerDraftMenuFiltersAcrossVendorsAndGuardsTheRoot(t *testing.T) {
 func TestComposerDraftRejectsAnUnknownWorkspaceAndALongQuery(t *testing.T) {
 	t.Parallel()
 	v := startVendorHost(t, true)
-	if _, err := v.composer.GetDraftComposer(t.Context(), connect.NewRequest(&vendorsv1.GetDraftComposerRequest{WorkspaceId: "nope"})); err == nil {
+	if _, err := v.composer.GetDraftComposer(t.Context(), connect.NewRequest(&vendorsv1.GetDraftComposerRequest{WorkspaceId: "missing-workspace"})); err == nil {
 		t.Fatal("an unknown workspace must be refused")
 	}
 	long := strings.Repeat("x", composerMaxStringBytes+1)

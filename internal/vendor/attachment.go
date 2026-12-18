@@ -81,15 +81,23 @@ func CheckAttachments(atts []Attachment) error {
 		case AttachmentUnknown:
 			return errcode.New(errcode.InvalidArgument, "an attachment has an unsupported media type")
 		case AttachmentText:
-			if len(a.Data) > MaxInlineTextBytes {
-				return errcode.New(errcode.InvalidArgument, "a text attachment is too large to include in the prompt")
-			}
-			// utf8.Valid accepts NUL, which a text file never holds.
-			if !utf8.Valid(a.Data) || bytes.IndexByte(a.Data, 0) >= 0 {
-				return errcode.New(errcode.InvalidArgument, "a text attachment is not valid UTF-8")
+			if err := checkTextAttachment(a.Data); err != nil {
+				return err
 			}
 		case AttachmentImage, AttachmentPDF:
 		}
+	}
+	return nil
+}
+
+// checkTextAttachment refuses a text file too large to inline or not text.
+func checkTextAttachment(data []byte) error {
+	if len(data) > MaxInlineTextBytes {
+		return errcode.New(errcode.InvalidArgument, "a text attachment is too large to include in the prompt")
+	}
+	// utf8.Valid accepts NUL, which a text file never holds.
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return errcode.New(errcode.InvalidArgument, "a text attachment is not valid UTF-8")
 	}
 	return nil
 }
