@@ -95,6 +95,7 @@ describe("allowlist", () => {
       `/fugue.vault.v1.VaultService/UnlockWithRecovery unary ${VAULT_REQUEST_MAX_BYTES}`,
       `/fugue.vault.v1.VaultService/Lock unary ${VAULT_REQUEST_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/ListSessions unary ${VENDOR_REQUEST_MAX_BYTES}`,
+      `/fugue.vendors.v1.VendorService/ListSessionTree unary ${VENDOR_REQUEST_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/ProbeVendors unary ${VENDOR_REQUEST_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/ListVendorModels unary ${VENDOR_REQUEST_MAX_BYTES}`,
       `/fugue.vendors.v1.VendorService/StartSession unary ${VENDOR_REQUEST_MAX_BYTES}`,
