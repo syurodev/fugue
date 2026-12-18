@@ -10,9 +10,15 @@ publish.workspace = true
 name = "fugue-desktop-gpui"
 path = "src/main.rs"
 
+[features]
+default = ["dev-host"]
+# A dev run finds the repository's bin/fugue. Package with --no-default-features.
+dev-host = ["fugue-native/dev-host"]
+
 [dependencies]
 fugue-kit.workspace = true
 fugue-store.workspace = true
+fugue-native.workspace = true
 fugue-module-session.workspace = true
 fugue-module-accounts.workspace = true
 gpui.workspace = true

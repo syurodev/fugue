@@ -41,11 +41,16 @@ impl HostClient {
     /// Discovery, trust checks, dial, `Hello`, `HostStatus`. A host that speaks no common version is
     /// `VersionMismatch`.
     pub async fn connect() -> Result<(Self, Handshake), LinkError> {
-        let socket = discovery::socket_path(&discovery::data_dir()?)?;
-        Self::connect_to(&socket).await
+        Self::connect_as(ClientKind::App).await
     }
 
-    async fn connect_to(socket: &Path) -> Result<(Self, Handshake), LinkError> {
+    /// `connect` with another client kind: the background lease says `AppBackground` (FUG-398).
+    pub(crate) async fn connect_as(kind: ClientKind) -> Result<(Self, Handshake), LinkError> {
+        let socket = discovery::socket_path(&discovery::data_dir()?)?;
+        Self::connect_to(&socket, kind).await
+    }
+
+    async fn connect_to(socket: &Path, kind: ClientKind) -> Result<(Self, Handshake), LinkError> {
         let client = Self { link: Link::connect(socket).await? };
         let hello = client
             .unary(
@@ -54,7 +59,7 @@ impl HostClient {
                     client_name: CLIENT_NAME.to_owned(),
                     client_version: env!("CARGO_PKG_VERSION").to_owned(),
                     supported_api_versions: vec![API_VERSION.to_owned()],
-                    client_kind: ClientKind::App as i32,
+                    client_kind: kind as i32,
                 },
             )
             .await?;

@@ -6,7 +6,7 @@
 //! client over method descriptors, the topic router and subscription manager, the generated protobuf
 //! types, the worker thread and the host models. It has no GPUI.
 //! Owner: the hostlink (FUG-383, FUG-389).
-//! Callers: `fugue-store`.
+//! Callers: `fugue-store`, `fugue-native`.
 
 mod accounts;
 mod accounts_link;
@@ -15,9 +15,11 @@ mod client;
 mod discovery;
 mod envelope;
 mod error;
+mod lease;
 pub mod methods;
 mod model;
 pub mod pb;
+mod probe;
 mod router;
 mod subscriptions;
 pub mod topics;
@@ -34,9 +36,11 @@ use tokio::sync::mpsc::{channel, unbounded_channel, Receiver, UnboundedSender};
 pub use accounts::{Account, AccountsUpdate, LoginCode, LoginProgress, QuotaWindow, RpcFailure};
 pub use accounts_link::AccountsCommand;
 pub use client::HostClient;
-pub use error::{HostError, LinkError};
+pub use error::{HostError, LinkError, UntrustedReason};
+pub use lease::{retry_delay, BackgroundLease};
 pub use model::{Entry, LinkState, Live, Workspace};
 pub use pb::vendors::VendorSession;
+pub use probe::{data_dir, Prober, ENV_DATA_DIR};
 
 /// How many updates may wait for the UI thread before live items are coalesced into a resubscribe.
 const UPDATE_QUEUE: usize = 1024;

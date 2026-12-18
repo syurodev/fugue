@@ -1792,6 +1792,7 @@ dependencies = [
  "fugue-kit",
  "fugue-module-accounts",
  "fugue-module-session",
+ "fugue-native",
  "fugue-store",
  "gpui",
  "gpui-component",
@@ -1854,6 +1855,19 @@ dependencies = [
  "gpui-kit-assets",
  "image",
  "url",
+]
+
+[[package]]
+name = "fugue-native"
+version = "0.0.0"
+dependencies = [
+ "fugue-hostlink",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "uuid",
 ]
 
 [[package]]
