@@ -14,6 +14,13 @@ const TONE_ALPHA: f32 = 0.14;
 pub const RADIUS_ISLAND: f32 = 16.0;
 pub const RADIUS_MD: f32 = 10.0;
 pub const RADIUS_SM: f32 = 6.0;
+/// A card inside a slot.
+pub const RADIUS_CARD: f32 = 12.0;
+/// Every input, button and select. Inside a 12 px card with 16 px padding the gap is wider than the radius,
+/// so the corners need no further reduction; 8 px reads as one family with the card and the 16 px island.
+pub const RADIUS_CONTROL: f32 = 8.0;
+
+const _: () = assert!(RADIUS_CONTROL < RADIUS_CARD && RADIUS_CARD < RADIUS_ISLAND);
 
 fn hex(value: u32) -> Hsla {
     rgb(value).into()
@@ -147,8 +154,8 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         theme.font_family = "Inter".into();
         theme.mono_font_family = "JetBrains Mono".into();
         theme.font_size = px(13.0);
-        theme.radius = px(RADIUS_SM);
-        theme.radius_lg = px(RADIUS_MD);
+        theme.radius = px(RADIUS_CONTROL);
+        theme.radius_lg = px(RADIUS_CARD);
 
         theme.background = t.canvas_bg;
         theme.foreground = t.fg;
@@ -156,7 +163,9 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         theme.muted_foreground = t.fg_muted;
         theme.border = t.border_subtle;
         theme.input = t.fill_soft;
-        theme.ring = t.fg;
+        // A soft blue ring (the macOS focus colour) instead of the foreground: the Kit tints the border with it
+        // and adds a faint halo, so focus reads as a glow, not a heavy box.
+        theme.ring = t.status_info;
         theme.caret = t.fg;
         theme.selection = t.selected_wash;
 

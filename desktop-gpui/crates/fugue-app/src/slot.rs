@@ -6,7 +6,7 @@ use gpui::{div, px, AnyElement, App, FontWeight, IntoElement, SharedString};
 use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::{icon_button, island, lucide, no_click, Tokens, ICON_SM};
+use fugue_kit::{icon_button, island, lucide, no_click, ButtonKind, ControlSize, Tokens, ICON_SM};
 
 use crate::sample_data::PaneIcon;
 
@@ -56,13 +56,11 @@ pub fn slot(index: usize, pane: &mut PaneView, body: Option<AnyElement>, cx: &Ap
                 .child(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child(pane.title.clone()))
                 .child(div().text_size(px(11.0)).text_color(subtle).child(pane.subtitle.clone())),
         )
-        .child(
-            h_flex().gap(px(2.0)).items_center().children(pane.extra.take()).children(
-                ACTIONS
-                    .into_iter()
-                    .map(|(name, icon, label)| icon_button(format!("slot-{index}-{name}"), icon, label, ICON_SM, 24.0, cx, no_click)),
-            ),
-        );
+        .child(h_flex().gap(px(2.0)).items_center().children(pane.extra.take()).children(ACTIONS.into_iter().map(
+            |(name, icon, label)| {
+                icon_button(format!("slot-{index}-{name}"), ButtonKind::Ghost, icon, label, ControlSize::Compact, cx, no_click)
+            },
+        )));
 
     let body =
         body.unwrap_or_else(|| div().flex_1().p_4().text_size(px(13.0)).text_color(t.fg_muted).child(pane.body.clone()).into_any_element());

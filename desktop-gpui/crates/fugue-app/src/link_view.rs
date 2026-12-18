@@ -2,10 +2,10 @@
 //! mismatch, a lost connection. The vault being locked is a banner over the transcript instead (see
 //! `transcript_view.rs` in the session module), because the host still answers.
 
+use fugue_kit::{button, ButtonKind, ControlSize};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, FontWeight, IntoElement};
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{v_flex, Sizable as _};
+use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_kit::{lucide, Tokens};
@@ -115,7 +115,9 @@ impl AppFrame {
             .when(screen.retry, |el| {
                 el.child(
                     div().mt_2().child(
-                        Button::new("retry").secondary().small().label("Retry").on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
+                        button("retry", ButtonKind::Secondary, ControlSize::Default)
+                            .label("Retry")
+                            .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
                     ),
                 )
             });

@@ -64,8 +64,10 @@ var (
 	gpuiColourCall = regexp.MustCompile(`\b(rgba?|hsla?|opaque_grey)\s*\(|\b(Hsla|Rgba)\s*\{|\b(Hsla|Rgba)::(try_)?from\s*\(`)
 	gpuiNamedColor = regexp.MustCompile(`\b(red|black|white|blue|green|yellow|transparent_black)\s*\(\s*\)`)
 	gpuiHexColour  = regexp.MustCompile(`(?i)\b\w*(rgb|hex|colou?r|hsl)\w*\s*\(\s*0x[0-9a-f]{6}(?:[0-9a-f]{2})?\b`)
-	gpuiTodoWord   = regexp.MustCompile(`\bTODO\b`)
-	gpuiTodoIssue  = regexp.MustCompile(`\bTODO\b.*\bFUG-\d+\b`)
+	// A Kit control built or sized by hand: modules go through the fugue-kit helpers instead.
+	gpuiControlCall = regexp.MustCompile(`\b(Input|Button|Select)::new\s*\(|\.input_h\s*\(|\.(large|small|xsmall)\s*\(\s*\)`)
+	gpuiTodoWord    = regexp.MustCompile(`\bTODO\b`)
+	gpuiTodoIssue   = regexp.MustCompile(`\bTODO\b.*\bFUG-\d+\b`)
 	// An attribute that switches a lint off or expects it: allow, expect, or either inside cfg_attr.
 	// The body may span lines and nest parentheses; it ends at the first ")]".
 	gpuiAttribute = regexp.MustCompile(`(?s)#(!?)\[\s*(allow|expect|cfg_attr)\s*\((.*?)\)\s*\]`)
@@ -443,6 +445,17 @@ func gpuiColourViolations(r repo) ([]string, error) {
 		"a colour value outside crates/fugue-kit/; add a theme token there")
 }
 
+// gpuiControlViolations is rule 9: the modules draw controls through the fugue-kit helpers (FUG-401), so
+// every control has the same height, radius and padding. The Kit and fugue-app are exempt.
+func gpuiControlViolations(r repo) ([]string, error) {
+	return gpuiLineRule(r,
+		func(f string) bool { return !strings.HasPrefix(f, gpuiCratesDir+"fugue-modules/") },
+		func(line string) bool {
+			return !strings.HasPrefix(strings.TrimSpace(line), "//") && gpuiControlCall.MatchString(line)
+		},
+		"a control built or sized by hand; use the fugue-kit helpers (text_input, button, icon_button, select, search_input)")
+}
+
 // gpuiTodoViolations is rule 7: a to-do marker names the issue that tracks it, on the same line.
 func gpuiTodoViolations(r repo) ([]string, error) {
 	return gpuiLineRule(r,
@@ -594,6 +607,7 @@ func gpuiManifestRules() []gpuiRule {
 // gpuiSourceRules are the rules that read .rs files.
 func gpuiSourceRules() []gpuiRule {
 	main := "crates/fugue-app/src/main.rs:"
+	mod := "crates/fugue-modules/session/src/view.rs:"
 	return []gpuiRule{
 		{"rpc paths only in hostlink", gpuiRPCViolations, "gpui-rpc-bad", []string{
 			"crates/fugue-store/src/lib.rs:3: an RPC path outside crates/fugue-hostlink/",
@@ -620,6 +634,15 @@ func gpuiSourceRules() []gpuiRule {
 		{"no colours outside the kit", gpuiColourViolations, "gpui-colour-bad", []string{
 			main + "5:", main + "6:", main + "7:", main + "8:", main + "9:", main + "10:",
 			main + "11:", main + "12:", main + "13:", main + "14:", main + "15:", main + "16:", main + "17:", main + "18:",
+		}},
+		{"controls through the kit helpers", gpuiControlViolations, "gpui-controls-bad", []string{
+			mod + "3: a control built or sized by hand",
+			mod + "4: a control built or sized by hand",
+			mod + "5: a control built or sized by hand",
+			mod + "6: a control built or sized by hand",
+			mod + "7: a control built or sized by hand",
+			mod + "8: a control built or sized by hand",
+			mod + "9: a control built or sized by hand",
 		}},
 		{"todos name an issue", gpuiTodoViolations, "gpui-todo-bad", []string{
 			main + "2: a TODO without a FUG-<n> issue id",

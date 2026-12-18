@@ -6,13 +6,12 @@
 //! `CodeAccepted`); after a transient failure the text stays for the retry. The field is masked, so the text
 //! is never drawn, and disabled while a submit is in flight.
 
-use fugue_kit::{lucide, pill, Tokens, ICON_SM};
+use fugue_kit::{button, lucide, pill, text_input, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_CONTROL};
 use fugue_store::{LoginCode, LoginEntry, LOGIN_STATE_NEEDS_TERMINAL};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, Entity, SharedString, Window};
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{h_flex, v_flex, Disableable as _, Sizable as _};
+use gpui_component::input::{InputEvent, InputState};
+use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::chip::tone;
@@ -73,9 +72,7 @@ impl AccountsView {
 
         let dismiss = (!active).then(|| {
             let v = vendor.to_owned();
-            Button::new(SharedString::from(format!("dismiss-{vendor}")))
-                .ghost()
-                .small()
+            button(SharedString::from(format!("dismiss-{vendor}")), ButtonKind::Ghost, ControlSize::Compact)
                 .label("Dismiss")
                 .on_click(cx.listener(move |this, _, _, cx| this.store.update(cx, |s, cx| s.dismiss_login(&v, cx))))
         });
@@ -110,8 +107,7 @@ impl AccountsView {
             let empty = input.read(cx).text().chars().all(char::is_whitespace);
             let v = vendor.to_owned();
             let scope = login_scope_note(vendor);
-            let submit = Button::new(SharedString::from(format!("submit-{vendor}")))
-                .primary()
+            let submit = button(SharedString::from(format!("submit-{vendor}")), ButtonKind::Primary, ControlSize::Default)
                 .label("Submit")
                 .loading(login.submitting_code)
                 .disabled(login.login_id.is_empty() || empty || login.submitting_code)
@@ -127,7 +123,7 @@ impl AccountsView {
                             .w_full()
                             .gap_2()
                             .items_center()
-                            .child(div().flex_1().min_w_0().child(Input::new(&input).disabled(login.submitting_code)))
+                            .child(div().flex_1().min_w_0().child(text_input(&input, ControlSize::Default).disabled(login.submitting_code)))
                             .child(submit),
                     )
                     .children(
@@ -150,7 +146,7 @@ impl AccountsView {
                             .max_h(px(160.0))
                             .overflow_y_scroll()
                             .p_2()
-                            .rounded(px(6.0))
+                            .rounded(px(RADIUS_CONTROL))
                             .border_1()
                             .border_color(border)
                             .bg(canvas)
@@ -167,9 +163,7 @@ impl AccountsView {
                 let base = login_link_label(vendor);
                 let label = if many { format!("{base} · {}", item.hostname) } else { base.to_owned() };
                 let target = item.url.clone();
-                Button::new(SharedString::from(format!("open-{vendor}-{i}")))
-                    .secondary()
-                    .small()
+                button(SharedString::from(format!("open-{vendor}-{i}")), ButtonKind::Secondary, ControlSize::Compact)
                     .icon(lucide(Lucide::ExternalLink, ICON_SM, cx))
                     .label(label)
                     .tooltip(format!("Opens {} in browser", item.hostname))

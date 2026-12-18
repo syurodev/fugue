@@ -5,12 +5,11 @@
 
 use gpui::prelude::*;
 use gpui::{px, Context, Entity, IntoElement, Render, Subscription, Window};
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
-use gpui_component::{h_flex, v_flex, Disableable as _, Sizable as _};
+use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::Tokens;
+use fugue_kit::{icon_button, ButtonKind, ControlSize, Tokens};
 use fugue_store::Transcript;
 
 const PLACEHOLDER: &str = "Message Fugue, / for commands";
@@ -49,14 +48,17 @@ impl Composer {
 impl Render for Composer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Tokens::of(cx);
-        let send = Button::new("composer-send")
-            .primary()
-            .small()
-            .icon(Lucide::ArrowUp)
-            .rounded(px(RADIUS))
-            .disabled(!self.send_enabled)
-            .tooltip(if self.send_enabled { "Send" } else { "Sending comes in a later step" })
-            .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)));
+        let send = icon_button(
+            "composer-send",
+            ButtonKind::Primary,
+            Lucide::ArrowUp,
+            "Send",
+            ControlSize::Compact,
+            cx,
+            cx.listener(|this, _, window, cx| this.send(window, cx)),
+        )
+        .disabled(!self.send_enabled)
+        .tooltip(if self.send_enabled { "Send" } else { "Sending comes in a later step" });
         v_flex()
             .w_full()
             .px_3()
