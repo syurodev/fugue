@@ -1,0 +1,104 @@
+//! The transcript model: the items of one list (synthetic in demo mode, a real host session otherwise),
+//! the scroll state that tracks them and the expanded set. The view that draws it is in
+//! `fugue-module-session`; the live half is in `live.rs`, the synthetic half in `stream.rs`.
+
+use std::collections::HashSet;
+
+use gpui::prelude::*;
+use gpui::{px, Context, Entity, Task};
+use gpui_component::message_scroller::MessageScrollerState;
+
+use crate::generator::Generator;
+use crate::items::Item;
+use crate::live::LiveState;
+use crate::stream::{Growing, StreamConfig};
+
+/// A rough row height, so the scrollbar is sized for the whole history before rows are measured.
+const ESTIMATED_ROW: f32 = 96.0;
+pub const HISTORY: usize = 10_000;
+
+pub struct Transcript {
+    pub(crate) items: Vec<Item>,
+    pub(crate) scroller: Entity<MessageScrollerState>,
+    pub(crate) generator: Generator,
+    pub(crate) growing: Option<Growing>,
+    pub(crate) config: StreamConfig,
+    pub(crate) expanded: HashSet<u64>,
+    /// Set when the list shows a real host session; the synthetic generator and its timers are then idle.
+    pub(crate) live: Option<LiveState>,
+    /// Dropping a task cancels it, so the timers stop with the view (and therefore with the window).
+    pub(crate) timers: Vec<Task<()>>,
+}
+
+impl Transcript {
+    /// The FUG-380 synthetic transcript (`FUGUE_DEMO=1`).
+    pub fn demo(cx: &mut Context<Self>) -> Self {
+        let mut generator = Generator::new();
+        let items = generator.history(HISTORY);
+        let mut this = Self::build(items, generator, None, cx);
+        this.start_timers(cx);
+        this
+    }
+
+    pub(crate) fn build(items: Vec<Item>, generator: Generator, live: Option<LiveState>, cx: &mut Context<Self>) -> Self {
+        let scroller = cx.new(|cx| MessageScrollerState::new(items.len(), cx).with_uniform_item_height(px(ESTIMATED_ROW)));
+        cx.observe(&scroller, |_, _, cx| cx.notify()).detach();
+        Self {
+            items,
+            scroller,
+            generator,
+            growing: None,
+            config: StreamConfig::from_env(),
+            expanded: HashSet::new(),
+            live,
+            timers: Vec::new(),
+        }
+    }
+
+    /// Appends the user's message and follows the tail again, as sending does in a chat.
+    pub fn send(&mut self, text: String, cx: &mut Context<Self>) {
+        let item = self.generator.user(text);
+        self.items.push(item);
+        self.scroller.update(cx, |scroller, cx| {
+            scroller.append(1, cx);
+            scroller.scroll_to_end(cx);
+        });
+        cx.notify();
+    }
+
+    pub fn toggle(&mut self, id: u64, cx: &mut Context<Self>) {
+        if !self.expanded.remove(&id) {
+            self.expanded.insert(id);
+        }
+        if let Some(ix) = self.items.iter().rposition(|item| item.id == id) {
+            self.scroller.update(cx, |scroller, cx| {
+                scroller.remeasure_items(ix..ix + 1, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// The items in list order; ids are sequences in a live session.
+    pub fn items(&self) -> &[Item] {
+        &self.items
+    }
+
+    pub fn is_expanded(&self, id: u64) -> bool {
+        self.expanded.contains(&id)
+    }
+
+    /// The scroll state the view hands to the Kit `MessageScroller`.
+    pub fn scroller(&self) -> &Entity<MessageScrollerState> {
+        &self.scroller
+    }
+
+    /// What replaces the list while there is nothing to list (live sessions only).
+    pub fn message(&self) -> Option<&'static str> {
+        self.live.as_ref().and_then(|live| live.message(self.items.is_empty()))
+    }
+
+    /// Whether the host holds content back because the vault is locked.
+    pub fn locked(&self) -> bool {
+        self.live.as_ref().is_some_and(|live| live.locked)
+    }
+}

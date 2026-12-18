@@ -39,8 +39,10 @@ Or by hand:
 
 ```sh
 cd desktop-gpui
-cargo run              # debug
-cargo run --release
+cargo run -p fugue-app              # debug
+cargo run -p fugue-app --release
+cargo clippy --workspace --all-targets --release -- -D warnings
+cargo test --workspace --release
 ```
 
 - With no switch the app looks for a host (see "Host API connection"). `FUGUE_DEMO=1` keeps the FUG-380
@@ -91,23 +93,45 @@ It has 765 packages. Eight of them are tree-sitter crates: they are MIT, they co
 
 ## Layout of the code
 
-| File | Role |
+A Cargo workspace (FUG-389, phase 0c of the GPUI migration). Every crate is under `crates/`; the binary keeps
+its name, `fugue-desktop-gpui`, so `task run:gpui` and `measure.sh` work unchanged.
+
+| Crate | Holds | May depend on (fugue crates) |
+| --- | --- | --- |
+| `fugue-kit` | theme (the only place with colour values), fonts, shared widgets (icon button, island, pill) | none |
+| `fugue-hostlink` | discovery, trust, transport, envelope and wire, allowlist, generated protobuf (`build.rs` with `protox`), the worker thread, host models; no GPUI | none |
+| `fugue-store` | GPUI models: session list and transcript live state (live, merge, map), age, the host-to-UI bridge, the synthetic transcript of the demo | `fugue-hostlink` |
+| `fugue-modules/session` (package `fugue-module-session`) | views: transcript rows, link and image policy, composer, session list view, transcript view | `fugue-store`, `fugue-kit` |
+| `fugue-app` | frame (title bar, rail, sidebar, slot), windows, `main`, perf, demo sample data | `fugue-modules/*`, `fugue-store`, `fugue-kit` |
+
+Rules, each pinned by `internal/arch/desktop_gpui_test.go` (Go, reads `Cargo.toml` and `.rs` as text, never runs
+cargo; `task arch`):
+
+1. Crate graph: fugue-to-fugue dependencies follow the table; no crate exists outside it; `fugue-modules/*` is a
+   family, and a module never depends on another module or on `fugue-hostlink`.
+2. `fugue-hostlink` has no `gpui`, `gpui-component`, `gpui-kit-assets` or `gpui_platform` dependency, in any section.
+3. An RPC path (`/fugue.<name>.v1.`) appears only under `crates/fugue-hostlink/`.
+4. Every `.rs` file has 400 lines or fewer.
+5. Each crate's `lib.rs` or `main.rs` starts with a `//!` doc with `Purpose:`, `Owner:` and `Callers:` lines.
+6. No colour value (`rgb(`, `rgba(`, `hsla(`, `Hsla {`, a `0x` hex inside a colour call) outside `crates/fugue-kit/`.
+   A view that needs a colour reads a named token from `Tokens`.
+7. Every `TODO` names a `FUG-<n>` issue on the same line.
+8. `[workspace.lints]` forbids `unsafe_code` and denies clippy `unwrap_used`, `expect_used`, `todo`,
+   `unimplemented`, `dbg_macro`; every crate has `[lints] workspace = true` and nothing else. Tests may unwrap
+   through `clippy.toml` (`allow-unwrap-in-tests`); any other exception is an `#[allow]` on the item with a reason.
+
+If the view layer needs a type from the hostlink, `fugue-store` re-exports it (`LinkState`); modules never see
+the hostlink. Where each old file went:
+
+| Crate | Files |
 | --- | --- |
-| `src/theme.rs` | `tokens.css` mapped onto the Kit `Theme`, plus a `Tokens` global for what the Kit has no slot for |
-| `src/title_bar.rs` | Kit `TitleBar`: sidebar toggle, breadcrumb, layout buttons, window controls |
-| `src/rail.rs` | Left icon rail with the inbox dot |
-| `src/sidebar.rs` | Sidebar island: header, New session, filter, grouped sessions |
-| `src/slot.rs` | Slot island: header row and body (placeholder unless one is given) |
-| `src/transcript/model.rs`, `generator.rs` | Item shapes; seeded generator (same seed, same 10,000 items) |
-| `src/transcript/view.rs`, `stream.rs` | Kit `MessageScroller` host; streaming, auto-scroll and cap timers |
-| `src/transcript/row*.rs` | Row renderers: user bubble, Markdown and code, tool row, diff |
-| `src/transcript/links.rs` | Link and image policy of the Markdown row (see "Link policy") |
-| `src/composer.rs` | Floating composer: Kit multi-line input, Enter sends, Shift+Enter adds a line |
-| `src/perf.rs` | `FUGUE_PERF=1` first-paint, frame-interval and stall logging |
-| `measure.sh` | Runs the app and reads PSS and CPU from `/proc` |
-| `src/sample_data.rs` | Names and states from `sampleData.ts` |
-| `src/widgets.rs` | Shared icon button builder |
-| `src/main.rs` | Window, theme toggle, frame view |
+| `fugue-kit` | `theme.rs` (tokens and `apply`), `fonts.rs` (split out of the old `theme.rs`), `widgets.rs` (plus `island`, from the old `main.rs`, and `pill`, from the old `sidebar.rs`) |
+| `fugue-hostlink` | `build.rs`, `src/{lib,allowlist,client,discovery,envelope,error,model,pb,topics,transport,trust,wire,worker}.rs` (the old `src/hostlink/`) |
+| `fugue-store` | `age.rs`, `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`), `map.rs`, `live.rs`, `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `sessions.rs` (old `session_list.rs`, without the sample data), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
+| `fugue-modules/session` | `composer.rs`, `links.rs`, `row*.rs`, `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_list.rs` (the list half of the old `sidebar.rs`) |
+| `fugue-app` | `main.rs` (window, theme toggle, env), `frame.rs` (`AppFrame`, from the old `main.rs`), `title_bar.rs`, `rail.rs`, `sidebar.rs` (the chrome half of the old file), `slot.rs`, `link_view.rs`, `perf.rs`, `sample_data.rs` (plus the demo session list) |
+
+`measure.sh` stays at the workspace root and runs the app and reads PSS and CPU from `/proc`.
 
 ## Numbers
 
@@ -353,7 +377,7 @@ The app finds a running host, checks that it is trusted, says `Hello` (`CLIENT_K
 - Composer: stays, Send is disabled with the tooltip "Sending comes in a later step", Enter does nothing. No
   write RPC exists in the client and the transport allowlist would refuse one.
 
-Row mapping (`src/transcript/map.rs`, following `rowSpec.ts`): user message to the user bubble, assistant
+Row mapping (`crates/fugue-store/src/map.rs`, following `rowSpec.ts`): user message to the user bubble, assistant
 message to Markdown, `tool_call` and `command` to the tool row (label is the tool, detail is the command, path
 or pattern from the tool input, output on expand), `file_change` and `turn_diff` to the diff block when the text
 is a unified diff and to a code block otherwise, `usage` and `reasoning` and everything else to one muted
@@ -389,7 +413,7 @@ never starts the host and never sends a write call.
 ## Trust checks (ES-05)
 
 Ported from the Go client (`pkg/client`) and checked before a byte is sent; any failure is the "untrusted host"
-screen and nothing is sent (`src/hostlink/trust.rs`, `discovery.rs`):
+screen and nothing is sent (`crates/fugue-hostlink/src/trust.rs`, `discovery.rs`):
 
 | Rule | Go source |
 | --- | --- |
@@ -406,7 +430,7 @@ reported by `ELOOP` is named as a symlink. Platforms other than Linux and macOS 
 
 ## Transport
 
-`src/hostlink/` (about 1,100 lines, no file over 250): HTTP/2 prior knowledge (h2c) over the unix socket with
+`crates/fugue-hostlink/` (about 1,100 lines, no file over 250): HTTP/2 prior knowledge (h2c) over the unix socket with
 `hyper`, speaking Connect with binary protobuf (`application/proto`; streams use `application/connect+proto`).
 One connection, never reopened by itself. Server streams read 5-byte envelopes; the end-stream envelope is
 JSON and its error is returned; a body that ends without it, or a dropped connection, is `Unavailable`, never a
@@ -434,7 +458,7 @@ counts and times.
 ## Link policy
 
 Transcript text comes from a model or a tool, so a Markdown link or image in it is untrusted
-(`src/transcript/links.rs`, one helper used by the Markdown row). gpui-base opens any URL scheme on one click
+(`crates/fugue-modules/session/src/links.rs`, one helper used by the Markdown row). gpui-base opens any URL scheme on one click
 and loads any image URL unless the view is given handlers, so the view sets three:
 
 - Click: only `http`, `https` and `mailto` (parsed with the `url` crate) are opened; any other scheme

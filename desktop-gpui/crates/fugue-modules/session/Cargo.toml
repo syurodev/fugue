@@ -1,0 +1,19 @@
+[package]
+name = "fugue-module-session"
+description = "Session module views: transcript rows, links, composer, session list (FUG-389)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+fugue-kit.workspace = true
+fugue-store.workspace = true
+gpui.workspace = true
+gpui-component.workspace = true
+gpui-kit-assets.workspace = true
+base64.workspace = true
+image.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

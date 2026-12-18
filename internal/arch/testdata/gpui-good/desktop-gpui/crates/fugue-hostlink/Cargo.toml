@@ -1,0 +1,13 @@
+[package]
+name = "fugue-hostlink"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+hyper.workspace = true
+
+[build-dependencies]
+protox.workspace = true
+
+[lints]
+workspace = true

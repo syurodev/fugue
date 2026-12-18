@@ -1,0 +1,2 @@
+# A failing unwrap in a test is a failing test; production code may not unwrap.
+allow-unwrap-in-tests = true

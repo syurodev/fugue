@@ -1,0 +1,12 @@
+[package]
+name = "fugue-module-session"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+fugue-hostlink.workspace = true
+fugue-module-billing.workspace = true
+fugue-kit.workspace = true
+
+[lints]
+workspace = true

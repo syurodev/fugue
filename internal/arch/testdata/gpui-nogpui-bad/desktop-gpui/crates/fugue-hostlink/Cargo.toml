@@ -1,0 +1,19 @@
+[package]
+name = "fugue-hostlink"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+gpui.workspace = true
+
+[dev-dependencies]
+gpui-component = "1"
+
+[build-dependencies]
+gpui-kit-assets = "1"
+
+[target.'cfg(unix)'.dependencies]
+gpui_platform = "0.3"
+
+[lints]
+workspace = true
