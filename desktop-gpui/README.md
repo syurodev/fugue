@@ -26,6 +26,17 @@ The Electron goldens it reproduces are `desktop/e2e/shots/app-frame-dark.png` an
 
 ## Build and run
 
+From the repository root:
+
+```sh
+task gpui:build        # release build, at low priority
+task run:gpui          # gpui:build, then start the app
+task run:gpui -- args  # arguments after -- go to the app
+FUGUE_STREAM=0 task run:gpui
+```
+
+Or by hand:
+
 ```sh
 cd desktop-gpui
 cargo run              # debug
