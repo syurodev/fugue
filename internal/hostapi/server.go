@@ -213,6 +213,15 @@ func registerHostService(handler *http.ServeMux, backend app.Backend) {
 	handler.Handle(hostv1connect.HostServiceSubscribeProcedure, subscribeH)
 }
 
+// registerVendorServices mounts the vendor service and the composer rules.
+func registerVendorServices(handler *http.ServeMux, backend app.Backend) {
+	handler.Handle(vendorServiceRoute(&vendorHandler{backend: backend}))
+	handler.Handle(vendorsv1connect.NewComposerServiceHandler(
+		&composerHandler{vendorHandler{backend: backend}},
+		connect.WithReadMaxBytes(app.VendorRequestMaxBytes),
+	))
+}
+
 // newServiceMux mounts every Host API service with its request read limit.
 func newServiceMux(backend app.Backend) *http.ServeMux {
 	handler := http.NewServeMux()
@@ -227,11 +236,7 @@ func newServiceMux(backend app.Backend) *http.ServeMux {
 		connect.WithInterceptors(workspaceRequestLimit()),
 	))
 	handler.Handle(newLangHandler(backend))
-	handler.Handle(vendorServiceRoute(&vendorHandler{backend: backend}))
-	handler.Handle(vendorsv1connect.NewComposerServiceHandler(
-		&composerHandler{vendorHandler{backend: backend}},
-		connect.WithReadMaxBytes(app.VendorRequestMaxBytes),
-	))
+	registerVendorServices(handler, backend)
 	handler.Handle(accountsv1connect.NewAccountServiceHandler(
 		&accountsHandler{backend: backend},
 		connect.WithReadMaxBytes(app.VendorRequestMaxBytes),
