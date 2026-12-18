@@ -1,0 +1,201 @@
+syntax = "proto3";
+
+package fugue.tasks.v1;
+
+// The team proposal draft (FUG-403). A pending proposal card is drawn from
+// GetProposalDraft: the host reads the proposal, applies the owner's edits and
+// answers with the tree, the choices, the warnings and whether the edits can
+// be sent. The client keeps only the edits it sends back; it never builds the
+// edit document. BuildProposalAnswer turns a decision and the edits into the
+// text of the answer, which the client sends through
+// InteractionService.Answer as before: the answer path and who may start a
+// team are unchanged, and an answer that carries a document written by hand
+// is still accepted.
+//
+// Task ids are plan-local (the team id and its dot cut), the ids the edit
+// document uses; full_id is the durable id GetTeam returns. Both calls read
+// the team and its pending card and change nothing. Strings a client sends
+// are capped at 4096 bytes and each list at 64 entries (note at 4 KiB).
+
+// ProposalRoleEdit is the owner's pick for one role of the plan. An unset
+// field keeps the proposal's value; an effort set to "" is Auto (the vendor
+// default). A client should drop its effort pick when it changes the model, as
+// the desktop card did, so the host can reset an effort the new model lacks.
+// When the model changes and the effort is unset, the host resets an
+// effort the new model does not offer and says so in ProposalRole.effort_note.
+message ProposalRoleEdit {
+  string name = 1;
+  optional string model = 2;
+  optional string effort = 3;
+}
+
+// ProposalAddedAgent is an agent added under the lead. The host names it.
+message ProposalAddedAgent {
+  string role = 1;
+  string goal = 2;
+  // repo is required under a root that is not a repository and ignored
+  // otherwise.
+  string repo = 3;
+}
+
+// ProposalTaskWorkItem sets the work item of a task; an empty work_item clears it.
+message ProposalTaskWorkItem {
+  string task_id = 1;
+  string work_item = 2;
+}
+
+// ProposalTaskRepo sets the repository of a task under a root that is not a
+// repository.
+message ProposalTaskRepo {
+  string task_id = 1;
+  string repo = 2;
+}
+
+// ProposalWorkItems is the team's whole list of work item keys; empty clears it.
+message ProposalWorkItems {
+  repeated string keys = 1;
+}
+
+// ProposalEdits is the owner's typed edit of a proposal. The empty message
+// changes nothing.
+message ProposalEdits {
+  repeated ProposalRoleEdit roles = 1;
+  repeated string removed_tasks = 2;
+  repeated ProposalAddedAgent added_agents = 3;
+  // max_agents and max_duration_seconds are the budget; unset keeps the
+  // proposal's and 0 is the host default.
+  optional int32 max_agents = 4;
+  optional int32 max_duration_seconds = 5;
+  // work_items is unset to keep the proposal's list.
+  ProposalWorkItems work_items = 6;
+  repeated ProposalTaskWorkItem task_work_items = 7;
+  repeated ProposalTaskRepo task_repos = 8;
+  // base is the base branch; "" is the lead's own branch, unset keeps the
+  // proposal's.
+  optional string base = 9;
+}
+
+enum ProposalChoice {
+  PROPOSAL_CHOICE_UNSPECIFIED = 0;
+  PROPOSAL_CHOICE_APPROVE = 1;
+  PROPOSAL_CHOICE_APPROVE_EDITED = 2;
+  PROPOSAL_CHOICE_SOLO = 3;
+  PROPOSAL_CHOICE_REJECT = 4;
+}
+
+message GetProposalDraftRequest {
+  string team_id = 1;
+  // request_id is the pending interaction request of the proposal card.
+  string request_id = 2;
+  ProposalEdits edits = 3;
+}
+
+// ProposalRole is one role of the plan as the card edits it.
+message ProposalRole {
+  string name = 1;
+  string vendor = 2;
+  // model and effort are the current picks; effort "" is Auto.
+  string model = 3;
+  string effort = 4;
+  string original_model = 5;
+  string original_effort = 6;
+  // effort_note is the hint of an effort a model change reset; empty for none.
+  string effort_note = 7;
+  bool edited = 8;
+  // model_choices are the models the role may pick, the current one included.
+  repeated string model_choices = 9;
+  // effort_choices are the effort ids the chosen model offers, without Auto;
+  // empty with effort_known false means the host does not know.
+  repeated string effort_choices = 10;
+  bool effort_known = 11;
+}
+
+// ProposalNode is one node of the plan tree: a proposed task or an added agent.
+message ProposalNode {
+  string task_id = 1;
+  string full_id = 2;
+  string parent_task_id = 3;
+  bool added = 4;
+  bool removed = 5;
+  // edited drives the "edited" marker: the role changed, the work item or
+  // repository changed, or the node is removed or added.
+  bool edited = 6;
+  // primary marks the first kept node of a role, the one that edits the role.
+  bool primary = 7;
+  string role = 8;
+  string vendor = 9;
+  string model = 10;
+  string effort = 11;
+  string goal = 12;
+  string repo = 13;
+  string work_item = 14;
+}
+
+message ProposalWarning {
+  // kind is "new_role", "model_unavailable", "effort_unsupported" or "overlap".
+  string kind = 1;
+  // task_id is the durable id of the node the line belongs to.
+  string task_id = 2;
+  string message = 3;
+}
+
+// ProposalTeamItem is a work item of the team as edited; removed keeps an
+// original item in place so the owner can undo it.
+message ProposalTeamItem {
+  string key = 1;
+  bool removed = 2;
+}
+
+message ProposalDraft {
+  string team_id = 1;
+  string request_id = 2;
+  repeated ProposalRole roles = 3;
+  repeated ProposalNode nodes = 4;
+  repeated ProposalWarning warnings = 5;
+  // agent_count is how many agents the proposal would start.
+  uint32 agent_count = 6;
+  int32 max_agents = 7;
+  int32 max_duration_seconds = 8;
+  repeated ProposalTeamItem team_items = 9;
+  string base = 10;
+  bool base_edited = 11;
+  // addable_roles are the roles an added agent may take.
+  repeated string addable_roles = 12;
+  // missing_repo_task_ids and repo_block say which agents have no repository
+  // under a root that needs one and why the card cannot be approved.
+  repeated string missing_repo_task_ids = 13;
+  string repo_block = 14;
+  // changed says something differs from the proposal.
+  bool changed = 15;
+  // problem_code and problem are the first refusal that keeps the edits from
+  // being sent (a stable code from docs/error-codes.md and its text); empty
+  // when they can be sent.
+  string problem_code = 16;
+  string problem = 17;
+  // offered are the decisions the card offers.
+  repeated ProposalChoice offered = 18;
+}
+
+message GetProposalDraftResponse {
+  ProposalDraft draft = 1;
+}
+
+// BuildProposalAnswerRequest asks for the answer text of a decision. note is
+// carried by work solo and reject and ignored otherwise; edits only by
+// approve with edits.
+message BuildProposalAnswerRequest {
+  string team_id = 1;
+  string request_id = 2;
+  ProposalChoice choice = 3;
+  string note = 4;
+  ProposalEdits edits = 5;
+}
+
+// BuildProposalAnswerResponse is the decision answer to send through
+// InteractionService.Answer: outcome "answered" with one QuestionAnswer of
+// question_id, option_ids [option_id] and text.
+message BuildProposalAnswerResponse {
+  string question_id = 1;
+  string option_id = 2;
+  string text = 3;
+}

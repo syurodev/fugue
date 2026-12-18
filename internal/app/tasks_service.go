@@ -66,6 +66,7 @@ type TasksService struct {
 	teamTasks         *teamTaskService
 	interactions      *InteractionService
 	workItemLinks     *teamWorkItemLinks
+	proposalFacts     proposalFactsSource
 	board             boardState
 	dedupMu           sync.Mutex
 	dedup             map[string]tasksDedupEntry

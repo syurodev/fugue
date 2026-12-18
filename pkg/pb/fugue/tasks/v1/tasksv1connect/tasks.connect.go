@@ -45,6 +45,12 @@ const (
 	TaskServiceListTeamsProcedure = "/fugue.tasks.v1.TaskService/ListTeams"
 	// TaskServiceGetTeamProcedure is the fully-qualified name of the TaskService's GetTeam RPC.
 	TaskServiceGetTeamProcedure = "/fugue.tasks.v1.TaskService/GetTeam"
+	// TaskServiceGetProposalDraftProcedure is the fully-qualified name of the TaskService's
+	// GetProposalDraft RPC.
+	TaskServiceGetProposalDraftProcedure = "/fugue.tasks.v1.TaskService/GetProposalDraft"
+	// TaskServiceBuildProposalAnswerProcedure is the fully-qualified name of the TaskService's
+	// BuildProposalAnswer RPC.
+	TaskServiceBuildProposalAnswerProcedure = "/fugue.tasks.v1.TaskService/BuildProposalAnswer"
 	// TaskServiceRecoverTaskProcedure is the fully-qualified name of the TaskService's RecoverTask RPC.
 	TaskServiceRecoverTaskProcedure = "/fugue.tasks.v1.TaskService/RecoverTask"
 	// TaskServiceFollowUpTaskProcedure is the fully-qualified name of the TaskService's FollowUpTask
@@ -63,6 +69,14 @@ type TaskServiceClient interface {
 	PruneWorktrees(context.Context, *connect.Request[v1.PruneWorktreesRequest]) (*connect.Response[v1.PruneWorktreesResponse], error)
 	ListTeams(context.Context, *connect.Request[v1.ListTeamsRequest]) (*connect.Response[v1.ListTeamsResponse], error)
 	GetTeam(context.Context, *connect.Request[v1.GetTeamRequest]) (*connect.Response[v1.GetTeamResponse], error)
+	// GetProposalDraft draws a pending team proposal with the owner's edits
+	// applied (FUG-403); see proposal.proto. Each call probes the plan's vendors
+	// and reads their model listings (both cached by the host: probes for 60
+	// seconds, listings in their own cache), so clients should debounce redraws.
+	GetProposalDraft(context.Context, *connect.Request[v1.GetProposalDraftRequest]) (*connect.Response[v1.GetProposalDraftResponse], error)
+	// BuildProposalAnswer builds and checks the answer text of a decision on a
+	// pending proposal; the client sends it through InteractionService.Answer.
+	BuildProposalAnswer(context.Context, *connect.Request[v1.BuildProposalAnswerRequest]) (*connect.Response[v1.BuildProposalAnswerResponse], error)
 	RecoverTask(context.Context, *connect.Request[v1.RecoverTaskRequest]) (*connect.Response[v1.RecoverTaskResponse], error)
 	FollowUpTask(context.Context, *connect.Request[v1.FollowUpTaskRequest]) (*connect.Response[v1.FollowUpTaskResponse], error)
 	StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error)
@@ -110,6 +124,18 @@ func NewTaskServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(taskServiceMethods.ByName("GetTeam")),
 			connect.WithClientOptions(opts...),
 		),
+		getProposalDraft: connect.NewClient[v1.GetProposalDraftRequest, v1.GetProposalDraftResponse](
+			httpClient,
+			baseURL+TaskServiceGetProposalDraftProcedure,
+			connect.WithSchema(taskServiceMethods.ByName("GetProposalDraft")),
+			connect.WithClientOptions(opts...),
+		),
+		buildProposalAnswer: connect.NewClient[v1.BuildProposalAnswerRequest, v1.BuildProposalAnswerResponse](
+			httpClient,
+			baseURL+TaskServiceBuildProposalAnswerProcedure,
+			connect.WithSchema(taskServiceMethods.ByName("BuildProposalAnswer")),
+			connect.WithClientOptions(opts...),
+		),
 		recoverTask: connect.NewClient[v1.RecoverTaskRequest, v1.RecoverTaskResponse](
 			httpClient,
 			baseURL+TaskServiceRecoverTaskProcedure,
@@ -139,15 +165,17 @@ func NewTaskServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 
 // taskServiceClient implements TaskServiceClient.
 type taskServiceClient struct {
-	pageChannel        *connect.Client[v1.PageChannelRequest, v1.PageChannelResponse]
-	postChannelMessage *connect.Client[v1.PostChannelMessageRequest, v1.PostChannelMessageResponse]
-	pruneWorktrees     *connect.Client[v1.PruneWorktreesRequest, v1.PruneWorktreesResponse]
-	listTeams          *connect.Client[v1.ListTeamsRequest, v1.ListTeamsResponse]
-	getTeam            *connect.Client[v1.GetTeamRequest, v1.GetTeamResponse]
-	recoverTask        *connect.Client[v1.RecoverTaskRequest, v1.RecoverTaskResponse]
-	followUpTask       *connect.Client[v1.FollowUpTaskRequest, v1.FollowUpTaskResponse]
-	stopTask           *connect.Client[v1.StopTaskRequest, v1.StopTaskResponse]
-	restartTask        *connect.Client[v1.RestartTaskRequest, v1.RestartTaskResponse]
+	pageChannel         *connect.Client[v1.PageChannelRequest, v1.PageChannelResponse]
+	postChannelMessage  *connect.Client[v1.PostChannelMessageRequest, v1.PostChannelMessageResponse]
+	pruneWorktrees      *connect.Client[v1.PruneWorktreesRequest, v1.PruneWorktreesResponse]
+	listTeams           *connect.Client[v1.ListTeamsRequest, v1.ListTeamsResponse]
+	getTeam             *connect.Client[v1.GetTeamRequest, v1.GetTeamResponse]
+	getProposalDraft    *connect.Client[v1.GetProposalDraftRequest, v1.GetProposalDraftResponse]
+	buildProposalAnswer *connect.Client[v1.BuildProposalAnswerRequest, v1.BuildProposalAnswerResponse]
+	recoverTask         *connect.Client[v1.RecoverTaskRequest, v1.RecoverTaskResponse]
+	followUpTask        *connect.Client[v1.FollowUpTaskRequest, v1.FollowUpTaskResponse]
+	stopTask            *connect.Client[v1.StopTaskRequest, v1.StopTaskResponse]
+	restartTask         *connect.Client[v1.RestartTaskRequest, v1.RestartTaskResponse]
 }
 
 // PageChannel calls fugue.tasks.v1.TaskService.PageChannel.
@@ -173,6 +201,16 @@ func (c *taskServiceClient) ListTeams(ctx context.Context, req *connect.Request[
 // GetTeam calls fugue.tasks.v1.TaskService.GetTeam.
 func (c *taskServiceClient) GetTeam(ctx context.Context, req *connect.Request[v1.GetTeamRequest]) (*connect.Response[v1.GetTeamResponse], error) {
 	return c.getTeam.CallUnary(ctx, req)
+}
+
+// GetProposalDraft calls fugue.tasks.v1.TaskService.GetProposalDraft.
+func (c *taskServiceClient) GetProposalDraft(ctx context.Context, req *connect.Request[v1.GetProposalDraftRequest]) (*connect.Response[v1.GetProposalDraftResponse], error) {
+	return c.getProposalDraft.CallUnary(ctx, req)
+}
+
+// BuildProposalAnswer calls fugue.tasks.v1.TaskService.BuildProposalAnswer.
+func (c *taskServiceClient) BuildProposalAnswer(ctx context.Context, req *connect.Request[v1.BuildProposalAnswerRequest]) (*connect.Response[v1.BuildProposalAnswerResponse], error) {
+	return c.buildProposalAnswer.CallUnary(ctx, req)
 }
 
 // RecoverTask calls fugue.tasks.v1.TaskService.RecoverTask.
@@ -202,6 +240,14 @@ type TaskServiceHandler interface {
 	PruneWorktrees(context.Context, *connect.Request[v1.PruneWorktreesRequest]) (*connect.Response[v1.PruneWorktreesResponse], error)
 	ListTeams(context.Context, *connect.Request[v1.ListTeamsRequest]) (*connect.Response[v1.ListTeamsResponse], error)
 	GetTeam(context.Context, *connect.Request[v1.GetTeamRequest]) (*connect.Response[v1.GetTeamResponse], error)
+	// GetProposalDraft draws a pending team proposal with the owner's edits
+	// applied (FUG-403); see proposal.proto. Each call probes the plan's vendors
+	// and reads their model listings (both cached by the host: probes for 60
+	// seconds, listings in their own cache), so clients should debounce redraws.
+	GetProposalDraft(context.Context, *connect.Request[v1.GetProposalDraftRequest]) (*connect.Response[v1.GetProposalDraftResponse], error)
+	// BuildProposalAnswer builds and checks the answer text of a decision on a
+	// pending proposal; the client sends it through InteractionService.Answer.
+	BuildProposalAnswer(context.Context, *connect.Request[v1.BuildProposalAnswerRequest]) (*connect.Response[v1.BuildProposalAnswerResponse], error)
 	RecoverTask(context.Context, *connect.Request[v1.RecoverTaskRequest]) (*connect.Response[v1.RecoverTaskResponse], error)
 	FollowUpTask(context.Context, *connect.Request[v1.FollowUpTaskRequest]) (*connect.Response[v1.FollowUpTaskResponse], error)
 	StopTask(context.Context, *connect.Request[v1.StopTaskRequest]) (*connect.Response[v1.StopTaskResponse], error)
@@ -245,6 +291,18 @@ func NewTaskServiceHandler(svc TaskServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(taskServiceMethods.ByName("GetTeam")),
 		connect.WithHandlerOptions(opts...),
 	)
+	taskServiceGetProposalDraftHandler := connect.NewUnaryHandler(
+		TaskServiceGetProposalDraftProcedure,
+		svc.GetProposalDraft,
+		connect.WithSchema(taskServiceMethods.ByName("GetProposalDraft")),
+		connect.WithHandlerOptions(opts...),
+	)
+	taskServiceBuildProposalAnswerHandler := connect.NewUnaryHandler(
+		TaskServiceBuildProposalAnswerProcedure,
+		svc.BuildProposalAnswer,
+		connect.WithSchema(taskServiceMethods.ByName("BuildProposalAnswer")),
+		connect.WithHandlerOptions(opts...),
+	)
 	taskServiceRecoverTaskHandler := connect.NewUnaryHandler(
 		TaskServiceRecoverTaskProcedure,
 		svc.RecoverTask,
@@ -281,6 +339,10 @@ func NewTaskServiceHandler(svc TaskServiceHandler, opts ...connect.HandlerOption
 			taskServiceListTeamsHandler.ServeHTTP(w, r)
 		case TaskServiceGetTeamProcedure:
 			taskServiceGetTeamHandler.ServeHTTP(w, r)
+		case TaskServiceGetProposalDraftProcedure:
+			taskServiceGetProposalDraftHandler.ServeHTTP(w, r)
+		case TaskServiceBuildProposalAnswerProcedure:
+			taskServiceBuildProposalAnswerHandler.ServeHTTP(w, r)
 		case TaskServiceRecoverTaskProcedure:
 			taskServiceRecoverTaskHandler.ServeHTTP(w, r)
 		case TaskServiceFollowUpTaskProcedure:
@@ -316,6 +378,14 @@ func (UnimplementedTaskServiceHandler) ListTeams(context.Context, *connect.Reque
 
 func (UnimplementedTaskServiceHandler) GetTeam(context.Context, *connect.Request[v1.GetTeamRequest]) (*connect.Response[v1.GetTeamResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.tasks.v1.TaskService.GetTeam is not implemented"))
+}
+
+func (UnimplementedTaskServiceHandler) GetProposalDraft(context.Context, *connect.Request[v1.GetProposalDraftRequest]) (*connect.Response[v1.GetProposalDraftResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.tasks.v1.TaskService.GetProposalDraft is not implemented"))
+}
+
+func (UnimplementedTaskServiceHandler) BuildProposalAnswer(context.Context, *connect.Request[v1.BuildProposalAnswerRequest]) (*connect.Response[v1.BuildProposalAnswerResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.tasks.v1.TaskService.BuildProposalAnswer is not implemented"))
 }
 
 func (UnimplementedTaskServiceHandler) RecoverTask(context.Context, *connect.Request[v1.RecoverTaskRequest]) (*connect.Response[v1.RecoverTaskResponse], error) {

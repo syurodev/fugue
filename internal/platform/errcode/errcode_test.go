@@ -110,15 +110,18 @@ func declaredCodes(f *ast.File) []string {
 	return declared
 }
 
-// TestRegistryCoversEveryCode reads this package's own source: every constant of
+// TestRegistryCoversEveryCode reads this package's own sources: every constant of
 // type Code must be classified in Registry, so a new code cannot skip it.
 func TestRegistryCoversEveryCode(t *testing.T) {
 	t.Parallel()
-	f, err := parser.ParseFile(token.NewFileSet(), "errcode.go", nil, 0)
-	if err != nil {
-		t.Fatal(err)
+	declared := make([]string, 0, 192)
+	for _, name := range []string{"errcode.go", "errcode_proposal.go"} {
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		declared = append(declared, declaredCodes(f)...)
 	}
-	declared := declaredCodes(f)
 	registry := errcode.Registry()
 	registered := make([]string, 0, len(registry))
 	for _, e := range registry {
