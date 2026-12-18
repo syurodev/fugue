@@ -4,7 +4,7 @@
 //! The wording of an error is the store's job: this file reduces a failure to a code.
 
 use serde::Deserialize;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::client::HostClient;
 use super::error::LinkError;
@@ -70,6 +70,7 @@ impl From<LinkError> for RpcFailure {
         let code = match error {
             LinkError::Unavailable => "unavailable".to_owned(),
             LinkError::Refused(host) => host.public_code().map_or_else(|| host.code.clone(), str::to_owned),
+            LinkError::RequestTooLarge(_) => "invalid_argument".to_owned(),
             _ => String::new(),
         };
         Self { code }
@@ -81,8 +82,44 @@ impl From<LinkError> for RpcFailure {
 pub struct LoginCode(Zeroizing<String>);
 
 impl LoginCode {
+    /// Takes the typed text and trims it in place, so no untrimmed copy is left behind.
     pub fn new(code: String) -> Self {
-        Self(Zeroizing::new(code))
+        let mut code = Zeroizing::new(code);
+        let end = code.trim_end().len();
+        code.truncate(end);
+        let start = code.len() - code.trim_start().len();
+        code.drain(..start);
+        Self(code)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The host's rule (`validateLoginCode`): 1 to 1024 printable ASCII characters. Says nothing of the text.
+    pub fn is_valid(&self) -> bool {
+        (1..=LOGIN_CODE_MAX_BYTES).contains(&self.0.len()) && self.0.bytes().all(|b| (0x20..=0x7e).contains(&b))
+    }
+}
+
+const LOGIN_CODE_MAX_BYTES: usize = 1024;
+
+/// Overwrites the code of a request when it is dropped, also when the task that holds it is dropped midway.
+struct WipeOnDrop(pb::SubmitLoginCodeRequest);
+
+impl Drop for WipeOnDrop {
+    fn drop(&mut self) {
+        self.0.code.zeroize();
+    }
+}
+
+impl std::fmt::Debug for pb::SubmitLoginCodeRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SubmitLoginCodeRequest")
+            .field("command_id", &self.command_id)
+            .field("login_id", &self.login_id)
+            .field("code", &"redacted")
+            .finish()
     }
 }
 
@@ -237,10 +274,16 @@ impl HostClient {
     }
 
     /// Relays a pasted code to the running login. The code lives in the request only for this call.
-    pub async fn submit_login_code(&self, command_id: &str, login_id: &str, code: &LoginCode) -> Result<(), LinkError> {
-        let request =
-            pb::SubmitLoginCodeRequest { command_id: command_id.to_owned(), login_id: login_id.to_owned(), code: (*code.0).clone() };
-        self.unary(&SUBMIT_LOGIN_CODE_RPC, &request).await.map(drop)
+    /// Moves the code into the request (no copy of it is left in the `LoginCode`) and overwrites the
+    /// request's code when the call ends or is dropped.
+    pub async fn submit_login_code(&self, command_id: &str, login_id: &str, mut code: LoginCode) -> Result<(), LinkError> {
+        let request = WipeOnDrop(pb::SubmitLoginCodeRequest {
+            command_id: command_id.to_owned(),
+            login_id: login_id.to_owned(),
+            code: std::mem::take(&mut *code.0),
+        });
+        drop(code);
+        self.unary(&SUBMIT_LOGIN_CODE_RPC, &request.0).await.map(drop)
     }
 }
 
@@ -296,5 +339,22 @@ mod tests {
     fn a_login_code_never_prints() {
         let code = LoginCode::new("secret-code".into());
         assert!(!format!("{code:?}").contains("secret"));
+        let request = pb::SubmitLoginCodeRequest { command_id: "c".into(), login_id: "l".into(), code: "secret-code".into() };
+        assert!(!format!("{request:?}").contains("secret"));
+    }
+
+    #[test]
+    fn a_code_is_trimmed_in_place_and_checked_like_the_host_does() {
+        assert!(LoginCode::new("  abc 123 \n".into()).is_valid());
+        assert!(LoginCode::new("   ".into()).is_empty());
+        assert!(!LoginCode::new("".into()).is_valid());
+        assert!(!LoginCode::new("a\u{e9}".into()).is_valid());
+        assert!(LoginCode::new("a".repeat(1024)).is_valid());
+        assert!(!LoginCode::new("a".repeat(1025)).is_valid());
+    }
+
+    #[test]
+    fn a_request_over_its_cap_is_an_invalid_argument() {
+        assert_eq!(RpcFailure::from(LinkError::RequestTooLarge("x".into())).code, "invalid_argument");
     }
 }

@@ -116,17 +116,17 @@ fn reuses_the_command_id_across_transient_submit_retries_and_clears_it_on_accept
     assert_eq!(state.begin_submit_code("claude", "cmd-1"), "cmd-1");
     assert!(state.logins["claude"].submitting_code);
 
-    state.finish_submit_code("claude", Some(failure("unavailable", "host busy")));
+    assert!(!state.finish_submit_code("claude", Some(failure("unavailable", "host busy"))), "a transient failure keeps the field");
     assert!(!state.logins["claude"].code_sent);
     assert_eq!(state.logins["claude"].code_error, "host busy");
     assert_eq!(state.begin_submit_code("claude", "cmd-2"), "cmd-1");
-    state.finish_submit_code("claude", Some(failure("deadline_exceeded", "timeout")));
+    assert!(!state.finish_submit_code("claude", Some(failure("deadline_exceeded", "timeout"))));
     assert_eq!(state.begin_submit_code("claude", "cmd-3"), "cmd-1");
 
-    state.finish_submit_code("claude", Some(failure("invalid_argument", "must be ASCII")));
+    assert!(state.finish_submit_code("claude", Some(failure("invalid_argument", "must be ASCII"))), "a definite refusal spends the field");
     assert_eq!(state.begin_submit_code("claude", "cmd-4"), "cmd-4");
 
-    state.finish_submit_code("claude", None);
+    assert!(state.finish_submit_code("claude", None));
     let entry = &state.logins["claude"];
     assert!(entry.code_sent);
     assert_eq!(entry.code_error, "");

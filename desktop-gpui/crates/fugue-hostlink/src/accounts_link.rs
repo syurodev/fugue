@@ -56,8 +56,8 @@ pub fn follow_topics(subs: &mut Subscriptions<HostClient>, client: &HostClient, 
     dispatch(client, updates, AccountsCommand::List);
 }
 
-/// Runs a command on its own task and reports its answer. The code of `SubmitCode` is dropped, and with it
-/// overwritten, as soon as the call returns.
+/// Runs a command on its own task and reports its answer. The code of `SubmitCode` moves into the request,
+/// which is overwritten when the call returns or the task is dropped.
 pub fn dispatch(client: &HostClient, updates: &Updates, command: AccountsCommand) {
     let (client, updates) = (client.clone(), updates.clone());
     tokio::spawn(async move {
@@ -76,8 +76,7 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: AccountsCommand
                 AccountsUpdate::LoginCancelled { vendor, result }
             }
             AccountsCommand::SubmitCode { vendor, login_id, command_id, code } => {
-                let result = client.submit_login_code(&command_id, &login_id, &code).await.map_err(RpcFailure::from);
-                drop(code);
+                let result = client.submit_login_code(&command_id, &login_id, code).await.map_err(RpcFailure::from);
                 AccountsUpdate::CodeSubmitted { vendor, login_id, result }
             }
         };

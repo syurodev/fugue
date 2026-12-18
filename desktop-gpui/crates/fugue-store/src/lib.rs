@@ -39,4 +39,4 @@ pub use store::SessionStore;
 pub use transcript::Transcript;
 
 // The one hostlink type the views need; the store re-exports it so modules never depend on the hostlink.
-pub use fugue_hostlink::{Account, HostError, LinkError, LinkState, LoginProgress, QuotaWindow};
+pub use fugue_hostlink::{Account, HostError, LinkError, LinkState, LoginCode, LoginProgress, QuotaWindow};

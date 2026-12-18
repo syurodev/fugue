@@ -315,8 +315,11 @@ impl AccountsState {
         entry.pending_code_command_id.clone()
     }
 
-    pub fn finish_submit_code(&mut self, vendor: &str, failure: Option<LoginFailure>) {
-        let Some(entry) = self.logins.get_mut(vendor) else { return };
+    /// Settles a code submit. Returns true when the code is spent and its field can be emptied: the host took
+    /// it, or refused it for good. After a transient failure it is false: the retry sends the same text under
+    /// the same command id, and the host answers a repeated id from its cache.
+    pub fn finish_submit_code(&mut self, vendor: &str, failure: Option<LoginFailure>) -> bool {
+        let Some(entry) = self.logins.get_mut(vendor) else { return false };
         entry.submitting_code = false;
         match failure {
             Some(f) => {
@@ -330,6 +333,14 @@ impl AccountsState {
                 entry.code_error.clear();
                 entry.pending_code_command_id.clear();
             }
+        }
+        entry.pending_code_command_id.is_empty()
+    }
+
+    /// Shows why a code was not sent (it failed the host's rule before leaving the app).
+    pub fn reject_code(&mut self, vendor: &str, message: String) {
+        if let Some(entry) = self.logins.get_mut(vendor) {
+            entry.code_error = message;
         }
     }
 

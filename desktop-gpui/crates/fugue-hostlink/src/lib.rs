@@ -89,9 +89,9 @@ impl Handle {
         Self { commands: unbounded_channel().0 }
     }
 
-    pub fn send(&self, command: Command) {
-        // A closed channel means the link thread is gone with the app; there is nothing to tell.
-        let _ = self.commands.send(command);
+    /// False when the link thread is gone (it never started, or the app is closing): the command went nowhere.
+    pub fn send(&self, command: Command) -> bool {
+        self.commands.send(command).is_ok()
     }
 }
 

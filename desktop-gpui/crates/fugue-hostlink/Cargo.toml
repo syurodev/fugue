@@ -1,6 +1,6 @@
 [package]
 name = "fugue-hostlink"
-description = "Read-only Host API client: typed calls, topic router, own thread; no GPUI (FUG-383, FUG-389, FUG-391)"
+description = "Host API client: typed calls, topic router, own thread; no GPUI (FUG-383, FUG-389, FUG-391)"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

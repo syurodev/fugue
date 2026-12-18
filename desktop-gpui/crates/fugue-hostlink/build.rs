@@ -1,5 +1,5 @@
 //! Generates the Host API message types from `proto/fugue/**` with a pure-Rust compiler, so no `protoc`
-//! binary is needed. Only the files the read-only client uses are compiled; their imports come along.
+//! binary is needed. Only the files the client uses are compiled; their imports come along.
 
 use std::path::PathBuf;
 
@@ -18,5 +18,9 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed={}", root.display());
     let fds = protox::compile(PROTOS, [&root]).unwrap_or_else(|err| panic!("compile the Host API protos: {err}"));
-    prost_build::Config::new().compile_fds(fds).unwrap_or_else(|err| panic!("generate Rust from the Host API protos: {err}"));
+    // The login code request has a hand-written `Debug` that hides the code.
+    prost_build::Config::new()
+        .skip_debug([".fugue.accounts.v1.SubmitLoginCodeRequest"])
+        .compile_fds(fds)
+        .unwrap_or_else(|err| panic!("generate Rust from the Host API protos: {err}"));
 }

@@ -2,6 +2,7 @@
 //! `accountLoginChip` and its neighbours in `accountsHelpers.ts`. The chip is a value: the view maps its
 //! tone to a Kit colour.
 
+use fugue_kit::{Tokens, Tone};
 use fugue_store::{
     Account, AccountState, Clock, CHECK_OUTCOME_TIMED_OUT, CLI_NOT_INSTALLED, EXTRA_ACCOUNTS_UNSUPPORTED, LOGIN_LOGGED_IN, LOGIN_LOGGED_OUT,
 };
@@ -23,6 +24,17 @@ pub enum ChipTone {
     Success,
     Warning,
     Danger,
+}
+
+/// The Kit colours of a tone, the one place a `ChipTone` becomes a colour.
+pub fn tone(tokens: &Tokens, tone: ChipTone) -> Tone {
+    match tone {
+        ChipTone::Neutral => tokens.tone_neutral,
+        ChipTone::Info => tokens.tone_info,
+        ChipTone::Success => tokens.tone_success,
+        ChipTone::Warning => tokens.tone_warning,
+        ChipTone::Danger => tokens.tone_danger,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

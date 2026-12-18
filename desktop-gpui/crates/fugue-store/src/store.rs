@@ -1,6 +1,6 @@
 //! The session store: the list of sessions grouped by workspace, the selection, the connection state and
 //! the transcript model, plus the bridge that turns the hostlink's updates into changes of these. The
-//! user's choices (select a session, retry) become link commands. All of it is read-only.
+//! user's choices (select a session, retry) become link commands. Accounts also write: sign-in and its code.
 
 use std::collections::HashSet;
 

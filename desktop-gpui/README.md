@@ -3,7 +3,7 @@
 Spikes for FUG-379, FUG-380 and FUG-383: the Fugue app frame (title bar, left rail, sidebar island, slot
 islands) built natively in Rust with GPUI and GPUI Kit. FUG-380 added a 10,000-item streaming transcript and a
 composer (synthetic data, still available with `FUGUE_DEMO=1`). FUG-383 connects the app to a real
-`fugue serve` through the Host API, read-only. It is a spike to judge look, feel, effort and speed. It is not a
+`fugue serve` through the Host API (read-only at first; Accounts, FUG-390, adds the sign-in writes). It is a spike to judge look, feel, effort and speed. It is not a
 product decision and does not replace `desktop/`.
 
 FUG-383 (connected to a scratch host; sessions grouped by workspace, transcript with live items):
@@ -146,8 +146,9 @@ crates, and the steps go in this order. Names below are the Accounts ones.
    reduced to a code (`RpcFailure`); the host's message is never kept.
 2. **The allowlist row.** Every RPC the module calls needs a path constant, a typed descriptor in `methods.rs` and
    one row in `ROWS` in `allowlist.rs`: `row(PATH, CallKind::Unary, bytes)`, one per line. The row must exist in
-   `desktop/src/shared/allowlist.ts` with the same kind and, by convention, the same cap; the structure test
-   (`desktop_gpui_allowlist_test.go`) checks the kind. A write RPC gets its own row. Never list a method the
+   `desktop/src/shared/allowlist.ts` with the same kind and, by convention, the same cap; the Go structure test
+   (`desktop_gpui_allowlist_test.go`) checks path and kind, and a Rust unit test in `allowlist.rs` pins the caps
+   (`the_accounts_caps_are_pinned`: add yours). A write RPC gets its own row. Never list a method the
    Electron allowlist does not have.
 3. **The topic.** `topics.rs` already names the host's topics. The module follows one by adding a `Handler` in its
    `follow_topics`; a snapshot carries the whole state, so a dropped message only needs the topic read again.
@@ -174,8 +175,12 @@ crates, and the steps go in this order. Names below are the Accounts ones.
    the crates it uses. Tests are for logic only: no UI tests and no golden images. A UI task attaches screenshots
    (light and dark) to its Linear issue.
 8. **A secret** (a login code, a password) is a typed value without `Debug` or `Clone` that is overwritten when dropped
-   (`LoginCode`), travels view to store to link as one move, and is never logged or kept. The view empties its masked
-   field when it hands the value over.
+   (`LoginCode`). It is built from the input's text and trimmed in place, moves view to store to link, and is moved
+   into the request, which is overwritten when the call ends (also if the task is dropped). It is never logged and
+   never kept by the store. The view empties its masked field only when the store says the code is spent
+   (`AccountsEvent::CodeAccepted`), because after a transient failure the same text is retried under the same command
+   id. Copies that remain and are out of the module's reach: the Kit input's text and its per-keystroke transient
+   buffers, the encoded request bytes on the transport and the HTTP/2 buffers. They are freed, not overwritten.
 
 `measure.sh` stays at the workspace root and runs the app and reads PSS and CPU from `/proc`.
 
@@ -641,11 +646,13 @@ with two quota groups, one of them full (so the host pauses the account).
 ![sign-in running, dark](shots/accounts-signin-dark.png)
 ![the masked code field, dark](shots/accounts-code-dark.png)
 
-- Write RPCs (each with its own row in `allowlist.rs`, same kind and caps as Electron): `CheckAccounts` (64 bytes),
-  `StartLogin` and `CancelLogin` (32), `SubmitLoginCode` (1 KiB code plus ids and framing, 2048); `ListAccounts` (16)
-  reads.
-- A login code is typed into a masked Kit input, handed to the store on Submit and the field is emptied at once. In the
-  store and the link it is a `LoginCode`: no `Debug` text, no `Clone`, overwritten when dropped. The request message
-  that carries it to the wire holds one plain copy until the call returns. It is never logged and never drawn.
+- Allowlist rows (each with its own row in `allowlist.rs`, same kind and caps as Electron): reads `ListAccounts` (16)
+  and `CheckAccounts` (64, it only probes the CLIs); writes `StartLogin` and `CancelLogin` (32) and `SubmitLoginCode`
+  (1 KiB code plus ids and framing, 2048).
+- A login code is typed into a masked Kit input and handed to the store on Submit as a `LoginCode`: no `Debug` text,
+  no `Clone`, trimmed in place, overwritten when dropped, moved into the request, never logged and never drawn. The
+  field is emptied when the host took the code or refused it for good, not before: a retry after a transient failure
+  sends the same text under the same command id. Not overwritten, because they are outside the module's reach: the
+  Kit input's text and per-keystroke transient, the encoded request on the transport and the HTTP/2 buffers.
 - Links in the CLI output open through `cx.open_url` on a click, and only after the same public-`https:` check as
   Electron (`login_urls.rs`).

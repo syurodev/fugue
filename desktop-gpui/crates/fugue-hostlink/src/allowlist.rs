@@ -104,6 +104,16 @@ mod tests {
     }
 
     #[test]
+    fn the_accounts_caps_are_pinned() {
+        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
+        assert_eq!(cap(LIST_ACCOUNTS), Some(16));
+        assert_eq!(cap(CHECK_ACCOUNTS), Some(64));
+        assert_eq!(cap(START_LOGIN), Some(32));
+        assert_eq!(cap(CANCEL_LOGIN), Some(32));
+        assert_eq!(cap(SUBMIT_LOGIN_CODE), Some(2048));
+    }
+
+    #[test]
     fn no_path_is_listed_twice() {
         let mut paths: Vec<_> = ROWS.iter().map(|r| r.path).collect();
         paths.sort_unstable();

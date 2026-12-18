@@ -2,11 +2,12 @@
 //! and Submit from the moment the login starts. CLI output is plain, untrusted text; each public `https:`
 //! address in it is a button that opens it on a click, never on its own.
 //!
-//! The code lives in the Kit input only until Submit: it is handed to the store, the field is emptied at
-//! once, and the field is masked so the text is never drawn.
+//! The code lives in the Kit input until the host took it or refused it for good (the store says so with
+//! `CodeAccepted`); after a transient failure the text stays for the retry. The field is masked, so the text
+//! is never drawn, and disabled while a submit is in flight.
 
 use fugue_kit::{lucide, pill, Tokens, ICON_SM};
-use fugue_store::{LoginEntry, LOGIN_STATE_NEEDS_TERMINAL};
+use fugue_store::{LoginCode, LoginEntry, LOGIN_STATE_NEEDS_TERMINAL};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, Entity, SharedString, Window};
 use gpui_component::button::{Button, ButtonVariants as _};
@@ -14,7 +15,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, Disableable as _, Sizable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use crate::chip::ChipTone;
+use crate::chip::tone;
 use crate::login_text::login_state_presentation;
 use crate::login_urls::{extract_login_urls, safe_https_target};
 use crate::vendor::{
@@ -30,9 +31,9 @@ impl AccountsView {
         }
         let input = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Paste code here…"));
         let owner = vendor.to_owned();
-        let submit = cx.subscribe_in(&input, window, move |this, _, event: &InputEvent, window, cx| {
+        let submit = cx.subscribe_in(&input, window, move |this, _, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
-                this.submit_code(&owner, window, cx);
+                this.submit_code(&owner, cx);
             }
         });
         self.subscriptions.push(submit);
@@ -40,13 +41,13 @@ impl AccountsView {
         input
     }
 
-    /// Hands the typed code to the store and empties the field when it was sent.
-    fn submit_code(&mut self, vendor: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// Hands the typed code to the store. The field keeps its text: the store tells the view to empty it
+    /// (`AccountsEvent::CodeAccepted`) once the host took the code or refused it for good, so a retry after a
+    /// transient failure sends the same text under the same command id.
+    fn submit_code(&mut self, vendor: &str, cx: &mut Context<Self>) {
         let Some(input) = self.codes.get(vendor).cloned() else { return };
-        let code = input.read(cx).value().to_string();
-        if self.store.update(cx, |store, cx| store.submit_code(vendor, code, cx)) {
-            self.clear_code(vendor, window, cx);
-        }
+        let code = LoginCode::new(input.read(cx).value().to_string());
+        self.store.update(cx, |store, cx| store.submit_code(vendor, code, cx));
     }
 
     fn open_url(&mut self, url: &str, cx: &mut Context<Self>) {
@@ -63,17 +64,11 @@ impl AccountsView {
     pub(crate) fn login_block(&mut self, vendor: &str, login: &LoginEntry, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = Tokens::of(cx);
         let (fg, muted, subtle, border, canvas) = (t.fg, t.fg_muted, t.fg_subtle, t.border_subtle, t.canvas_bg);
-        let tones = [t.tone_neutral, t.tone_info, t.tone_success, t.tone_warning, t.tone_danger];
         let active = login.is_active();
         let accepts_code = vendor_accepts_code(vendor);
         let presented = login_state_presentation(vendor, login);
-        let tone = tones[match presented.badge_tone {
-            ChipTone::Neutral => 0,
-            ChipTone::Info => 1,
-            ChipTone::Success => 2,
-            ChipTone::Warning => 3,
-            ChipTone::Danger => 4,
-        }];
+        let tone = tone(t, presented.badge_tone);
+        let danger = t.tone_danger.fg;
         let urls = extract_login_urls(&login.prompt);
 
         let dismiss = (!active).then(|| {
@@ -112,7 +107,7 @@ impl AccountsView {
         }
         if active && accepts_code {
             let input = self.code_input(vendor, window, cx);
-            let empty = input.read(cx).value().trim().is_empty();
+            let empty = input.read(cx).text().chars().all(char::is_whitespace);
             let v = vendor.to_owned();
             let scope = login_scope_note(vendor);
             let submit = Button::new(SharedString::from(format!("submit-{vendor}")))
@@ -120,7 +115,7 @@ impl AccountsView {
                 .label("Submit")
                 .loading(login.submitting_code)
                 .disabled(login.login_id.is_empty() || empty || login.submitting_code)
-                .on_click(cx.listener(move |this, _, window, cx| this.submit_code(&v, window, cx)));
+                .on_click(cx.listener(move |this, _, _, cx| this.submit_code(&v, cx)));
             block = block.child(
                 v_flex()
                     .w_full()
@@ -137,7 +132,7 @@ impl AccountsView {
                     )
                     .children(
                         (!login.code_error.is_empty())
-                            .then(|| div().text_size(px(12.0)).text_color(tones[4].fg).child(login.code_error.clone())),
+                            .then(|| div().text_size(px(12.0)).text_color(danger).child(login.code_error.clone())),
                     )
                     .children(login.code_sent.then(|| div().text_size(px(12.0)).text_color(muted).child(login_code_sent_label(vendor)))),
             );

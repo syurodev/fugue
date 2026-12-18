@@ -32,7 +32,7 @@ impl AccountsView {
         let observe = cx.observe(&store, |_, _, cx| cx.notify());
         // A login that ended has no use for what was typed into its code field: empty it.
         let ended = cx.subscribe_in(&store, window, |this, _, event: &AccountsEvent, window, cx| {
-            let AccountsEvent::LoginEnded { vendor } = event;
+            let (AccountsEvent::LoginEnded { vendor } | AccountsEvent::CodeAccepted { vendor }) = event;
             this.clear_code(vendor, window, cx);
         });
         let tick = cx.spawn(async move |this, cx| loop {

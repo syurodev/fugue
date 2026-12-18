@@ -10,20 +10,14 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{h_flex, v_flex, Sizable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use crate::chip::{account_login_chip, checked_label, extra_accounts_note, ChipTone, LoginChip};
+use crate::chip::{account_login_chip, checked_label, extra_accounts_note, tone, LoginChip};
 use crate::login_text::{should_show_login_section, sign_in_button_label};
 use crate::vendor::vendor_display_name;
 use crate::view::AccountsView;
 
 fn chip_view(chip: &LoginChip, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
-    let tone = match chip.tone {
-        ChipTone::Neutral => t.tone_neutral,
-        ChipTone::Info => t.tone_info,
-        ChipTone::Success => t.tone_success,
-        ChipTone::Warning => t.tone_warning,
-        ChipTone::Danger => t.tone_danger,
-    };
+    let tone = tone(t, chip.tone);
     let text: SharedString = chip.text.clone().into();
     if chip.check_icon {
         pill_with_icon(text, Lucide::Check, tone.bg, tone.fg, cx).into_any_element()
