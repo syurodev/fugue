@@ -23,13 +23,13 @@ const (
 	// taskExpr is the indexed expression of a nested item's task id; the statements below repeat it verbatim.
 	taskExpr = `json_extract(i.metadata,'$.task_id')`
 
-	itemFrom = `SELECT ` + qualifiedItemColumns + ` FROM vendor_transcript_items i
+	// The id list is the outer loop (CROSS JOIN fixes the order), so each id is one seek of an index: the
+	// primary key for an item id, the task index for a task id.
+	listedFrom = `SELECT ` + qualifiedItemColumns + ` FROM json_each(?) j CROSS JOIN vendor_transcript_items i
 		LEFT JOIN vendor_turns t ON t.session_id=i.session_id AND t.turn_id=i.turn_id `
-	// parentCandidatesQuery uses the primary key for ids and the task index for task ids; UNION lets each arm
-	// pick its own index.
-	parentCandidatesQuery = itemFrom + `WHERE i.session_id=? AND i.item_id IN (SELECT value FROM json_each(?))
-		UNION ` + itemFrom + `WHERE i.session_id=? AND i.kind='subagent' AND ` + taskExpr + ` IN (SELECT value FROM json_each(?))`
-	nestedUnderQuery = itemFrom + `WHERE i.session_id=? AND ` + taskExpr + ` IN (SELECT value FROM json_each(?)) ORDER BY i.sequence`
+	parentCandidatesQuery = listedFrom + `WHERE i.session_id=? AND i.item_id=j.value
+		UNION ` + listedFrom + `WHERE i.session_id=? AND i.kind='subagent' AND ` + taskExpr + `=j.value`
+	nestedUnderQuery = listedFrom + `WHERE i.session_id=? AND ` + taskExpr + `=j.value ORDER BY i.sequence`
 	// The two arms of SubagentRelated: the Subagent items and the items nested under a task id.
 	subagentItemsQuery = `SELECT ` + qualifiedItemColumns + ` FROM (SELECT * FROM vendor_transcript_items i
 		WHERE i.session_id=? AND i.kind='subagent' ORDER BY i.sequence DESC LIMIT ?) AS i
@@ -93,7 +93,7 @@ func (s *Store) ParentCandidates(ctx context.Context, session string, ids []stri
 	if err != nil {
 		return nil, err
 	}
-	found, err := s.queryItems(ctx, parentCandidatesQuery, session, list, session, list)
+	found, err := s.queryItems(ctx, parentCandidatesQuery, list, session, list, session)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +138,7 @@ func (s *Store) SubagentRun(ctx context.Context, session, run string) ([]StoredI
 	if err != nil {
 		return nil, false, err
 	}
-	children, err := s.queryItems(ctx, nestedUnderQuery, session, list)
+	children, err := s.queryItems(ctx, nestedUnderQuery, list, session)
 	if err != nil {
 		return nil, false, err
 	}

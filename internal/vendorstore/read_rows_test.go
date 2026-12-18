@@ -123,8 +123,8 @@ func TestRowsReadStatementsUseTheirIndexes(t *testing.T) {
 		{"turn start", `SELECT MIN(sequence) FROM vendor_transcript_items WHERE session_id=? AND turn_id=?`, "idx_vendor_items_turn", []any{"s", "t"}},
 		{"subagent items", subagentItemsQuery, "idx_vendor_items_subagents", []any{"s", 5}},
 		{"nested items", nestedItemsQuery, "idx_vendor_items_nested", []any{"s", 5}},
-		{"parent candidates", parentCandidatesQuery, "idx_vendor_items_task", []any{"s", list, "s", list}},
-		{"items of a task id", nestedUnderQuery, "idx_vendor_items_task", []any{"s", list}},
+		{"parent candidates", parentCandidatesQuery, "idx_vendor_items_task", []any{list, "s", list, "s"}},
+		{"items of a task id", nestedUnderQuery, "idx_vendor_items_task", []any{list, "s"}},
 		{"newest below a cursor", newestBefore, "vendor_transcript_session_sequence", []any{"s", 5, 5}},
 		{"newest from a sequence", newestFrom, "vendor_transcript_session_sequence", []any{"s", 5, 5}},
 	}
