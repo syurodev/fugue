@@ -1,9 +1,17 @@
 # desktop-gpui
 
-Spikes for FUG-379 and FUG-380: the Fugue app frame (title bar, left rail, sidebar island, two slot islands)
-built natively in Rust with GPUI and GPUI Kit, with a 10,000-item streaming transcript and a composer in the
-main slot. Data is synthetic. It is a spike to judge look, feel, effort and speed. It is not a product
-decision and does not replace `desktop/`.
+Spikes for FUG-379, FUG-380 and FUG-383: the Fugue app frame (title bar, left rail, sidebar island, slot
+islands) built natively in Rust with GPUI and GPUI Kit. FUG-380 added a 10,000-item streaming transcript and a
+composer (synthetic data, still available with `FUGUE_DEMO=1`). FUG-383 connects the app to a real
+`fugue serve` through the Host API, read-only. It is a spike to judge look, feel, effort and speed. It is not a
+product decision and does not replace `desktop/`.
+
+FUG-383 (connected to a scratch host; sessions grouped by workspace, transcript with live items):
+
+![connected, dark](shots/hostlink-connected-dark.png)
+![connected, light](shots/hostlink-connected-light.png)
+![host not running](shots/hostlink-not-running-dark.png)
+![untrusted host](shots/hostlink-untrusted-dark.png)
 
 ![dark](shots/frame-dark.png)
 ![light](shots/frame-light.png)
@@ -24,8 +32,12 @@ cargo run              # debug
 cargo run --release
 ```
 
+- With no switch the app looks for a host (see "Host API connection"). `FUGUE_DEMO=1` keeps the FUG-380
+  synthetic data and does not connect at all.
 - Environment switches, all booleans: `1/true/yes/on` or `0/false/no/off`, case-insensitive. Unset uses the
   default; an unknown value uses the default after one warning on stderr.
+  - `FUGUE_DEMO` (default off): `1` shows the synthetic transcript and never opens the host socket. The
+    three switches below only act in demo mode.
   - `FUGUE_STREAM` (default on): `0` stops streaming.
   - `FUGUE_AUTOSCROLL` (default off): `1` sweeps the list instead of following the tail.
   - `FUGUE_STREAM_CAP` (default off): `1` drops the oldest item per arrival so a long run holds 10,000 items.
@@ -78,6 +90,7 @@ It has 765 packages. Eight of them are tree-sitter crates: they are MIT, they co
 | `src/transcript/model.rs`, `generator.rs` | Item shapes; seeded generator (same seed, same 10,000 items) |
 | `src/transcript/view.rs`, `stream.rs` | Kit `MessageScroller` host; streaming, auto-scroll and cap timers |
 | `src/transcript/row*.rs` | Row renderers: user bubble, Markdown and code, tool row, diff |
+| `src/transcript/links.rs` | Link and image policy of the Markdown row (see "Link policy") |
 | `src/composer.rs` | Floating composer: Kit multi-line input, Enter sends, Shift+Enter adds a line |
 | `src/perf.rs` | `FUGUE_PERF=1` first-paint, frame-interval and stall logging |
 | `measure.sh` | Runs the app and reads PSS and CPU from `/proc` |
@@ -141,8 +154,8 @@ What was hard or missing:
 - Headless capture needs a compositor stand-in, because client-side decorations are off without one.
 - Text on lavapipe (software Vulkan) uses subpixel antialiasing, which is visible if you zoom a capture.
 
-Not built (by scope): approval card, window layouts, drag and drop, real data,
-accessibility audit, packaging, CI and tests.
+Not built (by scope): approval card, window layouts, drag and drop, accessibility audit, packaging, CI and
+tests. Real data arrived in FUG-383 (read-only, below).
 
 ## Where the frame does not match Electron
 
@@ -301,3 +314,214 @@ prose and blocks get 16 px above them. Checked and left: contrast of muted text 
 dark), 12 px minimum text, hit sizes of the send button (28 px) and tool rows (28 px). Skipped: a visible
 focus ring on the composer (needs a focus-within style the Kit input does not expose), code-font
 ligatures, and a custom `MessageScroller` jump button (the Kit's is already round, labelled by tooltip).
+
+# FUG-383: read-only Host API connection
+
+## What it does
+
+The app finds a running host, checks that it is trusted, says `Hello` (`CLIENT_KIND_APP`, API `v1`) and
+`HostStatus`, then shows real data:
+
+- Sidebar: `ListSessions` and `ListWorkspaces`, grouped by workspace as `Sidebar.tsx`, `sessionListModel.ts`
+  and `frameModel.ts` group them: newest activity first, status from the host's state (`running`,
+  `awaiting_approval`, `waiting`, ...), closed sessions folded under one `Closed · N` row (first 10 shown, no
+  paging). The title is the vendor's title, else `<vendor> · <root>`. Not built: the branch and team tree
+  levels (`sidebarTree.ts`), pending-request counts, rename and the other session actions.
+- Transcript: the newest `TranscriptPage` (200 items) opens the selected session at the tail; scrolling up to
+  within 3 rows of the oldest loaded item reads the next older page, one at a time, until `has_more` is false.
+  The app opens on the first session of the first workspace; click another to switch.
+- Live: `Subscribe` on `vendor-sessions` (any journaled change reads the list again, bursts coalesced, activity
+  ticks ignored) and on `transcript:<session>` (the snapshot of open items, then `transcript.item` upserts).
+  An item is identified by its item id, so one the host moves to a new sequence when it becomes durable
+  replaces its provisional row instead of showing twice. Not built: `transcript-delta` (token-by-token
+  growth of an open item shows when the host sends the item, not as it streams).
+- States, in the main slot with a Retry where one helps: host not running (also looks again every 3 s),
+  untrusted host (names the failed rule, "Nothing was sent to it"), version mismatch (names the host's
+  versions), disconnected (connection lost; never shown as a normal end). A locked vault shows a banner over
+  the transcript, "Unlock in the Electron app", and locked items read "Content is locked"; there is no unlock UI.
+- Composer: stays, Send is disabled with the tooltip "Sending comes in a later step", Enter does nothing. No
+  write RPC exists in the client and the transport allowlist would refuse one.
+
+Row mapping (`src/transcript/map.rs`, following `rowSpec.ts`): user message to the user bubble, assistant
+message to Markdown, `tool_call` and `command` to the tool row (label is the tool, detail is the command, path
+or pattern from the tool input, output on expand), `file_change` and `turn_diff` to the diff block when the text
+is a unified diff and to a code block otherwise, `usage` and `reasoning` and everything else to one muted
+fallback line. Tool output is cut at 6,000 characters and a diff at 400 lines.
+
+## Pointing it at a host
+
+The data directory is `$SYNX_FUGUE_DATA_DIR` when set (it must be absolute), else `<user config dir>/Fugue`:
+`$XDG_CONFIG_HOME` (absolute) or `~/.config` on Linux, `~/Library/Application Support` on macOS, as Go's
+`os.UserConfigDir`. The socket path comes from `<data dir>/host.json`.
+
+Scratch host (what the screenshots used): build a host from a worktree, give it its own data directory and
+point both at it. The directory must be mode 0700 and yours.
+
+```sh
+mkdir -m 700 /tmp/fugue-scratch
+SYNX_FUGUE_DATA_DIR=/tmp/fugue-scratch fugue serve      # a host that is not the real one
+SYNX_FUGUE_DATA_DIR=/tmp/fugue-scratch cargo run --release
+```
+
+A host with sessions needs a vendor. Do not use a real vendor CLI for this: it spends quota. The screenshots
+came from a throwaway Go test (not committed) that starts the in-process test host of `cmd/fugue`
+(`startE2EHostWith`) in a scratch directory, with the vault set up for a throwaway password and the fake vendor
+CLI of the failure-UX tests, extended locally with one scripted turn (assistant Markdown, Read, Edit and Bash
+tool calls). It created two workspaces and three sessions, about 1,170 items in the biggest, and sent more
+turns while the app ran to show live items.
+
+The real host: start the app with no variable. It reads `~/.config/Fugue/host.json` of the owner and connects to
+the host that is running there. Be aware that `--app-idle-grace` ties the host's lifetime to app clients, and
+that the transcripts are private: use a scratch directory unless you mean to read your own sessions. The app
+never starts the host and never sends a write call.
+
+## Trust checks (ES-05)
+
+Ported from the Go client (`pkg/client`) and checked before a byte is sent; any failure is the "untrusted host"
+screen and nothing is sent (`src/hostlink/trust.rs`, `discovery.rs`):
+
+| Rule | Go source |
+| --- | --- |
+| Data directory opened with `O_NOFOLLOW`, judged by the opened object | `trust_unix.go` `openTrustedDiscoveryFile` |
+| Directory and `host.json`: owned by the current uid, no group or other bits, right kind | `trust_unix.go` `trustPrivate` |
+| `host.json` opened relative to the directory with `O_NOFOLLOW`, read capped at 64 KiB, larger is untrusted | `hostfile.go` `ReadTrustedHostFile`, `openTrustedDiscovery` |
+| Socket directory (through `stat`) private and ours | `socket_trust_unix.go` `validateSocket` |
+| Socket itself (`lstat`, so a symlink fails) is a socket, ours, no group or other bits | `socket_trust_unix.go` `validateSocket` |
+| After connecting, the peer's uid (`SO_PEERCRED`) is ours | `socket_trust_unix.go` `validatePeer`, `socket_trust_linux.go` `checkPeer` |
+| Data directory resolution (`SYNX_FUGUE_DATA_DIR` absolute and cleaned, else `UserConfigDir/Fugue`) | `hostfile.go` `DataDir` |
+
+Two additions over Go, both from the TypeScript hostlink: a relative socket path is untrusted, and a symlink
+reported by `ELOOP` is named as a symlink. Platforms other than Linux and macOS are untrusted.
+
+## Transport
+
+`src/hostlink/` (about 1,100 lines, no file over 250): HTTP/2 prior knowledge (h2c) over the unix socket with
+`hyper`, speaking Connect with binary protobuf (`application/proto`; streams use `application/connect+proto`).
+One connection, never reopened by itself. Server streams read 5-byte envelopes; the end-stream envelope is
+JSON and its error is returned; a body that ends without it, or a dropped connection, is `Unavailable`, never a
+clean end. A version mismatch is read from the `unsupported_version` error detail, as the Go client does. It
+runs on its own thread with a current-thread tokio runtime and talks to the UI through two channels (commands unbounded, updates bounded to 1,024), so the UI
+thread never waits on the socket. A topic that ends is subscribed again with a pause that doubles up to 30 s,
+and not at all after `not_found` or `permission_denied`. A unary answer and a stream envelope are each capped
+at 32 MiB, and the send and header wait of a stream is timed out at 30 s.
+
+RPCs used and the allowlist (`allowlist.rs`; anything else is refused in the transport before a request is
+built):
+
+| Path | Kind |
+| --- | --- |
+| `/fugue.host.v1.HostService/Hello` | unary |
+| `/fugue.host.v1.HostService/HostStatus` | unary |
+| `/fugue.host.v1.HostService/Subscribe` | server stream |
+| `/fugue.vendors.v1.VendorService/ListSessions` | unary |
+| `/fugue.workspace.v1.WorkspaceService/ListWorkspaces` | unary |
+| `/fugue.transcript.v1.TranscriptService/TranscriptPage` | unary |
+
+Host error messages are never logged. Nothing in the client logs data from the host; `FUGUE_PERF=1` prints only
+counts and times.
+
+## Link policy
+
+Transcript text comes from a model or a tool, so a Markdown link or image in it is untrusted
+(`src/transcript/links.rs`, one helper used by the Markdown row). gpui-base opens any URL scheme on one click
+and loads any image URL unless the view is given handlers, so the view sets three:
+
+- Click: only `http`, `https` and `mailto` (parsed with the `url` crate) are opened; any other scheme
+  (`file:`, `smb:`, `vscode:`, `javascript:`, ...) is silently ignored. This is the rule of Electron's
+  `desktop/src/main/hardening.ts` `EXTERNAL_SCHEMES`.
+- Tooltip: hovering a link shows its real destination URL.
+- Images: only inline `data:image/{png,jpeg};base64,` images are drawn, at most 2 MiB, 4096 px a side and 16
+  megapixels (the size is read from the header with the `image` crate before anything is decoded, so a tiny file
+  that claims a huge canvas is refused). GIF, WebP and SVG are not drawn. Everything else is a failed image
+  and nothing is fetched, even if an HTTP client is added later. gpui-base's `image_source` resolver replaces its
+  default `data:` decoding, so the helper decodes the inline image itself. gpui-base asks for the source on every
+  render and measure, so each URI is checked once and remembered in a 32-entry cache (a rejected URI too).
+
+## Tests
+
+`cargo test --release`: 27 small unit tests, no window and no network, in line with "no UI tests; only tests
+that lock structure". They cover the security rules only:
+
+- `trust.rs` (`tempfile`): data directory at 0755, `host.json` as a symlink, at 0640, as a FIFO, at 64 KiB and
+  64 KiB + 1, `dial_trusted` on a relative path, and a socket dialled from a 0700 directory but not a 0755 one.
+- `discovery.rs`: relative or empty `SYNX_FUGUE_DATA_DIR`, `clean("/a/../b/./c")`.
+- `envelope.rs`: an oversize length prefix refused from the header alone, an envelope split across chunks, two in
+  one chunk, the flags.
+- `wire.rs`: end-stream with an error, the `unsupported_version` detail, an end-stream that is not JSON.
+- `allowlist.rs`: a path listed under the other call kind is refused, an inexact path is refused.
+- `links.rs`: the scheme rule, and the inline-image rules (a PNG header claiming a huge canvas, GIF and WebP refused).
+- `worker.rs`: a full update queue asks for a resync, a closed one stops.
+- `age.rs`: host timestamps that would overflow read as unknown.
+
+## Known gaps
+
+- A stream reset (RST_STREAM) by the host is treated as a lost connection, not as a failure of that one call
+  (finer handling is not built).
+- Live items are not queued without bound: the update queue holds 1,024, and when the UI falls behind a live
+  item is dropped, the newest page is read again and the topic is subscribed again. The host's snapshot holds
+  only open items, so a gap of more than `PAGE_LIMIT` (200) items while the UI falls behind is still not
+  recovered until the session is selected again.
+
+## New crates
+
+All are direct dependencies added by FUG-383. Types come from `proto/fugue/{host,vendors,transcript,workspace}/v1`
+at build time (`build.rs`: `protox` parses, `prost-build` generates; no `protoc` binary).
+
+| Crate | Version | License | C code or `build.rs` |
+| --- | --- | --- | --- |
+| `hyper` | 1.13.1 | MIT | none (pulls `h2` 0.4.21, MIT) |
+| `hyper-util` | 0.1.22 | MIT | none |
+| `http-body-util` | 0.1.5 | MIT | none |
+| `bytes` | 1.12.2 | MIT | none |
+| `tokio` | 1.54.2 | MIT | none |
+| `rustix` (features `fs`, `process`) | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `build.rs` (feature detection), no C |
+| `prost`, `prost-types` | 0.14.6 | Apache-2.0 | none |
+| `prost-build` (build only) | 0.14.6 | Apache-2.0 | none |
+| `protox` (build only) | 0.9.1 | MIT OR Apache-2.0 | none |
+| `base64` | 0.22.1 | MIT OR Apache-2.0 | none |
+| `serde`, `serde_json` | 1.0.230, 1.0.157 | MIT OR Apache-2.0 | `build.rs` (feature detection), no C |
+| `thiserror` | 2.0.21 | MIT OR Apache-2.0 | `build.rs` (feature detection), no C |
+| `image` (features `png`, `jpeg`; reads an inline image's size from its header only) | 0.25.10 | MIT OR Apache-2.0 | none |
+| `url` (link scheme check, see "Link policy") | 2.5.9 | MIT OR Apache-2.0 | none |
+| `tempfile` (dev only, the trust tests) | 3.27.0 | MIT OR Apache-2.0 | none |
+
+Most of these were already in `Cargo.lock` through GPUI. 24 packages are new, all pure Rust: `prost`,
+`prost-build`, `prost-derive`, `prost-reflect`, `prost-types`, `protox`, `protox-parse`, `petgraph`,
+`fixedbitset`, `multimap`, `prettyplease`, `logos` (and its codegen and derive), `miette` (and its derive),
+`beef`, `foldhash`, `hashbrown` (a second version), `tokio-macros` and `unicode-width` (a second version).
+
+## Numbers
+
+Measured on this machine under Xvfb with Mesa lavapipe (software Vulkan), release build, 1600x1000 screen,
+scratch host, 3 sessions, the biggest with about 1,170 items. A software renderer holds more memory than a GPU
+one, so the PSS is an upper bound for the same content.
+
+| Metric | Result |
+| --- | --- |
+| Time to load the first page: request to rows applied (`FUGUE_PERF=1` prints it), 200 items of a session with about 1,170 | 20 ms (host round trip incl. decode 20 ms) |
+| Same, a 16-item session | 5 ms |
+| One older page (200 items) while scrolling up | 22 ms |
+| Time from `main` to first paint (excludes the host) | 193 to 265 ms over 4 runs |
+| Total PSS, big session loaded (first page), 6 s after the click | 146.5 MiB |
+| Total PSS after 150 wheel steps up and one older page read | 148.1 MiB |
+| Baseline, same harness, `FUGUE_DEMO=1 FUGUE_STREAM=0` (10,000 synthetic items) | 152.7 MiB, 161.8 MiB after the scroll |
+| Baseline, same harness, host not running (state screen) | 137.9 MiB |
+
+The 10,000-item synthetic list is still there for the FUG-380 numbers above; those were taken on a real GPU and
+are not comparable to this table. The host-not-running row says what the frame, the fonts and the software
+renderer cost before any data.
+
+## What was hard
+
+- GPUI has no bridge to an async runtime: a tokio thread owns the socket and the UI reads its updates from a
+  channel (`tokio::sync::mpsc` wakes any executor, so GPUI's own can await it). A second, unrelated runtime is
+  the price of using hyper.
+- The host moves an open item to a new sequence when it becomes durable, so keying rows by sequence showed tool
+  calls twice. Identity had to be the item id, with the sequence as order only.
+- Reading a page near the top has to start from a paint, since the scroller does not report scroll
+  position to its parent; the row renderer asks for the next page (deferred) when a row near the top paints.
+- A transcript of a real host has kinds the synthetic one never had (usage, empty turn diffs, git-style
+  diffs without hunk headers); each needed a row or a fallback.
+- Unlock, version mismatch and a host that restarts mid-stream were not driven against a real host here: the
+  vault of the scratch host is open, and the host has one API version. They follow the Go and TypeScript
+  clients but are not shown in a screenshot.

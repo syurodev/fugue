@@ -8,6 +8,7 @@ use gpui::{px, Context, Entity, IntoElement, Render, Task, Window};
 use gpui_component::message_scroller::{MessageScroller, MessageScrollerState};
 
 use super::generator::Generator;
+use super::live::LiveState;
 use super::model::Item;
 use super::row;
 use super::stream::{Growing, StreamConfig};
@@ -25,28 +26,36 @@ pub struct Transcript {
     pub(super) generator: Generator,
     pub(super) growing: Option<Growing>,
     pub(super) config: StreamConfig,
-    expanded: HashSet<u64>,
+    pub(super) expanded: HashSet<u64>,
+    /// Set when the list shows a real host session; the synthetic generator and its timers are then idle.
+    pub(super) live: Option<LiveState>,
     /// Dropping a task cancels it, so the timers stop with the view (and therefore with the window).
     pub(super) timers: Vec<Task<()>>,
 }
 
 impl Transcript {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    /// The FUG-380 synthetic transcript (`FUGUE_DEMO=1`).
+    pub fn demo(cx: &mut Context<Self>) -> Self {
         let mut generator = Generator::new();
         let items = generator.history(HISTORY);
+        let mut this = Self::build(items, generator, None, cx);
+        this.start_timers(cx);
+        this
+    }
+
+    pub(super) fn build(items: Vec<Item>, generator: Generator, live: Option<LiveState>, cx: &mut Context<Self>) -> Self {
         let scroller = cx.new(|cx| MessageScrollerState::new(items.len(), cx).with_uniform_item_height(px(ESTIMATED_ROW)));
         cx.observe(&scroller, |_, _, cx| cx.notify()).detach();
-        let mut this = Self {
+        Self {
             items,
             scroller,
             generator,
             growing: None,
             config: StreamConfig::from_env(),
             expanded: HashSet::new(),
+            live,
             timers: Vec::new(),
-        };
-        this.start_timers(cx);
-        this
+        }
     }
 
     /// Appends the user's message and follows the tail again, as sending does in a chat.
@@ -60,7 +69,7 @@ impl Transcript {
         cx.notify();
     }
 
-    fn toggle(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub(super) fn toggle(&mut self, id: u64, cx: &mut Context<Self>) {
         if !self.expanded.remove(&id) {
             self.expanded.insert(id);
         }
@@ -83,6 +92,13 @@ impl Render for Transcript {
             else {
                 return gpui::div().into_any_element();
             };
+            if ix < super::live::NEAR_TOP_ROWS {
+                // Painting a row near the top means the reader is close to the oldest loaded item.
+                let this = this.clone();
+                cx.defer(move |cx| {
+                    this.update(cx, |t, cx| t.request_older(cx)).ok();
+                });
+            }
             let on_toggle = {
                 let (this, id) = (this.clone(), item.id);
                 move |cx: &mut gpui::App| {
@@ -94,6 +110,17 @@ impl Render for Transcript {
         .with_list_style(gpui::StyleRefinement::default().pb(px(COMPOSER_RESERVE)).px(px(20.0)))
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
         .with_bottom_fade(canvas_bg);
-        gpui::div().size_full().child(scroller)
+        let message = self.live.as_ref().and_then(|live| live.message(self.items.is_empty()));
+        let body = match message {
+            Some(text) => super::live::centered(text, cx).into_any_element(),
+            None => scroller.into_any_element(),
+        };
+        let locked = self.live.as_ref().is_some_and(|live| live.locked);
+        gpui::div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .when(locked, |el| el.child(super::live::locked_banner(cx)))
+            .child(gpui::div().flex_1().min_h_0().child(body))
     }
 }

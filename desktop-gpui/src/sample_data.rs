@@ -12,6 +12,7 @@ pub enum Status {
     Ready,
     Running,
     NeedsApproval,
+    Waiting,
 }
 
 pub struct Workspace {
@@ -37,6 +38,7 @@ impl Session {
             Status::Ready => "ready",
             Status::Running => "running",
             Status::NeedsApproval => "needs you",
+            Status::Waiting => "waiting",
         };
         match self.status_detail {
             Some(detail) => format!("{label} · {detail}"),

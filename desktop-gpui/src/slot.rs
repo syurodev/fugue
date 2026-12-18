@@ -7,7 +7,7 @@ use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::island;
-use crate::sample_data::{Pane, PaneIcon};
+use crate::sample_data::PaneIcon;
 use crate::theme::Tokens;
 use crate::widgets::{icon_button, lucide, no_click, ICON_SM};
 
@@ -18,7 +18,16 @@ const ACTIONS: [(&str, Lucide, &str); 4] = [
     ("close", Lucide::X, "Close"),
 ];
 
-pub fn slot(index: usize, pane: &Pane, body: Option<AnyElement>, cx: &App) -> impl IntoElement {
+/// What a slot header shows; the demo builds it from the static sample, the live app from the selected session.
+pub struct PaneView {
+    pub icon: PaneIcon,
+    pub title: SharedString,
+    pub subtitle: SharedString,
+    pub body: SharedString,
+    pub weight: f32,
+}
+
+pub fn slot(index: usize, pane: &PaneView, body: Option<AnyElement>, cx: &App) -> impl IntoElement {
     let t = Tokens::of(cx);
     let (fg, subtle, border) = (t.fg, t.fg_subtle, t.border_subtle);
     let kind_icon = match pane.icon {
@@ -41,8 +50,8 @@ pub fn slot(index: usize, pane: &Pane, body: Option<AnyElement>, cx: &App) -> im
                 .items_center()
                 .min_w_0()
                 .child(lucide(kind_icon, ICON_SM, cx))
-                .child(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child(SharedString::from(pane.title)))
-                .child(div().text_size(px(11.0)).text_color(subtle).child(SharedString::from(pane.subtitle))),
+                .child(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child(pane.title.clone()))
+                .child(div().text_size(px(11.0)).text_color(subtle).child(pane.subtitle.clone())),
         )
         .child(
             h_flex().gap(px(2.0)).items_center().children(
@@ -52,9 +61,8 @@ pub fn slot(index: usize, pane: &Pane, body: Option<AnyElement>, cx: &App) -> im
             ),
         );
 
-    let body = body.unwrap_or_else(|| {
-        div().flex_1().p_4().text_size(px(13.0)).text_color(t.fg_muted).child(SharedString::from(pane.body)).into_any_element()
-    });
+    let body =
+        body.unwrap_or_else(|| div().flex_1().p_4().text_size(px(13.0)).text_color(t.fg_muted).child(pane.body.clone()).into_any_element());
 
     let mut el = island(cx).flex_1().min_w_0().child(header).child(body);
     el.style().flex_grow = Some(pane.weight);

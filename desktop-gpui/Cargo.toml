@@ -3,7 +3,8 @@ name = "fugue-desktop-gpui"
 version = "0.0.0"
 edition = "2021"
 publish = false
-description = "Spike: Fugue app frame in GPUI + GPUI Kit (FUG-379, FUG-380)"
+description = "Spike: Fugue app frame in GPUI + GPUI Kit (FUG-379, FUG-380, FUG-383)"
+build = "build.rs"
 
 [dependencies]
 gpui = "=0.3.0"
@@ -18,6 +19,31 @@ gpui-component = { version = "=1.0.0", features = [
 ] }
 gpui-kit-assets = "=1.0.0"
 gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
+
+# Host API client (FUG-383). Only the pieces the hostlink needs: HTTP/2 over a unix socket on a tokio
+# runtime, protobuf types generated at build time, and the trust checks of the Go client.
+hyper = { version = "1", features = ["http2", "client"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros"] }
+rustix = { version = "1", features = ["fs", "process"] }
+prost = "0.14"
+prost-types = "0.14"
+url = "2"
+# Reads an inline image's size from its header before it is accepted (see links.rs); the image is never decoded by this code.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[build-dependencies]
+prost-build = "0.14"
+protox = "0.9"
+
+[dev-dependencies]
+tempfile = "3"
 
 [profile.release]
 lto = "thin"
