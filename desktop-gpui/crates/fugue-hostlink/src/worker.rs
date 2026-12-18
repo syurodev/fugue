@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::mpsc::{unbounded_channel, Sender, UnboundedReceiver, UnboundedSender};
 
+use super::accounts_link;
 use super::client::HostClient;
 use super::error::LinkError;
 use super::model::LinkState;
@@ -36,7 +37,7 @@ impl Updates {
         Self { queue }
     }
 
-    fn send(&self, update: Update) {
+    pub(crate) fn send(&self, update: Update) {
         if let Err(TrySendError::Full(update)) = self.queue.try_send(update) {
             let queue = self.queue.clone();
             tokio::spawn(async move {
@@ -44,6 +45,15 @@ impl Updates {
             });
         }
         // A closed queue means the app is exiting.
+    }
+
+    /// A topic message for the accounts: dropped when the queue is full, and the topic is read again.
+    pub(crate) fn accounts(&self, update: super::accounts::AccountsUpdate) -> Flow {
+        match self.queue.try_send(Update::Accounts(update)) {
+            Ok(()) => Flow::Continue,
+            Err(TrySendError::Full(_)) => Flow::Resync,
+            Err(TrySendError::Closed(_)) => Flow::Stop,
+        }
     }
 
     fn live(&self, session_id: String, live: super::Live) -> Flow {
@@ -101,6 +111,7 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
                     Some(Command::Select(id)) => selected = Some(id),
                     // There is nothing to read from; say so, or the UI waits for this page forever.
                     Some(Command::LoadOlder { session_id, .. }) => updates.send(Update::PageFailed { session_id }),
+                    Some(Command::Accounts(command)) => accounts_link::refuse(&updates, command),
                 },
             }
         }
@@ -157,6 +168,7 @@ async fn serve(
             },
         ),
     );
+    accounts_link::follow_topics(&mut subs, client, updates);
     start_refresh(&mut refresh, client, updates, &internal_tx);
     // After a reconnect the transcript resumes from its cursor; the newest page is read again either way.
     let mut transcript: Option<String> = None;
@@ -177,6 +189,7 @@ async fn serve(
                 Some(Command::LoadOlder { session_id, before_sequence }) => {
                     spawn_page(client, updates, internal_tx.clone(), session_id, before_sequence);
                 }
+                Some(Command::Accounts(command)) => accounts_link::dispatch(client, updates, command),
             },
             message = internal_rx.recv() => match message {
                 Some(Internal::SessionsMoved) if refresh.running => refresh.dirty = true,

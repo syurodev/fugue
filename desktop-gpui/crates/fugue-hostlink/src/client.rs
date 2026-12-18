@@ -1,7 +1,7 @@
-//! The typed client of the read-only link, over one `Link`: the handshake (`Hello`, then `HostStatus`),
+//! The typed client of the link, over one `Link`: the handshake (`Hello`, then `HostStatus`),
 //! two generic helpers (`unary`, `stream`) over a method descriptor, and thin wrappers for the methods the
-//! app calls. A module's wrapper names a descriptor from `methods.rs` and never a path string. No write RPC
-//! exists here, and the allowlist in `allowlist.rs` would refuse one anyway.
+//! app calls (a module's wrappers sit in its own file, as `accounts.rs` does). A wrapper names a descriptor from
+//! `methods.rs` and never a path string, and the allowlist in `allowlist.rs` refuses a method without a row.
 
 use std::path::Path;
 

@@ -1,0 +1,178 @@
+//! The accounts store: a GPUI model over `AccountsState` that sends the user's choices to the link as
+//! commands and folds the link's answers and topic messages back in. The view observes it and never sees
+//! the hostlink. It is the template store: state in `accounts_model.rs`, wording in `accounts_errors.rs`,
+//! the entity and its commands here.
+
+use fugue_hostlink::{AccountsCommand, AccountsUpdate, Command, Handle, LoginCode};
+use gpui::{Context, EventEmitter};
+
+use crate::accounts_errors::{classify, Op};
+use crate::accounts_model::{is_running_login_state, AccountsState, LoginEntry, STALE_AFTER_MS};
+use crate::clock::Clock;
+
+/// What a view may react to besides a plain redraw.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AccountsEvent {
+    /// A login attempt of this vendor is over (finished, failed, cancelled or never started): its code
+    /// field has nothing left to send to.
+    LoginEnded { vendor: String },
+}
+
+/// Whether the pane's first check on open is still to run: it waits for the first list, then checks every
+/// vendor only when the newest check is older than a minute.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OpenCheck {
+    Idle,
+    Waiting,
+}
+
+pub struct AccountsStore {
+    state: AccountsState,
+    /// `None` in demo mode and when the link thread did not start: commands go nowhere.
+    host: Option<Handle>,
+    open_check: OpenCheck,
+}
+
+impl EventEmitter<AccountsEvent> for AccountsStore {}
+
+impl AccountsStore {
+    pub fn new(host: Option<Handle>) -> Self {
+        Self { state: AccountsState::default(), host, open_check: OpenCheck::Idle }
+    }
+
+    pub fn state(&self) -> &AccountsState {
+        &self.state
+    }
+
+    /// True while the first list has not arrived and nothing failed.
+    pub fn is_loading(&self) -> bool {
+        self.host.is_some() && !self.state.has_snapshot && self.state.list_error.is_none()
+    }
+
+    fn send(&self, command: AccountsCommand) -> bool {
+        match &self.host {
+            Some(host) => {
+                host.send(Command::Accounts(command));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The pane was opened: check every vendor once if the newest check is older than a minute.
+    pub fn opened(&mut self, cx: &mut Context<Self>) {
+        self.open_check = OpenCheck::Waiting;
+        self.check_on_open(cx);
+    }
+
+    fn check_on_open(&mut self, cx: &mut Context<Self>) {
+        if self.open_check != OpenCheck::Waiting || (!self.state.has_snapshot && self.state.list_error.is_none()) {
+            return;
+        }
+        self.open_check = OpenCheck::Idle;
+        if self.state.is_stale(Clock::system().now_ms, STALE_AFTER_MS) {
+            self.refresh_all(cx);
+        }
+    }
+
+    /// Runs the vendors' CLI probes on the host, every vendor at once.
+    pub fn refresh_all(&mut self, cx: &mut Context<Self>) {
+        if self.state.refreshing || !self.send(AccountsCommand::Check { vendors: Vec::new() }) {
+            return;
+        }
+        self.state.begin_check(&[]);
+        cx.notify();
+    }
+
+    /// Checks one vendor again.
+    pub fn retry_vendor(&mut self, vendor: &str, cx: &mut Context<Self>) {
+        if self.state.checking.contains(vendor) || !self.send(AccountsCommand::Check { vendors: vec![vendor.to_owned()] }) {
+            return;
+        }
+        self.state.begin_check(&[vendor.to_owned()]);
+        cx.notify();
+    }
+
+    pub fn start_login(&mut self, vendor: &str, cx: &mut Context<Self>) {
+        if self.state.logins.get(vendor).is_some_and(LoginEntry::is_active)
+            || !self.send(AccountsCommand::StartLogin { vendor: vendor.to_owned() })
+        {
+            return;
+        }
+        self.state.begin_start_login(vendor);
+        cx.notify();
+    }
+
+    pub fn cancel_login(&mut self, vendor: &str, cx: &mut Context<Self>) {
+        if self.state.logins.contains_key(vendor) && self.send(AccountsCommand::CancelLogin { vendor: vendor.to_owned() }) {
+            self.state.begin_cancel_login(vendor);
+            cx.notify();
+        }
+    }
+
+    /// Relays a pasted code to the running login. The code is handed to the link and dropped here: the
+    /// store keeps no copy, only the id of the command that carries it (so a retry is the same command).
+    /// Returns false when nothing was sent, so the caller keeps what the user typed.
+    pub fn submit_code(&mut self, vendor: &str, code: String, cx: &mut Context<Self>) -> bool {
+        let code = code.trim().to_owned();
+        let Some(entry) = self.state.logins.get(vendor) else { return false };
+        if code.is_empty() || entry.login_id.is_empty() || entry.submitting_code {
+            return false;
+        }
+        let login_id = entry.login_id.clone();
+        let fresh = uuid::Uuid::new_v4().to_string();
+        let command_id = self.state.begin_submit_code(vendor, &fresh);
+        let sent = self.send(AccountsCommand::SubmitCode { vendor: vendor.to_owned(), login_id, command_id, code: LoginCode::new(code) });
+        if !sent {
+            self.state.finish_submit_code(vendor, None);
+        }
+        cx.notify();
+        sent
+    }
+
+    pub fn dismiss_login(&mut self, vendor: &str, cx: &mut Context<Self>) {
+        self.state.dismiss_login(vendor);
+        cx.notify();
+    }
+
+    /// Folds in what the link reported: a topic message or the answer to a command.
+    pub fn apply(&mut self, update: AccountsUpdate, cx: &mut Context<Self>) {
+        let mut ended: Option<String> = None;
+        match update {
+            AccountsUpdate::Snapshot { incarnation, accounts } => self.state.apply_snapshot(&incarnation, accounts),
+            AccountsUpdate::Changed(account) => self.state.apply_account_changed(account),
+            AccountsUpdate::LoginSnapshot { incarnation, logins } => self.state.apply_login_snapshot(&incarnation, logins),
+            AccountsUpdate::Progress(progress) => {
+                if !is_running_login_state(&progress.state) {
+                    ended = Some(progress.vendor.clone());
+                }
+                self.state.apply_login_progress(&progress);
+            }
+            AccountsUpdate::Listed(Ok(accounts)) => self.state.apply_snapshot("", accounts),
+            AccountsUpdate::Listed(Err(failure)) => self.state.list_error = Some(classify(&failure.code, Op::List, "").message),
+            AccountsUpdate::Checked { vendors, result } => {
+                let result = result.map_err(|f| classify(&f.code, Op::Check, "").message);
+                self.state.finish_check(&vendors, result);
+            }
+            AccountsUpdate::LoginStarted { vendor, result } => {
+                let result = result.map_err(|f| classify(&f.code, Op::StartLogin, &vendor));
+                ended = result.is_err().then(|| vendor.clone());
+                self.state.finish_start_login(&vendor, result);
+            }
+            AccountsUpdate::LoginCancelled { vendor, result } => {
+                self.state.finish_cancel_login(&vendor, result.err().map(|f| classify(&f.code, Op::CancelLogin, &vendor)));
+            }
+            AccountsUpdate::CodeSubmitted { vendor, login_id, result } => {
+                // The answer of an attempt that is gone (another login id) says nothing about this one.
+                if self.state.logins.get(&vendor).is_some_and(|e| e.login_id == login_id) {
+                    self.state.finish_submit_code(&vendor, result.err().map(|f| classify(&f.code, Op::SubmitCode, &vendor)));
+                }
+            }
+        }
+        if let Some(vendor) = ended {
+            cx.emit(AccountsEvent::LoginEnded { vendor });
+        }
+        self.check_on_open(cx);
+        cx.notify();
+    }
+}

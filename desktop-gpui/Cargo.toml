@@ -7,6 +7,7 @@ members = [
     "crates/fugue-hostlink",
     "crates/fugue-store",
     "crates/fugue-modules/session",
+    "crates/fugue-modules/accounts",
     "crates/fugue-app",
 ]
 
@@ -20,6 +21,7 @@ fugue-kit = { path = "crates/fugue-kit" }
 fugue-hostlink = { path = "crates/fugue-hostlink" }
 fugue-store = { path = "crates/fugue-store" }
 fugue-module-session = { path = "crates/fugue-modules/session" }
+fugue-module-accounts = { path = "crates/fugue-modules/accounts" }
 
 gpui = "=0.3.0"
 # The tree-sitter grammars colour fenced code in the transcript; only the languages the synthetic
@@ -53,6 +55,9 @@ base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+zeroize = "1"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 tempfile = "3"
 
 [workspace.lints.rust]

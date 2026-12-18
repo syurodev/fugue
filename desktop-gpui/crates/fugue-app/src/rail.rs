@@ -7,7 +7,7 @@ use gpui_kit_assets::IconName as Lucide;
 
 use fugue_kit::{icon_button, no_click, Tokens, ICON_MD};
 
-use crate::frame::AppFrame;
+use crate::frame::{AppFrame, Module};
 
 /// Rail items in the Electron order; the string is the tooltip and the flag marks the one that carries the pending dot.
 const ITEMS: [(&str, Lucide, &str, bool); 10] = [
@@ -23,14 +23,30 @@ const ITEMS: [(&str, Lucide, &str, bool); 10] = [
     ("rail-api", Lucide::Globe, "API client", false),
 ];
 
+/// The rail items that open a module today; the others do nothing yet.
+fn target(id: &str) -> Option<Module> {
+    match id {
+        "rail-sessions" => Some(Module::Session),
+        "rail-accounts" => Some(Module::Accounts),
+        _ => None,
+    }
+}
+
 impl AppFrame {
     pub fn render_rail(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Tokens::of(cx);
-        let (app_bg, warning) = (t.app_bg, t.status_warning);
+        let (app_bg, warning, selected) = (t.app_bg, t.status_warning, t.selected_wash);
+        let current = self.module;
 
         let top = v_flex().items_center().gap_1().children(ITEMS.into_iter().map(|(id, icon, label, dot)| {
-            let button = icon_button(id, icon, label, ICON_MD, 28.0, cx, no_click);
-            div().relative().child(button).when(dot, |el| {
+            let module = target(id);
+            let button = match module {
+                Some(module) => {
+                    icon_button(id, icon, label, ICON_MD, 28.0, cx, cx.listener(move |this, _, _, cx| this.open_module(module, cx)))
+                }
+                None => icon_button(id, icon, label, ICON_MD, 28.0, cx, no_click),
+            };
+            div().relative().rounded(px(6.0)).when(module == Some(current), |el| el.bg(selected)).child(button).when(dot, |el| {
                 // `ring-2 ring-app-bg` in Electron: a 6px dot with a 2px app-bg halo.
                 el.child(
                     div()

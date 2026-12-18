@@ -3,7 +3,8 @@
 
 use std::path::PathBuf;
 
-const PROTOS: [&str; 5] = [
+const PROTOS: [&str; 6] = [
+    "fugue/accounts/v1/accounts.proto",
     "fugue/host/v1/error_detail.proto",
     "fugue/host/v1/host.proto",
     "fugue/vendors/v1/vendors.proto",
