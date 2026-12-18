@@ -39,12 +39,25 @@ const (
 	// TranscriptServiceTranscriptItemProcedure is the fully-qualified name of the TranscriptService's
 	// TranscriptItem RPC.
 	TranscriptServiceTranscriptItemProcedure = "/fugue.transcript.v1.TranscriptService/TranscriptItem"
+	// TranscriptServiceTranscriptRowsProcedure is the fully-qualified name of the TranscriptService's
+	// TranscriptRows RPC.
+	TranscriptServiceTranscriptRowsProcedure = "/fugue.transcript.v1.TranscriptService/TranscriptRows"
+	// TranscriptServiceTranscriptSubagentsProcedure is the fully-qualified name of the
+	// TranscriptService's TranscriptSubagents RPC.
+	TranscriptServiceTranscriptSubagentsProcedure = "/fugue.transcript.v1.TranscriptService/TranscriptSubagents"
+	// TranscriptServiceTranscriptSubagentRowsProcedure is the fully-qualified name of the
+	// TranscriptService's TranscriptSubagentRows RPC.
+	TranscriptServiceTranscriptSubagentRowsProcedure = "/fugue.transcript.v1.TranscriptService/TranscriptSubagentRows"
 )
 
 // TranscriptServiceClient is a client for the fugue.transcript.v1.TranscriptService service.
 type TranscriptServiceClient interface {
 	TranscriptPage(context.Context, *connect.Request[v1.TranscriptPageRequest]) (*connect.Response[v1.TranscriptPageResponse], error)
 	TranscriptItem(context.Context, *connect.Request[v1.TranscriptItemRequest]) (*connect.Response[v1.TranscriptItemResponse], error)
+	TranscriptRows(context.Context, *connect.Request[v1.TranscriptRowsRequest]) (*connect.Response[v1.TranscriptRowsResponse], error)
+	TranscriptSubagents(context.Context, *connect.Request[v1.TranscriptSubagentsRequest]) (*connect.Response[v1.TranscriptSubagentsResponse], error)
+	// TranscriptSubagentRows is the Transcript view of one run, with the same rows and items as TranscriptRows.
+	TranscriptSubagentRows(context.Context, *connect.Request[v1.TranscriptSubagentRowsRequest]) (*connect.Response[v1.TranscriptSubagentRowsResponse], error)
 }
 
 // NewTranscriptServiceClient constructs a client for the fugue.transcript.v1.TranscriptService
@@ -70,13 +83,34 @@ func NewTranscriptServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			connect.WithSchema(transcriptServiceMethods.ByName("TranscriptItem")),
 			connect.WithClientOptions(opts...),
 		),
+		transcriptRows: connect.NewClient[v1.TranscriptRowsRequest, v1.TranscriptRowsResponse](
+			httpClient,
+			baseURL+TranscriptServiceTranscriptRowsProcedure,
+			connect.WithSchema(transcriptServiceMethods.ByName("TranscriptRows")),
+			connect.WithClientOptions(opts...),
+		),
+		transcriptSubagents: connect.NewClient[v1.TranscriptSubagentsRequest, v1.TranscriptSubagentsResponse](
+			httpClient,
+			baseURL+TranscriptServiceTranscriptSubagentsProcedure,
+			connect.WithSchema(transcriptServiceMethods.ByName("TranscriptSubagents")),
+			connect.WithClientOptions(opts...),
+		),
+		transcriptSubagentRows: connect.NewClient[v1.TranscriptSubagentRowsRequest, v1.TranscriptSubagentRowsResponse](
+			httpClient,
+			baseURL+TranscriptServiceTranscriptSubagentRowsProcedure,
+			connect.WithSchema(transcriptServiceMethods.ByName("TranscriptSubagentRows")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // transcriptServiceClient implements TranscriptServiceClient.
 type transcriptServiceClient struct {
-	transcriptPage *connect.Client[v1.TranscriptPageRequest, v1.TranscriptPageResponse]
-	transcriptItem *connect.Client[v1.TranscriptItemRequest, v1.TranscriptItemResponse]
+	transcriptPage         *connect.Client[v1.TranscriptPageRequest, v1.TranscriptPageResponse]
+	transcriptItem         *connect.Client[v1.TranscriptItemRequest, v1.TranscriptItemResponse]
+	transcriptRows         *connect.Client[v1.TranscriptRowsRequest, v1.TranscriptRowsResponse]
+	transcriptSubagents    *connect.Client[v1.TranscriptSubagentsRequest, v1.TranscriptSubagentsResponse]
+	transcriptSubagentRows *connect.Client[v1.TranscriptSubagentRowsRequest, v1.TranscriptSubagentRowsResponse]
 }
 
 // TranscriptPage calls fugue.transcript.v1.TranscriptService.TranscriptPage.
@@ -89,11 +123,30 @@ func (c *transcriptServiceClient) TranscriptItem(ctx context.Context, req *conne
 	return c.transcriptItem.CallUnary(ctx, req)
 }
 
+// TranscriptRows calls fugue.transcript.v1.TranscriptService.TranscriptRows.
+func (c *transcriptServiceClient) TranscriptRows(ctx context.Context, req *connect.Request[v1.TranscriptRowsRequest]) (*connect.Response[v1.TranscriptRowsResponse], error) {
+	return c.transcriptRows.CallUnary(ctx, req)
+}
+
+// TranscriptSubagents calls fugue.transcript.v1.TranscriptService.TranscriptSubagents.
+func (c *transcriptServiceClient) TranscriptSubagents(ctx context.Context, req *connect.Request[v1.TranscriptSubagentsRequest]) (*connect.Response[v1.TranscriptSubagentsResponse], error) {
+	return c.transcriptSubagents.CallUnary(ctx, req)
+}
+
+// TranscriptSubagentRows calls fugue.transcript.v1.TranscriptService.TranscriptSubagentRows.
+func (c *transcriptServiceClient) TranscriptSubagentRows(ctx context.Context, req *connect.Request[v1.TranscriptSubagentRowsRequest]) (*connect.Response[v1.TranscriptSubagentRowsResponse], error) {
+	return c.transcriptSubagentRows.CallUnary(ctx, req)
+}
+
 // TranscriptServiceHandler is an implementation of the fugue.transcript.v1.TranscriptService
 // service.
 type TranscriptServiceHandler interface {
 	TranscriptPage(context.Context, *connect.Request[v1.TranscriptPageRequest]) (*connect.Response[v1.TranscriptPageResponse], error)
 	TranscriptItem(context.Context, *connect.Request[v1.TranscriptItemRequest]) (*connect.Response[v1.TranscriptItemResponse], error)
+	TranscriptRows(context.Context, *connect.Request[v1.TranscriptRowsRequest]) (*connect.Response[v1.TranscriptRowsResponse], error)
+	TranscriptSubagents(context.Context, *connect.Request[v1.TranscriptSubagentsRequest]) (*connect.Response[v1.TranscriptSubagentsResponse], error)
+	// TranscriptSubagentRows is the Transcript view of one run, with the same rows and items as TranscriptRows.
+	TranscriptSubagentRows(context.Context, *connect.Request[v1.TranscriptSubagentRowsRequest]) (*connect.Response[v1.TranscriptSubagentRowsResponse], error)
 }
 
 // NewTranscriptServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -115,12 +168,36 @@ func NewTranscriptServiceHandler(svc TranscriptServiceHandler, opts ...connect.H
 		connect.WithSchema(transcriptServiceMethods.ByName("TranscriptItem")),
 		connect.WithHandlerOptions(opts...),
 	)
+	transcriptServiceTranscriptRowsHandler := connect.NewUnaryHandler(
+		TranscriptServiceTranscriptRowsProcedure,
+		svc.TranscriptRows,
+		connect.WithSchema(transcriptServiceMethods.ByName("TranscriptRows")),
+		connect.WithHandlerOptions(opts...),
+	)
+	transcriptServiceTranscriptSubagentsHandler := connect.NewUnaryHandler(
+		TranscriptServiceTranscriptSubagentsProcedure,
+		svc.TranscriptSubagents,
+		connect.WithSchema(transcriptServiceMethods.ByName("TranscriptSubagents")),
+		connect.WithHandlerOptions(opts...),
+	)
+	transcriptServiceTranscriptSubagentRowsHandler := connect.NewUnaryHandler(
+		TranscriptServiceTranscriptSubagentRowsProcedure,
+		svc.TranscriptSubagentRows,
+		connect.WithSchema(transcriptServiceMethods.ByName("TranscriptSubagentRows")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.transcript.v1.TranscriptService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case TranscriptServiceTranscriptPageProcedure:
 			transcriptServiceTranscriptPageHandler.ServeHTTP(w, r)
 		case TranscriptServiceTranscriptItemProcedure:
 			transcriptServiceTranscriptItemHandler.ServeHTTP(w, r)
+		case TranscriptServiceTranscriptRowsProcedure:
+			transcriptServiceTranscriptRowsHandler.ServeHTTP(w, r)
+		case TranscriptServiceTranscriptSubagentsProcedure:
+			transcriptServiceTranscriptSubagentsHandler.ServeHTTP(w, r)
+		case TranscriptServiceTranscriptSubagentRowsProcedure:
+			transcriptServiceTranscriptSubagentRowsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -136,4 +213,16 @@ func (UnimplementedTranscriptServiceHandler) TranscriptPage(context.Context, *co
 
 func (UnimplementedTranscriptServiceHandler) TranscriptItem(context.Context, *connect.Request[v1.TranscriptItemRequest]) (*connect.Response[v1.TranscriptItemResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.transcript.v1.TranscriptService.TranscriptItem is not implemented"))
+}
+
+func (UnimplementedTranscriptServiceHandler) TranscriptRows(context.Context, *connect.Request[v1.TranscriptRowsRequest]) (*connect.Response[v1.TranscriptRowsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.transcript.v1.TranscriptService.TranscriptRows is not implemented"))
+}
+
+func (UnimplementedTranscriptServiceHandler) TranscriptSubagents(context.Context, *connect.Request[v1.TranscriptSubagentsRequest]) (*connect.Response[v1.TranscriptSubagentsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.transcript.v1.TranscriptService.TranscriptSubagents is not implemented"))
+}
+
+func (UnimplementedTranscriptServiceHandler) TranscriptSubagentRows(context.Context, *connect.Request[v1.TranscriptSubagentRowsRequest]) (*connect.Response[v1.TranscriptSubagentRowsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.transcript.v1.TranscriptService.TranscriptSubagentRows is not implemented"))
 }

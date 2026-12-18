@@ -141,7 +141,7 @@ func TestItemMetadataKinds(t *testing.T) {
 		{UserMessage, UserMessageMetadata{Origin: "user"}},
 		{AssistantMessage, AssistantMessageMetadata{ModelID: "model"}},
 		{Reasoning, ReasoningMetadata{Status: "plain"}},
-		{ToolCall, ToolCallMetadata{Status: "running"}},
+		{ToolCall, ToolCallMetadata{Status: statusRunning}},
 		{FileChange, FileChangeMetadata{Change: "rename"}},
 		{Approval, ApprovalMetadata{Decider: "user"}},
 		{Plan, PlanMetadata{}},

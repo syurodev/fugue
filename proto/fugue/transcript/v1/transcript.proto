@@ -199,7 +199,304 @@ message TranscriptDelta {
   TranscriptKind kind = 4;
 }
 
+// The row projection (GPUI G.1, FUG-394). The host decides how stored items read as rows, so a client
+// draws and never classifies, groups, folds or words. Everything below is additive: the page, the item
+// read and the topics are unchanged, and a client that ignores these messages keeps working.
+//
+// Reading and live updates. The projection is a pure function of the stored items and the session state,
+// and a group's boundary, its header and its duration change as items arrive (a fold grows from three
+// neighbours to four, a trailing thought folds into the group once more work follows, an empty thought
+// becomes hidden). So a client never patches a row and never replaces rows one by one by key. It keeps its
+// rows in order and does a "tail replace":
+//
+//   1. Ask for the window: before_sequence 0 for the newest rows, from_sequence to refresh a tail,
+//      turn_of_sequence to read one turn.
+//   2. Drop every row it holds that names an item whose sequence is at or after the response's
+//      start_sequence, or is 0 (an item still streaming has no sequence yet and counts as at the tail); it
+//      knows each item's sequence from the items lists of earlier responses. Then it puts the response's
+//      rows in their place. A row that vanished from the host's answer is dropped by this,
+//      so no stale or duplicate row can stay.
+//      A turn read (turn_of_sequence) follows a narrower rule: it drops only the held rows that name at
+//      least one item with a sequence and whose non-zero item sequences all lie in [start_sequence,
+//      end_sequence], inserts the response's rows in their place, and never touches a row whose items
+//      have sequence 0. Newer turns and streaming rows it holds stay as they are.
+//   3. Older pages (has_more, next_before_sequence) prepend. Their rows never overlap the rows already held,
+//      except in one case: when partial_turn is set, the group the cut ran through keeps the key of the
+//      item that truly starts it, so an older page can bring a group of the same key. The client keeps the
+//      row it already has.
+//
+// When to ask again. After a durable transcript event (an item or a state event) the client asks for the
+// tail with from_sequence set to the start_sequence of its newest window (or to the sequence of its newest
+// item). If the event is for an item that sits in an older turn (items[item_id].sequence is below that
+// start), it asks turn_of_sequence for that item's turn, which returns only that turn's rows with its
+// start_sequence and end_sequence, and replaces that turn's rows by the turn-read rule above; it asks for the
+// newest turn too.
+//
+// Ordering. A client sends one rows request at a time per session, or drops a response whose sequence is
+// below the last one it applied.
+//
+// Streaming. The host appends the items that stream and are not durable yet at the tail of a tail window,
+// as items with sequence 0 and rows like any other (their rows name them). The delta topic carries their
+// text. The client applies a delta to an item it holds, and asks for the tail again once per new item id
+// that no items list names, never once per delta. When the item becomes durable its event arrives and the
+// tail replace gives it its sequence. A delta for an item that is already durable is superseded by it: the
+// host does not apply an older view to a durable item.
+//
+// Windows. A window starts at the start of a turn, found from metadata only, however long the turn is; so
+// a group, a fold and a footer are not cut. Only when a turn holds more items than the host projects at
+// once does the window start inside it: partial_turn is set and that turn has no footer. Footers
+// (the quiet line of a completed assistant turn) appear only on turns that are over; the host leaves out
+// the newest turn's footer only in a window that reaches the session's tail while the session works, and
+// in no window of an older page. A row key is stable while the row exists: an item id, or "work:" plus the
+// id of the group's first item.
+//
+// Facts a client may rely on without re-deriving them. The footer reads "model - duration - tokens" and
+// falls back to the sum of the tool durations when the host has no start and end times. running on a
+// group or a row is true while an item is streaming, running, pending or waiting for the user. A
+// compaction row's token count is the number in the last parenthesis of the vendor's text. A subagent's
+// avatar initial is its title's first Unicode letter or digit.
+message TranscriptRowsRequest {
+  string session_id = 1;
+  // before_sequence pages older rows: 0 is the newest window, else the value of next_before_sequence.
+  int64 before_sequence = 2;
+  // limit counts items, 0 is the host default; the window grows to whole turns.
+  uint32 limit = 3;
+  // from_sequence, when above 0, asks for every row from the turn that holds this sequence to the end.
+  // It wins over before_sequence and limit.
+  uint64 from_sequence = 4;
+  // turn_of_sequence, when above 0, asks for only the turn that holds the item at this sequence. It wins
+  // over every other field and fails with the transcript.item_not_found code when no item has that sequence.
+  // The response is applied with the turn-read rule, not the tail replace.
+  uint64 turn_of_sequence = 5;
+}
+message TranscriptRowsResponse {
+  // rows are in display order, oldest first.
+  repeated TranscriptRowRecord rows = 1;
+  // items is the presentation of every item the rows name, and of the hidden items of the window.
+  repeated TranscriptRowItem items = 2;
+  bool has_more = 3;
+  // next_before_sequence is the cursor of the next older window; 0 when has_more is false.
+  int64 next_before_sequence = 4;
+  // sequence is the session's last store sequence the projection read.
+  uint64 sequence = 5;
+  // start_sequence is the sequence of the window's first stored item, the start of a turn (or of the cut
+  // when partial_turn). The client drops every row that names an item at or after it before it inserts
+  // rows; see the tail replace above. 0 when the window holds no stored item.
+  uint64 start_sequence = 6;
+  // end_sequence is the sequence of the window's last stored item.
+  uint64 end_sequence = 8;
+  // partial_turn is true when the window starts inside a turn too long to project whole; that turn has no
+  // footer.
+  bool partial_turn = 7;
+}
+message TranscriptSubagentsRequest {
+  string session_id = 1;
+  // background_fallback_count is how many background runs the client knows of from another source, for
+  // runs whose items are older than anything the host reads. The summary (total, active_count, headline,
+  // tooltip, aria_label, overflow) counts at least that many, all of them active.
+  int64 background_fallback_count = 2;
+}
+message TranscriptSubagentsResponse {
+  // runs are active first, then newest first.
+  repeated TranscriptSubagentRun runs = 1;
+  int64 total = 2;
+  int64 active_count = 3;
+  int64 failed_count = 4;
+  string headline = 5;
+  string tooltip = 6;
+  string aria_label = 7;
+  // overflow counts the runs past the first three avatars; overflow_label is "+N", or "99+".
+  int64 overflow = 8;
+  string overflow_label = 9;
+}
+message TranscriptSubagentRowsRequest {
+  string session_id = 1;
+  string subagent_item_id = 2;
+}
+// TranscriptSubagentRowsResponse carries the rows and item presentations of one run's transcript, shaped as
+// in TranscriptRowsResponse; it has no paging, as a run is read whole.
+message TranscriptSubagentRowsResponse {
+  repeated TranscriptRowRecord rows = 1;
+  repeated TranscriptRowItem items = 2;
+}
+
+// TranscriptRowItem is the presentation of one item at one revision. A client whose copy of the item is
+// older than revision fetches it again.
+message TranscriptRowItem {
+  string item_id = 1;
+  uint64 revision = 2;
+  TranscriptRowSpec spec = 3;
+  // sequence is the item's place in the session: the value a client sends as from_sequence.
+  uint64 sequence = 4;
+}
+// TranscriptRowSpec is how one item reads as a row, computed from the item alone.
+message TranscriptRowSpec {
+  // verb is read, edited, created, deleted, searched, listed, ran, fetched, web, subagent, plan,
+  // approval, question, hook or called; label is its wording ("Reading" while it runs, "Read" after).
+  string verb = 1;
+  string label = 2;
+  string path = 3;
+  string lines = 4;
+  string query = 5;
+  string dir = 6;
+  string command = 7;
+  string url = 8;
+  string tool = 9;
+  int64 added = 10;
+  int64 removed = 11;
+  // warning: the row waits for the user; action is "Open inbox" or "Answer" on such a row.
+  bool warning = 12;
+  string action = 13;
+  // object is the step's object as a header reads it: path, query, command, url, folder, tool or title.
+  string object = 14;
+  // result is the right-hand cell; result_danger gives it the danger tone.
+  string result = 15;
+  bool result_danger = 16;
+  bool running = 17;
+  // opens is true when the row has something to open.
+  bool opens = 18;
+  // status_line replaces the right-hand cell of a subagent row that left the foreground or ended.
+  string status_line = 19;
+  // tally is the step badge of a subagent row that has none of the status line; 0 for none.
+  int64 tally = 20;
+  // hidden items draw nothing and break nothing (an empty thought, token usage, a quota frame, a turn
+  // diff of a turn that changed no files).
+  bool hidden = 21;
+  oneof detail {
+    TranscriptHookRow hook = 22;
+    TranscriptCompactedRow compacted = 23;
+    TranscriptVendorExitRow vendor_exit = 24;
+    TranscriptCodeChangeRow code_change = 25;
+    TranscriptTurnDiffRow turn_diff = 26;
+    TranscriptReasoningRow reasoning = 27;
+  }
+}
+message TranscriptHookRow {
+  string name = 1;
+  string event = 2;
+  // outcome is ok, failed or unknown; exit_code is empty when the hook reported none.
+  string outcome = 3;
+  string exit_code = 4;
+  string mark = 5;
+  string mark_label = 6;
+  string failure = 7;
+  string detail = 8;
+  string output = 9;
+}
+message TranscriptCompactedRow {
+  // phase is running, done or failed. The time a running compaction has taken stays with the client.
+  string phase = 1;
+  // title carries the token count the compaction freed as the number in the last parenthesis of the
+  // vendor's text.
+  string title = 2;
+  // body is the CLI's own summary: untrusted vendor text, drawn as plain text.
+  string body = 3;
+}
+message TranscriptVendorExitRow {
+  string title = 1;
+  // tail is the redacted stderr tail: untrusted vendor text, drawn as plain text.
+  string tail = 2;
+  bool locked = 3;
+}
+message TranscriptCodeChangeRow {
+  string text = 1;
+  // link is the vendor's address, untrusted: the client opens it only when it is a public https URL and
+  // checks that again at the click.
+  string link = 2;
+}
+message TranscriptTurnDiffRow {
+  string label = 1;
+  int64 changed_files = 2;
+  repeated TranscriptFileSummary files = 3;
+  bool partial = 4;
+  bool overlapped = 5;
+}
+message TranscriptReasoningRow {
+  string label = 1;
+  bool opens = 2;
+  bool redacted = 3;
+}
+// TranscriptRowRecord is one top-level row.
+message TranscriptRowRecord {
+  // key is stable while the row exists.
+  string key = 1;
+  // type is user, assistant, reasoning, work or other; a subagent transcript adds prompt, model, report,
+  // live and empty.
+  string type = 2;
+  string item_id = 3;
+  // footer is the quiet line of a completed assistant turn.
+  string footer = 4;
+  TranscriptWorkGroup group = 5;
+  // text is the prompt or the report; label the model line.
+  string text = 6;
+  string label = 7;
+  bool active = 8;
+}
+// TranscriptWorkGroup is one "Worked for ..." group.
+message TranscriptWorkGroup {
+  repeated string item_ids = 1;
+  // header is "Worked for 19s", or the step in progress while the group runs.
+  string header = 2;
+  bool running = 3;
+  int64 failed = 4;
+  int64 duration_millis = 5;
+  repeated TranscriptGroupEntry entries = 6;
+  bool open_by_default = 7;
+}
+// TranscriptGroupEntry is one line of a group: a single item, or a fold of four or more neighbours of
+// one verb.
+message TranscriptGroupEntry {
+  string key = 1;
+  bool summary = 2;
+  string item_id = 3;
+  // child_item_ids are the items nested under a subagent line.
+  repeated string child_item_ids = 4;
+  string verb = 5;
+  string label = 6;
+  repeated string item_ids = 7;
+}
+message TranscriptSubagentRun {
+  string id = 1;
+  string task_id = 2;
+  string title = 3;
+  string prompt = 4;
+  string output = 5;
+  // phase is running, background, finished, failed, stopped or ended.
+  string phase = 6;
+  string status_line = 7;
+  bool danger = 8;
+  int64 step_count = 9;
+  int64 duration_millis = 10;
+  string active_tool = 11;
+  bool background = 12;
+  repeated string running_step_ids = 13;
+  repeated string child_item_ids = 14;
+  // now is set only on an active run.
+  TranscriptNowBar now = 15;
+  TranscriptSubagentAvatar avatar = 16;
+}
+message TranscriptNowBar {
+  // mode is "step" while a step is in progress and "idle" when none is.
+  string mode = 1;
+  bool warning = 2;
+  string label = 3;
+  string object = 4;
+  int64 more = 5;
+  string tooltip = 6;
+}
+message TranscriptSubagentAvatar {
+  string initial = 1;
+  // tint indexes the four non-status tones.
+  int32 tint = 2;
+  // status is active, danger or none.
+  string status = 3;
+}
+
 service TranscriptService {
   rpc TranscriptPage(TranscriptPageRequest) returns (TranscriptPageResponse);
   rpc TranscriptItem(TranscriptItemRequest) returns (TranscriptItemResponse);
+  rpc TranscriptRows(TranscriptRowsRequest) returns (TranscriptRowsResponse);
+  rpc TranscriptSubagents(TranscriptSubagentsRequest) returns (TranscriptSubagentsResponse);
+  // TranscriptSubagentRows is the Transcript view of one run, with the same rows and items as TranscriptRows.
+  rpc TranscriptSubagentRows(TranscriptSubagentRowsRequest) returns (TranscriptSubagentRowsResponse);
 }

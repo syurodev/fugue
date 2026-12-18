@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file fugue/transcript/v1/transcript.proto.
  */
 export const file_fugue_transcript_v1_transcript: GenFile = /*@__PURE__*/
-  fileDesc("CiRmdWd1ZS90cmFuc2NyaXB0L3YxL3RyYW5zY3JpcHQucHJvdG8SE2Z1Z3VlLnRyYW5zY3JpcHQudjEiUwoVVHJhbnNjcmlwdFBhZ2VSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFwoPYmVmb3JlX3NlcXVlbmNlGAIgASgDEg0KBWxpbWl0GAMgASgNImEKFlRyYW5zY3JpcHRQYWdlUmVzcG9uc2USNQoHZW50cmllcxgBIAMoCzIkLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdEVudHJ5EhAKCGhhc19tb3JlGAIgASgIIjwKFVRyYW5zY3JpcHRJdGVtUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEg8KB2l0ZW1faWQYAiABKAkiTQoWVHJhbnNjcmlwdEl0ZW1SZXNwb25zZRIzCgRpdGVtGAEgASgLMiUuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0RGV0YWlsIusGChJUcmFuc2NyaXB0TWV0YWRhdGESDgoGb3JpZ2luGAEgASgJEg0KBW1vZGVsGAIgASgJEhcKD3JlYXNvbmluZ19zdGF0ZRgDIAEoCRIMCgR0b29sGAQgASgJEg4KBnN0YXR1cxgFIAEoCRIWCglleGl0X2NvZGUYBiABKAVIAIgBARIXCg9kdXJhdGlvbl9taWxsaXMYByABKAMSEwoLY2hhbmdlX2tpbmQYCCABKAkSEwoLbGluZXNfYWRkZWQYCSABKAMSFQoNbGluZXNfcmVtb3ZlZBgKIAEoAxIUCgxyZXF1ZXN0X2tpbmQYCyABKAkSEAoIZGVjaXNpb24YDCABKAkSDwoHZGVjaWRlchgNIAEoCRIPCgdyZWNlaXB0GA4gASgJEhIKCnN0ZXBfY291bnQYDyABKAMSFAoMY3VycmVudF9zdGVwGBAgASgDEg4KBnNvdXJjZRgRIAEoCRITCgtwcm9wb3NhbF9pZBgSIAEoCRITCgthZ2VudF9jb3VudBgTIAEoAxIPCgd0YXNrX2lkGBQgASgJEg0KBWFnZW50GBUgASgJEhQKDGlucHV0X3Rva2VucxgWIAEoAxIVCg1vdXRwdXRfdG9rZW5zGBcgASgDEhQKDGNhY2hlX3Rva2VucxgYIAEoAxIMCgRjb3N0GBkgASgBEg8KB2FjY291bnQYGiABKAkSDgoGd2luZG93GBsgASgJEgwKBHVzZWQYHCABKAESEAoIcmVzZXRfYXQYHSABKAkSDQoFbGV2ZWwYHiABKAkSDAoEY29kZRgfIAEoCRIZChFjb250ZW50X3RydW5jYXRlZBggIAEoCBIVCg1yYXdfdHJ1bmNhdGVkGCEgASgIEh4KFm9yaWdpbmFsX2NvbnRlbnRfYnl0ZXMYIiABKAMSGgoSb3JpZ2luYWxfcmF3X2J5dGVzGCMgASgDEhMKC2ZpbGVzX2FkZGVkGCQgASgDEhYKDmZpbGVzX21vZGlmaWVkGCUgASgDEhUKDWZpbGVzX2RlbGV0ZWQYJiABKAMSFQoNZmlsZXNfcmVuYW1lZBgnIAEoAxISCgpvdmVybGFwcGVkGCggASgIEhEKCXdvcmtlcl9pZBgpIAEoCRISCgpiYWNrZ3JvdW5kGCogASgIQgwKCl9leGl0X2NvZGUiRwoVVHJhbnNjcmlwdEZpbGVTdW1tYXJ5Eg4KBmhlYWRlchgBIAEoCRINCgVhZGRlZBgCIAEoDRIPCgdyZW1vdmVkGAMgASgNIqsCCg5UcmFuc2NyaXB0VmlldxIMCgR0ZXh0GAEgASgJEhEKCXRydW5jYXRlZBgCIAEoCBIOCgZjdXRfYXQYAyABKA0SFQoNb21pdHRlZF9ieXRlcxgEIAEoDRI5CgVmaWxlcxgFIAMoCzIqLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdEZpbGVTdW1tYXJ5Eg0KBXRpdGxlGAYgASgJEg0KBWlucHV0GAcgASgJEg0KBXN0ZXBzGAggAygJEjUKBGhvb2sYCSABKAsyJy5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRIb29rVmlldxIWCglleGl0X2NvZGUYCiABKAVIAIgBARIMCgRsaW5rGAsgASgJQgwKCl9leGl0X2NvZGUiZwoSVHJhbnNjcmlwdEhvb2tWaWV3EgwKBG5hbWUYASABKAkSDQoFZXZlbnQYAiABKAkSDwoHb3V0Y29tZRgDIAEoCRIRCglleGl0X2NvZGUYBCABKAUSEAoIYW5zd2VyZWQYBSABKAgizQIKD1RyYW5zY3JpcHRFbnRyeRIPCgdpdGVtX2lkGAEgASgJEg8KB3R1cm5faWQYAiABKAkSMQoEa2luZBgDIAEoDjIjLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdEtpbmQSEAoIc2VxdWVuY2UYBCABKAQSEAoIcmV2aXNpb24YBSABKAQSEgoKY3JlYXRlZF9hdBgGIAEoCRISCgp1cGRhdGVkX2F0GAcgASgJEjkKCG1ldGFkYXRhGAggASgLMicuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0TWV0YWRhdGESMQoEdmlldxgJIAEoCzIjLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdFZpZXcSFgoOY29udGVudF9sb2NrZWQYCiABKAgSEwoLdHVybl9vcmlnaW4YCyABKAkiXQoQVHJhbnNjcmlwdERldGFpbBIzCgVlbnRyeRgBIAEoCzIkLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdEVudHJ5EhQKDGNvbnRlbnRfanNvbhgCIAEoDCLJAQoSVHJhbnNjcmlwdFNuYXBzaG90EhAKCHNlcXVlbmNlGAEgASgEEhUKDXNlc3Npb25fc3RhdGUYAiABKAkSNwoFdHVybnMYAyADKAsyKC5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRUdXJuU3RhdGUSFgoOY29udGVudF9sb2NrZWQYBCABKAgSOQoFaXRlbXMYBSADKAsyKi5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHREdXJhYmxlSXRlbSJbChNUcmFuc2NyaXB0VHVyblN0YXRlEg8KB3R1cm5faWQYASABKAkSEwoLdHVybl9vcmlnaW4YAiABKAkSDwoHb3V0Y29tZRgDIAEoCRINCgVzdGF0ZRgEIAEoCSKTAgoVVHJhbnNjcmlwdER1cmFibGVJdGVtEg8KB2l0ZW1faWQYASABKAkSDwoHdHVybl9pZBgCIAEoCRIxCgRraW5kGAMgASgOMiMuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0S2luZBIQCghzZXF1ZW5jZRgEIAEoBBIQCghyZXZpc2lvbhgFIAEoBBI5CghtZXRhZGF0YRgGIAEoCzInLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdE1ldGFkYXRhEjEKBHZpZXcYByABKAsyIy5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRWaWV3EhMKC3R1cm5fb3JpZ2luGAggASgJIpECChNUcmFuc2NyaXB0SXRlbUV2ZW50Eg8KB2l0ZW1faWQYASABKAkSDwoHdHVybl9pZBgCIAEoCRIxCgRraW5kGAMgASgOMiMuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0S2luZBIQCghzZXF1ZW5jZRgEIAEoBBIQCghyZXZpc2lvbhgFIAEoBBI5CghtZXRhZGF0YRgGIAEoCzInLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdE1ldGFkYXRhEjEKBHZpZXcYByABKAsyIy5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRWaWV3EhMKC3R1cm5fb3JpZ2luGAggASgJIp4BChRUcmFuc2NyaXB0U3RhdGVFdmVudBIPCgd0dXJuX2lkGAEgASgJEg0KBXN0YXRlGAIgASgJEhYKDndhaXRpbmdfcmVhc29uGAMgASgJEg8KB291dGNvbWUYBCABKAkSFAoMZmFpbHVyZV9jb2RlGAUgASgJEhIKCnN0b3BfcHJvb2YYBiABKAkSEwoLdHVybl9vcmlnaW4YByABKAkiZgoXVHJhbnNjcmlwdERlbHRhU25hcHNob3QSFgoOY29udGVudF9sb2NrZWQYASABKAgSMwoFaXRlbXMYAiADKAsyJC5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHREZWx0YSKfAQoPVHJhbnNjcmlwdERlbHRhEg8KB2l0ZW1faWQYASABKAkSFQoNYmFzZV9yZXZpc2lvbhgCIAEoBBIxCgR2aWV3GAMgASgLMiMuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0VmlldxIxCgRraW5kGAQgASgOMiMuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0S2luZCr/AwoOVHJhbnNjcmlwdEtpbmQSHwobVFJBTlNDUklQVF9LSU5EX1VOU1BFQ0lGSUVEEAASIAocVFJBTlNDUklQVF9LSU5EX1VTRVJfTUVTU0FHRRABEiUKIVRSQU5TQ1JJUFRfS0lORF9BU1NJU1RBTlRfTUVTU0FHRRACEh0KGVRSQU5TQ1JJUFRfS0lORF9SRUFTT05JTkcQAxIdChlUUkFOU0NSSVBUX0tJTkRfVE9PTF9DQUxMEAQSHwobVFJBTlNDUklQVF9LSU5EX0ZJTEVfQ0hBTkdFEAUSHAoYVFJBTlNDUklQVF9LSU5EX0FQUFJPVkFMEAYSGAoUVFJBTlNDUklQVF9LSU5EX1BMQU4QBxIcChhUUkFOU0NSSVBUX0tJTkRfU1VCQUdFTlQQCBIbChdUUkFOU0NSSVBUX0tJTkRfQ09NTUFORBAJEiEKHVRSQU5TQ1JJUFRfS0lORF9URUFNX1BST1BPU0FMEAoSHQoZVFJBTlNDUklQVF9LSU5EX1RBU0tfTElOSxALEhkKFVRSQU5TQ1JJUFRfS0lORF9VU0FHRRAMEhkKFVRSQU5TQ1JJUFRfS0lORF9RVU9UQRANEhoKFlRSQU5TQ1JJUFRfS0lORF9OT1RJQ0UQDhIdChlUUkFOU0NSSVBUX0tJTkRfVFVSTl9ESUZGEA8y6QEKEVRyYW5zY3JpcHRTZXJ2aWNlEmkKDlRyYW5zY3JpcHRQYWdlEiouZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0UGFnZVJlcXVlc3QaKy5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRQYWdlUmVzcG9uc2USaQoOVHJhbnNjcmlwdEl0ZW0SKi5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRJdGVtUmVxdWVzdBorLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdEl0ZW1SZXNwb25zZULbAQoXY29tLmZ1Z3VlLnRyYW5zY3JpcHQudjFCD1RyYW5zY3JpcHRQcm90b1ABWkFnaXRodWIuY29tL3N5dXJvZGV2L2Z1Z3VlL3BrZy9wYi9mdWd1ZS90cmFuc2NyaXB0L3YxO3RyYW5zY3JpcHR2MaICA0ZUWKoCE0Z1Z3VlLlRyYW5zY3JpcHQuVjHKAhNGdWd1ZVxUcmFuc2NyaXB0XFYx4gIfRnVndWVcVHJhbnNjcmlwdFxWMVxHUEJNZXRhZGF0YeoCFUZ1Z3VlOjpUcmFuc2NyaXB0OjpWMWIGcHJvdG8z");
+  fileDesc("CiRmdWd1ZS90cmFuc2NyaXB0L3YxL3RyYW5zY3JpcHQucHJvdG8SE2Z1Z3VlLnRyYW5zY3JpcHQudjEiUwoVVHJhbnNjcmlwdFBhZ2VSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFwoPYmVmb3JlX3NlcXVlbmNlGAIgASgDEg0KBWxpbWl0GAMgASgNImEKFlRyYW5zY3JpcHRQYWdlUmVzcG9uc2USNQoHZW50cmllcxgBIAMoCzIkLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdEVudHJ5EhAKCGhhc19tb3JlGAIgASgIIjwKFVRyYW5zY3JpcHRJdGVtUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEg8KB2l0ZW1faWQYAiABKAkiTQoWVHJhbnNjcmlwdEl0ZW1SZXNwb25zZRIzCgRpdGVtGAEgASgLMiUuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0RGV0YWlsIusGChJUcmFuc2NyaXB0TWV0YWRhdGESDgoGb3JpZ2luGAEgASgJEg0KBW1vZGVsGAIgASgJEhcKD3JlYXNvbmluZ19zdGF0ZRgDIAEoCRIMCgR0b29sGAQgASgJEg4KBnN0YXR1cxgFIAEoCRIWCglleGl0X2NvZGUYBiABKAVIAIgBARIXCg9kdXJhdGlvbl9taWxsaXMYByABKAMSEwoLY2hhbmdlX2tpbmQYCCABKAkSEwoLbGluZXNfYWRkZWQYCSABKAMSFQoNbGluZXNfcmVtb3ZlZBgKIAEoAxIUCgxyZXF1ZXN0X2tpbmQYCyABKAkSEAoIZGVjaXNpb24YDCABKAkSDwoHZGVjaWRlchgNIAEoCRIPCgdyZWNlaXB0GA4gASgJEhIKCnN0ZXBfY291bnQYDyABKAMSFAoMY3VycmVudF9zdGVwGBAgASgDEg4KBnNvdXJjZRgRIAEoCRITCgtwcm9wb3NhbF9pZBgSIAEoCRITCgthZ2VudF9jb3VudBgTIAEoAxIPCgd0YXNrX2lkGBQgASgJEg0KBWFnZW50GBUgASgJEhQKDGlucHV0X3Rva2VucxgWIAEoAxIVCg1vdXRwdXRfdG9rZW5zGBcgASgDEhQKDGNhY2hlX3Rva2VucxgYIAEoAxIMCgRjb3N0GBkgASgBEg8KB2FjY291bnQYGiABKAkSDgoGd2luZG93GBsgASgJEgwKBHVzZWQYHCABKAESEAoIcmVzZXRfYXQYHSABKAkSDQoFbGV2ZWwYHiABKAkSDAoEY29kZRgfIAEoCRIZChFjb250ZW50X3RydW5jYXRlZBggIAEoCBIVCg1yYXdfdHJ1bmNhdGVkGCEgASgIEh4KFm9yaWdpbmFsX2NvbnRlbnRfYnl0ZXMYIiABKAMSGgoSb3JpZ2luYWxfcmF3X2J5dGVzGCMgASgDEhMKC2ZpbGVzX2FkZGVkGCQgASgDEhYKDmZpbGVzX21vZGlmaWVkGCUgASgDEhUKDWZpbGVzX2RlbGV0ZWQYJiABKAMSFQoNZmlsZXNfcmVuYW1lZBgnIAEoAxISCgpvdmVybGFwcGVkGCggASgIEhEKCXdvcmtlcl9pZBgpIAEoCRISCgpiYWNrZ3JvdW5kGCogASgIQgwKCl9leGl0X2NvZGUiRwoVVHJhbnNjcmlwdEZpbGVTdW1tYXJ5Eg4KBmhlYWRlchgBIAEoCRINCgVhZGRlZBgCIAEoDRIPCgdyZW1vdmVkGAMgASgNIqsCCg5UcmFuc2NyaXB0VmlldxIMCgR0ZXh0GAEgASgJEhEKCXRydW5jYXRlZBgCIAEoCBIOCgZjdXRfYXQYAyABKA0SFQoNb21pdHRlZF9ieXRlcxgEIAEoDRI5CgVmaWxlcxgFIAMoCzIqLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdEZpbGVTdW1tYXJ5Eg0KBXRpdGxlGAYgASgJEg0KBWlucHV0GAcgASgJEg0KBXN0ZXBzGAggAygJEjUKBGhvb2sYCSABKAsyJy5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRIb29rVmlldxIWCglleGl0X2NvZGUYCiABKAVIAIgBARIMCgRsaW5rGAsgASgJQgwKCl9leGl0X2NvZGUiZwoSVHJhbnNjcmlwdEhvb2tWaWV3EgwKBG5hbWUYASABKAkSDQoFZXZlbnQYAiABKAkSDwoHb3V0Y29tZRgDIAEoCRIRCglleGl0X2NvZGUYBCABKAUSEAoIYW5zd2VyZWQYBSABKAgizQIKD1RyYW5zY3JpcHRFbnRyeRIPCgdpdGVtX2lkGAEgASgJEg8KB3R1cm5faWQYAiABKAkSMQoEa2luZBgDIAEoDjIjLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdEtpbmQSEAoIc2VxdWVuY2UYBCABKAQSEAoIcmV2aXNpb24YBSABKAQSEgoKY3JlYXRlZF9hdBgGIAEoCRISCgp1cGRhdGVkX2F0GAcgASgJEjkKCG1ldGFkYXRhGAggASgLMicuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0TWV0YWRhdGESMQoEdmlldxgJIAEoCzIjLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdFZpZXcSFgoOY29udGVudF9sb2NrZWQYCiABKAgSEwoLdHVybl9vcmlnaW4YCyABKAkiXQoQVHJhbnNjcmlwdERldGFpbBIzCgVlbnRyeRgBIAEoCzIkLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdEVudHJ5EhQKDGNvbnRlbnRfanNvbhgCIAEoDCLJAQoSVHJhbnNjcmlwdFNuYXBzaG90EhAKCHNlcXVlbmNlGAEgASgEEhUKDXNlc3Npb25fc3RhdGUYAiABKAkSNwoFdHVybnMYAyADKAsyKC5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRUdXJuU3RhdGUSFgoOY29udGVudF9sb2NrZWQYBCABKAgSOQoFaXRlbXMYBSADKAsyKi5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHREdXJhYmxlSXRlbSJbChNUcmFuc2NyaXB0VHVyblN0YXRlEg8KB3R1cm5faWQYASABKAkSEwoLdHVybl9vcmlnaW4YAiABKAkSDwoHb3V0Y29tZRgDIAEoCRINCgVzdGF0ZRgEIAEoCSKTAgoVVHJhbnNjcmlwdER1cmFibGVJdGVtEg8KB2l0ZW1faWQYASABKAkSDwoHdHVybl9pZBgCIAEoCRIxCgRraW5kGAMgASgOMiMuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0S2luZBIQCghzZXF1ZW5jZRgEIAEoBBIQCghyZXZpc2lvbhgFIAEoBBI5CghtZXRhZGF0YRgGIAEoCzInLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdE1ldGFkYXRhEjEKBHZpZXcYByABKAsyIy5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRWaWV3EhMKC3R1cm5fb3JpZ2luGAggASgJIpECChNUcmFuc2NyaXB0SXRlbUV2ZW50Eg8KB2l0ZW1faWQYASABKAkSDwoHdHVybl9pZBgCIAEoCRIxCgRraW5kGAMgASgOMiMuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0S2luZBIQCghzZXF1ZW5jZRgEIAEoBBIQCghyZXZpc2lvbhgFIAEoBBI5CghtZXRhZGF0YRgGIAEoCzInLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdE1ldGFkYXRhEjEKBHZpZXcYByABKAsyIy5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRWaWV3EhMKC3R1cm5fb3JpZ2luGAggASgJIp4BChRUcmFuc2NyaXB0U3RhdGVFdmVudBIPCgd0dXJuX2lkGAEgASgJEg0KBXN0YXRlGAIgASgJEhYKDndhaXRpbmdfcmVhc29uGAMgASgJEg8KB291dGNvbWUYBCABKAkSFAoMZmFpbHVyZV9jb2RlGAUgASgJEhIKCnN0b3BfcHJvb2YYBiABKAkSEwoLdHVybl9vcmlnaW4YByABKAkiZgoXVHJhbnNjcmlwdERlbHRhU25hcHNob3QSFgoOY29udGVudF9sb2NrZWQYASABKAgSMwoFaXRlbXMYAiADKAsyJC5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHREZWx0YSKfAQoPVHJhbnNjcmlwdERlbHRhEg8KB2l0ZW1faWQYASABKAkSFQoNYmFzZV9yZXZpc2lvbhgCIAEoBBIxCgR2aWV3GAMgASgLMiMuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0VmlldxIxCgRraW5kGAQgASgOMiMuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0S2luZCKEAQoVVHJhbnNjcmlwdFJvd3NSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSFwoPYmVmb3JlX3NlcXVlbmNlGAIgASgDEg0KBWxpbWl0GAMgASgNEhUKDWZyb21fc2VxdWVuY2UYBCABKAQSGAoQdHVybl9vZl9zZXF1ZW5jZRgFIAEoBCKNAgoWVHJhbnNjcmlwdFJvd3NSZXNwb25zZRI2CgRyb3dzGAEgAygLMiguZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0Um93UmVjb3JkEjUKBWl0ZW1zGAIgAygLMiYuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0Um93SXRlbRIQCghoYXNfbW9yZRgDIAEoCBIcChRuZXh0X2JlZm9yZV9zZXF1ZW5jZRgEIAEoAxIQCghzZXF1ZW5jZRgFIAEoBBIWCg5zdGFydF9zZXF1ZW5jZRgGIAEoBBIUCgxlbmRfc2VxdWVuY2UYCCABKAQSFAoMcGFydGlhbF90dXJuGAcgASgIIlMKGlRyYW5zY3JpcHRTdWJhZ2VudHNSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSIQoZYmFja2dyb3VuZF9mYWxsYmFja19jb3VudBgCIAEoAyLzAQobVHJhbnNjcmlwdFN1YmFnZW50c1Jlc3BvbnNlEjgKBHJ1bnMYASADKAsyKi5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRTdWJhZ2VudFJ1bhINCgV0b3RhbBgCIAEoAxIUCgxhY3RpdmVfY291bnQYAyABKAMSFAoMZmFpbGVkX2NvdW50GAQgASgDEhAKCGhlYWRsaW5lGAUgASgJEg8KB3Rvb2x0aXAYBiABKAkSEgoKYXJpYV9sYWJlbBgHIAEoCRIQCghvdmVyZmxvdxgIIAEoAxIWCg5vdmVyZmxvd19sYWJlbBgJIAEoCSJNCh1UcmFuc2NyaXB0U3ViYWdlbnRSb3dzUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEhgKEHN1YmFnZW50X2l0ZW1faWQYAiABKAkijwEKHlRyYW5zY3JpcHRTdWJhZ2VudFJvd3NSZXNwb25zZRI2CgRyb3dzGAEgAygLMiguZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0Um93UmVjb3JkEjUKBWl0ZW1zGAIgAygLMiYuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0Um93SXRlbSJ+ChFUcmFuc2NyaXB0Um93SXRlbRIPCgdpdGVtX2lkGAEgASgJEhAKCHJldmlzaW9uGAIgASgEEjQKBHNwZWMYAyABKAsyJi5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRSb3dTcGVjEhAKCHNlcXVlbmNlGAQgASgEIvIFChFUcmFuc2NyaXB0Um93U3BlYxIMCgR2ZXJiGAEgASgJEg0KBWxhYmVsGAIgASgJEgwKBHBhdGgYAyABKAkSDQoFbGluZXMYBCABKAkSDQoFcXVlcnkYBSABKAkSCwoDZGlyGAYgASgJEg8KB2NvbW1hbmQYByABKAkSCwoDdXJsGAggASgJEgwKBHRvb2wYCSABKAkSDQoFYWRkZWQYCiABKAMSDwoHcmVtb3ZlZBgLIAEoAxIPCgd3YXJuaW5nGAwgASgIEg4KBmFjdGlvbhgNIAEoCRIOCgZvYmplY3QYDiABKAkSDgoGcmVzdWx0GA8gASgJEhUKDXJlc3VsdF9kYW5nZXIYECABKAgSDwoHcnVubmluZxgRIAEoCBINCgVvcGVucxgSIAEoCBITCgtzdGF0dXNfbGluZRgTIAEoCRINCgV0YWxseRgUIAEoAxIOCgZoaWRkZW4YFSABKAgSNgoEaG9vaxgWIAEoCzImLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdEhvb2tSb3dIABJACgljb21wYWN0ZWQYFyABKAsyKy5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRDb21wYWN0ZWRSb3dIABJDCgt2ZW5kb3JfZXhpdBgYIAEoCzIsLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdFZlbmRvckV4aXRSb3dIABJDCgtjb2RlX2NoYW5nZRgZIAEoCzIsLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdENvZGVDaGFuZ2VSb3dIABI/Cgl0dXJuX2RpZmYYGiABKAsyKi5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRUdXJuRGlmZlJvd0gAEkAKCXJlYXNvbmluZxgbIAEoCzIrLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdFJlYXNvbmluZ1Jvd0gAQggKBmRldGFpbCKnAQoRVHJhbnNjcmlwdEhvb2tSb3cSDAoEbmFtZRgBIAEoCRINCgVldmVudBgCIAEoCRIPCgdvdXRjb21lGAMgASgJEhEKCWV4aXRfY29kZRgEIAEoCRIMCgRtYXJrGAUgASgJEhIKCm1hcmtfbGFiZWwYBiABKAkSDwoHZmFpbHVyZRgHIAEoCRIOCgZkZXRhaWwYCCABKAkSDgoGb3V0cHV0GAkgASgJIkQKFlRyYW5zY3JpcHRDb21wYWN0ZWRSb3cSDQoFcGhhc2UYASABKAkSDQoFdGl0bGUYAiABKAkSDAoEYm9keRgDIAEoCSJGChdUcmFuc2NyaXB0VmVuZG9yRXhpdFJvdxINCgV0aXRsZRgBIAEoCRIMCgR0YWlsGAIgASgJEg4KBmxvY2tlZBgDIAEoCCI1ChdUcmFuc2NyaXB0Q29kZUNoYW5nZVJvdxIMCgR0ZXh0GAEgASgJEgwKBGxpbmsYAiABKAkinQEKFVRyYW5zY3JpcHRUdXJuRGlmZlJvdxINCgVsYWJlbBgBIAEoCRIVCg1jaGFuZ2VkX2ZpbGVzGAIgASgDEjkKBWZpbGVzGAMgAygLMiouZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0RmlsZVN1bW1hcnkSDwoHcGFydGlhbBgEIAEoCBISCgpvdmVybGFwcGVkGAUgASgIIkgKFlRyYW5zY3JpcHRSZWFzb25pbmdSb3cSDQoFbGFiZWwYASABKAkSDQoFb3BlbnMYAiABKAgSEAoIcmVkYWN0ZWQYAyABKAgitwEKE1RyYW5zY3JpcHRSb3dSZWNvcmQSCwoDa2V5GAEgASgJEgwKBHR5cGUYAiABKAkSDwoHaXRlbV9pZBgDIAEoCRIOCgZmb290ZXIYBCABKAkSNwoFZ3JvdXAYBSABKAsyKC5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRXb3JrR3JvdXASDAoEdGV4dBgGIAEoCRINCgVsYWJlbBgHIAEoCRIOCgZhY3RpdmUYCCABKAgixgEKE1RyYW5zY3JpcHRXb3JrR3JvdXASEAoIaXRlbV9pZHMYASADKAkSDgoGaGVhZGVyGAIgASgJEg8KB3J1bm5pbmcYAyABKAgSDgoGZmFpbGVkGAQgASgDEhcKD2R1cmF0aW9uX21pbGxpcxgFIAEoAxI6CgdlbnRyaWVzGAYgAygLMikuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0R3JvdXBFbnRyeRIXCg9vcGVuX2J5X2RlZmF1bHQYByABKAgijAEKFFRyYW5zY3JpcHRHcm91cEVudHJ5EgsKA2tleRgBIAEoCRIPCgdzdW1tYXJ5GAIgASgIEg8KB2l0ZW1faWQYAyABKAkSFgoOY2hpbGRfaXRlbV9pZHMYBCADKAkSDAoEdmVyYhgFIAEoCRINCgVsYWJlbBgGIAEoCRIQCghpdGVtX2lkcxgHIAMoCSKSAwoVVHJhbnNjcmlwdFN1YmFnZW50UnVuEgoKAmlkGAEgASgJEg8KB3Rhc2tfaWQYAiABKAkSDQoFdGl0bGUYAyABKAkSDgoGcHJvbXB0GAQgASgJEg4KBm91dHB1dBgFIAEoCRINCgVwaGFzZRgGIAEoCRITCgtzdGF0dXNfbGluZRgHIAEoCRIOCgZkYW5nZXIYCCABKAgSEgoKc3RlcF9jb3VudBgJIAEoAxIXCg9kdXJhdGlvbl9taWxsaXMYCiABKAMSEwoLYWN0aXZlX3Rvb2wYCyABKAkSEgoKYmFja2dyb3VuZBgMIAEoCBIYChBydW5uaW5nX3N0ZXBfaWRzGA0gAygJEhYKDmNoaWxkX2l0ZW1faWRzGA4gAygJEjIKA25vdxgPIAEoCzIlLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdE5vd0JhchI9CgZhdmF0YXIYECABKAsyLS5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRTdWJhZ2VudEF2YXRhciJvChBUcmFuc2NyaXB0Tm93QmFyEgwKBG1vZGUYASABKAkSDwoHd2FybmluZxgCIAEoCBINCgVsYWJlbBgDIAEoCRIOCgZvYmplY3QYBCABKAkSDAoEbW9yZRgFIAEoAxIPCgd0b29sdGlwGAYgASgJIkkKGFRyYW5zY3JpcHRTdWJhZ2VudEF2YXRhchIPCgdpbml0aWFsGAEgASgJEgwKBHRpbnQYAiABKAUSDgoGc3RhdHVzGAMgASgJKv8DCg5UcmFuc2NyaXB0S2luZBIfChtUUkFOU0NSSVBUX0tJTkRfVU5TUEVDSUZJRUQQABIgChxUUkFOU0NSSVBUX0tJTkRfVVNFUl9NRVNTQUdFEAESJQohVFJBTlNDUklQVF9LSU5EX0FTU0lTVEFOVF9NRVNTQUdFEAISHQoZVFJBTlNDUklQVF9LSU5EX1JFQVNPTklORxADEh0KGVRSQU5TQ1JJUFRfS0lORF9UT09MX0NBTEwQBBIfChtUUkFOU0NSSVBUX0tJTkRfRklMRV9DSEFOR0UQBRIcChhUUkFOU0NSSVBUX0tJTkRfQVBQUk9WQUwQBhIYChRUUkFOU0NSSVBUX0tJTkRfUExBThAHEhwKGFRSQU5TQ1JJUFRfS0lORF9TVUJBR0VOVBAIEhsKF1RSQU5TQ1JJUFRfS0lORF9DT01NQU5EEAkSIQodVFJBTlNDUklQVF9LSU5EX1RFQU1fUFJPUE9TQUwQChIdChlUUkFOU0NSSVBUX0tJTkRfVEFTS19MSU5LEAsSGQoVVFJBTlNDUklQVF9LSU5EX1VTQUdFEAwSGQoVVFJBTlNDUklQVF9LSU5EX1FVT1RBEA0SGgoWVFJBTlNDUklQVF9LSU5EX05PVElDRRAOEh0KGVRSQU5TQ1JJUFRfS0lORF9UVVJOX0RJRkYQDzLSBAoRVHJhbnNjcmlwdFNlcnZpY2USaQoOVHJhbnNjcmlwdFBhZ2USKi5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRQYWdlUmVxdWVzdBorLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdFBhZ2VSZXNwb25zZRJpCg5UcmFuc2NyaXB0SXRlbRIqLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdEl0ZW1SZXF1ZXN0GisuZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0SXRlbVJlc3BvbnNlEmkKDlRyYW5zY3JpcHRSb3dzEiouZnVndWUudHJhbnNjcmlwdC52MS5UcmFuc2NyaXB0Um93c1JlcXVlc3QaKy5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRSb3dzUmVzcG9uc2USeAoTVHJhbnNjcmlwdFN1YmFnZW50cxIvLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdFN1YmFnZW50c1JlcXVlc3QaMC5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRTdWJhZ2VudHNSZXNwb25zZRKBAQoWVHJhbnNjcmlwdFN1YmFnZW50Um93cxIyLmZ1Z3VlLnRyYW5zY3JpcHQudjEuVHJhbnNjcmlwdFN1YmFnZW50Um93c1JlcXVlc3QaMy5mdWd1ZS50cmFuc2NyaXB0LnYxLlRyYW5zY3JpcHRTdWJhZ2VudFJvd3NSZXNwb25zZULbAQoXY29tLmZ1Z3VlLnRyYW5zY3JpcHQudjFCD1RyYW5zY3JpcHRQcm90b1ABWkFnaXRodWIuY29tL3N5dXJvZGV2L2Z1Z3VlL3BrZy9wYi9mdWd1ZS90cmFuc2NyaXB0L3YxO3RyYW5zY3JpcHR2MaICA0ZUWKoCE0Z1Z3VlLlRyYW5zY3JpcHQuVjHKAhNGdWd1ZVxUcmFuc2NyaXB0XFYx4gIfRnVndWVcVHJhbnNjcmlwdFxWMVxHUEJNZXRhZGF0YeoCFUZ1Z3VlOjpUcmFuc2NyaXB0OjpWMWIGcHJvdG8z");
 
 /**
  * @generated from message fugue.transcript.v1.TranscriptPageRequest
@@ -847,6 +847,1077 @@ export const TranscriptDeltaSchema: GenMessage<TranscriptDelta> = /*@__PURE__*/
   messageDesc(file_fugue_transcript_v1_transcript, 16);
 
 /**
+ * The row projection (GPUI G.1, FUG-394). The host decides how stored items read as rows, so a client
+ * draws and never classifies, groups, folds or words. Everything below is additive: the page, the item
+ * read and the topics are unchanged, and a client that ignores these messages keeps working.
+ *
+ * Reading and live updates. The projection is a pure function of the stored items and the session state,
+ * and a group's boundary, its header and its duration change as items arrive (a fold grows from three
+ * neighbours to four, a trailing thought folds into the group once more work follows, an empty thought
+ * becomes hidden). So a client never patches a row and never replaces rows one by one by key. It keeps its
+ * rows in order and does a "tail replace":
+ *
+ *   1. Ask for the window: before_sequence 0 for the newest rows, from_sequence to refresh a tail,
+ *      turn_of_sequence to read one turn.
+ *   2. Drop every row it holds that names an item whose sequence is at or after the response's
+ *      start_sequence, or is 0 (an item still streaming has no sequence yet and counts as at the tail); it
+ *      knows each item's sequence from the items lists of earlier responses. Then it puts the response's
+ *      rows in their place. A row that vanished from the host's answer is dropped by this,
+ *      so no stale or duplicate row can stay.
+ *      A turn read (turn_of_sequence) follows a narrower rule: it drops only the held rows that name at
+ *      least one item with a sequence and whose non-zero item sequences all lie in [start_sequence,
+ *      end_sequence], inserts the response's rows in their place, and never touches a row whose items
+ *      have sequence 0. Newer turns and streaming rows it holds stay as they are.
+ *   3. Older pages (has_more, next_before_sequence) prepend. Their rows never overlap the rows already held,
+ *      except in one case: when partial_turn is set, the group the cut ran through keeps the key of the
+ *      item that truly starts it, so an older page can bring a group of the same key. The client keeps the
+ *      row it already has.
+ *
+ * When to ask again. After a durable transcript event (an item or a state event) the client asks for the
+ * tail with from_sequence set to the start_sequence of its newest window (or to the sequence of its newest
+ * item). If the event is for an item that sits in an older turn (items[item_id].sequence is below that
+ * start), it asks turn_of_sequence for that item's turn, which returns only that turn's rows with its
+ * start_sequence and end_sequence, and replaces that turn's rows by the turn-read rule above; it asks for the
+ * newest turn too.
+ *
+ * Ordering. A client sends one rows request at a time per session, or drops a response whose sequence is
+ * below the last one it applied.
+ *
+ * Streaming. The host appends the items that stream and are not durable yet at the tail of a tail window,
+ * as items with sequence 0 and rows like any other (their rows name them). The delta topic carries their
+ * text. The client applies a delta to an item it holds, and asks for the tail again once per new item id
+ * that no items list names, never once per delta. When the item becomes durable its event arrives and the
+ * tail replace gives it its sequence. A delta for an item that is already durable is superseded by it: the
+ * host does not apply an older view to a durable item.
+ *
+ * Windows. A window starts at the start of a turn, found from metadata only, however long the turn is; so
+ * a group, a fold and a footer are not cut. Only when a turn holds more items than the host projects at
+ * once does the window start inside it: partial_turn is set and that turn has no footer. Footers
+ * (the quiet line of a completed assistant turn) appear only on turns that are over; the host leaves out
+ * the newest turn's footer only in a window that reaches the session's tail while the session works, and
+ * in no window of an older page. A row key is stable while the row exists: an item id, or "work:" plus the
+ * id of the group's first item.
+ *
+ * Facts a client may rely on without re-deriving them. The footer reads "model - duration - tokens" and
+ * falls back to the sum of the tool durations when the host has no start and end times. running on a
+ * group or a row is true while an item is streaming, running, pending or waiting for the user. A
+ * compaction row's token count is the number in the last parenthesis of the vendor's text. A subagent's
+ * avatar initial is its title's first Unicode letter or digit.
+ *
+ * @generated from message fugue.transcript.v1.TranscriptRowsRequest
+ */
+export type TranscriptRowsRequest = Message<"fugue.transcript.v1.TranscriptRowsRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * before_sequence pages older rows: 0 is the newest window, else the value of next_before_sequence.
+   *
+   * @generated from field: int64 before_sequence = 2;
+   */
+  beforeSequence: bigint;
+
+  /**
+   * limit counts items, 0 is the host default; the window grows to whole turns.
+   *
+   * @generated from field: uint32 limit = 3;
+   */
+  limit: number;
+
+  /**
+   * from_sequence, when above 0, asks for every row from the turn that holds this sequence to the end.
+   * It wins over before_sequence and limit.
+   *
+   * @generated from field: uint64 from_sequence = 4;
+   */
+  fromSequence: bigint;
+
+  /**
+   * turn_of_sequence, when above 0, asks for only the turn that holds the item at this sequence. It wins
+   * over every other field and fails with the transcript.item_not_found code when no item has that sequence.
+   * The response is applied with the turn-read rule, not the tail replace.
+   *
+   * @generated from field: uint64 turn_of_sequence = 5;
+   */
+  turnOfSequence: bigint;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptRowsRequest.
+ * Use `create(TranscriptRowsRequestSchema)` to create a new message.
+ */
+export const TranscriptRowsRequestSchema: GenMessage<TranscriptRowsRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 17);
+
+/**
+ * @generated from message fugue.transcript.v1.TranscriptRowsResponse
+ */
+export type TranscriptRowsResponse = Message<"fugue.transcript.v1.TranscriptRowsResponse"> & {
+  /**
+   * rows are in display order, oldest first.
+   *
+   * @generated from field: repeated fugue.transcript.v1.TranscriptRowRecord rows = 1;
+   */
+  rows: TranscriptRowRecord[];
+
+  /**
+   * items is the presentation of every item the rows name, and of the hidden items of the window.
+   *
+   * @generated from field: repeated fugue.transcript.v1.TranscriptRowItem items = 2;
+   */
+  items: TranscriptRowItem[];
+
+  /**
+   * @generated from field: bool has_more = 3;
+   */
+  hasMore: boolean;
+
+  /**
+   * next_before_sequence is the cursor of the next older window; 0 when has_more is false.
+   *
+   * @generated from field: int64 next_before_sequence = 4;
+   */
+  nextBeforeSequence: bigint;
+
+  /**
+   * sequence is the session's last store sequence the projection read.
+   *
+   * @generated from field: uint64 sequence = 5;
+   */
+  sequence: bigint;
+
+  /**
+   * start_sequence is the sequence of the window's first stored item, the start of a turn (or of the cut
+   * when partial_turn). The client drops every row that names an item at or after it before it inserts
+   * rows; see the tail replace above. 0 when the window holds no stored item.
+   *
+   * @generated from field: uint64 start_sequence = 6;
+   */
+  startSequence: bigint;
+
+  /**
+   * end_sequence is the sequence of the window's last stored item.
+   *
+   * @generated from field: uint64 end_sequence = 8;
+   */
+  endSequence: bigint;
+
+  /**
+   * partial_turn is true when the window starts inside a turn too long to project whole; that turn has no
+   * footer.
+   *
+   * @generated from field: bool partial_turn = 7;
+   */
+  partialTurn: boolean;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptRowsResponse.
+ * Use `create(TranscriptRowsResponseSchema)` to create a new message.
+ */
+export const TranscriptRowsResponseSchema: GenMessage<TranscriptRowsResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 18);
+
+/**
+ * @generated from message fugue.transcript.v1.TranscriptSubagentsRequest
+ */
+export type TranscriptSubagentsRequest = Message<"fugue.transcript.v1.TranscriptSubagentsRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * background_fallback_count is how many background runs the client knows of from another source, for
+   * runs whose items are older than anything the host reads. The summary (total, active_count, headline,
+   * tooltip, aria_label, overflow) counts at least that many, all of them active.
+   *
+   * @generated from field: int64 background_fallback_count = 2;
+   */
+  backgroundFallbackCount: bigint;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptSubagentsRequest.
+ * Use `create(TranscriptSubagentsRequestSchema)` to create a new message.
+ */
+export const TranscriptSubagentsRequestSchema: GenMessage<TranscriptSubagentsRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 19);
+
+/**
+ * @generated from message fugue.transcript.v1.TranscriptSubagentsResponse
+ */
+export type TranscriptSubagentsResponse = Message<"fugue.transcript.v1.TranscriptSubagentsResponse"> & {
+  /**
+   * runs are active first, then newest first.
+   *
+   * @generated from field: repeated fugue.transcript.v1.TranscriptSubagentRun runs = 1;
+   */
+  runs: TranscriptSubagentRun[];
+
+  /**
+   * @generated from field: int64 total = 2;
+   */
+  total: bigint;
+
+  /**
+   * @generated from field: int64 active_count = 3;
+   */
+  activeCount: bigint;
+
+  /**
+   * @generated from field: int64 failed_count = 4;
+   */
+  failedCount: bigint;
+
+  /**
+   * @generated from field: string headline = 5;
+   */
+  headline: string;
+
+  /**
+   * @generated from field: string tooltip = 6;
+   */
+  tooltip: string;
+
+  /**
+   * @generated from field: string aria_label = 7;
+   */
+  ariaLabel: string;
+
+  /**
+   * overflow counts the runs past the first three avatars; overflow_label is "+N", or "99+".
+   *
+   * @generated from field: int64 overflow = 8;
+   */
+  overflow: bigint;
+
+  /**
+   * @generated from field: string overflow_label = 9;
+   */
+  overflowLabel: string;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptSubagentsResponse.
+ * Use `create(TranscriptSubagentsResponseSchema)` to create a new message.
+ */
+export const TranscriptSubagentsResponseSchema: GenMessage<TranscriptSubagentsResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 20);
+
+/**
+ * @generated from message fugue.transcript.v1.TranscriptSubagentRowsRequest
+ */
+export type TranscriptSubagentRowsRequest = Message<"fugue.transcript.v1.TranscriptSubagentRowsRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string subagent_item_id = 2;
+   */
+  subagentItemId: string;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptSubagentRowsRequest.
+ * Use `create(TranscriptSubagentRowsRequestSchema)` to create a new message.
+ */
+export const TranscriptSubagentRowsRequestSchema: GenMessage<TranscriptSubagentRowsRequest> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 21);
+
+/**
+ * TranscriptSubagentRowsResponse carries the rows and item presentations of one run's transcript, shaped as
+ * in TranscriptRowsResponse; it has no paging, as a run is read whole.
+ *
+ * @generated from message fugue.transcript.v1.TranscriptSubagentRowsResponse
+ */
+export type TranscriptSubagentRowsResponse = Message<"fugue.transcript.v1.TranscriptSubagentRowsResponse"> & {
+  /**
+   * @generated from field: repeated fugue.transcript.v1.TranscriptRowRecord rows = 1;
+   */
+  rows: TranscriptRowRecord[];
+
+  /**
+   * @generated from field: repeated fugue.transcript.v1.TranscriptRowItem items = 2;
+   */
+  items: TranscriptRowItem[];
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptSubagentRowsResponse.
+ * Use `create(TranscriptSubagentRowsResponseSchema)` to create a new message.
+ */
+export const TranscriptSubagentRowsResponseSchema: GenMessage<TranscriptSubagentRowsResponse> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 22);
+
+/**
+ * TranscriptRowItem is the presentation of one item at one revision. A client whose copy of the item is
+ * older than revision fetches it again.
+ *
+ * @generated from message fugue.transcript.v1.TranscriptRowItem
+ */
+export type TranscriptRowItem = Message<"fugue.transcript.v1.TranscriptRowItem"> & {
+  /**
+   * @generated from field: string item_id = 1;
+   */
+  itemId: string;
+
+  /**
+   * @generated from field: uint64 revision = 2;
+   */
+  revision: bigint;
+
+  /**
+   * @generated from field: fugue.transcript.v1.TranscriptRowSpec spec = 3;
+   */
+  spec?: TranscriptRowSpec | undefined;
+
+  /**
+   * sequence is the item's place in the session: the value a client sends as from_sequence.
+   *
+   * @generated from field: uint64 sequence = 4;
+   */
+  sequence: bigint;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptRowItem.
+ * Use `create(TranscriptRowItemSchema)` to create a new message.
+ */
+export const TranscriptRowItemSchema: GenMessage<TranscriptRowItem> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 23);
+
+/**
+ * TranscriptRowSpec is how one item reads as a row, computed from the item alone.
+ *
+ * @generated from message fugue.transcript.v1.TranscriptRowSpec
+ */
+export type TranscriptRowSpec = Message<"fugue.transcript.v1.TranscriptRowSpec"> & {
+  /**
+   * verb is read, edited, created, deleted, searched, listed, ran, fetched, web, subagent, plan,
+   * approval, question, hook or called; label is its wording ("Reading" while it runs, "Read" after).
+   *
+   * @generated from field: string verb = 1;
+   */
+  verb: string;
+
+  /**
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * @generated from field: string path = 3;
+   */
+  path: string;
+
+  /**
+   * @generated from field: string lines = 4;
+   */
+  lines: string;
+
+  /**
+   * @generated from field: string query = 5;
+   */
+  query: string;
+
+  /**
+   * @generated from field: string dir = 6;
+   */
+  dir: string;
+
+  /**
+   * @generated from field: string command = 7;
+   */
+  command: string;
+
+  /**
+   * @generated from field: string url = 8;
+   */
+  url: string;
+
+  /**
+   * @generated from field: string tool = 9;
+   */
+  tool: string;
+
+  /**
+   * @generated from field: int64 added = 10;
+   */
+  added: bigint;
+
+  /**
+   * @generated from field: int64 removed = 11;
+   */
+  removed: bigint;
+
+  /**
+   * warning: the row waits for the user; action is "Open inbox" or "Answer" on such a row.
+   *
+   * @generated from field: bool warning = 12;
+   */
+  warning: boolean;
+
+  /**
+   * @generated from field: string action = 13;
+   */
+  action: string;
+
+  /**
+   * object is the step's object as a header reads it: path, query, command, url, folder, tool or title.
+   *
+   * @generated from field: string object = 14;
+   */
+  object: string;
+
+  /**
+   * result is the right-hand cell; result_danger gives it the danger tone.
+   *
+   * @generated from field: string result = 15;
+   */
+  result: string;
+
+  /**
+   * @generated from field: bool result_danger = 16;
+   */
+  resultDanger: boolean;
+
+  /**
+   * @generated from field: bool running = 17;
+   */
+  running: boolean;
+
+  /**
+   * opens is true when the row has something to open.
+   *
+   * @generated from field: bool opens = 18;
+   */
+  opens: boolean;
+
+  /**
+   * status_line replaces the right-hand cell of a subagent row that left the foreground or ended.
+   *
+   * @generated from field: string status_line = 19;
+   */
+  statusLine: string;
+
+  /**
+   * tally is the step badge of a subagent row that has none of the status line; 0 for none.
+   *
+   * @generated from field: int64 tally = 20;
+   */
+  tally: bigint;
+
+  /**
+   * hidden items draw nothing and break nothing (an empty thought, token usage, a quota frame, a turn
+   * diff of a turn that changed no files).
+   *
+   * @generated from field: bool hidden = 21;
+   */
+  hidden: boolean;
+
+  /**
+   * @generated from oneof fugue.transcript.v1.TranscriptRowSpec.detail
+   */
+  detail: {
+    /**
+     * @generated from field: fugue.transcript.v1.TranscriptHookRow hook = 22;
+     */
+    value: TranscriptHookRow;
+    case: "hook";
+  } | {
+    /**
+     * @generated from field: fugue.transcript.v1.TranscriptCompactedRow compacted = 23;
+     */
+    value: TranscriptCompactedRow;
+    case: "compacted";
+  } | {
+    /**
+     * @generated from field: fugue.transcript.v1.TranscriptVendorExitRow vendor_exit = 24;
+     */
+    value: TranscriptVendorExitRow;
+    case: "vendorExit";
+  } | {
+    /**
+     * @generated from field: fugue.transcript.v1.TranscriptCodeChangeRow code_change = 25;
+     */
+    value: TranscriptCodeChangeRow;
+    case: "codeChange";
+  } | {
+    /**
+     * @generated from field: fugue.transcript.v1.TranscriptTurnDiffRow turn_diff = 26;
+     */
+    value: TranscriptTurnDiffRow;
+    case: "turnDiff";
+  } | {
+    /**
+     * @generated from field: fugue.transcript.v1.TranscriptReasoningRow reasoning = 27;
+     */
+    value: TranscriptReasoningRow;
+    case: "reasoning";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptRowSpec.
+ * Use `create(TranscriptRowSpecSchema)` to create a new message.
+ */
+export const TranscriptRowSpecSchema: GenMessage<TranscriptRowSpec> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 24);
+
+/**
+ * @generated from message fugue.transcript.v1.TranscriptHookRow
+ */
+export type TranscriptHookRow = Message<"fugue.transcript.v1.TranscriptHookRow"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: string event = 2;
+   */
+  event: string;
+
+  /**
+   * outcome is ok, failed or unknown; exit_code is empty when the hook reported none.
+   *
+   * @generated from field: string outcome = 3;
+   */
+  outcome: string;
+
+  /**
+   * @generated from field: string exit_code = 4;
+   */
+  exitCode: string;
+
+  /**
+   * @generated from field: string mark = 5;
+   */
+  mark: string;
+
+  /**
+   * @generated from field: string mark_label = 6;
+   */
+  markLabel: string;
+
+  /**
+   * @generated from field: string failure = 7;
+   */
+  failure: string;
+
+  /**
+   * @generated from field: string detail = 8;
+   */
+  detail: string;
+
+  /**
+   * @generated from field: string output = 9;
+   */
+  output: string;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptHookRow.
+ * Use `create(TranscriptHookRowSchema)` to create a new message.
+ */
+export const TranscriptHookRowSchema: GenMessage<TranscriptHookRow> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 25);
+
+/**
+ * @generated from message fugue.transcript.v1.TranscriptCompactedRow
+ */
+export type TranscriptCompactedRow = Message<"fugue.transcript.v1.TranscriptCompactedRow"> & {
+  /**
+   * phase is running, done or failed. The time a running compaction has taken stays with the client.
+   *
+   * @generated from field: string phase = 1;
+   */
+  phase: string;
+
+  /**
+   * title carries the token count the compaction freed as the number in the last parenthesis of the
+   * vendor's text.
+   *
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * body is the CLI's own summary: untrusted vendor text, drawn as plain text.
+   *
+   * @generated from field: string body = 3;
+   */
+  body: string;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptCompactedRow.
+ * Use `create(TranscriptCompactedRowSchema)` to create a new message.
+ */
+export const TranscriptCompactedRowSchema: GenMessage<TranscriptCompactedRow> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 26);
+
+/**
+ * @generated from message fugue.transcript.v1.TranscriptVendorExitRow
+ */
+export type TranscriptVendorExitRow = Message<"fugue.transcript.v1.TranscriptVendorExitRow"> & {
+  /**
+   * @generated from field: string title = 1;
+   */
+  title: string;
+
+  /**
+   * tail is the redacted stderr tail: untrusted vendor text, drawn as plain text.
+   *
+   * @generated from field: string tail = 2;
+   */
+  tail: string;
+
+  /**
+   * @generated from field: bool locked = 3;
+   */
+  locked: boolean;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptVendorExitRow.
+ * Use `create(TranscriptVendorExitRowSchema)` to create a new message.
+ */
+export const TranscriptVendorExitRowSchema: GenMessage<TranscriptVendorExitRow> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 27);
+
+/**
+ * @generated from message fugue.transcript.v1.TranscriptCodeChangeRow
+ */
+export type TranscriptCodeChangeRow = Message<"fugue.transcript.v1.TranscriptCodeChangeRow"> & {
+  /**
+   * @generated from field: string text = 1;
+   */
+  text: string;
+
+  /**
+   * link is the vendor's address, untrusted: the client opens it only when it is a public https URL and
+   * checks that again at the click.
+   *
+   * @generated from field: string link = 2;
+   */
+  link: string;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptCodeChangeRow.
+ * Use `create(TranscriptCodeChangeRowSchema)` to create a new message.
+ */
+export const TranscriptCodeChangeRowSchema: GenMessage<TranscriptCodeChangeRow> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 28);
+
+/**
+ * @generated from message fugue.transcript.v1.TranscriptTurnDiffRow
+ */
+export type TranscriptTurnDiffRow = Message<"fugue.transcript.v1.TranscriptTurnDiffRow"> & {
+  /**
+   * @generated from field: string label = 1;
+   */
+  label: string;
+
+  /**
+   * @generated from field: int64 changed_files = 2;
+   */
+  changedFiles: bigint;
+
+  /**
+   * @generated from field: repeated fugue.transcript.v1.TranscriptFileSummary files = 3;
+   */
+  files: TranscriptFileSummary[];
+
+  /**
+   * @generated from field: bool partial = 4;
+   */
+  partial: boolean;
+
+  /**
+   * @generated from field: bool overlapped = 5;
+   */
+  overlapped: boolean;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptTurnDiffRow.
+ * Use `create(TranscriptTurnDiffRowSchema)` to create a new message.
+ */
+export const TranscriptTurnDiffRowSchema: GenMessage<TranscriptTurnDiffRow> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 29);
+
+/**
+ * @generated from message fugue.transcript.v1.TranscriptReasoningRow
+ */
+export type TranscriptReasoningRow = Message<"fugue.transcript.v1.TranscriptReasoningRow"> & {
+  /**
+   * @generated from field: string label = 1;
+   */
+  label: string;
+
+  /**
+   * @generated from field: bool opens = 2;
+   */
+  opens: boolean;
+
+  /**
+   * @generated from field: bool redacted = 3;
+   */
+  redacted: boolean;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptReasoningRow.
+ * Use `create(TranscriptReasoningRowSchema)` to create a new message.
+ */
+export const TranscriptReasoningRowSchema: GenMessage<TranscriptReasoningRow> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 30);
+
+/**
+ * TranscriptRowRecord is one top-level row.
+ *
+ * @generated from message fugue.transcript.v1.TranscriptRowRecord
+ */
+export type TranscriptRowRecord = Message<"fugue.transcript.v1.TranscriptRowRecord"> & {
+  /**
+   * key is stable while the row exists.
+   *
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * type is user, assistant, reasoning, work or other; a subagent transcript adds prompt, model, report,
+   * live and empty.
+   *
+   * @generated from field: string type = 2;
+   */
+  type: string;
+
+  /**
+   * @generated from field: string item_id = 3;
+   */
+  itemId: string;
+
+  /**
+   * footer is the quiet line of a completed assistant turn.
+   *
+   * @generated from field: string footer = 4;
+   */
+  footer: string;
+
+  /**
+   * @generated from field: fugue.transcript.v1.TranscriptWorkGroup group = 5;
+   */
+  group?: TranscriptWorkGroup | undefined;
+
+  /**
+   * text is the prompt or the report; label the model line.
+   *
+   * @generated from field: string text = 6;
+   */
+  text: string;
+
+  /**
+   * @generated from field: string label = 7;
+   */
+  label: string;
+
+  /**
+   * @generated from field: bool active = 8;
+   */
+  active: boolean;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptRowRecord.
+ * Use `create(TranscriptRowRecordSchema)` to create a new message.
+ */
+export const TranscriptRowRecordSchema: GenMessage<TranscriptRowRecord> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 31);
+
+/**
+ * TranscriptWorkGroup is one "Worked for ..." group.
+ *
+ * @generated from message fugue.transcript.v1.TranscriptWorkGroup
+ */
+export type TranscriptWorkGroup = Message<"fugue.transcript.v1.TranscriptWorkGroup"> & {
+  /**
+   * @generated from field: repeated string item_ids = 1;
+   */
+  itemIds: string[];
+
+  /**
+   * header is "Worked for 19s", or the step in progress while the group runs.
+   *
+   * @generated from field: string header = 2;
+   */
+  header: string;
+
+  /**
+   * @generated from field: bool running = 3;
+   */
+  running: boolean;
+
+  /**
+   * @generated from field: int64 failed = 4;
+   */
+  failed: bigint;
+
+  /**
+   * @generated from field: int64 duration_millis = 5;
+   */
+  durationMillis: bigint;
+
+  /**
+   * @generated from field: repeated fugue.transcript.v1.TranscriptGroupEntry entries = 6;
+   */
+  entries: TranscriptGroupEntry[];
+
+  /**
+   * @generated from field: bool open_by_default = 7;
+   */
+  openByDefault: boolean;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptWorkGroup.
+ * Use `create(TranscriptWorkGroupSchema)` to create a new message.
+ */
+export const TranscriptWorkGroupSchema: GenMessage<TranscriptWorkGroup> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 32);
+
+/**
+ * TranscriptGroupEntry is one line of a group: a single item, or a fold of four or more neighbours of
+ * one verb.
+ *
+ * @generated from message fugue.transcript.v1.TranscriptGroupEntry
+ */
+export type TranscriptGroupEntry = Message<"fugue.transcript.v1.TranscriptGroupEntry"> & {
+  /**
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * @generated from field: bool summary = 2;
+   */
+  summary: boolean;
+
+  /**
+   * @generated from field: string item_id = 3;
+   */
+  itemId: string;
+
+  /**
+   * child_item_ids are the items nested under a subagent line.
+   *
+   * @generated from field: repeated string child_item_ids = 4;
+   */
+  childItemIds: string[];
+
+  /**
+   * @generated from field: string verb = 5;
+   */
+  verb: string;
+
+  /**
+   * @generated from field: string label = 6;
+   */
+  label: string;
+
+  /**
+   * @generated from field: repeated string item_ids = 7;
+   */
+  itemIds: string[];
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptGroupEntry.
+ * Use `create(TranscriptGroupEntrySchema)` to create a new message.
+ */
+export const TranscriptGroupEntrySchema: GenMessage<TranscriptGroupEntry> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 33);
+
+/**
+ * @generated from message fugue.transcript.v1.TranscriptSubagentRun
+ */
+export type TranscriptSubagentRun = Message<"fugue.transcript.v1.TranscriptSubagentRun"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+
+  /**
+   * @generated from field: string title = 3;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string prompt = 4;
+   */
+  prompt: string;
+
+  /**
+   * @generated from field: string output = 5;
+   */
+  output: string;
+
+  /**
+   * phase is running, background, finished, failed, stopped or ended.
+   *
+   * @generated from field: string phase = 6;
+   */
+  phase: string;
+
+  /**
+   * @generated from field: string status_line = 7;
+   */
+  statusLine: string;
+
+  /**
+   * @generated from field: bool danger = 8;
+   */
+  danger: boolean;
+
+  /**
+   * @generated from field: int64 step_count = 9;
+   */
+  stepCount: bigint;
+
+  /**
+   * @generated from field: int64 duration_millis = 10;
+   */
+  durationMillis: bigint;
+
+  /**
+   * @generated from field: string active_tool = 11;
+   */
+  activeTool: string;
+
+  /**
+   * @generated from field: bool background = 12;
+   */
+  background: boolean;
+
+  /**
+   * @generated from field: repeated string running_step_ids = 13;
+   */
+  runningStepIds: string[];
+
+  /**
+   * @generated from field: repeated string child_item_ids = 14;
+   */
+  childItemIds: string[];
+
+  /**
+   * now is set only on an active run.
+   *
+   * @generated from field: fugue.transcript.v1.TranscriptNowBar now = 15;
+   */
+  now?: TranscriptNowBar | undefined;
+
+  /**
+   * @generated from field: fugue.transcript.v1.TranscriptSubagentAvatar avatar = 16;
+   */
+  avatar?: TranscriptSubagentAvatar | undefined;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptSubagentRun.
+ * Use `create(TranscriptSubagentRunSchema)` to create a new message.
+ */
+export const TranscriptSubagentRunSchema: GenMessage<TranscriptSubagentRun> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 34);
+
+/**
+ * @generated from message fugue.transcript.v1.TranscriptNowBar
+ */
+export type TranscriptNowBar = Message<"fugue.transcript.v1.TranscriptNowBar"> & {
+  /**
+   * mode is "step" while a step is in progress and "idle" when none is.
+   *
+   * @generated from field: string mode = 1;
+   */
+  mode: string;
+
+  /**
+   * @generated from field: bool warning = 2;
+   */
+  warning: boolean;
+
+  /**
+   * @generated from field: string label = 3;
+   */
+  label: string;
+
+  /**
+   * @generated from field: string object = 4;
+   */
+  object: string;
+
+  /**
+   * @generated from field: int64 more = 5;
+   */
+  more: bigint;
+
+  /**
+   * @generated from field: string tooltip = 6;
+   */
+  tooltip: string;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptNowBar.
+ * Use `create(TranscriptNowBarSchema)` to create a new message.
+ */
+export const TranscriptNowBarSchema: GenMessage<TranscriptNowBar> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 35);
+
+/**
+ * @generated from message fugue.transcript.v1.TranscriptSubagentAvatar
+ */
+export type TranscriptSubagentAvatar = Message<"fugue.transcript.v1.TranscriptSubagentAvatar"> & {
+  /**
+   * @generated from field: string initial = 1;
+   */
+  initial: string;
+
+  /**
+   * tint indexes the four non-status tones.
+   *
+   * @generated from field: int32 tint = 2;
+   */
+  tint: number;
+
+  /**
+   * status is active, danger or none.
+   *
+   * @generated from field: string status = 3;
+   */
+  status: string;
+};
+
+/**
+ * Describes the message fugue.transcript.v1.TranscriptSubagentAvatar.
+ * Use `create(TranscriptSubagentAvatarSchema)` to create a new message.
+ */
+export const TranscriptSubagentAvatarSchema: GenMessage<TranscriptSubagentAvatar> = /*@__PURE__*/
+  messageDesc(file_fugue_transcript_v1_transcript, 36);
+
+/**
  * @generated from enum fugue.transcript.v1.TranscriptKind
  */
 export enum TranscriptKind {
@@ -956,6 +2027,32 @@ export const TranscriptService: GenService<{
     methodKind: "unary";
     input: typeof TranscriptItemRequestSchema;
     output: typeof TranscriptItemResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.transcript.v1.TranscriptService.TranscriptRows
+   */
+  transcriptRows: {
+    methodKind: "unary";
+    input: typeof TranscriptRowsRequestSchema;
+    output: typeof TranscriptRowsResponseSchema;
+  },
+  /**
+   * @generated from rpc fugue.transcript.v1.TranscriptService.TranscriptSubagents
+   */
+  transcriptSubagents: {
+    methodKind: "unary";
+    input: typeof TranscriptSubagentsRequestSchema;
+    output: typeof TranscriptSubagentsResponseSchema;
+  },
+  /**
+   * TranscriptSubagentRows is the Transcript view of one run, with the same rows and items as TranscriptRows.
+   *
+   * @generated from rpc fugue.transcript.v1.TranscriptService.TranscriptSubagentRows
+   */
+  transcriptSubagentRows: {
+    methodKind: "unary";
+    input: typeof TranscriptSubagentRowsRequestSchema;
+    output: typeof TranscriptSubagentRowsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_fugue_transcript_v1_transcript, 0);

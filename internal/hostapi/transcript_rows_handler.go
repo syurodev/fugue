@@ -1,0 +1,173 @@
+package hostapi
+
+import (
+	"context"
+
+	"connectrpc.com/connect"
+
+	"github.com/syurodev/fugue/internal/app"
+	transcriptv1 "github.com/syurodev/fugue/pkg/pb/fugue/transcript/v1"
+)
+
+func (h *transcriptHandler) TranscriptRows(ctx context.Context, req *connect.Request[transcriptv1.TranscriptRowsRequest]) (*connect.Response[transcriptv1.TranscriptRowsResponse], error) {
+	svc, principal, err := h.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, transcriptUnaryLimit)
+	defer cancel()
+	limit := min(req.Msg.Limit, 500)
+	result, err := svc.TranscriptRowsFor(ctx, principal, app.TranscriptRowsParams{
+		Session: req.Msg.SessionId, Before: req.Msg.BeforeSequence, Limit: int(limit), From: req.Msg.FromSequence,
+		TurnOfSequence: req.Msg.TurnOfSequence,
+	})
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	return connect.NewResponse(protoTranscriptRows(&result)), nil
+}
+
+func (h *transcriptHandler) TranscriptSubagents(ctx context.Context, req *connect.Request[transcriptv1.TranscriptSubagentsRequest]) (*connect.Response[transcriptv1.TranscriptSubagentsResponse], error) {
+	svc, principal, err := h.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, transcriptUnaryLimit)
+	defer cancel()
+	view, err := svc.TranscriptSubagentsFor(ctx, principal, req.Msg.SessionId, max(req.Msg.BackgroundFallbackCount, 0))
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	out := &transcriptv1.TranscriptSubagentsResponse{
+		Total: view.Total, ActiveCount: view.ActiveCount, FailedCount: view.Failed, Headline: view.Headline,
+		Tooltip: view.Tooltip, AriaLabel: view.AriaLabel, Overflow: view.Overflow, OverflowLabel: view.OverflowLabel,
+	}
+	for i := range view.Runs {
+		out.Runs = append(out.Runs, protoSubagentRun(&view.Runs[i]))
+	}
+	return connect.NewResponse(out), nil
+}
+
+func (h *transcriptHandler) TranscriptSubagentRows(ctx context.Context, req *connect.Request[transcriptv1.TranscriptSubagentRowsRequest]) (*connect.Response[transcriptv1.TranscriptSubagentRowsResponse], error) {
+	svc, principal, err := h.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, transcriptUnaryLimit)
+	defer cancel()
+	result, err := svc.TranscriptSubagentRowsFor(ctx, principal, req.Msg.SessionId, req.Msg.SubagentItemId)
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	return connect.NewResponse(protoSubagentRows(&result)), nil
+}
+
+func protoSubagentRows(result *app.TranscriptRowsResult) *transcriptv1.TranscriptSubagentRowsResponse {
+	rows := protoTranscriptRows(result)
+	return &transcriptv1.TranscriptSubagentRowsResponse{Rows: rows.Rows, Items: rows.Items}
+}
+
+func protoTranscriptRows(result *app.TranscriptRowsResult) *transcriptv1.TranscriptRowsResponse {
+	out := &transcriptv1.TranscriptRowsResponse{
+		HasMore: result.HasMore, NextBeforeSequence: result.NextBefore, Sequence: result.Sequence,
+		StartSequence: result.StartSequence, EndSequence: result.EndSequence, PartialTurn: result.PartialTurn,
+	}
+	for i := range result.Rows {
+		out.Rows = append(out.Rows, protoRowRecord(&result.Rows[i]))
+	}
+	for i := range result.Items {
+		item := &result.Items[i]
+		out.Items = append(out.Items, &transcriptv1.TranscriptRowItem{ItemId: item.ID, Sequence: item.Sequence, Revision: item.Revision, Spec: protoRowSpec(&item.Spec)})
+	}
+	return out
+}
+
+func protoRowRecord(row *app.TranscriptRow) *transcriptv1.TranscriptRowRecord {
+	out := &transcriptv1.TranscriptRowRecord{
+		Key: row.Key, Type: row.Type, ItemId: row.ItemID, Footer: row.Footer, Text: row.Text, Label: row.Label, Active: row.Active,
+	}
+	if row.Group == nil {
+		return out
+	}
+	group := &transcriptv1.TranscriptWorkGroup{
+		ItemIds: row.Group.ItemIDs, Header: row.Group.Header, Running: row.Group.Running, Failed: row.Group.Failed,
+		DurationMillis: row.Group.DurationMillis, OpenByDefault: row.Group.OpenByDefault,
+	}
+	for i := range row.Group.Entries {
+		entry := &row.Group.Entries[i]
+		group.Entries = append(group.Entries, &transcriptv1.TranscriptGroupEntry{
+			Key: entry.Key, Summary: entry.Summary, ItemId: entry.ItemID, ChildItemIds: entry.Children,
+			Verb: entry.Verb, Label: entry.Label, ItemIds: entry.ItemIDs,
+		})
+	}
+	out.Group = group
+	return out
+}
+
+func protoRowSpec(spec *app.TranscriptRowSpec) *transcriptv1.TranscriptRowSpec {
+	out := &transcriptv1.TranscriptRowSpec{
+		Verb: spec.Verb, Label: spec.Label, Path: spec.Path, Lines: spec.Lines, Query: spec.Query, Dir: spec.Dir,
+		Command: spec.Command, Url: spec.URL, Tool: spec.Tool, Added: spec.Added, Removed: spec.Removed,
+		Warning: spec.Warning, Action: spec.Action, Object: spec.Object, Result: spec.Result,
+		ResultDanger: spec.ResultDanger, Running: spec.Running, Opens: spec.Opens, StatusLine: spec.StatusLine,
+		Tally: spec.Tally, Hidden: spec.Hidden,
+	}
+	switch detail := &spec.Detail; {
+	case detail.Hook != nil:
+		out.Detail = &transcriptv1.TranscriptRowSpec_Hook{Hook: &transcriptv1.TranscriptHookRow{
+			Name: detail.Hook.Name, Event: detail.Hook.Event, Outcome: detail.Hook.Outcome, ExitCode: detail.Hook.ExitCode,
+			Mark: detail.Hook.Mark, MarkLabel: detail.Hook.MarkLabel, Failure: detail.Hook.Failure,
+			Detail: detail.Hook.Detail, Output: detail.Hook.Output,
+		}}
+	case detail.Compacted != nil:
+		out.Detail = &transcriptv1.TranscriptRowSpec_Compacted{Compacted: &transcriptv1.TranscriptCompactedRow{
+			Phase: detail.Compacted.Phase, Title: detail.Compacted.Title, Body: detail.Compacted.Body,
+		}}
+	case detail.VendorExit != nil:
+		out.Detail = &transcriptv1.TranscriptRowSpec_VendorExit{VendorExit: &transcriptv1.TranscriptVendorExitRow{
+			Title: detail.VendorExit.Title, Tail: detail.VendorExit.Tail, Locked: detail.VendorExit.Locked,
+		}}
+	case detail.CodeChange != nil:
+		out.Detail = &transcriptv1.TranscriptRowSpec_CodeChange{CodeChange: &transcriptv1.TranscriptCodeChangeRow{
+			Text: detail.CodeChange.Text, Link: detail.CodeChange.Link,
+		}}
+	case detail.TurnDiff != nil:
+		out.Detail = &transcriptv1.TranscriptRowSpec_TurnDiff{TurnDiff: protoTurnDiffRow(detail.TurnDiff)}
+	case detail.Reasoning != nil:
+		out.Detail = &transcriptv1.TranscriptRowSpec_Reasoning{Reasoning: &transcriptv1.TranscriptReasoningRow{
+			Label: detail.Reasoning.Label, Opens: detail.Reasoning.Opens, Redacted: detail.Reasoning.Redacted,
+		}}
+	}
+	return out
+}
+
+func protoSubagentRun(run *app.TranscriptSubagentRun) *transcriptv1.TranscriptSubagentRun {
+	out := &transcriptv1.TranscriptSubagentRun{
+		Id: run.ID, TaskId: run.TaskID, Title: run.Title, Prompt: run.Prompt, Output: run.Output, Phase: run.Phase,
+		StatusLine: run.StatusLine, Danger: run.Danger, StepCount: run.StepCount, DurationMillis: run.DurationMillis,
+		ActiveTool: run.ActiveTool, Background: run.Background, RunningStepIds: run.RunningSteps, ChildItemIds: run.ChildIDs,
+		Avatar: &transcriptv1.TranscriptSubagentAvatar{
+			Initial: run.Avatar.Initial, Tint: safeInt32(run.Avatar.Tint), Status: run.Avatar.Status,
+		},
+	}
+	if run.Now != nil {
+		out.Now = &transcriptv1.TranscriptNowBar{
+			Mode: run.Now.Mode, Warning: run.Now.Warning, Label: run.Now.Label, Object: run.Now.Object,
+			More: run.Now.More, Tooltip: run.Now.Tooltip,
+		}
+	}
+	return out
+}
+
+func protoTurnDiffRow(row *app.TranscriptTurnDiff) *transcriptv1.TranscriptTurnDiffRow {
+	out := &transcriptv1.TranscriptTurnDiffRow{
+		Label: row.Label, ChangedFiles: row.ChangedFiles, Partial: row.Partial, Overlapped: row.Overlapped,
+	}
+	for i := range row.Files {
+		file := &row.Files[i]
+		out.Files = append(out.Files, &transcriptv1.TranscriptFileSummary{
+			Header: file.Header, Added: safeUint32(file.Added), Removed: safeUint32(file.Removed),
+		})
+	}
+	return out
+}

@@ -1,0 +1,184 @@
+package app
+
+// The row projection of the transcript (GPUI G.1, FUG-394): rows, groups, folds and the subagent view as the
+// host decides them, so a client draws and never classifies. The rules live in internal/transcript; this file
+// reads turn-aligned windows of the store, builds the projection's input from the redacted views and hands the
+// result to hostapi. Owner: application layer. Allowed callers: hostapi and application tests.
+
+import (
+	"context"
+
+	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/transcript"
+	"github.com/syurodev/fugue/internal/vendorstore"
+)
+
+// Aliases of the projection types, so hostapi maps them without importing the domain package.
+type (
+	// TranscriptRow is one top-level row of the projection.
+	TranscriptRow = transcript.Row
+	// TranscriptRowGroup is one "Worked for ..." group of a work row.
+	TranscriptRowGroup = transcript.Group
+	// TranscriptRowGroupEntry is one line of a group.
+	TranscriptRowGroupEntry = transcript.GroupEntry
+	// TranscriptRowSpec is how one item reads as a row.
+	TranscriptRowSpec = transcript.RowSpec
+	// TranscriptSubagentRun is one subagent run.
+	TranscriptSubagentRun = transcript.SubagentRun
+	// TranscriptTurnDiff is a turn's file diff as a quiet row.
+	TranscriptTurnDiff = transcript.TurnDiffSummary
+	// TranscriptSubagents is the subagent runs of a session and their header summary.
+	TranscriptSubagents = transcript.SubagentsView
+)
+
+const (
+	// rowsChunk is how many stored items one window read asks for.
+	rowsChunk = 200
+	// rowsWindowCap bounds the items one response decodes and projects. A turn longer than this is cut and
+	// the response says so (partial_turn).
+	rowsWindowCap = 3000
+	// subagentScanCap bounds the metadata scan of a session for its subagents.
+	subagentScanCap = 20000
+	// knownParentsCap is how many of the newest subagent items seed the parents of children outside a window.
+	knownParentsCap = 1000
+)
+
+// TranscriptRowsParams are the rows request's domain fields.
+type TranscriptRowsParams struct {
+	Session string
+	Before  int64
+	Limit   int
+	// From, when above zero, asks for every row from the turn that holds this sequence to the end.
+	From uint64
+	// TurnOfSequence, when above zero, asks for the rows of only the turn that holds this item sequence.
+	TurnOfSequence uint64
+}
+
+// TranscriptRowItem is the presentation of one item at one revision.
+type TranscriptRowItem struct {
+	ID                 string
+	Sequence, Revision uint64
+	Spec               transcript.RowSpec
+}
+
+// TranscriptRowsResult is the rows of one window, oldest first.
+type TranscriptRowsResult struct {
+	Rows       []transcript.Row
+	Items      []TranscriptRowItem
+	HasMore    bool
+	NextBefore int64
+	Sequence   uint64
+	// StartSequence is the sequence of the window's first item: the start of a turn, or of the cut when
+	// PartialTurn. EndSequence is the last one. Both are zero when the window holds no stored item.
+	StartSequence, EndSequence uint64
+	PartialTurn                bool
+}
+
+// TranscriptRows projects one turn-aligned window of the session.
+func (t *Transcripts) TranscriptRows(ctx context.Context, p TranscriptRowsParams) (TranscriptRowsResult, error) {
+	if p.Before < 0 || p.Limit < 0 {
+		return TranscriptRowsResult{}, errcode.New(errcode.InvalidArgument, "transcript rows cursor and limit must not be negative")
+	}
+	session, err := t.deps.Store.Snapshot(ctx, p.Session)
+	if err != nil {
+		return TranscriptRowsResult{}, transcriptSessionError(err)
+	}
+	read, err := t.readRows(ctx, &p)
+	if err != nil {
+		return TranscriptRowsResult{}, err
+	}
+	items, options, err := t.rowsInput(ctx, p.Session, &read)
+	if err != nil {
+		return TranscriptRowsResult{}, err
+	}
+	// Only a window that reaches the session's tail has a running turn; an older page never does, so its
+	// newest turn keeps its footer.
+	options.Vendor, options.Running = session.Vendor, read.atTail && sessionWorking(session.State)
+	projection := transcript.Project(items, options)
+	result := rowsResult(&projection)
+	result.HasMore, result.PartialTurn = read.hasMore, read.partial
+	if n := len(read.items); n > 0 {
+		result.StartSequence, result.EndSequence = seqOf(read.items[0].Sequence), seqOf(read.items[n-1].Sequence)
+		if read.hasMore {
+			result.NextBefore = read.items[0].Sequence
+		}
+	}
+	result.Sequence, err = storeRevision(session.LastSequence)
+	if err != nil {
+		return TranscriptRowsResult{}, err
+	}
+	return result, nil
+}
+
+func seqOf(sequence int64) uint64 { return uint64(max(sequence, 0)) }
+
+// rowsInput builds the projection's input: the window's items, the live ones at the tail, and the facts
+// about the cut and about the subagents outside the window.
+func (t *Transcripts) rowsInput(ctx context.Context, session string, read *rowsRead) ([]transcript.RowItem, transcript.ProjectOptions, error) {
+	items, err := t.rowItems(ctx, session, read.items)
+	if err != nil {
+		return nil, transcript.ProjectOptions{}, err
+	}
+	options := transcript.ProjectOptions{PartialTurn: read.partial, HeadID: read.headID}
+	if options.KnownParents, err = t.knownParents(ctx, session, items); err != nil {
+		return nil, options, err
+	}
+	if read.atTail {
+		live, liveErr := t.liveItems(ctx, session, items)
+		if liveErr != nil {
+			return nil, options, liveErr
+		}
+		items = append(items, live...)
+	}
+	return items, options, nil
+}
+
+// TranscriptRowsFor applies the Host API principal check before reading.
+func (t *Transcripts) TranscriptRowsFor(ctx context.Context, principal string, p TranscriptRowsParams) (TranscriptRowsResult, error) {
+	if !IsLocalPrincipal(principal) {
+		return TranscriptRowsResult{}, errcode.New(errcode.PermissionDenied, "only local principals may read transcripts")
+	}
+	return t.TranscriptRows(ctx, p)
+}
+
+// sessionWorking is true while the session works on a turn, so its newest turn has no footer yet.
+func sessionWorking(state string) bool {
+	return state == vendorstore.StateRunning || state == vendorstore.StateAwaitingApproval
+}
+
+func rowsResult(projection *transcript.Projection) TranscriptRowsResult {
+	result := TranscriptRowsResult{Rows: projection.Rows}
+	for _, ref := range projection.Order {
+		result.Items = append(result.Items, TranscriptRowItem{ID: ref.ID, Sequence: ref.Sequence, Revision: ref.Revision, Spec: projection.Specs[ref.ID]})
+	}
+	return result
+}
+
+func rowItemOf(entry *TranscriptEntry) transcript.RowItem {
+	view := &entry.View
+	rowView := transcript.RowView{
+		Text: view.Text, Title: view.Title, Input: view.Input, Link: view.Link, Files: view.Files, ExitCode: view.ExitCode,
+	}
+	if view.Hook != nil {
+		rowView.Hook = &transcript.RowHook{
+			Name: view.Hook.Name, Event: view.Hook.Event, Outcome: view.Hook.Outcome,
+			ExitCode: view.Hook.ExitCode, Answered: view.Hook.Answered,
+		}
+	}
+	return transcript.RowItem{
+		ID: entry.ID, TurnID: entry.TurnID, Kind: entry.Kind, Sequence: entry.Sequence, Revision: entry.Revision,
+		CreatedAt: transcript.ParseRowTime(entry.CreatedAt), UpdatedAt: transcript.ParseRowTime(entry.UpdatedAt),
+		Locked: entry.ContentLocked, Meta: rowMetaOf(&entry.Metadata), View: rowView,
+	}
+}
+
+func rowMetaOf(m *vendorstore.ItemMetadata) transcript.RowMeta {
+	return transcript.RowMeta{
+		Tool: m.Tool, Status: m.Status, ChangeKind: m.ChangeKind, RequestKind: m.RequestKind, Decision: m.Decision,
+		Code: m.Code, Level: m.Level, ReasoningState: m.ReasoningState, TaskID: m.TaskID, Model: m.Model,
+		ExitCode: m.ExitCode, DurationMillis: m.DurationMillis, LinesAdded: m.LinesAdded, LinesRemoved: m.LinesRemoved,
+		StepCount: m.StepCount, InputTokens: m.InputTokens, OutputTokens: m.OutputTokens,
+		FilesAdded: m.FilesAdded, FilesModified: m.FilesModified, FilesDeleted: m.FilesDeleted, FilesRenamed: m.FilesRenamed,
+		Background: m.Background, Overlapped: m.Overlapped,
+	}
+}

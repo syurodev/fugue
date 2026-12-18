@@ -99,6 +99,8 @@ func (t *Transcripts) storeItem(ctx context.Context, session string, expectedSeq
 
 	seq, appendErr := t.deps.Store.Append(ctx, session, expectedSeq, &vendorstore.Event{Type: eventType, Item: &stored})
 	if appendErr != nil {
+		// The item did not commit, so no durable event will clear its view; drop it here.
+		t.clearDeltaView(session, item.ID)
 		if isSessionLimit(appendErr) {
 			return t.endTurnFailedStorage(ctx, session, expectedSeq, item.TurnID, appendErr)
 		}
@@ -223,6 +225,11 @@ func (t *Transcripts) completeDelta(session, itemID string, revision uint64) {
 	if st == nil {
 		return
 	}
+	// The sink checks this pin under the same lock before it stores a view, so a view the coalescer had
+	// already taken when the item completed cannot land after clearDeltaView.
+	st.mu.Lock()
+	st.completed[itemID] = revision
+	st.mu.Unlock()
 	if co := t.coalescerOf(st); co != nil {
 		co.Complete(itemID, revision)
 	}
@@ -241,6 +248,7 @@ func (t *Transcripts) clearDeltaView(session, itemID string) {
 	delete(st.views, itemID)
 	delete(st.revisions, itemID)
 	delete(st.kinds, itemID)
+	delete(st.arrival, itemID)
 	st.mu.Unlock()
 }
 
