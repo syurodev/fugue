@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 fugue-hostlink.workspace = true
+hl = { path = "../fugue-hostlink" }
 
 [lints]
 workspace = true

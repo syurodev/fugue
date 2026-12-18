@@ -9,6 +9,9 @@ const SEED: u64 = 0xF06E2026;
 const MASK: u32 = 0xdeadbeef;
 
 // TODO(FUG-389): name the issue that tracks it.
+#[allow(dead_code)]
+fn unused() {}
+
 fn main() {}
 
 #[cfg(test)]

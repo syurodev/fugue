@@ -105,7 +105,7 @@ func checkScopes(t *testing.T, dir string, cases []scopeCase) {
 }
 
 const (
-	gpuiMain = "desktop-gpui/src/main.rs"
+	gpuiMain = "desktop-gpui/crates/fugue-app/src/main.rs"
 	fzPkg    = "./internal/fz"
 )
 

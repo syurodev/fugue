@@ -6,8 +6,8 @@ edition = "2021"
 [dependencies]
 gpui.workspace = true
 
-[dev-dependencies]
-gpui-component = "1"
+[dev-dependencies.gpui-component]
+version = "1"
 
 [build-dependencies]
 gpui-kit-assets = "1"
@@ -17,3 +17,7 @@ gpui_platform = "0.3"
 
 [lints]
 workspace = true
+
+[dev-dependencies.renamed]
+package = "gpui"
+version = "0.3"
