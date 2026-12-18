@@ -37,7 +37,7 @@ const fn row(path: &'static str, kind: CallKind, max_request_bytes: usize) -> Ro
 
 /// The handshake. The Electron hostlink sends `Hello` itself and never lets a renderer call it, so it
 /// has no row in the Electron table; here it is the client's own first call and has no row either.
-const HANDSHAKE: Row = row(HELLO, CallKind::Unary, 1024);
+pub(crate) const HANDSHAKE: Row = row(HELLO, CallKind::Unary, 1024);
 
 /// The caps equal the Electron ones. Read-only: a write RPC has no row.
 pub const ROWS: [Row; 5] = [

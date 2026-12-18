@@ -35,7 +35,7 @@ impl<Req, Res> Stream<Req, Res> {
     }
 }
 
-pub const HELLO_RPC: Unary<HelloRequest, HelloResponse> = Unary::new(HELLO);
+pub(crate) const HELLO_RPC: Unary<HelloRequest, HelloResponse> = Unary::new(HELLO);
 pub const HOST_STATUS_RPC: Unary<HostStatusRequest, HostStatusResponse> = Unary::new(HOST_STATUS);
 pub const SUBSCRIBE_RPC: Stream<SubscribeRequest, SubscribeResponse> = Stream::new(SUBSCRIBE);
 pub const LIST_SESSIONS_RPC: Unary<ListSessionsRequest, ListSessionsResponse> = Unary::new(LIST_SESSIONS);
@@ -44,8 +44,15 @@ pub const TRANSCRIPT_PAGE_RPC: Unary<TranscriptPageRequest, TranscriptPageRespon
 
 #[cfg(test)]
 mod tests {
-    use super::super::allowlist::{check, CallKind};
+    use super::super::allowlist::{check, CallKind, HANDSHAKE, ROWS};
     use super::*;
+
+    #[test]
+    fn the_hello_descriptor_is_the_handshake_row_and_not_a_listed_one() {
+        assert_eq!(HELLO_RPC.path, HANDSHAKE.path);
+        assert_eq!(HELLO_RPC.path, HELLO);
+        assert!(ROWS.iter().all(|row| row.path != HELLO));
+    }
 
     #[test]
     fn every_descriptor_passes_the_gate_under_its_own_kind() {

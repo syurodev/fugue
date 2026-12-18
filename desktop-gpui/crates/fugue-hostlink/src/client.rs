@@ -15,7 +15,7 @@ use super::pb::transcript::TranscriptPageRequest;
 use super::pb::vendors::{ListSessionsRequest, VendorSession};
 use super::pb::workspace::ListWorkspacesRequest;
 use super::router::Cursor;
-use super::transport::{HeaderWait, Link, ServerStream};
+use super::transport::{Link, ServerStream};
 use super::{Entry, Workspace};
 
 const CLIENT_NAME: &str = "fugue-desktop-gpui";
@@ -86,7 +86,7 @@ impl HostClient {
         method: &Stream<Req, Res>,
         request: &Req,
     ) -> Result<ServerStream<Res>, LinkError> {
-        self.link.server_stream(method, request, HeaderWait::Timed).await
+        self.link.server_stream(method, request).await
     }
 
     pub async fn list_sessions(&self) -> Result<Vec<VendorSession>, LinkError> {
@@ -114,8 +114,6 @@ impl HostClient {
     pub async fn subscribe(&self, topic: &str, cursor: Option<&Cursor>) -> Result<ServerStream<SubscribeResponse>, LinkError> {
         let cursor =
             cursor.map(|c| EventCursor { topic: topic.to_owned(), incarnation_id: c.incarnation_id.clone(), sequence: c.sequence });
-        // A resumed topic with nothing missed sends nothing, not even headers, until its first event.
-        let wait = if cursor.is_some() { HeaderWait::Untimed } else { HeaderWait::Timed };
-        self.link.server_stream(&SUBSCRIBE_RPC, &SubscribeRequest { topic: topic.to_owned(), cursor }, wait).await
+        self.stream(&SUBSCRIBE_RPC, &SubscribeRequest { topic: topic.to_owned(), cursor }).await
     }
 }

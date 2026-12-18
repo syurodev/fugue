@@ -26,16 +26,6 @@ const UNARY_TIMEOUT: Duration = Duration::from_secs(30);
 /// What a dead connection costs at most: a trusted local socket answers at once or not at all.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// How long a stream open waits for the response headers. The host sends nothing before a stream's first
-/// message, so a topic resumed from a cursor with nothing missed is quiet and its headers are late for as
-/// long as the topic is quiet (the Electron hostlink waits without a limit too). A dead connection still
-/// ends the wait: the request fails with it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum HeaderWait {
-    Timed,
-    Untimed,
-}
-
 #[derive(Clone)]
 pub struct Link {
     send: SendRequest<Full<Bytes>>,
@@ -109,17 +99,13 @@ impl Link {
         &self,
         method: &Stream<Req, Res>,
         message: &Req,
-        wait: HeaderWait,
     ) -> Result<ServerStream<Res>, LinkError> {
         let body = message.encode_to_vec();
         allowlist::check(method.path, CallKind::ServerStream, body.len())?;
         let payload = frame(0, &body).map_err(|_| LinkError::Protocol("the request is too large"))?;
         let request = self.request(method.path, "application/connect+proto", payload)?;
         // Only the send and the wait for headers are timed: an open stream may be quiet for long.
-        let response = match wait {
-            HeaderWait::Timed => tokio::time::timeout(UNARY_TIMEOUT, self.send(request)).await.map_err(|_| LinkError::Unavailable)??,
-            HeaderWait::Untimed => self.send(request).await?,
-        };
+        let response = tokio::time::timeout(UNARY_TIMEOUT, self.send(request)).await.map_err(|_| LinkError::Unavailable)??;
         if response.status() != StatusCode::OK {
             let body = tokio::time::timeout(UNARY_TIMEOUT, Limited::new(response.into_body(), MAX_MESSAGE_BYTES).collect())
                 .await

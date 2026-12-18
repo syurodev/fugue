@@ -12,7 +12,7 @@ use tokio::task::JoinHandle;
 use super::client::HostClient;
 use super::error::LinkError;
 use super::pb::host::SubscribeResponse;
-use super::router::{Cursor, Observed, Router};
+use super::router::{Backoff, Cursor, Observed, Router};
 use super::transport::ServerStream;
 
 /// What a topic's consumer wants next.
@@ -71,6 +71,7 @@ fn is_final(code: &str) -> bool {
 /// that ends is opened again from the topic's cursor, with a growing pause when the host keeps ending it.
 /// `lost` is called when the connection itself is gone.
 async fn follow<S: Source>(source: S, router: Router, topic: String, handler: Handler, lost: Arc<dyn Fn() + Send + Sync>) {
+    let mut backoff = Backoff::default();
     loop {
         match source.open(&topic, router.cursor(&topic).as_ref()).await {
             Ok(mut events) => loop {
@@ -78,7 +79,10 @@ async fn follow<S: Source>(source: S, router: Router, topic: String, handler: Ha
                     Ok(Some(message)) => {
                         let observed = router.observe(&topic, &message);
                         match (handler.on_message)(message) {
-                            Flow::Continue if observed == Observed::Deliver => {}
+                            // Only a delivered snapshot or event shows the topic is healthy. A host that keeps
+                            // answering `resync_required` never resets the backoff.
+                            Flow::Continue if observed == Observed::Deliver => backoff.reset(),
+                            Flow::Continue if observed == Observed::Other => {}
                             Flow::Continue => {
                                 (handler.on_resync)();
                                 break;
@@ -104,9 +108,11 @@ async fn follow<S: Source>(source: S, router: Router, topic: String, handler: Ha
                 return;
             }
             Err(LinkError::Refused(err)) if is_final(&err.code) => return,
+            // The cursor cannot be carried in a request: start again from a snapshot.
+            Err(LinkError::RequestTooLarge(_)) => router.dropped(&topic),
             Err(_) => {}
         }
-        tokio::time::sleep(router.next_delay(&topic)).await;
+        tokio::time::sleep(backoff.next_delay()).await;
     }
 }
 

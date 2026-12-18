@@ -440,9 +440,7 @@ thread never waits on the socket. The subscription manager (`subscriptions.rs`) 
 connection, one task each; the router (`router.rs`) keeps a cursor and a backoff per topic and outlives the
 connection, so a topic resumes from its cursor after a Retry. A topic that ends is subscribed again from its
 cursor with a pause that doubles from 500 ms up to 30 s (back to 500 ms after a message), and not at all after
-`not_found` or `permission_denied`. The host sends nothing, not even response headers, on a stream resumed from a
-cursor with nothing missed, so a subscribe that carries a cursor waits for headers without the 30 s limit (as the
-Electron hostlink does); a dead connection still ends it. A dropped live item, or a host `resync_required`, clears only that topic's
+`not_found` or `permission_denied`. A dropped live item, or a host `resync_required`, clears only that topic's
 cursor and runs its resync (for a transcript, the newest page is read again). The host's `Connect` error reaches
 callers as a `HostError`: the status code, the public detail (code, `retry_after_seconds`) and nothing of the
 message. `fugue-store` maps it to a failure (`failure.rs`, from `failureModel.ts`); the wording stays in the views. A unary answer and a stream envelope are each capped
@@ -511,6 +509,8 @@ that lock structure". They cover the security rules only:
   item is dropped, the newest page is read again and the topic is subscribed again. The host's snapshot holds
   only open items, so a gap of more than `PAGE_LIMIT` (200) items while the UI falls behind is still not
   recovered until the session is selected again.
+- The subscribe backoff ignores `retry_after`: a host that asks for a longer wait is still tried again on the
+  500 ms to 30 s schedule.
 - The update queue is one shared queue of 1,024; the drop and resync decisions are per topic, the budget is not.
 
 ## New crates

@@ -43,6 +43,8 @@ struct Open {
 struct Fake {
     scripts: Arc<Mutex<Vec<TopicScript>>>,
     opens: Arc<Mutex<Vec<Open>>>,
+    /// Errors the next opens fail with, before any script is used.
+    open_errors: Arc<Mutex<VecDeque<LinkError>>>,
 }
 
 impl Fake {
@@ -75,6 +77,9 @@ impl Source for Fake {
             cursor: cursor.cloned(),
             at: Instant::now(),
         });
+        if let Some(err) = self.open_errors.lock().unwrap_or_else(|e| e.into_inner()).pop_front() {
+            return Err(err);
+        }
         let mut scripts = self.scripts.lock().unwrap_or_else(|e| e.into_inner());
         let next = scripts.iter_mut().find(|(t, _)| t == topic).and_then(|(_, streams)| streams.pop_front());
         Ok(Scripted(next.unwrap_or_default().into()))
@@ -242,4 +247,35 @@ async fn a_stop_from_the_consumer_ends_the_topic() {
     subs.add("quota", recording(|_| Flow::Stop).0);
     tokio::time::sleep(Duration::from_secs(60)).await;
     assert_eq!(fake.opens("quota").len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_host_that_keeps_demanding_a_resync_is_backed_off_not_hammered() {
+    let ask = || SubscribeResponse { kind: Some(Kind::End(StreamEnd { resync_required: true })) };
+    let streams: Vec<Vec<Script>> = (0..6).map(|_| vec![Ok(Some(ask()))]).collect();
+    let fake = Fake::default().script("transcript:a", streams);
+    let mut subs = Subscriptions::new(fake.clone(), Router::default(), no_loss());
+    let (handler, mut rx) = recording(|_| Flow::Continue);
+    subs.add("transcript:a", handler);
+    take(&mut rx, 12).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let opens = fake.opens("transcript:a");
+    let gaps: Vec<_> = opens.windows(2).map(|w| w[1].at - w[0].at).collect();
+    let ms = Duration::from_millis;
+    assert_eq!(gaps[..5], [ms(500), ms(1000), ms(2000), ms(4000), ms(8000)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_subscribe_too_large_to_send_drops_the_cursor_before_it_waits() {
+    let router = Router::default();
+    router.observe("t", &snapshot(7));
+    let fake = Fake::default();
+    fake.open_errors.lock().unwrap_or_else(|e| e.into_inner()).push_back(LinkError::RequestTooLarge("p".into()));
+    let mut subs = Subscriptions::new(fake.clone(), router.clone(), no_loss());
+    subs.add("t", recording(|_| Flow::Continue).0);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let opens = fake.opens("t");
+    assert!(opens[0].cursor.is_some(), "the first subscribe carried the cursor");
+    assert_eq!(opens[1].cursor, None, "the retry starts from a snapshot");
+    assert_eq!(router.cursor("t"), None);
 }

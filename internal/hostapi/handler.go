@@ -302,12 +302,8 @@ func (h *serviceHandler) Subscribe(ctx context.Context, req *connect.Request[hos
 		return h.connectError(ctx, err)
 	}
 	defer sub.Close()
-	// Catch-up from a valid cursor sends no snapshot: the events the client has
-	// not seen start immediately (host-api §6).
-	if state, seq, ok := sub.Snapshot(); ok {
-		if sendErr := h.sendTopicSnapshot(ctx, req.Msg.Topic, seq, sub.Incarnation(), state, stream); sendErr != nil {
-			return sendErr
-		}
+	if openErr := h.openTopicStream(ctx, req.Msg.Topic, sub, stream); openErr != nil {
+		return openErr
 	}
 	for {
 		ev, ok := sub.Next(ctx)
@@ -327,6 +323,21 @@ func (h *serviceHandler) Subscribe(ctx context.Context, req *connect.Request[hos
 			return sendErr
 		}
 	}
+}
+
+// openTopicStream starts a topic's stream: the response headers, then the snapshot when the subscribe has
+// one. A resumed subscribe with nothing missed sends no message for as long as the topic is quiet, and
+// connect-go writes the headers with the first message; a nil send writes the headers and no envelope, so
+// a client that bounds its wait for headers does not take a quiet stream for a dead connection. Catch-up
+// from a valid cursor sends no snapshot: the events the client has not seen start immediately (host-api §6).
+func (h *serviceHandler) openTopicStream(ctx context.Context, topic string, sub *app.Subscription, stream *connect.ServerStream[hostv1.SubscribeResponse]) error {
+	if err := stream.Send(nil); err != nil {
+		return errcode.Wrap(errcode.Internal, "send the stream headers", err)
+	}
+	if state, seq, ok := sub.Snapshot(); ok {
+		return h.sendTopicSnapshot(ctx, topic, seq, sub.Incarnation(), state, stream)
+	}
+	return nil
 }
 
 func (h *serviceHandler) sendTopicSnapshot(ctx context.Context, topic string, sequence uint64, incarnation string, state []byte, stream *connect.ServerStream[hostv1.SubscribeResponse]) error {

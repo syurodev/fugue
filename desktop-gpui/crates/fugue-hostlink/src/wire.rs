@@ -17,6 +17,29 @@ struct Detail {
     value: String,
 }
 
+/// The type of the one detail read, bare or as a type URL.
+const DETAIL_TYPE: &str = "fugue.host.v1.ErrorDetail";
+const DETAIL_TYPE_URL: &str = "type.googleapis.com/fugue.host.v1.ErrorDetail";
+/// The Connect status codes. Anything else on the wire is not one, and is kept as `unknown`.
+const CONNECT_CODES: [&str; 16] = [
+    "canceled",
+    "unknown",
+    "invalid_argument",
+    "deadline_exceeded",
+    "not_found",
+    "already_exists",
+    "permission_denied",
+    "resource_exhausted",
+    "failed_precondition",
+    "aborted",
+    "out_of_range",
+    "unimplemented",
+    "internal",
+    "unavailable",
+    "data_loss",
+    "unauthenticated",
+];
+
 /// An ErrorDetail holds a code, a short version list and a few numbers: far below this.
 const MAX_DETAIL_BYTES: usize = 1024;
 /// Details read per error. The host attaches one.
@@ -41,7 +64,7 @@ impl WireError {
     /// anything else is ignored: another type, an oversize value, bad base64 or bytes that do not decode.
     fn detail(&self) -> Option<ErrorDetail> {
         self.details.iter().take(MAX_DETAILS).find_map(|detail| {
-            if !detail.r#type.ends_with("fugue.host.v1.ErrorDetail") || detail.value.len() > MAX_DETAIL_BYTES * 4 / 3 + 4 {
+            if !matches!(detail.r#type.as_str(), DETAIL_TYPE | DETAIL_TYPE_URL) || detail.value.len() > MAX_DETAIL_BYTES * 4 / 3 + 4 {
                 return None;
             }
             // Connect writes detail bytes as base64 without padding; tolerate padding anyway.
@@ -60,7 +83,9 @@ impl WireError {
                 return LinkError::VersionMismatch { host_versions: d.supported_api_versions.clone() };
             }
         }
-        LinkError::Refused(Box::new(HostError { code: self.code, detail }))
+        // The code reaches matches and, in the end, a screen's logic: only a Connect code passes as one.
+        let code = if CONNECT_CODES.contains(&self.code.as_str()) { self.code } else { "unknown".to_owned() };
+        LinkError::Refused(Box::new(HostError { code, detail }))
     }
 }
 
@@ -147,6 +172,23 @@ mod tests {
                 LinkError::Refused(err) => assert!(err.detail.is_none() && err.public_code().is_none(), "{body}"),
                 other => panic!("{other:?}"),
             }
+        }
+    }
+
+    #[test]
+    fn a_code_outside_the_connect_codes_is_unknown_and_a_type_url_is_accepted() {
+        let detail = ErrorDetail { code: "vault.locked".into(), ..Default::default() };
+        let value = STANDARD_NO_PAD.encode(detail.encode_to_vec());
+        let url =
+            format!(r#"{{"code":"not_a_code","details":[{{"type":"type.googleapis.com/fugue.host.v1.ErrorDetail","value":"{value}"}}]}}"#);
+        match unary_error(url.as_bytes()) {
+            LinkError::Refused(err) => assert_eq!((err.code.as_str(), err.public_code()), ("unknown", Some("vault.locked"))),
+            other => panic!("{other:?}"),
+        }
+        let lookalike = format!(r#"{{"code":"internal","details":[{{"type":"evil.fugue.host.v1.ErrorDetail","value":"{value}"}}]}}"#);
+        match unary_error(lookalike.as_bytes()) {
+            LinkError::Refused(err) => assert!(err.detail.is_none()),
+            other => panic!("{other:?}"),
         }
     }
 

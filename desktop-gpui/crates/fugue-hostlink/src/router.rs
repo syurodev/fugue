@@ -26,89 +26,109 @@ pub struct Cursor {
     pub sequence: u64,
 }
 
+/// The longest incarnation id a cursor keeps. The host's are UUIDs; a longer one is not a cursor to send back.
+const MAX_INCARNATION_BYTES: usize = 256;
+
 /// What a message means for the topic's state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Observed {
-    /// Show it.
+    /// A snapshot or an event: show it. A topic that delivers one is alive, so its backoff may start over.
     Deliver,
     /// The host says the client fell too far behind: its state is stale, read the topic again from a snapshot.
     Resync,
+    /// Anything else (a plain end, an empty message): nothing to show, and no sign the topic is healthy.
+    Other,
 }
 
-struct TopicState {
-    cursor: Option<Cursor>,
-    delay: Duration,
-}
+/// The pause before a topic is subscribed again. It doubles on each attempt without a delivered message,
+/// up to the cap, and starts over after one. Each topic task owns its own; it does not outlive the task.
+#[derive(Debug)]
+pub struct Backoff(Duration);
 
-impl Default for TopicState {
+impl Default for Backoff {
     fn default() -> Self {
-        Self { cursor: None, delay: RESUBSCRIBE_DELAY }
+        Self(RESUBSCRIBE_DELAY)
     }
 }
 
-/// The cursors and backoffs of every topic the app follows. Clones share the state.
+impl Backoff {
+    /// How long to wait now; the next wait is twice as long.
+    pub fn next_delay(&mut self) -> Duration {
+        let now = self.0;
+        self.0 = (now * 2).min(RESUBSCRIBE_DELAY_MAX);
+        now
+    }
+
+    pub fn reset(&mut self) {
+        self.0 = RESUBSCRIBE_DELAY;
+    }
+}
+
+/// The cursors of every topic the app follows. Clones share the state. A topic has an entry only while it
+/// holds a cursor, and `forget` removes it, so the map is as large as the topics in use.
 #[derive(Clone, Default)]
 pub struct Router {
-    topics: Arc<Mutex<HashMap<String, TopicState>>>,
+    cursors: Arc<Mutex<HashMap<String, Cursor>>>,
 }
 
 impl Router {
-    fn with<T>(&self, topic: &str, f: impl FnOnce(&mut TopicState) -> T) -> T {
+    fn with<T>(&self, f: impl FnOnce(&mut HashMap<String, Cursor>) -> T) -> T {
         // A panic while the lock was held cannot leave a half-updated cursor: every update is one assignment.
-        let mut topics = self.topics.lock().unwrap_or_else(PoisonError::into_inner);
-        f(topics.entry(topic.to_owned()).or_default())
+        f(&mut self.cursors.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     /// Where to resume the topic, `None` to start from its snapshot.
     pub fn cursor(&self, topic: &str) -> Option<Cursor> {
-        self.with(topic, |t| t.cursor.clone())
+        self.with(|m| m.get(topic).cloned())
     }
 
-    /// Records a message from the topic: the cursor moves, the backoff starts over.
+    /// Records a message from the topic: the cursor moves.
     pub fn observe(&self, topic: &str, message: &SubscribeResponse) -> Observed {
-        self.with(topic, |state| {
-            state.delay = RESUBSCRIBE_DELAY;
-            match &message.kind {
-                Some(Kind::Snapshot(snapshot)) => {
-                    state.cursor = Some(Cursor { incarnation_id: snapshot.incarnation_id.clone(), sequence: snapshot.sequence });
-                    Observed::Deliver
+        self.with(|cursors| match &message.kind {
+            Some(Kind::Snapshot(snapshot)) => {
+                if snapshot.incarnation_id.len() > MAX_INCARNATION_BYTES {
+                    // Not something to send back: the next subscribe starts from a snapshot.
+                    cursors.remove(topic);
+                } else {
+                    cursors
+                        .insert(topic.to_owned(), Cursor { incarnation_id: snapshot.incarnation_id.clone(), sequence: snapshot.sequence });
                 }
-                Some(Kind::Event(event)) => {
-                    let incarnation_id = state.cursor.as_ref().map(|c| c.incarnation_id.clone()).unwrap_or_default();
-                    // Events of one stream rise; a repeated or lower sequence never moves the cursor back.
-                    if state.cursor.as_ref().is_none_or(|c| event.sequence > c.sequence) {
-                        state.cursor = Some(Cursor { incarnation_id, sequence: event.sequence });
-                    }
-                    Observed::Deliver
-                }
-                Some(Kind::End(end)) if end.resync_required => {
-                    state.cursor = None;
-                    Observed::Resync
-                }
-                Some(Kind::End(_)) | None => Observed::Deliver,
+                Observed::Deliver
             }
+            Some(Kind::Event(event)) => {
+                // Events of one stream rise; a repeated or lower sequence never moves the cursor back.
+                match cursors.get_mut(topic) {
+                    Some(cursor) if event.sequence > cursor.sequence => cursor.sequence = event.sequence,
+                    Some(_) => {}
+                    None => {
+                        cursors.insert(topic.to_owned(), Cursor { incarnation_id: String::new(), sequence: event.sequence });
+                    }
+                }
+                Observed::Deliver
+            }
+            Some(Kind::End(end)) if end.resync_required => {
+                cursors.remove(topic);
+                Observed::Resync
+            }
+            Some(Kind::End(_)) | None => Observed::Other,
         })
     }
 
-    /// A live item of the topic was dropped, so its cursor is past something the UI never got: the next
-    /// subscribe starts from a snapshot. Other topics keep theirs.
+    /// A live item of the topic was dropped, or its subscribe cannot carry the cursor, so the cursor is
+    /// not to be trusted: the next subscribe starts from a snapshot. Other topics keep theirs.
     pub fn dropped(&self, topic: &str) {
-        self.with(topic, |t| t.cursor = None);
+        self.forget(topic);
     }
 
     /// The caller drops its state for the topic (another session was selected): the next subscribe starts
-    /// from a snapshot, with a fresh backoff.
+    /// from a snapshot, and the topic takes no room.
     pub fn forget(&self, topic: &str) {
-        self.with(topic, |t| *t = TopicState::default());
+        self.with(|m| m.remove(topic));
     }
 
-    /// How long to wait before subscribing again. Each call without a message in between doubles it.
-    pub fn next_delay(&self, topic: &str) -> Duration {
-        self.with(topic, |t| {
-            let now = t.delay;
-            t.delay = (now * 2).min(RESUBSCRIBE_DELAY_MAX);
-            now
-        })
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.with(|m| m.len())
     }
 }
 
@@ -164,7 +184,7 @@ mod tests {
     fn an_end_that_requires_a_resync_clears_the_cursor_and_a_plain_end_keeps_it() {
         let router = Router::default();
         router.observe("quota", &snapshot("inc-1", 5));
-        assert_eq!(router.observe("quota", &end(false)), Observed::Deliver);
+        assert_eq!(router.observe("quota", &end(false)), Observed::Other);
         assert!(router.cursor("quota").is_some());
         assert_eq!(router.observe("quota", &end(true)), Observed::Resync);
         assert_eq!(router.cursor("quota"), None);
@@ -184,15 +204,49 @@ mod tests {
     }
 
     #[test]
-    fn the_backoff_doubles_to_the_cap_and_starts_over_after_a_message() {
-        let router = Router::default();
-        let waits: Vec<_> = (0..9).map(|_| router.next_delay("t")).collect();
-        let secs = |ms: u64| Duration::from_millis(ms);
-        assert_eq!(waits[..7], [secs(500), secs(1000), secs(2000), secs(4000), secs(8000), secs(16000), secs(30000)]);
-        assert_eq!(waits[8], secs(30000));
-        router.observe("t", &event(1));
-        assert_eq!(router.next_delay("t"), RESUBSCRIBE_DELAY);
+    fn the_backoff_doubles_to_the_cap_and_starts_over_after_a_reset() {
+        let mut backoff = Backoff::default();
+        let waits: Vec<_> = (0..9).map(|_| backoff.next_delay()).collect();
+        let ms = Duration::from_millis;
+        assert_eq!(waits[..7], [ms(500), ms(1000), ms(2000), ms(4000), ms(8000), ms(16000), ms(30000)]);
+        assert_eq!(waits[8], ms(30000));
+        backoff.reset();
+        assert_eq!(backoff.next_delay(), RESUBSCRIBE_DELAY);
         // Another topic's backoff is its own.
-        assert_eq!(router.next_delay("u"), RESUBSCRIBE_DELAY);
+        assert_eq!(Backoff::default().next_delay(), RESUBSCRIBE_DELAY);
+    }
+
+    #[test]
+    fn an_end_that_is_not_a_resync_and_an_empty_message_are_not_delivered_items() {
+        let router = Router::default();
+        assert_eq!(router.observe("t", &end(false)), Observed::Other);
+        assert_eq!(router.observe("t", &SubscribeResponse { kind: None }), Observed::Other);
+        assert_eq!(router.observe("t", &snapshot("i", 1)), Observed::Deliver);
+        assert_eq!(router.observe("t", &event(2)), Observed::Deliver);
+    }
+
+    #[test]
+    fn an_oversize_incarnation_id_is_not_kept() {
+        let router = Router::default();
+        router.observe("t", &snapshot("i", 1));
+        router.observe("t", &snapshot(&"x".repeat(MAX_INCARNATION_BYTES + 1), 2));
+        assert_eq!(router.cursor("t"), None);
+        router.observe("t", &snapshot(&"x".repeat(MAX_INCARNATION_BYTES), 3));
+        assert_eq!(router.cursor("t").map(|c| c.sequence), Some(3));
+    }
+
+    #[test]
+    fn the_map_holds_only_topics_with_a_cursor_and_shrinks_on_forget() {
+        let router = Router::default();
+        assert_eq!(router.cursor("a"), None);
+        assert_eq!(router.len(), 0);
+        router.observe("a", &snapshot("i", 1));
+        router.observe("b", &snapshot("i", 1));
+        assert_eq!(router.len(), 2);
+        router.forget("a");
+        router.dropped("b");
+        assert_eq!(router.len(), 0);
+        router.forget("never-seen");
+        assert_eq!(router.len(), 0);
     }
 }
