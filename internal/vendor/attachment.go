@@ -2,6 +2,7 @@ package vendor
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -153,10 +154,13 @@ func RequireNative(atts []Attachment, c *Capability) error {
 	return nil
 }
 
+// dashRun is a run of three or more dashes, which would imitate the fence.
+var dashRun = regexp.MustCompile(`-{3,}`)
+
 // safeAttachmentName keeps a file name to one printable line: it is shown to
 // the model, so SanitizeAttachmentName strips the path, control and format
-// characters and the length, and "---" is defanged so a name cannot imitate the
+// characters and the length, and every run of three or more dashes becomes one so a name cannot imitate the
 // block fence.
 func safeAttachmentName(name string) string {
-	return strings.ReplaceAll(SanitizeAttachmentName(name), "---", "-")
+	return dashRun.ReplaceAllString(SanitizeAttachmentName(name), "-")
 }

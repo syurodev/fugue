@@ -5,13 +5,16 @@ package app
 // command list, the principal check and the user input the Send path builds.
 
 import (
+	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/vendor"
 )
 
@@ -111,29 +114,116 @@ func TestAnAccountCheckRefreshesTheProbeCache(t *testing.T) {
 	}
 }
 
-func TestAMissingCLIOrAFailedCheckInvalidatesTheCache(t *testing.T) {
+func probeOnce(t *testing.T, svc *VendorService, fresh bool) VendorProbeView {
+	t.Helper()
+	return mustProbe(t, func() ([]VendorProbeView, error) {
+		if fresh {
+			return svc.ProbeFresh(t.Context(), testAppPrincipal, []string{VendorClaude})
+		}
+		return svc.Probe(t.Context(), testAppPrincipal, []string{VendorClaude})
+	})
+}
+
+func TestAFailedCheckIsCachedBrieflyAndAnOKResultEndsIt(t *testing.T) {
 	t.Parallel()
-	for name, failure := range map[string]error{
-		"cli missing":  errcode.New(errcode.NotFound, "no cli"),
-		"check failed": errcode.New(errcode.Internal, "boom"),
+	for name, c := range map[string]struct {
+		failure error
+		outcome string
+	}{
+		"cli missing":  {errcode.New(errcode.NotFound, "no cli"), CheckNotInstalled},
+		"check failed": {errcode.New(errcode.Internal, "boom"), CheckFailed},
+		"timed out":    {errcode.New(errcode.DeadlineExceeded, "slow"), CheckTimedOut},
 	} {
 		clk := clock.NewFake(listingTestEpoch())
-		ad := &listingAdapter{}
+		ad := &listingAdapter{probeErr: c.failure}
 		svc := probeCacheService(clk, ad)
-		mustProbe(t, func() ([]VendorProbeView, error) {
-			return svc.Probe(t.Context(), testAppPrincipal, []string{VendorClaude})
-		})
-		ad.probeErr = failure
-		svc.checkVendors(t.Context(), []string{VendorClaude})
+		probe := func(fresh bool) VendorProbeView { return probeOnce(t, svc, fresh) }
+		if got := probe(false); got.Outcome != c.outcome {
+			t.Fatalf("%s: outcome %q, want %q", name, got.Outcome, c.outcome)
+		}
+		probe(false)
+		if got := ad.probes.Load(); got != 1 {
+			t.Errorf("%s: a read inside the failure TTL ran the CLI again: %d runs", name, got)
+		}
+		clk.Advance(VendorProbeFailureTTL)
+		probe(false)
+		if got := ad.probes.Load(); got != 2 {
+			t.Errorf("%s: a read past the failure TTL did not run again: %d runs", name, got)
+		}
+		// The CLI is fixed: a fresh probe bypasses the cached failure, and its OK
+		// result then answers plain reads at once.
 		ad.probeErr = nil
-		runs := ad.probes.Load()
-		mustProbe(t, func() ([]VendorProbeView, error) {
-			return svc.Probe(t.Context(), testAppPrincipal, []string{VendorClaude})
-		})
-		if got := ad.probes.Load(); got != runs+1 {
-			t.Errorf("%s: the cache survived the failure (%d runs, want %d)", name, got, runs+1)
+		if got := probe(true); got.Outcome != CheckOK {
+			t.Fatalf("%s: fresh probe = %+v", name, got)
+		}
+		if got := probe(false); got.Outcome != CheckOK || ad.probes.Load() != 3 {
+			t.Errorf("%s: the OK result did not replace the failure: %+v after %d runs", name, got, ad.probes.Load())
 		}
 	}
+}
+
+func TestAnAccountCheckBypassesACachedFailure(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(listingTestEpoch())
+	ad := &listingAdapter{probeErr: errcode.New(errcode.Internal, "boom")}
+	svc := probeCacheService(clk, ad)
+	svc.checkVendors(t.Context(), []string{VendorClaude})
+	ad.probeErr = nil
+	if got := svc.checkVendors(t.Context(), []string{VendorClaude}); got[0].Outcome != CheckOK {
+		t.Fatalf("check = %+v, want the CLI asked again", got[0])
+	}
+	if got := mustProbe(t, func() ([]VendorProbeView, error) {
+		return svc.Probe(t.Context(), testAppPrincipal, []string{VendorClaude})
+	}); got.Outcome != CheckOK {
+		t.Fatalf("probe after the check = %+v", got)
+	}
+}
+
+func TestMenuInputSaysLoadingOnTheDeadlineThenATerminalReason(t *testing.T) {
+	t.Parallel()
+	ad := &listingAdapter{gate: make(chan struct{}), started: make(chan struct{}), listErr: errcode.New(errcode.Internal, "boom")}
+	spawn, wg := recordingSpawner()
+	svc := listingService(clock.NewFake(listingTestEpoch()), map[string]vendor.Adapter{VendorClaude: ad}, spawn)
+	svc.probes = newProbeCache(clock.NewFake(listingTestEpoch()))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	got := make(chan vendor.MenuVendorInput, 1)
+	supervise.Go(t.Context(), "test.menu-input", func(context.Context) error {
+		got <- svc.menuInput(ctx, testAppPrincipal, VendorClaude)
+		return nil
+	})
+	<-ad.started
+	cancel()
+	first := <-got
+	if first.Listing == nil || !first.Listing.Refreshing || first.Listing.UnavailableReason != "" {
+		t.Fatalf("first read = %+v, want a Loading listing", first.Listing)
+	}
+	close(ad.gate)
+	awaitListing(t, wg)
+	second := svc.menuInput(t.Context(), testAppPrincipal, VendorClaude)
+	if second.Listing == nil || second.Listing.Refreshing || second.Listing.UnavailableReason == "" {
+		t.Fatalf("second read = %+v, want a terminal reason", second.Listing)
+	}
+}
+
+func TestProbeAndProbeFreshRunInParallel(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(listingTestEpoch())
+	ad := &listingAdapter{}
+	svc := probeCacheService(clk, ad)
+	var group sync.WaitGroup
+	for i := range 32 {
+		group.Go(func() {
+			call := svc.Probe
+			if i%2 == 0 {
+				call = svc.ProbeFresh
+			}
+			if views, err := call(t.Context(), testAppPrincipal, []string{VendorClaude}); err != nil || len(views) != 1 || views[0].Outcome != CheckOK {
+				t.Errorf("probe %d = %v, %v", i, views, err)
+			}
+		})
+	}
+	group.Wait()
 }
 
 func TestCheckAttachmentsSaysTryAgainWhenTheVendorCannotBeProbed(t *testing.T) {

@@ -49,9 +49,17 @@ func isTextAlias(mt string) bool {
 	return false
 }
 
+// U+200C and U+200D join letters in Persian and Indic scripts and inside emoji
+// sequences. They are format characters that do not change text direction, so
+// a name keeps them.
+const (
+	zwnj = '\u200c'
+	zwj  = '\u200d'
+)
+
 // SanitizeAttachmentName keeps the last path element, drops control and
-// format characters (which include the Unicode bidi controls and zero-width
-// ones) and the line and paragraph separators, and bounds the result to 100
+// format characters (the Unicode bidi controls and zero-width ones, but not
+// ZWNJ and ZWJ) and the line and paragraph separators, and bounds the result to 100
 // code points. A name with nothing left reads "attachment".
 func SanitizeAttachmentName(raw string) string {
 	if i := strings.LastIndexAny(raw, `\/`); i >= 0 {
@@ -59,7 +67,7 @@ func SanitizeAttachmentName(raw string) string {
 	}
 	out := make([]rune, 0, maxAttachmentNameRunes)
 	for _, r := range raw {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == 0x2028 || r == 0x2029 {
+		if unicode.IsControl(r) || (unicode.Is(unicode.Cf, r) && r != zwnj && r != zwj) || r == 0x2028 || r == 0x2029 {
 			continue
 		}
 		out = append(out, r)

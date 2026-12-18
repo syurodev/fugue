@@ -375,3 +375,13 @@ func TestEffortResetNote(t *testing.T) {
 		}
 	}
 }
+
+func TestMenuGroupSaysCouldNotCheckAndStaysUsable(t *testing.T) {
+	t.Parallel()
+	for _, outcome := range []string{string(CheckOutcomeFailed), string(CheckOutcomeTimedOut)} {
+		g := buildMenuGroup(&MenuVendorInput{Vendor: vendorClaude, ProbeKnown: true, Outcome: outcome}, &DraftChoice{}, "")
+		if g.Reason != "Could not check" || len(g.Rows) == 0 || !g.Rows[0].Default {
+			t.Errorf("%s: group = %+v", outcome, g)
+		}
+	}
+}

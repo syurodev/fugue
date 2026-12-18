@@ -260,10 +260,11 @@ type MenuVendorInput struct {
 }
 
 const (
-	reasonNotInstalled = "Not installed"
-	reasonSignedOut    = "Signed out"
-	reasonCouldNotList = "Could not list models"
-	defaultAliasID     = "default"
+	reasonNotInstalled  = "Not installed"
+	reasonSignedOut     = "Signed out"
+	reasonCouldNotList  = "Could not list models"
+	reasonCouldNotCheck = "Could not check"
+	defaultAliasID      = "default"
 )
 
 func menuProbeReason(in *MenuVendorInput) string {
@@ -272,6 +273,8 @@ func menuProbeReason(in *MenuVendorInput) string {
 		return ""
 	case in.Outcome == "not_installed":
 		return reasonNotInstalled
+	case in.Outcome == "failed" || in.Outcome == "timed_out":
+		return reasonCouldNotCheck
 	case in.Login == string(LoginMissing):
 		return reasonSignedOut
 	}
@@ -315,7 +318,7 @@ func buildMenuGroup(in *MenuVendorInput, choice *DraftChoice, q string) MenuGrou
 	}
 	g := MenuGroup{Vendor: in.Vendor, Title: DisplayName(in.Vendor), Reason: reason, Loading: in.Loading || l.Refreshing}
 	// Not installed or signed out leaves nothing to pick; other reasons leave the vendor usable.
-	if reason != "" && !listingLeavesVendorUsable(l.UnavailableReason) {
+	if reason != "" && reason != reasonCouldNotCheck && !listingLeavesVendorUsable(l.UnavailableReason) {
 		return g
 	}
 	rows := menuRows(in.Vendor, choice, l.Models, q)
