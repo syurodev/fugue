@@ -2,11 +2,13 @@
 //! reads real sessions and transcripts from a running `fugue serve` (read-only), or with `FUGUE_DEMO=1`
 //! shows the synthetic 10,000-item transcript. See `desktop-gpui/README.md`.
 //!
-//! Purpose: the frame, the windows, `main`, the perf probe and the demo data.
-//! Owner: the app crate (FUG-379, FUG-389).
+//! Purpose: the frame, the windows, `main`, starting the host and background mode, the perf probe and the demo data.
+//! Owner: the app crate (FUG-379, FUG-389, FUG-398).
 //! Callers: none, it is the binary `fugue-desktop-gpui`.
 
 mod frame;
+mod host_screens;
+mod host_start;
 mod link_view;
 mod perf;
 mod rail;
@@ -15,8 +17,11 @@ mod sidebar;
 mod slot;
 mod title_bar;
 
-use std::time::Instant;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
+use fugue_native::{default_data_dir, set_background_enabled, Background};
 use fugue_store::env_flag;
 use gpui::prelude::*;
 use gpui::{actions, px, size, App, Bounds, KeyBinding, WindowBounds, WindowDecorations, WindowOptions};
@@ -34,7 +39,78 @@ fn initial_mode(cx: &App) -> ThemeMode {
     }
 }
 
+/// `--background-on` / `--background-off` set the marker and exit, as the Electron app does.
+fn background_switch() -> Option<bool> {
+    std::env::args().skip(1).find_map(|arg| match arg.as_str() {
+        "--background-on" => Some(true),
+        "--background-off" => Some(false),
+        _ => None,
+    })
+}
+
+fn open_main_window(launched: Instant, demo: bool, cx: &mut App) {
+    let bounds = Bounds::centered(None, size(px(1520.0), px(980.0)), cx);
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_min_size: Some(size(px(960.0), px(600.0))),
+        window_decorations: Some(WindowDecorations::Client),
+        ..TitleBar::window_options()
+    };
+    cx.open_window(options, move |window, cx| {
+        window.set_window_title("Fugue");
+        let frame = cx.new(|cx| AppFrame::new(launched, demo, window, cx));
+        cx.new(|cx| Root::new(frame, window, cx))
+    })
+    .detach_and_log_err(cx);
+}
+
+/// Background mode (FUG-398): while the marker exists the app holds the lease, and closing the last window leaves
+/// the app running so the host stays up. Without the lease the app quits with its last window.
+fn follow_background(background: Rc<RefCell<Option<Background>>>, cx: &mut App) {
+    let on_quit = Rc::clone(&background);
+    cx.on_app_quit(move |_| {
+        // Dropping it ends the lease and frees the lock before the process goes.
+        drop(on_quit.borrow_mut().take());
+        async {}
+    })
+    .detach();
+    let held = move || background.borrow().as_ref().is_some_and(Background::is_active);
+    cx.on_window_closed(move |cx, _| {
+        if !cx.windows().is_empty() {
+            return;
+        }
+        if !held() {
+            cx.quit();
+            return;
+        }
+        // Stay up while the lease is held; leave when the marker is removed.
+        let held = held.clone();
+        cx.spawn(async move |cx| {
+            while held() {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+            }
+            cx.update(|cx| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            });
+        })
+        .detach();
+    })
+    .detach();
+}
+
 fn main() {
+    if let Some(enabled) = background_switch() {
+        match default_data_dir().map_err(|e| e.to_string()).and_then(|dir| set_background_enabled(&dir, enabled).map_err(|e| e.to_string()))
+        {
+            Ok(()) => return,
+            Err(err) => {
+                eprintln!("could not change background mode: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
     let launched = Instant::now();
     // Synthetic data and no connection, for look-and-feel and perf runs (FUG-380).
     let demo = env_flag("FUGUE_DEMO", false);
@@ -50,19 +126,11 @@ fn main() {
             fugue_kit::apply(next, cx);
         });
 
-        let bounds = Bounds::centered(None, size(px(1520.0), px(980.0)), cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(960.0), px(600.0))),
-            window_decorations: Some(WindowDecorations::Client),
-            ..TitleBar::window_options()
-        };
-        cx.open_window(options, move |window, cx| {
-            window.set_window_title("Fugue");
-            let frame = cx.new(|cx| AppFrame::new(launched, demo, window, cx));
-            cx.new(|cx| Root::new(frame, window, cx))
-        })
-        .detach_and_log_err(cx);
+        if !demo {
+            let background = default_data_dir().ok().map(Background::start);
+            follow_background(Rc::new(RefCell::new(background)), cx);
+        }
+        open_main_window(launched, demo, cx);
         cx.activate(true);
     });
 }

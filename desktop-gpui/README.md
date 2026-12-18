@@ -45,7 +45,7 @@ cargo clippy --workspace --all-targets --release -- -D warnings
 cargo test --workspace --release
 ```
 
-- With no switch the app looks for a host (see "Host API connection"). `FUGUE_DEMO=1` keeps the FUG-380
+- With no switch the app looks for a host (see "Host API connection"). If none answers it starts one (see "Host start"). `FUGUE_DEMO=1` keeps the FUG-380
   synthetic data and does not connect at all.
 - Environment switches, all booleans: `1/true/yes/on` or `0/false/no/off`, case-insensitive. Unset uses the
   default; an unknown value uses the default after one warning on stderr.
@@ -71,6 +71,26 @@ Linux build notes:
   (`VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`) with `WAYLAND_DISPLAY` unset. GPUI's X11 backend only
   draws client-side decorations when a compositor is present, so the screenshots were taken with a stub that
   advertises one; the window itself was rendered by the app, unretouched, then cropped to the frame.
+
+## Host start (FUG-398)
+
+The app starts and watches its own host, as the Electron app does (`desktop/src/main/host*.ts`), in `fugue-native`.
+
+- The binary is `fugue` next to the app's executable; a cargo run (the executable sits in a `release` or `debug`
+  directory) uses the repository's `bin/fugue`. There is no PATH fallback. Build it first with `task build`;
+  `task run:gpui` does not build it. The binary and its directories must pass the same checks as the Electron
+  app: real files, owned by you or root, not writable by others (a group-write bit counts only on your own private group).
+- `fugue serve --app-idle-grace` is run with no shell, its own process group, stdout and stderr in a new 0600
+  `logs/host-<n>.log` (five are kept), and an allowlisted environment (`HOME`, `PATH`, `XDG_RUNTIME_DIR`,
+  `XDG_CONFIG_HOME`, `TMPDIR`, `LANG`, `SYNX_FUGUE_LOG_LEVEL`, and `SYNX_FUGUE_DATA_DIR`). The login shell is asked once for PATH
+  (3 s, 1 MiB) and the answer is merged with the inherited PATH and well-known directories so the host finds `claude`,
+  `codex`, `agy` and `gh`. PATH is never logged.
+- The app polls for the host for up to 10 s. Exit code 8 (data directory in use) and 9 (store unsupported) have their own
+  screens; any other early exit, a timeout, an unsafe executable and an untrusted data directory have one each.
+- Background mode: `background.enabled` in the data directory turns it on (`--background-on` and `--background-off` set it and exit). While it
+  exists the app holds `background.lock` (0600, one live owner) and a second connection that says `APP_BACKGROUND`,
+  and closing the last window leaves the app running. Without it the app quits with its last window.
+- Always set `SYNX_FUGUE_DATA_DIR` to a scratch directory when trying this; the default is your real data directory.
 
 ## Direct crates
 
@@ -103,7 +123,8 @@ its name, `fugue-desktop-gpui`, so `task run:gpui` and `measure.sh` work unchang
 | `fugue-store` | GPUI models: session list and transcript live state (live, merge, map), age, the host-to-UI bridge, the synthetic transcript of the demo | `fugue-hostlink` |
 | `fugue-modules/session` (package `fugue-module-session`) | views: transcript rows, link and image policy, composer, session list view, transcript view | `fugue-store`, `fugue-kit` |
 | `fugue-modules/accounts` (package `fugue-module-accounts`) | views: account cards, quota rows, sign-in block; the pure presentation rules (login chip, window labels, URL boundary) | `fugue-store`, `fugue-kit` |
-| `fugue-app` | frame (title bar, rail, sidebar, slot), windows, `main`, perf, demo sample data | `fugue-modules/*`, `fugue-store`, `fugue-kit` |
+| `fugue-native` | the host process (FUG-398): executable checks, login-shell PATH, start and supervise `fugue serve`, exit-code refusals, background marker, lock and lease; no GPUI | `fugue-hostlink` |
+| `fugue-app` | frame (title bar, rail, sidebar, slot), windows, `main`, host start screens, perf, demo sample data | `fugue-modules/*`, `fugue-store`, `fugue-native`, `fugue-kit` |
 
 Rules, each pinned by `internal/arch/desktop_gpui_test.go` (Go, reads `Cargo.toml` and `.rs` as text, never runs
 cargo; `task arch`):

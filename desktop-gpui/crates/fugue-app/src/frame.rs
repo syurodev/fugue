@@ -14,6 +14,7 @@ use gpui::{div, px, AnyElement, App, Context, Entity, IntoElement, Render, Share
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, window_border};
 
+use crate::host_start::StartState;
 use crate::perf::{self, Perf};
 use crate::sample_data::{self, ACTIVE_SESSION_ID, PANES};
 use crate::slot::{self, PaneView};
@@ -36,6 +37,8 @@ pub struct AppFrame {
     transcript: Entity<TranscriptView>,
     composer: Entity<Composer>,
     perf: Option<Rc<RefCell<Perf>>>,
+    pub(crate) start: StartState,
+    pub(crate) start_task: Option<gpui::Task<()>>,
 }
 
 impl AppFrame {
@@ -63,7 +66,22 @@ impl AppFrame {
         let model = store.read(cx).transcript().clone();
         let transcript = cx.new(|cx| TranscriptView::new(model.clone(), cx));
         let composer = cx.new(|cx| Composer::new(model, demo, window, cx));
-        Self { filter, store, sidebar_open: true, module: Module::Session, accounts, transcript, composer, perf: Perf::from_env(launched) }
+        let mut frame = Self {
+            filter,
+            store,
+            sidebar_open: true,
+            module: Module::Session,
+            accounts,
+            transcript,
+            composer,
+            perf: Perf::from_env(launched),
+            start: StartState::Idle,
+            start_task: None,
+        };
+        if !demo {
+            frame.begin_start(cx);
+        }
+        frame
     }
 
     /// The rail's choice: show this module in the main slot. Opening Accounts lets it check the vendors if

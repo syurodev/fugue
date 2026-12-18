@@ -6,6 +6,7 @@ members = [
     "crates/fugue-kit",
     "crates/fugue-hostlink",
     "crates/fugue-store",
+    "crates/fugue-native",
     "crates/fugue-modules/session",
     "crates/fugue-modules/accounts",
     "crates/fugue-app",
@@ -20,6 +21,7 @@ publish = false
 fugue-kit = { path = "crates/fugue-kit" }
 fugue-hostlink = { path = "crates/fugue-hostlink" }
 fugue-store = { path = "crates/fugue-store" }
+fugue-native = { path = "crates/fugue-native" }
 fugue-module-session = { path = "crates/fugue-modules/session" }
 fugue-module-accounts = { path = "crates/fugue-modules/accounts" }
 

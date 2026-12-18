@@ -12,6 +12,8 @@ use fugue_kit::{lucide, Tokens};
 use fugue_store::LinkState;
 
 use crate::frame::AppFrame;
+use crate::host_screens::{self, Icon};
+use crate::host_start::StartState;
 
 struct Screen {
     icon: Lucide,
@@ -20,17 +22,38 @@ struct Screen {
     retry: bool,
 }
 
-fn screen(state: &LinkState) -> Option<Screen> {
+fn failed_start(err: &fugue_native::StartError) -> Screen {
+    let words = host_screens::words(err);
+    let icon = match words.icon {
+        Icon::Lock => Lucide::Lock,
+        Icon::Database => Lucide::Database,
+        Icon::Alert => Lucide::TriangleAlert,
+    };
+    Screen { icon, title: words.title, lines: words.lines, retry: true }
+}
+
+fn screen(state: &LinkState, start: &StartState) -> Option<Screen> {
+    // A host this app is starting or could not start explains itself better than "not running".
+    match (state, start) {
+        (LinkState::Connected { .. }, _) => return None,
+        (LinkState::NotRunning | LinkState::Connecting, StartState::Starting) => {
+            return Some(Screen {
+                icon: Lucide::Loader,
+                title: "Starting the Fugue host",
+                lines: vec!["This takes a few seconds.".into()],
+                retry: false,
+            })
+        }
+        (LinkState::NotRunning | LinkState::Disconnected, StartState::Failed(err)) => return Some(failed_start(err)),
+        _ => {}
+    }
     Some(match state {
         LinkState::Connected { .. } => return None,
         LinkState::Connecting => Screen { icon: Lucide::Loader, title: "Connecting to the Fugue host", lines: vec![], retry: false },
         LinkState::NotRunning => Screen {
             icon: Lucide::PlugZap,
             title: "The Fugue host is not running",
-            lines: vec![
-                "Start it with `fugue serve`, or open the Electron app. This app does not start the host.".into(),
-                "It looks again every few seconds.".into(),
-            ],
+            lines: vec!["Start it with `fugue serve`. It looks again every few seconds.".into()],
             retry: true,
         },
         LinkState::Untrusted(why) => Screen {
@@ -67,9 +90,18 @@ fn capitalize(text: &str) -> String {
 }
 
 impl AppFrame {
+    /// Retry: start the host again after a failed start, else connect again.
+    fn retry(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.start, StartState::Failed(_)) {
+            self.begin_start(cx);
+        } else {
+            self.store.update(cx, |store, cx| store.retry(cx));
+        }
+    }
+
     /// The screen that replaces the transcript, or `None` while connected.
     pub(crate) fn render_link_state(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let screen = screen(self.store.read(cx).link())?;
+        let screen = screen(self.store.read(cx).link(), &self.start)?;
         let t = Tokens::of(cx);
         let (fg, muted) = (t.fg, t.fg_muted);
         let body = v_flex()
@@ -83,11 +115,7 @@ impl AppFrame {
             .when(screen.retry, |el| {
                 el.child(
                     div().mt_2().child(
-                        Button::new("retry")
-                            .secondary()
-                            .small()
-                            .label("Retry")
-                            .on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |store, cx| store.retry(cx)))),
+                        Button::new("retry").secondary().small().label("Retry").on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
                     ),
                 )
             });
