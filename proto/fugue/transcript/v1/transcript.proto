@@ -370,6 +370,74 @@ message TranscriptRowSpec {
     TranscriptTurnDiffRow turn_diff = 26;
     TranscriptReasoningRow reasoning = 27;
   }
+  // annotations is what the host read in the text of a user or assistant message (GPUI G.8, FUG-395); unset
+  // on every other item and on a message with nothing to say. They belong to the item revision they were
+  // computed at: a client uses them only with the text of that same revision, and a newer revision brings
+  // its own. They are computed from the text the window already holds and stay as bounded as the item.
+  TranscriptTextAnnotations annotations = 28;
+}
+// TranscriptTextAnnotations is the one policy of the host for the addresses in a message. A user's message
+// is plain text: only its @mentions are read. An assistant's is markdown, read for inline links, images,
+// autolinks, bare http(s) URLs and file names in code spans.
+//
+// Lookup contract. A client opens a link only when its destination is listed here with openable set (and
+// still checks the scheme at the click), and loads a remote image only when its source is listed with allowed
+// set. It looks the destination up exactly as its own markdown parser yields it, and treats a miss as
+// blocked. The host's reader is not a markdown parser, so these forms are known misses, which fail closed:
+// character entities, backslash escapes and percent-encoding in a destination (the host lists the text as
+// written), "www." and bare e-mail autolinks, reference links, raw HTML, and spans that cross lines. The scan
+// is also bounded (truncated says a limit was hit, or the work budget of the message ran out).
+message TranscriptTextAnnotations {
+  repeated TranscriptLinkAnnotation links = 1;
+  repeated TranscriptImageAnnotation images = 2;
+  repeated TranscriptFileRefAnnotation file_refs = 3;
+  // truncated is true when the text was longer than the host reads or a per-kind cap was reached.
+  bool truncated = 4;
+}
+// TranscriptLinkAnnotation is the verdict on one link target, listed once in order of first appearance.
+message TranscriptLinkAnnotation {
+  // url is the target as written, trimmed.
+  string url = 1;
+  // kind is web (http or https), mail (mailto) or blocked (any other scheme, or a relative path).
+  string kind = 2;
+  // openable: a click may hand the target to the system browser or mail client.
+  bool openable = 3;
+  // public_https: the target is an https URL to a public host (no credentials, loopback, private,
+  // link-local, CGNAT, multicast, numeric or internal host).
+  bool public_https = 4;
+  // badge_kind is pull-request, issue, commit, repository, linear, jira or link; empty when the target has
+  // no badge (it is not an http(s) address, or it is not openable). badge_label is its short text.
+  string badge_kind = 5;
+  string badge_label = 6;
+}
+// TranscriptImageAnnotation is the verdict on one image source, listed once.
+message TranscriptImageAnnotation {
+  string src = 1;
+  // kind is remote (an https URL), local (a path or file: URL, read through the host) or blocked.
+  string kind = 2;
+  // allowed is true only for a remote image on a public host, and it is a syntactic check of the address
+  // only: the one kind a client may fetch, and only if it also re-checks the resolved IP address at connect
+  // time (no loopback, private, link-local or CGNAT address), disables redirects or re-checks every hop, and
+  // keeps its own size and type limits.
+  bool allowed = 3;
+  // local_path is the path to ask ReadLocalImage for when kind is local; empty when none could be read.
+  string local_path = 4;
+}
+// TranscriptFileRefAnnotation names a file in the text, listed in order of start. start and end are the byte
+// range of text in the message: the content of an inline code span, or an "@mention" including the "@". A
+// client checks that the message text at [start, end) equals text before it uses the range.
+message TranscriptFileRefAnnotation {
+  // kind is code (an inline code span) or mention (an @path in a user's message).
+  string kind = 1;
+  uint32 start = 2;
+  uint32 end = 3;
+  string text = 4;
+  string path = 5;
+  // line and line_end are 1-based; 0 is none. line_end is set only above line.
+  uint64 line = 6;
+  uint64 line_end = 7;
+  // folder is set on a mention that ends in a slash.
+  bool folder = 8;
 }
 message TranscriptHookRow {
   string name = 1;

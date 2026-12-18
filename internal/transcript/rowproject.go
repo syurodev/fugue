@@ -104,6 +104,7 @@ func Project(items []RowItem, options ProjectOptions) Projection {
 		spec := InspectRow(item)
 		spec.fillDetail(item, options.Vendor)
 		spec.Hidden = IsEmptyReasoning(item) || isInvisible(item)
+		spec.Annotations = annotateMessage(item)
 		specs[item.ID] = spec
 	}
 	builder := newRowBuilder(items, specs, &options)

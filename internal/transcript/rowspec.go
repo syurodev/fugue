@@ -45,6 +45,8 @@ type RowSpec struct {
 	Tally                                       int64
 	Hidden                                      bool
 	Detail                                      RowDetail
+	// Annotations is what the host read in the text of a user or assistant message; nil for other items.
+	Annotations *TextAnnotations
 }
 
 // RowDetail holds the typed summary of the kinds that read as quiet rows; at most one field is set.
