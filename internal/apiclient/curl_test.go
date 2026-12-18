@@ -396,7 +396,7 @@ func assertFuzzCurlInvariants(t *testing.T, rawInput string, res *ParseCurlResul
 	}
 }
 
-var oracleSchemeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:/`)
+var oracleSchemeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:[/\\]`)
 
 func oracleNormalizeVariants(rawURL string) []string {
 	cleaned := strings.Map(func(r rune) rune {
@@ -405,13 +405,19 @@ func oracleNormalizeVariants(rawURL string) []string {
 		}
 		return r
 	}, strings.TrimSpace(rawURL))
-	cleaned = strings.ReplaceAll(cleaned, `\`, `/`)
 	out := make([]string, 0, 3)
 	for _, repl := range []string{"a", "", "/"} {
 		v := varRefValidRe.ReplaceAllString(cleaned, repl)
 		out = append(out, v)
 	}
 	return out
+}
+
+func oracleSlashLimit(variant int) int {
+	if variant == 0 {
+		return 1 << 30
+	}
+	return 2
 }
 
 func oracleCutAuth(rest string) string {
@@ -421,23 +427,26 @@ func oracleCutAuth(rest string) string {
 	return rest
 }
 
-func oracleSkipTwoSlashes(v string, from int) string {
+// oracleSkipTwoSlashes skips up to limit slash or backslash bytes. A template
+// that expands to nothing can merge a host slash with the path, so only the
+// non-empty expansion ("a", variant 0) skips an unbounded run.
+func oracleSkipTwoSlashes(v string, from, limit int) string {
 	i := from
-	for i < len(v) && i-from < 2 && v[i] == '/' {
+	for i < len(v) && i-from < limit && (v[i] == '/' || v[i] == '\\') {
 		i++
 	}
-	return oracleCutAuth(v[i:])
+	return strings.TrimLeft(oracleCutAuth(v[i:]), `\`)
 }
 
-func oracleAuthority(v string) (auth, withScheme string, ok bool) {
+func oracleAuthority(v string, limit int) (auth, withScheme string, ok bool) {
 	if v == "" {
 		return "", "", false
 	}
 	switch {
 	case oracleSchemeRe.MatchString(v):
-		return oracleSkipTwoSlashes(v, strings.IndexByte(v, ':')+1), v, true
-	case strings.HasPrefix(v, "//"):
-		return oracleSkipTwoSlashes(v, 0), v, true
+		return oracleSkipTwoSlashes(v, strings.IndexByte(v, ':')+1, limit), v, true
+	case (len(v) >= 2 && (v[0] == '/' || v[0] == '\\') && (v[1] == '/' || v[1] == '\\')):
+		return oracleSkipTwoSlashes(v, 0, limit), v, true
 	case v[0] == '/' || v[0] == '?' || v[0] == '#':
 		return "", v, false
 	default:
@@ -446,12 +455,12 @@ func oracleAuthority(v string) (auth, withScheme string, ok bool) {
 }
 
 func independentOracleHasUserinfo(rawURL string) bool {
-	for _, v := range oracleNormalizeVariants(rawURL) {
-		auth, withScheme, ok := oracleAuthority(v)
-		if ok && strings.ContainsRune(auth, '@') {
+	for vi, v := range oracleNormalizeVariants(rawURL) {
+		auth, withScheme, ok := oracleAuthority(v, oracleSlashLimit(vi))
+		if ok && strings.LastIndexByte(auth, '@') > 0 {
 			return true
 		}
-		if u, err := url.Parse(withScheme); err == nil && u.User != nil {
+		if u, err := url.Parse(withScheme); err == nil && u.User != nil && u.User.String() != "" {
 			return true
 		}
 	}
@@ -459,8 +468,8 @@ func independentOracleHasUserinfo(rawURL string) bool {
 }
 
 func independentOracleExtractUserPass(rawURL string) (user, pass string, hasUser bool) {
-	for _, v := range oracleNormalizeVariants(rawURL) {
-		auth, withScheme, ok := oracleAuthority(v)
+	for vi, v := range oracleNormalizeVariants(rawURL) {
+		auth, withScheme, ok := oracleAuthority(v, oracleSlashLimit(vi))
 		if ok {
 			if at := strings.LastIndexByte(auth, '@'); at >= 0 {
 				u, p, _ := strings.Cut(auth[:at], ":")
@@ -499,8 +508,8 @@ func assertFuzzDraftNoUserinfoPass(t *testing.T, rawInput string, req *Request) 
 func assertOracleAgreement(t *testing.T, urlTok string) {
 	t.Helper()
 	if urlTok != "" && independentOracleHasUserinfo(urlTok) {
-		if _, _, _, hu := extractURLUserinfo(urlTok); !hu {
-			t.Fatalf("independent oracle detected userinfo in %q but extractURLUserinfo returned false", urlTok)
+		if _, _, _, hu := extractURLUserinfo(urlTok); !hu && !hasCurlStyleUserinfo(urlTok) {
+			t.Fatalf("independent oracle detected userinfo in %q but neither extractURLUserinfo nor hasCurlStyleUserinfo caught it", urlTok)
 		}
 	}
 }

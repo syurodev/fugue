@@ -76,6 +76,9 @@ func resolveAndSplitCurlURL(st *curlState) (cleanURL string, query []KeyValue, u
 	if _, _, _, stillHas := extractURLUserinfo(cleanURL); stillHas {
 		return "", nil, "", "", false, errcode.New(errcode.APIClientInvalid, "curl URL contains malformed authority")
 	}
+	if hasCurlStyleUserinfo(cleanURL) {
+		return "", nil, "", "", false, errcode.New(errcode.APIClientInvalid, errURLUserinfoUnsupported)
+	}
 	return cleanURL, query, user, pass, hasUser, nil
 }
 

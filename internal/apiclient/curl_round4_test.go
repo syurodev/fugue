@@ -207,15 +207,16 @@ func testRound4FlagsAndURLRedaction(t *testing.T) {
 }
 
 // TestAPIE14ParseCurlLinearGrowth (NF-3) fails when ParseCurl cost grows
-// faster than linearly in input size. It counts heap allocations, not time, so
-// it is stable under -race and coverage. Other parallel tests only add noise,
-// so each size takes the minimum of several runs. Linear growth gives about
-// 16x for 16x input, quadratic about 256x; the limit is 64x.
+// faster than linearly in input size. It counts heap allocations and bytes,
+// not time, so it is stable under -race and coverage. Other parallel tests only
+// add noise, so each size takes the minimum of several runs. Linear growth
+// gives about 16x for 16x input, quadratic about 256x; the limit is 64x for
+// both counters (a per-token re-join grows bytes, not allocation counts).
 func TestAPIE14ParseCurlLinearGrowth(t *testing.T) {
 	t.Parallel()
-	mallocs := func(n int) uint64 {
+	measure := func(n int) (mallocs, bytes uint64) {
 		cmd := "curl " + strings.Repeat("--zz x ", n) + r3BaseURL
-		best := ^uint64(0)
+		mallocs, bytes = ^uint64(0), ^uint64(0)
 		for range 7 {
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
@@ -223,13 +224,59 @@ func TestAPIE14ParseCurlLinearGrowth(t *testing.T) {
 				t.Fatalf("ParseCurl(%d flags): %v", n, err)
 			}
 			runtime.ReadMemStats(&after)
-			best = min(best, after.Mallocs-before.Mallocs)
+			mallocs = min(mallocs, after.Mallocs-before.Mallocs)
+			bytes = min(bytes, after.TotalAlloc-before.TotalAlloc)
 		}
-		return best
+		return mallocs, max(bytes, 1)
 	}
-	small, large := max(mallocs(530), 1), mallocs(8500)
-	if ratio := float64(large) / float64(small); ratio > 64 {
-		t.Fatalf("ParseCurl allocations grew %.0fx for 16x input (small=%d large=%d), want <= 64x", ratio, small, large)
+	sm, sb := measure(530)
+	lm, lb := measure(8500)
+	if ratio := float64(lm) / float64(max(sm, 1)); ratio > 64 {
+		t.Fatalf("ParseCurl allocations grew %.0fx for 16x input (small=%d large=%d), want <= 64x", ratio, sm, lm)
+	}
+	if ratio := float64(lb) / float64(sb); ratio > 64 {
+		t.Fatalf("ParseCurl allocated bytes grew %.0fx for 16x input (small=%d large=%d), want <= 64x", ratio, sb, lb)
+	}
+}
+
+// TestAPIE14ParseCurlUnsplittableUserinfo covers forms curl sends as
+// credentials but the splitter cannot take apart: three slashes and a
+// backslash inside the authority. They must be refused, never saved.
+func TestAPIE14ParseCurlUnsplittableUserinfo(t *testing.T) {
+	t.Parallel()
+	pw := curlTestSecret("unsplit")
+	for _, raw := range []string{
+		"http:///u:" + pw + "@h/x",
+		"https:///u:" + pw + "@h/x",
+		"{{proto}}:///u:" + pw + "@h/x",
+		"http://u:p\\" + pw + "@h/x",
+		"http://h:1\\u:" + pw + "@x/",
+		"u:p\\" + pw + "@h/x",
+		"http:\\\\\\u:" + pw + "@h",
+		"{{A}}\\:u" + pw + "@HTTP://h/x",
+	} {
+		_, err := ParseCurl("curl '" + raw + "'")
+		if errcode.CodeOf(err) != errcode.APIClientInvalid {
+			t.Fatalf("ParseCurl(%q) code = %v, want invalid", raw, errcode.CodeOf(err))
+		}
+		verr := ValidateRequest(&Request{
+			Schema: 1, Name: "u", Protocol: ProtocolHTTP,
+			Target: &HTTPTarget{Method: http.MethodGet, URL: raw},
+		})
+		if verr == nil {
+			t.Fatalf("ValidateRequest(%q) accepted a URL with userinfo", raw)
+		}
+	}
+	for _, raw := range []string{
+		"http://h/@me", "https://registry.example/@scope/pkg", "https://h/x?e=a@b", "https://h/p#a@b",
+	} {
+		if _, err := ParseCurl("curl '" + raw + "'"); err != nil {
+			t.Fatalf("ParseCurl(%q) refused a URL without userinfo: %v", raw, err)
+		}
+	}
+	res, err := ParseCurl("curl 'https://u:" + pw + "@h/x'")
+	if err != nil || res.Request.Auth == nil || res.Request.Auth.Username != "u" {
+		t.Fatalf("plain userinfo must still move to Basic auth: %+v, %v", res.Request.Auth, err)
 	}
 }
 

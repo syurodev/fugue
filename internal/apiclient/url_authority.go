@@ -8,6 +8,8 @@ import (
 	"unicode/utf8"
 )
 
+var urlSchemeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:`)
+
 var urlSchemeWithSlashRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:[/\\]`)
 
 func isURLSlash(c byte) bool {
@@ -19,7 +21,8 @@ func isStrippedRune(r rune) bool {
 }
 
 // stripControls drops control/format runes. curl drops them before it looks
-// at the URL, so a template such as {{A\x10}} is a valid {{A}} to it.
+// at the URL. Real curl refuses a URL that contains them; stripping is our
+// deliberate, safer choice, so a template such as {{A\x10}} counts as {{A}}.
 // For each byte of the result it also returns the [start, end] byte span of
 // the source rune in s.
 func stripControls(s string) (clean string, spans [][2]int) {
@@ -231,3 +234,54 @@ func isValidBasicUsername(s string) bool {
 	}
 	return true
 }
+
+// hasCurlStyleUserinfo is the fail-closed check for forms the splitter above
+// cannot take apart. It follows curl: after the optional "scheme:" or leading
+// template, every "/" and "\" is skipped, and the authority ends only at the
+// first "/", "?" or "#" (a backslash does not end it). Any "@" in that span
+// with something before it means curl would send a credential that we would otherwise keep in the URL.
+func hasCurlStyleUserinfo(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	// Only the "a" expansion: an empty or "/" expansion of a host template
+	// would turn "https://{{host}}/@me" into an authority of "@me".
+	norm, spans := neutralizeValidTemplates(trimmed, "a")
+	auth := curlAuthority(norm, spans)
+	at := strings.LastIndexByte(auth, '@')
+	// An empty userinfo ("//@") carries no credential.
+	return at > 0
+}
+
+func curlAuthority(norm string, spans [][2]int) string {
+	rest := norm
+	if loc := urlSchemeRe.FindStringIndex(norm); loc != nil {
+		rest = skipSlashRun(norm[loc[1]:])
+	} else if i := leadingTemplateEnd(norm, spans); i > 0 && i < len(norm) && isURLSlash(norm[i]) {
+		rest = skipSlashRun(norm[i:])
+	} else if len(norm) >= 2 && isURLSlash(norm[0]) && isURLSlash(norm[1]) {
+		rest = skipSlashRun(norm)
+	} else if norm != "" && strings.IndexByte("/?#", norm[0]) >= 0 {
+		return ""
+	}
+	if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+		return rest[:end]
+	}
+	return rest
+}
+
+func skipSlashRun(s string) string {
+	i := 0
+	for i < len(s) && isURLSlash(s[i]) {
+		i++
+	}
+	return s[i:]
+}
+
+func leadingTemplateEnd(norm string, spans [][2]int) int {
+	i := 0
+	for i < len(norm) && spans[i][1]-spans[i][0] > 1 {
+		i++
+	}
+	return i
+}
+
+const errURLUserinfoUnsupported = "URL userinfo in an unsupported form"
