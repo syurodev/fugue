@@ -79,7 +79,7 @@ Ordinary Go tests that read the package graph with `go list -deps -json` and the
 | --- | --- |
 | `TestLayerGraph` | Every `internal/*` package has a row in the layer table (ADR F0.2); a reverse import or an undeclared new package fails |
 | `TestCoreNeverImportsDesktop` | `desktop/` holds no Go file and no Go module, so the core module can never import it and it reaches the core only through the Host API (ES-01, ADR 0003) |
-| `TestGPUIWorkspaceStructure` | The GPUI client (`desktop-gpui/`, ADR 0004) is a Cargo workspace read as text and TOML, never built: the crate graph follows the crate table (kit, hostlink, store, modules/*, app; path and workspace renames resolved); every crate sits under `crates/` and the root manifest has no package or dependencies; `fugue-hostlink` has no GPUI crate; RPC paths appear only in the hostlink; no `.rs` file over 400 lines; each crate doc names `Purpose:`, `Owner:` and `Callers:`; no colour value outside `fugue-kit`; every to-do marker names a `FUG-<n>`; the workspace lints are set, every crate opts in, and a lint exception is a reasoned attribute on an item (FUG-389) |
+| `TestGPUIWorkspaceStructure` | The GPUI client (`desktop-gpui/`, ADR 0004) is a Cargo workspace read as text and TOML, never built: the crate graph follows the crate table (kit, hostlink, store, modules/*, app; path and workspace renames resolved); every crate sits under `crates/` and the root manifest has no package or dependencies; `fugue-hostlink` has no GPUI crate; RPC paths appear only in the hostlink; every row of the hostlink allowlist (`allowlist.rs`) names a method declared in `proto/` with the matching unary or server-stream kind (FUG-407); no `.rs` file over 400 lines; each crate doc names `Purpose:`, `Owner:` and `Callers:`; no colour value outside `fugue-kit`; every to-do marker names a `FUG-<n>`; the workspace lints are set, every crate opts in, and a lint exception is a reasoned attribute on an item (FUG-389) |
 | `TestTableOwnership` | `CREATE TABLE` appears only in `internal/storage` migrations; each table has exactly one owning package; only the owner has SQL touching that table; `database/sql` is imported only by an allowlist |
 | `TestPackageDocs` | Every package has a `doc.go` whose package comment states purpose, owner and allowed callers |
 | `TestGoleakEverywhere` | Every package with tests has a `TestMain` calling `goleak.VerifyTestMain` |
@@ -221,8 +221,8 @@ and title edits, so applying a label reruns only those two. A `changes` job
   (`internal/arch` `verification_test.go`, the release evidence of `cmd/fuguegate`),
   `docs/dependencies.md` (`deps_test.go`), `docs/error-codes.md` (`errcodes_test.go`) and
   `docs/adr/0001-package-layout.md` and `docs/adr/0002-vendor-domain.md` (`layers_test.go`,
-  `tables_test.go`); the other ADRs and every other Markdown file skip the Go jobs. The `desktop/`
-  jobs keep their own filter. Each gated job also runs when the `changes` job itself fails, so a
+  `tables_test.go`); the other ADRs and every other Markdown file skip the Go jobs. Since FUG-407 the frozen
+  `desktop/` tree is also a no-Go tree (a Go file there still counts as a Go input). Each gated job also runs when the `changes` job itself fails, so a
   broken filter never skips a gate. A skipped job requests no runner and reports under its literal
   name, and a skipped check counts as success for required status checks (ruleset `main`), so every
   required check still reports on every PR;
@@ -265,22 +265,16 @@ and title edits, so applying a label reruns only those two. A `changes` job
   names, so the required checks pass. Every pushed `v*` tag runs them in `build.yml`: the full
   suite on ubuntu and macOS, coverage, and ten `-count=1` stress runs of the test functions changed
   since the previous `v*` tag (`fuguegate changes`); a red tag build is not a release;
-- the `desktop/` project (the Electron client, Bun and TypeScript, ADR 0003) has its own workflow (`desktop.yml`): on ubuntu-latest it runs `bun install --frozen-lockfile`, the TypeScript typecheck, Biome, Vitest and the electron-vite build in `desktop/`, plus a `desktop (macos-latest)` job that installs from the frozen lockfile and runs only the platform-dependent tests (`bun run test:platform`, the `*.platform.test.ts` files: socket trust on the real file system, the data directory and the hostlink against a real unix socket; no build or package), triggered when the change set touches `desktop/` or `proto/` (the `changes` job prints `desktop=`; the generated TypeScript lives in `desktop/src/gen` and the `proto` gate checks it is current). Tests run under Node against a fake host on a unix socket and open no window. `desktop/` holds no Go (`TestCoreNeverImportsDesktop`). A separate `e2e (ubuntu-latest)` job (same `changes` gate) installs Playwright's chromium with system dependencies, runs `bun run build` and `bunx playwright test` in `desktop/` (headless, no xvfb) and uploads `desktop/test-results` on failure; it fails only on an assertion, never on a golden PNG difference (the PNGs in `desktop/e2e/shots` are evidence, never byte-compared: `desktop/e2e/README.md`). It is not stress-run. A separate `audit (ubuntu-latest)` job (SSH-E17, FUG-304) runs `bun scripts/audit.ts` under Bun 1.4.5 (no install): `bun audit --json` of `desktop/bun.lock` against `desktop/audit-allowlist.json`. A high or critical advisory fails unless a reviewed entry (advisory id, package, reason, expiry date) covers it; an expired entry and an entry that matches no advisory any more fail too. On a PR it runs when `desktop/package.json`, `bun.lock`, `bunfig.toml`, the allowlist or `desktop/scripts/` change (an unreadable diff runs it); `desktop.yml` also runs it on a weekly schedule (Mondays 03:00 UTC) and on `workflow_dispatch`, unconditionally, and no other desktop job runs on those events. `task audit-desktop` runs it locally; `TestSSHE17DesktopDependencyAudit` pins the job, the schedule and the task.
+- the `desktop/` project (the Electron client, ADR 0003) is frozen (FUG-407, 2026-12-18) and has no
+  CI job: `desktop.yml` (typecheck, Biome, Vitest, build, the macOS platform tests, the Playwright
+  `e2e` job and the `bun audit` job) is deleted, `fuguegate changes` no longer prints `desktop=`,
+  and `proto/buf.gen.yaml` no longer generates `desktop/src/gen`. The tree stays as a behaviour
+  reference until the cutover parity audit. `desktop/` still holds no Go
+  (`TestCoreNeverImportsDesktop`). The `e2e` shard in `pr.yml` drives the Go host and stays;
 
-**Beta pre-release (new 2026-12-11):** `beta.yml` runs on a pushed `v*-beta.*` tag and never on a
-PR. `verify` refuses a tag that is not `v<major>.<minor>.<patch>-beta.<n>`, a commit that is not an
-ancestor of `origin/main`, and a commit whose `main` workflow run (`main.yml`, push to `main`) is
-not completed with success. Two jobs then run in parallel. `build` builds the host with the tag
-version and the Linux `.deb`. `build-macos` (`macos-latest`, Apple silicon, 45-minute timeout)
-builds the darwin/arm64 host with the tag version and packages the `.dmg` and `.zip` (arm64); the
-app is ad-hoc signed (`mac.identity: "-"`, no notarization), and the job fails unless
-`codesign --verify --deep --strict` passes on the built `Fugue.app`, the packaged host
-(`Contents/Resources/fugue`, which has no `--version` flag: its `host.json` is read) reports the
-tag version, and the packaged app starts that host. `release` (the only job with `contents: write`)
-needs both builds, writes one `SHA256SUMS` over the `.deb`, `.dmg` and `.zip`, and publishes a
-pre-release whose notes start with how to open an unnotarized app and refuses to overwrite an
-existing release. It does not rerun the suite; the `v*` tag still triggers `build.yml`. See
-[release.md](release.md).
+**Beta pre-release (retired 2026-12-18, FUG-407):** `beta.yml` is deleted. It built and published
+only the Electron packages (`.deb`, `.dmg`, `.zip`); a beta workflow for the GPUI client is a later
+change. The `v*` tag still triggers `build.yml`. See [release.md](release.md).
 
 **Stress (PR, new 2026-11-16):** the `stress` job reruns the `Test` and `Fuzz` functions declared in
 the test files that changed (`-run '^(A|B)$'`, built by `fuguegate changes` as `test_run`) in their
@@ -303,8 +297,8 @@ budgets, the upgrade and downgrade `drill` (A-E08), Windows build.
 
 **Release (by hand, new 2026-11-23):** `release.yml` runs `task release-check` on the chosen RC on
 ubuntu and macOS. The task runs `check`, `probes`, the full `mutation`, `drill` and `release-evidence`:
-`TestReleaseEvidence` under the `release` build tag, then `release-evidence.md`. No PR, main, nightly
-or desktop job runs any of it (`TestReleaseEvidenceRunsOnlyInRelease`). See [release.md](release.md).
+`TestReleaseEvidence` under the `release` build tag, then `release-evidence.md`. No PR, main or nightly
+job runs any of it (`TestReleaseEvidenceRunsOnlyInRelease`). See [release.md](release.md).
 
 `main` has branch protection: the checks above are required, squash merge only, no direct push
 and no force push.
@@ -361,6 +355,7 @@ Gate-defining files: `.golangci.yml`, `tools/fuguevet/**`, `internal/arch/**`, `
 | 2026-12-17 | FUG-381 PR wall time (owner-approved): (1) `fuzz-short` fuzzes only the changed Go packages that declare a fuzz target (`fuguegate changes` prints `fuzz_pkgs`; `task fuzz-short` takes `PKG`); the nightly fuzzes everything; (2) a PR that changes only `desktop-gpui/**`, Markdown or `docs/adr/**` skips every Go job, except the documents Go tests read (§9); (3) the macOS test shards and macOS stress leave `pr.yml` (`test (macos-latest)` stays as a passing one-step job for the required check); (4) the `coverage` job merges the shards' cover profiles (`fuguegate covermerge`, `task coverage-merge`) instead of rerunning the suite. `quality/` tests `TestCoverageJobMergesTheShardProfiles`, `TestPRWorkflowRunsNoMacOSRunner`, `TestPRGoJobsSkipWhenNoGoInputChanged`, `TestPRFuzzsOnlyChangedPackages` pin the new shape | PR wall time was set by `fuzz-short` (10 to 11 minutes), then `lint` (4 to 5), `coverage` (3 to 4, a second full run) and the macOS shards (4 to 6); documentation and GPUI-only PRs ran the whole Go suite |
 | 2026-12-08 | FUG-236 CI test speed: PR tests run as parallel shards; the self-tests of `quality/` and `cmd/fuguegate` run on a PR only when a gate input changed (explicit path match, never `t.Skip`); coverage moves out of the `-race` run into `task coverage`; the per-test report budget becomes 1 s (unit) and 15 s (real-host e2e) from 30 s, still report-only; `docs/testing.md` added | The PR test job took 19-20 minutes, mostly slow self-tests, coverage counters under `-race` and a schema migration repeated in hundreds of tests. Every test still runs on every PR except the two path-gated self-test packages, which run on main, tags and nightly. No threshold moved and the budget stays report-only. Guards: `TestSelfTestsAreGatedByPathAndRunEverywhereElse`, `TestCoverageJobTakesItsOwnProfileWithoutRace`, `TestSlowtestsReportsEveryTestAboveTheBudget` | user (chat request, 2026-12-08; `gate-change-approved` on this PR) |
 | 2026-12-18 | FUG-389: `internal/arch/desktop_gpui_test.go` adds `TestGPUIWorkspaceStructure` (§5) for the `desktop-gpui/` Cargo workspace. No threshold moved and no existing gate was loosened; `fuguegate changes` and the path filter are unchanged. Guards: the test itself, with a clean fixture and one violating fixture per rule under `internal/arch/testdata/gpui-*` | The GPUI client was one crate; the layering the owner approved (kit, hostlink, store, modules, app) needs a gate that fails a reverse dependency, GPUI in the hostlink, colours outside the kit or an unreasoned lint exception without a Rust build | owner (FUG-389 plan, 2026-12-17; `gate-change-approved` on this PR) |
+| 2026-12-18 | FUG-407: the frozen Electron client leaves CI, codegen and the structure tests. Deleted: `desktop.yml` (jobs `desktop (ubuntu-latest)`, `desktop (macos-latest)`, `e2e (ubuntu-latest)`, `audit (ubuntu-latest)` and the weekly `bun audit` schedule), `beta.yml` (Electron `.deb`, `.dmg`, `.zip` pre-release), `internal/arch` `TestSSHE17DesktopDependencyAudit` and the GPUI allowlist rule that read `desktop/src/shared/allowlist.ts` (`internal/arch/desktop_gpui_allowlist_test.go`), `quality/` `TestBetaWorkflow*`, `TestDesktopWorkflow*` and `TestDesktopPackageSettingsCloseTheSupplyChain`, `proto/buf.gen.local.yaml`, the `desktop` output of `fuguegate changes`, the `desktop/` self-test path inputs of `pr.yml` and the `audit-desktop` task. `proto/buf.gen.yaml` and `task generate` drop the TypeScript plugin and `task proto` no longer checks `desktop/src/gen` (the files stay, frozen). `desktop/` joins the no-Go trees of `fuguegate changes`. New: the GPUI allowlist rule `gpui_allowlist_test.go` (every row names a method declared in `proto/` with the matching unary or server-stream kind). `desktop:*` tasks stay, marked frozen. No Go-host or GPUI gate was loosened; `TestCoreNeverImportsDesktop` stays | The owner froze and dropped the Electron client (FUG-384 decision update, 2026-12-18); the target is the GPUI client. Electron jobs cost CI time and tied the GPUI allowlist and `proto` gate to a frozen tree. Guards: `TestGPUIWorkspaceStructure` (allowlist rule and fixture `gpui-allowlist-bad`), `TestChangeScope`, `TestProtoGateNeedsNoNetwork`, `TestActionsArePinnedToCommits` | owner (FUG-384; `gate-change-approved` on this PR) |
 
 ### Known flaky tests
 

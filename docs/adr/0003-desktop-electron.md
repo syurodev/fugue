@@ -2,6 +2,7 @@
 
 - **Status:** Accepted by the owner, 2026-12-01
 - **Date:** 2026-12-01
+- **Update 2026-12-18 (FUG-407):** the owner froze and dropped this client. `desktop/` stays as a behaviour reference only: `desktop.yml`, `beta.yml`, the TypeScript codegen and its structure tests are removed; decisions 3 to 5 below no longer run in CI. The rule that `desktop/` holds no Go stays.
 - **Roadmap item:** E0a (FUG-136)
 - **Design:** `desktop-shell` (ES-01, ES-02, ES-05, ES-08), `host-api`.
 

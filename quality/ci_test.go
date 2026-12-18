@@ -1,7 +1,6 @@
 package quality
 
 import (
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -24,10 +23,6 @@ const (
 	jobArch      = "arch"
 	jobCoverage  = "coverage"
 	jobFuzzShort = "fuzz-short"
-
-	desktopGate = "needs.changes.outputs.desktop == 'true'"
-	bunInstall  = "bun install --frozen-lockfile"
-	bunBuild    = "bun run build"
 )
 
 var (
@@ -149,100 +144,6 @@ func TestTagBuildRunsTestsWhilePRTestsArePaused(t *testing.T) {
 			t.Errorf("build.yml lacks %q", want)
 		}
 	}
-}
-
-// A beta tag builds the Linux .deb and the macOS (Apple silicon) .dmg and .zip
-// and publishes one pre-release without rerunning the suite: it refuses a
-// malformed tag, a commit outside main and a red main workflow, only the release
-// job may write, and the release needs both builds.
-func TestBetaWorkflowGuardsTheTagAndPublishesAPreRelease(t *testing.T) {
-	t.Parallel()
-	beta := readWorkflow(t, "beta.yml")
-	for _, want := range []string{
-		"tags: ['v*-beta.*']", `^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$`,
-		"git merge-base --is-ancestor", "workflows/main.yml/runs?head_sha=", "completed/success",
-		"-X main.version=", "-c.extraMetadata.version=", "sha256sum",
-		"--prerelease --verify-tag --generate-notes", "--notes-start-tag",
-	} {
-		if !strings.Contains(beta, want) {
-			t.Errorf("beta.yml lacks %q", want)
-		}
-	}
-	if strings.Contains(beta, "go tool task test") || strings.Contains(beta, "pull_request") {
-		t.Error("beta.yml must not rerun the suite or run on pull requests")
-	}
-	if got := strings.Count(beta, "contents: write"); got != 1 {
-		t.Errorf("beta.yml grants contents: write %d times, want once (the release job)", got)
-	}
-}
-
-// The macOS job builds the host for darwin/arm64 with the tag version, packages
-// the .dmg and .zip for arm64, proves the ad-hoc signature verifies (the host in
-// Contents/Resources included) and runs the packaged host and app; the release
-// job needs both builds, writes one SHA256SUMS over the three package kinds, never
-// overwrites a release and tells the reader how to open an unnotarized app.
-func TestBetaWorkflowBuildsAndPublishesTheMacApp(t *testing.T) {
-	t.Parallel()
-	beta := readWorkflow(t, "beta.yml")
-	macJob := workflowJob(t, beta, "  build-macos:")
-	for _, want := range []string{
-		"needs: verify", "runs-on: " + osMacOS, "timeout-minutes: 45",
-		"GOOS=darwin GOARCH=arm64 go build", "-X main.version=$VERSION", "-o bin/fugue",
-		"--mac dmg zip --arm64", "-c.extraMetadata.version=$VERSION", "--publish never",
-		"codesign --verify --deep --strict --verbose=2", "Contents/Resources/fugue", "Signature=adhoc",
-		`host_version`, "Contents/MacOS/Fugue", "SYNX_FUGUE_DATA_DIR=",
-		"name: beta-macos-${{ github.ref_name }}", "desktop/dist/*.dmg", "desktop/dist/*.zip",
-	} {
-		if !strings.Contains(macJob, want) {
-			t.Errorf("the build-macos job lacks %q", want)
-		}
-	}
-	if strings.Contains(macJob, "contents: write") {
-		t.Error("the build-macos job must not be able to write")
-	}
-	linuxJob := workflowJob(t, beta, "  build:")
-	for _, want := range []string{"needs: verify", "runs-on: " + osUbuntu, "--linux deb", "name: beta-linux-${{ github.ref_name }}"} {
-		if !strings.Contains(linuxJob, want) {
-			t.Errorf("the Linux build job lacks %q", want)
-		}
-	}
-	release := workflowJob(t, beta, "  release:")
-	for _, want := range []string{
-		"needs: [build, build-macos]", "pattern: beta-*-${{ github.ref_name }}", "merge-multiple: true",
-		"sha256sum -- *.deb *.dmg *.zip > SHA256SUMS", "gh release view",
-		"--notes", "xattr -dr com.apple.quarantine /Applications/Fugue.app", "Open Anyway",
-		"assets/*.deb assets/*.dmg assets/*.zip assets/SHA256SUMS",
-	} {
-		if !strings.Contains(release, want) {
-			t.Errorf("the release job lacks %q", want)
-		}
-	}
-	builder, err := os.ReadFile(filepath.Join("..", "desktop", "electron-builder.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		"target: dmg", "target: zip", "arch: [arm64]", "category: public.app-category.developer-tools",
-		`identity: "-"`, "from: ../bin/fugue",
-	} {
-		if !strings.Contains(string(builder), want) {
-			t.Errorf("electron-builder.yml lacks %q", want)
-		}
-	}
-}
-
-// workflowJob returns the text of one top-level job: from its header line to the
-// next job header (a line with two spaces of indent and a name) or the file end.
-func workflowJob(t *testing.T, workflow, header string) string {
-	t.Helper()
-	_, rest, found := strings.Cut(workflow, "\n"+header+"\n")
-	if !found {
-		t.Fatalf("no job %q in the workflow", strings.TrimSpace(header))
-	}
-	if i := regexp.MustCompile(`(?m)^  [a-z][a-z-]*:\n`).FindStringIndex(rest); i != nil {
-		return rest[:i[0]]
-	}
-	return rest
 }
 
 func TestNightlyWorkflowRunsTheLongJobs(t *testing.T) {
@@ -435,8 +336,6 @@ func TestSelfTestsAreGatedByPathAndRunEverywhereElse(t *testing.T) {
 		"selftests: ${{ steps.selftests.outputs.run }}",
 		"SELFTESTS: ${{ needs.changes.outputs.selftests }}",
 		"quality/|tools/|cmd/fuguegate/|proto/",
-		`desktop/bunfig\.toml$`,
-		`desktop/package\.json$`,
 		`\.githooks/commit-msg$`,
 	} {
 		if !strings.Contains(pr, want) {
@@ -465,7 +364,7 @@ func TestSelfTestsAreGatedByPathAndRunEverywhereElse(t *testing.T) {
 
 func TestActionsArePinnedToCommits(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"pr.yml", "pr-meta.yml", mainWorkflow, "nightly.yml", "cache.yml", "desktop.yml", "build.yml", "release.yml", "beta.yml"} {
+	for _, name := range []string{"pr.yml", "pr-meta.yml", mainWorkflow, "nightly.yml", "cache.yml", "build.yml", "release.yml"} {
 		if got := unpinnedActions(readWorkflow(t, name)); len(got) > 0 {
 			t.Errorf("%s uses actions not pinned to a commit SHA: %v", name, got)
 		}
@@ -521,98 +420,5 @@ func TestCommitHookIsInstalledByTaskHooks(t *testing.T) {
 	}
 	if !strings.Contains(string(task), "git config core.hooksPath .githooks") {
 		t.Error("`task hooks` does not set core.hooksPath")
-	}
-}
-
-// The desktop/ project is Bun and TypeScript outside the Go modules, so its
-// gates run in their own workflow, triggered by the changes scope for desktop/
-// and proto/ (ADR 0003, quality-gates section 9).
-func TestDesktopWorkflowRunsTheProjectGates(t *testing.T) {
-	t.Parallel()
-	desktop := readWorkflow(t, "desktop.yml")
-	for _, want := range []string{
-		changesCmd, desktopGate, "working-directory: desktop", osUbuntu,
-		bunInstall, "bun run typecheck", "bun run lint", "bun run test", bunBuild,
-	} {
-		if !strings.Contains(desktop, want) {
-			t.Errorf("desktop.yml lacks %q", want)
-		}
-	}
-	if strings.Contains(desktop, "--no-frozen-lockfile") || strings.Contains(desktop, "--no-sandbox") {
-		t.Error("desktop.yml weakens the lockfile or the sandbox")
-	}
-	// The macOS job runs only the platform-dependent tests, no build.
-	macJob := desktopJob(t, desktop, "  desktop-macos:", "name: desktop (macos-latest)", "runs-on: "+osMacOS, desktopGate, bunInstall, "bun run test:platform")
-	for _, banned := range []string{bunBuild, "bun run package", "bun run typecheck", "bun run test\n"} {
-		if strings.Contains(macJob, banned) {
-			t.Errorf("the desktop macOS job runs %q; it only runs the platform tests", banned)
-		}
-	}
-}
-
-// The e2e job runs the Playwright suite against the built renderer and keeps
-// the results on failure; it never compares golden PNGs (desktop/e2e/README.md).
-func TestDesktopWorkflowRunsTheE2ESuite(t *testing.T) {
-	t.Parallel()
-	desktopJob(t, readWorkflow(t, "desktop.yml"), "  e2e:\n", "name: e2e (ubuntu-latest)", "runs-on: "+osUbuntu, desktopGate,
-		"working-directory: desktop", bunInstall, "bunx playwright install --with-deps chromium", bunBuild, "bunx playwright test",
-		"if: failure()", "upload-artifact", "desktop/test-results")
-}
-
-// desktopJob returns the text of the job that starts at header (up to the next
-// job) and reports each wanted string it lacks.
-func desktopJob(t *testing.T, workflow, header string, wants ...string) string {
-	t.Helper()
-	_, job, ok := strings.Cut(workflow, header)
-	if !ok {
-		t.Fatalf("desktop.yml has no job %q", header)
-	}
-	if i := strings.Index(job, "\n  # "); i >= 0 {
-		job = job[:i]
-	}
-	for _, want := range wants {
-		if !strings.Contains(job, want) {
-			t.Errorf("desktop.yml job %q lacks %q", strings.TrimSpace(header), want)
-		}
-	}
-	return job
-}
-
-// The package manager settings that keep the npm supply chain closed
-// (desktop-shell section 6): a 7-day release age, a flat node_modules, install
-// scripts for electron only, and every version pinned exactly.
-func TestDesktopPackageSettingsCloseTheSupplyChain(t *testing.T) {
-	t.Parallel()
-	bunfig, err := os.ReadFile("../desktop/bunfig.toml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"minimumReleaseAge = 604800", `linker = "hoisted"`} {
-		if !strings.Contains(string(bunfig), want) {
-			t.Errorf("desktop/bunfig.toml lacks %q", want)
-		}
-	}
-	raw, err := os.ReadFile("../desktop/package.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var pkg struct {
-		Trusted      []string          `json:"trustedDependencies"`
-		Dependencies map[string]string `json:"dependencies"`
-		DevDeps      map[string]string `json:"devDependencies"`
-	}
-	if err := json.Unmarshal(raw, &pkg); err != nil {
-		t.Fatal(err)
-	}
-	if len(pkg.Trusted) != 1 || pkg.Trusted[0] != "electron" {
-		t.Errorf("trustedDependencies = %v, want only electron", pkg.Trusted)
-	}
-	exact := regexp.MustCompile(`^\d+\.\d+\.\d+$`)
-	for _, deps := range []map[string]string{pkg.Dependencies, pkg.DevDeps} {
-		for name, version := range deps {
-			if !exact.MatchString(version) {
-				t.Errorf("desktop/package.json pins %s to %q, want an exact version", name, version)
-			}
-		}
 	}
 }

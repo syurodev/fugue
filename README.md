@@ -16,14 +16,16 @@ vendors work as a team. The native agent harness follows in stage B.
 ## Run from source
 
 ```sh
-task desktop:install                                 # once, and after desktop/package.json changes
-task run                                             # build bin/fugue, then build and start the Electron app
-SYNX_FUGUE_DATA_DIR=/tmp/fugue-dev task run          # same, with a scratch data directory
+task build                                           # build the host into bin/fugue
+task run:gpui                                        # build and start the GPUI client (desktop-gpui/)
 ```
 
-The app starts its host (`fugue serve`) from `bin/fugue`. Without `SYNX_FUGUE_DATA_DIR` it uses
-your real data directory and your real vendor logins. On Ubuntu, Electron's `chrome-sandbox`
-needs root ownership and the setuid bit: `task desktop:sandbox` prints the two commands.
+The Electron client in `desktop/` is frozen (FUG-407): no CI job builds it and it is kept only as a
+behaviour reference. Its `desktop:*` tasks and `task run` still work for reading it
+(`task desktop:install` once, then `task run`); do not extend it.
+
+The host (`fugue serve`) uses your real data directory and your real vendor logins unless
+`SYNX_FUGUE_DATA_DIR` points at a scratch directory.
 
 If a host from an older build is still running, the app connects to it; it exits about a minute
 after the last window closes, or stop it with `pkill -f "bin/fugue serve"`.
