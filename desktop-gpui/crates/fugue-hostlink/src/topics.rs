@@ -8,6 +8,7 @@ use super::model::{Entry, Live};
 use super::pb::host::subscribe_response::Kind;
 use super::pb::host::SubscribeResponse;
 use super::pb::transcript::{TranscriptItemEvent, TranscriptSnapshot};
+use super::rows::MAX_SNAPSHOT_ITEMS;
 
 pub const TOPIC_VENDOR_SESSIONS: &str = "vendor-sessions";
 const TOPIC_TRANSCRIPT: &str = "transcript:";
@@ -44,7 +45,8 @@ pub fn transcript_change(message: SubscribeResponse) -> Option<Live> {
         Kind::Snapshot(snapshot) => {
             let decoded = TranscriptSnapshot::decode(snapshot.state.as_slice()).ok()?;
             let locked = decoded.content_locked;
-            let entries = decoded.items.into_iter().map(|item| Entry::from_durable(item, locked)).collect();
+            let skip = decoded.items.len().saturating_sub(MAX_SNAPSHOT_ITEMS);
+            let entries = decoded.items.into_iter().skip(skip).map(|item| Entry::from_durable(item, locked)).collect();
             Some(Live::Snapshot { entries, content_locked: locked })
         }
         Kind::Event(event) if event.r#type == EVENT_TRANSCRIPT_ITEM => {

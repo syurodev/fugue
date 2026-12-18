@@ -4,12 +4,10 @@
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, WeakEntity};
 
+use fugue_kit::{COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT};
 use fugue_store::{RowsState, Transcript, TranscriptRowRecord};
 
 use crate::{trow_message, trow_quiet, trow_work};
-
-/// The transcript column stays readable on a wide window instead of stretching edge to edge.
-const COLUMN_MAX: f32 = 820.0;
 
 /// What a row's renderer needs: the state that holds the host's rows, items and texts, the model to ask for a toggle,
 /// and the row's place in the list (the scroller measures it again when it opens).
@@ -31,12 +29,12 @@ impl Ctx<'_> {
 
 pub fn render(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> AnyElement {
     let (body, top) = match row.r#type.as_str() {
-        "user" => (trow_message::user(row, ctx, cx), 16.0),
-        "assistant" => (trow_message::assistant(row, ctx, cx), 16.0),
-        "reasoning" => (trow_quiet::reasoning(row, ctx, cx), 4.0),
-        "work" => (trow_work::group(row, ctx, cx), 6.0),
-        _ => (trow_quiet::other(row, ctx, cx), 6.0),
+        "user" => (trow_message::user(row, ctx, cx), GAP_MESSAGE),
+        "assistant" => (trow_message::assistant(row, ctx, cx), GAP_MESSAGE),
+        "reasoning" => (trow_quiet::reasoning(row, ctx, cx), GAP_THOUGHT),
+        "work" => (trow_work::group(row, ctx, cx), GAP_QUIET),
+        _ => (trow_quiet::other(row, ctx, cx), GAP_QUIET),
     };
     let Some(body) = body else { return div().into_any_element() };
-    div().w_full().pt(px(top)).flex().justify_center().child(div().w_full().max_w(px(COLUMN_MAX)).child(body)).into_any_element()
+    div().w_full().pt(px(top)).flex().justify_center().child(div().w_full().max_w(px(COLUMN)).child(body)).into_any_element()
 }

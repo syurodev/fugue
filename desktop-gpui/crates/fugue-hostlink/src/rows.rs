@@ -7,7 +7,7 @@
 use super::accounts::RpcFailure;
 use super::error::LinkError;
 use super::pb::transcript::{
-    TranscriptItemResponse, TranscriptRowItem, TranscriptRowRecord, TranscriptRowsRequest, TranscriptRowsResponse,
+    TranscriptItemResponse, TranscriptRowItem, TranscriptRowRecord, TranscriptRowsRequest, TranscriptRowsResponse, TranscriptView,
 };
 
 /// The host projects at most 3000 items at once and a row names at least one, so more rows than this is not a
@@ -18,6 +18,32 @@ pub const MAX_ITEMS: usize = 12_000;
 pub const MAX_ID_BYTES: usize = 256;
 /// The most text of one message kept; the host redacts and bounds it already, this only bounds a faulty answer.
 pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
+/// The most items one `transcript:<id>` snapshot and one `transcript-delta:<id>` snapshot are read for; the newest
+/// are kept. The host projects at most 3000 items at once, and few items stream at the same time.
+pub const MAX_SNAPSHOT_ITEMS: usize = 3_000;
+pub const MAX_DELTA_ITEMS: usize = 256;
+
+/// Cuts a text at `MAX_TEXT_BYTES` on a character boundary. True when it cut something.
+pub fn clip(text: &mut String) -> bool {
+    if text.len() <= MAX_TEXT_BYTES {
+        return false;
+    }
+    let mut end = MAX_TEXT_BYTES;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    true
+}
+
+/// A view whose text is within the cap; one that had to be cut says so as the host's own cut does.
+pub(crate) fn clipped_view(view: Option<TranscriptView>) -> TranscriptView {
+    let mut view = view.unwrap_or_default();
+    if clip(&mut view.text) {
+        view.truncated = true;
+    }
+    view
+}
 
 /// Which rows a client asks for. At most one of the fields is set, in the host's order of precedence:
 /// `turn_of_sequence`, then `from_sequence`, then `before_sequence`; none set is the newest window.
@@ -105,6 +131,8 @@ pub struct ItemText {
     pub revision: u64,
     pub sequence: u64,
     pub text: String,
+    /// The host cut this text, or it was cut here at the cap.
+    pub truncated: bool,
     /// The vault is locked: the host sends no content.
     pub content_locked: bool,
 }
@@ -112,15 +140,15 @@ pub struct ItemText {
 impl From<TranscriptItemResponse> for ItemText {
     fn from(response: TranscriptItemResponse) -> Self {
         let entry = response.item.and_then(|detail| detail.entry).unwrap_or_default();
-        let mut text = entry.view.map(|view| view.text).unwrap_or_default();
-        if text.len() > MAX_TEXT_BYTES {
-            let mut end = MAX_TEXT_BYTES;
-            while !text.is_char_boundary(end) {
-                end -= 1;
-            }
-            text.truncate(end);
+        let view = clipped_view(entry.view);
+        Self {
+            item_id: entry.item_id,
+            revision: entry.revision,
+            sequence: entry.sequence,
+            text: view.text,
+            truncated: view.truncated,
+            content_locked: entry.content_locked,
         }
-        Self { item_id: entry.item_id, revision: entry.revision, sequence: entry.sequence, text, content_locked: entry.content_locked }
     }
 }
 
@@ -207,8 +235,9 @@ mod tests {
         };
         let small = ItemText::from(item("hello".into()));
         assert_eq!((small.item_id.as_str(), small.revision, small.sequence, small.text.as_str()), ("i", 4, 8, "hello"));
+        assert!(!small.truncated);
         let big = ItemText::from(item("é".repeat(MAX_TEXT_BYTES)));
-        assert!(big.text.len() <= MAX_TEXT_BYTES && big.text.chars().all(|c| c == 'é'));
+        assert!(big.text.len() <= MAX_TEXT_BYTES && big.text.chars().all(|c| c == 'é') && big.truncated);
         assert_eq!(ItemText::from(TranscriptItemResponse::default()).text, "");
     }
 }

@@ -1,10 +1,10 @@
 //! The transcript view: draws a `Transcript` model (the host's rows, or the demo's items) by handing each visible row to the Kit
 //! `MessageScroller`, which does the virtualisation, tail following and the jump-to-latest button.
 
-use fugue_kit::{lucide, Tokens, ICON_SM, RADIUS_MD};
-use fugue_store::{Transcript, NEAR_TOP_ROWS};
+use fugue_kit::{button, lucide, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_MD, TEXT_BODY};
+use fugue_store::{Transcript, TranscriptPhase};
 use gpui::prelude::*;
-use gpui::{div, px, Context, Entity, IntoElement, Render, Window};
+use gpui::{div, px, Context, Div, Entity, IntoElement, Render, Window};
 use gpui_component::h_flex;
 use gpui_component::message_scroller::MessageScroller;
 use gpui_kit_assets::IconName as Lucide;
@@ -17,17 +17,24 @@ const COMPOSER_RESERVE: f32 = 116.0;
 
 pub struct TranscriptView {
     transcript: Entity<Transcript>,
+    /// The first row in view and the number of rows when the model was last told: it is told again only when either
+    /// moved, so a view at rest asks for nothing and draws nothing.
+    seen: Option<(usize, usize)>,
 }
 
 impl TranscriptView {
     pub fn new(transcript: Entity<Transcript>, cx: &mut Context<Self>) -> Self {
         cx.observe(&transcript, |_, _, cx| cx.notify()).detach();
-        Self { transcript }
+        Self { transcript, seen: None }
     }
 }
 
+fn note(text: &'static str, cx: &gpui::App) -> Div {
+    div().text_size(px(TEXT_BODY)).text_color(Tokens::of(cx).fg_muted).child(text)
+}
+
 fn centered(text: &'static str, cx: &gpui::App) -> impl IntoElement {
-    div().size_full().flex().items_center().justify_center().text_size(px(13.0)).text_color(Tokens::of(cx).fg_muted).child(text)
+    div().size_full().flex().items_center().justify_center().child(note(text, cx))
 }
 
 fn locked_banner(cx: &gpui::App) -> impl IntoElement {
@@ -45,7 +52,14 @@ fn locked_banner(cx: &gpui::App) -> impl IntoElement {
         .text_color(t.tone_warning.fg)
         .text_size(px(12.0))
         .child(lucide(Lucide::Lock, ICON_SM, cx))
-        .child("The vault is locked. Unlock in the Electron app to read this transcript.")
+        .child("Unlock the vault to read this session.")
+}
+
+/// The failed first read: the message and a way to ask again.
+fn failed(transcript: Entity<Transcript>, text: &'static str, cx: &gpui::App) -> impl IntoElement {
+    let retry = button("transcript-retry", "Retry", ButtonKind::Secondary, ControlSize::Compact)
+        .on_click(move |_, _, cx| transcript.update(cx, |t, cx| t.retry(cx)));
+    gpui::div().size_full().flex().flex_col().gap_3().items_center().justify_center().child(note(text, cx)).child(retry)
 }
 
 impl Render for TranscriptView {
@@ -53,15 +67,19 @@ impl Render for TranscriptView {
         let canvas_bg = Tokens::of(cx).canvas_bg;
         let model = self.transcript.read(cx);
         let (message, locked, scroll_state) = (model.message(), model.locked(), model.scroller().clone());
+        let retry = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Failed && s.rows().is_empty());
+        // Where the reader is comes from the scroller, not from the rows it paints: a row painted near the top says
+        // nothing about a view at rest.
+        let key = (scroll_state.read(cx).logical_scroll_top().item_ix, model.rows().map_or(0, |s| s.rows().len()));
+        if model.rows().is_some() && self.seen != Some(key) {
+            self.seen = Some(key);
+            let transcript = self.transcript.clone();
+            cx.defer(move |cx| {
+                transcript.update(cx, |t, _| t.viewport(key.0));
+            });
+        }
         let this = self.transcript.downgrade();
         let scroller = MessageScroller::new("transcript", scroll_state, move |ix, _, cx| {
-            if ix < NEAR_TOP_ROWS {
-                // Painting a row near the top means the reader is close to the oldest loaded row.
-                let this = this.clone();
-                cx.defer(move |cx| {
-                    this.update(cx, |t, cx| t.request_older(cx)).ok();
-                });
-            }
             // A live session draws the host's rows; the synthetic demo draws its flat items.
             let live = this
                 .read_with(cx, |t, cx| {
@@ -89,6 +107,7 @@ impl Render for TranscriptView {
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
         .with_bottom_fade(canvas_bg);
         let body = match message {
+            Some(text) if retry => failed(self.transcript.clone(), text, cx).into_any_element(),
             Some(text) => centered(text, cx).into_any_element(),
             None => scroller.into_any_element(),
         };

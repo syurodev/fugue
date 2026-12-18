@@ -6,13 +6,10 @@ use gpui::{div, px, AnyElement, App, IntoElement, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::{lucide, pill, Tokens, ICON_SM, TEXT_SM};
+use fugue_kit::{icon_slot, pill, Tokens, LINE_QUIET, TEXT_SM};
 use fugue_store::TranscriptRowSpec;
 
 use crate::trow::Ctx;
-
-/// The height of one quiet line; a line of text with room above and below.
-pub const LINE_H: f32 = 26.0;
 
 /// The glyph of a verb. The verb is the host's word; this only picks a picture for it.
 fn icon(verb: &str) -> Lucide {
@@ -77,11 +74,11 @@ pub fn line(item_id: &str, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
     let label_color = if spec.running { t.fg } else { t.fg_muted };
     Some(
         h_flex()
-            .min_h(px(LINE_H))
+            .min_h(px(LINE_QUIET))
             .px_1()
             .gap_2()
             .items_center()
-            .child(lucide(icon(&spec.verb), ICON_SM, cx))
+            .child(icon_slot(icon(&spec.verb), spec.running, cx))
             .child(
                 div()
                     .flex_shrink_0()

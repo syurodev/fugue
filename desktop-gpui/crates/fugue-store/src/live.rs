@@ -7,7 +7,7 @@ use gpui::Context;
 use crate::rows_model::{Change, Phase, Read, RowsState, Step};
 use crate::transcript::Transcript;
 
-/// A row painted this close to the top starts the next older page.
+/// A view whose first row is this close to the top starts the next older page.
 pub const NEAR_TOP_ROWS: usize = 3;
 
 /// More touched rows than this are measured again as a whole list instead of one by one.
@@ -63,10 +63,18 @@ impl Transcript {
         self.finish(step, cx);
     }
 
-    /// Reads the next older window, once at a time and only while the host has more.
-    pub fn request_older(&mut self, cx: &mut Context<Self>) {
+    /// The view's first row changed (or the list did): message text is read around it, and the next older window when
+    /// it is near the top. Nothing is redrawn here; an answer redraws the view when it arrives.
+    pub fn viewport(&mut self, top: usize) {
         let Some(live) = self.live.as_mut() else { return };
-        let reads = live.rows.request_older();
+        let reads = live.rows.viewport(top, NEAR_TOP_ROWS);
+        live.send(reads);
+    }
+
+    /// Reads the newest window again after it failed.
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut() else { return };
+        let reads = live.rows.retry();
         live.send(reads);
         cx.notify();
     }

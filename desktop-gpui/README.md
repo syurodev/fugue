@@ -492,7 +492,8 @@ The app finds a running host, checks that it is trusted, says `Hello` (`CLIENT_K
 - States, in the main slot with a Retry where one helps: host not running (also looks again every 3 s),
   untrusted host (names the failed rule, "Nothing was sent to it"), version mismatch (names the host's
   versions), disconnected (connection lost; never shown as a normal end). A locked vault shows a banner over
-  the transcript, "Unlock in the Electron app", and locked items read "Content is locked"; there is no unlock UI.
+  the transcript, "Unlock the vault to read this session.", and a message the vault holds back reads "Locked"; there is
+  no unlock UI.
 - Composer: stays, Send is disabled with the tooltip "Sending comes in a later step", Enter does nothing. No
   write RPC exists in the client and the transport allowlist would refuse one.
 
@@ -816,10 +817,12 @@ are gone, and so is the `ListSessions` allowlist row: nothing calls it).
 
 ## Session transcript (FUG-409)
 
-![transcript rows, dark](shots/transcript-rows-dark.png)
-![transcript rows, light](shots/transcript-rows-light.png)
-![a running group, dark](shots/transcript-rows-running-dark.png)
-![a running group, light](shots/transcript-rows-running-light.png)
+![opened groups, a failed group and a compaction, dark](shots/transcript-rows-dark.png)
+![opened groups, a failed group and a compaction, light](shots/transcript-rows-light.png)
+![a step in progress, dark](shots/transcript-rows-running-dark.png)
+![a step in progress, light](shots/transcript-rows-running-light.png)
+![a reply being written, dark](shots/transcript-rows-streaming-dark.png)
+![a reply being written, light](shots/transcript-rows-streaming-light.png)
 
 The Session screen draws the host's row projection (`TranscriptService.TranscriptRows`, FUG-394 and FUG-397) and
 classifies, groups, folds and words nothing itself. The flat `TranscriptPage` read, the client-side row mapping
@@ -832,26 +835,38 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
 - Why `TranscriptItem`: a row names its items but does not carry a message's text (the item presentation holds the
   row spec and its annotations only). The text of a user or assistant message comes from, newest first, a delta, a
   `transcript.item` event or snapshot, and else one `TranscriptItem` read per message (four at a time, once per
-  revision; an item with no sequence yet is never read, its text is the deltas').
+  revision; an item with no sequence yet is never read, its text is the deltas'). Only the messages within 30 rows
+  before and 60 after the first row in view are read, and the text held is bounded (32 MiB; the ones far from the
+  view are dropped and read again when seen). This is a stopgap until the host puts the text in the rows
+  (`TODO(FUG-410)` in `rows_text.rs`).
 - State (`fugue-store/src/rows_model.rs` and `rows_apply.rs`, no GPUI, every rule a plain test), following the
   contract above `TranscriptRowsRequest`:
-  - The first read is the newest window (`before_sequence` 0). A tail refresh asks `from_sequence` = the start of
-    the newest window and replaces every held row that names an item at or after the window's `start_sequence`, or
-    one with sequence 0 (still streaming), by the response's rows.
-  - A durable event (`transcript.item` or `transcript.state`, or a snapshot, a resync) asks for the tail. An item
-    whose sequence is below the newest window's start also asks `turn_of_sequence` for its turn, applied by the
-    narrower turn-read rule (only rows whose item sequences are all in `[start, end]`, none of them 0).
-  - Older windows (`has_more`, `next_before_sequence`) go in front, one at a time, when a row near the top is drawn;
-    a row whose key is already held stays as held.
+  - The first read is the newest window (`before_sequence` 0). A tail refresh asks `from_sequence` = the sequence
+    of the newest item the last tail read returned (so it re-projects the last turn only) and replaces every held
+    row that names an item at or after the window's `start_sequence`, or one with sequence 0 (still streaming), by
+    the response's rows.
+  - A durable event (`transcript.item` or `transcript.state`, or a resync) asks for the tail; a snapshot does only
+    when it names something the windows read do not hold, so opening a session is one read. A held item whose
+    sequence is below the newest window's start also asks `turn_of_sequence` for its turn, applied by the narrower
+    turn-read rule (only rows whose item sequences are all in `[start, end]`, none of them 0); an item no list holds
+    asks for no turn.
+  - Older windows (`has_more`, `next_before_sequence`) go in front, one at a time, when the first row in view is near
+    the top (the view tells the model where it is when the scroller's top row or the row count changes, so a view
+    at rest asks for nothing and draws nothing); a row whose key is already held stays as held. A failed older
+    read keeps the cursor and is asked again at the next move. A failed first read shows a Retry.
   - One rows read is in flight; events meanwhile make one more read after it. A response for another session, with
     an old tag, or whose `sequence` is below the last one applied is dropped.
   - `transcript-delta:<id>` changes the text of an item already held (never one older than the durable text); a delta
-    for an item no list names yet asks for one tail read, however many deltas follow.
+    for an item no list names yet asks for one tail read, however many deltas follow, and the latest one is applied
+    when a window names the item. A text the host cut, or one cut at 1 MiB here, says "Truncated".
 - Drawn (`fugue-modules/session/src/trow*.rs`): user and assistant messages (the footer under the reply),
   reasoning, work groups (the host's header, the failed count, entries, folds of four or more, `open_by_default`
   until the user opens or closes it), a subagent line with its `status_line` and tally, hook, compaction, vendor
   exit, code change and turn diff rows, and a quiet line for any other row. `hidden` items draw nothing. A row with
-  `warning` shows its `action` label only (no approval or question action yet).
+  `warning` shows its `action` label only (no approval or question action yet). Every line starts with the same
+  icon slot (a dot while the step runs); group headers, folds and openable quiet rows take the keyboard focus and open
+  with Enter or Space. A compaction and a hook draw the host's title and detail; the few labels the client still words
+  are marked `TODO(FUG-410)`.
 - Links and images follow the host's annotations only; see "Link policy".
 - Scrolling stays the Kit `MessageScroller`: the scroller is spliced, prepended or appended by what each answer
   changed, and only the rows that name a changed item are measured again.

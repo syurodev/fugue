@@ -82,25 +82,18 @@ fn the_first_window_fills_the_list_and_reads_the_texts_of_the_newest_messages_fi
 }
 
 #[test]
-fn a_tail_read_starts_at_the_window_start_and_replaces_the_rows_at_or_after_it() {
+fn a_tail_read_starts_at_the_newest_item_read_and_replaces_the_rows_at_or_after_its_turn() {
     let mut s = ready();
     let step = s.on_live("s", Live::State);
-    assert_eq!(rows_reads(&step.reads), vec![RowsRequest::from(1)]);
-    // The newest turn is rewritten: the group grew to three items and a reply was added.
-    let rows = vec![
-        msg("u1", "user"),
-        msg("a1", "assistant"),
-        work("w1", &["w1", "w2", "w3"]),
-        msg("u2", "user"),
-        msg("a2", "assistant"),
-        msg("a3", "assistant"),
-    ];
-    let items = vec![item("w3", 7, 1), item("a3", 8, 1)];
-    let step = s.on_window("s", tag(&step.reads), Ok(window(rows, items, 1, 8, 11)));
+    assert_eq!(rows_reads(&step.reads), vec![RowsRequest::from(6)]);
+    // The host answers with the last turn (it starts at 5): a reply was added to it.
+    let rows = vec![msg("u2", "user"), msg("a2", "assistant"), msg("a3", "assistant")];
+    let items = vec![item("u2", 5, 1), item("a2", 6, 1), item("a3", 8, 1)];
+    let step = s.on_window("s", tag(&step.reads), Ok(window(rows, items, 5, 8, 11)));
     assert_eq!(keys(&s), vec!["u1", "a1", "work:w1", "u2", "a2", "a3"]);
-    // Everything from the window start went and came back; only the changed part is a splice.
-    assert_eq!(step.change.splice, Some(Splice { at: 2, removed: 3, inserted: 4 }));
-    assert_eq!(step.change.touched, vec!["w3".to_owned(), "a3".to_owned()]);
+    // The last turn went and came back; only the new row is a change.
+    assert_eq!(step.change.splice, Some(Splice { at: 5, removed: 0, inserted: 1 }));
+    assert_eq!(step.change.touched, vec!["a3".to_owned()]);
 }
 
 #[test]
@@ -173,7 +166,7 @@ fn a_turn_read_replaces_only_that_turns_rows_and_leaves_newer_and_streaming_rows
         content_locked: false,
     };
     let step = s.on_live("s", Live::Item(Box::new(event)));
-    assert_eq!(rows_reads(&step.reads), vec![RowsRequest::from(5)]);
+    assert_eq!(rows_reads(&step.reads), vec![RowsRequest::from(6)]);
     let tail = tag(&step.reads);
     let step = s.on_window(
         "s",
@@ -254,15 +247,19 @@ fn an_answer_for_another_session_or_an_old_tag_changes_nothing() {
 }
 
 fn delta(id: &str, base: u64, text: &str) -> Delta {
-    Delta { item_id: id.into(), base_revision: base, kind: TranscriptKind::AssistantMessage, text: text.into() }
+    Delta { item_id: id.into(), base_revision: base, kind: TranscriptKind::AssistantMessage, text: text.into(), truncated: false }
+}
+
+fn deltas(items: Vec<Delta>) -> Live {
+    Live::Deltas { items, content_locked: false }
 }
 
 #[test]
 fn a_delta_changes_the_text_of_an_item_the_rows_hold_and_asks_for_nothing() {
     let mut s = ready();
-    let reads = s.on_live("s", Live::Deltas(vec![delta("a2", 1, "hel")])).reads;
+    let reads = s.on_live("s", deltas(vec![delta("a2", 1, "hel")])).reads;
     assert!(reads.is_empty());
-    let step = s.on_live("s", Live::Deltas(vec![delta("a2", 1, "hello")]));
+    let step = s.on_live("s", deltas(vec![delta("a2", 1, "hello")]));
     assert!(step.reads.is_empty());
     assert_eq!(step.change.touched, vec!["a2".to_owned()]);
     let text = s.text("a2").map(|t| (t.body.to_string(), t.delta));
@@ -282,7 +279,7 @@ fn a_delta_older_than_the_durable_text_is_ignored() {
         content_locked: false,
     };
     s.on_live("s", Live::Item(Box::new(durable)));
-    let step = s.on_live("s", Live::Deltas(vec![delta("a2", 2, "stale")]));
+    let step = s.on_live("s", deltas(vec![delta("a2", 2, "stale")]));
     assert!(step.change.touched.is_empty());
     assert_eq!(s.text("a2").map(|t| t.body.to_string()), Some("final".to_owned()));
 }
@@ -290,12 +287,12 @@ fn a_delta_older_than_the_durable_text_is_ignored() {
 #[test]
 fn an_unknown_item_id_asks_for_exactly_one_tail_read_however_many_deltas_follow() {
     let mut s = ready();
-    let step = s.on_live("s", Live::Deltas(vec![delta("new", 1, "a")]));
-    assert_eq!(rows_reads(&step.reads), vec![RowsRequest::from(1)]);
+    let step = s.on_live("s", deltas(vec![delta("new", 1, "a")]));
+    assert_eq!(rows_reads(&step.reads), vec![RowsRequest::from(6)]);
     let read = tag(&step.reads);
     // More deltas for the same id while the read is out, and a batch that repeats it: no further read.
-    assert!(rows_reads(&s.on_live("s", Live::Deltas(vec![delta("new", 1, "ab")])).reads).is_empty());
-    assert!(rows_reads(&s.on_live("s", Live::Deltas(vec![delta("new", 1, "abc"), delta("new", 1, "abcd")])).reads).is_empty());
+    assert!(rows_reads(&s.on_live("s", deltas(vec![delta("new", 1, "ab")])).reads).is_empty());
+    assert!(rows_reads(&s.on_live("s", deltas(vec![delta("new", 1, "abc"), delta("new", 1, "abcd")])).reads).is_empty());
     // The answer names the item (streaming, sequence 0): it is held now and its deltas apply.
     let rows = vec![
         msg("u1", "user"),
@@ -308,7 +305,7 @@ fn an_unknown_item_id_asks_for_exactly_one_tail_read_however_many_deltas_follow(
     let step = s.on_window("s", read, Ok(window(rows, vec![item("new", 0, 0)], 1, 6, 11)));
     // The deltas that came meanwhile asked for no read of their own, so nothing is left to read.
     assert!(rows_reads(&step.reads).is_empty());
-    let step = s.on_live("s", Live::Deltas(vec![delta("new", 1, "abcde")]));
+    let step = s.on_live("s", deltas(vec![delta("new", 1, "abcde")]));
     assert!(step.reads.is_empty());
     assert_eq!(s.text("new").map(|t| t.body.to_string()), Some("abcde".to_owned()));
 }
@@ -322,10 +319,11 @@ fn a_message_text_is_read_once_per_revision_and_never_for_an_item_with_no_sequen
     assert!(!step.reads.contains(&Read::Item { item_id: "live".into() }));
     let item_reads = step.reads.iter().filter(|r| matches!(r, Read::Item { .. })).count();
     assert!(item_reads <= 4);
-    // A failed read is not tried again at the same revision.
-    s.on_item("s", "u1", Err(RpcFailure { code: "unavailable".into() }));
-    let step = s.on_live("s", Live::State);
+    // A failed read is not asked again at once; it is after the next event.
+    let step = s.on_item("s", "u1", Err(RpcFailure { code: "unavailable".into() }));
     assert!(!step.reads.contains(&Read::Item { item_id: "u1".into() }));
+    let step = s.on_live("s", Live::State);
+    assert!(step.reads.contains(&Read::Item { item_id: "u1".into() }));
 }
 
 #[test]
@@ -365,3 +363,6 @@ fn rows_naming_an_item_are_found_through_group_entries() {
     assert_eq!(s.rows_naming(&["w2".to_owned()]), vec![2]);
     assert_eq!(s.rows_naming(&["u2".to_owned(), "a1".to_owned()]), vec![1, 3]);
 }
+
+#[path = "rows_text_tests.rs"]
+mod text_tests;

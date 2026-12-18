@@ -2,17 +2,17 @@
 //! entries, and the folds of four or more neighbours. Open by the host's `open_by_default` until the user chooses.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, ElementId, SharedString};
+use gpui::{div, px, AnyElement, App, Div, ElementId, SharedString, Stateful};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::{lucide, pill, Tokens, ICON_SM, RADIUS_SM, TEXT_SM};
+use fugue_kit::{icon_slot, pill, pressable, running_dot, Tokens, LINE_QUIET, TEXT_SM};
 use fugue_store::{TranscriptGroupEntry, TranscriptRowRecord};
 
 use crate::trow::Ctx;
-use crate::trow_line::{line, line_with_children, LINE_H};
+use crate::trow_line::{line, line_with_children};
 
-/// A header that opens and closes what is under it.
+/// A header that opens and closes what is under it: the chevron sits in the icon slot, every line's own place.
 fn trigger(
     id: impl Into<ElementId>,
     open: bool,
@@ -20,31 +20,21 @@ fn trigger(
     title: SharedString,
     on_toggle: impl Fn(&mut App) + 'static,
     cx: &App,
-) -> gpui::Stateful<gpui::Div> {
+) -> Stateful<Div> {
     let t = Tokens::of(cx);
     let chevron = if open { Lucide::ChevronDown } else { Lucide::ChevronRight };
-    h_flex()
-        .id(id)
-        .min_h(px(LINE_H))
-        .px_1()
-        .gap_1()
-        .items_center()
-        .rounded(px(RADIUS_SM))
-        .cursor_pointer()
-        .hover(|s| s.bg(t.fill_soft))
-        .on_click(move |_, _, cx| on_toggle(cx))
-        .child(lucide(chevron, ICON_SM, cx))
-        .child(
-            div()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_size(px(TEXT_SM))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(if running { t.fg } else { t.fg_muted })
-                .child(title),
-        )
+    let head = h_flex().id(id).min_h(px(LINE_QUIET)).px_1().gap_2().items_center().child(icon_slot(chevron, false, cx)).child(
+        div()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .text_size(px(TEXT_SM))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .text_color(if running { t.fg } else { t.fg_muted })
+            .child(title),
+    );
+    pressable(head, on_toggle, cx).children(running.then(|| running_dot(cx)))
 }
 
 fn fold(group_key: &str, entry: &TranscriptGroupEntry, ctx: &Ctx, cx: &App) -> AnyElement {
@@ -71,6 +61,7 @@ pub fn group(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
         cx,
     );
     if group.failed > 0 {
+        // TODO(FUG-410): the host words this pill.
         head = head.child(pill(format!("{} failed", group.failed), t.tone_danger.bg, t.tone_danger.fg, cx));
     }
     let entries = open.then(|| {

@@ -13,7 +13,7 @@ use super::model::{Delta, Live};
 use super::pb::host::subscribe_response::Kind;
 use super::pb::host::SubscribeResponse;
 use super::pb::transcript::{TranscriptDelta, TranscriptDeltaSnapshot};
-use super::rows::{ItemText, RowsCommand, RowsUpdate, RowsWindow};
+use super::rows::{clipped_view, ItemText, RowsCommand, RowsUpdate, RowsWindow, MAX_DELTA_ITEMS, MAX_ID_BYTES};
 use super::worker::Updates;
 use super::Update;
 
@@ -24,22 +24,23 @@ pub fn delta_change(message: SubscribeResponse) -> Option<Live> {
     match message.kind? {
         Kind::Snapshot(snapshot) => {
             let decoded = TranscriptDeltaSnapshot::decode(snapshot.state.as_slice()).ok()?;
-            Some(Live::Deltas(decoded.items.into_iter().filter_map(delta).collect()))
+            let skip = decoded.items.len().saturating_sub(MAX_DELTA_ITEMS);
+            let items = decoded.items.into_iter().skip(skip).filter_map(delta).collect();
+            Some(Live::Deltas { items, content_locked: decoded.content_locked })
         }
         Kind::Event(event) if event.r#type == EVENT_TRANSCRIPT_DELTA => {
             let decoded = TranscriptDelta::decode(event.payload.as_slice()).ok()?;
-            delta(decoded).map(|d| Live::Deltas(vec![d]))
+            delta(decoded).map(|d| Live::Deltas { items: vec![d], content_locked: false })
         }
         Kind::Event(_) | Kind::End(_) => None,
     }
 }
 
 fn delta(d: TranscriptDelta) -> Option<Delta> {
-    (!d.item_id.is_empty() && d.item_id.len() <= super::rows::MAX_ID_BYTES).then(|| Delta {
-        kind: d.kind(),
-        item_id: d.item_id,
-        base_revision: d.base_revision,
-        text: d.view.map(|v| v.text).unwrap_or_default(),
+    (!d.item_id.is_empty() && d.item_id.len() <= MAX_ID_BYTES).then(|| {
+        let kind = d.kind();
+        let view = clipped_view(d.view);
+        Delta { kind, item_id: d.item_id, base_revision: d.base_revision, text: view.text, truncated: view.truncated }
     })
 }
 
@@ -93,6 +94,7 @@ mod tests {
     use super::*;
     use crate::pb::host::{HostEvent, SnapshotEvent};
     use crate::pb::transcript::{TranscriptKind, TranscriptView};
+    use crate::rows::MAX_TEXT_BYTES;
 
     fn delta_event(id: &str, text: &str) -> Vec<u8> {
         TranscriptDelta {
@@ -106,7 +108,7 @@ mod tests {
 
     fn deltas(live: Option<Live>) -> Vec<Delta> {
         match live {
-            Some(Live::Deltas(d)) => d,
+            Some(Live::Deltas { items, .. }) => items,
             _ => panic!("not deltas"),
         }
     }
@@ -136,6 +138,21 @@ mod tests {
         .encode_to_vec();
         let snapshot = SubscribeResponse { kind: Some(Kind::Snapshot(SnapshotEvent { state, ..Default::default() })) };
         assert_eq!(deltas(delta_change(snapshot)).len(), 1);
+    }
+
+    #[test]
+    fn a_delta_snapshot_keeps_the_newest_items_under_the_cap_clips_text_and_carries_the_lock() {
+        let big = TranscriptView { text: "x".repeat(MAX_TEXT_BYTES + 5), ..Default::default() };
+        let mut items: Vec<TranscriptDelta> =
+            (0..MAX_DELTA_ITEMS + 3).map(|i| TranscriptDelta { item_id: format!("i{i}"), ..Default::default() }).collect();
+        items[MAX_DELTA_ITEMS + 2].view = Some(big);
+        let state = TranscriptDeltaSnapshot { content_locked: true, items }.encode_to_vec();
+        let snapshot = SubscribeResponse { kind: Some(Kind::Snapshot(SnapshotEvent { state, ..Default::default() })) };
+        let Some(Live::Deltas { items, content_locked }) = delta_change(snapshot) else { panic!("not deltas") };
+        assert!(content_locked);
+        assert_eq!((items.len(), items[0].item_id.as_str()), (MAX_DELTA_ITEMS, "i3"));
+        let last = &items[MAX_DELTA_ITEMS - 1];
+        assert!(last.text.len() <= MAX_TEXT_BYTES && last.truncated);
     }
 
     #[test]

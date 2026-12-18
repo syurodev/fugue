@@ -4,9 +4,9 @@
 //! The host projects the rows; this state follows the contract above `TranscriptRowsRequest` in the proto and
 //! keeps what the host does not: which groups the user opened, the text of the messages (from item reads, item
 //! events and deltas) and the order of reads. One rows read is in flight at a time; a response whose `sequence`
-//! is below the last one applied is dropped. A durable event asks for the tail (and for the turn of an older
-//! item); a delta changes the text of an item already held, and an item no list names yet asks for one tail
-//! read, whatever the number of its deltas.
+//! is below the last one applied is dropped. A durable event asks for the tail (and for the turn of a held item
+//! of an older turn); a delta changes the text of an item already held, and an item no list names yet asks for
+//! one tail read, whatever the number of its deltas. Message text is read only near the rows in view (`rows_text.rs`).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -17,8 +17,15 @@ use fugue_hostlink::{Delta, Entry, ItemText, Live, RowsRequest, RowsWindow, RpcF
 pub use crate::rows_apply::Splice;
 use crate::rows_apply::{names, prepend_older, tail_replace, turn_replace};
 
+#[path = "rows_text.rs"]
+mod text;
+
 /// How many message texts are read at once.
 const ITEM_READS: usize = 4;
+/// The rows whose message text is read: this many before the top row in view, and this many after it (a screen of
+/// rows and as many again).
+const READ_BEHIND: usize = 30;
+const READ_AHEAD: usize = 60;
 
 /// One item as the rows present it.
 #[derive(Clone, Debug)]
@@ -35,6 +42,8 @@ pub struct TextRec {
     pub revision: u64,
     pub body: Arc<str>,
     pub delta: bool,
+    /// The host or the client cut the text.
+    pub truncated: bool,
 }
 
 /// A read the store must send now.
@@ -85,8 +94,12 @@ pub struct RowsState {
     phase: Option<Phase>,
     has_more: bool,
     next_before: u64,
-    /// The start of the newest window: where a tail read starts from.
+    /// The start of the newest window read: items below it sit in older turns.
     window_start: u64,
+    /// The sequence of the newest stored item a tail read returned: where the next tail read starts from.
+    newest: u64,
+    /// The row at the top of the view; `None` until the view says, which reads as the tail.
+    top: Option<usize>,
     applied: u64,
     inflight: Option<(u64, Kind)>,
     next_tag: u64,
@@ -96,6 +109,15 @@ pub struct RowsState {
     /// Message reads in flight, with the revision asked for, and the revision each item was last read at.
     fetching: HashMap<String, u64>,
     tried: HashMap<String, u64>,
+    /// Message reads that failed: not asked again until something happens (an event, a move of the view).
+    cooling: HashSet<String>,
+    /// The items a snapshot named before the first window came, checked once it has: `(id, sequence, revision)`.
+    snap: Vec<(String, u64, u64)>,
+    /// The latest delta of an item no list names yet, applied when one does.
+    stash: HashMap<String, Delta>,
+    /// The bytes of `texts`, and the bytes it may hold (0 is the default).
+    text_bytes: usize,
+    budget: usize,
     /// Item ids whose delta already asked for a tail read.
     asked: HashSet<String>,
     open: HashMap<String, bool>,
@@ -144,11 +166,21 @@ impl RowsState {
     /// Shows another session (or none): everything is dropped and the newest window is asked for.
     pub fn select(&mut self, session: Option<String>) -> Step {
         let phase = if session.is_some() { Phase::Loading } else { Phase::NoSession };
-        *self = Self { phase: Some(phase), want_tail: session.is_some(), next_tag: self.next_tag, session, ..Self::default() };
+        let (next_tag, budget) = (self.next_tag, self.budget);
+        *self = Self { phase: Some(phase), want_tail: session.is_some(), next_tag, budget, session, ..Self::default() };
         let mut step = Step::default();
         step.change.reset = true;
         step.reads = self.pump();
         step
+    }
+
+    /// Asks for the newest window again after the first read failed.
+    pub fn retry(&mut self) -> Vec<Read> {
+        if self.phase() == Phase::Failed {
+            self.phase = Some(Phase::Loading);
+            self.want_tail = true;
+        }
+        self.pump()
     }
 
     /// The next older window, when the host has one and nothing else is waiting for it.
@@ -159,12 +191,30 @@ impl RowsState {
         self.pump()
     }
 
+    /// The view shows `top` as its first row: message text is read around it, and a row within `near_top` of the
+    /// oldest asks for the next older window. Nothing is returned when there is nothing to ask.
+    pub fn viewport(&mut self, top: usize, near_top: usize) -> Vec<Read> {
+        self.top = Some(top);
+        self.cooling.clear();
+        if top < near_top {
+            return self.request_older();
+        }
+        self.pump()
+    }
+
+    /// The rows whose message text is wanted now.
+    fn near(&self) -> std::ops::Range<usize> {
+        let len = self.rows.len();
+        let top = self.top.unwrap_or(len).min(len);
+        top.saturating_sub(READ_BEHIND)..(top + READ_AHEAD).min(len)
+    }
+
     fn pump(&mut self) -> Vec<Read> {
         let mut reads = Vec::new();
         if self.session.is_some() && self.inflight.is_none() {
             let next = if self.want_tail {
                 self.want_tail = false;
-                Some((Kind::Tail, if self.window_start == 0 { RowsRequest::newest() } else { RowsRequest::from(self.window_start) }))
+                Some((Kind::Tail, if self.newest == 0 { RowsRequest::newest() } else { RowsRequest::from(self.newest) }))
             } else if let Some(seq) = self.want_turns.pop_first() {
                 Some((Kind::Turn(seq), RowsRequest::turn_of(seq)))
             } else if self.want_older && self.has_more {
@@ -183,29 +233,6 @@ impl RowsState {
         reads
     }
 
-    /// The messages whose text is missing or older than their row, newest first, a few at a time.
-    fn text_reads(&mut self) -> Vec<Read> {
-        let mut out = Vec::new();
-        for row in self.rows.iter().rev().filter(|row| matches!(row.r#type.as_str(), "user" | "assistant")) {
-            if self.fetching.len() >= ITEM_READS {
-                break;
-            }
-            let Some(item) = self.items.get(&row.item_id) else { continue };
-            let held = self.texts.get(&row.item_id).map(|t| t.revision);
-            let stale = held.is_none_or(|r| r < item.revision);
-            if item.sequence == 0
-                || !stale
-                || self.fetching.contains_key(&row.item_id)
-                || self.tried.get(&row.item_id) == Some(&item.revision)
-            {
-                continue;
-            }
-            self.fetching.insert(row.item_id.clone(), item.revision);
-            out.push(Read::Item { item_id: row.item_id.clone() });
-        }
-        out
-    }
-
     /// The answer to a rows read.
     pub fn on_window(&mut self, session: &str, tag: u64, result: Result<Box<RowsWindow>, RpcFailure>) -> Step {
         let mut step = Step::default();
@@ -214,12 +241,10 @@ impl RowsState {
         };
         self.inflight = None;
         match result {
+            // A failed older page keeps `has_more`: the next move of the view asks again.
             Err(_) => {
                 if self.phase() == Phase::Loading {
                     self.phase = Some(Phase::Failed);
-                }
-                if kind == Kind::Older {
-                    self.has_more = false;
                 }
             }
             // A response older than one already applied would put back what a newer one removed.
@@ -253,16 +278,29 @@ impl RowsState {
                 if start > 0 {
                     self.window_start = start;
                 }
+                self.newest = self.newest.max(end);
+                let snap = std::mem::take(&mut self.snap);
+                if first && self.behind(&snap) {
+                    self.want_tail = true;
+                }
             }
             Kind::Turn(_) => change.splice = turn_replace(&mut self.rows, window.rows, start, end, &seq_of),
             Kind::Older => {
                 change.prepended = prepend_older(&mut self.rows, window.rows);
+                self.top = self.top.map(|top| top + change.prepended);
                 self.has_more = has_more;
                 self.next_before = next_before;
             }
         }
         self.prune();
         change
+    }
+
+    /// Whether any of these `(id, sequence, revision)` is newer than what the windows read hold.
+    fn behind(&self, seen: &[(String, u64, u64)]) -> bool {
+        seen.iter().any(|(id, sequence, revision)| {
+            *sequence > self.newest || (*sequence >= self.window_start && self.items.get(id).is_none_or(|item| item.revision < *revision))
+        })
     }
 
     /// Items the rows no longer name are forgotten, so a long session does not keep what scrolled out of use.
@@ -272,8 +310,11 @@ impl RowsState {
         }
         let named: HashSet<&str> = self.rows.iter().flat_map(names).collect();
         self.items.retain(|id, _| named.contains(id.as_str()));
-        self.texts.retain(|id, _| named.contains(id.as_str()));
         self.tried.retain(|id, _| named.contains(id.as_str()));
+        let dropped: Vec<String> = self.texts.keys().filter(|id| !named.contains(id.as_str())).cloned().collect();
+        for id in dropped {
+            self.drop_text(&id);
+        }
     }
 
     /// Takes the presentation of each item; an older revision than the one held is ignored. Returns the ids that changed.
@@ -294,36 +335,8 @@ impl RowsState {
             touched.push(item.item_id.clone());
             self.items.insert(item.item_id, rec);
         }
+        self.apply_stash(&mut touched);
         touched
-    }
-
-    /// The text of a message read by `TranscriptItem`.
-    pub fn on_item(&mut self, session: &str, item_id: &str, result: Result<ItemText, RpcFailure>) -> Step {
-        let mut step = Step::default();
-        if self.session.as_deref() != Some(session) {
-            return step;
-        }
-        if let Some(asked) = self.fetching.remove(item_id) {
-            self.tried.insert(item_id.to_owned(), asked);
-        }
-        if let Ok(text) = result {
-            if text.content_locked {
-                self.locked = true;
-            } else if self.set_text(item_id, text.revision, &text.text, false) {
-                step.change.touched.push(item_id.to_owned());
-            }
-        }
-        step.reads = self.pump();
-        step
-    }
-
-    /// Keeps a text only when it is not older than the one held.
-    fn set_text(&mut self, id: &str, revision: u64, body: &str, delta: bool) -> bool {
-        if self.texts.get(id).is_some_and(|held| held.revision > revision || (held.revision == revision && &*held.body == body)) {
-            return false;
-        }
-        self.texts.insert(id.to_owned(), TextRec { revision, body: body.into(), delta });
-        true
     }
 
     /// A change from `transcript:<id>` or `transcript-delta:<id>`.
@@ -332,57 +345,45 @@ impl RowsState {
         if self.session.as_deref() != Some(session) {
             return step;
         }
+        self.cooling.clear();
         match live {
             Live::Snapshot { entries, content_locked } => {
-                self.locked = content_locked;
+                self.set_locked(content_locked);
+                self.tried.clear();
+                let seen: Vec<(String, u64, u64)> =
+                    entries.iter().filter(|e| e.sequence > 0).map(|e| (e.item_id.clone(), e.sequence, e.revision)).collect();
                 step.change.touched = self.entry_texts(entries);
-                self.want_tail = true;
+                if self.phase() == Phase::Ready {
+                    self.want_tail |= self.behind(&seen);
+                } else {
+                    // The first read is on its way: it holds what the snapshot names unless it began before it.
+                    self.snap = seen;
+                }
             }
             Live::Item(entry) => {
-                let sequence = entry.sequence;
+                let (sequence, held) = (entry.sequence, self.items.contains_key(&entry.item_id));
                 step.change.touched = self.entry_texts(vec![*entry]);
-                // An item of an older turn changes that turn's rows; the newest turn is read too.
-                if sequence > 0 && self.window_start > 0 && sequence < self.window_start {
+                // A held item of an older turn changes that turn's rows; the newest turn is read too. An item the
+                // rows do not hold is not in a turn this list shows.
+                if held && sequence > 0 && sequence < self.window_start {
                     self.want_turns.insert(sequence);
                 }
                 self.want_tail = true;
             }
-            Live::State | Live::Resync => self.want_tail = true,
-            Live::Deltas(deltas) => step.change.touched = self.deltas(deltas),
+            Live::State => self.want_tail = true,
+            Live::Resync => {
+                self.tried.clear();
+                self.want_tail = true;
+            }
+            Live::Deltas { items, content_locked } => {
+                if content_locked {
+                    self.set_locked(true);
+                }
+                step.change.touched = self.deltas(items);
+            }
         }
         step.reads = self.pump();
         step
-    }
-
-    fn entry_texts(&mut self, entries: Vec<Entry>) -> Vec<String> {
-        let mut touched = Vec::new();
-        for entry in entries {
-            let message = matches!(entry.kind, TranscriptKind::UserMessage | TranscriptKind::AssistantMessage);
-            if message && !entry.content_locked && self.set_text(&entry.item_id, entry.revision, &entry.view.text, false) {
-                touched.push(entry.item_id);
-            }
-        }
-        touched
-    }
-
-    /// A delta changes the text of an item the state holds. An item no list names yet asks for the tail, once.
-    fn deltas(&mut self, deltas: Vec<Delta>) -> Vec<String> {
-        let mut touched = Vec::new();
-        for delta in deltas {
-            let held = self.items.contains_key(&delta.item_id) || self.texts.contains_key(&delta.item_id);
-            if !held {
-                if self.asked.insert(delta.item_id) {
-                    self.want_tail = true;
-                }
-                continue;
-            }
-            let message =
-                matches!(delta.kind, TranscriptKind::UserMessage | TranscriptKind::AssistantMessage | TranscriptKind::Unspecified);
-            if message && self.set_text(&delta.item_id, delta.base_revision, &delta.text, true) {
-                touched.push(delta.item_id);
-            }
-        }
-        touched
     }
 
     /// The indexes of the rows that draw any of these items.
