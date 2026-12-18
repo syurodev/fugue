@@ -1,12 +1,16 @@
-//! The GPUI models of the Fugue client: the session list, the transcript's live state, the host-to-UI
-//! bridge and the mapping of host errors to failures.
+//! The GPUI models of the Fugue client: the session list, the transcript's live state, the accounts, the
+//! host-to-UI bridge and the mapping of host errors to failures.
 //!
 //! Purpose: hold what the views show and turn hostlink updates into model changes. It is the only layer
 //! that sees the hostlink; the views get the types they need re-exported from here.
 //! Owner: the store layer (FUG-389).
-//! Callers: `fugue-module-session`, `fugue-app`.
+//! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-app`.
 
+mod accounts;
+mod accounts_errors;
+mod accounts_model;
 mod age;
+mod clock;
 mod env;
 mod failure;
 mod generator;
@@ -18,6 +22,14 @@ mod store;
 mod stream;
 mod transcript;
 
+pub use accounts::{AccountsEvent, AccountsStore};
+pub use accounts_model::{
+    is_running_login_state, AccountState, AccountsState, LoginEntry, CHECK_OUTCOME_TIMED_OUT, CLI_NOT_INSTALLED,
+    EXTRA_ACCOUNTS_UNSUPPORTED, LOGIN_LOGGED_IN, LOGIN_LOGGED_OUT, LOGIN_STATE_CANCELLED, LOGIN_STATE_FAILED, LOGIN_STATE_NEEDS_TERMINAL,
+    LOGIN_STATE_STARTED, LOGIN_STATE_SUCCEEDED, LOGIN_STATE_TIMED_OUT, LOGIN_STATE_UNSUPPORTED, LOGIN_STATE_WAITING,
+    QUOTA_STATUS_ALLOWED_WARNING, QUOTA_STATUS_REJECTED,
+};
+pub use clock::{parse_rfc3339_ms, Clock};
 pub use env::{env_flag, perf_enabled};
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
 pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
@@ -27,4 +39,4 @@ pub use store::SessionStore;
 pub use transcript::Transcript;
 
 // The one hostlink type the views need; the store re-exports it so modules never depend on the hostlink.
-pub use fugue_hostlink::{HostError, LinkError, LinkState};
+pub use fugue_hostlink::{Account, HostError, LinkError, LinkState, LoginCode, LoginProgress, QuotaWindow};

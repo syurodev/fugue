@@ -1,0 +1,17 @@
+[package]
+name = "fugue-module-accounts"
+description = "Accounts module views: vendor cards, quota rows, sign-in block (FUG-390)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+fugue-kit.workspace = true
+fugue-store.workspace = true
+gpui.workspace = true
+gpui-component.workspace = true
+gpui-kit-assets.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

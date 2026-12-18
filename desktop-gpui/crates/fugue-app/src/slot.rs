@@ -24,14 +24,17 @@ pub struct PaneView {
     pub subtitle: SharedString,
     pub body: SharedString,
     pub weight: f32,
+    /// A module's own header buttons, drawn before the slot's (Accounts puts Refresh here).
+    pub extra: Option<AnyElement>,
 }
 
-pub fn slot(index: usize, pane: &PaneView, body: Option<AnyElement>, cx: &App) -> impl IntoElement {
+pub fn slot(index: usize, pane: &mut PaneView, body: Option<AnyElement>, cx: &App) -> impl IntoElement {
     let t = Tokens::of(cx);
     let (fg, subtle, border) = (t.fg, t.fg_subtle, t.border_subtle);
     let kind_icon = match pane.icon {
         PaneIcon::Session => Lucide::MessageSquare,
         PaneIcon::Inbox => Lucide::Inbox,
+        PaneIcon::Accounts => Lucide::CircleUser,
     };
 
     let header = h_flex()
@@ -53,7 +56,7 @@ pub fn slot(index: usize, pane: &PaneView, body: Option<AnyElement>, cx: &App) -
                 .child(div().text_size(px(11.0)).text_color(subtle).child(pane.subtitle.clone())),
         )
         .child(
-            h_flex().gap(px(2.0)).items_center().children(
+            h_flex().gap(px(2.0)).items_center().children(pane.extra.take()).children(
                 ACTIONS
                     .into_iter()
                     .map(|(name, icon, label)| icon_button(format!("slot-{index}-{name}"), icon, label, ICON_SM, 24.0, cx, no_click)),

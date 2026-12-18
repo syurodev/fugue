@@ -27,6 +27,8 @@ fn wash(fg: Hsla, percent: f32) -> Hsla {
 pub struct Tokens {
     pub app_bg: Hsla,
     pub canvas_bg: Hsla,
+    /// `--surface-base`: the card surface inside a slot.
+    pub surface_base: Hsla,
     pub fg: Hsla,
     pub fg_muted: Hsla,
     pub fg_subtle: Hsla,
@@ -37,6 +39,10 @@ pub struct Tokens {
     pub status_info: Hsla,
     pub status_success: Hsla,
     pub status_warning: Hsla,
+    pub status_danger: Hsla,
+    pub tone_neutral: Tone,
+    pub tone_info: Tone,
+    pub tone_success: Tone,
     pub tone_warning: Tone,
     pub tone_danger: Tone,
     /// Background of an added diff line: the success colour at the tone alpha.
@@ -52,6 +58,14 @@ pub struct Tone {
     pub fg: Hsla,
 }
 
+/// How a gauge or a status reads: the colour is the token of that level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    Success,
+    Warning,
+    Danger,
+}
+
 impl Global for Tokens {}
 
 impl Tokens {
@@ -59,11 +73,20 @@ impl Tokens {
         cx.global::<Tokens>()
     }
 
+    pub fn level(&self, level: Level) -> Hsla {
+        match level {
+            Level::Success => self.status_success,
+            Level::Warning => self.status_warning,
+            Level::Danger => self.status_danger,
+        }
+    }
+
     fn light() -> Self {
         let fg = hex(0x1c1d20);
         Self {
             app_bg: hex(0xe5e7eb),
             canvas_bg: hex(0xffffff),
+            surface_base: hex(0xf7f8fa),
             fg,
             fg_muted: hex(0x52535a),
             fg_subtle: hex(0x63646e),
@@ -74,6 +97,10 @@ impl Tokens {
             status_info: hex(0x2a5ae1),
             status_success: hex(0x227537),
             status_warning: hex(0x8d5b29),
+            status_danger: hex(0xb43d34),
+            tone_neutral: Tone { bg: wash(fg, 6.0), fg: hex(0x52535a) },
+            tone_info: Tone { bg: hex(0x2a5ae1).opacity(TONE_ALPHA), fg: hex(0x2851c6) },
+            tone_success: Tone { bg: hex(0x227537).opacity(TONE_ALPHA), fg: hex(0x216934) },
             tone_warning: Tone { bg: hex(0x8d5b29).opacity(TONE_ALPHA), fg: hex(0x7d5228) },
             tone_danger: Tone { bg: hex(0xb43d34).opacity(TONE_ALPHA), fg: hex(0x752822) },
             diff_add_bg: hex(0x227537).opacity(TONE_ALPHA),
@@ -86,6 +113,7 @@ impl Tokens {
         Self {
             app_bg: hex(0x020202),
             canvas_bg: hex(0x111111),
+            surface_base: hex(0x171717),
             fg,
             fg_muted: hex(0xa8a8ad),
             fg_subtle: hex(0x8f8f95),
@@ -96,6 +124,10 @@ impl Tokens {
             status_info: hex(0x839ee9),
             status_success: hex(0x47b161),
             status_warning: hex(0xd88a3c),
+            status_danger: hex(0xe57e76),
+            tone_neutral: Tone { bg: wash(fg, 6.0), fg: hex(0xa8a8ad) },
+            tone_info: Tone { bg: hex(0x839ee9).opacity(TONE_ALPHA), fg: hex(0x91a9ea) },
+            tone_success: Tone { bg: hex(0x47b161).opacity(TONE_ALPHA), fg: hex(0x62bb78) },
             tone_warning: Tone { bg: hex(0xd88a3c).opacity(TONE_ALPHA), fg: hex(0xdc9c5d) },
             tone_danger: Tone { bg: hex(0xe57e76).opacity(TONE_ALPHA), fg: hex(0xf4b8b3) },
             diff_add_bg: hex(0x47b161).opacity(TONE_ALPHA),

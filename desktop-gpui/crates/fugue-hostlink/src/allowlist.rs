@@ -22,6 +22,11 @@ pub const SUBSCRIBE: &str = "/fugue.host.v1.HostService/Subscribe";
 pub const LIST_SESSIONS: &str = "/fugue.vendors.v1.VendorService/ListSessions";
 pub const LIST_WORKSPACES: &str = "/fugue.workspace.v1.WorkspaceService/ListWorkspaces";
 pub const TRANSCRIPT_PAGE: &str = "/fugue.transcript.v1.TranscriptService/TranscriptPage";
+pub const LIST_ACCOUNTS: &str = "/fugue.accounts.v1.AccountService/ListAccounts";
+pub const CHECK_ACCOUNTS: &str = "/fugue.accounts.v1.AccountService/CheckAccounts";
+pub const START_LOGIN: &str = "/fugue.accounts.v1.AccountService/StartLogin";
+pub const CANCEL_LOGIN: &str = "/fugue.accounts.v1.AccountService/CancelLogin";
+pub const SUBMIT_LOGIN_CODE: &str = "/fugue.accounts.v1.AccountService/SubmitLoginCode";
 
 /// A method the app may call: its exact path, how it is called and the request size it may carry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,13 +44,19 @@ const fn row(path: &'static str, kind: CallKind, max_request_bytes: usize) -> Ro
 /// has no row in the Electron table; here it is the client's own first call and has no row either.
 pub(crate) const HANDSHAKE: Row = row(HELLO, CallKind::Unary, 1024);
 
-/// The caps equal the Electron ones. Read-only: a write RPC has no row.
-pub const ROWS: [Row; 5] = [
+/// The caps equal the Electron ones. A write RPC has a row of its own, listed under the module that sends it.
+pub const ROWS: [Row; 10] = [
     row(HOST_STATUS, CallKind::Unary, 16),
     row(SUBSCRIBE, CallKind::ServerStream, 1024),
     row(LIST_SESSIONS, CallKind::Unary, 1 << 20),
     row(LIST_WORKSPACES, CallKind::Unary, 256 * 1024),
     row(TRANSCRIPT_PAGE, CallKind::Unary, 512),
+    // Accounts (FUG-390). SubmitLoginCode carries a code of up to 1 KiB plus its ids and framing.
+    row(LIST_ACCOUNTS, CallKind::Unary, 16),
+    row(CHECK_ACCOUNTS, CallKind::Unary, 64),
+    row(START_LOGIN, CallKind::Unary, 32),
+    row(CANCEL_LOGIN, CallKind::Unary, 32),
+    row(SUBMIT_LOGIN_CODE, CallKind::Unary, 2048),
 ];
 
 /// Passes only an exact path with the call kind it is listed under and a request within its cap. Runs
@@ -90,6 +101,16 @@ mod tests {
     fn the_caps_are_per_method() {
         assert!(check(HOST_STATUS, CallKind::Unary, 17).is_err());
         assert!(check(LIST_SESSIONS, CallKind::Unary, 17).is_ok());
+    }
+
+    #[test]
+    fn the_accounts_caps_are_pinned() {
+        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
+        assert_eq!(cap(LIST_ACCOUNTS), Some(16));
+        assert_eq!(cap(CHECK_ACCOUNTS), Some(64));
+        assert_eq!(cap(START_LOGIN), Some(32));
+        assert_eq!(cap(CANCEL_LOGIN), Some(32));
+        assert_eq!(cap(SUBMIT_LOGIN_CODE), Some(2048));
     }
 
     #[test]

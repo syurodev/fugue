@@ -1,4 +1,4 @@
-//! The Rust hostlink: a read-only Host API client (FUG-383), ported from `desktop/src/hostlink` and the
+//! The Rust hostlink: a Host API client (FUG-383; reads, plus the accounts writes of FUG-390), ported from `desktop/src/hostlink` and the
 //! Go `pkg/client`. It runs on its own thread with a tokio runtime and talks to the UI through two
 //! channels, so the UI thread never waits on the socket.
 //!
@@ -8,6 +8,8 @@
 //! Owner: the hostlink (FUG-383, FUG-389).
 //! Callers: `fugue-store`.
 
+mod accounts;
+mod accounts_link;
 mod allowlist;
 mod client;
 mod discovery;
@@ -29,6 +31,8 @@ use std::time::Duration;
 
 use tokio::sync::mpsc::{channel, unbounded_channel, Receiver, UnboundedSender};
 
+pub use accounts::{Account, AccountsUpdate, LoginCode, LoginProgress, QuotaWindow, RpcFailure};
+pub use accounts_link::AccountsCommand;
 pub use client::HostClient;
 pub use error::{HostError, LinkError};
 pub use model::{Entry, LinkState, Live, Workspace};
@@ -37,7 +41,7 @@ pub use pb::vendors::VendorSession;
 /// How many updates may wait for the UI thread before live items are coalesced into a resubscribe.
 const UPDATE_QUEUE: usize = 1024;
 
-/// What the UI asks of the link. All are reads.
+/// What the UI asks of the link. The session commands are reads; the accounts ones also write (sign in).
 pub enum Command {
     /// Connect again after a failure.
     Retry,
@@ -45,15 +49,33 @@ pub enum Command {
     Select(String),
     /// Load the page of items older than `before_sequence` for the selected session.
     LoadOlder { session_id: String, before_sequence: u64 },
+    /// A module's command: the Accounts module's calls.
+    Accounts(AccountsCommand),
 }
 
 /// What the link tells the UI.
 pub enum Update {
     Link(LinkState),
-    Sessions { sessions: Vec<VendorSession>, workspaces: Vec<Workspace> },
-    Page { session_id: String, before_sequence: u64, entries: Vec<Entry>, has_more: bool, took: Duration },
-    PageFailed { session_id: String },
-    Live { session_id: String, live: Live },
+    Sessions {
+        sessions: Vec<VendorSession>,
+        workspaces: Vec<Workspace>,
+    },
+    Page {
+        session_id: String,
+        before_sequence: u64,
+        entries: Vec<Entry>,
+        has_more: bool,
+        took: Duration,
+    },
+    PageFailed {
+        session_id: String,
+    },
+    Live {
+        session_id: String,
+        live: Live,
+    },
+    /// A change to the accounts: from a topic or the answer to a command.
+    Accounts(AccountsUpdate),
 }
 
 #[derive(Clone)]
@@ -67,9 +89,9 @@ impl Handle {
         Self { commands: unbounded_channel().0 }
     }
 
-    pub fn send(&self, command: Command) {
-        // A closed channel means the link thread is gone with the app; there is nothing to tell.
-        let _ = self.commands.send(command);
+    /// False when the link thread is gone (it never started, or the app is closing): the command went nowhere.
+    pub fn send(&self, command: Command) -> bool {
+        self.commands.send(command).is_ok()
     }
 }
 

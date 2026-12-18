@@ -1,6 +1,6 @@
 [package]
 name = "fugue-hostlink"
-description = "Read-only Host API client: typed calls, topic router, own thread; no GPUI (FUG-383, FUG-389, FUG-391)"
+description = "Host API client: typed calls, topic router, own thread; no GPUI (FUG-383, FUG-389, FUG-391)"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -19,6 +19,7 @@ base64.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+zeroize.workspace = true
 
 [build-dependencies]
 prost-build.workspace = true

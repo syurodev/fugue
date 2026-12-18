@@ -5,7 +5,14 @@
 
 use std::marker::PhantomData;
 
-use super::allowlist::{HELLO, HOST_STATUS, LIST_SESSIONS, LIST_WORKSPACES, SUBSCRIBE, TRANSCRIPT_PAGE};
+use super::allowlist::{
+    CANCEL_LOGIN, CHECK_ACCOUNTS, HELLO, HOST_STATUS, LIST_ACCOUNTS, LIST_SESSIONS, LIST_WORKSPACES, START_LOGIN, SUBMIT_LOGIN_CODE,
+    SUBSCRIBE, TRANSCRIPT_PAGE,
+};
+use super::pb::accounts::{
+    CancelLoginRequest, CancelLoginResponse, CheckAccountsRequest, CheckAccountsResponse, ListAccountsRequest, ListAccountsResponse,
+    StartLoginRequest, StartLoginResponse, SubmitLoginCodeRequest, SubmitLoginCodeResponse,
+};
 use super::pb::host::{HelloRequest, HelloResponse, HostStatusRequest, HostStatusResponse, SubscribeRequest, SubscribeResponse};
 use super::pb::transcript::{TranscriptPageRequest, TranscriptPageResponse};
 use super::pb::vendors::{ListSessionsRequest, ListSessionsResponse};
@@ -41,6 +48,11 @@ pub const SUBSCRIBE_RPC: Stream<SubscribeRequest, SubscribeResponse> = Stream::n
 pub const LIST_SESSIONS_RPC: Unary<ListSessionsRequest, ListSessionsResponse> = Unary::new(LIST_SESSIONS);
 pub const LIST_WORKSPACES_RPC: Unary<ListWorkspacesRequest, ListWorkspacesResponse> = Unary::new(LIST_WORKSPACES);
 pub const TRANSCRIPT_PAGE_RPC: Unary<TranscriptPageRequest, TranscriptPageResponse> = Unary::new(TRANSCRIPT_PAGE);
+pub const LIST_ACCOUNTS_RPC: Unary<ListAccountsRequest, ListAccountsResponse> = Unary::new(LIST_ACCOUNTS);
+pub const CHECK_ACCOUNTS_RPC: Unary<CheckAccountsRequest, CheckAccountsResponse> = Unary::new(CHECK_ACCOUNTS);
+pub const START_LOGIN_RPC: Unary<StartLoginRequest, StartLoginResponse> = Unary::new(START_LOGIN);
+pub const CANCEL_LOGIN_RPC: Unary<CancelLoginRequest, CancelLoginResponse> = Unary::new(CANCEL_LOGIN);
+pub const SUBMIT_LOGIN_CODE_RPC: Unary<SubmitLoginCodeRequest, SubmitLoginCodeResponse> = Unary::new(SUBMIT_LOGIN_CODE);
 
 #[cfg(test)]
 mod tests {
@@ -56,7 +68,18 @@ mod tests {
 
     #[test]
     fn every_descriptor_passes_the_gate_under_its_own_kind() {
-        for path in [HELLO_RPC.path, HOST_STATUS_RPC.path, LIST_SESSIONS_RPC.path, LIST_WORKSPACES_RPC.path, TRANSCRIPT_PAGE_RPC.path] {
+        for path in [
+            HELLO_RPC.path,
+            HOST_STATUS_RPC.path,
+            LIST_SESSIONS_RPC.path,
+            LIST_WORKSPACES_RPC.path,
+            TRANSCRIPT_PAGE_RPC.path,
+            LIST_ACCOUNTS_RPC.path,
+            CHECK_ACCOUNTS_RPC.path,
+            START_LOGIN_RPC.path,
+            CANCEL_LOGIN_RPC.path,
+            SUBMIT_LOGIN_CODE_RPC.path,
+        ] {
             assert!(check(path, CallKind::Unary, 0).is_ok(), "{path}");
         }
         assert!(check(SUBSCRIBE_RPC.path, CallKind::ServerStream, 0).is_ok());

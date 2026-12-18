@@ -89,6 +89,7 @@ pub struct Pane {
 pub enum PaneIcon {
     Session,
     Inbox,
+    Accounts,
 }
 
 pub const PANES: [Pane; 2] = [

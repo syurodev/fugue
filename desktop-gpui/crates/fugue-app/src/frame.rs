@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use fugue_kit::Tokens;
+use fugue_module_accounts::{refresh_action, AccountsView};
 use fugue_module_session::{floating, Composer, TranscriptView};
 use fugue_store::SessionStore;
 use gpui::prelude::*;
@@ -17,12 +18,21 @@ use crate::perf::{self, Perf};
 use crate::sample_data::{self, ACTIVE_SESSION_ID, PANES};
 use crate::slot::{self, PaneView};
 
+/// The module the main slot shows. The rail picks it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Module {
+    Session,
+    Accounts,
+}
+
 /// The frame's view state: what the sidebar filter and layout need, nothing more. Sessions, the
 /// selection and the connection live in the store.
 pub struct AppFrame {
     pub filter: Entity<InputState>,
     pub store: Entity<SessionStore>,
     pub sidebar_open: bool,
+    pub module: Module,
+    accounts: Entity<AccountsView>,
     transcript: Entity<TranscriptView>,
     composer: Entity<Composer>,
     perf: Option<Rc<RefCell<Perf>>>,
@@ -48,10 +58,22 @@ impl AppFrame {
                 },
             );
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
+        let accounts_store = store.read(cx).accounts().clone();
+        let accounts = cx.new(|cx| AccountsView::new(accounts_store, window, cx));
         let model = store.read(cx).transcript().clone();
         let transcript = cx.new(|cx| TranscriptView::new(model.clone(), cx));
         let composer = cx.new(|cx| Composer::new(model, demo, window, cx));
-        Self { filter, store, sidebar_open: true, transcript, composer, perf: Perf::from_env(launched) }
+        Self { filter, store, sidebar_open: true, module: Module::Session, accounts, transcript, composer, perf: Perf::from_env(launched) }
+    }
+
+    /// The rail's choice: show this module in the main slot. Opening Accounts lets it check the vendors if
+    /// its last check is old.
+    pub(crate) fn open_module(&mut self, module: Module, cx: &mut Context<Self>) {
+        self.module = module;
+        if module == Module::Accounts {
+            self.accounts.update(cx, |view, cx| view.opened(cx));
+        }
+        cx.notify();
     }
 
     pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
@@ -65,8 +87,8 @@ impl Render for AppFrame {
         let t = Tokens::of(cx);
         let (app_bg, fg) = (t.app_bg, t.fg);
 
-        let panes = self.panes(cx);
-        let slots: Vec<_> = panes.iter().enumerate().map(|(i, pane)| slot::slot(i, pane, self.slot_body(i, cx), cx)).collect();
+        let mut panes = self.panes(cx);
+        let slots: Vec<_> = panes.iter_mut().enumerate().map(|(i, pane)| slot::slot(i, pane, self.slot_body(i, cx), cx)).collect();
         let body = h_flex().items_stretch().flex_1().min_h_0().gap_1().px_1().pb_1().child(self.render_rail(cx)).child(
             h_flex()
                 .items_stretch()
@@ -93,12 +115,25 @@ impl AppFrame {
                 return Some(screen);
             }
         }
+        if self.module == Module::Accounts {
+            return Some(div().flex_1().min_h_0().child(self.accounts.clone()).into_any_element());
+        }
         Some(div().relative().flex_1().min_h_0().child(self.transcript.clone()).child(floating(&self.composer)).into_any_element())
     }
 
     /// The demo opens the two sample panes; a connected app shows the selected session in one slot.
     fn panes(&self, cx: &App) -> Vec<PaneView> {
         let store = self.store.read(cx);
+        if self.module == Module::Accounts {
+            return vec![PaneView {
+                icon: sample_data::PaneIcon::Accounts,
+                title: "Accounts & Quota".into(),
+                subtitle: SharedString::default(),
+                body: SharedString::default(),
+                weight: 1.0,
+                extra: Some(refresh_action(store.accounts(), cx).into_any_element()),
+            }];
+        }
         if !store.is_live() {
             return PANES
                 .iter()
@@ -108,6 +143,7 @@ impl AppFrame {
                     subtitle: p.subtitle.into(),
                     body: p.body.into(),
                     weight: p.weight,
+                    extra: None,
                 })
                 .collect();
         }
@@ -118,10 +154,13 @@ impl AppFrame {
             Some((group, session)) => (session.title.clone(), group.name.clone()),
             None => ("Session".into(), SharedString::default()),
         };
-        vec![PaneView { icon: sample_data::PaneIcon::Session, title, subtitle, body: SharedString::default(), weight: 1.0 }]
+        vec![PaneView { icon: sample_data::PaneIcon::Session, title, subtitle, body: SharedString::default(), weight: 1.0, extra: None }]
     }
 
     pub(crate) fn breadcrumb(&self, cx: &App) -> SharedString {
+        if self.module == Module::Accounts {
+            return "Accounts & Quota".into();
+        }
         if !self.store.read(cx).is_live() {
             return sample_data::WINDOW_TITLE.into();
         }

@@ -3,7 +3,7 @@
 Spikes for FUG-379, FUG-380 and FUG-383: the Fugue app frame (title bar, left rail, sidebar island, slot
 islands) built natively in Rust with GPUI and GPUI Kit. FUG-380 added a 10,000-item streaming transcript and a
 composer (synthetic data, still available with `FUGUE_DEMO=1`). FUG-383 connects the app to a real
-`fugue serve` through the Host API, read-only. It is a spike to judge look, feel, effort and speed. It is not a
+`fugue serve` through the Host API (read-only at first; Accounts, FUG-390, adds the sign-in writes). It is a spike to judge look, feel, effort and speed. It is not a
 product decision and does not replace `desktop/`.
 
 FUG-383 (connected to a scratch host; sessions grouped by workspace, transcript with live items):
@@ -102,6 +102,7 @@ its name, `fugue-desktop-gpui`, so `task run:gpui` and `measure.sh` work unchang
 | `fugue-hostlink` | discovery, trust, transport, envelope and wire, allowlist, generated protobuf (`build.rs` with `protox`), the worker thread, host models; no GPUI | none |
 | `fugue-store` | GPUI models: session list and transcript live state (live, merge, map), age, the host-to-UI bridge, the synthetic transcript of the demo | `fugue-hostlink` |
 | `fugue-modules/session` (package `fugue-module-session`) | views: transcript rows, link and image policy, composer, session list view, transcript view | `fugue-store`, `fugue-kit` |
+| `fugue-modules/accounts` (package `fugue-module-accounts`) | views: account cards, quota rows, sign-in block; the pure presentation rules (login chip, window labels, URL boundary) | `fugue-store`, `fugue-kit` |
 | `fugue-app` | frame (title bar, rail, sidebar, slot), windows, `main`, perf, demo sample data | `fugue-modules/*`, `fugue-store`, `fugue-kit` |
 
 Rules, each pinned by `internal/arch/desktop_gpui_test.go` (Go, reads `Cargo.toml` and `.rs` as text, never runs
@@ -130,6 +131,56 @@ the hostlink. Where each old file went:
 | `fugue-store` | `age.rs`, `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`), `map.rs`, `live.rs`, `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `sessions.rs` (old `session_list.rs`, without the sample data), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
 | `fugue-modules/session` | `composer.rs`, `links.rs`, `row*.rs`, `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_list.rs` (the list half of the old `sidebar.rs`) |
 | `fugue-app` | `main.rs` (window, theme toggle, env), `frame.rs` (`AppFrame`, from the old `main.rs`), `title_bar.rs`, `rail.rs`, `sidebar.rs` (the chrome half of the old file), `slot.rs`, `link_view.rs`, `perf.rs`, `sample_data.rs` (plus the demo session list) |
+
+## How to add a module
+
+`crates/fugue-modules/accounts` (FUG-390) is the template: copy it. A module is a vertical slice through four
+crates, and the steps go in this order. Names below are the Accounts ones.
+
+1. **The wire, in `fugue-hostlink`.** Add the proto to `build.rs` and `pb.rs`. Write `src/<module>.rs` with the plain
+   values the UI receives (`Account`), their mapping from protobuf and from the topic JSON, the typed calls on
+   `HostClient`, and an update enum (`AccountsUpdate`). Write `src/<module>_link.rs` with the command enum
+   (`AccountsCommand`), `follow_topics` (adds the module's topics to the subscription manager) and `dispatch` (runs a
+   command on its own task and sends the answer). Add one variant to `Command` and to `Update` in `lib.rs`, and one
+   line each in `worker.rs` (`follow_topics` after connect, `dispatch` in the command loop). A call that fails is
+   reduced to a code (`RpcFailure`); the host's message is never kept.
+2. **The allowlist row.** Every RPC the module calls needs a path constant, a typed descriptor in `methods.rs` and
+   one row in `ROWS` in `allowlist.rs`: `row(PATH, CallKind::Unary, bytes)`, one per line. The row must exist in
+   `desktop/src/shared/allowlist.ts` with the same kind and, by convention, the same cap; the Go structure test
+   (`desktop_gpui_allowlist_test.go`) checks path and kind, and a Rust unit test in `allowlist.rs` pins the caps
+   (`the_accounts_caps_are_pinned`: add yours). A write RPC gets its own row. Never list a method the
+   Electron allowlist does not have.
+3. **The topic.** `topics.rs` already names the host's topics. The module follows one by adding a `Handler` in its
+   `follow_topics`; a snapshot carries the whole state, so a dropped message only needs the topic read again.
+4. **The store, in `fugue-store`.** `AccountsState` (`accounts_model.rs`) holds the state and every transition on it as
+   plain methods with unit tests; it has no GPUI. `AccountsStore` (`accounts.rs`) is the `Entity` around it: it sends
+   commands to the link, folds `AccountsUpdate`s in (`apply`), emits `AccountsEvent`s for what a view must react to
+   besides a redraw, and words failures (`accounts_errors.rs`). `SessionStore::apply` hands the module's updates to it,
+   and `SessionStore::accounts()` gives the frame the entity. Re-export what the view needs from `lib.rs`; a module
+   never depends on the hostlink.
+5. **The view, in `fugue-modules/<name>`.** A new crate named `fugue-module-<name>` with `[lints] workspace = true`, depending
+   on `fugue-store` and `fugue-kit` only. `AccountsView` observes the store (`cx.observe`), reads `state()` in
+   `render` and calls the store from click handlers. Pure presentation rules (the login chip and its precedence,
+   window labels, tooltips, wording) are plain functions with unit tests next to the view. Use Kit widgets (`Button`,
+   `Tag` through `pill`, `Progress` through `gauge`, `Input`); a colour comes from `Tokens`, and a token that is
+   missing is added in `fugue-kit/src/theme.rs`, never written in the module.
+6. **The rail entry.** Add the crate to the workspace `members` and `[workspace.dependencies]`, and to `fugue-app`'s
+   dependencies. In `fugue-app`: a variant of `Module` in `frame.rs`, an arm in `slot_body` and `panes`, an entry in
+   `target()` in `rail.rs`, and call the view's `opened` when the rail opens it. The module's own header buttons go in
+   `PaneView::extra`.
+7. **The structure rules** (all enforced by `task arch`): the crate graph above (a module never depends on another module or
+   on the hostlink); no RPC path outside the hostlink; `.rs` files of 400 lines or fewer (put long tests in a
+   `*_tests.rs` next to the file with `#[path]`); a `//!` doc with `Purpose:`, `Owner:` and `Callers:` in `lib.rs`; no
+   colour value outside the kit; every `TODO` names a `FUG-<n>`; the workspace lints. Add the new crate to `Callers:` of
+   the crates it uses. Tests are for logic only: no UI tests and no golden images. A UI task attaches screenshots
+   (light and dark) to its Linear issue.
+8. **A secret** (a login code, a password) is a typed value without `Debug` or `Clone` that is overwritten when dropped
+   (`LoginCode`). It is built from the input's text and trimmed in place, moves view to store to link, and is moved
+   into the request, which is overwritten when the call ends (also if the task is dropped). It is never logged and
+   never kept by the store. The view empties its masked field only when the store says the code is spent
+   (`AccountsEvent::CodeAccepted`), because after a transient failure the same text is retried under the same command
+   id. Copies that remain and are out of the module's reach: the Kit input's text and its per-keystroke transient
+   buffers, the encoded request bytes on the transport and the HTTP/2 buffers. They are freed, not overwritten.
 
 `measure.sh` stays at the workspace root and runs the app and reads PSS and CPU from `/proc`.
 
@@ -576,3 +627,32 @@ renderer cost before any data.
 - Unlock, version mismatch and a host that restarts mid-stream were not driven against a real host here: the
   vault of the scratch host is open, and the host has one API version. They follow the Go and TypeScript
   clients but are not shown in a screenshot.
+
+# FUG-390: the Accounts module
+
+The Accounts rail item opens "Accounts & Quota" in the main slot (the Session slot is unchanged; the rail item of
+Sessions brings it back). It ports `desktop/src/renderer/modules/accounts/`: each vendor's card with one login chip
+(precedence of DA-E23), `checked <age>`, the quota rows (a Kit `Progress` with a tick at the host's team gate, the
+reset time in the row's tooltip) and the sign-in block. Refresh in the slot header runs `CheckAccounts`; opening the
+pane checks every vendor when the newest check is older than a minute. The `quota` and `login` topics keep the cards
+live. The module is the template: see "How to add a module".
+
+Scratch host (fake vendor CLIs on a scratch data directory, throwaway vault; the real `~/.config/Fugue` and the real
+vendor accounts are never touched): Claude signed in with a 5h window near its limit, Codex signed out, Antigravity
+with two quota groups, one of them full (so the host pauses the account).
+
+![accounts, dark](shots/accounts-dark.png)
+![accounts, light](shots/accounts-light.png)
+![sign-in running, dark](shots/accounts-signin-dark.png)
+![the masked code field, dark](shots/accounts-code-dark.png)
+
+- Allowlist rows (each with its own row in `allowlist.rs`, same kind and caps as Electron): reads `ListAccounts` (16)
+  and `CheckAccounts` (64, it only probes the CLIs); writes `StartLogin` and `CancelLogin` (32) and `SubmitLoginCode`
+  (1 KiB code plus ids and framing, 2048).
+- A login code is typed into a masked Kit input and handed to the store on Submit as a `LoginCode`: no `Debug` text,
+  no `Clone`, trimmed in place, overwritten when dropped, moved into the request, never logged and never drawn. The
+  field is emptied when the host took the code or refused it for good, not before: a retry after a transient failure
+  sends the same text under the same command id. Not overwritten, because they are outside the module's reach: the
+  Kit input's text and per-keystroke transient, the encoded request on the transport and the HTTP/2 buffers.
+- Links in the CLI output open through `cx.open_url` on a click, and only after the same public-`https:` check as
+  Electron (`login_urls.rs`).

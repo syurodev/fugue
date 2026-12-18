@@ -1,6 +1,6 @@
 //! The session store: the list of sessions grouped by workspace, the selection, the connection state and
 //! the transcript model, plus the bridge that turns the hostlink's updates into changes of these. The
-//! user's choices (select a session, retry) become link commands. All of it is read-only.
+//! user's choices (select a session, retry) become link commands. Accounts also write: sign-in and its code.
 
 use std::collections::HashSet;
 
@@ -9,6 +9,7 @@ use gpui::prelude::*;
 use gpui::{Context, Entity, SharedString, Task};
 use tokio::sync::mpsc::Receiver;
 
+use crate::accounts::AccountsStore;
 use crate::age::now_secs;
 use crate::sessions::{from_host, GroupVm};
 use crate::transcript::Transcript;
@@ -23,6 +24,8 @@ pub struct SessionStore {
     host: Option<Handle>,
     link: LinkState,
     transcript: Entity<Transcript>,
+    /// The Accounts module's store. The bridge below hands it the updates that are about accounts.
+    accounts: Entity<AccountsStore>,
     _bridge: Option<Task<()>>,
 }
 
@@ -36,6 +39,7 @@ impl SessionStore {
             host: None,
             link: LinkState::Connecting,
             transcript: cx.new(Transcript::demo),
+            accounts: cx.new(|_| AccountsStore::new(None)),
             _bridge: None,
         }
     }
@@ -48,6 +52,7 @@ impl SessionStore {
             Err(()) => (Handle::closed(), None),
         };
         let transcript = cx.new(|cx| Transcript::live(host.clone(), cx));
+        let accounts = cx.new(|_| AccountsStore::new(Some(host.clone())));
         Self {
             groups: Vec::new(),
             selected: None,
@@ -56,6 +61,7 @@ impl SessionStore {
             _bridge: updates.map(|updates| Self::watch(updates, cx)),
             host: Some(host),
             transcript,
+            accounts,
         }
     }
 
@@ -78,6 +84,10 @@ impl SessionStore {
 
     pub fn link(&self) -> &LinkState {
         &self.link
+    }
+
+    pub fn accounts(&self) -> &Entity<AccountsStore> {
+        &self.accounts
     }
 
     pub fn transcript(&self) -> &Entity<Transcript> {
@@ -118,6 +128,7 @@ impl SessionStore {
             }
             Update::PageFailed { session_id } => self.transcript.update(cx, |t, cx| t.page_failed(&session_id, cx)),
             Update::Live { session_id, live } => self.transcript.update(cx, |t, cx| t.apply_live(&session_id, live, cx)),
+            Update::Accounts(update) => self.accounts.update(cx, |a, cx| a.apply(update, cx)),
         }
         cx.notify();
     }
