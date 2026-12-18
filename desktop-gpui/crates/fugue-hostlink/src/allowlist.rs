@@ -1,5 +1,12 @@
 //! The RPC paths the app may call (the counterpart of `desktop/src/shared/allowlist.ts`). The transport
 //! refuses everything else before it builds a request, so a write RPC cannot be sent by mistake.
+//!
+//! Each row keeps the call kind and the largest request body, in bytes, for its method. A module ticket
+//! adds its own rows here and nothing else: the typed descriptor for the method lives in `methods.rs`.
+//!
+//! Every row must also exist, with the same kind, in the Electron allowlist: the structure test in
+//! `internal/arch/desktop_gpui_allowlist_test.go` reads the `ROWS` table below and checks it. Keep one row
+//! per line, in the form `row(PATH_CONSTANT, CallKind::..., bytes)`, so that test can read it.
 
 use super::error::LinkError;
 
@@ -16,21 +23,39 @@ pub const LIST_SESSIONS: &str = "/fugue.vendors.v1.VendorService/ListSessions";
 pub const LIST_WORKSPACES: &str = "/fugue.workspace.v1.WorkspaceService/ListWorkspaces";
 pub const TRANSCRIPT_PAGE: &str = "/fugue.transcript.v1.TranscriptService/TranscriptPage";
 
-const ALLOWED: [(&str, CallKind); 6] = [
-    (HELLO, CallKind::Unary),
-    (HOST_STATUS, CallKind::Unary),
-    (SUBSCRIBE, CallKind::ServerStream),
-    (LIST_SESSIONS, CallKind::Unary),
-    (LIST_WORKSPACES, CallKind::Unary),
-    (TRANSCRIPT_PAGE, CallKind::Unary),
+/// A method the app may call: its exact path, how it is called and the request size it may carry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub path: &'static str,
+    pub kind: CallKind,
+    pub max_request_bytes: usize,
+}
+
+const fn row(path: &'static str, kind: CallKind, max_request_bytes: usize) -> Row {
+    Row { path, kind, max_request_bytes }
+}
+
+/// The handshake. The Electron hostlink sends `Hello` itself and never lets a renderer call it, so it
+/// has no row in the Electron table; here it is the client's own first call and has no row either.
+pub(crate) const HANDSHAKE: Row = row(HELLO, CallKind::Unary, 1024);
+
+/// The caps equal the Electron ones. Read-only: a write RPC has no row.
+pub const ROWS: [Row; 5] = [
+    row(HOST_STATUS, CallKind::Unary, 16),
+    row(SUBSCRIBE, CallKind::ServerStream, 1024),
+    row(LIST_SESSIONS, CallKind::Unary, 1 << 20),
+    row(LIST_WORKSPACES, CallKind::Unary, 256 * 1024),
+    row(TRANSCRIPT_PAGE, CallKind::Unary, 512),
 ];
 
-/// Passes only an exact path with the call kind it is listed under.
-pub fn check(path: &str, kind: CallKind) -> Result<(), LinkError> {
-    if ALLOWED.contains(&(path, kind)) {
-        Ok(())
-    } else {
-        Err(LinkError::NotAllowed(path.to_owned()))
+/// Passes only an exact path with the call kind it is listed under and a request within its cap. Runs
+/// before any request is built.
+pub fn check(path: &str, kind: CallKind, request_bytes: usize) -> Result<(), LinkError> {
+    let found = ROWS.iter().chain([&HANDSHAKE]).find(|r| r.path == path && r.kind == kind);
+    match found {
+        None => Err(LinkError::NotAllowed(path.to_owned())),
+        Some(r) if request_bytes > r.max_request_bytes => Err(LinkError::RequestTooLarge(path.to_owned())),
+        Some(_) => Ok(()),
     }
 }
 
@@ -40,16 +65,38 @@ mod tests {
 
     #[test]
     fn each_path_passes_only_under_its_own_kind() {
-        assert!(check(HELLO, CallKind::Unary).is_ok());
-        assert!(check(SUBSCRIBE, CallKind::ServerStream).is_ok());
-        assert!(matches!(check(SUBSCRIBE, CallKind::Unary), Err(LinkError::NotAllowed(_))));
-        assert!(matches!(check(HELLO, CallKind::ServerStream), Err(LinkError::NotAllowed(_))));
+        assert!(check(HELLO, CallKind::Unary, 0).is_ok());
+        assert!(check(SUBSCRIBE, CallKind::ServerStream, 0).is_ok());
+        assert!(matches!(check(SUBSCRIBE, CallKind::Unary, 0), Err(LinkError::NotAllowed(_))));
+        assert!(matches!(check(HELLO, CallKind::ServerStream, 0), Err(LinkError::NotAllowed(_))));
     }
 
     #[test]
     fn an_unlisted_or_inexact_path_is_refused() {
         for path in ["/fugue.host.v1.HostService/Shutdown", "/fugue.host.v1.HostService/Hello/", "fugue.host.v1.HostService/Hello", ""] {
-            assert!(matches!(check(path, CallKind::Unary), Err(LinkError::NotAllowed(_))), "{path}");
+            assert!(matches!(check(path, CallKind::Unary, 0), Err(LinkError::NotAllowed(_))), "{path}");
         }
+    }
+
+    #[test]
+    fn a_request_over_its_methods_cap_is_refused_and_one_at_the_cap_passes() {
+        for row in ROWS.iter().chain([&HANDSHAKE]) {
+            assert!(check(row.path, row.kind, row.max_request_bytes).is_ok(), "{}", row.path);
+            assert!(matches!(check(row.path, row.kind, row.max_request_bytes + 1), Err(LinkError::RequestTooLarge(_))), "{}", row.path);
+        }
+    }
+
+    #[test]
+    fn the_caps_are_per_method() {
+        assert!(check(HOST_STATUS, CallKind::Unary, 17).is_err());
+        assert!(check(LIST_SESSIONS, CallKind::Unary, 17).is_ok());
+    }
+
+    #[test]
+    fn no_path_is_listed_twice() {
+        let mut paths: Vec<_> = ROWS.iter().map(|r| r.path).collect();
+        paths.sort_unstable();
+        paths.dedup();
+        assert_eq!(paths.len(), ROWS.len());
     }
 }

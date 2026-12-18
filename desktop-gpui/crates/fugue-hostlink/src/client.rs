@@ -1,18 +1,20 @@
-//! The typed calls of the read-only client, over one `Link`: the handshake (`Hello`, then `HostStatus`),
-//! the session list, transcript pages and topic subscriptions. No write RPC exists here, and the
-//! allowlist in `allowlist.rs` would refuse one anyway.
+//! The typed client of the read-only link, over one `Link`: the handshake (`Hello`, then `HostStatus`),
+//! two generic helpers (`unary`, `stream`) over a method descriptor, and thin wrappers for the methods the
+//! app calls. A module's wrapper names a descriptor from `methods.rs` and never a path string. No write RPC
+//! exists here, and the allowlist in `allowlist.rs` would refuse one anyway.
 
 use std::path::Path;
 
-use super::allowlist::{HELLO, HOST_STATUS, LIST_SESSIONS, LIST_WORKSPACES, SUBSCRIBE, TRANSCRIPT_PAGE};
 use super::discovery;
 use super::error::LinkError;
-use super::pb::host::{
-    ClientKind, HelloRequest, HelloResponse, HostStatusRequest, HostStatusResponse, SubscribeRequest, SubscribeResponse,
+use super::methods::{
+    Stream, Unary, HELLO_RPC, HOST_STATUS_RPC, LIST_SESSIONS_RPC, LIST_WORKSPACES_RPC, SUBSCRIBE_RPC, TRANSCRIPT_PAGE_RPC,
 };
-use super::pb::transcript::{TranscriptPageRequest, TranscriptPageResponse};
-use super::pb::vendors::{ListSessionsRequest, ListSessionsResponse, VendorSession};
-use super::pb::workspace::{ListWorkspacesRequest, ListWorkspacesResponse};
+use super::pb::host::{ClientKind, EventCursor, HelloRequest, HostStatusRequest, HostStatusResponse, SubscribeRequest, SubscribeResponse};
+use super::pb::transcript::TranscriptPageRequest;
+use super::pb::vendors::{ListSessionsRequest, VendorSession};
+use super::pb::workspace::ListWorkspacesRequest;
+use super::router::Cursor;
 use super::transport::{Link, ServerStream};
 use super::{Entry, Workspace};
 
@@ -45,10 +47,9 @@ impl HostClient {
 
     async fn connect_to(socket: &Path) -> Result<(Self, Handshake), LinkError> {
         let client = Self { link: Link::connect(socket).await? };
-        let hello: HelloResponse = client
-            .link
+        let hello = client
             .unary(
-                HELLO,
+                &HELLO_RPC,
                 &HelloRequest {
                     client_name: CLIENT_NAME.to_owned(),
                     client_version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -61,7 +62,7 @@ impl HostClient {
             return Err(LinkError::VersionMismatch { host_versions: vec![hello.api_version] });
         }
         // The status confirms the lease is live; the host rejects it on a connection it never helloed.
-        let status: HostStatusResponse = client.link.unary(HOST_STATUS, &HostStatusRequest {}).await?;
+        let status: HostStatusResponse = client.unary(&HOST_STATUS_RPC, &HostStatusRequest {}).await?;
         let host_version = if status.host_version.is_empty() { hello.host_version } else { status.host_version };
         Ok((client, Handshake { host_version }))
     }
@@ -70,14 +71,31 @@ impl HostClient {
         self.link.closed().await;
     }
 
+    /// A unary call: the gate checks the method and the request size, then the answer is decoded.
+    pub async fn unary<Req: prost::Message, Res: prost::Message + Default>(
+        &self,
+        method: &Unary<Req, Res>,
+        request: &Req,
+    ) -> Result<Res, LinkError> {
+        self.link.unary(method, request).await
+    }
+
+    /// A server stream. Dropping the stream cancels it on the wire.
+    pub async fn stream<Req: prost::Message, Res: prost::Message + Default>(
+        &self,
+        method: &Stream<Req, Res>,
+        request: &Req,
+    ) -> Result<ServerStream<Res>, LinkError> {
+        self.link.server_stream(method, request).await
+    }
+
     pub async fn list_sessions(&self) -> Result<Vec<VendorSession>, LinkError> {
-        let response: ListSessionsResponse = self.link.unary(LIST_SESSIONS, &ListSessionsRequest {}).await?;
-        Ok(response.sessions)
+        Ok(self.unary(&LIST_SESSIONS_RPC, &ListSessionsRequest {}).await?.sessions)
     }
 
     /// The workspaces' names, which the sidebar groups sessions under.
     pub async fn list_workspaces(&self) -> Result<Vec<Workspace>, LinkError> {
-        let response: ListWorkspacesResponse = self.link.unary(LIST_WORKSPACES, &ListWorkspacesRequest {}).await?;
+        let response = self.unary(&LIST_WORKSPACES_RPC, &ListWorkspacesRequest {}).await?;
         Ok(response.workspaces.into_iter().map(|w| Workspace { id: w.id, name: w.name }).collect())
     }
 
@@ -88,12 +106,14 @@ impl HostClient {
             before_sequence: i64::try_from(before_sequence).map_err(|_| LinkError::Protocol("a sequence does not fit"))?,
             limit: PAGE_LIMIT,
         };
-        let response: TranscriptPageResponse = self.link.unary(TRANSCRIPT_PAGE, &request).await?;
+        let response = self.unary(&TRANSCRIPT_PAGE_RPC, &request).await?;
         Ok(Page { entries: response.entries.into_iter().map(Entry::from).collect(), has_more: response.has_more })
     }
 
-    /// A subscription starting from the topic's snapshot (no cursor).
-    pub async fn subscribe(&self, topic: &str) -> Result<ServerStream<SubscribeResponse>, LinkError> {
-        self.link.server_stream(SUBSCRIBE, &SubscribeRequest { topic: topic.to_owned(), cursor: None }).await
+    /// A subscription to a topic: from its snapshot with no cursor, else resumed after the cursor.
+    pub async fn subscribe(&self, topic: &str, cursor: Option<&Cursor>) -> Result<ServerStream<SubscribeResponse>, LinkError> {
+        let cursor =
+            cursor.map(|c| EventCursor { topic: topic.to_owned(), incarnation_id: c.incarnation_id.clone(), sequence: c.sequence });
+        self.stream(&SUBSCRIBE_RPC, &SubscribeRequest { topic: topic.to_owned(), cursor }).await
     }
 }

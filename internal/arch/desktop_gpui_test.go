@@ -599,6 +599,12 @@ func gpuiSourceRules() []gpuiRule {
 			"crates/fugue-store/src/lib.rs:5: an RPC path outside",
 			"crates/fugue-store/src/lib.rs:6: an RPC path outside",
 		}},
+		{"allowlist within electron's", gpuiAllowlistViolations, "gpui-allowlist-bad", []string{
+			"allowlist.rs: /fugue.host.v1.HostService/Extra is not in the Electron allowlist",
+			"allowlist.rs: /fugue.host.v1.HostService/Subscribe is unary here but stream in the Electron allowlist",
+			"allowlist.rs: the row for MISSING has no path constant",
+			"allowlist.rs: cannot read the row rows_by_macro!(HELLO)",
+		}},
 		{"file size", gpuiSizeViolations, "gpui-size-bad", []string{
 			"desktop-gpui/crates/fugue-kit/src/big.rs has 401 lines, limit 400",
 		}},

@@ -3,6 +3,8 @@
 
 use thiserror::Error;
 
+use super::pb::host::ErrorDetail;
+
 /// Why discovery or the socket failed a trust check (ES-05). Nothing was sent when one of these is raised.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UntrustedReason {
@@ -48,14 +50,40 @@ pub enum LinkError {
     #[error("the connection to the host was lost")]
     Unavailable,
     /// The host answered with a Connect error.
-    #[error("the host refused the call ({code})")]
-    Refused { code: String, message: String },
+    #[error("the host refused the call ({})", .0.code)]
+    Refused(Box<HostError>),
     /// The call is not on the allowlist; nothing was sent.
     #[error("the call {0} is not allowed")]
     NotAllowed(String),
+    /// The request is over the cap of its method; nothing was sent.
+    #[error("the request for {0} is larger than its method allows")]
+    RequestTooLarge(String),
     #[error("the host sent something this client cannot read: {0}")]
     Protocol(&'static str),
     /// Discovery exists but cannot be used (malformed, no socket path, bad data directory).
     #[error("host discovery is unusable: {0}")]
     Discovery(&'static str),
+}
+
+/// A Connect error as the host sent it, reduced to what a client may act on: the Connect status code, and the
+/// host's `ErrorDetail` (the public error code and a few numbers). The host's message text is dropped on
+/// purpose: it is not for display, and it is never logged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostError {
+    /// The Connect status code in its wire spelling, for example `not_found` or `resource_exhausted`.
+    pub code: String,
+    /// The public detail, when the host attached a valid one.
+    pub detail: Option<ErrorDetail>,
+}
+
+impl HostError {
+    /// The host's public error code, for example `vault.locked`.
+    pub fn public_code(&self) -> Option<&str> {
+        self.detail.as_ref().map(|d| d.code.as_str()).filter(|c| !c.is_empty())
+    }
+
+    /// The retry delay the host asked for, 0 when it gave none.
+    pub fn retry_after_seconds(&self) -> u64 {
+        self.detail.as_ref().map_or(0, |d| u64::try_from(d.retry_after_seconds).unwrap_or(0))
+    }
 }

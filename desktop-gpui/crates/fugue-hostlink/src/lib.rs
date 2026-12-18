@@ -2,7 +2,8 @@
 //! Go `pkg/client`. It runs on its own thread with a tokio runtime and talks to the UI through two
 //! channels, so the UI thread never waits on the socket.
 //!
-//! Purpose: discovery, trust, transport, envelope and wire, the RPC allowlist, the generated protobuf
+//! Purpose: discovery, trust, transport, envelope and wire, the RPC allowlist with its size caps, the typed
+//! client over method descriptors, the topic router and subscription manager, the generated protobuf
 //! types, the worker thread and the host models. It has no GPUI.
 //! Owner: the hostlink (FUG-383, FUG-389).
 //! Callers: `fugue-store`.
@@ -12,9 +13,12 @@ mod client;
 mod discovery;
 mod envelope;
 mod error;
+pub mod methods;
 mod model;
 pub mod pb;
-mod topics;
+mod router;
+mod subscriptions;
+pub mod topics;
 mod transport;
 mod trust;
 mod wire;
@@ -25,6 +29,8 @@ use std::time::Duration;
 
 use tokio::sync::mpsc::{channel, unbounded_channel, Receiver, UnboundedSender};
 
+pub use client::HostClient;
+pub use error::{HostError, LinkError};
 pub use model::{Entry, LinkState, Live, Workspace};
 pub use pb::vendors::VendorSession;
 
