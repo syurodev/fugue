@@ -83,3 +83,15 @@ fn a_session_keeps_the_activity_the_host_reports() {
         pb::VendorSession { session_id: "s".into(), state: "running".into(), activity: "queued".into(), ..Default::default() }.into();
     assert_eq!((info.state.as_str(), info.activity.as_str()), ("running", "queued"));
 }
+
+#[test]
+fn a_start_without_a_known_vendor_is_refused_not_guessed() {
+    assert!(start_vendor(None).is_err());
+    assert!(start_vendor(Some(VendorKind::Other)).is_err());
+    assert!(matches!(start_vendor(Some(VendorKind::Codex)), Ok(VendorKind::Codex)));
+}
+
+#[test]
+fn the_first_send_of_a_start_has_an_id_of_its_own_derived_from_the_start() {
+    assert_eq!(crate::start_send_id("abc"), "abc.send");
+}

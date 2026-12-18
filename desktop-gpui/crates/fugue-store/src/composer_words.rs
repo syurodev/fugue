@@ -17,16 +17,20 @@ pub fn failure_text(code: &str) -> &'static str {
         "session.detached" => "This session is detached after a host restart. Resume or close it.",
         "budget.exceeded" => "This run reached its budget limit. Extend the budget or end the run.",
         "rate_limited" | "resource_exhausted" => "Rate limit reached. Wait a moment, then send again.",
-        "host.unavailable" | "unavailable" | "deadline_exceeded" => {
-            "The host is not reachable. Your text is kept; send again when it is back."
-        }
+        "host.unavailable" | "unavailable" => "The host is not reachable. Your text is kept; send again when it is back.",
+        // The call outlived the client's wait; the host may still be doing it, and a repeat attaches to it.
+        "deadline_exceeded" => "The host is still working on this. Send again to check.",
+        "vendor.turn_not_active" => "No turn is running in this session any more. Send the message as a new turn.",
+        "vendor.unsupported" => "This vendor does not support that action. Wait for the turn to end, then send again.",
+        "vendor.command_unavailable" => "That action is not available for this session right now.",
+        "vendor.unknown_command" => "The host did not recognise that action. Update Fugue and try again.",
+        "vendor.session_not_found" => "This session no longer exists on the host. Start a new one.",
+        "vendor.command_conflict" => "That action clashes with one already sent. Wait a moment, then send again.",
         "draft.busy" => "A send is already in progress.",
-        "workspace.not_found" => "This workspace no longer exists. Pick another workspace, then send again.",
+        "workspace.not_found" => "This workspace no longer exists. Open another one from the sidebar, then send again.",
         "workspace.config_invalid" => "This workspace's configuration is invalid. Fix it in Workspace settings, then send again.",
-        "workspace.root_invalid" => "The selected source folder is not part of this workspace. Pick one of its folders, then send again.",
-        "workspace.root_missing" => {
-            "The selected source folder is missing on disk. Add a source folder in Workspace settings, then send again."
-        }
+        "workspace.root_invalid" => "The folder to start in is not part of this workspace. Check its folders in Settings, then send again.",
+        "workspace.root_missing" => "This workspace has no folder to start in. Add one in Settings, then send again.",
         "vendor.invalid_profile" => "The vendor rejected this draft's model or effort. Pick them again, then send again.",
         "vendor.invalid_mode" => "This permission mode is not allowed for the vendor. Pick another, then send again.",
         PROMPT_TOO_LONG => "This message is too long to send. Shorten it, then send again.",
@@ -40,7 +44,7 @@ pub const PROMPT_TOO_LONG: &str = "prompt.too_long";
 /// True for a failure a retry of the same call may fix, so the retry keeps its command id and attaches to the
 /// original operation if the host did get it.
 pub fn is_transient(code: &str) -> bool {
-    matches!(code, "unavailable" | "deadline_exceeded" | "host.unavailable" | "")
+    matches!(code, "unavailable" | "deadline_exceeded")
 }
 
 #[cfg(test)]
@@ -57,7 +61,11 @@ mod tests {
 
     #[test]
     fn only_a_lost_connection_is_transient() {
-        assert!(is_transient("unavailable") && is_transient("deadline_exceeded") && is_transient(""));
-        assert!(!is_transient("vendor.capacity") && !is_transient("invalid_argument"));
+        assert!(is_transient("unavailable") && is_transient("deadline_exceeded"));
+        // A code the host sent is an answer, not a lost call: the next try is a new one.
+        assert!(
+            !is_transient("vendor.capacity") && !is_transient("invalid_argument") && !is_transient("") && !is_transient("host.unavailable")
+        );
+        assert!(failure_text("deadline_exceeded").contains("still working"));
     }
 }

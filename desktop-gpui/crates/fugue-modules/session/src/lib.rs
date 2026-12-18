@@ -6,6 +6,7 @@
 //! Callers: `fugue-app`.
 
 mod composer;
+mod composer_chips;
 mod composer_menu;
 mod links;
 mod row;

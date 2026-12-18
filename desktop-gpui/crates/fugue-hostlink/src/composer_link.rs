@@ -109,7 +109,14 @@ pub enum Write {
 #[derive(Debug)]
 pub struct Started {
     pub session_id: String,
+    /// The id the start went under: the first send's id comes from it, so a retry of that send attaches to the original.
+    pub command_id: String,
     pub sent: Result<(), RpcFailure>,
+}
+
+/// The command id of a start's first send.
+pub fn start_send_id(start_id: &str) -> String {
+    format!("{start_id}.send")
 }
 
 /// What the composer link tells the UI. `seq` is the number the read took when it started: a later read has a
@@ -175,8 +182,8 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
                 let result = match client.start_session(&command_id, spec).await {
                     Ok(session_id) => {
                         // The send is its own call under its own id; a retry of the start does not repeat it.
-                        let sent = client.send(&format!("{command_id}.send"), &session_id, text).await.map_err(failed);
-                        Ok(Started { session_id, sent })
+                        let sent = client.send(&start_send_id(&command_id), &session_id, text).await.map_err(failed);
+                        Ok(Started { session_id, command_id, sent })
                     }
                     Err(err) => Err(failed(err)),
                 };

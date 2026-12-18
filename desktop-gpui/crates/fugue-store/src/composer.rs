@@ -19,8 +19,9 @@ const LISTING_POLL: Duration = Duration::from_millis(1000);
 /// What a view or the session store reacts to besides a plain redraw.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ComposerEvent {
-    /// The host accepted the prompt typed for this key: the view empties its input if it shows that key.
-    Clear(String),
+    /// The host accepted this prompt (trimmed) typed for this key: the view empties its input if it shows that key and
+    /// still holds exactly that text. Text typed on since stays.
+    Clear { key: String, text: String },
     /// A draft started this session: open it.
     Open(String),
 }
@@ -166,6 +167,12 @@ impl ComposerStore {
         self.send_all(commands, cx);
     }
 
+    /// The `workspaces` topic: a draft's folders and vendors may have changed, so the host's draft is read again.
+    pub fn workspaces_changed(&mut self, cx: &mut Context<Self>) {
+        let commands = self.state.read_draft();
+        self.send_all(commands, cx);
+    }
+
     pub fn reconnected(&mut self, cx: &mut Context<Self>) {
         self.state.reconnected();
         cx.notify();
@@ -194,8 +201,8 @@ impl ComposerStore {
         };
         let Effect { clear, select, commands } = effect;
         self.send_all(commands, cx);
-        if let Some(key) = clear {
-            cx.emit(ComposerEvent::Clear(key));
+        if let Some((key, text)) = clear {
+            cx.emit(ComposerEvent::Clear { key, text });
         }
         if let Some(id) = select {
             cx.emit(ComposerEvent::Open(id));

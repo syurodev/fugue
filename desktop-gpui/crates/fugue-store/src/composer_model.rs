@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use fugue_hostlink::{Choice, ComposerCommand, Draft, RpcFailure, SessionComposer, SessionInfo, Write};
+use fugue_hostlink::{Choice, ComposerCommand, Draft, RpcFailure, SessionComposer, SessionInfo, VendorKind, Write};
 
 /// What the composer works on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -88,8 +88,9 @@ pub(crate) struct Retry {
 /// What an answer asks the store to do besides drawing.
 #[derive(Debug, Default)]
 pub struct Effect {
-    /// The host accepted: the typed text of this key is done and the view empties its input if it shows the key.
-    pub clear: Option<String>,
+    /// The host accepted this text (trimmed) for this key: the view empties its input if it shows the key and still
+    /// holds exactly that text.
+    pub clear: Option<(String, String)>,
     /// Open this session (a draft started one).
     pub select: Option<String>,
     pub commands: Vec<ComposerCommand>,
@@ -118,7 +119,6 @@ pub struct ComposerState {
     pub(crate) stash: HashMap<String, String>,
     /// The text of a draft whose session started but whose first send failed: it moves to that session.
     pub(crate) carry: Option<String>,
-    pub(crate) just_cleared: Option<String>,
     pub(crate) pending: usize,
     pub(crate) dirty: bool,
     pub(crate) settling: bool,
@@ -171,6 +171,8 @@ impl ComposerState {
     }
 
     /// What Enter does, or `None` when the composer cannot send (not read yet, blocked, locked).
+    ///
+    /// TODO(FUG-414): this decision, the prompt queue and the session facts it reads (`ListSessions`) move into the host.
     pub fn action(&self) -> Option<Action> {
         match &self.target {
             Target::None => None,
@@ -180,8 +182,27 @@ impl ComposerState {
                 if host.stopped {
                     return host.send_resumes.then_some(Action::Send);
                 }
-                Some(if is_working(&info.state) { Action::Steer } else { Action::Send })
+                match info.state.as_str() {
+                    // A steer would answer the approval's question for the user: the approval card is where that is done.
+                    "awaiting_approval" => None,
+                    "running" if info.vendor == Some(VendorKind::Agy) => None,
+                    "running" => Some(Action::Steer),
+                    _ => Some(Action::Send),
+                }
             }
+        }
+    }
+
+    /// Why Send is off for a session that could otherwise take a prompt (the tooltip of the disabled button).
+    pub fn blocked_reason(&self) -> Option<&'static str> {
+        let (Target::Session(_), Some(info), Some(host)) = (&self.target, &self.info, &self.host) else { return None };
+        if host.stopped {
+            return None;
+        }
+        match info.state.as_str() {
+            "awaiting_approval" => Some("Waiting for approval"),
+            "running" if info.vendor == Some(VendorKind::Agy) => Some("Antigravity takes input after the turn ends"),
+            _ => None,
         }
     }
 
@@ -206,10 +227,9 @@ impl ComposerState {
     /// the text kept for the new one is returned (`None` when the input already shows this key). Returns the commands that read the new target.
     pub fn show(&mut self, target: Target, current_key: Option<&str>, text: &str) -> (Option<String>, Vec<ComposerCommand>) {
         let new_key = target.key();
-        let cleared = self.just_cleared.take();
         if let Some(old) = current_key.filter(|k| Some(*k) != new_key.as_deref()) {
             let carried = self.carry.as_deref() == new_key.as_deref() && new_key.is_some() && old.starts_with("draft:");
-            if !carried && cleared.as_deref() != Some(old) && !text.is_empty() {
+            if !carried && !text.is_empty() {
                 self.stash.insert(old.to_owned(), text.to_owned());
             }
         }

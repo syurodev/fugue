@@ -45,7 +45,7 @@ pub use client::HostClient;
 pub use composer::{
     prompt_fits, Choice, Draft, Level, Mode, ModeChip, ModelGroup, ModelRow, SessionComposer, SessionInfo, StartSpec, MAX_PROMPT_BYTES,
 };
-pub use composer_link::{refused as composer_refused, ComposerCommand, ComposerUpdate, Started, Write};
+pub use composer_link::{refused as composer_refused, start_send_id, ComposerCommand, ComposerUpdate, Started, Write};
 pub use error::{HostError, LinkError, UntrustedReason};
 pub use lease::{retry_delay, BackgroundLease};
 pub use model::{Delta, Entry, LinkState, Live, Workspace};

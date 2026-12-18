@@ -885,8 +885,9 @@ The composer sends what the user typed and draws what the host says; the rules s
 
 - Open session: `GetComposerState` (stopped, whether Send resumes, the locked line, the mode options and chip) and the
   session list (`ListSessions`, the only way to read one session's state, activity and model) say what Enter does:
-  `Send` when the session is ready, `Steer` while the turn works (`running`, `awaiting_approval`), nothing when the host
-  locked it. Stop calls `Interrupt`. While the host holds the prompt before the vendor starts it (`activity` is
+  `Send` when the session is ready, `Steer` while the turn runs, nothing when the host locked it, while it waits for an
+  approval (Send says "Waiting for approval") or while an Antigravity turn runs (it takes input after the turn ends).
+  TODO(FUG-414): this decision, the queue and the session facts move into the host. Stop calls `Interrupt`. While the host holds the prompt before the vendor starts it (`activity` is
   `queued`) a line says so with a Cancel (`CancelSessionQueued`). The mode chip offers only the host's modes (and is
   inert when the host says read-only); the model chip offers only the rows of the host's menu for the session's
   vendor, read when the chip opens.
@@ -899,8 +900,12 @@ The composer sends what the user typed and draws what the host says; the rules s
   with the text kept and the failure shown, so one more Enter sends.
 - Behaviour: a write in flight disables every button and keeps the text; the input is emptied only on the host's
   accept (`ComposerEvent::Clear`); a failure shows a fixed sentence chosen from the host's public error code (the
-  host's message text is never shown, as everywhere else in this client) above the input. A retry after a lost
-  connection reuses its command id so the host attaches it to the first try. Text typed for one session or draft is
+  host's message text is never shown, as everywhere else in this client) above the input. A call lost to the client's own `unavailable` or `deadline_exceeded` is
+  repeated as the same op under the same command id, whatever the state says by then (the host dedupes by id; a Send is
+  not a Steer to it); any code the host sent is an answer and the next try is new. A start's retry matches on the
+  draft only, its first send's on the text, and the start's first send travels as `{start id}.send`. Stop, mode, model
+  and Cancel never drop a pending repeat. The accepted text clears the input only if the input still holds it, and
+  the new session opens only if the draft is still showing. The error has a close button. Text typed for one session or draft is
   kept when another is opened and comes back with it. IME composing is untouched: the Kit input is the same.
 - Allowlist (`allowlist.rs`, pinned): `Send` and `Steer` 257 KiB (a prompt is at most 256 KiB, checked before a
   request is built, never cut; ids and framing are the rest; the host's own cap is 25 MiB because of attachments, which
@@ -911,5 +916,4 @@ The composer sends what the user typed and draws what the host says; the rules s
   `composer_write.rs` (state, no GPUI, tested in `composer_tests.rs`), `composer.rs` (GPUI store),
   `fugue-modules/session/src/composer.rs` and `composer_menu.rs` (view and menus).
 - Differences from Electron: no client-side queue of prompts (a queued prompt is the host's `queued` activity, with one
-  Cancel); no attachments, slash or mention menus, approvals, context and MCP chips (1.6, 1.7, 1.9); the sidebar keeps the
-  last session highlighted while a draft is open; error text is chosen from the code, not from the host's message.
+  Cancel); no attachments, slash or mention menus, approvals, context and MCP chips (1.6, 1.7, 1.9); the sidebar lights no session while a draft is open; error text is chosen from the code, not from the host's message.

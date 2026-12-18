@@ -7,25 +7,23 @@
 //! input registers itself as the window's platform input handler, which is what lets the desktop's input method
 //! (IBus, Fcitx5) compose into it; see the IME notes in the README.
 
-use std::rc::Rc;
-
 use gpui::prelude::*;
-use gpui::{div, px, App, Context, Entity, IntoElement, Render, Subscription, Window};
+use gpui::{div, px, App, Context, Entity, IntoElement, Render, SharedString, Subscription, Window};
 use gpui_component::input::{InputEvent, TextareaState};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::{button, icon_button, lucide, textarea, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_CARD, TEXT_SM};
-use fugue_store::{failure_text, ComposerAction, ComposerEvent, ComposerStore, ComposerTarget, DraftView, ModelGroup, Transcript};
-
-use crate::composer_menu::{menu_chip, MenuEntry};
+use fugue_kit::{
+    button, icon_button, labeled_icon_button, lucide, textarea, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_CARD, TEXT_SM,
+};
+use fugue_store::{failure_text, ComposerAction, ComposerEvent, ComposerStore, ComposerTarget, Transcript};
 
 const PLACEHOLDER: &str = "Message Fugue, / for commands";
 const MAX_ROWS: usize = 8;
 
 pub struct Composer {
     input: Entity<TextareaState>,
-    store: Entity<ComposerStore>,
+    pub(crate) store: Entity<ComposerStore>,
     /// The demo has no host: Send adds a local message to the synthetic transcript.
     transcript: Entity<Transcript>,
     /// The key of the target the input holds the text of.
@@ -37,14 +35,19 @@ impl Composer {
     pub fn new(store: Entity<ComposerStore>, transcript: Entity<Transcript>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, MAX_ROWS).submit_on_enter(true).placeholder(PLACEHOLDER));
         let on_input = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
-            if matches!(event, InputEvent::PressEnter { secondary: false, shift: false }) {
-                this.send(window, cx);
+            match event {
+                InputEvent::PressEnter { secondary: false, shift: false } => this.send(window, cx),
+                // Send is off while the text is blank: it is drawn again as the text changes.
+                InputEvent::Change => cx.notify(),
+                _ => {}
             }
         });
         let on_store = cx.subscribe_in(&store, window, |this, _, event: &ComposerEvent, window, cx| {
-            if let ComposerEvent::Clear(key) = event {
-                // The host accepted: only now is the text let go, and only if the input shows that target.
-                if this.shown.as_deref() == Some(key.as_str()) {
+            if let ComposerEvent::Clear { key, text } = event {
+                // The host accepted: only now is the text let go, and only if the input shows that target and still
+                // holds what was sent (text typed since stays).
+                let same = this.input.read(cx).value().trim_end() == text.as_str();
+                if this.shown.as_deref() == Some(key.as_str()) && same {
                     this.input.update(cx, |input, cx| input.set_value("", window, cx));
                 }
             }
@@ -84,40 +87,16 @@ impl Composer {
     }
 }
 
-/// A line above the input: an icon and the host's words.
-fn note(icon: Lucide, text: impl Into<gpui::SharedString>, color: gpui::Hsla, cx: &App) -> impl IntoElement {
+/// A line above the input: an icon and the host's words, set in by the same inset as the chips below.
+fn note(icon: Lucide, text: impl Into<gpui::SharedString>, color: gpui::Hsla, cx: &App) -> gpui::Div {
     h_flex()
         .gap_2()
         .items_start()
+        .px(px(ControlSize::Default.padding_x()))
         .text_size(px(TEXT_SM))
         .text_color(color)
-        .child(div_icon(icon, color, cx))
+        .child(div().flex_shrink_0().pt(px(1.0)).text_color(color).child(lucide(icon, ICON_SM, cx)))
         .child(div().flex_1().min_w_0().child(text.into()))
-}
-
-fn div_icon(icon: Lucide, color: gpui::Hsla, cx: &App) -> gpui::Div {
-    div().flex_shrink_0().pt(px(1.0)).text_color(color).child(lucide(icon, ICON_SM, cx))
-}
-
-/// The host's model rows of each group, as menu entries. A dimmed group (the host's reason) has rows nobody can pick.
-fn model_entries(groups: &[ModelGroup], pick: &impl Fn(fugue_store::VendorKind, &str) -> Rc<dyn Fn(&mut App)>) -> Vec<MenuEntry> {
-    let mut out = Vec::new();
-    for group in groups {
-        let reason = if group.reason.is_empty() && group.loading { "Loading models...".to_owned() } else { group.reason.clone() };
-        out.push(MenuEntry::Header { title: group.title.clone(), reason });
-        let row = |r: &fugue_store::ModelRow| MenuEntry::Row {
-            label: r.label.clone(),
-            sub: r.sub.clone(),
-            checked: r.checked,
-            on_pick: group.reason.is_empty().then(|| pick(group.vendor, &r.id)),
-        };
-        out.extend(group.rows.iter().map(row));
-        if !group.more.is_empty() {
-            out.push(MenuEntry::Header { title: "More models".into(), reason: String::new() });
-            out.extend(group.more.iter().map(row));
-        }
-    }
-    out
 }
 
 impl Render for Composer {
@@ -126,16 +105,49 @@ impl Render for Composer {
         let store = self.store.clone();
         let (live, st) = (store.read(cx).is_live(), store.read(cx).state());
         let (action, busy) = (st.action(), st.busy());
-        let can_send = if live { action.is_some() && !busy } else { true };
-        let send_tip = match action {
-            Some(ComposerAction::Steer) => "Steer the response (Enter)",
-            Some(ComposerAction::Start) => "Start session (Enter)",
-            _ => "Send (Enter)",
+        let text = self.input.read(cx).value().to_string();
+        let has_text = !text.trim().is_empty();
+        let can_send = if live { st.can_submit(&text) } else { has_text };
+        let send_tip: SharedString = if can_send {
+            match action {
+                Some(ComposerAction::Steer) => "Steer the response (Enter)",
+                Some(ComposerAction::Start) => "Start session (Enter)",
+                _ => "Send (Enter)",
+            }
+            .into()
+        } else if busy {
+            "Waiting for the host".into()
+        } else if let Some(reason) = st.blocked_reason() {
+            reason.into()
+        } else if !has_text {
+            "Type a message first".into()
+        } else if let Some(hint) = st.draft().filter(|d| d.send_blocked && !d.send_hint.is_empty()) {
+            hint.send_hint.clone().into()
+        } else if let Some(text) = st.locked_text().filter(|text| !text.is_empty()) {
+            text.to_owned().into()
+        } else {
+            "Not ready to send yet".into()
         };
 
         let mut notes = v_flex().gap_1();
         if let Some(code) = st.error() {
-            notes = notes.child(note(Lucide::TriangleAlert, failure_text(code), t.status_danger, cx));
+            let dismiss = {
+                let store = store.clone();
+                div()
+                    .id("composer-dismiss-error")
+                    .flex_shrink_0()
+                    .cursor_pointer()
+                    .text_color(t.fg_muted)
+                    .child(lucide(Lucide::X, ICON_SM, cx))
+                    .on_click(move |_, _, cx| store.update(cx, |s, cx| s.dismiss_error(cx)))
+            };
+            notes = notes.child(
+                h_flex()
+                    .items_start()
+                    .justify_between()
+                    .child(div().flex_1().min_w_0().child(note(Lucide::TriangleAlert, failure_text(code), t.status_danger, cx)))
+                    .child(dismiss),
+            );
         } else if live && st.read_failed() && st.host().is_none() && matches!(st.target(), ComposerTarget::Session(_)) {
             notes = notes.child(note(Lucide::TriangleAlert, "Could not read this session's composer. It will retry.", t.fg_muted, cx));
         }
@@ -159,33 +171,30 @@ impl Render for Composer {
                 .justify_between()
                 .child(note(Lucide::Clock, "Queued. Waiting for the turn to start.", t.fg_muted, cx))
                 .child(
-                    button("composer-cancel-queued", "Cancel", ButtonKind::Ghost, ControlSize::Compact)
+                    button("composer-cancel-queued", "Cancel queued", ButtonKind::Ghost, ControlSize::Default)
                         .disabled(busy)
                         .on_click(move |_, _, cx| cancel_store.update(cx, |s, cx| s.cancel_queued(cx))),
                 )
         });
 
         let chips = self.chips(cx);
-        let send_store = store.clone();
-        let send = icon_button(
-            "composer-send",
-            ButtonKind::Primary,
-            if action == Some(ComposerAction::Steer) { Lucide::CornerDownRight } else { Lucide::ArrowUp },
-            send_tip,
-            ControlSize::Compact,
-            cx,
-            cx.listener(move |this, _, window, cx| {
-                let _ = &send_store;
-                this.send(window, cx)
-            }),
-        )
+        let steering = action == Some(ComposerAction::Steer);
+        let on_send = cx.listener(|this, _, window, cx| this.send(window, cx));
+        let send = if steering {
+            labeled_icon_button("composer-send", "Steer", ButtonKind::Primary, Lucide::CornerDownRight, ControlSize::Default, cx)
+                .tooltip(send_tip)
+                .on_click(on_send)
+        } else {
+            icon_button("composer-send", ButtonKind::Primary, Lucide::ArrowUp, "Send (Enter)", ControlSize::Default, cx, on_send)
+                .tooltip(send_tip)
+        }
         .disabled(!can_send);
         let stop = (live && st.working()).then(|| {
             let stop_store = store.clone();
-            icon_button("composer-stop", ButtonKind::Secondary, Lucide::Square, "Stop", ControlSize::Compact, cx, move |_, _, cx| {
-                stop_store.update(cx, |s, cx| s.interrupt(cx))
-            })
-            .disabled(busy)
+            labeled_icon_button("composer-stop", "Stop", ButtonKind::Secondary, Lucide::Square, ControlSize::Default, cx)
+                .tooltip("Stop the running turn")
+                .on_click(move |_, _, cx| stop_store.update(cx, |s, cx| s.interrupt(cx)))
+                .disabled(busy)
         });
 
         v_flex()
@@ -195,8 +204,9 @@ impl Render for Composer {
             .gap_1()
             .rounded(px(RADIUS_CARD))
             .border_1()
-            .border_color(t.border_subtle)
-            .bg(t.canvas_bg)
+            // The card sits on the canvas: its own fill and a firmer edge keep it visible in dark.
+            .border_color(t.fg_subtle.opacity(0.35))
+            .bg(t.surface_base)
             .shadow_md()
             .children(queued)
             .child(notes)
@@ -207,132 +217,8 @@ impl Render for Composer {
                     .justify_between()
                     .gap_2()
                     .child(h_flex().gap_1().children(chips))
-                    .child(h_flex().gap_1().children(stop).child(send)),
+                    .child(h_flex().gap_2().children(stop).child(send)),
             )
-    }
-}
-
-impl Composer {
-    /// The mode, model and effort chips of the shown target, from what the host offers.
-    fn chips(&self, cx: &App) -> Vec<gpui::AnyElement> {
-        let store = self.store.clone();
-        let st = store.read(cx).state();
-        if !store.read(cx).is_live() {
-            return Vec::new();
-        }
-        let busy = st.busy();
-        let mut chips = Vec::new();
-        let on_open = {
-            let store = store.clone();
-            move |cx: &mut App| store.update(cx, |s, cx| s.open_model_menu(cx))
-        };
-        match st.target() {
-            ComposerTarget::Draft(_) => {
-                let Some(draft) = st.draft() else { return chips };
-                chips.push(self.draft_model_chip(draft, busy, on_open, cx));
-                if draft.effort_supported {
-                    chips.push(self.effort_chip(draft, busy, cx));
-                }
-                let modes: Vec<(String, String, bool)> =
-                    draft.modes.iter().map(|m| (m.id.clone(), m.label.clone(), m.label == draft.mode_chip.label)).collect();
-                let pick_store = store.clone();
-                chips.push(self.mode_chip(
-                    &draft.mode_chip.label,
-                    modes,
-                    !busy,
-                    move |id, cx| {
-                        pick_store.update(cx, |s, cx| s.pick_draft_mode(id, cx));
-                    },
-                    cx,
-                ));
-            }
-            ComposerTarget::Session(_) => {
-                if let (Some(host), Some(info)) = (st.host(), st.info()) {
-                    let modes: Vec<(String, String, bool)> =
-                        host.modes.iter().map(|m| (m.id.clone(), m.label.clone(), m.id == info.permission_mode)).collect();
-                    let pick_store = store.clone();
-                    let enabled = !busy && !host.mode_chip.read_only;
-                    chips.push(self.mode_chip(
-                        &host.mode_chip.label,
-                        modes,
-                        enabled,
-                        move |id, cx| {
-                            pick_store.update(cx, |s, cx| s.set_mode(id, cx));
-                        },
-                        cx,
-                    ));
-                }
-                if let Some(info) = st.info() {
-                    let pick_store = store.clone();
-                    let pick = move |_: fugue_store::VendorKind, id: &str| -> Rc<dyn Fn(&mut App)> {
-                        let (store, id) = (pick_store.clone(), id.to_owned());
-                        Rc::new(move |cx: &mut App| store.update(cx, |s, cx| s.set_model(&id, cx)))
-                    };
-                    let groups: Vec<ModelGroup> = st
-                        .models()
-                        .map(|d| d.groups.iter().filter(|g| Some(g.vendor) == info.vendor).cloned().collect())
-                        .unwrap_or_default();
-                    let entries = if groups.is_empty() {
-                        vec![MenuEntry::Header { title: "Models".into(), reason: "Loading models...".into() }]
-                    } else {
-                        model_entries(&groups, &pick)
-                    };
-                    let label = if info.model.is_empty() { "Default model" } else { info.model.as_str() };
-                    chips.push(menu_chip("composer-model", label, !busy, entries, on_open, cx).into_any_element());
-                }
-            }
-            ComposerTarget::None => {}
-        }
-        chips
-    }
-
-    fn draft_model_chip(&self, draft: &DraftView, busy: bool, on_open: impl Fn(&mut App) + 'static, cx: &App) -> gpui::AnyElement {
-        let store = self.store.clone();
-        let pick = move |vendor: fugue_store::VendorKind, id: &str| -> Rc<dyn Fn(&mut App)> {
-            let (store, id) = (store.clone(), id.to_owned());
-            Rc::new(move |cx: &mut App| store.update(cx, |s, cx| s.pick_model(vendor, &id, cx)))
-        };
-        let label = if draft.chip_model.is_empty() { "Model" } else { draft.chip_model.as_str() };
-        menu_chip("composer-model", label, !busy, model_entries(&draft.groups, &pick), on_open, cx).into_any_element()
-    }
-
-    fn effort_chip(&self, draft: &DraftView, busy: bool, cx: &App) -> gpui::AnyElement {
-        let store = self.store.clone();
-        let entries = draft
-            .effort_options
-            .iter()
-            .map(|level| {
-                let (store, id) = (store.clone(), level.id.clone());
-                MenuEntry::Row {
-                    label: level.label.clone(),
-                    sub: String::new(),
-                    checked: level.id == draft.choice.effort,
-                    on_pick: Some(Rc::new(move |cx: &mut App| store.update(cx, |s, cx| s.pick_effort(&id, cx)))),
-                }
-            })
-            .collect();
-        let label = if draft.chip_effort.is_empty() { "Auto" } else { draft.chip_effort.as_str() };
-        menu_chip("composer-effort", label, !busy, entries, |_| {}, cx).into_any_element()
-    }
-
-    fn mode_chip(
-        &self,
-        label: &str,
-        modes: Vec<(String, String, bool)>,
-        enabled: bool,
-        pick: impl Fn(&str, &mut App) + 'static,
-        cx: &App,
-    ) -> gpui::AnyElement {
-        let pick = Rc::new(pick);
-        let entries = modes
-            .into_iter()
-            .map(|(id, label, checked)| {
-                let pick = pick.clone();
-                MenuEntry::Row { label, sub: String::new(), checked, on_pick: Some(Rc::new(move |cx: &mut App| pick(&id, cx))) }
-            })
-            .collect();
-        let label = if label.is_empty() { "Mode" } else { label };
-        menu_chip("composer-mode", label, enabled, entries, |_| {}, cx).into_any_element()
     }
 }
 

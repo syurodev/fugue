@@ -272,12 +272,22 @@ pub fn prompt_fits(text: &str) -> bool {
     !text.trim().is_empty() && text.len() <= MAX_PROMPT_BYTES
 }
 
+/// The vendor a start names; a draft without one, or one the app does not know, starts nothing.
+pub(crate) fn start_vendor(vendor: Option<VendorKind>) -> Result<VendorKind, LinkError> {
+    match vendor {
+        Some(vendor) if vendor != VendorKind::Other => Ok(vendor),
+        _ => Err(LinkError::Protocol("a start needs a vendor")),
+    }
+}
+
 fn oversize() -> LinkError {
     LinkError::RequestTooLarge("a prompt".into())
 }
 
 impl HostClient {
     /// The session list, from which the caller takes one session. The host has no single-session read.
+    ///
+    /// TODO(FUG-414): the host will serve the composer's session facts itself; this read of the whole list goes away.
     pub async fn session_info(&self, session_id: &str) -> Result<Option<SessionInfo>, LinkError> {
         let all = self.unary(&LIST_SESSIONS_RPC, &pb::ListSessionsRequest {}).await?;
         Ok(all.sessions.into_iter().find(|s| s.session_id == session_id).map(Into::into))
@@ -300,9 +310,11 @@ impl HostClient {
 
     /// Starts a session and returns its id. The first prompt is a `send` after it.
     pub async fn start_session(&self, command_id: &str, spec: StartSpec) -> Result<String, LinkError> {
+        // A draft the host gave no vendor for starts nothing: no vendor is guessed.
+        let vendor = start_vendor(spec.vendor)?;
         let request = pb::StartSessionRequest {
             command_id: command_id.to_owned(),
-            vendor: vendor_pb(spec.vendor.unwrap_or(VendorKind::Claude)) as i32,
+            vendor: vendor_pb(vendor) as i32,
             workspace_id: spec.workspace_id,
             root_name: spec.root_name,
             profile: Some(pb::SessionProfile {

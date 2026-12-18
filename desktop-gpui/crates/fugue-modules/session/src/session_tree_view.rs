@@ -71,7 +71,9 @@ impl Render for SessionTreeView {
         let state = self.store.read(cx);
         let tree = state.tree();
         let rows = tree.rows();
-        let (selected, cursor) = (tree.selected().map(str::to_owned), tree.cursor().map(str::to_owned));
+        // A new-session draft is what the pane shows: no session row is lit while it is open.
+        let selected = if state.draft().is_some() { None } else { tree.selected().map(str::to_owned) };
+        let cursor = tree.cursor().map(str::to_owned);
         let cursor_key =
             cursor.or_else(|| selected.as_ref().and_then(|s| rows.iter().find(|r| r.session_id() == Some(s)).map(|r| r.key.clone())));
 

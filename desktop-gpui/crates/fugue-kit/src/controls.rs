@@ -15,7 +15,7 @@ use gpui_component::{Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::theme::RADIUS_CONTROL;
-use crate::widgets::{lucide, ICON_MD};
+use crate::widgets::{lucide, ICON_MD, ICON_SM};
 use gpui::Entity;
 
 /// Height of a `Default` control: inputs, buttons, selects, search.
@@ -89,6 +89,19 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, k: Butto
         .rounded(px(RADIUS_CONTROL))
         .accessibility_label(label.clone())
         .child(div().text_size(px(size.text_size())).child(label))
+}
+
+/// A button with a small leading icon and its label ("Stop", "Steer"): the icon follows the kind's text colour.
+pub fn labeled_icon_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    k: ButtonKind,
+    name: Lucide,
+    size: ControlSize,
+    cx: &App,
+) -> Button {
+    let glyph: Icon = if k == ButtonKind::Ghost { lucide(name, ICON_SM, cx) } else { Icon::new(name).with_size(Size::Size(px(ICON_SM))) };
+    button(id, label, k, size).icon(glyph)
 }
 
 /// A square icon-only button of the control height.

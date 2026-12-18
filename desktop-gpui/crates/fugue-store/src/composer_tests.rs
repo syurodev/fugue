@@ -8,11 +8,11 @@ use fugue_hostlink::{
 
 use crate::composer_model::{Action, ComposerState, Op, Target};
 
-fn failure(code: &str) -> RpcFailure {
+pub(crate) fn failure(code: &str) -> RpcFailure {
     RpcFailure { code: code.into() }
 }
 
-fn info(id: &str, state: &str, activity: &str) -> SessionInfo {
+pub(crate) fn info(id: &str, state: &str, activity: &str) -> SessionInfo {
     SessionInfo {
         session_id: id.into(),
         vendor: Some(VendorKind::Claude),
@@ -24,7 +24,11 @@ fn info(id: &str, state: &str, activity: &str) -> SessionInfo {
     }
 }
 
-fn host() -> SessionComposer {
+pub(crate) fn started(session: &str, command_id: &str, sent: Result<(), RpcFailure>) -> Started {
+    Started { session_id: session.into(), command_id: command_id.into(), sent }
+}
+
+pub(crate) fn host() -> SessionComposer {
     SessionComposer {
         modes: vec![Mode { id: "plan".into(), label: "Plan".into(), auto_approves: false }],
         mode_chip: ModeChip { label: "Default".into(), ..ModeChip::default() },
@@ -33,7 +37,7 @@ fn host() -> SessionComposer {
 }
 
 /// A state showing session `s1` with both reads answered.
-fn open(state: &str, activity: &str) -> ComposerState {
+pub(crate) fn open(state: &str, activity: &str) -> ComposerState {
     let mut c = ComposerState::default();
     let (restored, reads) = c.show(Target::Session("s1".into()), None, "");
     assert_eq!(restored.as_deref(), Some(""));
@@ -43,7 +47,7 @@ fn open(state: &str, activity: &str) -> ComposerState {
     c
 }
 
-fn draft(blocked: bool) -> Draft {
+pub(crate) fn draft(blocked: bool) -> Draft {
     Draft {
         choice: Choice {
             vendor: Some(VendorKind::Claude),
@@ -71,7 +75,7 @@ fn draft(blocked: bool) -> Draft {
     }
 }
 
-fn open_draft(blocked: bool) -> ComposerState {
+pub(crate) fn open_draft(blocked: bool) -> ComposerState {
     let mut c = ComposerState::default();
     let (_, reads) = c.show(Target::Draft("w1".into()), None, "");
     assert!(matches!(reads.as_slice(), [ComposerCommand::ReadDraft { choice: None, .. }]));
@@ -84,7 +88,6 @@ fn enter_sends_when_the_session_is_ready_and_steers_while_the_turn_works() {
     assert_eq!(open("ready", "").action(), Some(Action::Send));
     assert_eq!(open("waiting", "").action(), Some(Action::Send));
     assert_eq!(open("running", "").action(), Some(Action::Steer));
-    assert_eq!(open("awaiting_approval", "").action(), Some(Action::Steer));
     let mut c = open("running", "");
     assert!(matches!(c.submit("more", "id1"), Some(ComposerCommand::Steer { session_id, .. }) if session_id == "s1"));
     let mut c = open("ready", "");
@@ -116,7 +119,7 @@ fn text_is_kept_when_the_host_refuses_and_cleared_only_when_it_accepts() {
     assert_eq!(c.error(), Some("vendor.capacity"));
     assert!(!c.busy());
     let accepted = c.on_written_after_retry();
-    assert_eq!(accepted.clear.as_deref(), Some("s1"));
+    assert_eq!(accepted.clear, Some(("s1".to_owned(), "hello".to_owned())));
     assert_eq!(c.error(), None);
 }
 
@@ -200,9 +203,9 @@ fn a_draft_starts_a_session_with_the_hosts_choice_and_the_accepted_start_opens_i
     assert_eq!((spec.workspace_id.as_str(), spec.root_name.as_str(), spec.model.as_str()), ("w1", "app", "m1"));
     assert_eq!(command_id, "id1");
     assert!(c.busy_with(Op::Start));
-    let effect = c.on_started("draft:w1", Ok(Started { session_id: "new".into(), sent: Ok(()) }));
+    let effect = c.on_started("draft:w1", Ok(started("new", "id1", Ok(()))));
     assert_eq!(effect.select.as_deref(), Some("new"), "the new session is selected");
-    assert_eq!(effect.clear.as_deref(), Some("draft:w1"));
+    assert_eq!(effect.clear, Some(("draft:w1".to_owned(), "build it".to_owned())));
     assert!(!c.busy());
 }
 
@@ -223,7 +226,7 @@ fn a_blocked_draft_cannot_start_and_a_failed_start_keeps_the_text() {
 fn a_start_whose_first_send_failed_opens_the_session_and_moves_the_text_to_it() {
     let mut c = open_draft(false);
     assert!(c.submit("my first prompt", "a").is_some());
-    let effect = c.on_started("draft:w1", Ok(Started { session_id: "new".into(), sent: Err(failure("vendor.needs_login")) }));
+    let effect = c.on_started("draft:w1", Ok(started("new", "a", Err(failure("vendor.needs_login")))));
     assert_eq!(effect.select.as_deref(), Some("new"));
     assert!(effect.clear.is_none(), "the prompt was not accepted");
     // The view moves to the new session with the draft's text still in its input: the text follows the start.
@@ -338,7 +341,7 @@ fn an_answer_for_a_session_the_user_left_clears_only_its_own_kept_text() {
     assert!(c.submit("hello", "a").is_some());
     c.show(Target::Session("s2".into()), Some("s1"), "hello");
     let effect = c.on_written(Op::Send, "s1", Ok(()));
-    assert_eq!(effect.clear.as_deref(), Some("s1"));
+    assert_eq!(effect.clear.map(|(key, _)| key).as_deref(), Some("s1"));
     let (restored, _) = c.show(Target::Session("s1".into()), Some("s2"), "");
     assert_eq!(restored.as_deref(), Some(""), "the sent text is not brought back");
 }

@@ -11,7 +11,8 @@ mod theme;
 mod widgets;
 
 pub use controls::{
-    button, icon_button, search_input, select, text_input, textarea, ButtonKind, ControlSize, CONTROL_H, CONTROL_H_COMPACT,
+    button, icon_button, labeled_icon_button, search_input, select, text_input, textarea, ButtonKind, ControlSize, CONTROL_H,
+    CONTROL_H_COMPACT,
 };
 pub use fonts::load_fonts;
 pub use rows::{icon_slot, pressable, running_dot, COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, LINE_BODY, LINE_CAPTION, LINE_QUIET};

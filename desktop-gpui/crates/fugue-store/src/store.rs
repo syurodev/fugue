@@ -230,9 +230,15 @@ impl SessionStore {
                 }
             }
             Update::Tree(update) => {
-                if matches!(update, TreeUpdate::Signal { .. }) {
-                    // The same topics say the open session's state moved.
-                    self.composer.update(cx, |c, cx| c.signal(cx));
+                if let TreeUpdate::Signal { workspaces } = &update {
+                    // The same topics say the open session's state moved, and a draft's workspace may have changed.
+                    let workspaces = *workspaces;
+                    self.composer.update(cx, |c, cx| {
+                        c.signal(cx);
+                        if workspaces {
+                            c.workspaces_changed(cx);
+                        }
+                    });
                 }
                 let reads = match update {
                     TreeUpdate::Signal { workspaces } => self.tree.signal(if workspaces { Signal::Workspaces } else { Signal::Trees }),

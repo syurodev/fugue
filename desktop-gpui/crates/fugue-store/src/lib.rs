@@ -13,6 +13,8 @@ mod clock;
 mod composer;
 mod composer_model;
 #[cfg(test)]
+mod composer_retry_tests;
+#[cfg(test)]
 mod composer_tests;
 mod composer_words;
 mod composer_write;
