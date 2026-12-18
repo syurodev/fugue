@@ -4,16 +4,14 @@
 //! The host checks the passphrase (its length, the recovery key, the wait after failures). The only checks here are
 //! conveniences that send nothing: the two passphrase fields must agree, and a button waits for its field.
 
-use fugue_kit::Tokens;
+use fugue_kit::{button, text_input, ButtonKind, ControlSize};
 use fugue_store::VaultOp;
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, SharedString, Window};
-use gpui_component::button::ButtonVariants as _;
+use gpui::{div, AnyElement, Context, SharedString, Window};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use crate::controls::{vault_button, vault_input};
 use crate::fields::{clear, error_line, labelled, muted_line, secret_of};
 use crate::gate::{heading, VaultGateView};
 
@@ -59,9 +57,7 @@ impl VaultGateView {
         let state = self.store.read(cx).state();
         let busy = state.is_busy(VaultOp::Setup);
         let failure = state.failure_of(&[VaultOp::Setup]).map(str::to_owned);
-        let create = vault_button("vault-create")
-            .primary()
-            .label("Create vault")
+        let create = button("vault-create", "Create vault", ButtonKind::Primary, ControlSize::Default)
             .icon(fugue_kit::lucide(Lucide::KeyRound, fugue_kit::ICON_SM, cx))
             .loading(busy)
             .disabled(busy)
@@ -70,8 +66,8 @@ impl VaultGateView {
             .w_full()
             .gap_3()
             .child(heading(Lucide::KeyRound, "Create your vault", "Choose a master passphrase to protect sessions and secrets.", cx))
-            .child(labelled("Master passphrase", vault_input(&self.passphrase).disabled(busy), cx))
-            .child(labelled("Confirm passphrase", vault_input(&self.confirm).disabled(busy), cx))
+            .child(labelled("Master passphrase", text_input(&self.passphrase, ControlSize::Default).disabled(busy), cx))
+            .child(labelled("Confirm passphrase", text_input(&self.confirm, ControlSize::Default).disabled(busy), cx))
             .child(muted_line("At least 8 characters.", cx))
             .children(self.mismatch.then(|| error_line("The passphrases do not match.", cx)))
             .children(failure.map(|message| error_line(message, cx)))
@@ -101,18 +97,19 @@ impl VaultGateView {
             None if wait > 0 => Some(muted_line(format!("Too many attempts. Wait {wait}s before retrying."), cx)),
             None => None,
         };
-        let unlock = vault_button("vault-unlock")
-            .primary()
-            .label(label)
+        let unlock = button("vault-unlock", label, ButtonKind::Primary, ControlSize::Default)
             .icon(fugue_kit::lucide(Lucide::Lock, fugue_kit::ICON_SM, cx))
             .loading(busy)
             .disabled(busy)
             .on_click(cx.listener(|this, _, window, cx| this.submit_unlock(window, cx)));
-        let switch = vault_button("vault-switch-mode")
-            .link()
-            .label(if recovery { "Use master passphrase" } else { "Use recovery key" })
-            .disabled(busy)
-            .on_click(cx.listener(|this, _, window, cx| this.switch_mode(window, cx)));
+        let switch = button(
+            "vault-switch-mode",
+            if recovery { "Use master passphrase" } else { "Use recovery key" },
+            ButtonKind::Ghost,
+            ControlSize::Default,
+        )
+        .disabled(busy)
+        .on_click(cx.listener(|this, _, window, cx| this.switch_mode(window, cx)));
         v_flex()
             .w_full()
             .gap_3()
@@ -123,7 +120,7 @@ impl VaultGateView {
                     .w_full()
                     .gap_2()
                     .items_center()
-                    .child(div().flex_1().min_w_0().child(vault_input(&self.secret).disabled(busy)))
+                    .child(div().flex_1().min_w_0().child(text_input(&self.secret, ControlSize::Default).disabled(busy)))
                     .child(unlock),
                 cx,
             ))
@@ -133,15 +130,8 @@ impl VaultGateView {
     }
 
     pub(crate) fn recovery_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let t = Tokens::of(cx);
         let saved = self.saved;
-        let key_box = div()
-            .w_full()
-            .rounded(px(8.0))
-            .bg(t.fill_soft)
-            .font_family("JetBrains Mono")
-            .text_size(px(13.0))
-            .child(vault_input(&self.key).readonly(true).appearance(false).bordered(false));
+        let key_box = text_input(&self.key, ControlSize::Default).readonly(true).font_family("JetBrains Mono");
         v_flex()
             .w_full()
             .gap_3()
@@ -159,9 +149,7 @@ impl VaultGateView {
                 },
             )))
             .child(
-                vault_button("vault-key-continue")
-                    .primary()
-                    .label("Continue")
+                button("vault-key-continue", "Continue", ButtonKind::Primary, ControlSize::Default)
                     .disabled(!saved)
                     .on_click(cx.listener(|this, _, window, cx| this.finish_recovery(window, cx))),
             )
@@ -181,9 +169,7 @@ impl VaultGateView {
                 cx,
             ))
             .child(
-                vault_button("vault-key-missing-continue")
-                    .primary()
-                    .label("I understand")
+                button("vault-key-missing-continue", "I understand", ButtonKind::Primary, ControlSize::Default)
                     .on_click(cx.listener(|this, _, window, cx| this.finish_recovery(window, cx))),
             )
             .into_any_element()
@@ -203,9 +189,7 @@ impl VaultGateView {
             .gap_3()
             .child(heading(Lucide::TriangleAlert, "Vault status unavailable", message, cx))
             .child(
-                vault_button("vault-status-retry")
-                    .secondary()
-                    .label("Retry")
+                button("vault-status-retry", "Retry", ButtonKind::Secondary, ControlSize::Default)
                     .on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |s, cx| s.retry_status(cx)))),
             )
             .into_any_element()

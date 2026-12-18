@@ -1,12 +1,26 @@
-//! A comment may mention Button::new("x") without drawing one.
+//! A comment may mention Button::new("x") and .rounded(px(8.0)) without drawing one.
+use gpui_component::button::Button;
+use gpui_component::input::{
+    Input as Field,
+    InputEvent,
+};
+use gpui_component::input::{InputEvent, InputState};
+use gpui_component::{h_flex, Sizable as _};
+use gpui_component::input::{Textarea, TextareaState};
+use gpui_component::*;
 fn controls() {
-    let a = Input::new(&state);
-    let b = Button::new("go").primary();
-    let c = Select::new(&state);
-    let d = row.input_h(size);
-    let e = button.large();
+    let a = gpui_component::input::Input::new(&state);
+    let b = Textarea::new(&state);
+    let c = x.with_size(Size::Small);
+    let d = y.rounded(px(8.0));
+    let e = Select::new(&state);
     let f = button.small();
-    let g = button.xsmall();
-    let ok = InputState::new(window, cx);
-    let fine = text_input(&state, ControlSize::Default);
+    let g = row.input_h(size);
+    let h = button.large();
+    let i = button.xsmall();
+    let ok1 = "Button::new(1) .rounded(px(8.0)) use gpui_component::Sizable";
+    let ok2 = y.rounded(px(RADIUS_ROW)); // Button::new(2) .small()
+    let ok3 = InputState::new(window, cx);
+    let ok4 = text_input(&state, ControlSize::Default);
+    let ok5 = url("https://example.com").rounded(px(RADIUS_CARD));
 }

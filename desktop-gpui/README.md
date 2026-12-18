@@ -151,8 +151,10 @@ cargo; `task arch`):
 8. `[workspace.lints]` forbids `unsafe_code` and denies clippy `unwrap_used`, `expect_used`, `todo`,
    `unimplemented`, `dbg_macro`; every crate has `[lints] workspace = true` and nothing else. Tests may unwrap
    through `clippy.toml` (`allow-unwrap-in-tests`); any other exception is an `#[allow]` on the item with a reason.
-9. `fugue-modules/*` never calls `Input::new`, `Button::new`, `Select::new`, `.input_h(`, `.large()`, `.small()` or
-   `.xsmall()`: controls come from the Kit helpers (see "Controls"). `fugue-kit` and `fugue-app` are exempt.
+9. `fugue-modules/*` never calls `Input::new`, `Button::new`, `Select::new`, `Textarea::new`, `.input_h(`, `.large()`,
+   `.small()`, `.xsmall()` or `.with_size(`, never imports the Kit's `Input`, `Textarea`, `Button`, `Select` or
+   `Sizable`, and never writes a numeric radius (`.rounded(px(8.0))`): controls come from the Kit helpers and radii
+   from tokens (see "Controls"). `fugue-kit` and `fugue-app` are exempt.
 
 If the view layer needs a type from the hostlink, `fugue-store` re-exports it (`LinkState`); modules never see
 the hostlink. Where each old file went:
@@ -174,13 +176,15 @@ A module picks a size and a kind; it never types a height, a radius or a padding
 | --- | --- | --- |
 | `CONTROL_H` (`ControlSize::Default`) | 36 px, 12 px side padding, 13 px text | inputs, buttons, selects, search; anything the owner reads as a form control |
 | `CONTROL_H_COMPACT` (`ControlSize::Compact`) | 30 px, 10 px side padding, 12 px text | dense places: title bar, rail, slot header, card header actions, inline row actions |
-| `RADIUS_CONTROL` | 8 px | every control, and the Kit theme radius, so an unwrapped Kit component matches |
+| `RADIUS_CONTROL` / `RADIUS_ROW` | 8 px | every control, and the Kit theme radius, so an unwrapped Kit component matches / a list row or small inset box |
 | `RADIUS_CARD` / `RADIUS_ISLAND` | 12 px / 16 px | card in a slot / the slot itself |
 
 Corners nest from the outside in: 16 island, 12 card, 8 control. A control in a 12 px card with 16 px padding is
-further from the edge than the card's radius, so it keeps 8 px; `concentric(outer, inset)` gives the radius of
-anything closer to the edge. The focus ring is the Kit's: a border and a faint halo in the theme `ring` colour,
+further from the edge than the card's radius, so it keeps 8 px; rows and small inset boxes use `RADIUS_ROW` (8). The focus ring is the Kit's: a border and a faint halo in the theme `ring` colour,
 set to the info blue (the macOS focus colour) instead of the foreground, so focus reads as a glow, not a box.
+Controls that sit together share one size (the sidebar's New session and filter are both `Compact`; the sign-in
+code and Submit are both `Default`). Button labels are drawn at the scale's text size (13 / 12 px), the same as the
+input text; the Kit ignores a size set on the button, so `button` takes the label and sets it itself.
 An input and a button next to each other (the sign-in code and Submit) are both `Default`, so they line up.
 
 ![sign-in code, dark](shots/accounts-code-dark.png)
@@ -194,7 +198,8 @@ Helpers (all take a `ControlSize`):
 text_input(&Entity<InputState>, ControlSize) -> Input
 search_input(&Entity<InputState>, ControlSize, &App) -> Input      // text_input plus a magnifier
 select<D>(&Entity<SelectState<D>>, ControlSize) -> Select<D>
-button(id, ButtonKind, ControlSize) -> Button                      // then .label(..) / .icon(..) / .on_click(..)
+button(id, label, ButtonKind, ControlSize) -> Button               // then .icon(..) / .on_click(..)
+textarea(&Entity<TextareaState>, ControlSize) -> Textarea          // text size only; it grows with its rows
 icon_button(id, ButtonKind, Lucide, label, ControlSize, &App, on_click) -> Button   // square, tooltip is its name
 // ButtonKind: Primary | Secondary | Ghost | Danger
 ```

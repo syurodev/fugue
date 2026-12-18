@@ -6,16 +6,16 @@
 //! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-app`.
 
 use gpui::prelude::*;
-use gpui::{px, App, ClickEvent, ElementId, Window};
+use gpui::{div, px, App, ClickEvent, ElementId, SharedString, Window};
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputState};
+use gpui_component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_component::searchable_list::{SearchableListDelegate, SearchableListItem};
 use gpui_component::select::{Select, SelectState};
 use gpui_component::{Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::theme::RADIUS_CONTROL;
-use crate::widgets::{lucide, ICON_MD, ICON_SM};
+use crate::widgets::{lucide, ICON_MD};
 use gpui::Entity;
 
 /// Height of a `Default` control: inputs, buttons, selects, search.
@@ -23,7 +23,9 @@ pub const CONTROL_H: f32 = 36.0;
 /// Height of a `Compact` control: the sidebar filter, toolbars, inline row actions.
 pub const CONTROL_H_COMPACT: f32 = 30.0;
 
-/// The two sizes of the scale. `Default` is the answer unless the control sits in a dense place.
+/// The two sizes of the scale. `Default` is the answer unless the control sits in a dense place (the sidebar's
+/// New session and filter, toolbars, inline row actions). Never mix sizes in one stacked or side-by-side group:
+/// controls that sit together share a size.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ControlSize {
     #[default]
@@ -46,6 +48,7 @@ impl ControlSize {
         }
     }
 
+    /// The text size that is drawn: inputs, textareas, selects and button labels all use it.
     pub fn text_size(self) -> f32 {
         match self {
             Self::Default => 13.0,
@@ -54,10 +57,7 @@ impl ControlSize {
     }
 
     fn icon(self) -> f32 {
-        match self {
-            Self::Default => ICON_MD,
-            Self::Compact => ICON_SM,
-        }
+        ICON_MD
     }
 }
 
@@ -79,9 +79,16 @@ fn kind(button: Button, kind: ButtonKind) -> Button {
     }
 }
 
-/// A text button: add `.label(..)` or `.icon(..)` and `.on_click(..)`.
-pub fn button(id: impl Into<ElementId>, k: ButtonKind, size: ControlSize) -> Button {
-    kind(Button::new(id), k).h(px(size.height())).px(px(size.padding_x())).text_size(px(size.text_size())).rounded(px(RADIUS_CONTROL))
+/// A text button. The Kit draws a label in its own size (it ignores a size set on the button), so the label
+/// is a child that carries the scale's text size. Add `.icon(..)` and `.on_click(..)`.
+pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, k: ButtonKind, size: ControlSize) -> Button {
+    let label: SharedString = label.into();
+    kind(Button::new(id), k)
+        .h(px(size.height()))
+        .px(px(size.padding_x()))
+        .rounded(px(RADIUS_CONTROL))
+        .accessibility_label(label.clone())
+        .child(div().text_size(px(size.text_size())).child(label))
 }
 
 /// A square icon-only button of the control height.
@@ -114,6 +121,11 @@ pub fn search_input(state: &Entity<InputState>, size: ControlSize, cx: &App) -> 
     text_input(state, size).prefix(lucide(Lucide::Search, size.icon(), cx))
 }
 
+/// A multi-line field: the scale's text size, no fixed height (it grows with its rows).
+pub fn textarea(state: &Entity<TextareaState>, size: ControlSize) -> Textarea {
+    Styled::text_size(Textarea::new(state), px(size.text_size()))
+}
+
 /// A drop-down of the given items.
 pub fn select<D>(state: &Entity<SelectState<D>>, size: ControlSize) -> Select<D>
 where
@@ -121,10 +133,4 @@ where
     <D::Item as SearchableListItem>::Value: PartialEq + Clone,
 {
     Styled::text_size(Styled::rounded(Styled::h(Select::new(state), px(size.height())), px(RADIUS_CONTROL)), px(size.text_size()))
-}
-
-/// The corner radius of something nested in a rounded surface: the surface's radius minus the gap, never
-/// sharper than a control. A control in a 12 px card with 16 px padding gets `RADIUS_CONTROL`.
-pub fn concentric(outer: f32, inset: f32) -> f32 {
-    (outer - inset).max(RADIUS_CONTROL)
 }

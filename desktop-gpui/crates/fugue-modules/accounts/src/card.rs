@@ -52,8 +52,7 @@ impl AccountsView {
         let action: Option<AnyElement> = if login_active {
             let v = vendor.clone();
             Some(
-                button(SharedString::from(format!("cancel-{vendor}")), ButtonKind::Danger, ControlSize::Compact)
-                    .label("Cancel")
+                button(SharedString::from(format!("cancel-{vendor}")), "Cancel", ButtonKind::Secondary, ControlSize::Compact)
                     .loading(login.is_some_and(|l| l.cancelling))
                     .on_click(cx.listener(move |this, _, _, cx| this.store.update(cx, |s, cx| s.cancel_login(&v, cx))))
                     .into_any_element(),
@@ -61,8 +60,7 @@ impl AccountsView {
         } else if chip.retry {
             let v = vendor.clone();
             Some(
-                button(SharedString::from(format!("retry-{vendor}")), ButtonKind::Secondary, ControlSize::Compact)
-                    .label("Retry")
+                button(SharedString::from(format!("retry-{vendor}")), "Retry", ButtonKind::Secondary, ControlSize::Compact)
                     .loading(checking_vendor)
                     .on_click(cx.listener(move |this, _, _, cx| this.store.update(cx, |s, cx| s.retry_vendor(&v, cx))))
                     .into_any_element(),
@@ -70,10 +68,14 @@ impl AccountsView {
         } else if chip.sign_in {
             let v = vendor.clone();
             Some(
-                button(SharedString::from(format!("signin-{vendor}")), ButtonKind::Secondary, ControlSize::Compact)
-                    .label(sign_in_button_label(login))
-                    .on_click(cx.listener(move |this, _, _, cx| this.store.update(cx, |s, cx| s.start_login(&v, cx))))
-                    .into_any_element(),
+                button(
+                    SharedString::from(format!("signin-{vendor}")),
+                    sign_in_button_label(login),
+                    ButtonKind::Secondary,
+                    ControlSize::Compact,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.store.update(cx, |s, cx| s.start_login(&v, cx))))
+                .into_any_element(),
             )
         } else {
             None

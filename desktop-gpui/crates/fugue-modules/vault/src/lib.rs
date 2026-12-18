@@ -17,7 +17,6 @@
 //! Owner: the vault module (FUG-400).
 //! Callers: `fugue-app`.
 
-mod controls;
 mod fields;
 mod gate;
 mod gate_forms;

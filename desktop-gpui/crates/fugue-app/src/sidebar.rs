@@ -41,12 +41,12 @@ impl AppFrame {
             .child(
                 // The Kit centres a button's content and keeps the knob private, so the content is
                 // passed as a full-width child to get the Electron start alignment.
-                button("new-session", ButtonKind::Secondary, ControlSize::Default)
+                button("new-session", "New session", ButtonKind::Secondary, ControlSize::Compact)
                     .w_full()
-                    .child(h_flex().w_full().gap_2().px_1().items_center().child(lucide(Lucide::Plus, ICON_SM, cx)).child("New session"))
+                    .icon(lucide(Lucide::Plus, ICON_SM, cx))
                     .on_click(no_click),
             )
-            .child(search_input(&self.filter, ControlSize::Default, cx));
+            .child(search_input(&self.filter, ControlSize::Compact, cx));
 
         let (store, fold_store) = (self.store.clone(), self.store.clone());
         let on_select: OnPick = Rc::new(move |id, cx| store.update(cx, |store, cx| store.select_session(id.clone(), cx)));

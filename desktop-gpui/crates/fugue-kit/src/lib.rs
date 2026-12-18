@@ -10,8 +10,8 @@ mod theme;
 mod widgets;
 
 pub use controls::{
-    button, concentric, icon_button, search_input, select, text_input, ButtonKind, ControlSize, CONTROL_H, CONTROL_H_COMPACT,
+    button, icon_button, search_input, select, text_input, textarea, ButtonKind, ControlSize, CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use fonts::load_fonts;
-pub use theme::{apply, Level, Tokens, Tone, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND, RADIUS_MD, RADIUS_SM};
+pub use theme::{apply, Level, Tokens, Tone, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND, RADIUS_MD, RADIUS_ROW, RADIUS_SM};
 pub use widgets::{gauge, island, lucide, no_click, panel_card, pill, pill_with_icon, ICON_MD, ICON_SM};

@@ -115,8 +115,7 @@ impl AppFrame {
             .when(screen.retry, |el| {
                 el.child(
                     div().mt_2().child(
-                        button("retry", ButtonKind::Secondary, ControlSize::Default)
-                            .label("Retry")
+                        button("retry", "Retry", ButtonKind::Secondary, ControlSize::Default)
                             .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
                     ),
                 )

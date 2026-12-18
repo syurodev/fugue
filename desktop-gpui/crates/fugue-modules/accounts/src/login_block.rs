@@ -6,7 +6,7 @@
 //! `CodeAccepted`); after a transient failure the text stays for the retry. The field is masked, so the text
 //! is never drawn, and disabled while a submit is in flight.
 
-use fugue_kit::{button, lucide, pill, text_input, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_CONTROL};
+use fugue_kit::{button, lucide, pill, text_input, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_ROW};
 use fugue_store::{LoginCode, LoginEntry, LOGIN_STATE_NEEDS_TERMINAL};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, Entity, SharedString, Window};
@@ -72,8 +72,7 @@ impl AccountsView {
 
         let dismiss = (!active).then(|| {
             let v = vendor.to_owned();
-            button(SharedString::from(format!("dismiss-{vendor}")), ButtonKind::Ghost, ControlSize::Compact)
-                .label("Dismiss")
+            button(SharedString::from(format!("dismiss-{vendor}")), "Dismiss", ButtonKind::Ghost, ControlSize::Compact)
                 .on_click(cx.listener(move |this, _, _, cx| this.store.update(cx, |s, cx| s.dismiss_login(&v, cx))))
         });
         let status = h_flex()
@@ -107,8 +106,7 @@ impl AccountsView {
             let empty = input.read(cx).text().chars().all(char::is_whitespace);
             let v = vendor.to_owned();
             let scope = login_scope_note(vendor);
-            let submit = button(SharedString::from(format!("submit-{vendor}")), ButtonKind::Primary, ControlSize::Default)
-                .label("Submit")
+            let submit = button(SharedString::from(format!("submit-{vendor}")), "Submit", ButtonKind::Primary, ControlSize::Default)
                 .loading(login.submitting_code)
                 .disabled(login.login_id.is_empty() || empty || login.submitting_code)
                 .on_click(cx.listener(move |this, _, _, cx| this.submit_code(&v, cx)));
@@ -146,7 +144,7 @@ impl AccountsView {
                             .max_h(px(160.0))
                             .overflow_y_scroll()
                             .p_2()
-                            .rounded(px(RADIUS_CONTROL))
+                            .rounded(px(RADIUS_ROW))
                             .border_1()
                             .border_color(border)
                             .bg(canvas)
@@ -163,9 +161,8 @@ impl AccountsView {
                 let base = login_link_label(vendor);
                 let label = if many { format!("{base} · {}", item.hostname) } else { base.to_owned() };
                 let target = item.url.clone();
-                button(SharedString::from(format!("open-{vendor}-{i}")), ButtonKind::Secondary, ControlSize::Compact)
+                button(SharedString::from(format!("open-{vendor}-{i}")), label, ButtonKind::Secondary, ControlSize::Compact)
                     .icon(lucide(Lucide::ExternalLink, ICON_SM, cx))
-                    .label(label)
                     .tooltip(format!("Opens {} in browser", item.hostname))
                     .on_click(cx.listener(move |this, _, _, cx| this.open_url(&target, cx)))
             })));

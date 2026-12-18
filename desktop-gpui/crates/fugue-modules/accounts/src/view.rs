@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use fugue_kit::{button, icon_button, lucide, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_CONTROL};
+use fugue_kit::{button, icon_button, lucide, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_CARD};
 use fugue_store::{AccountsEvent, AccountsStore, Clock};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Task, Window};
@@ -82,7 +82,7 @@ impl AccountsView {
                 .items_start()
                 .px_3()
                 .py_2()
-                .rounded(px(RADIUS_CONTROL + 2.0))
+                .rounded(px(RADIUS_CARD))
                 .bg(tone.bg)
                 .text_color(tone.fg)
                 .child(lucide(Lucide::CircleAlert, ICON_SM, cx).text_color(tone.fg).mt(px(2.0)))
@@ -112,8 +112,7 @@ impl AccountsView {
                 .child("Loading accounts…")
                 .into_any_element();
         }
-        let refresh = button("accounts-empty-refresh", ButtonKind::Primary, ControlSize::Default)
-            .label("Refresh")
+        let refresh = button("accounts-empty-refresh", "Refresh", ButtonKind::Primary, ControlSize::Default)
             .loading(refreshing)
             .on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |s, cx| s.refresh_all(cx))));
         v_flex()

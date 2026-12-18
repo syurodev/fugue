@@ -2,14 +2,12 @@
 //! Replace and Delete. It is write-only: no row has a way to show or copy a value. Delete asks for a confirmation
 //! in the row.
 
-use fugue_kit::{pill, Tokens};
+use fugue_kit::{button, pill, ButtonKind, ControlSize, Tokens};
 use fugue_store::{Secret, SecretScope, VaultOp};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, SharedString};
-use gpui_component::button::ButtonVariants as _;
 use gpui_component::{h_flex, v_flex, Disableable as _};
 
-use crate::controls::vault_button;
 use crate::fields::{error_line, muted_line};
 use crate::groups::format_updated;
 use crate::slot::VaultSlotView;
@@ -30,17 +28,17 @@ impl VaultSlotView {
             let delete_id = id.clone();
             h_flex()
                 .gap_1()
-                .child(vault_button(SharedString::from(format!("delete-cancel-{id}"))).ghost().label("Cancel").disabled(deleting).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.confirm_delete = None;
-                        this.store.update(cx, |store, cx| store.clear_failure(cx));
-                        cx.notify();
-                    }),
-                ))
                 .child(
-                    vault_button(SharedString::from(format!("delete-confirm-{id}")))
-                        .danger()
-                        .label("Delete secret")
+                    button(SharedString::from(format!("delete-cancel-{id}")), "Cancel", ButtonKind::Ghost, ControlSize::Compact)
+                        .disabled(deleting)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.confirm_delete = None;
+                            this.store.update(cx, |store, cx| store.clear_failure(cx));
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    button(SharedString::from(format!("delete-confirm-{id}")), "Delete secret", ButtonKind::Danger, ControlSize::Compact)
                         .loading(deleting)
                         .disabled(deleting || !mutable)
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -51,22 +49,26 @@ impl VaultSlotView {
             let (replace_id, delete_id) = (id.clone(), id.clone());
             h_flex()
                 .gap_1()
-                .child(vault_button(SharedString::from(format!("replace-{id}"))).secondary().label("Replace").disabled(!mutable).on_click(
-                    cx.listener(move |this, _, window, cx| {
-                        let existing = this.existing(&replace_id, cx);
-                        this.open_form(existing, window, cx);
-                    }),
-                ))
-                .child(vault_button(SharedString::from(format!("delete-{id}"))).danger().label("Delete").disabled(!mutable).on_click(
-                    cx.listener(move |this, _, window, cx| {
-                        if this.form.is_some() {
-                            this.close_form(window, cx);
-                        }
-                        this.store.update(cx, |store, cx| store.clear_failure(cx));
-                        this.confirm_delete = Some(delete_id.clone());
-                        cx.notify();
-                    }),
-                ))
+                .child(
+                    button(SharedString::from(format!("replace-{id}")), "Replace", ButtonKind::Secondary, ControlSize::Compact)
+                        .disabled(!mutable)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            let existing = this.existing(&replace_id, cx);
+                            this.open_form(existing, window, cx);
+                        })),
+                )
+                .child(
+                    button(SharedString::from(format!("delete-{id}")), "Delete", ButtonKind::Danger, ControlSize::Compact)
+                        .disabled(!mutable)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if this.form.is_some() {
+                                this.close_form(window, cx);
+                            }
+                            this.store.update(cx, |store, cx| store.clear_failure(cx));
+                            this.confirm_delete = Some(delete_id.clone());
+                            cx.notify();
+                        })),
+                )
         };
         v_flex()
             .w_full()
