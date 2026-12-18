@@ -130,9 +130,9 @@ jobs:
           go-version-file: go.mod
       - run: go tool task arch
 
-  # PR tests are paused (quality-gates section 11, 2026-11-23): test, stress
-  # and coverage run on every release tag (build.yml), on every merge for macOS
-  # (main.yml) and nightly. The repository variable PR_TESTS=on turns them back
+  # PR tests are paused (quality-gates section 11, 2026-11-23): test and
+  # coverage run on every release tag (build.yml), on every merge for macOS
+  # (main.yml) and nightly; stress runs on merge (main.yml) and never on a PR (FUG-411). The repository variable PR_TESTS=on turns them back
   # on without a workflow change. A job skipped by `if` requests no runner and
   # reports under its literal name; a skipped check counts as success for the
   # required status checks, so every required check still reports.
@@ -256,48 +256,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: echo "::notice::macOS tests run on pushes to main (main.yml), release tags and nightly, never on a pull request"
-
-  # A PR that changes test files reruns the test functions those files declare
-  # ten times with the race detector and a fresh shuffle each time, so a test
-  # that fails one run in ten fails here and not on a later unrelated PR
-  # (quality-gates section 6). Only those functions rerun, never the whole
-  # package, and each of the ten repetitions is its own go test run.
-  # The package and test lists come from fuguegate changes. Ubuntu only: macOS
-  # repeats run in the nightly (repeat-tests) and the tag build.
-  stress:
-    name: stress (ubuntu-latest)
-    needs: changes
-    if: ${{ !cancelled() && vars.PR_TESTS == 'on' && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
-    runs-on: ubuntu-latest
-    steps:
-      - id: decide
-        env:
-          PACKAGES: ${{ needs.changes.outputs.test_pkgs }}
-          TESTS: ${{ needs.changes.outputs.test_run }}
-        run: |
-          if [ -n "$PACKAGES" ] && [ -n "$TESTS" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::stress skipped on ubuntu-latest: no changed test functions that need it (fuguegate changes)"
-          fi
-      - if: steps.decide.outputs.run == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - if: steps.decide.outputs.run == 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-      - if: steps.decide.outputs.run == 'true'
-        env:
-          PACKAGES: ${{ needs.changes.outputs.test_pkgs }}
-          TESTS: ${{ needs.changes.outputs.test_run }}
-        # Ten separate -count=1 runs, not one -count=10: the package timeout
-        # covers every count of a binary, and a PR that edits many tests of a
-        # heavy package (internal/app) still has to fit it, like the nightly.
-        run: |
-          for _ in $(seq 1 10); do
-            go tool task test-pkg PKG="$PACKAGES" RUN="$TESTS" COUNT=1
-          done
 
   # Coverage runs no test: the test shards already ran the whole suite once
   # with -race -shuffle=on and a cover profile, and uploaded it (FUG-381). This

@@ -1,11 +1,39 @@
 # Gate definition: docs/quality-gates.md section 9. Changes need the gate-change-approved label.
-# Pull requests run no macOS tests (pr.yml, FUG-381); every merge into main runs
-# them, so a macOS-only failure surfaces at once.
+# Pull requests run no macOS tests (pr.yml, FUG-381); every merge into main that
+# changes a Go input runs them, so a macOS-only failure surfaces at once. The
+# suite runs as the same shards as the Linux test-shard job, and the stress of
+# the changed tests runs here, never on a pull request (FUG-411).
 name: main
 
 on:
   push:
     branches: [main]
+    paths:
+      # The Go inputs of fuguegate changes (cmd/fuguegate/changes.go), as a list:
+      # everything, minus the trees and Markdown no Go job reads, plus the Go
+      # inputs and the documents a Go test reads inside them. A later pattern
+      # overrides an earlier one. FUG-411.
+      - "**"
+      - "!desktop-gpui/**"
+      - "!desktop/**"
+      - "!**/*.md"
+      - "!docs/adr/**"
+      - "**/*.go"
+      - "**/*.sql"
+      - "**/*.patch"
+      - "**/*.proto"
+      - "**/go.mod"
+      - "**/go.sum"
+      - "**/go.work"
+      - "**/go.work.sum"
+      - "**/testdata/**"
+      - docs/adr/0001-package-layout.md
+      - docs/adr/0002-vendor-domain.md
+      - docs/dependencies.md
+      - docs/error-codes.md
+      - docs/quality-gates.md
+      - docs/verification.md
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,13 +43,87 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Reads the pushed range for the stress job (fuguegate changes).
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      test_pkgs: ${{ steps.scope.outputs.test_pkgs }}
+      test_run: ${{ steps.scope.outputs.test_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - id: scope
+        env:
+          BASE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: go run ./cmd/fuguegate changes -base "$BASE_SHA" -head "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
   test-macos:
+    name: test-macos (${{ matrix.group }})
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [rest-1, rest-2, e2e, app-1, app-2, app-3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      # internal/app alone takes 900-1150 s on macos-latest under -race; the later
-      # -timeout overrides the Taskfile's 20m for this job only (FUG-318).
-      - run: go tool task test -- -timeout 30m
+      # The shard of quality/test-group.sh, as in pr.yml: -race -shuffle=on, every
+      # test function of every package in exactly one shard. internal/app is a
+      # third per shard, so the Taskfile's 20m package timeout holds (FUG-318 and
+      # FUG-411). The databases of the Linux job are not set up here; their tests
+      # return early without them.
+      - shell: bash
+        env:
+          GROUP: ${{ matrix.group }}
+        run: quality/test-group.sh | tee test.json | jq -j 'select(.Action == "output") | .Output'
+
+  # A merge that changes test files reruns the test functions those files declare
+  # ten times with the race detector and a fresh shuffle each time, so a test
+  # that fails one run in ten fails here and not on a later unrelated merge
+  # (quality-gates section 6; on merge since FUG-411, never on a PR). Only those functions rerun, never the whole
+  # package, and each of the ten repetitions is its own go test run.
+  # The package and test lists come from fuguegate changes. Ubuntu only: macOS
+  # repeats run in the nightly (repeat-tests) and the tag build. For a push the
+  # diff is the pushed range; a range it cannot read, or a run by hand, has no
+  # changed test function and skips.
+  stress:
+    name: stress (ubuntu-latest)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - id: decide
+        env:
+          PACKAGES: ${{ needs.changes.outputs.test_pkgs }}
+          TESTS: ${{ needs.changes.outputs.test_run }}
+        run: |
+          if [ -n "$PACKAGES" ] && [ -n "$TESTS" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::stress skipped on ubuntu-latest: no changed test functions that need it (fuguegate changes)"
+          fi
+      - if: steps.decide.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: steps.decide.outputs.run == 'true'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - if: steps.decide.outputs.run == 'true'
+        env:
+          PACKAGES: ${{ needs.changes.outputs.test_pkgs }}
+          TESTS: ${{ needs.changes.outputs.test_run }}
+        # Ten separate -count=1 runs, not one -count=10: the package timeout
+        # covers every count of a binary, and a PR that edits many tests of a
+        # heavy package (internal/app) still has to fit it, like the nightly.
+        run: |
+          for _ in $(seq 1 10); do
+            go tool task test-pkg PKG="$PACKAGES" RUN="$TESTS" COUNT=1
+          done

@@ -3,12 +3,37 @@
 # A cache saved by a pull request is visible only to that pull request, and a cache
 # key is written once. So every PR would start cold unless the default branch holds
 # a complete cache: this workflow builds everything the CI builds, on main, whenever
-# it changes and daily (GitHub drops a cache that is not used for seven days).
+# a Go input changes (the paths filter below) and daily (GitHub drops a cache that is not used for seven days).
 name: cache
 
 on:
   push:
     branches: [main]
+    paths:
+      # The Go inputs of fuguegate changes (cmd/fuguegate/changes.go), as a list:
+      # everything, minus the trees and Markdown no Go job reads, plus the Go
+      # inputs and the documents a Go test reads inside them. A later pattern
+      # overrides an earlier one. FUG-411.
+      - "**"
+      - "!desktop-gpui/**"
+      - "!desktop/**"
+      - "!**/*.md"
+      - "!docs/adr/**"
+      - "**/*.go"
+      - "**/*.sql"
+      - "**/*.patch"
+      - "**/*.proto"
+      - "**/go.mod"
+      - "**/go.sum"
+      - "**/go.work"
+      - "**/go.work.sum"
+      - "**/testdata/**"
+      - docs/adr/0001-package-layout.md
+      - docs/adr/0002-vendor-domain.md
+      - docs/dependencies.md
+      - docs/error-codes.md
+      - docs/quality-gates.md
+      - docs/verification.md
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
