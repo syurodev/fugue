@@ -42,7 +42,9 @@ func hasUnsafeURLChar(raw string) bool {
 
 func blockedHost(host string) bool {
 	host = strings.ToLower(strings.TrimRight(host, "."))
-	if host == "" {
+	if host == "" || strings.ContainsFunc(host, func(r rune) bool { return r > 0x7f }) {
+		// A non-ASCII host (full-width digits and dots, look-alike letters) can read as a private address
+		// or an internal name once normalised; only its punycode (xn--) form passes.
 		return true
 	}
 	if addr, err := netip.ParseAddr(host); err == nil {

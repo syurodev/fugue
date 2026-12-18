@@ -311,6 +311,10 @@ func (t *Transcripts) deltaSink(session string) transcript.DeltaSink {
 			st.mu.Unlock()
 			return
 		}
+		if _, seen := st.arrival[d.ItemID]; !seen {
+			st.next++
+			st.arrival[d.ItemID] = st.next
+		}
 		st.views[d.ItemID] = d.View
 		st.revisions[d.ItemID] = d.BaseRevision
 		st.kinds[d.ItemID] = d.Kind

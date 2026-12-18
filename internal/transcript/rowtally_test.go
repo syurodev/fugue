@@ -21,7 +21,7 @@ func TestForegroundSubagentTallyReadsItsStepCountWithoutNestedItems(t *testing.T
 func TestSubagentsHeaderFoldsTheBackgroundFallbackCount(t *testing.T) {
 	t.Parallel()
 	none := ExtractSubagents(nil, 3)
-	if none.Total != 3 || none.ActiveCount != 3 || none.Headline != "3 running" || none.Overflow != 3 {
+	if none.Total != 3 || none.ActiveCount != 3 || none.Headline != "3 running" || none.Overflow != 0 {
 		t.Fatalf("fallback only: %+v", none)
 	}
 	if none.Tooltip != "3 running, 3 total" || none.AriaLabel != "3 running subagents, 3 total. Open subagents" {
@@ -33,7 +33,7 @@ func TestSubagentsHeaderKeepsTheLargerOfTheRunsAndTheFallback(t *testing.T) {
 	t.Parallel()
 	one := subagentItem("sa-one", 1, func(i *RowItem) { i.Meta.Status, i.View.Title = statusSucceeded, "Audit" })
 	mixed := ExtractSubagents([]RowItem{one}, 2)
-	if mixed.Total != 2 || mixed.ActiveCount != 2 || mixed.Headline != "Audit" || mixed.Overflow != 1 {
+	if mixed.Total != 2 || mixed.ActiveCount != 2 || mixed.Headline != "Audit" || mixed.Overflow != 0 {
 		t.Fatalf("a run and a fallback: %+v", mixed)
 	}
 	if small := ExtractSubagents([]RowItem{one}, 1); small.Total != 1 || small.ActiveCount != 1 {
@@ -68,5 +68,13 @@ func TestSubagentTranscriptOrdersEveryItemItsRowsName(t *testing.T) {
 	}
 	if len(projection.Order) != 2 {
 		t.Fatalf("order = %v", projection.Order)
+	}
+}
+
+func TestFallbackAvatarsOverflowFromThreeShown(t *testing.T) {
+	t.Parallel()
+	view := ExtractSubagents(nil, 5)
+	if view.Total != 5 || view.Overflow != 2 || view.OverflowLabel != "+2" {
+		t.Fatalf("five fallback runs and none seen: %+v", view)
 	}
 }

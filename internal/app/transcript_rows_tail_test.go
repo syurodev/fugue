@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/transcript"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
@@ -109,6 +111,33 @@ func (h *heldRows) apply(result *TranscriptRowsResult) {
 	}
 }
 
+// applyTurn is the documented turn-read rule: drop the held rows whose non-zero item sequences all lie in
+// [start, end], insert the response's rows there, and never touch a row of streaming items.
+func (h *heldRows) applyTurn(result *TranscriptRowsResult) {
+	var out []transcript.Row
+	inserted := false
+	for i := range h.rows {
+		inside, any := true, false
+		for _, id := range rowItemIDs(&h.rows[i]) {
+			if sequence := h.seq[id]; sequence != 0 {
+				any = true
+				inside = inside && sequence >= result.StartSequence && sequence <= result.EndSequence
+			}
+		}
+		if any && inside {
+			if !inserted {
+				out, inserted = append(out, result.Rows...), true
+			}
+			continue
+		}
+		out = append(out, h.rows[i])
+	}
+	h.rows = out
+	for i := range result.Items {
+		h.seq[result.Items[i].ID] = result.Items[i].Sequence
+	}
+}
+
 func readTail(t *testing.T, f *transcriptFixture, from uint64) TranscriptRowsResult {
 	t.Helper()
 	result, err := f.service.TranscriptRows(t.Context(), TranscriptRowsParams{Session: testSession, From: from})
@@ -168,14 +197,16 @@ func TestTailReplaceTurnsCompactionHooksIntoAGroupKey(t *testing.T) {
 	assertTailReplaceMatchesAFreshRead(t, f, held, &first, []string{tailHookA, tailHookB})
 }
 
-// streamThought publishes one delta for a streaming thought and waits until the host holds it.
+// streamThought publishes one delta for a streaming thought and waits until the host holds its text,
+// moving the coalescer's clock on as it waits.
 func streamThought(t *testing.T, f *transcriptFixture, id, text string) {
 	t.Helper()
-	watch := subscribe(t, f.hub, TopicTranscriptDelta+testSession)
 	f.service.StreamItem(testSession, id, 0, transcript.ViewText, transcript.Reasoning, text)
-	if ev := nextEvent(t, watch); ev.Key != id {
-		t.Fatalf("delta event %+v, want one for %q", ev, id)
-	}
+	testutil.Spin(t, "the host to hold the streamed text", func() bool {
+		f.clock.Advance(time.Second/30 + 1)
+		view, held := f.service.liveViews(testSession, false)[id]
+		return held && view.view.Text == text
+	})
 }
 
 func TestTailReplaceDropsAStreamingThoughtThatBecomesHidden(t *testing.T) {
@@ -354,5 +385,50 @@ func TestATurnLongerThanTheCapIsCutAndKeysItsGroupByTheTrueHead(t *testing.T) {
 	}
 	if last := result.Rows[len(result.Rows)-1]; last.ItemID != "big-answer" || last.Footer != "" {
 		t.Fatalf("a partial turn has no footer: %+v", last)
+	}
+}
+
+func TestTurnReadReplacesOnlyItsOwnTurn(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+	recordTurns(t, f, []rowsTurn{{"a", 1}, {"b", 1}})
+	streamThought(t, f, tailLive, "so far")
+	held, first := holdTail(t, f)
+	before := rowKeys(held.rows)
+	turn, err := f.service.TranscriptRows(t.Context(), TranscriptRowsParams{Session: testSession, TurnOfSequence: sequenceOf(first.Items, "a-tool-0")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	held.applyTurn(&turn)
+	if !slices.Equal(rowKeys(held.rows), before) {
+		t.Fatalf("a turn read keeps the newer turn and the streaming row: %v, want %v", rowKeys(held.rows), before)
+	}
+}
+
+func TestAFailedAppendDropsTheStreamingView(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+	f.streamAndAwait(testItem, 0, transcript.ViewText, "partial")
+	item := pendingToolCall(testItem, "")
+	if err := f.service.RecordItem(t.Context(), testSession, 99, &item, nil); err == nil {
+		t.Fatal("the append at a wrong sequence should fail")
+	}
+	if len(f.service.liveViews(testSession, false)) != 0 {
+		t.Fatal("a view of an item that did not commit stays live")
+	}
+	assertDeltaMemoryEmpty(t, f, "after a failed append")
+}
+
+func TestLiveItemsKeepTheOrderTheirStreamsStarted(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+	appendTurnItems(t, f, tailTurn1, true, []transcript.Item{userItem("u")})
+	streamThought(t, f, "z-first", "one")
+	streamThought(t, f, "a-second", "two")
+	streamThought(t, f, "m-third", "three")
+	streamThought(t, f, "z-first", "one more")
+	tail := readTail(t, f, 0)
+	if want := []string{"u", "z-first", "a-second", "m-third"}; !slices.Equal(rowKeys(tail.Rows), want) {
+		t.Fatalf("rows %v, want %v", rowKeys(tail.Rows), want)
 	}
 }

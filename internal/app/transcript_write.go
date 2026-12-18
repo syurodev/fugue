@@ -99,6 +99,8 @@ func (t *Transcripts) storeItem(ctx context.Context, session string, expectedSeq
 
 	seq, appendErr := t.deps.Store.Append(ctx, session, expectedSeq, &vendorstore.Event{Type: eventType, Item: &stored})
 	if appendErr != nil {
+		// The item did not commit, so no durable event will clear its view; drop it here.
+		t.clearDeltaView(session, item.ID)
 		if isSessionLimit(appendErr) {
 			return t.endTurnFailedStorage(ctx, session, expectedSeq, item.TurnID, appendErr)
 		}
@@ -246,6 +248,7 @@ func (t *Transcripts) clearDeltaView(session, itemID string) {
 	delete(st.views, itemID)
 	delete(st.revisions, itemID)
 	delete(st.kinds, itemID)
+	delete(st.arrival, itemID)
 	st.mu.Unlock()
 }
 

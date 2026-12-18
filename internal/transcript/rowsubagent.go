@@ -301,8 +301,8 @@ func (v *SubagentsView) summarize(backgroundFallback int64) {
 	} else {
 		v.Headline = itoa(v.ActiveCount) + " running"
 	}
-	shown := min(len(v.Runs), maxAvatars)
-	v.Overflow = v.Total - int64(shown)
+	shown := min(v.Total, maxAvatars)
+	v.Overflow = v.Total - shown
 	v.OverflowLabel = "+" + itoa(v.Overflow)
 	if v.Overflow > maxCount {
 		v.OverflowLabel = itoa(maxCount) + "+"

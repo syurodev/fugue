@@ -1717,6 +1717,10 @@ func (x *TranscriptDelta) GetKind() TranscriptKind {
 //     knows each item's sequence from the items lists of earlier responses. Then it puts the response's
 //     rows in their place. A row that vanished from the host's answer is dropped by this,
 //     so no stale or duplicate row can stay.
+//     A turn read (turn_of_sequence) follows a narrower rule: it drops only the held rows that name at
+//     least one item with a sequence and whose non-zero item sequences all lie in [start_sequence,
+//     end_sequence], inserts the response's rows in their place, and never touches a row whose items
+//     have sequence 0. Newer turns and streaming rows it holds stay as they are.
 //  3. Older pages (has_more, next_before_sequence) prepend. Their rows never overlap the rows already held,
 //     except in one case: when partial_turn is set, the group the cut ran through keeps the key of the
 //     item that truly starts it, so an older page can bring a group of the same key. The client keeps the
@@ -1726,7 +1730,11 @@ func (x *TranscriptDelta) GetKind() TranscriptKind {
 // tail with from_sequence set to the start_sequence of its newest window (or to the sequence of its newest
 // item). If the event is for an item that sits in an older turn (items[item_id].sequence is below that
 // start), it asks turn_of_sequence for that item's turn, which returns only that turn's rows with its
-// start_sequence and end_sequence, and replaces that turn's rows as above; it asks for the newest turn too.
+// start_sequence and end_sequence, and replaces that turn's rows by the turn-read rule above; it asks for the
+// newest turn too.
+//
+// Ordering. A client sends one rows request at a time per session, or drops a response whose sequence is
+// below the last one it applied.
 //
 // Streaming. The host appends the items that stream and are not durable yet at the tail of a tail window,
 // as items with sequence 0 and rows like any other (their rows name them). The delta topic carries their
@@ -1760,6 +1768,7 @@ type TranscriptRowsRequest struct {
 	FromSequence uint64 `protobuf:"varint,4,opt,name=from_sequence,json=fromSequence,proto3" json:"from_sequence,omitempty"`
 	// turn_of_sequence, when above 0, asks for only the turn that holds the item at this sequence. It wins
 	// over every other field and fails with the transcript.item_not_found code when no item has that sequence.
+	// The response is applied with the turn-read rule, not the tail replace.
 	TurnOfSequence uint64 `protobuf:"varint,5,opt,name=turn_of_sequence,json=turnOfSequence,proto3" json:"turn_of_sequence,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache

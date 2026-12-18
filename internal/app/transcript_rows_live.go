@@ -4,6 +4,7 @@ package app
 // the rows must see them without joining the delta stream first.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ type liveView struct {
 	view     transcript.View
 	revision uint64
 	kind     transcript.Kind
+	arrival  uint64
 }
 
 // rowItems builds the projection input of stored items, oldest first. A live view replaces a durable item's
@@ -57,13 +59,16 @@ func (t *Transcripts) liveViews(session string, locked bool) map[string]liveView
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	for id, view := range st.views {
-		out[id] = liveView{view: view, revision: st.revisions[id], kind: st.kinds[id]}
+		if st.revisions[id] < st.completed[id] {
+			continue // the item completed: its durable state supersedes this view
+		}
+		out[id] = liveView{view: view, revision: st.revisions[id], kind: st.kinds[id], arrival: st.arrival[id]}
 	}
 	return out
 }
 
 // liveItems are the items that stream and are not durable yet, as streaming items after the window, in
-// the order of their ids. They belong to the turn the window ends in: a stream starts after its turn's
+// the order their first view arrived. They belong to the turn the window ends in: a stream starts after its turn's
 // items, and the turn is still open. Their sequence is zero (they have none yet).
 func (t *Transcripts) liveItems(ctx context.Context, session string, window []transcript.RowItem) ([]transcript.RowItem, error) {
 	live := t.liveViews(session, !t.unlocked())
@@ -84,7 +89,7 @@ func (t *Transcripts) liveItems(ctx context.Context, session string, window []tr
 			ids = append(ids, id)
 		}
 	}
-	slices.Sort(ids)
+	slices.SortFunc(ids, func(a, b string) int { return cmp.Compare(live[a].arrival, live[b].arrival) })
 	var out []transcript.RowItem
 	for _, id := range ids {
 		_, err := t.deps.Store.StoredItemMeta(ctx, session, id)
