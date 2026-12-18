@@ -5,17 +5,15 @@
 
 use gpui::prelude::*;
 use gpui::{px, Context, Entity, IntoElement, Render, Subscription, Window};
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{InputEvent, Textarea, TextareaState};
-use gpui_component::{h_flex, v_flex, Disableable as _, Sizable as _};
+use gpui_component::input::{InputEvent, TextareaState};
+use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::Tokens;
+use fugue_kit::{icon_button, textarea, ButtonKind, ControlSize, Tokens, RADIUS_CARD};
 use fugue_store::Transcript;
 
 const PLACEHOLDER: &str = "Message Fugue, / for commands";
 const MAX_ROWS: usize = 8;
-const RADIUS: f32 = 14.0;
 
 pub struct Composer {
     input: Entity<TextareaState>,
@@ -49,25 +47,27 @@ impl Composer {
 impl Render for Composer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Tokens::of(cx);
-        let send = Button::new("composer-send")
-            .primary()
-            .small()
-            .icon(Lucide::ArrowUp)
-            .rounded(px(RADIUS))
-            .disabled(!self.send_enabled)
-            .tooltip(if self.send_enabled { "Send" } else { "Sending comes in a later step" })
-            .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)));
+        let send = icon_button(
+            "composer-send",
+            ButtonKind::Primary,
+            Lucide::ArrowUp,
+            if self.send_enabled { "Send" } else { "Sending comes in a later step" },
+            ControlSize::Compact,
+            cx,
+            cx.listener(|this, _, window, cx| this.send(window, cx)),
+        )
+        .disabled(!self.send_enabled);
         v_flex()
             .w_full()
             .px_3()
             .py_2()
             .gap_1()
-            .rounded(px(RADIUS))
+            .rounded(px(RADIUS_CARD))
             .border_1()
             .border_color(t.border_subtle)
             .bg(t.canvas_bg)
             .shadow_md()
-            .child(Textarea::new(&self.input).appearance(false).bordered(false))
+            .child(textarea(&self.input, ControlSize::Default).appearance(false).bordered(false))
             .child(h_flex().justify_end().child(send))
     }
 }

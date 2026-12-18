@@ -5,15 +5,13 @@
 //! The host checks the name, the value's size and the description. The only checks here are conveniences: the button
 //! waits for a name and a value, and the name is trimmed as Electron does.
 
-use fugue_kit::Tokens;
+use fugue_kit::{button, text_input, ButtonKind, ControlSize, Tokens};
 use fugue_store::{NewSecret, Secret, SecretScope, VaultOp};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, Entity, FontWeight, SharedString, Window};
-use gpui_component::button::ButtonVariants as _;
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 
-use crate::controls::{vault_button, vault_input};
 use crate::fields::{clear, error_line, is_blank, labelled, masked_input, muted_line, plain_input, secret_of, text_of};
 use crate::slot::{scope_label, VaultSlotView};
 
@@ -106,8 +104,8 @@ impl VaultSlotView {
         let scope = form.scope;
         let scopes = h_flex().gap_1().children([SecretScope::Global, SecretScope::Workspace].map(|option| {
             let id = if option == SecretScope::Global { "vault-scope-global" } else { "vault-scope-workspace" };
-            let button = vault_button(id).label(scope_label(option, &workspace_name)).disabled(busy);
-            let button = if option == scope { button.primary() } else { button.secondary() };
+            let kind = if option == scope { ButtonKind::Primary } else { ButtonKind::Secondary };
+            let button = button(id, scope_label(option, &workspace_name), kind, ControlSize::Default).disabled(busy);
             let button = if option == SecretScope::Workspace { button.disabled(busy || self.workspace.is_none()) } else { button };
             button.on_click(cx.listener(move |this, _, _, cx| this.pick_scope(option, cx)))
         }));
@@ -119,25 +117,22 @@ impl VaultSlotView {
         if !replacing {
             body = body
                 .child(labelled("Scope", scopes, cx))
-                .child(labelled("Name", vault_input(&form.name).disabled(busy), cx))
-                .child(labelled("Description (optional)", vault_input(&form.description).disabled(busy), cx));
+                .child(labelled("Name", text_input(&form.name, ControlSize::Default).disabled(busy), cx))
+                .child(labelled("Description (optional)", text_input(&form.description, ControlSize::Default).disabled(busy), cx));
         }
-        body =
-            body.child(labelled("Secret value", vault_input(&form.value).disabled(busy), cx)).children(failure.map(|m| error_line(m, cx)));
+        body = body
+            .child(labelled("Secret value", text_input(&form.value, ControlSize::Default).disabled(busy), cx))
+            .children(failure.map(|m| error_line(m, cx)));
         let actions = h_flex()
             .gap_2()
             .justify_end()
             .child(
-                vault_button("vault-form-cancel")
-                    .ghost()
-                    .label("Cancel")
+                button("vault-form-cancel", "Cancel", ButtonKind::Ghost, ControlSize::Default)
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, window, cx| this.close_form(window, cx))),
             )
             .child(
-                vault_button("vault-form-save")
-                    .primary()
-                    .label(if replacing { "Replace" } else { "Add secret" })
+                button("vault-form-save", if replacing { "Replace" } else { "Add secret" }, ButtonKind::Primary, ControlSize::Default)
                     .loading(busy)
                     .disabled(busy || !ready)
                     .on_click(cx.listener(|this, _, window, cx| this.submit_form(window, cx))),

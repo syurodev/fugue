@@ -5,9 +5,12 @@ use gpui::{div, px, Context, IntoElement};
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::{icon_button, no_click, Tokens, ICON_MD};
+use fugue_kit::{icon_button, no_click, ButtonKind, ControlSize, Tokens, RADIUS_CONTROL};
 
 use crate::frame::{AppFrame, Module};
+
+/// Wide enough for a compact icon button with a few pixels either side.
+pub const RAIL_WIDTH: f32 = 40.0;
 
 /// Rail items in the Electron order; the string is the tooltip and the flag marks the one that carries the pending dot.
 const ITEMS: [(&str, Lucide, &str, bool); 10] = [
@@ -42,12 +45,18 @@ impl AppFrame {
         let top = v_flex().items_center().gap_1().children(ITEMS.into_iter().map(|(id, icon, label, dot)| {
             let module = target(id);
             let button = match module {
-                Some(module) => {
-                    icon_button(id, icon, label, ICON_MD, 28.0, cx, cx.listener(move |this, _, _, cx| this.open_module(module, cx)))
-                }
-                None => icon_button(id, icon, label, ICON_MD, 28.0, cx, no_click),
+                Some(module) => icon_button(
+                    id,
+                    ButtonKind::Ghost,
+                    icon,
+                    label,
+                    ControlSize::Compact,
+                    cx,
+                    cx.listener(move |this, _, _, cx| this.open_module(module, cx)),
+                ),
+                None => icon_button(id, ButtonKind::Ghost, icon, label, ControlSize::Compact, cx, no_click),
             };
-            div().relative().rounded(px(6.0)).when(module == Some(current), |el| el.bg(selected)).child(button).when(dot, |el| {
+            div().relative().rounded(px(RADIUS_CONTROL)).when(module == Some(current), |el| el.bg(selected)).child(button).when(dot, |el| {
                 // `ring-2 ring-app-bg` in Electron: a 6px dot with a 2px app-bg halo.
                 el.child(
                     div()
@@ -62,12 +71,12 @@ impl AppFrame {
             })
         }));
 
-        v_flex().w(px(36.0)).flex_shrink_0().h_full().py_1().items_center().justify_between().child(top).child(icon_button(
+        v_flex().w(px(RAIL_WIDTH)).flex_shrink_0().h_full().py_1().items_center().justify_between().child(top).child(icon_button(
             "rail-settings",
+            ButtonKind::Ghost,
             Lucide::Settings,
             "Settings",
-            ICON_MD,
-            28.0,
+            ControlSize::Compact,
             cx,
             no_click,
         ))

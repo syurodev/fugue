@@ -64,8 +64,14 @@ var (
 	gpuiColourCall = regexp.MustCompile(`\b(rgba?|hsla?|opaque_grey)\s*\(|\b(Hsla|Rgba)\s*\{|\b(Hsla|Rgba)::(try_)?from\s*\(`)
 	gpuiNamedColor = regexp.MustCompile(`\b(red|black|white|blue|green|yellow|transparent_black)\s*\(\s*\)`)
 	gpuiHexColour  = regexp.MustCompile(`(?i)\b\w*(rgb|hex|colou?r|hsl)\w*\s*\(\s*0x[0-9a-f]{6}(?:[0-9a-f]{2})?\b`)
-	gpuiTodoWord   = regexp.MustCompile(`\bTODO\b`)
-	gpuiTodoIssue  = regexp.MustCompile(`\bTODO\b.*\bFUG-\d+\b`)
+	// A Kit control built or sized by hand, or a numeric radius: modules go through the fugue-kit helpers and
+	// the radius tokens instead. Matched on a line with its string literals and trailing comment removed.
+	gpuiControlCall = regexp.MustCompile(`\b(Input|Textarea|Button|Select)::new\s*\(|\.input_h\s*\(|\.(large|small|xsmall)\s*\(\s*\)|\.with_size\s*\(|\.rounded\(\s*px\(\s*\d`)
+	// A `use` of the Kit's raw control types or of `Sizable`, flat or grouped, with or without `as`; a glob import too.
+	gpuiControlImport = regexp.MustCompile(`^(pub\s+)?use\s+gpui_component\b.*(\b(Input|Textarea|Button|Select|Sizable)\b|::\*)`)
+	gpuiStringLit     = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+	gpuiTodoWord      = regexp.MustCompile(`\bTODO\b`)
+	gpuiTodoIssue     = regexp.MustCompile(`\bTODO\b.*\bFUG-\d+\b`)
 	// An attribute that switches a lint off or expects it: allow, expect, or either inside cfg_attr.
 	// The body may span lines and nest parentheses; it ends at the first ")]".
 	gpuiAttribute = regexp.MustCompile(`(?s)#(!?)\[\s*(allow|expect|cfg_attr)\s*\((.*?)\)\s*\]`)
@@ -443,6 +449,72 @@ func gpuiColourViolations(r repo) ([]string, error) {
 		"a colour value outside crates/fugue-kit/; add a theme token there")
 }
 
+// gpuiCodeOnly drops the string literals and the trailing // comment of a line.
+func gpuiCodeOnly(line string) string {
+	line = gpuiStringLit.ReplaceAllString(line, `""`)
+	if i := strings.Index(line, "//"); i >= 0 {
+		line = line[:i]
+	}
+	return line
+}
+
+// gpuiControlViolations is rule 9: the modules draw controls through the fugue-kit helpers (FUG-401), so
+// every control has the same height, radius and padding, and take radii from tokens. The Kit and fugue-app
+// are exempt.
+func gpuiControlViolations(r repo) ([]string, error) {
+	files, err := gpuiRustFiles(r)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, f := range files {
+		if !strings.HasPrefix(f, gpuiCratesDir+"fugue-modules/") {
+			continue
+		}
+		src, err := r.read(f)
+		if err != nil {
+			return nil, err
+		}
+		for _, line := range gpuiControlLines(src) {
+			out = append(out, f+":"+strconv.Itoa(line)+": a control built or sized by hand, or a numeric radius; use the fugue-kit helpers and radius tokens")
+		}
+	}
+	return out, nil
+}
+
+func gpuiIsUse(trimmed string) bool {
+	return strings.HasPrefix(trimmed, "use ") || strings.HasPrefix(trimmed, "pub use ")
+}
+
+// gpuiControlLines returns the 1-based lines of src that break rule 9. A `use` statement is read whole, from
+// its first line to its `;`, so a grouped import over several lines is caught; its line is the first one.
+func gpuiControlLines(src string) []int {
+	var out []int
+	var stmt strings.Builder
+	start := 0
+	for i, raw := range strings.Split(src, "\n") {
+		line := gpuiCodeOnly(raw)
+		trimmed := strings.TrimSpace(line)
+		if stmt.Len() == 0 && gpuiIsUse(trimmed) {
+			start = i + 1
+		}
+		if stmt.Len() == 0 && start != i+1 {
+			if gpuiControlCall.MatchString(line) {
+				out = append(out, i+1)
+			}
+			continue
+		}
+		stmt.WriteString(" " + trimmed)
+		if strings.HasSuffix(trimmed, ";") {
+			if gpuiControlImport.MatchString(strings.TrimSpace(stmt.String())) {
+				out = append(out, start)
+			}
+			stmt.Reset()
+		}
+	}
+	return out
+}
+
 // gpuiTodoViolations is rule 7: a to-do marker names the issue that tracks it, on the same line.
 func gpuiTodoViolations(r repo) ([]string, error) {
 	return gpuiLineRule(r,
@@ -594,6 +666,7 @@ func gpuiManifestRules() []gpuiRule {
 // gpuiSourceRules are the rules that read .rs files.
 func gpuiSourceRules() []gpuiRule {
 	main := "crates/fugue-app/src/main.rs:"
+	mod := "crates/fugue-modules/session/src/view.rs:"
 	return []gpuiRule{
 		{"rpc paths only in hostlink", gpuiRPCViolations, "gpui-rpc-bad", []string{
 			"crates/fugue-store/src/lib.rs:3: an RPC path outside crates/fugue-hostlink/",
@@ -621,6 +694,7 @@ func gpuiSourceRules() []gpuiRule {
 			main + "5:", main + "6:", main + "7:", main + "8:", main + "9:", main + "10:",
 			main + "11:", main + "12:", main + "13:", main + "14:", main + "15:", main + "16:", main + "17:", main + "18:",
 		}},
+		{"controls through the kit helpers", gpuiControlViolations, "gpui-controls-bad", gpuiControlWant(mod)},
 		{"todos name an issue", gpuiTodoViolations, "gpui-todo-bad", []string{
 			main + "2: a TODO without a FUG-<n> issue id",
 			main + "4: a TODO without a FUG-<n> issue id",
@@ -681,4 +755,31 @@ func runGPUIRule(t *testing.T, rule gpuiRule) {
 		}
 		expectViolations(t, got, rule.want...)
 	})
+}
+
+// gpuiControlFixtureLines are the lines of the gpui-controls-bad fixture that rule 9 flags: a path prefix, an
+// `as` alias, a grouped import, Textarea, with_size, a numeric radius. Every other line of it (a string
+// literal, a trailing comment, InputState, a radius token) must pass.
+func gpuiControlFixtureLines() []int {
+	return []int{2, 3, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20}
+}
+
+func gpuiControlWant(file string) []string {
+	want := make([]string, 0, len(gpuiControlFixtureLines()))
+	for _, n := range gpuiControlFixtureLines() {
+		want = append(want, file+strconv.Itoa(n)+": a control built or sized by hand")
+	}
+	return want
+}
+
+// TestGPUIControlRuleIsExact pins what rule 9 flags and what it allows, line by line.
+func TestGPUIControlRuleIsExact(t *testing.T) {
+	t.Parallel()
+	src, err := fixture("gpui-controls-bad").read("desktop-gpui/crates/fugue-modules/session/src/view.rs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := gpuiControlLines(src); !slices.Equal(got, gpuiControlFixtureLines()) {
+		t.Errorf("rule 9 flagged lines %v, want %v", got, gpuiControlFixtureLines())
+	}
 }

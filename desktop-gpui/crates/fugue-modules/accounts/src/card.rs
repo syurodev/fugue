@@ -2,12 +2,11 @@
 //! muted `checked <age>`, at most one contextual button, then a hint or the quota rows, then the sign-in
 //! block while a login runs or reports.
 
-use fugue_kit::{panel_card, pill, pill_with_icon, Tokens};
+use fugue_kit::{button, panel_card, pill, pill_with_icon, ButtonKind, ControlSize, Tokens};
 use fugue_store::{Account, Clock, LoginEntry};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, Context, FontWeight, SharedString, Window};
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{h_flex, v_flex, Sizable as _};
+use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::chip::{account_login_chip, checked_label, extra_accounts_note, tone, LoginChip};
@@ -53,10 +52,7 @@ impl AccountsView {
         let action: Option<AnyElement> = if login_active {
             let v = vendor.clone();
             Some(
-                Button::new(SharedString::from(format!("cancel-{vendor}")))
-                    .danger()
-                    .small()
-                    .label("Cancel")
+                button(SharedString::from(format!("cancel-{vendor}")), "Cancel", ButtonKind::Secondary, ControlSize::Compact)
                     .loading(login.is_some_and(|l| l.cancelling))
                     .on_click(cx.listener(move |this, _, _, cx| this.store.update(cx, |s, cx| s.cancel_login(&v, cx))))
                     .into_any_element(),
@@ -64,10 +60,7 @@ impl AccountsView {
         } else if chip.retry {
             let v = vendor.clone();
             Some(
-                Button::new(SharedString::from(format!("retry-{vendor}")))
-                    .secondary()
-                    .small()
-                    .label("Retry")
+                button(SharedString::from(format!("retry-{vendor}")), "Retry", ButtonKind::Secondary, ControlSize::Compact)
                     .loading(checking_vendor)
                     .on_click(cx.listener(move |this, _, _, cx| this.store.update(cx, |s, cx| s.retry_vendor(&v, cx))))
                     .into_any_element(),
@@ -75,12 +68,14 @@ impl AccountsView {
         } else if chip.sign_in {
             let v = vendor.clone();
             Some(
-                Button::new(SharedString::from(format!("signin-{vendor}")))
-                    .secondary()
-                    .small()
-                    .label(sign_in_button_label(login))
-                    .on_click(cx.listener(move |this, _, _, cx| this.store.update(cx, |s, cx| s.start_login(&v, cx))))
-                    .into_any_element(),
+                button(
+                    SharedString::from(format!("signin-{vendor}")),
+                    sign_in_button_label(login),
+                    ButtonKind::Secondary,
+                    ControlSize::Compact,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.store.update(cx, |s, cx| s.start_login(&v, cx))))
+                .into_any_element(),
             )
         } else {
             None

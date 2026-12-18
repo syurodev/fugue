@@ -5,13 +5,12 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use fugue_kit::{icon_button, lucide, Tokens, ICON_SM};
+use fugue_kit::{button, icon_button, lucide, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_CARD};
 use fugue_store::{AccountsEvent, AccountsStore, Clock};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Task, Window};
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::InputState;
-use gpui_component::{h_flex, v_flex, Disableable as _, Sizable as _};
+use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
 /// Relative times ("2m ago", "Paused · 1h35m") are worded again this often while the pane is open.
@@ -66,10 +65,10 @@ impl AccountsView {
         let dismiss = dismissible.then(|| {
             icon_button(
                 "accounts-banner-dismiss",
+                ButtonKind::Ghost,
                 Lucide::X,
                 "Dismiss",
-                ICON_SM,
-                24.0,
+                ControlSize::Compact,
                 cx,
                 cx.listener(|this, _, _, cx| {
                     this.url_error = None;
@@ -83,7 +82,7 @@ impl AccountsView {
                 .items_start()
                 .px_3()
                 .py_2()
-                .rounded(px(10.0))
+                .rounded(px(RADIUS_CARD))
                 .bg(tone.bg)
                 .text_color(tone.fg)
                 .child(lucide(Lucide::CircleAlert, ICON_SM, cx).text_color(tone.fg).mt(px(2.0)))
@@ -113,10 +112,7 @@ impl AccountsView {
                 .child("Loading accounts…")
                 .into_any_element();
         }
-        let refresh = Button::new("accounts-empty-refresh")
-            .primary()
-            .small()
-            .label("Refresh")
+        let refresh = button("accounts-empty-refresh", "Refresh", ButtonKind::Primary, ControlSize::Default)
             .loading(refreshing)
             .on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |s, cx| s.refresh_all(cx))));
         v_flex()
@@ -182,7 +178,7 @@ impl Render for AccountsView {
 pub fn refresh_action(store: &Entity<AccountsStore>, cx: &App) -> impl IntoElement {
     let refreshing = store.read(cx).state().refreshing;
     let store = store.clone();
-    icon_button("accounts-refresh", Lucide::RefreshCw, "Refresh accounts", ICON_SM, 24.0, cx, move |_, _, cx| {
+    icon_button("accounts-refresh", ButtonKind::Ghost, Lucide::RefreshCw, "Refresh accounts", ControlSize::Compact, cx, move |_, _, cx| {
         store.update(cx, |s, cx| s.refresh_all(cx));
     })
     .loading(refreshing)

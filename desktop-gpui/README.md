@@ -128,7 +128,7 @@ its name, `fugue-desktop-gpui`, so `task run:gpui` and `measure.sh` work unchang
 
 | Crate | Holds | May depend on (fugue crates) |
 | --- | --- | --- |
-| `fugue-kit` | theme (the only place with colour values), fonts, shared widgets (icon button, island, pill) | none |
+| `fugue-kit` | theme (the only place with colour values), fonts, the control helpers (`controls.rs`), shared widgets (island, pill) | none |
 | `fugue-hostlink` | discovery, trust, transport, envelope and wire, allowlist, generated protobuf (`build.rs` with `protox`), the worker thread, host models; no GPUI | none |
 | `fugue-store` | GPUI models: session list and transcript live state (live, merge, map), age, the host-to-UI bridge, the synthetic transcript of the demo | `fugue-hostlink` |
 | `fugue-modules/session` (package `fugue-module-session`) | views: transcript rows, link and image policy, composer, session list view, transcript view | `fugue-store`, `fugue-kit` |
@@ -151,6 +151,10 @@ cargo; `task arch`):
 8. `[workspace.lints]` forbids `unsafe_code` and denies clippy `unwrap_used`, `expect_used`, `todo`,
    `unimplemented`, `dbg_macro`; every crate has `[lints] workspace = true` and nothing else. Tests may unwrap
    through `clippy.toml` (`allow-unwrap-in-tests`); any other exception is an `#[allow]` on the item with a reason.
+9. `fugue-modules/*` never calls `Input::new`, `Button::new`, `Select::new`, `Textarea::new`, `.input_h(`, `.large()`,
+   `.small()`, `.xsmall()` or `.with_size(`, never imports the Kit's `Input`, `Textarea`, `Button`, `Select` or
+   `Sizable`, and never writes a numeric radius (`.rounded(px(8.0))`): controls come from the Kit helpers and radii
+   from tokens (see "Controls"). `fugue-kit` and `fugue-app` are exempt.
 
 If the view layer needs a type from the hostlink, `fugue-store` re-exports it (`LinkState`); modules never see
 the hostlink. Where each old file went:
@@ -162,6 +166,43 @@ the hostlink. Where each old file went:
 | `fugue-store` | `age.rs`, `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`), `map.rs`, `live.rs`, `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `sessions.rs` (old `session_list.rs`, without the sample data), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
 | `fugue-modules/session` | `composer.rs`, `links.rs`, `row*.rs`, `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_list.rs` (the list half of the old `sidebar.rs`) |
 | `fugue-app` | `main.rs` (window, theme toggle, env), `frame.rs` (`AppFrame`, from the old `main.rs`), `title_bar.rs`, `rail.rs`, `sidebar.rs` (the chrome half of the old file), `slot.rs`, `link_view.rs`, `perf.rs`, `sample_data.rs` (plus the demo session list) |
+
+## Controls (FUG-401)
+
+One scale for every input, button, select and search field, in `fugue-kit` (`controls.rs`, tokens in `theme.rs`).
+A module picks a size and a kind; it never types a height, a radius or a padding.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `CONTROL_H` (`ControlSize::Default`) | 36 px, 12 px side padding, 13 px text | inputs, buttons, selects, search; anything the owner reads as a form control |
+| `CONTROL_H_COMPACT` (`ControlSize::Compact`) | 30 px, 10 px side padding, 12 px text | dense places: title bar, rail, slot header, card header actions, inline row actions |
+| `RADIUS_CONTROL` / `RADIUS_ROW` | 8 px | every control, and the Kit theme radius, so an unwrapped Kit component matches / a list row or small inset box |
+| `RADIUS_CARD` / `RADIUS_ISLAND` | 12 px / 16 px | card in a slot / the slot itself |
+
+Corners nest from the outside in: 16 island, 12 card, 8 control. A control in a 12 px card with 16 px padding is
+further from the edge than the card's radius, so it keeps 8 px; rows and small inset boxes use `RADIUS_ROW` (8). The focus ring is the Kit's: a border and a faint halo in the theme `ring` colour,
+set to the info blue (the macOS focus colour) instead of the foreground, so focus reads as a glow, not a box.
+Controls that sit together share one size (the sidebar's New session and filter are both `Compact`; the sign-in
+code and Submit are both `Default`). Button labels are drawn at the scale's text size (13 / 12 px), the same as the
+input text; the Kit ignores a size set on the button, so `button` takes the label and sets it itself.
+An input and a button next to each other (the sign-in code and Submit) are both `Default`, so they line up.
+
+![sign-in code, dark](shots/accounts-code-dark.png)
+![sign-in code, light](shots/accounts-code-light.png)
+![frame, dark](shots/controls-frame-dark.png)
+![host screen, dark](shots/controls-host-dark.png)
+
+Helpers (all take a `ControlSize`):
+
+```rust
+text_input(&Entity<InputState>, ControlSize) -> Input
+search_input(&Entity<InputState>, ControlSize, &App) -> Input      // text_input plus a magnifier
+select<D>(&Entity<SelectState<D>>, ControlSize) -> Select<D>
+button(id, label, ButtonKind, ControlSize) -> Button               // then .icon(..) / .on_click(..)
+textarea(&Entity<TextareaState>, ControlSize) -> Textarea          // text size only; it grows with its rows
+icon_button(id, ButtonKind, Lucide, label, ControlSize, &App, on_click) -> Button   // square, tooltip is its name
+// ButtonKind: Primary | Secondary | Ghost | Danger
+```
 
 ## How to add a module
 
@@ -192,8 +233,8 @@ crates, and the steps go in this order. Names below are the Accounts ones.
 5. **The view, in `fugue-modules/<name>`.** A new crate named `fugue-module-<name>` with `[lints] workspace = true`, depending
    on `fugue-store` and `fugue-kit` only. `AccountsView` observes the store (`cx.observe`), reads `state()` in
    `render` and calls the store from click handlers. Pure presentation rules (the login chip and its precedence,
-   window labels, tooltips, wording) are plain functions with unit tests next to the view. Use Kit widgets (`Button`,
-   `Tag` through `pill`, `Progress` through `gauge`, `Input`); a colour comes from `Tokens`, and a token that is
+   window labels, tooltips, wording) are plain functions with unit tests next to the view. Use Kit widgets (buttons
+   and fields through the control helpers, `Tag` through `pill`, `Progress` through `gauge`); a colour comes from `Tokens`, and a token that is
    missing is added in `fugue-kit/src/theme.rs`, never written in the module.
 6. **The rail entry.** Add the crate to the workspace `members` and `[workspace.dependencies]`, and to `fugue-app`'s
    dependencies. In `fugue-app`: a variant of `Module` in `frame.rs`, an arm in `slot_body` and `panes`, an entry in

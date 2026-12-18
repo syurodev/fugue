@@ -3,15 +3,13 @@
 //! connection keeps the app open); every mutating control is off in any other phase, and the list stays readable.
 //! The form and the rows are in `secret_form.rs` and `secret_rows.rs`.
 
-use fugue_kit::{lucide, panel_card, pill, Tokens, ICON_MD, ICON_SM};
+use fugue_kit::{button, lucide, panel_card, pill, ButtonKind, ControlSize, Tokens, ICON_MD, ICON_SM, RADIUS_CARD};
 use fugue_store::{Secret, SecretScope, VaultEvent, VaultOp, VaultPhase, VaultStore};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window};
-use gpui_component::button::ButtonVariants as _;
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use crate::controls::vault_button;
 use crate::fields::{error_line, muted_line};
 use crate::groups::group_secrets;
 use crate::secret_form::SecretForm;
@@ -75,10 +73,8 @@ impl VaultSlotView {
         let locking = state.is_busy(VaultOp::Lock);
         let lock_error = state.failure_of(&[VaultOp::Lock]).map(str::to_owned);
         let lock = (state.phase == VaultPhase::Unlocked).then(|| {
-            vault_button("vault-lock")
-                .secondary()
+            button("vault-lock", "Lock vault", ButtonKind::Secondary, ControlSize::Compact)
                 .icon(lucide(Lucide::Lock, ICON_SM, cx))
-                .label("Lock vault")
                 .loading(locking)
                 .disabled(locking)
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -119,7 +115,7 @@ impl VaultSlotView {
                 .items_center()
                 .px_3()
                 .py_2()
-                .rounded(px(10.0))
+                .rounded(px(RADIUS_CARD))
                 .bg(tone.bg)
                 .text_color(tone.fg)
                 .child(div().flex_1().min_w_0().text_size(px(12.0)).child(message))
@@ -127,9 +123,7 @@ impl VaultSlotView {
                 .into_any_element()
         };
         let retry = |id: &'static str, cx: &mut Context<Self>| {
-            vault_button(id)
-                .secondary()
-                .label("Retry")
+            button(id, "Retry", ButtonKind::Secondary, ControlSize::Compact)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.store.update(cx, |store, cx| {
                         if id == "vault-slot-retry-status" {
@@ -166,10 +160,8 @@ impl VaultSlotView {
         let mutable = state.can_mutate_secrets();
         let (workspace_id, workspace_name) = self.workspace.as_ref().map(|(id, name)| (id.clone(), name.to_string())).unwrap_or_default();
         let groups = group_secrets(&state.secrets, &workspace_id, &workspace_name);
-        let add = vault_button("vault-add-secret")
-            .primary()
+        let add = button("vault-add-secret", "Add secret", ButtonKind::Primary, ControlSize::Compact)
             .icon(lucide(Lucide::Plus, ICON_SM, cx))
-            .label("Add secret")
             .disabled(!mutable)
             .on_click(cx.listener(|this, _, window, cx| this.open_form(None, window, cx)));
         let sections: Vec<AnyElement> = groups

@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use fugue_kit::{lucide, pill, Tokens, Tone, ICON_SM, RADIUS_SM};
+use fugue_kit::{lucide, pill, Tokens, Tone, ICON_SM, RADIUS_ROW};
 use fugue_store::{Env, GroupVm, SessionVm, Status, CLOSED_SHOWN};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, FontWeight, SharedString};
@@ -90,7 +90,7 @@ impl SessionList<'_> {
                         .px_2()
                         .gap_1()
                         .items_center()
-                        .rounded(px(RADIUS_SM + 4.0))
+                        .rounded(px(RADIUS_ROW))
                         .cursor_pointer()
                         .text_size(px(12.0))
                         .text_color(muted)
@@ -128,7 +128,7 @@ impl SessionList<'_> {
             .gap_2()
             .items_center()
             .justify_between()
-            .rounded(px(RADIUS_SM + 4.0))
+            .rounded(px(RADIUS_ROW))
             .when(selected, |el| el.bg(wash))
             .when(!selected, |el| el.hover(|style| style.bg(hover)))
             .child(
