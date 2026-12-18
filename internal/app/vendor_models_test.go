@@ -384,3 +384,58 @@ func TestListModelsRejectsNonLocalPrincipals(t *testing.T) {
 		t.Fatalf("error = %v, want the typed permission denial", err)
 	}
 }
+
+// ctxBoundAdapter's listing runs until its context ends, like a vendor process
+// that never answers.
+type ctxBoundAdapter struct {
+	listingAdapter
+	stopped atomic.Bool
+}
+
+func (a *ctxBoundAdapter) ListModels(ctx context.Context, _ vendor.AccountHome) ([]vendor.Model, error) {
+	a.startOnce.Do(func() { close(a.started) })
+	<-ctx.Done()
+	a.stopped.Store(true)
+	return nil, errcode.Wrap(errcode.Canceled, "listing stopped", ctx.Err())
+}
+
+// TestDetachedListingStopsWhenTheHostCloses pins FUG-405: a listing that
+// outlives its caller runs under the host's task spawner, so closing the host
+// stops it and waiting on the spawned tasks joins it.
+func TestDetachedListingStopsWhenTheHostCloses(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(listingTestEpoch())
+	ad := &ctxBoundAdapter{listingAdapter: listingAdapter{started: make(chan struct{})}}
+	host, closeHost := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	spawn := func(name string, fn func(context.Context) error) *supervise.Task {
+		wg.Add(1)
+		return supervise.Go(host, name, func(ctx context.Context) error {
+			defer wg.Done()
+			return fn(ctx)
+		})
+	}
+	svc := listingService(clk, map[string]vendor.Adapter{VendorClaude: ad}, spawn)
+
+	caller, cancelCall := context.WithCancel(t.Context())
+	errc := make(chan error, 1)
+	supervise.Go(context.Background(), "test.listing-caller", func(context.Context) error {
+		_, err := svc.ListModels(caller, string(KindApp), VendorClaude, "", false)
+		errc <- err
+		return nil
+	})
+	<-ad.started
+	cancelCall()
+	if err := <-errc; errcode.CodeOf(err) != errcode.Canceled {
+		t.Fatalf("a caller that gave up got %v, want canceled", err)
+	}
+	if ad.stopped.Load() {
+		t.Fatal("the detached listing must outlive its caller")
+	}
+
+	closeHost()
+	awaitListing(t, &wg)
+	if !ad.stopped.Load() {
+		t.Fatal("closing the host must stop the detached listing")
+	}
+}
