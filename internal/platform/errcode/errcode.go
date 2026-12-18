@@ -203,6 +203,7 @@ func Registry() []Entry {
 	out = append(out, coreAndInteractionRegistry()...)
 	out = append(out, workspaceAndVendorRegistry()...)
 	out = append(out, serviceRegistry()...)
+	out = append(out, proposalRegistry()...)
 	out = append(out, databaseRegistry()...)
 	out = append(out, apiclientRegistry()...)
 	out = append(out, argocdRegistry()...)

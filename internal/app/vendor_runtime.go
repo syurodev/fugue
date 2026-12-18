@@ -209,6 +209,7 @@ func composeVendorSessions(ctx, base context.Context, hp *HostProcess, vs *vendo
 	// moved it here from F11.2a).
 	hp.rt.teamProposals.SetAccounts(hp.rt.accountsService)
 	hp.rt.tasksService.SetAccounts(hp.rt.accountsService)
+	hp.rt.tasksService.SetProposalFacts(hp.rt.vendors)
 	return sessions, nil
 }
 

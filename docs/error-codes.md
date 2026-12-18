@@ -81,6 +81,16 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `tasks.task_not_running` | The team task is not active and cannot be stopped. |
 | `tasks.task_not_restartable` | The team task is not stopped or failed and cannot be restarted. |
 | `tasks.revision_conflict` | The team changed under the caller's expected revision; the typed detail names the current one. |
+| `tasks.proposal_not_pending` | The team is not waiting for a decision, or the request is not its proposal card. |
+| `tasks.proposal_choice_not_offered` | The card does not offer the chosen decision. |
+| `tasks.proposal_edits_empty` | Approve with edits was chosen and the edits change nothing. |
+| `tasks.proposal_model_required` | An edited role has no model. |
+| `tasks.proposal_budget_invalid` | The max agents is outside 0 to 64 or the deadline outside 0 to 604800 seconds. |
+| `tasks.proposal_task_unknown` | An edit names a task or role the proposal does not have, or edits the lead. |
+| `tasks.proposal_repo_invalid` | A repository is not one the host listed, or an agent still has none under a root that is not a repository. |
+| `tasks.proposal_added_invalid` | An added agent has no role or goal, or the proposal has no lead to add it under. |
+| `tasks.proposal_value_invalid` | An effort, model, work item key or base branch in the edits is not acceptable. |
+| `tasks.proposal_too_large` | The edit document exceeds 16 KiB or the note exceeds 4 KiB. |
 | `secrets.not_found` | The requested secret does not exist. |
 | `secrets.invalid_name` | The secret name does not match the allowed ASCII identifier format. |
 | `secrets.value_too_large` | The secret value is empty or exceeds the 64 KiB limit. |

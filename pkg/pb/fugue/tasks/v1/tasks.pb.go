@@ -2325,7 +2325,7 @@ var File_fugue_tasks_v1_tasks_proto protoreflect.FileDescriptor
 
 const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\n" +
-	"\x1afugue/tasks/v1/tasks.proto\x12\x0efugue.tasks.v1\x1a\"fugue/workitems/v1/workitems.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf2\x02\n" +
+	"\x1afugue/tasks/v1/tasks.proto\x12\x0efugue.tasks.v1\x1a\x1dfugue/tasks/v1/proposal.proto\x1a\"fugue/workitems/v1/workitems.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf2\x02\n" +
 	"\vChannelLine\x12\x1f\n" +
 	"\vchannel_seq\x18\x01 \x01(\x03R\n" +
 	"channelSeq\x12\x12\n" +
@@ -2545,13 +2545,15 @@ const file_fugue_tasks_v1_tasks_proto_rawDesc = "" +
 	"\x11expected_revision\x18\x04 \x01(\x03R\x10expectedRevision\x12\x16\n" +
 	"\x06reason\x18\x05 \x01(\tR\x06reason\"C\n" +
 	"\x13RestartTaskResponse\x12,\n" +
-	"\x04task\x18\x01 \x01(\v2\x18.fugue.tasks.v1.TaskNodeR\x04task2\xab\x06\n" +
+	"\x04task\x18\x01 \x01(\v2\x18.fugue.tasks.v1.TaskNodeR\x04task2\x82\b\n" +
 	"\vTaskService\x12V\n" +
 	"\vPageChannel\x12\".fugue.tasks.v1.PageChannelRequest\x1a#.fugue.tasks.v1.PageChannelResponse\x12k\n" +
 	"\x12PostChannelMessage\x12).fugue.tasks.v1.PostChannelMessageRequest\x1a*.fugue.tasks.v1.PostChannelMessageResponse\x12_\n" +
 	"\x0ePruneWorktrees\x12%.fugue.tasks.v1.PruneWorktreesRequest\x1a&.fugue.tasks.v1.PruneWorktreesResponse\x12P\n" +
 	"\tListTeams\x12 .fugue.tasks.v1.ListTeamsRequest\x1a!.fugue.tasks.v1.ListTeamsResponse\x12J\n" +
-	"\aGetTeam\x12\x1e.fugue.tasks.v1.GetTeamRequest\x1a\x1f.fugue.tasks.v1.GetTeamResponse\x12V\n" +
+	"\aGetTeam\x12\x1e.fugue.tasks.v1.GetTeamRequest\x1a\x1f.fugue.tasks.v1.GetTeamResponse\x12e\n" +
+	"\x10GetProposalDraft\x12'.fugue.tasks.v1.GetProposalDraftRequest\x1a(.fugue.tasks.v1.GetProposalDraftResponse\x12n\n" +
+	"\x13BuildProposalAnswer\x12*.fugue.tasks.v1.BuildProposalAnswerRequest\x1a+.fugue.tasks.v1.BuildProposalAnswerResponse\x12V\n" +
 	"\vRecoverTask\x12\".fugue.tasks.v1.RecoverTaskRequest\x1a#.fugue.tasks.v1.RecoverTaskResponse\x12Y\n" +
 	"\fFollowUpTask\x12#.fugue.tasks.v1.FollowUpTaskRequest\x1a$.fugue.tasks.v1.FollowUpTaskResponse\x12M\n" +
 	"\bStopTask\x12\x1f.fugue.tasks.v1.StopTaskRequest\x1a .fugue.tasks.v1.StopTaskResponse\x12V\n" +
@@ -2573,37 +2575,41 @@ func file_fugue_tasks_v1_tasks_proto_rawDescGZIP() []byte {
 
 var file_fugue_tasks_v1_tasks_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_fugue_tasks_v1_tasks_proto_goTypes = []any{
-	(*ChannelLine)(nil),                // 0: fugue.tasks.v1.ChannelLine
-	(*PageChannelRequest)(nil),         // 1: fugue.tasks.v1.PageChannelRequest
-	(*PageChannelResponse)(nil),        // 2: fugue.tasks.v1.PageChannelResponse
-	(*PostChannelMessageRequest)(nil),  // 3: fugue.tasks.v1.PostChannelMessageRequest
-	(*PostChannelMessageResponse)(nil), // 4: fugue.tasks.v1.PostChannelMessageResponse
-	(*PruneWorktreesRequest)(nil),      // 5: fugue.tasks.v1.PruneWorktreesRequest
-	(*PruneWorktreesResponse)(nil),     // 6: fugue.tasks.v1.PruneWorktreesResponse
-	(*TeamSummary)(nil),                // 7: fugue.tasks.v1.TeamSummary
-	(*TeamBudget)(nil),                 // 8: fugue.tasks.v1.TeamBudget
-	(*UsageMetrics)(nil),               // 9: fugue.tasks.v1.UsageMetrics
-	(*ToolUsage)(nil),                  // 10: fugue.tasks.v1.ToolUsage
-	(*ToolSpan)(nil),                   // 11: fugue.tasks.v1.ToolSpan
-	(*AccountUsageEstimate)(nil),       // 12: fugue.tasks.v1.AccountUsageEstimate
-	(*TeamWorkItem)(nil),               // 13: fugue.tasks.v1.TeamWorkItem
-	(*TaskNode)(nil),                   // 14: fugue.tasks.v1.TaskNode
-	(*TeamView)(nil),                   // 15: fugue.tasks.v1.TeamView
-	(*ListTeamsRequest)(nil),           // 16: fugue.tasks.v1.ListTeamsRequest
-	(*ListTeamsResponse)(nil),          // 17: fugue.tasks.v1.ListTeamsResponse
-	(*GetTeamRequest)(nil),             // 18: fugue.tasks.v1.GetTeamRequest
-	(*GetTeamResponse)(nil),            // 19: fugue.tasks.v1.GetTeamResponse
-	(*RecoverTaskRequest)(nil),         // 20: fugue.tasks.v1.RecoverTaskRequest
-	(*RecoverTaskResponse)(nil),        // 21: fugue.tasks.v1.RecoverTaskResponse
-	(*FollowUpTaskRequest)(nil),        // 22: fugue.tasks.v1.FollowUpTaskRequest
-	(*FollowUpTaskResponse)(nil),       // 23: fugue.tasks.v1.FollowUpTaskResponse
-	(*StopTaskRequest)(nil),            // 24: fugue.tasks.v1.StopTaskRequest
-	(*StopTaskResponse)(nil),           // 25: fugue.tasks.v1.StopTaskResponse
-	(*RestartTaskRequest)(nil),         // 26: fugue.tasks.v1.RestartTaskRequest
-	(*RestartTaskResponse)(nil),        // 27: fugue.tasks.v1.RestartTaskResponse
-	(*timestamppb.Timestamp)(nil),      // 28: google.protobuf.Timestamp
-	(v1.WorkItemKind)(0),               // 29: fugue.workitems.v1.WorkItemKind
-	(v1.WorkItemStatusCategory)(0),     // 30: fugue.workitems.v1.WorkItemStatusCategory
+	(*ChannelLine)(nil),                 // 0: fugue.tasks.v1.ChannelLine
+	(*PageChannelRequest)(nil),          // 1: fugue.tasks.v1.PageChannelRequest
+	(*PageChannelResponse)(nil),         // 2: fugue.tasks.v1.PageChannelResponse
+	(*PostChannelMessageRequest)(nil),   // 3: fugue.tasks.v1.PostChannelMessageRequest
+	(*PostChannelMessageResponse)(nil),  // 4: fugue.tasks.v1.PostChannelMessageResponse
+	(*PruneWorktreesRequest)(nil),       // 5: fugue.tasks.v1.PruneWorktreesRequest
+	(*PruneWorktreesResponse)(nil),      // 6: fugue.tasks.v1.PruneWorktreesResponse
+	(*TeamSummary)(nil),                 // 7: fugue.tasks.v1.TeamSummary
+	(*TeamBudget)(nil),                  // 8: fugue.tasks.v1.TeamBudget
+	(*UsageMetrics)(nil),                // 9: fugue.tasks.v1.UsageMetrics
+	(*ToolUsage)(nil),                   // 10: fugue.tasks.v1.ToolUsage
+	(*ToolSpan)(nil),                    // 11: fugue.tasks.v1.ToolSpan
+	(*AccountUsageEstimate)(nil),        // 12: fugue.tasks.v1.AccountUsageEstimate
+	(*TeamWorkItem)(nil),                // 13: fugue.tasks.v1.TeamWorkItem
+	(*TaskNode)(nil),                    // 14: fugue.tasks.v1.TaskNode
+	(*TeamView)(nil),                    // 15: fugue.tasks.v1.TeamView
+	(*ListTeamsRequest)(nil),            // 16: fugue.tasks.v1.ListTeamsRequest
+	(*ListTeamsResponse)(nil),           // 17: fugue.tasks.v1.ListTeamsResponse
+	(*GetTeamRequest)(nil),              // 18: fugue.tasks.v1.GetTeamRequest
+	(*GetTeamResponse)(nil),             // 19: fugue.tasks.v1.GetTeamResponse
+	(*RecoverTaskRequest)(nil),          // 20: fugue.tasks.v1.RecoverTaskRequest
+	(*RecoverTaskResponse)(nil),         // 21: fugue.tasks.v1.RecoverTaskResponse
+	(*FollowUpTaskRequest)(nil),         // 22: fugue.tasks.v1.FollowUpTaskRequest
+	(*FollowUpTaskResponse)(nil),        // 23: fugue.tasks.v1.FollowUpTaskResponse
+	(*StopTaskRequest)(nil),             // 24: fugue.tasks.v1.StopTaskRequest
+	(*StopTaskResponse)(nil),            // 25: fugue.tasks.v1.StopTaskResponse
+	(*RestartTaskRequest)(nil),          // 26: fugue.tasks.v1.RestartTaskRequest
+	(*RestartTaskResponse)(nil),         // 27: fugue.tasks.v1.RestartTaskResponse
+	(*timestamppb.Timestamp)(nil),       // 28: google.protobuf.Timestamp
+	(v1.WorkItemKind)(0),                // 29: fugue.workitems.v1.WorkItemKind
+	(v1.WorkItemStatusCategory)(0),      // 30: fugue.workitems.v1.WorkItemStatusCategory
+	(*GetProposalDraftRequest)(nil),     // 31: fugue.tasks.v1.GetProposalDraftRequest
+	(*BuildProposalAnswerRequest)(nil),  // 32: fugue.tasks.v1.BuildProposalAnswerRequest
+	(*GetProposalDraftResponse)(nil),    // 33: fugue.tasks.v1.GetProposalDraftResponse
+	(*BuildProposalAnswerResponse)(nil), // 34: fugue.tasks.v1.BuildProposalAnswerResponse
 }
 var file_fugue_tasks_v1_tasks_proto_depIdxs = []int32{
 	28, // 0: fugue.tasks.v1.ChannelLine.created_at:type_name -> google.protobuf.Timestamp
@@ -2637,21 +2643,25 @@ var file_fugue_tasks_v1_tasks_proto_depIdxs = []int32{
 	5,  // 28: fugue.tasks.v1.TaskService.PruneWorktrees:input_type -> fugue.tasks.v1.PruneWorktreesRequest
 	16, // 29: fugue.tasks.v1.TaskService.ListTeams:input_type -> fugue.tasks.v1.ListTeamsRequest
 	18, // 30: fugue.tasks.v1.TaskService.GetTeam:input_type -> fugue.tasks.v1.GetTeamRequest
-	20, // 31: fugue.tasks.v1.TaskService.RecoverTask:input_type -> fugue.tasks.v1.RecoverTaskRequest
-	22, // 32: fugue.tasks.v1.TaskService.FollowUpTask:input_type -> fugue.tasks.v1.FollowUpTaskRequest
-	24, // 33: fugue.tasks.v1.TaskService.StopTask:input_type -> fugue.tasks.v1.StopTaskRequest
-	26, // 34: fugue.tasks.v1.TaskService.RestartTask:input_type -> fugue.tasks.v1.RestartTaskRequest
-	2,  // 35: fugue.tasks.v1.TaskService.PageChannel:output_type -> fugue.tasks.v1.PageChannelResponse
-	4,  // 36: fugue.tasks.v1.TaskService.PostChannelMessage:output_type -> fugue.tasks.v1.PostChannelMessageResponse
-	6,  // 37: fugue.tasks.v1.TaskService.PruneWorktrees:output_type -> fugue.tasks.v1.PruneWorktreesResponse
-	17, // 38: fugue.tasks.v1.TaskService.ListTeams:output_type -> fugue.tasks.v1.ListTeamsResponse
-	19, // 39: fugue.tasks.v1.TaskService.GetTeam:output_type -> fugue.tasks.v1.GetTeamResponse
-	21, // 40: fugue.tasks.v1.TaskService.RecoverTask:output_type -> fugue.tasks.v1.RecoverTaskResponse
-	23, // 41: fugue.tasks.v1.TaskService.FollowUpTask:output_type -> fugue.tasks.v1.FollowUpTaskResponse
-	25, // 42: fugue.tasks.v1.TaskService.StopTask:output_type -> fugue.tasks.v1.StopTaskResponse
-	27, // 43: fugue.tasks.v1.TaskService.RestartTask:output_type -> fugue.tasks.v1.RestartTaskResponse
-	35, // [35:44] is the sub-list for method output_type
-	26, // [26:35] is the sub-list for method input_type
+	31, // 31: fugue.tasks.v1.TaskService.GetProposalDraft:input_type -> fugue.tasks.v1.GetProposalDraftRequest
+	32, // 32: fugue.tasks.v1.TaskService.BuildProposalAnswer:input_type -> fugue.tasks.v1.BuildProposalAnswerRequest
+	20, // 33: fugue.tasks.v1.TaskService.RecoverTask:input_type -> fugue.tasks.v1.RecoverTaskRequest
+	22, // 34: fugue.tasks.v1.TaskService.FollowUpTask:input_type -> fugue.tasks.v1.FollowUpTaskRequest
+	24, // 35: fugue.tasks.v1.TaskService.StopTask:input_type -> fugue.tasks.v1.StopTaskRequest
+	26, // 36: fugue.tasks.v1.TaskService.RestartTask:input_type -> fugue.tasks.v1.RestartTaskRequest
+	2,  // 37: fugue.tasks.v1.TaskService.PageChannel:output_type -> fugue.tasks.v1.PageChannelResponse
+	4,  // 38: fugue.tasks.v1.TaskService.PostChannelMessage:output_type -> fugue.tasks.v1.PostChannelMessageResponse
+	6,  // 39: fugue.tasks.v1.TaskService.PruneWorktrees:output_type -> fugue.tasks.v1.PruneWorktreesResponse
+	17, // 40: fugue.tasks.v1.TaskService.ListTeams:output_type -> fugue.tasks.v1.ListTeamsResponse
+	19, // 41: fugue.tasks.v1.TaskService.GetTeam:output_type -> fugue.tasks.v1.GetTeamResponse
+	33, // 42: fugue.tasks.v1.TaskService.GetProposalDraft:output_type -> fugue.tasks.v1.GetProposalDraftResponse
+	34, // 43: fugue.tasks.v1.TaskService.BuildProposalAnswer:output_type -> fugue.tasks.v1.BuildProposalAnswerResponse
+	21, // 44: fugue.tasks.v1.TaskService.RecoverTask:output_type -> fugue.tasks.v1.RecoverTaskResponse
+	23, // 45: fugue.tasks.v1.TaskService.FollowUpTask:output_type -> fugue.tasks.v1.FollowUpTaskResponse
+	25, // 46: fugue.tasks.v1.TaskService.StopTask:output_type -> fugue.tasks.v1.StopTaskResponse
+	27, // 47: fugue.tasks.v1.TaskService.RestartTask:output_type -> fugue.tasks.v1.RestartTaskResponse
+	37, // [37:48] is the sub-list for method output_type
+	26, // [26:37] is the sub-list for method input_type
 	26, // [26:26] is the sub-list for extension type_name
 	26, // [26:26] is the sub-list for extension extendee
 	0,  // [0:26] is the sub-list for field type_name
@@ -2662,6 +2672,7 @@ func file_fugue_tasks_v1_tasks_proto_init() {
 	if File_fugue_tasks_v1_tasks_proto != nil {
 		return
 	}
+	file_fugue_tasks_v1_proposal_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package fugue.tasks.v1;
 
+import "fugue/tasks/v1/proposal.proto";
 import "fugue/workitems/v1/workitems.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -342,6 +343,12 @@ service TaskService {
   rpc PruneWorktrees(PruneWorktreesRequest) returns (PruneWorktreesResponse);
   rpc ListTeams(ListTeamsRequest) returns (ListTeamsResponse);
   rpc GetTeam(GetTeamRequest) returns (GetTeamResponse);
+  // GetProposalDraft draws a pending team proposal with the owner's edits
+  // applied (FUG-403); see proposal.proto.
+  rpc GetProposalDraft(GetProposalDraftRequest) returns (GetProposalDraftResponse);
+  // BuildProposalAnswer builds and checks the answer text of a decision on a
+  // pending proposal; the client sends it through InteractionService.Answer.
+  rpc BuildProposalAnswer(BuildProposalAnswerRequest) returns (BuildProposalAnswerResponse);
   rpc RecoverTask(RecoverTaskRequest) returns (RecoverTaskResponse);
   rpc FollowUpTask(FollowUpTaskRequest) returns (FollowUpTaskResponse);
   rpc StopTask(StopTaskRequest) returns (StopTaskResponse);

@@ -202,7 +202,12 @@ func (s *VendorService) draftSessions(ctx context.Context) ([]vendor.DraftSessio
 // an adapter reads as not installed; a listing that fails reads as failed, so
 // one slow or broken vendor never blocks the others' groups.
 func (s *VendorService) menuInputs(ctx context.Context, principal string) []vendor.MenuVendorInput {
-	names := vendor.MenuVendors()
+	return s.menuInputsFor(ctx, principal, vendor.MenuVendors())
+}
+
+// menuInputsFor probes and lists the named vendors; the team proposal draft
+// reads it for the vendors of its plan.
+func (s *VendorService) menuInputsFor(ctx context.Context, principal string, names []string) []vendor.MenuVendorInput {
 	inputs := make([]vendor.MenuVendorInput, len(names))
 	tasks := make([]*supervise.Task, len(names))
 	for i, name := range names {
