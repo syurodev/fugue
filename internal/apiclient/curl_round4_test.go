@@ -44,6 +44,12 @@ func testRound4TemplatedAndSchemelessUserinfo(t *testing.T) {
 		assertUserinfoRejectedAndExtracted(t, tc.raw, tc.wantURL, tc.wantUser, pw)
 	}
 	assertControlTemplateUserinfo(t, r4User, pw)
+	// {{A\x01}}/@0 is a path after a template (FUG-387 L2): kept as written.
+	if res, err := ParseCurl("curl '{{A\x01}}/@0'"); err != nil {
+		t.Fatalf("ParseCurl({{A}}/@0): %v", err)
+	} else if ht, _ := httpTargetOf(&res.Request); ht.URL != "{{A}}/@0" || res.Request.Auth != nil {
+		t.Fatalf("{{A}}/@0 changed: url=%q auth=%+v", ht.URL, res.Request.Auth)
+	}
 	if resZero, err := ParseCurl("curl '0.@/@'"); err != nil {
 		t.Fatalf("ParseCurl('0.@/@'): %v", err)
 	} else if ht, _ := httpTargetOf(&resZero.Request); ht.URL != "https:///@" || resZero.Request.Auth == nil || resZero.Request.Auth.Username != "0." {
@@ -268,10 +274,13 @@ func TestAPIE14ParseCurlUnsplittableUserinfo(t *testing.T) {
 		}
 	}
 	for _, raw := range []string{
+		"{{base}}/@me", "{{base}}/a@b", "https://{{host}}/@me", "https://{{host}}/a@b",
 		"http://h/@me", "https://registry.example/@scope/pkg", "https://h/x?e=a@b", "https://h/p#a@b",
 	} {
-		if _, err := ParseCurl("curl '" + raw + "'"); err != nil {
+		if res, err := ParseCurl("curl '" + raw + "'"); err != nil {
 			t.Fatalf("ParseCurl(%q) refused a URL without userinfo: %v", raw, err)
+		} else if ht, _ := httpTargetOf(&res.Request); (ht.URL != raw && !strings.ContainsAny(raw, "?#")) || res.Request.Auth != nil {
+			t.Fatalf("ParseCurl(%q) changed the URL to %q or extracted auth %+v", raw, ht.URL, res.Request.Auth)
 		}
 	}
 	res, err := ParseCurl("curl 'https://u:" + pw + "@h/x'")
@@ -287,7 +296,6 @@ func assertControlTemplateUserinfo(t *testing.T, r4User, pw string) {
 	// rejects the control byte itself, so only the parse result is checked.
 	for _, tc := range []struct{ raw, wantURL, wantUser string }{
 		{"{{A\x10}}:/@", "{{A}}:/", ""},
-		{"{{A\x01}}/@0", "{{A}}/0", ""},
 		{"{{A\x10}}://" + r4User + ":" + pw + "@h/x", "{{A}}://h/x", r4User},
 		{"{{pro\x02to}}://" + r4User + ":" + pw + "@h/x", "{{proto}}://h/x", r4User},
 	} {

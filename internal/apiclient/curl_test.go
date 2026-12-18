@@ -406,7 +406,16 @@ func oracleNormalizeVariants(rawURL string) []string {
 		return r
 	}, strings.TrimSpace(rawURL))
 	out := make([]string, 0, 3)
+	slashAfterTemplate := false
+	for _, m := range varRefValidRe.FindAllStringIndex(cleaned, -1) {
+		if m[1] < len(cleaned) && (cleaned[m[1]] == '/' || cleaned[m[1]] == '\\') {
+			slashAfterTemplate = true
+		}
+	}
 	for _, repl := range []string{"a", "", "/"} {
+		if repl == "/" && slashAfterTemplate {
+			continue // "{{base}}/x" is a path, not "//x" (FUG-387 L2)
+		}
 		v := varRefValidRe.ReplaceAllString(cleaned, repl)
 		out = append(out, v)
 	}
@@ -414,7 +423,7 @@ func oracleNormalizeVariants(rawURL string) []string {
 }
 
 func oracleSlashLimit(variant int) int {
-	if variant == 0 {
+	if variant <= 1 {
 		return 1 << 30
 	}
 	return 2
@@ -457,8 +466,12 @@ func oracleAuthority(v string, limit int) (auth, withScheme string, ok bool) {
 func independentOracleHasUserinfo(rawURL string) bool {
 	for vi, v := range oracleNormalizeVariants(rawURL) {
 		auth, withScheme, ok := oracleAuthority(v, oracleSlashLimit(vi))
-		if ok && strings.LastIndexByte(auth, '@') > 0 {
-			return true
+		if at := strings.LastIndexByte(auth, '@'); ok && at > 0 {
+			// The "" expansion can merge slashes around an empty template;
+			// it counts only when the userinfo has a ":" (password shape).
+			if vi != 1 || strings.ContainsRune(auth[:at], ':') {
+				return true
+			}
 		}
 		if u, err := url.Parse(withScheme); err == nil && u.User != nil && u.User.String() != "" {
 			return true
@@ -514,6 +527,12 @@ func assertOracleAgreement(t *testing.T, urlTok string) {
 	}
 }
 
+// skipFuzzPassword: short, whole-template and brace-bearing passwords cannot
+// be substring-tested reliably.
+func skipFuzzPassword(pass string) bool {
+	return len(pass) < 4 || varRefExact.MatchString(pass) || strings.ContainsAny(pass, "{}")
+}
+
 func assertNoPassLeakForURL(t *testing.T, urlTok string, req *Request, ht *HTTPTarget, fields []string) {
 	t.Helper()
 	if urlTok == "" {
@@ -521,7 +540,9 @@ func assertNoPassLeakForURL(t *testing.T, urlTok string, req *Request, ht *HTTPT
 	}
 	assertOracleAgreement(t, urlTok)
 	user, pass, hasUser := independentOracleExtractUserPass(urlTok)
-	if !hasUser || len(pass) < 4 || varRefExact.MatchString(pass) {
+	// A password with braces can be a torn template fragment ("{{A}") that
+	// is also a substring of the template-bearing username; skip it.
+	if !hasUser || skipFuzzPassword(pass) {
 		return
 	}
 	if req.Auth != nil && !strings.Contains(user, pass) && strings.Contains(req.Auth.Username, pass) {

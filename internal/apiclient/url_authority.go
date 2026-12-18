@@ -50,15 +50,25 @@ func stripControls(s string) (clean string, spans [][2]int) {
 // norm. Stripping comes first so a template that hides a control byte inside
 // is still seen as a template.
 func neutralizeValidTemplates(s, repl string) (norm string, spans [][2]int) {
+	norm, spans, _ = neutralizeTemplatesMask(s, repl)
+	return norm, spans
+}
+
+// neutralizeTemplatesMask is neutralizeValidTemplates plus a mask that marks
+// the bytes of norm that came from a template. Span widths cannot tell: every
+// multi-byte rune also spans more than one source byte.
+func neutralizeTemplatesMask(s, repl string) (norm string, spans [][2]int, tmpl []bool) {
 	clean, cspans := stripControls(s)
 	matches := varRefValidRe.FindAllStringIndex(clean, -1)
 	var b strings.Builder
 	b.Grow(len(clean))
 	spans = make([][2]int, 0, len(clean))
+	tmpl = make([]bool, 0, len(clean))
 	pos := 0
 	appendLit := func(from, to int) {
 		b.WriteString(clean[from:to])
 		spans = append(spans, cspans[from:to]...)
+		tmpl = append(tmpl, make([]bool, to-from)...)
 	}
 	for _, m := range matches {
 		appendLit(pos, m[0])
@@ -66,11 +76,12 @@ func neutralizeValidTemplates(s, repl string) (norm string, spans [][2]int) {
 		for k := range len(repl) {
 			b.WriteByte(repl[k])
 			spans = append(spans, sp)
+			tmpl = append(tmpl, true)
 		}
 		pos = m[1]
 	}
 	appendLit(pos, len(clean))
-	return b.String(), spans
+	return b.String(), spans, tmpl
 }
 
 func hasSchemeWithSlash(raw string) bool {
@@ -110,16 +121,13 @@ func hasMalformedScheme(raw string) bool {
 
 func hasLeadingTemplateSlashSlash(raw string) bool {
 	trimmed := strings.TrimSpace(raw)
-	norm, spans := neutralizeValidTemplates(trimmed, "a")
-	_, ok := leadingTemplateAuthorityStart(norm, spans)
+	norm, _, tmpl := neutralizeTemplatesMask(trimmed, "a")
+	_, ok := leadingTemplateAuthorityStart(norm, tmpl)
 	return ok
 }
 
-func leadingTemplateAuthorityStart(norm string, spans [][2]int) (int, bool) {
-	i := 0
-	for i < len(norm) && spans[i][1]-spans[i][0] > 1 {
-		i++
-	}
+func leadingTemplateAuthorityStart(norm string, tmpl []bool) (int, bool) {
+	i := leadingTemplateEnd(tmpl)
 	if i == 0 || i+1 >= len(norm) {
 		return 0, false
 	}
@@ -154,7 +162,7 @@ func firstNormSegmentHasAt(norm string) bool {
 	return strings.ContainsRune(seg, '@')
 }
 
-func splitNormAuthorityStart(orig, norm string, spans [][2]int) (int, bool) {
+func splitNormAuthorityStart(orig, norm string, tmpl []bool) (int, bool) {
 	if urlSchemeWithSlashRe.MatchString(norm) {
 		colon := strings.IndexByte(norm, ':')
 		return skipUpToTwoSlashes(norm, colon+1), true
@@ -165,7 +173,7 @@ func splitNormAuthorityStart(orig, norm string, spans [][2]int) (int, bool) {
 	if len(norm) >= 2 && isURLSlash(norm[0]) && isURLSlash(norm[1]) {
 		return skipUpToTwoSlashes(norm, 0), true
 	}
-	if start, ok := leadingTemplateAuthorityStart(norm, spans); ok {
+	if start, ok := leadingTemplateAuthorityStart(norm, tmpl); ok {
 		return start, true
 	}
 	if firstNormSegmentHasAt(norm) {
@@ -181,8 +189,12 @@ func splitNormAuthorityStart(orig, norm string, spans [][2]int) (int, bool) {
 func extractURLUserinfo(raw string) (stripped, user, pass string, hasUser bool) {
 	trimmed := strings.TrimSpace(raw)
 	for _, repl := range []string{"a", "", "/"} {
-		norm, spans := neutralizeValidTemplates(trimmed, repl)
-		if authStart, ok := splitNormAuthorityStart(trimmed, norm, spans); ok {
+		if repl == "/" && templateFollowedBySlash(trimmed) {
+			// {{base}}/x would become //x: a path, not an authority.
+			continue
+		}
+		norm, spans, tmpl := neutralizeTemplatesMask(trimmed, repl)
+		if authStart, ok := splitNormAuthorityStart(trimmed, norm, tmpl); ok {
 			if stripped, user, pass, hasUser = extractNormAuthorityUserinfo(trimmed, norm, spans, authStart); hasUser {
 				return stripped, user, pass, true
 			}
@@ -235,27 +247,58 @@ func isValidBasicUsername(s string) bool {
 	return true
 }
 
-// hasCurlStyleUserinfo is the fail-closed check for forms the splitter above
-// cannot take apart. It follows curl: after the optional "scheme:" or leading
-// template, every "/" and "\" is skipped, and the authority ends only at the
-// first "/", "?" or "#" (a backslash does not end it). Any "@" in that span
-// with something before it means curl would send a credential that we would otherwise keep in the URL.
-func hasCurlStyleUserinfo(raw string) bool {
-	trimmed := strings.TrimSpace(raw)
-	// Only the "a" expansion: an empty or "/" expansion of a host template
-	// would turn "https://{{host}}/@me" into an authority of "@me".
-	norm, spans := neutralizeValidTemplates(trimmed, "a")
-	auth := curlAuthority(norm, spans)
-	at := strings.LastIndexByte(auth, '@')
-	// An empty userinfo ("//@") carries no credential.
-	return at > 0
+// templateFollowedBySlash reports whether a valid template is directly
+// followed by "/" or "\\".
+func templateFollowedBySlash(s string) bool {
+	clean, _ := stripControls(s)
+	for _, m := range varRefValidRe.FindAllStringIndex(clean, -1) {
+		if m[1] < len(clean) && isURLSlash(clean[m[1]]) {
+			return true
+		}
+	}
+	return false
 }
 
-func curlAuthority(norm string, spans [][2]int) string {
+// hasCurlStyleUserinfo is the fail-closed check for forms the splitter above
+// cannot take apart. It follows curl: after the optional "scheme:" or leading
+// template, every "/" and "\\" is skipped, and the authority ends only at the
+// first "/", "?" or "#" (a backslash does not end it). A "@" in that span with
+// something before it means curl would send a credential that we would
+// otherwise keep in the URL.
+//
+// Templates expand to "a" (non-empty) first. They also expand to "" for a
+// second look, where the slashes around an empty template merge into one run
+// ("http://{{E}}/u:PW@h" becomes "http:///u:PW@h"). That expansion refuses
+// only when a ":" precedes the "@", which is the password shape. This
+// deliberately refuses the rare "https://{{host}}/a:b@c" and accepts
+// "https://{{host}}/@me" and "https://{{host}}/a@b".
+func hasCurlStyleUserinfo(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	norm, _, tmpl := neutralizeTemplatesMask(trimmed, "a")
+	if hasUserinfoBeforeAt(curlAuthority(norm, tmpl), false) {
+		return true
+	}
+	norm, _, tmpl = neutralizeTemplatesMask(trimmed, "")
+	return hasUserinfoBeforeAt(curlAuthority(norm, tmpl), true)
+}
+
+// hasUserinfoBeforeAt is true when the authority has a non-empty userinfo
+// (an empty one, as in "//@", carries no credential). With needColon the
+// userinfo must also contain ":".
+func hasUserinfoBeforeAt(auth string, needColon bool) bool {
+	at := strings.LastIndexByte(auth, '@')
+	if at <= 0 {
+		return false
+	}
+	return !needColon || strings.ContainsRune(auth[:at], ':')
+}
+
+func curlAuthority(norm string, tmpl []bool) string {
 	rest := norm
 	if loc := urlSchemeRe.FindStringIndex(norm); loc != nil {
 		rest = skipSlashRun(norm[loc[1]:])
-	} else if i := leadingTemplateEnd(norm, spans); i > 0 && i < len(norm) && isURLSlash(norm[i]) {
+	} else if i := leadingTemplateEnd(tmpl); i > 0 && i+1 < len(norm) && isURLSlash(norm[i]) && isURLSlash(norm[i+1]) {
+		// A single slash after a template is a path ("{{base}}/a@b").
 		rest = skipSlashRun(norm[i:])
 	} else if len(norm) >= 2 && isURLSlash(norm[0]) && isURLSlash(norm[1]) {
 		rest = skipSlashRun(norm)
@@ -276,9 +319,11 @@ func skipSlashRun(s string) string {
 	return s[i:]
 }
 
-func leadingTemplateEnd(norm string, spans [][2]int) int {
+// leadingTemplateEnd is the length of the run of template bytes at the start
+// of norm.
+func leadingTemplateEnd(tmpl []bool) int {
 	i := 0
-	for i < len(norm) && spans[i][1]-spans[i][0] > 1 {
+	for i < len(tmpl) && tmpl[i] {
 		i++
 	}
 	return i
