@@ -259,6 +259,9 @@ func validateHTTPTarget(t *HTTPTarget) error {
 	if _, _, _, hasUser := extractURLUserinfo(t.URL); hasUser {
 		return errcode.New(errcode.APIClientContainsSecret, "request URL must not contain userinfo credentials; use Basic auth with a secret variable instead")
 	}
+	if hasCurlStyleUserinfo(t.URL) {
+		return errcode.New(errcode.APIClientInvalid, errURLUserinfoUnsupported)
+	}
 	if err := validateQueryParams(t.Query); err != nil {
 		return err
 	}

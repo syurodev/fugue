@@ -2,6 +2,7 @@ package apiclient
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -82,6 +83,8 @@ func FuzzAPIE05VariableSubstitution(f *testing.F) {
 	f.Add("https://example.com?k={{token}}", "abc")
 	f.Add("header={{token}}", "1234567")
 	f.Add("no vars here", "z9")
+	f.Add("token={{A}}", "d")
+	f.Add("token=00A0", "d")
 	f.Fuzz(func(t *testing.T, input, secret string) {
 		if secret == "" || strings.ContainsAny(secret, "{}") {
 			return
@@ -100,6 +103,8 @@ func FuzzAPIE05VariableSubstitution(f *testing.F) {
 	})
 }
 
+var secretMarkerRe = regexp.MustCompile(`\[secret:[a-z_-]+\]`)
+
 func assertMasked(t *testing.T, raw, masked, secret string) {
 	t.Helper()
 	const vaultMarker = "[secret:vault]"
@@ -109,6 +114,16 @@ func assertMasked(t *testing.T, raw, masked, secret string) {
 		}
 		return
 	}
+	// Mask words such as "assigned" can contain a one-letter secret; blank
+	// the markers with a sentinel that cannot join letters into a match.
+	sentinel := "\x00"
+	for _, c := range []string{"\x00", "\x01", "\x02"} {
+		if !strings.Contains(secret, c) {
+			sentinel = c
+			break
+		}
+	}
+	masked = secretMarkerRe.ReplaceAllString(masked, sentinel)
 	if strings.Contains(masked, secret) {
 		t.Fatalf("redactor left secret unmasked in substituted output")
 	}
