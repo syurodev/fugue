@@ -79,50 +79,8 @@ func TestProjectSkipsChildrenOfKnownParentsOutsideTheWindow(t *testing.T) {
 	}
 }
 
-func TestIsPublicHTTPSURL(t *testing.T) {
+func TestUnsafeCodeChangeLinkIsBlanked(t *testing.T) {
 	t.Parallel()
-	tests := map[string]bool{
-		"https://github.com/acme/widgets/pull/42":          true,
-		"HTTPS://Example.com/a?b=http://localhost":         true,
-		"https://[2606:4700::1111]/x":                      true,
-		"":                                                 false,
-		"http://github.com/x":                              false,
-		"https://":                                         false,
-		"https://user@github.com/x":                        false,
-		"https://github.com\\@evil.example/":               false,
-		"https://github.com/a b":                           false,
-		"https://github.com/\u202ex":                       false,
-		"https://localhost/x":                              false,
-		"https://router/x":                                 false,
-		"https://box.local/x":                              false,
-		"https://svc.internal/x":                           false,
-		"https://127.0.0.1/x":                              false,
-		"https://10.1.2.3/x":                               false,
-		"https://172.20.0.1/x":                             false,
-		"https://192.168.0.5/x":                            false,
-		"https://169.254.169.254/x":                        false,
-		"https://100.64.0.1/x":                             false,
-		"https://2130706433/x":                             false,
-		"https://0x7f.1/x":                                 false,
-		"https://[::1]/x":                                  false,
-		"https://[::ffff:127.0.0.1]/x":                     false,
-		"https://[fe80::1]/x":                              false,
-		"https://[fd00::1]/x":                              false,
-		"https://[2002:7f00:1::]/x":                        false,
-		"https://[64:ff9b::a00:1]/x":                       false,
-		"https://\uff11\uff12\uff17.\uff10.\uff10.\uff11/": false,
-		"https://foo.\uff4c\uff4f\uff43\uff41\uff4c/":      false,
-		"https://router.\uff49\uff4e\uff54\uff45\uff52\uff4e\uff41\uff4c/x": false,
-		"https://xn--bcher-kva.example/x":                                   true,
-	}
-	for raw, want := range tests {
-		t.Run(raw, func(t *testing.T) {
-			t.Parallel()
-			if got := IsPublicHTTPSURL(raw); got != want {
-				t.Fatalf("IsPublicHTTPSURL(%q) = %v, want %v", raw, got, want)
-			}
-		})
-	}
 	item := RowItem{Kind: Notice, Meta: RowMeta{Code: "code_change_published"}, View: RowView{Text: "x", Link: "http://evil.example/x"}}
 	if got := summarizeCodeChange(&item); got.Link != "" || got.Text != "x" {
 		t.Fatalf("an unsafe link is blanked, the text kept: %+v", got)

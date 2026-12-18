@@ -1,6 +1,7 @@
 package hostapi
 
 import (
+	"cmp"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -163,4 +164,50 @@ func TestTranscriptRowSpecMappingCoversTheOtherDetails(t *testing.T) {
 func push[T any](items *[]T) *T {
 	*items = append(*items, *new(T))
 	return &(*items)[len(*items)-1]
+}
+
+func TestTranscriptRowsRPCCarriesTheAnnotationsOfAMessage(t *testing.T) {
+	t.Parallel()
+	v := startVendorHost(t, true)
+	wsID := v.workspaceWithRoot(t, t.TempDir())
+	session := v.start(t, "transcript-annot-start", wsID)
+	body := "open https://github.com/o/r/pull/7 and http://evil.example/x, see `cmd/a.go:3-5` ![i](https://127.0.0.1/a.png)"
+	if err := v.send(t, "transcript-annot-send", session.SessionId, body); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := v.transcripts.TranscriptRows(t.Context(), connect.NewRequest(&transcriptv1.TranscriptRowsRequest{SessionId: session.SessionId}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var annotations *transcriptv1.TranscriptTextAnnotations
+	for _, item := range rows.Msg.Items {
+		annotations = cmp.Or(annotations, item.Spec.GetAnnotations())
+	}
+	if annotations == nil || len(annotations.Links) != 2 || len(annotations.Images) != 1 || len(annotations.FileRefs) != 1 {
+		t.Fatalf("annotations = %+v", annotations)
+	}
+	assertAnnotationVerdicts(t, annotations)
+}
+
+func assertAnnotationVerdicts(t *testing.T, annotations *transcriptv1.TranscriptTextAnnotations) {
+	t.Helper()
+	if pr := annotations.Links[0]; !pr.Openable || !pr.PublicHttps || pr.BadgeKind != "pull-request" || pr.BadgeLabel != "o/r#7" {
+		t.Fatalf("pull request link = %+v", pr)
+	}
+	if plain := annotations.Links[1]; !plain.Openable || plain.PublicHttps || plain.Kind != "web" {
+		t.Fatalf("http link is openable but not public https: %+v", plain)
+	}
+	if image := annotations.Images[0]; image.Allowed || image.Kind != "remote" {
+		t.Fatalf("a loopback image is not allowed: %+v", image)
+	}
+	assertAnnotationFileRef(t, annotations.FileRefs[0])
+}
+
+const annotationKindCode = "code"
+
+func assertAnnotationFileRef(t *testing.T, ref *transcriptv1.TranscriptFileRefAnnotation) {
+	t.Helper()
+	if ref.Path != "cmd/a.go" || ref.Line != 3 || ref.LineEnd != 5 || ref.Kind != annotationKindCode {
+		t.Fatalf("file ref = %+v", ref)
+	}
 }

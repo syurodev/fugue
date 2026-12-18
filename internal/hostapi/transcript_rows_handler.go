@@ -110,7 +110,7 @@ func protoRowSpec(spec *app.TranscriptRowSpec) *transcriptv1.TranscriptRowSpec {
 		Command: spec.Command, Url: spec.URL, Tool: spec.Tool, Added: spec.Added, Removed: spec.Removed,
 		Warning: spec.Warning, Action: spec.Action, Object: spec.Object, Result: spec.Result,
 		ResultDanger: spec.ResultDanger, Running: spec.Running, Opens: spec.Opens, StatusLine: spec.StatusLine,
-		Tally: spec.Tally, Hidden: spec.Hidden,
+		Tally: spec.Tally, Hidden: spec.Hidden, Annotations: protoTextAnnotations(spec.Annotations),
 	}
 	switch detail := &spec.Detail; {
 	case detail.Hook != nil:

@@ -3,6 +3,8 @@ package transcript
 import (
 	"regexp"
 	"strings"
+
+	"github.com/syurodev/fugue/internal/urlpolicy"
 )
 
 // The quiet rows: each kind that is not a tool reads through one small, typed summary the host builds, so
@@ -216,7 +218,7 @@ func summarizeCodeChange(item *RowItem) CodeChangeSummary {
 		return CodeChangeSummary{Text: "Code change published"}
 	}
 	link := item.View.Link
-	if !IsPublicHTTPSURL(link) {
+	if !urlpolicy.IsPublicHTTPSURL(link) {
 		link = ""
 	}
 	return CodeChangeSummary{Text: first(item.View.Text, "Code change published"), Link: link}

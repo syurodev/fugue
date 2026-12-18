@@ -1,4 +1,4 @@
-package transcript
+package urlpolicy
 
 import (
 	"net/netip"
@@ -6,10 +6,15 @@ import (
 	"strings"
 )
 
-// The link of a code-change row opens on a click, so the host keeps only a public https destination and
-// blanks anything else; the client checks again when it opens the link. These are the same rules as the
-// desktop client's: no credentials, backslashes, control or bidi characters, and no loopback, private,
-// link-local, CGNAT, multicast or internal host.
+// An address that is opened or fetched on its own keeps only a public https destination: no credentials,
+// backslashes, control or bidi characters, and no loopback, private, link-local, CGNAT, multicast or internal
+// host. FUG-394 added the check for the link of a code-change row; FUG-395 moved it here so a link and an
+// image in a message use the same one.
+
+const (
+	schemeHTTPS = "https"
+	schemeHTTP  = "http"
+)
 
 // IsPublicHTTPSURL is true when raw is an https URL to a public host.
 func IsPublicHTTPSURL(raw string) bool {
@@ -24,7 +29,7 @@ func IsPublicHTTPSURL(raw string) bool {
 		return false
 	}
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme != "https" || parsed.User != nil {
+	if err != nil || parsed.Scheme != schemeHTTPS || parsed.User != nil {
 		return false
 	}
 	return !blockedHost(parsed.Hostname())

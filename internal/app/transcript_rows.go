@@ -23,6 +23,8 @@ type (
 	TranscriptRowGroupEntry = transcript.GroupEntry
 	// TranscriptRowSpec is how one item reads as a row.
 	TranscriptRowSpec = transcript.RowSpec
+	// TranscriptTextAnnotations is what the host read in the text of one message: links, images, file references.
+	TranscriptTextAnnotations = transcript.TextAnnotations
 	// TranscriptSubagentRun is one subagent run.
 	TranscriptSubagentRun = transcript.SubagentRun
 	// TranscriptTurnDiff is a turn's file diff as a quiet row.
