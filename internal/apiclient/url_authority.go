@@ -14,40 +14,60 @@ func isURLSlash(c byte) bool {
 	return c == '/' || c == '\\'
 }
 
-// neutralizeValidTemplates replaces every valid {{var}} reference (matching
-// varRefValidRe) with repl and strips control/format characters, returning
-// the normalized string and the [start, end] byte span in s for each byte of norm.
-func neutralizeValidTemplates(s, repl string) (norm string, spans [][2]int) {
-	matches := varRefValidRe.FindAllStringIndex(s, -1)
+func isStrippedRune(r rune) bool {
+	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
+}
+
+// stripControls drops control/format runes. curl drops them before it looks
+// at the URL, so a template such as {{A\x10}} is a valid {{A}} to it.
+// For each byte of the result it also returns the [start, end] byte span of
+// the source rune in s.
+func stripControls(s string) (clean string, spans [][2]int) {
 	var b strings.Builder
 	b.Grow(len(s))
 	spans = make([][2]int, 0, len(s))
-	pos := 0
-	for _, m := range matches {
-		appendLiteralStripped(&b, &spans, s, pos, m[0])
-		for k := range len(repl) {
-			b.WriteByte(repl[k])
-			spans = append(spans, [2]int{m[0], m[1]})
-		}
-		pos = m[1]
-	}
-	appendLiteralStripped(&b, &spans, s, pos, len(s))
-	return b.String(), spans
-}
-
-func appendLiteralStripped(b *strings.Builder, spans *[][2]int, s string, from, to int) {
-	for i := from; i < to; {
-		r, size := utf8.DecodeRuneInString(s[i:to])
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if isStrippedRune(r) {
 			i += size
 			continue
 		}
 		for k := range size {
 			b.WriteByte(s[i+k])
-			*spans = append(*spans, [2]int{i, i + size})
+			spans = append(spans, [2]int{i, i + size})
 		}
 		i += size
 	}
+	return b.String(), spans
+}
+
+// neutralizeValidTemplates strips control/format characters, then replaces
+// every valid {{var}} reference (matching varRefValidRe) with repl. It returns
+// the normalized string and the [start, end] byte span in s for each byte of
+// norm. Stripping comes first so a template that hides a control byte inside
+// is still seen as a template.
+func neutralizeValidTemplates(s, repl string) (norm string, spans [][2]int) {
+	clean, cspans := stripControls(s)
+	matches := varRefValidRe.FindAllStringIndex(clean, -1)
+	var b strings.Builder
+	b.Grow(len(clean))
+	spans = make([][2]int, 0, len(clean))
+	pos := 0
+	appendLit := func(from, to int) {
+		b.WriteString(clean[from:to])
+		spans = append(spans, cspans[from:to]...)
+	}
+	for _, m := range matches {
+		appendLit(pos, m[0])
+		sp := [2]int{cspans[m[0]][0], cspans[m[1]-1][1]}
+		for k := range len(repl) {
+			b.WriteByte(repl[k])
+			spans = append(spans, sp)
+		}
+		pos = m[1]
+	}
+	appendLit(pos, len(clean))
+	return b.String(), spans
 }
 
 func hasSchemeWithSlash(raw string) bool {
@@ -65,9 +85,7 @@ func hasSchemeWithSlash(raw string) bool {
 }
 
 func hasLeadingValidTemplate(s string) bool {
-	cleaned := strings.TrimLeftFunc(strings.TrimSpace(s), func(r rune) bool {
-		return unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
-	})
+	cleaned, _ := stripControls(strings.TrimSpace(s))
 	loc := varRefValidRe.FindStringIndex(cleaned)
 	return loc != nil && loc[0] == 0
 }

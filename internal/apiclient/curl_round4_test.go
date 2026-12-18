@@ -42,6 +42,7 @@ func testRound4TemplatedAndSchemelessUserinfo(t *testing.T) {
 	} {
 		assertUserinfoRejectedAndExtracted(t, tc.raw, tc.wantURL, tc.wantUser, pw)
 	}
+	assertControlTemplateUserinfo(t, r4User, pw)
 	if resZero, err := ParseCurl("curl '0.@/@'"); err != nil {
 		t.Fatalf("ParseCurl('0.@/@'): %v", err)
 	} else if ht, _ := httpTargetOf(&resZero.Request); ht.URL != "https:///@" || resZero.Request.Auth == nil || resZero.Request.Auth.Username != "0." {
@@ -150,9 +151,11 @@ func testRound4UsernameAndPerf(t *testing.T) {
 		t.Fatalf("expected raw %%3A preserved in username, got (%+v, %v)", resPct.Request.Auth, err)
 	}
 
-	// NF-3: 64 KiB of repeated unknown flags finishes well under 1s.
+	// NF-3: 64 KiB of repeated unknown flags must parse. Linear growth is
+	// asserted by TestAPIE14ParseCurlLinearGrowth; the 10 s context here is
+	// only a hang guard.
 	largeCmd := "curl " + strings.Repeat("--zz x ", 8500) + r3BaseURL
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
 	_ = supervise.Go(ctx, "parse-curl-64k", func(context.Context) error {
@@ -166,7 +169,7 @@ func testRound4UsernameAndPerf(t *testing.T) {
 			t.Fatalf("ParseCurl 64 KiB unknown flags: %v", perr)
 		}
 	case <-ctx.Done():
-		t.Fatal("ParseCurl 64 KiB unknown flags exceeded 1s budget")
+		t.Fatal("ParseCurl 64 KiB unknown flags exceeded 10s hang guard")
 	}
 }
 
@@ -198,6 +201,54 @@ func testRound4FlagsAndURLRedaction(t *testing.T) {
 		}
 		if ht, _ := httpTargetOf(&resNF9.Request); ht.URL != tc.wantURL {
 			t.Fatalf("ParseCurl(%q) URL = %q, want %q", tc.cmd, ht.URL, tc.wantURL)
+		}
+	}
+}
+
+// TestAPIE14ParseCurlLinearGrowth (NF-3) fails when ParseCurl cost grows
+// faster than linearly in input size. It counts allocations, not time, so it is
+// stable under -race and coverage. It must not be parallel: AllocsPerRun
+// counts every goroutine. Linear growth gives about 16x for 16x input,
+// quadratic about 256x; the limit is 64x.
+func TestAPIE14ParseCurlLinearGrowth(t *testing.T) { //nolint:paralleltest // AllocsPerRun counts every goroutine and panics in a parallel test
+	allocs := func(n int) float64 {
+		cmd := "curl " + strings.Repeat("--zz x ", n) + r3BaseURL
+		return testing.AllocsPerRun(3, func() {
+			if _, err := ParseCurl(cmd); err != nil {
+				t.Errorf("ParseCurl(%d flags): %v", n, err)
+			}
+		})
+	}
+	small, large := allocs(530), allocs(8500)
+	if small <= 0 {
+		t.Fatal("no allocations measured for the 4 KiB parse")
+	}
+	if ratio := large / small; ratio > 64 {
+		t.Fatalf("ParseCurl allocations grew %.0fx for 16x input (small=%.0f large=%.0f), want <= 64x", ratio, small, large)
+	}
+}
+
+func assertControlTemplateUserinfo(t *testing.T, r4User, pw string) {
+	t.Helper()
+	// FUG-387: a template that hides a control byte is still a template to
+	// curl, so the userinfo behind it must be stripped. ValidateRequest
+	// rejects the control byte itself, so only the parse result is checked.
+	for _, tc := range []struct{ raw, wantURL, wantUser string }{
+		{"{{A\x10}}:/@", "{{A}}:/", ""},
+		{"{{A\x01}}/@0", "{{A}}/0", ""},
+		{"{{A\x10}}://" + r4User + ":" + pw + "@h/x", "{{A}}://h/x", r4User},
+		{"{{pro\x02to}}://" + r4User + ":" + pw + "@h/x", "{{proto}}://h/x", r4User},
+	} {
+		res, err := ParseCurl("curl '" + tc.raw + "'")
+		if err != nil {
+			t.Fatalf("ParseCurl(%q): %v", tc.raw, err)
+		}
+		ht, _ := httpTargetOf(&res.Request)
+		if ht.URL != tc.wantURL || strings.Contains(ht.URL, pw) || independentOracleHasUserinfo(ht.URL) {
+			t.Fatalf("ParseCurl(%q) URL = %q, want %q", tc.raw, ht.URL, tc.wantURL)
+		}
+		if res.Request.Auth == nil || res.Request.Auth.Username != tc.wantUser {
+			t.Fatalf("ParseCurl(%q) Auth = %+v, want user %q", tc.raw, res.Request.Auth, tc.wantUser)
 		}
 	}
 }
