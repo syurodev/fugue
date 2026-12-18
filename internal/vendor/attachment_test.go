@@ -119,3 +119,27 @@ func TestInlineTextSanitisesTheNameWithTheHostRules(t *testing.T) {
 		t.Fatalf("the fence marker or a zero-width character stayed in the name: %q", fenced)
 	}
 }
+
+func TestSafeAttachmentNameDefangsEveryRunOfDashes(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{3, 4, 7, 8, 9, 20} {
+		if got := safeAttachmentName("a" + strings.Repeat("-", n) + "b"); got != "a-b" {
+			t.Errorf("%d dashes: %q, want a-b", n, got)
+		}
+	}
+	if got := safeAttachmentName("a--b"); got != "a--b" {
+		t.Errorf("a short run changed: %q", got)
+	}
+}
+
+func TestSanitizeAttachmentNameKeepsZWJAndZWNJOnly(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"می\u200cخواهم.txt", "\U0001F468\u200d\U0001F4BB.png"} {
+		if got := SanitizeAttachmentName(name); got != name {
+			t.Errorf("%q became %q", name, got)
+		}
+	}
+	if got := SanitizeAttachmentName("a\u200b\u202e\u200d\u2066b"); got != "a\u200db" {
+		t.Errorf("other format characters survived: %q", got)
+	}
+}

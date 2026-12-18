@@ -274,3 +274,26 @@ func TestComposerRefusesOverlongStrings(t *testing.T) {
 		t.Errorf("long file name: %v", err)
 	}
 }
+
+func TestComposerDraftCarriesThePermissionChip(t *testing.T) {
+	t.Parallel()
+	v := startVendorHost(t, true)
+	wsID := v.workspaceWithRoot(t, t.TempDir())
+	msg := getDraft(t, v, &vendorsv1.GetDraftComposerRequest{
+		WorkspaceId: wsID,
+		Choice:      &vendorsv1.DraftChoice{Vendor: vendorsv1.Vendor_VENDOR_CLAUDE, PermissionMode: modePlan},
+	})
+	if len(msg.PermissionOptions) == 0 {
+		t.Fatal("the draft lists no permission options")
+	}
+	var plan bool
+	for _, o := range msg.PermissionOptions {
+		if o.Id == modeBypass {
+			t.Fatal("bypassPermissions must never be listed")
+		}
+		plan = plan || o.Id == modePlan
+	}
+	if !plan || msg.PermissionChip == nil || msg.PermissionChip.Label == "" || msg.PermissionChip.ReadOnly {
+		t.Fatalf("options %v, chip %+v", msg.PermissionOptions, msg.PermissionChip)
+	}
+}
