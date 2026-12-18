@@ -1,0 +1,245 @@
+//! The composer store: a GPUI model over `ComposerState` that sends the user's gestures to the link as commands and
+//! folds the answers back in. The view observes it and never sees the hostlink. The rules are in
+//! `composer_model.rs` and `composer_write.rs`, the wording in `composer_words.rs`.
+//!
+//! The typed text stays in the view's input. It is emptied only on `ComposerEvent::Clear`, which the model raises when
+//! the host accepted the prompt; a failure leaves it and shows the host's reason inline.
+
+use std::time::Duration;
+
+use fugue_hostlink::{composer_refused, Command, ComposerCommand, ComposerUpdate, Handle, VendorKind};
+use gpui::{Context, EventEmitter, Task};
+
+use crate::composer_model::{ComposerState, Effect, Target};
+use crate::session_tree_model::SETTLE;
+
+/// How often a draft is read again while the host says a model listing runs.
+const LISTING_POLL: Duration = Duration::from_millis(1000);
+
+/// What a view or the session store reacts to besides a plain redraw.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ComposerEvent {
+    /// The host accepted this prompt (trimmed) typed for this key: the view empties its input if it shows that key and
+    /// still holds exactly that text. Text typed on since stays.
+    Clear { key: String, text: String },
+    /// A draft started this session: open it.
+    Open(String),
+}
+
+pub struct ComposerStore {
+    state: ComposerState,
+    /// What the app wants shown; the view moves its input over and then calls `sync`.
+    wanted: Target,
+    /// `None` in demo mode: nothing is sent.
+    host: Option<Handle>,
+    _settle: Option<Task<()>>,
+    _poll: Option<Task<()>>,
+}
+
+impl EventEmitter<ComposerEvent> for ComposerStore {}
+
+impl ComposerStore {
+    pub fn new(host: Option<Handle>) -> Self {
+        Self { state: ComposerState::default(), wanted: Target::None, host, _settle: None, _poll: None }
+    }
+
+    pub fn state(&self) -> &ComposerState {
+        &self.state
+    }
+
+    pub fn is_live(&self) -> bool {
+        self.host.is_some()
+    }
+
+    /// The app wants this target shown. The view calls `sync` with its input's key and text.
+    pub fn want(&mut self, target: Target, cx: &mut Context<Self>) {
+        if self.wanted != target {
+            self.wanted = target;
+            cx.notify();
+        }
+    }
+
+    pub fn wants_other(&self) -> bool {
+        self.wanted != *self.state.target()
+    }
+
+    /// Shows the wanted target and returns the text kept for it (empty for none), or `None` when the input shows it
+    /// already. `key` and `text` are the input's now.
+    pub fn sync(&mut self, key: Option<&str>, text: &str, cx: &mut Context<Self>) -> Option<String> {
+        let (restored, commands) = self.state.show(self.wanted.clone(), key, text);
+        self.send_all(commands, cx);
+        cx.notify();
+        restored
+    }
+
+    fn send_all(&mut self, commands: Vec<ComposerCommand>, cx: &mut Context<Self>) {
+        for command in commands {
+            self.send(command, cx);
+        }
+    }
+
+    fn fresh() -> String {
+        uuid::Uuid::new_v4().to_string()
+    }
+
+    /// Enter or the Send button. True when a request left; the text stays until the host accepts it.
+    pub fn submit(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+        let Some(command) = self.state.submit(text, &Self::fresh()) else {
+            cx.notify();
+            return false;
+        };
+        self.send(command, cx);
+        true
+    }
+
+    /// Sends a command. One that cannot leave the app (the link thread is gone) is answered with a lost connection, so no
+    /// button stays disabled waiting for an answer.
+    fn send(&mut self, command: ComposerCommand, cx: &mut Context<Self>) {
+        let Some(host) = self.host.clone() else {
+            return;
+        };
+        self.state.remember(&command);
+        let refusal = composer_refused(&command);
+        if !host.send(Command::Composer(command)) {
+            for update in refusal {
+                self.apply(update, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn interrupt(&mut self, cx: &mut Context<Self>) {
+        if let Some(command) = self.state.interrupt(&Self::fresh()) {
+            self.send(command, cx);
+        }
+    }
+
+    pub fn cancel_queued(&mut self, cx: &mut Context<Self>) {
+        if let Some(command) = self.state.cancel_queued(&Self::fresh()) {
+            self.send(command, cx);
+        }
+    }
+
+    pub fn set_mode(&mut self, mode: &str, cx: &mut Context<Self>) {
+        if let Some(command) = self.state.set_mode(mode, &Self::fresh()) {
+            self.send(command, cx);
+        }
+    }
+
+    pub fn set_model(&mut self, model: &str, cx: &mut Context<Self>) {
+        if let Some(command) = self.state.set_model(model, &Self::fresh()) {
+            self.send(command, cx);
+        }
+    }
+
+    /// The model chip opened: the host's menu for this vendor is read again.
+    pub fn open_model_menu(&mut self, cx: &mut Context<Self>) {
+        let commands = if matches!(self.state.target(), Target::Draft(_)) { self.state.read_draft() } else { self.state.read_models() };
+        self.send_all(commands, cx);
+    }
+
+    pub fn pick_model(&mut self, vendor: VendorKind, model: &str, cx: &mut Context<Self>) {
+        let commands = self.state.pick_model(vendor, model);
+        self.send_all(commands, cx);
+        cx.notify();
+    }
+
+    pub fn pick_effort(&mut self, effort: &str, cx: &mut Context<Self>) {
+        let commands = self.state.pick_effort(effort);
+        self.send_all(commands, cx);
+        cx.notify();
+    }
+
+    pub fn pick_draft_mode(&mut self, mode: &str, cx: &mut Context<Self>) {
+        let commands = self.state.pick_draft_mode(mode);
+        self.send_all(commands, cx);
+        cx.notify();
+    }
+
+    pub fn dismiss_error(&mut self, cx: &mut Context<Self>) {
+        self.state.dismiss_error();
+        cx.notify();
+    }
+
+    /// The `vendor-sessions` signal that also feeds the tree.
+    pub fn signal(&mut self, cx: &mut Context<Self>) {
+        let commands = self.state.signal();
+        self.send_all(commands, cx);
+    }
+
+    /// The `workspaces` topic: a draft's folders and vendors may have changed, so the host's draft is read again.
+    pub fn workspaces_changed(&mut self, cx: &mut Context<Self>) {
+        let commands = self.state.read_draft();
+        self.send_all(commands, cx);
+    }
+
+    pub fn reconnected(&mut self, cx: &mut Context<Self>) {
+        self.state.reconnected();
+        cx.notify();
+    }
+
+    pub fn apply(&mut self, update: ComposerUpdate, cx: &mut Context<Self>) {
+        let effect = match update {
+            ComposerUpdate::Info { seq, session_id, result } => {
+                self.state.on_info(seq, &session_id, result);
+                self.settle(cx);
+                Effect::default()
+            }
+            ComposerUpdate::State { seq, session_id, result } => {
+                self.state.on_state(seq, &session_id, result);
+                self.settle(cx);
+                Effect::default()
+            }
+            ComposerUpdate::Draft { seq, workspace_id, result } => {
+                let commands = self.state.on_draft(seq, &workspace_id, result);
+                self.send_all(commands, cx);
+                self.poll_listing(cx);
+                Effect::default()
+            }
+            ComposerUpdate::Written { op, session_id, result } => self.state.on_written(op.into(), &session_id, result),
+            ComposerUpdate::Started { workspace_id, result } => self.state.on_started(&format!("draft:{workspace_id}"), result),
+        };
+        let Effect { clear, select, commands } = effect;
+        self.send_all(commands, cx);
+        if let Some((key, text)) = clear {
+            cx.emit(ComposerEvent::Clear { key, text });
+        }
+        if let Some(id) = select {
+            cx.emit(ComposerEvent::Open(id));
+        }
+        cx.notify();
+    }
+
+    /// After a round that ended with signals waiting, the next one starts after `SETTLE`.
+    fn settle(&mut self, cx: &mut Context<Self>) {
+        if self.state.take_settle() {
+            self._settle = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SETTLE).await;
+                this.update(cx, |store, cx| {
+                    let commands = store.state.settled();
+                    store.send_all(commands, cx);
+                })
+                .ok();
+            }));
+        }
+    }
+
+    /// The host says a model listing runs (a loading group): ask again in a second, as it asks.
+    fn poll_listing(&mut self, cx: &mut Context<Self>) {
+        let loading = self.state.draft().is_some_and(fugue_hostlink::Draft::loading)
+            || self.state.models().is_some_and(fugue_hostlink::Draft::loading);
+        if !loading {
+            self._poll = None;
+            return;
+        }
+        self._poll = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(LISTING_POLL).await;
+            this.update(cx, |store, cx| {
+                let commands =
+                    if matches!(store.state.target(), Target::Draft(_)) { store.state.read_draft() } else { store.state.read_models() };
+                store.send_all(commands, cx);
+            })
+            .ok();
+        }));
+    }
+}

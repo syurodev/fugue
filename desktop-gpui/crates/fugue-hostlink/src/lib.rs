@@ -12,6 +12,8 @@ mod accounts;
 mod accounts_link;
 mod allowlist;
 mod client;
+mod composer;
+mod composer_link;
 mod discovery;
 mod envelope;
 mod error;
@@ -40,6 +42,10 @@ use tokio::sync::mpsc::{channel, unbounded_channel, Receiver, UnboundedSender};
 pub use accounts::{Account, AccountsUpdate, LoginCode, LoginProgress, QuotaWindow, RpcFailure};
 pub use accounts_link::AccountsCommand;
 pub use client::HostClient;
+pub use composer::{
+    prompt_fits, Choice, Draft, Level, Mode, ModeChip, ModelGroup, ModelRow, SessionComposer, SessionInfo, StartSpec, MAX_PROMPT_BYTES,
+};
+pub use composer_link::{refused as composer_refused, start_send_id, ComposerCommand, ComposerUpdate, Started, Write};
 pub use error::{HostError, LinkError, UntrustedReason};
 pub use lease::{retry_delay, BackgroundLease};
 pub use model::{Delta, Entry, LinkState, Live, Workspace};
@@ -70,6 +76,8 @@ pub enum Command {
     Vault(VaultCommand),
     /// The session tree's reads: the workspaces and one workspace's tree (FUG-406).
     SessionTree(TreeCommand),
+    /// The composer's reads and writes (FUG-413): the draft, what a session may do, and send, steer, interrupt.
+    Composer(ComposerCommand),
 }
 
 /// What the link tells the UI.
@@ -87,6 +95,8 @@ pub enum Update {
     Vault(VaultUpdate),
     /// A signal from a topic or the answer to a tree read.
     Tree(TreeUpdate),
+    /// The answer to a composer read or write.
+    Composer(ComposerUpdate),
 }
 
 #[derive(Clone)]

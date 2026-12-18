@@ -15,7 +15,7 @@ use super::model::LinkState;
 use super::router::Router;
 use super::subscriptions::{Flow, Handler, Subscriptions};
 use super::topics::{self, transcript_change};
-use super::{accounts_link, rows_link, session_tree_link, vault_link};
+use super::{accounts_link, composer_link, rows_link, session_tree_link, vault_link};
 use super::{Command, Update};
 
 /// While no host runs, look again this often, so starting the host brings the app up without a click.
@@ -120,6 +120,7 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
                     Some(Command::Accounts(command)) => accounts_link::refuse(&updates, command),
                     Some(Command::Vault(command)) => vault_link::refuse(&updates, command),
                     Some(Command::SessionTree(command)) => session_tree_link::refuse(&updates, command),
+                    Some(Command::Composer(command)) => composer_link::refuse(&updates, command),
                 },
             }
         }
@@ -174,6 +175,7 @@ async fn serve(
                 Some(Command::Accounts(command)) => accounts_link::dispatch(client, updates, command),
                 Some(Command::Vault(command)) => vault_link::dispatch(client, updates, command),
                 Some(Command::SessionTree(command)) => session_tree_link::dispatch(client, updates, command),
+                Some(Command::Composer(command)) => composer_link::dispatch(client, updates, command),
             },
             message = internal_rx.recv() => match message {
                 Some(Internal::Lost) | None => return Exit::Lost,

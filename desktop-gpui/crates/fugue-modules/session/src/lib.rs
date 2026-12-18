@@ -6,6 +6,8 @@
 //! Callers: `fugue-app`.
 
 mod composer;
+mod composer_chips;
+mod composer_menu;
 mod links;
 mod row;
 mod row_diff;
@@ -22,6 +24,6 @@ mod trow_message;
 mod trow_quiet;
 mod trow_work;
 
-pub use composer::{floating, Composer};
+pub use composer::{centered, floating, Composer};
 pub use session_tree_view::SessionTreeView;
 pub use transcript_view::TranscriptView;

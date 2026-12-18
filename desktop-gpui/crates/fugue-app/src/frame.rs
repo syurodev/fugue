@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use fugue_kit::Tokens;
 use fugue_module_accounts::{refresh_action, AccountsView};
-use fugue_module_session::{floating, Composer, SessionTreeView, TranscriptView};
+use fugue_module_session::{centered, floating, Composer, SessionTreeView, TranscriptView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
 use fugue_store::SessionStore;
 use gpui::prelude::*;
@@ -84,7 +84,8 @@ impl AppFrame {
         let vault_slot = cx.new(|cx| VaultSlotView::new(vault_store, window, cx));
         let model = store.read(cx).transcript().clone();
         let transcript = cx.new(|cx| TranscriptView::new(model.clone(), cx));
-        let composer = cx.new(|cx| Composer::new(model, demo, window, cx));
+        let composer_store = store.read(cx).composer().clone();
+        let composer = cx.new(|cx| Composer::new(composer_store, model, window, cx));
         let mut frame = Self {
             filter,
             store,
@@ -204,6 +205,12 @@ impl AppFrame {
             Module::Vault => return Some(div().flex_1().min_h_0().child(self.vault_slot.clone()).into_any_element()),
             Module::Session => {}
         }
+        // A new session has no transcript: its composer stands in the middle, under the workspace's name.
+        if let Some(workspace) = self.store.read(cx).draft() {
+            let name = self.store.read(cx).tree().workspaces().iter().find(|ws| ws.id == workspace).map(|ws| ws.name.clone());
+            let name = name.unwrap_or_default();
+            return Some(div().flex_1().min_h_0().child(centered("New session", name, &self.composer, cx)).into_any_element());
+        }
         Some(div().relative().flex_1().min_h_0().child(self.transcript.clone()).child(floating(&self.composer)).into_any_element())
     }
 
@@ -242,6 +249,17 @@ impl AppFrame {
                     extra: None,
                 })
                 .collect();
+        }
+        if let Some(workspace) = store.draft() {
+            let name = store.tree().workspaces().iter().find(|ws| ws.id == workspace).map(|ws| ws.name.clone()).unwrap_or_default();
+            return vec![PaneView {
+                icon: sample_data::PaneIcon::Session,
+                title: "New session".into(),
+                subtitle: name.into(),
+                body: SharedString::default(),
+                weight: 1.0,
+                extra: None,
+            }];
         }
         let selected = store.selected().and_then(|id| store.tree().find_session(id));
         let (title, subtitle) = match selected {

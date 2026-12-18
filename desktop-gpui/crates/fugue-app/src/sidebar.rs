@@ -40,7 +40,10 @@ impl AppFrame {
                 button("new-session", "New session", ButtonKind::Secondary, ControlSize::Compact)
                     .w_full()
                     .icon(lucide(Lucide::Plus, ICON_SM, cx))
-                    .on_click(no_click),
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.module = crate::frame::Module::Session;
+                        this.store.update(cx, |store, cx| store.open_draft(cx));
+                    })),
             )
             .child(search_input(&self.filter, ControlSize::Compact, cx));
 
