@@ -100,12 +100,26 @@ func TestParentCandidatesAndSubagentReads(t *testing.T) {
 	if got := idsOf(newest); got != "a-step,b-step" {
 		t.Fatalf("the newest two: %s", got)
 	}
-	run, ok, err := s.SubagentRun(t.Context(), "s", "run-a")
+}
+
+func TestSubagentRunIsBoundedAndParentIdsAreCapped(t *testing.T) {
+	t.Parallel()
+	s, _, _ := protectedStore(t)
+	seedRows(t, s)
+	run, ok, cut, err := s.SubagentRun(t.Context(), "s", "run-a", 10)
 	requireNoError(t, err)
-	if !ok || idsOf(run) != "run-a,a-step,b-step" {
-		t.Fatalf("one run with its steps: %v %s", ok, idsOf(run))
+	if !ok || cut || idsOf(run) != "run-a,a-step,b-step" {
+		t.Fatalf("one run with its steps: %v %v %s", ok, cut, idsOf(run))
 	}
-	if _, ok, err = s.SubagentRun(t.Context(), "s", "a-step"); err != nil || ok {
+	run, ok, cut, err = s.SubagentRun(t.Context(), "s", "run-a", 1)
+	requireNoError(t, err)
+	if !ok || !cut || idsOf(run) != "run-a,b-step" {
+		t.Fatalf("a run with more children than the limit keeps the newest and says so: %v %v %s", ok, cut, idsOf(run))
+	}
+	if _, err = s.ParentCandidates(t.Context(), "s", make([]string, maxParentIDs+1)); err == nil {
+		t.Fatal("a list of more ids than the cap is refused")
+	}
+	if _, ok, _, err = s.SubagentRun(t.Context(), "s", "a-step", 10); err != nil || ok {
 		t.Fatalf("an item that is not a run is no run: %v %v", ok, err)
 	}
 }
@@ -124,7 +138,7 @@ func TestRowsReadStatementsUseTheirIndexes(t *testing.T) {
 		{"subagent items", subagentItemsQuery, "idx_vendor_items_subagents", []any{"s", 5}},
 		{"nested items", nestedItemsQuery, "idx_vendor_items_nested", []any{"s", 5}},
 		{"parent candidates", parentCandidatesQuery, "idx_vendor_items_task", []any{list, "s", list, "s"}},
-		{"items of a task id", nestedUnderQuery, "idx_vendor_items_task", []any{list, "s"}},
+		{"items of a task id", nestedUnderQuery, "idx_vendor_items_task", []any{list, "s", 5}},
 		{"newest below a cursor", newestBefore, "vendor_transcript_session_sequence", []any{"s", 5, 5}},
 		{"newest from a sequence", newestFrom, "vendor_transcript_session_sequence", []any{"s", 5, 5}},
 	}

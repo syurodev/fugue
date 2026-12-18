@@ -53,7 +53,8 @@ func BuildView(kind ViewKind, content string, redactor Redactor) View {
 		return View{Text: text[:head] + text[tail:], Truncated: true, CutAt: head, OmittedBytes: tail - head}
 	}
 	cut := utf8Prefix(text, limit)
-	return View{Text: text[:cut], Truncated: true, CutAt: cut, OmittedBytes: len(text) - cut}
+	// Clone the cut: a prefix of the full text would keep all of it alive.
+	return View{Text: strings.Clone(text[:cut]), Truncated: true, CutAt: cut, OmittedBytes: len(text) - cut}
 }
 
 func utf8Prefix(s string, n int) int {
@@ -71,7 +72,8 @@ func diffView(text string) View {
 	var files []FileSummary
 	for _, line := range lines {
 		if strings.HasPrefix(line, "diff --git ") {
-			files = append(files, FileSummary{Header: line})
+			// Clone the header: a line of the split diff would keep the whole diff alive.
+			files = append(files, FileSummary{Header: strings.Clone(line)})
 			continue
 		}
 		if len(files) == 0 {

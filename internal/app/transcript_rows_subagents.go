@@ -46,7 +46,7 @@ func (t *Transcripts) TranscriptSubagentRowsFor(ctx context.Context, principal, 
 	if _, err := t.deps.Store.Snapshot(ctx, session); err != nil {
 		return TranscriptRowsResult{}, transcriptSessionError(err)
 	}
-	stored, found, err := t.deps.Store.SubagentRun(ctx, session, run)
+	stored, found, truncated, err := t.deps.Store.SubagentRun(ctx, session, run, rowsWindowCap)
 	if err != nil {
 		return TranscriptRowsResult{}, fmt.Errorf("read the subagent run: %w", err)
 	}
@@ -62,7 +62,10 @@ func (t *Transcripts) TranscriptSubagentRowsFor(ctx context.Context, principal, 
 	if !ok {
 		return TranscriptRowsResult{}, errcode.New(errcode.TranscriptItemNotFound, "the subagent run does not exist in this session")
 	}
-	return rowsResult(&projection), nil
+	result := rowsResult(&projection)
+	// Older nested items were left out: the run's transcript is the newest rowsWindowCap of them.
+	result.HasMore = truncated
+	return result, nil
 }
 
 // knownParents maps the ids and task ids of the subagent items that parent the window's nested items to the

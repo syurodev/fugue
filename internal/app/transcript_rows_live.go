@@ -26,6 +26,20 @@ type liveView struct {
 // text only when it is not older than the durable revision: the durable state supersedes an older delta.
 func (t *Transcripts) rowItems(ctx context.Context, session string, stored []vendorstore.StoredItem) ([]transcript.RowItem, error) {
 	locked := !t.unlocked()
+	items, err := t.rowItemsAt(ctx, session, stored, locked)
+	if err != nil {
+		return nil, err
+	}
+	if !locked && !t.unlocked() {
+		// The vault locked while the views were read: nothing decrypted goes out, the whole response is
+		// rebuilt from metadata.
+		return t.rowItemsAt(ctx, session, stored, true)
+	}
+	return items, nil
+}
+
+// rowItemsAt builds the items with the content as the given lock state allows.
+func (t *Transcripts) rowItemsAt(ctx context.Context, session string, stored []vendorstore.StoredItem, locked bool) ([]transcript.RowItem, error) {
 	live := t.liveViews(session, locked)
 	items := make([]transcript.RowItem, 0, len(stored))
 	for i := range stored {
@@ -53,6 +67,13 @@ func (t *Transcripts) rowEntry(ctx context.Context, session string, stored *vend
 	key := viewKey{session: session, item: stored.ID, revision: stored.Revision}
 	generation := t.redactor.generation.Load()
 	view, epoch, hit := t.views.get(key, generation)
+	if t.afterViewGet != nil {
+		t.afterViewGet()
+	}
+	if !t.unlocked() {
+		// The vault locked after the cache answered: a hit must not outlive the lock.
+		return entryFromStored(stored, true)
+	}
 	if !hit {
 		if view, err = t.storedView(ctx, session, stored); err != nil {
 			return TranscriptEntry{}, err

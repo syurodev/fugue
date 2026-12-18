@@ -281,3 +281,61 @@ func TestSubagentRunReadsOnlyItsOwnItemsAndFindsOlderRuns(t *testing.T) {
 		t.Fatalf("both runs are listed, got %d", len(view.Runs))
 	}
 }
+
+// L1: a window the cap cuts exactly at the start of a turn is not a partial turn.
+func TestACapCutAtATurnBoundaryIsNotPartial(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+	recordTurns(t, f, []rowsTurn{{"a", 2}, {"b", rowsWindowCap - 2}}) // turn b holds exactly rowsWindowCap items
+	stored, err := f.store.StoredItemMeta(t.Context(), testSession, "a-tool-0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := seqOf(stored.Sequence)
+	result := readTail(t, f, from)
+	if result.PartialTurn || !result.HasMore || result.StartSequence != sequenceOf(result.Items, "b-user") {
+		t.Fatalf("partial %v more %v start %d", result.PartialTurn, result.HasMore, result.StartSequence)
+	}
+}
+
+// L2: pinning an id again makes it the newest pin.
+func TestARepeatedPinMovesToTheEndOfThePruningOrder(t *testing.T) {
+	t.Parallel()
+	st := newSessionTopics()
+	st.pin("first", 1)
+	for i := range 2*completedPinCap - 1 {
+		st.pin(strconv.Itoa(i), 1)
+	}
+	st.pin("first", 2) // without the move it would be the oldest of the pruned half
+	for i := range 100 {
+		st.pin("later-"+strconv.Itoa(i), 1)
+	}
+	if st.completed["first"] != 2 {
+		t.Fatal("a repeated pin was pruned as if it were the oldest")
+	}
+	if len(st.pinned) != len(st.completed) {
+		t.Fatalf("list %d pins %d", len(st.pinned), len(st.completed))
+	}
+}
+
+// M2: a run with more children than the cap reads the newest ones and says older ones were left out.
+func TestSubagentRunWithMoreChildrenThanTheCapIsBounded(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+	items := make([]transcript.Item, 0, rowsWindowCap+6)
+	items = append(items, subagentRunItem("big-run", "task-big"))
+	for i := range rowsWindowCap + 5 {
+		items = append(items, nestedTool("step-"+strconv.Itoa(i), "task-big"))
+	}
+	appendTurnItems(t, f, costTurnOld, true, items)
+	run, err := f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), testSession, "big-run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !run.HasMore || len(run.Items) > rowsWindowCap+1 {
+		t.Fatalf("more %v items %d", run.HasMore, len(run.Items))
+	}
+	if sequenceOf(run.Items, "step-0") != 0 || sequenceOf(run.Items, "step-"+strconv.Itoa(rowsWindowCap+4)) == 0 {
+		t.Fatal("the newest children are kept, the oldest left out")
+	}
+}

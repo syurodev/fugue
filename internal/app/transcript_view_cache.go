@@ -9,7 +9,10 @@ package app
 
 import (
 	"container/list"
+	"strings"
 	"sync"
+
+	"github.com/syurodev/fugue/internal/transcript"
 )
 
 const (
@@ -69,7 +72,8 @@ func (c *viewCache) put(key viewKey, generation, epoch uint64, view *TranscriptV
 	if el, ok := c.byKey[key]; ok {
 		c.removeLocked(el)
 	}
-	entry := &viewEntry{key: key, view: *view, generation: generation, size: viewSize(view)}
+	owned := cloneView(view)
+	entry := &viewEntry{key: key, view: owned, generation: generation, size: viewSize(&owned)}
 	c.byKey[key] = c.order.PushFront(entry)
 	c.bytes += entry.size
 	for c.order.Len() > viewCacheEntries || c.bytes > viewCacheBytes {
@@ -112,10 +116,47 @@ func (c *viewCache) len() int {
 	return c.order.Len()
 }
 
+// cloneView copies every string and slice of the view, so what the cache holds is exactly what viewSize
+// counts and never a window into a larger string (a diff line, the head of a long text).
+func cloneView(view *TranscriptView) TranscriptView {
+	out := *view
+	out.Text, out.Title, out.Input, out.Link = strings.Clone(view.Text), strings.Clone(view.Title), strings.Clone(view.Input), strings.Clone(view.Link)
+	if view.Files != nil {
+		out.Files = make([]transcript.FileSummary, len(view.Files))
+		for i, file := range view.Files {
+			out.Files[i] = transcript.FileSummary{Header: strings.Clone(file.Header), Added: file.Added, Removed: file.Removed}
+		}
+	}
+	if view.Steps != nil {
+		out.Steps = make([]string, len(view.Steps))
+		for i, step := range view.Steps {
+			out.Steps[i] = strings.Clone(step)
+		}
+	}
+	if view.Hook != nil {
+		hook := *view.Hook
+		hook.Name, hook.Event, hook.Outcome = strings.Clone(hook.Name), strings.Clone(hook.Event), strings.Clone(hook.Outcome)
+		out.Hook = &hook
+	}
+	if view.ExitCode != nil {
+		code := *view.ExitCode
+		out.ExitCode = &code
+	}
+	return out
+}
+
+// viewSize is the bytes a cloned view retains: its fixed part plus the real length of every string.
 func viewSize(view *TranscriptView) int {
-	size := 128 + len(view.Text) + len(view.Title) + len(view.Input) + len(view.Link) + 160*len(view.Files)
+	const header, perFile, perStep = 192, 48, 16
+	size := header + len(view.Text) + len(view.Title) + len(view.Input) + len(view.Link)
+	for i := range view.Files {
+		size += perFile + len(view.Files[i].Header)
+	}
 	for _, step := range view.Steps {
-		size += len(step) + 16
+		size += perStep + len(step)
+	}
+	if view.Hook != nil {
+		size += 64 + len(view.Hook.Name) + len(view.Hook.Event) + len(view.Hook.Outcome)
 	}
 	return size
 }

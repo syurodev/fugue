@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -112,9 +113,13 @@ func newSessionTopics() *sessionTopics {
 // pin records that the item completed at revision, dropping the oldest pins past completedPinCap. The caller
 // holds st.mu.
 func (st *sessionTopics) pin(itemID string, revision uint64) {
-	if _, pinned := st.completed[itemID]; !pinned {
-		st.pinned = append(st.pinned, itemID)
+	if _, pinned := st.completed[itemID]; pinned {
+		// A repeated pin is the newest one: it moves to the end of the pruning order.
+		if at := slices.Index(st.pinned, itemID); at >= 0 {
+			st.pinned = slices.Delete(st.pinned, at, at+1)
+		}
 	}
+	st.pinned = append(st.pinned, itemID)
 	st.completed[itemID] = revision
 	// Prune in batches, so the shift is paid once per completedPinCap pins rather than on every one.
 	if len(st.pinned) > 2*completedPinCap {
@@ -135,8 +140,10 @@ type Transcripts struct {
 	spawn              func(name string, fn func(context.Context) error) *supervise.Task
 	coalescer          func(session string) *transcript.DeltaCoalescer
 	beforeSessionEntry func()
-	toolObserver       atomic.Pointer[ToolCallObserver]
-	usageObserver      atomic.Pointer[UsageObserver]
+	// afterViewGet runs in tests between a view-cache lookup and its use.
+	afterViewGet  func()
+	toolObserver  atomic.Pointer[ToolCallObserver]
+	usageObserver atomic.Pointer[UsageObserver]
 
 	mu              sync.Mutex
 	sessions        map[string]*sessionTopics

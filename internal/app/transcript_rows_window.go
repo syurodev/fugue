@@ -142,6 +142,11 @@ func (t *Transcripts) readTail(ctx context.Context, p *TranscriptRowsParams) (ro
 		}
 		read.items = slices.Concat(older, newest)
 	}
+	if read.items[0].Sequence != start {
+		// The cap cut the read short of the turn's start: the window may begin at the start of a later turn
+		// (not cut at all), so frameOlder asks for the real turn of its first item.
+		start = -1
+	}
 	return read, start, nil
 }
 
