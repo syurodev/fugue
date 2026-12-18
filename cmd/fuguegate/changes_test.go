@@ -117,6 +117,10 @@ func TestChangeScopeSkipsGoJobsAndPicksFuzzPackages(t *testing.T) {
 	checkScopes(t, scopeFixture(t), []scopeCase{
 		{"gpui client only", []string{gpuiMain, "desktop-gpui/Cargo.lock", "desktop-gpui/README.md"}, changeScope{}},
 		{"gpui client with docs", []string{gpuiMain, "docs/adr/0004-desktop-gpui.md"}, changeScope{}},
+		{"Go file under gpui is Go", []string{"desktop-gpui/x/main.go"}, changeScope{code: true, platform: true}},
+		{"go.mod under gpui is Go", []string{"desktop-gpui/go.mod"}, changeScope{code: true}},
+		{"Go file under adr is Go", []string{"docs/adr/x.go"}, changeScope{code: true, platform: true}},
+		{"sql and patch anywhere are Go inputs", []string{"desktop-gpui/m.sql", "docs/adr/p.patch"}, changeScope{code: true}},
 		{"gpui client with Go", []string{gpuiMain, "pkg/client/client.go"}, changeScope{code: true}},
 		{"ADR read by the arch tests", []string{"docs/adr/0002-vendor-domain.md"}, changeScope{code: true}},
 		{"dependency table", []string{"docs/dependencies.md"}, changeScope{code: true}},
@@ -185,5 +189,39 @@ func TestChangesPrintsTheChangedTestFunctionsForStress(t *testing.T) {
 	}
 	if !strings.Contains(out, "test_pkgs=./internal/heavy\ntest_run=^(FuzzTwo|TestOne)$\n") {
 		t.Errorf("output lacks the heavy package and its test functions:\n%s", out)
+	}
+}
+
+// A rename is a delete plus an add: the diff must list both paths, or a file
+// renamed out of a Go-relevant tree would hide its old location.
+func TestChangesDiffListsBothSidesOfARename(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := capture(t.Context(), dir, "git", append([]string{"-c", "user.name=rename-test", "-c", "user.email=rename@example.com"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	git("init", "-q")
+	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\n\nvar X = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".")
+	git("commit", "-q", "-m", "base")
+	base := git("rev-parse", "HEAD")
+	if err := os.MkdirAll(filepath.Join(dir, "desktop-gpui"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	git("mv", "a.go", "desktop-gpui/a.rs")
+	git("commit", "-q", "-m", "rename")
+	out, err := execute(t, "changes", "-dir", dir, "-base", base, "-head", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "code=true") {
+		t.Errorf("a Go file renamed into desktop-gpui/ must still run the Go jobs:\n%s", out)
 	}
 }

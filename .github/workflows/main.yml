@@ -1,6 +1,6 @@
 # Gate definition: docs/quality-gates.md section 9. Changes need the gate-change-approved label.
-# Pull requests run the macOS tests only for platform-specific changes (pr.yml);
-# every merge into main runs them, so a macOS-only failure surfaces at once.
+# Pull requests run no macOS tests (pr.yml, FUG-381); every merge into main runs
+# them, so a macOS-only failure surfaces at once.
 name: main
 
 on:

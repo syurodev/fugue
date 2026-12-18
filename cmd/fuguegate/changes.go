@@ -109,11 +109,26 @@ func goReadDocs() []string {
 	}
 }
 
+// isGoInput reports whether a file is an input of the Go build or its tests
+// whatever tree it sits in: module files, Go sources, embedded SQL, probe patches
+// and proto sources. A tree that no Go job reads (desktop-gpui/, docs/adr/) still
+// runs the Go jobs when it carries one.
+func isGoInput(file string) bool {
+	switch path.Base(file) {
+	case "go.mod", "go.sum", "go.work", "go.work.sum":
+		return true
+	}
+	return slices.Contains([]string{goExt, ".sql", ".patch", ".proto"}, path.Ext(file))
+}
+
 // isNoGoPath reports whether a changed file is one no Go job reads: the GPUI
 // tree, Markdown, and the ADR directory, except the documents above. Markdown
 // under testdata is a fixture and counts as code. The arch job, which reads
 // the roadmap and the ADRs, runs on every pull request regardless.
 func isNoGoPath(file string) bool {
+	if isGoInput(file) {
+		return false
+	}
 	if slices.Contains(goReadDocs(), file) {
 		return false
 	}
@@ -394,7 +409,7 @@ func runChanges(ctx context.Context, args []string, stdout io.Writer) error {
 	case *files != "":
 		scope = classifyChanges(*dir, strings.Split(*files, ","))
 	case *base != "":
-		if out, err := capture(ctx, *dir, "git", "diff", "--name-only", *base+"..."+*head); err == nil {
+		if out, err := capture(ctx, *dir, "git", "diff", "--name-only", "--no-renames", *base+"..."+*head); err == nil {
 			scope = classifyChanges(*dir, strings.Split(strings.TrimSpace(out), "\n"))
 		}
 	default:

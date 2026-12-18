@@ -2,6 +2,7 @@ package quality
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -294,10 +295,19 @@ func TestCoverageJobMergesTheShardProfiles(t *testing.T) {
 	t.Parallel()
 	pr := readWorkflow(t, "pr.yml")
 	coverage := jobBody(pr, jobCoverage)
-	for _, want := range []string{"needs: [changes, test-shard]", "actions/download-artifact@", "pattern: cover-*", "go tool task coverage-merge -- cover-profiles/*/cover.out"} {
+	for _, want := range []string{"needs: [changes, test-shard]", "actions/download-artifact@", "pattern: cover-*", "needs.test-shard.result", `"$SHARDS" != "success"`, "Require every shard"} {
 		if !strings.Contains(coverage, want) {
 			t.Errorf("the coverage job lacks %q", want)
 		}
+	}
+	// The merge must see one profile per shard group: -expect is the size of the matrix.
+	groups := regexp.MustCompile(`group: \[([^\]]+)\]`).FindStringSubmatch(jobBody(pr, "test-shard"))
+	if groups == nil {
+		t.Fatal("the test-shard job has no group matrix")
+	}
+	wantCmd := fmt.Sprintf("go tool task coverage-merge -- -expect %d cover-profiles/*/cover.out", len(strings.Split(groups[1], ",")))
+	if !strings.Contains(coverage, wantCmd) {
+		t.Errorf("the coverage job must run %q: every shard's profile is required", wantCmd)
 	}
 	for _, banned := range []string{"task test", "go test", "task coverage ", "task coverage\n", "services:", "-race"} {
 		if strings.Contains(coverage, banned) {

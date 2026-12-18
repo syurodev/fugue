@@ -184,6 +184,9 @@ func TestCoverMergeRejectsBadInput(t *testing.T) {
 	if _, err := execute(t, "covermerge", "-out", out); !errors.Is(err, ErrUsage) {
 		t.Errorf("no profile: err = %v, want ErrUsage", err)
 	}
+	if _, err := execute(t, "covermerge", "-out", out, "-expect", "3", atomic, atomic); !errors.Is(err, ErrCoverMerge) {
+		t.Errorf("missing shard profile: err = %v, want ErrCoverMerge", err)
+	}
 	if _, err := execute(t, "covermerge", "-out", out, set, atomic); !errors.Is(err, ErrCoverMerge) {
 		t.Errorf("mixed modes: err = %v, want ErrCoverMerge", err)
 	}

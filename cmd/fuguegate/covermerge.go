@@ -24,11 +24,15 @@ var ErrCoverMerge = errors.New("cover profile merge failed")
 func runCoverMerge(_ context.Context, args []string, stdout io.Writer) error {
 	fs := newFlags("covermerge")
 	out := fs.String("out", "cover.out", "merged profile to write")
+	expect := fs.Int("expect", 0, "number of profiles required (0: any); the CI shard count")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("%w: %w", ErrUsage, err)
 	}
 	if fs.NArg() == 0 {
 		return fmt.Errorf("%w: covermerge needs at least one profile", ErrUsage)
+	}
+	if *expect > 0 && fs.NArg() != *expect {
+		return fmt.Errorf("%w: got %d profiles, want %d (a shard did not upload one)", ErrCoverMerge, fs.NArg(), *expect)
 	}
 	mode := ""
 	counts := map[string]int{}

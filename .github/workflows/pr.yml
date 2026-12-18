@@ -61,7 +61,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           inputs='^(quality/|tools/|cmd/fuguegate/|proto/|buf\.|internal/platform/clock/|internal/arch/|\.golangci\.yml$|Taskfile\.yml$|go\.(mod|sum)$|\.github/|docs/(quality-gates|dependencies|verification)\.md$|desktop/bunfig\.toml$|desktop/package\.json$|\.githooks/commit-msg$)'
-          if ! files="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")" || [ -z "$files" ]; then
+          if ! files="$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")" || [ -z "$files" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "::notice::self-tests of quality/ and cmd/fuguegate run: the diff could not be read"
           elif printf '%s\n' "$files" | grep -Eq "$inputs"; then
@@ -136,17 +136,14 @@ jobs:
   # on without a workflow change. A job skipped by `if` requests no runner and
   # reports under its literal name; a skipped check counts as success for the
   # required status checks, so every required check still reports.
-  # When on: Linux tests run for every code change; macOS tests run when the
-  # change is platform-specific (fuguegate changes). The macOS entries are
-  # separate jobs gated by `if`, not matrix entries decided by a step, so they
-  # request no runner when they have nothing to do (see the notice step of the
-  # changes job for why).
+  # When on: Linux tests run for every change that touches a Go input. macOS
+  # tests never run on a pull request (see test-macos below).
   #
   # The suite runs as parallel shards (quality/test-group.sh): the rest of the
   # packages in two halves, cmd/fugue (the real-host e2e tests) alone, and
   # internal/app in three by test name. Every test function of every package
-  # is in exactly one shard. `test` and `test-macos` keep the names of the
-  # required status checks and report the result of their shards.
+  # is in exactly one shard. `test` keeps the name of the required status check
+  # and reports the result of its shards; `test-macos` only keeps its name.
   test-shard:
     name: test-shard (ubuntu-latest, ${{ matrix.group }})
     needs: changes
@@ -330,7 +327,7 @@ jobs:
         with:
           pattern: cover-*
           path: cover-profiles
-      - run: go tool task coverage-merge -- cover-profiles/*/cover.out
+      - run: go tool task coverage-merge -- -expect 6 cover-profiles/*/cover.out
 
   deadcode:
     needs: changes
