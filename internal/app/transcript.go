@@ -89,10 +89,41 @@ type sessionTopics struct {
 	kinds     map[string]transcript.Kind
 	// completed is the revision each finished item was pinned at: a view whose base is below it is stale.
 	completed map[string]uint64
+	// pinned lists the ids in completed, oldest pin first, so the set stays at completedPinCap.
+	pinned []string
 	// arrival numbers each streaming item in the order its first view arrived; next is the counter.
 	arrival   map[string]uint64
 	next      uint64
 	coalescer *transcript.DeltaCoalescer
+}
+
+// completedPinCap is how many completed pins one session keeps after a prune; the set never holds more than
+// twice that. A pin only has to outlast the deltas that were
+// already on their way when the item completed, so the newest pins are the ones that matter.
+const completedPinCap = 1024
+
+func newSessionTopics() *sessionTopics {
+	return &sessionTopics{
+		views: map[string]transcript.View{}, revisions: map[string]uint64{}, kinds: map[string]transcript.Kind{},
+		completed: map[string]uint64{}, arrival: map[string]uint64{},
+	}
+}
+
+// pin records that the item completed at revision, dropping the oldest pins past completedPinCap. The caller
+// holds st.mu.
+func (st *sessionTopics) pin(itemID string, revision uint64) {
+	if _, pinned := st.completed[itemID]; !pinned {
+		st.pinned = append(st.pinned, itemID)
+	}
+	st.completed[itemID] = revision
+	// Prune in batches, so the shift is paid once per completedPinCap pins rather than on every one.
+	if len(st.pinned) > 2*completedPinCap {
+		over := len(st.pinned) - completedPinCap
+		for _, id := range st.pinned[:over] {
+			delete(st.completed, id)
+		}
+		st.pinned = append(st.pinned[:0], st.pinned[over:]...)
+	}
 }
 
 // Transcripts is the vendor transcript read model. Its context is captured in
@@ -100,6 +131,7 @@ type sessionTopics struct {
 type Transcripts struct {
 	deps               TranscriptDeps
 	redactor           *SecretRedactor
+	views              *viewCache
 	spawn              func(name string, fn func(context.Context) error) *supervise.Task
 	coalescer          func(session string) *transcript.DeltaCoalescer
 	beforeSessionEntry func()
@@ -130,7 +162,7 @@ func NewTranscripts(ctx context.Context, deps TranscriptDeps) (*Transcripts, err
 		return nil, errcode.New(errcode.InvalidArgument, "store, hub and clock are required")
 	}
 	base, cancel := context.WithCancel(ctx)
-	t := &Transcripts{deps: deps, sessions: map[string]*sessionTopics{}, cancel: cancel}
+	t := &Transcripts{deps: deps, sessions: map[string]*sessionTopics{}, cancel: cancel, views: newViewCache()}
 	t.redactor = NewSecretRedactor(base, deps.Vault, deps.KnownValues)
 	t.spawn = func(name string, fn func(context.Context) error) *supervise.Task {
 		task := supervise.Go(base, name, fn)
@@ -175,6 +207,10 @@ func (t *Transcripts) RedactString(s string) string {
 // rate and a guard must be quick.
 func (t *Transcripts) locked(snap vault.Snapshot) {
 	unlocked := snap.State == vault.StateUnlocked
+	if !unlocked {
+		// Decrypted views never outlive the unlock that read them.
+		t.views.clear()
+	}
 	t.mu.Lock()
 	t.vaultLocked = !unlocked
 	if unlocked {
@@ -186,7 +222,7 @@ func (t *Transcripts) locked(snap vault.Snapshot) {
 		pending = append(pending, st)
 		// Preserve the session registration with empty views and nil coalescer so
 		// post-unlock resumes do not try to re-register still-live EventHub topics.
-		t.sessions[session] = &sessionTopics{views: map[string]transcript.View{}, revisions: map[string]uint64{}, kinds: map[string]transcript.Kind{}, completed: map[string]uint64{}, arrival: map[string]uint64{}}
+		t.sessions[session] = newSessionTopics()
 	}
 	t.mu.Unlock()
 	if len(pending) == 0 {
@@ -224,7 +260,7 @@ func (t *Transcripts) RegisterSession(session string) error {
 		t.mu.Unlock()
 		return nil
 	}
-	st := &sessionTopics{views: map[string]transcript.View{}, revisions: map[string]uint64{}, kinds: map[string]transcript.Kind{}, completed: map[string]uint64{}, arrival: map[string]uint64{}}
+	st := newSessionTopics()
 	t.sessions[session] = st
 	t.mu.Unlock()
 	if err := t.deps.Hub.RegisterDurable(TopicTranscript+session, &transcriptDurable{t: t, session: session}); err != nil {
@@ -276,6 +312,7 @@ func (t *Transcripts) UnregisterSession(session string) {
 	st := t.sessions[session]
 	delete(t.sessions, session)
 	t.mu.Unlock()
+	t.views.dropSession(session)
 	t.deps.Hub.Unregister(TopicTranscript + session)
 	t.deps.Hub.Unregister(TopicTranscriptDelta + session)
 	if st == nil {

@@ -45,10 +45,9 @@ const (
 	// rowsWindowCap bounds the items one response decodes and projects. A turn longer than this is cut and
 	// the response says so (partial_turn).
 	rowsWindowCap = 3000
-	// subagentScanCap bounds the metadata scan of a session for its subagents.
-	subagentScanCap = 20000
-	// knownParentsCap is how many of the newest subagent items seed the parents of children outside a window.
-	knownParentsCap = 1000
+	// subagentRelatedCap bounds the items one subagents read keeps: the runs of a session and their children.
+	// It counts only those items, not the session, so a long session does not lose its older runs to it.
+	subagentRelatedCap = 20000
 )
 
 // TranscriptRowsParams are the rows request's domain fields.
@@ -127,8 +126,11 @@ func (t *Transcripts) rowsInput(ctx context.Context, session string, read *rowsR
 	if err != nil {
 		return nil, transcript.ProjectOptions{}, err
 	}
-	options := transcript.ProjectOptions{PartialTurn: read.partial, HeadID: read.headID}
-	if options.KnownParents, err = t.knownParents(ctx, session, items); err != nil {
+	options := transcript.ProjectOptions{PartialTurn: read.partial, OpenTailTurn: read.openTail}
+	if read.partial {
+		options.Older = olderRowItems(read.older)
+	}
+	if options.KnownParents, err = t.knownParents(ctx, session, items, options.Older); err != nil {
 		return nil, options, err
 	}
 	if read.atTail {

@@ -1,6 +1,8 @@
 package app
 
-// The subagent side of the rows projection: the runs of a session and the transcript of one run.
+// The subagent side of the rows projection: the runs of a session and the transcript of one run. Both read
+// through indexed store queries (the Subagent items, the items nested under a task id), never a scan of the
+// session, so a run older than any window is still found and a refresh costs what the runs cost.
 
 import (
 	"context"
@@ -8,33 +10,15 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/transcript"
-	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
-// subagentItems reads the subagent items of the session and the items nested under them, oldest first. The
-// scan reads metadata only; the views of the few items it keeps are rendered afterwards.
+// subagentItems reads the Subagent items of the session and the items nested under them, oldest first.
 func (t *Transcripts) subagentItems(ctx context.Context, session string) ([]transcript.RowItem, error) {
-	var kept []vendorstore.StoredItem
-	before, scanned := int64(0), 0
-	for scanned < subagentScanCap {
-		older, err := t.deps.Store.Transcript(ctx, session, before, 1000)
-		if err != nil {
-			return nil, fmt.Errorf("scan the transcript for subagents: %w", err)
-		}
-		if len(older) == 0 {
-			break
-		}
-		scanned += len(older)
-		before = older[0].Sequence
-		var keep []vendorstore.StoredItem
-		for i := range older {
-			if older[i].Kind == string(transcript.Subagent) || older[i].Metadata.TaskID != "" {
-				keep = append(keep, older[i])
-			}
-		}
-		kept = append(keep, kept...)
+	stored, err := t.deps.Store.SubagentRelated(ctx, session, subagentRelatedCap)
+	if err != nil {
+		return nil, fmt.Errorf("read the subagent items: %w", err)
 	}
-	return t.rowItems(ctx, session, kept)
+	return t.rowItems(ctx, session, stored)
 }
 
 // TranscriptSubagentsFor reads the subagent runs of a session. fallback is how many background runs the
@@ -53,12 +37,27 @@ func (t *Transcripts) TranscriptSubagentsFor(ctx context.Context, principal, ses
 	return transcript.ExtractSubagents(items, fallback), nil
 }
 
-// TranscriptSubagentRowsFor reads the Transcript view of one subagent run.
+// TranscriptSubagentRowsFor reads the Transcript view of one subagent run. It reads that run and the items
+// nested under it only, not every run of the session.
 func (t *Transcripts) TranscriptSubagentRowsFor(ctx context.Context, principal, session, run string) (TranscriptRowsResult, error) {
-	view, err := t.TranscriptSubagentsFor(ctx, principal, session, 0)
+	if !IsLocalPrincipal(principal) {
+		return TranscriptRowsResult{}, errcode.New(errcode.PermissionDenied, "only local principals may read transcripts")
+	}
+	if _, err := t.deps.Store.Snapshot(ctx, session); err != nil {
+		return TranscriptRowsResult{}, transcriptSessionError(err)
+	}
+	stored, found, err := t.deps.Store.SubagentRun(ctx, session, run)
+	if err != nil {
+		return TranscriptRowsResult{}, fmt.Errorf("read the subagent run: %w", err)
+	}
+	if !found {
+		return TranscriptRowsResult{}, errcode.New(errcode.TranscriptItemNotFound, "the subagent run does not exist in this session")
+	}
+	items, err := t.rowItems(ctx, session, stored)
 	if err != nil {
 		return TranscriptRowsResult{}, err
 	}
+	view := transcript.ExtractSubagents(items, 0)
 	projection, ok := view.SubagentTranscript(run)
 	if !ok {
 		return TranscriptRowsResult{}, errcode.New(errcode.TranscriptItemNotFound, "the subagent run does not exist in this session")
@@ -66,27 +65,49 @@ func (t *Transcripts) TranscriptSubagentRowsFor(ctx context.Context, principal, 
 	return rowsResult(&projection), nil
 }
 
-// knownParents maps the ids and task ids of the session's newest subagent items to the item's id, so a
-// child inside the window whose parent lies outside it is recognised as a child. It is empty, with no read,
-// when no item of the window carries a task id.
-func (t *Transcripts) knownParents(ctx context.Context, session string, window []transcript.RowItem) (map[string]string, error) {
-	nested := false
-	for i := range window {
-		nested = nested || window[i].Meta.TaskID != ""
+// knownParents maps the ids and task ids of the subagent items that parent the window's nested items to the
+// parent's id, so a child inside the window whose parent lies outside it is recognised as a child. It looks
+// up exactly the distinct task ids the window and the cut turn's earlier items carry, so a parent of any age
+// is found, and it reads nothing when no item carries a task id.
+func (t *Transcripts) knownParents(ctx context.Context, session string, window, older []transcript.RowItem) (map[string]string, error) {
+	tasks := distinctTaskIDs(window, older)
+	parents := make(map[string]string, 2*len(tasks))
+	if len(tasks) == 0 {
+		return parents, nil
 	}
-	if !nested {
-		return map[string]string{}, nil
-	}
-	runs, err := t.deps.Store.SubagentItems(ctx, session, knownParentsCap)
+	found, err := t.deps.Store.ParentCandidates(ctx, session, tasks)
 	if err != nil {
-		return nil, fmt.Errorf("read the subagent items: %w", err)
+		return nil, fmt.Errorf("read the parents of the nested items: %w", err)
 	}
-	parents := make(map[string]string, 2*len(runs))
-	for i := range runs {
-		parents[runs[i].ID] = runs[i].ID
-		if _, taken := parents[runs[i].Metadata.TaskID]; runs[i].Metadata.TaskID != "" && !taken {
-			parents[runs[i].Metadata.TaskID] = runs[i].ID
+	named := make(map[string]bool, len(tasks))
+	for _, task := range tasks {
+		named[task] = true
+	}
+	for i := range found {
+		item := &found[i]
+		if named[item.ID] {
+			// An item named by a task id is that task's parent, whatever its kind (an older vendor's Task call).
+			parents[item.ID] = item.ID
+		}
+		task := item.Metadata.TaskID
+		if _, taken := parents[task]; item.Kind == string(transcript.Subagent) && named[task] && !taken {
+			parents[task] = item.ID
 		}
 	}
 	return parents, nil
+}
+
+// distinctTaskIDs lists, in first-seen order, the task ids the items carry.
+func distinctTaskIDs(lists ...[]transcript.RowItem) []string {
+	seen := map[string]bool{}
+	var tasks []string
+	for _, items := range lists {
+		for i := range items {
+			if id := items[i].Meta.TaskID; id != "" && !seen[id] {
+				seen[id] = true
+				tasks = append(tasks, id)
+			}
+		}
+	}
+	return tasks
 }

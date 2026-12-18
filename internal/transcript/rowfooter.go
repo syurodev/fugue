@@ -3,8 +3,8 @@ package transcript
 // turnFooters is the quiet footer of a completed assistant turn (FUG-201): "model · 12s · 1.2k tokens".
 // Only the last assistant message of a turn carries it, and only once the turn is over: an item still
 // streaming, or the newest turn of a running session, has none. Every field is optional; a missing one is
-// left out rather than guessed. The skipped turn, the one a window cut, has none.
-func turnFooters(items []RowItem, running bool, skip string) map[string]string {
+// left out rather than guessed. A skipped turn, one a window cut at either end, has none.
+func turnFooters(items []RowItem, running bool, skip map[string]bool) map[string]string {
 	byTurn := map[string][]*RowItem{}
 	var order []string
 	for i := range items {
@@ -20,7 +20,7 @@ func turnFooters(items []RowItem, running bool, skip string) map[string]string {
 	}
 	newest := items[len(items)-1].TurnID
 	for _, turnID := range order {
-		if running && turnID == newest || skip != "" && turnID == skip {
+		if running && turnID == newest || skip[turnID] {
 			continue
 		}
 		if id, label := footerOf(byTurn[turnID]); label != "" {

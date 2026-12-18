@@ -29,7 +29,7 @@ func (t *Transcripts) rowItems(ctx context.Context, session string, stored []ven
 	live := t.liveViews(session, locked)
 	items := make([]transcript.RowItem, 0, len(stored))
 	for i := range stored {
-		entry, err := t.entryWithView(ctx, session, &stored[i], locked)
+		entry, err := t.rowEntry(ctx, session, &stored[i], locked)
 		if err != nil {
 			return nil, err
 		}
@@ -41,6 +41,27 @@ func (t *Transcripts) rowItems(ctx context.Context, session string, stored []ven
 		items = append(items, item)
 	}
 	return items, nil
+}
+
+// rowEntry is entryWithView with the view served from the (item, revision) cache while the vault is open: only
+// an item whose revision changed is read, decrypted, decoded and redacted again.
+func (t *Transcripts) rowEntry(ctx context.Context, session string, stored *vendorstore.StoredItem, locked bool) (TranscriptEntry, error) {
+	entry, err := entryFromStored(stored, locked)
+	if err != nil || locked {
+		return entry, err
+	}
+	key := viewKey{session: session, item: stored.ID, revision: stored.Revision}
+	generation := t.redactor.generation.Load()
+	view, epoch, hit := t.views.get(key, generation)
+	if !hit {
+		if view, err = t.storedView(ctx, session, stored); err != nil {
+			return TranscriptEntry{}, err
+		}
+		// A lock that came while the view was decoded moved the epoch: the view is served once, not kept.
+		t.views.put(key, generation, epoch, &view)
+	}
+	entry.View = view
+	return entry, nil
 }
 
 // liveViews is the latest delta view per item the host holds in memory. While the vault is locked no delta
