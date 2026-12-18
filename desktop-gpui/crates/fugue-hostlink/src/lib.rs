@@ -21,6 +21,8 @@ mod model;
 pub mod pb;
 mod probe;
 mod router;
+mod session_tree;
+mod session_tree_link;
 mod subscriptions;
 pub mod topics;
 mod transport;
@@ -41,8 +43,9 @@ pub use client::HostClient;
 pub use error::{HostError, LinkError, UntrustedReason};
 pub use lease::{retry_delay, BackgroundLease};
 pub use model::{Entry, LinkState, Live, Workspace};
-pub use pb::vendors::VendorSession;
 pub use probe::{data_dir, Prober, ENV_DATA_DIR};
+pub use session_tree::{NodeKind, RowState, SessionTree, TreeNode, TreeRequest, TreeRow, TreeUpdate, VendorKind};
+pub use session_tree_link::TreeCommand;
 pub use vault::{
     NewSecret, RecoveryKey, Secret, SecretScope, SecretText, SetupOutcome, VaultFailure, VaultStatus, VaultUpdate, STATE_LOCKED,
     STATE_NOT_CONFIGURED, STATE_UNLOCKED,
@@ -64,15 +67,13 @@ pub enum Command {
     Accounts(AccountsCommand),
     /// The Vault module's calls: status, setup, unlock, lock and the secret list and writes.
     Vault(VaultCommand),
+    /// The session tree's reads: the workspaces and one workspace's tree (FUG-406).
+    SessionTree(TreeCommand),
 }
 
 /// What the link tells the UI.
 pub enum Update {
     Link(LinkState),
-    Sessions {
-        sessions: Vec<VendorSession>,
-        workspaces: Vec<Workspace>,
-    },
     Page {
         session_id: String,
         before_sequence: u64,
@@ -91,6 +92,8 @@ pub enum Update {
     Accounts(AccountsUpdate),
     /// A change to the vault: from the `vault` topic's re-read or the answer to a command.
     Vault(VaultUpdate),
+    /// A signal from a topic or the answer to a tree read.
+    Tree(TreeUpdate),
 }
 
 #[derive(Clone)]

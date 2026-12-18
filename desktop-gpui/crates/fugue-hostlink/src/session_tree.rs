@@ -1,0 +1,261 @@
+//! The sidebar's session tree (FUG-406): the plain values the UI receives from `VendorService.ListSessionTree`,
+//! their mapping from protobuf, the request a client builds, and the update enum the link sends.
+//!
+//! The host groups, folds, pages and filters; the client only draws what it answers. Every field that carries
+//! meaning (a title, a status line, a state) is the host's, and nothing here derives one.
+
+use super::accounts::RpcFailure;
+use super::model::Workspace;
+use super::pb::vendors::{
+    ListSessionTreeRequest, ListSessionTreeResponse, SessionRow, SessionRowState, SessionTreeNode, SessionTreeNodeKind, Vendor,
+};
+
+/// The host refuses a list longer than this, or a query longer than `MAX_QUERY_BYTES`.
+pub const MAX_IDS: usize = 256;
+pub const MAX_QUERY_BYTES: usize = 256;
+
+/// The state of a row, as the host computed it. `Unknown` is a value this client does not know.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowState {
+    Ready,
+    Running,
+    NeedsApproval,
+    Waiting,
+    Failed,
+    Closed,
+    Unknown,
+}
+
+impl From<SessionRowState> for RowState {
+    fn from(state: SessionRowState) -> Self {
+        match state {
+            SessionRowState::Ready => Self::Ready,
+            SessionRowState::Running => Self::Running,
+            SessionRowState::NeedsApproval => Self::NeedsApproval,
+            SessionRowState::Waiting => Self::Waiting,
+            SessionRowState::Failed => Self::Failed,
+            SessionRowState::Closed => Self::Closed,
+            SessionRowState::Unspecified => Self::Unknown,
+        }
+    }
+}
+
+/// The vendor behind a session, for its one-letter mark.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VendorKind {
+    Claude,
+    Codex,
+    Agy,
+    Other,
+}
+
+impl From<Vendor> for VendorKind {
+    fn from(vendor: Vendor) -> Self {
+        match vendor {
+            Vendor::Claude => Self::Claude,
+            Vendor::Codex => Self::Codex,
+            Vendor::Agy => Self::Agy,
+            Vendor::Unspecified => Self::Other,
+        }
+    }
+}
+
+/// One session as the sidebar draws it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeRow {
+    pub session_id: String,
+    pub title: String,
+    pub vendor: VendorKind,
+    pub model: String,
+    pub state: RowState,
+    pub status_detail: String,
+    pub pending_count: u32,
+    pub closed: bool,
+    pub closed_by_error: bool,
+    /// The second line: "ready · 2h", "needs you · 2 requests". The host reads its own clock for the age.
+    pub status_line: String,
+    pub role_name: String,
+}
+
+impl From<SessionRow> for TreeRow {
+    fn from(row: SessionRow) -> Self {
+        Self {
+            vendor: row.vendor().into(),
+            state: row.row_state().into(),
+            session_id: row.session_id,
+            title: row.title,
+            model: row.model,
+            status_detail: row.status_detail,
+            pending_count: row.pending_count,
+            closed: row.closed,
+            closed_by_error: row.closed_by_error,
+            status_line: row.status_line,
+            role_name: row.role_name,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeKind {
+    Branch,
+    Lead,
+    Member,
+    Session,
+}
+
+/// One node of the tree: branch, then team lead, then members. A branch carries no session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeNode {
+    /// Unique in the workspace and stable across reads; fold state is kept by it.
+    pub key: String,
+    pub kind: NodeKind,
+    pub session: Option<TreeRow>,
+    pub branch: String,
+    pub worktree_folder: String,
+    pub children: Vec<TreeNode>,
+    pub member_count: u32,
+    pub combined: Option<RowState>,
+    pub session_count: u32,
+}
+
+impl TreeNode {
+    fn from_pb(node: SessionTreeNode) -> Option<Self> {
+        let kind = match node.kind() {
+            SessionTreeNodeKind::Branch => NodeKind::Branch,
+            SessionTreeNodeKind::Lead => NodeKind::Lead,
+            SessionTreeNodeKind::Member => NodeKind::Member,
+            SessionTreeNodeKind::Session => NodeKind::Session,
+            // A node of a kind this client does not know is skipped, not guessed.
+            SessionTreeNodeKind::Unspecified => return None,
+        };
+        let combined = node.combined().into();
+        Some(Self {
+            key: node.key,
+            kind,
+            session: node.session.map(TreeRow::from),
+            branch: node.branch,
+            worktree_folder: node.worktree_folder,
+            children: node.children.into_iter().filter_map(Self::from_pb).collect(),
+            member_count: node.member_count,
+            combined: (combined != RowState::Unknown).then_some(combined),
+            session_count: node.session_count,
+        })
+    }
+}
+
+/// One workspace's sidebar: the open tree and the shown part of the closed fold.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SessionTree {
+    pub open: Vec<TreeNode>,
+    pub closed: Vec<TreeRow>,
+    /// Every folded session, shown or not; the fold exists when this is above zero.
+    pub closed_count: u32,
+    /// Those still hidden behind "Show more".
+    pub closed_remaining: u32,
+    /// The `vendor-sessions` and `interaction` topic sequences the tree was read after.
+    pub sequence: u64,
+    pub interaction_sequence: u64,
+}
+
+impl From<ListSessionTreeResponse> for SessionTree {
+    fn from(r: ListSessionTreeResponse) -> Self {
+        Self {
+            open: r.open.into_iter().filter_map(TreeNode::from_pb).collect(),
+            closed: r.closed.into_iter().map(TreeRow::from).collect(),
+            closed_count: r.closed_count,
+            closed_remaining: r.closed_remaining,
+            sequence: r.sequence,
+            interaction_sequence: r.interaction_sequence,
+        }
+    }
+}
+
+/// What a client asks for one workspace. The lists and the query are cut to the host's limits, so a long
+/// history of opened sessions never makes the call refuse.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TreeRequest {
+    pub workspace_id: String,
+    pub query: String,
+    pub filtering: bool,
+    pub pinned: Vec<String>,
+    pub seen: Vec<String>,
+    pub closed_expanded: bool,
+    pub closed_pages: u32,
+}
+
+impl TreeRequest {
+    pub(crate) fn into_pb(self) -> ListSessionTreeRequest {
+        let mut query = self.query;
+        if query.len() > MAX_QUERY_BYTES {
+            let mut end = MAX_QUERY_BYTES;
+            while !query.is_char_boundary(end) {
+                end -= 1;
+            }
+            query.truncate(end);
+        }
+        // The newest ids are the ones at the end; keep those.
+        let newest = |mut ids: Vec<String>| {
+            let excess = ids.len().saturating_sub(MAX_IDS);
+            ids.drain(..excess);
+            ids
+        };
+        ListSessionTreeRequest {
+            workspace_id: self.workspace_id,
+            query,
+            filtering: self.filtering,
+            pinned_session_ids: newest(self.pinned),
+            seen_session_ids: newest(self.seen),
+            closed_expanded: self.closed_expanded,
+            closed_pages: self.closed_pages.max(1),
+        }
+    }
+}
+
+/// What the tree link tells the UI. `seq` is the number the call took when it started: a later call has a
+/// higher one, so the store can drop an answer that arrives after a newer one.
+#[derive(Debug)]
+pub enum TreeUpdate {
+    /// A topic says the tree may have changed (`vendor-sessions`, `interaction` or `workspaces`): read again.
+    Signal,
+    Workspaces {
+        seq: u64,
+        result: Result<Vec<Workspace>, RpcFailure>,
+    },
+    Tree {
+        seq: u64,
+        workspace_id: String,
+        result: Result<Box<SessionTree>, RpcFailure>,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_is_cut_to_the_hosts_limits_keeping_the_newest_ids() {
+        let ids: Vec<String> = (0..300).map(|i| format!("s{i}")).collect();
+        let request =
+            TreeRequest { query: "é".repeat(200), pinned: ids.clone(), seen: ids, closed_pages: 0, ..Default::default() }.into_pb();
+        assert!(request.query.len() <= MAX_QUERY_BYTES && request.query.chars().all(|c| c == 'é'));
+        assert_eq!(request.pinned_session_ids.len(), MAX_IDS);
+        assert_eq!(request.pinned_session_ids.last().map(String::as_str), Some("s299"));
+        assert_eq!(request.seen_session_ids.first().map(String::as_str), Some("s44"));
+        assert_eq!(request.closed_pages, 1, "the host wants at least one page");
+    }
+
+    #[test]
+    fn a_node_of_an_unknown_kind_is_skipped_and_its_state_is_the_hosts() {
+        let known = SessionTreeNode {
+            key: "l:a".into(),
+            kind: SessionTreeNodeKind::Lead as i32,
+            combined: SessionRowState::Running as i32,
+            ..Default::default()
+        };
+        let unknown = SessionTreeNode { key: "x".into(), kind: 99, ..Default::default() };
+        let tree: SessionTree = ListSessionTreeResponse { open: vec![unknown, known], closed_count: 3, ..Default::default() }.into();
+        assert_eq!(tree.open.len(), 1);
+        assert_eq!((tree.open[0].kind, tree.open[0].combined), (NodeKind::Lead, Some(RowState::Running)));
+        assert_eq!(tree.closed_count, 3);
+    }
+}

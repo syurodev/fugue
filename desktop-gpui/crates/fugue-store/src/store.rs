@@ -1,27 +1,24 @@
-//! The session store: the list of sessions grouped by workspace, the selection, the connection state and
+//! The session store: the sidebar's session tree (state in `session_tree_model.rs`), the selection, the connection state and
 //! the transcript model, plus the bridge that turns the hostlink's updates into changes of these. The
 //! user's choices (select a session, retry) become link commands. Accounts also write: sign-in and its code.
 
-use std::collections::HashSet;
+use std::time::Duration;
 
-use fugue_hostlink::{spawn, Command, Handle, LinkState, Update};
+use fugue_hostlink::{spawn, Command, Handle, LinkState, SessionTree, TreeCommand, TreeUpdate, Update, Workspace};
 use gpui::prelude::*;
 use gpui::{Context, Entity, SharedString, Task};
 use tokio::sync::mpsc::Receiver;
 
 use crate::accounts::AccountsStore;
-use crate::age::now_secs;
-use crate::sessions::{from_host, GroupVm};
+use crate::session_tree_model::{Read, TreeState};
+use crate::session_tree_rows::{Nav, Row};
 use crate::transcript::Transcript;
 use crate::vault::VaultStore;
 use crate::vault_model::Gate;
 
 pub struct SessionStore {
-    /// Sessions grouped by workspace: the sample in demo mode, the host's list otherwise.
-    groups: Vec<GroupVm>,
-    selected: Option<SharedString>,
-    /// Workspaces whose `Closed` fold the user opened.
-    fold_open: HashSet<SharedString>,
+    /// The sidebar: workspaces with the host's session tree, the selection, folds, paging and the keyboard cursor.
+    tree: TreeState,
     /// `None` in demo mode, where the app does not connect.
     host: Option<Handle>,
     link: LinkState,
@@ -31,21 +28,26 @@ pub struct SessionStore {
     /// The vault: its gate stands in front of every module while the vault is not unlocked.
     vault: Entity<VaultStore>,
     _bridge: Option<Task<()>>,
+    /// Reads the tree again every minute: the age in a status line is the host's clock at the time of the call.
+    _age: Option<Task<()>>,
 }
+
+const AGE_REFRESH: Duration = Duration::from_secs(60);
 
 impl SessionStore {
     /// The demo: synthetic sessions and transcript, no connection (`FUGUE_DEMO=1`).
-    pub fn demo(groups: Vec<GroupVm>, selected: SharedString, cx: &mut Context<Self>) -> Self {
+    pub fn demo(workspaces: Vec<(Workspace, SessionTree)>, selected: &str, cx: &mut Context<Self>) -> Self {
+        let mut tree = TreeState::offline(workspaces);
+        tree.select(selected);
         Self {
-            groups,
-            selected: Some(selected),
-            fold_open: HashSet::new(),
+            tree,
             host: None,
             link: LinkState::Connecting,
             transcript: cx.new(Transcript::demo),
             accounts: cx.new(|_| AccountsStore::new(None)),
             vault: cx.new(|_| VaultStore::new(None)),
             _bridge: None,
+            _age: None,
         }
     }
 
@@ -60,11 +62,10 @@ impl SessionStore {
         let accounts = cx.new(|_| AccountsStore::new(Some(host.clone())));
         let vault = cx.new(|_| VaultStore::new(Some(host.clone())));
         Self {
-            groups: Vec::new(),
-            selected: None,
-            fold_open: HashSet::new(),
+            tree: TreeState::default(),
             link: if updates.is_some() { LinkState::Connecting } else { LinkState::Disconnected },
             _bridge: updates.map(|updates| Self::watch(updates, cx)),
+            _age: Some(Self::age_timer(cx)),
             host: Some(host),
             transcript,
             accounts,
@@ -77,16 +78,12 @@ impl SessionStore {
         self.host.is_some()
     }
 
-    pub fn groups(&self) -> &[GroupVm] {
-        &self.groups
+    pub fn tree(&self) -> &TreeState {
+        &self.tree
     }
 
-    pub fn selected(&self) -> Option<&SharedString> {
-        self.selected.as_ref()
-    }
-
-    pub fn fold_open(&self) -> &HashSet<SharedString> {
-        &self.fold_open
+    pub fn selected(&self) -> Option<&str> {
+        self.tree.selected()
     }
 
     pub fn link(&self) -> &LinkState {
@@ -122,21 +119,54 @@ impl SessionStore {
         })
     }
 
+    fn age_timer(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(AGE_REFRESH).await;
+            if this.update(cx, |store, _| store.read_again()).is_err() {
+                return;
+            }
+        })
+    }
+
+    /// Sends the reads a transition asked for. With no host (the demo) there are none.
+    fn send_reads(&self, reads: Vec<Read>) {
+        let Some(host) = &self.host else { return };
+        for read in reads {
+            let command = match read {
+                Read::Workspaces => TreeCommand::Workspaces,
+                Read::Tree(request) => TreeCommand::Tree(request),
+            };
+            host.send(Command::SessionTree(command));
+        }
+    }
+
+    fn read_again(&mut self) {
+        let reads = self.tree.signal();
+        self.send_reads(reads);
+    }
+
     fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
         match update {
             Update::Link(state) => {
                 if matches!(state, LinkState::NotRunning | LinkState::Untrusted(_) | LinkState::VersionMismatch { .. }) {
-                    self.groups.clear();
+                    self.tree.clear();
                 }
                 let came_back = matches!(state, LinkState::Connected { .. }) && !matches!(self.link, LinkState::Connected { .. });
                 self.link = state;
                 if came_back {
                     // A host that restarted may have locked; the old answer no longer counts.
                     self.vault.update(cx, |v, cx| v.reconnected(cx));
+                    let reads = self.tree.reconnected();
+                    self.send_reads(reads);
                 }
             }
-            Update::Sessions { sessions, workspaces } => {
-                self.groups = from_host(&sessions, &workspaces, now_secs());
+            Update::Tree(update) => {
+                let reads = match update {
+                    TreeUpdate::Signal => self.tree.signal(),
+                    TreeUpdate::Workspaces { seq, result } => self.tree.on_workspaces(seq, result),
+                    TreeUpdate::Tree { seq, workspace_id, result } => self.tree.on_tree(seq, &workspace_id, result.map(|t| *t)),
+                };
+                self.send_reads(reads);
                 self.select_first_if_none(cx);
             }
             Update::Page { session_id, before_sequence, entries, has_more, took } => {
@@ -157,28 +187,63 @@ impl SessionStore {
     /// The layout is not saved yet, so the app opens on the first session of the first workspace. Not while the
     /// vault is in front: selecting reads the transcript, and nothing behind the gate reads session content.
     fn select_first_if_none(&mut self, cx: &mut Context<Self>) {
-        if self.selected.is_some() || self.vault_blocks(cx) {
+        if self.tree.selected().is_some() || self.vault_blocks(cx) {
             return;
         }
-        let first = self.groups.iter().flat_map(|g| g.open.iter().chain(g.closed.iter())).next().map(|s| s.id.clone());
-        if let Some(id) = first {
-            self.select_session(id, cx);
+        if let Some(id) = self.tree.first_session() {
+            self.select_session(id.into(), cx);
         }
     }
 
     pub fn select_session(&mut self, id: SharedString, cx: &mut Context<Self>) {
-        self.selected = Some(id.clone());
+        let reads = self.tree.select(&id);
+        self.send_reads(reads);
         if self.host.is_some() {
             self.transcript.update(cx, |t, cx| t.select(Some(id.to_string()), cx));
         }
         cx.notify();
     }
 
-    pub fn toggle_fold(&mut self, group: &SharedString, cx: &mut Context<Self>) {
-        if !self.fold_open.remove(group) {
-            self.fold_open.insert(group.clone());
-        }
+    /// The sidebar filter's text. The host filters; the change is a read.
+    pub fn set_filter(&mut self, text: &str, cx: &mut Context<Self>) {
+        let reads = self.tree.set_query(text);
+        self.send_reads(reads);
         cx.notify();
+    }
+
+    /// An arrow key in the sidebar.
+    pub fn tree_navigate(&mut self, nav: Nav, cx: &mut Context<Self>) {
+        let reads = self.tree.navigate(nav);
+        self.send_reads(reads);
+        cx.notify();
+    }
+
+    /// Enter on the cursor row.
+    pub fn tree_activate_cursor(&mut self, cx: &mut Context<Self>) {
+        let (open, reads) = self.tree.activate_cursor();
+        self.opened(open, reads, cx);
+    }
+
+    /// A click on a row: the cursor goes there and the row acts (a session opens, a section folds).
+    pub fn tree_activate(&mut self, key: &str, cx: &mut Context<Self>) {
+        let (open, reads) = self.tree.activate(key);
+        self.opened(open, reads, cx);
+    }
+
+    /// A click on a row's chevron.
+    pub fn tree_toggle(&mut self, row: &Row, cx: &mut Context<Self>) {
+        self.tree.set_cursor(&row.key);
+        let reads = self.tree.toggle_row(row);
+        self.send_reads(reads);
+        cx.notify();
+    }
+
+    fn opened(&mut self, open: Option<String>, reads: Vec<Read>, cx: &mut Context<Self>) {
+        self.send_reads(reads);
+        match open {
+            Some(id) => self.select_session(id.into(), cx),
+            None => cx.notify(),
+        }
     }
 
     pub fn retry(&mut self, cx: &mut Context<Self>) {

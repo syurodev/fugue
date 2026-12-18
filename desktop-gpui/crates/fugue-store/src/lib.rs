@@ -1,4 +1,4 @@
-//! The GPUI models of the Fugue client: the session list, the transcript's live state, the accounts, the vault, the
+//! The GPUI models of the Fugue client: the sidebar's session tree, the transcript's live state, the accounts, the vault, the
 //! host-to-UI bridge and the mapping of host errors to failures.
 //!
 //! Purpose: hold what the views show and turn hostlink updates into model changes. It is the only layer
@@ -9,7 +9,6 @@
 mod accounts;
 mod accounts_errors;
 mod accounts_model;
-mod age;
 mod clock;
 mod env;
 mod failure;
@@ -17,7 +16,8 @@ mod generator;
 mod items;
 mod live;
 mod map;
-mod sessions;
+mod session_tree_model;
+mod session_tree_rows;
 mod store;
 mod stream;
 mod transcript;
@@ -37,7 +37,8 @@ pub use env::{env_flag, perf_enabled};
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
 pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
 pub use live::NEAR_TOP_ROWS;
-pub use sessions::{Env, GroupVm, SessionVm, Status, CLOSED_SHOWN};
+pub use session_tree_model::{Read, TreeState, WorkspaceTree};
+pub use session_tree_rows::{Nav, Row, RowKind};
 pub use store::SessionStore;
 pub use transcript::Transcript;
 pub use vault::{VaultEvent, VaultStore};
@@ -45,5 +46,6 @@ pub use vault_model::{Failed, Gate, Op as VaultOp, Phase as VaultPhase, VaultSta
 
 // The one hostlink type the views need; the store re-exports it so modules never depend on the hostlink.
 pub use fugue_hostlink::{
-    Account, HostError, LinkError, LinkState, LoginCode, LoginProgress, NewSecret, QuotaWindow, Secret, SecretScope, SecretText,
+    Account, HostError, LinkError, LinkState, LoginCode, LoginProgress, NewSecret, NodeKind, QuotaWindow, RowState, Secret, SecretScope,
+    SecretText, SessionTree, TreeNode, TreeRow, VendorKind, Workspace,
 };

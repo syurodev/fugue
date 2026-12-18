@@ -59,7 +59,7 @@ impl Entry {
 }
 
 /// A workspace's id and display name.
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Workspace {
     pub id: String,
     pub name: String,

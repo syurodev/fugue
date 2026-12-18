@@ -6,7 +6,7 @@
 use std::marker::PhantomData;
 
 use super::allowlist::{
-    CANCEL_LOGIN, CHECK_ACCOUNTS, DELETE_SECRET, HELLO, HOST_STATUS, LIST_ACCOUNTS, LIST_SECRETS, LIST_SESSIONS, LIST_WORKSPACES,
+    CANCEL_LOGIN, CHECK_ACCOUNTS, DELETE_SECRET, HELLO, HOST_STATUS, LIST_ACCOUNTS, LIST_SECRETS, LIST_SESSION_TREE, LIST_WORKSPACES,
     PUT_SECRET, START_LOGIN, SUBMIT_LOGIN_CODE, SUBSCRIBE, TRANSCRIPT_PAGE, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK,
     VAULT_UNLOCK_WITH_RECOVERY,
 };
@@ -23,7 +23,7 @@ use super::pb::vault::{
     GetStatusRequest, GetStatusResponse, LockRequest, LockResponse, SetupRequest, SetupResponse, UnlockRequest, UnlockResponse,
     UnlockWithRecoveryRequest, UnlockWithRecoveryResponse,
 };
-use super::pb::vendors::{ListSessionsRequest, ListSessionsResponse};
+use super::pb::vendors::{ListSessionTreeRequest, ListSessionTreeResponse};
 use super::pb::workspace::{ListWorkspacesRequest, ListWorkspacesResponse};
 
 /// A unary method.
@@ -53,7 +53,7 @@ impl<Req, Res> Stream<Req, Res> {
 pub(crate) const HELLO_RPC: Unary<HelloRequest, HelloResponse> = Unary::new(HELLO);
 pub const HOST_STATUS_RPC: Unary<HostStatusRequest, HostStatusResponse> = Unary::new(HOST_STATUS);
 pub const SUBSCRIBE_RPC: Stream<SubscribeRequest, SubscribeResponse> = Stream::new(SUBSCRIBE);
-pub const LIST_SESSIONS_RPC: Unary<ListSessionsRequest, ListSessionsResponse> = Unary::new(LIST_SESSIONS);
+pub const LIST_SESSION_TREE_RPC: Unary<ListSessionTreeRequest, ListSessionTreeResponse> = Unary::new(LIST_SESSION_TREE);
 pub const LIST_WORKSPACES_RPC: Unary<ListWorkspacesRequest, ListWorkspacesResponse> = Unary::new(LIST_WORKSPACES);
 pub const TRANSCRIPT_PAGE_RPC: Unary<TranscriptPageRequest, TranscriptPageResponse> = Unary::new(TRANSCRIPT_PAGE);
 pub const LIST_ACCOUNTS_RPC: Unary<ListAccountsRequest, ListAccountsResponse> = Unary::new(LIST_ACCOUNTS);
@@ -88,7 +88,7 @@ mod tests {
         for path in [
             HELLO_RPC.path,
             HOST_STATUS_RPC.path,
-            LIST_SESSIONS_RPC.path,
+            LIST_SESSION_TREE_RPC.path,
             LIST_WORKSPACES_RPC.path,
             TRANSCRIPT_PAGE_RPC.path,
             LIST_ACCOUNTS_RPC.path,

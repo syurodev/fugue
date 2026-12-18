@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use fugue_kit::Tokens;
 use fugue_module_accounts::{refresh_action, AccountsView};
-use fugue_module_session::{floating, Composer, TranscriptView};
+use fugue_module_session::{floating, Composer, SessionTreeView, TranscriptView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
 use fugue_store::SessionStore;
 use gpui::prelude::*;
@@ -38,6 +38,7 @@ pub struct AppFrame {
     accounts: Entity<AccountsView>,
     vault_gate: Entity<VaultGateView>,
     vault_slot: Entity<VaultSlotView>,
+    pub(crate) tree: Entity<SessionTreeView>,
     transcript: Entity<TranscriptView>,
     composer: Entity<Composer>,
     perf: Option<Rc<RefCell<Perf>>>,
@@ -51,8 +52,11 @@ pub struct AppFrame {
 impl AppFrame {
     pub fn new(launched: Instant, demo: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter sessions..."));
-        cx.subscribe(&filter, |_, _, event: &InputEvent, cx| {
+        cx.subscribe(&filter, |this, filter, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
+                // The host filters: the text goes to the store, which reads the tree again.
+                let text = filter.read(cx).value().to_string();
+                this.store.update(cx, |store, cx| store.set_filter(&text, cx));
                 cx.notify();
             }
         })
@@ -61,7 +65,7 @@ impl AppFrame {
             cx.new(
                 |cx| {
                     if demo {
-                        SessionStore::demo(sample_data::groups(), ACTIVE_SESSION_ID.into(), cx)
+                        SessionStore::demo(sample_data::workspaces(), ACTIVE_SESSION_ID, cx)
                     } else {
                         SessionStore::connect(cx)
                     }
@@ -72,6 +76,7 @@ impl AppFrame {
             cx.notify();
         })
         .detach();
+        let tree = cx.new(|cx| SessionTreeView::new(store.clone(), cx));
         let accounts_store = store.read(cx).accounts().clone();
         let accounts = cx.new(|cx| AccountsView::new(accounts_store, window, cx));
         let vault_store = store.read(cx).vault().clone();
@@ -90,6 +95,7 @@ impl AppFrame {
             vault_slot,
             transcript,
             composer,
+            tree,
             perf: Perf::from_env(launched),
             start: StartState::Idle,
             start_task: None,
@@ -135,10 +141,11 @@ impl AppFrame {
     /// The workspace a new secret can be scoped to: the selected session's, else the first one that has an id.
     fn vault_workspace(&self, cx: &App) -> Option<(String, String)> {
         let store = self.store.read(cx);
-        let own = store.selected().and_then(|id| store.groups().iter().find(|g| g.open.iter().chain(&g.closed).any(|s| &s.id == id)));
-        own.filter(|g| !g.id.is_empty())
-            .or_else(|| store.groups().iter().find(|g| !g.id.is_empty()))
-            .map(|g| (g.id.to_string(), g.name.to_string()))
+        let tree = store.tree();
+        let own = store.selected().and_then(|id| tree.find_session(id)).map(|(ws, _)| ws);
+        own.filter(|ws| !ws.id.is_empty())
+            .or_else(|| tree.workspaces().iter().find(|ws| !ws.id.is_empty()))
+            .map(|ws| (ws.id.clone(), ws.name.clone()))
     }
 
     pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
@@ -236,11 +243,9 @@ impl AppFrame {
                 })
                 .collect();
         }
-        let selected = store
-            .selected()
-            .and_then(|id| store.groups().iter().find_map(|g| g.open.iter().chain(&g.closed).find(|s| &s.id == id).map(|s| (g, s))));
+        let selected = store.selected().and_then(|id| store.tree().find_session(id));
         let (title, subtitle) = match selected {
-            Some((group, session)) => (session.title.clone(), group.name.clone()),
+            Some((ws, row)) => (row.title.clone().into(), ws.name.clone().into()),
             None => ("Session".into(), SharedString::default()),
         };
         vec![PaneView { icon: sample_data::PaneIcon::Session, title, subtitle, body: SharedString::default(), weight: 1.0, extra: None }]

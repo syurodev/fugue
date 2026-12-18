@@ -58,6 +58,10 @@ pub struct Tokens {
     pub diff_add_bg: Hsla,
     /// Border of a pill: none, the tint alone carries the shape.
     pub pill_border: Hsla,
+    /// The ring of the row the keyboard stands on: the focus colour of the controls.
+    pub row_cursor: Hsla,
+    /// Nothing: a border that is always there, so a ring appearing does not move the row.
+    pub clear: Hsla,
 }
 
 /// A soft badge tone: 14% hue tint plus a readable foreground.
@@ -114,6 +118,8 @@ impl Tokens {
             tone_danger: Tone { bg: hex(0xb43d34).opacity(TONE_ALPHA), fg: hex(0x752822) },
             diff_add_bg: hex(0x227537).opacity(TONE_ALPHA),
             pill_border: Hsla::transparent_black(),
+            row_cursor: hex(0x2a5ae1).opacity(0.7),
+            clear: Hsla::transparent_black(),
         }
     }
 
@@ -141,6 +147,8 @@ impl Tokens {
             tone_danger: Tone { bg: hex(0xe57e76).opacity(TONE_ALPHA), fg: hex(0xf4b8b3) },
             diff_add_bg: hex(0x47b161).opacity(TONE_ALPHA),
             pill_border: Hsla::transparent_black(),
+            row_cursor: hex(0x839ee9).opacity(0.7),
+            clear: Hsla::transparent_black(),
         }
     }
 }

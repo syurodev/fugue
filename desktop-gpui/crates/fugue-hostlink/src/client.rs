@@ -8,13 +8,13 @@ use std::path::Path;
 use super::discovery;
 use super::error::LinkError;
 use super::methods::{
-    Stream, Unary, HELLO_RPC, HOST_STATUS_RPC, LIST_SESSIONS_RPC, LIST_WORKSPACES_RPC, SUBSCRIBE_RPC, TRANSCRIPT_PAGE_RPC,
+    Stream, Unary, HELLO_RPC, HOST_STATUS_RPC, LIST_SESSION_TREE_RPC, LIST_WORKSPACES_RPC, SUBSCRIBE_RPC, TRANSCRIPT_PAGE_RPC,
 };
 use super::pb::host::{ClientKind, EventCursor, HelloRequest, HostStatusRequest, HostStatusResponse, SubscribeRequest, SubscribeResponse};
 use super::pb::transcript::TranscriptPageRequest;
-use super::pb::vendors::{ListSessionsRequest, VendorSession};
 use super::pb::workspace::ListWorkspacesRequest;
 use super::router::Cursor;
+use super::session_tree::{SessionTree, TreeRequest};
 use super::transport::{Link, ServerStream};
 use super::{Entry, Workspace};
 
@@ -94,8 +94,9 @@ impl HostClient {
         self.link.server_stream(method, request).await
     }
 
-    pub async fn list_sessions(&self) -> Result<Vec<VendorSession>, LinkError> {
-        Ok(self.unary(&LIST_SESSIONS_RPC, &ListSessionsRequest {}).await?.sessions)
+    /// One workspace's sidebar: the host groups, folds, pages and filters it (FUG-392).
+    pub async fn session_tree(&self, request: TreeRequest) -> Result<SessionTree, LinkError> {
+        Ok(self.unary(&LIST_SESSION_TREE_RPC, &request.into_pb()).await?.into())
     }
 
     /// The workspaces' names, which the sidebar groups sessions under.

@@ -14,14 +14,12 @@ use super::error::LinkError;
 use super::model::LinkState;
 use super::router::Router;
 use super::subscriptions::{Flow, Handler, Subscriptions};
-use super::topics::{self, session_list_moved, transcript_change, TOPIC_VENDOR_SESSIONS};
-use super::{accounts_link, vault_link};
+use super::topics::{self, transcript_change};
+use super::{accounts_link, session_tree_link, vault_link};
 use super::{Command, Update};
 
 /// While no host runs, look again this often, so starting the host brings the app up without a click.
 const POLL_NOT_RUNNING: Duration = Duration::from_secs(3);
-/// A burst of session events costs one read of the list, not one per event.
-const REFRESH_SETTLE: Duration = Duration::from_millis(200);
 
 /// The bounded queue to the UI thread. It never blocks the link: a live item that does not fit is dropped
 /// and its topic is read again (the host answers with a snapshot, which coalesces whatever was lost, and
@@ -56,6 +54,16 @@ impl Updates {
         }
     }
 
+    /// A topic message that says the session tree may have moved: dropped when the queue is full, and the
+    /// topic is read again (its resync sends the signal through the waiting path).
+    pub(crate) fn tree_signal(&self) -> Flow {
+        match self.queue.try_send(Update::Tree(super::session_tree::TreeUpdate::Signal)) {
+            Ok(()) => Flow::Continue,
+            Err(TrySendError::Full(_)) => Flow::Resync,
+            Err(TrySendError::Closed(_)) => Flow::Stop,
+        }
+    }
+
     fn live(&self, session_id: String, live: super::Live) -> Flow {
         match self.queue.try_send(Update::Live { session_id, live }) {
             Ok(()) => Flow::Continue,
@@ -72,8 +80,6 @@ enum Exit {
 
 /// Messages from the link's own tasks back to the serve loop.
 enum Internal {
-    SessionsMoved,
-    RefreshDone,
     Lost,
 }
 
@@ -113,6 +119,7 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
                     Some(Command::LoadOlder { session_id, .. }) => updates.send(Update::PageFailed { session_id }),
                     Some(Command::Accounts(command)) => accounts_link::refuse(&updates, command),
                     Some(Command::Vault(command)) => vault_link::refuse(&updates, command),
+                    Some(Command::SessionTree(command)) => session_tree_link::refuse(&updates, command),
                 },
             }
         }
@@ -133,12 +140,6 @@ fn state_of(err: &LinkError) -> LinkState {
     }
 }
 
-#[derive(Default)]
-struct Refresh {
-    running: bool,
-    dirty: bool,
-}
-
 async fn serve(
     client: &HostClient,
     router: &Router,
@@ -149,29 +150,10 @@ async fn serve(
     let (internal_tx, mut internal_rx) = unbounded_channel::<Internal>();
     let lost = internal_tx.clone();
     let mut subs = Subscriptions::new(client.clone(), router.clone(), move || drop(lost.send(Internal::Lost)));
-    let mut refresh = Refresh::default();
 
-    let moved = internal_tx.clone();
-    subs.add(
-        TOPIC_VENDOR_SESSIONS,
-        Handler::new(
-            move |message| {
-                if !session_list_moved(&message) || moved.send(Internal::SessionsMoved).is_ok() {
-                    Flow::Continue
-                } else {
-                    Flow::Stop
-                }
-            },
-            // A session event the UI never saw: the list is read again.
-            {
-                let moved = internal_tx.clone();
-                move || drop(moved.send(Internal::SessionsMoved))
-            },
-        ),
-    );
     accounts_link::follow_topics(&mut subs, client, updates);
     vault_link::follow_topics(&mut subs, client, updates);
-    start_refresh(&mut refresh, client, updates, &internal_tx);
+    session_tree_link::follow_topics(&mut subs, updates);
     // After a reconnect the transcript resumes from its cursor; the newest page is read again either way.
     let mut transcript: Option<String> = None;
     if let Some(id) = selected.clone() {
@@ -193,40 +175,13 @@ async fn serve(
                 }
                 Some(Command::Accounts(command)) => accounts_link::dispatch(client, updates, command),
                 Some(Command::Vault(command)) => vault_link::dispatch(client, updates, command),
+                Some(Command::SessionTree(command)) => session_tree_link::dispatch(client, updates, command),
             },
             message = internal_rx.recv() => match message {
-                Some(Internal::SessionsMoved) if refresh.running => refresh.dirty = true,
-                Some(Internal::SessionsMoved) => start_refresh(&mut refresh, client, updates, &internal_tx),
-                Some(Internal::RefreshDone) => {
-                    refresh.running = false;
-                    if std::mem::take(&mut refresh.dirty) {
-                        start_refresh(&mut refresh, client, updates, &internal_tx);
-                    }
-                }
                 Some(Internal::Lost) | None => return Exit::Lost,
             },
         }
     }
-}
-
-fn start_refresh(refresh: &mut Refresh, client: &HostClient, updates: &Updates, internal: &UnboundedSender<Internal>) {
-    refresh.running = true;
-    let (client, updates, internal) = (client.clone(), updates.clone(), internal.clone());
-    tokio::spawn(async move {
-        match tokio::try_join!(client.list_sessions(), client.list_workspaces()) {
-            Ok((sessions, workspaces)) => {
-                updates.send(Update::Sessions { sessions, workspaces });
-            }
-            Err(LinkError::Unavailable) => {
-                let _ = internal.send(Internal::Lost);
-                return;
-            }
-            // A refused read leaves the list as it was; the next session event reads it again.
-            Err(_) => {}
-        }
-        tokio::time::sleep(REFRESH_SETTLE).await;
-        let _ = internal.send(Internal::RefreshDone);
-    });
 }
 
 /// Shows a session: its newest page is read and its transcript topic followed. `fresh` is a selection by
