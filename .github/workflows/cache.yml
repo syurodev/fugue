@@ -3,7 +3,8 @@
 # A cache saved by a pull request is visible only to that pull request, and a cache
 # key is written once. So every PR would start cold unless the default branch holds
 # a complete cache: this workflow builds everything the CI builds, on main, whenever
-# a Go input changes (the paths filter below) and daily (GitHub drops a cache that is not used for seven days).
+# a Go input changes (the paths filter below; ubuntu only) and daily with macOS added (GitHub
+# drops a cache that is not used for seven days).
 name: cache
 
 on:
@@ -48,7 +49,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS warms on the schedule and by hand only, never on a push (FUG-412).
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0

@@ -1,8 +1,9 @@
 # Gate definition: docs/quality-gates.md section 9. Changes need the gate-change-approved label.
-# Pull requests run no macOS tests (pr.yml, FUG-381); every merge into main that
-# changes a Go input runs them, so a macOS-only failure surfaces at once. The
-# suite runs as the same shards as the Linux test-shard job, and the stress of
-# the changed tests runs here, never on a pull request (FUG-411).
+# Pull requests and merges run no macOS tests: they run nightly (nightly.yml,
+# test-macos) and on every version tag (build.yml), because GitHub's macOS arm64
+# capacity left shards without a runner (FUG-412). Every merge into main that
+# changes a Go input runs the stress of the changed tests on ubuntu, never on a
+# pull request (FUG-411).
 name: main
 
 on:
@@ -61,28 +62,6 @@ jobs:
           BASE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         run: go run ./cmd/fuguegate changes -base "$BASE_SHA" -head "$HEAD_SHA" >> "$GITHUB_OUTPUT"
-
-  test-macos:
-    name: test-macos (${{ matrix.group }})
-    runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [rest-1, rest-2, e2e, app-1, app-2, app-3]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-      # The shard of quality/test-group.sh, as in pr.yml: -race -shuffle=on, every
-      # test function of every package in exactly one shard. internal/app is a
-      # third per shard, so the Taskfile's 20m package timeout holds (FUG-318 and
-      # FUG-411). The databases of the Linux job are not set up here; their tests
-      # return early without them.
-      - shell: bash
-        env:
-          GROUP: ${{ matrix.group }}
-        run: quality/test-group.sh | tee test.json | jq -j 'select(.Action == "output") | .Output'
 
   # A merge that changes test files reruns the test functions those files declare
   # ten times with the race detector and a fresh shuffle each time, so a test
