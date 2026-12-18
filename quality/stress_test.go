@@ -16,18 +16,19 @@ func readRepoFile(t *testing.T, name string) string {
 	return string(data)
 }
 
-// A PR that changes tests reruns their packages ten times on Linux; the macOS
-// repeats run in the nightly and on the tag (quality-gates section 6, FUG-381).
+// A merge into main that changes tests reruns them ten times on Linux (FUG-411:
+// never on a PR); the macOS repeats run in the nightly and on the tag
+// (quality-gates section 6, FUG-381).
 func TestPRStressRerunsChangedTestPackages(t *testing.T) {
 	t.Parallel()
-	pr := readWorkflow(t, "pr.yml")
+	pr := readWorkflow(t, mainWorkflow)
 	task := readRepoFile(t, "Taskfile.yml")
 	for _, want := range []string{
 		"\n  stress:\n", "needs: changes", "needs.changes.outputs.test_pkgs",
 		"needs.changes.outputs.test_run", osUbuntu, "task test-pkg PKG=\"$PACKAGES\" RUN=\"$TESTS\" COUNT=1", "seq 1 10",
 	} {
 		if !strings.Contains(pr, want) {
-			t.Errorf("pr.yml lacks %q", want)
+			t.Errorf("main.yml lacks %q", want)
 		}
 	}
 	// test-pkg is what the job runs, so it must keep the PR test flags.
@@ -91,7 +92,7 @@ func TestPerfBudgetsRunOnlyInNightly(t *testing.T) {
 	if !ok || !strings.Contains(afterPerf, "-tags perf") {
 		t.Fatal("Taskfile.yml has no perf task running the perf-tagged tests")
 	}
-	for _, name := range []string{"pr.yml", "pr-meta.yml", mainWorkflow, "cache.yml"} {
+	for _, name := range []string{"pr.yml", "pr-meta.yml", mainWorkflow, cacheWorkflow} {
 		if strings.Contains(readWorkflow(t, name), "perf") {
 			t.Errorf("%s mentions perf: speed budgets run only in nightly.yml", name)
 		}
