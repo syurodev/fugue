@@ -16,7 +16,6 @@ import (
 
 const (
 	composerFuguePrefix = "fugue:"
-	composerKindText    = "text"
 	composerGroupFugue  = "fugue"
 	composerTextPlain   = "text/plain"
 )
@@ -60,30 +59,44 @@ func TestComposerDraftDefaultsFollowTheLatestSession(t *testing.T) {
 	}
 }
 
-func TestComposerDraftMenuFiltersAcrossVendorsAndGuardsTheRoot(t *testing.T) {
-	t.Parallel()
-	v := startVendorHost(t, true)
-	wsID := v.workspaceWithRoot(t, t.TempDir())
-	res, err := v.composer.GetDraftComposer(t.Context(), connect.NewRequest(&vendorsv1.GetDraftComposerRequest{
-		WorkspaceId: wsID, Query: "GPT-LISTED",
-		Choice: &vendorsv1.DraftChoice{Vendor: vendorsv1.Vendor_VENDOR_CODEX, Model: "gpt-listed", RootName: "gone"},
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
+// codexGroup returns the codex group and fails on rows in any other group.
+func codexGroup(t *testing.T, msg *vendorsv1.GetDraftComposerResponse) *vendorsv1.ModelMenuGroup {
+	t.Helper()
 	var codex *vendorsv1.ModelMenuGroup
-	for _, g := range res.Msg.Groups {
+	for _, g := range msg.Groups {
 		if g.Vendor == vendorsv1.Vendor_VENDOR_CODEX {
 			codex = g
 		} else if len(g.Rows) != 0 {
 			t.Errorf("group %v has rows for a codex search: %+v", g.Vendor, g.Rows)
 		}
 	}
+	return codex
+}
+
+func TestComposerDraftMenuFiltersAcrossVendorsAndGuardsTheRoot(t *testing.T) {
+	t.Parallel()
+	v := startVendorHost(t, true)
+	wsID := v.workspaceWithRoot(t, t.TempDir())
+	req := &vendorsv1.GetDraftComposerRequest{
+		WorkspaceId: wsID, Query: "GPT-LISTED",
+		Choice: &vendorsv1.DraftChoice{Vendor: vendorsv1.Vendor_VENDOR_CODEX, Model: "gpt-listed", RootName: "gone"},
+	}
+	var msg *vendorsv1.GetDraftComposerResponse
+	var codex *vendorsv1.ModelMenuGroup
+	// A first listing that outlasts the call answers "loading"; asking again
+	// picks up the cached result.
+	for range 20 {
+		msg = getDraft(t, v, req)
+		codex = codexGroup(t, msg)
+		if codex != nil && !codex.Loading {
+			break
+		}
+	}
 	if codex == nil || len(codex.Rows) != 1 || codex.Rows[0].Id != "gpt-listed" || !codex.Rows[0].Checked {
 		t.Fatalf("codex group = %+v", codex)
 	}
-	if !res.Msg.SendBlocked || !strings.Contains(res.Msg.SendHint, "Pick one of its folders") {
-		t.Fatalf("a root outside the workspace must block: %+v", res.Msg)
+	if !msg.SendBlocked || !strings.Contains(msg.SendHint, "Pick one of its folders") {
+		t.Fatalf("a root outside the workspace must block: %+v", msg)
 	}
 }
 
@@ -93,7 +106,7 @@ func TestComposerDraftRejectsAnUnknownWorkspaceAndALongQuery(t *testing.T) {
 	if _, err := v.composer.GetDraftComposer(t.Context(), connect.NewRequest(&vendorsv1.GetDraftComposerRequest{WorkspaceId: "nope"})); err == nil {
 		t.Fatal("an unknown workspace must be refused")
 	}
-	long := strings.Repeat("x", composerMaxQueryBytes+1)
+	long := strings.Repeat("x", composerMaxStringBytes+1)
 	if _, err := v.composer.GetDraftComposer(t.Context(), connect.NewRequest(&vendorsv1.GetDraftComposerRequest{Query: long})); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("long query error = %v, want invalid_argument", err)
 	}
@@ -162,7 +175,7 @@ func TestComposerStateOfARunningSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	policy := live.Msg.ContextRefresh
-	if live.Msg.Stopped || live.Msg.Banner != nil || !policy.Coalesce || len(policy.TurnStates) != 2 || len(live.Msg.MultiAgentCommands) != 0 {
+	if live.Msg.Stopped || live.Msg.Banner != nil || len(policy.RefreshOn) != 3 || len(policy.TurnStates) != 2 || len(live.Msg.MultiAgentCommands) != 0 {
 		t.Fatalf("live state = %+v", live.Msg)
 	}
 	if _, err = v.composer.GetComposerState(t.Context(), connect.NewRequest(&vendorsv1.GetComposerStateRequest{})); connect.CodeOf(err) != connect.CodeInvalidArgument {
@@ -205,7 +218,7 @@ func TestComposerCheckAttachments(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := res.Msg.Verdicts
-	if len(got) != 3 || got[0].Name != "notes.md" || got[0].MediaType != composerTextPlain || got[0].Kind != composerKindText || got[0].Error != "" {
+	if len(got) != 3 || got[0].Name != "notes.md" || got[0].MediaType != composerTextPlain || got[0].Kind != vendorsv1.AttachmentKind_ATTACHMENT_KIND_TEXT || got[0].Error != "" {
 		t.Fatalf("verdicts = %+v", got)
 	}
 	if !strings.Contains(got[1].Error, "empty") || !strings.Contains(got[2].Error, "unsupported") {
@@ -217,5 +230,47 @@ func TestComposerCheckAttachments(t *testing.T) {
 	_, err = v.composer.CheckAttachments(t.Context(), connect.NewRequest(&vendorsv1.CheckAttachmentsRequest{Files: make([]*vendorsv1.AttachmentCandidate, composerMaxFiles+1)}))
 	if connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Fatalf("too many files: %v, want invalid_argument", err)
+	}
+}
+
+func TestComposerUnspecifiedVendorMeansClaudeEverywhere(t *testing.T) {
+	t.Parallel()
+	v := startVendorHost(t, false)
+	res, err := v.composer.CheckAttachments(t.Context(), connect.NewRequest(&vendorsv1.CheckAttachmentsRequest{
+		Files: []*vendorsv1.AttachmentCandidate{{Name: "a.md", Size: 4}},
+	}))
+	if err != nil || len(res.Msg.Verdicts) != 1 || res.Msg.Verdicts[0].Error != "" {
+		t.Fatalf("an unspecified vendor must read as Claude: %v, %+v", err, res)
+	}
+	msg := getDraft(t, v, &vendorsv1.GetDraftComposerRequest{Choice: &vendorsv1.DraftChoice{Model: "m"}})
+	if msg.Choice.Vendor != vendorsv1.Vendor_VENDOR_CLAUDE || msg.SendBlocked {
+		t.Fatalf("a draft with no vendor and no workspace = %+v", msg)
+	}
+	if msg.PermissionChip.GetLabel() != "Vendor default" {
+		t.Fatalf("permission chip = %+v", msg.PermissionChip)
+	}
+}
+
+func TestComposerRefusesOverlongStrings(t *testing.T) {
+	t.Parallel()
+	v := startVendorHost(t, false)
+	long := strings.Repeat("x", composerMaxStringBytes+1)
+	_, err := v.composer.GetDraftComposer(t.Context(), connect.NewRequest(&vendorsv1.GetDraftComposerRequest{Choice: &vendorsv1.DraftChoice{Model: long}}))
+	if connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("long choice model: %v", err)
+	}
+	_, err = v.composer.GetCommandMenu(t.Context(), connect.NewRequest(&vendorsv1.GetCommandMenuRequest{SessionId: long}))
+	if connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("long session id (menu): %v", err)
+	}
+	_, err = v.composer.GetComposerState(t.Context(), connect.NewRequest(&vendorsv1.GetComposerStateRequest{SessionId: long}))
+	if connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("long session id (state): %v", err)
+	}
+	_, err = v.composer.CheckAttachments(t.Context(), connect.NewRequest(&vendorsv1.CheckAttachmentsRequest{
+		Files: []*vendorsv1.AttachmentCandidate{{Name: strings.Repeat("n", composerMaxFileField+1), Size: 1}},
+	}))
+	if connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("long file name: %v", err)
 	}
 }

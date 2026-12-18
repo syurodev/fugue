@@ -63,6 +63,7 @@ func (a *vendorSessionActor) syncSlashCommands(ctx context.Context, init *vendor
 		return nil
 	}
 	a.slashCommands = commands
+	a.rememberCommands(commands)
 	state, reason := stateToStore(a.state)
 	return a.append(ctx, &vendorstore.Event{Type: vendorstore.VendorSessionStateChanged, State: state, WaitingReason: reason})
 }

@@ -112,13 +112,16 @@ func (s *VendorService) checkVendor(ctx context.Context, name string) vendorChec
 		s.observeLogin(name, probe.Login)
 		s.logProbeResult(ctx, name, &probe)
 		res.Outcome, res.Probe = CheckOK, probe
+		s.probes.put(name, &res)
 		s.startQuotaRead(name, ad, probe.Login)
 	case code == errcode.NotFound:
+		s.probes.drop(name)
 		if s.accounts != nil {
 			s.accounts.ObserveCLIMissing(name)
 		}
 		res.Outcome = CheckNotInstalled
 	default:
+		s.probes.drop(name)
 		if code == errcode.DeadlineExceeded {
 			res.Outcome = CheckTimedOut
 		}

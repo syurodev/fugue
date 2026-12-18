@@ -1,28 +1,31 @@
 package vendor
 
+// ContextRefreshEvent names an event that makes the context usage stale.
+type ContextRefreshEvent string
+
+// The three events. Each read is a control request to the vendor, so the usage
+// is read again on these discrete events only, never on a timer and never per
+// streamed token.
+const (
+	RefreshOnTurnEnd     ContextRefreshEvent = "turn_end"
+	RefreshOnCompaction  ContextRefreshEvent = "compaction"
+	RefreshOnModelChange ContextRefreshEvent = "model_change"
+)
+
 // ContextRefreshPolicy is the host's hint for when a client reads the context
-// window usage again. Each read is a control request to the vendor, so it runs
-// on discrete events only, never on a timer and never per streamed token.
+// window usage again. The client holds the previous signals and applies it
+// (see the proto comment for the exact algorithm).
 type ContextRefreshPolicy struct {
-	// TurnStates are the session states in which a turn is still going; the
-	// usage is stale once the session leaves them for another known state.
+	// TurnStates are the session states in which a turn is still going.
 	TurnStates []string
-	// OnTurnEnd, OnCompaction and OnModelChange name the three events. A model
-	// change counts only between two known models.
-	OnTurnEnd, OnCompaction, OnModelChange bool
-	// Coalesce says a burst of events costs one read: no new read starts while
-	// one is in flight.
-	Coalesce bool
-	// FirstSignalsRefresh is false: the first signals a client sees never
-	// refresh, because the usage is read on mount.
-	FirstSignalsRefresh bool
+	Events     []ContextRefreshEvent
 }
 
 // DefaultContextRefreshPolicy is the policy every session follows.
 func DefaultContextRefreshPolicy() ContextRefreshPolicy {
 	return ContextRefreshPolicy{
 		TurnStates: []string{"running", "awaiting_approval"},
-		OnTurnEnd:  true, OnCompaction: true, OnModelChange: true, Coalesce: true,
+		Events:     []ContextRefreshEvent{RefreshOnTurnEnd, RefreshOnCompaction, RefreshOnModelChange},
 	}
 }
 

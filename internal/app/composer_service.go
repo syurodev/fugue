@@ -9,7 +9,6 @@ package app
 import (
 	"context"
 	"slices"
-	"sync"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/supervise"
@@ -29,16 +28,27 @@ type (
 	AttachmentCandidate = vendor.AttachmentCandidate
 	// AttachmentVerdict is the host's reading of one candidate.
 	AttachmentVerdict = vendor.AttachmentVerdict
+	// PermissionChip is what the permission chip shows.
+	PermissionChip = vendor.PermissionChip
+	// AttachmentKind is how an adapter carries an attachment.
+	AttachmentKind = vendor.AttachmentKind
 	// ContextRefreshPolicy is the host's hint for re-reading the context usage.
 	ContextRefreshPolicy = vendor.ContextRefreshPolicy
 )
 
 // The limits and fixed lines the composer reads carry.
 const (
+	RefreshOnTurnEnd        = vendor.RefreshOnTurnEnd
+	RefreshOnCompaction     = vendor.RefreshOnCompaction
+	RefreshOnModelChange    = vendor.RefreshOnModelChange
 	AttachmentMaxCount      = vendor.MaxAttachments
 	AttachmentMaxFileBytes  = vendor.MaxAttachmentBytes
 	AttachmentMaxTotalBytes = vendor.MaxAttachmentTotalBytes
 	AttachmentMaxTextBytes  = vendor.MaxInlineTextBytes
+	AttachmentKindImage     = vendor.AttachmentImage
+	AttachmentKindPDF       = vendor.AttachmentPDF
+	AttachmentKindText      = vendor.AttachmentText
+	AttachmentKindUnknown   = vendor.AttachmentUnknown
 	StoppedQuietHint        = vendor.QuietStopHint
 	StoppedResumingHint     = vendor.ResumingHint
 	CommandNoteNoList       = vendor.NoteNoList
@@ -66,6 +76,10 @@ type DraftComposerView struct {
 	EffortSupported  bool
 	EffortOptions    []EffortOptionView
 	EffortResetNote  string
+	// PermissionOptions and PermissionChip are the choice's vendor modes and the
+	// chip for the draft's chosen mode (a draft has not started).
+	PermissionOptions []vendor.ModeInfo
+	PermissionChip    vendor.PermissionChip
 }
 
 // EffortOptionView is one level of the effort menu.
@@ -78,6 +92,8 @@ func (s *VendorService) DraftComposer(ctx context.Context, principal string, q *
 	if err := authorizeVendor(principal); err != nil {
 		return DraftComposerView{}, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, VendorUnaryLimit)
+	defer cancel()
 	roots, known, err := s.usableRoots(ctx, q.WorkspaceID)
 	if err != nil {
 		return DraftComposerView{}, err
@@ -96,7 +112,18 @@ func (s *VendorService) DraftComposer(ctx context.Context, principal string, q *
 	view.RecentModels = vendor.RecentModels(sessions, view.Choice.Vendor, q.WorkspaceID)
 
 	view.fillEffort(inputs)
+	view.fillPermission(inputs)
 	return view, nil
+}
+
+// fillPermission sets the choice's vendor modes and the chip for its mode.
+func (v *DraftComposerView) fillPermission(inputs []vendor.MenuVendorInput) {
+	for i := range inputs {
+		if inputs[i].Vendor == v.Choice.Vendor {
+			v.PermissionOptions = vendor.PermissionOptions(inputs[i].Modes, nil)
+			v.PermissionChip = vendor.NewPermissionChip(inputs[i].Modes, inputs[i].ModeSwitch, v.Choice.PermissionMode, "", false)
+		}
+	}
 }
 
 // effectiveChoice is the request's choice, or the defaults when it names none.
@@ -202,10 +229,17 @@ func (s *VendorService) menuInput(ctx context.Context, principal, name string) v
 		return in
 	}
 	in.Outcome, in.Login, in.HasEffort = probes[0].Outcome, probes[0].Login, probes[0].Capability.Effort
+	in.Modes, in.ModeSwitch = probes[0].Capability.Mode.Info, probes[0].Capability.Mode.Switch
 	if in.Outcome == CheckNotInstalled {
 		return in
 	}
 	models, err := s.ListModels(ctx, principal, name, "", false)
+	if code := errcode.CodeOf(err); code == errcode.Canceled || code == errcode.DeadlineExceeded {
+		// The listing outlives this call and fills the cache: the group says it
+		// is loading and the client asks again, as it does for a stale cache.
+		in.Listing = &vendor.Listing{Refreshing: true}
+		return in
+	}
 	if err != nil {
 		in.Listing = &vendor.Listing{UnavailableReason: ModelUnavailableFailed}
 		return in
@@ -230,48 +264,12 @@ type CommandMenuQuery struct {
 	MidPrompt   bool
 }
 
-// CommandMenuView is the slash menu plus the revision of the list it used.
+// CommandMenuView is the slash menu plus the revision of the list it used: the
+// session's commands revision, or for a draft the seen revision.
 type CommandMenuView struct {
-	Menu     vendor.CommandMenu
-	Revision uint64
-}
-
-// seenCommandLimit bounds the remembered draft lists: one per vendor,
-// workspace and root.
-const seenCommandLimit = 64
-
-// seenCommands remembers, in memory only, the newest command list each
-// (vendor, workspace, root) reported, so a draft pane can show it before any
-// session of its own exists. The zero value is ready.
-type seenCommands struct {
-	mu    sync.Mutex
-	lists map[string][]vendor.SlashCommand
-}
-
-func seenKey(vendorName, workspaceID, rootName string) string {
-	return vendorName + "\x00" + workspaceID + "\x00" + rootName
-}
-
-func (c *seenCommands) put(key string, list []vendor.SlashCommand) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.lists == nil {
-		c.lists = map[string][]vendor.SlashCommand{}
-	}
-	if _, ok := c.lists[key]; !ok && len(c.lists) >= seenCommandLimit {
-		for k := range c.lists {
-			delete(c.lists, k)
-			break
-		}
-	}
-	c.lists[key] = slices.Clone(list)
-}
-
-func (c *seenCommands) get(key string) ([]vendor.SlashCommand, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	list, ok := c.lists[key]
-	return list, ok
+	Menu         vendor.CommandMenu
+	Revision     uint64
+	SeenRevision uint64
 }
 
 // CommandMenu builds the slash menu. A session pane reads its live session's
@@ -282,28 +280,24 @@ func (s *VendorService) CommandMenu(ctx context.Context, principal string, q *Co
 		return CommandMenuView{}, err
 	}
 	opts := vendor.CommandMenuOptions{Draft: q.SessionID == "", MidPrompt: q.MidPrompt}
-	var (
-		list     []vendor.SlashCommand
-		fugue    []vendor.FugueCommandEntry
-		have     bool
-		revision uint64
-	)
 	if q.SessionID != "" {
 		groups, rev, err := s.Commands(ctx, principal, q.SessionID)
 		if err != nil {
 			return CommandMenuView{}, err
 		}
-		info, err := s.store.Snapshot(ctx, q.SessionID)
-		if err != nil {
-			return CommandMenuView{}, publicVendorError(err)
-		}
-		list, fugue, have, revision = groups[0].VendorCommands, fugueEntries(groups[1].FugueCommands), true, rev
-		s.seen.put(seenKey(info.Vendor, info.WorkspaceID, info.WorkspaceRoot), list)
-	} else {
-		list, have = s.seen.get(seenKey(q.Vendor, q.WorkspaceID, q.RootName))
-		fugue = fugueEntries(fugueCommandRegistry())
+		menu := vendor.BuildCommandMenu(groups[0].VendorCommands, fugueEntries(groups[1].FugueCommands), true, q.Query, opts)
+		return CommandMenuView{Menu: menu, Revision: rev}, nil
 	}
-	return CommandMenuView{Menu: vendor.BuildCommandMenu(list, fugue, have, q.Query, opts), Revision: revision}, nil
+	var (
+		list []vendor.SlashCommand
+		seen uint64
+		have bool
+	)
+	if s.sessions != nil {
+		list, seen, have = s.sessions.seen.get(seenKey(q.Vendor, q.WorkspaceID, q.RootName))
+	}
+	menu := vendor.BuildCommandMenu(list, fugueEntries(fugueCommandRegistry()), have, q.Query, opts)
+	return CommandMenuView{Menu: menu, SeenRevision: seen}, nil
 }
 
 func fugueEntries(in []FugueCommand) []vendor.FugueCommandEntry {
@@ -316,11 +310,17 @@ func fugueEntries(in []FugueCommand) []vendor.FugueCommandEntry {
 
 // ComposerStateView is what a session's composer needs besides its draft.
 type ComposerStateView struct {
-	Stopped       bool
-	SendResumes   bool
-	Banner        vendor.StoppedNotice
-	ContextPolicy vendor.ContextRefreshPolicy
-	MultiAgent    []string
+	Stopped bool
+	// SendResumes is true when Send on a stopped session resumes it.
+	SendResumes bool
+	Banner      vendor.StoppedNotice
+	// LockedText is the line above a composer that cannot send; empty while Send
+	// works or resumes the session.
+	LockedText        string
+	ContextPolicy     vendor.ContextRefreshPolicy
+	MultiAgent        []string
+	PermissionOptions []vendor.ModeInfo
+	PermissionChip    vendor.PermissionChip
 }
 
 // ComposerState reads one session and applies the stopped-session rules. The
@@ -338,17 +338,37 @@ func (s *VendorService) ComposerState(ctx context.Context, principal, sessionID 
 	if err != nil {
 		return ComposerStateView{}, err
 	}
-	out := ComposerStateView{ContextPolicy: vendor.DefaultContextRefreshPolicy(), MultiAgent: vendor.MultiAgentCommands(v.Vendor)}
+	// A vendor whose probe did not succeed has no modes to offer.
+	var modes vendor.ModeCapability
+	if probes, probeErr := s.Probe(ctx, principal, []string{v.Vendor}); probeErr == nil && len(probes) == 1 {
+		modes = probes[0].Capability.Mode
+	}
+	return composerStateOf(&v, exitCode, modes), nil
+}
+
+// composerStateOf applies the composer rules to one session view. Whether Send
+// resumes a stopped session decides the locked line: a session Send cannot
+// resume is locked, whatever the host's resumable flag says (a team member
+// keeps following orchestration).
+func composerStateOf(v *VendorSessionView, exitCode *int, modes vendor.ModeCapability) ComposerStateView {
+	out := ComposerStateView{
+		ContextPolicy: vendor.DefaultContextRefreshPolicy(), MultiAgent: vendor.MultiAgentCommands(v.Vendor),
+		PermissionOptions: vendor.PermissionOptions(modes.Info, v.AvailablePermissionModes),
+	}
+	out.PermissionChip = vendor.NewPermissionChip(modes.Info, modes.Switch, v.PermissionMode, v.PendingPermissionMode, true)
 	if !vendor.IsStoppedState(v.State) {
-		return out, nil
+		return out
 	}
 	out.Stopped = true
 	out.SendResumes = vendor.SendResumes(v.Resumable, v.ID, v.TeamID, v.LeadSessionID)
+	if !out.SendResumes {
+		out.LockedText = vendor.LockedText(v.ResumeBlock)
+	}
 	out.Banner = vendor.NewStoppedNotice(&vendor.StoppedSession{
 		State: v.State, CloseReason: v.CloseReason, Resumable: v.Resumable, ResumeBlock: v.ResumeBlock,
 		LastTurnUnknown: v.LastTurnUnknown, ExitCode: exitCode, DisplayName: vendor.DisplayName(v.Vendor),
 	})
-	return out, nil
+	return out
 }
 
 // CheckAttachments judges the files a client means to attach, in order, against
@@ -357,10 +377,16 @@ func (s *VendorService) CheckAttachments(ctx context.Context, principal, vendorN
 	if err := authorizeVendor(principal); err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, VendorUnaryLimit)
+	defer cancel()
 	probes, err := s.Probe(ctx, principal, []string{vendorName})
 	if err != nil {
 		return nil, err
 	}
-	// A vendor whose probe did not succeed has no capability: nothing optional.
+	// A vendor whose probe did not succeed has no known capability: say so
+	// instead of claiming it lacks image or PDF support.
+	if probes[0].Outcome != CheckOK {
+		return vendor.UnavailableAttachmentVerdicts(files), nil
+	}
 	return vendor.CheckAttachmentCandidates(files, &probes[0].Capability), nil
 }

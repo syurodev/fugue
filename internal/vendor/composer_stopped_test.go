@@ -15,6 +15,13 @@ const (
 	reasonTurnEnd = "turn-end"
 )
 
+func TestLockedTextIsTheDefaultForAnEmptyBlock(t *testing.T) {
+	t.Parallel()
+	if got := LockedText(""); got != "This session cannot continue. Start a new session above." {
+		t.Fatalf("LockedText(\"\") = %q", got)
+	}
+}
+
 func intp(n int) *int { return &n }
 
 func TestStoppedNoticeCloseReasons(t *testing.T) {
@@ -48,9 +55,6 @@ func TestStoppedNoticeDetachedAndNext(t *testing.T) {
 			t.Errorf("resumable next %q lacks %q", resumable.Next, want)
 		}
 	}
-	if resumable.LockedText != "" {
-		t.Errorf("a resumable session is not locked, got %q", resumable.LockedText)
-	}
 	blocked := []struct{ block, said, todo, locked string }{
 		{"no_handle", "has not reported a session id", textStartNew, "the vendor reported no session id"},
 		{"vendor_cannot", "This vendor cannot resume a session", textStartNew, "this vendor cannot resume"},
@@ -60,8 +64,8 @@ func TestStoppedNoticeDetachedAndNext(t *testing.T) {
 	}
 	for _, tc := range blocked {
 		n := NewStoppedNotice(&StoppedSession{State: string(StateClosed), CloseReason: string(CloseHostStop), ResumeBlock: tc.block})
-		if !strings.Contains(n.Next, tc.said) || !strings.Contains(n.Next, tc.todo) || !strings.Contains(n.LockedText, tc.locked) {
-			t.Errorf("resume_block %q: next %q, locked %q", tc.block, n.Next, n.LockedText)
+		if !strings.Contains(n.Next, tc.said) || !strings.Contains(n.Next, tc.todo) || !strings.Contains(LockedText(tc.block), tc.locked) {
+			t.Errorf("resume_block %q: next %q, locked %q", tc.block, n.Next, LockedText(tc.block))
 		}
 	}
 }
@@ -152,11 +156,11 @@ func TestSendResumes(t *testing.T) {
 func contextReasonFor(p *ContextRefreshPolicy, prev *contextSignals, next contextSignals) string {
 	switch {
 	case prev == nil:
-		// The first signals never refresh (FirstSignalsRefresh is false).
+		// The first signals never refresh: the usage is read on mount.
 		return ""
 	case turnEnded(p, prev.state, next.state):
 		return reasonTurnEnd
-	case p.OnCompaction && next.compactions > prev.compactions:
+	case p.has(RefreshOnCompaction) && next.compactions > prev.compactions:
 		return "compaction"
 	case modelSwitched(p, prev.model, next.model):
 		return "model"
@@ -164,12 +168,14 @@ func contextReasonFor(p *ContextRefreshPolicy, prev *contextSignals, next contex
 	return ""
 }
 
+func (p *ContextRefreshPolicy) has(e ContextRefreshEvent) bool { return slices.Contains(p.Events, e) }
+
 func turnEnded(p *ContextRefreshPolicy, prev, next string) bool {
-	return p.OnTurnEnd && slices.Contains(p.TurnStates, prev) && !slices.Contains(p.TurnStates, next) && next != ""
+	return p.has(RefreshOnTurnEnd) && slices.Contains(p.TurnStates, prev) && !slices.Contains(p.TurnStates, next) && next != ""
 }
 
 func modelSwitched(p *ContextRefreshPolicy, prev, next string) bool {
-	return p.OnModelChange && next != prev && prev != "" && next != ""
+	return p.has(RefreshOnModelChange) && next != prev && prev != "" && next != ""
 }
 
 type contextSignals struct {
@@ -211,8 +217,8 @@ func TestContextRefreshPolicy(t *testing.T) {
 			t.Errorf("%s: reason = %q, want %q", tc.name, got, tc.want)
 		}
 	}
-	if !p.Coalesce || p.FirstSignalsRefresh {
-		t.Errorf("policy must coalesce a burst and skip the first signals: %+v", p)
+	if !slices.Equal(p.TurnStates, []string{"running", "awaiting_approval"}) || len(p.Events) != 3 {
+		t.Errorf("policy = %+v, want the two turn states and the three events", p)
 	}
 }
 

@@ -1,8 +1,8 @@
 package vendor
 
 import (
+	"bytes"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -84,7 +84,8 @@ func CheckAttachments(atts []Attachment) error {
 			if len(a.Data) > MaxInlineTextBytes {
 				return errcode.New(errcode.InvalidArgument, "a text attachment is too large to include in the prompt")
 			}
-			if !utf8.Valid(a.Data) {
+			// utf8.Valid accepts NUL, which a text file never holds.
+			if !utf8.Valid(a.Data) || bytes.IndexByte(a.Data, 0) >= 0 {
 				return errcode.New(errcode.InvalidArgument, "a text attachment is not valid UTF-8")
 			}
 		case AttachmentImage, AttachmentPDF:
@@ -145,20 +146,9 @@ func RequireNative(atts []Attachment, c *Capability) error {
 }
 
 // safeAttachmentName keeps a file name to one printable line: it is shown to
-// the model and must not carry line breaks or control characters.
+// the model, so SanitizeAttachmentName strips the path, control and format
+// characters and the length, and "---" is defanged so a name cannot imitate the
+// block fence.
 func safeAttachmentName(name string) string {
-	out := make([]rune, 0, len(name))
-	for _, r := range strings.ReplaceAll(name, "---", "-") {
-		if unicode.IsControl(r) || r == '\n' || r == '\r' {
-			r = '_'
-		}
-		out = append(out, r)
-		if len(out) == maxAttachmentNameRunes {
-			break
-		}
-	}
-	if len(out) == 0 {
-		return "file"
-	}
-	return string(out)
+	return strings.ReplaceAll(SanitizeAttachmentName(name), "---", "-")
 }

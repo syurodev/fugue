@@ -2,8 +2,8 @@
 // @generated from file fugue/vendors/v1/composer.proto (package fugue.vendors.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Vendor } from "./vendors_pb";
 import { file_fugue_vendors_v1_vendors } from "./vendors_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file fugue/vendors/v1/composer.proto.
  */
 export const file_fugue_vendors_v1_composer: GenFile = /*@__PURE__*/
-  fileDesc("Ch9mdWd1ZS92ZW5kb3JzL3YxL2NvbXBvc2VyLnByb3RvEhBmdWd1ZS52ZW5kb3JzLnYxIpgBCgtEcmFmdENob2ljZRIoCgZ2ZW5kb3IYASABKA4yGC5mdWd1ZS52ZW5kb3JzLnYxLlZlbmRvchINCgVtb2RlbBgCIAEoCRIOCgZlZmZvcnQYAyABKAkSFwoPcGVybWlzc2lvbl9tb2RlGAQgASgJEhQKDHdvcmtzcGFjZV9pZBgFIAEoCRIRCglyb290X25hbWUYBiABKAkibQoXR2V0RHJhZnRDb21wb3NlclJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEi0KBmNob2ljZRgCIAEoCzIdLmZ1Z3VlLnZlbmRvcnMudjEuRHJhZnRDaG9pY2USDQoFcXVlcnkYAyABKAkiWwoMTW9kZWxNZW51Um93EhIKCmlzX2RlZmF1bHQYASABKAgSCgoCaWQYAiABKAkSDQoFbGFiZWwYAyABKAkSCwoDc3ViGAQgASgJEg8KB2NoZWNrZWQYBSABKAgixgEKDk1vZGVsTWVudUdyb3VwEigKBnZlbmRvchgBIAEoDjIYLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yEg0KBXRpdGxlGAIgASgJEg4KBnJlYXNvbhgDIAEoCRIsCgRyb3dzGAQgAygLMh4uZnVndWUudmVuZG9ycy52MS5Nb2RlbE1lbnVSb3cSLAoEbW9yZRgFIAMoCzIeLmZ1Z3VlLnZlbmRvcnMudjEuTW9kZWxNZW51Um93Eg8KB2xvYWRpbmcYBiABKAgiKQoMRWZmb3J0T3B0aW9uEgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJIp0DChhHZXREcmFmdENvbXBvc2VyUmVzcG9uc2USLwoIZGVmYXVsdHMYASABKAsyHS5mdWd1ZS52ZW5kb3JzLnYxLkRyYWZ0Q2hvaWNlEi0KBmNob2ljZRgCIAEoCzIdLmZ1Z3VlLnZlbmRvcnMudjEuRHJhZnRDaG9pY2USGQoRdXNhYmxlX3Jvb3RfbmFtZXMYAyADKAkSFAoMc2VuZF9ibG9ja2VkGAQgASgIEhEKCXNlbmRfaGludBgFIAEoCRIwCgZncm91cHMYBiADKAsyIC5mdWd1ZS52ZW5kb3JzLnYxLk1vZGVsTWVudUdyb3VwEhUKDXJlY2VudF9tb2RlbHMYByADKAkSEgoKY2hpcF9tb2RlbBgIIAEoCRITCgtjaGlwX2VmZm9ydBgJIAEoCRIYChBlZmZvcnRfc3VwcG9ydGVkGAogASgIEjYKDmVmZm9ydF9vcHRpb25zGAsgAygLMh4uZnVndWUudmVuZG9ycy52MS5FZmZvcnRPcHRpb24SGQoRZWZmb3J0X3Jlc2V0X25vdGUYDCABKAkioQEKFUdldENvbW1hbmRNZW51UmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEigKBnZlbmRvchgCIAEoDjIYLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yEhQKDHdvcmtzcGFjZV9pZBgDIAEoCRIRCglyb290X25hbWUYBCABKAkSDQoFcXVlcnkYBSABKAkSEgoKbWlkX3Byb21wdBgGIAEoCCJiCg5Db21tYW5kTWVudVJvdxILCgNrZXkYASABKAkSDAoEbmFtZRgCIAEoCRITCgtkZXNjcmlwdGlvbhgDIAEoCRIQCghkaXNhYmxlZBgEIAEoCBIOCgZyZWFzb24YBSABKAkiXQoQQ29tbWFuZE1lbnVHcm91cBIKCgJpZBgBIAEoCRINCgVsYWJlbBgCIAEoCRIuCgRyb3dzGAMgAygLMiAuZnVndWUudmVuZG9ycy52MS5Db21tYW5kTWVudVJvdyKDAQoWR2V0Q29tbWFuZE1lbnVSZXNwb25zZRIMCgRub3RlGAEgASgJEjIKBmdyb3VwcxgCIAMoCzIiLmZ1Z3VlLnZlbmRvcnMudjEuQ29tbWFuZE1lbnVHcm91cBIMCgRzaG93GAMgASgIEhkKEWNvbW1hbmRzX3JldmlzaW9uGAQgASgEImEKF0dldENvbXBvc2VyU3RhdGVSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSHQoQdmVuZG9yX2V4aXRfY29kZRgCIAEoBUgAiAEBQhMKEV92ZW5kb3JfZXhpdF9jb2RlIpIBCg1TdG9wcGVkQmFubmVyEg0KBXRpdGxlGAEgASgJEg4KBnJlYXNvbhgCIAEoCRIMCgRuZXh0GAMgASgJEhQKDG5lZWRzX2Jhbm5lchgEIAEoCBITCgtsb2NrZWRfdGV4dBgFIAEoCRISCgpxdWlldF9oaW50GAYgASgJEhUKDXJlc3VtaW5nX2hpbnQYByABKAkioQEKFENvbnRleHRSZWZyZXNoUG9saWN5EhMKC3R1cm5fc3RhdGVzGAEgAygJEhMKC29uX3R1cm5fZW5kGAIgASgIEhUKDW9uX2NvbXBhY3Rpb24YAyABKAgSFwoPb25fbW9kZWxfY2hhbmdlGAQgASgIEhAKCGNvYWxlc2NlGAUgASgIEh0KFWZpcnN0X3NpZ25hbHNfcmVmcmVzaBgGIAEoCCLRAQoYR2V0Q29tcG9zZXJTdGF0ZVJlc3BvbnNlEg8KB3N0b3BwZWQYASABKAgSFAoMc2VuZF9yZXN1bWVzGAIgASgIEi8KBmJhbm5lchgDIAEoCzIfLmZ1Z3VlLnZlbmRvcnMudjEuU3RvcHBlZEJhbm5lchI/Cg9jb250ZXh0X3JlZnJlc2gYBCABKAsyJi5mdWd1ZS52ZW5kb3JzLnYxLkNvbnRleHRSZWZyZXNoUG9saWN5EhwKFG11bHRpX2FnZW50X2NvbW1hbmRzGAUgAygJIkUKE0F0dGFjaG1lbnRDYW5kaWRhdGUSDAoEbmFtZRgBIAEoCRISCgptZWRpYV90eXBlGAIgASgJEgwKBHNpemUYAyABKAMiUgoRQXR0YWNobWVudFZlcmRpY3QSDAoEbmFtZRgBIAEoCRISCgptZWRpYV90eXBlGAIgASgJEgwKBGtpbmQYAyABKAkSDQoFZXJyb3IYBCABKAkieQoXQ2hlY2tBdHRhY2htZW50c1JlcXVlc3QSKAoGdmVuZG9yGAEgASgOMhguZnVndWUudmVuZG9ycy52MS5WZW5kb3ISNAoFZmlsZXMYAiADKAsyJS5mdWd1ZS52ZW5kb3JzLnYxLkF0dGFjaG1lbnRDYW5kaWRhdGUiugEKGENoZWNrQXR0YWNobWVudHNSZXNwb25zZRI1Cgh2ZXJkaWN0cxgBIAMoCzIjLmZ1Z3VlLnZlbmRvcnMudjEuQXR0YWNobWVudFZlcmRpY3QSFwoPbWF4X2F0dGFjaG1lbnRzGAIgASgFEhYKDm1heF9maWxlX2J5dGVzGAMgASgDEhcKD21heF90b3RhbF9ieXRlcxgEIAEoAxIdChVtYXhfaW5saW5lX3RleHRfYnl0ZXMYBSABKAMytwMKD0NvbXBvc2VyU2VydmljZRJpChBHZXREcmFmdENvbXBvc2VyEikuZnVndWUudmVuZG9ycy52MS5HZXREcmFmdENvbXBvc2VyUmVxdWVzdBoqLmZ1Z3VlLnZlbmRvcnMudjEuR2V0RHJhZnRDb21wb3NlclJlc3BvbnNlEmMKDkdldENvbW1hbmRNZW51EicuZnVndWUudmVuZG9ycy52MS5HZXRDb21tYW5kTWVudVJlcXVlc3QaKC5mdWd1ZS52ZW5kb3JzLnYxLkdldENvbW1hbmRNZW51UmVzcG9uc2USaQoQR2V0Q29tcG9zZXJTdGF0ZRIpLmZ1Z3VlLnZlbmRvcnMudjEuR2V0Q29tcG9zZXJTdGF0ZVJlcXVlc3QaKi5mdWd1ZS52ZW5kb3JzLnYxLkdldENvbXBvc2VyU3RhdGVSZXNwb25zZRJpChBDaGVja0F0dGFjaG1lbnRzEikuZnVndWUudmVuZG9ycy52MS5DaGVja0F0dGFjaG1lbnRzUmVxdWVzdBoqLmZ1Z3VlLnZlbmRvcnMudjEuQ2hlY2tBdHRhY2htZW50c1Jlc3BvbnNlQsQBChRjb20uZnVndWUudmVuZG9ycy52MUINQ29tcG9zZXJQcm90b1ABWjtnaXRodWIuY29tL3N5dXJvZGV2L2Z1Z3VlL3BrZy9wYi9mdWd1ZS92ZW5kb3JzL3YxO3ZlbmRvcnN2MaICA0ZWWKoCEEZ1Z3VlLlZlbmRvcnMuVjHKAhBGdWd1ZVxWZW5kb3JzXFYx4gIcRnVndWVcVmVuZG9yc1xWMVxHUEJNZXRhZGF0YeoCEkZ1Z3VlOjpWZW5kb3JzOjpWMWIGcHJvdG8z", [file_fugue_vendors_v1_vendors]);
+  fileDesc("Ch9mdWd1ZS92ZW5kb3JzL3YxL2NvbXBvc2VyLnByb3RvEhBmdWd1ZS52ZW5kb3JzLnYxIpgBCgtEcmFmdENob2ljZRIoCgZ2ZW5kb3IYASABKA4yGC5mdWd1ZS52ZW5kb3JzLnYxLlZlbmRvchINCgVtb2RlbBgCIAEoCRIOCgZlZmZvcnQYAyABKAkSFwoPcGVybWlzc2lvbl9tb2RlGAQgASgJEhQKDHdvcmtzcGFjZV9pZBgFIAEoCRIRCglyb290X25hbWUYBiABKAkibQoXR2V0RHJhZnRDb21wb3NlclJlcXVlc3QSFAoMd29ya3NwYWNlX2lkGAEgASgJEi0KBmNob2ljZRgCIAEoCzIdLmZ1Z3VlLnZlbmRvcnMudjEuRHJhZnRDaG9pY2USDQoFcXVlcnkYAyABKAkiWwoMTW9kZWxNZW51Um93EhIKCmlzX2RlZmF1bHQYASABKAgSCgoCaWQYAiABKAkSDQoFbGFiZWwYAyABKAkSCwoDc3ViGAQgASgJEg8KB2NoZWNrZWQYBSABKAgixgEKDk1vZGVsTWVudUdyb3VwEigKBnZlbmRvchgBIAEoDjIYLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yEg0KBXRpdGxlGAIgASgJEg4KBnJlYXNvbhgDIAEoCRIsCgRyb3dzGAQgAygLMh4uZnVndWUudmVuZG9ycy52MS5Nb2RlbE1lbnVSb3cSLAoEbW9yZRgFIAMoCzIeLmZ1Z3VlLnZlbmRvcnMudjEuTW9kZWxNZW51Um93Eg8KB2xvYWRpbmcYBiABKAgiKQoMRWZmb3J0T3B0aW9uEgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJIpYEChhHZXREcmFmdENvbXBvc2VyUmVzcG9uc2USLwoIZGVmYXVsdHMYASABKAsyHS5mdWd1ZS52ZW5kb3JzLnYxLkRyYWZ0Q2hvaWNlEi0KBmNob2ljZRgCIAEoCzIdLmZ1Z3VlLnZlbmRvcnMudjEuRHJhZnRDaG9pY2USGQoRdXNhYmxlX3Jvb3RfbmFtZXMYAyADKAkSFAoMc2VuZF9ibG9ja2VkGAQgASgIEhEKCXNlbmRfaGludBgFIAEoCRIwCgZncm91cHMYBiADKAsyIC5mdWd1ZS52ZW5kb3JzLnYxLk1vZGVsTWVudUdyb3VwEhUKDXJlY2VudF9tb2RlbHMYByADKAkSEgoKY2hpcF9tb2RlbBgIIAEoCRITCgtjaGlwX2VmZm9ydBgJIAEoCRIYChBlZmZvcnRfc3VwcG9ydGVkGAogASgIEjYKDmVmZm9ydF9vcHRpb25zGAsgAygLMh4uZnVndWUudmVuZG9ycy52MS5FZmZvcnRPcHRpb24SGQoRZWZmb3J0X3Jlc2V0X25vdGUYDCABKAkSPAoScGVybWlzc2lvbl9vcHRpb25zGA0gAygLMiAuZnVndWUudmVuZG9ycy52MS5QZXJtaXNzaW9uTW9kZRI5Cg9wZXJtaXNzaW9uX2NoaXAYDiABKAsyIC5mdWd1ZS52ZW5kb3JzLnYxLlBlcm1pc3Npb25DaGlwIqEBChVHZXRDb21tYW5kTWVudVJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIoCgZ2ZW5kb3IYAiABKA4yGC5mdWd1ZS52ZW5kb3JzLnYxLlZlbmRvchIUCgx3b3Jrc3BhY2VfaWQYAyABKAkSEQoJcm9vdF9uYW1lGAQgASgJEg0KBXF1ZXJ5GAUgASgJEhIKCm1pZF9wcm9tcHQYBiABKAgiYgoOQ29tbWFuZE1lbnVSb3cSCwoDa2V5GAEgASgJEgwKBG5hbWUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSEAoIZGlzYWJsZWQYBCABKAgSDgoGcmVhc29uGAUgASgJIl0KEENvbW1hbmRNZW51R3JvdXASCgoCaWQYASABKAkSDQoFbGFiZWwYAiABKAkSLgoEcm93cxgDIAMoCzIgLmZ1Z3VlLnZlbmRvcnMudjEuQ29tbWFuZE1lbnVSb3cimgEKFkdldENvbW1hbmRNZW51UmVzcG9uc2USDAoEbm90ZRgBIAEoCRIyCgZncm91cHMYAiADKAsyIi5mdWd1ZS52ZW5kb3JzLnYxLkNvbW1hbmRNZW51R3JvdXASDAoEc2hvdxgDIAEoCBIZChFjb21tYW5kc19yZXZpc2lvbhgEIAEoBBIVCg1zZWVuX3JldmlzaW9uGAUgASgEImEKF0dldENvbXBvc2VyU3RhdGVSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSHQoQdmVuZG9yX2V4aXRfY29kZRgCIAEoBUgAiAEBQhMKEV92ZW5kb3JfZXhpdF9jb2RlIpIBCg1TdG9wcGVkQmFubmVyEg0KBXRpdGxlGAEgASgJEg4KBnJlYXNvbhgCIAEoCRIMCgRuZXh0GAMgASgJEhQKDG5lZWRzX2Jhbm5lchgEIAEoCBITCgtsb2NrZWRfdGV4dBgFIAEoCRISCgpxdWlldF9oaW50GAYgASgJEhUKDXJlc3VtaW5nX2hpbnQYByABKAkiiwEKFENvbnRleHRSZWZyZXNoUG9saWN5EjgKC3R1cm5fc3RhdGVzGAEgAygOMiMuZnVndWUudmVuZG9ycy52MS5Db21wb3NlclR1cm5TdGF0ZRI5CgpyZWZyZXNoX29uGAIgAygOMiUuZnVndWUudmVuZG9ycy52MS5Db250ZXh0UmVmcmVzaEV2ZW50IkIKDlBlcm1pc3Npb25Nb2RlEgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJEhUKDWF1dG9fYXBwcm92ZXMYAyABKAgiawoOUGVybWlzc2lvbkNoaXASDQoFbGFiZWwYASABKAkSFQoNYXV0b19hcHByb3ZlcxgCIAEoCBIPCgdwZW5kaW5nGAMgASgIEhEKCXJlYWRfb25seRgEIAEoCBIPCgd0b29sdGlwGAUgASgJIsoCChhHZXRDb21wb3NlclN0YXRlUmVzcG9uc2USDwoHc3RvcHBlZBgBIAEoCBIUCgxzZW5kX3Jlc3VtZXMYAiABKAgSLwoGYmFubmVyGAMgASgLMh8uZnVndWUudmVuZG9ycy52MS5TdG9wcGVkQmFubmVyEj8KD2NvbnRleHRfcmVmcmVzaBgEIAEoCzImLmZ1Z3VlLnZlbmRvcnMudjEuQ29udGV4dFJlZnJlc2hQb2xpY3kSHAoUbXVsdGlfYWdlbnRfY29tbWFuZHMYBSADKAkSPAoScGVybWlzc2lvbl9vcHRpb25zGAYgAygLMiAuZnVndWUudmVuZG9ycy52MS5QZXJtaXNzaW9uTW9kZRI5Cg9wZXJtaXNzaW9uX2NoaXAYByABKAsyIC5mdWd1ZS52ZW5kb3JzLnYxLlBlcm1pc3Npb25DaGlwIkUKE0F0dGFjaG1lbnRDYW5kaWRhdGUSDAoEbmFtZRgBIAEoCRISCgptZWRpYV90eXBlGAIgASgJEgwKBHNpemUYAyABKAMidAoRQXR0YWNobWVudFZlcmRpY3QSDAoEbmFtZRgBIAEoCRISCgptZWRpYV90eXBlGAIgASgJEi4KBGtpbmQYAyABKA4yIC5mdWd1ZS52ZW5kb3JzLnYxLkF0dGFjaG1lbnRLaW5kEg0KBWVycm9yGAQgASgJInkKF0NoZWNrQXR0YWNobWVudHNSZXF1ZXN0EigKBnZlbmRvchgBIAEoDjIYLmZ1Z3VlLnZlbmRvcnMudjEuVmVuZG9yEjQKBWZpbGVzGAIgAygLMiUuZnVndWUudmVuZG9ycy52MS5BdHRhY2htZW50Q2FuZGlkYXRlIroBChhDaGVja0F0dGFjaG1lbnRzUmVzcG9uc2USNQoIdmVyZGljdHMYASADKAsyIy5mdWd1ZS52ZW5kb3JzLnYxLkF0dGFjaG1lbnRWZXJkaWN0EhcKD21heF9hdHRhY2htZW50cxgCIAEoBRIWCg5tYXhfZmlsZV9ieXRlcxgDIAEoAxIXCg9tYXhfdG90YWxfYnl0ZXMYBCABKAMSHQoVbWF4X2lubGluZV90ZXh0X2J5dGVzGAUgASgDKoQBChFDb21wb3NlclR1cm5TdGF0ZRIjCh9DT01QT1NFUl9UVVJOX1NUQVRFX1VOU1BFQ0lGSUVEEAASHwobQ09NUE9TRVJfVFVSTl9TVEFURV9SVU5OSU5HEAESKQolQ09NUE9TRVJfVFVSTl9TVEFURV9BV0FJVElOR19BUFBST1ZBTBACKq4BChNDb250ZXh0UmVmcmVzaEV2ZW50EiUKIUNPTlRFWFRfUkVGUkVTSF9FVkVOVF9VTlNQRUNJRklFRBAAEiIKHkNPTlRFWFRfUkVGUkVTSF9FVkVOVF9UVVJOX0VORBABEiQKIENPTlRFWFRfUkVGUkVTSF9FVkVOVF9DT01QQUNUSU9OEAISJgoiQ09OVEVYVF9SRUZSRVNIX0VWRU5UX01PREVMX0NIQU5HRRADKqABCg5BdHRhY2htZW50S2luZBIfChtBVFRBQ0hNRU5UX0tJTkRfVU5TUEVDSUZJRUQQABIZChVBVFRBQ0hNRU5UX0tJTkRfSU1BR0UQARIXChNBVFRBQ0hNRU5UX0tJTkRfUERGEAISGAoUQVRUQUNITUVOVF9LSU5EX1RFWFQQAxIfChtBVFRBQ0hNRU5UX0tJTkRfVU5TVVBQT1JURUQQBDK3AwoPQ29tcG9zZXJTZXJ2aWNlEmkKEEdldERyYWZ0Q29tcG9zZXISKS5mdWd1ZS52ZW5kb3JzLnYxLkdldERyYWZ0Q29tcG9zZXJSZXF1ZXN0GiouZnVndWUudmVuZG9ycy52MS5HZXREcmFmdENvbXBvc2VyUmVzcG9uc2USYwoOR2V0Q29tbWFuZE1lbnUSJy5mdWd1ZS52ZW5kb3JzLnYxLkdldENvbW1hbmRNZW51UmVxdWVzdBooLmZ1Z3VlLnZlbmRvcnMudjEuR2V0Q29tbWFuZE1lbnVSZXNwb25zZRJpChBHZXRDb21wb3NlclN0YXRlEikuZnVndWUudmVuZG9ycy52MS5HZXRDb21wb3NlclN0YXRlUmVxdWVzdBoqLmZ1Z3VlLnZlbmRvcnMudjEuR2V0Q29tcG9zZXJTdGF0ZVJlc3BvbnNlEmkKEENoZWNrQXR0YWNobWVudHMSKS5mdWd1ZS52ZW5kb3JzLnYxLkNoZWNrQXR0YWNobWVudHNSZXF1ZXN0GiouZnVndWUudmVuZG9ycy52MS5DaGVja0F0dGFjaG1lbnRzUmVzcG9uc2VCxAEKFGNvbS5mdWd1ZS52ZW5kb3JzLnYxQg1Db21wb3NlclByb3RvUAFaO2dpdGh1Yi5jb20vc3l1cm9kZXYvZnVndWUvcGtnL3BiL2Z1Z3VlL3ZlbmRvcnMvdjE7dmVuZG9yc3YxogIDRlZYqgIQRnVndWUuVmVuZG9ycy5WMcoCEEZ1Z3VlXFZlbmRvcnNcVjHiAhxGdWd1ZVxWZW5kb3JzXFYxXEdQQk1ldGFkYXRh6gISRnVndWU6OlZlbmRvcnM6OlYxYgZwcm90bzM", [file_fugue_vendors_v1_vendors]);
 
 /**
  * DraftChoice is what a draft starts a session with.
@@ -295,10 +295,25 @@ export type GetDraftComposerResponse = Message<"fugue.vendors.v1.GetDraftCompose
   /**
    * effort_reset_note is set when the choice's effort is not among
    * effort_options: the client resets the effort to Auto and shows the note.
+   * It can also be set for the defaults (the latest session's effort may not be
+   * offered by its model any more); the client then shows it the same way.
    *
    * @generated from field: string effort_reset_note = 12;
    */
   effortResetNote: string;
+
+  /**
+   * permission_options are the modes the choice's vendor offers, by its own
+   * names; permission_chip is the chip for the choice's permission mode.
+   *
+   * @generated from field: repeated fugue.vendors.v1.PermissionMode permission_options = 13;
+   */
+  permissionOptions: PermissionMode[];
+
+  /**
+   * @generated from field: fugue.vendors.v1.PermissionChip permission_chip = 14;
+   */
+  permissionChip?: PermissionChip | undefined;
 };
 
 /**
@@ -458,12 +473,20 @@ export type GetCommandMenuResponse = Message<"fugue.vendors.v1.GetCommandMenuRes
   show: boolean;
 
   /**
-   * commands_revision is that of the list the menu was built from; 0 for a
-   * draft's remembered list.
+   * commands_revision is that of the session's list; 0 for a draft.
    *
    * @generated from field: uint64 commands_revision = 4;
    */
   commandsRevision: bigint;
+
+  /**
+   * seen_revision is, for a draft, the counter at which the host recorded the
+   * remembered list; it only rises, so a client re-reads a draft menu when it
+   * changes. 0 for a session menu or a draft with no list yet.
+   *
+   * @generated from field: uint64 seen_revision = 5;
+   */
+  seenRevision: bigint;
 };
 
 /**
@@ -525,8 +548,10 @@ export type StoppedBanner = Message<"fugue.vendors.v1.StoppedBanner"> & {
   needsBanner: boolean;
 
   /**
-   * locked_text is the line above a composer that cannot send; empty when Send
-   * resumes the session.
+   * locked_text is the line above a composer that cannot send. It is set
+   * exactly when send_resumes is false, whatever the resumable flag of the
+   * session says (a team member is locked even when it could resume), and empty
+   * when Send resumes the session.
    *
    * @generated from field: string locked_text = 5;
    */
@@ -551,48 +576,31 @@ export const StoppedBannerSchema: GenMessage<StoppedBanner> = /*@__PURE__*/
   messageDesc(file_fugue_vendors_v1_composer, 11);
 
 /**
+ * ContextRefreshPolicy says when to read the context usage again. Each read is
+ * a vendor control request, so it runs on these events only, never on a timer
+ * and never per streamed token. The client keeps the previous signals (session
+ * state, model, count of compaction notices) and, on each new signal set:
+ *   1. With no previous signals, do nothing: the usage is read on mount.
+ *   2. turn_end: the previous state is in turn_states, the new state is not,
+ *      and the new state is known (not empty).
+ *   3. compaction: the compaction count rose.
+ *   4. model_change: the model differs, and neither the previous nor the new
+ *      model is empty.
+ * Rules apply in that order; the first that fires, if it is in refresh_on, asks
+ * for one read. While a read is in flight, further asks start no second read.
+ *
  * @generated from message fugue.vendors.v1.ContextRefreshPolicy
  */
 export type ContextRefreshPolicy = Message<"fugue.vendors.v1.ContextRefreshPolicy"> & {
   /**
-   * turn_states are the session states in which a turn still runs.
-   *
-   * @generated from field: repeated string turn_states = 1;
+   * @generated from field: repeated fugue.vendors.v1.ComposerTurnState turn_states = 1;
    */
-  turnStates: string[];
+  turnStates: ComposerTurnState[];
 
   /**
-   * The usage is read again when a turn ends (the session leaves turn_states
-   * for another known state), when a compaction notice arrives, and when the
-   * model changes between two known models.
-   *
-   * @generated from field: bool on_turn_end = 2;
+   * @generated from field: repeated fugue.vendors.v1.ContextRefreshEvent refresh_on = 2;
    */
-  onTurnEnd: boolean;
-
-  /**
-   * @generated from field: bool on_compaction = 3;
-   */
-  onCompaction: boolean;
-
-  /**
-   * @generated from field: bool on_model_change = 4;
-   */
-  onModelChange: boolean;
-
-  /**
-   * coalesce: start no read while one is in flight.
-   *
-   * @generated from field: bool coalesce = 5;
-   */
-  coalesce: boolean;
-
-  /**
-   * The first signals a client sees never refresh; it reads on mount.
-   *
-   * @generated from field: bool first_signals_refresh = 6;
-   */
-  firstSignalsRefresh: boolean;
+  refreshOn: ContextRefreshEvent[];
 };
 
 /**
@@ -601,6 +609,84 @@ export type ContextRefreshPolicy = Message<"fugue.vendors.v1.ContextRefreshPolic
  */
 export const ContextRefreshPolicySchema: GenMessage<ContextRefreshPolicy> = /*@__PURE__*/
   messageDesc(file_fugue_vendors_v1_composer, 12);
+
+/**
+ * PermissionMode is one mode a vendor offers, by the vendor's own name.
+ *
+ * @generated from message fugue.vendors.v1.PermissionMode
+ */
+export type PermissionMode = Message<"fugue.vendors.v1.PermissionMode"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * auto_approves marks a mode in which the vendor approves actions itself.
+   *
+   * @generated from field: bool auto_approves = 3;
+   */
+  autoApproves: boolean;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.PermissionMode.
+ * Use `create(PermissionModeSchema)` to create a new message.
+ */
+export const PermissionModeSchema: GenMessage<PermissionMode> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_composer, 13);
+
+/**
+ * PermissionChip is what the permission chip shows.
+ *
+ * @generated from message fugue.vendors.v1.PermissionChip
+ */
+export type PermissionChip = Message<"fugue.vendors.v1.PermissionChip"> & {
+  /**
+   * label is "Vendor default" for no mode, the mode's label, or its raw text
+   * for a mode outside the options; it ends in an ellipsis while pending.
+   *
+   * @generated from field: string label = 1;
+   */
+  label: string;
+
+  /**
+   * @generated from field: bool auto_approves = 2;
+   */
+  autoApproves: boolean;
+
+  /**
+   * pending marks a requested mode the vendor has not confirmed.
+   *
+   * @generated from field: bool pending = 3;
+   */
+  pending: boolean;
+
+  /**
+   * read_only is set once the session has started and the vendor cannot switch
+   * mode mid-session.
+   *
+   * @generated from field: bool read_only = 4;
+   */
+  readOnly: boolean;
+
+  /**
+   * @generated from field: string tooltip = 5;
+   */
+  tooltip: string;
+};
+
+/**
+ * Describes the message fugue.vendors.v1.PermissionChip.
+ * Use `create(PermissionChipSchema)` to create a new message.
+ */
+export const PermissionChipSchema: GenMessage<PermissionChip> = /*@__PURE__*/
+  messageDesc(file_fugue_vendors_v1_composer, 14);
 
 /**
  * @generated from message fugue.vendors.v1.GetComposerStateResponse
@@ -636,11 +722,27 @@ export type GetComposerStateResponse = Message<"fugue.vendors.v1.GetComposerStat
   /**
    * multi_agent_commands are the command names, without their slash, that start
    * several model runs in one session. The client warns when the first word of
-   * the prompt is exactly one of them. Empty for a vendor without any.
+   * the prompt, after any leading whitespace, is "/" followed by exactly one of
+   * them and then whitespace or the end of the text; the same word later in the
+   * prompt, or with another suffix, is plain text. Empty for a vendor without any.
    *
    * @generated from field: repeated string multi_agent_commands = 5;
    */
   multiAgentCommands: string[];
+
+  /**
+   * permission_options and permission_chip are the session's modes (cut to
+   * those the live session offers) and the chip for the mode in effect or
+   * pending; the chip is read-only when the vendor cannot switch mid-session.
+   *
+   * @generated from field: repeated fugue.vendors.v1.PermissionMode permission_options = 6;
+   */
+  permissionOptions: PermissionMode[];
+
+  /**
+   * @generated from field: fugue.vendors.v1.PermissionChip permission_chip = 7;
+   */
+  permissionChip?: PermissionChip | undefined;
 };
 
 /**
@@ -648,7 +750,7 @@ export type GetComposerStateResponse = Message<"fugue.vendors.v1.GetComposerStat
  * Use `create(GetComposerStateResponseSchema)` to create a new message.
  */
 export const GetComposerStateResponseSchema: GenMessage<GetComposerStateResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_vendors_v1_composer, 13);
+  messageDesc(file_fugue_vendors_v1_composer, 15);
 
 /**
  * @generated from message fugue.vendors.v1.AttachmentCandidate
@@ -675,7 +777,7 @@ export type AttachmentCandidate = Message<"fugue.vendors.v1.AttachmentCandidate"
  * Use `create(AttachmentCandidateSchema)` to create a new message.
  */
 export const AttachmentCandidateSchema: GenMessage<AttachmentCandidate> = /*@__PURE__*/
-  messageDesc(file_fugue_vendors_v1_composer, 14);
+  messageDesc(file_fugue_vendors_v1_composer, 16);
 
 /**
  * @generated from message fugue.vendors.v1.AttachmentVerdict
@@ -695,14 +797,14 @@ export type AttachmentVerdict = Message<"fugue.vendors.v1.AttachmentVerdict"> & 
   mediaType: string;
 
   /**
-   * kind is "image", "pdf", "text" or "unknown".
-   *
-   * @generated from field: string kind = 3;
+   * @generated from field: fugue.vendors.v1.AttachmentKind kind = 3;
    */
-  kind: string;
+  kind: AttachmentKind;
 
   /**
-   * error is empty when the file is accepted; otherwise the refusal text.
+   * error is empty when the file is accepted; otherwise the refusal text. When
+   * the vendor could not be probed it says to try again, and does not claim a
+   * missing capability.
    *
    * @generated from field: string error = 4;
    */
@@ -714,7 +816,7 @@ export type AttachmentVerdict = Message<"fugue.vendors.v1.AttachmentVerdict"> & 
  * Use `create(AttachmentVerdictSchema)` to create a new message.
  */
 export const AttachmentVerdictSchema: GenMessage<AttachmentVerdict> = /*@__PURE__*/
-  messageDesc(file_fugue_vendors_v1_composer, 15);
+  messageDesc(file_fugue_vendors_v1_composer, 17);
 
 /**
  * @generated from message fugue.vendors.v1.CheckAttachmentsRequest
@@ -739,7 +841,7 @@ export type CheckAttachmentsRequest = Message<"fugue.vendors.v1.CheckAttachments
  * Use `create(CheckAttachmentsRequestSchema)` to create a new message.
  */
 export const CheckAttachmentsRequestSchema: GenMessage<CheckAttachmentsRequest> = /*@__PURE__*/
-  messageDesc(file_fugue_vendors_v1_composer, 16);
+  messageDesc(file_fugue_vendors_v1_composer, 18);
 
 /**
  * @generated from message fugue.vendors.v1.CheckAttachmentsResponse
@@ -780,7 +882,106 @@ export type CheckAttachmentsResponse = Message<"fugue.vendors.v1.CheckAttachment
  * Use `create(CheckAttachmentsResponseSchema)` to create a new message.
  */
 export const CheckAttachmentsResponseSchema: GenMessage<CheckAttachmentsResponse> = /*@__PURE__*/
-  messageDesc(file_fugue_vendors_v1_composer, 17);
+  messageDesc(file_fugue_vendors_v1_composer, 19);
+
+/**
+ * ComposerTurnState is a session state in which a turn still runs.
+ *
+ * @generated from enum fugue.vendors.v1.ComposerTurnState
+ */
+export enum ComposerTurnState {
+  /**
+   * @generated from enum value: COMPOSER_TURN_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: COMPOSER_TURN_STATE_RUNNING = 1;
+   */
+  RUNNING = 1,
+
+  /**
+   * @generated from enum value: COMPOSER_TURN_STATE_AWAITING_APPROVAL = 2;
+   */
+  AWAITING_APPROVAL = 2,
+}
+
+/**
+ * Describes the enum fugue.vendors.v1.ComposerTurnState.
+ */
+export const ComposerTurnStateSchema: GenEnum<ComposerTurnState> = /*@__PURE__*/
+  enumDesc(file_fugue_vendors_v1_composer, 0);
+
+/**
+ * ContextRefreshEvent is an event that makes the context usage stale.
+ *
+ * @generated from enum fugue.vendors.v1.ContextRefreshEvent
+ */
+export enum ContextRefreshEvent {
+  /**
+   * @generated from enum value: CONTEXT_REFRESH_EVENT_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: CONTEXT_REFRESH_EVENT_TURN_END = 1;
+   */
+  TURN_END = 1,
+
+  /**
+   * @generated from enum value: CONTEXT_REFRESH_EVENT_COMPACTION = 2;
+   */
+  COMPACTION = 2,
+
+  /**
+   * @generated from enum value: CONTEXT_REFRESH_EVENT_MODEL_CHANGE = 3;
+   */
+  MODEL_CHANGE = 3,
+}
+
+/**
+ * Describes the enum fugue.vendors.v1.ContextRefreshEvent.
+ */
+export const ContextRefreshEventSchema: GenEnum<ContextRefreshEvent> = /*@__PURE__*/
+  enumDesc(file_fugue_vendors_v1_composer, 1);
+
+/**
+ * @generated from enum fugue.vendors.v1.AttachmentKind
+ */
+export enum AttachmentKind {
+  /**
+   * @generated from enum value: ATTACHMENT_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: ATTACHMENT_KIND_IMAGE = 1;
+   */
+  IMAGE = 1,
+
+  /**
+   * @generated from enum value: ATTACHMENT_KIND_PDF = 2;
+   */
+  PDF = 2,
+
+  /**
+   * @generated from enum value: ATTACHMENT_KIND_TEXT = 3;
+   */
+  TEXT = 3,
+
+  /**
+   * ATTACHMENT_KIND_UNSUPPORTED is a media type the host does not accept.
+   *
+   * @generated from enum value: ATTACHMENT_KIND_UNSUPPORTED = 4;
+   */
+  UNSUPPORTED = 4,
+}
+
+/**
+ * Describes the enum fugue.vendors.v1.AttachmentKind.
+ */
+export const AttachmentKindSchema: GenEnum<AttachmentKind> = /*@__PURE__*/
+  enumDesc(file_fugue_vendors_v1_composer, 2);
 
 /**
  * ComposerService answers the composer's rules. Every call is a read; none

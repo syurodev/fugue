@@ -105,7 +105,7 @@ type VendorService struct {
 	bridge           vendor.Bridge
 	accounts         *vendor.Accounts
 	models           *vendorModelsCache
-	seen             seenCommands
+	probes           *probeCache
 	logger           *slog.Logger
 	onSessionResumed func(context.Context, string) error
 	// git reads a new session's branch and worktree once; nil when no git is found.
@@ -130,33 +130,6 @@ func (s *VendorService) adapterFor(name string) (vendor.Adapter, error) {
 		return s.adapter, nil
 	}
 	return nil, errcode.New(errcode.VendorUnsupported, "the vendor is not supported yet")
-}
-
-// Probe reports each requested vendor; an empty list means Claude.
-func (s *VendorService) Probe(ctx context.Context, principal string, vendors []string) ([]VendorProbeView, error) {
-	if err := authorizeVendor(principal); err != nil {
-		return nil, err
-	}
-	if len(vendors) == 0 {
-		vendors = []string{VendorClaude}
-	}
-	for _, name := range vendors {
-		if _, err := s.adapterFor(name); err != nil {
-			return nil, err
-		}
-	}
-	checks := s.checkVendors(ctx, vendors)
-	out := make([]VendorProbeView, 0, len(checks))
-	for i := range checks {
-		c := &checks[i]
-		view := VendorProbeView{Vendor: c.Vendor, Outcome: c.Outcome}
-		if c.Outcome == CheckOK {
-			view.Version = c.Probe.Version
-			view.Login, view.Capability = string(c.Probe.Login), c.Probe.Capability
-		}
-		out = append(out, view)
-	}
-	return out, nil
 }
 
 func (s *VendorService) observeLogin(name string, login vendor.LoginState) {
@@ -325,13 +298,9 @@ func (s *VendorService) deliverInput(ctx context.Context, principal, kind string
 	if commandErr := fugueCommandError(cmd.Text); commandErr != nil {
 		return commandErr
 	}
-	if attErr := vendor.CheckAttachments(cmd.Attachments); attErr != nil {
-		return errcode.Wrap(errcode.CodeOf(attErr), "check attachments", attErr)
-	}
-	input := vendor.Input{
-		Text:        cmd.Text + vendor.InlineText(cmd.Attachments),
-		Origin:      vendor.OriginUser,
-		Attachments: vendor.NativeAttachments(cmd.Attachments),
+	input, inputErr := userInput(&cmd)
+	if inputErr != nil {
+		return inputErr
 	}
 	limit := VendorUnaryLimit
 	if kind == vendorOpSend && s.stoppedSession(ctx, cmd.SessionID) != nil {

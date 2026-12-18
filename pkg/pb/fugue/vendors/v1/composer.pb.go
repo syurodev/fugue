@@ -21,6 +21,165 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// ComposerTurnState is a session state in which a turn still runs.
+type ComposerTurnState int32
+
+const (
+	ComposerTurnState_COMPOSER_TURN_STATE_UNSPECIFIED       ComposerTurnState = 0
+	ComposerTurnState_COMPOSER_TURN_STATE_RUNNING           ComposerTurnState = 1
+	ComposerTurnState_COMPOSER_TURN_STATE_AWAITING_APPROVAL ComposerTurnState = 2
+)
+
+// Enum value maps for ComposerTurnState.
+var (
+	ComposerTurnState_name = map[int32]string{
+		0: "COMPOSER_TURN_STATE_UNSPECIFIED",
+		1: "COMPOSER_TURN_STATE_RUNNING",
+		2: "COMPOSER_TURN_STATE_AWAITING_APPROVAL",
+	}
+	ComposerTurnState_value = map[string]int32{
+		"COMPOSER_TURN_STATE_UNSPECIFIED":       0,
+		"COMPOSER_TURN_STATE_RUNNING":           1,
+		"COMPOSER_TURN_STATE_AWAITING_APPROVAL": 2,
+	}
+)
+
+func (x ComposerTurnState) Enum() *ComposerTurnState {
+	p := new(ComposerTurnState)
+	*p = x
+	return p
+}
+
+func (x ComposerTurnState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ComposerTurnState) Descriptor() protoreflect.EnumDescriptor {
+	return file_fugue_vendors_v1_composer_proto_enumTypes[0].Descriptor()
+}
+
+func (ComposerTurnState) Type() protoreflect.EnumType {
+	return &file_fugue_vendors_v1_composer_proto_enumTypes[0]
+}
+
+func (x ComposerTurnState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ComposerTurnState.Descriptor instead.
+func (ComposerTurnState) EnumDescriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{0}
+}
+
+// ContextRefreshEvent is an event that makes the context usage stale.
+type ContextRefreshEvent int32
+
+const (
+	ContextRefreshEvent_CONTEXT_REFRESH_EVENT_UNSPECIFIED  ContextRefreshEvent = 0
+	ContextRefreshEvent_CONTEXT_REFRESH_EVENT_TURN_END     ContextRefreshEvent = 1
+	ContextRefreshEvent_CONTEXT_REFRESH_EVENT_COMPACTION   ContextRefreshEvent = 2
+	ContextRefreshEvent_CONTEXT_REFRESH_EVENT_MODEL_CHANGE ContextRefreshEvent = 3
+)
+
+// Enum value maps for ContextRefreshEvent.
+var (
+	ContextRefreshEvent_name = map[int32]string{
+		0: "CONTEXT_REFRESH_EVENT_UNSPECIFIED",
+		1: "CONTEXT_REFRESH_EVENT_TURN_END",
+		2: "CONTEXT_REFRESH_EVENT_COMPACTION",
+		3: "CONTEXT_REFRESH_EVENT_MODEL_CHANGE",
+	}
+	ContextRefreshEvent_value = map[string]int32{
+		"CONTEXT_REFRESH_EVENT_UNSPECIFIED":  0,
+		"CONTEXT_REFRESH_EVENT_TURN_END":     1,
+		"CONTEXT_REFRESH_EVENT_COMPACTION":   2,
+		"CONTEXT_REFRESH_EVENT_MODEL_CHANGE": 3,
+	}
+)
+
+func (x ContextRefreshEvent) Enum() *ContextRefreshEvent {
+	p := new(ContextRefreshEvent)
+	*p = x
+	return p
+}
+
+func (x ContextRefreshEvent) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ContextRefreshEvent) Descriptor() protoreflect.EnumDescriptor {
+	return file_fugue_vendors_v1_composer_proto_enumTypes[1].Descriptor()
+}
+
+func (ContextRefreshEvent) Type() protoreflect.EnumType {
+	return &file_fugue_vendors_v1_composer_proto_enumTypes[1]
+}
+
+func (x ContextRefreshEvent) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ContextRefreshEvent.Descriptor instead.
+func (ContextRefreshEvent) EnumDescriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{1}
+}
+
+type AttachmentKind int32
+
+const (
+	AttachmentKind_ATTACHMENT_KIND_UNSPECIFIED AttachmentKind = 0
+	AttachmentKind_ATTACHMENT_KIND_IMAGE       AttachmentKind = 1
+	AttachmentKind_ATTACHMENT_KIND_PDF         AttachmentKind = 2
+	AttachmentKind_ATTACHMENT_KIND_TEXT        AttachmentKind = 3
+	// ATTACHMENT_KIND_UNSUPPORTED is a media type the host does not accept.
+	AttachmentKind_ATTACHMENT_KIND_UNSUPPORTED AttachmentKind = 4
+)
+
+// Enum value maps for AttachmentKind.
+var (
+	AttachmentKind_name = map[int32]string{
+		0: "ATTACHMENT_KIND_UNSPECIFIED",
+		1: "ATTACHMENT_KIND_IMAGE",
+		2: "ATTACHMENT_KIND_PDF",
+		3: "ATTACHMENT_KIND_TEXT",
+		4: "ATTACHMENT_KIND_UNSUPPORTED",
+	}
+	AttachmentKind_value = map[string]int32{
+		"ATTACHMENT_KIND_UNSPECIFIED": 0,
+		"ATTACHMENT_KIND_IMAGE":       1,
+		"ATTACHMENT_KIND_PDF":         2,
+		"ATTACHMENT_KIND_TEXT":        3,
+		"ATTACHMENT_KIND_UNSUPPORTED": 4,
+	}
+)
+
+func (x AttachmentKind) Enum() *AttachmentKind {
+	p := new(AttachmentKind)
+	*p = x
+	return p
+}
+
+func (x AttachmentKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AttachmentKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_fugue_vendors_v1_composer_proto_enumTypes[2].Descriptor()
+}
+
+func (AttachmentKind) Type() protoreflect.EnumType {
+	return &file_fugue_vendors_v1_composer_proto_enumTypes[2]
+}
+
+func (x AttachmentKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AttachmentKind.Descriptor instead.
+func (AttachmentKind) EnumDescriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{2}
+}
+
 // DraftChoice is what a draft starts a session with.
 type DraftChoice struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -420,9 +579,15 @@ type GetDraftComposerResponse struct {
 	EffortOptions []*EffortOption `protobuf:"bytes,11,rep,name=effort_options,json=effortOptions,proto3" json:"effort_options,omitempty"`
 	// effort_reset_note is set when the choice's effort is not among
 	// effort_options: the client resets the effort to Auto and shows the note.
+	// It can also be set for the defaults (the latest session's effort may not be
+	// offered by its model any more); the client then shows it the same way.
 	EffortResetNote string `protobuf:"bytes,12,opt,name=effort_reset_note,json=effortResetNote,proto3" json:"effort_reset_note,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// permission_options are the modes the choice's vendor offers, by its own
+	// names; permission_chip is the chip for the choice's permission mode.
+	PermissionOptions []*PermissionMode `protobuf:"bytes,13,rep,name=permission_options,json=permissionOptions,proto3" json:"permission_options,omitempty"`
+	PermissionChip    *PermissionChip   `protobuf:"bytes,14,opt,name=permission_chip,json=permissionChip,proto3" json:"permission_chip,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *GetDraftComposerResponse) Reset() {
@@ -537,6 +702,20 @@ func (x *GetDraftComposerResponse) GetEffortResetNote() string {
 		return x.EffortResetNote
 	}
 	return ""
+}
+
+func (x *GetDraftComposerResponse) GetPermissionOptions() []*PermissionMode {
+	if x != nil {
+		return x.PermissionOptions
+	}
+	return nil
+}
+
+func (x *GetDraftComposerResponse) GetPermissionChip() *PermissionChip {
+	if x != nil {
+		return x.PermissionChip
+	}
+	return nil
 }
 
 type GetCommandMenuRequest struct {
@@ -777,11 +956,14 @@ type GetCommandMenuResponse struct {
 	Groups []*CommandMenuGroup `protobuf:"bytes,2,rep,name=groups,proto3" json:"groups,omitempty"`
 	// show is false when there is nothing to draw.
 	Show bool `protobuf:"varint,3,opt,name=show,proto3" json:"show,omitempty"`
-	// commands_revision is that of the list the menu was built from; 0 for a
-	// draft's remembered list.
+	// commands_revision is that of the session's list; 0 for a draft.
 	CommandsRevision uint64 `protobuf:"varint,4,opt,name=commands_revision,json=commandsRevision,proto3" json:"commands_revision,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// seen_revision is, for a draft, the counter at which the host recorded the
+	// remembered list; it only rises, so a client re-reads a draft menu when it
+	// changes. 0 for a session menu or a draft with no list yet.
+	SeenRevision  uint64 `protobuf:"varint,5,opt,name=seen_revision,json=seenRevision,proto3" json:"seen_revision,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetCommandMenuResponse) Reset() {
@@ -838,6 +1020,13 @@ func (x *GetCommandMenuResponse) GetShow() bool {
 func (x *GetCommandMenuResponse) GetCommandsRevision() uint64 {
 	if x != nil {
 		return x.CommandsRevision
+	}
+	return 0
+}
+
+func (x *GetCommandMenuResponse) GetSeenRevision() uint64 {
+	if x != nil {
+		return x.SeenRevision
 	}
 	return 0
 }
@@ -903,8 +1092,10 @@ type StoppedBanner struct {
 	Next   string                 `protobuf:"bytes,3,opt,name=next,proto3" json:"next,omitempty"`
 	// needs_banner is false for a quiet stop, which Send resumes without a word.
 	NeedsBanner bool `protobuf:"varint,4,opt,name=needs_banner,json=needsBanner,proto3" json:"needs_banner,omitempty"`
-	// locked_text is the line above a composer that cannot send; empty when Send
-	// resumes the session.
+	// locked_text is the line above a composer that cannot send. It is set
+	// exactly when send_resumes is false, whatever the resumable flag of the
+	// session says (a team member is locked even when it could resume), and empty
+	// when Send resumes the session.
 	LockedText    string `protobuf:"bytes,5,opt,name=locked_text,json=lockedText,proto3" json:"locked_text,omitempty"`
 	QuietHint     string `protobuf:"bytes,6,opt,name=quiet_hint,json=quietHint,proto3" json:"quiet_hint,omitempty"`
 	ResumingHint  string `protobuf:"bytes,7,opt,name=resuming_hint,json=resumingHint,proto3" json:"resuming_hint,omitempty"`
@@ -991,22 +1182,25 @@ func (x *StoppedBanner) GetResumingHint() string {
 	return ""
 }
 
+// ContextRefreshPolicy says when to read the context usage again. Each read is
+// a vendor control request, so it runs on these events only, never on a timer
+// and never per streamed token. The client keeps the previous signals (session
+// state, model, count of compaction notices) and, on each new signal set:
+//  1. With no previous signals, do nothing: the usage is read on mount.
+//  2. turn_end: the previous state is in turn_states, the new state is not,
+//     and the new state is known (not empty).
+//  3. compaction: the compaction count rose.
+//  4. model_change: the model differs, and neither the previous nor the new
+//     model is empty.
+//
+// Rules apply in that order; the first that fires, if it is in refresh_on, asks
+// for one read. While a read is in flight, further asks start no second read.
 type ContextRefreshPolicy struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// turn_states are the session states in which a turn still runs.
-	TurnStates []string `protobuf:"bytes,1,rep,name=turn_states,json=turnStates,proto3" json:"turn_states,omitempty"`
-	// The usage is read again when a turn ends (the session leaves turn_states
-	// for another known state), when a compaction notice arrives, and when the
-	// model changes between two known models.
-	OnTurnEnd     bool `protobuf:"varint,2,opt,name=on_turn_end,json=onTurnEnd,proto3" json:"on_turn_end,omitempty"`
-	OnCompaction  bool `protobuf:"varint,3,opt,name=on_compaction,json=onCompaction,proto3" json:"on_compaction,omitempty"`
-	OnModelChange bool `protobuf:"varint,4,opt,name=on_model_change,json=onModelChange,proto3" json:"on_model_change,omitempty"`
-	// coalesce: start no read while one is in flight.
-	Coalesce bool `protobuf:"varint,5,opt,name=coalesce,proto3" json:"coalesce,omitempty"`
-	// The first signals a client sees never refresh; it reads on mount.
-	FirstSignalsRefresh bool `protobuf:"varint,6,opt,name=first_signals_refresh,json=firstSignalsRefresh,proto3" json:"first_signals_refresh,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TurnStates    []ComposerTurnState    `protobuf:"varint,1,rep,packed,name=turn_states,json=turnStates,proto3,enum=fugue.vendors.v1.ComposerTurnState" json:"turn_states,omitempty"`
+	RefreshOn     []ContextRefreshEvent  `protobuf:"varint,2,rep,packed,name=refresh_on,json=refreshOn,proto3,enum=fugue.vendors.v1.ContextRefreshEvent" json:"refresh_on,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ContextRefreshPolicy) Reset() {
@@ -1039,46 +1233,162 @@ func (*ContextRefreshPolicy) Descriptor() ([]byte, []int) {
 	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{12}
 }
 
-func (x *ContextRefreshPolicy) GetTurnStates() []string {
+func (x *ContextRefreshPolicy) GetTurnStates() []ComposerTurnState {
 	if x != nil {
 		return x.TurnStates
 	}
 	return nil
 }
 
-func (x *ContextRefreshPolicy) GetOnTurnEnd() bool {
+func (x *ContextRefreshPolicy) GetRefreshOn() []ContextRefreshEvent {
 	if x != nil {
-		return x.OnTurnEnd
+		return x.RefreshOn
+	}
+	return nil
+}
+
+// PermissionMode is one mode a vendor offers, by the vendor's own name.
+type PermissionMode struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Label string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	// auto_approves marks a mode in which the vendor approves actions itself.
+	AutoApproves  bool `protobuf:"varint,3,opt,name=auto_approves,json=autoApproves,proto3" json:"auto_approves,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PermissionMode) Reset() {
+	*x = PermissionMode{}
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PermissionMode) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PermissionMode) ProtoMessage() {}
+
+func (x *PermissionMode) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PermissionMode.ProtoReflect.Descriptor instead.
+func (*PermissionMode) Descriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *PermissionMode) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *PermissionMode) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *PermissionMode) GetAutoApproves() bool {
+	if x != nil {
+		return x.AutoApproves
 	}
 	return false
 }
 
-func (x *ContextRefreshPolicy) GetOnCompaction() bool {
+// PermissionChip is what the permission chip shows.
+type PermissionChip struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// label is "Vendor default" for no mode, the mode's label, or its raw text
+	// for a mode outside the options; it ends in an ellipsis while pending.
+	Label        string `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
+	AutoApproves bool   `protobuf:"varint,2,opt,name=auto_approves,json=autoApproves,proto3" json:"auto_approves,omitempty"`
+	// pending marks a requested mode the vendor has not confirmed.
+	Pending bool `protobuf:"varint,3,opt,name=pending,proto3" json:"pending,omitempty"`
+	// read_only is set once the session has started and the vendor cannot switch
+	// mode mid-session.
+	ReadOnly      bool   `protobuf:"varint,4,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	Tooltip       string `protobuf:"bytes,5,opt,name=tooltip,proto3" json:"tooltip,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PermissionChip) Reset() {
+	*x = PermissionChip{}
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PermissionChip) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PermissionChip) ProtoMessage() {}
+
+func (x *PermissionChip) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[14]
 	if x != nil {
-		return x.OnCompaction
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PermissionChip.ProtoReflect.Descriptor instead.
+func (*PermissionChip) Descriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *PermissionChip) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *PermissionChip) GetAutoApproves() bool {
+	if x != nil {
+		return x.AutoApproves
 	}
 	return false
 }
 
-func (x *ContextRefreshPolicy) GetOnModelChange() bool {
+func (x *PermissionChip) GetPending() bool {
 	if x != nil {
-		return x.OnModelChange
+		return x.Pending
 	}
 	return false
 }
 
-func (x *ContextRefreshPolicy) GetCoalesce() bool {
+func (x *PermissionChip) GetReadOnly() bool {
 	if x != nil {
-		return x.Coalesce
+		return x.ReadOnly
 	}
 	return false
 }
 
-func (x *ContextRefreshPolicy) GetFirstSignalsRefresh() bool {
+func (x *PermissionChip) GetTooltip() string {
 	if x != nil {
-		return x.FirstSignalsRefresh
+		return x.Tooltip
 	}
-	return false
+	return ""
 }
 
 type GetComposerStateResponse struct {
@@ -1093,15 +1403,22 @@ type GetComposerStateResponse struct {
 	ContextRefresh *ContextRefreshPolicy `protobuf:"bytes,4,opt,name=context_refresh,json=contextRefresh,proto3" json:"context_refresh,omitempty"`
 	// multi_agent_commands are the command names, without their slash, that start
 	// several model runs in one session. The client warns when the first word of
-	// the prompt is exactly one of them. Empty for a vendor without any.
+	// the prompt, after any leading whitespace, is "/" followed by exactly one of
+	// them and then whitespace or the end of the text; the same word later in the
+	// prompt, or with another suffix, is plain text. Empty for a vendor without any.
 	MultiAgentCommands []string `protobuf:"bytes,5,rep,name=multi_agent_commands,json=multiAgentCommands,proto3" json:"multi_agent_commands,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// permission_options and permission_chip are the session's modes (cut to
+	// those the live session offers) and the chip for the mode in effect or
+	// pending; the chip is read-only when the vendor cannot switch mid-session.
+	PermissionOptions []*PermissionMode `protobuf:"bytes,6,rep,name=permission_options,json=permissionOptions,proto3" json:"permission_options,omitempty"`
+	PermissionChip    *PermissionChip   `protobuf:"bytes,7,opt,name=permission_chip,json=permissionChip,proto3" json:"permission_chip,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *GetComposerStateResponse) Reset() {
 	*x = GetComposerStateResponse{}
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[13]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1113,7 +1430,7 @@ func (x *GetComposerStateResponse) String() string {
 func (*GetComposerStateResponse) ProtoMessage() {}
 
 func (x *GetComposerStateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[13]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1126,7 +1443,7 @@ func (x *GetComposerStateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetComposerStateResponse.ProtoReflect.Descriptor instead.
 func (*GetComposerStateResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{13}
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetComposerStateResponse) GetStopped() bool {
@@ -1164,6 +1481,20 @@ func (x *GetComposerStateResponse) GetMultiAgentCommands() []string {
 	return nil
 }
 
+func (x *GetComposerStateResponse) GetPermissionOptions() []*PermissionMode {
+	if x != nil {
+		return x.PermissionOptions
+	}
+	return nil
+}
+
+func (x *GetComposerStateResponse) GetPermissionChip() *PermissionChip {
+	if x != nil {
+		return x.PermissionChip
+	}
+	return nil
+}
+
 type AttachmentCandidate struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -1175,7 +1506,7 @@ type AttachmentCandidate struct {
 
 func (x *AttachmentCandidate) Reset() {
 	*x = AttachmentCandidate{}
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[14]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1187,7 +1518,7 @@ func (x *AttachmentCandidate) String() string {
 func (*AttachmentCandidate) ProtoMessage() {}
 
 func (x *AttachmentCandidate) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[14]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1200,7 +1531,7 @@ func (x *AttachmentCandidate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachmentCandidate.ProtoReflect.Descriptor instead.
 func (*AttachmentCandidate) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{14}
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *AttachmentCandidate) GetName() string {
@@ -1228,11 +1559,12 @@ type AttachmentVerdict struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// name and media_type are the values to send: the name without path, control
 	// or bidi characters, the media type normalised.
-	Name      string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	MediaType string `protobuf:"bytes,2,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"`
-	// kind is "image", "pdf", "text" or "unknown".
-	Kind string `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
-	// error is empty when the file is accepted; otherwise the refusal text.
+	Name      string         `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	MediaType string         `protobuf:"bytes,2,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"`
+	Kind      AttachmentKind `protobuf:"varint,3,opt,name=kind,proto3,enum=fugue.vendors.v1.AttachmentKind" json:"kind,omitempty"`
+	// error is empty when the file is accepted; otherwise the refusal text. When
+	// the vendor could not be probed it says to try again, and does not claim a
+	// missing capability.
 	Error         string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1240,7 +1572,7 @@ type AttachmentVerdict struct {
 
 func (x *AttachmentVerdict) Reset() {
 	*x = AttachmentVerdict{}
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[15]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1252,7 +1584,7 @@ func (x *AttachmentVerdict) String() string {
 func (*AttachmentVerdict) ProtoMessage() {}
 
 func (x *AttachmentVerdict) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[15]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1265,7 +1597,7 @@ func (x *AttachmentVerdict) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachmentVerdict.ProtoReflect.Descriptor instead.
 func (*AttachmentVerdict) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{15}
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *AttachmentVerdict) GetName() string {
@@ -1282,11 +1614,11 @@ func (x *AttachmentVerdict) GetMediaType() string {
 	return ""
 }
 
-func (x *AttachmentVerdict) GetKind() string {
+func (x *AttachmentVerdict) GetKind() AttachmentKind {
 	if x != nil {
 		return x.Kind
 	}
-	return ""
+	return AttachmentKind_ATTACHMENT_KIND_UNSPECIFIED
 }
 
 func (x *AttachmentVerdict) GetError() string {
@@ -1308,7 +1640,7 @@ type CheckAttachmentsRequest struct {
 
 func (x *CheckAttachmentsRequest) Reset() {
 	*x = CheckAttachmentsRequest{}
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[16]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1320,7 +1652,7 @@ func (x *CheckAttachmentsRequest) String() string {
 func (*CheckAttachmentsRequest) ProtoMessage() {}
 
 func (x *CheckAttachmentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[16]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1333,7 +1665,7 @@ func (x *CheckAttachmentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckAttachmentsRequest.ProtoReflect.Descriptor instead.
 func (*CheckAttachmentsRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{16}
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *CheckAttachmentsRequest) GetVendor() Vendor {
@@ -1365,7 +1697,7 @@ type CheckAttachmentsResponse struct {
 
 func (x *CheckAttachmentsResponse) Reset() {
 	*x = CheckAttachmentsResponse{}
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[17]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1377,7 +1709,7 @@ func (x *CheckAttachmentsResponse) String() string {
 func (*CheckAttachmentsResponse) ProtoMessage() {}
 
 func (x *CheckAttachmentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[17]
+	mi := &file_fugue_vendors_v1_composer_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1390,7 +1722,7 @@ func (x *CheckAttachmentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckAttachmentsResponse.ProtoReflect.Descriptor instead.
 func (*CheckAttachmentsResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{17}
+	return file_fugue_vendors_v1_composer_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CheckAttachmentsResponse) GetVerdicts() []*AttachmentVerdict {
@@ -1460,7 +1792,7 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\aloading\x18\x06 \x01(\bR\aloading\"4\n" +
 	"\fEffortOption\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
-	"\x05label\x18\x02 \x01(\tR\x05label\"\xb5\x04\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\"\xd1\x05\n" +
 	"\x18GetDraftComposerResponse\x129\n" +
 	"\bdefaults\x18\x01 \x01(\v2\x1d.fugue.vendors.v1.DraftChoiceR\bdefaults\x125\n" +
 	"\x06choice\x18\x02 \x01(\v2\x1d.fugue.vendors.v1.DraftChoiceR\x06choice\x12*\n" +
@@ -1476,7 +1808,9 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\x10effort_supported\x18\n" +
 	" \x01(\bR\x0feffortSupported\x12E\n" +
 	"\x0eeffort_options\x18\v \x03(\v2\x1e.fugue.vendors.v1.EffortOptionR\reffortOptions\x12*\n" +
-	"\x11effort_reset_note\x18\f \x01(\tR\x0feffortResetNote\"\xdd\x01\n" +
+	"\x11effort_reset_note\x18\f \x01(\tR\x0feffortResetNote\x12O\n" +
+	"\x12permission_options\x18\r \x03(\v2 .fugue.vendors.v1.PermissionModeR\x11permissionOptions\x12I\n" +
+	"\x0fpermission_chip\x18\x0e \x01(\v2 .fugue.vendors.v1.PermissionChipR\x0epermissionChip\"\xdd\x01\n" +
 	"\x15GetCommandMenuRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x120\n" +
@@ -1495,12 +1829,13 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\x10CommandMenuGroup\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x124\n" +
-	"\x04rows\x18\x03 \x03(\v2 .fugue.vendors.v1.CommandMenuRowR\x04rows\"\xa9\x01\n" +
+	"\x04rows\x18\x03 \x03(\v2 .fugue.vendors.v1.CommandMenuRowR\x04rows\"\xce\x01\n" +
 	"\x16GetCommandMenuResponse\x12\x12\n" +
 	"\x04note\x18\x01 \x01(\tR\x04note\x12:\n" +
 	"\x06groups\x18\x02 \x03(\v2\".fugue.vendors.v1.CommandMenuGroupR\x06groups\x12\x12\n" +
 	"\x04show\x18\x03 \x01(\bR\x04show\x12+\n" +
-	"\x11commands_revision\x18\x04 \x01(\x04R\x10commandsRevision\"|\n" +
+	"\x11commands_revision\x18\x04 \x01(\x04R\x10commandsRevision\x12#\n" +
+	"\rseen_revision\x18\x05 \x01(\x04R\fseenRevision\"|\n" +
 	"\x17GetComposerStateRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12-\n" +
@@ -1515,31 +1850,40 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"lockedText\x12\x1d\n" +
 	"\n" +
 	"quiet_hint\x18\x06 \x01(\tR\tquietHint\x12#\n" +
-	"\rresuming_hint\x18\a \x01(\tR\fresumingHint\"\xf4\x01\n" +
-	"\x14ContextRefreshPolicy\x12\x1f\n" +
-	"\vturn_states\x18\x01 \x03(\tR\n" +
-	"turnStates\x12\x1e\n" +
-	"\von_turn_end\x18\x02 \x01(\bR\tonTurnEnd\x12#\n" +
-	"\ron_compaction\x18\x03 \x01(\bR\fonCompaction\x12&\n" +
-	"\x0fon_model_change\x18\x04 \x01(\bR\ronModelChange\x12\x1a\n" +
-	"\bcoalesce\x18\x05 \x01(\bR\bcoalesce\x122\n" +
-	"\x15first_signals_refresh\x18\x06 \x01(\bR\x13firstSignalsRefresh\"\x93\x02\n" +
+	"\rresuming_hint\x18\a \x01(\tR\fresumingHint\"\xa2\x01\n" +
+	"\x14ContextRefreshPolicy\x12D\n" +
+	"\vturn_states\x18\x01 \x03(\x0e2#.fugue.vendors.v1.ComposerTurnStateR\n" +
+	"turnStates\x12D\n" +
+	"\n" +
+	"refresh_on\x18\x02 \x03(\x0e2%.fugue.vendors.v1.ContextRefreshEventR\trefreshOn\"[\n" +
+	"\x0ePermissionMode\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12#\n" +
+	"\rauto_approves\x18\x03 \x01(\bR\fautoApproves\"\x9c\x01\n" +
+	"\x0ePermissionChip\x12\x14\n" +
+	"\x05label\x18\x01 \x01(\tR\x05label\x12#\n" +
+	"\rauto_approves\x18\x02 \x01(\bR\fautoApproves\x12\x18\n" +
+	"\apending\x18\x03 \x01(\bR\apending\x12\x1b\n" +
+	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x18\n" +
+	"\atooltip\x18\x05 \x01(\tR\atooltip\"\xaf\x03\n" +
 	"\x18GetComposerStateResponse\x12\x18\n" +
 	"\astopped\x18\x01 \x01(\bR\astopped\x12!\n" +
 	"\fsend_resumes\x18\x02 \x01(\bR\vsendResumes\x127\n" +
 	"\x06banner\x18\x03 \x01(\v2\x1f.fugue.vendors.v1.StoppedBannerR\x06banner\x12O\n" +
 	"\x0fcontext_refresh\x18\x04 \x01(\v2&.fugue.vendors.v1.ContextRefreshPolicyR\x0econtextRefresh\x120\n" +
-	"\x14multi_agent_commands\x18\x05 \x03(\tR\x12multiAgentCommands\"\\\n" +
+	"\x14multi_agent_commands\x18\x05 \x03(\tR\x12multiAgentCommands\x12O\n" +
+	"\x12permission_options\x18\x06 \x03(\v2 .fugue.vendors.v1.PermissionModeR\x11permissionOptions\x12I\n" +
+	"\x0fpermission_chip\x18\a \x01(\v2 .fugue.vendors.v1.PermissionChipR\x0epermissionChip\"\\\n" +
 	"\x13AttachmentCandidate\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
 	"media_type\x18\x02 \x01(\tR\tmediaType\x12\x12\n" +
-	"\x04size\x18\x03 \x01(\x03R\x04size\"p\n" +
+	"\x04size\x18\x03 \x01(\x03R\x04size\"\x92\x01\n" +
 	"\x11AttachmentVerdict\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
-	"media_type\x18\x02 \x01(\tR\tmediaType\x12\x12\n" +
-	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x14\n" +
+	"media_type\x18\x02 \x01(\tR\tmediaType\x124\n" +
+	"\x04kind\x18\x03 \x01(\x0e2 .fugue.vendors.v1.AttachmentKindR\x04kind\x12\x14\n" +
 	"\x05error\x18\x04 \x01(\tR\x05error\"\x88\x01\n" +
 	"\x17CheckAttachmentsRequest\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12;\n" +
@@ -1549,7 +1893,22 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\x0fmax_attachments\x18\x02 \x01(\x05R\x0emaxAttachments\x12$\n" +
 	"\x0emax_file_bytes\x18\x03 \x01(\x03R\fmaxFileBytes\x12&\n" +
 	"\x0fmax_total_bytes\x18\x04 \x01(\x03R\rmaxTotalBytes\x121\n" +
-	"\x15max_inline_text_bytes\x18\x05 \x01(\x03R\x12maxInlineTextBytes2\xb7\x03\n" +
+	"\x15max_inline_text_bytes\x18\x05 \x01(\x03R\x12maxInlineTextBytes*\x84\x01\n" +
+	"\x11ComposerTurnState\x12#\n" +
+	"\x1fCOMPOSER_TURN_STATE_UNSPECIFIED\x10\x00\x12\x1f\n" +
+	"\x1bCOMPOSER_TURN_STATE_RUNNING\x10\x01\x12)\n" +
+	"%COMPOSER_TURN_STATE_AWAITING_APPROVAL\x10\x02*\xae\x01\n" +
+	"\x13ContextRefreshEvent\x12%\n" +
+	"!CONTEXT_REFRESH_EVENT_UNSPECIFIED\x10\x00\x12\"\n" +
+	"\x1eCONTEXT_REFRESH_EVENT_TURN_END\x10\x01\x12$\n" +
+	" CONTEXT_REFRESH_EVENT_COMPACTION\x10\x02\x12&\n" +
+	"\"CONTEXT_REFRESH_EVENT_MODEL_CHANGE\x10\x03*\xa0\x01\n" +
+	"\x0eAttachmentKind\x12\x1f\n" +
+	"\x1bATTACHMENT_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15ATTACHMENT_KIND_IMAGE\x10\x01\x12\x17\n" +
+	"\x13ATTACHMENT_KIND_PDF\x10\x02\x12\x18\n" +
+	"\x14ATTACHMENT_KIND_TEXT\x10\x03\x12\x1f\n" +
+	"\x1bATTACHMENT_KIND_UNSUPPORTED\x10\x042\xb7\x03\n" +
 	"\x0fComposerService\x12i\n" +
 	"\x10GetDraftComposer\x12).fugue.vendors.v1.GetDraftComposerRequest\x1a*.fugue.vendors.v1.GetDraftComposerResponse\x12c\n" +
 	"\x0eGetCommandMenu\x12'.fugue.vendors.v1.GetCommandMenuRequest\x1a(.fugue.vendors.v1.GetCommandMenuResponse\x12i\n" +
@@ -1569,59 +1928,72 @@ func file_fugue_vendors_v1_composer_proto_rawDescGZIP() []byte {
 	return file_fugue_vendors_v1_composer_proto_rawDescData
 }
 
-var file_fugue_vendors_v1_composer_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_fugue_vendors_v1_composer_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_fugue_vendors_v1_composer_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_fugue_vendors_v1_composer_proto_goTypes = []any{
-	(*DraftChoice)(nil),              // 0: fugue.vendors.v1.DraftChoice
-	(*GetDraftComposerRequest)(nil),  // 1: fugue.vendors.v1.GetDraftComposerRequest
-	(*ModelMenuRow)(nil),             // 2: fugue.vendors.v1.ModelMenuRow
-	(*ModelMenuGroup)(nil),           // 3: fugue.vendors.v1.ModelMenuGroup
-	(*EffortOption)(nil),             // 4: fugue.vendors.v1.EffortOption
-	(*GetDraftComposerResponse)(nil), // 5: fugue.vendors.v1.GetDraftComposerResponse
-	(*GetCommandMenuRequest)(nil),    // 6: fugue.vendors.v1.GetCommandMenuRequest
-	(*CommandMenuRow)(nil),           // 7: fugue.vendors.v1.CommandMenuRow
-	(*CommandMenuGroup)(nil),         // 8: fugue.vendors.v1.CommandMenuGroup
-	(*GetCommandMenuResponse)(nil),   // 9: fugue.vendors.v1.GetCommandMenuResponse
-	(*GetComposerStateRequest)(nil),  // 10: fugue.vendors.v1.GetComposerStateRequest
-	(*StoppedBanner)(nil),            // 11: fugue.vendors.v1.StoppedBanner
-	(*ContextRefreshPolicy)(nil),     // 12: fugue.vendors.v1.ContextRefreshPolicy
-	(*GetComposerStateResponse)(nil), // 13: fugue.vendors.v1.GetComposerStateResponse
-	(*AttachmentCandidate)(nil),      // 14: fugue.vendors.v1.AttachmentCandidate
-	(*AttachmentVerdict)(nil),        // 15: fugue.vendors.v1.AttachmentVerdict
-	(*CheckAttachmentsRequest)(nil),  // 16: fugue.vendors.v1.CheckAttachmentsRequest
-	(*CheckAttachmentsResponse)(nil), // 17: fugue.vendors.v1.CheckAttachmentsResponse
-	(Vendor)(0),                      // 18: fugue.vendors.v1.Vendor
+	(ComposerTurnState)(0),           // 0: fugue.vendors.v1.ComposerTurnState
+	(ContextRefreshEvent)(0),         // 1: fugue.vendors.v1.ContextRefreshEvent
+	(AttachmentKind)(0),              // 2: fugue.vendors.v1.AttachmentKind
+	(*DraftChoice)(nil),              // 3: fugue.vendors.v1.DraftChoice
+	(*GetDraftComposerRequest)(nil),  // 4: fugue.vendors.v1.GetDraftComposerRequest
+	(*ModelMenuRow)(nil),             // 5: fugue.vendors.v1.ModelMenuRow
+	(*ModelMenuGroup)(nil),           // 6: fugue.vendors.v1.ModelMenuGroup
+	(*EffortOption)(nil),             // 7: fugue.vendors.v1.EffortOption
+	(*GetDraftComposerResponse)(nil), // 8: fugue.vendors.v1.GetDraftComposerResponse
+	(*GetCommandMenuRequest)(nil),    // 9: fugue.vendors.v1.GetCommandMenuRequest
+	(*CommandMenuRow)(nil),           // 10: fugue.vendors.v1.CommandMenuRow
+	(*CommandMenuGroup)(nil),         // 11: fugue.vendors.v1.CommandMenuGroup
+	(*GetCommandMenuResponse)(nil),   // 12: fugue.vendors.v1.GetCommandMenuResponse
+	(*GetComposerStateRequest)(nil),  // 13: fugue.vendors.v1.GetComposerStateRequest
+	(*StoppedBanner)(nil),            // 14: fugue.vendors.v1.StoppedBanner
+	(*ContextRefreshPolicy)(nil),     // 15: fugue.vendors.v1.ContextRefreshPolicy
+	(*PermissionMode)(nil),           // 16: fugue.vendors.v1.PermissionMode
+	(*PermissionChip)(nil),           // 17: fugue.vendors.v1.PermissionChip
+	(*GetComposerStateResponse)(nil), // 18: fugue.vendors.v1.GetComposerStateResponse
+	(*AttachmentCandidate)(nil),      // 19: fugue.vendors.v1.AttachmentCandidate
+	(*AttachmentVerdict)(nil),        // 20: fugue.vendors.v1.AttachmentVerdict
+	(*CheckAttachmentsRequest)(nil),  // 21: fugue.vendors.v1.CheckAttachmentsRequest
+	(*CheckAttachmentsResponse)(nil), // 22: fugue.vendors.v1.CheckAttachmentsResponse
+	(Vendor)(0),                      // 23: fugue.vendors.v1.Vendor
 }
 var file_fugue_vendors_v1_composer_proto_depIdxs = []int32{
-	18, // 0: fugue.vendors.v1.DraftChoice.vendor:type_name -> fugue.vendors.v1.Vendor
-	0,  // 1: fugue.vendors.v1.GetDraftComposerRequest.choice:type_name -> fugue.vendors.v1.DraftChoice
-	18, // 2: fugue.vendors.v1.ModelMenuGroup.vendor:type_name -> fugue.vendors.v1.Vendor
-	2,  // 3: fugue.vendors.v1.ModelMenuGroup.rows:type_name -> fugue.vendors.v1.ModelMenuRow
-	2,  // 4: fugue.vendors.v1.ModelMenuGroup.more:type_name -> fugue.vendors.v1.ModelMenuRow
-	0,  // 5: fugue.vendors.v1.GetDraftComposerResponse.defaults:type_name -> fugue.vendors.v1.DraftChoice
-	0,  // 6: fugue.vendors.v1.GetDraftComposerResponse.choice:type_name -> fugue.vendors.v1.DraftChoice
-	3,  // 7: fugue.vendors.v1.GetDraftComposerResponse.groups:type_name -> fugue.vendors.v1.ModelMenuGroup
-	4,  // 8: fugue.vendors.v1.GetDraftComposerResponse.effort_options:type_name -> fugue.vendors.v1.EffortOption
-	18, // 9: fugue.vendors.v1.GetCommandMenuRequest.vendor:type_name -> fugue.vendors.v1.Vendor
-	7,  // 10: fugue.vendors.v1.CommandMenuGroup.rows:type_name -> fugue.vendors.v1.CommandMenuRow
-	8,  // 11: fugue.vendors.v1.GetCommandMenuResponse.groups:type_name -> fugue.vendors.v1.CommandMenuGroup
-	11, // 12: fugue.vendors.v1.GetComposerStateResponse.banner:type_name -> fugue.vendors.v1.StoppedBanner
-	12, // 13: fugue.vendors.v1.GetComposerStateResponse.context_refresh:type_name -> fugue.vendors.v1.ContextRefreshPolicy
-	18, // 14: fugue.vendors.v1.CheckAttachmentsRequest.vendor:type_name -> fugue.vendors.v1.Vendor
-	14, // 15: fugue.vendors.v1.CheckAttachmentsRequest.files:type_name -> fugue.vendors.v1.AttachmentCandidate
-	15, // 16: fugue.vendors.v1.CheckAttachmentsResponse.verdicts:type_name -> fugue.vendors.v1.AttachmentVerdict
-	1,  // 17: fugue.vendors.v1.ComposerService.GetDraftComposer:input_type -> fugue.vendors.v1.GetDraftComposerRequest
-	6,  // 18: fugue.vendors.v1.ComposerService.GetCommandMenu:input_type -> fugue.vendors.v1.GetCommandMenuRequest
-	10, // 19: fugue.vendors.v1.ComposerService.GetComposerState:input_type -> fugue.vendors.v1.GetComposerStateRequest
-	16, // 20: fugue.vendors.v1.ComposerService.CheckAttachments:input_type -> fugue.vendors.v1.CheckAttachmentsRequest
-	5,  // 21: fugue.vendors.v1.ComposerService.GetDraftComposer:output_type -> fugue.vendors.v1.GetDraftComposerResponse
-	9,  // 22: fugue.vendors.v1.ComposerService.GetCommandMenu:output_type -> fugue.vendors.v1.GetCommandMenuResponse
-	13, // 23: fugue.vendors.v1.ComposerService.GetComposerState:output_type -> fugue.vendors.v1.GetComposerStateResponse
-	17, // 24: fugue.vendors.v1.ComposerService.CheckAttachments:output_type -> fugue.vendors.v1.CheckAttachmentsResponse
-	21, // [21:25] is the sub-list for method output_type
-	17, // [17:21] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	23, // 0: fugue.vendors.v1.DraftChoice.vendor:type_name -> fugue.vendors.v1.Vendor
+	3,  // 1: fugue.vendors.v1.GetDraftComposerRequest.choice:type_name -> fugue.vendors.v1.DraftChoice
+	23, // 2: fugue.vendors.v1.ModelMenuGroup.vendor:type_name -> fugue.vendors.v1.Vendor
+	5,  // 3: fugue.vendors.v1.ModelMenuGroup.rows:type_name -> fugue.vendors.v1.ModelMenuRow
+	5,  // 4: fugue.vendors.v1.ModelMenuGroup.more:type_name -> fugue.vendors.v1.ModelMenuRow
+	3,  // 5: fugue.vendors.v1.GetDraftComposerResponse.defaults:type_name -> fugue.vendors.v1.DraftChoice
+	3,  // 6: fugue.vendors.v1.GetDraftComposerResponse.choice:type_name -> fugue.vendors.v1.DraftChoice
+	6,  // 7: fugue.vendors.v1.GetDraftComposerResponse.groups:type_name -> fugue.vendors.v1.ModelMenuGroup
+	7,  // 8: fugue.vendors.v1.GetDraftComposerResponse.effort_options:type_name -> fugue.vendors.v1.EffortOption
+	16, // 9: fugue.vendors.v1.GetDraftComposerResponse.permission_options:type_name -> fugue.vendors.v1.PermissionMode
+	17, // 10: fugue.vendors.v1.GetDraftComposerResponse.permission_chip:type_name -> fugue.vendors.v1.PermissionChip
+	23, // 11: fugue.vendors.v1.GetCommandMenuRequest.vendor:type_name -> fugue.vendors.v1.Vendor
+	10, // 12: fugue.vendors.v1.CommandMenuGroup.rows:type_name -> fugue.vendors.v1.CommandMenuRow
+	11, // 13: fugue.vendors.v1.GetCommandMenuResponse.groups:type_name -> fugue.vendors.v1.CommandMenuGroup
+	0,  // 14: fugue.vendors.v1.ContextRefreshPolicy.turn_states:type_name -> fugue.vendors.v1.ComposerTurnState
+	1,  // 15: fugue.vendors.v1.ContextRefreshPolicy.refresh_on:type_name -> fugue.vendors.v1.ContextRefreshEvent
+	14, // 16: fugue.vendors.v1.GetComposerStateResponse.banner:type_name -> fugue.vendors.v1.StoppedBanner
+	15, // 17: fugue.vendors.v1.GetComposerStateResponse.context_refresh:type_name -> fugue.vendors.v1.ContextRefreshPolicy
+	16, // 18: fugue.vendors.v1.GetComposerStateResponse.permission_options:type_name -> fugue.vendors.v1.PermissionMode
+	17, // 19: fugue.vendors.v1.GetComposerStateResponse.permission_chip:type_name -> fugue.vendors.v1.PermissionChip
+	2,  // 20: fugue.vendors.v1.AttachmentVerdict.kind:type_name -> fugue.vendors.v1.AttachmentKind
+	23, // 21: fugue.vendors.v1.CheckAttachmentsRequest.vendor:type_name -> fugue.vendors.v1.Vendor
+	19, // 22: fugue.vendors.v1.CheckAttachmentsRequest.files:type_name -> fugue.vendors.v1.AttachmentCandidate
+	20, // 23: fugue.vendors.v1.CheckAttachmentsResponse.verdicts:type_name -> fugue.vendors.v1.AttachmentVerdict
+	4,  // 24: fugue.vendors.v1.ComposerService.GetDraftComposer:input_type -> fugue.vendors.v1.GetDraftComposerRequest
+	9,  // 25: fugue.vendors.v1.ComposerService.GetCommandMenu:input_type -> fugue.vendors.v1.GetCommandMenuRequest
+	13, // 26: fugue.vendors.v1.ComposerService.GetComposerState:input_type -> fugue.vendors.v1.GetComposerStateRequest
+	21, // 27: fugue.vendors.v1.ComposerService.CheckAttachments:input_type -> fugue.vendors.v1.CheckAttachmentsRequest
+	8,  // 28: fugue.vendors.v1.ComposerService.GetDraftComposer:output_type -> fugue.vendors.v1.GetDraftComposerResponse
+	12, // 29: fugue.vendors.v1.ComposerService.GetCommandMenu:output_type -> fugue.vendors.v1.GetCommandMenuResponse
+	18, // 30: fugue.vendors.v1.ComposerService.GetComposerState:output_type -> fugue.vendors.v1.GetComposerStateResponse
+	22, // 31: fugue.vendors.v1.ComposerService.CheckAttachments:output_type -> fugue.vendors.v1.CheckAttachmentsResponse
+	28, // [28:32] is the sub-list for method output_type
+	24, // [24:28] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_fugue_vendors_v1_composer_proto_init() }
@@ -1636,13 +2008,14 @@ func file_fugue_vendors_v1_composer_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_vendors_v1_composer_proto_rawDesc), len(file_fugue_vendors_v1_composer_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   18,
+			NumEnums:      3,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_fugue_vendors_v1_composer_proto_goTypes,
 		DependencyIndexes: file_fugue_vendors_v1_composer_proto_depIdxs,
+		EnumInfos:         file_fugue_vendors_v1_composer_proto_enumTypes,
 		MessageInfos:      file_fugue_vendors_v1_composer_proto_msgTypes,
 	}.Build()
 	File_fugue_vendors_v1_composer_proto = out.File

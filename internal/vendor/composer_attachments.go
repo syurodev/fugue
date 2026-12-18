@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"unicode"
 )
 
 // The host's answer to "may this file be attached?" before its bytes leave the
@@ -25,9 +26,6 @@ type AttachmentVerdict struct {
 	Kind      AttachmentKind
 	Err       string
 }
-
-// kindNameUnknown is the Host API's name for a file of no accepted kind.
-const kindNameUnknown = "unknown"
 
 // isTextExtension reports the file extensions the host reads as text when the
 // client names no media type.
@@ -51,16 +49,17 @@ func isTextAlias(mt string) bool {
 	return false
 }
 
-// SanitizeAttachmentName keeps the last path element, drops control characters
-// and Unicode bidi controls, and bounds the result to 100 code points. A name
-// with nothing left reads "attachment".
+// SanitizeAttachmentName keeps the last path element, drops control and
+// format characters (which include the Unicode bidi controls and zero-width
+// ones) and the line and paragraph separators, and bounds the result to 100
+// code points. A name with nothing left reads "attachment".
 func SanitizeAttachmentName(raw string) string {
 	if i := strings.LastIndexAny(raw, `\/`); i >= 0 {
 		raw = raw[i+1:]
 	}
-	out := make([]rune, 0, len(raw))
+	out := make([]rune, 0, maxAttachmentNameRunes)
 	for _, r := range raw {
-		if r < 0x20 || r == 0x7f || isBidiControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == 0x2028 || r == 0x2029 {
 			continue
 		}
 		out = append(out, r)
@@ -72,18 +71,6 @@ func SanitizeAttachmentName(raw string) string {
 		return name
 	}
 	return "attachment"
-}
-
-func isBidiControl(r rune) bool {
-	switch {
-	case r == 0x200e, r == 0x200f:
-		return true
-	case r >= 0x202a && r <= 0x202e:
-		return true
-	case r >= 0x2066 && r <= 0x2069:
-		return true
-	}
-	return false
 }
 
 // NormalizeAttachmentMediaType lowercases the media type, drops its parameters,
@@ -164,17 +151,18 @@ func candidateError(v *AttachmentVerdict, size int64, accepted int, total int64,
 // messages did; the name has no control characters, so nothing needs escaping.
 func quoted(name string) string { return `"` + name + `"` }
 
-// String names the kind as the Host API reports it.
-func (k AttachmentKind) String() string {
-	switch k {
-	case AttachmentImage:
-		return "image"
-	case AttachmentPDF:
-		return "pdf"
-	case AttachmentText:
-		return "text"
-	case AttachmentUnknown:
-		return kindNameUnknown
+// AttachmentUnavailable is the refusal when the vendor could not be probed, so
+// its capability is unknown: the file may be fine, and trying again may work.
+const AttachmentUnavailable = "The vendor could not be checked right now. Try again in a moment."
+
+// UnavailableAttachmentVerdicts refuses every file with AttachmentUnavailable,
+// keeping the sanitised names and normalised types a client would send.
+func UnavailableAttachmentVerdicts(files []AttachmentCandidate) []AttachmentVerdict {
+	out := make([]AttachmentVerdict, 0, len(files))
+	for _, f := range files {
+		name := SanitizeAttachmentName(f.Name)
+		mt := NormalizeAttachmentMediaType(name, f.MediaType)
+		out = append(out, AttachmentVerdict{Name: name, MediaType: mt, Kind: (&Attachment{MediaType: mt}).Kind(), Err: AttachmentUnavailable})
 	}
-	return kindNameUnknown
+	return out
 }

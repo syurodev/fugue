@@ -250,10 +250,13 @@ type MenuVendorInput struct {
 	ProbeKnown bool
 	Outcome    string
 	Login      string
-	// HasEffort is the probed capability's effort flag.
-	HasEffort bool
-	Listing   *Listing
-	Loading   bool
+	// HasEffort, Modes and ModeSwitch are the probed capability's effort flag
+	// and permission mode contract.
+	HasEffort  bool
+	Modes      []ModeInfo
+	ModeSwitch ModeSwitch
+	Listing    *Listing
+	Loading    bool
 }
 
 const (

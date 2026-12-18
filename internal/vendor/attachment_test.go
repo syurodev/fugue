@@ -28,6 +28,7 @@ func TestCheckAttachmentsRefusesBadShapes(t *testing.T) {
 		"unknown type":        {{Name: "x.bin", MediaType: "application/octet-stream", Data: []byte{1}}},
 		"text too large":      {{Name: nameText, MediaType: mediaText, Data: bytes.Repeat([]byte("a"), MaxInlineTextBytes+1)}},
 		"text not utf-8":      {{Name: nameText, MediaType: mediaText, Data: []byte{0xff, 0xfe}}},
+		"text with a NUL":     {{Name: nameText, MediaType: mediaText, Data: []byte("a\x00b")}},
 		"too many":            many,
 	}
 	for name, atts := range cases {
@@ -101,5 +102,20 @@ func TestAttachmentTotalCap(t *testing.T) {
 	over[1].Data = over[1].Data[:len(over[1].Data)-1]
 	if err := CheckAttachments(over); err != nil {
 		t.Fatalf("a total exactly at the cap was refused: %v", err)
+	}
+}
+
+func TestInlineTextSanitisesTheNameWithTheHostRules(t *testing.T) {
+	t.Parallel()
+	out := InlineText([]Attachment{{Name: "../x/evil\u202egnp.exe", MediaType: mediaText, Data: []byte("hi")}})
+	if !strings.Contains(out, "--- attachment: evilgnp.exe (") {
+		t.Fatalf("the name was not sanitised: %q", out)
+	}
+	if strings.ContainsRune(out, 0x202e) {
+		t.Fatal("a bidi override reached the prompt")
+	}
+	fenced := InlineText([]Attachment{{Name: "a---b\u200b.txt", MediaType: mediaText, Data: []byte("hi")}})
+	if !strings.Contains(fenced, "a-b.txt") {
+		t.Fatalf("the fence marker or a zero-width character stayed in the name: %q", fenced)
 	}
 }

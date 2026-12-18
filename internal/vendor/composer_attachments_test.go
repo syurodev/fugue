@@ -128,6 +128,12 @@ func TestSanitizeAttachmentName(t *testing.T) {
 		{"\u202e\n", "attachment"},
 		{"  spaced.txt  ", "spaced.txt"},
 		{"", "attachment"},
+		{"a\u2066b\u2067c\u2068d\u2069e", "abcde"},
+		{"x\u200ey\u200fz", "xyz"},
+		{"del\x7fete", "delete"},
+		{"zero\u200bwidth", "zerowidth"},
+		{"\ufeffbom.txt", "bom.txt"},
+		{"line\u2028sep\u2029.txt", "linesep.txt"},
 	}
 	for _, tc := range cases {
 		if got := SanitizeAttachmentName(tc.raw); got != tc.want {
@@ -142,11 +148,13 @@ func TestSanitizeAttachmentName(t *testing.T) {
 	}
 }
 
-func TestAttachmentKindString(t *testing.T) {
+func TestUnavailableAttachmentVerdictsDoNotClaimAMissingCapability(t *testing.T) {
 	t.Parallel()
-	for k, want := range map[AttachmentKind]string{AttachmentImage: "image", AttachmentPDF: "pdf", AttachmentText: "text", AttachmentUnknown: kindNameUnknown} {
-		if got := k.String(); got != want {
-			t.Errorf("%d.String() = %q, want %q", k, got, want)
-		}
+	v := UnavailableAttachmentVerdicts([]AttachmentCandidate{{Name: "dir/shot.png", MediaType: mediaPNG, Size: 5}})
+	if len(v) != 1 || v[0].Name != "shot.png" || v[0].Kind != AttachmentImage || v[0].Err != AttachmentUnavailable {
+		t.Fatalf("verdicts = %+v", v)
+	}
+	if strings.Contains(v[0].Err, "support") {
+		t.Fatalf("an unprobed vendor must not be said to lack support: %q", v[0].Err)
 	}
 }

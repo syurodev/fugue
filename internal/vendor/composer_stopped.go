@@ -31,9 +31,6 @@ type StoppedNotice struct {
 	Next   string
 	// NeedsBanner is false for a quiet stop, which Send resumes without a word.
 	NeedsBanner bool
-	// LockedText is the line above a composer that cannot send; empty when
-	// Send resumes the session.
-	LockedText string
 }
 
 // Fixed hint lines of the stopped composer.
@@ -68,7 +65,9 @@ func blockedNextText(block string) string {
 	return "This session cannot be resumed. Start a new session."
 }
 
-func lockedTextFor(block string) string {
+// LockedText is the line above a composer that cannot send: it points at the
+// way out instead of ending there. An empty or unknown block reads the default.
+func LockedText(block string) string {
 	switch block {
 	case "no_handle":
 		return "This session cannot continue: the vendor reported no session id. Start a new session above."
@@ -109,7 +108,7 @@ func NewStoppedNotice(s *StoppedSession) StoppedNotice {
 	}
 	n := StoppedNotice{Title: title, Reason: reason, NeedsBanner: stopNeedsBanner(s), Next: nextResumable}
 	if !s.Resumable {
-		n.Next, n.LockedText = blockedNextText(s.ResumeBlock), lockedTextFor(s.ResumeBlock)
+		n.Next = blockedNextText(s.ResumeBlock)
 	}
 	return n
 }

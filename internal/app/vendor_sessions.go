@@ -116,8 +116,10 @@ type VendorSessions struct {
 	turnWaiters       map[string]chan error
 	overlaps          *turnOverlaps
 	baselines         *turnBaselines
-	snapshotWg        sync.WaitGroup
-	tasks             taskSet
+	// seen remembers the command list of each vendor, workspace and root.
+	seen       seenCommands
+	snapshotWg sync.WaitGroup
+	tasks      taskSet
 }
 
 type pendingOwner struct {

@@ -5,15 +5,21 @@ package fugue.vendors.v1;
 import "fugue/vendors/v1/vendors.proto";
 
 // Composer rules (FUG-396): what the prompt composer shows and allows, decided
-// by the host so every client draws the same answer. All four reads are
-// stateless and change nothing. Text carried here is fixed Fugue wording or the
-// vendor's own text; clients render it as plain text and act on none of it.
+// by the host so every client draws the same answer. All four reads change
+// nothing. GetCommandMenu for a draft reads a list the host remembers in memory
+// from the sessions it has run (see seen_revision); the others are computed
+// from current state. Text carried here is fixed Fugue wording or the vendor's
+// own text; clients render it as plain text and act on none of it.
+//
+// An unspecified vendor means Claude in every RPC that takes one.
+// Strings a client sends are capped: 256 bytes for ids, names and queries, 512
+// bytes for an attachment name or media type; a longer one is invalid_argument.
 // Pure text editing (the slash word under the caret, mention tokens, prompt
 // history, local snippets) stays in the client.
 //
 // A client learns that an answer changed from the signals it already has: the
 // sessions topic (session state, workspace roots), commands_revision on
-// GetCommandMenu, and the loading flag of a model group, which means "ask
+// GetCommandMenu (and seen_revision for a draft), and the loading flag of a model group, which means "ask
 // again" (the same re-call contract as ListVendorModels.refreshing).
 
 // DraftChoice is what a draft starts a session with.
@@ -95,7 +101,13 @@ message GetDraftComposerResponse {
   repeated EffortOption effort_options = 11;
   // effort_reset_note is set when the choice's effort is not among
   // effort_options: the client resets the effort to Auto and shows the note.
+  // It can also be set for the defaults (the latest session's effort may not be
+  // offered by its model any more); the client then shows it the same way.
   string effort_reset_note = 12;
+  // permission_options are the modes the choice's vendor offers, by its own
+  // names; permission_chip is the chip for the choice's permission mode.
+  repeated PermissionMode permission_options = 13;
+  PermissionChip permission_chip = 14;
 }
 
 message GetCommandMenuRequest {
@@ -138,9 +150,12 @@ message GetCommandMenuResponse {
   repeated CommandMenuGroup groups = 2;
   // show is false when there is nothing to draw.
   bool show = 3;
-  // commands_revision is that of the list the menu was built from; 0 for a
-  // draft's remembered list.
+  // commands_revision is that of the session's list; 0 for a draft.
   uint64 commands_revision = 4;
+  // seen_revision is, for a draft, the counter at which the host recorded the
+  // remembered list; it only rises, so a client re-reads a draft menu when it
+  // changes. 0 for a session menu or a draft with no list yet.
+  uint64 seen_revision = 5;
 }
 
 message GetComposerStateRequest {
@@ -156,26 +171,67 @@ message StoppedBanner {
   string next = 3;
   // needs_banner is false for a quiet stop, which Send resumes without a word.
   bool needs_banner = 4;
-  // locked_text is the line above a composer that cannot send; empty when Send
-  // resumes the session.
+  // locked_text is the line above a composer that cannot send. It is set
+  // exactly when send_resumes is false, whatever the resumable flag of the
+  // session says (a team member is locked even when it could resume), and empty
+  // when Send resumes the session.
   string locked_text = 5;
   string quiet_hint = 6;
   string resuming_hint = 7;
 }
 
+// ComposerTurnState is a session state in which a turn still runs.
+enum ComposerTurnState {
+  COMPOSER_TURN_STATE_UNSPECIFIED = 0;
+  COMPOSER_TURN_STATE_RUNNING = 1;
+  COMPOSER_TURN_STATE_AWAITING_APPROVAL = 2;
+}
+
+// ContextRefreshEvent is an event that makes the context usage stale.
+enum ContextRefreshEvent {
+  CONTEXT_REFRESH_EVENT_UNSPECIFIED = 0;
+  CONTEXT_REFRESH_EVENT_TURN_END = 1;
+  CONTEXT_REFRESH_EVENT_COMPACTION = 2;
+  CONTEXT_REFRESH_EVENT_MODEL_CHANGE = 3;
+}
+
+// ContextRefreshPolicy says when to read the context usage again. Each read is
+// a vendor control request, so it runs on these events only, never on a timer
+// and never per streamed token. The client keeps the previous signals (session
+// state, model, count of compaction notices) and, on each new signal set:
+//   1. With no previous signals, do nothing: the usage is read on mount.
+//   2. turn_end: the previous state is in turn_states, the new state is not,
+//      and the new state is known (not empty).
+//   3. compaction: the compaction count rose.
+//   4. model_change: the model differs, and neither the previous nor the new
+//      model is empty.
+// Rules apply in that order; the first that fires, if it is in refresh_on, asks
+// for one read. While a read is in flight, further asks start no second read.
 message ContextRefreshPolicy {
-  // turn_states are the session states in which a turn still runs.
-  repeated string turn_states = 1;
-  // The usage is read again when a turn ends (the session leaves turn_states
-  // for another known state), when a compaction notice arrives, and when the
-  // model changes between two known models.
-  bool on_turn_end = 2;
-  bool on_compaction = 3;
-  bool on_model_change = 4;
-  // coalesce: start no read while one is in flight.
-  bool coalesce = 5;
-  // The first signals a client sees never refresh; it reads on mount.
-  bool first_signals_refresh = 6;
+  repeated ComposerTurnState turn_states = 1;
+  repeated ContextRefreshEvent refresh_on = 2;
+}
+
+// PermissionMode is one mode a vendor offers, by the vendor's own name.
+message PermissionMode {
+  string id = 1;
+  string label = 2;
+  // auto_approves marks a mode in which the vendor approves actions itself.
+  bool auto_approves = 3;
+}
+
+// PermissionChip is what the permission chip shows.
+message PermissionChip {
+  // label is "Vendor default" for no mode, the mode's label, or its raw text
+  // for a mode outside the options; it ends in an ellipsis while pending.
+  string label = 1;
+  bool auto_approves = 2;
+  // pending marks a requested mode the vendor has not confirmed.
+  bool pending = 3;
+  // read_only is set once the session has started and the vendor cannot switch
+  // mode mid-session.
+  bool read_only = 4;
+  string tooltip = 5;
 }
 
 message GetComposerStateResponse {
@@ -189,8 +245,15 @@ message GetComposerStateResponse {
   ContextRefreshPolicy context_refresh = 4;
   // multi_agent_commands are the command names, without their slash, that start
   // several model runs in one session. The client warns when the first word of
-  // the prompt is exactly one of them. Empty for a vendor without any.
+  // the prompt, after any leading whitespace, is "/" followed by exactly one of
+  // them and then whitespace or the end of the text; the same word later in the
+  // prompt, or with another suffix, is plain text. Empty for a vendor without any.
   repeated string multi_agent_commands = 5;
+  // permission_options and permission_chip are the session's modes (cut to
+  // those the live session offers) and the chip for the mode in effect or
+  // pending; the chip is read-only when the vendor cannot switch mid-session.
+  repeated PermissionMode permission_options = 6;
+  PermissionChip permission_chip = 7;
 }
 
 message AttachmentCandidate {
@@ -199,14 +262,24 @@ message AttachmentCandidate {
   int64 size = 3;
 }
 
+enum AttachmentKind {
+  ATTACHMENT_KIND_UNSPECIFIED = 0;
+  ATTACHMENT_KIND_IMAGE = 1;
+  ATTACHMENT_KIND_PDF = 2;
+  ATTACHMENT_KIND_TEXT = 3;
+  // ATTACHMENT_KIND_UNSUPPORTED is a media type the host does not accept.
+  ATTACHMENT_KIND_UNSUPPORTED = 4;
+}
+
 message AttachmentVerdict {
   // name and media_type are the values to send: the name without path, control
   // or bidi characters, the media type normalised.
   string name = 1;
   string media_type = 2;
-  // kind is "image", "pdf", "text" or "unknown".
-  string kind = 3;
-  // error is empty when the file is accepted; otherwise the refusal text.
+  AttachmentKind kind = 3;
+  // error is empty when the file is accepted; otherwise the refusal text. When
+  // the vendor could not be probed it says to try again, and does not claim a
+  // missing capability.
   string error = 4;
 }
 
