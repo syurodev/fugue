@@ -6,11 +6,19 @@ use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
 use fugue_native::{default_data_dir, start_in_background, Outcome, StartError};
+use fugue_store::LinkState;
 use gpui::Context;
 
 use crate::frame::AppFrame;
 
 const POLL: Duration = Duration::from_millis(100);
+/// Waits before starting a host that was lost: 1 s, 2 s, 5 s, then 10 s, reset once the link is up.
+const RESTART_DELAYS: [Duration; 4] = [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(10)];
+
+/// The wait before restart number `n` (0-based), capped at the last delay.
+pub(crate) fn restart_delay(n: usize) -> Duration {
+    RESTART_DELAYS[n.min(RESTART_DELAYS.len() - 1)]
+}
 
 /// Where the start stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +34,7 @@ pub enum StartState {
 impl AppFrame {
     /// Starts the host if none runs. The answer arrives on the UI thread.
     pub(crate) fn begin_start(&mut self, cx: &mut Context<Self>) {
+        self.restart_task = None;
         let data_dir = match default_data_dir() {
             Ok(dir) => dir,
             Err(err) => {
@@ -49,16 +58,54 @@ impl AppFrame {
         cx.notify();
     }
 
+    /// The link moved: once it is up the backoff resets; when it falls to NotRunning after a host was ready (the host
+    /// died), start it again after the backoff, as `dialWithAutostart` does in the Electron app.
+    pub(crate) fn watch_link(&mut self, cx: &mut Context<Self>) {
+        let link = self.store.read(cx).link().clone();
+        match link {
+            LinkState::Connected { .. } => {
+                self.restarts = 0;
+                self.restart_task = None;
+            }
+            LinkState::NotRunning if self.start == StartState::Ready && self.restart_task.is_none() => {
+                let delay = restart_delay(self.restarts);
+                self.restarts += 1;
+                self.restart_task = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(delay).await;
+                    this.update(cx, |this, cx| {
+                        this.restart_task = None;
+                        if matches!(this.store.read(cx).link(), LinkState::NotRunning) {
+                            this.begin_start(cx);
+                        }
+                    })
+                    .ok();
+                }));
+            }
+            _ => {}
+        }
+    }
+
     fn finish_start(&mut self, outcome: Outcome, cx: &mut Context<Self>) {
         match outcome {
             Ok(started) => {
                 self.start = StartState::Ready;
-                if started.spawned {
+                if started.spawned || !matches!(self.store.read(cx).link(), LinkState::Connected { .. }) {
                     self.store.update(cx, |store, cx| store.retry(cx));
                 }
             }
             Err(err) => self.start = StartState::Failed(err),
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_restart_backoff_grows_and_is_capped() {
+        let secs: Vec<u64> = (0..6).map(|n| restart_delay(n).as_secs()).collect();
+        assert_eq!(secs, vec![1, 2, 5, 10, 10, 10]);
     }
 }

@@ -1,3 +1,5 @@
+//! Tests of the host executable checks (FUG-398).
+
 use std::collections::HashMap;
 
 use super::*;

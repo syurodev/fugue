@@ -82,6 +82,9 @@ fn read_holder(path: &Path, uid: u32) -> Result<Option<Option<i64>>, StartError>
 }
 
 pub fn pid_alive(pid: i64) -> bool {
+    if pid <= 0 {
+        return false;
+    }
     let Some(pid) = i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw) else { return false };
     match rustix::process::test_kill_process(pid) {
         Ok(()) => true,
@@ -106,21 +109,36 @@ impl Drop for BackgroundLock {
     }
 }
 
+/// Writes the lock body to a temporary private file in the same directory and links it to `path`, which fails if
+/// `path` exists. A reader therefore never sees a lock that is created but still empty. `Owned` means the lock exists.
+fn publish_lock(data_dir: &Path, path: &Path, uid: u32, pid: i64) -> Result<(), LockError> {
+    let temp = data_dir.join(format!(".background.lock.{pid}.{}", uuid::Uuid::new_v4().simple()));
+    let untrusted = |e: std::io::Error| LockError::Untrusted(StartError::Untrusted(format!("{} ({})", temp.display(), e.kind())));
+    let mut file = create_new_private(&temp).map_err(untrusted)?;
+    let result = (|| {
+        let meta = file.metadata().map_err(untrusted)?;
+        check_private(&meta, uid, false, &temp).map_err(LockError::Untrusted)?;
+        let body = serde_json::to_vec(&Holder { pid: Some(pid) }).map_err(|_| LockError::Owned)?;
+        file.write_all(&body).map_err(untrusted)?;
+        match fs::hard_link(&temp, path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(LockError::Owned),
+            Err(e) => Err(untrusted(e)),
+        }
+    })();
+    let _ = fs::remove_file(&temp);
+    result
+}
+
 /// Acquires the lock as `pid`, taking over one left by a dead pid. `is_alive` is `pid_alive` outside tests.
 pub fn acquire_with(data_dir: &Path, uid: u32, pid: i64, is_alive: &dyn Fn(i64) -> bool) -> Result<BackgroundLock, LockError> {
     ensure_private_dir(data_dir, uid).map_err(LockError::Untrusted)?;
     let path = data_dir.join(LOCK_FILE);
     for _ in 0..LOCK_ATTEMPTS {
-        match create_new_private(&path) {
-            Ok(mut file) => {
-                let meta = file.metadata().map_err(|_| LockError::Owned)?;
-                check_private(&meta, uid, false, &path).map_err(LockError::Untrusted)?;
-                let body = serde_json::to_vec(&Holder { pid: Some(pid) }).map_err(|_| LockError::Owned)?;
-                file.write_all(&body).map_err(|_| LockError::Owned)?;
-                return Ok(BackgroundLock { path, pid, uid });
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(LockError::Untrusted(StartError::Untrusted(format!("{} ({})", path.display(), e.kind())))),
+        match publish_lock(data_dir, &path, uid, pid) {
+            Ok(()) => return Ok(BackgroundLock { path, pid, uid }),
+            Err(LockError::Owned) => {}
+            Err(other) => return Err(other),
         }
         match read_holder(&path, uid).map_err(LockError::Untrusted)? {
             None => continue,

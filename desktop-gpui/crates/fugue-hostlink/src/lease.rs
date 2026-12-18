@@ -27,7 +27,8 @@ pub struct BackgroundLease {
 }
 
 impl BackgroundLease {
-    pub fn start() -> io::Result<Self> {
+    /// `active` is cleared when the lease gives up for good (an untrusted host or a version mismatch).
+    pub fn start(active: std::sync::Arc<std::sync::atomic::AtomicBool>) -> io::Result<Self> {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         let (stop, stopped) = channel::<()>();
         let (cancel_tx, mut cancel_rx) = tokio::sync::oneshot::channel::<()>();
@@ -40,7 +41,11 @@ impl BackgroundLease {
             runtime.block_on(async move {
                 let mut attempt = 0u32;
                 loop {
-                    match HostClient::connect_as(ClientKind::AppBackground).await {
+                    let connected = tokio::select! {
+                        result = HostClient::connect_as(ClientKind::AppBackground) => result,
+                        _ = &mut cancel_rx => return,
+                    };
+                    match connected {
                         Ok((client, _)) => {
                             attempt = 0;
                             tokio::select! {
@@ -50,6 +55,7 @@ impl BackgroundLease {
                         }
                         // The host refused us or is untrusted: retrying cannot help.
                         Err(LinkError::Untrusted(_) | LinkError::VersionMismatch { .. }) => {
+                            active.store(false, std::sync::atomic::Ordering::SeqCst);
                             let _ = cancel_rx.await;
                             return;
                         }

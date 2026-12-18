@@ -3,7 +3,6 @@
 //! shell, and a thread that reaps the host if it ends. `start_in_background` runs the whole start on its own thread
 //! so the UI never waits on it.
 
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child as Process, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
@@ -27,9 +26,19 @@ pub fn default_data_dir() -> Result<PathBuf, StartError> {
 /// What a start came to.
 pub type Outcome = Result<Started, StartError>;
 
-/// `<repository>/bin/fugue`, found from this crate's place in the tree (`desktop-gpui/crates/fugue-native`).
-fn dev_binary() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../bin/fugue")
+/// `<repository>/bin/fugue`, found from this crate's place in the tree (`desktop-gpui/crates/fugue-native`). Only a
+/// build with the `dev-host` feature knows it (`fugue-app` enables it by default; packaging builds with
+/// `--no-default-features`), so a packaged build never carries a path into a repository.
+/// Only the directory is resolved; the binary itself stays as named, so a link in its place is refused by the checks.
+#[cfg(feature = "dev-host")]
+fn dev_binary() -> Option<PathBuf> {
+    let dir = std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../bin")).ok()?;
+    Some(dir.join("fugue"))
+}
+
+#[cfg(not(feature = "dev-host"))]
+fn dev_binary() -> Option<PathBuf> {
+    None
 }
 
 struct Running(Option<Process>, Option<i32>);
@@ -66,7 +75,6 @@ impl Real {
         let exe = std::env::current_exe().map_err(|e| StartError::Spawn(e.kind().to_string()))?;
         let exe_dir = exe.parent().unwrap_or(Path::new("/"));
         let dev = dev_binary();
-        let dev = std::fs::canonicalize(&dev).ok().or(Some(dev));
         let host = resolve_host_binary(&HostLocation { exe_dir, dev_binary: dev.as_deref() });
         validate_executable(&host)?;
         let log = open_host_log(&self.data_dir, uid())?;
@@ -80,8 +88,7 @@ impl Real {
             .stdin(Stdio::null())
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(stderr))
-            // Its own process group: a Ctrl-C in the terminal that started the app does not reach the host.
-            .process_group(0)
+            // Not a group leader, so `fugue serve --app-idle-grace` can start its own session and leave the terminal.
             .spawn()
             .map_err(|e| StartError::Spawn(e.kind().to_string()))?;
         Ok(Running(Some(process), None))

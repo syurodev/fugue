@@ -41,10 +41,14 @@ fn initial_mode(cx: &App) -> ThemeMode {
 
 /// `--background-on` / `--background-off` set the marker and exit, as the Electron app does.
 fn background_switch() -> Option<bool> {
-    std::env::args().skip(1).find_map(|arg| match arg.as_str() {
-        "--background-on" => Some(true),
-        "--background-off" => Some(false),
-        _ => None,
+    std::env::args_os().skip(1).find_map(|arg| {
+        if arg == "--background-on" {
+            Some(true)
+        } else if arg == "--background-off" {
+            Some(false)
+        } else {
+            None
+        }
     })
 }
 
@@ -114,7 +118,15 @@ fn main() {
     let launched = Instant::now();
     // Synthetic data and no connection, for look-and-feel and perf runs (FUG-380).
     let demo = env_flag("FUGUE_DEMO", false);
-    gpui_platform::application().with_assets(gpui_kit_assets::AllAssets).run(move |cx| {
+    let app = gpui_platform::application().with_assets(gpui_kit_assets::AllAssets);
+    // macOS: the Dock icon of a running app with no window (background mode) opens one again. Linux has no such
+    // event, and a second launch does not reach the first instance (see the README).
+    app.on_reopen(move |cx| {
+        if cx.windows().is_empty() {
+            open_main_window(launched, demo, cx);
+        }
+    });
+    app.run(move |cx| {
         gpui_component::init(cx);
         fugue_kit::load_fonts(cx);
         fugue_kit::apply(initial_mode(cx), cx);

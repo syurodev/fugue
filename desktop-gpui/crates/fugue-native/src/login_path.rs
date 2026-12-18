@@ -9,7 +9,7 @@ use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(3);
@@ -104,58 +104,83 @@ pub fn resolve_with(deps: &PathDeps<'_>) -> Option<String> {
     }
 }
 
+/// How long output already written by an exited shell may take to arrive through the pipe.
+const DRAIN_GRACE: Duration = Duration::from_millis(250);
+
 /// Runs `file args` with no shell string and no stdin, in its own process group so a timeout kills what the rc
 /// files started. Stdout is capped at 1 MiB. `None` on timeout, spawn failure, a non-zero exit or too much output.
+/// The answer is what the shell had written when it exited: a background child of an rc file that keeps the pipe
+/// open never makes the call wait for end of file (its reader thread is left behind).
 fn run_shell(file: &str, args: &[String]) -> Option<String> {
     let mut child =
         Command::new(file).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0).spawn().ok()?;
     let mut stdout = child.stdout.take()?;
     let buffer = Arc::new(Mutex::new((Vec::<u8>::new(), false)));
     let sink = Arc::clone(&buffer);
-    let reader = std::thread::spawn(move || {
+    let (eof_tx, eof) = std::sync::mpsc::channel::<()>();
+    let spawned = std::thread::Builder::new().name("login-shell-out".into()).spawn(move || {
         let mut chunk = [0u8; 8192];
         while let Ok(n) = stdout.read(&mut chunk) {
-            let Ok(mut guard) = sink.lock() else { return };
+            let Ok(mut guard) = sink.lock() else { break };
             if n == 0 {
-                return;
+                break;
             }
             guard.0.extend_from_slice(&chunk[..n]);
             if guard.0.len() > MAX_OUTPUT {
                 guard.1 = true;
-                return;
+                break;
             }
         }
+        let _ = eof_tx.send(());
     });
-    let deadline = Instant::now() + LOGIN_SHELL_TIMEOUT;
-    let status = loop {
-        let too_big = buffer.lock().map(|g| g.1).unwrap_or(true);
-        if too_big || Instant::now() >= deadline {
-            break None;
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(_) => break None,
-        }
-    };
-    let finished = status.is_some();
-    if !finished {
+    let kill = |child: &mut std::process::Child| {
         if let Some(pid) = rustix::process::Pid::from_raw(child.id() as i32) {
             let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
         }
         let _ = child.kill();
         let _ = child.wait();
-    }
-    let _ = reader.join();
-    let (bytes, too_big) = buffer.lock().ok().map(|g| (g.0.clone(), g.1))?;
-    if !finished || too_big || !status.is_some_and(|s| s.success()) {
+    };
+    if spawned.is_err() {
+        kill(&mut child);
         return None;
     }
-    String::from_utf8(bytes).ok()
+    let deadline = Instant::now() + LOGIN_SHELL_TIMEOUT;
+    let status = loop {
+        if buffer.lock().map(|g| g.1).unwrap_or(true) || Instant::now() >= deadline {
+            kill(&mut child);
+            return None;
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+            Err(_) => {
+                kill(&mut child);
+                return None;
+            }
+        }
+    };
+    // The shell is gone. What it wrote is in the pipe; wait for end of file only briefly, never for a daemon.
+    let _ = eof.recv_timeout(DRAIN_GRACE.min(deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(10))));
+    let (bytes, too_big) = buffer.lock().ok().map(|g| (g.0.clone(), g.1))?;
+    if !status.success() || too_big {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// The PATH for the host on this machine. Reads the login shell once; the caller caches the answer.
+/// A terminal launch inherits the shell's PATH already, and an interactive login shell would stop on SIGTTIN in
+/// its own process group, so the probe is skipped when there is a controlling terminal.
+fn has_controlling_tty() -> bool {
+    std::fs::OpenOptions::new().read(true).open("/dev/tty").is_ok()
+}
+
+/// The PATH for the host on this machine. The login shell is asked once per process; the answer is cached.
 pub fn resolve_host_path() -> Option<OsString> {
+    static CACHE: OnceLock<Option<OsString>> = OnceLock::new();
+    CACHE.get_or_init(compute_host_path).clone()
+}
+
+fn compute_host_path() -> Option<OsString> {
     let env = |k: &str| std::env::var(k).ok();
     let (shell, inherited, home) = (env("SHELL"), env("PATH"), env("HOME").unwrap_or_default());
     let dir_exists = |d: &str| Path::new(d).is_dir();
@@ -168,6 +193,9 @@ pub fn resolve_host_path() -> Option<OsString> {
         dir_exists: &dir_exists,
     };
     if !cfg!(any(target_os = "linux", target_os = "macos")) {
+        return inherited.map(OsString::from);
+    }
+    if has_controlling_tty() {
         return inherited.map(OsString::from);
     }
     resolve_with(&deps).map(OsString::from)

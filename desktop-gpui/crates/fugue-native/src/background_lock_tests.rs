@@ -1,3 +1,5 @@
+//! Tests of the background marker and lock checks (FUG-398).
+
 use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
 
 use super::*;

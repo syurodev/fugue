@@ -53,9 +53,11 @@ pub fn ensure_private_dir(dir: &Path, uid: u32) -> Result<(), StartError> {
     check_private(&meta, uid, true, dir)
 }
 
-/// Opens `path` for reading without following a final link. `Ok(None)` when it does not exist; a link is refused.
+/// Opens `path` for reading without following a final link and without blocking on a FIFO (the opened object is
+/// judged afterwards and a FIFO fails the kind check). `Ok(None)` when it does not exist; a link is refused.
 pub fn open_nofollow_read(path: &Path) -> Result<Option<File>, StartError> {
-    match OpenOptions::new().read(true).custom_flags(nofollow()).open(path) {
+    let flags = nofollow() | OFlags::NONBLOCK.bits() as i32;
+    match OpenOptions::new().read(true).custom_flags(flags).open(path) {
         Ok(file) => Ok(Some(file)),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(err) if err.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error()) => Err(untrusted(path, "is a symlink")),

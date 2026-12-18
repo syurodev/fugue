@@ -39,6 +39,9 @@ pub struct AppFrame {
     perf: Option<Rc<RefCell<Perf>>>,
     pub(crate) start: StartState,
     pub(crate) start_task: Option<gpui::Task<()>>,
+    /// A restart after the host was lost, waiting out its backoff.
+    pub(crate) restart_task: Option<gpui::Task<()>>,
+    pub(crate) restarts: usize,
 }
 
 impl AppFrame {
@@ -60,7 +63,11 @@ impl AppFrame {
                     }
                 },
             );
-        cx.observe(&store, |_, _, cx| cx.notify()).detach();
+        cx.observe(&store, |this, _, cx| {
+            this.watch_link(cx);
+            cx.notify();
+        })
+        .detach();
         let accounts_store = store.read(cx).accounts().clone();
         let accounts = cx.new(|cx| AccountsView::new(accounts_store, window, cx));
         let model = store.read(cx).transcript().clone();
@@ -77,6 +84,8 @@ impl AppFrame {
             perf: Perf::from_env(launched),
             start: StartState::Idle,
             start_task: None,
+            restart_task: None,
+            restarts: 0,
         };
         if !demo {
             frame.begin_start(cx);

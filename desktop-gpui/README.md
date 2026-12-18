@@ -90,6 +90,16 @@ The app starts and watches its own host, as the Electron app does (`desktop/src/
 - Background mode: `background.enabled` in the data directory turns it on (`--background-on` and `--background-off` set it and exit). While it
   exists the app holds `background.lock` (0600, one live owner) and a second connection that says `APP_BACKGROUND`,
   and closing the last window leaves the app running. Without it the app quits with its last window.
+  macOS reopens a window from the Dock icon. On Linux nothing does: a second launch does not reach the running
+  instance (there is no IPC for it yet), so in background mode a closed window stays closed until the marker is removed
+  (the app then quits) or the app is restarted.
+- A terminal launch skips the login-shell probe (the shell's PATH is inherited already). The probe answers from what
+  the shell had written when it exited, so a background child left by an rc file cannot stall it.
+- The host is started as a plain child, not a group leader, and `fugue serve --app-idle-grace` calls `setsid` itself
+  (EPERM ignored), so it has no controlling terminal. If it dies while the app runs, the app starts it again after 1 s, 2 s, 5 s, then 10 s
+  (reset once connected); Retry on "not running" starts it at once.
+- The repository's `bin/fugue` is known only to builds with the `dev-host` feature (on by default in `fugue-app`; package with
+  `--no-default-features`). Only its directory is resolved, so a symlinked `bin/fugue` is refused.
 - Always set `SYNX_FUGUE_DATA_DIR` to a scratch directory when trying this; the default is your real data directory.
 
 ## Direct crates

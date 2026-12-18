@@ -92,7 +92,7 @@ fn capitalize(text: &str) -> String {
 impl AppFrame {
     /// Retry: start the host again after a failed start, else connect again.
     fn retry(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.start, StartState::Failed(_)) {
+        if matches!(self.start, StartState::Failed(_)) || matches!(self.store.read(cx).link(), LinkState::NotRunning) {
             self.begin_start(cx);
         } else {
             self.store.update(cx, |store, cx| store.retry(cx));

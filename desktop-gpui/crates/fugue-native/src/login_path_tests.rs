@@ -1,3 +1,5 @@
+//! Tests of the login-shell PATH rules and of the shell runner's bounds (FUG-398).
+
 use super::*;
 
 fn deps<'a>(
@@ -86,4 +88,25 @@ fn the_real_shell_runner_reads_stdout_and_stops_a_runaway() {
     assert_eq!(run_shell("/nonexistent/shell", &[]), None);
     let flood = run_shell("/bin/sh", &["-c".into(), "yes aaaaaaaaaaaaaaaaaaaaaaaaaaaa".into()]);
     assert_eq!(flood, None);
+}
+
+#[test]
+fn a_background_child_holding_the_pipe_does_not_stall_the_probe() {
+    let started = Instant::now();
+    let out = run_shell("/bin/sh", &["-c".into(), "sleep 30 & printf done".into()]);
+    assert_eq!(out.as_deref(), Some("done"));
+    assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+}
+
+#[test]
+fn a_shell_that_never_ends_is_stopped_at_the_timeout() {
+    let started = Instant::now();
+    assert_eq!(run_shell("/bin/sh", &["-c".into(), "sleep 30".into()]), None);
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+}
+
+#[test]
+fn invalid_utf8_from_the_shell_is_read_lossily() {
+    let out = run_shell("/bin/sh", &["-c".into(), r"printf 'a\377b'".into()]);
+    assert_eq!(out.as_deref(), Some("a\u{fffd}b"));
 }

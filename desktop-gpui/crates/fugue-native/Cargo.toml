@@ -5,6 +5,10 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# Knows the repository's bin/fugue for a cargo dev run. Packaging builds leave it off.
+dev-host = []
+
 [dependencies]
 fugue-hostlink.workspace = true
 rustix.workspace = true

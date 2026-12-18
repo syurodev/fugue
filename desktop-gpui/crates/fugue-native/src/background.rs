@@ -59,13 +59,17 @@ impl Machine for Real {
             Ok(lock) => lock,
             Err(LockError::Owned | LockError::Untrusted(_)) => return false,
         };
-        match BackgroundLease::start() {
+        // Set before the lease starts: the lease clears it if it gives up, and must not lose a race with this.
+        self.active.store(true, Ordering::SeqCst);
+        match BackgroundLease::start(Arc::clone(&self.active)) {
             Ok(lease) => {
                 self.held = Some((lock, lease));
-                self.active.store(true, Ordering::SeqCst);
                 true
             }
-            Err(_) => false,
+            Err(_) => {
+                self.active.store(false, Ordering::SeqCst);
+                false
+            }
         }
     }
     fn release(&mut self) {
