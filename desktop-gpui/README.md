@@ -873,3 +873,43 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
 - Differences from Electron: no image is drawn (no HTTP client, no `ReadLocalImage`), no subagent slot (1.8), no item
   detail drawer, no approval or question actions, no per-message actions, a compaction's elapsed time is not shown,
   a reasoning row does not open to its text.
+
+## Composer (FUG-413)
+
+![new session with the model menu, dark](shots/composer-draft-menu-dark.png)
+![new session with the model menu, light](shots/composer-draft-menu-light.png)
+![a queued prompt and Stop, dark](shots/composer-session-queued-dark.png)
+![a queued prompt and Stop, light](shots/composer-session-queued-light.png)
+
+The composer sends what the user typed and draws what the host says; the rules stay in the host (FUG-396, FUG-402).
+
+- Open session: `GetComposerState` (stopped, whether Send resumes, the locked line, the mode options and chip) and the
+  session list (`ListSessions`, the only way to read one session's state, activity and model) say what Enter does:
+  `Send` when the session is ready, `Steer` while the turn works (`running`, `awaiting_approval`), nothing when the host
+  locked it. Stop calls `Interrupt`. While the host holds the prompt before the vendor starts it (`activity` is
+  `queued`) a line says so with a Cancel (`CancelSessionQueued`). The mode chip offers only the host's modes (and is
+  inert when the host says read-only); the model chip offers only the rows of the host's menu for the session's
+  vendor, read when the chip opens.
+- New session: the sidebar's New session opens `GetDraftComposer` for the workspace of the selected session (else the
+  first). The model chip shows the host's groups with their reasons ("Timed out", "Could not check") and the rows of a
+  dimmed group cannot be picked; the effort and mode chips follow. Every pick is read again from the host with the
+  choice, so the menus, the chips' texts and the send guard are the host's. A group that is `loading` is read again
+  every second. Send calls `StartSession`, then `Send` for the first prompt under its own command id, and the
+  new session is selected and its transcript opened. If the start worked and the first send failed, the session opens
+  with the text kept and the failure shown, so one more Enter sends.
+- Behaviour: a write in flight disables every button and keeps the text; the input is emptied only on the host's
+  accept (`ComposerEvent::Clear`); a failure shows a fixed sentence chosen from the host's public error code (the
+  host's message text is never shown, as everywhere else in this client) above the input. A retry after a lost
+  connection reuses its command id so the host attaches it to the first try. Text typed for one session or draft is
+  kept when another is opened and comes back with it. IME composing is untouched: the Kit input is the same.
+- Allowlist (`allowlist.rs`, pinned): `Send` and `Steer` 257 KiB (a prompt is at most 256 KiB, checked before a
+  request is built, never cut; ids and framing are the rest; the host's own cap is 25 MiB because of attachments, which
+  this client does not send), `StartSession` 2 KiB, `SetSessionMode` and `SetSessionModel` 1 KiB, `Interrupt`,
+  `CancelSessionQueued` and `GetComposerState` 512 B, `GetDraftComposer` 2 KiB, `ListSessions` 16 B.
+- A prompt is never logged: `SendRequest`, `SteerRequest` and the link's command type print its size only.
+- Code: `fugue-hostlink/src/composer*.rs` (values, calls, link), `fugue-store/src/composer_model.rs` and
+  `composer_write.rs` (state, no GPUI, tested in `composer_tests.rs`), `composer.rs` (GPUI store),
+  `fugue-modules/session/src/composer.rs` and `composer_menu.rs` (view and menus).
+- Differences from Electron: no client-side queue of prompts (a queued prompt is the host's `queued` activity, with one
+  Cancel); no attachments, slash or mention menus, approvals, context and MCP chips (1.6, 1.7, 1.9); the sidebar keeps the
+  last session highlighted while a draft is open; error text is chosen from the code, not from the host's message.

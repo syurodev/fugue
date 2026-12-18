@@ -42,6 +42,7 @@ fn wash(fg: Hsla, percent: f32) -> Hsla {
     fg.opacity(percent / 100.0)
 }
 
+#[derive(Clone)]
 pub struct Tokens {
     pub app_bg: Hsla,
     pub canvas_bg: Hsla,

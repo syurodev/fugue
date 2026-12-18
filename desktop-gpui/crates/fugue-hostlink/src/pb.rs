@@ -1,6 +1,7 @@
 //! Message types generated from `proto/fugue/**` by `build.rs`.
 
 #![allow(dead_code, reason = "generated for whole proto files; the client calls only the read RPCs")]
+#![allow(clippy::doc_lazy_continuation, reason = "the proto comments of composer.proto are copied into the generated docs as written")]
 
 pub mod host {
     include!(concat!(env!("OUT_DIR"), "/fugue.host.v1.rs"));

@@ -1,0 +1,288 @@
+//! The composer side of the link thread (FUG-413): the commands the store sends and the answers. Same shape as
+//! `session_tree_link.rs` and `vault_link.rs`. The composer has no topic of its own: it is read again when the
+//! `vendor-sessions` signal that already feeds the tree arrives (the store forwards it).
+//!
+//! A prompt travels inside a command and is never kept here or logged: no type in this file has a `Debug` that
+//! shows it.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use super::accounts::RpcFailure;
+use super::client::HostClient;
+use super::composer::{Choice, Draft, SessionComposer, SessionInfo, StartSpec};
+use super::worker::Updates;
+use super::Update;
+
+/// What the store asks of the link. Reads answer with `ComposerUpdate::{Info, State, Draft}`, writes with the rest.
+pub enum ComposerCommand {
+    /// The live part of a session and what its composer may do: two calls, two answers.
+    ReadSession {
+        session_id: String,
+    },
+    /// The draft composer of a workspace; `choice` is `None` for the host's defaults.
+    ReadDraft {
+        workspace_id: String,
+        choice: Option<Choice>,
+    },
+    /// Starts a session, then sends the first prompt to it.
+    Start {
+        command_id: String,
+        spec: StartSpec,
+        text: String,
+    },
+    Send {
+        command_id: String,
+        session_id: String,
+        text: String,
+    },
+    Steer {
+        command_id: String,
+        session_id: String,
+        text: String,
+    },
+    Interrupt {
+        command_id: String,
+        session_id: String,
+    },
+    CancelQueued {
+        command_id: String,
+        session_id: String,
+    },
+    SetMode {
+        command_id: String,
+        session_id: String,
+        mode: String,
+    },
+    SetModel {
+        command_id: String,
+        session_id: String,
+        model: String,
+    },
+}
+
+/// The name and ids of a command and the size of its text: never the prompt itself.
+impl std::fmt::Debug for ComposerCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ReadSession { session_id } => f.debug_struct("ReadSession").field("session_id", session_id).finish(),
+            Self::ReadDraft { workspace_id, .. } => f.debug_struct("ReadDraft").field("workspace_id", workspace_id).finish_non_exhaustive(),
+            Self::Start { command_id, spec, text } => f
+                .debug_struct("Start")
+                .field("command_id", command_id)
+                .field("workspace_id", &spec.workspace_id)
+                .field("text_bytes", &text.len())
+                .finish_non_exhaustive(),
+            Self::Send { command_id, session_id, text } | Self::Steer { command_id, session_id, text } => f
+                .debug_struct(if matches!(self, Self::Send { .. }) { "Send" } else { "Steer" })
+                .field("command_id", command_id)
+                .field("session_id", session_id)
+                .field("text_bytes", &text.len())
+                .finish_non_exhaustive(),
+            Self::Interrupt { command_id, session_id } => {
+                f.debug_struct("Interrupt").field("command_id", command_id).field("session_id", session_id).finish()
+            }
+            Self::CancelQueued { command_id, session_id } => {
+                f.debug_struct("CancelQueued").field("command_id", command_id).field("session_id", session_id).finish()
+            }
+            Self::SetMode { command_id, session_id, mode } => {
+                f.debug_struct("SetMode").field("command_id", command_id).field("session_id", session_id).field("mode", mode).finish()
+            }
+            Self::SetModel { command_id, session_id, model } => {
+                f.debug_struct("SetModel").field("command_id", command_id).field("session_id", session_id).field("model", model).finish()
+            }
+        }
+    }
+}
+
+/// Which write an answer is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Write {
+    Send,
+    Steer,
+    Interrupt,
+    CancelQueued,
+    SetMode,
+    SetModel,
+}
+
+/// A started session. The first prompt may still have failed: the session exists and the text stays typed.
+#[derive(Debug)]
+pub struct Started {
+    pub session_id: String,
+    pub sent: Result<(), RpcFailure>,
+}
+
+/// What the composer link tells the UI. `seq` is the number the read took when it started: a later read has a
+/// higher one, so the store drops an answer that arrives after a newer one.
+#[derive(Debug)]
+pub enum ComposerUpdate {
+    Info {
+        seq: u64,
+        session_id: String,
+        result: Result<Option<SessionInfo>, RpcFailure>,
+    },
+    State {
+        seq: u64,
+        session_id: String,
+        result: Result<SessionComposer, RpcFailure>,
+    },
+    Draft {
+        seq: u64,
+        workspace_id: String,
+        result: Result<Box<Draft>, RpcFailure>,
+    },
+    Written {
+        op: Write,
+        session_id: String,
+        result: Result<(), RpcFailure>,
+    },
+    /// A draft's start; `workspace_id` names the draft it came from.
+    Started {
+        workspace_id: String,
+        result: Result<Started, RpcFailure>,
+    },
+}
+
+/// Rises with every read, across the whole process; taken before the call runs.
+static CALL_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn next_seq() -> u64 {
+    CALL_SEQ.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+fn reply(updates: &Updates, update: ComposerUpdate) {
+    updates.send(Update::Composer(update));
+}
+
+/// Runs a command on its own task and reports its answer.
+pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand) {
+    let (client, updates) = (client.clone(), updates.clone());
+    let (info_seq, state_seq) = (next_seq(), next_seq());
+    tokio::spawn(async move {
+        let failed = RpcFailure::from;
+        match command {
+            ComposerCommand::ReadSession { session_id } => {
+                let (info, state) = tokio::join!(client.session_info(&session_id), client.composer_state(&session_id));
+                reply(&updates, ComposerUpdate::Info { seq: info_seq, session_id: session_id.clone(), result: info.map_err(failed) });
+                reply(&updates, ComposerUpdate::State { seq: state_seq, session_id, result: state.map_err(failed) });
+            }
+            ComposerCommand::ReadDraft { workspace_id, choice } => {
+                let result = client.draft(&workspace_id, choice).await.map(Box::new).map_err(failed);
+                reply(&updates, ComposerUpdate::Draft { seq: info_seq, workspace_id, result });
+            }
+            ComposerCommand::Start { command_id, spec, text } => {
+                let workspace_id = spec.workspace_id.clone();
+                let result = match client.start_session(&command_id, spec).await {
+                    Ok(session_id) => {
+                        // The send is its own call under its own id; a retry of the start does not repeat it.
+                        let sent = client.send(&format!("{command_id}.send"), &session_id, text).await.map_err(failed);
+                        Ok(Started { session_id, sent })
+                    }
+                    Err(err) => Err(failed(err)),
+                };
+                reply(&updates, ComposerUpdate::Started { workspace_id, result });
+            }
+            ComposerCommand::Send { command_id, session_id, text } => {
+                let result = client.send(&command_id, &session_id, text).await.map_err(failed);
+                reply(&updates, ComposerUpdate::Written { op: Write::Send, session_id, result });
+            }
+            ComposerCommand::Steer { command_id, session_id, text } => {
+                let result = client.steer(&command_id, &session_id, text).await.map_err(failed);
+                reply(&updates, ComposerUpdate::Written { op: Write::Steer, session_id, result });
+            }
+            ComposerCommand::Interrupt { command_id, session_id } => {
+                let result = client.interrupt(&command_id, &session_id).await.map_err(failed);
+                reply(&updates, ComposerUpdate::Written { op: Write::Interrupt, session_id, result });
+            }
+            ComposerCommand::CancelQueued { command_id, session_id } => {
+                let result = client.cancel_queued(&command_id, &session_id).await.map_err(failed);
+                reply(&updates, ComposerUpdate::Written { op: Write::CancelQueued, session_id, result });
+            }
+            ComposerCommand::SetMode { command_id, session_id, mode } => {
+                let result = client.set_mode(&command_id, &session_id, &mode).await.map_err(failed);
+                reply(&updates, ComposerUpdate::Written { op: Write::SetMode, session_id, result });
+            }
+            ComposerCommand::SetModel { command_id, session_id, model } => {
+                let result = client.set_model(&command_id, &session_id, &model).await.map_err(failed);
+                reply(&updates, ComposerUpdate::Written { op: Write::SetModel, session_id, result });
+            }
+        }
+    });
+}
+
+/// The answers a command gets when it cannot leave the app: a lost connection, for each answer it would have had.
+pub fn refused(command: &ComposerCommand) -> Vec<ComposerUpdate> {
+    let failure = || RpcFailure { code: "unavailable".into() };
+    let write = |op, session_id: &String| ComposerUpdate::Written { op, session_id: session_id.clone(), result: Err(failure()) };
+    match command {
+        ComposerCommand::ReadSession { session_id } => vec![
+            ComposerUpdate::Info { seq: next_seq(), session_id: session_id.clone(), result: Err(failure()) },
+            ComposerUpdate::State { seq: next_seq(), session_id: session_id.clone(), result: Err(failure()) },
+        ],
+        ComposerCommand::ReadDraft { workspace_id, .. } => {
+            vec![ComposerUpdate::Draft { seq: next_seq(), workspace_id: workspace_id.clone(), result: Err(failure()) }]
+        }
+        ComposerCommand::Start { spec, .. } => {
+            vec![ComposerUpdate::Started { workspace_id: spec.workspace_id.clone(), result: Err(failure()) }]
+        }
+        ComposerCommand::Send { session_id, .. } => vec![write(Write::Send, session_id)],
+        ComposerCommand::Steer { session_id, .. } => vec![write(Write::Steer, session_id)],
+        ComposerCommand::Interrupt { session_id, .. } => vec![write(Write::Interrupt, session_id)],
+        ComposerCommand::CancelQueued { session_id, .. } => vec![write(Write::CancelQueued, session_id)],
+        ComposerCommand::SetMode { session_id, .. } => vec![write(Write::SetMode, session_id)],
+        ComposerCommand::SetModel { session_id, .. } => vec![write(Write::SetModel, session_id)],
+    }
+}
+
+/// While there is no connection nothing can run; the store is told so it does not wait for an answer.
+pub fn refuse(updates: &Updates, command: ComposerCommand) {
+    for update in refused(&command) {
+        reply(updates, update);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_read_takes_a_higher_number_than_the_one_before() {
+        let (a, b, c) = (next_seq(), next_seq(), next_seq());
+        assert!(a < b && b < c);
+    }
+
+    #[test]
+    fn a_command_prints_no_prompt() {
+        let send = ComposerCommand::Send { command_id: "c".into(), session_id: "s".into(), text: "private words".into() };
+        let start = ComposerCommand::Start { command_id: "c".into(), spec: StartSpec::default(), text: "private words".into() };
+        for text in [format!("{send:?}"), format!("{start:?}")] {
+            assert!(!text.contains("private") && text.contains("text_bytes: 13"), "{text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn with_no_connection_every_command_is_answered_so_the_ui_never_waits() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+        let updates = Updates::new(tx);
+        refuse(&updates, ComposerCommand::Start { command_id: "c".into(), spec: StartSpec::default(), text: "t".into() });
+        refuse(&updates, ComposerCommand::Send { command_id: "c".into(), session_id: "s".into(), text: "t".into() });
+        refuse(&updates, ComposerCommand::ReadSession { session_id: "s".into() });
+        let mut kinds = Vec::new();
+        while let Ok(Update::Composer(update)) = rx.try_recv() {
+            kinds.push(match update {
+                ComposerUpdate::Started { result, .. } => {
+                    assert!(result.is_err());
+                    "started"
+                }
+                ComposerUpdate::Written { result, .. } => {
+                    assert_eq!(result.err().map(|f| f.code), Some("unavailable".to_owned()));
+                    "written"
+                }
+                ComposerUpdate::Info { .. } => "info",
+                ComposerUpdate::State { .. } => "state",
+                ComposerUpdate::Draft { .. } => "draft",
+            });
+        }
+        assert_eq!(kinds, ["started", "written", "info", "state"]);
+    }
+}

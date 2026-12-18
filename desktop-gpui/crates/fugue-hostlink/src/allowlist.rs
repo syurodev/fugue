@@ -21,6 +21,16 @@ pub const HELLO: &str = "/fugue.host.v1.HostService/Hello";
 pub const HOST_STATUS: &str = "/fugue.host.v1.HostService/HostStatus";
 pub const SUBSCRIBE: &str = "/fugue.host.v1.HostService/Subscribe";
 pub const LIST_SESSION_TREE: &str = "/fugue.vendors.v1.VendorService/ListSessionTree";
+pub const LIST_SESSIONS: &str = "/fugue.vendors.v1.VendorService/ListSessions";
+pub const START_SESSION: &str = "/fugue.vendors.v1.VendorService/StartSession";
+pub const SEND: &str = "/fugue.vendors.v1.VendorService/Send";
+pub const STEER: &str = "/fugue.vendors.v1.VendorService/Steer";
+pub const INTERRUPT: &str = "/fugue.vendors.v1.VendorService/Interrupt";
+pub const SET_SESSION_MODE: &str = "/fugue.vendors.v1.VendorService/SetSessionMode";
+pub const SET_SESSION_MODEL: &str = "/fugue.vendors.v1.VendorService/SetSessionModel";
+pub const CANCEL_SESSION_QUEUED: &str = "/fugue.vendors.v1.VendorService/CancelSessionQueued";
+pub const GET_DRAFT_COMPOSER: &str = "/fugue.vendors.v1.ComposerService/GetDraftComposer";
+pub const GET_COMPOSER_STATE: &str = "/fugue.vendors.v1.ComposerService/GetComposerState";
 pub const LIST_WORKSPACES: &str = "/fugue.workspace.v1.WorkspaceService/ListWorkspaces";
 pub const TRANSCRIPT_ROWS: &str = "/fugue.transcript.v1.TranscriptService/TranscriptRows";
 pub const TRANSCRIPT_ITEM: &str = "/fugue.transcript.v1.TranscriptService/TranscriptItem";
@@ -55,12 +65,25 @@ const fn row(path: &'static str, kind: CallKind, max_request_bytes: usize) -> Ro
 pub(crate) const HANDSHAKE: Row = row(HELLO, CallKind::Unary, 1024);
 
 /// No cap is above the Electron one (several are below it: see the vault rows). A write RPC has a row of its own, listed under the module that sends it.
-pub const ROWS: [Row; 19] = [
+pub const ROWS: [Row; 29] = [
     row(HOST_STATUS, CallKind::Unary, 16),
     row(SUBSCRIBE, CallKind::ServerStream, 1024),
     // The session tree (FUG-406). The request holds two lists of up to 256 ids, a 256 byte query and a few scalars.
     row(LIST_SESSION_TREE, CallKind::Unary, 64 * 1024),
     row(LIST_WORKSPACES, CallKind::Unary, 256 * 1024),
+    // The composer (FUG-413). Send and Steer carry the prompt text, at most `MAX_PROMPT_BYTES` (256 KiB, checked before the
+    // request is built) plus ids and framing: 257 KiB. The host's own cap is 26 MiB because of attachments, which this client
+    // does not send yet. Every other request is a few ids, a model or effort name and a draft choice.
+    row(LIST_SESSIONS, CallKind::Unary, 16),
+    row(START_SESSION, CallKind::Unary, 2048),
+    row(SEND, CallKind::Unary, 257 * 1024),
+    row(STEER, CallKind::Unary, 257 * 1024),
+    row(INTERRUPT, CallKind::Unary, 512),
+    row(SET_SESSION_MODE, CallKind::Unary, 1024),
+    row(SET_SESSION_MODEL, CallKind::Unary, 1024),
+    row(CANCEL_SESSION_QUEUED, CallKind::Unary, 512),
+    row(GET_DRAFT_COMPOSER, CallKind::Unary, 2048),
+    row(GET_COMPOSER_STATE, CallKind::Unary, 512),
     // The transcript (FUG-409). A rows request holds a session id and three sequences; an item request two ids.
     row(TRANSCRIPT_ROWS, CallKind::Unary, 512),
     row(TRANSCRIPT_ITEM, CallKind::Unary, 1024),
@@ -146,6 +169,26 @@ mod tests {
         assert!(check(TRANSCRIPT_ROWS, CallKind::Unary, 256 + 3 * 12 + 16).is_ok());
         assert!(check(TRANSCRIPT_ROWS, CallKind::Unary, 513).is_err());
         assert!(check("/fugue.transcript.v1.TranscriptService/TranscriptPage", CallKind::Unary, 0).is_err());
+    }
+
+    #[test]
+    fn the_composer_caps_are_pinned_and_a_max_prompt_fits_its_row() {
+        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
+        assert_eq!(cap(SEND), Some(257 * 1024));
+        assert_eq!(cap(STEER), Some(257 * 1024));
+        assert_eq!(cap(START_SESSION), Some(2048));
+        assert_eq!(cap(INTERRUPT), Some(512));
+        assert_eq!(cap(CANCEL_SESSION_QUEUED), Some(512));
+        assert_eq!(cap(SET_SESSION_MODE), Some(1024));
+        assert_eq!(cap(SET_SESSION_MODEL), Some(1024));
+        assert_eq!(cap(GET_DRAFT_COMPOSER), Some(2048));
+        assert_eq!(cap(GET_COMPOSER_STATE), Some(512));
+        // A 256 KiB prompt, a 36 byte command id, a 256 byte session id and framing fit; a megabyte does not.
+        assert!(check(SEND, CallKind::Unary, 256 * 1024 + 36 + 256 + 64).is_ok());
+        assert!(check(STEER, CallKind::Unary, 1024 * 1024).is_err());
+        assert!(check(INTERRUPT, CallKind::Unary, 4096).is_err());
+        // The host's own limit (25 MiB of attachments) is far above: this client never gets near it.
+        assert!(cap(SEND).is_some_and(|c| c < 25 * 1024 * 1024));
     }
 
     #[test]

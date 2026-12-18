@@ -10,6 +10,8 @@ use gpui::{Context, Entity, SharedString, Task};
 use tokio::sync::mpsc::Receiver;
 
 use crate::accounts::AccountsStore;
+use crate::composer::{ComposerEvent, ComposerStore};
+use crate::composer_model::Target;
 use crate::session_tree_model::{Read, Signal, TreeState, SETTLE};
 use crate::session_tree_rows::Nav;
 use crate::transcript::Transcript;
@@ -25,6 +27,10 @@ pub struct SessionStore {
     transcript: Entity<Transcript>,
     /// The Accounts module's store. The bridge below hands it the updates that are about accounts.
     accounts: Entity<AccountsStore>,
+    /// The composer's store: what Enter does for the open session or the draft (FUG-413).
+    composer: Entity<ComposerStore>,
+    /// The workspace of the new-session draft shown in place of a session, when one is open.
+    draft: Option<String>,
     /// The vault: its gate stands in front of every module while the vault is not unlocked.
     vault: Entity<VaultStore>,
     _bridge: Option<Task<()>>,
@@ -41,7 +47,11 @@ impl SessionStore {
     pub fn demo(workspaces: Vec<(Workspace, SessionTree)>, selected: &str, cx: &mut Context<Self>) -> Self {
         let mut tree = TreeState::offline(workspaces);
         tree.select(selected);
+        let composer = cx.new(|_| ComposerStore::new(None));
+        Self::follow_composer(&composer, cx);
         Self {
+            composer,
+            draft: None,
             tree,
             host: None,
             link: LinkState::Connecting,
@@ -64,7 +74,11 @@ impl SessionStore {
         let transcript = cx.new(|cx| Transcript::live(host.clone(), cx));
         let accounts = cx.new(|_| AccountsStore::new(Some(host.clone())));
         let vault = cx.new(|_| VaultStore::new(Some(host.clone())));
+        let composer = cx.new(|_| ComposerStore::new(Some(host.clone())));
+        Self::follow_composer(&composer, cx);
         Self {
+            composer,
+            draft: None,
             tree: TreeState::default(),
             link: if updates.is_some() { LinkState::Connecting } else { LinkState::Disconnected },
             _bridge: updates.map(|updates| Self::watch(updates, cx)),
@@ -75,6 +89,40 @@ impl SessionStore {
             accounts,
             vault,
         }
+    }
+
+    /// A draft that started a session asks the store to open it.
+    fn follow_composer(composer: &Entity<ComposerStore>, cx: &mut Context<Self>) {
+        cx.subscribe(composer, |this, _, event: &ComposerEvent, cx| {
+            if let ComposerEvent::Open(id) = event {
+                this.select_session(id.clone().into(), cx);
+            }
+        })
+        .detach();
+    }
+
+    pub fn composer(&self) -> &Entity<ComposerStore> {
+        &self.composer
+    }
+
+    /// The workspace of the open draft: a new session is shown in place of the transcript.
+    pub fn draft(&self) -> Option<&str> {
+        self.draft.as_deref()
+    }
+
+    /// The workspace selected in the sidebar: the open session's, else the first one with an id.
+    fn draft_workspace(&self) -> Option<String> {
+        let tree = &self.tree;
+        let own = self.selected().and_then(|id| tree.find_session(id)).map(|(ws, _)| ws);
+        own.filter(|ws| !ws.id.is_empty()).or_else(|| tree.workspaces().iter().find(|ws| !ws.id.is_empty())).map(|ws| ws.id.clone())
+    }
+
+    /// The sidebar's New session: the draft of the workspace selected there.
+    pub fn open_draft(&mut self, cx: &mut Context<Self>) {
+        let Some(workspace) = self.draft_workspace() else { return };
+        self.draft = Some(workspace.clone());
+        self.composer.update(cx, |c, cx| c.want(Target::Draft(workspace), cx));
+        cx.notify();
     }
 
     /// True when the store follows a real host (not the demo).
@@ -177,10 +225,15 @@ impl SessionStore {
                 if came_back {
                     // A host that restarted may have locked; the old answer no longer counts.
                     self.vault.update(cx, |v, cx| v.reconnected(cx));
+                    self.composer.update(cx, |c, cx| c.reconnected(cx));
                     self.tree.reconnected();
                 }
             }
             Update::Tree(update) => {
+                if matches!(update, TreeUpdate::Signal { .. }) {
+                    // The same topics say the open session's state moved.
+                    self.composer.update(cx, |c, cx| c.signal(cx));
+                }
                 let reads = match update {
                     TreeUpdate::Signal { workspaces } => self.tree.signal(if workspaces { Signal::Workspaces } else { Signal::Trees }),
                     TreeUpdate::Workspaces { seq, result } => self.tree.on_workspaces(seq, result),
@@ -191,6 +244,7 @@ impl SessionStore {
             }
             Update::Rows(update) => self.transcript.update(cx, |t, cx| t.apply_rows(update, cx)),
             Update::Live { session_id, live } => self.transcript.update(cx, |t, cx| t.apply_live(&session_id, live, cx)),
+            Update::Composer(update) => self.composer.update(cx, |c, cx| c.apply(update, cx)),
             Update::Accounts(update) => self.accounts.update(cx, |a, cx| a.apply(update, cx)),
             Update::Vault(update) => {
                 self.vault.update(cx, |v, cx| v.apply(update, cx));
@@ -215,6 +269,8 @@ impl SessionStore {
     pub fn select_session(&mut self, id: SharedString, cx: &mut Context<Self>) {
         let reads = self.tree.select(&id);
         self.reads(reads, cx);
+        self.draft = None;
+        self.composer.update(cx, |c, cx| c.want(Target::Session(id.to_string()), cx));
         if self.host.is_some() {
             self.transcript.update(cx, |t, cx| t.select(Some(id.to_string()), cx));
         }

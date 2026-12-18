@@ -3,9 +3,10 @@
 
 use std::path::PathBuf;
 
-const PROTOS: [&str; 8] = [
+const PROTOS: [&str; 9] = [
     "fugue/accounts/v1/accounts.proto",
     "fugue/host/v1/error_detail.proto",
+    "fugue/vendors/v1/composer.proto",
     "fugue/host/v1/host.proto",
     "fugue/secrets/v1/secrets.proto",
     "fugue/vault/v1/vault.proto",
@@ -30,6 +31,9 @@ fn main() {
             ".fugue.vault.v1.UnlockRequest",
             ".fugue.vault.v1.UnlockWithRecoveryRequest",
             ".fugue.secrets.v1.PutSecretRequest",
+            // A prompt is the user's own text: it must not reach a log, even by a stray `{:?}`.
+            ".fugue.vendors.v1.SendRequest",
+            ".fugue.vendors.v1.SteerRequest",
         ])
         .compile_fds(fds)
         .unwrap_or_else(|err| panic!("generate Rust from the Host API protos: {err}"));

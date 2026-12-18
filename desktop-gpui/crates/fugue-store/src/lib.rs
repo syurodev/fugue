@@ -10,6 +10,12 @@ mod accounts;
 mod accounts_errors;
 mod accounts_model;
 mod clock;
+mod composer;
+mod composer_model;
+#[cfg(test)]
+mod composer_tests;
+mod composer_words;
+mod composer_write;
 mod env;
 mod failure;
 mod generator;
@@ -34,6 +40,9 @@ pub use accounts_model::{
     QUOTA_STATUS_ALLOWED_WARNING, QUOTA_STATUS_REJECTED,
 };
 pub use clock::{parse_rfc3339_ms, Clock};
+pub use composer::{ComposerEvent, ComposerStore};
+pub use composer_model::{Action as ComposerAction, ComposerState, Op as ComposerOp, Target as ComposerTarget};
+pub use composer_words::failure_text;
 pub use env::{env_flag, perf_enabled};
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
 pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
@@ -55,4 +64,8 @@ pub use fugue_hostlink::{
     },
     Account, HostError, LinkError, LinkState, LoginCode, LoginProgress, NewSecret, NodeKind, QuotaWindow, RowState, Secret, SecretScope,
     SecretText, SessionTree, TreeNode, TreeRow, VendorKind, Workspace,
+};
+// The composer's values: what the host offers for the draft and the session (FUG-413).
+pub use fugue_hostlink::{
+    Choice as DraftChoice, Draft as DraftView, Mode as ComposerMode, ModelGroup, ModelRow, SessionComposer, SessionInfo,
 };
