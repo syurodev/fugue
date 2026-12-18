@@ -789,10 +789,9 @@ host's, and the host reads its own clock for the age, so the tree is read again 
 the topic signals. It replaced the flat list built from `ListSessions` (`sessions.rs`, `age.rs`, `session_list.rs`
 are gone, and so is the `ListSessions` allowlist row: nothing calls it).
 
-- Allowlist: `ListSessionTree`, unary, 64 KiB (pinned in `allowlist.rs`; Electron's row is the vendor service cap,
-  1 MiB; the request is two lists of up to 256 ids, a 256 byte query and a few scalars, so 64 KiB is far above it).
-  The Electron allowlist gained the same row (`desktop/src/shared/allowlist.ts`), because the GPUI table may not
-  hold a method Electron's does not.
+- Allowlist: `ListSessionTree`, unary, 64 KiB (pinned in `allowlist.rs`; the request is two lists of up to 256 ids, a
+  256 byte query and a few scalars, so 64 KiB is far above it). `internal/arch` checks the row names a real proto method
+  of that kind.
 - Topics: `vendor-sessions` (an activity tick too: it is what changes "N in background"), `interaction` and
   `workspaces` are signals; the payload is never read. Each sends a snapshot first, so no extra first read is made.
 - Store (`session_tree_model.rs`, no GPUI, every rule a plain test):

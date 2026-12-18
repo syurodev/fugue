@@ -156,8 +156,6 @@ export const ALLOWED_RULES: readonly Rule[] = [
   rule(VaultService.method.lock, "unary", VAULT_REQUEST_MAX_BYTES),
   // VendorService read limit in internal/app/vendor_service.go (VendorRequestMaxBytes).
   rule(VendorService.method.listSessions, "unary", VENDOR_REQUEST_MAX_BYTES),
-  // The grouped sidebar tree (FUG-392). The GPUI client reads it; the Electron renderer may in a later step.
-  rule(VendorService.method.listSessionTree, "unary", VENDOR_REQUEST_MAX_BYTES),
   // Composer and session list (FUG-143). The caps are the host's own read caps.
   rule(VendorService.method.probeVendors, "unary", VENDOR_REQUEST_MAX_BYTES),
   rule(VendorService.method.listVendorModels, "unary", VENDOR_REQUEST_MAX_BYTES),

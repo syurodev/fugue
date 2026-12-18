@@ -135,11 +135,10 @@ mod tests {
     }
 
     #[test]
-    fn the_session_tree_cap_is_pinned_and_stays_under_electrons() {
+    fn the_session_tree_cap_is_pinned() {
         let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
         assert_eq!(cap(LIST_SESSION_TREE), Some(64 * 1024));
-        // Electron: VENDOR_REQUEST_MAX_BYTES = 1 MiB. Two lists of 256 ids of 64 bytes plus a 256 byte query fit well under 64 KiB.
-        assert!(cap(LIST_SESSION_TREE).is_some_and(|c| c <= 1 << 20));
+        // Two lists of 256 ids of 64 bytes plus a 256 byte query fit well under 64 KiB.
         assert!(check(LIST_SESSION_TREE, CallKind::Unary, 2 * 256 * 70 + 256 + 64).is_ok());
         assert!(check(LIST_SESSION_TREE, CallKind::Unary, 64 * 1024 + 1).is_err());
     }
