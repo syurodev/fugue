@@ -130,8 +130,8 @@ its name, `fugue-desktop-gpui`, so `task run:gpui` and `measure.sh` work unchang
 | --- | --- | --- |
 | `fugue-kit` | theme (the only place with colour values), fonts, the control helpers (`controls.rs`), shared widgets (island, pill) | none |
 | `fugue-hostlink` | discovery, trust, transport, envelope and wire, allowlist, generated protobuf (`build.rs` with `protox`), the worker thread, host models; no GPUI | none |
-| `fugue-store` | GPUI models: session list and transcript live state (live, merge, map), age, the host-to-UI bridge, the synthetic transcript of the demo | `fugue-hostlink` |
-| `fugue-modules/session` (package `fugue-module-session`) | views: transcript rows, link and image policy, composer, session list view, transcript view | `fugue-store`, `fugue-kit` |
+| `fugue-store` | GPUI models: the sidebar's session tree and transcript live state (live, merge, map), the host-to-UI bridge, the synthetic transcript of the demo | `fugue-hostlink` |
+| `fugue-modules/session` (package `fugue-module-session`) | views: transcript rows, link and image policy, composer, session tree view, transcript view | `fugue-store`, `fugue-kit` |
 | `fugue-modules/accounts` (package `fugue-module-accounts`) | views: account cards, quota rows, sign-in block; the pure presentation rules (login chip, window labels, URL boundary) | `fugue-store`, `fugue-kit` |
 | `fugue-native` | the host process (FUG-398): executable checks, login-shell PATH, start and supervise `fugue serve`, exit-code refusals, background marker, lock and lease; no GPUI | `fugue-hostlink` |
 | `fugue-app` | frame (title bar, rail, sidebar, slot), windows, `main`, host start screens, perf, demo sample data | `fugue-modules/*`, `fugue-store`, `fugue-native`, `fugue-kit` |
@@ -163,8 +163,8 @@ the hostlink. Where each old file went:
 | --- | --- |
 | `fugue-kit` | `theme.rs` (tokens and `apply`), `fonts.rs` (split out of the old `theme.rs`), `widgets.rs` (plus `island`, from the old `main.rs`, and `pill`, from the old `sidebar.rs`) |
 | `fugue-hostlink` | `build.rs`, `src/{lib,allowlist,client,discovery,envelope,error,methods,model,pb,router,subscriptions,topics,transport,trust,wire,worker}.rs` (the old `src/hostlink/`) |
-| `fugue-store` | `age.rs`, `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`), `map.rs`, `live.rs`, `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `sessions.rs` (old `session_list.rs`, without the sample data), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
-| `fugue-modules/session` | `composer.rs`, `links.rs`, `row*.rs`, `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_list.rs` (the list half of the old `sidebar.rs`) |
+| `fugue-store` | `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`), `map.rs`, `live.rs`, `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `session_tree_model.rs` and `session_tree_rows.rs` (FUG-406; they replaced `sessions.rs` and `age.rs`), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
+| `fugue-modules/session` | `composer.rs`, `links.rs`, `row*.rs`, `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_tree_view.rs` and `tree_row.rs` (FUG-406; they replaced `session_list.rs`) |
 | `fugue-app` | `main.rs` (window, theme toggle, env), `frame.rs` (`AppFrame`, from the old `main.rs`), `title_bar.rs`, `rail.rs`, `sidebar.rs` (the chrome half of the old file), `slot.rs`, `link_view.rs`, `perf.rs`, `sample_data.rs` (plus the demo session list) |
 
 ## Controls (FUG-401)
@@ -622,7 +622,6 @@ that lock structure". They cover the security rules only:
 - `fugue-store` `failure.rs`: every public code, the retry wait, the Connect fallbacks.
 - `links.rs`: the scheme rule, and the inline-image rules (a PNG header claiming a huge canvas, GIF and WebP refused).
 - `worker.rs`: a full update queue asks for a resync, a closed one stops.
-- `age.rs`: host timestamps that would overflow read as unknown.
 
 ## Known gaps
 
@@ -775,3 +774,49 @@ the vault slot.
   button waits for its field, a secret's name is trimmed. Removed from Electron's set: the 8-character check and the
   64 KiB value check (the host answers `invalid_argument` and `secrets.value_too_large`).
 - Differences from Electron: add, replace and delete are inline in the slot, not modal dialogs.
+
+## Session tree (FUG-406)
+
+![session tree, dark](shots/session-tree-dark.png)
+![session tree, light](shots/session-tree-light.png)
+![closed fold open, dark](shots/session-tree-closed-dark.png)
+![closed fold open, light](shots/session-tree-closed-light.png)
+
+The sidebar draws the host's own tree (`VendorService.ListSessionTree`, FUG-392) and groups, folds, pages and
+filters nothing itself: workspace, then branch, then team lead with its members, with the closed sessions folded
+under `Closed · N` and paged ten at a time by "Show more". Titles, states and status lines (`ready · 2h`) are the
+host's, and the host reads its own clock for the age, so the tree is read again at most every 60 seconds besides
+the topic signals. It replaced the flat list built from `ListSessions` (`sessions.rs`, `age.rs`, `session_list.rs`
+are gone, and so is the `ListSessions` allowlist row: nothing calls it).
+
+- Allowlist: `ListSessionTree`, unary, 64 KiB (pinned in `allowlist.rs`; the request is two lists of up to 256 ids, a
+  256 byte query and a few scalars, so 64 KiB is far above it). `internal/arch` checks the row names a real proto method
+  of that kind.
+- Topics: `vendor-sessions` (an activity tick too: it is what changes "N in background"), `interaction` and
+  `workspaces` are signals; the payload is never read. Each sends a snapshot first, so no extra first read is made (the three snapshots coalesce).
+- Store (`session_tree_model.rs`, no GPUI, every rule a plain test):
+  - Coalescing and settling: a signal starts a round (one tree per known workspace) when nothing is in flight; while a
+    read is in flight it only marks the state dirty. When the last read has answered and the state is dirty, the next
+    round waits 200 ms (a gpui timer in the store), so the host's activity ticks (up to 4 a second per running
+    session) cost at most five rounds a second. The workspace list is read again only for a `workspaces` signal (and
+    for the first read); every other signal reads the trees only. Typing in the filter is a trees signal. A new
+    connection forgets what was in flight and reads nothing itself: the topics' snapshots are its first signals.
+  - Rows are cached: the flat row list is rebuilt only when a read, a fold, the selection or the cursor changed it.
+  - Ordering: each read takes a call number in the link (as the vault does); an answer is applied only when it is
+    newer than the newest applied for the same target (the workspace list, or one workspace's tree). A failure also
+    takes its number, so an older success cannot cover it, and it leaves the last tree on screen.
+  - Selection is the session id, sent to the host as `pinned_session_ids` so a closed selection stays above the fold;
+    every opened id is also sent as `seen_session_ids` (newest 256 of each). A closed selection is read again.
+  - Folding a workspace, branch or team lead is client state by node key (the key is stable across reads, so a read
+    does not unfold it). The closed fold's open flag and page count are client state too, but they are request
+    fields, so changing them reads that workspace. While a filter is typed the host's tree is shown fully open and
+    no row can be folded.
+- View (`session_tree_view.rs`, `tree_row.rs`): one flat row list from `TreeState::rows`, drawn in a scroll column
+  (the same approach as before: the list is a few dozen rows, the host caps what it returns). Keyboard, while the
+  list has focus: up and down move a ringed cursor, left folds or goes to the parent, right unfolds or goes to the
+  first child, Home and End jump, Enter opens a session or folds a section or adds a page. The cursor is kept by
+  row key, so a read does not move it.
+- Not built, left as `TODO(FUG-406)` in `session_tree_view.rs`: the workspace menu, rename and the memory badge.
+- Differences from Electron: no Cmd/Ctrl-click to open in a new slot (the app has one session slot), no tooltips,
+  no ARIA tree roles (GPUI has no accessibility tree yet), the filter is sent to the host rather than matched in the
+  renderer.

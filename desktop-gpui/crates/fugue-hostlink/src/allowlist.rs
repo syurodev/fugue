@@ -20,7 +20,7 @@ pub enum CallKind {
 pub const HELLO: &str = "/fugue.host.v1.HostService/Hello";
 pub const HOST_STATUS: &str = "/fugue.host.v1.HostService/HostStatus";
 pub const SUBSCRIBE: &str = "/fugue.host.v1.HostService/Subscribe";
-pub const LIST_SESSIONS: &str = "/fugue.vendors.v1.VendorService/ListSessions";
+pub const LIST_SESSION_TREE: &str = "/fugue.vendors.v1.VendorService/ListSessionTree";
 pub const LIST_WORKSPACES: &str = "/fugue.workspace.v1.WorkspaceService/ListWorkspaces";
 pub const TRANSCRIPT_PAGE: &str = "/fugue.transcript.v1.TranscriptService/TranscriptPage";
 pub const LIST_ACCOUNTS: &str = "/fugue.accounts.v1.AccountService/ListAccounts";
@@ -57,7 +57,8 @@ pub(crate) const HANDSHAKE: Row = row(HELLO, CallKind::Unary, 1024);
 pub const ROWS: [Row; 18] = [
     row(HOST_STATUS, CallKind::Unary, 16),
     row(SUBSCRIBE, CallKind::ServerStream, 1024),
-    row(LIST_SESSIONS, CallKind::Unary, 1 << 20),
+    // The session tree (FUG-406). The request holds two lists of up to 256 ids, a 256 byte query and a few scalars.
+    row(LIST_SESSION_TREE, CallKind::Unary, 64 * 1024),
     row(LIST_WORKSPACES, CallKind::Unary, 256 * 1024),
     row(TRANSCRIPT_PAGE, CallKind::Unary, 512),
     // Accounts (FUG-390). SubmitLoginCode carries a code of up to 1 KiB plus its ids and framing.
@@ -120,7 +121,7 @@ mod tests {
     #[test]
     fn the_caps_are_per_method() {
         assert!(check(HOST_STATUS, CallKind::Unary, 17).is_err());
-        assert!(check(LIST_SESSIONS, CallKind::Unary, 17).is_ok());
+        assert!(check(LIST_SESSION_TREE, CallKind::Unary, 17).is_ok());
     }
 
     #[test]
@@ -131,6 +132,15 @@ mod tests {
         assert_eq!(cap(START_LOGIN), Some(32));
         assert_eq!(cap(CANCEL_LOGIN), Some(32));
         assert_eq!(cap(SUBMIT_LOGIN_CODE), Some(2048));
+    }
+
+    #[test]
+    fn the_session_tree_cap_is_pinned() {
+        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
+        assert_eq!(cap(LIST_SESSION_TREE), Some(64 * 1024));
+        // Two lists of 256 ids of 64 bytes plus a 256 byte query fit well under 64 KiB.
+        assert!(check(LIST_SESSION_TREE, CallKind::Unary, 2 * 256 * 70 + 256 + 64).is_ok());
+        assert!(check(LIST_SESSION_TREE, CallKind::Unary, 64 * 1024 + 1).is_err());
     }
 
     #[test]

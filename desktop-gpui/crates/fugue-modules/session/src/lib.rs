@@ -1,5 +1,5 @@
 //! The session module's views: the transcript rows, the link and image policy, the composer and the
-//! session list.
+//! sidebar's session tree.
 //!
 //! Purpose: draw what `fugue-store` holds for sessions and hand the user's gestures back to the caller.
 //! Owner: the session module (FUG-389).
@@ -13,9 +13,10 @@ mod row_markdown;
 mod row_plain;
 mod row_tool;
 mod row_user;
-mod session_list;
+mod session_tree_view;
 mod transcript_view;
+mod tree_row;
 
 pub use composer::{floating, Composer};
-pub use session_list::{OnPick, SessionList};
+pub use session_tree_view::SessionTreeView;
 pub use transcript_view::TranscriptView;

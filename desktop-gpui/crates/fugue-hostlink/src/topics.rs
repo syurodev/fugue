@@ -1,4 +1,4 @@
-//! Reading the topics the app follows: `vendor-sessions` (any journaled change means the list moved) and
+//! Reading the topics the app follows: the names of the session topics (`vendor-sessions`, `interaction`, `workspaces`) and
 //! `transcript:<session>` (the snapshot of open items, then item upserts). Payloads of the transcript
 //! topic are protobuf; the session topic's JSON payload is not read at all, the list is read again.
 
@@ -11,11 +11,10 @@ use super::pb::transcript::{TranscriptItemEvent, TranscriptSnapshot};
 
 pub const TOPIC_VENDOR_SESSIONS: &str = "vendor-sessions";
 const TOPIC_TRANSCRIPT: &str = "transcript:";
-const EVENT_ACTIVITY: &str = "vendor_session.activity";
 const EVENT_TRANSCRIPT_ITEM: &str = "transcript.item";
 
 /// The names of the host's topics. A module that follows one reads its payloads in its own wrapper; the
-/// router only needs the name. Only the first two are read today.
+/// router only needs the name. Only the transcript topic is read here; the tree topics are signals (see `session_tree_link.rs`).
 pub const TOPIC_INTERACTION: &str = "interaction";
 pub const TOPIC_QUOTA: &str = "quota";
 pub const TOPIC_LOGIN: &str = "login";
@@ -35,16 +34,6 @@ pub fn transcript_delta_topic(session_id: &str) -> String {
 
 pub fn team_topic(team_id: &str) -> String {
     format!("{TOPIC_TEAM}{team_id}")
-}
-
-/// A session-list message that moves the list. Activity ticks are not journaled and arrive often; the
-/// sidebar does not show them, so they do not cost a read.
-pub fn session_list_moved(message: &SubscribeResponse) -> bool {
-    match &message.kind {
-        Some(Kind::Event(event)) => event.r#type != EVENT_ACTIVITY,
-        Some(Kind::Snapshot(_)) => true,
-        Some(Kind::End(_)) | None => false,
-    }
 }
 
 /// A transcript-topic message as a change to show; `None` for anything the read-only view ignores
@@ -73,15 +62,5 @@ mod tests {
         assert_eq!(transcript_topic("s1"), "transcript:s1");
         assert_eq!(transcript_delta_topic("s1"), "transcript-delta:s1");
         assert_eq!(team_topic("t9"), "team:t9");
-    }
-
-    #[test]
-    fn a_session_event_moves_the_list_unless_it_is_an_activity_tick() {
-        use crate::pb::host::{HostEvent, SnapshotEvent};
-        let event =
-            |kind: &str| SubscribeResponse { kind: Some(Kind::Event(HostEvent { sequence: 1, r#type: kind.into(), payload: Vec::new() })) };
-        assert!(session_list_moved(&event("vendor_session.state")));
-        assert!(!session_list_moved(&event(EVENT_ACTIVITY)));
-        assert!(session_list_moved(&SubscribeResponse { kind: Some(Kind::Snapshot(SnapshotEvent::default())) }));
     }
 }
