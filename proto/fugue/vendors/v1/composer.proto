@@ -1,0 +1,243 @@
+syntax = "proto3";
+
+package fugue.vendors.v1;
+
+import "fugue/vendors/v1/vendors.proto";
+
+// Composer rules (FUG-396): what the prompt composer shows and allows, decided
+// by the host so every client draws the same answer. All four reads are
+// stateless and change nothing. Text carried here is fixed Fugue wording or the
+// vendor's own text; clients render it as plain text and act on none of it.
+// Pure text editing (the slash word under the caret, mention tokens, prompt
+// history, local snippets) stays in the client.
+//
+// A client learns that an answer changed from the signals it already has: the
+// sessions topic (session state, workspace roots), commands_revision on
+// GetCommandMenu, and the loading flag of a model group, which means "ask
+// again" (the same re-call contract as ListVendorModels.refreshing).
+
+// DraftChoice is what a draft starts a session with.
+message DraftChoice {
+  // vendor is unspecified for "not chosen yet"; the host then reads Claude.
+  Vendor vendor = 1;
+  // model is empty for the vendor's default model.
+  string model = 2;
+  // effort is empty for the vendor's default (Auto).
+  string effort = 3;
+  // permission_mode is empty for the vendor's default mode.
+  string permission_mode = 4;
+  string workspace_id = 5;
+  string root_name = 6;
+}
+
+message GetDraftComposerRequest {
+  string workspace_id = 1;
+  // choice is the draft's current choice, for checked rows, effort validity and
+  // the send guard. Omit it to read the defaults instead.
+  DraftChoice choice = 2;
+  // query filters the model menu across every vendor, without regard to case.
+  string query = 3;
+}
+
+message ModelMenuRow {
+  // is_default marks the row for the vendor's default model; its id is empty.
+  bool is_default = 1;
+  string id = 2;
+  string label = 3;
+  // sub is the default model's name next to the Default row, when known.
+  string sub = 4;
+  bool checked = 5;
+}
+
+message ModelMenuGroup {
+  Vendor vendor = 1;
+  string title = 2;
+  // reason dims the group with this text; empty for none. When the vendor is
+  // not installed or signed out, rows is empty: nothing is selectable.
+  string reason = 3;
+  repeated ModelMenuRow rows = 4;
+  // more holds the rows past the eighth, for the "More models" submenu.
+  repeated ModelMenuRow more = 5;
+  // loading means a listing runs: ask again for the result.
+  bool loading = 6;
+}
+
+message EffortOption {
+  // id is empty for Auto.
+  string id = 1;
+  string label = 2;
+}
+
+message GetDraftComposerResponse {
+  // defaults are the choices of the workspace's latest session; Claude and the
+  // vendor defaults when it has none.
+  DraftChoice defaults = 1;
+  // choice is what the other fields were computed for: the request's choice, or
+  // defaults when it named none.
+  DraftChoice choice = 2;
+  // usable_root_names are the roots that exist on disk.
+  repeated string usable_root_names = 3;
+  // send_blocked and send_hint: the workspace has no usable root, or the
+  // choice's root is not one of them. The hint names the fix.
+  bool send_blocked = 4;
+  string send_hint = 5;
+  repeated ModelMenuGroup groups = 6;
+  // recent_models are up to five models of the choice's vendor that the
+  // workspace used most recently, newest first.
+  repeated string recent_models = 7;
+  // chip_model and chip_effort are the model chip's two texts; chip_effort is
+  // empty for a vendor without effort.
+  string chip_model = 8;
+  string chip_effort = 9;
+  // effort_supported is false for a vendor without effort.
+  bool effort_supported = 10;
+  // effort_options are the levels the choice's model offers, Auto first.
+  repeated EffortOption effort_options = 11;
+  // effort_reset_note is set when the choice's effort is not among
+  // effort_options: the client resets the effort to Auto and shows the note.
+  string effort_reset_note = 12;
+}
+
+message GetCommandMenuRequest {
+  // session_id names the session whose list to use. Leave it empty for a draft
+  // pane; vendor, workspace_id and root_name then pick the list of the latest
+  // session the host knows in that workspace.
+  string session_id = 1;
+  Vendor vendor = 2;
+  string workspace_id = 3;
+  string root_name = 4;
+  // query is the text typed after the slash.
+  string query = 5;
+  // mid_prompt is set when the slash word is not at the start of the prompt.
+  bool mid_prompt = 6;
+}
+
+message CommandMenuRow {
+  // key is stable inside one menu.
+  string key = 1;
+  // name has no leading slash.
+  string name = 2;
+  // description is the vendor's one-line plain text; empty for a Fugue command.
+  string description = 3;
+  bool disabled = 4;
+  // reason says why a disabled row cannot be picked.
+  string reason = 5;
+}
+
+message CommandMenuGroup {
+  // id is "vendor" or "fugue".
+  string id = 1;
+  string label = 2;
+  repeated CommandMenuRow rows = 3;
+}
+
+message GetCommandMenuResponse {
+  // note is a line above the groups that is not a row; empty for none.
+  string note = 1;
+  // groups are in menu order; an empty group is left out.
+  repeated CommandMenuGroup groups = 2;
+  // show is false when there is nothing to draw.
+  bool show = 3;
+  // commands_revision is that of the list the menu was built from; 0 for a
+  // draft's remembered list.
+  uint64 commands_revision = 4;
+}
+
+message GetComposerStateRequest {
+  string session_id = 1;
+  // vendor_exit_code is the code of the session's vendor_exit notice, when the
+  // client read one from the transcript.
+  optional int32 vendor_exit_code = 2;
+}
+
+message StoppedBanner {
+  string title = 1;
+  string reason = 2;
+  string next = 3;
+  // needs_banner is false for a quiet stop, which Send resumes without a word.
+  bool needs_banner = 4;
+  // locked_text is the line above a composer that cannot send; empty when Send
+  // resumes the session.
+  string locked_text = 5;
+  string quiet_hint = 6;
+  string resuming_hint = 7;
+}
+
+message ContextRefreshPolicy {
+  // turn_states are the session states in which a turn still runs.
+  repeated string turn_states = 1;
+  // The usage is read again when a turn ends (the session leaves turn_states
+  // for another known state), when a compaction notice arrives, and when the
+  // model changes between two known models.
+  bool on_turn_end = 2;
+  bool on_compaction = 3;
+  bool on_model_change = 4;
+  // coalesce: start no read while one is in flight.
+  bool coalesce = 5;
+  // The first signals a client sees never refresh; it reads on mount.
+  bool first_signals_refresh = 6;
+}
+
+message GetComposerStateResponse {
+  // stopped is true when the session's process is gone (detached or closed).
+  bool stopped = 1;
+  // send_resumes is true when Send on this stopped session resumes it. It is
+  // false for a team member's session, which keeps following orchestration.
+  bool send_resumes = 2;
+  // banner is set only when stopped.
+  StoppedBanner banner = 3;
+  ContextRefreshPolicy context_refresh = 4;
+  // multi_agent_commands are the command names, without their slash, that start
+  // several model runs in one session. The client warns when the first word of
+  // the prompt is exactly one of them. Empty for a vendor without any.
+  repeated string multi_agent_commands = 5;
+}
+
+message AttachmentCandidate {
+  string name = 1;
+  string media_type = 2;
+  int64 size = 3;
+}
+
+message AttachmentVerdict {
+  // name and media_type are the values to send: the name without path, control
+  // or bidi characters, the media type normalised.
+  string name = 1;
+  string media_type = 2;
+  // kind is "image", "pdf", "text" or "unknown".
+  string kind = 3;
+  // error is empty when the file is accepted; otherwise the refusal text.
+  string error = 4;
+}
+
+message CheckAttachmentsRequest {
+  Vendor vendor = 1;
+  // files are in the order they are attached. Files already attached come
+  // first; a file accepted counts against the limits of the ones after it.
+  repeated AttachmentCandidate files = 2;
+}
+
+message CheckAttachmentsResponse {
+  // verdicts has one entry per file, in order.
+  repeated AttachmentVerdict verdicts = 1;
+  // max_attachments and the byte limits mirror what Send enforces.
+  int32 max_attachments = 2;
+  int64 max_file_bytes = 3;
+  int64 max_total_bytes = 4;
+  int64 max_inline_text_bytes = 5;
+}
+
+// ComposerService answers the composer's rules. Every call is a read; none
+// needs a command_id.
+service ComposerService {
+  // GetDraftComposer: defaults, model and effort menus, send guard.
+  rpc GetDraftComposer(GetDraftComposerRequest) returns (GetDraftComposerResponse);
+  // GetCommandMenu: the slash menu's rows, order, groups and disabled reasons.
+  rpc GetCommandMenu(GetCommandMenuRequest) returns (GetCommandMenuResponse);
+  // GetComposerState: stopped banner, whether Send resumes, the context
+  // refresh hint and the multi-agent command names.
+  rpc GetComposerState(GetComposerStateRequest) returns (GetComposerStateResponse);
+  // CheckAttachments: file-name sanitising and the limit check before any
+  // bytes are read.
+  rpc CheckAttachments(CheckAttachmentsRequest) returns (CheckAttachmentsResponse);
+}

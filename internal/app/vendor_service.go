@@ -105,6 +105,7 @@ type VendorService struct {
 	bridge           vendor.Bridge
 	accounts         *vendor.Accounts
 	models           *vendorModelsCache
+	seen             seenCommands
 	logger           *slog.Logger
 	onSessionResumed func(context.Context, string) error
 	// git reads a new session's branch and worktree once; nil when no git is found.
