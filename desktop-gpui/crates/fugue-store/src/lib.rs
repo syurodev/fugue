@@ -15,7 +15,8 @@ mod failure;
 mod generator;
 mod items;
 mod live;
-mod map;
+mod rows_apply;
+mod rows_model;
 mod session_tree_model;
 mod session_tree_rows;
 mod store;
@@ -37,6 +38,7 @@ pub use env::{env_flag, perf_enabled};
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
 pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
 pub use live::NEAR_TOP_ROWS;
+pub use rows_model::{Change, ItemRec, Phase as TranscriptPhase, Read as RowsRead, RowsState, Splice, TextRec};
 pub use session_tree_model::{Read, Signal, TreeState, WorkspaceTree, SETTLE};
 pub use session_tree_rows::{Nav, Row, RowKind};
 pub use store::SessionStore;
@@ -46,6 +48,11 @@ pub use vault_model::{Failed, Gate, Op as VaultOp, Phase as VaultPhase, VaultSta
 
 // The one hostlink type the views need; the store re-exports it so modules never depend on the hostlink.
 pub use fugue_hostlink::{
+    pb::transcript::{
+        transcript_row_spec::Detail as RowDetail, TranscriptCodeChangeRow, TranscriptCompactedRow, TranscriptFileSummary,
+        TranscriptGroupEntry, TranscriptHookRow, TranscriptLinkAnnotation, TranscriptReasoningRow, TranscriptRowRecord, TranscriptRowSpec,
+        TranscriptTextAnnotations, TranscriptTurnDiffRow, TranscriptVendorExitRow, TranscriptWorkGroup,
+    },
     Account, HostError, LinkError, LinkState, LoginCode, LoginProgress, NewSecret, NodeKind, QuotaWindow, RowState, Secret, SecretScope,
     SecretText, SessionTree, TreeNode, TreeRow, VendorKind, Workspace,
 };

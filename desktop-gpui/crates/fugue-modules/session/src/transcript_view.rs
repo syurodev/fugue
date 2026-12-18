@@ -1,4 +1,4 @@
-//! The transcript view: draws a `Transcript` model by handing each visible row to the Kit
+//! The transcript view: draws a `Transcript` model (the host's rows, or the demo's items) by handing each visible row to the Kit
 //! `MessageScroller`, which does the virtualisation, tail following and the jump-to-latest button.
 
 use fugue_kit::{lucide, Tokens, ICON_SM, RADIUS_MD};
@@ -10,6 +10,7 @@ use gpui_component::message_scroller::MessageScroller;
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::row;
+use crate::trow::{self, Ctx};
 
 /// Room kept under the last row for the floating composer, so the newest row is never covered.
 const COMPOSER_RESERVE: f32 = 116.0;
@@ -54,18 +55,28 @@ impl Render for TranscriptView {
         let (message, locked, scroll_state) = (model.message(), model.locked(), model.scroller().clone());
         let this = self.transcript.downgrade();
         let scroller = MessageScroller::new("transcript", scroll_state, move |ix, _, cx| {
-            let Some((item, expanded)) =
-                this.read_with(cx, |t, _| t.items().get(ix).map(|item| (item.clone(), t.is_expanded(item.id)))).ok().flatten()
-            else {
-                return gpui::div().into_any_element();
-            };
             if ix < NEAR_TOP_ROWS {
-                // Painting a row near the top means the reader is close to the oldest loaded item.
+                // Painting a row near the top means the reader is close to the oldest loaded row.
                 let this = this.clone();
                 cx.defer(move |cx| {
                     this.update(cx, |t, cx| t.request_older(cx)).ok();
                 });
             }
+            // A live session draws the host's rows; the synthetic demo draws its flat items.
+            let live = this
+                .read_with(cx, |t, cx| {
+                    t.rows().map(|state| state.rows().get(ix).map(|row| trow::render(row, &Ctx { state, this: &this, ix }, cx)))
+                })
+                .ok()
+                .flatten();
+            if let Some(drawn) = live {
+                return drawn.unwrap_or_else(|| gpui::div().into_any_element());
+            }
+            let Some((item, expanded)) =
+                this.read_with(cx, |t, _| t.items().get(ix).map(|item| (item.clone(), t.is_expanded(item.id)))).ok().flatten()
+            else {
+                return gpui::div().into_any_element();
+            };
             let on_toggle = {
                 let (this, id) = (this.clone(), item.id);
                 move |cx: &mut gpui::App| {

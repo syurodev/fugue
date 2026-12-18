@@ -22,7 +22,8 @@ pub const HOST_STATUS: &str = "/fugue.host.v1.HostService/HostStatus";
 pub const SUBSCRIBE: &str = "/fugue.host.v1.HostService/Subscribe";
 pub const LIST_SESSION_TREE: &str = "/fugue.vendors.v1.VendorService/ListSessionTree";
 pub const LIST_WORKSPACES: &str = "/fugue.workspace.v1.WorkspaceService/ListWorkspaces";
-pub const TRANSCRIPT_PAGE: &str = "/fugue.transcript.v1.TranscriptService/TranscriptPage";
+pub const TRANSCRIPT_ROWS: &str = "/fugue.transcript.v1.TranscriptService/TranscriptRows";
+pub const TRANSCRIPT_ITEM: &str = "/fugue.transcript.v1.TranscriptService/TranscriptItem";
 pub const LIST_ACCOUNTS: &str = "/fugue.accounts.v1.AccountService/ListAccounts";
 pub const CHECK_ACCOUNTS: &str = "/fugue.accounts.v1.AccountService/CheckAccounts";
 pub const START_LOGIN: &str = "/fugue.accounts.v1.AccountService/StartLogin";
@@ -54,13 +55,15 @@ const fn row(path: &'static str, kind: CallKind, max_request_bytes: usize) -> Ro
 pub(crate) const HANDSHAKE: Row = row(HELLO, CallKind::Unary, 1024);
 
 /// No cap is above the Electron one (several are below it: see the vault rows). A write RPC has a row of its own, listed under the module that sends it.
-pub const ROWS: [Row; 18] = [
+pub const ROWS: [Row; 19] = [
     row(HOST_STATUS, CallKind::Unary, 16),
     row(SUBSCRIBE, CallKind::ServerStream, 1024),
     // The session tree (FUG-406). The request holds two lists of up to 256 ids, a 256 byte query and a few scalars.
     row(LIST_SESSION_TREE, CallKind::Unary, 64 * 1024),
     row(LIST_WORKSPACES, CallKind::Unary, 256 * 1024),
-    row(TRANSCRIPT_PAGE, CallKind::Unary, 512),
+    // The transcript (FUG-409). A rows request holds a session id and three sequences; an item request two ids.
+    row(TRANSCRIPT_ROWS, CallKind::Unary, 512),
+    row(TRANSCRIPT_ITEM, CallKind::Unary, 1024),
     // Accounts (FUG-390). SubmitLoginCode carries a code of up to 1 KiB plus its ids and framing.
     row(LIST_ACCOUNTS, CallKind::Unary, 16),
     row(CHECK_ACCOUNTS, CallKind::Unary, 64),
@@ -132,6 +135,17 @@ mod tests {
         assert_eq!(cap(START_LOGIN), Some(32));
         assert_eq!(cap(CANCEL_LOGIN), Some(32));
         assert_eq!(cap(SUBMIT_LOGIN_CODE), Some(2048));
+    }
+
+    #[test]
+    fn the_transcript_caps_are_pinned() {
+        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
+        assert_eq!(cap(TRANSCRIPT_ROWS), Some(512));
+        assert_eq!(cap(TRANSCRIPT_ITEM), Some(1024));
+        // A 256 byte session id and three 10 digit sequences fit; the flat page read is gone.
+        assert!(check(TRANSCRIPT_ROWS, CallKind::Unary, 256 + 3 * 12 + 16).is_ok());
+        assert!(check(TRANSCRIPT_ROWS, CallKind::Unary, 513).is_err());
+        assert!(check("/fugue.transcript.v1.TranscriptService/TranscriptPage", CallKind::Unary, 0).is_err());
     }
 
     #[test]

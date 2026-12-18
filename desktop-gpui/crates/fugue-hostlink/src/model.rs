@@ -84,4 +84,20 @@ pub enum Live {
         content_locked: bool,
     },
     Item(Box<Entry>),
+    /// A turn changed state (started, waiting, ended): the rows may have moved, the message holds nothing else.
+    State,
+    /// The text of items being written, from `transcript-delta:<id>`.
+    Deltas(Vec<Delta>),
+    /// A topic had to be read again after a dropped message: whatever was lost shows in a rows read.
+    Resync,
+}
+
+/// The streaming text of one item: a delta of `transcript-delta:<id>`. It carries text only; rows come from a rows read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Delta {
+    pub item_id: String,
+    /// The revision of the item this view was published for; a durable item at a newer revision supersedes it.
+    pub base_revision: u64,
+    pub kind: TranscriptKind,
+    pub text: String,
 }

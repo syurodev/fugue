@@ -11,8 +11,6 @@ fugue-store.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
 gpui-kit-assets.workspace = true
-base64.workspace = true
-image.workspace = true
 url.workspace = true
 
 [lints]

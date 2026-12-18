@@ -189,10 +189,7 @@ impl SessionStore {
                 self.reads(reads, cx);
                 self.select_first_if_none(cx);
             }
-            Update::Page { session_id, before_sequence, entries, has_more, took } => {
-                self.transcript.update(cx, |t, cx| t.apply_page(&session_id, before_sequence, entries, has_more, took, cx));
-            }
-            Update::PageFailed { session_id } => self.transcript.update(cx, |t, cx| t.page_failed(&session_id, cx)),
+            Update::Rows(update) => self.transcript.update(cx, |t, cx| t.apply_rows(update, cx)),
             Update::Live { session_id, live } => self.transcript.update(cx, |t, cx| t.apply_live(&session_id, live, cx)),
             Update::Accounts(update) => self.accounts.update(cx, |a, cx| a.apply(update, cx)),
             Update::Vault(update) => {

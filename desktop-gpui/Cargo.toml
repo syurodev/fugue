@@ -53,8 +53,6 @@ prost-types = "0.14"
 prost-build = "0.14"
 protox = "0.9"
 url = "2"
-# Reads an inline image's size from its header before it is accepted (see links.rs); the image is never decoded by this code.
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

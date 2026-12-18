@@ -1,0 +1,87 @@
+//! A work group (FUG-409): the "Worked for ..." header, or the step in progress while it runs, the failed count, the
+//! entries, and the folds of four or more neighbours. Open by the host's `open_by_default` until the user chooses.
+
+use gpui::prelude::*;
+use gpui::{div, px, AnyElement, App, ElementId, SharedString};
+use gpui_component::{h_flex, v_flex};
+use gpui_kit_assets::IconName as Lucide;
+
+use fugue_kit::{lucide, pill, Tokens, ICON_SM, RADIUS_SM, TEXT_SM};
+use fugue_store::{TranscriptGroupEntry, TranscriptRowRecord};
+
+use crate::trow::Ctx;
+use crate::trow_line::{line, line_with_children, LINE_H};
+
+/// A header that opens and closes what is under it.
+fn trigger(
+    id: impl Into<ElementId>,
+    open: bool,
+    running: bool,
+    title: SharedString,
+    on_toggle: impl Fn(&mut App) + 'static,
+    cx: &App,
+) -> gpui::Stateful<gpui::Div> {
+    let t = Tokens::of(cx);
+    let chevron = if open { Lucide::ChevronDown } else { Lucide::ChevronRight };
+    h_flex()
+        .id(id)
+        .min_h(px(LINE_H))
+        .px_1()
+        .gap_1()
+        .items_center()
+        .rounded(px(RADIUS_SM))
+        .cursor_pointer()
+        .hover(|s| s.bg(t.fill_soft))
+        .on_click(move |_, _, cx| on_toggle(cx))
+        .child(lucide(chevron, ICON_SM, cx))
+        .child(
+            div()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(px(TEXT_SM))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(if running { t.fg } else { t.fg_muted })
+                .child(title),
+        )
+}
+
+fn fold(group_key: &str, entry: &TranscriptGroupEntry, ctx: &Ctx, cx: &App) -> AnyElement {
+    let key = format!("{group_key}/{}", entry.key);
+    let open = ctx.state.is_open(&key, false);
+    let head = trigger(SharedString::from(format!("fold:{key}")), open, false, entry.label.clone().into(), ctx.toggler(&key, false), cx);
+    let t = Tokens::of(cx);
+    let members = open.then(|| {
+        v_flex().ml_3().pl_2().border_l_1().border_color(t.border_subtle).children(entry.item_ids.iter().filter_map(|id| line(id, ctx, cx)))
+    });
+    v_flex().child(head).children(members).into_any_element()
+}
+
+pub fn group(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
+    let group = row.group.as_ref()?;
+    let open = ctx.state.is_open(&row.key, group.open_by_default);
+    let t = Tokens::of(cx);
+    let mut head = trigger(
+        SharedString::from(format!("work:{}", row.key)),
+        open,
+        group.running,
+        group.header.clone().into(),
+        ctx.toggler(&row.key, group.open_by_default),
+        cx,
+    );
+    if group.failed > 0 {
+        head = head.child(pill(format!("{} failed", group.failed), t.tone_danger.bg, t.tone_danger.fg, cx));
+    }
+    let entries = open.then(|| {
+        let lines = group.entries.iter().filter_map(|entry| {
+            if entry.summary {
+                Some(fold(&row.key, entry, ctx, cx))
+            } else {
+                line_with_children(&entry.item_id, &entry.child_item_ids, ctx, cx)
+            }
+        });
+        v_flex().ml_3().pl_2().border_l_1().border_color(t.border_subtle).children(lines)
+    });
+    Some(v_flex().w_full().child(head).children(entries).into_any_element())
+}

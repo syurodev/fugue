@@ -16,6 +16,11 @@ mod row_user;
 mod session_tree_view;
 mod transcript_view;
 mod tree_row;
+mod trow;
+mod trow_line;
+mod trow_message;
+mod trow_quiet;
+mod trow_work;
 
 pub use composer::{floating, Composer};
 pub use session_tree_view::SessionTreeView;

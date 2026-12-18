@@ -1,5 +1,5 @@
-//! The transcript model: the items of one list (synthetic in demo mode, a real host session otherwise),
-//! the scroll state that tracks them and the expanded set. The view that draws it is in
+//! The transcript model: the items of the synthetic demo list or the rows of a real host session, the scroll
+//! state that tracks them and the expanded set. The view that draws it is in
 //! `fugue-module-session`; the live half is in `live.rs`, the synthetic half in `stream.rs`.
 
 use std::collections::HashSet;
@@ -57,6 +57,10 @@ impl Transcript {
 
     /// Appends the user's message and follows the tail again, as sending does in a chat.
     pub fn send(&mut self, text: String, cx: &mut Context<Self>) {
+        // A live session has no way to send yet; only the demo list takes a local message.
+        if self.live.is_some() {
+            return;
+        }
         let item = self.generator.user(text);
         self.items.push(item);
         self.scroller.update(cx, |scroller, cx| {
@@ -94,11 +98,11 @@ impl Transcript {
 
     /// What replaces the list while there is nothing to list (live sessions only).
     pub fn message(&self) -> Option<&'static str> {
-        self.live.as_ref().and_then(|live| live.message(self.items.is_empty()))
+        self.live.as_ref().and_then(LiveState::message)
     }
 
     /// Whether the host holds content back because the vault is locked.
     pub fn locked(&self) -> bool {
-        self.live.as_ref().is_some_and(|live| live.locked)
+        self.live.as_ref().is_some_and(|live| live.rows.locked())
     }
 }

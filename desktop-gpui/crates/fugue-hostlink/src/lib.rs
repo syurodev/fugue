@@ -21,6 +21,8 @@ mod model;
 pub mod pb;
 mod probe;
 mod router;
+mod rows;
+mod rows_link;
 mod session_tree;
 mod session_tree_link;
 mod subscriptions;
@@ -33,8 +35,6 @@ mod wire;
 mod worker;
 
 use std::io;
-use std::time::Duration;
-
 use tokio::sync::mpsc::{channel, unbounded_channel, Receiver, UnboundedSender};
 
 pub use accounts::{Account, AccountsUpdate, LoginCode, LoginProgress, QuotaWindow, RpcFailure};
@@ -42,8 +42,9 @@ pub use accounts_link::AccountsCommand;
 pub use client::HostClient;
 pub use error::{HostError, LinkError, UntrustedReason};
 pub use lease::{retry_delay, BackgroundLease};
-pub use model::{Entry, LinkState, Live, Workspace};
+pub use model::{Delta, Entry, LinkState, Live, Workspace};
 pub use probe::{data_dir, Prober, ENV_DATA_DIR};
+pub use rows::{ItemText, RowsCommand, RowsRequest, RowsUpdate, RowsWindow};
 pub use session_tree::{NodeKind, RowState, SessionTree, TreeNode, TreeRequest, TreeRow, TreeUpdate, VendorKind};
 pub use session_tree_link::TreeCommand;
 pub use vault::{
@@ -61,8 +62,8 @@ pub enum Command {
     Retry,
     /// Load and follow this session's transcript.
     Select(String),
-    /// Load the page of items older than `before_sequence` for the selected session.
-    LoadOlder { session_id: String, before_sequence: u64 },
+    /// A transcript read: a rows window or the text of one item (FUG-409).
+    Rows(RowsCommand),
     /// A module's command: the Accounts module's calls.
     Accounts(AccountsCommand),
     /// The Vault module's calls: status, setup, unlock, lock and the secret list and writes.
@@ -74,16 +75,8 @@ pub enum Command {
 /// What the link tells the UI.
 pub enum Update {
     Link(LinkState),
-    Page {
-        session_id: String,
-        before_sequence: u64,
-        entries: Vec<Entry>,
-        has_more: bool,
-        took: Duration,
-    },
-    PageFailed {
-        session_id: String,
-    },
+    /// The answer to a transcript read.
+    Rows(RowsUpdate),
     Live {
         session_id: String,
         live: Live,

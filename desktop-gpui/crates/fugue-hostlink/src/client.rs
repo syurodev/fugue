@@ -7,21 +7,16 @@ use std::path::Path;
 
 use super::discovery;
 use super::error::LinkError;
-use super::methods::{
-    Stream, Unary, HELLO_RPC, HOST_STATUS_RPC, LIST_SESSION_TREE_RPC, LIST_WORKSPACES_RPC, SUBSCRIBE_RPC, TRANSCRIPT_PAGE_RPC,
-};
+use super::methods::{Stream, Unary, HELLO_RPC, HOST_STATUS_RPC, LIST_SESSION_TREE_RPC, LIST_WORKSPACES_RPC, SUBSCRIBE_RPC};
 use super::pb::host::{ClientKind, EventCursor, HelloRequest, HostStatusRequest, HostStatusResponse, SubscribeRequest, SubscribeResponse};
-use super::pb::transcript::TranscriptPageRequest;
 use super::pb::workspace::ListWorkspacesRequest;
 use super::router::Cursor;
 use super::session_tree::{SessionTree, TreeRequest};
 use super::transport::{Link, ServerStream};
-use super::{Entry, Workspace};
+use super::Workspace;
 
 const CLIENT_NAME: &str = "fugue-desktop-gpui";
 const API_VERSION: &str = "v1";
-/// The host caps a page at 500; the Electron renderer asks for 200.
-pub const PAGE_LIMIT: u32 = 200;
 
 #[derive(Clone)]
 pub struct HostClient {
@@ -30,11 +25,6 @@ pub struct HostClient {
 
 pub struct Handshake {
     pub host_version: String,
-}
-
-pub struct Page {
-    pub entries: Vec<Entry>,
-    pub has_more: bool,
 }
 
 impl HostClient {
@@ -103,17 +93,6 @@ impl HostClient {
     pub async fn list_workspaces(&self) -> Result<Vec<Workspace>, LinkError> {
         let response = self.unary(&LIST_WORKSPACES_RPC, &ListWorkspacesRequest {}).await?;
         Ok(response.workspaces.into_iter().map(|w| Workspace { id: w.id, name: w.name }).collect())
-    }
-
-    /// One keyset page, newest first. `before_sequence` 0 asks for the newest page.
-    pub async fn transcript_page(&self, session_id: &str, before_sequence: u64) -> Result<Page, LinkError> {
-        let request = TranscriptPageRequest {
-            session_id: session_id.to_owned(),
-            before_sequence: i64::try_from(before_sequence).map_err(|_| LinkError::Protocol("a sequence does not fit"))?,
-            limit: PAGE_LIMIT,
-        };
-        let response = self.unary(&TRANSCRIPT_PAGE_RPC, &request).await?;
-        Ok(Page { entries: response.entries.into_iter().map(Entry::from).collect(), has_more: response.has_more })
     }
 
     /// A subscription to a topic: from its snapshot with no cursor, else resumed after the cursor.

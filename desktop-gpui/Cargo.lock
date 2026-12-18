@@ -1848,13 +1848,11 @@ dependencies = [
 name = "fugue-module-session"
 version = "0.0.0"
 dependencies = [
- "base64 0.22.1",
  "fugue-kit",
  "fugue-store",
  "gpui",
  "gpui-component",
  "gpui-kit-assets",
- "image",
  "url",
 ]
 
