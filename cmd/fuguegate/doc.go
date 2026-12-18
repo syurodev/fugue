@@ -1,5 +1,6 @@
 // Command fuguegate runs the quality gates that no off-the-shelf tool covers:
-// the coverage floor and baseline, short fuzzing, mutation testing of changed
+// the coverage floor and baseline (and the merge of the cover profiles the CI
+// test shards upload, covermerge), short fuzzing, mutation testing of changed
 // packages, the dead-code check and the proto gate (buf lint, format, breaking
 // changes, generated code up to date), the commit and PR title rules, the
 // guard on gate-defining files, and the machine-wide heavy gate lock that

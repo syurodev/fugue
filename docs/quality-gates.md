@@ -95,10 +95,10 @@ Ordinary Go tests that read the package graph with `go list -deps -json` and the
 | --- | --- |
 | All tests run with `-race -shuffle=on -count=1` | `test` job |
 | No `time.Sleep` in tests; time goes through the fake clock | `forbidigo` |
-| Statement coverage: `kernel`, `codec`, `execstore`, `coordinator`, `crypto`, `vault` **≥ 90%**; other `internal/*` packages **≥ 80%**; `cmd` and generated code excluded | Per-package `quality/coverage.json`; a drop of more than 0.5 points below baseline fails |
+| Statement coverage: `kernel`, `codec`, `execstore`, `coordinator`, `crypto`, `vault` **≥ 90%**; other `internal/*` packages **≥ 80%**; `cmd` and generated code excluded | Per-package `quality/coverage.json`; a drop of more than 0.5 points below baseline fails. On a PR the profile is the merge of the test shards' profiles (`task coverage-merge`, FUG-381); the tag build runs `task coverage` |
 | Mutation score (`gremlins`) **≥ 85%** for `kernel`, `codec`, `execstore`, `coordinator` guards, `crypto`, `vault` | PR: changed packages, **paused since 2026-11-05** (§11); discovery and each package have a separate 20-minute default timebox; nightly: everything with the same per-package timebox |
 | Property-based tests (`pgregory.net/rapid`) for the kernel: random command sequences, invariant checker after every batch, replaying twice yields the same state | Required test of F2.2 |
-| Fuzzing for every decoder and parser: codec, payload envelope, provider stream converters, path validation | PR: 20 s per target; nightly: 10 minutes; the `testdata/fuzz` corpus runs as ordinary tests |
+| Fuzzing for every decoder and parser: codec, payload envelope, provider stream converters, path validation | PR: 20 s per target, only for the changed Go packages that declare a fuzz target (FUG-381); nightly: every target, 10 minutes; the `testdata/fuzz` corpus runs as ordinary tests |
 | Golden files for traces and provider streams, updated with `-update`; a golden change needs a reason in the PR | Review; the `generate` job blocks stale golden files |
 | Fault injection: the store has named, injectable crash points | F3 tests |
 | A flaky test is a bug: no quarantine, no automatic retry, no `t.Skip` | PR stress and nightly repeats (below); the policy below |
@@ -106,7 +106,7 @@ Ordinary Go tests that read the package graph with `go list -deps -json` and the
 | No loop in a test waits with `runtime.Gosched` or `time.Sleep` and no deadline: a wait is `testutil.Await` (a signal), `testutil.Poll` (state outside the process) or `testutil.Spin` (state inside it, such as a fake-clock timer), each of which fails the one test after a generous hang timeout instead of spinning until the package timeout. `t.Context()` is not a deadline. A loop that cannot leave early (a fixed count with no `return` or `break`) is bounded work and may yield | `boundedwait` (§4); `TestBoundedwaitAnalyzerFlagsUnboundedWaitLoops` |
 | Per-test time budget (FUG-236): a unit test runs under 1 s and a real-host e2e test (`cmd/fugue`) under 15 s, under `-race` on a PR runner. Each test shard runs `go test -json`, then `fuguegate slowtests -json test.json -max 1s -e2e-pkg cmd/fugue -e2e-max 15s` lists every test above its budget; the step only reports (a warning, never a failed job) until the owner makes it required. A test over the budget says why in a comment, or is made smaller (keeping the property it checks), or its full-size variant moves to the nightly `perf` job under the `perf` build tag, as `TestTranscriptPageIsStableAcrossPagesWithoutDuplicatesOrGaps` (637 items; 10,000 in the nightly) did | `fuguegate slowtests`; `TestSlowtestsReportsEveryTestAboveTheBudget`; rules in `docs/testing.md` |
 | Speed budgets run only in the nightly `perf` job, as the median of several measurements against each budget with every number in the log; PR CI checks correctness only | Tests under the `perf` build tag (`internal/perf`); `TestPerfBudgetsRunOnlyInNightly` |
-| A PR that changes test files reruns the test functions those files declare, in their packages, with `-race -shuffle=on`, ten separate `-count=1` runs, on ubuntu, and on macOS when the platform filter is true | `stress` job; `fuguegate changes` prints `test_pkgs` and `test_run`; `TestPRStressRerunsChangedTestPackages` |
+| A PR that changes test files reruns the test functions those files declare, in their packages, with `-race -shuffle=on`, ten separate `-count=1` runs, on ubuntu (macOS repeats run in the nightly and on the tag, FUG-381) | `stress` job; `fuguegate changes` prints `test_pkgs` and `test_run`; `TestPRStressRerunsChangedTestPackages` |
 | Nightly: every package, `-race -shuffle=on`, twenty repetitions on ubuntu and macOS; each test that both passed and failed is reported | `repeat-tests` job, `task nightly-test`, `fuguegate flaky`; `TestNightlyStressRunsTwentyCountsOnUbuntuAndMacOS` |
 | Fixtures use the cheap vault and the shared helpers (`internal/testutil`), never production-cost vault setup or an unsafe fake-executable writer | `TestEveryFixtureUsesTheCheapVault`, `TestFakeExecutableWriterHoldsTheForkLock` |
 | OS-specific tests (sandbox) run on the right OS | CI matrix of macOS and Linux |
@@ -168,7 +168,7 @@ task does.
 
 Targeted runs use `task test-pkg PKG=<pattern> RUN=<regex> [COUNT=<n>]`: exactly the
 `task test` flags (`-race -shuffle=on -count=1`) with the same local limits, wrappers
-included, but no cover profile (a partial profile would fail the coverage baselines).
+included, but no cover profile of its own (a partial profile would fail the coverage baselines). The CI test shards add one through `COVERPROFILE` in `quality/test-group.sh` and merge all of them (§9).
 A bare `go test` is never used — `AGENTS.md` requires `task test-pkg` or `task arch`.
 
 Heavy commands no task covers go through the machine-wide heavy lock directly:
@@ -201,8 +201,8 @@ behavior is unchanged either way.
 
 ## 9. CI
 
-**PR (must pass to merge):** `fmt`, `lint`, `vet` (including `fuguevet`), `arch`, `test` (macOS
-and Linux), `coverage`, `deadcode`, `mod` (tidy, verify, govulncheck, licenses), `proto`
+**PR (must pass to merge):** `fmt`, `lint`, `vet` (including `fuguevet`), `arch`, `test` (Linux runs the
+shards; the `test (macos-latest)` check passes without a macOS run on a PR, see Scope), `coverage`, `deadcode`, `mod` (tidy, verify, govulncheck, licenses), `proto`
 (`buf lint`, `buf breaking` against `main`, generate without diff), `fuzz-short`,
 `mutation-changed` (paused since 2026-11-05: the job reports success without running, see §11), `gate-guard`.
 
@@ -211,22 +211,32 @@ and Linux), `coverage`, `deadcode`, `mod` (tidy, verify, govulncheck, licenses),
 and title edits, so applying a label reruns only those two. A `changes` job
 (`fuguegate changes`) reads the change set and fails safe (an unreadable diff runs everything):
 
-- documentation-only changes (Markdown outside `testdata`, except this file) skip `test`,
-  `coverage` and `fuzz-short`. The other gates always run, including `arch`, which reads the
-  verification registry and ADRs.
-- Linux tests run for every code change; macOS tests run when the change is platform-specific:
-  a build constraint, an OS-suffixed file name, or a path under `cmd/`, `internal/process/`,
-  `internal/hostapi/`, `internal/storage/`, `internal/sandbox/` or `internal/snapshot/`, or
-  `go.mod`, `go.sum`, `Taskfile.yml`, or a workflow that defines a macOS core job (`pr.yml`,
-  `build.yml`, `main.yml`, `nightly.yml`, `cache.yml`, `release.yml`); editing any other workflow
-  (`pr-meta.yml`, `desktop.yml`) runs no macOS job;
-- the macOS entries of `test` and `stress` gates are separate jobs gated by `if` at the
-  job level (2026-11-18), not matrix entries decided by a step: a skipped job requests no runner,
-  where a skipped step still boots one first, and GitHub cancels a job that queues without
-  acquiring a hosted runner after roughly 15 minutes with zero steps. A skipped job without a
-  matrix reports under its literal name (`test (macos-latest)`) and a skipped check counts as
-  success for required status checks, so every required check still reports on every PR;
-- every push to `main` runs the macOS tests (`main.yml`);
+- **Path filter (FUG-381, 2026-12-17).** A change that touches only `desktop-gpui/**`, Markdown
+  (`**/*.md`) or `docs/adr/**` skips every Go job: `lint`, `vet`, the test shards and `test`,
+  `coverage`, `fuzz-short`, `deadcode`, `mod`, `proto` and `stress`. `fmt` and `arch` always run.
+  Markdown under `testdata` is a fixture and counts as code. These documents are read by Go tests
+  (found by grepping the tests for the paths they open) and so stay Go-relevant:
+  `docs/quality-gates.md` (`cmd/fuguegate` `review_test.go`), `docs/verification.md`
+  (`internal/arch` `verification_test.go`, the release evidence of `cmd/fuguegate`),
+  `docs/dependencies.md` (`deps_test.go`), `docs/error-codes.md` (`errcodes_test.go`) and
+  `docs/adr/0001-package-layout.md` and `docs/adr/0002-vendor-domain.md` (`layers_test.go`,
+  `tables_test.go`); the other ADRs and every other Markdown file skip the Go jobs. The `desktop/`
+  jobs keep their own filter. Each gated job also runs when the `changes` job itself fails, so a
+  broken filter never skips a gate. A skipped job requests no runner and reports under its literal
+  name, and a skipped check counts as success for required status checks (ruleset `main`), so every
+  required check still reports on every PR;
+- **Fuzz (FUG-381).** `fuzz-short` no longer fuzzes every package on a PR (10 to 11 minutes, the
+  longest job). `fuguegate changes` prints `fuzz_pkgs`: the directories of the changed Go files (and
+  of changed `testdata/fuzz` corpus entries) whose `*_test.go` files declare a `func Fuzz`; the job
+  runs `task fuzz-short PKG=<those packages>` (20 s per target) and is skipped when there are none. The
+  nightly `fuzz-long` fuzzes every target for 10 minutes. `task fuzz-short` without `PKG` still fuzzes
+  everything, as `task check` does;
+- **macOS off pull requests (FUG-381).** `pr.yml` has no macOS runner: the macOS test shards and
+  the macOS stress are gone from it. Every push to `main` runs the macOS tests (`main.yml`), every
+  `v*` tag runs them (`build.yml`) and the nightly repeats every test twenty times on macOS
+  (`repeat-tests`). The job `test (macos-latest)` stays in `pr.yml` as a one-step job on ubuntu that
+  always passes, because the required check of that name must still report on a PR. Platform-specific
+  changes are still detected by `fuguegate changes` (`platform`, used by `build.yml`);
 - **Test shards and path gate (FUG-236, 2026-12-08):** the PR suite runs as parallel shards of
   `quality/test-group.sh` (`test-shard`: the other packages in two halves, `cmd/fugue` alone, and
   `internal/app` in three by test name), so every test function of every package runs once per PR.
@@ -238,9 +248,18 @@ and title edits, so applying a label reruns only those two. A `changes` job
   `.github/`, `docs/quality-gates.md`, `docs/dependencies.md`, `docs/verification.md`) or cannot read
   the diff. They are never skipped by `t.Skip`; they run on every merge to `main`, every release tag
   and nightly. `task test` runs everything under `-race` without a cover profile; `task coverage`
-  takes its own profile without `-race` (the `coverage` job no longer waits for the tests), and
-  leaves out the same two packages when their inputs did not change;
-- **PR tests paused (2026-11-23):** `test`, `stress` and `coverage` (both systems) are skipped on
+  takes its own profile without `-race` and is what the tag build runs;
+- **Coverage from the shards (FUG-381).** The PR suite runs once: each test shard runs with
+  `-race -shuffle=on` plus `-covermode=atomic -coverprofile` (`COVERPROFILE=cover.out` in
+  `quality/test-group.sh`) and uploads its profile as the artifact `cover-<group>`. The `coverage`
+  job runs no test: it downloads the profiles and runs `task coverage-merge`, which merges them
+  with `fuguegate covermerge` (a block that several shards cover, as the three shards of
+  `internal/app` do, is written once with its hits summed) and then runs the same floor and
+  baseline check as `task coverage` (`fuguegate coverage -profile cover.out -baseline
+  quality/coverage.json`, `quality/coverage.json` unchanged). The shards leave out `quality/` and
+  `cmd/fuguegate` when their inputs did not change, so the merged profile does too; a package absent
+  from the profile is not checked. A failed shard fails `coverage` as well;
+- **PR tests paused (2026-11-23):** `test`, `stress` and `coverage` are skipped on
   PRs unless the repository variable `PR_TESTS` is `on`; the skipped jobs still report under their
   names, so the required checks pass. Every pushed `v*` tag runs them in `build.yml`: the full
   suite on ubuntu and macOS, coverage, and ten `-count=1` stress runs of the test functions changed
@@ -264,7 +283,7 @@ existing release. It does not rerun the suite; the `v*` tag still triggers `buil
 
 **Stress (PR, new 2026-11-16):** the `stress` job reruns the `Test` and `Fuzz` functions declared in
 the test files that changed (`-run '^(A|B)$'`, built by `fuguegate changes` as `test_run`) in their
-packages with `-race -shuffle=on`, as ten separate `-count=1` runs (a fresh shuffle each), on ubuntu and, when `platform` is true, on macOS. It
+packages with `-race -shuffle=on`, as ten separate `-count=1` runs (a fresh shuffle each), on ubuntu only (macOS repeats run in the nightly and on the tag, FUG-381). It
 reports success when no test file with a test function changed, like the other conditional jobs.
 Why not the whole package: the 10-minute package timeout covers all ten counts, and `internal/app`
 alone takes 200 to 390 seconds per count, so a PR touching its tests always timed out (PR #152's own
@@ -338,6 +357,7 @@ Gate-defining files: `.golangci.yml`, `tools/fuguevet/**`, `internal/arch/**`, `
 | 2026-12-12 | FUG-271 follow-up: the `build-macos` smoke "packaged app starts the bundled host" gives the app 10 s to quit after SIGTERM, then kills it with SIGKILL and warns | The first macOS beta run (`v0.0.1-beta.2`) hung in that step: the window close guard holds the quit while it asks the host about running work, so `wait` never returned and the job ran into its timeout. The check itself (the app starts the bundled host with the tag version) is unchanged; no gate was loosened | pending (`gate-change-approved` on this PR) |
 | 2026-12-13 | FUG-304: `desktop.yml` gains the `audit (ubuntu-latest)` job (`bun audit` of `desktop/bun.lock` with `desktop/audit-allowlist.json`; high and critical fail, expired and stale entries fail) and a weekly `schedule` plus `workflow_dispatch` that run only that job; the `changes` job now runs on pull requests only. SSH-E17 is `Done`. No threshold moved and no existing gate was loosened. Guards: `TestSSHE17DesktopDependencyAudit`, `desktop/scripts/auditCheck.test.ts`, `TestActionsArePinnedToCommits` | owner (via PM delegation, 2026-12-13; `gate-change-approved` on this PR) |
 | 2026-12-14 | FUG-318: the `test-macos` job of `main.yml` runs `go tool task test -- -timeout 30m`; the later flag overrides the Taskfile's 20-minute package timeout for that job only. `task test`, every PR job and the nightly keep their timeouts | `internal/app` took 899 s, 948 s and 1146 s on `macos-latest` under `-race` in recent `main` runs and crossed 1200 s in run 49203595953 without a hung test (the dump showed three live vault-unlock tests and the rest queued in `waitParallel`). This is an exception to the §6 rule that a slow package is made faster or split: making `internal/app` faster stays on FUG-318. Guard: `TestPRWorkflowsSplitByTrigger` still requires `main.yml` to run `go tool task test` on `macos-latest` | owner (chat, 2026-12-14; `gate-change-approved` on this PR) |
+| 2026-12-17 | FUG-381 PR wall time (owner-approved): (1) `fuzz-short` fuzzes only the changed Go packages that declare a fuzz target (`fuguegate changes` prints `fuzz_pkgs`; `task fuzz-short` takes `PKG`); the nightly fuzzes everything; (2) a PR that changes only `desktop-gpui/**`, Markdown or `docs/adr/**` skips every Go job, except the documents Go tests read (§9); (3) the macOS test shards and macOS stress leave `pr.yml` (`test (macos-latest)` stays as a passing one-step job for the required check); (4) the `coverage` job merges the shards' cover profiles (`fuguegate covermerge`, `task coverage-merge`) instead of rerunning the suite. `quality/` tests `TestCoverageJobMergesTheShardProfiles`, `TestPRWorkflowRunsNoMacOSRunner`, `TestPRGoJobsSkipWhenNoGoInputChanged`, `TestPRFuzzsOnlyChangedPackages` pin the new shape | PR wall time was set by `fuzz-short` (10 to 11 minutes), then `lint` (4 to 5), `coverage` (3 to 4, a second full run) and the macOS shards (4 to 6); documentation and GPUI-only PRs ran the whole Go suite |
 | 2026-12-08 | FUG-236 CI test speed: PR tests run as parallel shards; the self-tests of `quality/` and `cmd/fuguegate` run on a PR only when a gate input changed (explicit path match, never `t.Skip`); coverage moves out of the `-race` run into `task coverage`; the per-test report budget becomes 1 s (unit) and 15 s (real-host e2e) from 30 s, still report-only; `docs/testing.md` added | The PR test job took 19-20 minutes, mostly slow self-tests, coverage counters under `-race` and a schema migration repeated in hundreds of tests. Every test still runs on every PR except the two path-gated self-test packages, which run on main, tags and nightly. No threshold moved and the budget stays report-only. Guards: `TestSelfTestsAreGatedByPathAndRunEverywhereElse`, `TestCoverageJobTakesItsOwnProfileWithoutRace`, `TestSlowtestsReportsEveryTestAboveTheBudget` | user (chat request, 2026-12-08; `gate-change-approved` on this PR) |
 
 ### Known flaky tests

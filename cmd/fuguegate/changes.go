@@ -7,16 +7,19 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
 
 // changeScope is what a pull request's changed files require of the CI test
-// jobs (quality-gates §9): code changes run the Linux tests, coverage and
-// short fuzzing; platform changes also run the macOS tests; a changed test
+// jobs (quality-gates §9): code changes run the Go jobs and the Linux tests;
+// the PR fuzzes only the changed packages that declare a fuzz target; platform
+// changes mark the macOS tests that main and the nightly run; a changed test
 // file adds its package to the stress rerun. A desktop change runs the
 // desktop/ workflow (the Electron client, ADR 0003):
 // it is triggered by desktop/ itself and by proto/, whose generated
@@ -32,12 +35,21 @@ type changeScope struct {
 	// files, for the stress job's -run: rerunning a whole heavy package ten
 	// times cannot fit the 10-minute package timeout.
 	testRuns []string
+	// fuzzPkgs are the changed Go packages that declare a fuzz target, for
+	// the PR fuzz-short job: a PR fuzzes only what it touched, and the
+	// nightly fuzzes everything (quality-gates §9).
+	fuzzPkgs []string
 }
+
+const (
+	allPackages = "./..."
+	goExt       = ".go"
+)
 
 // everything is the fail-safe scope: when the change set cannot be read, every
 // job runs.
 func everything() changeScope {
-	return changeScope{code: true, platform: true, desktop: true}
+	return changeScope{code: true, platform: true, desktop: true, fuzzPkgs: []string{allPackages}}
 }
 
 // platformTrees are the trees whose code is platform-specific even where a
@@ -75,15 +87,60 @@ func goosSuffixes() []string {
 	}
 }
 
-// isDocsOnly reports whether a changed file is documentation no test reads.
-// Markdown under testdata is a fixture, and docs/quality-gates.md is read by
-// the fuguegate tests, so both count as code. The arch job, which reads the
-// roadmap and the ADRs, runs on every pull request regardless.
-func isDocsOnly(file string) bool {
-	if !strings.HasSuffix(file, ".md") || file == "docs/quality-gates.md" {
+// noGoTrees are the trees no Go job reads: the GPUI desktop client is a Rust
+// crate with its own toolchain (ADR 0004) and the core reaches it only through
+// the Host API.
+func noGoTrees() []string {
+	return []string{"desktop-gpui/"}
+}
+
+// goReadDocs are the Markdown files a Go test reads, found by grepping the
+// tests for the paths they open: the layer and table rows of the ADRs
+// (internal/arch layers_test.go and tables_test.go), the dependency table
+// (deps_test.go), the error-code tables (errcodes_test.go), the verification
+// registry (internal/arch verification_test.go and the release evidence of
+// cmd/fuguegate) and this repository's gate document (cmd/fuguegate
+// review_test.go). A change to one runs the Go jobs.
+func goReadDocs() []string {
+	return []string{
+		"docs/adr/0001-package-layout.md", "docs/adr/0002-vendor-domain.md",
+		"docs/dependencies.md", "docs/error-codes.md",
+		"docs/quality-gates.md", "docs/verification.md",
+	}
+}
+
+// isGoInput reports whether a file is an input of the Go build or its tests
+// whatever tree it sits in: module files, Go sources, embedded SQL, probe patches
+// and proto sources. A tree that no Go job reads (desktop-gpui/, docs/adr/) still
+// runs the Go jobs when it carries one.
+func isGoInput(file string) bool {
+	switch path.Base(file) {
+	case "go.mod", "go.sum", "go.work", "go.work.sum":
+		return true
+	}
+	return slices.Contains([]string{goExt, ".sql", ".patch", ".proto"}, path.Ext(file))
+}
+
+// isNoGoPath reports whether a changed file is one no Go job reads: the GPUI
+// tree, Markdown, and the ADR directory, except the documents above. Markdown
+// under testdata is a fixture and counts as code. The arch job, which reads
+// the roadmap and the ADRs, runs on every pull request regardless.
+func isNoGoPath(file string) bool {
+	if isGoInput(file) {
 		return false
 	}
-	return !strings.HasPrefix(file, "testdata/") && !strings.Contains(file, "/testdata/")
+	if slices.Contains(goReadDocs(), file) {
+		return false
+	}
+	if strings.HasPrefix(file, "testdata/") || strings.Contains(file, "/testdata/") {
+		return false
+	}
+	for _, tree := range noGoTrees() {
+		if strings.HasPrefix(file, tree) {
+			return true
+		}
+	}
+	return strings.HasSuffix(file, ".md") || strings.HasPrefix(file, "docs/adr/")
 }
 
 // desktopTrees are the trees the desktop/ project builds on: its own code
@@ -116,7 +173,7 @@ func isPlatformPath(file string) bool {
 			return true
 		}
 	}
-	if path.Ext(file) != ".go" {
+	if path.Ext(file) != goExt {
 		return false
 	}
 	base := strings.TrimSuffix(strings.TrimSuffix(path.Base(file), ".go"), "_test")
@@ -171,26 +228,91 @@ func classifyChanges(dir string, changed []string) changeScope {
 	}
 	slices.Sort(scope.testPkgs)
 	slices.Sort(scope.testRuns)
+	slices.Sort(scope.fuzzPkgs)
 	return scope
 }
 
 // add folds one changed file into the scope.
 func (s *changeScope) add(dir, file string) {
 	s.desktop = s.desktop || isDesktopPath(file)
-	if isDocsOnly(file) {
+	if isNoGoPath(file) {
 		return
 	}
 	s.code = true
 	s.addTestFile(dir, file)
+	s.fuzzPkgs = addFuzzPackage(dir, s.fuzzPkgs, file)
 	if strings.HasPrefix(file, "desktop/") {
 		// A desktop change never makes the core platform-specific: it has
 		// its own workflow. desktop/ still counts as code so the arch test
 		// that keeps Go out of it (ADR 0003) runs.
 		return
 	}
-	if isPlatformPath(file) || (path.Ext(file) == ".go" && hasBuildConstraint(dir, file)) {
+	if isPlatformPath(file) || (path.Ext(file) == goExt && hasBuildConstraint(dir, file)) {
 		s.platform = true
 	}
+}
+
+// fuzzDecl matches a fuzz function the way go test selects one: Fuzz alone
+// or followed by a non-lowercase rune.
+var fuzzDecl = regexp.MustCompile(`(?m)^func Fuzz(?:[^a-z]|$)`)
+
+// fuzzPackageDir is the package directory a changed file belongs to for the
+// fuzz job: the directory of a Go file, or the package that owns a fuzz corpus
+// entry. Other files, and Go files inside a testdata tree, belong to none.
+func fuzzPackageDir(file string) (string, bool) {
+	if before, _, corpus := strings.Cut(file, "/testdata/fuzz/"); corpus {
+		return before, true
+	}
+	if path.Ext(file) == goExt && !strings.Contains(file, "testdata/") {
+		return path.Dir(file), true
+	}
+	return "", false
+}
+
+// addFuzzPackage appends the package pattern of a changed Go file or fuzz
+// corpus entry when that package declares a fuzz target in a test file. A
+// package that no longer exists (deleted in the change) has nothing to fuzz.
+func addFuzzPackage(dir string, pkgs []string, file string) []string {
+	pkgDir, ok := fuzzPackageDir(file)
+	if !ok {
+		return pkgs
+	}
+	pattern := "./" + pkgDir
+	if pkgDir == "." {
+		pattern = "."
+	}
+	if slices.Contains(pkgs, pattern) || !declaresFuzz(dir, pkgDir) {
+		return pkgs
+	}
+	return append(pkgs, pattern)
+}
+
+// declaresFuzz reports whether a test file of the package directory declares a
+// fuzz target. Unreadable directories and files declare none.
+func declaresFuzz(dir, pkgDir string) bool {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return false
+	}
+	found := fuzzInDir(root, pkgDir)
+	return root.Close() == nil && found
+}
+
+func fuzzInDir(root *os.Root, pkgDir string) bool {
+	entries, err := fs.ReadDir(root.FS(), pkgDir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+		data, readErr := root.ReadFile(path.Join(pkgDir, e.Name()))
+		if readErr == nil && fuzzDecl.Match(data) {
+			return true
+		}
+	}
+	return false
 }
 
 // isCoreTestFile reports whether a changed file is a core test file the
@@ -287,7 +409,7 @@ func runChanges(ctx context.Context, args []string, stdout io.Writer) error {
 	case *files != "":
 		scope = classifyChanges(*dir, strings.Split(*files, ","))
 	case *base != "":
-		if out, err := capture(ctx, *dir, "git", "diff", "--name-only", *base+"..."+*head); err == nil {
+		if out, err := capture(ctx, *dir, "git", "diff", "--name-only", "--no-renames", *base+"..."+*head); err == nil {
 			scope = classifyChanges(*dir, strings.Split(strings.TrimSpace(out), "\n"))
 		}
 	default:
@@ -305,5 +427,8 @@ func runChanges(ctx context.Context, args []string, stdout io.Writer) error {
 	if err := say(stdout, "test_pkgs=%s", strings.Join(scope.testPkgs, " ")); err != nil {
 		return err
 	}
-	return say(stdout, "test_run=%s", runPattern(scope.testRuns))
+	if err := say(stdout, "test_run=%s", runPattern(scope.testRuns)); err != nil {
+		return err
+	}
+	return say(stdout, "fuzz_pkgs=%s", strings.Join(scope.fuzzPkgs, " "))
 }

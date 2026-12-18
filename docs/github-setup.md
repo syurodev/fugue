@@ -108,7 +108,7 @@ agent can open these draft PRs from throwaway branches (ask first; each is close
 | A new linter finding, such as an unchecked error | `lint` |
 | A `go` statement outside `supervise` | `vet` |
 | A package missing from the layer table | `arch` |
-| A failing test | `test (ubuntu-latest)`, `test (macos-latest)` |
+| A failing test | `test (ubuntu-latest)` (`test (macos-latest)` passes without a macOS run on a PR; a macOS-only failure shows on the `main` push) |
 | An untested package | `coverage` |
 | An unreachable function | `deadcode` |
 | An untidy `go.mod` | `mod` |

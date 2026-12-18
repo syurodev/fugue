@@ -7,6 +7,9 @@
 #             e2e               cmd/fugue, the real-host end-to-end tests
 #             app-1 .. app-3    the test functions of internal/app, split in
 #                               three by name
+#   COVERPROFILE  a file name: the shard also writes its cover profile there
+#             (-covermode=atomic, with -race and -shuffle=on as always), for
+#             `task coverage-merge` to merge; unset writes no profile
 #   SELFTESTS true to include the self-tests of quality/ and cmd/fuguegate
 #             (false leaves them to the job that runs when their inputs change)
 #
@@ -55,4 +58,9 @@ case "$group" in
     ;;
 esac
 
-go tool task test-pkg PKG="$pkgs" RUN="$run" -- -json
+cover=()
+if [ -n "${COVERPROFILE:-}" ]; then
+  cover=(-covermode=atomic "-coverprofile=${COVERPROFILE}")
+fi
+
+go tool task test-pkg PKG="$pkgs" RUN="$run" -- -json ${cover[@]+"${cover[@]}"}

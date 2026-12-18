@@ -203,6 +203,17 @@ tasks:
       - '{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} go test -shuffle=on -count=1 -timeout 20m -covermode=atomic -coverprofile=cover.out {{if .PKG}}{{.PKG}}{{else}}./...{{end}}'
       - '{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} go run ./cmd/fuguegate coverage -profile cover.out -baseline quality/coverage.json'
 
+  coverage-merge:
+    desc: Merge the cover profiles the CI test shards uploaded (paths after `--`) into cover.out, then the same floor and baseline as `coverage`, without running a test
+    # The shards run `task test-pkg` with -race -shuffle=on and a profile
+    # (quality/test-group.sh, COVERPROFILE); internal/app is split over three
+    # shards, so a block appears in several profiles. `fuguegate covermerge`
+    # writes each block once with the summed counts, so the gate below reads
+    # the union of the shards as it would read one run. Light: it runs no test.
+    cmds:
+      - go run ./cmd/fuguegate covermerge -out cover.out {{.CLI_ARGS}}
+      - go run ./cmd/fuguegate coverage -profile cover.out -baseline quality/coverage.json
+
   deadcode:
     desc: No function unreachable from cmd/* or tests
     cmds:
@@ -308,9 +319,9 @@ tasks:
       - go tool buf generate proto --template proto/buf.gen.yaml
 
   fuzz-short:
-    desc: 20 seconds per fuzz target
+    desc: 20 seconds per fuzz target (PKG limits it to those packages; the PR passes the changed packages that declare a fuzz target)
     cmds:
-      - '{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} go run ./cmd/fuguegate fuzz -time 20s ./...'
+      - '{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} go run ./cmd/fuguegate fuzz -time 20s {{if .PKG}}{{.PKG}}{{else}}./...{{end}}'
 
   mutation-changed:
     desc: Mutation testing of the guarded packages changed against origin/main
