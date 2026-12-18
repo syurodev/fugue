@@ -44,6 +44,7 @@ type vendorHost struct {
 	fugueHome   string
 	host        hostv1connect.HostServiceClient
 	vendors     vendorsv1connect.VendorServiceClient
+	composer    vendorsv1connect.ComposerServiceClient
 	accounts    accountsv1connect.AccountServiceClient
 	transcripts transcriptv1connect.TranscriptServiceClient
 	workspaces  workspacev1connect.WorkspaceServiceClient
@@ -110,6 +111,7 @@ func startVendorHostWith(t *testing.T, unlock bool, configure func(deps *app.Hos
 	return &vendorHost{
 		hp: hp, srv: srv, dataDir: dir, sockPath: sock.Path, fugueHome: fugueHome, host: host,
 		vendors:     vendorsv1connect.NewVendorServiceClient(httpClient, "http://fugue"),
+		composer:    vendorsv1connect.NewComposerServiceClient(httpClient, "http://fugue"),
 		accounts:    accountsv1connect.NewAccountServiceClient(httpClient, "http://fugue"),
 		transcripts: transcriptv1connect.NewTranscriptServiceClient(httpClient, "http://fugue"),
 		workspaces:  workspacev1connect.NewWorkspaceServiceClient(httpClient, "http://fugue"),

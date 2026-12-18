@@ -1107,7 +1107,10 @@ func (x *VendorSession) GetLastTurnUnknown() bool {
 type ProbeVendorsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// vendors defaults to Claude when empty.
-	Vendors       []Vendor `protobuf:"varint,1,rep,packed,name=vendors,proto3,enum=fugue.vendors.v1.Vendor" json:"vendors,omitempty"`
+	Vendors []Vendor `protobuf:"varint,1,rep,packed,name=vendors,proto3,enum=fugue.vendors.v1.Vendor" json:"vendors,omitempty"`
+	// refresh runs every probe again; otherwise a vendor probed successfully in
+	// the last minute answers from the host's cache.
+	Refresh       bool `protobuf:"varint,2,opt,name=refresh,proto3" json:"refresh,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1147,6 +1150,13 @@ func (x *ProbeVendorsRequest) GetVendors() []Vendor {
 		return x.Vendors
 	}
 	return nil
+}
+
+func (x *ProbeVendorsRequest) GetRefresh() bool {
+	if x != nil {
+		return x.Refresh
+	}
+	return false
 }
 
 type ProbeVendorsResponse struct {
@@ -4341,9 +4351,10 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x06branch\x18\x19 \x01(\tR\x06branch\x12#\n" +
 	"\rworktree_path\x18\x1a \x01(\tR\fworktreePath\x12+\n" +
 	"\x11background_agents\x18\x1b \x01(\x05R\x10backgroundAgents\x12*\n" +
-	"\x11last_turn_unknown\x18\x1c \x01(\bR\x0flastTurnUnknown\"I\n" +
+	"\x11last_turn_unknown\x18\x1c \x01(\bR\x0flastTurnUnknown\"c\n" +
 	"\x13ProbeVendorsRequest\x122\n" +
-	"\avendors\x18\x01 \x03(\x0e2\x18.fugue.vendors.v1.VendorR\avendors\"M\n" +
+	"\avendors\x18\x01 \x03(\x0e2\x18.fugue.vendors.v1.VendorR\avendors\x12\x18\n" +
+	"\arefresh\x18\x02 \x01(\bR\arefresh\"M\n" +
 	"\x14ProbeVendorsResponse\x125\n" +
 	"\x06probes\x18\x01 \x03(\v2\x1d.fugue.vendors.v1.VendorProbeR\x06probes\"\xe2\x01\n" +
 	"\x13StartSessionRequest\x12\x1d\n" +

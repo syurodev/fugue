@@ -1,0 +1,31 @@
+package vendor
+
+// Names the composer tests share; one place so no literal repeats.
+const (
+	mediaPDF      = "application/pdf"
+	mediaZip      = "application/zip"
+	mediaMarkdown = "text/markdown"
+	wordEmpty     = "empty"
+	nameHello     = "hello.ts"
+	wsOne         = "ws1"
+	rootMain      = "main"
+	rootDocs      = "docs"
+	modelGPT5     = "gpt-5"
+	effortHighT   = "high"
+	effortMediumT = "medium"
+	modelSonnet   = "sonnet"
+	modelOpus     = "opus"
+	modelGemini   = "gemini"
+	modelOld      = "old"
+	modelDefault  = "default"
+	cmdReview     = "review"
+	cmdSwarm      = "swarm"
+	cmdSwarmDesc  = "(Preview & Quota Heavy) Run a swarm"
+	cmdRecompile  = "recompile"
+	cmdInit       = "init"
+	cmdCompact    = "compact"
+	cmdFugueTeam  = "fugue:team"
+	cmdFugueAcct  = "fugue:account"
+	loggedIn      = "logged_in"
+	nameABC       = "abc"
+)

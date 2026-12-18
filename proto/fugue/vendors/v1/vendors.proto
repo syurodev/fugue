@@ -170,6 +170,9 @@ message VendorSession {
 message ProbeVendorsRequest {
   // vendors defaults to Claude when empty.
   repeated Vendor vendors = 1;
+  // refresh runs every probe again; otherwise a vendor probed successfully in
+  // the last minute answers from the host's cache.
+  bool refresh = 2;
 }
 message ProbeVendorsResponse {
   repeated VendorProbe probes = 1;

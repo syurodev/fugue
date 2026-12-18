@@ -46,7 +46,11 @@ func (h *vendorHandler) ProbeVendors(ctx context.Context, req *connect.Request[v
 	for _, v := range req.Msg.Vendors {
 		names = append(names, vendorName(v))
 	}
-	probes, err := svc.Probe(ctx, principal, names)
+	probe := svc.Probe
+	if req.Msg.Refresh {
+		probe = svc.ProbeFresh
+	}
+	probes, err := probe(ctx, principal, names)
 	if err != nil {
 		return nil, toConnectError(ctx, h.backend, err)
 	}

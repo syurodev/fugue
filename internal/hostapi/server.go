@@ -26,6 +26,7 @@ import (
 	tasksv1connect "github.com/syurodev/fugue/pkg/pb/fugue/tasks/v1/tasksv1connect"
 	"github.com/syurodev/fugue/pkg/pb/fugue/transcript/v1/transcriptv1connect"
 	"github.com/syurodev/fugue/pkg/pb/fugue/vault/v1/vaultv1connect"
+	"github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1/vendorsv1connect"
 	"github.com/syurodev/fugue/pkg/pb/fugue/workitems/v1/workitemsv1connect"
 	"github.com/syurodev/fugue/pkg/pb/fugue/workspace/v1/workspacev1connect"
 )
@@ -212,6 +213,15 @@ func registerHostService(handler *http.ServeMux, backend app.Backend) {
 	handler.Handle(hostv1connect.HostServiceSubscribeProcedure, subscribeH)
 }
 
+// registerVendorServices mounts the vendor service and the composer rules.
+func registerVendorServices(handler *http.ServeMux, backend app.Backend) {
+	handler.Handle(vendorServiceRoute(&vendorHandler{backend: backend}))
+	handler.Handle(vendorsv1connect.NewComposerServiceHandler(
+		&composerHandler{vendorHandler{backend: backend}},
+		connect.WithReadMaxBytes(app.VendorRequestMaxBytes),
+	))
+}
+
 // newServiceMux mounts every Host API service with its request read limit.
 func newServiceMux(backend app.Backend) *http.ServeMux {
 	handler := http.NewServeMux()
@@ -226,7 +236,7 @@ func newServiceMux(backend app.Backend) *http.ServeMux {
 		connect.WithInterceptors(workspaceRequestLimit()),
 	))
 	handler.Handle(newLangHandler(backend))
-	handler.Handle(vendorServiceRoute(&vendorHandler{backend: backend}))
+	registerVendorServices(handler, backend)
 	handler.Handle(accountsv1connect.NewAccountServiceHandler(
 		&accountsHandler{backend: backend},
 		connect.WithReadMaxBytes(app.VendorRequestMaxBytes),
