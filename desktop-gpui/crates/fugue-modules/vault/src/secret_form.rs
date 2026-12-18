@@ -6,7 +6,7 @@
 //! waits for a name and a value, and the name is trimmed as Electron does.
 
 use fugue_kit::Tokens;
-use fugue_store::{NewSecret, Secret, SecretScope, SecretText, VaultOp};
+use fugue_store::{NewSecret, Secret, SecretScope, VaultOp};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, Entity, FontWeight, SharedString, Window};
 use gpui_component::button::ButtonVariants as _;
@@ -14,7 +14,7 @@ use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 
 use crate::controls::{vault_button, vault_input};
-use crate::fields::{clear, error_line, labelled, masked_input, muted_line, plain_input, text_of};
+use crate::fields::{clear, error_line, is_blank, labelled, masked_input, muted_line, plain_input, secret_of, text_of};
 use crate::slot::{scope_label, VaultSlotView};
 
 /// The open form: a new secret, or the replacement value of `existing`.
@@ -51,6 +51,13 @@ impl VaultSlotView {
         cx.notify();
     }
 
+    /// Closes the form. Focus leaves its fields first, so the Kit's focus registry does not keep the typed state alive.
+    pub(crate) fn close_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.blur(cx);
+        self.form = None;
+        cx.notify();
+    }
+
     fn pick_scope(&mut self, scope: SecretScope, cx: &mut Context<Self>) {
         if let Some(form) = self.form.as_mut().filter(|f| f.existing.is_none()) {
             form.scope = scope;
@@ -69,13 +76,7 @@ impl VaultSlotView {
             None => (SecretScope::Global, String::new()),
         };
         let name = text_of(&form.name, cx).trim().to_owned();
-        let secret = NewSecret {
-            scope,
-            scope_id,
-            name,
-            description: text_of(&form.description, cx),
-            value: SecretText::new(text_of(&form.value, cx)),
-        };
+        let secret = NewSecret { scope, scope_id, name, description: text_of(&form.description, cx), value: secret_of(&form.value, cx) };
         let value = form.value.clone();
         if self.store.update(cx, |store, cx| store.put_secret(secret, cx)) {
             clear(&value, window, cx);
@@ -89,8 +90,9 @@ impl VaultSlotView {
         let busy = state.is_busy(VaultOp::PutSecret);
         let failure = state.failure_of(&[VaultOp::PutSecret]).map(|m| format!("{m} Enter the value again to retry."));
         let replacing = form.existing.is_some();
-        let ready = replacing && !form.value.read(cx).value().is_empty()
-            || !replacing && !form.name.read(cx).value().trim().is_empty() && !form.value.read(cx).value().is_empty();
+        // Only lengths are read here, so no copy of the typed value is made per render.
+        let has_value = !is_blank(&form.value, cx);
+        let ready = has_value && (replacing || !form.name.read(cx).value().trim().is_empty());
         let title: SharedString = match &form.existing {
             Some(secret) => format!("Replace {}", secret.name).into(),
             None => "Add secret".into(),
@@ -125,10 +127,13 @@ impl VaultSlotView {
         let actions = h_flex()
             .gap_2()
             .justify_end()
-            .child(vault_button("vault-form-cancel").ghost().label("Cancel").disabled(busy).on_click(cx.listener(|this, _, _, cx| {
-                this.form = None;
-                cx.notify();
-            })))
+            .child(
+                vault_button("vault-form-cancel")
+                    .ghost()
+                    .label("Cancel")
+                    .disabled(busy)
+                    .on_click(cx.listener(|this, _, window, cx| this.close_form(window, cx))),
+            )
             .child(
                 vault_button("vault-form-save")
                     .primary()

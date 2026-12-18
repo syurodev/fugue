@@ -27,20 +27,19 @@ pub struct VaultSlotView {
 }
 
 impl VaultSlotView {
-    pub fn new(store: Entity<VaultStore>, _: &mut Window, cx: &mut Context<Self>) -> Self {
-        let observe = cx.observe(&store, |this, store, cx| {
+    pub fn new(store: Entity<VaultStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let observe = cx.observe_in(&store, window, |this, store, window, cx| {
             // A vault that locks while the form is open takes the form, and the text in its fields, with it.
             if !store.read(cx).state().can_mutate_secrets() {
-                this.form = None;
+                if this.form.is_some() {
+                    this.close_form(window, cx);
+                }
                 this.confirm_delete = None;
             }
             cx.notify();
         });
-        let settled = cx.subscribe(&store, |this, _, event: &VaultEvent, cx| match event {
-            VaultEvent::Settled { op: VaultOp::PutSecret, ok: true } => {
-                this.form = None;
-                cx.notify();
-            }
+        let settled = cx.subscribe_in(&store, window, |this, _, event: &VaultEvent, window, cx| match event {
+            VaultEvent::Settled { op: VaultOp::PutSecret, ok: true } => this.close_form(window, cx),
             VaultEvent::Settled { op: VaultOp::DeleteSecret, ok: true } => {
                 this.confirm_delete = None;
                 cx.notify();

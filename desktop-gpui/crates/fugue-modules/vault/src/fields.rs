@@ -2,6 +2,7 @@
 //! error line. A masked input never draws its text; reading one copies the text out for a single send.
 
 use fugue_kit::Tokens;
+use fugue_store::SecretText;
 use gpui::prelude::*;
 use gpui::{div, px, App, Context, Div, Entity, FontWeight, SharedString, Window};
 use gpui_component::input::InputState;
@@ -15,9 +16,21 @@ pub fn plain_input<V: 'static>(placeholder: &'static str, window: &mut Window, c
     cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
 }
 
-/// The typed text, copied out. A secret is wrapped in a `SecretText` by the caller at once.
+/// The typed text of a field that holds nothing secret (a name, a description), copied out.
 pub fn text_of(input: &Entity<InputState>, cx: &App) -> String {
     input.read(cx).value().to_string()
+}
+
+/// The typed text of a secret field, read from the input's borrowed buffer straight into a `SecretText`: one
+/// copy, made once, with no intermediate string.
+pub fn secret_of(input: &Entity<InputState>, cx: &App) -> SecretText {
+    let rope = input.read(cx).text();
+    SecretText::from_chunks(rope.len(), rope.chunks())
+}
+
+/// True when the field holds no text. Reads the length of the buffer and copies nothing.
+pub fn is_blank(input: &Entity<InputState>, cx: &App) -> bool {
+    input.read(cx).text().len() == 0
 }
 
 pub fn clear<V: 'static>(input: &Entity<InputState>, window: &mut Window, cx: &mut Context<V>) {

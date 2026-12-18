@@ -46,6 +46,9 @@ fn secret_text_moves_into_the_request_bytes_untrimmed() {
     assert!(!text.is_empty());
     assert_eq!(text.into_bytes(), b"  pass phrase \n");
     assert!(SecretText::new(String::new()).is_empty());
+    let pieces = ["pass", "phr", "ase"];
+    let built = SecretText::from_chunks(10, pieces.into_iter());
+    assert_eq!(built.into_bytes(), b"passphrase");
     assert!(SecretText::new("abc".into()).matches(&SecretText::new("abc".into())));
     assert!(!SecretText::new("abc".into()).matches(&SecretText::new("abd".into())));
 }
@@ -67,7 +70,7 @@ fn a_failure_is_the_public_code_then_the_connect_code_with_its_wait() {
     let plain = LinkError::Refused(Box::new(HostError { code: "invalid_argument".into(), detail: None }));
     assert_eq!(VaultFailure::from(plain), VaultFailure::code("invalid_argument"));
     assert_eq!(VaultFailure::from(LinkError::Unavailable), VaultFailure::code("unavailable"));
-    assert_eq!(VaultFailure::from(LinkError::RequestTooLarge("x".into())).code, "invalid_argument");
+    assert_eq!(VaultFailure::from(LinkError::RequestTooLarge("x".into())).code, "request_too_large");
 }
 
 #[test]

@@ -5,7 +5,7 @@
 //! conveniences that send nothing: the two passphrase fields must agree, and a button waits for its field.
 
 use fugue_kit::Tokens;
-use fugue_store::{SecretText, VaultOp};
+use fugue_store::VaultOp;
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, SharedString, Window};
 use gpui_component::button::ButtonVariants as _;
@@ -14,13 +14,13 @@ use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::controls::{vault_button, vault_input};
-use crate::fields::{clear, error_line, labelled, muted_line, text_of};
+use crate::fields::{clear, error_line, labelled, muted_line, secret_of};
 use crate::gate::{heading, VaultGateView};
 
 impl VaultGateView {
     pub(crate) fn submit_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let passphrase = SecretText::new(text_of(&self.passphrase, cx));
-        let confirm = SecretText::new(text_of(&self.confirm, cx));
+        let passphrase = secret_of(&self.passphrase, cx);
+        let confirm = secret_of(&self.confirm, cx);
         if passphrase.is_empty() {
             return;
         }
@@ -38,7 +38,7 @@ impl VaultGateView {
     }
 
     pub(crate) fn submit_unlock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let secret = SecretText::new(text_of(&self.secret, cx));
+        let secret = secret_of(&self.secret, cx);
         let recovery = self.recovery_mode;
         let sent =
             self.store.update(cx, |store, cx| if recovery { store.unlock_with_recovery(secret, cx) } else { store.unlock(secret, cx) });
@@ -163,6 +163,27 @@ impl VaultGateView {
                     .primary()
                     .label("Continue")
                     .disabled(!saved)
+                    .on_click(cx.listener(|this, _, window, cx| this.finish_recovery(window, cx))),
+            )
+            .into_any_element()
+    }
+
+    /// The vault exists but no recovery key could be shown. Nothing opens until the user has read this.
+    pub(crate) fn key_unavailable_card(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        v_flex()
+            .w_full()
+            .gap_3()
+            .child(heading(
+                Lucide::TriangleAlert,
+                "Recovery key not shown",
+                "Your vault was created and your passphrase opens it, but its recovery key could not be shown, and it cannot be shown again. \
+                 Keep your passphrase safe: without it the vault cannot be opened.",
+                cx,
+            ))
+            .child(
+                vault_button("vault-key-missing-continue")
+                    .primary()
+                    .label("I understand")
                     .on_click(cx.listener(|this, _, window, cx| this.finish_recovery(window, cx))),
             )
             .into_any_element()

@@ -52,14 +52,17 @@ pub struct Failed {
 }
 
 /// Which screen stands in front of the app (`resolveGateScreen`). Everything but a known `unlocked` fails
-/// closed, with one exception: a host that stops answering after the vault was seen unlocked keeps the app
-/// open, whose own banners say the connection is down.
+/// closed, with one exception: a host that stops answering while the last status the host gave was `unlocked`
+/// keeps the app open, whose own banners say the connection is down. A lock the host reported takes that
+/// exception away. The gate does not look at the connection: a lost link with a locked vault is still closed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gate {
     Loading,
     Setup,
     RecoveryKey,
     Unlock,
+    /// A setup made the vault but no recovery key could be shown: the user is told so before the app opens.
+    KeyUnavailable,
     Failure,
     Open,
 }
@@ -71,12 +74,19 @@ pub struct VaultState {
     pub retry_after_seconds: u64,
     /// Set while the last read of the status failed.
     pub status_error: Option<String>,
-    /// The vault was seen unlocked since the app opened.
-    pub held_unlocked: bool,
+    /// The phase of the last status read that succeeded. A failed read leaves it alone.
+    pub last_known: Phase,
+    /// The call number, incarnation and revision of the newest status applied; older ones are dropped.
+    status_seq: u64,
+    status_incarnation: String,
+    status_revision: u64,
+    secrets_seq: u64,
     pub busy: Option<Op>,
     pub failure: Option<Failed>,
     /// A setup returned a recovery key the user has not confirmed yet.
     pub recovery_pending: bool,
+    /// A setup succeeded and the host sent no key the client could show; the user has not been told yet.
+    pub recovery_missing: bool,
     pub secrets: Vec<Secret>,
     pub secrets_loaded: bool,
     pub secrets_error: Option<String>,
@@ -88,10 +98,15 @@ impl Default for VaultState {
             phase: Phase::Loading,
             retry_after_seconds: 0,
             status_error: None,
-            held_unlocked: false,
+            last_known: Phase::Loading,
+            status_seq: 0,
+            status_incarnation: String::new(),
+            status_revision: 0,
+            secrets_seq: 0,
             busy: None,
             failure: None,
             recovery_pending: false,
+            recovery_missing: false,
             secrets: Vec::new(),
             secrets_loaded: false,
             secrets_error: None,
@@ -105,8 +120,11 @@ impl VaultState {
         if self.recovery_pending {
             return Gate::RecoveryKey;
         }
+        if self.recovery_missing {
+            return Gate::KeyUnavailable;
+        }
         if self.status_error.is_some() {
-            return if self.held_unlocked { Gate::Open } else { Gate::Failure };
+            return if self.last_known == Phase::Unlocked { Gate::Open } else { Gate::Failure };
         }
         match self.phase {
             Phase::Loading => Gate::Loading,
@@ -154,25 +172,41 @@ impl VaultState {
         }
     }
 
-    /// A read of the status answered or failed.
-    pub fn apply_status(&mut self, result: Result<VaultStatus, VaultFailure>) {
+    /// A read of the status answered or failed. `seq` is the number the call took when it started: an answer to
+    /// an older call than the newest applied is dropped, and so is a status of the same incarnation with a lower
+    /// revision (the host raises it with every change of state). Returns whether the answer was applied.
+    pub fn apply_status(&mut self, seq: u64, result: Result<VaultStatus, VaultFailure>) -> bool {
+        if seq < self.status_seq {
+            return false;
+        }
         match result {
             Ok(status) => {
-                self.phase = Phase::of(&status.state);
-                self.retry_after_seconds = status.retry_after_seconds;
-                self.status_error = None;
-                if self.phase == Phase::Unlocked {
-                    self.held_unlocked = true;
+                if status.incarnation == self.status_incarnation && status.revision < self.status_revision {
+                    return false;
                 }
+                self.status_seq = seq;
+                self.phase = Phase::of(&status.state);
+                self.last_known = self.phase;
+                self.retry_after_seconds = status.retry_after_seconds;
+                self.status_incarnation = status.incarnation;
+                self.status_revision = status.revision;
+                self.status_error = None;
             }
             Err(failure) => {
+                self.status_seq = seq;
                 self.phase = Phase::Unknown;
                 self.status_error = Some(read_words("vault status", &failure.code));
             }
         }
+        true
     }
 
-    pub fn apply_secrets(&mut self, result: Result<Vec<Secret>, VaultFailure>) {
+    /// The secret list, with the same ordering rule: an answer to an older read than the newest applied is dropped.
+    pub fn apply_secrets(&mut self, seq: u64, result: Result<Vec<Secret>, VaultFailure>) -> bool {
+        if seq < self.secrets_seq {
+            return false;
+        }
+        self.secrets_seq = seq;
         match result {
             Ok(secrets) => {
                 self.secrets = secrets;
@@ -181,21 +215,19 @@ impl VaultState {
             }
             Err(failure) => self.secrets_error = Some(read_words("secret list", &failure.code)),
         }
+        true
     }
 
-    /// The answer to a setup. True when the vault was created and its key is to be shown.
-    pub fn finish_setup(&mut self, result: Result<VaultStatus, VaultFailure>, has_key: bool) -> bool {
+    /// The answer to a setup. True when the vault was created and its key is to be shown. A vault created without
+    /// a key to show keeps the gate on `KeyUnavailable` until the user has been told.
+    pub fn finish_setup(&mut self, seq: u64, result: Result<VaultStatus, VaultFailure>, has_key: bool) -> bool {
         match result {
             Ok(status) => {
-                self.apply_status(Ok(status));
+                self.apply_status(seq, Ok(status));
                 self.busy = None;
                 self.failure = None;
                 self.recovery_pending = has_key;
-                if !has_key {
-                    // The vault exists now; without its key there is nothing to show and nothing to confirm.
-                    self.failure =
-                        Some(Failed { op: Op::Setup, message: "The vault was created, but its recovery key could not be read.".into() });
-                }
+                self.recovery_missing = !has_key;
                 has_key
             }
             Err(failure) => {
@@ -206,10 +238,10 @@ impl VaultState {
     }
 
     /// The answer to an unlock (`Op::Unlock` or `Op::UnlockWithRecovery`) or a lock.
-    pub fn finish_status_write(&mut self, op: Op, result: Result<VaultStatus, VaultFailure>) -> bool {
+    pub fn finish_status_write(&mut self, op: Op, seq: u64, result: Result<VaultStatus, VaultFailure>) -> bool {
         match result {
             Ok(status) => {
-                self.apply_status(Ok(status));
+                self.apply_status(seq, Ok(status));
                 self.finish(op, None, 0);
                 true
             }
@@ -234,9 +266,10 @@ impl VaultState {
         }
     }
 
-    /// The user confirmed the recovery key.
+    /// The user confirmed the recovery key, or was told there is none to show.
     pub fn close_recovery(&mut self) {
         self.recovery_pending = false;
+        self.recovery_missing = false;
     }
 
     pub fn clear_failure(&mut self) {

@@ -17,6 +17,7 @@ pub fn words(op: Op, code: &str, retry_after_seconds: u64) -> String {
         "secrets.value_too_large" => return "The host does not accept a value this large.".into(),
         "secrets.limit_exceeded" => return "The secret store is full.".into(),
         "not_found" | "secrets.not_found" if op == Op::DeleteSecret => return "That secret is already gone.".into(),
+        "request_too_large" => return "Too long. The host does not accept this much text.".into(),
         "invalid_argument" => {
             return match op {
                 Op::Setup => "The host did not accept this passphrase. Choose a longer one.",
@@ -71,6 +72,13 @@ mod tests {
         assert!(words(Op::PutSecret, "invalid_argument", 0).contains("did not accept this secret"));
         assert!(words(Op::PutSecret, "secrets.invalid_name", 0).contains("name"));
         assert_eq!(words(Op::DeleteSecret, "not_found", 0), "That secret is already gone.");
+    }
+
+    #[test]
+    fn a_request_over_its_cap_says_too_long_not_choose_longer() {
+        let words = words(Op::Setup, "request_too_large", 0);
+        assert!(words.starts_with("Too long"));
+        assert!(!words.contains("longer"));
     }
 
     #[test]

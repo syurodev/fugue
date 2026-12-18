@@ -25,6 +25,8 @@ pub struct VaultGateView {
     pub(crate) saved: bool,
     /// The two passphrases differed when the user pressed Create: shown until either is edited.
     pub(crate) mismatch: bool,
+    /// The screen drawn last, to see when the gate leaves a form that held typed text.
+    shown: Gate,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -34,7 +36,11 @@ impl VaultGateView {
         let confirm = masked_input("Confirm passphrase", window, cx);
         let secret = masked_input("Master passphrase", window, cx);
         let key = cx.new(|cx| InputState::new(window, cx));
-        let mut subscriptions = vec![cx.observe(&store, |_, _, cx| cx.notify())];
+        let mut subscriptions = vec![cx.observe_in(&store, window, |this, store, window, cx| {
+            let gate = store.read(cx).gate();
+            this.left_screen(gate, window, cx);
+            cx.notify();
+        })];
         subscriptions.push(cx.subscribe_in(&passphrase, window, |this, _, event: &InputEvent, _, cx| this.edited(event, cx)));
         subscriptions.push(cx.subscribe_in(&confirm, window, |this, _, event: &InputEvent, window, cx| {
             this.edited(event, cx);
@@ -53,7 +59,18 @@ impl VaultGateView {
                 this.show_key(store.clone(), window, cx);
             }
         }));
-        Self { store, passphrase, confirm, secret, key, recovery_mode: false, saved: false, mismatch: false, _subscriptions: subscriptions }
+        Self {
+            store,
+            passphrase,
+            confirm,
+            secret,
+            key,
+            recovery_mode: false,
+            saved: false,
+            mismatch: false,
+            shown: Gate::Loading,
+            _subscriptions: subscriptions,
+        }
     }
 
     fn edited(&mut self, event: &InputEvent, cx: &mut Context<Self>) {
@@ -64,13 +81,32 @@ impl VaultGateView {
     }
 
     fn show_key(&mut self, store: Entity<VaultStore>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(text) = store.read(cx).recovery_key().map(str::to_owned) else { return };
+        // One copy, straight from the store's text into the field's string.
+        let Some(text) = store.read(cx).recovery_key().map(SharedString::from) else { return };
         self.saved = false;
         self.key.update(cx, |input, cx| input.set_value(text, window, cx));
     }
 
+    /// When the gate leaves the setup or unlock form (the vault was unlocked from elsewhere, say) what was typed
+    /// there is emptied, and focus leaves the field so the Kit's focus registry does not keep its state alive.
+    fn left_screen(&mut self, gate: Gate, window: &mut Window, cx: &mut Context<Self>) {
+        let before = std::mem::replace(&mut self.shown, gate);
+        if before == gate || !matches!(before, Gate::Setup | Gate::Unlock) {
+            return;
+        }
+        window.blur(cx);
+        for input in [&self.passphrase, &self.confirm, &self.secret] {
+            clear(input, window, cx);
+        }
+        self.recovery_mode = false;
+        self.mismatch = false;
+        let placeholder = "Master passphrase";
+        self.secret.update(cx, |input, cx| input.set_placeholder(placeholder, window, cx));
+    }
+
     /// The user confirmed the key: the field is emptied and the store drops the key.
     pub(crate) fn finish_recovery(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.blur(cx);
         clear(&self.key, window, cx);
         self.saved = false;
         self.store.update(cx, |store, cx| store.close_recovery_key(cx));
@@ -101,6 +137,7 @@ impl Render for VaultGateView {
             Gate::Setup => self.setup_card(window, cx),
             Gate::RecoveryKey => self.recovery_card(cx),
             Gate::Unlock => self.unlock_card(window, cx),
+            Gate::KeyUnavailable => self.key_unavailable_card(cx),
             Gate::Failure => self.failure_card(cx),
         };
         div()

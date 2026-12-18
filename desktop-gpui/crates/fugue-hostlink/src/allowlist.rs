@@ -52,7 +52,7 @@ const fn row(path: &'static str, kind: CallKind, max_request_bytes: usize) -> Ro
 /// has no row in the Electron table; here it is the client's own first call and has no row either.
 pub(crate) const HANDSHAKE: Row = row(HELLO, CallKind::Unary, 1024);
 
-/// The caps equal the Electron ones. A write RPC has a row of its own, listed under the module that sends it.
+/// No cap is above the Electron one (several are below it: see the vault rows). A write RPC has a row of its own, listed under the module that sends it.
 pub const ROWS: [Row; 18] = [
     row(HOST_STATUS, CallKind::Unary, 16),
     row(SUBSCRIBE, CallKind::ServerStream, 1024),
@@ -65,15 +65,15 @@ pub const ROWS: [Row; 18] = [
     row(START_LOGIN, CallKind::Unary, 32),
     row(CANCEL_LOGIN, CallKind::Unary, 32),
     row(SUBMIT_LOGIN_CODE, CallKind::Unary, 2048),
-    // Vault and secret store (FUG-400). Each cap is below the Electron service-wide cap (64 KiB for the vault,
-    // 128 KiB for secrets), which the host reads; a passphrase or a recovery key is far smaller than 4 KiB.
+    // Vault and secret store (FUG-400). A passphrase or a recovery key may be as large as the host reads for the
+    // vault service (Electron's 64 KiB); the small requests carry no secret and have small caps.
     row(VAULT_GET_STATUS, CallKind::Unary, 16),
-    row(VAULT_SETUP, CallKind::Unary, 4096),
-    row(VAULT_UNLOCK, CallKind::Unary, 4096),
-    row(VAULT_UNLOCK_WITH_RECOVERY, CallKind::Unary, 4096),
+    row(VAULT_SETUP, CallKind::Unary, 64 * 1024),
+    row(VAULT_UNLOCK, CallKind::Unary, 64 * 1024),
+    row(VAULT_UNLOCK_WITH_RECOVERY, CallKind::Unary, 64 * 1024),
     row(VAULT_LOCK, CallKind::Unary, 16),
     row(LIST_SECRETS, CallKind::Unary, 256),
-    // A secret value is at most 64 KiB; the rest is the scope, name (<= 256), description (<= 256) and ids.
+    // A secret value is at most 64 KiB; the rest is the scope, name (the host allows 64 bytes), description (<= 256 bytes) and ids.
     row(PUT_SECRET, CallKind::Unary, 72 * 1024),
     row(DELETE_SECRET, CallKind::Unary, 256),
 ];
@@ -136,9 +136,9 @@ mod tests {
     fn the_vault_caps_are_pinned_and_stay_under_electrons() {
         let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
         assert_eq!(cap(VAULT_GET_STATUS), Some(16));
-        assert_eq!(cap(VAULT_SETUP), Some(4096));
-        assert_eq!(cap(VAULT_UNLOCK), Some(4096));
-        assert_eq!(cap(VAULT_UNLOCK_WITH_RECOVERY), Some(4096));
+        assert_eq!(cap(VAULT_SETUP), Some(64 * 1024));
+        assert_eq!(cap(VAULT_UNLOCK), Some(64 * 1024));
+        assert_eq!(cap(VAULT_UNLOCK_WITH_RECOVERY), Some(64 * 1024));
         assert_eq!(cap(VAULT_LOCK), Some(16));
         assert_eq!(cap(LIST_SECRETS), Some(256));
         assert_eq!(cap(PUT_SECRET), Some(72 * 1024));
@@ -157,7 +157,7 @@ mod tests {
         // 64 KiB value + 256 name + 256 description + scope id, command id and framing.
         assert!(check(PUT_SECRET, CallKind::Unary, 64 * 1024 + 256 + 256 + 200).is_ok());
         assert!(check(PUT_SECRET, CallKind::Unary, 72 * 1024 + 1).is_err());
-        assert!(check(VAULT_UNLOCK, CallKind::Unary, 4097).is_err());
+        assert!(check(VAULT_UNLOCK, CallKind::Unary, 64 * 1024 + 1).is_err());
     }
 
     #[test]

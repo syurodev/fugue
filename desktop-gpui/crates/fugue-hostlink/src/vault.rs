@@ -84,6 +84,16 @@ impl SecretText {
         Self(Zeroizing::new(text))
     }
 
+    /// Builds the text from the pieces of a borrowed buffer (a rope's chunks), so the only copy is this one:
+    /// the capacity is reserved up front and no intermediate `String` is made.
+    pub fn from_chunks<'a>(len_bytes: usize, chunks: impl Iterator<Item = &'a str>) -> Self {
+        let mut text = Zeroizing::new(String::with_capacity(len_bytes));
+        for chunk in chunks {
+            text.push_str(chunk);
+        }
+        Self(text)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -171,7 +181,7 @@ impl From<LinkError> for VaultFailure {
                 code: host.public_code().map_or_else(|| host.code.clone(), str::to_owned),
                 retry_after_seconds: host.retry_after_seconds(),
             },
-            LinkError::RequestTooLarge(_) => Self::code("invalid_argument"),
+            LinkError::RequestTooLarge(_) => Self::code("request_too_large"),
             _ => Self::default(),
         }
     }
@@ -185,14 +195,16 @@ pub struct SetupOutcome {
     pub key: Option<RecoveryKey>,
 }
 
-/// A change to the vault, from a topic signal's re-read or from an answer to a call.
+/// A change to the vault, from a topic signal's re-read or from an answer to a call. Every answer that holds
+/// a status or the secret list carries `seq`: a number taken when its call was started, rising across all
+/// calls, so a late answer to an older call can be told from a newer one and dropped.
 #[derive(Debug)]
 pub enum VaultUpdate {
-    Status(Result<VaultStatus, VaultFailure>),
-    Secrets(Result<Vec<Secret>, VaultFailure>),
-    SetupDone(Result<SetupOutcome, VaultFailure>),
-    Unlocked { recovery: bool, result: Result<VaultStatus, VaultFailure> },
-    Locked(Result<VaultStatus, VaultFailure>),
+    Status { seq: u64, result: Result<VaultStatus, VaultFailure> },
+    Secrets { seq: u64, result: Result<Vec<Secret>, VaultFailure> },
+    SetupDone { seq: u64, result: Result<SetupOutcome, VaultFailure> },
+    Unlocked { recovery: bool, seq: u64, result: Result<VaultStatus, VaultFailure> },
+    Locked { seq: u64, result: Result<VaultStatus, VaultFailure> },
     SecretPut(Result<Secret, VaultFailure>),
     SecretDeleted { secret_id: String, result: Result<(), VaultFailure> },
 }

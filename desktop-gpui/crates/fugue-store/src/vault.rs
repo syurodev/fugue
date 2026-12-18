@@ -145,33 +145,33 @@ impl VaultStore {
     /// Folds in what the link reported: a re-read after a `vault` topic signal or the answer to a command.
     pub fn apply(&mut self, update: VaultUpdate, cx: &mut Context<Self>) {
         let settled = match update {
-            VaultUpdate::Status(result) => {
-                self.state.apply_status(result);
+            VaultUpdate::Status { seq, result } => {
+                self.state.apply_status(seq, result);
                 None
             }
-            VaultUpdate::Secrets(result) => {
-                self.state.apply_secrets(result);
+            VaultUpdate::Secrets { seq, result } => {
+                self.state.apply_secrets(seq, result);
                 None
             }
-            VaultUpdate::SetupDone(result) => {
+            VaultUpdate::SetupDone { seq, result } => {
                 let ok = result.is_ok();
                 let (result, key) = match result {
                     Ok(outcome) => (Ok(outcome.status), outcome.key),
                     Err(failure) => (Err(failure), None),
                 };
                 self.recovery_key = key;
-                self.state.finish_setup(result, self.recovery_key.is_some());
+                self.state.finish_setup(seq, result, self.recovery_key.is_some());
                 self.send(VaultCommand::Status);
                 Some((Op::Setup, ok))
             }
-            VaultUpdate::Unlocked { recovery, result } => {
+            VaultUpdate::Unlocked { recovery, seq, result } => {
                 let op = if recovery { Op::UnlockWithRecovery } else { Op::Unlock };
-                let ok = self.state.finish_status_write(op, result);
+                let ok = self.state.finish_status_write(op, seq, result);
                 self.send(VaultCommand::Status);
                 Some((op, ok))
             }
-            VaultUpdate::Locked(result) => {
-                let ok = self.state.finish_status_write(Op::Lock, result);
+            VaultUpdate::Locked { seq, result } => {
+                let ok = self.state.finish_status_write(Op::Lock, seq, result);
                 self.send(VaultCommand::Status);
                 Some((Op::Lock, ok))
             }

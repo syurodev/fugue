@@ -58,8 +58,10 @@ impl VaultSlotView {
                     }),
                 ))
                 .child(vault_button(SharedString::from(format!("delete-{id}"))).danger().label("Delete").disabled(!mutable).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.form = None;
+                    cx.listener(move |this, _, window, cx| {
+                        if this.form.is_some() {
+                            this.close_form(window, cx);
+                        }
                         this.store.update(cx, |store, cx| store.clear_failure(cx));
                         this.confirm_delete = Some(delete_id.clone());
                         cx.notify();

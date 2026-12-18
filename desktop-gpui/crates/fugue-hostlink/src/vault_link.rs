@@ -5,6 +5,8 @@
 //! The `vault` topic sends a signal and no state: a message of any kind means the vault may have changed, so the
 //! status and the secret list are read again. The topic's payload is never read.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use super::client::HostClient;
 use super::pb::host::subscribe_response::Kind;
 use super::pb::host::SubscribeResponse;
@@ -47,6 +49,13 @@ pub fn vault_signal(message: &SubscribeResponse) -> bool {
     matches!(message.kind, Some(Kind::Snapshot(_) | Kind::Event(_)))
 }
 
+/// Rises with every call that answers with a status or the list, across the whole process.
+static CALL_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn next_seq() -> u64 {
+    CALL_SEQ.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 fn reply(updates: &Updates, update: VaultUpdate) {
     updates.send(Update::Vault(update));
 }
@@ -80,18 +89,24 @@ pub fn follow_topics(subs: &mut Subscriptions<HostClient>, client: &HostClient, 
 /// which is overwritten when the call returns or the task is dropped.
 pub fn dispatch(client: &HostClient, updates: &Updates, command: VaultCommand) {
     let (client, updates) = (client.clone(), updates.clone());
+    // Taken here, before the call runs, so a call started later always carries a higher number.
+    let seq = next_seq();
     tokio::spawn(async move {
         let update = match command {
-            VaultCommand::Status => VaultUpdate::Status(client.vault_status().await.map_err(VaultFailure::from)),
-            VaultCommand::Secrets => VaultUpdate::Secrets(client.list_secrets().await.map_err(VaultFailure::from)),
-            VaultCommand::Setup { passphrase } => VaultUpdate::SetupDone(client.vault_setup(passphrase).await.map_err(VaultFailure::from)),
+            VaultCommand::Status => VaultUpdate::Status { seq, result: client.vault_status().await.map_err(VaultFailure::from) },
+            VaultCommand::Secrets => VaultUpdate::Secrets { seq, result: client.list_secrets().await.map_err(VaultFailure::from) },
+            VaultCommand::Setup { passphrase } => {
+                VaultUpdate::SetupDone { seq, result: client.vault_setup(passphrase).await.map_err(VaultFailure::from) }
+            }
             VaultCommand::Unlock { passphrase } => {
-                VaultUpdate::Unlocked { recovery: false, result: client.vault_unlock(passphrase).await.map_err(VaultFailure::from) }
+                VaultUpdate::Unlocked { recovery: false, seq, result: client.vault_unlock(passphrase).await.map_err(VaultFailure::from) }
             }
-            VaultCommand::UnlockWithRecovery { key } => {
-                VaultUpdate::Unlocked { recovery: true, result: client.vault_unlock_with_recovery(key).await.map_err(VaultFailure::from) }
-            }
-            VaultCommand::Lock => VaultUpdate::Locked(client.vault_lock().await.map_err(VaultFailure::from)),
+            VaultCommand::UnlockWithRecovery { key } => VaultUpdate::Unlocked {
+                recovery: true,
+                seq,
+                result: client.vault_unlock_with_recovery(key).await.map_err(VaultFailure::from),
+            },
+            VaultCommand::Lock => VaultUpdate::Locked { seq, result: client.vault_lock().await.map_err(VaultFailure::from) },
             VaultCommand::PutSecret { command_id, secret } => {
                 VaultUpdate::SecretPut(client.put_secret(&command_id, secret).await.map_err(VaultFailure::from))
             }
@@ -108,13 +123,14 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: VaultCommand) {
 /// secret in the command is dropped, and so overwritten, here.
 pub fn refuse(updates: &Updates, command: VaultCommand) {
     let failure = || VaultFailure::code("unavailable");
+    let seq = next_seq();
     let update = match command {
-        VaultCommand::Status => VaultUpdate::Status(Err(failure())),
-        VaultCommand::Secrets => VaultUpdate::Secrets(Err(failure())),
-        VaultCommand::Setup { .. } => VaultUpdate::SetupDone(Err(failure())),
-        VaultCommand::Unlock { .. } => VaultUpdate::Unlocked { recovery: false, result: Err(failure()) },
-        VaultCommand::UnlockWithRecovery { .. } => VaultUpdate::Unlocked { recovery: true, result: Err(failure()) },
-        VaultCommand::Lock => VaultUpdate::Locked(Err(failure())),
+        VaultCommand::Status => VaultUpdate::Status { seq, result: Err(failure()) },
+        VaultCommand::Secrets => VaultUpdate::Secrets { seq, result: Err(failure()) },
+        VaultCommand::Setup { .. } => VaultUpdate::SetupDone { seq, result: Err(failure()) },
+        VaultCommand::Unlock { .. } => VaultUpdate::Unlocked { recovery: false, seq, result: Err(failure()) },
+        VaultCommand::UnlockWithRecovery { .. } => VaultUpdate::Unlocked { recovery: true, seq, result: Err(failure()) },
+        VaultCommand::Lock => VaultUpdate::Locked { seq, result: Err(failure()) },
         VaultCommand::PutSecret { .. } => VaultUpdate::SecretPut(Err(failure())),
         VaultCommand::DeleteSecret { secret_id, .. } => VaultUpdate::SecretDeleted { secret_id, result: Err(failure()) },
     };
@@ -128,6 +144,12 @@ mod tests {
 
     fn event(kind: &str, payload: &[u8]) -> SubscribeResponse {
         SubscribeResponse { kind: Some(Kind::Event(HostEvent { sequence: 1, r#type: kind.into(), payload: payload.to_vec() })) }
+    }
+
+    #[test]
+    fn each_call_takes_a_higher_number_than_the_one_before() {
+        let (a, b, c) = (next_seq(), next_seq(), next_seq());
+        assert!(a < b && b < c);
     }
 
     #[test]

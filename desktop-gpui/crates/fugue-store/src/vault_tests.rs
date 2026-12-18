@@ -22,6 +22,17 @@ fn watch(cx: &mut TestAppContext) -> (gpui::Entity<VaultStore>, Rc<RefCell<Vec<V
     (store, events)
 }
 
+/// The call number of the next answer, as the link takes them.
+fn seq() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(1);
+    N.fetch_add(1, Ordering::Relaxed)
+}
+
+fn status_update(state: &str) -> VaultUpdate {
+    VaultUpdate::Status { seq: seq(), result: Ok(status(state)) }
+}
+
 fn apply(store: &gpui::Entity<VaultStore>, update: VaultUpdate, cx: &mut TestAppContext) {
     cx.update(|cx| store.update(cx, |s, cx| s.apply(update, cx)));
 }
@@ -40,19 +51,19 @@ fn demo_mode_has_no_gate(cx: &mut TestAppContext) {
 fn a_host_store_is_closed_until_the_host_says_unlocked(cx: &mut TestAppContext) {
     let (store, _) = watch(cx);
     assert_eq!(gate(&store, cx), Gate::Loading);
-    apply(&store, VaultUpdate::Status(Ok(status("locked"))), cx);
+    apply(&store, status_update("locked"), cx);
     assert_eq!(gate(&store, cx), Gate::Unlock);
-    apply(&store, VaultUpdate::Status(Ok(status("unlocked"))), cx);
+    apply(&store, status_update("unlocked"), cx);
     assert_eq!(gate(&store, cx), Gate::Open);
 }
 
 #[gpui::test]
 fn setup_holds_the_key_until_its_panel_closes_and_then_drops_it(cx: &mut TestAppContext) {
     let (store, events) = watch(cx);
-    apply(&store, VaultUpdate::Status(Ok(status("not_configured"))), cx);
+    apply(&store, status_update("not_configured"), cx);
     assert_eq!(gate(&store, cx), Gate::Setup);
     let outcome = fugue_hostlink::SetupOutcome { status: status("unlocked"), key: fugue_hostlink::RecoveryKey::for_test("AAAA-BBBB-CCCC") };
-    apply(&store, VaultUpdate::SetupDone(Ok(outcome)), cx);
+    apply(&store, VaultUpdate::SetupDone { seq: seq(), result: Ok(outcome) }, cx);
     assert_eq!(gate(&store, cx), Gate::RecoveryKey);
     cx.update(|cx| assert_eq!(store.read(cx).recovery_key(), Some("AAAA-BBBB-CCCC")));
     assert_eq!(events.borrow().as_slice(), [VaultEvent::Settled { op: Op::Setup, ok: true }]);
@@ -64,8 +75,8 @@ fn setup_holds_the_key_until_its_panel_closes_and_then_drops_it(cx: &mut TestApp
 #[gpui::test]
 fn a_failed_setup_holds_no_key_and_reports_failure(cx: &mut TestAppContext) {
     let (store, events) = watch(cx);
-    apply(&store, VaultUpdate::Status(Ok(status("not_configured"))), cx);
-    apply(&store, VaultUpdate::SetupDone(Err(VaultFailure::code("invalid_argument"))), cx);
+    apply(&store, status_update("not_configured"), cx);
+    apply(&store, VaultUpdate::SetupDone { seq: seq(), result: Err(VaultFailure::code("invalid_argument")) }, cx);
     cx.update(|cx| assert_eq!(store.read(cx).recovery_key(), None));
     assert_eq!(gate(&store, cx), Gate::Setup);
     assert_eq!(events.borrow().as_slice(), [VaultEvent::Settled { op: Op::Setup, ok: false }]);
@@ -74,12 +85,12 @@ fn a_failed_setup_holds_no_key_and_reports_failure(cx: &mut TestAppContext) {
 #[gpui::test]
 fn unlocking_moves_locked_to_unlocked_and_a_failure_stays_locked(cx: &mut TestAppContext) {
     let (store, events) = watch(cx);
-    apply(&store, VaultUpdate::Status(Ok(status("locked"))), cx);
+    apply(&store, status_update("locked"), cx);
     cx.update(|cx| store.update(cx, |s, cx| assert!(!s.unlock(SecretText::new("a fake passphrase".into()), cx), "no link behind it")));
     cx.update(|cx| assert_eq!(store.read(cx).state().failure_of(&[Op::Unlock]), Some("The host is not reachable. Try again.")));
-    apply(&store, VaultUpdate::Unlocked { recovery: false, result: Err(VaultFailure::code("vault.invalid_passphrase")) }, cx);
+    apply(&store, VaultUpdate::Unlocked { recovery: false, seq: seq(), result: Err(VaultFailure::code("vault.invalid_passphrase")) }, cx);
     assert_eq!(gate(&store, cx), Gate::Unlock);
-    apply(&store, VaultUpdate::Unlocked { recovery: true, result: Ok(status("unlocked")) }, cx);
+    apply(&store, VaultUpdate::Unlocked { recovery: true, seq: seq(), result: Ok(status("unlocked")) }, cx);
     assert_eq!(gate(&store, cx), Gate::Open);
     assert_eq!(
         events.borrow().as_slice(),
@@ -90,11 +101,11 @@ fn unlocking_moves_locked_to_unlocked_and_a_failure_stays_locked(cx: &mut TestAp
 #[gpui::test]
 fn a_topic_signal_re_read_closes_the_app_again_and_lock_does_too(cx: &mut TestAppContext) {
     let (store, events) = watch(cx);
-    apply(&store, VaultUpdate::Status(Ok(status("unlocked"))), cx);
-    apply(&store, VaultUpdate::Status(Ok(status("locked"))), cx);
+    apply(&store, status_update("unlocked"), cx);
+    apply(&store, status_update("locked"), cx);
     assert_eq!(gate(&store, cx), Gate::Unlock, "another window locked it");
-    apply(&store, VaultUpdate::Status(Ok(status("unlocked"))), cx);
-    apply(&store, VaultUpdate::Locked(Ok(status("locked"))), cx);
+    apply(&store, status_update("unlocked"), cx);
+    apply(&store, VaultUpdate::Locked { seq: seq(), result: Ok(status("locked")) }, cx);
     assert_eq!(gate(&store, cx), Gate::Unlock);
     assert_eq!(events.borrow().as_slice(), [VaultEvent::Settled { op: Op::Lock, ok: true }]);
 }
@@ -109,12 +120,30 @@ fn secrets_are_written_only_while_unlocked_and_the_value_is_dropped_otherwise(cx
         description: String::new(),
         value: SecretText::new("a fake value".into()),
     };
-    apply(&store, VaultUpdate::Status(Ok(status("locked"))), cx);
+    apply(&store, status_update("locked"), cx);
     cx.update(|cx| store.update(cx, |s, cx| assert!(!s.put_secret(secret(), cx))));
     cx.update(|cx| assert!(!store.update(cx, |s, cx| s.delete_secret("s1", cx))));
     cx.update(|cx| assert_eq!(store.read(cx).state().busy, None));
-    apply(&store, VaultUpdate::Status(Ok(status("unlocked"))), cx);
+    apply(&store, status_update("unlocked"), cx);
     cx.update(|cx| assert_eq!(store.read(cx).state().phase, Phase::Unlocked));
     apply(&store, VaultUpdate::SecretPut(Err(VaultFailure::code("secrets.invalid_name"))), cx);
     cx.update(|cx| assert_eq!(store.read(cx).state().failure_of(&[Op::PutSecret]), Some("The host does not accept this name.")));
+}
+
+#[gpui::test]
+fn a_locked_vault_stays_closed_when_the_link_is_lost(cx: &mut TestAppContext) {
+    let (store, _) = watch(cx);
+    apply(&store, status_update("locked"), cx);
+    // What the link thread answers to every read while there is no connection.
+    apply(&store, VaultUpdate::Status { seq: seq(), result: Err(VaultFailure::code("unavailable")) }, cx);
+    assert_eq!(gate(&store, cx), Gate::Failure);
+}
+
+#[gpui::test]
+fn a_late_unlocked_answer_does_not_open_a_locked_vault(cx: &mut TestAppContext) {
+    let (store, _) = watch(cx);
+    let (older, newer) = (seq(), seq());
+    apply(&store, VaultUpdate::Status { seq: newer, result: Ok(status("locked")) }, cx);
+    apply(&store, VaultUpdate::Status { seq: older, result: Ok(status("unlocked")) }, cx);
+    assert_eq!(gate(&store, cx), Gate::Unlock);
 }
