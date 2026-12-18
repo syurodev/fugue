@@ -18,12 +18,23 @@ use tokio::sync::watch;
 use super::allowlist::{self, CallKind};
 use super::envelope::{frame, EnvelopeReader, FLAG_COMPRESSED, FLAG_END_STREAM, MAX_MESSAGE_BYTES};
 use super::error::LinkError;
+use super::methods::{Stream, Unary};
 use super::trust::dial_trusted;
 use super::wire;
 
 const UNARY_TIMEOUT: Duration = Duration::from_secs(30);
 /// What a dead connection costs at most: a trusted local socket answers at once or not at all.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long a stream open waits for the response headers. The host sends nothing before a stream's first
+/// message, so a topic resumed from a cursor with nothing missed is quiet and its headers are late for as
+/// long as the topic is quiet (the Electron hostlink waits without a limit too). A dead connection still
+/// ends the wait: the request fails with it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HeaderWait {
+    Timed,
+    Untimed,
+}
 
 #[derive(Clone)]
 pub struct Link {
@@ -74,9 +85,11 @@ impl Link {
         send.send_request(request).await.map_err(|_| LinkError::Unavailable)
     }
 
-    pub async fn unary<Req: Message, Res: Message + Default>(&self, path: &str, message: &Req) -> Result<Res, LinkError> {
-        allowlist::check(path, CallKind::Unary)?;
-        let request = self.request(path, "application/proto", Bytes::from(message.encode_to_vec()))?;
+    pub async fn unary<Req: Message, Res: Message + Default>(&self, method: &Unary<Req, Res>, message: &Req) -> Result<Res, LinkError> {
+        let body = message.encode_to_vec();
+        // The gate runs before anything is built: an unlisted method or an oversize request never leaves.
+        allowlist::check(method.path, CallKind::Unary, body.len())?;
+        let request = self.request(method.path, "application/proto", Bytes::from(body))?;
         tokio::time::timeout(UNARY_TIMEOUT, async {
             let response = self.send(request).await?;
             let status = response.status();
@@ -94,14 +107,19 @@ impl Link {
     /// Opens a server stream. Dropping the returned stream cancels it on the wire.
     pub async fn server_stream<Req: Message, Res: Message + Default>(
         &self,
-        path: &str,
+        method: &Stream<Req, Res>,
         message: &Req,
+        wait: HeaderWait,
     ) -> Result<ServerStream<Res>, LinkError> {
-        allowlist::check(path, CallKind::ServerStream)?;
-        let payload = frame(0, &message.encode_to_vec()).map_err(|_| LinkError::Protocol("the request is too large"))?;
-        let request = self.request(path, "application/connect+proto", payload)?;
+        let body = message.encode_to_vec();
+        allowlist::check(method.path, CallKind::ServerStream, body.len())?;
+        let payload = frame(0, &body).map_err(|_| LinkError::Protocol("the request is too large"))?;
+        let request = self.request(method.path, "application/connect+proto", payload)?;
         // Only the send and the wait for headers are timed: an open stream may be quiet for long.
-        let response = tokio::time::timeout(UNARY_TIMEOUT, self.send(request)).await.map_err(|_| LinkError::Unavailable)??;
+        let response = match wait {
+            HeaderWait::Timed => tokio::time::timeout(UNARY_TIMEOUT, self.send(request)).await.map_err(|_| LinkError::Unavailable)??,
+            HeaderWait::Untimed => self.send(request).await?,
+        };
         if response.status() != StatusCode::OK {
             let body = tokio::time::timeout(UNARY_TIMEOUT, Limited::new(response.into_body(), MAX_MESSAGE_BYTES).collect())
                 .await

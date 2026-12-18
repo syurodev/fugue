@@ -126,7 +126,7 @@ the hostlink. Where each old file went:
 | Crate | Files |
 | --- | --- |
 | `fugue-kit` | `theme.rs` (tokens and `apply`), `fonts.rs` (split out of the old `theme.rs`), `widgets.rs` (plus `island`, from the old `main.rs`, and `pill`, from the old `sidebar.rs`) |
-| `fugue-hostlink` | `build.rs`, `src/{lib,allowlist,client,discovery,envelope,error,model,pb,topics,transport,trust,wire,worker}.rs` (the old `src/hostlink/`) |
+| `fugue-hostlink` | `build.rs`, `src/{lib,allowlist,client,discovery,envelope,error,methods,model,pb,router,subscriptions,topics,transport,trust,wire,worker}.rs` (the old `src/hostlink/`) |
 | `fugue-store` | `age.rs`, `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`), `map.rs`, `live.rs`, `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `sessions.rs` (old `session_list.rs`, without the sample data), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
 | `fugue-modules/session` | `composer.rs`, `links.rs`, `row*.rs`, `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_list.rs` (the list half of the old `sidebar.rs`) |
 | `fugue-app` | `main.rs` (window, theme toggle, env), `frame.rs` (`AppFrame`, from the old `main.rs`), `title_bar.rs`, `rail.rs`, `sidebar.rs` (the chrome half of the old file), `slot.rs`, `link_view.rs`, `perf.rs`, `sample_data.rs` (plus the demo session list) |
@@ -436,12 +436,22 @@ One connection, never reopened by itself. Server streams read 5-byte envelopes; 
 JSON and its error is returned; a body that ends without it, or a dropped connection, is `Unavailable`, never a
 clean end. A version mismatch is read from the `unsupported_version` error detail, as the Go client does. It
 runs on its own thread with a current-thread tokio runtime and talks to the UI through two channels (commands unbounded, updates bounded to 1,024), so the UI
-thread never waits on the socket. A topic that ends is subscribed again with a pause that doubles up to 30 s,
-and not at all after `not_found` or `permission_denied`. A unary answer and a stream envelope are each capped
+thread never waits on the socket. The subscription manager (`subscriptions.rs`) follows many topics over the
+connection, one task each; the router (`router.rs`) keeps a cursor and a backoff per topic and outlives the
+connection, so a topic resumes from its cursor after a Retry. A topic that ends is subscribed again from its
+cursor with a pause that doubles from 500 ms up to 30 s (back to 500 ms after a message), and not at all after
+`not_found` or `permission_denied`. The host sends nothing, not even response headers, on a stream resumed from a
+cursor with nothing missed, so a subscribe that carries a cursor waits for headers without the 30 s limit (as the
+Electron hostlink does); a dead connection still ends it. A dropped live item, or a host `resync_required`, clears only that topic's
+cursor and runs its resync (for a transcript, the newest page is read again). The host's `Connect` error reaches
+callers as a `HostError`: the status code, the public detail (code, `retry_after_seconds`) and nothing of the
+message. `fugue-store` maps it to a failure (`failure.rs`, from `failureModel.ts`); the wording stays in the views. A unary answer and a stream envelope are each capped
 at 32 MiB, and the send and header wait of a stream is timed out at 30 s.
 
-RPCs used and the allowlist (`allowlist.rs`; anything else is refused in the transport before a request is
-built):
+RPCs used and the allowlist (`allowlist.rs`; anything else, or a request over its method's size cap, is
+refused in the transport before a request is built). Each row keeps its kind and request cap; a typed
+descriptor in `methods.rs` carries the path to a call, so no path string lives outside the hostlink. A module
+adds its rows and descriptors, and `internal/arch` checks every row against the Electron allowlist (same kind):
 
 | Path | Kind |
 | --- | --- |
@@ -483,7 +493,12 @@ that lock structure". They cover the security rules only:
 - `envelope.rs`: an oversize length prefix refused from the header alone, an envelope split across chunks, two in
   one chunk, the flags.
 - `wire.rs`: end-stream with an error, the `unsupported_version` detail, an end-stream that is not JSON.
-- `allowlist.rs`: a path listed under the other call kind is refused, an inexact path is refused.
+- `allowlist.rs`: a path listed under the other call kind is refused, an inexact path is refused, a request over
+  its method's cap is refused and one at the cap passes.
+- `router.rs`: the cursor per topic, a lower event never moves it back, a resync clears only its topic, the backoff.
+- `subscriptions/tests.rs` (a scripted host, paused time): resume after the last sequence, resume on a new
+  connection, per-topic resync, the backoff schedule, the stop codes.
+- `fugue-store` `failure.rs`: every public code, the retry wait, the Connect fallbacks.
 - `links.rs`: the scheme rule, and the inline-image rules (a PNG header claiming a huge canvas, GIF and WebP refused).
 - `worker.rs`: a full update queue asks for a resync, a closed one stops.
 - `age.rs`: host timestamps that would overflow read as unknown.
@@ -496,6 +511,7 @@ that lock structure". They cover the security rules only:
   item is dropped, the newest page is read again and the topic is subscribed again. The host's snapshot holds
   only open items, so a gap of more than `PAGE_LIMIT` (200) items while the UI falls behind is still not
   recovered until the session is selected again.
+- The update queue is one shared queue of 1,024; the drop and resync decisions are per topic, the budget is not.
 
 ## New crates
 

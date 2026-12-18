@@ -1,44 +1,34 @@
-//! The link thread's loop: connect, serve the UI's commands while following two topics, and report a
-//! lost connection. It never reconnects on its own except while no host is running; every other failure
-//! waits for the user's Retry, as the Electron app does.
+//! The link thread's loop: connect, serve the UI's commands while the subscription manager follows the
+//! topics, and report a lost connection. It never reconnects on its own except while no host is running;
+//! every other failure waits for the user's Retry, as the Electron app does. The router's cursors outlive
+//! a connection, so a topic that was followed resumes after a Retry.
 
 use std::future::pending;
 use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::mpsc::{unbounded_channel, Sender, UnboundedReceiver, UnboundedSender};
-use tokio::task::JoinHandle;
 
 use super::client::HostClient;
 use super::error::LinkError;
 use super::model::LinkState;
-use super::pb::host::SubscribeResponse;
+use super::router::Router;
+use super::subscriptions::{Flow, Handler, Subscriptions};
 use super::topics::{self, session_list_moved, transcript_change, TOPIC_VENDOR_SESSIONS};
 use super::{Command, Update};
 
 /// While no host runs, look again this often, so starting the host brings the app up without a click.
 const POLL_NOT_RUNNING: Duration = Duration::from_secs(3);
-/// Pause before a topic is subscribed again after its stream ended; the host answers with a fresh snapshot.
-/// It doubles on each attempt that got no message, up to the cap, and starts over after a message.
-const RESUBSCRIBE_DELAY: Duration = Duration::from_millis(500);
-const RESUBSCRIBE_DELAY_MAX: Duration = Duration::from_secs(30);
 /// A burst of session events costs one read of the list, not one per event.
 const REFRESH_SETTLE: Duration = Duration::from_millis(200);
 
 /// The bounded queue to the UI thread. It never blocks the link: a live item that does not fit is dropped
-/// and the stream is resubscribed (the host answers with a snapshot, which coalesces whatever was lost);
-/// any other update is rare and bounded by the UI's own requests, so it waits in a task.
+/// and its topic is read again (the host answers with a snapshot, which coalesces whatever was lost, and
+/// the topic's owner reads what the snapshot does not hold); any other update is rare and bounded by the
+/// UI's own requests, so it waits in a task.
 #[derive(Clone)]
 pub struct Updates {
     queue: Sender<Update>,
-}
-
-/// What a stream's consumer wants next.
-enum Flow {
-    Continue,
-    /// An item was dropped: read the topic again from a fresh snapshot.
-    Resync,
-    Stop,
 }
 
 impl Updates {
@@ -79,12 +69,13 @@ enum Internal {
 
 pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
     let mut selected: Option<String> = None;
+    let router = Router::default();
     loop {
         emit(&updates, LinkState::Connecting);
         let state = match HostClient::connect().await {
             Ok((client, handshake)) => {
                 emit(&updates, LinkState::Connected { host_version: handshake.host_version });
-                match serve(&client, &mut commands, &updates, &mut selected).await {
+                match serve(&client, &router, &mut commands, &updates, &mut selected).await {
                     Exit::Quit => return,
                     Exit::Lost => LinkState::Disconnected,
                 }
@@ -130,49 +121,47 @@ fn state_of(err: &LinkError) -> LinkState {
     }
 }
 
-/// Owns the tasks of one connection; dropping it stops them, which cancels their streams on the wire.
-#[derive(Default)]
-struct Tasks {
-    sessions: Option<JoinHandle<()>>,
-    transcript: Option<JoinHandle<()>>,
-}
-
-impl Drop for Tasks {
-    fn drop(&mut self) {
-        for task in [self.sessions.take(), self.transcript.take()].into_iter().flatten() {
-            task.abort();
-        }
-    }
-}
-
 #[derive(Default)]
 struct Refresh {
     running: bool,
     dirty: bool,
 }
 
-async fn serve(client: &HostClient, commands: &mut UnboundedReceiver<Command>, updates: &Updates, selected: &mut Option<String>) -> Exit {
+async fn serve(
+    client: &HostClient,
+    router: &Router,
+    commands: &mut UnboundedReceiver<Command>,
+    updates: &Updates,
+    selected: &mut Option<String>,
+) -> Exit {
     let (internal_tx, mut internal_rx) = unbounded_channel::<Internal>();
-    let mut tasks = Tasks::default();
+    let lost = internal_tx.clone();
+    let mut subs = Subscriptions::new(client.clone(), router.clone(), move || drop(lost.send(Internal::Lost)));
     let mut refresh = Refresh::default();
 
     let moved = internal_tx.clone();
-    tasks.sessions = Some(tokio::spawn(follow(
-        client.clone(),
-        TOPIC_VENDOR_SESSIONS.to_owned(),
-        internal_tx.clone(),
-        move |message| {
-            if !session_list_moved(&message) || moved.send(Internal::SessionsMoved).is_ok() {
-                Flow::Continue
-            } else {
-                Flow::Stop
-            }
-        },
-        || {},
-    )));
+    subs.add(
+        TOPIC_VENDOR_SESSIONS,
+        Handler::new(
+            move |message| {
+                if !session_list_moved(&message) || moved.send(Internal::SessionsMoved).is_ok() {
+                    Flow::Continue
+                } else {
+                    Flow::Stop
+                }
+            },
+            // A session event the UI never saw: the list is read again.
+            {
+                let moved = internal_tx.clone();
+                move || drop(moved.send(Internal::SessionsMoved))
+            },
+        ),
+    );
     start_refresh(&mut refresh, client, updates, &internal_tx);
+    // After a reconnect the transcript resumes from its cursor; the newest page is read again either way.
+    let mut transcript: Option<String> = None;
     if let Some(id) = selected.clone() {
-        open_session(&mut tasks, client, updates, &internal_tx, &id);
+        open_session(&mut subs, &mut transcript, client, updates, &internal_tx, &id, false);
     }
 
     loop {
@@ -182,7 +171,7 @@ async fn serve(client: &HostClient, commands: &mut UnboundedReceiver<Command>, u
                 None => return Exit::Quit,
                 Some(Command::Retry) => {}
                 Some(Command::Select(id)) => {
-                    open_session(&mut tasks, client, updates, &internal_tx, &id);
+                    open_session(&mut subs, &mut transcript, client, updates, &internal_tx, &id, true);
                     *selected = Some(id);
                 }
                 Some(Command::LoadOlder { session_id, before_sequence }) => {
@@ -224,23 +213,39 @@ fn start_refresh(refresh: &mut Refresh, client: &HostClient, updates: &Updates, 
     });
 }
 
-fn open_session(tasks: &mut Tasks, client: &HostClient, updates: &Updates, internal: &UnboundedSender<Internal>, id: &str) {
-    if let Some(old) = tasks.transcript.take() {
-        old.abort();
+/// Shows a session: its newest page is read and its transcript topic followed. `fresh` is a selection by
+/// the user, whose view starts empty, so the topic must start from a snapshot; a reconnect keeps the view
+/// and resumes from the cursor.
+fn open_session(
+    subs: &mut Subscriptions<HostClient>,
+    current: &mut Option<String>,
+    client: &HostClient,
+    updates: &Updates,
+    internal: &UnboundedSender<Internal>,
+    id: &str,
+    fresh: bool,
+) {
+    if let Some(old) = current.take() {
+        subs.remove(&old);
+    }
+    let topic = topics::transcript_topic(id);
+    if fresh {
+        subs.forget(&topic);
     }
     spawn_page(client, updates, internal.clone(), id.to_owned(), 0);
     let (session_id, sink) = (id.to_owned(), updates.clone());
     let (page_client, page_updates, page_internal, page_session) = (client.clone(), updates.clone(), internal.clone(), id.to_owned());
-    tasks.transcript = Some(tokio::spawn(follow(
-        client.clone(),
-        topics::transcript_topic(id),
-        internal.clone(),
-        move |message| match transcript_change(message) {
-            Some(live) => sink.live(session_id.clone(), live),
-            None => Flow::Continue,
-        },
-        move || spawn_page(&page_client, &page_updates, page_internal.clone(), page_session.clone(), 0),
-    )));
+    subs.add(
+        &topic,
+        Handler::new(
+            move |message| match transcript_change(message) {
+                Some(live) => sink.live(session_id.clone(), live),
+                None => Flow::Continue,
+            },
+            move || spawn_page(&page_client, &page_updates, page_internal.clone(), page_session.clone(), 0),
+        ),
+    );
+    *current = Some(topic);
 }
 
 fn spawn_page(client: &HostClient, updates: &Updates, internal: UnboundedSender<Internal>, session_id: String, before_sequence: u64) {
@@ -262,61 +267,6 @@ fn spawn_page(client: &HostClient, updates: &Updates, internal: UnboundedSender<
         };
         updates.send(update);
     });
-}
-
-/// A refusal that retrying cannot fix: the topic does not exist, or this client may not read it.
-fn is_final(code: &str) -> bool {
-    matches!(code, "not_found" | "permission_denied")
-}
-
-/// Follows one topic for as long as the connection lives: each message goes to `on_message` (which says
-/// whether to go on, read again or stop), and a stream that ends is opened again from a fresh snapshot,
-/// with a growing pause when the host keeps ending it.
-///
-/// `on_resync` runs before the topic is read again after a dropped item. The host's snapshot holds only
-/// open items, so what was dropped (a closed item, a moved sequence) is recovered by the caller reading
-/// the newest page again.
-async fn follow(
-    client: HostClient,
-    topic: String,
-    internal: UnboundedSender<Internal>,
-    on_message: impl Fn(SubscribeResponse) -> Flow,
-    on_resync: impl Fn(),
-) {
-    let mut delay = RESUBSCRIBE_DELAY;
-    loop {
-        match client.subscribe(&topic).await {
-            Ok(mut stream) => loop {
-                match stream.next().await {
-                    Ok(Some(message)) => {
-                        delay = RESUBSCRIBE_DELAY;
-                        match on_message(message) {
-                            Flow::Continue => {}
-                            Flow::Resync => {
-                                on_resync();
-                                break;
-                            }
-                            Flow::Stop => return,
-                        }
-                    }
-                    Err(LinkError::Refused { code, .. }) if is_final(&code) => return,
-                    Ok(None) | Err(LinkError::Refused { .. } | LinkError::Protocol(_)) => break,
-                    Err(_) => {
-                        let _ = internal.send(Internal::Lost);
-                        return;
-                    }
-                }
-            },
-            Err(LinkError::Unavailable) => {
-                let _ = internal.send(Internal::Lost);
-                return;
-            }
-            Err(LinkError::Refused { code, .. }) if is_final(&code) => return,
-            Err(_) => {}
-        }
-        tokio::time::sleep(delay).await;
-        delay = (delay * 2).min(RESUBSCRIBE_DELAY_MAX);
-    }
 }
 
 #[cfg(test)]

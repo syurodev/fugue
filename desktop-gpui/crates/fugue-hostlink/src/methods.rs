@@ -1,0 +1,57 @@
+//! Typed descriptors of the methods the app calls: a path with its request and response types, and the
+//! call kind in the type. They are the only place a path string reaches a call, so a module's wrapper
+//! names a descriptor and never a string. A method needs a row in `allowlist.rs` as well; the gate there
+//! refuses a descriptor without one.
+
+use std::marker::PhantomData;
+
+use super::allowlist::{HELLO, HOST_STATUS, LIST_SESSIONS, LIST_WORKSPACES, SUBSCRIBE, TRANSCRIPT_PAGE};
+use super::pb::host::{HelloRequest, HelloResponse, HostStatusRequest, HostStatusResponse, SubscribeRequest, SubscribeResponse};
+use super::pb::transcript::{TranscriptPageRequest, TranscriptPageResponse};
+use super::pb::vendors::{ListSessionsRequest, ListSessionsResponse};
+use super::pb::workspace::{ListWorkspacesRequest, ListWorkspacesResponse};
+
+/// A unary method.
+pub struct Unary<Req, Res> {
+    pub(crate) path: &'static str,
+    _types: PhantomData<fn(Req) -> Res>,
+}
+
+/// A server-stream method.
+pub struct Stream<Req, Res> {
+    pub(crate) path: &'static str,
+    _types: PhantomData<fn(Req) -> Res>,
+}
+
+impl<Req, Res> Unary<Req, Res> {
+    const fn new(path: &'static str) -> Self {
+        Self { path, _types: PhantomData }
+    }
+}
+
+impl<Req, Res> Stream<Req, Res> {
+    const fn new(path: &'static str) -> Self {
+        Self { path, _types: PhantomData }
+    }
+}
+
+pub const HELLO_RPC: Unary<HelloRequest, HelloResponse> = Unary::new(HELLO);
+pub const HOST_STATUS_RPC: Unary<HostStatusRequest, HostStatusResponse> = Unary::new(HOST_STATUS);
+pub const SUBSCRIBE_RPC: Stream<SubscribeRequest, SubscribeResponse> = Stream::new(SUBSCRIBE);
+pub const LIST_SESSIONS_RPC: Unary<ListSessionsRequest, ListSessionsResponse> = Unary::new(LIST_SESSIONS);
+pub const LIST_WORKSPACES_RPC: Unary<ListWorkspacesRequest, ListWorkspacesResponse> = Unary::new(LIST_WORKSPACES);
+pub const TRANSCRIPT_PAGE_RPC: Unary<TranscriptPageRequest, TranscriptPageResponse> = Unary::new(TRANSCRIPT_PAGE);
+
+#[cfg(test)]
+mod tests {
+    use super::super::allowlist::{check, CallKind};
+    use super::*;
+
+    #[test]
+    fn every_descriptor_passes_the_gate_under_its_own_kind() {
+        for path in [HELLO_RPC.path, HOST_STATUS_RPC.path, LIST_SESSIONS_RPC.path, LIST_WORKSPACES_RPC.path, TRANSCRIPT_PAGE_RPC.path] {
+            assert!(check(path, CallKind::Unary, 0).is_ok(), "{path}");
+        }
+        assert!(check(SUBSCRIBE_RPC.path, CallKind::ServerStream, 0).is_ok());
+    }
+}
