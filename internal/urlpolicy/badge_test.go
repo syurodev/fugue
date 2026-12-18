@@ -80,3 +80,36 @@ func TestClassifyBadgeGivesNoneForAnythingButAnHTTPAddress(t *testing.T) {
 		}
 	}
 }
+
+// Hosts that would mislead as text: a Unicode look-alike, an address in a numeric or hex form, an IP literal.
+const misleadingHosts = `
+https://\u0430pple.com/login
+https://0x7f.0.0.1/a/b
+https://2130706433/a
+https://127.1/a
+https://1.1.1.1/a
+https://[2606:4700::1]/a
+https://[::1]/a
+`
+
+func TestClassifyBadgeShowsNoMisleadingHost(t *testing.T) {
+	t.Parallel()
+	for _, line := range strings.Split(strings.TrimSpace(misleadingHosts), "\n") {
+		href := strings.NewReplacer("\\u0430", "\u0430").Replace(line)
+		if got, ok := ClassifyBadge(href); ok && !strings.HasPrefix(href, "https://xn--") {
+			t.Errorf("ClassifyBadge(%q) = %+v, want none", href, got)
+		}
+	}
+	// The punycode form is ASCII and is shown as it is.
+	if got, ok := ClassifyBadge("https://xn--pple-43d.com/login"); !ok || got.Label != "xn--pple-43d.com/login" {
+		t.Errorf("punycode host: %+v, %v", got, ok)
+	}
+}
+
+func TestClassifyBadgeIgnoresTheCaseOfTheScheme(t *testing.T) {
+	t.Parallel()
+	got, ok := ClassifyBadge("HTTPS://GitHub.com/o/r/pull/7")
+	if !ok || got.Kind != BadgePullRequest || got.Label != "o/r#7" {
+		t.Fatalf("ClassifyBadge = %+v, %v", got, ok)
+	}
+}

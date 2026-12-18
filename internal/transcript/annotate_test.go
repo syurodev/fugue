@@ -114,6 +114,28 @@ func TestAnnotateTextMentionsOnlyForUsers(t *testing.T) {
 	}
 }
 
+func TestAnnotateTextReadsOnlyMentionsOfAUserMessage(t *testing.T) {
+	t.Parallel()
+	text := "see https://example.com/a and [x](https://b.test) ![i](./a.png) `c/d.go` and @src/e.go"
+	got := AnnotateText(text, true)
+	if got == nil || len(got.Links) != 0 || len(got.Images) != 0 || len(got.FileRefs) != 1 || got.FileRefs[0].Kind != FileRefMention {
+		t.Fatalf("a user message is plain text with mentions: %+v", got)
+	}
+	if AnnotateText("only https://example.com/a here", true) != nil {
+		t.Fatal("a user message with no mention has no annotations")
+	}
+}
+
+func TestAnnotateTextSortsFileRefsByStart(t *testing.T) {
+	t.Parallel()
+	got := AnnotateText("`a/b.go` text `c/d.go:2` more `e/f.go`", false)
+	for i := 1; i < len(got.FileRefs); i++ {
+		if got.FileRefs[i-1].Start >= got.FileRefs[i].Start {
+			t.Fatalf("file refs are not in order: %+v", got.FileRefs)
+		}
+	}
+}
+
 func TestAnnotateTextCapsEveryKind(t *testing.T) {
 	t.Parallel()
 	var links, images, refs strings.Builder
@@ -151,7 +173,7 @@ func TestProjectAnnotatesMessagesOnly(t *testing.T) {
 		{ID: "a", TurnID: turnA, Kind: AssistantMessage, Sequence: 3, View: RowView{Text: "done: `a/b.go`"}},
 	}
 	specs := Project(items, ProjectOptions{}).Specs
-	if got := specs["u"].Annotations; got == nil || len(got.Links) != 1 || len(got.FileRefs) != 1 {
+	if got := specs["u"].Annotations; got == nil || len(got.Links) != 0 || len(got.FileRefs) != 1 {
 		t.Fatalf("user annotations = %+v", got)
 	}
 	if got := specs["t"].Annotations; got != nil {

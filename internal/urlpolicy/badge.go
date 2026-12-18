@@ -1,6 +1,7 @@
 package urlpolicy
 
 import (
+	"net/netip"
 	"net/url"
 	"strings"
 	"unicode/utf8"
@@ -37,6 +38,9 @@ func ClassifyBadge(href string) (Badge, bool) {
 		return Badge{}, false
 	}
 	host := strings.ToLower(parsed.Hostname())
+	if !readableHost(host) {
+		return Badge{}, false
+	}
 	// A port or a lookalike host never earns a service badge: it would claim a destination the link lacks.
 	if parsed.Port() == "" {
 		if badge, found := serviceBadge(host, segments); found {
@@ -50,6 +54,7 @@ func ClassifyBadge(href string) (Badge, bool) {
 // goes through the URL parser: a stray "%" in the path is still a link to show.
 func splitHref(href string) (*url.URL, []string, bool) {
 	scheme, rest, ok := strings.Cut(href, "://")
+	scheme = strings.ToLower(scheme)
 	if !ok || (scheme != schemeHTTPS && scheme != schemeHTTP) {
 		return nil, nil, false
 	}
@@ -71,6 +76,18 @@ func splitHref(href string) (*url.URL, []string, bool) {
 		}
 	}
 	return parsed, segments, true
+}
+
+// readableHost is true for a host a badge may show as text: ASCII (a Unicode host can pass for another site,
+// and only its xn-- form is shown) and not an address in any form (numeric or hex last label, IP literal).
+func readableHost(host string) bool {
+	if host == "" || strings.ContainsFunc(host, func(r rune) bool { return r > 0x7f }) {
+		return false
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return false
+	}
+	return !numericLabel(host[strings.LastIndexByte(host, '.')+1:])
 }
 
 func serviceBadge(host string, segments []string) (Badge, bool) {

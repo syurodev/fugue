@@ -3,6 +3,7 @@ package urlpolicy
 import (
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -32,7 +33,19 @@ func IsPublicHTTPSURL(raw string) bool {
 	if err != nil || parsed.Scheme != schemeHTTPS || parsed.User != nil {
 		return false
 	}
-	return !blockedHost(parsed.Hostname())
+	return validPort(parsed.Port()) && !blockedHost(parsed.Hostname())
+}
+
+// validPort is true for no port or for digits only, 0 to 65535.
+func validPort(port string) bool {
+	if port == "" {
+		return true
+	}
+	if len(port) > 5 || !onlyChars(port, "0123456789") {
+		return false
+	}
+	number, err := strconv.Atoi(port)
+	return err == nil && number <= 65535
 }
 
 // hasUnsafeURLChar finds whitespace, control characters and the bidi overrides and isolates.

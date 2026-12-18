@@ -1,6 +1,8 @@
 package transcript
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/syurodev/fugue/internal/urlpolicy"
@@ -12,9 +14,10 @@ import (
 // host did not mark allowed, and keeps its own scheme check at the click as a second line.
 //
 // The scan is a small inline reader, not a markdown parser: it finds the inline links, images, autolinks,
-// bare http(s) URLs and code spans of text outside fenced code blocks. It is bounded: it reads at most
-// maxAnnotatedText bytes and keeps at most the per-kind caps, and Truncated says either limit was hit. A
-// target that is not annotated is one a client treats as not openable and not allowed.
+// bare http(s) URLs and code spans of an assistant message outside fenced code blocks; a user's message is
+// plain text and only has its @mentions read. It is bounded: it reads at most maxAnnotatedText bytes, spends
+// at most a few steps per byte, and keeps at most the per-kind caps, and Truncated says any limit was hit.
+// A target that is not annotated is one a client treats as not openable and not allowed.
 
 const (
 	// maxAnnotatedText is how many bytes of one message the scan reads.
@@ -76,33 +79,68 @@ func (a *TextAnnotations) IsEmpty() bool {
 	return a == nil || len(a.Links) == 0 && len(a.Images) == 0 && len(a.FileRefs) == 0 && !a.Truncated
 }
 
-// AnnotateText reads the text of a message. mentions turns on the @path reading, which only a user's
-// message has. It returns nil when there is nothing to say.
-func AnnotateText(text string, mentions bool) *TextAnnotations {
+// scanBudgetFactor is how many steps per byte of text one message may spend.
+const scanBudgetFactor = 4
+
+// AnnotateText reads the text of a message. A user's message is plain text with @path mentions and nothing
+// else; an assistant's is markdown, read for links, images and file references in code spans. It returns nil
+// when there is nothing to say.
+func AnnotateText(text string, user bool) *TextAnnotations {
+	annotations, _ := annotateCounted(text, user)
+	return annotations
+}
+
+// annotateCounted is AnnotateText that also says how many steps the scan spent.
+func annotateCounted(text string, user bool) (*TextAnnotations, int) {
 	if text == "" {
-		return nil
+		return nil, 0
 	}
 	s := scanner{seenLinks: map[string]bool{}, seenImages: map[string]bool{}}
 	if len(text) > maxAnnotatedText {
 		text, s.out.Truncated = text[:maxAnnotatedText], true
 	}
-	s.scanText(text)
-	if mentions {
+	budget := scanBudgetFactor*len(text) + 1024
+	s.budget = budget
+	if user {
 		found, more := FindMentions(text, maxFileRefAnnotations)
 		for i := range found {
 			s.addFileRef(FileRefMention, found[i].Start, found[i].End, text[found[i].Start:found[i].End], found[i].FileRef)
 		}
 		s.out.Truncated = s.out.Truncated || more
+	} else {
+		s.scanText(text)
 	}
+	slices.SortStableFunc(s.out.FileRefs, func(a, b FileRefAnnotation) int { return cmp.Compare(a.Start, b.Start) })
 	if s.out.IsEmpty() {
-		return nil
+		return nil, budget - s.budget
 	}
-	return &s.out
+	return &s.out, budget - s.budget
 }
 
 type scanner struct {
 	out                   TextAnnotations
 	seenLinks, seenImages map[string]bool
+	// budget is the work left for this message, in steps; stopped is set when it ran out.
+	budget  int
+	stopped bool
+	// The state of the line being read: its bracket pairs, and where its next ">" is.
+	line         string
+	match, stack []int
+	gtAt         int
+	noGT         bool
+}
+
+// spend pays n steps of work and says whether the scan may go on. A message gets a budget of a few passes
+// over its text, so a text built to make the reader backtrack ends the scan early, marked Truncated.
+func (s *scanner) spend(n int) bool {
+	if s.stopped {
+		return false
+	}
+	if s.budget -= max(n, 0); s.budget < 0 {
+		s.stopped, s.out.Truncated, s.budget = true, true, 0
+		return false
+	}
+	return true
 }
 
 func (s *scanner) addLink(target string) {
@@ -148,7 +186,7 @@ func (s *scanner) addFileRef(kind string, start, end int, text string, ref FileR
 // scanText walks the lines of text, skipping fenced code blocks.
 func (s *scanner) scanText(text string) {
 	fence := ""
-	for offset := 0; offset < len(text); {
+	for offset := 0; offset < len(text) && !s.stopped; {
 		end := strings.IndexByte(text[offset:], '\n')
 		if end < 0 {
 			end = len(text) - offset

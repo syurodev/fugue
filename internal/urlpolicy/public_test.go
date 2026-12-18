@@ -89,6 +89,29 @@ func TestIsPublicHTTPSURLPortsTheClientSSRFCases(t *testing.T) {
 // credential stands for a password in the URLs below; it is not one.
 const credential = "secret"
 
+// "url | allowed": the port is digits only, 0 to 65535.
+const portCases = `
+https://example.com:443/x | true
+https://example.com:65535/x | true
+https://example.com:0/x | true
+https://example.com:/x | true
+https://example.com:65536/x | false
+https://example.com:99999/x | false
+https://example.com:123456/x | false
+https://example.com:12a/x | false
+https://example.com:-1/x | false
+`
+
+func TestIsPublicHTTPSURLChecksThePort(t *testing.T) {
+	t.Parallel()
+	for _, line := range strings.Split(strings.TrimSpace(portCases), "\n") {
+		parts := strings.Split(line, " | ")
+		if got := IsPublicHTTPSURL(parts[0]); got != wantTrue(parts[1]) {
+			t.Errorf("IsPublicHTTPSURL(%q) = %v, want %s", parts[0], got, parts[1])
+		}
+	}
+}
+
 func TestIsPublicHTTPSURLRefusesCredentials(t *testing.T) {
 	t.Parallel()
 	for _, raw := range []string{

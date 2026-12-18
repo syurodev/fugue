@@ -1363,8 +1363,9 @@ export type TranscriptRowSpec = Message<"fugue.transcript.v1.TranscriptRowSpec">
 
   /**
    * annotations is what the host read in the text of a user or assistant message (GPUI G.8, FUG-395); unset
-   * on every other item and on a message with no link, image or file reference. They are computed with the
-   * item's text at this revision, from the text the window already holds, and stay as bounded as the item.
+   * on every other item and on a message with nothing to say. They belong to the item revision they were
+   * computed at: a client uses them only with the text of that same revision, and a newer revision brings
+   * its own. They are computed from the text the window already holds and stay as bounded as the item.
    *
    * @generated from field: fugue.transcript.v1.TranscriptTextAnnotations annotations = 28;
    */
@@ -1379,11 +1380,17 @@ export const TranscriptRowSpecSchema: GenMessage<TranscriptRowSpec> = /*@__PURE_
   messageDesc(file_fugue_transcript_v1_transcript, 24);
 
 /**
- * TranscriptTextAnnotations is the one policy of the host for the addresses in a message. A client opens a
- * link only when the target is listed here with openable set (and still checks the scheme at the click), and
- * loads a remote image only when its source is listed here with allowed set. A target that is not listed is
- * neither: the scan is bounded (truncated says a limit was hit), so a miss fails closed. A client looks a
- * link or an image up by its exact target string.
+ * TranscriptTextAnnotations is the one policy of the host for the addresses in a message. A user's message
+ * is plain text: only its @mentions are read. An assistant's is markdown, read for inline links, images,
+ * autolinks, bare http(s) URLs and file names in code spans.
+ *
+ * Lookup contract. A client opens a link only when its destination is listed here with openable set (and
+ * still checks the scheme at the click), and loads a remote image only when its source is listed with allowed
+ * set. It looks the destination up exactly as its own markdown parser yields it, and treats a miss as
+ * blocked. The host's reader is not a markdown parser, so these forms are known misses, which fail closed:
+ * character entities, backslash escapes and percent-encoding in a destination (the host lists the text as
+ * written), "www." and bare e-mail autolinks, reference links, raw HTML, and spans that cross lines. The scan
+ * is also bounded (truncated says a limit was hit, or the work budget of the message ran out).
  *
  * @generated from message fugue.transcript.v1.TranscriptTextAnnotations
  */
@@ -1493,7 +1500,10 @@ export type TranscriptImageAnnotation = Message<"fugue.transcript.v1.TranscriptI
   kind: string;
 
   /**
-   * allowed is true only for a remote image on a public host: the one kind a client may fetch.
+   * allowed is true only for a remote image on a public host, and it is a syntactic check of the address
+   * only: the one kind a client may fetch, and only if it also re-checks the resolved IP address at connect
+   * time (no loopback, private, link-local or CGNAT address), disables redirects or re-checks every hop, and
+   * keeps its own size and type limits.
    *
    * @generated from field: bool allowed = 3;
    */
@@ -1515,8 +1525,9 @@ export const TranscriptImageAnnotationSchema: GenMessage<TranscriptImageAnnotati
   messageDesc(file_fugue_transcript_v1_transcript, 27);
 
 /**
- * TranscriptFileRefAnnotation names a file in the text. start and end are the byte range of text in the
- * message: the content of an inline code span, or an "@mention" including the "@".
+ * TranscriptFileRefAnnotation names a file in the text, listed in order of start. start and end are the byte
+ * range of text in the message: the content of an inline code span, or an "@mention" including the "@". A
+ * client checks that the message text at [start, end) equals text before it uses the range.
  *
  * @generated from message fugue.transcript.v1.TranscriptFileRefAnnotation
  */

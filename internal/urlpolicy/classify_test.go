@@ -70,6 +70,7 @@ file:///tmp/a%20b.png => /tmp/a b.png
 file://localhost/tmp/a => /tmp/a
 FILE:///tmp/a.png => /tmp/a.png
 file://evil.example/a => <none>
+file://localhost:8080/tmp/a => <none>
 file:///tmp/%zz => <none>
 `
 
@@ -82,6 +83,12 @@ https://localhost:3000/a | web | true | false
 https://192.168.1.1/ | web | true | false
 mailto:dev@example.test | mail | true | false
 MAILTO:dev@example.test | mail | true | false
+mailto:dev@example.test?subject=Hi&body=x | mail | true | false
+mailto:dev@example.test?attach=/etc/passwd | mail | false | false
+mailto:dev@example.test?subject=x&Attachment=/etc/passwd | mail | false | false
+mailto:dev@example.test?%41ttach=/etc/passwd | mail | false | false
+mailto:dev@example.test?body=attach | mail | true | false
+https://user@example.com/a | web | true | false
 https://example.com/a b | web | false | false
 javascript:alert(1) | blocked | false | false
 data:text/html,x | blocked | false | false

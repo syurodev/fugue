@@ -47,9 +47,29 @@ func ClassifyLink(raw string) Link {
 		out.Kind = KindBlocked
 		return out
 	}
-	out.Openable = !hasUnsafeURLChar(trimmed)
+	out.Openable = !hasUnsafeURLChar(trimmed) && (out.Kind != KindMail || !mailAttaches(trimmed))
 	out.PublicHTTPS = IsPublicHTTPSURL(trimmed)
 	return out
+}
+
+// mailAttaches is true when a mailto: address asks the mail client to attach a file: an "attach" or
+// "attachment" parameter, in any case.
+func mailAttaches(raw string) bool {
+	_, query, ok := strings.Cut(raw, "?")
+	if !ok {
+		return false
+	}
+	query, _, _ = strings.Cut(query, "#")
+	for _, pair := range strings.FieldsFunc(query, func(r rune) bool { return r == '&' || r == ';' }) {
+		name, _, _ := strings.Cut(pair, "=")
+		if decoded, err := url.QueryUnescape(name); err == nil {
+			name = decoded
+		}
+		if name = strings.ToLower(strings.TrimSpace(name)); name == "attach" || name == "attachment" {
+			return true
+		}
+	}
+	return false
 }
 
 // Image is the verdict on the source of a markdown image.
@@ -121,7 +141,7 @@ func localFilePath(raw string) (string, bool) {
 	if err != nil || parsed.Path == "" {
 		return "", false
 	}
-	if host := parsed.Hostname(); host != "" && !strings.EqualFold(host, "localhost") {
+	if host := parsed.Hostname(); parsed.Port() != "" || host != "" && !strings.EqualFold(host, "localhost") {
 		return "", false
 	}
 	return parsed.Path, true
