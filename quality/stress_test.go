@@ -92,7 +92,7 @@ func TestPerfBudgetsRunOnlyInNightly(t *testing.T) {
 	if !ok || !strings.Contains(afterPerf, "-tags perf") {
 		t.Fatal("Taskfile.yml has no perf task running the perf-tagged tests")
 	}
-	for _, name := range []string{"pr.yml", "pr-meta.yml", mainWorkflow, "cache.yml"} {
+	for _, name := range []string{"pr.yml", "pr-meta.yml", mainWorkflow, cacheWorkflow} {
 		if strings.Contains(readWorkflow(t, name), "perf") {
 			t.Errorf("%s mentions perf: speed budgets run only in nightly.yml", name)
 		}

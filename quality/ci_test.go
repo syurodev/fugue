@@ -12,11 +12,12 @@ import (
 )
 
 const (
-	workflowsDir = ".github/workflows"
-	mainWorkflow = "main.yml"
-	osUbuntu     = "ubuntu-latest"
-	osMacOS      = "macos-latest"
-	changesCmd   = "fuguegate changes"
+	workflowsDir  = ".github/workflows"
+	mainWorkflow  = "main.yml"
+	cacheWorkflow = "cache.yml"
+	osUbuntu      = "ubuntu-latest"
+	osMacOS       = "macos-latest"
+	changesCmd    = "fuguegate changes"
 
 	jobLint      = "lint"
 	jobVet       = "vet"
@@ -118,8 +119,14 @@ func TestPRWorkflowsSplitByTrigger(t *testing.T) {
 			t.Errorf("main.yml lacks %q", want)
 		}
 	}
-	// FUG-411: main runs the same shards as the Linux test-shard job, and both
-	// main and cache run only when a Go input changed.
+}
+
+// FUG-411: main runs the same shards as the Linux test-shard job, both main and
+// cache run only when a Go input changed, and no stress job is left in pr.yml.
+func TestMainWorkflowShardsAndFiltersByGoInput(t *testing.T) {
+	t.Parallel()
+	pr := readWorkflow(t, "pr.yml")
+	main := readWorkflow(t, mainWorkflow)
 	groups := regexp.MustCompile(`group: \[([^\]]+)\]`)
 	if got, want := groups.FindStringSubmatch(jobBody(main, "test-macos")), groups.FindStringSubmatch(jobBody(pr, "test-shard")); got == nil || want == nil || got[1] != want[1] {
 		t.Errorf("main.yml test-macos shards %v differ from pr.yml test-shard %v", got, want)
@@ -127,7 +134,7 @@ func TestPRWorkflowsSplitByTrigger(t *testing.T) {
 	if strings.Contains(pr, "\n  stress:\n") {
 		t.Error("pr.yml has a stress job: stress runs on merge (main.yml), never on a pull request")
 	}
-	for _, name := range []string{mainWorkflow, "cache.yml"} {
+	for _, name := range []string{mainWorkflow, cacheWorkflow} {
 		body := readWorkflow(t, name)
 		for _, want := range []string{"    paths:\n", "\"!desktop-gpui/**\"", "\"!desktop/**\"", "\"**/*.go\"", "\"**/testdata/**\""} {
 			if !strings.Contains(body, want) {
@@ -177,7 +184,7 @@ func TestNightlyWorkflowRunsTheLongJobs(t *testing.T) {
 // is written once, so only the default branch can hand every PR a warm cache.
 func TestCacheWorkflowWarmsTheDefaultBranch(t *testing.T) {
 	t.Parallel()
-	cache := readWorkflow(t, "cache.yml")
+	cache := readWorkflow(t, cacheWorkflow)
 	for _, want := range []string{"push:", "branches: [main]", "schedule:", osUbuntu, osMacOS, "go tool task warm"} {
 		if !strings.Contains(cache, want) {
 			t.Errorf("cache.yml lacks %q", want)
@@ -381,7 +388,7 @@ func TestSelfTestsAreGatedByPathAndRunEverywhereElse(t *testing.T) {
 
 func TestActionsArePinnedToCommits(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"pr.yml", "pr-meta.yml", mainWorkflow, "nightly.yml", "cache.yml", "build.yml", "release.yml"} {
+	for _, name := range []string{"pr.yml", "pr-meta.yml", mainWorkflow, "nightly.yml", cacheWorkflow, "build.yml", "release.yml"} {
 		if got := unpinnedActions(readWorkflow(t, name)); len(got) > 0 {
 			t.Errorf("%s uses actions not pinned to a commit SHA: %v", name, got)
 		}
