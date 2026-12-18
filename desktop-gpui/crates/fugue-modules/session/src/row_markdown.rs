@@ -8,5 +8,9 @@ use fugue_kit::Tokens;
 
 pub fn render(id: impl Into<ElementId>, source: &SharedString, cx: &App) -> impl IntoElement {
     let t = Tokens::of(cx);
-    div().w_full().min_w_0().text_size(px(13.0)).line_height(px(20.0)).text_color(t.fg).child(crate::links::markdown(id, source.clone()))
+    div().w_full().min_w_0().text_size(px(13.0)).line_height(px(20.0)).text_color(t.fg).child(crate::links::markdown(
+        id,
+        source.clone(),
+        None,
+    ))
 }

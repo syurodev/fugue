@@ -1,0 +1,105 @@
+//! One line of a work group (FUG-409): the host's `label`, `object` and right-hand cell of an item, with its edit counts,
+//! its subagent status line and tally, and the label of an action it waits for. Nothing here words or classifies.
+
+use gpui::prelude::*;
+use gpui::{div, px, AnyElement, App, IntoElement, SharedString};
+use gpui_component::{h_flex, v_flex, ActiveTheme as _};
+use gpui_kit_assets::IconName as Lucide;
+
+use fugue_kit::{icon_slot, pill, Tokens, LINE_QUIET, TEXT_SM};
+use fugue_store::TranscriptRowSpec;
+
+use crate::trow::Ctx;
+
+/// The glyph of a verb. The verb is the host's word; this only picks a picture for it.
+fn icon(verb: &str) -> Lucide {
+    match verb {
+        "read" => Lucide::FileText,
+        "edited" => Lucide::FilePen,
+        "created" => Lucide::FilePlus,
+        "deleted" => Lucide::FileMinus,
+        "searched" => Lucide::Search,
+        "listed" => Lucide::Folder,
+        "ran" => Lucide::Terminal,
+        "fetched" | "web" => Lucide::Globe,
+        "subagent" => Lucide::Bot,
+        "plan" => Lucide::ListTodo,
+        "approval" => Lucide::CircleQuestionMark,
+        "question" => Lucide::MessageCircleQuestionMark,
+        "hook" => Lucide::Webhook,
+        _ => Lucide::Wrench,
+    }
+}
+
+fn right_cell(spec: &TranscriptRowSpec, cx: &App) -> Vec<AnyElement> {
+    let t = Tokens::of(cx);
+    let mut cells: Vec<AnyElement> = Vec::new();
+    if spec.added > 0 || spec.removed > 0 {
+        let counts = h_flex()
+            .gap_1()
+            .text_size(px(TEXT_SM))
+            .child(div().text_color(t.status_success).child(format!("+{}", spec.added)))
+            .child(div().text_color(t.status_danger).child(format!("\u{2212}{}", spec.removed)));
+        cells.push(counts.into_any_element());
+    }
+    let text = |s: &str, color| div().flex_shrink_0().text_size(px(TEXT_SM)).text_color(color).child(SharedString::from(s.to_owned()));
+    if spec.warning && !spec.action.is_empty() {
+        cells.push(pill(spec.action.clone(), t.tone_warning.bg, t.tone_warning.fg, cx).into_any_element());
+    }
+    if !spec.status_line.is_empty() {
+        cells.push(text(&spec.status_line, t.fg_muted).into_any_element());
+    } else if !spec.result.is_empty() {
+        cells.push(text(&spec.result, if spec.result_danger { t.status_danger } else { t.fg_subtle }).into_any_element());
+    }
+    if spec.tally > 0 {
+        cells.push(pill(spec.tally.to_string(), t.tone_neutral.bg, t.tone_neutral.fg, cx).into_any_element());
+    }
+    cells
+}
+
+/// The line of one item, or `None` for a hidden item or one the lists do not name.
+pub fn line(item_id: &str, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
+    let item = ctx.state.item(item_id)?;
+    let spec = &item.spec;
+    if spec.hidden {
+        return None;
+    }
+    let t = Tokens::of(cx);
+    let mono = !spec.command.is_empty() || !spec.path.is_empty();
+    let mut object =
+        div().min_w_0().flex_1().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(TEXT_SM)).text_color(t.fg_subtle);
+    if mono {
+        object = object.font_family(cx.theme().mono_font_family.clone());
+    }
+    let label_color = if spec.running { t.fg } else { t.fg_muted };
+    Some(
+        h_flex()
+            .min_h(px(LINE_QUIET))
+            .px_1()
+            .gap_2()
+            .items_center()
+            .child(icon_slot(icon(&spec.verb), spec.running, cx))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(px(TEXT_SM))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(label_color)
+                    .child(spec.label.clone()),
+            )
+            .child(object.child(spec.object.clone()))
+            .children(right_cell(spec, cx))
+            .into_any_element(),
+    )
+}
+
+/// A line and, under a subagent line, the items nested in it.
+pub fn line_with_children(item_id: &str, children: &[String], ctx: &Ctx, cx: &App) -> Option<AnyElement> {
+    let head = line(item_id, ctx, cx)?;
+    let nested: Vec<AnyElement> = children.iter().filter_map(|id| line(id, ctx, cx)).collect();
+    if nested.is_empty() {
+        return Some(head);
+    }
+    let t = Tokens::of(cx);
+    Some(v_flex().child(head).child(v_flex().ml_3().pl_2().border_l_1().border_color(t.border_subtle).children(nested)).into_any_element())
+}

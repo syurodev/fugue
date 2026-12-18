@@ -1,0 +1,54 @@
+//! The measures of the transcript's rows (FUG-409): the reading column, the body line, the quiet line, the gaps
+//! between rows, and the icon slot every quiet line starts with so that their leading edges align.
+
+use gpui::prelude::*;
+use gpui::{div, px, transparent_black, App, Div, Stateful};
+use gpui_kit_assets::IconName as Lucide;
+
+use crate::theme::{Tokens, RADIUS_SM};
+use crate::widgets::{lucide, ICON_SM};
+
+/// The width of the transcript column: prose, user bubbles and tool lines share it.
+pub const COLUMN: f32 = 680.0;
+/// The line height of message text.
+pub const LINE_BODY: f32 = 20.0;
+/// The line height of a caption under a message.
+pub const LINE_CAPTION: f32 = 16.0;
+/// The height of one quiet line (a step, a group header, a thought).
+pub const LINE_QUIET: f32 = 26.0;
+/// The space above a message row, above a quiet row, and above a thought that follows work.
+pub const GAP_MESSAGE: f32 = 16.0;
+pub const GAP_QUIET: f32 = 6.0;
+pub const GAP_THOUGHT: f32 = 4.0;
+/// The diameter of the dot that marks a step in progress.
+const DOT: f32 = 6.0;
+
+/// The dot that marks a step in progress.
+pub fn running_dot(cx: &App) -> Div {
+    div().flex_shrink_0().size(px(DOT)).rounded_full().bg(Tokens::of(cx).status_info)
+}
+
+/// The slot at the start of a quiet line: `icon`, or a dot in the info colour while the step runs (static, so it
+/// needs no motion and reads the same with reduced motion).
+pub fn icon_slot(icon: Lucide, running: bool, cx: &App) -> Div {
+    let slot = div().flex_shrink_0().size(px(ICON_SM)).flex().items_center().justify_center();
+    if running {
+        slot.child(running_dot(cx))
+    } else {
+        slot.child(lucide(icon, ICON_SM, cx))
+    }
+}
+
+/// A header or toggle that opens and closes what is under it: pointer, hover, a ring while it has the keyboard focus,
+/// and Enter or Space to press it then.
+pub fn pressable(el: Stateful<Div>, on_press: impl Fn(&mut App) + 'static, cx: &App) -> Stateful<Div> {
+    let t = Tokens::of(cx);
+    el.cursor_pointer()
+        .rounded(px(RADIUS_SM))
+        .border_1()
+        .border_color(transparent_black())
+        .hover(|s| s.bg(t.fill_soft))
+        .tab_index(0)
+        .focus_visible(|s| s.bg(t.fill_soft).border_color(t.row_cursor()))
+        .on_click(move |_, _, cx| on_press(cx))
+}

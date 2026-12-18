@@ -8,10 +8,12 @@ use super::model::{Entry, Live};
 use super::pb::host::subscribe_response::Kind;
 use super::pb::host::SubscribeResponse;
 use super::pb::transcript::{TranscriptItemEvent, TranscriptSnapshot};
+use super::rows::MAX_SNAPSHOT_ITEMS;
 
 pub const TOPIC_VENDOR_SESSIONS: &str = "vendor-sessions";
 const TOPIC_TRANSCRIPT: &str = "transcript:";
 const EVENT_TRANSCRIPT_ITEM: &str = "transcript.item";
+const EVENT_TRANSCRIPT_STATE: &str = "transcript.state";
 
 /// The names of the host's topics. A module that follows one reads its payloads in its own wrapper; the
 /// router only needs the name. Only the transcript topic is read here; the tree topics are signals (see `session_tree_link.rs`).
@@ -37,18 +39,20 @@ pub fn team_topic(team_id: &str) -> String {
 }
 
 /// A transcript-topic message as a change to show; `None` for anything the read-only view ignores
-/// (turn states, deltas) or cannot decode.
+/// (deltas) or cannot decode.
 pub fn transcript_change(message: SubscribeResponse) -> Option<Live> {
     match message.kind? {
         Kind::Snapshot(snapshot) => {
             let decoded = TranscriptSnapshot::decode(snapshot.state.as_slice()).ok()?;
             let locked = decoded.content_locked;
-            let entries = decoded.items.into_iter().map(|item| Entry::from_durable(item, locked)).collect();
+            let skip = decoded.items.len().saturating_sub(MAX_SNAPSHOT_ITEMS);
+            let entries = decoded.items.into_iter().skip(skip).map(|item| Entry::from_durable(item, locked)).collect();
             Some(Live::Snapshot { entries, content_locked: locked })
         }
         Kind::Event(event) if event.r#type == EVENT_TRANSCRIPT_ITEM => {
             TranscriptItemEvent::decode(event.payload.as_slice()).ok().map(|item| Live::Item(Box::new(Entry::from_event(item))))
         }
+        Kind::Event(event) if event.r#type == EVENT_TRANSCRIPT_STATE => Some(Live::State),
         Kind::Event(_) | Kind::End(_) => None,
     }
 }

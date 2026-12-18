@@ -7,8 +7,8 @@ use std::marker::PhantomData;
 
 use super::allowlist::{
     CANCEL_LOGIN, CHECK_ACCOUNTS, DELETE_SECRET, HELLO, HOST_STATUS, LIST_ACCOUNTS, LIST_SECRETS, LIST_SESSION_TREE, LIST_WORKSPACES,
-    PUT_SECRET, START_LOGIN, SUBMIT_LOGIN_CODE, SUBSCRIBE, TRANSCRIPT_PAGE, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK,
-    VAULT_UNLOCK_WITH_RECOVERY,
+    PUT_SECRET, START_LOGIN, SUBMIT_LOGIN_CODE, SUBSCRIBE, TRANSCRIPT_ITEM, TRANSCRIPT_ROWS, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP,
+    VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::pb::accounts::{
     CancelLoginRequest, CancelLoginResponse, CheckAccountsRequest, CheckAccountsResponse, ListAccountsRequest, ListAccountsResponse,
@@ -18,7 +18,7 @@ use super::pb::host::{HelloRequest, HelloResponse, HostStatusRequest, HostStatus
 use super::pb::secrets::{
     DeleteSecretRequest, DeleteSecretResponse, ListSecretsRequest, ListSecretsResponse, PutSecretRequest, PutSecretResponse,
 };
-use super::pb::transcript::{TranscriptPageRequest, TranscriptPageResponse};
+use super::pb::transcript::{TranscriptItemRequest, TranscriptItemResponse, TranscriptRowsRequest, TranscriptRowsResponse};
 use super::pb::vault::{
     GetStatusRequest, GetStatusResponse, LockRequest, LockResponse, SetupRequest, SetupResponse, UnlockRequest, UnlockResponse,
     UnlockWithRecoveryRequest, UnlockWithRecoveryResponse,
@@ -55,7 +55,8 @@ pub const HOST_STATUS_RPC: Unary<HostStatusRequest, HostStatusResponse> = Unary:
 pub const SUBSCRIBE_RPC: Stream<SubscribeRequest, SubscribeResponse> = Stream::new(SUBSCRIBE);
 pub const LIST_SESSION_TREE_RPC: Unary<ListSessionTreeRequest, ListSessionTreeResponse> = Unary::new(LIST_SESSION_TREE);
 pub const LIST_WORKSPACES_RPC: Unary<ListWorkspacesRequest, ListWorkspacesResponse> = Unary::new(LIST_WORKSPACES);
-pub const TRANSCRIPT_PAGE_RPC: Unary<TranscriptPageRequest, TranscriptPageResponse> = Unary::new(TRANSCRIPT_PAGE);
+pub const TRANSCRIPT_ROWS_RPC: Unary<TranscriptRowsRequest, TranscriptRowsResponse> = Unary::new(TRANSCRIPT_ROWS);
+pub const TRANSCRIPT_ITEM_RPC: Unary<TranscriptItemRequest, TranscriptItemResponse> = Unary::new(TRANSCRIPT_ITEM);
 pub const LIST_ACCOUNTS_RPC: Unary<ListAccountsRequest, ListAccountsResponse> = Unary::new(LIST_ACCOUNTS);
 pub const CHECK_ACCOUNTS_RPC: Unary<CheckAccountsRequest, CheckAccountsResponse> = Unary::new(CHECK_ACCOUNTS);
 pub const START_LOGIN_RPC: Unary<StartLoginRequest, StartLoginResponse> = Unary::new(START_LOGIN);
@@ -90,7 +91,8 @@ mod tests {
             HOST_STATUS_RPC.path,
             LIST_SESSION_TREE_RPC.path,
             LIST_WORKSPACES_RPC.path,
-            TRANSCRIPT_PAGE_RPC.path,
+            TRANSCRIPT_ROWS_RPC.path,
+            TRANSCRIPT_ITEM_RPC.path,
             LIST_ACCOUNTS_RPC.path,
             CHECK_ACCOUNTS_RPC.path,
             START_LOGIN_RPC.path,

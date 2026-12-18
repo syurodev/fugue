@@ -1,216 +1,148 @@
-//! The transcript of a real host session: the newest page, older pages as the reader scrolls up, and
-//! live items from the `transcript:<session>` topic, merged into one list ordered by sequence.
+//! The transcript of a real host session (FUG-409): the rows the host projects, kept by `rows_model.rs`, and the glue
+//! that sends its reads to the link and keeps the scroller in step with what each answer changed.
 
-use std::collections::HashMap;
-use std::time::{Duration, Instant};
-
-use fugue_hostlink::{Command, Entry, Handle, Live};
+use fugue_hostlink::{Command, Handle, Live, RowsCommand, RowsUpdate};
 use gpui::Context;
 
-use crate::generator::Generator;
-use crate::items::Item;
-use crate::map;
+use crate::rows_model::{Change, Phase, Read, RowsState, Step};
 use crate::transcript::Transcript;
 
-/// A row painted this close to the top starts the next older page.
+/// A view whose first row is this close to the top starts the next older page.
 pub const NEAR_TOP_ROWS: usize = 3;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Phase {
-    NoSession,
-    Loading,
-    Ready,
-    Failed,
-}
+/// More touched rows than this are measured again as a whole list instead of one by one.
+const REMEASURE_ALL: usize = 24;
 
 pub struct LiveState {
     handle: Handle,
-    session_id: Option<String>,
-    phase: Phase,
-    has_more: bool,
-    loading_older: bool,
-    /// The host holds content back because the vault is locked.
-    pub(crate) locked: bool,
-    /// Where each loaded item sits (sequence) and the revision it was drawn at, by item id. The host can
-    /// move an open item to a new sequence when it becomes durable, so identity is the item id.
-    known: HashMap<String, (u64, u64)>,
-    selected_at: Option<Instant>,
+    pub(crate) rows: RowsState,
 }
 
 impl LiveState {
     /// What replaces the list while there is nothing to list.
-    pub fn message(&self, empty: bool) -> Option<&'static str> {
-        match self.phase {
+    pub fn message(&self) -> Option<&'static str> {
+        let empty = self.rows.rows().is_empty();
+        match self.rows.phase() {
             Phase::NoSession => Some("Select a session to read its transcript."),
             Phase::Loading if empty => Some("Loading the transcript..."),
-            Phase::Failed => Some("The transcript could not be read."),
+            Phase::Failed if empty => Some("The transcript could not be read."),
             Phase::Ready if empty => Some("Nothing in this session yet."),
-            Phase::Loading | Phase::Ready => None,
+            Phase::Loading | Phase::Ready | Phase::Failed => None,
+        }
+    }
+
+    fn send(&self, reads: Vec<Read>) {
+        let Some(session_id) = self.rows.session().map(str::to_owned) else { return };
+        for read in reads {
+            let command = match read {
+                Read::Rows { tag, request } => RowsCommand::Read { session_id: session_id.clone(), tag, request },
+                Read::Item { item_id } => RowsCommand::Item { session_id: session_id.clone(), item_id },
+            };
+            self.handle.send(Command::Rows(command));
         }
     }
 }
 
 impl Transcript {
     pub fn live(handle: Handle, cx: &mut Context<Self>) -> Self {
-        let state = LiveState {
-            handle,
-            session_id: None,
-            phase: Phase::NoSession,
-            has_more: false,
-            loading_older: false,
-            locked: false,
-            known: HashMap::new(),
-            selected_at: None,
-        };
-        Self::build(Vec::new(), Generator::new(), Some(state), cx)
+        Self::build(Vec::new(), crate::generator::Generator::new(), Some(LiveState { handle, rows: RowsState::default() }), cx)
     }
 
-    /// Shows another session (or none): the list empties and the host is asked for its newest page.
+    /// The rows the host projected, for the view.
+    pub fn rows(&self) -> Option<&RowsState> {
+        self.live.as_ref().map(|live| &live.rows)
+    }
+
+    /// Shows another session (or none): the list empties and the host is asked for its newest rows.
     pub fn select(&mut self, session_id: Option<String>, cx: &mut Context<Self>) {
-        let Some(live) = self.live.as_mut() else { return };
-        if live.session_id == session_id {
-            return;
-        }
-        live.session_id = session_id.clone();
-        live.phase = if session_id.is_some() { Phase::Loading } else { Phase::NoSession };
-        live.has_more = false;
-        live.loading_older = false;
-        live.locked = false;
-        live.known.clear();
-        live.selected_at = Some(Instant::now());
-        if let Some(id) = session_id {
+        let Some(live) = self.live.as_mut().filter(|live| live.rows.session() != session_id.as_deref()) else { return };
+        if let Some(id) = session_id.clone() {
             live.handle.send(Command::Select(id));
         }
-        self.items.clear();
-        self.expanded.clear();
-        self.scroller.update(cx, |scroller, cx| scroller.reset(0, cx));
+        let step = live.rows.select(session_id);
+        self.finish(step, cx);
+    }
+
+    /// The view's first row changed (or the list did): message text is read around it, and the next older window when
+    /// it is near the top. Nothing is redrawn here; an answer redraws the view when it arrives.
+    pub fn viewport(&mut self, top: usize) {
+        let Some(live) = self.live.as_mut() else { return };
+        let reads = live.rows.viewport(top, NEAR_TOP_ROWS);
+        live.send(reads);
+    }
+
+    /// Reads the newest window again after it failed.
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut() else { return };
+        let reads = live.rows.retry();
+        live.send(reads);
         cx.notify();
     }
 
-    /// Reads the next older page, once at a time and only while the host has more.
-    pub fn request_older(&mut self, cx: &mut Context<Self>) {
-        let (Some(live), Some(first)) = (self.live.as_mut(), self.items.first()) else { return };
-        let Some(session_id) = live.session_id.clone() else { return };
-        if live.phase != Phase::Ready || !live.has_more || live.loading_older {
-            return;
-        }
-        live.loading_older = true;
-        live.handle.send(Command::LoadOlder { session_id, before_sequence: first.id });
-        cx.notify();
-    }
-
-    pub fn apply_page(
-        &mut self,
-        session_id: &str,
-        before: u64,
-        entries: Vec<Entry>,
-        has_more: bool,
-        took: Duration,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(live) = self.live.as_mut().filter(|l| l.session_id.as_deref() == Some(session_id)) else { return };
-        let perf = crate::env::perf_enabled();
-        if before == 0 {
-            live.phase = Phase::Ready;
-            // A newest page that arrives ends any older-page read that was waiting on a lost link.
-            live.loading_older = false;
-            if perf {
-                let since = live.selected_at.map_or(0, |t| t.elapsed().as_millis());
-                eprintln!("first page: {} items, host round trip {} ms, select to applied {since} ms", entries.len(), took.as_millis());
-            }
-        } else {
-            live.loading_older = false;
-            if perf {
-                eprintln!("older page: {} items, host round trip {} ms, more: {has_more}", entries.len(), took.as_millis());
-            }
-        }
-        live.has_more = has_more;
-        if entries.iter().any(|e| e.content_locked) {
-            live.locked = true;
-        }
-        let follow = before == 0 && self.items.is_empty();
-        self.merge(entries, cx);
-        if follow {
-            self.scroller.update(cx, |scroller, cx| scroller.scroll_to_end(cx));
-        }
-        cx.notify();
-    }
-
-    /// The page read failed: the first page leaves an error, an older one just stops asking.
-    pub fn page_failed(&mut self, session_id: &str, cx: &mut Context<Self>) {
-        let Some(live) = self.live.as_mut().filter(|l| l.session_id.as_deref() == Some(session_id)) else { return };
-        if live.phase == Phase::Loading {
-            live.phase = Phase::Failed;
-        }
-        live.has_more = false;
-        live.loading_older = false;
-        cx.notify();
+    pub fn apply_rows(&mut self, update: RowsUpdate, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut() else { return };
+        let step = match update {
+            RowsUpdate::Window { session_id, tag, result } => live.rows.on_window(&session_id, tag, result),
+            RowsUpdate::Item { session_id, item_id, result } => live.rows.on_item(&session_id, &item_id, result),
+        };
+        self.finish(step, cx);
     }
 
     pub fn apply_live(&mut self, session_id: &str, change: Live, cx: &mut Context<Self>) {
-        let Some(live) = self.live.as_mut().filter(|l| l.session_id.as_deref() == Some(session_id)) else { return };
-        let entries = match change {
-            Live::Snapshot { entries, content_locked } => {
-                live.locked = content_locked;
-                entries
-            }
-            Live::Item(entry) => vec![*entry],
-        };
-        self.merge(entries, cx);
+        let Some(live) = self.live.as_mut() else { return };
+        let step = live.rows.on_live(session_id, change);
+        self.finish(step, cx);
+    }
+
+    /// Opens or closes a group or fold; the row at `ix` changes height.
+    pub fn toggle_open(&mut self, key: &str, default: bool, ix: usize, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut() else { return };
+        live.rows.toggle(key, default);
+        self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(ix..ix + 1, cx));
         cx.notify();
     }
 
-    /// Puts entries into the list by sequence. An item already shown is replaced in place when its
-    /// revision is not older, and moved when the host gave it a new sequence; a new one is inserted. The
-    /// common shapes (first page into an empty list, an older page above everything, new items below)
-    /// are one splice each.
-    fn merge(&mut self, mut entries: Vec<Entry>, cx: &mut Context<Self>) {
-        let Some(live) = self.live.as_mut() else { return };
-        entries.sort_by_key(|e| e.sequence);
-        let mut fresh: Vec<Item> = Vec::new();
-        for entry in entries {
-            let item = map::item(&entry);
-            match live.known.get(&entry.item_id).copied() {
-                Some((_, revision)) if entry.revision < revision => continue,
-                Some((sequence, _)) if sequence == entry.sequence => {
-                    if let Ok(ix) = self.items.binary_search_by_key(&sequence, |i| i.id) {
-                        self.items[ix] = item;
-                        self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(ix..ix + 1, cx));
-                    }
-                    live.known.insert(entry.item_id, (sequence, entry.revision));
-                    continue;
+    fn finish(&mut self, step: Step, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_ref() else { return };
+        live.send(step.reads);
+        let (len, ready) = (live.rows.rows().len(), live.rows.phase() == Phase::Ready);
+        self.follow(step.change, len, ready, cx);
+        cx.notify();
+    }
+
+    /// Keeps the scroller's row count and heights in step with what changed.
+    fn follow(&mut self, change: Change, len: usize, ready: bool, cx: &mut Context<Self>) {
+        self.scroller.update(cx, |scroller, cx| {
+            if change.reset {
+                scroller.reset(len, cx);
+                if ready && len > 0 {
+                    scroller.scroll_to_end(cx);
                 }
-                Some((sequence, _)) => {
-                    if let Ok(ix) = self.items.binary_search_by_key(&sequence, |i| i.id) {
-                        self.items.remove(ix);
-                        self.scroller.update(cx, |scroller, cx| scroller.splice(ix..ix + 1, 0, cx));
-                    }
-                }
-                None => {}
+                return;
             }
-            live.known.insert(entry.item_id, (entry.sequence, entry.revision));
-            fresh.push(item);
-        }
-        if fresh.is_empty() {
+            if change.prepended > 0 {
+                scroller.prepend(change.prepended, cx);
+            }
+            if let Some(s) = change.splice {
+                if s.removed == 0 && s.at + s.inserted >= len {
+                    scroller.append(s.inserted, cx);
+                } else {
+                    scroller.splice(s.at..s.at + s.removed, s.inserted, cx);
+                }
+            }
+        });
+        if change.touched.is_empty() {
             return;
         }
-        let count = fresh.len();
-        let (first, last) = (self.items.first().map(|i| i.id), self.items.last().map(|i| i.id));
-        if self.items.is_empty() {
-            self.items = fresh;
-            self.scroller.update(cx, |scroller, cx| scroller.reset(count, cx));
-        } else if last.is_some_and(|last| fresh[0].id > last) {
-            self.items.extend(fresh);
-            self.scroller.update(cx, |scroller, cx| scroller.append(count, cx));
-        } else if first.is_some_and(|first| fresh[count - 1].id < first) {
-            self.items.splice(0..0, fresh);
-            self.scroller.update(cx, |scroller, cx| scroller.prepend(count, cx));
-        } else {
-            for item in fresh {
-                let ix = self.items.partition_point(|i| i.id < item.id);
-                self.items.insert(ix, item);
-                self.scroller.update(cx, |scroller, cx| scroller.splice(ix..ix, 1, cx));
+        let Some(live) = self.live.as_ref() else { return };
+        let touched = live.rows.rows_naming(&change.touched);
+        self.scroller.update(cx, |scroller, cx| {
+            if touched.len() > REMEASURE_ALL {
+                scroller.remeasure(cx);
             }
-        }
+            for ix in touched.into_iter().take(REMEASURE_ALL) {
+                scroller.remeasure_items(ix..ix + 1, cx);
+            }
+        });
     }
 }

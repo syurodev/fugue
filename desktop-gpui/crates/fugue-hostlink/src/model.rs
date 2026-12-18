@@ -4,6 +4,7 @@
 use super::pb::transcript::{
     TranscriptDurableItem, TranscriptEntry, TranscriptItemEvent, TranscriptKind, TranscriptMetadata, TranscriptView,
 };
+use super::rows::clipped_view;
 
 /// One transcript item as the host sent it.
 #[derive(Clone)]
@@ -26,7 +27,7 @@ impl From<TranscriptEntry> for Entry {
             sequence: e.sequence,
             revision: e.revision,
             metadata: e.metadata.unwrap_or_default(),
-            view: e.view.unwrap_or_default(),
+            view: clipped_view(e.view),
             content_locked: e.content_locked,
         }
     }
@@ -40,7 +41,7 @@ impl Entry {
             sequence: e.sequence,
             revision: e.revision,
             metadata: e.metadata.unwrap_or_default(),
-            view: e.view.unwrap_or_default(),
+            view: clipped_view(e.view),
             content_locked,
         }
     }
@@ -52,7 +53,7 @@ impl Entry {
             sequence: e.sequence,
             revision: e.revision,
             metadata: e.metadata.unwrap_or_default(),
-            view: e.view.unwrap_or_default(),
+            view: clipped_view(e.view),
             content_locked: false,
         }
     }
@@ -84,4 +85,25 @@ pub enum Live {
         content_locked: bool,
     },
     Item(Box<Entry>),
+    /// A turn changed state (started, waiting, ended): the rows may have moved, the message holds nothing else.
+    State,
+    /// The text of items being written, from `transcript-delta:<id>`, and whether the host holds content back.
+    Deltas {
+        items: Vec<Delta>,
+        content_locked: bool,
+    },
+    /// A topic had to be read again after a dropped message: whatever was lost shows in a rows read.
+    Resync,
+}
+
+/// The streaming text of one item: a delta of `transcript-delta:<id>`. It carries text only; rows come from a rows read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Delta {
+    pub item_id: String,
+    /// The revision of the item this view was published for; a durable item at a newer revision supersedes it.
+    pub base_revision: u64,
+    pub kind: TranscriptKind,
+    pub text: String,
+    /// The host cut this text, or it was cut here at the cap.
+    pub truncated: bool,
 }

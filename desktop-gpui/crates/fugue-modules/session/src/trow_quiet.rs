@@ -1,0 +1,274 @@
+//! The quiet rows of the projection (FUG-409): reasoning, a hook run, a compaction, a vendor exit, a published code
+//! change, a turn's file diff and any other item the host reads as a single line. Each draws the host's own words;
+//! vendor text (a compaction's summary, a stderr tail, a hook's output) is plain text, never Markdown.
+
+use gpui::prelude::*;
+use gpui::{div, px, AnyElement, App, ElementId, SharedString};
+use gpui_component::{h_flex, v_flex, ActiveTheme as _};
+use gpui_kit_assets::IconName as Lucide;
+
+use fugue_kit::{icon_slot, lucide, pill, pressable, Tokens, ICON_SM, LINE_QUIET, RADIUS_SM, TEXT_CAPTION, TEXT_SM};
+use fugue_store::{RowDetail, TranscriptRowRecord, TranscriptRowSpec};
+
+use crate::trow::Ctx;
+
+/// How a quiet row reads: neutral, or in the danger or warning tone of a failure or a wait.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tone {
+    Quiet,
+    Danger,
+    Warning,
+}
+
+/// The words of a compaction that is running, when the host sent none.
+// TODO(FUG-410): the host words this state; the client only keeps the time it has taken.
+const COMPACTING: &str = "Compacting context\u{2026}";
+
+/// A small label at the end of a line, with the label a screen reader says in its place when there is one.
+struct Trail {
+    text: String,
+    tone: Tone,
+    spoken: Option<String>,
+}
+
+/// An icon, a title, an optional muted second part and optional trailing labels; `head` and `body` (vendor text) show
+/// under the line when the row is open. `key` is `Some` when there is something to open.
+struct Quiet<'a> {
+    icon: Lucide,
+    title: String,
+    detail: String,
+    trailing: Vec<Trail>,
+    tone: Tone,
+    running: bool,
+    head: Option<&'a str>,
+    body: Option<&'a str>,
+    key: Option<String>,
+}
+
+impl<'a> Quiet<'a> {
+    fn new(icon: Lucide, title: impl Into<String>) -> Self {
+        Self {
+            icon,
+            title: title.into(),
+            detail: String::new(),
+            trailing: Vec::new(),
+            tone: Tone::Quiet,
+            running: false,
+            head: None,
+            body: None,
+            key: None,
+        }
+    }
+
+    fn trail(&mut self, text: impl Into<String>, tone: Tone) {
+        self.trailing.push(Trail { text: text.into(), tone, spoken: None });
+    }
+}
+
+fn text_of(s: &str) -> Option<&str> {
+    Some(s).filter(|text| !text.trim().is_empty())
+}
+
+fn draw(q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
+    let t = Tokens::of(cx);
+    let open = q.key.as_ref().is_some_and(|k| ctx.state.is_open(k, false));
+    let mut line = h_flex().min_h(px(LINE_QUIET)).px_1().gap_2().items_center().child(icon_slot(q.icon, q.running, cx));
+    line = line.child(
+        div()
+            .flex_shrink_0()
+            .text_size(px(TEXT_SM))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .text_color(t.fg_muted)
+            .child(SharedString::from(q.title)),
+    );
+    line = line.child(
+        div()
+            .min_w_0()
+            .flex_1()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .text_size(px(TEXT_SM))
+            .text_color(t.fg_subtle)
+            .child(SharedString::from(q.detail)),
+    );
+    for (n, trail) in q.trailing.into_iter().enumerate() {
+        let (bg, fg) = match trail.tone {
+            Tone::Quiet => (t.tone_neutral.bg, t.tone_neutral.fg),
+            Tone::Danger => (t.tone_danger.bg, t.tone_danger.fg),
+            Tone::Warning => (t.tone_warning.bg, t.tone_warning.fg),
+        };
+        let label = trail.spoken.map(SharedString::from);
+        line = line.child(div().id(("trail", n)).when_some(label, |el, label| el.aria_label(label)).child(pill(trail.text, bg, fg, cx)));
+    }
+    let line = match &q.key {
+        Some(key) => {
+            let chevron = if open { Lucide::ChevronDown } else { Lucide::ChevronRight };
+            let id = ElementId::from(SharedString::from(format!("quiet:{key}")));
+            pressable(line.child(lucide(chevron, ICON_SM, cx)).id(id), ctx.toggler(key, false), cx).into_any_element()
+        }
+        None => line.into_any_element(),
+    };
+    let held = |text: &&str| open && !text.trim().is_empty();
+    let head =
+        q.head.filter(held).map(|text| div().text_size(px(TEXT_SM)).text_color(t.fg_subtle).child(SharedString::from(text.to_owned())));
+    let body = q.body.filter(held).map(|text| {
+        div()
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_size(px(TEXT_SM))
+            .line_height(px(16.0))
+            .text_color(t.fg_muted)
+            .child(SharedString::from(text.to_owned()))
+    });
+    let detail = (head.is_some() || body.is_some())
+        .then(|| v_flex().mt_1().ml_6().px_3().py_2().gap_1().rounded(px(RADIUS_SM)).bg(t.fill_soft).children(head).children(body));
+    let tint = match q.tone {
+        Tone::Quiet => None,
+        Tone::Danger => Some(t.tone_danger.bg),
+        Tone::Warning => Some(t.tone_warning.bg),
+    };
+    v_flex().w_full().rounded(px(RADIUS_SM)).when_some(tint, |el, bg| el.bg(bg).px_1()).child(line).children(detail).into_any_element()
+}
+
+fn spec_of<'a>(row: &TranscriptRowRecord, ctx: &'a Ctx) -> Option<&'a TranscriptRowSpec> {
+    ctx.state.item(&row.item_id).map(|item| &*item.spec).filter(|spec| !spec.hidden)
+}
+
+pub fn reasoning(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
+    let spec = spec_of(row, ctx)?;
+    let label = match &spec.detail {
+        Some(RowDetail::Reasoning(r)) if !r.label.is_empty() => r.label.clone(),
+        _ => spec.label.clone(),
+    };
+    let mut q = Quiet::new(Lucide::Brain, label);
+    q.running = spec.running;
+    (!q.title.is_empty()).then(|| draw(q, ctx, cx))
+}
+
+pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
+    let spec = spec_of(row, ctx)?;
+    let item_key = |kind: &str| Some(format!("{kind}:{}", row.item_id));
+    let quiet = match &spec.detail {
+        Some(RowDetail::Hook(h)) => {
+            let mut q = Quiet::new(Lucide::Webhook, h.name.clone());
+            q.detail = h.event.clone();
+            q.tone = if h.outcome == "failed" { Tone::Danger } else { Tone::Quiet };
+            if !h.mark.is_empty() {
+                q.trailing.push(Trail { text: h.mark.clone(), tone: q.tone, spoken: text_of(&h.mark_label).map(str::to_owned) });
+            }
+            q.head = text_of(&h.detail);
+            q.body = text_of(&h.output);
+            q.key = q.head.or(q.body).and(item_key("hook"));
+            q
+        }
+        Some(RowDetail::Compacted(c)) => {
+            // The host's title is the words; the phase only picks the icon and the tone.
+            let icon = if c.phase == "failed" { Lucide::TriangleAlert } else { Lucide::Shrink };
+            let title = [c.title.as_str(), spec.label.as_str(), COMPACTING].into_iter().find(|s| !s.is_empty()).unwrap_or(COMPACTING);
+            let mut q = Quiet::new(icon, title);
+            q.running = c.phase == "running";
+            q.tone = if c.phase == "failed" { Tone::Danger } else { Tone::Quiet };
+            q.body = text_of(&c.body);
+            q.key = q.body.and(item_key("compacted"));
+            q
+        }
+        Some(RowDetail::VendorExit(e)) => {
+            let mut q = Quiet::new(Lucide::CircleAlert, e.title.clone());
+            q.tone = Tone::Warning;
+            q.body = text_of(&e.tail);
+            q.key = q.body.and(item_key("exit"));
+            if e.locked {
+                // TODO(FUG-410): the host words this label.
+                q.trail("locked", Tone::Quiet);
+            }
+            q
+        }
+        Some(RowDetail::CodeChange(c)) => return Some(code_change(c, ctx, cx)),
+        Some(RowDetail::TurnDiff(d)) => {
+            let mut q = Quiet::new(Lucide::FileDiff, d.label.clone());
+            // TODO(FUG-410): the host words these two labels.
+            if d.partial {
+                q.trail("partial", Tone::Warning);
+            }
+            if d.overlapped {
+                q.trail("overlapped", Tone::Quiet);
+            }
+            return Some(turn_diff(q, &d.files, d.partial, row, ctx, cx));
+        }
+        _ => {
+            let mut q = Quiet::new(Lucide::Wrench, spec.label.clone());
+            q.detail = spec.object.clone();
+            q.running = spec.running;
+            if !spec.result.is_empty() {
+                q.trail(spec.result.clone(), if spec.result_danger { Tone::Danger } else { Tone::Quiet });
+            }
+            if q.title.is_empty() && q.detail.is_empty() {
+                return None;
+            }
+            q
+        }
+    };
+    Some(draw(quiet, ctx, cx))
+}
+
+fn code_change(c: &fugue_store::TranscriptCodeChangeRow, ctx: &Ctx, cx: &App) -> AnyElement {
+    let mut q = Quiet::new(Lucide::GitPullRequest, c.text.clone());
+    let link = c.link.clone();
+    let openable = crate::links::is_public_https(&link);
+    if openable {
+        // TODO(FUG-410): the host words this label.
+        q.trail("Open", Tone::Quiet);
+    }
+    let row = draw(q, ctx, cx);
+    if !openable {
+        return row;
+    }
+    let id = SharedString::from(format!("code-change:{link}"));
+    pressable(div().id(ElementId::from(id)).child(row), move |cx| crate::links::open_public(&link, cx), cx).into_any_element()
+}
+
+fn turn_diff(
+    q: Quiet,
+    files: &[fugue_store::TranscriptFileSummary],
+    partial: bool,
+    row: &TranscriptRowRecord,
+    ctx: &Ctx,
+    cx: &App,
+) -> AnyElement {
+    let t = Tokens::of(cx);
+    let key = format!("turn-diff:{}", row.item_id);
+    let open = ctx.state.is_open(&key, false);
+    let mut q = q;
+    q.key = (!files.is_empty()).then(|| key.clone());
+    let head = draw(q, ctx, cx);
+    let list = (open && !files.is_empty()).then(|| {
+        let rows = files.iter().map(|f| {
+            h_flex()
+                .min_h(px(LINE_QUIET))
+                .gap_2()
+                .items_center()
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_size(px(TEXT_SM))
+                        .text_color(t.fg_muted)
+                        .child(f.header.clone()),
+                )
+                .child(div().text_size(px(TEXT_SM)).text_color(t.status_success).child(format!("+{}", f.added)))
+                .child(div().text_size(px(TEXT_SM)).text_color(t.status_danger).child(format!("\u{2212}{}", f.removed)))
+        });
+        let note = partial.then(|| {
+            // TODO(FUG-410): the host words this note.
+            div()
+                .text_size(px(TEXT_CAPTION))
+                .text_color(t.fg_subtle)
+                .child("The list is shorter than the count: the snapshot left files out.")
+        });
+        v_flex().ml_6().pl_2().border_l_1().border_color(t.border_subtle).children(rows).children(note)
+    });
+    v_flex().w_full().child(head).children(list).into_any_element()
+}

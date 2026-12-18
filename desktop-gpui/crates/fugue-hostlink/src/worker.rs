@@ -4,10 +4,10 @@
 //! a connection, so a topic that was followed resumes after a Retry.
 
 use std::future::pending;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tokio::sync::mpsc::error::TrySendError;
-use tokio::sync::mpsc::{unbounded_channel, Sender, UnboundedReceiver, UnboundedSender};
+use tokio::sync::mpsc::{unbounded_channel, Sender, UnboundedReceiver};
 
 use super::client::HostClient;
 use super::error::LinkError;
@@ -15,7 +15,7 @@ use super::model::LinkState;
 use super::router::Router;
 use super::subscriptions::{Flow, Handler, Subscriptions};
 use super::topics::{self, transcript_change};
-use super::{accounts_link, session_tree_link, vault_link};
+use super::{accounts_link, rows_link, session_tree_link, vault_link};
 use super::{Command, Update};
 
 /// While no host runs, look again this often, so starting the host brings the app up without a click.
@@ -115,8 +115,8 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
                     None => return,
                     Some(Command::Retry) => break,
                     Some(Command::Select(id)) => selected = Some(id),
-                    // There is nothing to read from; say so, or the UI waits for this page forever.
-                    Some(Command::LoadOlder { session_id, .. }) => updates.send(Update::PageFailed { session_id }),
+                    // There is nothing to read from; say so, or the UI waits for this read forever.
+                    Some(Command::Rows(command)) => rows_link::refuse(&updates, command),
                     Some(Command::Accounts(command)) => accounts_link::refuse(&updates, command),
                     Some(Command::Vault(command)) => vault_link::refuse(&updates, command),
                     Some(Command::SessionTree(command)) => session_tree_link::refuse(&updates, command),
@@ -154,10 +154,10 @@ async fn serve(
     accounts_link::follow_topics(&mut subs, client, updates);
     vault_link::follow_topics(&mut subs, client, updates);
     session_tree_link::follow_topics(&mut subs, updates);
-    // After a reconnect the transcript resumes from its cursor; the newest page is read again either way.
+    // After a reconnect the transcript resumes from its cursor; the store reads the tail again when it hears `Resync`.
     let mut transcript: Option<String> = None;
     if let Some(id) = selected.clone() {
-        open_session(&mut subs, &mut transcript, client, updates, &internal_tx, &id, false);
+        open_session(&mut subs, &mut transcript, updates, &id, false);
     }
 
     loop {
@@ -167,12 +167,10 @@ async fn serve(
                 None => return Exit::Quit,
                 Some(Command::Retry) => {}
                 Some(Command::Select(id)) => {
-                    open_session(&mut subs, &mut transcript, client, updates, &internal_tx, &id, true);
+                    open_session(&mut subs, &mut transcript, updates, &id, true);
                     *selected = Some(id);
                 }
-                Some(Command::LoadOlder { session_id, before_sequence }) => {
-                    spawn_page(client, updates, internal_tx.clone(), session_id, before_sequence);
-                }
+                Some(Command::Rows(command)) => rows_link::dispatch(client, updates, command),
                 Some(Command::Accounts(command)) => accounts_link::dispatch(client, updates, command),
                 Some(Command::Vault(command)) => vault_link::dispatch(client, updates, command),
                 Some(Command::SessionTree(command)) => session_tree_link::dispatch(client, updates, command),
@@ -184,28 +182,23 @@ async fn serve(
     }
 }
 
-/// Shows a session: its newest page is read and its transcript topic followed. `fresh` is a selection by
-/// the user, whose view starts empty, so the topic must start from a snapshot; a reconnect keeps the view
-/// and resumes from the cursor.
-fn open_session(
-    subs: &mut Subscriptions<HostClient>,
-    current: &mut Option<String>,
-    client: &HostClient,
-    updates: &Updates,
-    internal: &UnboundedSender<Internal>,
-    id: &str,
-    fresh: bool,
-) {
+/// Shows a session: its two topics are followed, `transcript:<id>` (durable items and turn states) and
+/// `transcript-delta:<id>` (the text of the items being written). Rows are read by the store through `Command::Rows`.
+/// `fresh` is a selection by the user, whose view starts empty, so the topics must start from a snapshot; a
+/// reconnect keeps the view and resumes from the cursor, and tells the store to read the tail again.
+fn open_session(subs: &mut Subscriptions<HostClient>, current: &mut Option<String>, updates: &Updates, id: &str, fresh: bool) {
     if let Some(old) = current.take() {
         subs.remove(&old);
+        subs.remove(&topics::transcript_delta_topic(old.trim_start_matches("transcript:")));
     }
     let topic = topics::transcript_topic(id);
+    let delta_topic = topics::transcript_delta_topic(id);
     if fresh {
         subs.forget(&topic);
+        subs.forget(&delta_topic);
     }
-    spawn_page(client, updates, internal.clone(), id.to_owned(), 0);
-    let (session_id, sink) = (id.to_owned(), updates.clone());
-    let (page_client, page_updates, page_internal, page_session) = (client.clone(), updates.clone(), internal.clone(), id.to_owned());
+    let (session_id, sink, resync) = (id.to_owned(), updates.clone(), updates.clone());
+    let resync_id = id.to_owned();
     subs.add(
         &topic,
         Handler::new(
@@ -213,31 +206,21 @@ fn open_session(
                 Some(live) => sink.live(session_id.clone(), live),
                 None => Flow::Continue,
             },
-            move || spawn_page(&page_client, &page_updates, page_internal.clone(), page_session.clone(), 0),
+            move || resync.send(Update::Live { session_id: resync_id.clone(), live: super::Live::Resync }),
+        ),
+    );
+    let (session_id, sink) = (id.to_owned(), updates.clone());
+    subs.add(
+        &delta_topic,
+        Handler::new(
+            move |message| match rows_link::delta_change(message) {
+                Some(live) => sink.live(session_id.clone(), live),
+                None => Flow::Continue,
+            },
+            || {},
         ),
     );
     *current = Some(topic);
-}
-
-fn spawn_page(client: &HostClient, updates: &Updates, internal: UnboundedSender<Internal>, session_id: String, before_sequence: u64) {
-    let (client, updates) = (client.clone(), updates.clone());
-    tokio::spawn(async move {
-        let started = Instant::now();
-        let update = match client.transcript_page(&session_id, before_sequence).await {
-            Ok(page) => {
-                Update::Page { session_id, before_sequence, entries: page.entries, has_more: page.has_more, took: started.elapsed() }
-            }
-            Err(LinkError::Unavailable) => {
-                if before_sequence != 0 {
-                    updates.send(Update::PageFailed { session_id });
-                }
-                let _ = internal.send(Internal::Lost);
-                return;
-            }
-            Err(_) => Update::PageFailed { session_id },
-        };
-        updates.send(update);
-    });
 }
 
 #[cfg(test)]

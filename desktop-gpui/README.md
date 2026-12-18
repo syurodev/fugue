@@ -130,7 +130,7 @@ its name, `fugue-desktop-gpui`, so `task run:gpui` and `measure.sh` work unchang
 | --- | --- | --- |
 | `fugue-kit` | theme (the only place with colour values), fonts, the control helpers (`controls.rs`), shared widgets (island, pill) | none |
 | `fugue-hostlink` | discovery, trust, transport, envelope and wire, allowlist, generated protobuf (`build.rs` with `protox`), the worker thread, host models; no GPUI | none |
-| `fugue-store` | GPUI models: the sidebar's session tree and transcript live state (live, merge, map), the host-to-UI bridge, the synthetic transcript of the demo | `fugue-hostlink` |
+| `fugue-store` | GPUI models: the sidebar's session tree and the transcript's rows (live, rows_model), the host-to-UI bridge, the synthetic transcript of the demo | `fugue-hostlink` |
 | `fugue-modules/session` (package `fugue-module-session`) | views: transcript rows, link and image policy, composer, session tree view, transcript view | `fugue-store`, `fugue-kit` |
 | `fugue-modules/accounts` (package `fugue-module-accounts`) | views: account cards, quota rows, sign-in block; the pure presentation rules (login chip, window labels, URL boundary) | `fugue-store`, `fugue-kit` |
 | `fugue-native` | the host process (FUG-398): executable checks, login-shell PATH, start and supervise `fugue serve`, exit-code refusals, background marker, lock and lease; no GPUI | `fugue-hostlink` |
@@ -163,8 +163,8 @@ the hostlink. Where each old file went:
 | --- | --- |
 | `fugue-kit` | `theme.rs` (tokens and `apply`), `fonts.rs` (split out of the old `theme.rs`), `widgets.rs` (plus `island`, from the old `main.rs`, and `pill`, from the old `sidebar.rs`) |
 | `fugue-hostlink` | `build.rs`, `src/{lib,allowlist,client,discovery,envelope,error,methods,model,pb,router,subscriptions,topics,transport,trust,wire,worker}.rs` (the old `src/hostlink/`) |
-| `fugue-store` | `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`), `map.rs`, `live.rs`, `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `session_tree_model.rs` and `session_tree_rows.rs` (FUG-406; they replaced `sessions.rs` and `age.rs`), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
-| `fugue-modules/session` | `composer.rs`, `links.rs`, `row*.rs`, `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_tree_view.rs` and `tree_row.rs` (FUG-406; they replaced `session_list.rs`) |
+| `fugue-store` | `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`, the demo's items), `live.rs` (FUG-409: sends the reads, keeps the scroller in step), `rows_model.rs` and `rows_apply.rs` (FUG-409: the row projection's contract, no GPUI), `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `session_tree_model.rs` and `session_tree_rows.rs` (FUG-406; they replaced `sessions.rs` and `age.rs`), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
+| `fugue-modules/session` | `composer.rs`, `links.rs`, `row*.rs` (the demo's flat items), `trow*.rs` (FUG-409: the host's rows), `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_tree_view.rs` and `tree_row.rs` (FUG-406; they replaced `session_list.rs`) |
 | `fugue-app` | `main.rs` (window, theme toggle, env), `frame.rs` (`AppFrame`, from the old `main.rs`), `title_bar.rs`, `rail.rs`, `sidebar.rs` (the chrome half of the old file), `slot.rs`, `link_view.rs`, `perf.rs`, `sample_data.rs` (plus the demo session list) |
 
 ## Controls (FUG-401)
@@ -485,26 +485,19 @@ The app finds a running host, checks that it is trusted, says `Hello` (`CLIENT_K
   `awaiting_approval`, `waiting`, ...), closed sessions folded under one `Closed · N` row (first 10 shown, no
   paging). The title is the vendor's title, else `<vendor> · <root>`. Not built: the branch and team tree
   levels (`sidebarTree.ts`), pending-request counts, rename and the other session actions.
-- Transcript: the newest `TranscriptPage` (200 items) opens the selected session at the tail; scrolling up to
-  within 3 rows of the oldest loaded item reads the next older page, one at a time, until `has_more` is false.
-  The app opens on the first session of the first workspace; click another to switch.
+- Transcript: since FUG-409 the host's row projection (see "Session transcript (FUG-409)" below). The app opens
+  on the first session of the first workspace; click another to switch.
 - Live: `Subscribe` on `vendor-sessions` (any journaled change reads the list again, bursts coalesced, activity
-  ticks ignored) and on `transcript:<session>` (the snapshot of open items, then `transcript.item` upserts).
-  An item is identified by its item id, so one the host moves to a new sequence when it becomes durable
-  replaces its provisional row instead of showing twice. Not built: `transcript-delta` (token-by-token
-  growth of an open item shows when the host sends the item, not as it streams).
+  ticks ignored) and on `transcript:<session>` and `transcript-delta:<session>` (FUG-409).
 - States, in the main slot with a Retry where one helps: host not running (also looks again every 3 s),
   untrusted host (names the failed rule, "Nothing was sent to it"), version mismatch (names the host's
   versions), disconnected (connection lost; never shown as a normal end). A locked vault shows a banner over
-  the transcript, "Unlock in the Electron app", and locked items read "Content is locked"; there is no unlock UI.
+  the transcript, "Unlock the vault to read this session.", and a message the vault holds back reads "Locked"; there is
+  no unlock UI.
 - Composer: stays, Send is disabled with the tooltip "Sending comes in a later step", Enter does nothing. No
   write RPC exists in the client and the transport allowlist would refuse one.
 
-Row mapping (`crates/fugue-store/src/map.rs`, following `rowSpec.ts`): user message to the user bubble, assistant
-message to Markdown, `tool_call` and `command` to the tool row (label is the tool, detail is the command, path
-or pattern from the tool input, output on expand), `file_change` and `turn_diff` to the diff block when the text
-is a unified diff and to a code block otherwise, `usage` and `reasoning` and everything else to one muted
-fallback line. Tool output is cut at 6,000 characters and a diff at 400 lines.
+Row mapping: none in the client any more (FUG-409). The host sends rows and the client draws them; `map.rs` is gone.
 
 ## Pointing it at a host
 
@@ -564,7 +557,7 @@ connection, one task each; the router (`router.rs`) keeps a cursor and a backoff
 connection, so a topic resumes from its cursor after a Retry. A topic that ends is subscribed again from its
 cursor with a pause that doubles from 500 ms up to 30 s (back to 500 ms after a message), and not at all after
 `not_found` or `permission_denied`. A dropped live item, or a host `resync_required`, clears only that topic's
-cursor and runs its resync (for a transcript, the newest page is read again). The host's `Connect` error reaches
+cursor and runs its resync (for a transcript, the tail is read again). The host's `Connect` error reaches
 callers as a `HostError`: the status code, the public detail (code, `retry_after_seconds`) and nothing of the
 message. `fugue-store` maps it to a failure (`failure.rs`, from `failureModel.ts`); the wording stays in the views. A unary answer and a stream envelope are each capped
 at 32 MiB, and the send and header wait of a stream is timed out at 30 s.
@@ -581,27 +574,28 @@ adds its rows and descriptors, and `internal/arch` checks every row against the 
 | `/fugue.host.v1.HostService/Subscribe` | server stream |
 | `/fugue.vendors.v1.VendorService/ListSessions` | unary |
 | `/fugue.workspace.v1.WorkspaceService/ListWorkspaces` | unary |
-| `/fugue.transcript.v1.TranscriptService/TranscriptPage` | unary |
+| `/fugue.transcript.v1.TranscriptService/TranscriptRows` | unary |
+| `/fugue.transcript.v1.TranscriptService/TranscriptItem` | unary |
 
 Host error messages are never logged. Nothing in the client logs data from the host; `FUGUE_PERF=1` prints only
 counts and times.
 
 ## Link policy
 
-Transcript text comes from a model or a tool, so a Markdown link or image in it is untrusted
-(`crates/fugue-modules/session/src/links.rs`, one helper used by the Markdown row). gpui-base opens any URL scheme on one click
-and loads any image URL unless the view is given handlers, so the view sets three:
+Message text comes from a model or a tool, so a Markdown link or image in it is untrusted. Since FUG-409 the host owns
+the policy: it reads each user and assistant message and lists every link target and image source with a verdict
+(`annotations` of the item's row spec, `proto/fugue/transcript/v1/transcript.proto`). The client
+(`crates/fugue-modules/session/src/links.rs`) only looks a destination up:
 
-- Click: only `http`, `https` and `mailto` (parsed with the `url` crate) are opened; any other scheme
-  (`file:`, `smb:`, `vscode:`, `javascript:`, ...) is silently ignored. This is the rule of Electron's
-  `desktop/src/main/hardening.ts` `EXTERNAL_SCHEMES`.
+- A link is drawn and opens only when its destination, exactly as the Markdown parser yields it, is listed with
+  `openable` set, and only when its scheme is `http`, `https` or `mailto` (checked again at the click). A miss is
+  drawn as plain text, so a target the host could not read fails closed. The annotations belong to one revision of the
+  text: a streaming text (from deltas) has none, so its links are plain text until the durable text arrives.
 - Tooltip: hovering a link shows its real destination URL.
-- Images: only inline `data:image/{png,jpeg};base64,` images are drawn, at most 2 MiB, 4096 px a side and 16
-  megapixels (the size is read from the header with the `image` crate before anything is decoded, so a tiny file
-  that claims a huge canvas is refused). GIF, WebP and SVG are not drawn. Everything else is a failed image
-  and nothing is fetched, even if an HTTP client is added later. gpui-base's `image_source` resolver replaces its
-  default `data:` decoding, so the helper decodes the inline image itself. gpui-base asks for the source on every
-  render and measure, so each URI is checked once and remembered in a 32-entry cache (a rejected URI too).
+- Images: none is fetched or decoded. The client has no HTTP client and does not call `ReadLocalImage`, so every
+  image source is refused, `allowed` or not (the connect-time address check the host asks for cannot be made here).
+- A code change row's link opens only for an https URL to a public host (no credentials, no IP literal, no
+  internal suffix), checked at the click.
 
 ## Tests
 
@@ -820,3 +814,62 @@ are gone, and so is the `ListSessions` allowlist row: nothing calls it).
 - Differences from Electron: no Cmd/Ctrl-click to open in a new slot (the app has one session slot), no tooltips,
   no ARIA tree roles (GPUI has no accessibility tree yet), the filter is sent to the host rather than matched in the
   renderer.
+
+## Session transcript (FUG-409)
+
+![opened groups, a failed group and a compaction, dark](shots/transcript-rows-dark.png)
+![opened groups, a failed group and a compaction, light](shots/transcript-rows-light.png)
+![a step in progress, dark](shots/transcript-rows-running-dark.png)
+![a step in progress, light](shots/transcript-rows-running-light.png)
+![a reply being written, dark](shots/transcript-rows-streaming-dark.png)
+![a reply being written, light](shots/transcript-rows-streaming-light.png)
+
+The Session screen draws the host's row projection (`TranscriptService.TranscriptRows`, FUG-394 and FUG-397) and
+classifies, groups, folds and words nothing itself. The flat `TranscriptPage` read, the client-side row mapping
+(`map.rs`) and the flat-list merge are gone; the synthetic demo (`FUGUE_DEMO=1`) keeps its own items and rows
+(`items.rs`, `row*.rs`).
+
+- Allowlist: `TranscriptRows` and `TranscriptItem`, unary, 512 B and 1 KiB (pinned in `allowlist.rs`);
+  `TranscriptPage` is no longer listed. A rows answer is read under caps (6,000 rows, 12,000 items, 256 byte ids) in
+  `fugue-hostlink/src/rows.rs`; a faulty answer is a protocol error.
+- Why `TranscriptItem`: a row names its items but does not carry a message's text (the item presentation holds the
+  row spec and its annotations only). The text of a user or assistant message comes from, newest first, a delta, a
+  `transcript.item` event or snapshot, and else one `TranscriptItem` read per message (four at a time, once per
+  revision; an item with no sequence yet is never read, its text is the deltas'). Only the messages within 30 rows
+  before and 60 after the first row in view are read, and the text held is bounded (32 MiB; the ones far from the
+  view are dropped and read again when seen). This is a stopgap until the host puts the text in the rows
+  (`TODO(FUG-410)` in `rows_text.rs`).
+- State (`fugue-store/src/rows_model.rs` and `rows_apply.rs`, no GPUI, every rule a plain test), following the
+  contract above `TranscriptRowsRequest`:
+  - The first read is the newest window (`before_sequence` 0). A tail refresh asks `from_sequence` = the sequence
+    of the newest item the last tail read returned (so it re-projects the last turn only) and replaces every held
+    row that names an item at or after the window's `start_sequence`, or one with sequence 0 (still streaming), by
+    the response's rows.
+  - A durable event (`transcript.item` or `transcript.state`, or a resync) asks for the tail; a snapshot does only
+    when it names something the windows read do not hold, so opening a session is one read. A held item whose
+    sequence is below the newest window's start also asks `turn_of_sequence` for its turn, applied by the narrower
+    turn-read rule (only rows whose item sequences are all in `[start, end]`, none of them 0); an item no list holds
+    asks for no turn.
+  - Older windows (`has_more`, `next_before_sequence`) go in front, one at a time, when the first row in view is near
+    the top (the view tells the model where it is when the scroller's top row or the row count changes, so a view
+    at rest asks for nothing and draws nothing); a row whose key is already held stays as held. A failed older
+    read keeps the cursor and is asked again at the next move. A failed first read shows a Retry.
+  - One rows read is in flight; events meanwhile make one more read after it. A response for another session, with
+    an old tag, or whose `sequence` is below the last one applied is dropped.
+  - `transcript-delta:<id>` changes the text of an item already held (never one older than the durable text); a delta
+    for an item no list names yet asks for one tail read, however many deltas follow, and the latest one is applied
+    when a window names the item. A text the host cut, or one cut at 1 MiB here, says "Truncated".
+- Drawn (`fugue-modules/session/src/trow*.rs`): user and assistant messages (the footer under the reply),
+  reasoning, work groups (the host's header, the failed count, entries, folds of four or more, `open_by_default`
+  until the user opens or closes it), a subagent line with its `status_line` and tally, hook, compaction, vendor
+  exit, code change and turn diff rows, and a quiet line for any other row. `hidden` items draw nothing. A row with
+  `warning` shows its `action` label only (no approval or question action yet). Every line starts with the same
+  icon slot (a dot while the step runs); group headers, folds and openable quiet rows take the keyboard focus and open
+  with Enter or Space. A compaction and a hook draw the host's title and detail; the few labels the client still words
+  are marked `TODO(FUG-410)`.
+- Links and images follow the host's annotations only; see "Link policy".
+- Scrolling stays the Kit `MessageScroller`: the scroller is spliced, prepended or appended by what each answer
+  changed, and only the rows that name a changed item are measured again.
+- Differences from Electron: no image is drawn (no HTTP client, no `ReadLocalImage`), no subagent slot (1.8), no item
+  detail drawer, no approval or question actions, no per-message actions, a compaction's elapsed time is not shown,
+  a reasoning row does not open to its text.
