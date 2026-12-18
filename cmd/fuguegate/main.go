@@ -14,7 +14,7 @@ import (
 )
 
 // ErrUsage reports a malformed command line.
-var ErrUsage = errors.New("usage: fuguegate coverage|fuzz|mutation|probes|deadcode|proto|commitlint|commitmsg|gateguard|changes|flaky|slowtests|exclusive|release-evidence|verify-live [flags]")
+var ErrUsage = errors.New("usage: fuguegate coverage|covermerge|fuzz|mutation|probes|deadcode|proto|commitlint|commitmsg|gateguard|changes|flaky|slowtests|exclusive|release-evidence|verify-live [flags]")
 
 func main() {
 	ctx, stop := signalContext()
@@ -90,6 +90,7 @@ func dispatch(ctx context.Context, clk clock.Clock, args []string, stdout io.Wri
 // output writer.
 func commands() map[string]func(context.Context, []string, io.Writer) error {
 	return map[string]func(context.Context, []string, io.Writer) error{
+		"covermerge": runCoverMerge,
 		"fuzz":       runFuzz,
 		"mutation":   runMutation,
 		"probes":     runProbes,

@@ -131,3 +131,71 @@ func TestReadBaselineRejectsInvalid(t *testing.T) {
 		t.Fatal("missing baseline must be an error")
 	}
 }
+
+func TestCoverMergeSumsSharedBlocksOnce(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	a := write("a.out", "mode: atomic\ngithub.com/syurodev/fugue/internal/app/x.go:1.1,2.2 5 1\ngithub.com/syurodev/fugue/internal/app/x.go:3.1,4.2 3 0\n")
+	b := write("b.out", "mode: atomic\ngithub.com/syurodev/fugue/internal/app/x.go:1.1,2.2 5 0\ngithub.com/syurodev/fugue/internal/app/x.go:3.1,4.2 3 2\ngithub.com/syurodev/fugue/internal/kernel/k.go:1.1,2.2 2 4\n")
+	out := filepath.Join(dir, "cover.out")
+	if _, err := execute(t, "covermerge", "-out", out, a, b); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Clean(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "mode: atomic\ngithub.com/syurodev/fugue/internal/app/x.go:1.1,2.2 5 1\ngithub.com/syurodev/fugue/internal/app/x.go:3.1,4.2 3 2\ngithub.com/syurodev/fugue/internal/kernel/k.go:1.1,2.2 2 4\n"
+	if diff := cmp.Diff(want, string(raw)); diff != "" {
+		t.Fatalf("merged profile (-want +got):\n%s", diff)
+	}
+	// The gate reads the merged profile as one run: each statement counts once.
+	stats, err := readProfile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stats["internal/app"]; got.statements != 8 || got.covered != 8 {
+		t.Errorf("internal/app = %+v, want 8 statements all covered", got)
+	}
+}
+
+func TestCoverMergeRejectsBadInput(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	set := write("set.out", "mode: set\nf.go:1.1,2.2 1 1\n")
+	atomic := write("atomic.out", "mode: atomic\nf.go:1.1,2.2 1 1\n")
+	nomode := write("nomode.out", "f.go:1.1,2.2 1 1\n")
+	garbage := write("garbage.out", "mode: atomic\nnot a block\n")
+	out := filepath.Join(dir, "m.out")
+	if _, err := execute(t, "covermerge", "-out", out); !errors.Is(err, ErrUsage) {
+		t.Errorf("no profile: err = %v, want ErrUsage", err)
+	}
+	if _, err := execute(t, "covermerge", "-out", out, "-expect", "3", atomic, atomic); !errors.Is(err, ErrCoverMerge) {
+		t.Errorf("missing shard profile: err = %v, want ErrCoverMerge", err)
+	}
+	if _, err := execute(t, "covermerge", "-out", out, set, atomic); !errors.Is(err, ErrCoverMerge) {
+		t.Errorf("mixed modes: err = %v, want ErrCoverMerge", err)
+	}
+	for _, p := range []string{nomode, garbage} {
+		if _, err := execute(t, "covermerge", "-out", out, p); !errors.Is(err, ErrProfileSyntax) {
+			t.Errorf("%s: err = %v, want ErrProfileSyntax", filepath.Base(p), err)
+		}
+	}
+	if _, err := execute(t, "covermerge", "-out", out, filepath.Join(dir, "missing.out")); err == nil {
+		t.Error("a missing profile must fail")
+	}
+}

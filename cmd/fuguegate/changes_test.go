@@ -33,6 +33,11 @@ func scopeFixture(t *testing.T) string {
 	write("pkg/pb/x/x.pb.go", "package x\n")
 	write("internal/vendor/proc.go", "//go:build unix\n\npackage vendor\n")
 	write("internal/vendor/after.go", "package vendor\n\n//go:build unix\n")
+	write("internal/fz/f.go", "package fz\n")
+	write("internal/fz/f_test.go", "package fz\n\nfunc FuzzParse(f *testing.F) {}\n")
+	write("internal/fz/testdata/fuzz/FuzzParse/seed1", "go test fuzz v1\n")
+	write("internal/nofz/n.go", "package nofz\n")
+	write("internal/nofz/n_test.go", "package nofz\n\nfunc Fuzzy() {}\nfunc TestFuzz(t *testing.T) {}\n")
 	return dir
 }
 
@@ -42,12 +47,8 @@ func TestChangeScope(t *testing.T) {
 	t.Parallel()
 	dir := scopeFixture(t)
 
-	cases := []struct {
-		name    string
-		changed []string
-		want    changeScope
-	}{
-		{"docs only", []string{"docs/plans/f5.2-event-stream.md", "README.md", "docs/adr/0002-vendor-domain.md", "AGENTS.md"}, changeScope{}},
+	cases := []scopeCase{
+		{"docs only", []string{"docs/plans/f5.2-event-stream.md", "README.md", "docs/adr/0003-desktop-electron.md", "docs/adr/0004-desktop-gpui.md", "AGENTS.md"}, changeScope{}},
 		{"desktop code", []string{"desktop/src/hostlink/link.ts"}, changeScope{code: true, desktop: true}},
 		{"desktop docs only", []string{"desktop/README.md"}, changeScope{desktop: true}},
 		{"client code", []string{"pkg/client/client.go"}, changeScope{code: true}},
@@ -84,6 +85,17 @@ func TestChangeScope(t *testing.T) {
 		{"empty change set runs everything", nil, everything()},
 		{"blank entries only", []string{"", " "}, everything()},
 	}
+	checkScopes(t, dir, cases)
+}
+
+type scopeCase struct {
+	name    string
+	changed []string
+	want    changeScope
+}
+
+func checkScopes(t *testing.T, dir string, cases []scopeCase) {
+	t.Helper()
 	for _, tc := range cases {
 		got := classifyChanges(dir, tc.changed)
 		if diff := cmp.Diff(tc.want, got, cmp.AllowUnexported(changeScope{})); diff != "" {
@@ -92,20 +104,50 @@ func TestChangeScope(t *testing.T) {
 	}
 }
 
+const (
+	gpuiMain = "desktop-gpui/src/main.rs"
+	fzPkg    = "./internal/fz"
+)
+
+// TestChangeScopeSkipsGoJobsAndPicksFuzzPackages pins FUG-381: desktop-gpui/
+// and documentation no Go test reads skip the Go jobs, the documents a Go test
+// reads do not, and the PR fuzzes only changed packages with a fuzz target.
+func TestChangeScopeSkipsGoJobsAndPicksFuzzPackages(t *testing.T) {
+	t.Parallel()
+	checkScopes(t, scopeFixture(t), []scopeCase{
+		{"gpui client only", []string{gpuiMain, "desktop-gpui/Cargo.lock", "desktop-gpui/README.md"}, changeScope{}},
+		{"gpui client with docs", []string{gpuiMain, "docs/adr/0004-desktop-gpui.md"}, changeScope{}},
+		{"Go file under gpui is Go", []string{"desktop-gpui/x/main.go"}, changeScope{code: true, platform: true}},
+		{"go.mod under gpui is Go", []string{"desktop-gpui/go.mod"}, changeScope{code: true}},
+		{"Go file under adr is Go", []string{"docs/adr/x.go"}, changeScope{code: true, platform: true}},
+		{"sql and patch anywhere are Go inputs", []string{"desktop-gpui/m.sql", "docs/adr/p.patch"}, changeScope{code: true}},
+		{"gpui client with Go", []string{gpuiMain, "pkg/client/client.go"}, changeScope{code: true}},
+		{"ADR read by the arch tests", []string{"docs/adr/0002-vendor-domain.md"}, changeScope{code: true}},
+		{"dependency table", []string{"docs/dependencies.md"}, changeScope{code: true}},
+		{"error code table", []string{"docs/error-codes.md"}, changeScope{code: true}},
+		{"verification registry", []string{"docs/verification.md"}, changeScope{code: true}},
+		{"fuzz package by Go file", []string{"internal/fz/f.go"}, changeScope{code: true, fuzzPkgs: []string{fzPkg}}},
+		{"fuzz package by test file", []string{"internal/fz/f_test.go", "internal/fz/f.go"}, changeScope{code: true, testPkgs: []string{fzPkg}, testRuns: []string{"FuzzParse"}, fuzzPkgs: []string{fzPkg}}},
+		{"fuzz package by corpus entry", []string{"internal/fz/testdata/fuzz/FuzzParse/seed1"}, changeScope{code: true, fuzzPkgs: []string{fzPkg}}},
+		{"package without a fuzz target", []string{"internal/nofz/n.go"}, changeScope{code: true}},
+		{"deleted package has nothing to fuzz", []string{"internal/gone/g.go"}, changeScope{code: true, platform: true}},
+	})
+}
+
 func TestChangesCommandPrintsStepOutputs(t *testing.T) {
 	t.Parallel()
-	out, err := execute(t, "changes", "-files", "docs/error-codes.md")
+	out, err := execute(t, "changes", "-files", "docs/ports.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff("code=false\nplatform=false\ndesktop=false\ntest_pkgs=\ntest_run=\n", out); diff != "" {
+	if diff := cmp.Diff("code=false\nplatform=false\ndesktop=false\ntest_pkgs=\ntest_run=\nfuzz_pkgs=\n", out); diff != "" {
 		t.Errorf("output (-want +got):\n%s", diff)
 	}
 	out, err = execute(t, "changes", "-files", "cmd/fugue/serve.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff("code=true\nplatform=true\ndesktop=false\ntest_pkgs=\ntest_run=\n", out); diff != "" {
+	if diff := cmp.Diff("code=true\nplatform=true\ndesktop=false\ntest_pkgs=\ntest_run=\nfuzz_pkgs=\n", out); diff != "" {
 		t.Errorf("output (-want +got):\n%s", diff)
 	}
 }
@@ -147,5 +189,39 @@ func TestChangesPrintsTheChangedTestFunctionsForStress(t *testing.T) {
 	}
 	if !strings.Contains(out, "test_pkgs=./internal/heavy\ntest_run=^(FuzzTwo|TestOne)$\n") {
 		t.Errorf("output lacks the heavy package and its test functions:\n%s", out)
+	}
+}
+
+// A rename is a delete plus an add: the diff must list both paths, or a file
+// renamed out of a Go-relevant tree would hide its old location.
+func TestChangesDiffListsBothSidesOfARename(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := capture(t.Context(), dir, "git", append([]string{"-c", "user.name=rename-test", "-c", "user.email=rename@example.com"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(out)
+	}
+	git("init", "-q")
+	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\n\nvar X = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", ".")
+	git("commit", "-q", "-m", "base")
+	base := git("rev-parse", "HEAD")
+	if err := os.MkdirAll(filepath.Join(dir, "desktop-gpui"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	git("mv", "a.go", "desktop-gpui/a.rs")
+	git("commit", "-q", "-m", "rename")
+	out, err := execute(t, "changes", "-dir", dir, "-base", base, "-head", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "code=true") {
+		t.Errorf("a Go file renamed into desktop-gpui/ must still run the Go jobs:\n%s", out)
 	}
 }
