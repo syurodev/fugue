@@ -14,6 +14,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
+	"github.com/syurodev/fugue/internal/platform/supervise"
 )
 
 // Model is one selectable model of a vendor's own listing (FUG-125). ID and
@@ -151,4 +152,25 @@ func ListingTimeoutOr(d time.Duration) time.Duration {
 		return d
 	}
 	return DefaultListingTimeout
+}
+
+// StopListingOnDone runs stop once ctx is done, in a supervised goroutine, and
+// returns a release that ends the watch and waits for that goroutine, so a
+// listing never returns while its stop is still running (FUG-405). Call release
+// on every exit path of the listing; stop runs at most once.
+func StopListingOnDone(ctx context.Context, name string, stop func()) (release func()) {
+	finished := make(chan struct{})
+	task := supervise.Go(context.WithoutCancel(ctx), name, func(taskCtx context.Context) error {
+		select {
+		case <-ctx.Done():
+			stop()
+		case <-finished:
+		case <-taskCtx.Done():
+		}
+		return nil
+	})
+	return func() {
+		close(finished)
+		<-task.Done()
+	}
 }

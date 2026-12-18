@@ -137,10 +137,9 @@ func (a *Adapter) ListModels(ctx context.Context, home vendor.AccountHome) ([]ve
 	}
 	// A blocking frame read only ever returns on I/O, so the deadline kills
 	// the process: stdout then reports EOF and the typed timeout surfaces.
-	stopOnDeadline := context.AfterFunc(ctx, func() {
+	defer vendor.StopListingOnDone(ctx, "claude.listing-stop", func() {
 		a.stopListing(ctx, proc)
-	})
-	defer stopOnDeadline()
+	})()
 
 	models, listErr := a.collectModels(ctx, listingID, proc)
 	a.stopListing(ctx, proc)
