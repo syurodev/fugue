@@ -15,7 +15,9 @@ export const file_fugue_tasks_v1_proposal: GenFile = /*@__PURE__*/
 /**
  * ProposalRoleEdit is the owner's pick for one role of the plan. An unset
  * field keeps the proposal's value; an effort set to "" is Auto (the vendor
- * default). When the model changes and the effort is unset, the host resets an
+ * default). A client should drop its effort pick when it changes the model, as
+ * the desktop card did, so the host can reset an effort the new model lacks.
+ * When the model changes and the effort is unset, the host resets an
  * effort the new model does not offer and says so in ProposalRole.effort_note.
  *
  * @generated from message fugue.tasks.v1.ProposalRoleEdit

@@ -24,11 +24,14 @@ func draftWarnings(r *resolved, facts *DraftFacts) []DraftWarning {
 		}
 		out = append(out, nodeWarnings(t, roleOf[t.CatalogRole], facts)...)
 	}
+	scopes := make([][]draftScope, len(live))
+	for i, t := range live {
+		scopes[i] = trimDraftScopes(t.WriteScope)
+	}
 	for i, a := range live {
-		for _, b := range live[i+1:] {
-			if !slices.ContainsFunc(a.WriteScope, func(x string) bool {
-				return slices.ContainsFunc(b.WriteScope, func(y string) bool { return draftScopesOverlap(x, y) })
-			}) {
+		for j := i + 1; j < len(live); j++ {
+			b := live[j]
+			if !scopeSetsOverlap(scopes[i], scopes[j]) {
 				continue
 			}
 			out = append(out,

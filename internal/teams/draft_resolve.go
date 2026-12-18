@@ -443,12 +443,43 @@ func trimDraftScope(scope string) string {
 	return strings.TrimRight(trailingDraftScope.ReplaceAllString(scope, ""), "/")
 }
 
-// draftScopesOverlap reports whether two write scopes overlap: equal, or one a
-// directory prefix of the other; a bare "*" covers everything.
-func draftScopesOverlap(a, b string) bool {
-	x, y := trimDraftScope(a), trimDraftScope(b)
-	if x == "" || y == "" {
-		return a != "" && b != ""
+// draftScope is a write scope with its trailing wildcards cut, trimmed once.
+type draftScope struct {
+	empty   bool // the scope as written was empty
+	trimmed string
+}
+
+func trimDraftScopes(scopes []string) []draftScope {
+	out := make([]draftScope, len(scopes))
+	for i, sc := range scopes {
+		out[i] = draftScope{empty: sc == "", trimmed: trimDraftScope(sc)}
 	}
-	return x == y || strings.HasPrefix(x, y+"/") || strings.HasPrefix(y, x+"/")
+	return out
+}
+
+// scopeSetsOverlap reports whether any scope of a overlaps any of b, stopping
+// at the first.
+func scopeSetsOverlap(a, b []draftScope) bool {
+	for _, x := range a {
+		for _, y := range b {
+			if trimmedScopesOverlap(x, y) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// trimmedScopesOverlap: equal, or one a directory prefix of the other; a bare
+// "*" (trimmed to nothing) covers everything.
+func trimmedScopesOverlap(a, b draftScope) bool {
+	if a.trimmed == "" || b.trimmed == "" {
+		return !a.empty && !b.empty
+	}
+	return a.trimmed == b.trimmed || strings.HasPrefix(a.trimmed, b.trimmed+"/") || strings.HasPrefix(b.trimmed, a.trimmed+"/")
+}
+
+// draftScopesOverlap compares two write scopes as written.
+func draftScopesOverlap(a, b string) bool {
+	return trimmedScopesOverlap(trimDraftScopes([]string{a})[0], trimDraftScopes([]string{b})[0])
 }

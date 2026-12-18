@@ -1276,7 +1276,9 @@ export const TaskService: GenService<{
   },
   /**
    * GetProposalDraft draws a pending team proposal with the owner's edits
-   * applied (FUG-403); see proposal.proto.
+   * applied (FUG-403); see proposal.proto. Each call probes the plan's vendors
+   * and reads their model listings (both cached by the host: probes for 60
+   * seconds, listings in their own cache), so clients should debounce redraws.
    *
    * @generated from rpc fugue.tasks.v1.TaskService.GetProposalDraft
    */

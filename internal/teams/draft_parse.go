@@ -63,9 +63,10 @@ func roleChoicesOf(set *EditSet) ([]RoleChoice, error) {
 	return out, nil
 }
 
-// VerifyDocument checks that a document the host built reads back, under its
-// own strict decoder, as the same edits: the document it sends is the one it
-// would accept.
+// VerifyDocument is a round trip through the strict decoder: the document
+// reads back as edits that build the same document. It is a consistency check
+// of the builder, not a guarantee that the answer path will accept the
+// document (that path also checks the plan, the catalog and the accounts).
 func VerifyDocument(base *DraftBase, facts *DraftFacts, document string) error {
 	edits, err := EditsFromDocument([]byte(document))
 	if err != nil {

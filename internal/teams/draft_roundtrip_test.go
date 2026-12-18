@@ -147,3 +147,29 @@ func TestRawLineSeparatorsKeepsEscapedBackslashes(t *testing.T) {
 		t.Errorf("an escaped backslash was read as an escape: %q", got)
 	}
 }
+
+// TestDocumentTextMatchesJSONStringify pins how text is written to what the
+// desktop builder's JSON.stringify wrote for the same goal (expected values
+// generated with node).
+func TestDocumentTextMatchesJSONStringify(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ name, goal, want string }{
+		{"quotes and backslashes", "say \"hi\" \\ back", `say \"hi\" \\ back`},
+		{"a literal escape text", `literal \u2028 text`, `literal \\u2028 text`},
+		{"non-BMP characters", "😀 𝒳", "😀 𝒳"},
+		{
+			"control and special characters", "x\t \n \r \b \f \u0000 \u0001 \u001f \u007f \u00a0 \ufeff \ufffe",
+			`x\t \n \r \b \f \u0000 \u0001 \u001f ` + "\u007f \u00a0 \ufeff \ufffe",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := buildOK(t, draftFixture(), &DraftEdits{Added: []AddedAgent{{Role: roleDocs, Goal: tc.goal}}}, nil)
+			want := `{"version":1,"add_tasks":[{"id":"added-1","parent_task_id":"lead","team_role":"member","role":"docs","goal":"` + tc.want + `","write_scope":[],"deliverable":"report"}]}`
+			if got.Document != want {
+				t.Errorf("document = %q\nwant       %q", got.Document, want)
+			}
+		})
+	}
+}

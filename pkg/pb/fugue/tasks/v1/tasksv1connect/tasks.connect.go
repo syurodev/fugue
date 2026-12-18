@@ -70,7 +70,9 @@ type TaskServiceClient interface {
 	ListTeams(context.Context, *connect.Request[v1.ListTeamsRequest]) (*connect.Response[v1.ListTeamsResponse], error)
 	GetTeam(context.Context, *connect.Request[v1.GetTeamRequest]) (*connect.Response[v1.GetTeamResponse], error)
 	// GetProposalDraft draws a pending team proposal with the owner's edits
-	// applied (FUG-403); see proposal.proto.
+	// applied (FUG-403); see proposal.proto. Each call probes the plan's vendors
+	// and reads their model listings (both cached by the host: probes for 60
+	// seconds, listings in their own cache), so clients should debounce redraws.
 	GetProposalDraft(context.Context, *connect.Request[v1.GetProposalDraftRequest]) (*connect.Response[v1.GetProposalDraftResponse], error)
 	// BuildProposalAnswer builds and checks the answer text of a decision on a
 	// pending proposal; the client sends it through InteractionService.Answer.
@@ -239,7 +241,9 @@ type TaskServiceHandler interface {
 	ListTeams(context.Context, *connect.Request[v1.ListTeamsRequest]) (*connect.Response[v1.ListTeamsResponse], error)
 	GetTeam(context.Context, *connect.Request[v1.GetTeamRequest]) (*connect.Response[v1.GetTeamResponse], error)
 	// GetProposalDraft draws a pending team proposal with the owner's edits
-	// applied (FUG-403); see proposal.proto.
+	// applied (FUG-403); see proposal.proto. Each call probes the plan's vendors
+	// and reads their model listings (both cached by the host: probes for 60
+	// seconds, listings in their own cache), so clients should debounce redraws.
 	GetProposalDraft(context.Context, *connect.Request[v1.GetProposalDraftRequest]) (*connect.Response[v1.GetProposalDraftResponse], error)
 	// BuildProposalAnswer builds and checks the answer text of a decision on a
 	// pending proposal; the client sends it through InteractionService.Answer.
