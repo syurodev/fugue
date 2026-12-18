@@ -20,14 +20,10 @@ import (
 // jobs (quality-gates §9): code changes run the Go jobs and the Linux tests;
 // the PR fuzzes only the changed packages that declare a fuzz target; platform
 // changes mark the macOS tests that main and the nightly run; a changed test
-// file adds its package to the stress rerun. A desktop change runs the
-// desktop/ workflow (the Electron client, ADR 0003):
-// it is triggered by desktop/ itself and by proto/, whose generated
-// TypeScript lives in desktop/src/gen.
+// file adds its package to the stress rerun.
 type changeScope struct {
 	code     bool
 	platform bool
-	desktop  bool
 	// testPkgs are the core packages whose test files changed, as go package
 	// patterns, for the PR stress job (quality-gates §6).
 	testPkgs []string
@@ -49,7 +45,7 @@ const (
 // everything is the fail-safe scope: when the change set cannot be read, every
 // job runs.
 func everything() changeScope {
-	return changeScope{code: true, platform: true, desktop: true, fuzzPkgs: []string{allPackages}}
+	return changeScope{code: true, platform: true, fuzzPkgs: []string{allPackages}}
 }
 
 // platformTrees are the trees whose code is platform-specific even where a
@@ -67,8 +63,8 @@ func platformTrees() []string {
 // including the workflows that define a macOS job running the core Go suite:
 // pr.yml and build.yml (test and stress), main.yml (tests on every merge),
 // nightly.yml (repeat-tests), cache.yml (the macOS Go cache those jobs use)
-// and release.yml (release-check). The other workflows (pr-meta.yml and
-// desktop.yml) run no macOS core job, so editing them needs no macOS run.
+// and release.yml (release-check). The other workflow (pr-meta.yml) runs no
+// macOS core job, so editing it needs no macOS run.
 func platformFiles() []string {
 	return []string{
 		"go.mod", "go.sum", "Taskfile.yml",
@@ -88,10 +84,12 @@ func goosSuffixes() []string {
 }
 
 // noGoTrees are the trees no Go job reads: the GPUI desktop client is a Rust
-// crate with its own toolchain (ADR 0004) and the core reaches it only through
-// the Host API.
+// crate with its own toolchain (ADR 0004), and the frozen Electron client
+// (ADR 0003, FUG-407) is TypeScript no CI job builds any more. The core reaches
+// both only through the Host API. A Go file in either tree is still a Go input
+// (isGoInput), so the arch rule that keeps Go out of desktop/ keeps running.
 func noGoTrees() []string {
-	return []string{"desktop-gpui/"}
+	return []string{"desktop-gpui/", "desktop/"}
 }
 
 // goReadDocs are the Markdown files a Go test reads, found by grepping the
@@ -141,23 +139,6 @@ func isNoGoPath(file string) bool {
 		}
 	}
 	return strings.HasSuffix(file, ".md") || strings.HasPrefix(file, "docs/adr/")
-}
-
-// desktopTrees are the trees the desktop/ project builds on: its own code
-// (generated TypeScript included) and the proto sources that code comes from.
-// It reaches the core only through the Host API, so pkg/ is not among them.
-func desktopTrees() []string {
-	return []string{"desktop/", "proto/"}
-}
-
-// isDesktopPath reports whether a changed path needs the desktop/ workflow.
-func isDesktopPath(file string) bool {
-	for _, tree := range desktopTrees() {
-		if strings.HasPrefix(file, tree) {
-			return true
-		}
-	}
-	return false
 }
 
 // isPlatformPath reports whether a changed path is platform-specific by its
@@ -234,19 +215,12 @@ func classifyChanges(dir string, changed []string) changeScope {
 
 // add folds one changed file into the scope.
 func (s *changeScope) add(dir, file string) {
-	s.desktop = s.desktop || isDesktopPath(file)
 	if isNoGoPath(file) {
 		return
 	}
 	s.code = true
 	s.addTestFile(dir, file)
 	s.fuzzPkgs = addFuzzPackage(dir, s.fuzzPkgs, file)
-	if strings.HasPrefix(file, "desktop/") {
-		// A desktop change never makes the core platform-specific: it has
-		// its own workflow. desktop/ still counts as code so the arch test
-		// that keeps Go out of it (ADR 0003) runs.
-		return
-	}
 	if isPlatformPath(file) || (path.Ext(file) == goExt && hasBuildConstraint(dir, file)) {
 		s.platform = true
 	}
@@ -419,9 +393,6 @@ func runChanges(ctx context.Context, args []string, stdout io.Writer) error {
 		return err
 	}
 	if err := say(stdout, "platform=%t", scope.platform); err != nil {
-		return err
-	}
-	if err := say(stdout, "desktop=%t", scope.desktop); err != nil {
 		return err
 	}
 	if err := say(stdout, "test_pkgs=%s", strings.Join(scope.testPkgs, " ")); err != nil {

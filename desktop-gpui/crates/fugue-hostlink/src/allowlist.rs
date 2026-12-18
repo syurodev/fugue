@@ -1,12 +1,13 @@
-//! The RPC paths the app may call (the counterpart of `desktop/src/shared/allowlist.ts`). The transport
+//! The RPC paths the app may call. The transport
 //! refuses everything else before it builds a request, so a write RPC cannot be sent by mistake.
 //!
 //! Each row keeps the call kind and the largest request body, in bytes, for its method. A module ticket
 //! adds its own rows here and nothing else: the typed descriptor for the method lives in `methods.rs`.
 //!
-//! Every row must also exist, with the same kind, in the Electron allowlist: the structure test in
-//! `internal/arch/desktop_gpui_allowlist_test.go` reads the `ROWS` table below and checks it. Keep one row
-//! per line, in the form `row(PATH_CONSTANT, CallKind::..., bytes)`, so that test can read it.
+//! Every row must name a method the proto files declare, with the call kind the proto gives it (unary or
+//! server stream): the structure test in `internal/arch/gpui_allowlist_test.go` reads the `ROWS` table below
+//! and checks it. Keep one row per line, in the form `row(PATH_CONSTANT, CallKind::..., bytes)`, so that
+//! test can read it.
 
 use super::error::LinkError;
 

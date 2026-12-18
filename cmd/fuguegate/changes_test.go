@@ -49,11 +49,11 @@ func TestChangeScope(t *testing.T) {
 
 	cases := []scopeCase{
 		{"docs only", []string{"docs/plans/f5.2-event-stream.md", "README.md", "docs/adr/0003-desktop-electron.md", "docs/adr/0004-desktop-gpui.md", "AGENTS.md"}, changeScope{}},
-		{"desktop code", []string{"desktop/src/hostlink/link.ts"}, changeScope{code: true, desktop: true}},
-		{"desktop docs only", []string{"desktop/README.md"}, changeScope{desktop: true}},
+		{"frozen electron client runs no job", []string{"desktop/src/hostlink/link.ts", "desktop/README.md", "desktop/bun.lock"}, changeScope{}},
+		{"Go file under the frozen electron client is Go", []string{"desktop/tool/main.go"}, changeScope{code: true, platform: true}},
 		{"client code", []string{"pkg/client/client.go"}, changeScope{code: true}},
 		{"generated code", []string{"pkg/pb/x/x.pb.go"}, changeScope{code: true}},
-		{"proto sources are desktop", []string{"proto/fugue/host/v1/event.proto"}, changeScope{code: true, desktop: true}},
+		{"proto sources are Go inputs", []string{"proto/fugue/host/v1/event.proto"}, changeScope{code: true}},
 		{"markdown fixture is code", []string{"internal/arch/testdata/layers-good/docs/adr/0002-vendor-domain.md"}, changeScope{code: true}},
 		{"root testdata markdown is code", []string{"testdata/notes.md"}, changeScope{code: true}},
 		{"gate document is code", []string{"docs/quality-gates.md"}, changeScope{code: true}},
@@ -75,7 +75,6 @@ func TestChangeScope(t *testing.T) {
 		{"build workflow drives macOS core jobs", []string{".github/workflows/build.yml"}, changeScope{code: true, platform: true}},
 		{"cache workflow drives macOS core jobs", []string{".github/workflows/cache.yml"}, changeScope{code: true, platform: true}},
 		{"release workflow drives macOS core jobs", []string{".github/workflows/release.yml"}, changeScope{code: true, platform: true}},
-		{"desktop workflow runs no macOS core job", []string{".github/workflows/desktop.yml"}, changeScope{code: true}},
 		{"pr-meta workflow runs no macOS core job", []string{".github/workflows/pr-meta.yml"}, changeScope{code: true}},
 		{"module", []string{"go.sum"}, changeScope{code: true, platform: true}},
 		{"task file", []string{"Taskfile.yml"}, changeScope{code: true, platform: true}},
@@ -140,14 +139,14 @@ func TestChangesCommandPrintsStepOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff("code=false\nplatform=false\ndesktop=false\ntest_pkgs=\ntest_run=\nfuzz_pkgs=\n", out); diff != "" {
+	if diff := cmp.Diff("code=false\nplatform=false\ntest_pkgs=\ntest_run=\nfuzz_pkgs=\n", out); diff != "" {
 		t.Errorf("output (-want +got):\n%s", diff)
 	}
 	out, err = execute(t, "changes", "-files", "cmd/fugue/serve.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff("code=true\nplatform=true\ndesktop=false\ntest_pkgs=\ntest_run=\nfuzz_pkgs=\n", out); diff != "" {
+	if diff := cmp.Diff("code=true\nplatform=true\ntest_pkgs=\ntest_run=\nfuzz_pkgs=\n", out); diff != "" {
 		t.Errorf("output (-want +got):\n%s", diff)
 	}
 }
@@ -159,8 +158,7 @@ func TestChangesFailsSafeOnABrokenDiff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "code=true") || !strings.Contains(out, "platform=true") ||
-		!strings.Contains(out, "desktop=true") {
+	if !strings.Contains(out, "code=true") || !strings.Contains(out, "platform=true") {
 		t.Errorf("a broken diff must run everything, got:\n%s", out)
 	}
 	if _, err := execute(t, "changes"); !errors.Is(err, ErrUsage) {

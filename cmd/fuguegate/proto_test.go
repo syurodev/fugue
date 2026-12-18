@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -106,43 +105,24 @@ func TestProtoBreakingComparesWithTheForkPoint(t *testing.T) {
 	}
 }
 
-// A local `task proto` must work without the network: the template it runs
-// names no remote plugin, repeats the local plugins of the full template, and
-// the gate passes with it on the repository's own proto/.
+// `task proto` must work without the network everywhere, CI included: the
+// template names no remote plugin (the TypeScript output went with the frozen
+// Electron client, FUG-407), and the gate passes with it on the repository's
+// own proto/.
 func TestProtoGateNeedsNoNetwork(t *testing.T) {
 	t.Parallel()
-	repo := os.DirFS(filepath.Join("..", ".."))
-	read := func(name string) string {
-		t.Helper()
-		data, err := fs.ReadFile(repo, name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(data)
+	data, err := os.ReadFile(filepath.Join("..", "..", "proto", "buf.gen.yaml"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	checkLocalTemplate(t, read("proto/buf.gen.local.yaml"), read("proto/buf.gen.yaml"))
-	if !strings.Contains(read("Taskfile.yml"), `{{if not (env "CI")}} -template proto/buf.gen.local.yaml -generated pkg/pb{{end}}`) {
-		t.Error("task proto does not use the local template outside CI")
+	if strings.Contains(string(data), "remote:") || strings.Contains(string(data), "desktop/") {
+		t.Error("buf.gen.yaml names a remote plugin or a desktop/ output")
 	}
-	out, err := execute(t, "proto", "-root", "../..", "-template", "proto/buf.gen.local.yaml",
-		"-generated", "pkg/pb", "-against", "../../proto")
+	if _, statErr := os.Stat(filepath.Join("..", "..", "proto", "buf.gen.local.yaml")); statErr == nil {
+		t.Error("proto/buf.gen.local.yaml is redundant; delete it")
+	}
+	out, err := execute(t, "proto", "-root", "../..", "-generated", "pkg/pb", "-against", "../../proto")
 	if err != nil || !strings.Contains(out, "proto ok") {
-		t.Fatalf("local gate: %q, %v", out, err)
-	}
-}
-
-func checkLocalTemplate(t *testing.T, local, full string) {
-	t.Helper()
-	if strings.Contains(local, "remote:") {
-		t.Error("buf.gen.local.yaml names a remote plugin, which needs the network")
-	}
-	if !strings.Contains(full, "remote:") {
-		t.Error("buf.gen.yaml no longer has a remote plugin; drop the local template")
-	}
-	for line := range strings.Lines(local) {
-		line = strings.TrimRight(line, "\n")
-		if trimmed := strings.TrimSpace(line); trimmed != "" && !strings.HasPrefix(trimmed, "#") && !strings.Contains(full, line) {
-			t.Errorf("buf.gen.local.yaml line %q is not in buf.gen.yaml", line)
-		}
+		t.Fatalf("gate: %q, %v", out, err)
 	}
 }

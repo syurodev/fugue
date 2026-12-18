@@ -5,7 +5,7 @@
 # A job skipped by `if` requests no runner and reports under its literal name; a
 # skipped check counts as success for the required status checks (ruleset main), so
 # every required check still reports on every PR. FUG-381 (2026-12-17): a change that
-# touches only desktop-gpui/ or documentation skips every Go job; fuzz-short fuzzes
+# touches only desktop-gpui/, the frozen desktop/ (FUG-407) or documentation skips every Go job; fuzz-short fuzzes
 # only the changed packages that declare a fuzz target (the nightly fuzzes all of
 # them); macOS tests run on main and nightly, never here; coverage merges the cover
 # profiles of the test shards instead of running the suite again.
@@ -50,7 +50,7 @@ jobs:
 
       # The self-tests of quality/ and cmd/fuguegate (proto breaking, linter
       # fixtures, formatters, the fuzz gate) take minutes and read the gate
-      # definitions plus checked desktop/hook config files, so a PR runs them
+      # definitions plus the checked hook config file, so a PR runs them
       # when one of those inputs changes.
       # The decision is this explicit path match and never a skipped test: a
       # diff that cannot be read runs them, and main (main.yml), the release
@@ -60,7 +60,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          inputs='^(quality/|tools/|cmd/fuguegate/|proto/|buf\.|internal/platform/clock/|internal/arch/|\.golangci\.yml$|Taskfile\.yml$|go\.(mod|sum)$|\.github/|docs/(quality-gates|dependencies|verification)\.md$|desktop/bunfig\.toml$|desktop/package\.json$|\.githooks/commit-msg$)'
+          inputs='^(quality/|tools/|cmd/fuguegate/|proto/|buf\.|internal/platform/clock/|internal/arch/|\.golangci\.yml$|Taskfile\.yml$|go\.(mod|sum)$|\.github/|docs/(quality-gates|dependencies|verification)\.md$|\.githooks/commit-msg$)'
           if ! files="$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA")" || [ -z "$files" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "::notice::self-tests of quality/ and cmd/fuguegate run: the diff could not be read"
@@ -78,7 +78,7 @@ jobs:
           FUZZ_PKGS: ${{ steps.scope.outputs.fuzz_pkgs }}
         run: |
           if [ "$CODE" != "true" ]; then
-            echo "::notice::Go jobs skipped: only desktop-gpui/ or documentation no Go test reads changed (fuguegate changes)"
+            echo "::notice::Go jobs skipped: only desktop-gpui/, desktop/ or documentation no Go test reads changed (fuguegate changes)"
           elif [ -z "$FUZZ_PKGS" ]; then
             echo "::notice::fuzz-short skipped: no changed Go package declares a fuzz target (the nightly fuzzes every target)"
           fi

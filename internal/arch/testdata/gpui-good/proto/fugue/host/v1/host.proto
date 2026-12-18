@@ -1,0 +1,8 @@
+syntax = "proto3";
+
+package fugue.host.v1;
+
+service HostService {
+  rpc HostStatus(HostStatusRequest) returns (HostStatusResponse);
+  rpc Subscribe(SubscribeRequest) returns (stream SubscribeResponse);
+}

@@ -48,7 +48,7 @@ TypeScript generation uses the remote plugin `buf.build/bufbuild/es` (Apache-2.0
 
 ## Desktop (`desktop/package.json`, enters FUG-136)
 
-Rows for the npm packages that `desktop/package.json` lists directly (D-35, desktop-shell ES-06 to ES-08). Every version is exact; `TestDesktopPackageSettingsCloseTheSupplyChain` enforces exact pins, the `trustedDependencies` list (only `electron`) and `minimumReleaseAge` and `linker` in `desktop/bunfig.toml`. Transitive packages are covered by the lockfile and those settings, not by a row. The licenses allowed without asking are the same as for Go modules.
+Rows for the npm packages that `desktop/package.json` lists directly (D-35, desktop-shell ES-06 to ES-08). Every version is exact. The client is frozen (FUG-407): no test or CI job enforces the pins or the Bun settings any more, and the rows stay as a record of what the frozen tree uses. Transitive packages are covered by the lockfile and those settings, not by a row. The licenses allowed without asking are the same as for Go modules.
 
 Add a row in the same PR that adds a package; this needs the `gate-change-approved` label like any change to this file.
 

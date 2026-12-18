@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package fugue.host.v1;
+
+// rpc Commented(Req) returns (Res); is a comment and declares nothing.
+service HostService {
+  rpc HostStatus(HostStatusRequest) returns (HostStatusResponse);
+  rpc Subscribe(SubscribeRequest) returns (stream SubscribeResponse);
+  rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+  rpc Hello(HelloRequest) returns (HelloResponse);
+  rpc Push(stream PushRequest) returns (PushResponse);
+}

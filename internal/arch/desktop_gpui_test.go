@@ -674,9 +674,10 @@ func gpuiSourceRules() []gpuiRule {
 			"crates/fugue-store/src/lib.rs:5: an RPC path outside",
 			"crates/fugue-store/src/lib.rs:6: an RPC path outside",
 		}},
-		{"allowlist within electron's", gpuiAllowlistViolations, "gpui-allowlist-bad", []string{
-			"allowlist.rs: /fugue.host.v1.HostService/Extra is not in the Electron allowlist",
-			"allowlist.rs: /fugue.host.v1.HostService/Subscribe is unary here but stream in the Electron allowlist",
+		{"allowlist names real proto methods", gpuiAllowlistViolations, "gpui-allowlist-bad", []string{
+			"allowlist.rs: /fugue.host.v1.HostService/Extra is not a method declared in proto/",
+			"allowlist.rs: /fugue.host.v1.HostService/Push is stream here but client-streaming or bidirectional in proto/",
+			"allowlist.rs: /fugue.host.v1.HostService/Subscribe is unary here but stream in proto/",
 			"allowlist.rs: the row for MISSING has no path constant",
 			"allowlist.rs: cannot read the row rows_by_macro!(HELLO)",
 		}},
