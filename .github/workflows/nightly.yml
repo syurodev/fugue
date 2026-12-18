@@ -32,16 +32,13 @@ jobs:
           go-version-file: go.mod
       - run: go tool task mutation
 
-  # Every test twenty times with a fresh shuffle on both operating systems; the
-  # report names each test that both passed and failed (quality-gates section 6).
+  # Every test twenty times with a fresh shuffle on ubuntu; the report names each
+  # test that both passed and failed (quality-gates section 6). macOS runs the
+  # suite once, as test-macos below (FUG-412).
   repeat-tests:
-    name: repeat-tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: repeat-tests (ubuntu-latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -55,9 +52,35 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: nightly-test-${{ matrix.os }}
+          name: nightly-test-ubuntu-latest
           path: nightly-test.json
           retention-days: 7
+
+  # The full suite once on macOS, as the same six shards as the Linux test-shard
+  # job of pr.yml. macOS does not run on a PR or a merge (FUG-412); the tag
+  # build (build.yml) runs it too.
+  test-macos:
+    name: test-macos (${{ matrix.group }})
+    runs-on: macos-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [rest-1, rest-2, e2e, app-1, app-2, app-3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      # The shard of quality/test-group.sh, as in pr.yml: -race -shuffle=on, every
+      # test function of every package in exactly one shard. internal/app is a
+      # third per shard, so the Taskfile's 20m package timeout holds (FUG-318 and
+      # FUG-411). The databases of the Linux job are not set up here; their tests
+      # return early without them.
+      - shell: bash
+        env:
+          GROUP: ${{ matrix.group }}
+        run: quality/test-group.sh | tee test.json | jq -j 'select(.Action == "output") | .Output'
 
   # Speed budgets run here and nowhere else: the median of several
   # measurements against each budget, every number in the log.

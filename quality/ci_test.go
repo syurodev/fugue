@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -94,8 +95,8 @@ func TestPRWorkflowLintsDarwin(t *testing.T) {
 }
 
 // Labels and title edits rerun only the meta checks; the code gates run on
-// pushes, decide their scope with fuguegate changes, and every merge runs the
-// macOS tests that a portable change skipped.
+// pushes, decide their scope with fuguegate changes, and macOS tests
+// run nightly and on tags, not on a merge (FUG-412).
 func TestPRWorkflowsSplitByTrigger(t *testing.T) {
 	t.Parallel()
 	pr := readWorkflow(t, "pr.yml")
@@ -114,22 +115,30 @@ func TestPRWorkflowsSplitByTrigger(t *testing.T) {
 			t.Errorf("pr.yml lacks %q", want)
 		}
 	}
-	for _, want := range []string{"branches: [main]", "runs-on: macos-latest", "quality/test-group.sh", "fail-fast: false", "name: test-macos (${{ matrix.group }})"} {
-		if !strings.Contains(main, want) {
-			t.Errorf("main.yml lacks %q", want)
-		}
+	if !strings.Contains(main, "branches: [main]") {
+		t.Error("main.yml lacks the push trigger on main")
 	}
 }
 
-// FUG-411: main runs the same shards as the Linux test-shard job, both main and
-// cache run only when a Go input changed, and no stress job is left in pr.yml.
-func TestMainWorkflowShardsAndFiltersByGoInput(t *testing.T) {
+// shardList is the group list of the shard matrix of one job.
+func shardList(workflow, job string) []string {
+	m := regexp.MustCompile(`group: \[([^\]]+)\]`).FindStringSubmatch(jobBody(workflow, job))
+	if m == nil {
+		return nil
+	}
+	return strings.Split(strings.ReplaceAll(m[1], " ", ""), ",")
+}
+
+// FUG-411 and FUG-412: main has no macOS job, only the Go-input push filter
+// and the ubuntu stress; no stress job is left in pr.yml.
+func TestMainWorkflowHasNoMacOSAndFiltersByGoInput(t *testing.T) {
 	t.Parallel()
 	pr := readWorkflow(t, "pr.yml")
 	main := readWorkflow(t, mainWorkflow)
-	groups := regexp.MustCompile(`group: \[([^\]]+)\]`)
-	if got, want := groups.FindStringSubmatch(jobBody(main, "test-macos")), groups.FindStringSubmatch(jobBody(pr, "test-shard")); got == nil || want == nil || got[1] != want[1] {
-		t.Errorf("main.yml test-macos shards %v differ from pr.yml test-shard %v", got, want)
+	for _, banned := range []string{"runs-on: macos", "\n  test-macos:", "test-group.sh"} {
+		if strings.Contains(main, banned) {
+			t.Errorf("main.yml contains %q: macOS runs nightly and on tags, never on a merge", banned)
+		}
 	}
 	if strings.Contains(pr, "\n  stress:\n") {
 		t.Error("pr.yml has a stress job: stress runs on merge (main.yml), never on a pull request")
@@ -141,6 +150,40 @@ func TestMainWorkflowShardsAndFiltersByGoInput(t *testing.T) {
 				t.Errorf("%s push filter lacks %q", name, want)
 			}
 		}
+	}
+}
+
+// FUG-412: the nightly runs the full macOS suite once, in the same shards as
+// the Linux test-shard job of pr.yml.
+func TestNightlyRunsTheMacOSShards(t *testing.T) {
+	t.Parallel()
+	nightly := readWorkflow(t, "nightly.yml")
+	body := jobBody(nightly, "test-macos")
+	for _, want := range []string{"runs-on: macos-latest", "quality/test-group.sh", "fail-fast: false", "name: test-macos (${{ matrix.group }})"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("nightly.yml test-macos lacks %q", want)
+		}
+	}
+	want := shardList(readWorkflow(t, "pr.yml"), "test-shard")
+	if got := shardList(nightly, "test-macos"); len(want) == 0 || !slices.Equal(got, want) {
+		t.Errorf("nightly.yml test-macos shards %v differ from pr.yml test-shard %v", got, want)
+	}
+	if strings.Contains(jobBody(nightly, "repeat-tests"), "macos") {
+		t.Error("repeat-tests must not run on macOS: the suite runs there once, in test-macos")
+	}
+}
+
+// FUG-412: macOS is warmed on the schedule and by hand, never on a push.
+func TestCacheWarmsMacOSOnlyOnASchedule(t *testing.T) {
+	t.Parallel()
+	body := jobBody(readWorkflow(t, cacheWorkflow), "warm")
+	for _, want := range []string{"github.event_name == 'push'", `'["ubuntu-latest"]'`, osMacOS} {
+		if !strings.Contains(body, want) {
+			t.Errorf("cache.yml warm lacks %q", want)
+		}
+	}
+	if strings.Count(body, osMacOS) != 1 || !strings.Contains(body, "' || '[\"ubuntu-latest\", \"macos-latest\"]'") {
+		t.Error("cache.yml must list macOS only in the non-push matrix")
 	}
 }
 
@@ -292,14 +335,14 @@ func TestCoverageTasksKeepTheFloor(t *testing.T) {
 // macOS tests never run on a pull request (FUG-381): pr.yml has no macOS
 // runner, and the required check `test (macos-latest)` is a job that passes on
 // ubuntu, because dropping the job would leave the required check pending.
-// main.yml and nightly.yml keep the macOS runs (TestPRWorkflowsSplitByTrigger,
-// TestNightlyStressRunsTwentyCountsOnUbuntuAndMacOS).
+// nightly.yml and build.yml keep the macOS runs (TestNightlyRunsTheMacOSShards,
+// TestTagBuildRunsTestsWhilePRTestsArePaused).
 func TestPRWorkflowRunsNoMacOSRunner(t *testing.T) {
 	t.Parallel()
 	pr := readWorkflow(t, "pr.yml")
 	for _, banned := range []string{"runs-on: macos", "test-shard-macos", "stress-macos", "matrix.os"} {
 		if strings.Contains(pr, banned) {
-			t.Errorf("pr.yml contains %q: macOS runs on main and nightly, never on a pull request", banned)
+			t.Errorf("pr.yml contains %q: macOS runs nightly and on tags, never on a pull request", banned)
 		}
 	}
 	body := jobBody(pr, "test-macos")
@@ -376,10 +419,8 @@ func TestSelfTestsAreGatedByPathAndRunEverywhereElse(t *testing.T) {
 	if strings.Contains(string(script), "Skip") {
 		t.Error("test-group.sh must not skip tests; t.Skip is banned")
 	}
-	for _, name := range []string{mainWorkflow, "build.yml"} {
-		if !strings.Contains(readWorkflow(t, name), "go tool task test") {
-			t.Errorf("%s does not run the whole suite", name)
-		}
+	if !strings.Contains(readWorkflow(t, "build.yml"), "go tool task test") {
+		t.Error("build.yml does not run the whole suite")
 	}
 	if !strings.Contains(readWorkflow(t, "nightly.yml"), "go tool task nightly-test") {
 		t.Error("nightly.yml does not run the whole suite")

@@ -17,7 +17,7 @@ func readRepoFile(t *testing.T, name string) string {
 }
 
 // A merge into main that changes tests reruns them ten times on Linux (FUG-411:
-// never on a PR); the macOS repeats run in the nightly and on the tag
+// never on a PR); the macOS suite runs in the nightly and on the tag
 // (quality-gates section 6, FUG-381).
 func TestPRStressRerunsChangedTestPackages(t *testing.T) {
 	t.Parallel()
@@ -56,14 +56,14 @@ func TestPRStressRerunsChangedTestPackages(t *testing.T) {
 }
 
 // The nightly job repeats every test twenty times with the race detector and a
-// fresh shuffle on both systems and names the tests that both passed and
+// fresh shuffle on ubuntu (macOS runs the suite once, FUG-412) and names the tests that both passed and
 // failed.
-func TestNightlyStressRunsTwentyCountsOnUbuntuAndMacOS(t *testing.T) {
+func TestNightlyStressRunsTwentyCountsOnUbuntu(t *testing.T) {
 	t.Parallel()
 	nightly := readWorkflow(t, "nightly.yml")
 	task := readRepoFile(t, "Taskfile.yml")
 	for _, want := range []string{
-		"repeat-tests (${{ matrix.os }})", osUbuntu, osMacOS, "task nightly-test",
+		"repeat-tests (ubuntu-latest)", osUbuntu, "task nightly-test",
 		"fuguegate flaky -in nightly-test.json",
 	} {
 		if !strings.Contains(nightly, want) {
