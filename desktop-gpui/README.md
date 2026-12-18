@@ -711,9 +711,12 @@ the vault slot.
   `unlocked` (`last_known`, set only by a successful read); a lock the host reported takes it away. A lock from
   elsewhere (the `vault` topic) takes the app back to the gate. Not gated: the link thread's own metadata reads
   (session and account lists, topics), which the host answers while locked.
-- Answers can arrive out of order, so each status or list answer carries the number its call took when it started
-  (`VaultUpdate::seq`), a status of the same incarnation with a lower revision is stale, and an answer to an older call
-  than the newest applied is dropped.
+- Answers can arrive out of order. A status is ordered by the host's own (incarnation, revision): within one
+  incarnation a status whose revision is lower than the applied one is dropped, whatever call it answers; a status of
+  another incarnation, and every failure, is taken only when its call (`VaultUpdate::seq`, a number taken when the
+  call starts) is newer than every status applied so far. When the link comes back after being down the old answer is
+  forgotten (`VaultState::reconnected`): the gate shows "checking" until the first read answers, and a failing read
+  leaves it closed.
 - A setup that succeeds without a key to show does not open the app: the gate says the key could not be shown.
 - The `vault` topic is a signal: any message makes the link read `GetStatus` and `ListSecrets` again.
 - Secrets (passphrase, recovery key typed to unlock, secret value) are a `SecretText`: no `Clone`, redacted `Debug`,

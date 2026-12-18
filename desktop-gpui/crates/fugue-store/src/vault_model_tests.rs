@@ -196,8 +196,8 @@ fn unlocked_then_locked_then_a_read_error_stays_closed() {
 fn a_late_answer_to_an_older_read_does_not_undo_a_lock() {
     let mut state = VaultState::default();
     let (older, newer) = (seq(), seq());
-    assert!(state.apply_status(newer, Ok(status("locked"))));
-    assert!(!state.apply_status(older, Ok(status("unlocked"))), "the older call's answer is dropped");
+    assert!(state.apply_status(newer, Ok(at(6, "locked"))));
+    assert!(!state.apply_status(older, Ok(at(5, "unlocked"))), "the older revision is dropped");
     assert_eq!((state.phase, state.gate()), (Phase::Locked, Gate::Unlock));
     assert!(!state.apply_status(older, Err(failure("unavailable"))), "so is an older failure");
     assert_eq!(state.phase, Phase::Locked);
@@ -223,4 +223,56 @@ fn a_late_secret_list_does_not_replace_a_newer_one() {
     assert!(state.apply_secrets(newer, Ok(vec![one.clone(), one])));
     assert!(!state.apply_secrets(older, Ok(Vec::new())));
     assert_eq!(state.secrets.len(), 2);
+}
+
+#[test]
+fn a_lock_answer_after_a_newer_issued_unlocked_read_is_still_locked() {
+    let mut state = VaultState::default();
+    assert!(state.apply_status(seq(), Ok(at(5, "unlocked"))));
+    let (lock, read) = (seq(), seq());
+    // The read was issued later but the host served it before the lock: unlocked at revision 5.
+    assert!(state.apply_status(read, Ok(at(5, "unlocked"))));
+    // The lock answer carries revision 6 and arrives last.
+    assert!(state.apply_status(lock, Ok(at(6, "locked"))));
+    assert_eq!(state.phase, Phase::Locked);
+    state.apply_status(seq(), Err(failure("unavailable")));
+    assert_eq!(state.gate(), Gate::Failure);
+}
+
+#[test]
+fn a_lock_answer_after_a_newer_issued_failed_read_is_gated() {
+    let mut state = VaultState::default();
+    assert!(state.apply_status(seq(), Ok(at(5, "unlocked"))));
+    let (lock, read) = (seq(), seq());
+    assert!(state.apply_status(read, Err(failure("unavailable"))));
+    assert_eq!(state.gate(), Gate::Open, "the last status was unlocked");
+    assert!(state.apply_status(lock, Ok(at(6, "locked"))));
+    assert_eq!(state.last_known, Phase::Locked);
+    assert_eq!(state.gate(), Gate::Unlock);
+}
+
+#[test]
+fn a_failure_older_than_an_applied_status_is_dropped_and_a_new_incarnation_needs_a_newer_call() {
+    let mut state = VaultState::default();
+    let (older, newer) = (seq(), seq());
+    assert!(state.apply_status(newer, Ok(at(5, "locked"))));
+    assert!(!state.apply_status(older, Err(failure("unavailable"))));
+    assert_eq!(state.gate(), Gate::Unlock);
+    let restarted = VaultStatus { incarnation: "other".into(), ..at(1, "unlocked") };
+    assert!(!state.apply_status(older, Ok(restarted)), "another incarnation cannot be ordered, so the older call loses");
+}
+
+#[test]
+fn a_reconnect_forgets_the_old_unlocked_and_a_failing_read_stays_closed() {
+    let mut state = VaultState::default();
+    state.apply_status(seq(), Ok(at(5, "unlocked")));
+    assert_eq!(state.gate(), Gate::Open);
+    state.reconnected();
+    assert_eq!(state.gate(), Gate::Loading);
+    state.apply_status(seq(), Err(failure("unavailable")));
+    assert_eq!(state.gate(), Gate::Failure);
+    // A host that is reachable again answers, from a new incarnation.
+    let restarted = VaultStatus { incarnation: "other".into(), ..at(1, "locked") };
+    assert!(state.apply_status(seq(), Ok(restarted)));
+    assert_eq!(state.gate(), Gate::Unlock);
 }

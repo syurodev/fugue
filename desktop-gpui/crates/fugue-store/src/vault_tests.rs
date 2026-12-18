@@ -143,7 +143,8 @@ fn a_locked_vault_stays_closed_when_the_link_is_lost(cx: &mut TestAppContext) {
 fn a_late_unlocked_answer_does_not_open_a_locked_vault(cx: &mut TestAppContext) {
     let (store, _) = watch(cx);
     let (older, newer) = (seq(), seq());
-    apply(&store, VaultUpdate::Status { seq: newer, result: Ok(status("locked")) }, cx);
-    apply(&store, VaultUpdate::Status { seq: older, result: Ok(status("unlocked")) }, cx);
+    let at = |revision, state: &str| VaultStatus { revision, ..status(state) };
+    apply(&store, VaultUpdate::Status { seq: newer, result: Ok(at(6, "locked")) }, cx);
+    apply(&store, VaultUpdate::Status { seq: older, result: Ok(at(5, "unlocked")) }, cx);
     assert_eq!(gate(&store, cx), Gate::Unlock);
 }

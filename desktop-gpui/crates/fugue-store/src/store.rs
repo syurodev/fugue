@@ -128,7 +128,12 @@ impl SessionStore {
                 if matches!(state, LinkState::NotRunning | LinkState::Untrusted(_) | LinkState::VersionMismatch { .. }) {
                     self.groups.clear();
                 }
+                let came_back = matches!(state, LinkState::Connected { .. }) && !matches!(self.link, LinkState::Connected { .. });
                 self.link = state;
+                if came_back {
+                    // A host that restarted may have locked; the old answer no longer counts.
+                    self.vault.update(cx, |v, cx| v.reconnected(cx));
+                }
             }
             Update::Sessions { sessions, workspaces } => {
                 self.groups = from_host(&sessions, &workspaces, now_secs());

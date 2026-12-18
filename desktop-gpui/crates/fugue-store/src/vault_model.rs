@@ -172,19 +172,22 @@ impl VaultState {
         }
     }
 
-    /// A read of the status answered or failed. `seq` is the number the call took when it started: an answer to
-    /// an older call than the newest applied is dropped, and so is a status of the same incarnation with a lower
-    /// revision (the host raises it with every change of state). Returns whether the answer was applied.
+    /// A read of the status answered or failed. `seq` is the number the call took when it started.
+    ///
+    /// A status is ordered by what the host says: within one incarnation the revision rises with every change of
+    /// state, so a status is applied when its revision is not lower than the applied one, whatever call it
+    /// answers (a lock's answer can arrive after a read that was started later but served earlier). A status of
+    /// another incarnation has no revision to compare, so only an answer to a newer call than the newest applied
+    /// is taken. A failure is applied only when its call is newer than every status applied so far, and a later
+    /// status with a revision that is not lower clears it. Returns whether the answer was applied.
     pub fn apply_status(&mut self, seq: u64, result: Result<VaultStatus, VaultFailure>) -> bool {
-        if seq < self.status_seq {
-            return false;
-        }
         match result {
             Ok(status) => {
-                if status.incarnation == self.status_incarnation && status.revision < self.status_revision {
+                let same = status.incarnation == self.status_incarnation;
+                if same && status.revision < self.status_revision || !same && seq <= self.status_seq {
                     return false;
                 }
-                self.status_seq = seq;
+                self.status_seq = self.status_seq.max(seq);
                 self.phase = Phase::of(&status.state);
                 self.last_known = self.phase;
                 self.retry_after_seconds = status.retry_after_seconds;
@@ -193,12 +196,24 @@ impl VaultState {
                 self.status_error = None;
             }
             Err(failure) => {
+                if seq <= self.status_seq {
+                    return false;
+                }
                 self.status_seq = seq;
                 self.phase = Phase::Unknown;
                 self.status_error = Some(read_words("vault status", &failure.code));
             }
         }
         true
+    }
+
+    /// The link came back after it was down, possibly to a host that restarted: what the old connection knew of
+    /// the vault is forgotten, so the gate shows the check until the first read answers, and a failing read
+    /// leaves it closed.
+    pub fn reconnected(&mut self) {
+        self.phase = Phase::Loading;
+        self.last_known = Phase::Loading;
+        self.status_error = None;
     }
 
     /// The secret list, with the same ordering rule: an answer to an older read than the newest applied is dropped.

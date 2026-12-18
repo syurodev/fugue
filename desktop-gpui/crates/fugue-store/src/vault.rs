@@ -142,6 +142,12 @@ impl VaultStore {
         cx.notify();
     }
 
+    /// The link is Connected again after being down: see `VaultState::reconnected`.
+    pub fn reconnected(&mut self, cx: &mut Context<Self>) {
+        self.state.reconnected();
+        cx.notify();
+    }
+
     /// Folds in what the link reported: a re-read after a `vault` topic signal or the answer to a command.
     pub fn apply(&mut self, update: VaultUpdate, cx: &mut Context<Self>) {
         let settled = match update {
