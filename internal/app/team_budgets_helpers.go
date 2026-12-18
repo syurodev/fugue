@@ -22,7 +22,7 @@ func buildSendMailbox(recipientTaskID string, item mailboxDigestItem) ([]vendors
 	return []vendorstore.MailboxEnqueueInput{{RecipientTaskID: recipientTaskID, Kind: vendorstore.MailboxKindSend, Payload: raw}}, nil
 }
 
-func allWatchesSilent(watched []*silenceWatch, now time.Time, timeout time.Duration) bool {
+func allWatchesSilent(watched []silenceWatch, now time.Time, timeout time.Duration) bool {
 	for _, w := range watched {
 		if now.Sub(w.lastActivity) < timeout {
 			return false

@@ -371,7 +371,7 @@ func (b *teamBudgets) deleteWatchLocked(key teamTaskKey) {
 }
 
 func (b *teamBudgets) evalTeamSilenceWatches(ctx context.Context, rec *vendorstore.TeamRecord, tasks []vendorstore.TaskRecord, now time.Time, timeout time.Duration, activeKeys map[teamTaskKey]struct{}) time.Time {
-	var watched []*silenceWatch
+	var watched []silenceWatch
 	for i := range tasks {
 		if isWatchedTask(&tasks[i]) {
 			key := teamTaskKey{teamID: rec.TeamID, taskID: tasks[i].TaskID}
@@ -381,7 +381,8 @@ func (b *teamBudgets) evalTeamSilenceWatches(ctx context.Context, rec *vendorsto
 	}
 	teamWide := allWatchesSilent(watched, now, timeout)
 	var earliest time.Time
-	for _, w := range watched {
+	for i := range watched {
+		w := &watched[i]
 		if elapsed := now.Sub(w.lastActivity); elapsed >= timeout && !w.escalated {
 			b.recordTaskStalled(ctx, rec.TeamID, w, int64(elapsed.Seconds()), teamWide, now)
 		} else if !w.escalated {
@@ -402,7 +403,10 @@ func (b *teamBudgets) trackTaskWatch(teamID string, task *vendorstore.TaskRecord
 	b.syncTaskWatch(teamTaskKey{teamID: teamID, taskID: task.TaskID}, &cp)
 }
 
-func (b *teamBudgets) syncTaskWatch(key teamTaskKey, t *vendorstore.TaskRecord) *silenceWatch {
+// syncTaskWatch returns a value snapshot taken under b.mu: ObserveSession and
+// recordTaskStalled write the live watch under the same lock, so callers must
+// never read fields through the shared pointer.
+func (b *teamBudgets) syncTaskWatch(key teamTaskKey, t *vendorstore.TaskRecord) silenceWatch {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	eventTime := time.UnixMilli(t.UpdatedAt)
@@ -414,7 +418,7 @@ func (b *teamBudgets) syncTaskWatch(key teamTaskKey, t *vendorstore.TaskRecord) 
 		w = &silenceWatch{teamID: key.teamID, taskID: key.taskID, sessionID: t.SessionID, lastNonStallSeq: t.LastEventSeq, lastActivity: eventTime}
 		b.watches[key] = w
 		b.indexWatchSessionLocked(w, t.SessionID)
-		return w
+		return *w
 	}
 	b.indexWatchSessionLocked(w, t.SessionID)
 	if t.LastEventSeq != w.lastNonStallSeq && t.LastEventSeq != w.lastStallSeq {
@@ -426,7 +430,7 @@ func (b *teamBudgets) syncTaskWatch(key teamTaskKey, t *vendorstore.TaskRecord) 
 	if obsTime, hasObs := b.sessionActivity[t.SessionID]; hasObs && obsTime.After(w.lastActivity) {
 		w.lastActivity, w.escalated = obsTime, false
 	}
-	return w
+	return *w
 }
 
 func (b *teamBudgets) indexWatchSessionLocked(w *silenceWatch, sessionID string) {
