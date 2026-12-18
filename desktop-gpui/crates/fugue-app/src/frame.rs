@@ -8,7 +8,8 @@ use std::time::Instant;
 use fugue_kit::Tokens;
 use fugue_module_accounts::{refresh_action, AccountsView};
 use fugue_module_session::{floating, Composer, TranscriptView};
-use fugue_store::SessionStore;
+use fugue_module_vault::{VaultGateView, VaultSlotView};
+use fugue_store::{LinkState, SessionStore};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, Context, Entity, IntoElement, Render, SharedString, Window};
 use gpui_component::input::{InputEvent, InputState};
@@ -24,6 +25,7 @@ use crate::slot::{self, PaneView};
 pub enum Module {
     Session,
     Accounts,
+    Vault,
 }
 
 /// The frame's view state: what the sidebar filter and layout need, nothing more. Sessions, the
@@ -34,6 +36,8 @@ pub struct AppFrame {
     pub sidebar_open: bool,
     pub module: Module,
     accounts: Entity<AccountsView>,
+    vault_gate: Entity<VaultGateView>,
+    vault_slot: Entity<VaultSlotView>,
     transcript: Entity<TranscriptView>,
     composer: Entity<Composer>,
     perf: Option<Rc<RefCell<Perf>>>,
@@ -70,6 +74,9 @@ impl AppFrame {
         .detach();
         let accounts_store = store.read(cx).accounts().clone();
         let accounts = cx.new(|cx| AccountsView::new(accounts_store, window, cx));
+        let vault_store = store.read(cx).vault().clone();
+        let vault_gate = cx.new(|cx| VaultGateView::new(vault_store.clone(), window, cx));
+        let vault_slot = cx.new(|cx| VaultSlotView::new(vault_store, window, cx));
         let model = store.read(cx).transcript().clone();
         let transcript = cx.new(|cx| TranscriptView::new(model.clone(), cx));
         let composer = cx.new(|cx| Composer::new(model, demo, window, cx));
@@ -79,6 +86,8 @@ impl AppFrame {
             sidebar_open: true,
             module: Module::Session,
             accounts,
+            vault_gate,
+            vault_slot,
             transcript,
             composer,
             perf: Perf::from_env(launched),
@@ -96,11 +105,39 @@ impl AppFrame {
     /// The rail's choice: show this module in the main slot. Opening Accounts lets it check the vendors if
     /// its last check is old.
     pub(crate) fn open_module(&mut self, module: Module, cx: &mut Context<Self>) {
+        // Behind the vault gate no module opens, so none of them reads or checks anything.
+        if self.gated(cx) {
+            return;
+        }
         self.module = module;
-        if module == Module::Accounts {
-            self.accounts.update(cx, |view, cx| view.opened(cx));
+        match module {
+            Module::Accounts => self.accounts.update(cx, |view, cx| view.opened(cx)),
+            Module::Vault => {
+                let workspace = self.vault_workspace(cx);
+                self.vault_slot.update(cx, |view, cx| {
+                    view.set_workspace(workspace, cx);
+                    view.opened(cx);
+                });
+            }
+            Module::Session => {}
         }
         cx.notify();
+    }
+
+    /// True while the vault stands in front of the app: connected to a real host whose vault is not unlocked.
+    /// While the connection is down the link-state screens speak instead, as before.
+    pub(crate) fn gated(&self, cx: &App) -> bool {
+        let store = self.store.read(cx);
+        store.is_live() && matches!(store.link(), LinkState::Connected { .. }) && store.vault_blocks(cx)
+    }
+
+    /// The workspace a new secret can be scoped to: the selected session's, else the first one that has an id.
+    fn vault_workspace(&self, cx: &App) -> Option<(String, String)> {
+        let store = self.store.read(cx);
+        let own = store.selected().and_then(|id| store.groups().iter().find(|g| g.open.iter().chain(&g.closed).any(|s| &s.id == id)));
+        own.filter(|g| !g.id.is_empty())
+            .or_else(|| store.groups().iter().find(|g| !g.id.is_empty()))
+            .map(|g| (g.id.to_string(), g.name.to_string()))
     }
 
     pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
@@ -113,6 +150,15 @@ impl Render for AppFrame {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Tokens::of(cx);
         let (app_bg, fg) = (t.app_bg, t.fg);
+
+        if self.gated(cx) {
+            // The vault is not unlocked: only the title bar and the gate are drawn. No rail, sidebar or slot exists
+            // to click, and no module view is built or asked to open.
+            let island = fugue_kit::island(cx).flex_1().min_w_0().child(self.vault_gate.clone());
+            let body = h_flex().items_stretch().flex_1().min_h_0().px_1().pb_1().child(island);
+            let frame = v_flex().size_full().bg(app_bg).text_color(fg).text_size(px(13.0)).child(self.render_title_bar(cx)).child(body);
+            return window_border().child(frame).children(self.perf.as_ref().map(perf::probe));
+        }
 
         let mut panes = self.panes(cx);
         let slots: Vec<_> = panes.iter_mut().enumerate().map(|(i, pane)| slot::slot(i, pane, self.slot_body(i, cx), cx)).collect();
@@ -142,8 +188,10 @@ impl AppFrame {
                 return Some(screen);
             }
         }
-        if self.module == Module::Accounts {
-            return Some(div().flex_1().min_h_0().child(self.accounts.clone()).into_any_element());
+        match self.module {
+            Module::Accounts => return Some(div().flex_1().min_h_0().child(self.accounts.clone()).into_any_element()),
+            Module::Vault => return Some(div().flex_1().min_h_0().child(self.vault_slot.clone()).into_any_element()),
+            Module::Session => {}
         }
         Some(div().relative().flex_1().min_h_0().child(self.transcript.clone()).child(floating(&self.composer)).into_any_element())
     }
@@ -159,6 +207,16 @@ impl AppFrame {
                 body: SharedString::default(),
                 weight: 1.0,
                 extra: Some(refresh_action(store.accounts(), cx).into_any_element()),
+            }];
+        }
+        if self.module == Module::Vault {
+            return vec![PaneView {
+                icon: sample_data::PaneIcon::Vault,
+                title: "Vault & Secrets".into(),
+                subtitle: SharedString::default(),
+                body: SharedString::default(),
+                weight: 1.0,
+                extra: None,
             }];
         }
         if !store.is_live() {
@@ -187,6 +245,12 @@ impl AppFrame {
     pub(crate) fn breadcrumb(&self, cx: &App) -> SharedString {
         if self.module == Module::Accounts {
             return "Accounts & Quota".into();
+        }
+        if self.module == Module::Vault {
+            return "Vault & Secrets".into();
+        }
+        if self.gated(cx) {
+            return "Fugue".into();
         }
         if !self.store.read(cx).is_live() {
             return sample_data::WINDOW_TITLE.into();

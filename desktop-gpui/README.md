@@ -687,3 +687,34 @@ with two quota groups, one of them full (so the host pauses the account).
   Kit input's text and per-keystroke transient, the encoded request on the transport and the HTTP/2 buffers.
 - Links in the CLI output open through `cx.open_url` on a click, and only after the same public-`https:` check as
   Electron (`login_urls.rs`).
+
+## Vault (FUG-400)
+
+The second full module (`crates/fugue-modules/vault`), same pattern as Accounts. It has two views: the startup gate and
+the vault slot.
+
+![vault slot, dark](shots/vault-slot-dark.png)
+![vault slot, light](shots/vault-slot-light.png)
+![unlock, dark](shots/vault-unlock-dark.png)
+
+- Allowlist rows, each below Electron's service-wide cap (vault 64 KiB, secrets 128 KiB), pinned in `allowlist.rs`:
+  `GetStatus` and `Lock` 16, `Setup`, `Unlock` and `UnlockWithRecovery` 4096, `ListSecrets` and `DeleteSecret` 256,
+  `PutSecret` 72 KiB (a 64 KiB value plus name, description and ids). The Go structure test checks path and kind.
+- The gate: while the host is connected and the vault is not `unlocked`, `AppFrame` draws the title bar and the gate
+  and nothing else (`AppFrame::gated`). No rail, sidebar or slot is built, no module is asked to open
+  (`open_module` returns), and the session store does not select a session, so the transcript is not read. A lock from
+  elsewhere (the `vault` topic) takes the app back to the gate. A status read that fails after the vault was seen
+  unlocked keeps the app open, as Electron does. Not gated: the link thread's own metadata reads (session and account
+  lists, topics), which the host answers while locked.
+- The `vault` topic is a signal: any message makes the link read `GetStatus` and `ListSecrets` again.
+- Secrets (passphrase, recovery key typed to unlock, secret value) are a `SecretText`: no `Clone`, redacted `Debug`,
+  overwritten when dropped, moved into the request, and the request is overwritten by a drop guard. The generated
+  `Debug` of every message that carries one is replaced (`build.rs` `skip_debug`). The masked field is emptied when the
+  call is sent; a failure asks for it again. The recovery key is the one secret the store holds, outside `VaultState`,
+  until its panel closes; it is shown in a read-only field so it can be selected (Electron's `select-all`) and there is
+  no copy button, as in Electron. Remaining copies: the Kit input's text and transient buffers, the encoded request on
+  the transport and the HTTP/2 buffers.
+- The host's rules stay in the host. Kept as conveniences that send nothing: the two passphrase fields must agree, a
+  button waits for its field, a secret's name is trimmed. Removed from Electron's set: the 8-character check and the
+  64 KiB value check (the host answers `invalid_argument` and `secrets.value_too_large`).
+- Differences from Electron: add, replace and delete are inline in the slot, not modal dialogs.

@@ -1,10 +1,10 @@
-//! The GPUI models of the Fugue client: the session list, the transcript's live state, the accounts, the
+//! The GPUI models of the Fugue client: the session list, the transcript's live state, the accounts, the vault, the
 //! host-to-UI bridge and the mapping of host errors to failures.
 //!
 //! Purpose: hold what the views show and turn hostlink updates into model changes. It is the only layer
 //! that sees the hostlink; the views get the types they need re-exported from here.
-//! Owner: the store layer (FUG-389).
-//! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-app`.
+//! Owner: the store layer (FUG-389, FUG-400).
+//! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-module-vault`, `fugue-app`.
 
 mod accounts;
 mod accounts_errors;
@@ -21,6 +21,9 @@ mod sessions;
 mod store;
 mod stream;
 mod transcript;
+mod vault;
+mod vault_errors;
+mod vault_model;
 
 pub use accounts::{AccountsEvent, AccountsStore};
 pub use accounts_model::{
@@ -37,6 +40,10 @@ pub use live::NEAR_TOP_ROWS;
 pub use sessions::{Env, GroupVm, SessionVm, Status, CLOSED_SHOWN};
 pub use store::SessionStore;
 pub use transcript::Transcript;
+pub use vault::{VaultEvent, VaultStore};
+pub use vault_model::{Failed, Gate, Op as VaultOp, Phase as VaultPhase, VaultState};
 
 // The one hostlink type the views need; the store re-exports it so modules never depend on the hostlink.
-pub use fugue_hostlink::{Account, HostError, LinkError, LinkState, LoginCode, LoginProgress, QuotaWindow};
+pub use fugue_hostlink::{
+    Account, HostError, LinkError, LinkState, LoginCode, LoginProgress, NewSecret, QuotaWindow, Secret, SecretScope, SecretText,
+};

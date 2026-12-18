@@ -13,6 +13,8 @@ use crate::accounts::AccountsStore;
 use crate::age::now_secs;
 use crate::sessions::{from_host, GroupVm};
 use crate::transcript::Transcript;
+use crate::vault::VaultStore;
+use crate::vault_model::Gate;
 
 pub struct SessionStore {
     /// Sessions grouped by workspace: the sample in demo mode, the host's list otherwise.
@@ -26,6 +28,8 @@ pub struct SessionStore {
     transcript: Entity<Transcript>,
     /// The Accounts module's store. The bridge below hands it the updates that are about accounts.
     accounts: Entity<AccountsStore>,
+    /// The vault: its gate stands in front of every module while the vault is not unlocked.
+    vault: Entity<VaultStore>,
     _bridge: Option<Task<()>>,
 }
 
@@ -40,6 +44,7 @@ impl SessionStore {
             link: LinkState::Connecting,
             transcript: cx.new(Transcript::demo),
             accounts: cx.new(|_| AccountsStore::new(None)),
+            vault: cx.new(|_| VaultStore::new(None)),
             _bridge: None,
         }
     }
@@ -53,6 +58,7 @@ impl SessionStore {
         };
         let transcript = cx.new(|cx| Transcript::live(host.clone(), cx));
         let accounts = cx.new(|_| AccountsStore::new(Some(host.clone())));
+        let vault = cx.new(|_| VaultStore::new(Some(host.clone())));
         Self {
             groups: Vec::new(),
             selected: None,
@@ -62,6 +68,7 @@ impl SessionStore {
             host: Some(host),
             transcript,
             accounts,
+            vault,
         }
     }
 
@@ -90,6 +97,16 @@ impl SessionStore {
         &self.accounts
     }
 
+    pub fn vault(&self) -> &Entity<VaultStore> {
+        &self.vault
+    }
+
+    /// True while the vault stands in front of the app: nothing behind it may read session content or
+    /// open a module. Always false in the demo, which has no vault.
+    pub fn vault_blocks(&self, cx: &gpui::App) -> bool {
+        self.vault.read(cx).gate() != Gate::Open
+    }
+
     pub fn transcript(&self) -> &Entity<Transcript> {
         &self.transcript
     }
@@ -115,13 +132,7 @@ impl SessionStore {
             }
             Update::Sessions { sessions, workspaces } => {
                 self.groups = from_host(&sessions, &workspaces, now_secs());
-                if self.selected.is_none() {
-                    // The layout is not saved yet, so the app opens on the first session of the first workspace.
-                    let first = self.groups.iter().flat_map(|g| g.open.iter().chain(g.closed.iter())).next().map(|s| s.id.clone());
-                    if let Some(id) = first {
-                        self.select_session(id, cx);
-                    }
-                }
+                self.select_first_if_none(cx);
             }
             Update::Page { session_id, before_sequence, entries, has_more, took } => {
                 self.transcript.update(cx, |t, cx| t.apply_page(&session_id, before_sequence, entries, has_more, took, cx));
@@ -129,8 +140,25 @@ impl SessionStore {
             Update::PageFailed { session_id } => self.transcript.update(cx, |t, cx| t.page_failed(&session_id, cx)),
             Update::Live { session_id, live } => self.transcript.update(cx, |t, cx| t.apply_live(&session_id, live, cx)),
             Update::Accounts(update) => self.accounts.update(cx, |a, cx| a.apply(update, cx)),
+            Update::Vault(update) => {
+                self.vault.update(cx, |v, cx| v.apply(update, cx));
+                // The vault opening is what lets the first session open.
+                self.select_first_if_none(cx);
+            }
         }
         cx.notify();
+    }
+
+    /// The layout is not saved yet, so the app opens on the first session of the first workspace. Not while the
+    /// vault is in front: selecting reads the transcript, and nothing behind the gate reads session content.
+    fn select_first_if_none(&mut self, cx: &mut Context<Self>) {
+        if self.selected.is_some() || self.vault_blocks(cx) {
+            return;
+        }
+        let first = self.groups.iter().flat_map(|g| g.open.iter().chain(g.closed.iter())).next().map(|s| s.id.clone());
+        if let Some(id) = first {
+            self.select_session(id, cx);
+        }
     }
 
     pub fn select_session(&mut self, id: SharedString, cx: &mut Context<Self>) {

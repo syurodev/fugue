@@ -6,15 +6,23 @@
 use std::marker::PhantomData;
 
 use super::allowlist::{
-    CANCEL_LOGIN, CHECK_ACCOUNTS, HELLO, HOST_STATUS, LIST_ACCOUNTS, LIST_SESSIONS, LIST_WORKSPACES, START_LOGIN, SUBMIT_LOGIN_CODE,
-    SUBSCRIBE, TRANSCRIPT_PAGE,
+    CANCEL_LOGIN, CHECK_ACCOUNTS, DELETE_SECRET, HELLO, HOST_STATUS, LIST_ACCOUNTS, LIST_SECRETS, LIST_SESSIONS, LIST_WORKSPACES,
+    PUT_SECRET, START_LOGIN, SUBMIT_LOGIN_CODE, SUBSCRIBE, TRANSCRIPT_PAGE, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK,
+    VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::pb::accounts::{
     CancelLoginRequest, CancelLoginResponse, CheckAccountsRequest, CheckAccountsResponse, ListAccountsRequest, ListAccountsResponse,
     StartLoginRequest, StartLoginResponse, SubmitLoginCodeRequest, SubmitLoginCodeResponse,
 };
 use super::pb::host::{HelloRequest, HelloResponse, HostStatusRequest, HostStatusResponse, SubscribeRequest, SubscribeResponse};
+use super::pb::secrets::{
+    DeleteSecretRequest, DeleteSecretResponse, ListSecretsRequest, ListSecretsResponse, PutSecretRequest, PutSecretResponse,
+};
 use super::pb::transcript::{TranscriptPageRequest, TranscriptPageResponse};
+use super::pb::vault::{
+    GetStatusRequest, GetStatusResponse, LockRequest, LockResponse, SetupRequest, SetupResponse, UnlockRequest, UnlockResponse,
+    UnlockWithRecoveryRequest, UnlockWithRecoveryResponse,
+};
 use super::pb::vendors::{ListSessionsRequest, ListSessionsResponse};
 use super::pb::workspace::{ListWorkspacesRequest, ListWorkspacesResponse};
 
@@ -53,6 +61,15 @@ pub const CHECK_ACCOUNTS_RPC: Unary<CheckAccountsRequest, CheckAccountsResponse>
 pub const START_LOGIN_RPC: Unary<StartLoginRequest, StartLoginResponse> = Unary::new(START_LOGIN);
 pub const CANCEL_LOGIN_RPC: Unary<CancelLoginRequest, CancelLoginResponse> = Unary::new(CANCEL_LOGIN);
 pub const SUBMIT_LOGIN_CODE_RPC: Unary<SubmitLoginCodeRequest, SubmitLoginCodeResponse> = Unary::new(SUBMIT_LOGIN_CODE);
+pub const VAULT_GET_STATUS_RPC: Unary<GetStatusRequest, GetStatusResponse> = Unary::new(VAULT_GET_STATUS);
+pub const VAULT_SETUP_RPC: Unary<SetupRequest, SetupResponse> = Unary::new(VAULT_SETUP);
+pub const VAULT_UNLOCK_RPC: Unary<UnlockRequest, UnlockResponse> = Unary::new(VAULT_UNLOCK);
+pub const VAULT_UNLOCK_WITH_RECOVERY_RPC: Unary<UnlockWithRecoveryRequest, UnlockWithRecoveryResponse> =
+    Unary::new(VAULT_UNLOCK_WITH_RECOVERY);
+pub const VAULT_LOCK_RPC: Unary<LockRequest, LockResponse> = Unary::new(VAULT_LOCK);
+pub const LIST_SECRETS_RPC: Unary<ListSecretsRequest, ListSecretsResponse> = Unary::new(LIST_SECRETS);
+pub const PUT_SECRET_RPC: Unary<PutSecretRequest, PutSecretResponse> = Unary::new(PUT_SECRET);
+pub const DELETE_SECRET_RPC: Unary<DeleteSecretRequest, DeleteSecretResponse> = Unary::new(DELETE_SECRET);
 
 #[cfg(test)]
 mod tests {
@@ -79,6 +96,14 @@ mod tests {
             START_LOGIN_RPC.path,
             CANCEL_LOGIN_RPC.path,
             SUBMIT_LOGIN_CODE_RPC.path,
+            VAULT_GET_STATUS_RPC.path,
+            VAULT_SETUP_RPC.path,
+            VAULT_UNLOCK_RPC.path,
+            VAULT_UNLOCK_WITH_RECOVERY_RPC.path,
+            VAULT_LOCK_RPC.path,
+            LIST_SECRETS_RPC.path,
+            PUT_SECRET_RPC.path,
+            DELETE_SECRET_RPC.path,
         ] {
             assert!(check(path, CallKind::Unary, 0).is_ok(), "{path}");
         }

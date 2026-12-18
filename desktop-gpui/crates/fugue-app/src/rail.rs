@@ -28,6 +28,7 @@ fn target(id: &str) -> Option<Module> {
     match id {
         "rail-sessions" => Some(Module::Session),
         "rail-accounts" => Some(Module::Accounts),
+        "rail-vault" => Some(Module::Vault),
         _ => None,
     }
 }
