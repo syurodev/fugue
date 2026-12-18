@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -206,25 +207,29 @@ func testRound4FlagsAndURLRedaction(t *testing.T) {
 }
 
 // TestAPIE14ParseCurlLinearGrowth (NF-3) fails when ParseCurl cost grows
-// faster than linearly in input size. It counts allocations, not time, so it is
-// stable under -race and coverage. It must not be parallel: AllocsPerRun
-// counts every goroutine. Linear growth gives about 16x for 16x input,
-// quadratic about 256x; the limit is 64x.
-func TestAPIE14ParseCurlLinearGrowth(t *testing.T) { //nolint:paralleltest // AllocsPerRun counts every goroutine and panics in a parallel test
-	allocs := func(n int) float64 {
+// faster than linearly in input size. It counts heap allocations, not time, so
+// it is stable under -race and coverage. Other parallel tests only add noise,
+// so each size takes the minimum of several runs. Linear growth gives about
+// 16x for 16x input, quadratic about 256x; the limit is 64x.
+func TestAPIE14ParseCurlLinearGrowth(t *testing.T) {
+	t.Parallel()
+	mallocs := func(n int) uint64 {
 		cmd := "curl " + strings.Repeat("--zz x ", n) + r3BaseURL
-		return testing.AllocsPerRun(3, func() {
+		best := ^uint64(0)
+		for range 7 {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
 			if _, err := ParseCurl(cmd); err != nil {
-				t.Errorf("ParseCurl(%d flags): %v", n, err)
+				t.Fatalf("ParseCurl(%d flags): %v", n, err)
 			}
-		})
+			runtime.ReadMemStats(&after)
+			best = min(best, after.Mallocs-before.Mallocs)
+		}
+		return best
 	}
-	small, large := allocs(530), allocs(8500)
-	if small <= 0 {
-		t.Fatal("no allocations measured for the 4 KiB parse")
-	}
-	if ratio := large / small; ratio > 64 {
-		t.Fatalf("ParseCurl allocations grew %.0fx for 16x input (small=%.0f large=%.0f), want <= 64x", ratio, small, large)
+	small, large := max(mallocs(530), 1), mallocs(8500)
+	if ratio := float64(large) / float64(small); ratio > 64 {
+		t.Fatalf("ParseCurl allocations grew %.0fx for 16x input (small=%d large=%d), want <= 64x", ratio, small, large)
 	}
 }
 
