@@ -216,7 +216,10 @@ impl TreeRequest {
 #[derive(Debug)]
 pub enum TreeUpdate {
     /// A topic says the tree may have changed (`vendor-sessions`, `interaction` or `workspaces`): read again.
-    Signal,
+    /// `workspaces` is set by the `workspaces` topic: the workspace list may have moved as well.
+    Signal {
+        workspaces: bool,
+    },
     Workspaces {
         seq: u64,
         result: Result<Vec<Workspace>, RpcFailure>,

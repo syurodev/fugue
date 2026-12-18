@@ -5,6 +5,8 @@
 //! Keyboard (while the list has focus): up and down move, left folds or goes to the parent, right unfolds or goes
 //! in, Home and End jump, Enter opens the session or folds the section.
 //!
+//! TODO(FUG-408): the rows are all built and drawn on every render; a long tree needs a virtualized list
+//! (gpui `list` with variable row heights) so only the visible rows are laid out.
 //! TODO(FUG-406): the workspace menu, rename and the memory badge of `Sidebar.tsx` are not here yet.
 
 use fugue_store::{Nav, SessionStore};
@@ -85,11 +87,10 @@ impl Render for SessionTreeView {
                     window.focus(&this.focus, cx);
                     this.store.update(cx, |store, cx| store.tree_activate(&key, cx));
                 });
-                let chevron_row = row.clone();
+                let chevron_key = row.key.clone();
                 let on_chevron = cx.listener(move |this, _, window, cx| {
                     window.focus(&this.focus, cx);
-                    let row = chevron_row.clone();
-                    this.store.update(cx, |store, cx| store.tree_toggle(&row, cx));
+                    this.store.update(cx, |store, cx| store.tree_toggle(&chevron_key, cx));
                 });
                 row_element(row, look, Box::new(on_row), Box::new(on_chevron), cx)
             })

@@ -56,8 +56,8 @@ impl Updates {
 
     /// A topic message that says the session tree may have moved: dropped when the queue is full, and the
     /// topic is read again (its resync sends the signal through the waiting path).
-    pub(crate) fn tree_signal(&self) -> Flow {
-        match self.queue.try_send(Update::Tree(super::session_tree::TreeUpdate::Signal)) {
+    pub(crate) fn tree_signal(&self, workspaces: bool) -> Flow {
+        match self.queue.try_send(Update::Tree(super::session_tree::TreeUpdate::Signal { workspaces })) {
             Ok(()) => Flow::Continue,
             Err(TrySendError::Full(_)) => Flow::Resync,
             Err(TrySendError::Closed(_)) => Flow::Stop,

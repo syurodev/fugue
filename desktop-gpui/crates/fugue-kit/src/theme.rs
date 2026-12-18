@@ -22,6 +22,15 @@ pub const RADIUS_CONTROL: f32 = 8.0;
 /// A list row or a small inset box (a session row, the CLI output box).
 pub const RADIUS_ROW: f32 = 8.0;
 
+/// The height of a list row (a session in the sidebar). It is the row's own size, separate from the control scale
+/// (`CONTROL_H`, `CONTROL_H_COMPACT`): a row is not a control, and a row of two lines grows past it.
+pub const ROW_H: f32 = 32.0;
+
+/// The text scale of the frame: captions and status lines, secondary text and headings of a list, body text.
+pub const TEXT_CAPTION: f32 = 11.0;
+pub const TEXT_SM: f32 = 12.0;
+pub const TEXT_BODY: f32 = 13.0;
+
 const _: () = assert!(RADIUS_CONTROL < RADIUS_CARD && RADIUS_CARD < RADIUS_ISLAND);
 
 fn hex(value: u32) -> Hsla {
@@ -58,10 +67,6 @@ pub struct Tokens {
     pub diff_add_bg: Hsla,
     /// Border of a pill: none, the tint alone carries the shape.
     pub pill_border: Hsla,
-    /// The ring of the row the keyboard stands on: the focus colour of the controls.
-    pub row_cursor: Hsla,
-    /// Nothing: a border that is always there, so a ring appearing does not move the row.
-    pub clear: Hsla,
 }
 
 /// A soft badge tone: 14% hue tint plus a readable foreground.
@@ -84,6 +89,11 @@ impl Global for Tokens {}
 impl Tokens {
     pub fn of(cx: &App) -> &Tokens {
         cx.global::<Tokens>()
+    }
+
+    /// The ring of the row the keyboard stands on: the focus colour of the controls (`ring` in the Kit theme).
+    pub fn row_cursor(&self) -> Hsla {
+        self.status_info.opacity(0.7)
     }
 
     pub fn level(&self, level: Level) -> Hsla {
@@ -118,8 +128,6 @@ impl Tokens {
             tone_danger: Tone { bg: hex(0xb43d34).opacity(TONE_ALPHA), fg: hex(0x752822) },
             diff_add_bg: hex(0x227537).opacity(TONE_ALPHA),
             pill_border: Hsla::transparent_black(),
-            row_cursor: hex(0x2a5ae1).opacity(0.7),
-            clear: Hsla::transparent_black(),
         }
     }
 
@@ -147,8 +155,6 @@ impl Tokens {
             tone_danger: Tone { bg: hex(0xe57e76).opacity(TONE_ALPHA), fg: hex(0xf4b8b3) },
             diff_add_bg: hex(0x47b161).opacity(TONE_ALPHA),
             pill_border: Hsla::transparent_black(),
-            row_cursor: hex(0x839ee9).opacity(0.7),
-            clear: Hsla::transparent_black(),
         }
     }
 }
@@ -175,7 +181,7 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         theme.input = t.fill_soft;
         // A soft blue ring (the macOS focus colour) instead of the foreground: the Kit tints the border with it
         // and adds a faint halo, so focus reads as a glow, not a heavy box.
-        theme.ring = t.status_info.opacity(0.7);
+        theme.ring = t.row_cursor();
         theme.caret = t.fg;
         theme.selection = t.selected_wash;
 

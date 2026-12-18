@@ -2,6 +2,8 @@
 
 use fugue_hostlink::{NodeKind, RowState, RpcFailure, SessionTree, TreeNode, TreeRow, VendorKind, Workspace};
 
+use std::rc::Rc;
+
 use super::*;
 use crate::session_tree_rows::{Nav, RowKind};
 
@@ -63,7 +65,7 @@ fn failure() -> RpcFailure {
 /// A state that has read two workspaces and their trees.
 fn loaded() -> TreeState {
     let mut s = TreeState::default();
-    assert_eq!(s.signal(), vec![Read::Workspaces]);
+    assert_eq!(s.signal(Signal::Workspaces), vec![Read::Workspaces]);
     let reads = s.on_workspaces(1, Ok(vec![ws("w2", "beta"), ws("w1", "Alpha")]));
     assert_eq!(reads.len(), 2);
     s.on_tree(2, "w1", Ok(tree()));
@@ -78,23 +80,45 @@ fn req(s: &TreeState, name: &str) -> (String, bool) {
 }
 
 fn keys(s: &TreeState) -> Vec<String> {
-    s.rows().into_iter().map(|r| r.key).collect()
+    s.rows().iter().map(|r| r.key.clone()).collect()
 }
 
 #[test]
-fn signals_coalesce_into_one_round_and_one_more_when_the_round_ends() {
+fn signals_coalesce_into_one_round_and_the_next_one_waits_for_the_settle() {
     let mut s = TreeState::default();
-    assert_eq!(s.signal(), vec![Read::Workspaces]);
+    assert_eq!(s.signal(Signal::Workspaces), vec![Read::Workspaces], "nothing is known yet: the list is read first");
     for _ in 0..5 {
-        assert!(s.signal().is_empty(), "a signal while a read is in flight only marks the state dirty");
+        assert!(s.signal(Signal::Trees).is_empty(), "a signal while a read is in flight only marks the state dirty");
     }
     let reads = s.on_workspaces(1, Ok(vec![ws("w1", "a")]));
-    assert_eq!(reads.len(), 1, "the round goes on to the trees; the dirty mark waits for the last answer");
-    let again = s.on_tree(2, "w1", Ok(SessionTree::default()));
-    assert_eq!(again, vec![Read::Workspaces], "five signals cost one more round, not five");
-    s.on_workspaces(3, Ok(vec![ws("w1", "a")]));
-    assert!(s.on_tree(4, "w1", Ok(SessionTree::default())).is_empty());
-    assert_eq!(s.signal(), vec![Read::Workspaces], "idle again: the next signal reads at once");
+    assert_eq!(reads.len(), 1, "the round goes on to the trees");
+    assert!(!s.take_settle(), "the last read has not answered yet");
+    assert!(s.on_tree(2, "w1", Ok(SessionTree::default())).is_empty(), "the next round does not start at once");
+    assert!(s.take_settle(), "the store is asked to wait");
+    assert!(!s.take_settle(), "once");
+    assert!(s.signal(Signal::Trees).is_empty(), "a signal during the wait is folded into the pending round");
+    let again = s.settled();
+    assert!(matches!(again.as_slice(), [Read::Tree(r)] if r.workspace_id == "w1"), "six signals cost one more round, trees only");
+    assert!(s.on_tree(3, "w1", Ok(SessionTree::default())).is_empty());
+    assert!(!s.take_settle(), "nothing was signalled since: no wait");
+    assert!(matches!(s.signal(Signal::Trees).as_slice(), [Read::Tree(_)]), "idle again: the next signal reads at once");
+}
+
+#[test]
+fn only_a_workspaces_signal_reads_the_workspace_list_again() {
+    let mut s = loaded();
+    let trees = s.signal(Signal::Trees);
+    assert_eq!(trees.len(), 2);
+    assert!(trees.iter().all(|r| matches!(r, Read::Tree(_))), "an activity tick reads the trees only");
+    s.on_tree(60, "w1", Ok(tree()));
+    s.on_tree(61, "w2", Ok(SessionTree::default()));
+    assert_eq!(s.signal(Signal::Workspaces), vec![Read::Workspaces]);
+    // A workspaces signal folded into a round keeps its meaning through the settle.
+    assert!(s.signal(Signal::Trees).is_empty() && s.signal(Signal::Workspaces).is_empty());
+    s.on_workspaces(62, Ok(vec![ws("w1", "Alpha")]));
+    s.on_tree(63, "w1", Ok(tree()));
+    assert!(s.take_settle());
+    assert_eq!(s.settled(), vec![Read::Workspaces]);
 }
 
 #[test]
@@ -126,7 +150,7 @@ fn workspaces_are_sorted_by_name_and_keep_their_state_across_reads() {
     assert_eq!(s.workspaces().iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["Alpha", "beta"]);
     s.toggle_closed("w1");
     s.show_more("w1");
-    s.signal();
+    s.signal(Signal::Workspaces);
     s.on_workspaces(20, Ok(vec![ws("w1", "Alpha 2")]));
     assert_eq!(s.workspaces().len(), 1, "a workspace the host no longer lists is gone");
     assert_eq!((s.workspaces()[0].name.as_str(), s.workspaces()[0].closed_open, s.workspaces()[0].pages), ("Alpha 2", true, 2));
@@ -136,22 +160,24 @@ fn workspaces_are_sorted_by_name_and_keep_their_state_across_reads() {
 #[test]
 fn a_stale_workspaces_answer_is_dropped_but_still_counts_as_answered() {
     let mut s = TreeState::default();
-    s.signal();
+    s.signal(Signal::Workspaces);
     s.on_workspaces(7, Ok(vec![ws("w1", "a")]));
     s.on_tree(8, "w1", Ok(SessionTree::default()));
-    s.signal();
+    s.signal(Signal::Workspaces);
     let reads = s.on_workspaces(3, Ok(vec![ws("other", "x")]));
     assert!(reads.is_empty());
     assert_eq!(s.workspaces()[0].id, "w1");
-    assert_eq!(s.signal(), vec![Read::Workspaces], "nothing is left in flight");
+    assert_eq!(s.signal(Signal::Workspaces), vec![Read::Workspaces], "nothing is left in flight");
 }
 
 #[test]
-fn a_new_connection_forgets_what_was_in_flight() {
+fn a_new_connection_forgets_what_was_in_flight_and_reads_nothing_itself() {
     let mut s = TreeState::default();
-    s.signal();
-    assert!(s.signal().is_empty());
-    assert_eq!(s.reconnected(), vec![Read::Workspaces]);
+    s.signal(Signal::Workspaces);
+    assert!(s.signal(Signal::Trees).is_empty());
+    s.reconnected();
+    assert!(!s.take_settle());
+    assert_eq!(s.signal(Signal::Workspaces), vec![Read::Workspaces], "the first topic snapshot reads at once");
 }
 
 #[test]
@@ -222,7 +248,8 @@ fn the_closed_fold_and_its_pages_are_sent_with_every_read() {
 fn a_filter_is_the_hosts_and_forces_every_row_open() {
     let mut s = loaded();
     s.toggle_fold("w1/l:lead");
-    assert_eq!(s.set_query("  lead "), vec![Read::Workspaces]);
+    let reads = s.set_query("  lead ");
+    assert!(reads.len() == 2 && reads.iter().all(|r| matches!(r, Read::Tree(t) if t.query == "lead" && t.filtering)), "{reads:?}");
     assert_eq!(s.query(), "lead");
     assert!(s.set_query("lead").is_empty(), "an unchanged filter reads nothing");
     s.on_workspaces(60, Ok(vec![ws("w1", "Alpha"), ws("w2", "beta")]));
@@ -295,7 +322,7 @@ fn the_cursor_stays_on_its_row_across_a_read_and_falls_back_to_the_selection() {
 #[test]
 fn the_offline_demo_filters_by_title_and_reads_nothing() {
     let mut s = TreeState::offline(vec![(ws("d", "demo"), tree())]);
-    assert!(s.signal().is_empty() && s.select("lone").is_empty());
+    assert!(s.signal(Signal::Workspaces).is_empty() && s.select("lone").is_empty());
     assert!(s.set_query("title lone").is_empty());
     let sessions: Vec<_> = s.rows().iter().filter_map(|r| r.session_id().map(str::to_owned)).collect();
     assert_eq!(sessions, ["lone"]);
@@ -308,4 +335,50 @@ fn find_and_first_session_look_through_the_tree_and_the_fold() {
     assert_eq!(s.find_session("m2").map(|(w, r)| (w.id.as_str(), r.title.as_str())), Some(("w1", "title m2")));
     assert!(s.find_session("c2").is_some());
     assert!(s.find_session("nope").is_none());
+}
+
+#[test]
+fn a_failed_read_marks_the_workspace_stale_until_the_next_good_one() {
+    let mut s = loaded();
+    let stale = |s: &TreeState| s.rows().iter().any(|r| matches!(&r.kind, RowKind::Workspace { id, stale: true, .. } if id == "w1"));
+    assert!(!stale(&s));
+    s.on_tree(90, "w1", Err(failure()));
+    assert!(stale(&s));
+    s.on_tree(91, "w1", Ok(tree()));
+    assert!(!stale(&s));
+}
+
+#[test]
+fn a_workspace_without_its_tree_says_loading_and_an_empty_filter_says_no_match() {
+    let mut s = TreeState::default();
+    s.signal(Signal::Workspaces);
+    s.on_workspaces(1, Ok(vec![ws("w1", "Alpha")]));
+    assert!(s.rows().iter().any(|r| matches!(r.kind, RowKind::Note("Loading…"))));
+    s.on_tree(2, "w1", Ok(SessionTree::default()));
+    assert!(!s.rows().iter().any(|r| matches!(r.kind, RowKind::Note(_))));
+    s.set_query("zzz");
+    s.on_tree(3, "w1", Ok(SessionTree::default()));
+    assert!(s.rows().iter().any(|r| matches!(r.kind, RowKind::Note("No sessions match"))));
+}
+
+#[test]
+fn folds_of_nodes_the_host_no_longer_lists_are_forgotten() {
+    let mut s = loaded();
+    s.toggle_fold("w1/l:lead");
+    s.toggle_fold("w:w1");
+    s.toggle_fold("w:w1");
+    s.on_tree(95, "w1", Ok(SessionTree::default()));
+    assert!(s.collapsed.is_empty(), "{:?}", s.collapsed);
+}
+
+#[test]
+fn the_rows_are_built_again_only_when_something_they_show_changed() {
+    let mut s = loaded();
+    let first = s.rows();
+    assert!(Rc::ptr_eq(&first, &s.rows()));
+    s.toggle_fold("w1/l:lead");
+    assert!(!Rc::ptr_eq(&first, &s.rows()));
+    let second = s.rows();
+    s.navigate(Nav::Down);
+    assert!(!Rc::ptr_eq(&second, &s.rows()), "the cursor is part of what is drawn");
 }

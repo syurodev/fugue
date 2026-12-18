@@ -9,9 +9,11 @@ use crate::session_tree_model::{Read, TreeState, WorkspaceTree};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowKind {
+    /// `stale`: the last read of this workspace failed, so what is shown may be out of date.
     Workspace {
         id: String,
         name: String,
+        stale: bool,
     },
     Branch {
         branch: String,
@@ -35,6 +37,8 @@ pub enum RowKind {
         workspace_id: String,
         remaining: u32,
     },
+    /// A line of plain text under a workspace or in place of the list: "Loading…", "No sessions match".
+    Note(&'static str),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,12 +77,16 @@ pub enum Nav {
 impl TreeState {
     /// The visible rows: every workspace, its open tree with folded rows' children left out, its closed fold
     /// and "Show more". While a filter is typed every row is open and a workspace with no match is left out.
-    pub fn rows(&self) -> Vec<Row> {
+    pub(crate) fn build_rows(&self) -> Vec<Row> {
         let force = self.force_open();
         let mut rows = Vec::new();
         for ws in &self.workspaces {
             let Some(tree) = &ws.tree else {
-                rows.push(self.workspace_row(ws, false));
+                let open = !self.collapsed.contains(&format!("w:{}", ws.id));
+                rows.push(self.workspace_row(ws, open));
+                if open {
+                    rows.push(Row { key: format!("n:{}", ws.id), depth: 1, kind: RowKind::Note("Loading…"), expanded: None });
+                }
                 continue;
             };
             let mut body = Vec::new();
@@ -118,6 +126,9 @@ impl TreeState {
                 rows.extend(body);
             }
         }
+        if force && rows.is_empty() && !self.workspaces.is_empty() && self.workspaces.iter().all(|w| w.tree.is_some()) {
+            rows.push(Row { key: "n:empty".into(), depth: 0, kind: RowKind::Note("No sessions match"), expanded: None });
+        }
         rows
     }
 
@@ -125,7 +136,7 @@ impl TreeState {
         Row {
             key: format!("w:{}", ws.id),
             depth: 0,
-            kind: RowKind::Workspace { id: ws.id.clone(), name: ws.name.clone() },
+            kind: RowKind::Workspace { id: ws.id.clone(), name: ws.name.clone(), stale: ws.stale },
             expanded: Some(open),
         }
     }
@@ -173,6 +184,7 @@ impl TreeState {
     /// Puts the cursor on a row, by key.
     pub fn set_cursor(&mut self, key: &str) {
         self.cursor = Some(key.to_owned());
+        self.touch();
     }
 
     /// Up and down move the cursor; left folds an open row, or goes to its parent; right unfolds a closed row,
@@ -184,7 +196,10 @@ impl TreeState {
         }
         let last = rows.len() - 1;
         let at = self.cursor_index(&rows);
-        let go = |state: &mut Self, i: usize| state.cursor = Some(rows[i].key.clone());
+        let go = |state: &mut Self, i: usize| {
+            state.cursor = Some(rows[i].key.clone());
+            state.touch();
+        };
         match (nav, at) {
             (Nav::Home, _) => go(self, 0),
             (Nav::End, _) => go(self, last),
@@ -214,7 +229,8 @@ impl TreeState {
     /// show); a workspace, branch or closed section folds; "Show more" adds a page.
     pub fn activate(&mut self, key: &str) -> (Option<String>, Vec<Read>) {
         self.cursor = Some(key.to_owned());
-        let Some(row) = self.rows().into_iter().find(|r| r.key == key) else { return (None, Vec::new()) };
+        self.touch();
+        let Some(row) = self.rows().iter().find(|r| r.key == key).cloned() else { return (None, Vec::new()) };
         if let Some(id) = row.session_id() {
             return (Some(id.to_owned()), Vec::new());
         }
@@ -230,6 +246,16 @@ impl TreeState {
         match self.cursor_index(&rows) {
             Some(i) => self.activate(&rows[i].key.clone()),
             None => (None, Vec::new()),
+        }
+    }
+
+    /// The chevron of the row with this key.
+    pub fn toggle_key(&mut self, key: &str) -> Vec<Read> {
+        self.cursor = Some(key.to_owned());
+        self.touch();
+        match self.rows().iter().find(|r| r.key == key).cloned() {
+            Some(row) => self.toggle_row(&row),
+            None => Vec::new(),
         }
     }
 

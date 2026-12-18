@@ -37,7 +37,7 @@ pub use env::{env_flag, perf_enabled};
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
 pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
 pub use live::NEAR_TOP_ROWS;
-pub use session_tree_model::{Read, TreeState, WorkspaceTree};
+pub use session_tree_model::{Read, Signal, TreeState, WorkspaceTree, SETTLE};
 pub use session_tree_rows::{Nav, Row, RowKind};
 pub use store::SessionStore;
 pub use transcript::Transcript;

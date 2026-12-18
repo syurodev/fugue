@@ -36,10 +36,12 @@ fn next_seq() -> u64 {
 }
 
 /// Follows the three topics. Each sends a snapshot first, which is a signal, so the first read needs no call of its
-/// own; a dropped message only needs the signal again.
+/// own (the store coalesces the three snapshots into at most two rounds); a dropped message only needs the signal
+/// again. Only the `workspaces` topic says the workspace list may have moved.
 pub fn follow_topics(subs: &mut Subscriptions<HostClient>, updates: &Updates) {
     for topic in [TOPIC_VENDOR_SESSIONS, TOPIC_INTERACTION, TOPIC_WORKSPACES] {
         let (on_message, on_resync) = (updates.clone(), updates.clone());
+        let workspaces = topic == TOPIC_WORKSPACES;
         subs.add(
             topic,
             Handler::new(
@@ -47,9 +49,9 @@ pub fn follow_topics(subs: &mut Subscriptions<HostClient>, updates: &Updates) {
                     if !tree_signal(&message) {
                         return Flow::Continue;
                     }
-                    on_message.tree_signal()
+                    on_message.tree_signal(workspaces)
                 },
-                move || on_resync.send(Update::Tree(TreeUpdate::Signal)),
+                move || on_resync.send(Update::Tree(TreeUpdate::Signal { workspaces })),
             ),
         );
     }

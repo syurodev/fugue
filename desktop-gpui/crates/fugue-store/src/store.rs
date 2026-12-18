@@ -10,8 +10,8 @@ use gpui::{Context, Entity, SharedString, Task};
 use tokio::sync::mpsc::Receiver;
 
 use crate::accounts::AccountsStore;
-use crate::session_tree_model::{Read, TreeState};
-use crate::session_tree_rows::{Nav, Row};
+use crate::session_tree_model::{Read, Signal, TreeState, SETTLE};
+use crate::session_tree_rows::Nav;
 use crate::transcript::Transcript;
 use crate::vault::VaultStore;
 use crate::vault_model::Gate;
@@ -30,6 +30,8 @@ pub struct SessionStore {
     _bridge: Option<Task<()>>,
     /// Reads the tree again every minute: the age in a status line is the host's clock at the time of the call.
     _age: Option<Task<()>>,
+    /// The settle wait between two rounds, while one is running.
+    _settle: Option<Task<()>>,
 }
 
 const AGE_REFRESH: Duration = Duration::from_secs(60);
@@ -48,6 +50,7 @@ impl SessionStore {
             vault: cx.new(|_| VaultStore::new(None)),
             _bridge: None,
             _age: None,
+            _settle: None,
         }
     }
 
@@ -66,6 +69,7 @@ impl SessionStore {
             link: if updates.is_some() { LinkState::Connecting } else { LinkState::Disconnected },
             _bridge: updates.map(|updates| Self::watch(updates, cx)),
             _age: Some(Self::age_timer(cx)),
+            _settle: None,
             host: Some(host),
             transcript,
             accounts,
@@ -122,7 +126,7 @@ impl SessionStore {
     fn age_timer(cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| loop {
             cx.background_executor().timer(AGE_REFRESH).await;
-            if this.update(cx, |store, _| store.read_again()).is_err() {
+            if this.update(cx, |store, cx| store.read_again(cx)).is_err() {
                 return;
             }
         })
@@ -140,9 +144,26 @@ impl SessionStore {
         }
     }
 
-    fn read_again(&mut self) {
-        let reads = self.tree.signal();
+    /// The age timer: the trees are read again, the workspace list is not.
+    fn read_again(&mut self, cx: &mut Context<Self>) {
+        let reads = self.tree.signal(Signal::Trees);
+        self.reads(reads, cx);
+    }
+
+    /// Sends reads, and starts the settle wait when the tree asks for one: a round that ended with signals
+    /// waiting does not start the next one until `SETTLE` has passed.
+    fn reads(&mut self, reads: Vec<Read>, cx: &mut Context<Self>) {
         self.send_reads(reads);
+        if self.tree.take_settle() {
+            self._settle = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SETTLE).await;
+                this.update(cx, |store, cx| {
+                    let reads = store.tree.settled();
+                    store.reads(reads, cx);
+                })
+                .ok();
+            }));
+        }
     }
 
     fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
@@ -156,17 +177,16 @@ impl SessionStore {
                 if came_back {
                     // A host that restarted may have locked; the old answer no longer counts.
                     self.vault.update(cx, |v, cx| v.reconnected(cx));
-                    let reads = self.tree.reconnected();
-                    self.send_reads(reads);
+                    self.tree.reconnected();
                 }
             }
             Update::Tree(update) => {
                 let reads = match update {
-                    TreeUpdate::Signal => self.tree.signal(),
+                    TreeUpdate::Signal { workspaces } => self.tree.signal(if workspaces { Signal::Workspaces } else { Signal::Trees }),
                     TreeUpdate::Workspaces { seq, result } => self.tree.on_workspaces(seq, result),
                     TreeUpdate::Tree { seq, workspace_id, result } => self.tree.on_tree(seq, &workspace_id, result.map(|t| *t)),
                 };
-                self.send_reads(reads);
+                self.reads(reads, cx);
                 self.select_first_if_none(cx);
             }
             Update::Page { session_id, before_sequence, entries, has_more, took } => {
@@ -197,7 +217,7 @@ impl SessionStore {
 
     pub fn select_session(&mut self, id: SharedString, cx: &mut Context<Self>) {
         let reads = self.tree.select(&id);
-        self.send_reads(reads);
+        self.reads(reads, cx);
         if self.host.is_some() {
             self.transcript.update(cx, |t, cx| t.select(Some(id.to_string()), cx));
         }
@@ -207,14 +227,14 @@ impl SessionStore {
     /// The sidebar filter's text. The host filters; the change is a read.
     pub fn set_filter(&mut self, text: &str, cx: &mut Context<Self>) {
         let reads = self.tree.set_query(text);
-        self.send_reads(reads);
+        self.reads(reads, cx);
         cx.notify();
     }
 
     /// An arrow key in the sidebar.
     pub fn tree_navigate(&mut self, nav: Nav, cx: &mut Context<Self>) {
         let reads = self.tree.navigate(nav);
-        self.send_reads(reads);
+        self.reads(reads, cx);
         cx.notify();
     }
 
@@ -231,15 +251,14 @@ impl SessionStore {
     }
 
     /// A click on a row's chevron.
-    pub fn tree_toggle(&mut self, row: &Row, cx: &mut Context<Self>) {
-        self.tree.set_cursor(&row.key);
-        let reads = self.tree.toggle_row(row);
-        self.send_reads(reads);
+    pub fn tree_toggle(&mut self, key: &str, cx: &mut Context<Self>) {
+        let reads = self.tree.toggle_key(key);
+        self.reads(reads, cx);
         cx.notify();
     }
 
     fn opened(&mut self, open: Option<String>, reads: Vec<Read>, cx: &mut Context<Self>) {
-        self.send_reads(reads);
+        self.reads(reads, cx);
         match open {
             Some(id) => self.select_session(id.into(), cx),
             None => cx.notify(),

@@ -793,11 +793,15 @@ are gone, and so is the `ListSessions` allowlist row: nothing calls it).
   256 byte query and a few scalars, so 64 KiB is far above it). `internal/arch` checks the row names a real proto method
   of that kind.
 - Topics: `vendor-sessions` (an activity tick too: it is what changes "N in background"), `interaction` and
-  `workspaces` are signals; the payload is never read. Each sends a snapshot first, so no extra first read is made.
+  `workspaces` are signals; the payload is never read. Each sends a snapshot first, so no extra first read is made (the three snapshots coalesce).
 - Store (`session_tree_model.rs`, no GPUI, every rule a plain test):
-  - Coalescing: a signal starts a round (workspaces, then one tree per workspace) when nothing is in flight; while a
-    read is in flight it only marks the state dirty, and one more round starts when the last read has answered.
-    Typing in the filter is a signal too. A new connection forgets what was in flight.
+  - Coalescing and settling: a signal starts a round (one tree per known workspace) when nothing is in flight; while a
+    read is in flight it only marks the state dirty. When the last read has answered and the state is dirty, the next
+    round waits 200 ms (a gpui timer in the store), so the host's activity ticks (up to 4 a second per running
+    session) cost at most five rounds a second. The workspace list is read again only for a `workspaces` signal (and
+    for the first read); every other signal reads the trees only. Typing in the filter is a trees signal. A new
+    connection forgets what was in flight and reads nothing itself: the topics' snapshots are its first signals.
+  - Rows are cached: the flat row list is rebuilt only when a read, a fold, the selection or the cursor changed it.
   - Ordering: each read takes a call number in the link (as the vault does); an answer is applied only when it is
     newer than the newest applied for the same target (the workspace list, or one workspace's tree). A failure also
     takes its number, so an older success cannot cover it, and it leaves the last tree on screen.
