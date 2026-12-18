@@ -273,6 +273,139 @@ message ListSessionsResponse {
   uint64 sequence = 2;
 }
 
+// SessionStatus is the host's reading of one session for the sidebar: a pending
+// request of the session wins (it needs the user), then the session's own state.
+// The host has no failed session state, so FAILED is never a row's status; it
+// appears only as the row state of a session that closed by a real error.
+enum SessionStatus {
+  SESSION_STATUS_UNSPECIFIED = 0;
+  SESSION_STATUS_READY = 1;
+  SESSION_STATUS_RUNNING = 2;
+  SESSION_STATUS_NEEDS_APPROVAL = 3;
+  SESSION_STATUS_WAITING = 4;
+  SESSION_STATUS_FAILED = 5;
+}
+
+// SessionRowState is what a row says about its session: the status, except that
+// a closed session reads CLOSED (quiet close) or FAILED (close by a real error).
+// On a lead row it is also the state of the team as a whole.
+enum SessionRowState {
+  SESSION_ROW_STATE_UNSPECIFIED = 0;
+  SESSION_ROW_STATE_READY = 1;
+  SESSION_ROW_STATE_RUNNING = 2;
+  SESSION_ROW_STATE_NEEDS_APPROVAL = 3;
+  SESSION_ROW_STATE_WAITING = 4;
+  SESSION_ROW_STATE_FAILED = 5;
+  SESSION_ROW_STATE_CLOSED = 6;
+}
+
+enum SessionTreeNodeKind {
+  SESSION_TREE_NODE_KIND_UNSPECIFIED = 0;
+  SESSION_TREE_NODE_KIND_BRANCH = 1;
+  SESSION_TREE_NODE_KIND_LEAD = 2;
+  SESSION_TREE_NODE_KIND_MEMBER = 3;
+  SESSION_TREE_NODE_KIND_SESSION = 4;
+}
+
+// SessionRow is one session as the sidebar draws it. Every field that carries
+// meaning is computed by the host; a client only renders it.
+message SessionRow {
+  string session_id = 1;
+  string workspace_id = 2;
+  // title is the vendor's plain-text title, or the vendor and root name
+  // ("Codex · core") when the vendor gave none yet. Never markdown.
+  string title = 3;
+  Vendor vendor = 4;
+  string model = 5;
+  SessionStatus status = 6;
+  // status_detail is a short qualifier of the status ("2 requests", "starting",
+  // "vault locked", "2 in background"); empty when there is none.
+  string status_detail = 7;
+  // pending_count is how many requests of this session wait for the user.
+  uint32 pending_count = 8;
+  // closed is set when the host closed the session; closed_by_error only on a
+  // closed session whose close the user should look at.
+  bool closed = 9;
+  bool closed_by_error = 10;
+  SessionRowState row_state = 11;
+  // status_line is the row's second line: "ready · 2h", "needs you · 2 requests",
+  // "closed · 3d". The age is read against the host's clock when the call is made.
+  string status_line = 12;
+  string updated_at = 13;
+  string team_id = 14;
+  string lead_session_id = 15;
+  string role_name = 16;
+  string branch = 17;
+  string worktree_path = 18;
+}
+
+// SessionTreeNode is one row of the tree: branch > team lead > members. A branch
+// row carries no session; a lead, member or lone row does.
+message SessionTreeNode {
+  // key is unique in the workspace and stable across updates ("b:<branch>[@<worktree>]",
+  // "l:<lead session>", "s:<session>"); clients key collapse state by it.
+  string key = 1;
+  SessionTreeNodeKind kind = 2;
+  // level is the depth in the tree, from 1.
+  uint32 level = 3;
+  SessionRow session = 4;
+  // branch and worktree_folder are set on a branch row; the folder is the last
+  // path element of a linked worktree.
+  string branch = 5;
+  string worktree_folder = 6;
+  repeated SessionTreeNode children = 7;
+  // member_count and combined are set on a lead row.
+  uint32 member_count = 8;
+  SessionRowState combined = 9;
+  // session_count is set on a branch row: the sessions it holds, members included.
+  uint32 session_count = 10;
+}
+
+message ListSessionTreeRequest {
+  // workspace_id names the workspace whose sessions are listed; required.
+  string workspace_id = 1;
+  // query keeps the sessions whose title, role, branch, vendor, model or status
+  // contains it (case-insensitive), plus the leads of the members that match.
+  // Empty keeps every session. At most 256 bytes.
+  string query = 2;
+  // filtering lists every session with no closed fold, as while a filter is
+  // typed. It pairs with query: a client sends both while the user types a
+  // filter, and sends filtering=true with an empty query when the filter
+  // matches the workspace's own name, so every session of it is listed.
+  bool filtering = 3;
+  // pinned_session_ids stay in the open part even when closed (the selected
+  // session and the ones in a slot); seen_session_ids are the sessions closed
+  // by an error that the user already opened, so they may fold away. Each list
+  // holds at most 256 ids.
+  repeated string pinned_session_ids = 4;
+  repeated string seen_session_ids = 5;
+  // closed_expanded shows the closed fold; closed_pages is how many pages of
+  // closed sessions it shows (at least 1, ten per page).
+  bool closed_expanded = 6;
+  uint32 closed_pages = 7;
+}
+
+// ListSessionTreeResponse is the workspace's sidebar. open is the tree of the
+// sessions above the fold; closed is the flat, newest-first part of the closed
+// fold that is shown. sequence is the vendor-sessions topic sequence and
+// interaction_sequence the interaction topic sequence, each read before its data,
+// as in ListSessions and ListPending. A client reads the tree again on any of
+// three triggers: a vendor-sessions event after sequence, an interaction event
+// after interaction_sequence, and a vendor_session.activity live event (it does
+// not bump either sequence and is what changes "N in background"). The age in
+// status_line is computed when the call is made, so a client that shows the tree
+// also reads it again on a timer of at most 60 seconds.
+message ListSessionTreeResponse {
+  repeated SessionTreeNode open = 1;
+  repeated SessionRow closed = 2;
+  // closed_count counts every folded session, shown or not; closed_remaining
+  // those still hidden behind "Show more". The fold exists when closed_count > 0.
+  uint32 closed_count = 3;
+  uint32 closed_remaining = 4;
+  uint64 sequence = 5;
+  uint64 interaction_sequence = 6;
+}
+
 message ListCommandsRequest {
   string session_id = 1;
 }
@@ -343,6 +476,7 @@ service VendorService {
   rpc CloseSession(CloseSessionRequest) returns (CloseSessionResponse);
   rpc ResumeSession(ResumeSessionRequest) returns (ResumeSessionResponse);
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+  rpc ListSessionTree(ListSessionTreeRequest) returns (ListSessionTreeResponse);
   rpc ListCommands(ListCommandsRequest) returns (ListCommandsResponse);
   rpc ListVendorModels(ListVendorModelsRequest) returns (ListVendorModelsResponse);
   rpc SetSessionMode(SetSessionModeRequest) returns (SetSessionModeResponse);

@@ -179,6 +179,187 @@ func (OperationStatus) EnumDescriptor() ([]byte, []int) {
 	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{2}
 }
 
+// SessionStatus is the host's reading of one session for the sidebar: a pending
+// request of the session wins (it needs the user), then the session's own state.
+// The host has no failed session state, so FAILED is never a row's status; it
+// appears only as the row state of a session that closed by a real error.
+type SessionStatus int32
+
+const (
+	SessionStatus_SESSION_STATUS_UNSPECIFIED    SessionStatus = 0
+	SessionStatus_SESSION_STATUS_READY          SessionStatus = 1
+	SessionStatus_SESSION_STATUS_RUNNING        SessionStatus = 2
+	SessionStatus_SESSION_STATUS_NEEDS_APPROVAL SessionStatus = 3
+	SessionStatus_SESSION_STATUS_WAITING        SessionStatus = 4
+	SessionStatus_SESSION_STATUS_FAILED         SessionStatus = 5
+)
+
+// Enum value maps for SessionStatus.
+var (
+	SessionStatus_name = map[int32]string{
+		0: "SESSION_STATUS_UNSPECIFIED",
+		1: "SESSION_STATUS_READY",
+		2: "SESSION_STATUS_RUNNING",
+		3: "SESSION_STATUS_NEEDS_APPROVAL",
+		4: "SESSION_STATUS_WAITING",
+		5: "SESSION_STATUS_FAILED",
+	}
+	SessionStatus_value = map[string]int32{
+		"SESSION_STATUS_UNSPECIFIED":    0,
+		"SESSION_STATUS_READY":          1,
+		"SESSION_STATUS_RUNNING":        2,
+		"SESSION_STATUS_NEEDS_APPROVAL": 3,
+		"SESSION_STATUS_WAITING":        4,
+		"SESSION_STATUS_FAILED":         5,
+	}
+)
+
+func (x SessionStatus) Enum() *SessionStatus {
+	p := new(SessionStatus)
+	*p = x
+	return p
+}
+
+func (x SessionStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SessionStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_fugue_vendors_v1_vendors_proto_enumTypes[3].Descriptor()
+}
+
+func (SessionStatus) Type() protoreflect.EnumType {
+	return &file_fugue_vendors_v1_vendors_proto_enumTypes[3]
+}
+
+func (x SessionStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SessionStatus.Descriptor instead.
+func (SessionStatus) EnumDescriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{3}
+}
+
+// SessionRowState is what a row says about its session: the status, except that
+// a closed session reads CLOSED (quiet close) or FAILED (close by a real error).
+// On a lead row it is also the state of the team as a whole.
+type SessionRowState int32
+
+const (
+	SessionRowState_SESSION_ROW_STATE_UNSPECIFIED    SessionRowState = 0
+	SessionRowState_SESSION_ROW_STATE_READY          SessionRowState = 1
+	SessionRowState_SESSION_ROW_STATE_RUNNING        SessionRowState = 2
+	SessionRowState_SESSION_ROW_STATE_NEEDS_APPROVAL SessionRowState = 3
+	SessionRowState_SESSION_ROW_STATE_WAITING        SessionRowState = 4
+	SessionRowState_SESSION_ROW_STATE_FAILED         SessionRowState = 5
+	SessionRowState_SESSION_ROW_STATE_CLOSED         SessionRowState = 6
+)
+
+// Enum value maps for SessionRowState.
+var (
+	SessionRowState_name = map[int32]string{
+		0: "SESSION_ROW_STATE_UNSPECIFIED",
+		1: "SESSION_ROW_STATE_READY",
+		2: "SESSION_ROW_STATE_RUNNING",
+		3: "SESSION_ROW_STATE_NEEDS_APPROVAL",
+		4: "SESSION_ROW_STATE_WAITING",
+		5: "SESSION_ROW_STATE_FAILED",
+		6: "SESSION_ROW_STATE_CLOSED",
+	}
+	SessionRowState_value = map[string]int32{
+		"SESSION_ROW_STATE_UNSPECIFIED":    0,
+		"SESSION_ROW_STATE_READY":          1,
+		"SESSION_ROW_STATE_RUNNING":        2,
+		"SESSION_ROW_STATE_NEEDS_APPROVAL": 3,
+		"SESSION_ROW_STATE_WAITING":        4,
+		"SESSION_ROW_STATE_FAILED":         5,
+		"SESSION_ROW_STATE_CLOSED":         6,
+	}
+)
+
+func (x SessionRowState) Enum() *SessionRowState {
+	p := new(SessionRowState)
+	*p = x
+	return p
+}
+
+func (x SessionRowState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SessionRowState) Descriptor() protoreflect.EnumDescriptor {
+	return file_fugue_vendors_v1_vendors_proto_enumTypes[4].Descriptor()
+}
+
+func (SessionRowState) Type() protoreflect.EnumType {
+	return &file_fugue_vendors_v1_vendors_proto_enumTypes[4]
+}
+
+func (x SessionRowState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SessionRowState.Descriptor instead.
+func (SessionRowState) EnumDescriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{4}
+}
+
+type SessionTreeNodeKind int32
+
+const (
+	SessionTreeNodeKind_SESSION_TREE_NODE_KIND_UNSPECIFIED SessionTreeNodeKind = 0
+	SessionTreeNodeKind_SESSION_TREE_NODE_KIND_BRANCH      SessionTreeNodeKind = 1
+	SessionTreeNodeKind_SESSION_TREE_NODE_KIND_LEAD        SessionTreeNodeKind = 2
+	SessionTreeNodeKind_SESSION_TREE_NODE_KIND_MEMBER      SessionTreeNodeKind = 3
+	SessionTreeNodeKind_SESSION_TREE_NODE_KIND_SESSION     SessionTreeNodeKind = 4
+)
+
+// Enum value maps for SessionTreeNodeKind.
+var (
+	SessionTreeNodeKind_name = map[int32]string{
+		0: "SESSION_TREE_NODE_KIND_UNSPECIFIED",
+		1: "SESSION_TREE_NODE_KIND_BRANCH",
+		2: "SESSION_TREE_NODE_KIND_LEAD",
+		3: "SESSION_TREE_NODE_KIND_MEMBER",
+		4: "SESSION_TREE_NODE_KIND_SESSION",
+	}
+	SessionTreeNodeKind_value = map[string]int32{
+		"SESSION_TREE_NODE_KIND_UNSPECIFIED": 0,
+		"SESSION_TREE_NODE_KIND_BRANCH":      1,
+		"SESSION_TREE_NODE_KIND_LEAD":        2,
+		"SESSION_TREE_NODE_KIND_MEMBER":      3,
+		"SESSION_TREE_NODE_KIND_SESSION":     4,
+	}
+)
+
+func (x SessionTreeNodeKind) Enum() *SessionTreeNodeKind {
+	p := new(SessionTreeNodeKind)
+	*p = x
+	return p
+}
+
+func (x SessionTreeNodeKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SessionTreeNodeKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_fugue_vendors_v1_vendors_proto_enumTypes[5].Descriptor()
+}
+
+func (SessionTreeNodeKind) Type() protoreflect.EnumType {
+	return &file_fugue_vendors_v1_vendors_proto_enumTypes[5]
+}
+
+func (x SessionTreeNodeKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SessionTreeNodeKind.Descriptor instead.
+func (SessionTreeNodeKind) EnumDescriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{5}
+}
+
 // Capability is the adapter's declared contract (vendor-runtime §6).
 type Capability struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
@@ -1917,6 +2098,524 @@ func (x *ListSessionsResponse) GetSequence() uint64 {
 	return 0
 }
 
+// SessionRow is one session as the sidebar draws it. Every field that carries
+// meaning is computed by the host; a client only renders it.
+type SessionRow struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	SessionId   string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	WorkspaceId string                 `protobuf:"bytes,2,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	// title is the vendor's plain-text title, or the vendor and root name
+	// ("Codex · core") when the vendor gave none yet. Never markdown.
+	Title  string        `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	Vendor Vendor        `protobuf:"varint,4,opt,name=vendor,proto3,enum=fugue.vendors.v1.Vendor" json:"vendor,omitempty"`
+	Model  string        `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
+	Status SessionStatus `protobuf:"varint,6,opt,name=status,proto3,enum=fugue.vendors.v1.SessionStatus" json:"status,omitempty"`
+	// status_detail is a short qualifier of the status ("2 requests", "starting",
+	// "vault locked", "2 in background"); empty when there is none.
+	StatusDetail string `protobuf:"bytes,7,opt,name=status_detail,json=statusDetail,proto3" json:"status_detail,omitempty"`
+	// pending_count is how many requests of this session wait for the user.
+	PendingCount uint32 `protobuf:"varint,8,opt,name=pending_count,json=pendingCount,proto3" json:"pending_count,omitempty"`
+	// closed is set when the host closed the session; closed_by_error only on a
+	// closed session whose close the user should look at.
+	Closed        bool            `protobuf:"varint,9,opt,name=closed,proto3" json:"closed,omitempty"`
+	ClosedByError bool            `protobuf:"varint,10,opt,name=closed_by_error,json=closedByError,proto3" json:"closed_by_error,omitempty"`
+	RowState      SessionRowState `protobuf:"varint,11,opt,name=row_state,json=rowState,proto3,enum=fugue.vendors.v1.SessionRowState" json:"row_state,omitempty"`
+	// status_line is the row's second line: "ready · 2h", "needs you · 2 requests",
+	// "closed · 3d". The age is read against the host's clock when the call is made.
+	StatusLine    string `protobuf:"bytes,12,opt,name=status_line,json=statusLine,proto3" json:"status_line,omitempty"`
+	UpdatedAt     string `protobuf:"bytes,13,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	TeamId        string `protobuf:"bytes,14,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"`
+	LeadSessionId string `protobuf:"bytes,15,opt,name=lead_session_id,json=leadSessionId,proto3" json:"lead_session_id,omitempty"`
+	RoleName      string `protobuf:"bytes,16,opt,name=role_name,json=roleName,proto3" json:"role_name,omitempty"`
+	Branch        string `protobuf:"bytes,17,opt,name=branch,proto3" json:"branch,omitempty"`
+	WorktreePath  string `protobuf:"bytes,18,opt,name=worktree_path,json=worktreePath,proto3" json:"worktree_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionRow) Reset() {
+	*x = SessionRow{}
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionRow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionRow) ProtoMessage() {}
+
+func (x *SessionRow) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionRow.ProtoReflect.Descriptor instead.
+func (*SessionRow) Descriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *SessionRow) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SessionRow) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *SessionRow) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *SessionRow) GetVendor() Vendor {
+	if x != nil {
+		return x.Vendor
+	}
+	return Vendor_VENDOR_UNSPECIFIED
+}
+
+func (x *SessionRow) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *SessionRow) GetStatus() SessionStatus {
+	if x != nil {
+		return x.Status
+	}
+	return SessionStatus_SESSION_STATUS_UNSPECIFIED
+}
+
+func (x *SessionRow) GetStatusDetail() string {
+	if x != nil {
+		return x.StatusDetail
+	}
+	return ""
+}
+
+func (x *SessionRow) GetPendingCount() uint32 {
+	if x != nil {
+		return x.PendingCount
+	}
+	return 0
+}
+
+func (x *SessionRow) GetClosed() bool {
+	if x != nil {
+		return x.Closed
+	}
+	return false
+}
+
+func (x *SessionRow) GetClosedByError() bool {
+	if x != nil {
+		return x.ClosedByError
+	}
+	return false
+}
+
+func (x *SessionRow) GetRowState() SessionRowState {
+	if x != nil {
+		return x.RowState
+	}
+	return SessionRowState_SESSION_ROW_STATE_UNSPECIFIED
+}
+
+func (x *SessionRow) GetStatusLine() string {
+	if x != nil {
+		return x.StatusLine
+	}
+	return ""
+}
+
+func (x *SessionRow) GetUpdatedAt() string {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return ""
+}
+
+func (x *SessionRow) GetTeamId() string {
+	if x != nil {
+		return x.TeamId
+	}
+	return ""
+}
+
+func (x *SessionRow) GetLeadSessionId() string {
+	if x != nil {
+		return x.LeadSessionId
+	}
+	return ""
+}
+
+func (x *SessionRow) GetRoleName() string {
+	if x != nil {
+		return x.RoleName
+	}
+	return ""
+}
+
+func (x *SessionRow) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *SessionRow) GetWorktreePath() string {
+	if x != nil {
+		return x.WorktreePath
+	}
+	return ""
+}
+
+// SessionTreeNode is one row of the tree: branch > team lead > members. A branch
+// row carries no session; a lead, member or lone row does.
+type SessionTreeNode struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// key is unique in the workspace and stable across updates ("b:<branch>[@<worktree>]",
+	// "l:<lead session>", "s:<session>"); clients key collapse state by it.
+	Key  string              `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Kind SessionTreeNodeKind `protobuf:"varint,2,opt,name=kind,proto3,enum=fugue.vendors.v1.SessionTreeNodeKind" json:"kind,omitempty"`
+	// level is the depth in the tree, from 1.
+	Level   uint32      `protobuf:"varint,3,opt,name=level,proto3" json:"level,omitempty"`
+	Session *SessionRow `protobuf:"bytes,4,opt,name=session,proto3" json:"session,omitempty"`
+	// branch and worktree_folder are set on a branch row; the folder is the last
+	// path element of a linked worktree.
+	Branch         string             `protobuf:"bytes,5,opt,name=branch,proto3" json:"branch,omitempty"`
+	WorktreeFolder string             `protobuf:"bytes,6,opt,name=worktree_folder,json=worktreeFolder,proto3" json:"worktree_folder,omitempty"`
+	Children       []*SessionTreeNode `protobuf:"bytes,7,rep,name=children,proto3" json:"children,omitempty"`
+	// member_count and combined are set on a lead row.
+	MemberCount uint32          `protobuf:"varint,8,opt,name=member_count,json=memberCount,proto3" json:"member_count,omitempty"`
+	Combined    SessionRowState `protobuf:"varint,9,opt,name=combined,proto3,enum=fugue.vendors.v1.SessionRowState" json:"combined,omitempty"`
+	// session_count is set on a branch row: the sessions it holds, members included.
+	SessionCount  uint32 `protobuf:"varint,10,opt,name=session_count,json=sessionCount,proto3" json:"session_count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SessionTreeNode) Reset() {
+	*x = SessionTreeNode{}
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionTreeNode) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionTreeNode) ProtoMessage() {}
+
+func (x *SessionTreeNode) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionTreeNode.ProtoReflect.Descriptor instead.
+func (*SessionTreeNode) Descriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *SessionTreeNode) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *SessionTreeNode) GetKind() SessionTreeNodeKind {
+	if x != nil {
+		return x.Kind
+	}
+	return SessionTreeNodeKind_SESSION_TREE_NODE_KIND_UNSPECIFIED
+}
+
+func (x *SessionTreeNode) GetLevel() uint32 {
+	if x != nil {
+		return x.Level
+	}
+	return 0
+}
+
+func (x *SessionTreeNode) GetSession() *SessionRow {
+	if x != nil {
+		return x.Session
+	}
+	return nil
+}
+
+func (x *SessionTreeNode) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *SessionTreeNode) GetWorktreeFolder() string {
+	if x != nil {
+		return x.WorktreeFolder
+	}
+	return ""
+}
+
+func (x *SessionTreeNode) GetChildren() []*SessionTreeNode {
+	if x != nil {
+		return x.Children
+	}
+	return nil
+}
+
+func (x *SessionTreeNode) GetMemberCount() uint32 {
+	if x != nil {
+		return x.MemberCount
+	}
+	return 0
+}
+
+func (x *SessionTreeNode) GetCombined() SessionRowState {
+	if x != nil {
+		return x.Combined
+	}
+	return SessionRowState_SESSION_ROW_STATE_UNSPECIFIED
+}
+
+func (x *SessionTreeNode) GetSessionCount() uint32 {
+	if x != nil {
+		return x.SessionCount
+	}
+	return 0
+}
+
+type ListSessionTreeRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// workspace_id names the workspace whose sessions are listed; required.
+	WorkspaceId string `protobuf:"bytes,1,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	// query keeps the sessions whose title, role, branch, vendor, model or status
+	// contains it (case-insensitive), plus the leads of the members that match.
+	// Empty keeps every session. At most 256 bytes.
+	Query string `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
+	// filtering lists every session with no closed fold, as while a filter is
+	// typed. It pairs with query: a client sends both while the user types a
+	// filter, and sends filtering=true with an empty query when the filter
+	// matches the workspace's own name, so every session of it is listed.
+	Filtering bool `protobuf:"varint,3,opt,name=filtering,proto3" json:"filtering,omitempty"`
+	// pinned_session_ids stay in the open part even when closed (the selected
+	// session and the ones in a slot); seen_session_ids are the sessions closed
+	// by an error that the user already opened, so they may fold away. Each list
+	// holds at most 256 ids.
+	PinnedSessionIds []string `protobuf:"bytes,4,rep,name=pinned_session_ids,json=pinnedSessionIds,proto3" json:"pinned_session_ids,omitempty"`
+	SeenSessionIds   []string `protobuf:"bytes,5,rep,name=seen_session_ids,json=seenSessionIds,proto3" json:"seen_session_ids,omitempty"`
+	// closed_expanded shows the closed fold; closed_pages is how many pages of
+	// closed sessions it shows (at least 1, ten per page).
+	ClosedExpanded bool   `protobuf:"varint,6,opt,name=closed_expanded,json=closedExpanded,proto3" json:"closed_expanded,omitempty"`
+	ClosedPages    uint32 `protobuf:"varint,7,opt,name=closed_pages,json=closedPages,proto3" json:"closed_pages,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ListSessionTreeRequest) Reset() {
+	*x = ListSessionTreeRequest{}
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSessionTreeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSessionTreeRequest) ProtoMessage() {}
+
+func (x *ListSessionTreeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSessionTreeRequest.ProtoReflect.Descriptor instead.
+func (*ListSessionTreeRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ListSessionTreeRequest) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *ListSessionTreeRequest) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
+func (x *ListSessionTreeRequest) GetFiltering() bool {
+	if x != nil {
+		return x.Filtering
+	}
+	return false
+}
+
+func (x *ListSessionTreeRequest) GetPinnedSessionIds() []string {
+	if x != nil {
+		return x.PinnedSessionIds
+	}
+	return nil
+}
+
+func (x *ListSessionTreeRequest) GetSeenSessionIds() []string {
+	if x != nil {
+		return x.SeenSessionIds
+	}
+	return nil
+}
+
+func (x *ListSessionTreeRequest) GetClosedExpanded() bool {
+	if x != nil {
+		return x.ClosedExpanded
+	}
+	return false
+}
+
+func (x *ListSessionTreeRequest) GetClosedPages() uint32 {
+	if x != nil {
+		return x.ClosedPages
+	}
+	return 0
+}
+
+// ListSessionTreeResponse is the workspace's sidebar. open is the tree of the
+// sessions above the fold; closed is the flat, newest-first part of the closed
+// fold that is shown. sequence is the vendor-sessions topic sequence and
+// interaction_sequence the interaction topic sequence, each read before its data,
+// as in ListSessions and ListPending. A client reads the tree again on any of
+// three triggers: a vendor-sessions event after sequence, an interaction event
+// after interaction_sequence, and a vendor_session.activity live event (it does
+// not bump either sequence and is what changes "N in background"). The age in
+// status_line is computed when the call is made, so a client that shows the tree
+// also reads it again on a timer of at most 60 seconds.
+type ListSessionTreeResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Open   []*SessionTreeNode     `protobuf:"bytes,1,rep,name=open,proto3" json:"open,omitempty"`
+	Closed []*SessionRow          `protobuf:"bytes,2,rep,name=closed,proto3" json:"closed,omitempty"`
+	// closed_count counts every folded session, shown or not; closed_remaining
+	// those still hidden behind "Show more". The fold exists when closed_count > 0.
+	ClosedCount         uint32 `protobuf:"varint,3,opt,name=closed_count,json=closedCount,proto3" json:"closed_count,omitempty"`
+	ClosedRemaining     uint32 `protobuf:"varint,4,opt,name=closed_remaining,json=closedRemaining,proto3" json:"closed_remaining,omitempty"`
+	Sequence            uint64 `protobuf:"varint,5,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	InteractionSequence uint64 `protobuf:"varint,6,opt,name=interaction_sequence,json=interactionSequence,proto3" json:"interaction_sequence,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *ListSessionTreeResponse) Reset() {
+	*x = ListSessionTreeResponse{}
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSessionTreeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSessionTreeResponse) ProtoMessage() {}
+
+func (x *ListSessionTreeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSessionTreeResponse.ProtoReflect.Descriptor instead.
+func (*ListSessionTreeResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ListSessionTreeResponse) GetOpen() []*SessionTreeNode {
+	if x != nil {
+		return x.Open
+	}
+	return nil
+}
+
+func (x *ListSessionTreeResponse) GetClosed() []*SessionRow {
+	if x != nil {
+		return x.Closed
+	}
+	return nil
+}
+
+func (x *ListSessionTreeResponse) GetClosedCount() uint32 {
+	if x != nil {
+		return x.ClosedCount
+	}
+	return 0
+}
+
+func (x *ListSessionTreeResponse) GetClosedRemaining() uint32 {
+	if x != nil {
+		return x.ClosedRemaining
+	}
+	return 0
+}
+
+func (x *ListSessionTreeResponse) GetSequence() uint64 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+func (x *ListSessionTreeResponse) GetInteractionSequence() uint64 {
+	if x != nil {
+		return x.InteractionSequence
+	}
+	return 0
+}
+
 type ListCommandsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SessionId     string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -1926,7 +2625,7 @@ type ListCommandsRequest struct {
 
 func (x *ListCommandsRequest) Reset() {
 	*x = ListCommandsRequest{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[24]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1938,7 +2637,7 @@ func (x *ListCommandsRequest) String() string {
 func (*ListCommandsRequest) ProtoMessage() {}
 
 func (x *ListCommandsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[24]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1951,7 +2650,7 @@ func (x *ListCommandsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCommandsRequest.ProtoReflect.Descriptor instead.
 func (*ListCommandsRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{24}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ListCommandsRequest) GetSessionId() string {
@@ -1975,7 +2674,7 @@ type VendorCommand struct {
 
 func (x *VendorCommand) Reset() {
 	*x = VendorCommand{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[25]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1987,7 +2686,7 @@ func (x *VendorCommand) String() string {
 func (*VendorCommand) ProtoMessage() {}
 
 func (x *VendorCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[25]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2000,7 +2699,7 @@ func (x *VendorCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VendorCommand.ProtoReflect.Descriptor instead.
 func (*VendorCommand) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{25}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *VendorCommand) GetName() string {
@@ -2028,7 +2727,7 @@ type FugueCommand struct {
 
 func (x *FugueCommand) Reset() {
 	*x = FugueCommand{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[26]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2040,7 +2739,7 @@ func (x *FugueCommand) String() string {
 func (*FugueCommand) ProtoMessage() {}
 
 func (x *FugueCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[26]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2053,7 +2752,7 @@ func (x *FugueCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FugueCommand.ProtoReflect.Descriptor instead.
 func (*FugueCommand) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{26}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *FugueCommand) GetName() string {
@@ -2088,7 +2787,7 @@ type CommandGroup struct {
 
 func (x *CommandGroup) Reset() {
 	*x = CommandGroup{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[27]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2100,7 +2799,7 @@ func (x *CommandGroup) String() string {
 func (*CommandGroup) ProtoMessage() {}
 
 func (x *CommandGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[27]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2113,7 +2812,7 @@ func (x *CommandGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandGroup.ProtoReflect.Descriptor instead.
 func (*CommandGroup) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{27}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *CommandGroup) GetName() string {
@@ -2147,7 +2846,7 @@ type ListCommandsResponse struct {
 
 func (x *ListCommandsResponse) Reset() {
 	*x = ListCommandsResponse{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[28]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2159,7 +2858,7 @@ func (x *ListCommandsResponse) String() string {
 func (*ListCommandsResponse) ProtoMessage() {}
 
 func (x *ListCommandsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[28]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2172,7 +2871,7 @@ func (x *ListCommandsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCommandsResponse.ProtoReflect.Descriptor instead.
 func (*ListCommandsResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{28}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ListCommandsResponse) GetGroups() []*CommandGroup {
@@ -2208,7 +2907,7 @@ type VendorModel struct {
 
 func (x *VendorModel) Reset() {
 	*x = VendorModel{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[29]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2220,7 +2919,7 @@ func (x *VendorModel) String() string {
 func (*VendorModel) ProtoMessage() {}
 
 func (x *VendorModel) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[29]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2233,7 +2932,7 @@ func (x *VendorModel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VendorModel.ProtoReflect.Descriptor instead.
 func (*VendorModel) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{29}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *VendorModel) GetId() string {
@@ -2285,7 +2984,7 @@ type ListVendorModelsRequest struct {
 
 func (x *ListVendorModelsRequest) Reset() {
 	*x = ListVendorModelsRequest{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[30]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2297,7 +2996,7 @@ func (x *ListVendorModelsRequest) String() string {
 func (*ListVendorModelsRequest) ProtoMessage() {}
 
 func (x *ListVendorModelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[30]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2310,7 +3009,7 @@ func (x *ListVendorModelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVendorModelsRequest.ProtoReflect.Descriptor instead.
 func (*ListVendorModelsRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{30}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ListVendorModelsRequest) GetVendor() Vendor {
@@ -2350,7 +3049,7 @@ type ListVendorModelsResponse struct {
 
 func (x *ListVendorModelsResponse) Reset() {
 	*x = ListVendorModelsResponse{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[31]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2362,7 +3061,7 @@ func (x *ListVendorModelsResponse) String() string {
 func (*ListVendorModelsResponse) ProtoMessage() {}
 
 func (x *ListVendorModelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[31]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2375,7 +3074,7 @@ func (x *ListVendorModelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListVendorModelsResponse.ProtoReflect.Descriptor instead.
 func (*ListVendorModelsResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{31}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ListVendorModelsResponse) GetModels() []*VendorModel {
@@ -2412,7 +3111,7 @@ type SetSessionModelRequest struct {
 
 func (x *SetSessionModelRequest) Reset() {
 	*x = SetSessionModelRequest{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[32]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2424,7 +3123,7 @@ func (x *SetSessionModelRequest) String() string {
 func (*SetSessionModelRequest) ProtoMessage() {}
 
 func (x *SetSessionModelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[32]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2437,7 +3136,7 @@ func (x *SetSessionModelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSessionModelRequest.ProtoReflect.Descriptor instead.
 func (*SetSessionModelRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{32}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *SetSessionModelRequest) GetCommandId() string {
@@ -2470,7 +3169,7 @@ type SetSessionModelResponse struct {
 
 func (x *SetSessionModelResponse) Reset() {
 	*x = SetSessionModelResponse{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[33]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2482,7 +3181,7 @@ func (x *SetSessionModelResponse) String() string {
 func (*SetSessionModelResponse) ProtoMessage() {}
 
 func (x *SetSessionModelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[33]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2495,7 +3194,7 @@ func (x *SetSessionModelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetSessionModelResponse.ProtoReflect.Descriptor instead.
 func (*SetSessionModelResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{33}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *SetSessionModelResponse) GetSession() *VendorSession {
@@ -2516,7 +3215,7 @@ type ContextUsageCategory struct {
 
 func (x *ContextUsageCategory) Reset() {
 	*x = ContextUsageCategory{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[34]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2528,7 +3227,7 @@ func (x *ContextUsageCategory) String() string {
 func (*ContextUsageCategory) ProtoMessage() {}
 
 func (x *ContextUsageCategory) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[34]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2541,7 +3240,7 @@ func (x *ContextUsageCategory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContextUsageCategory.ProtoReflect.Descriptor instead.
 func (*ContextUsageCategory) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{34}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ContextUsageCategory) GetName() string {
@@ -2574,7 +3273,7 @@ type GetContextUsageRequest struct {
 
 func (x *GetContextUsageRequest) Reset() {
 	*x = GetContextUsageRequest{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[35]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2586,7 +3285,7 @@ func (x *GetContextUsageRequest) String() string {
 func (*GetContextUsageRequest) ProtoMessage() {}
 
 func (x *GetContextUsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[35]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2599,7 +3298,7 @@ func (x *GetContextUsageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetContextUsageRequest.ProtoReflect.Descriptor instead.
 func (*GetContextUsageRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{35}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *GetContextUsageRequest) GetSessionId() string {
@@ -2624,7 +3323,7 @@ type GetContextUsageResponse struct {
 
 func (x *GetContextUsageResponse) Reset() {
 	*x = GetContextUsageResponse{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[36]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2636,7 +3335,7 @@ func (x *GetContextUsageResponse) String() string {
 func (*GetContextUsageResponse) ProtoMessage() {}
 
 func (x *GetContextUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[36]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2649,7 +3348,7 @@ func (x *GetContextUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetContextUsageResponse.ProtoReflect.Descriptor instead.
 func (*GetContextUsageResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{36}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *GetContextUsageResponse) GetModel() string {
@@ -2711,7 +3410,7 @@ type McpServerStatus struct {
 
 func (x *McpServerStatus) Reset() {
 	*x = McpServerStatus{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[37]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2723,7 +3422,7 @@ func (x *McpServerStatus) String() string {
 func (*McpServerStatus) ProtoMessage() {}
 
 func (x *McpServerStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[37]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2736,7 +3435,7 @@ func (x *McpServerStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use McpServerStatus.ProtoReflect.Descriptor instead.
 func (*McpServerStatus) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{37}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *McpServerStatus) GetName() string {
@@ -2762,7 +3461,7 @@ type GetSessionMcpStatusRequest struct {
 
 func (x *GetSessionMcpStatusRequest) Reset() {
 	*x = GetSessionMcpStatusRequest{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[38]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2774,7 +3473,7 @@ func (x *GetSessionMcpStatusRequest) String() string {
 func (*GetSessionMcpStatusRequest) ProtoMessage() {}
 
 func (x *GetSessionMcpStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[38]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2787,7 +3486,7 @@ func (x *GetSessionMcpStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionMcpStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetSessionMcpStatusRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{38}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *GetSessionMcpStatusRequest) GetSessionId() string {
@@ -2806,7 +3505,7 @@ type GetSessionMcpStatusResponse struct {
 
 func (x *GetSessionMcpStatusResponse) Reset() {
 	*x = GetSessionMcpStatusResponse{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[39]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2818,7 +3517,7 @@ func (x *GetSessionMcpStatusResponse) String() string {
 func (*GetSessionMcpStatusResponse) ProtoMessage() {}
 
 func (x *GetSessionMcpStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[39]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2831,7 +3530,7 @@ func (x *GetSessionMcpStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSessionMcpStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetSessionMcpStatusResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{39}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *GetSessionMcpStatusResponse) GetServers() []*McpServerStatus {
@@ -2852,7 +3551,7 @@ type ReconnectSessionMcpRequest struct {
 
 func (x *ReconnectSessionMcpRequest) Reset() {
 	*x = ReconnectSessionMcpRequest{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[40]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2864,7 +3563,7 @@ func (x *ReconnectSessionMcpRequest) String() string {
 func (*ReconnectSessionMcpRequest) ProtoMessage() {}
 
 func (x *ReconnectSessionMcpRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[40]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2877,7 +3576,7 @@ func (x *ReconnectSessionMcpRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReconnectSessionMcpRequest.ProtoReflect.Descriptor instead.
 func (*ReconnectSessionMcpRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{40}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ReconnectSessionMcpRequest) GetCommandId() string {
@@ -2909,7 +3608,7 @@ type ReconnectSessionMcpResponse struct {
 
 func (x *ReconnectSessionMcpResponse) Reset() {
 	*x = ReconnectSessionMcpResponse{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[41]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2921,7 +3620,7 @@ func (x *ReconnectSessionMcpResponse) String() string {
 func (*ReconnectSessionMcpResponse) ProtoMessage() {}
 
 func (x *ReconnectSessionMcpResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[41]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2934,7 +3633,7 @@ func (x *ReconnectSessionMcpResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReconnectSessionMcpResponse.ProtoReflect.Descriptor instead.
 func (*ReconnectSessionMcpResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{41}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{45}
 }
 
 type ToggleSessionMcpRequest struct {
@@ -2949,7 +3648,7 @@ type ToggleSessionMcpRequest struct {
 
 func (x *ToggleSessionMcpRequest) Reset() {
 	*x = ToggleSessionMcpRequest{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[42]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2961,7 +3660,7 @@ func (x *ToggleSessionMcpRequest) String() string {
 func (*ToggleSessionMcpRequest) ProtoMessage() {}
 
 func (x *ToggleSessionMcpRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[42]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2974,7 +3673,7 @@ func (x *ToggleSessionMcpRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToggleSessionMcpRequest.ProtoReflect.Descriptor instead.
 func (*ToggleSessionMcpRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{42}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ToggleSessionMcpRequest) GetCommandId() string {
@@ -3013,7 +3712,7 @@ type ToggleSessionMcpResponse struct {
 
 func (x *ToggleSessionMcpResponse) Reset() {
 	*x = ToggleSessionMcpResponse{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[43]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3025,7 +3724,7 @@ func (x *ToggleSessionMcpResponse) String() string {
 func (*ToggleSessionMcpResponse) ProtoMessage() {}
 
 func (x *ToggleSessionMcpResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[43]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3038,7 +3737,7 @@ func (x *ToggleSessionMcpResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToggleSessionMcpResponse.ProtoReflect.Descriptor instead.
 func (*ToggleSessionMcpResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{43}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{47}
 }
 
 type AuthenticateSessionMcpRequest struct {
@@ -3052,7 +3751,7 @@ type AuthenticateSessionMcpRequest struct {
 
 func (x *AuthenticateSessionMcpRequest) Reset() {
 	*x = AuthenticateSessionMcpRequest{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[44]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3064,7 +3763,7 @@ func (x *AuthenticateSessionMcpRequest) String() string {
 func (*AuthenticateSessionMcpRequest) ProtoMessage() {}
 
 func (x *AuthenticateSessionMcpRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[44]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3077,7 +3776,7 @@ func (x *AuthenticateSessionMcpRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthenticateSessionMcpRequest.ProtoReflect.Descriptor instead.
 func (*AuthenticateSessionMcpRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{44}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *AuthenticateSessionMcpRequest) GetCommandId() string {
@@ -3111,7 +3810,7 @@ type AuthenticateSessionMcpResponse struct {
 
 func (x *AuthenticateSessionMcpResponse) Reset() {
 	*x = AuthenticateSessionMcpResponse{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[45]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3123,7 +3822,7 @@ func (x *AuthenticateSessionMcpResponse) String() string {
 func (*AuthenticateSessionMcpResponse) ProtoMessage() {}
 
 func (x *AuthenticateSessionMcpResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[45]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3136,7 +3835,7 @@ func (x *AuthenticateSessionMcpResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthenticateSessionMcpResponse.ProtoReflect.Descriptor instead.
 func (*AuthenticateSessionMcpResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{45}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *AuthenticateSessionMcpResponse) GetAuthUrl() string {
@@ -3165,7 +3864,7 @@ type SubmitSessionMcpOAuthCallbackRequest struct {
 
 func (x *SubmitSessionMcpOAuthCallbackRequest) Reset() {
 	*x = SubmitSessionMcpOAuthCallbackRequest{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[46]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3177,7 +3876,7 @@ func (x *SubmitSessionMcpOAuthCallbackRequest) String() string {
 func (*SubmitSessionMcpOAuthCallbackRequest) ProtoMessage() {}
 
 func (x *SubmitSessionMcpOAuthCallbackRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[46]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3190,7 +3889,7 @@ func (x *SubmitSessionMcpOAuthCallbackRequest) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use SubmitSessionMcpOAuthCallbackRequest.ProtoReflect.Descriptor instead.
 func (*SubmitSessionMcpOAuthCallbackRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{46}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *SubmitSessionMcpOAuthCallbackRequest) GetCommandId() string {
@@ -3229,7 +3928,7 @@ type SubmitSessionMcpOAuthCallbackResponse struct {
 
 func (x *SubmitSessionMcpOAuthCallbackResponse) Reset() {
 	*x = SubmitSessionMcpOAuthCallbackResponse{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[47]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3241,7 +3940,7 @@ func (x *SubmitSessionMcpOAuthCallbackResponse) String() string {
 func (*SubmitSessionMcpOAuthCallbackResponse) ProtoMessage() {}
 
 func (x *SubmitSessionMcpOAuthCallbackResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[47]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3254,7 +3953,7 @@ func (x *SubmitSessionMcpOAuthCallbackResponse) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use SubmitSessionMcpOAuthCallbackResponse.ProtoReflect.Descriptor instead.
 func (*SubmitSessionMcpOAuthCallbackResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{47}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{51}
 }
 
 type StopSessionTaskRequest struct {
@@ -3268,7 +3967,7 @@ type StopSessionTaskRequest struct {
 
 func (x *StopSessionTaskRequest) Reset() {
 	*x = StopSessionTaskRequest{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[48]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3280,7 +3979,7 @@ func (x *StopSessionTaskRequest) String() string {
 func (*StopSessionTaskRequest) ProtoMessage() {}
 
 func (x *StopSessionTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[48]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3293,7 +3992,7 @@ func (x *StopSessionTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopSessionTaskRequest.ProtoReflect.Descriptor instead.
 func (*StopSessionTaskRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{48}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *StopSessionTaskRequest) GetCommandId() string {
@@ -3325,7 +4024,7 @@ type StopSessionTaskResponse struct {
 
 func (x *StopSessionTaskResponse) Reset() {
 	*x = StopSessionTaskResponse{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[49]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3337,7 +4036,7 @@ func (x *StopSessionTaskResponse) String() string {
 func (*StopSessionTaskResponse) ProtoMessage() {}
 
 func (x *StopSessionTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[49]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3350,7 +4049,7 @@ func (x *StopSessionTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopSessionTaskResponse.ProtoReflect.Descriptor instead.
 func (*StopSessionTaskResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{49}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{53}
 }
 
 type BackgroundSessionTaskRequest struct {
@@ -3364,7 +4063,7 @@ type BackgroundSessionTaskRequest struct {
 
 func (x *BackgroundSessionTaskRequest) Reset() {
 	*x = BackgroundSessionTaskRequest{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[50]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3376,7 +4075,7 @@ func (x *BackgroundSessionTaskRequest) String() string {
 func (*BackgroundSessionTaskRequest) ProtoMessage() {}
 
 func (x *BackgroundSessionTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[50]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3389,7 +4088,7 @@ func (x *BackgroundSessionTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackgroundSessionTaskRequest.ProtoReflect.Descriptor instead.
 func (*BackgroundSessionTaskRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{50}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *BackgroundSessionTaskRequest) GetCommandId() string {
@@ -3422,7 +4121,7 @@ type BackgroundSessionTaskResponse struct {
 
 func (x *BackgroundSessionTaskResponse) Reset() {
 	*x = BackgroundSessionTaskResponse{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[51]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3434,7 +4133,7 @@ func (x *BackgroundSessionTaskResponse) String() string {
 func (*BackgroundSessionTaskResponse) ProtoMessage() {}
 
 func (x *BackgroundSessionTaskResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[51]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3447,7 +4146,7 @@ func (x *BackgroundSessionTaskResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackgroundSessionTaskResponse.ProtoReflect.Descriptor instead.
 func (*BackgroundSessionTaskResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{51}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *BackgroundSessionTaskResponse) GetBackground() bool {
@@ -3467,7 +4166,7 @@ type CancelSessionQueuedRequest struct {
 
 func (x *CancelSessionQueuedRequest) Reset() {
 	*x = CancelSessionQueuedRequest{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[52]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3479,7 +4178,7 @@ func (x *CancelSessionQueuedRequest) String() string {
 func (*CancelSessionQueuedRequest) ProtoMessage() {}
 
 func (x *CancelSessionQueuedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[52]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3492,7 +4191,7 @@ func (x *CancelSessionQueuedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelSessionQueuedRequest.ProtoReflect.Descriptor instead.
 func (*CancelSessionQueuedRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{52}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *CancelSessionQueuedRequest) GetCommandId() string {
@@ -3519,7 +4218,7 @@ type CancelSessionQueuedResponse struct {
 
 func (x *CancelSessionQueuedResponse) Reset() {
 	*x = CancelSessionQueuedResponse{}
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[53]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3531,7 +4230,7 @@ func (x *CancelSessionQueuedResponse) String() string {
 func (*CancelSessionQueuedResponse) ProtoMessage() {}
 
 func (x *CancelSessionQueuedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[53]
+	mi := &file_fugue_vendors_v1_vendors_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3544,7 +4243,7 @@ func (x *CancelSessionQueuedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelSessionQueuedResponse.ProtoReflect.Descriptor instead.
 func (*CancelSessionQueuedResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{53}
+	return file_fugue_vendors_v1_vendors_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *CancelSessionQueuedResponse) GetCancelled() []string {
@@ -3713,7 +4412,58 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x13ListSessionsRequest\"o\n" +
 	"\x14ListSessionsResponse\x12;\n" +
 	"\bsessions\x18\x01 \x03(\v2\x1f.fugue.vendors.v1.VendorSessionR\bsessions\x12\x1a\n" +
-	"\bsequence\x18\x02 \x01(\x04R\bsequence\"4\n" +
+	"\bsequence\x18\x02 \x01(\x04R\bsequence\"\x8a\x05\n" +
+	"\n" +
+	"SessionRow\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12!\n" +
+	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x120\n" +
+	"\x06vendor\x18\x04 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x14\n" +
+	"\x05model\x18\x05 \x01(\tR\x05model\x127\n" +
+	"\x06status\x18\x06 \x01(\x0e2\x1f.fugue.vendors.v1.SessionStatusR\x06status\x12#\n" +
+	"\rstatus_detail\x18\a \x01(\tR\fstatusDetail\x12#\n" +
+	"\rpending_count\x18\b \x01(\rR\fpendingCount\x12\x16\n" +
+	"\x06closed\x18\t \x01(\bR\x06closed\x12&\n" +
+	"\x0fclosed_by_error\x18\n" +
+	" \x01(\bR\rclosedByError\x12>\n" +
+	"\trow_state\x18\v \x01(\x0e2!.fugue.vendors.v1.SessionRowStateR\browState\x12\x1f\n" +
+	"\vstatus_line\x18\f \x01(\tR\n" +
+	"statusLine\x12\x1d\n" +
+	"\n" +
+	"updated_at\x18\r \x01(\tR\tupdatedAt\x12\x17\n" +
+	"\ateam_id\x18\x0e \x01(\tR\x06teamId\x12&\n" +
+	"\x0flead_session_id\x18\x0f \x01(\tR\rleadSessionId\x12\x1b\n" +
+	"\trole_name\x18\x10 \x01(\tR\broleName\x12\x16\n" +
+	"\x06branch\x18\x11 \x01(\tR\x06branch\x12#\n" +
+	"\rworktree_path\x18\x12 \x01(\tR\fworktreePath\"\xb3\x03\n" +
+	"\x0fSessionTreeNode\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x129\n" +
+	"\x04kind\x18\x02 \x01(\x0e2%.fugue.vendors.v1.SessionTreeNodeKindR\x04kind\x12\x14\n" +
+	"\x05level\x18\x03 \x01(\rR\x05level\x126\n" +
+	"\asession\x18\x04 \x01(\v2\x1c.fugue.vendors.v1.SessionRowR\asession\x12\x16\n" +
+	"\x06branch\x18\x05 \x01(\tR\x06branch\x12'\n" +
+	"\x0fworktree_folder\x18\x06 \x01(\tR\x0eworktreeFolder\x12=\n" +
+	"\bchildren\x18\a \x03(\v2!.fugue.vendors.v1.SessionTreeNodeR\bchildren\x12!\n" +
+	"\fmember_count\x18\b \x01(\rR\vmemberCount\x12=\n" +
+	"\bcombined\x18\t \x01(\x0e2!.fugue.vendors.v1.SessionRowStateR\bcombined\x12#\n" +
+	"\rsession_count\x18\n" +
+	" \x01(\rR\fsessionCount\"\x93\x02\n" +
+	"\x16ListSessionTreeRequest\x12!\n" +
+	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x14\n" +
+	"\x05query\x18\x02 \x01(\tR\x05query\x12\x1c\n" +
+	"\tfiltering\x18\x03 \x01(\bR\tfiltering\x12,\n" +
+	"\x12pinned_session_ids\x18\x04 \x03(\tR\x10pinnedSessionIds\x12(\n" +
+	"\x10seen_session_ids\x18\x05 \x03(\tR\x0eseenSessionIds\x12'\n" +
+	"\x0fclosed_expanded\x18\x06 \x01(\bR\x0eclosedExpanded\x12!\n" +
+	"\fclosed_pages\x18\a \x01(\rR\vclosedPages\"\xa3\x02\n" +
+	"\x17ListSessionTreeResponse\x125\n" +
+	"\x04open\x18\x01 \x03(\v2!.fugue.vendors.v1.SessionTreeNodeR\x04open\x124\n" +
+	"\x06closed\x18\x02 \x03(\v2\x1c.fugue.vendors.v1.SessionRowR\x06closed\x12!\n" +
+	"\fclosed_count\x18\x03 \x01(\rR\vclosedCount\x12)\n" +
+	"\x10closed_remaining\x18\x04 \x01(\rR\x0fclosedRemaining\x12\x1a\n" +
+	"\bsequence\x18\x05 \x01(\x04R\bsequence\x121\n" +
+	"\x14interaction_sequence\x18\x06 \x01(\x04R\x13interactionSequence\"4\n" +
 	"\x13ListCommandsRequest\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\"E\n" +
@@ -3855,7 +4605,28 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\x0fOperationStatus\x12 \n" +
 	"\x1cOPERATION_STATUS_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15OPERATION_STATUS_DONE\x10\x01\x12\x1c\n" +
-	"\x18OPERATION_STATUS_PENDING\x10\x022\x8c\x11\n" +
+	"\x18OPERATION_STATUS_PENDING\x10\x02*\xbf\x01\n" +
+	"\rSessionStatus\x12\x1e\n" +
+	"\x1aSESSION_STATUS_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14SESSION_STATUS_READY\x10\x01\x12\x1a\n" +
+	"\x16SESSION_STATUS_RUNNING\x10\x02\x12!\n" +
+	"\x1dSESSION_STATUS_NEEDS_APPROVAL\x10\x03\x12\x1a\n" +
+	"\x16SESSION_STATUS_WAITING\x10\x04\x12\x19\n" +
+	"\x15SESSION_STATUS_FAILED\x10\x05*\xf1\x01\n" +
+	"\x0fSessionRowState\x12!\n" +
+	"\x1dSESSION_ROW_STATE_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17SESSION_ROW_STATE_READY\x10\x01\x12\x1d\n" +
+	"\x19SESSION_ROW_STATE_RUNNING\x10\x02\x12$\n" +
+	" SESSION_ROW_STATE_NEEDS_APPROVAL\x10\x03\x12\x1d\n" +
+	"\x19SESSION_ROW_STATE_WAITING\x10\x04\x12\x1c\n" +
+	"\x18SESSION_ROW_STATE_FAILED\x10\x05\x12\x1c\n" +
+	"\x18SESSION_ROW_STATE_CLOSED\x10\x06*\xc8\x01\n" +
+	"\x13SessionTreeNodeKind\x12&\n" +
+	"\"SESSION_TREE_NODE_KIND_UNSPECIFIED\x10\x00\x12!\n" +
+	"\x1dSESSION_TREE_NODE_KIND_BRANCH\x10\x01\x12\x1f\n" +
+	"\x1bSESSION_TREE_NODE_KIND_LEAD\x10\x02\x12!\n" +
+	"\x1dSESSION_TREE_NODE_KIND_MEMBER\x10\x03\x12\"\n" +
+	"\x1eSESSION_TREE_NODE_KIND_SESSION\x10\x042\xf4\x11\n" +
 	"\rVendorService\x12]\n" +
 	"\fProbeVendors\x12%.fugue.vendors.v1.ProbeVendorsRequest\x1a&.fugue.vendors.v1.ProbeVendorsResponse\x12]\n" +
 	"\fStartSession\x12%.fugue.vendors.v1.StartSessionRequest\x1a&.fugue.vendors.v1.StartSessionResponse\x12E\n" +
@@ -3864,7 +4635,8 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"\tInterrupt\x12\".fugue.vendors.v1.InterruptRequest\x1a#.fugue.vendors.v1.InterruptResponse\x12]\n" +
 	"\fCloseSession\x12%.fugue.vendors.v1.CloseSessionRequest\x1a&.fugue.vendors.v1.CloseSessionResponse\x12`\n" +
 	"\rResumeSession\x12&.fugue.vendors.v1.ResumeSessionRequest\x1a'.fugue.vendors.v1.ResumeSessionResponse\x12]\n" +
-	"\fListSessions\x12%.fugue.vendors.v1.ListSessionsRequest\x1a&.fugue.vendors.v1.ListSessionsResponse\x12]\n" +
+	"\fListSessions\x12%.fugue.vendors.v1.ListSessionsRequest\x1a&.fugue.vendors.v1.ListSessionsResponse\x12f\n" +
+	"\x0fListSessionTree\x12(.fugue.vendors.v1.ListSessionTreeRequest\x1a).fugue.vendors.v1.ListSessionTreeResponse\x12]\n" +
 	"\fListCommands\x12%.fugue.vendors.v1.ListCommandsRequest\x1a&.fugue.vendors.v1.ListCommandsResponse\x12i\n" +
 	"\x10ListVendorModels\x12).fugue.vendors.v1.ListVendorModelsRequest\x1a*.fugue.vendors.v1.ListVendorModelsResponse\x12c\n" +
 	"\x0eSetSessionMode\x12'.fugue.vendors.v1.SetSessionModeRequest\x1a(.fugue.vendors.v1.SetSessionModeResponse\x12f\n" +
@@ -3892,141 +4664,159 @@ func file_fugue_vendors_v1_vendors_proto_rawDescGZIP() []byte {
 	return file_fugue_vendors_v1_vendors_proto_rawDescData
 }
 
-var file_fugue_vendors_v1_vendors_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_fugue_vendors_v1_vendors_proto_msgTypes = make([]protoimpl.MessageInfo, 54)
+var file_fugue_vendors_v1_vendors_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_fugue_vendors_v1_vendors_proto_msgTypes = make([]protoimpl.MessageInfo, 58)
 var file_fugue_vendors_v1_vendors_proto_goTypes = []any{
 	(Vendor)(0),                                   // 0: fugue.vendors.v1.Vendor
 	(PermissionModeSwitch)(0),                     // 1: fugue.vendors.v1.PermissionModeSwitch
 	(OperationStatus)(0),                          // 2: fugue.vendors.v1.OperationStatus
-	(*Capability)(nil),                            // 3: fugue.vendors.v1.Capability
-	(*PermissionModeOption)(nil),                  // 4: fugue.vendors.v1.PermissionModeOption
-	(*VendorProbe)(nil),                           // 5: fugue.vendors.v1.VendorProbe
-	(*SessionProfile)(nil),                        // 6: fugue.vendors.v1.SessionProfile
-	(*VendorSession)(nil),                         // 7: fugue.vendors.v1.VendorSession
-	(*ProbeVendorsRequest)(nil),                   // 8: fugue.vendors.v1.ProbeVendorsRequest
-	(*ProbeVendorsResponse)(nil),                  // 9: fugue.vendors.v1.ProbeVendorsResponse
-	(*StartSessionRequest)(nil),                   // 10: fugue.vendors.v1.StartSessionRequest
-	(*StartSessionResponse)(nil),                  // 11: fugue.vendors.v1.StartSessionResponse
-	(*Attachment)(nil),                            // 12: fugue.vendors.v1.Attachment
-	(*SendRequest)(nil),                           // 13: fugue.vendors.v1.SendRequest
-	(*SendResponse)(nil),                          // 14: fugue.vendors.v1.SendResponse
-	(*SteerRequest)(nil),                          // 15: fugue.vendors.v1.SteerRequest
-	(*SteerResponse)(nil),                         // 16: fugue.vendors.v1.SteerResponse
-	(*InterruptRequest)(nil),                      // 17: fugue.vendors.v1.InterruptRequest
-	(*InterruptResponse)(nil),                     // 18: fugue.vendors.v1.InterruptResponse
-	(*CloseSessionRequest)(nil),                   // 19: fugue.vendors.v1.CloseSessionRequest
-	(*CloseSessionResponse)(nil),                  // 20: fugue.vendors.v1.CloseSessionResponse
-	(*ResumeSessionRequest)(nil),                  // 21: fugue.vendors.v1.ResumeSessionRequest
-	(*ResumeSessionResponse)(nil),                 // 22: fugue.vendors.v1.ResumeSessionResponse
-	(*SetSessionModeRequest)(nil),                 // 23: fugue.vendors.v1.SetSessionModeRequest
-	(*SetSessionModeResponse)(nil),                // 24: fugue.vendors.v1.SetSessionModeResponse
-	(*ListSessionsRequest)(nil),                   // 25: fugue.vendors.v1.ListSessionsRequest
-	(*ListSessionsResponse)(nil),                  // 26: fugue.vendors.v1.ListSessionsResponse
-	(*ListCommandsRequest)(nil),                   // 27: fugue.vendors.v1.ListCommandsRequest
-	(*VendorCommand)(nil),                         // 28: fugue.vendors.v1.VendorCommand
-	(*FugueCommand)(nil),                          // 29: fugue.vendors.v1.FugueCommand
-	(*CommandGroup)(nil),                          // 30: fugue.vendors.v1.CommandGroup
-	(*ListCommandsResponse)(nil),                  // 31: fugue.vendors.v1.ListCommandsResponse
-	(*VendorModel)(nil),                           // 32: fugue.vendors.v1.VendorModel
-	(*ListVendorModelsRequest)(nil),               // 33: fugue.vendors.v1.ListVendorModelsRequest
-	(*ListVendorModelsResponse)(nil),              // 34: fugue.vendors.v1.ListVendorModelsResponse
-	(*SetSessionModelRequest)(nil),                // 35: fugue.vendors.v1.SetSessionModelRequest
-	(*SetSessionModelResponse)(nil),               // 36: fugue.vendors.v1.SetSessionModelResponse
-	(*ContextUsageCategory)(nil),                  // 37: fugue.vendors.v1.ContextUsageCategory
-	(*GetContextUsageRequest)(nil),                // 38: fugue.vendors.v1.GetContextUsageRequest
-	(*GetContextUsageResponse)(nil),               // 39: fugue.vendors.v1.GetContextUsageResponse
-	(*McpServerStatus)(nil),                       // 40: fugue.vendors.v1.McpServerStatus
-	(*GetSessionMcpStatusRequest)(nil),            // 41: fugue.vendors.v1.GetSessionMcpStatusRequest
-	(*GetSessionMcpStatusResponse)(nil),           // 42: fugue.vendors.v1.GetSessionMcpStatusResponse
-	(*ReconnectSessionMcpRequest)(nil),            // 43: fugue.vendors.v1.ReconnectSessionMcpRequest
-	(*ReconnectSessionMcpResponse)(nil),           // 44: fugue.vendors.v1.ReconnectSessionMcpResponse
-	(*ToggleSessionMcpRequest)(nil),               // 45: fugue.vendors.v1.ToggleSessionMcpRequest
-	(*ToggleSessionMcpResponse)(nil),              // 46: fugue.vendors.v1.ToggleSessionMcpResponse
-	(*AuthenticateSessionMcpRequest)(nil),         // 47: fugue.vendors.v1.AuthenticateSessionMcpRequest
-	(*AuthenticateSessionMcpResponse)(nil),        // 48: fugue.vendors.v1.AuthenticateSessionMcpResponse
-	(*SubmitSessionMcpOAuthCallbackRequest)(nil),  // 49: fugue.vendors.v1.SubmitSessionMcpOAuthCallbackRequest
-	(*SubmitSessionMcpOAuthCallbackResponse)(nil), // 50: fugue.vendors.v1.SubmitSessionMcpOAuthCallbackResponse
-	(*StopSessionTaskRequest)(nil),                // 51: fugue.vendors.v1.StopSessionTaskRequest
-	(*StopSessionTaskResponse)(nil),               // 52: fugue.vendors.v1.StopSessionTaskResponse
-	(*BackgroundSessionTaskRequest)(nil),          // 53: fugue.vendors.v1.BackgroundSessionTaskRequest
-	(*BackgroundSessionTaskResponse)(nil),         // 54: fugue.vendors.v1.BackgroundSessionTaskResponse
-	(*CancelSessionQueuedRequest)(nil),            // 55: fugue.vendors.v1.CancelSessionQueuedRequest
-	(*CancelSessionQueuedResponse)(nil),           // 56: fugue.vendors.v1.CancelSessionQueuedResponse
+	(SessionStatus)(0),                            // 3: fugue.vendors.v1.SessionStatus
+	(SessionRowState)(0),                          // 4: fugue.vendors.v1.SessionRowState
+	(SessionTreeNodeKind)(0),                      // 5: fugue.vendors.v1.SessionTreeNodeKind
+	(*Capability)(nil),                            // 6: fugue.vendors.v1.Capability
+	(*PermissionModeOption)(nil),                  // 7: fugue.vendors.v1.PermissionModeOption
+	(*VendorProbe)(nil),                           // 8: fugue.vendors.v1.VendorProbe
+	(*SessionProfile)(nil),                        // 9: fugue.vendors.v1.SessionProfile
+	(*VendorSession)(nil),                         // 10: fugue.vendors.v1.VendorSession
+	(*ProbeVendorsRequest)(nil),                   // 11: fugue.vendors.v1.ProbeVendorsRequest
+	(*ProbeVendorsResponse)(nil),                  // 12: fugue.vendors.v1.ProbeVendorsResponse
+	(*StartSessionRequest)(nil),                   // 13: fugue.vendors.v1.StartSessionRequest
+	(*StartSessionResponse)(nil),                  // 14: fugue.vendors.v1.StartSessionResponse
+	(*Attachment)(nil),                            // 15: fugue.vendors.v1.Attachment
+	(*SendRequest)(nil),                           // 16: fugue.vendors.v1.SendRequest
+	(*SendResponse)(nil),                          // 17: fugue.vendors.v1.SendResponse
+	(*SteerRequest)(nil),                          // 18: fugue.vendors.v1.SteerRequest
+	(*SteerResponse)(nil),                         // 19: fugue.vendors.v1.SteerResponse
+	(*InterruptRequest)(nil),                      // 20: fugue.vendors.v1.InterruptRequest
+	(*InterruptResponse)(nil),                     // 21: fugue.vendors.v1.InterruptResponse
+	(*CloseSessionRequest)(nil),                   // 22: fugue.vendors.v1.CloseSessionRequest
+	(*CloseSessionResponse)(nil),                  // 23: fugue.vendors.v1.CloseSessionResponse
+	(*ResumeSessionRequest)(nil),                  // 24: fugue.vendors.v1.ResumeSessionRequest
+	(*ResumeSessionResponse)(nil),                 // 25: fugue.vendors.v1.ResumeSessionResponse
+	(*SetSessionModeRequest)(nil),                 // 26: fugue.vendors.v1.SetSessionModeRequest
+	(*SetSessionModeResponse)(nil),                // 27: fugue.vendors.v1.SetSessionModeResponse
+	(*ListSessionsRequest)(nil),                   // 28: fugue.vendors.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),                  // 29: fugue.vendors.v1.ListSessionsResponse
+	(*SessionRow)(nil),                            // 30: fugue.vendors.v1.SessionRow
+	(*SessionTreeNode)(nil),                       // 31: fugue.vendors.v1.SessionTreeNode
+	(*ListSessionTreeRequest)(nil),                // 32: fugue.vendors.v1.ListSessionTreeRequest
+	(*ListSessionTreeResponse)(nil),               // 33: fugue.vendors.v1.ListSessionTreeResponse
+	(*ListCommandsRequest)(nil),                   // 34: fugue.vendors.v1.ListCommandsRequest
+	(*VendorCommand)(nil),                         // 35: fugue.vendors.v1.VendorCommand
+	(*FugueCommand)(nil),                          // 36: fugue.vendors.v1.FugueCommand
+	(*CommandGroup)(nil),                          // 37: fugue.vendors.v1.CommandGroup
+	(*ListCommandsResponse)(nil),                  // 38: fugue.vendors.v1.ListCommandsResponse
+	(*VendorModel)(nil),                           // 39: fugue.vendors.v1.VendorModel
+	(*ListVendorModelsRequest)(nil),               // 40: fugue.vendors.v1.ListVendorModelsRequest
+	(*ListVendorModelsResponse)(nil),              // 41: fugue.vendors.v1.ListVendorModelsResponse
+	(*SetSessionModelRequest)(nil),                // 42: fugue.vendors.v1.SetSessionModelRequest
+	(*SetSessionModelResponse)(nil),               // 43: fugue.vendors.v1.SetSessionModelResponse
+	(*ContextUsageCategory)(nil),                  // 44: fugue.vendors.v1.ContextUsageCategory
+	(*GetContextUsageRequest)(nil),                // 45: fugue.vendors.v1.GetContextUsageRequest
+	(*GetContextUsageResponse)(nil),               // 46: fugue.vendors.v1.GetContextUsageResponse
+	(*McpServerStatus)(nil),                       // 47: fugue.vendors.v1.McpServerStatus
+	(*GetSessionMcpStatusRequest)(nil),            // 48: fugue.vendors.v1.GetSessionMcpStatusRequest
+	(*GetSessionMcpStatusResponse)(nil),           // 49: fugue.vendors.v1.GetSessionMcpStatusResponse
+	(*ReconnectSessionMcpRequest)(nil),            // 50: fugue.vendors.v1.ReconnectSessionMcpRequest
+	(*ReconnectSessionMcpResponse)(nil),           // 51: fugue.vendors.v1.ReconnectSessionMcpResponse
+	(*ToggleSessionMcpRequest)(nil),               // 52: fugue.vendors.v1.ToggleSessionMcpRequest
+	(*ToggleSessionMcpResponse)(nil),              // 53: fugue.vendors.v1.ToggleSessionMcpResponse
+	(*AuthenticateSessionMcpRequest)(nil),         // 54: fugue.vendors.v1.AuthenticateSessionMcpRequest
+	(*AuthenticateSessionMcpResponse)(nil),        // 55: fugue.vendors.v1.AuthenticateSessionMcpResponse
+	(*SubmitSessionMcpOAuthCallbackRequest)(nil),  // 56: fugue.vendors.v1.SubmitSessionMcpOAuthCallbackRequest
+	(*SubmitSessionMcpOAuthCallbackResponse)(nil), // 57: fugue.vendors.v1.SubmitSessionMcpOAuthCallbackResponse
+	(*StopSessionTaskRequest)(nil),                // 58: fugue.vendors.v1.StopSessionTaskRequest
+	(*StopSessionTaskResponse)(nil),               // 59: fugue.vendors.v1.StopSessionTaskResponse
+	(*BackgroundSessionTaskRequest)(nil),          // 60: fugue.vendors.v1.BackgroundSessionTaskRequest
+	(*BackgroundSessionTaskResponse)(nil),         // 61: fugue.vendors.v1.BackgroundSessionTaskResponse
+	(*CancelSessionQueuedRequest)(nil),            // 62: fugue.vendors.v1.CancelSessionQueuedRequest
+	(*CancelSessionQueuedResponse)(nil),           // 63: fugue.vendors.v1.CancelSessionQueuedResponse
 }
 var file_fugue_vendors_v1_vendors_proto_depIdxs = []int32{
 	1,  // 0: fugue.vendors.v1.Capability.permission_mode_switch:type_name -> fugue.vendors.v1.PermissionModeSwitch
-	4,  // 1: fugue.vendors.v1.Capability.permission_mode_options:type_name -> fugue.vendors.v1.PermissionModeOption
+	7,  // 1: fugue.vendors.v1.Capability.permission_mode_options:type_name -> fugue.vendors.v1.PermissionModeOption
 	0,  // 2: fugue.vendors.v1.VendorProbe.vendor:type_name -> fugue.vendors.v1.Vendor
-	3,  // 3: fugue.vendors.v1.VendorProbe.capability:type_name -> fugue.vendors.v1.Capability
+	6,  // 3: fugue.vendors.v1.VendorProbe.capability:type_name -> fugue.vendors.v1.Capability
 	0,  // 4: fugue.vendors.v1.VendorSession.vendor:type_name -> fugue.vendors.v1.Vendor
 	0,  // 5: fugue.vendors.v1.ProbeVendorsRequest.vendors:type_name -> fugue.vendors.v1.Vendor
-	5,  // 6: fugue.vendors.v1.ProbeVendorsResponse.probes:type_name -> fugue.vendors.v1.VendorProbe
+	8,  // 6: fugue.vendors.v1.ProbeVendorsResponse.probes:type_name -> fugue.vendors.v1.VendorProbe
 	0,  // 7: fugue.vendors.v1.StartSessionRequest.vendor:type_name -> fugue.vendors.v1.Vendor
-	6,  // 8: fugue.vendors.v1.StartSessionRequest.profile:type_name -> fugue.vendors.v1.SessionProfile
-	7,  // 9: fugue.vendors.v1.StartSessionResponse.session:type_name -> fugue.vendors.v1.VendorSession
-	12, // 10: fugue.vendors.v1.SendRequest.attachments:type_name -> fugue.vendors.v1.Attachment
-	12, // 11: fugue.vendors.v1.SteerRequest.attachments:type_name -> fugue.vendors.v1.Attachment
+	9,  // 8: fugue.vendors.v1.StartSessionRequest.profile:type_name -> fugue.vendors.v1.SessionProfile
+	10, // 9: fugue.vendors.v1.StartSessionResponse.session:type_name -> fugue.vendors.v1.VendorSession
+	15, // 10: fugue.vendors.v1.SendRequest.attachments:type_name -> fugue.vendors.v1.Attachment
+	15, // 11: fugue.vendors.v1.SteerRequest.attachments:type_name -> fugue.vendors.v1.Attachment
 	2,  // 12: fugue.vendors.v1.InterruptResponse.status:type_name -> fugue.vendors.v1.OperationStatus
 	2,  // 13: fugue.vendors.v1.CloseSessionResponse.status:type_name -> fugue.vendors.v1.OperationStatus
-	6,  // 14: fugue.vendors.v1.ResumeSessionRequest.profile:type_name -> fugue.vendors.v1.SessionProfile
-	7,  // 15: fugue.vendors.v1.ResumeSessionResponse.session:type_name -> fugue.vendors.v1.VendorSession
-	7,  // 16: fugue.vendors.v1.SetSessionModeResponse.session:type_name -> fugue.vendors.v1.VendorSession
-	7,  // 17: fugue.vendors.v1.ListSessionsResponse.sessions:type_name -> fugue.vendors.v1.VendorSession
-	28, // 18: fugue.vendors.v1.CommandGroup.vendor_commands:type_name -> fugue.vendors.v1.VendorCommand
-	29, // 19: fugue.vendors.v1.CommandGroup.fugue_commands:type_name -> fugue.vendors.v1.FugueCommand
-	30, // 20: fugue.vendors.v1.ListCommandsResponse.groups:type_name -> fugue.vendors.v1.CommandGroup
-	0,  // 21: fugue.vendors.v1.ListVendorModelsRequest.vendor:type_name -> fugue.vendors.v1.Vendor
-	32, // 22: fugue.vendors.v1.ListVendorModelsResponse.models:type_name -> fugue.vendors.v1.VendorModel
-	7,  // 23: fugue.vendors.v1.SetSessionModelResponse.session:type_name -> fugue.vendors.v1.VendorSession
-	37, // 24: fugue.vendors.v1.GetContextUsageResponse.categories:type_name -> fugue.vendors.v1.ContextUsageCategory
-	40, // 25: fugue.vendors.v1.GetSessionMcpStatusResponse.servers:type_name -> fugue.vendors.v1.McpServerStatus
-	8,  // 26: fugue.vendors.v1.VendorService.ProbeVendors:input_type -> fugue.vendors.v1.ProbeVendorsRequest
-	10, // 27: fugue.vendors.v1.VendorService.StartSession:input_type -> fugue.vendors.v1.StartSessionRequest
-	13, // 28: fugue.vendors.v1.VendorService.Send:input_type -> fugue.vendors.v1.SendRequest
-	15, // 29: fugue.vendors.v1.VendorService.Steer:input_type -> fugue.vendors.v1.SteerRequest
-	17, // 30: fugue.vendors.v1.VendorService.Interrupt:input_type -> fugue.vendors.v1.InterruptRequest
-	19, // 31: fugue.vendors.v1.VendorService.CloseSession:input_type -> fugue.vendors.v1.CloseSessionRequest
-	21, // 32: fugue.vendors.v1.VendorService.ResumeSession:input_type -> fugue.vendors.v1.ResumeSessionRequest
-	25, // 33: fugue.vendors.v1.VendorService.ListSessions:input_type -> fugue.vendors.v1.ListSessionsRequest
-	27, // 34: fugue.vendors.v1.VendorService.ListCommands:input_type -> fugue.vendors.v1.ListCommandsRequest
-	33, // 35: fugue.vendors.v1.VendorService.ListVendorModels:input_type -> fugue.vendors.v1.ListVendorModelsRequest
-	23, // 36: fugue.vendors.v1.VendorService.SetSessionMode:input_type -> fugue.vendors.v1.SetSessionModeRequest
-	35, // 37: fugue.vendors.v1.VendorService.SetSessionModel:input_type -> fugue.vendors.v1.SetSessionModelRequest
-	38, // 38: fugue.vendors.v1.VendorService.GetContextUsage:input_type -> fugue.vendors.v1.GetContextUsageRequest
-	41, // 39: fugue.vendors.v1.VendorService.GetSessionMcpStatus:input_type -> fugue.vendors.v1.GetSessionMcpStatusRequest
-	43, // 40: fugue.vendors.v1.VendorService.ReconnectSessionMcp:input_type -> fugue.vendors.v1.ReconnectSessionMcpRequest
-	45, // 41: fugue.vendors.v1.VendorService.ToggleSessionMcp:input_type -> fugue.vendors.v1.ToggleSessionMcpRequest
-	47, // 42: fugue.vendors.v1.VendorService.AuthenticateSessionMcp:input_type -> fugue.vendors.v1.AuthenticateSessionMcpRequest
-	49, // 43: fugue.vendors.v1.VendorService.SubmitSessionMcpOAuthCallback:input_type -> fugue.vendors.v1.SubmitSessionMcpOAuthCallbackRequest
-	51, // 44: fugue.vendors.v1.VendorService.StopSessionTask:input_type -> fugue.vendors.v1.StopSessionTaskRequest
-	53, // 45: fugue.vendors.v1.VendorService.BackgroundSessionTask:input_type -> fugue.vendors.v1.BackgroundSessionTaskRequest
-	55, // 46: fugue.vendors.v1.VendorService.CancelSessionQueued:input_type -> fugue.vendors.v1.CancelSessionQueuedRequest
-	9,  // 47: fugue.vendors.v1.VendorService.ProbeVendors:output_type -> fugue.vendors.v1.ProbeVendorsResponse
-	11, // 48: fugue.vendors.v1.VendorService.StartSession:output_type -> fugue.vendors.v1.StartSessionResponse
-	14, // 49: fugue.vendors.v1.VendorService.Send:output_type -> fugue.vendors.v1.SendResponse
-	16, // 50: fugue.vendors.v1.VendorService.Steer:output_type -> fugue.vendors.v1.SteerResponse
-	18, // 51: fugue.vendors.v1.VendorService.Interrupt:output_type -> fugue.vendors.v1.InterruptResponse
-	20, // 52: fugue.vendors.v1.VendorService.CloseSession:output_type -> fugue.vendors.v1.CloseSessionResponse
-	22, // 53: fugue.vendors.v1.VendorService.ResumeSession:output_type -> fugue.vendors.v1.ResumeSessionResponse
-	26, // 54: fugue.vendors.v1.VendorService.ListSessions:output_type -> fugue.vendors.v1.ListSessionsResponse
-	31, // 55: fugue.vendors.v1.VendorService.ListCommands:output_type -> fugue.vendors.v1.ListCommandsResponse
-	34, // 56: fugue.vendors.v1.VendorService.ListVendorModels:output_type -> fugue.vendors.v1.ListVendorModelsResponse
-	24, // 57: fugue.vendors.v1.VendorService.SetSessionMode:output_type -> fugue.vendors.v1.SetSessionModeResponse
-	36, // 58: fugue.vendors.v1.VendorService.SetSessionModel:output_type -> fugue.vendors.v1.SetSessionModelResponse
-	39, // 59: fugue.vendors.v1.VendorService.GetContextUsage:output_type -> fugue.vendors.v1.GetContextUsageResponse
-	42, // 60: fugue.vendors.v1.VendorService.GetSessionMcpStatus:output_type -> fugue.vendors.v1.GetSessionMcpStatusResponse
-	44, // 61: fugue.vendors.v1.VendorService.ReconnectSessionMcp:output_type -> fugue.vendors.v1.ReconnectSessionMcpResponse
-	46, // 62: fugue.vendors.v1.VendorService.ToggleSessionMcp:output_type -> fugue.vendors.v1.ToggleSessionMcpResponse
-	48, // 63: fugue.vendors.v1.VendorService.AuthenticateSessionMcp:output_type -> fugue.vendors.v1.AuthenticateSessionMcpResponse
-	50, // 64: fugue.vendors.v1.VendorService.SubmitSessionMcpOAuthCallback:output_type -> fugue.vendors.v1.SubmitSessionMcpOAuthCallbackResponse
-	52, // 65: fugue.vendors.v1.VendorService.StopSessionTask:output_type -> fugue.vendors.v1.StopSessionTaskResponse
-	54, // 66: fugue.vendors.v1.VendorService.BackgroundSessionTask:output_type -> fugue.vendors.v1.BackgroundSessionTaskResponse
-	56, // 67: fugue.vendors.v1.VendorService.CancelSessionQueued:output_type -> fugue.vendors.v1.CancelSessionQueuedResponse
-	47, // [47:68] is the sub-list for method output_type
-	26, // [26:47] is the sub-list for method input_type
-	26, // [26:26] is the sub-list for extension type_name
-	26, // [26:26] is the sub-list for extension extendee
-	0,  // [0:26] is the sub-list for field type_name
+	9,  // 14: fugue.vendors.v1.ResumeSessionRequest.profile:type_name -> fugue.vendors.v1.SessionProfile
+	10, // 15: fugue.vendors.v1.ResumeSessionResponse.session:type_name -> fugue.vendors.v1.VendorSession
+	10, // 16: fugue.vendors.v1.SetSessionModeResponse.session:type_name -> fugue.vendors.v1.VendorSession
+	10, // 17: fugue.vendors.v1.ListSessionsResponse.sessions:type_name -> fugue.vendors.v1.VendorSession
+	0,  // 18: fugue.vendors.v1.SessionRow.vendor:type_name -> fugue.vendors.v1.Vendor
+	3,  // 19: fugue.vendors.v1.SessionRow.status:type_name -> fugue.vendors.v1.SessionStatus
+	4,  // 20: fugue.vendors.v1.SessionRow.row_state:type_name -> fugue.vendors.v1.SessionRowState
+	5,  // 21: fugue.vendors.v1.SessionTreeNode.kind:type_name -> fugue.vendors.v1.SessionTreeNodeKind
+	30, // 22: fugue.vendors.v1.SessionTreeNode.session:type_name -> fugue.vendors.v1.SessionRow
+	31, // 23: fugue.vendors.v1.SessionTreeNode.children:type_name -> fugue.vendors.v1.SessionTreeNode
+	4,  // 24: fugue.vendors.v1.SessionTreeNode.combined:type_name -> fugue.vendors.v1.SessionRowState
+	31, // 25: fugue.vendors.v1.ListSessionTreeResponse.open:type_name -> fugue.vendors.v1.SessionTreeNode
+	30, // 26: fugue.vendors.v1.ListSessionTreeResponse.closed:type_name -> fugue.vendors.v1.SessionRow
+	35, // 27: fugue.vendors.v1.CommandGroup.vendor_commands:type_name -> fugue.vendors.v1.VendorCommand
+	36, // 28: fugue.vendors.v1.CommandGroup.fugue_commands:type_name -> fugue.vendors.v1.FugueCommand
+	37, // 29: fugue.vendors.v1.ListCommandsResponse.groups:type_name -> fugue.vendors.v1.CommandGroup
+	0,  // 30: fugue.vendors.v1.ListVendorModelsRequest.vendor:type_name -> fugue.vendors.v1.Vendor
+	39, // 31: fugue.vendors.v1.ListVendorModelsResponse.models:type_name -> fugue.vendors.v1.VendorModel
+	10, // 32: fugue.vendors.v1.SetSessionModelResponse.session:type_name -> fugue.vendors.v1.VendorSession
+	44, // 33: fugue.vendors.v1.GetContextUsageResponse.categories:type_name -> fugue.vendors.v1.ContextUsageCategory
+	47, // 34: fugue.vendors.v1.GetSessionMcpStatusResponse.servers:type_name -> fugue.vendors.v1.McpServerStatus
+	11, // 35: fugue.vendors.v1.VendorService.ProbeVendors:input_type -> fugue.vendors.v1.ProbeVendorsRequest
+	13, // 36: fugue.vendors.v1.VendorService.StartSession:input_type -> fugue.vendors.v1.StartSessionRequest
+	16, // 37: fugue.vendors.v1.VendorService.Send:input_type -> fugue.vendors.v1.SendRequest
+	18, // 38: fugue.vendors.v1.VendorService.Steer:input_type -> fugue.vendors.v1.SteerRequest
+	20, // 39: fugue.vendors.v1.VendorService.Interrupt:input_type -> fugue.vendors.v1.InterruptRequest
+	22, // 40: fugue.vendors.v1.VendorService.CloseSession:input_type -> fugue.vendors.v1.CloseSessionRequest
+	24, // 41: fugue.vendors.v1.VendorService.ResumeSession:input_type -> fugue.vendors.v1.ResumeSessionRequest
+	28, // 42: fugue.vendors.v1.VendorService.ListSessions:input_type -> fugue.vendors.v1.ListSessionsRequest
+	32, // 43: fugue.vendors.v1.VendorService.ListSessionTree:input_type -> fugue.vendors.v1.ListSessionTreeRequest
+	34, // 44: fugue.vendors.v1.VendorService.ListCommands:input_type -> fugue.vendors.v1.ListCommandsRequest
+	40, // 45: fugue.vendors.v1.VendorService.ListVendorModels:input_type -> fugue.vendors.v1.ListVendorModelsRequest
+	26, // 46: fugue.vendors.v1.VendorService.SetSessionMode:input_type -> fugue.vendors.v1.SetSessionModeRequest
+	42, // 47: fugue.vendors.v1.VendorService.SetSessionModel:input_type -> fugue.vendors.v1.SetSessionModelRequest
+	45, // 48: fugue.vendors.v1.VendorService.GetContextUsage:input_type -> fugue.vendors.v1.GetContextUsageRequest
+	48, // 49: fugue.vendors.v1.VendorService.GetSessionMcpStatus:input_type -> fugue.vendors.v1.GetSessionMcpStatusRequest
+	50, // 50: fugue.vendors.v1.VendorService.ReconnectSessionMcp:input_type -> fugue.vendors.v1.ReconnectSessionMcpRequest
+	52, // 51: fugue.vendors.v1.VendorService.ToggleSessionMcp:input_type -> fugue.vendors.v1.ToggleSessionMcpRequest
+	54, // 52: fugue.vendors.v1.VendorService.AuthenticateSessionMcp:input_type -> fugue.vendors.v1.AuthenticateSessionMcpRequest
+	56, // 53: fugue.vendors.v1.VendorService.SubmitSessionMcpOAuthCallback:input_type -> fugue.vendors.v1.SubmitSessionMcpOAuthCallbackRequest
+	58, // 54: fugue.vendors.v1.VendorService.StopSessionTask:input_type -> fugue.vendors.v1.StopSessionTaskRequest
+	60, // 55: fugue.vendors.v1.VendorService.BackgroundSessionTask:input_type -> fugue.vendors.v1.BackgroundSessionTaskRequest
+	62, // 56: fugue.vendors.v1.VendorService.CancelSessionQueued:input_type -> fugue.vendors.v1.CancelSessionQueuedRequest
+	12, // 57: fugue.vendors.v1.VendorService.ProbeVendors:output_type -> fugue.vendors.v1.ProbeVendorsResponse
+	14, // 58: fugue.vendors.v1.VendorService.StartSession:output_type -> fugue.vendors.v1.StartSessionResponse
+	17, // 59: fugue.vendors.v1.VendorService.Send:output_type -> fugue.vendors.v1.SendResponse
+	19, // 60: fugue.vendors.v1.VendorService.Steer:output_type -> fugue.vendors.v1.SteerResponse
+	21, // 61: fugue.vendors.v1.VendorService.Interrupt:output_type -> fugue.vendors.v1.InterruptResponse
+	23, // 62: fugue.vendors.v1.VendorService.CloseSession:output_type -> fugue.vendors.v1.CloseSessionResponse
+	25, // 63: fugue.vendors.v1.VendorService.ResumeSession:output_type -> fugue.vendors.v1.ResumeSessionResponse
+	29, // 64: fugue.vendors.v1.VendorService.ListSessions:output_type -> fugue.vendors.v1.ListSessionsResponse
+	33, // 65: fugue.vendors.v1.VendorService.ListSessionTree:output_type -> fugue.vendors.v1.ListSessionTreeResponse
+	38, // 66: fugue.vendors.v1.VendorService.ListCommands:output_type -> fugue.vendors.v1.ListCommandsResponse
+	41, // 67: fugue.vendors.v1.VendorService.ListVendorModels:output_type -> fugue.vendors.v1.ListVendorModelsResponse
+	27, // 68: fugue.vendors.v1.VendorService.SetSessionMode:output_type -> fugue.vendors.v1.SetSessionModeResponse
+	43, // 69: fugue.vendors.v1.VendorService.SetSessionModel:output_type -> fugue.vendors.v1.SetSessionModelResponse
+	46, // 70: fugue.vendors.v1.VendorService.GetContextUsage:output_type -> fugue.vendors.v1.GetContextUsageResponse
+	49, // 71: fugue.vendors.v1.VendorService.GetSessionMcpStatus:output_type -> fugue.vendors.v1.GetSessionMcpStatusResponse
+	51, // 72: fugue.vendors.v1.VendorService.ReconnectSessionMcp:output_type -> fugue.vendors.v1.ReconnectSessionMcpResponse
+	53, // 73: fugue.vendors.v1.VendorService.ToggleSessionMcp:output_type -> fugue.vendors.v1.ToggleSessionMcpResponse
+	55, // 74: fugue.vendors.v1.VendorService.AuthenticateSessionMcp:output_type -> fugue.vendors.v1.AuthenticateSessionMcpResponse
+	57, // 75: fugue.vendors.v1.VendorService.SubmitSessionMcpOAuthCallback:output_type -> fugue.vendors.v1.SubmitSessionMcpOAuthCallbackResponse
+	59, // 76: fugue.vendors.v1.VendorService.StopSessionTask:output_type -> fugue.vendors.v1.StopSessionTaskResponse
+	61, // 77: fugue.vendors.v1.VendorService.BackgroundSessionTask:output_type -> fugue.vendors.v1.BackgroundSessionTaskResponse
+	63, // 78: fugue.vendors.v1.VendorService.CancelSessionQueued:output_type -> fugue.vendors.v1.CancelSessionQueuedResponse
+	57, // [57:79] is the sub-list for method output_type
+	35, // [35:57] is the sub-list for method input_type
+	35, // [35:35] is the sub-list for extension type_name
+	35, // [35:35] is the sub-list for extension extendee
+	0,  // [0:35] is the sub-list for field type_name
 }
 
 func init() { file_fugue_vendors_v1_vendors_proto_init() }
@@ -4039,8 +4829,8 @@ func file_fugue_vendors_v1_vendors_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_vendors_v1_vendors_proto_rawDesc), len(file_fugue_vendors_v1_vendors_proto_rawDesc)),
-			NumEnums:      3,
-			NumMessages:   54,
+			NumEnums:      6,
+			NumMessages:   58,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

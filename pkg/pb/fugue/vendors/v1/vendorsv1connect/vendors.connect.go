@@ -54,6 +54,9 @@ const (
 	// VendorServiceListSessionsProcedure is the fully-qualified name of the VendorService's
 	// ListSessions RPC.
 	VendorServiceListSessionsProcedure = "/fugue.vendors.v1.VendorService/ListSessions"
+	// VendorServiceListSessionTreeProcedure is the fully-qualified name of the VendorService's
+	// ListSessionTree RPC.
+	VendorServiceListSessionTreeProcedure = "/fugue.vendors.v1.VendorService/ListSessionTree"
 	// VendorServiceListCommandsProcedure is the fully-qualified name of the VendorService's
 	// ListCommands RPC.
 	VendorServiceListCommandsProcedure = "/fugue.vendors.v1.VendorService/ListCommands"
@@ -105,6 +108,7 @@ type VendorServiceClient interface {
 	CloseSession(context.Context, *connect.Request[v1.CloseSessionRequest]) (*connect.Response[v1.CloseSessionResponse], error)
 	ResumeSession(context.Context, *connect.Request[v1.ResumeSessionRequest]) (*connect.Response[v1.ResumeSessionResponse], error)
 	ListSessions(context.Context, *connect.Request[v1.ListSessionsRequest]) (*connect.Response[v1.ListSessionsResponse], error)
+	ListSessionTree(context.Context, *connect.Request[v1.ListSessionTreeRequest]) (*connect.Response[v1.ListSessionTreeResponse], error)
 	ListCommands(context.Context, *connect.Request[v1.ListCommandsRequest]) (*connect.Response[v1.ListCommandsResponse], error)
 	ListVendorModels(context.Context, *connect.Request[v1.ListVendorModelsRequest]) (*connect.Response[v1.ListVendorModelsResponse], error)
 	SetSessionMode(context.Context, *connect.Request[v1.SetSessionModeRequest]) (*connect.Response[v1.SetSessionModeResponse], error)
@@ -177,6 +181,12 @@ func NewVendorServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			httpClient,
 			baseURL+VendorServiceListSessionsProcedure,
 			connect.WithSchema(vendorServiceMethods.ByName("ListSessions")),
+			connect.WithClientOptions(opts...),
+		),
+		listSessionTree: connect.NewClient[v1.ListSessionTreeRequest, v1.ListSessionTreeResponse](
+			httpClient,
+			baseURL+VendorServiceListSessionTreeProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("ListSessionTree")),
 			connect.WithClientOptions(opts...),
 		),
 		listCommands: connect.NewClient[v1.ListCommandsRequest, v1.ListCommandsResponse](
@@ -270,6 +280,7 @@ type vendorServiceClient struct {
 	closeSession                  *connect.Client[v1.CloseSessionRequest, v1.CloseSessionResponse]
 	resumeSession                 *connect.Client[v1.ResumeSessionRequest, v1.ResumeSessionResponse]
 	listSessions                  *connect.Client[v1.ListSessionsRequest, v1.ListSessionsResponse]
+	listSessionTree               *connect.Client[v1.ListSessionTreeRequest, v1.ListSessionTreeResponse]
 	listCommands                  *connect.Client[v1.ListCommandsRequest, v1.ListCommandsResponse]
 	listVendorModels              *connect.Client[v1.ListVendorModelsRequest, v1.ListVendorModelsResponse]
 	setSessionMode                *connect.Client[v1.SetSessionModeRequest, v1.SetSessionModeResponse]
@@ -323,6 +334,11 @@ func (c *vendorServiceClient) ResumeSession(ctx context.Context, req *connect.Re
 // ListSessions calls fugue.vendors.v1.VendorService.ListSessions.
 func (c *vendorServiceClient) ListSessions(ctx context.Context, req *connect.Request[v1.ListSessionsRequest]) (*connect.Response[v1.ListSessionsResponse], error) {
 	return c.listSessions.CallUnary(ctx, req)
+}
+
+// ListSessionTree calls fugue.vendors.v1.VendorService.ListSessionTree.
+func (c *vendorServiceClient) ListSessionTree(ctx context.Context, req *connect.Request[v1.ListSessionTreeRequest]) (*connect.Response[v1.ListSessionTreeResponse], error) {
+	return c.listSessionTree.CallUnary(ctx, req)
 }
 
 // ListCommands calls fugue.vendors.v1.VendorService.ListCommands.
@@ -400,6 +416,7 @@ type VendorServiceHandler interface {
 	CloseSession(context.Context, *connect.Request[v1.CloseSessionRequest]) (*connect.Response[v1.CloseSessionResponse], error)
 	ResumeSession(context.Context, *connect.Request[v1.ResumeSessionRequest]) (*connect.Response[v1.ResumeSessionResponse], error)
 	ListSessions(context.Context, *connect.Request[v1.ListSessionsRequest]) (*connect.Response[v1.ListSessionsResponse], error)
+	ListSessionTree(context.Context, *connect.Request[v1.ListSessionTreeRequest]) (*connect.Response[v1.ListSessionTreeResponse], error)
 	ListCommands(context.Context, *connect.Request[v1.ListCommandsRequest]) (*connect.Response[v1.ListCommandsResponse], error)
 	ListVendorModels(context.Context, *connect.Request[v1.ListVendorModelsRequest]) (*connect.Response[v1.ListVendorModelsResponse], error)
 	SetSessionMode(context.Context, *connect.Request[v1.SetSessionModeRequest]) (*connect.Response[v1.SetSessionModeResponse], error)
@@ -468,6 +485,12 @@ func NewVendorServiceHandler(svc VendorServiceHandler, opts ...connect.HandlerOp
 		VendorServiceListSessionsProcedure,
 		svc.ListSessions,
 		connect.WithSchema(vendorServiceMethods.ByName("ListSessions")),
+		connect.WithHandlerOptions(opts...),
+	)
+	vendorServiceListSessionTreeHandler := connect.NewUnaryHandler(
+		VendorServiceListSessionTreeProcedure,
+		svc.ListSessionTree,
+		connect.WithSchema(vendorServiceMethods.ByName("ListSessionTree")),
 		connect.WithHandlerOptions(opts...),
 	)
 	vendorServiceListCommandsHandler := connect.NewUnaryHandler(
@@ -566,6 +589,8 @@ func NewVendorServiceHandler(svc VendorServiceHandler, opts ...connect.HandlerOp
 			vendorServiceResumeSessionHandler.ServeHTTP(w, r)
 		case VendorServiceListSessionsProcedure:
 			vendorServiceListSessionsHandler.ServeHTTP(w, r)
+		case VendorServiceListSessionTreeProcedure:
+			vendorServiceListSessionTreeHandler.ServeHTTP(w, r)
 		case VendorServiceListCommandsProcedure:
 			vendorServiceListCommandsHandler.ServeHTTP(w, r)
 		case VendorServiceListVendorModelsProcedure:
@@ -631,6 +656,10 @@ func (UnimplementedVendorServiceHandler) ResumeSession(context.Context, *connect
 
 func (UnimplementedVendorServiceHandler) ListSessions(context.Context, *connect.Request[v1.ListSessionsRequest]) (*connect.Response[v1.ListSessionsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.ListSessions is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) ListSessionTree(context.Context, *connect.Request[v1.ListSessionTreeRequest]) (*connect.Response[v1.ListSessionTreeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.ListSessionTree is not implemented"))
 }
 
 func (UnimplementedVendorServiceHandler) ListCommands(context.Context, *connect.Request[v1.ListCommandsRequest]) (*connect.Response[v1.ListCommandsResponse], error) {
