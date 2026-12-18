@@ -3,7 +3,7 @@
 //! shows the synthetic 10,000-item transcript. See `desktop-gpui/README.md`.
 //!
 //! Purpose: the frame, the windows, `main`, starting the host and background mode, the perf probe and the demo data.
-//! Owner: the app crate (FUG-379, FUG-389, FUG-398).
+//! Owner: the app crate (FUG-379, FUG-389, FUG-398, FUG-400).
 //! Callers: none, it is the binary `fugue-desktop-gpui`.
 
 mod frame;

@@ -1792,6 +1792,7 @@ dependencies = [
  "fugue-kit",
  "fugue-module-accounts",
  "fugue-module-session",
+ "fugue-module-vault",
  "fugue-native",
  "fugue-store",
  "gpui",
@@ -1855,6 +1856,18 @@ dependencies = [
  "gpui-kit-assets",
  "image",
  "url",
+]
+
+[[package]]
+name = "fugue-module-vault"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "fugue-kit",
+ "fugue-store",
+ "gpui",
+ "gpui-component",
+ "gpui-kit-assets",
 ]
 
 [[package]]

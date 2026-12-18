@@ -90,6 +90,7 @@ pub enum PaneIcon {
     Session,
     Inbox,
     Accounts,
+    Vault,
 }
 
 pub const PANES: [Pane; 2] = [

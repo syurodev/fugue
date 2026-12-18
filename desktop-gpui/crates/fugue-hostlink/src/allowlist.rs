@@ -27,6 +27,14 @@ pub const CHECK_ACCOUNTS: &str = "/fugue.accounts.v1.AccountService/CheckAccount
 pub const START_LOGIN: &str = "/fugue.accounts.v1.AccountService/StartLogin";
 pub const CANCEL_LOGIN: &str = "/fugue.accounts.v1.AccountService/CancelLogin";
 pub const SUBMIT_LOGIN_CODE: &str = "/fugue.accounts.v1.AccountService/SubmitLoginCode";
+pub const VAULT_GET_STATUS: &str = "/fugue.vault.v1.VaultService/GetStatus";
+pub const VAULT_SETUP: &str = "/fugue.vault.v1.VaultService/Setup";
+pub const VAULT_UNLOCK: &str = "/fugue.vault.v1.VaultService/Unlock";
+pub const VAULT_UNLOCK_WITH_RECOVERY: &str = "/fugue.vault.v1.VaultService/UnlockWithRecovery";
+pub const VAULT_LOCK: &str = "/fugue.vault.v1.VaultService/Lock";
+pub const LIST_SECRETS: &str = "/fugue.secrets.v1.SecretService/ListSecrets";
+pub const PUT_SECRET: &str = "/fugue.secrets.v1.SecretService/PutSecret";
+pub const DELETE_SECRET: &str = "/fugue.secrets.v1.SecretService/DeleteSecret";
 
 /// A method the app may call: its exact path, how it is called and the request size it may carry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,8 +52,8 @@ const fn row(path: &'static str, kind: CallKind, max_request_bytes: usize) -> Ro
 /// has no row in the Electron table; here it is the client's own first call and has no row either.
 pub(crate) const HANDSHAKE: Row = row(HELLO, CallKind::Unary, 1024);
 
-/// The caps equal the Electron ones. A write RPC has a row of its own, listed under the module that sends it.
-pub const ROWS: [Row; 10] = [
+/// No cap is above the Electron one (several are below it: see the vault rows). A write RPC has a row of its own, listed under the module that sends it.
+pub const ROWS: [Row; 18] = [
     row(HOST_STATUS, CallKind::Unary, 16),
     row(SUBSCRIBE, CallKind::ServerStream, 1024),
     row(LIST_SESSIONS, CallKind::Unary, 1 << 20),
@@ -57,6 +65,17 @@ pub const ROWS: [Row; 10] = [
     row(START_LOGIN, CallKind::Unary, 32),
     row(CANCEL_LOGIN, CallKind::Unary, 32),
     row(SUBMIT_LOGIN_CODE, CallKind::Unary, 2048),
+    // Vault and secret store (FUG-400). A passphrase or a recovery key may be as large as the host reads for the
+    // vault service (Electron's 64 KiB); the small requests carry no secret and have small caps.
+    row(VAULT_GET_STATUS, CallKind::Unary, 16),
+    row(VAULT_SETUP, CallKind::Unary, 64 * 1024),
+    row(VAULT_UNLOCK, CallKind::Unary, 64 * 1024),
+    row(VAULT_UNLOCK_WITH_RECOVERY, CallKind::Unary, 64 * 1024),
+    row(VAULT_LOCK, CallKind::Unary, 16),
+    row(LIST_SECRETS, CallKind::Unary, 256),
+    // A secret value is at most 64 KiB; the rest is the scope, name (the host allows 64 bytes), description (<= 256 bytes) and ids.
+    row(PUT_SECRET, CallKind::Unary, 72 * 1024),
+    row(DELETE_SECRET, CallKind::Unary, 256),
 ];
 
 /// Passes only an exact path with the call kind it is listed under and a request within its cap. Runs
@@ -111,6 +130,34 @@ mod tests {
         assert_eq!(cap(START_LOGIN), Some(32));
         assert_eq!(cap(CANCEL_LOGIN), Some(32));
         assert_eq!(cap(SUBMIT_LOGIN_CODE), Some(2048));
+    }
+
+    #[test]
+    fn the_vault_caps_are_pinned_and_stay_under_electrons() {
+        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
+        assert_eq!(cap(VAULT_GET_STATUS), Some(16));
+        assert_eq!(cap(VAULT_SETUP), Some(64 * 1024));
+        assert_eq!(cap(VAULT_UNLOCK), Some(64 * 1024));
+        assert_eq!(cap(VAULT_UNLOCK_WITH_RECOVERY), Some(64 * 1024));
+        assert_eq!(cap(VAULT_LOCK), Some(16));
+        assert_eq!(cap(LIST_SECRETS), Some(256));
+        assert_eq!(cap(PUT_SECRET), Some(72 * 1024));
+        assert_eq!(cap(DELETE_SECRET), Some(256));
+        // Electron: VAULT_REQUEST_MAX_BYTES = 64 KiB, SECRET_REQUEST_MAX_BYTES = 128 KiB.
+        for path in [VAULT_GET_STATUS, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY, VAULT_LOCK] {
+            assert!(cap(path).is_some_and(|c| c <= 64 * 1024), "{path}");
+        }
+        for path in [LIST_SECRETS, PUT_SECRET, DELETE_SECRET] {
+            assert!(cap(path).is_some_and(|c| c <= 128 * 1024), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_max_size_secret_fits_its_row_and_one_byte_over_the_row_does_not() {
+        // 64 KiB value + 256 name + 256 description + scope id, command id and framing.
+        assert!(check(PUT_SECRET, CallKind::Unary, 64 * 1024 + 256 + 256 + 200).is_ok());
+        assert!(check(PUT_SECRET, CallKind::Unary, 72 * 1024 + 1).is_err());
+        assert!(check(VAULT_UNLOCK, CallKind::Unary, 64 * 1024 + 1).is_err());
     }
 
     #[test]

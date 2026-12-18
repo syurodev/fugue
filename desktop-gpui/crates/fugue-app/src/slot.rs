@@ -35,6 +35,7 @@ pub fn slot(index: usize, pane: &mut PaneView, body: Option<AnyElement>, cx: &Ap
         PaneIcon::Session => Lucide::MessageSquare,
         PaneIcon::Inbox => Lucide::Inbox,
         PaneIcon::Accounts => Lucide::CircleUser,
+        PaneIcon::Vault => Lucide::KeyRound,
     };
 
     let header = h_flex()

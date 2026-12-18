@@ -3,10 +3,12 @@
 
 use std::path::PathBuf;
 
-const PROTOS: [&str; 6] = [
+const PROTOS: [&str; 8] = [
     "fugue/accounts/v1/accounts.proto",
     "fugue/host/v1/error_detail.proto",
     "fugue/host/v1/host.proto",
+    "fugue/secrets/v1/secrets.proto",
+    "fugue/vault/v1/vault.proto",
     "fugue/vendors/v1/vendors.proto",
     "fugue/transcript/v1/transcript.proto",
     "fugue/workspace/v1/workspace.proto",
@@ -18,9 +20,17 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed={}", root.display());
     let fds = protox::compile(PROTOS, [&root]).unwrap_or_else(|err| panic!("compile the Host API protos: {err}"));
-    // The login code request has a hand-written `Debug` that hides the code.
+    // These messages carry a secret (a login code, a passphrase, a recovery key, a secret value) and have a
+    // hand-written `Debug` that hides it.
     prost_build::Config::new()
-        .skip_debug([".fugue.accounts.v1.SubmitLoginCodeRequest"])
+        .skip_debug([
+            ".fugue.accounts.v1.SubmitLoginCodeRequest",
+            ".fugue.vault.v1.SetupRequest",
+            ".fugue.vault.v1.SetupResponse",
+            ".fugue.vault.v1.UnlockRequest",
+            ".fugue.vault.v1.UnlockWithRecoveryRequest",
+            ".fugue.secrets.v1.PutSecretRequest",
+        ])
         .compile_fds(fds)
         .unwrap_or_else(|err| panic!("generate Rust from the Host API protos: {err}"));
 }

@@ -1,11 +1,11 @@
-//! The Rust hostlink: a Host API client (FUG-383; reads, plus the accounts writes of FUG-390), ported from `desktop/src/hostlink` and the
+//! The Rust hostlink: a Host API client (FUG-383; reads, plus the accounts writes of FUG-390 and the vault writes of FUG-400), ported from `desktop/src/hostlink` and the
 //! Go `pkg/client`. It runs on its own thread with a tokio runtime and talks to the UI through two
 //! channels, so the UI thread never waits on the socket.
 //!
 //! Purpose: discovery, trust, transport, envelope and wire, the RPC allowlist with its size caps, the typed
 //! client over method descriptors, the topic router and subscription manager, the generated protobuf
 //! types, the worker thread and the host models. It has no GPUI.
-//! Owner: the hostlink (FUG-383, FUG-389).
+//! Owner: the hostlink (FUG-383, FUG-389, FUG-400).
 //! Callers: `fugue-store`, `fugue-native`.
 
 mod accounts;
@@ -25,6 +25,8 @@ mod subscriptions;
 pub mod topics;
 mod transport;
 mod trust;
+mod vault;
+mod vault_link;
 mod wire;
 mod worker;
 
@@ -41,6 +43,11 @@ pub use lease::{retry_delay, BackgroundLease};
 pub use model::{Entry, LinkState, Live, Workspace};
 pub use pb::vendors::VendorSession;
 pub use probe::{data_dir, Prober, ENV_DATA_DIR};
+pub use vault::{
+    NewSecret, RecoveryKey, Secret, SecretScope, SecretText, SetupOutcome, VaultFailure, VaultStatus, VaultUpdate, STATE_LOCKED,
+    STATE_NOT_CONFIGURED, STATE_UNLOCKED,
+};
+pub use vault_link::VaultCommand;
 
 /// How many updates may wait for the UI thread before live items are coalesced into a resubscribe.
 const UPDATE_QUEUE: usize = 1024;
@@ -55,6 +62,8 @@ pub enum Command {
     LoadOlder { session_id: String, before_sequence: u64 },
     /// A module's command: the Accounts module's calls.
     Accounts(AccountsCommand),
+    /// The Vault module's calls: status, setup, unlock, lock and the secret list and writes.
+    Vault(VaultCommand),
 }
 
 /// What the link tells the UI.
@@ -80,6 +89,8 @@ pub enum Update {
     },
     /// A change to the accounts: from a topic or the answer to a command.
     Accounts(AccountsUpdate),
+    /// A change to the vault: from the `vault` topic's re-read or the answer to a command.
+    Vault(VaultUpdate),
 }
 
 #[derive(Clone)]

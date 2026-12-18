@@ -62,11 +62,20 @@ impl Failure {
 
 /// The failure for a host error: the public code first, then the Connect status code, else `Failed`.
 pub fn classify_host_error(error: &HostError) -> Failure {
+    classify_codes(error.public_code(), &error.code, error.retry_after_seconds())
+}
+
+/// The failure for a code a call reduced its error to: the host's public code, else the Connect status code
+/// (the form `RpcFailure` and `VaultFailure` keep), with the wait the host asked for.
+pub fn classify_code(code: &str, retry_after_seconds: u64) -> Failure {
+    classify_codes(Some(code), code, retry_after_seconds)
+}
+
+fn classify_codes(public: Option<&str>, connect: &str, wait: u64) -> Failure {
     use FailureAction::{OpenAccounts, OpenVault, ResumeSession, Retry};
     use FailureCode as C;
     use Tone::{Danger, Warning};
-    let wait = error.retry_after_seconds();
-    if let Some(code) = error.public_code() {
+    if let Some(code) = public {
         let known = match code {
             "host.unavailable" => Some(Failure::new(C::HostUnavailable, Danger, wait, Some(Retry))),
             "host.incompatible" | "unsupported_version" => Some(Failure::new(C::HostIncompatible, Danger, 0, None)),
@@ -89,7 +98,7 @@ pub fn classify_host_error(error: &HostError) -> Failure {
             return failure;
         }
     }
-    match error.code.as_str() {
+    match connect {
         "unavailable" | "deadline_exceeded" => Failure::new(C::HostUnavailable, Danger, wait, Some(Retry)),
         "resource_exhausted" => Failure::new(C::RateLimited, Warning, wait, Some(Retry)),
         "unauthenticated" => Failure::new(C::VendorNeedsLogin, Warning, 0, Some(OpenAccounts)),
@@ -194,6 +203,16 @@ mod tests {
     fn an_unknown_public_code_falls_back_to_the_status_code() {
         let unknown = classify_host_error(&with_public_code("some.future_code", "resource_exhausted", 3));
         assert_eq!((unknown.code, unknown.retry_after_seconds), (FailureCode::RateLimited, 3));
+    }
+
+    #[test]
+    fn a_reduced_code_maps_like_the_host_error_it_came_from() {
+        assert_eq!(classify_code("vault.locked", 0).code, FailureCode::VaultLocked);
+        let limited = classify_code("vault.rate_limited", 12);
+        assert_eq!((limited.code, limited.retry_after_seconds), (FailureCode::VaultRateLimited, 12));
+        assert_eq!(classify_code("unavailable", 0).code, FailureCode::HostUnavailable);
+        assert_eq!(classify_code("", 0).code, FailureCode::Failed);
+        assert_eq!(classify_code("invalid_argument", 0).code, FailureCode::Failed);
     }
 
     #[test]

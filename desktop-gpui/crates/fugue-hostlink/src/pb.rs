@@ -26,3 +26,9 @@ pub mod accounts {
     }
     pub use v1::*;
 }
+pub mod vault {
+    include!(concat!(env!("OUT_DIR"), "/fugue.vault.v1.rs"));
+}
+pub mod secrets {
+    include!(concat!(env!("OUT_DIR"), "/fugue.secrets.v1.rs"));
+}
