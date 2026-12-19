@@ -198,6 +198,10 @@ func buildCodexRelaySpec(sessionID, turnID, opID string, req *vendor.ServerReque
 		VendorRequestID: req.RequestID,
 		WorkerID:        req.WorkerID,
 	}
+	if req.Kind == vendor.ServerRequestConfirm && req.Method == claudeCanUseToolMethod && req.Summary != "" {
+		// Claude's summary is the tool's own name: the card titles itself with it.
+		binding.ToolName = req.Summary
+	}
 	switch req.Kind {
 	case vendor.ServerRequestConfirm:
 		options := buildConfirmRelayOptions(req)

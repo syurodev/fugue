@@ -190,7 +190,7 @@ func (s *TasksService) pendingProposalOffers(teamID, requestID string) ([]string
 		return nil, false
 	}
 	for _, ticket := range s.interactions.owner.Pending() {
-		if ticket.Binding.InvocationID != teamID || ticket.RequestID != requestID || ticket.Binding.ToolName != teamProposeToolName {
+		if ticket.Binding.InvocationID != teamID || ticket.RequestID != requestID || ticket.Relayed || ticket.Binding.ToolName != teamProposeToolName {
 			continue
 		}
 		return decisionOptionIDs(ticket.Questions), true

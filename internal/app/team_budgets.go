@@ -44,7 +44,7 @@ type teamDeadlineResolver interface {
 func (s *InteractionService) SetTeamDeadlineResolver(r teamDeadlineResolver) { s.teamDeadlines = r }
 
 func isTeamDeadlineCard(ticket *interaction.Ticket) bool {
-	return ticket != nil && ticket.Binding.ToolName == teamDeadlineToolName
+	return ticket != nil && !ticket.Relayed && ticket.Binding.ToolName == teamDeadlineToolName
 }
 
 type teamDeadlineEventPayload struct {

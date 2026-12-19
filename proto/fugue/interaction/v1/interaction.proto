@@ -75,6 +75,122 @@ message PendingRequest {
   // worker raised (agy swarm). Display metadata only, empty for coordinator
   // requests; clients render at most its first 8 characters.
   string worker_id = 15;
+  // card is the approval card the host works out for this request, so a client
+  // only draws it (FUG-415). Additive: the raw fields above stay as they are.
+  ApprovalCard card = 16;
+}
+
+// ApprovalCard is how a pending request is shown and answered, so a client
+// only draws it and never reads the raw summary or detail to decide anything
+// (FUG-415). Every string in it that comes from the tool, the vendor or the
+// model has its invisible characters escaped as visible text (see
+// CardPreview). Clients render these strings left to right and never clip a
+// preview without offering "Show full".
+message ApprovalCard {
+  // title is the tool name (at most 128 bytes), or a plain phrase when there
+  // is none. A relayed Claude request carries its tool name; other vendors
+  // have none and get "Approval request".
+  string title = 1;
+  CardRisk risk = 2;
+  // actions are the one-click answers in display order. Empty for a question
+  // or select request: those carry prompt instead.
+  repeated CardAction actions = 3;
+  CardPreview preview = 4;
+  // worker_label is "agy worker <first 8 characters>" for a request raised by
+  // a vendor swarm worker; empty when worker_id is absent or not a UUID.
+  string worker_label = 5;
+  // prompt is the wording of a question or select request ("Asked you: ...").
+  // Empty for a confirm request. Escaped, at most 2048 bytes of the
+  // request's summary (prompt_truncated when cut).
+  string prompt = 6;
+  // summary is the request's summary for a confirm request, escaped, at most
+  // 2048 bytes (summary_truncated when cut): for example the Codex "Command:
+  // ... (reason)" line or the agy tool-call title. Empty when it equals the
+  // tool name already shown as title.
+  string summary = 7;
+  bool summary_truncated = 8;
+  bool prompt_truncated = 9;
+}
+
+// CardRisk is the risk of a request.
+message CardRisk {
+  // level is "low" (read), "medium" (write), "high" (destructive, external,
+  // high) or "unknown".
+  string level = 1;
+  // careful is set when level is "high" or the env tag is not "dev".
+  bool careful = 2;
+  // label is the wording the card shows, for example "High risk",
+  // "Production" or "Medium risk · Env staging"; empty when nothing is
+  // known. Escaped, at most 128 bytes.
+  string label = 3;
+  // tone is the colour family: "danger" for high risk or a prod env,
+  // "warning" for medium risk or another non-dev env, else "info".
+  string tone = 4;
+}
+
+// CardAction is one answer button. A client sends outcome and option_id to
+// Answer exactly as given. For a relayed vendor request every action carries
+// the vendor's option_id (outcome "answered"), except the host's own "deny"
+// fallback when the vendor offers no deny option (never for agy, which takes
+// no bare denial: without a reject option the card has no deny action).
+message CardAction {
+  // id is "allow_once", "allow_turn" (labelled "Allow for this turn"),
+  // "allow_session", "allow_always", "deny",
+  // "deny_always", "cancel" or "other"; a repeat gets a "_2", "_3" suffix.
+  string id = 1;
+  // label is the host's wording ("Allow once", "Allow for session", "Always
+  // allow", "Deny", "Always deny", "Cancel"); for "other" the vendor's own
+  // label, escaped. At most 128 bytes.
+  string label = 2;
+  string outcome = 3;
+  optional string option_id = 4;
+  // emphasis is "primary", "secondary", "bordered" or "danger". A grant wider
+  // than once is never primary on a careful request, a relayed one or one of
+  // unknown risk.
+  string emphasis = 5;
+  // explanation is grant_scope_label on a native allow_session, or the
+  // vendor's own wording on a wider grant or unknown option; escaped, at most
+  // 256 bytes. Empty otherwise.
+  string explanation = 6;
+}
+
+// CardPreview is the bounded, display-safe view of the request's input.
+// Invisible characters are replaced by \u{HEX} (\x{HH} for an invalid UTF-8
+// byte) so a command never looks different from what runs: C0 and C1
+// controls except newline and tab, format characters (bidi controls,
+// zero-width), variation selectors, every other default-ignorable code point,
+// non-ASCII spaces and separators, U+2800, private use, surrogates and
+// unassigned code points. The raw detail field is unchanged. When a JSON
+// detail holds such characters written as JSON escapes (for example \u001b),
+// full_input is the JSON re-emitted with each of them as a visible \u{HEX}.
+// Clients render detail and full_input as literal text and never JSON-decode
+// them for display.
+message CardPreview {
+  // text is the command, file path or whole input to show, escaped, at most
+  // 8192 bytes (text_truncated when cut).
+  string text = 1;
+  // language is "sh", "text" or "json".
+  string language = 2;
+  // full_input is the whole input behind "Show full", escaped (not verbatim
+  // when characters were escaped), at most 262144 bytes
+  // (full_input_truncated when cut). It is empty in three cases: text already
+  // is the whole input; full_input_is_detail (the input equals detail byte
+  // for byte, so the client shows detail); or full_input_omitted.
+  string full_input = 3;
+  // hidden_field_count is how many other fields of the input text hides.
+  uint32 hidden_field_count = 4;
+  // has_hidden_characters is set when anything anywhere in the input,
+  // also past a cut, was escaped: the card should warn.
+  bool has_hidden_characters = 5;
+  bool text_truncated = 6;
+  bool full_input_truncated = 7;
+  bool full_input_is_detail = 8;
+  // full_input_omitted is set when the host dropped full_input to keep the
+  // ListPending response under 24 MiB (requests listed after the budget is
+  // reached). The client then offers no "Show full". When it is set together
+  // with has_hidden_characters, the client must not show the raw detail in
+  // its place: detail is not escaped.
+  bool full_input_omitted = 9;
 }
 
 // ListPendingRequest asks for the current snapshot of pending interaction

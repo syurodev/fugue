@@ -31,7 +31,7 @@ func (s *InteractionService) SetTaskQuestionResolver(r taskQuestionResolver) {
 }
 
 func isTaskQuestionCard(ticket *interaction.Ticket) bool {
-	return ticket.Binding.ToolName == taskAskToolName
+	return !ticket.Relayed && ticket.Binding.ToolName == taskAskToolName
 }
 
 // Answer responds to an asking child task directly or forwards its question
