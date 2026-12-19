@@ -835,9 +835,9 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
   `TranscriptPage` is no longer listed. A rows answer is read under caps (6,000 rows, 12,000 items, 256 byte ids) in
   `fugue-hostlink/src/rows.rs`; a faulty answer is a protocol error.
 - Message text (FUG-410): the item presentation of a user or assistant message carries its text
-  (`TranscriptRowItem.message`: `text`, `truncated`, `omitted_bytes`, `text_omitted`, `locked`, `streaming` and the
+  (`TranscriptRowItem.message`: `text`, `truncated`, `omitted_bytes`, `text_deferred`, `locked`, `streaming` and the
   host's `note`, `show_more_label` and `placeholder`), so a message is drawn with no read. The host cuts each text at
-  64 KiB and a response at 8 MiB of text (the newest items first); an item past the budget has `text_omitted` and
+  64 KiB and a response at 8 MiB of text (the newest items first); an item past the budget has `text_deferred` and
   its text is read by `TranscriptItem` when its row comes within 30 rows before and 60 after the first row in view
   (four reads at a time, once per revision; the same read refills a text dropped here from far off the view, the
   held text is bounded at 32 MiB). The one other read is "Show more" on a cut text: it reads that item and takes its

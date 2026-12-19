@@ -142,6 +142,8 @@ type Transcripts struct {
 	beforeSessionEntry func()
 	// afterViewGet runs in tests between a view-cache lookup and its use.
 	afterViewGet func()
+	// afterLiveItems runs in tests after the live views of a rows read were taken.
+	afterLiveItems func()
 	// textBudget is the bytes of message text one rows response carries; 0 is the projection's default. Tests
 	// set it small.
 	textBudget    int32

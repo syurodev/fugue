@@ -20,7 +20,7 @@ fn item_reads(reads: &[Read]) -> Vec<String> {
 }
 
 fn text(id: &str, revision: u64, body: &str) -> ItemText {
-    ItemText { item_id: id.into(), revision, sequence: 1, text: body.into(), truncated: false, content_locked: false, full: None }
+    ItemText { item_id: id.into(), revision, sequence: 1, text: body.into(), truncated: false, content_locked: false, ..Default::default() }
 }
 
 fn failure() -> RpcFailure {

@@ -3,6 +3,7 @@ package transcript
 import "testing"
 
 const (
+	oneFailed         = "1 failed"
 	compactedHeadline = "Context compacted"
 	compactingText    = "compacting"
 	statusCode        = "status"
@@ -77,7 +78,7 @@ func TestTheTurnDiffPillsAndNoteFollowTheFlags(t *testing.T) {
 
 func TestAGroupWordsItsFailedCalls(t *testing.T) {
 	t.Parallel()
-	for failed, want := range map[int64]string{0: "", 1: "1 failed", 12: "12 failed"} {
+	for failed, want := range map[int64]string{0: "", 1: oneFailed, 12: "12 failed"} {
 		if got := failedLabel(failed); got != want {
 			t.Errorf("failedLabel(%d) = %q, want %q", failed, got, want)
 		}
@@ -86,7 +87,7 @@ func TestAGroupWordsItsFailedCalls(t *testing.T) {
 	bad := b.bash("t1")
 	bad.Meta.Status = statusFailed
 	g := group(t, &project(b.bash("t1"), bad).Rows[0])
-	if g.FailedLabel != "1 failed" {
+	if g.FailedLabel != oneFailed {
 		t.Errorf("the group's pill: %q", g.FailedLabel)
 	}
 }

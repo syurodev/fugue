@@ -138,7 +138,7 @@ impl TryFrom<TranscriptRowsResponse> for RowsWindow {
 }
 
 /// The text of one item at one revision, from the item read.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct ItemText {
     pub item_id: String,
     pub revision: u64,
@@ -148,9 +148,17 @@ pub struct ItemText {
     pub truncated: bool,
     /// The vault is locked: the host sends no content.
     pub content_locked: bool,
-    /// The whole text of a message, from the item's content (the view above is the host's display cut of it);
+    /// The item's content as the host sent it (empty when locked); `full` reads the whole text from it, and only
+    /// a "Show more" does.
+    pub content: Vec<u8>,
+}
+
+impl ItemText {
+    /// The whole text of a message, from the item's content (the view's text is the host's display cut of it);
     /// `None` when the content holds none. Cut at `MAX_TEXT_BYTES`, and then `truncated` is true.
-    pub full: Option<FullText>,
+    pub fn full(&self) -> Option<FullText> {
+        content_text(&self.content)
+    }
 }
 
 /// The whole text of a message and whether it was cut here.
@@ -160,13 +168,18 @@ pub struct FullText {
     pub truncated: bool,
 }
 
-/// The text of a user or assistant message in an item's content (`{"Text": ...}`).
+/// The content of a user or assistant message: `{"Text": ...}`. Nothing else is read.
+#[derive(serde::Deserialize)]
+struct MessageContent {
+    #[serde(rename = "Text")]
+    text: String,
+}
+
 fn content_text(content_json: &[u8]) -> Option<FullText> {
     if content_json.is_empty() {
         return None;
     }
-    let value: serde_json::Value = serde_json::from_slice(content_json).ok()?;
-    let mut text = value.get("Text")?.as_str()?.to_owned();
+    let mut text = serde_json::from_slice::<MessageContent>(content_json).ok()?.text;
     let truncated = clip(&mut text);
     Some(FullText { text, truncated })
 }
@@ -174,7 +187,7 @@ fn content_text(content_json: &[u8]) -> Option<FullText> {
 impl From<TranscriptItemResponse> for ItemText {
     fn from(response: TranscriptItemResponse) -> Self {
         let detail = response.item.unwrap_or_default();
-        let full = content_text(&detail.content_json);
+        let content = detail.content_json;
         let entry = detail.entry.unwrap_or_default();
         let view = clipped_view(entry.view);
         Self {
@@ -184,7 +197,7 @@ impl From<TranscriptItemResponse> for ItemText {
             text: view.text,
             truncated: view.truncated,
             content_locked: entry.content_locked,
-            full: if entry.content_locked { None } else { full },
+            content: if entry.content_locked { Vec::new() } else { content },
         }
     }
 }
@@ -304,12 +317,12 @@ mod tests {
         };
         let whole = ItemText::from(item(br#"{"Text":"head and tail"}"#, false));
         assert_eq!((whole.text.as_str(), whole.truncated), ("head", true));
-        assert_eq!(whole.full, Some(FullText { text: "head and tail".into(), truncated: false }));
+        assert_eq!(whole.full(), Some(FullText { text: "head and tail".into(), truncated: false }));
         let big = format!(r#"{{"Text":"{}"}}"#, "y".repeat(MAX_TEXT_BYTES + 3));
-        assert!(ItemText::from(item(big.as_bytes(), false)).full.is_some_and(|f| f.truncated && f.text.len() == MAX_TEXT_BYTES));
-        assert_eq!(ItemText::from(item(b"not json", false)).full, None);
-        assert_eq!(ItemText::from(item(br#"{"Other":1}"#, false)).full, None);
-        assert_eq!(ItemText::from(item(br#"{"Text":"secret"}"#, true)).full, None);
+        assert!(ItemText::from(item(big.as_bytes(), false)).full().is_some_and(|f| f.truncated && f.text.len() == MAX_TEXT_BYTES));
+        assert_eq!(ItemText::from(item(b"not json", false)).full(), None);
+        assert_eq!(ItemText::from(item(br#"{"Other":1}"#, false)).full(), None);
+        assert_eq!(ItemText::from(item(br#"{"Text":"secret"}"#, true)).full(), None);
     }
 
     #[test]

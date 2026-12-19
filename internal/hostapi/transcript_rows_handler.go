@@ -183,7 +183,7 @@ func protoMessageText(in *app.TranscriptMessageText) *transcriptv1.TranscriptMes
 		return nil
 	}
 	return &transcriptv1.TranscriptMessageText{
-		Text: in.Text, Truncated: in.Truncated, OmittedBytes: in.OmittedBytes, TextOmitted: in.TextOmitted,
+		Text: in.Text, Truncated: in.Truncated, OmittedBytes: in.OmittedBytes, TextDeferred: in.TextDeferred,
 		Locked: in.Locked, Streaming: in.Streaming, Note: in.Note, ShowMoreLabel: in.ShowMoreLabel, Placeholder: in.Placeholder,
 	}
 }

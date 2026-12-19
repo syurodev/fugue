@@ -337,21 +337,23 @@ message TranscriptRowItem {
 }
 // TranscriptMessageText is the bounded text of one message as the window carries it, so a client draws a
 // message without reading it. The host bounds each text to its first 64 KiB, and a response to 8 MiB of text
-// altogether: past that budget, the oldest items of the window carry no text and are flagged text_omitted.
+// altogether, newest items first: from the first item the budget cannot hold, that item and every older one of
+// the window carry no text and are flagged text_deferred (truncated, omitted_bytes and the wording still
+// describe the cut the text would have).
 // The annotations of the item's spec are read from this text, never from more.
 //
 // A client keeps one rule for the live stream: while streaming is set the text is the host's latest delta
 // view, and a delta of the same revision that the client already holds is newer than it.
 message TranscriptMessageText {
-  // text is the redacted text, cut at the cap; empty when text_omitted or locked.
+  // text is the redacted text, cut at the cap; empty when text_deferred or locked.
   string text = 1;
   // truncated is true when the text is cut: the host's own display cut or the cap of the window.
   bool truncated = 2;
   // omitted_bytes is how many bytes of the message the text leaves out.
   uint64 omitted_bytes = 3;
-  // text_omitted is true when the response budget left the text out: the client reads the item when it is near
-  // the viewport. placeholder is the wording to draw until it has the text.
-  bool text_omitted = 4;
+  // text_deferred is true when the response budget left the text out: the client reads the item when it is near
+  // the viewport.
+  bool text_deferred = 4;
   // locked is true when the vault is locked: no text goes out, placeholder says so.
   bool locked = 5;
   // streaming is true while the text is a live delta view, not a durable one.
@@ -359,6 +361,8 @@ message TranscriptMessageText {
   // note is the wording under a cut text; show_more_label is the control that reads the rest.
   string note = 7;
   string show_more_label = 8;
+  // placeholder is what a row says while its text is not here: "loading" on every unlocked message (a client that
+  // dropped or deferred the text draws it while it reads again), the locked sentence when locked.
   string placeholder = 9;
 }
 // TranscriptRowSpec is how one item reads as a row, computed from the item alone.

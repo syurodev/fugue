@@ -2306,22 +2306,24 @@ func (x *TranscriptRowItem) GetMessage() *TranscriptMessageText {
 
 // TranscriptMessageText is the bounded text of one message as the window carries it, so a client draws a
 // message without reading it. The host bounds each text to its first 64 KiB, and a response to 8 MiB of text
-// altogether: past that budget, the oldest items of the window carry no text and are flagged text_omitted.
+// altogether, newest items first: from the first item the budget cannot hold, that item and every older one of
+// the window carry no text and are flagged text_deferred (truncated, omitted_bytes and the wording still
+// describe the cut the text would have).
 // The annotations of the item's spec are read from this text, never from more.
 //
 // A client keeps one rule for the live stream: while streaming is set the text is the host's latest delta
 // view, and a delta of the same revision that the client already holds is newer than it.
 type TranscriptMessageText struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// text is the redacted text, cut at the cap; empty when text_omitted or locked.
+	// text is the redacted text, cut at the cap; empty when text_deferred or locked.
 	Text string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
 	// truncated is true when the text is cut: the host's own display cut or the cap of the window.
 	Truncated bool `protobuf:"varint,2,opt,name=truncated,proto3" json:"truncated,omitempty"`
 	// omitted_bytes is how many bytes of the message the text leaves out.
 	OmittedBytes uint64 `protobuf:"varint,3,opt,name=omitted_bytes,json=omittedBytes,proto3" json:"omitted_bytes,omitempty"`
-	// text_omitted is true when the response budget left the text out: the client reads the item when it is near
-	// the viewport. placeholder is the wording to draw until it has the text.
-	TextOmitted bool `protobuf:"varint,4,opt,name=text_omitted,json=textOmitted,proto3" json:"text_omitted,omitempty"`
+	// text_deferred is true when the response budget left the text out: the client reads the item when it is near
+	// the viewport.
+	TextDeferred bool `protobuf:"varint,4,opt,name=text_deferred,json=textDeferred,proto3" json:"text_deferred,omitempty"`
 	// locked is true when the vault is locked: no text goes out, placeholder says so.
 	Locked bool `protobuf:"varint,5,opt,name=locked,proto3" json:"locked,omitempty"`
 	// streaming is true while the text is a live delta view, not a durable one.
@@ -2329,6 +2331,8 @@ type TranscriptMessageText struct {
 	// note is the wording under a cut text; show_more_label is the control that reads the rest.
 	Note          string `protobuf:"bytes,7,opt,name=note,proto3" json:"note,omitempty"`
 	ShowMoreLabel string `protobuf:"bytes,8,opt,name=show_more_label,json=showMoreLabel,proto3" json:"show_more_label,omitempty"`
+	// placeholder is what a row says while its text is not here: "loading" on every unlocked message (a client that
+	// dropped or deferred the text draws it while it reads again), the locked sentence when locked.
 	Placeholder   string `protobuf:"bytes,9,opt,name=placeholder,proto3" json:"placeholder,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2385,9 +2389,9 @@ func (x *TranscriptMessageText) GetOmittedBytes() uint64 {
 	return 0
 }
 
-func (x *TranscriptMessageText) GetTextOmitted() bool {
+func (x *TranscriptMessageText) GetTextDeferred() bool {
 	if x != nil {
-		return x.TextOmitted
+		return x.TextDeferred
 	}
 	return false
 }
@@ -4434,12 +4438,12 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12:\n" +
 	"\x04spec\x18\x03 \x01(\v2&.fugue.transcript.v1.TranscriptRowSpecR\x04spec\x12\x1a\n" +
 	"\bsequence\x18\x04 \x01(\x04R\bsequence\x12D\n" +
-	"\amessage\x18\x05 \x01(\v2*.fugue.transcript.v1.TranscriptMessageTextR\amessage\"\xa5\x02\n" +
+	"\amessage\x18\x05 \x01(\v2*.fugue.transcript.v1.TranscriptMessageTextR\amessage\"\xa7\x02\n" +
 	"\x15TranscriptMessageText\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1c\n" +
 	"\ttruncated\x18\x02 \x01(\bR\ttruncated\x12#\n" +
-	"\romitted_bytes\x18\x03 \x01(\x04R\fomittedBytes\x12!\n" +
-	"\ftext_omitted\x18\x04 \x01(\bR\vtextOmitted\x12\x16\n" +
+	"\romitted_bytes\x18\x03 \x01(\x04R\fomittedBytes\x12#\n" +
+	"\rtext_deferred\x18\x04 \x01(\bR\ftextDeferred\x12\x16\n" +
 	"\x06locked\x18\x05 \x01(\bR\x06locked\x12\x1c\n" +
 	"\tstreaming\x18\x06 \x01(\bR\tstreaming\x12\x12\n" +
 	"\x04note\x18\a \x01(\tR\x04note\x12&\n" +

@@ -57,6 +57,15 @@ func (t *Transcripts) TranscriptSubagentRowsFor(ctx context.Context, principal, 
 	if err != nil {
 		return TranscriptRowsResult{}, err
 	}
+	if t.afterLiveItems != nil {
+		t.afterLiveItems()
+	}
+	if !t.unlocked() {
+		// The vault locked while the run was read: it is rebuilt from metadata, with no content.
+		if items, err = t.rowItemsAt(ctx, session, stored, true); err != nil {
+			return TranscriptRowsResult{}, err
+		}
+	}
 	view := transcript.ExtractSubagents(items, 0)
 	projection, ok := view.SubagentTranscript(run)
 	if !ok {

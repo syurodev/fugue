@@ -5,6 +5,11 @@ import (
 	"testing"
 )
 
+const (
+	headerWorked    = "Worked"
+	headerRunningLS = "Running ls"
+)
+
 type runSpec struct {
 	prompt, output string
 	active         bool
@@ -141,21 +146,22 @@ func TestSubagentTranscriptGroupHeaders(t *testing.T) {
 		children []RowItem
 		active   bool
 		header   string
+		pill     string
 		open     bool
 	}{
-		{"a clean group reads as the main transcript words it", []RowItem{lsTool(outcomeOK, 1, statusSucceeded, "x")}, false, "Worked", false},
-		{"a failed call is counted", []RowItem{lsTool(outcomeOK, 1, statusSucceeded, "x"), lsTool("bad", 2, statusFailed, "exit 1")}, false, "Worked · 1 failed", true},
-		{"two failed calls", []RowItem{lsTool("bad", 1, statusFailed, ""), lsTool("bad2", 2, statusFailed, "")}, false, "Worked · 2 failed", true},
-		{"a running group shows its step and never opens by itself", []RowItem{lsTool(outcomeOK, 1, statusSucceeded, "x"), lsTool("go", 2, statusRunning, "")}, true, "Running ls", false},
-		{"a running group counts its failures too", []RowItem{lsTool("bad", 1, statusFailed, ""), lsTool("go", 2, statusRunning, "")}, true, "Running ls · 1 failed", false},
+		{"a clean group reads as the main transcript words it", []RowItem{lsTool(outcomeOK, 1, statusSucceeded, "x")}, false, headerWorked, "", false},
+		{"a failed call is counted", []RowItem{lsTool(outcomeOK, 1, statusSucceeded, "x"), lsTool("bad", 2, statusFailed, "exit 1")}, false, headerWorked, oneFailed, true},
+		{"two failed calls", []RowItem{lsTool("bad", 1, statusFailed, ""), lsTool("bad2", 2, statusFailed, "")}, false, headerWorked, "2 failed", true},
+		{"a running group shows its step and never opens by itself", []RowItem{lsTool(outcomeOK, 1, statusSucceeded, "x"), lsTool("go", 2, statusRunning, "")}, true, headerRunningLS, "", false},
+		{"a running group counts its failures too", []RowItem{lsTool("bad", 1, statusFailed, ""), lsTool("go", 2, statusRunning, "")}, true, headerRunningLS, oneFailed, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			rows := transcriptOf(t, runSpec{prompt: "p", active: tt.active, children: tt.children})
 			g := group(t, &rows[1])
-			if g.Header != tt.header || g.OpenByDefault != tt.open {
-				t.Fatalf("header %q open %v, want %q %v", g.Header, g.OpenByDefault, tt.header, tt.open)
+			if g.Header != tt.header || g.FailedLabel != tt.pill || g.OpenByDefault != tt.open {
+				t.Fatalf("header %q pill %q open %v, want %q %q %v", g.Header, g.FailedLabel, g.OpenByDefault, tt.header, tt.pill, tt.open)
 			}
 		})
 	}
@@ -166,5 +172,19 @@ func TestSubagentTranscriptOfAnUnknownRun(t *testing.T) {
 	view := ExtractSubagents(nil, 0)
 	if _, ok := view.SubagentTranscript("nope"); ok {
 		t.Fatal("an unknown run has no transcript")
+	}
+}
+
+func TestSubagentTranscriptCarriesTheTextOfItsMessages(t *testing.T) {
+	t.Parallel()
+	parent := subagentItem("run", 1, func(i *RowItem) { i.Meta.TaskID, i.Meta.Status, i.View.Input = runTask, statusSucceeded, "p" })
+	reply := message("reply", 1, "the child says hi", "m")
+	view := ExtractSubagents([]RowItem{parent, reply}, 0)
+	projection, ok := view.SubagentTranscript("run")
+	if !ok {
+		t.Fatal("the run is missing")
+	}
+	if got := projection.Messages[reply.ID]; got.Text != "the child says hi" || got.Placeholder == "" {
+		t.Fatalf("a message of a run carries its text: %+v", projection.Messages)
 	}
 }

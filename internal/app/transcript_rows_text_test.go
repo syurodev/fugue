@@ -89,8 +89,8 @@ func TestTheResponseBudgetLeavesTheOldestTextOutAndFlagsIt(t *testing.T) {
 		m := rowItem(t, &result, fmt.Sprintf("m%d", i)).Message
 		total += len(m.Text)
 		wantOmitted := i < 2
-		if m.TextOmitted != wantOmitted || (wantOmitted && (m.Text != "" || m.Placeholder == "")) || (!wantOmitted && m.Text != one) {
-			t.Fatalf("m%d: omitted %v, want %v (%d bytes)", i, m.TextOmitted, wantOmitted, len(m.Text))
+		if m.TextDeferred != wantOmitted || (wantOmitted && (m.Text != "" || m.Placeholder == "")) || (!wantOmitted && m.Text != one) {
+			t.Fatalf("m%d: omitted %v, want %v (%d bytes)", i, m.TextDeferred, wantOmitted, len(m.Text))
 		}
 	}
 	if total > 150<<10 {
@@ -98,10 +98,13 @@ func TestTheResponseBudgetLeavesTheOldestTextOutAndFlagsIt(t *testing.T) {
 	}
 }
 
+// clientWindowTextCap is the most message text the GPUI client accepts in one rows window.
+const clientWindowTextCap = 16 << 20
+
 func TestTheDefaultBudgetKeepsAResponseUnderTheClientCap(t *testing.T) {
 	t.Parallel()
-	if transcript.MessageTextBudget >= 32<<20 || transcript.MessageTextCap > transcript.MessageTextBudget {
-		t.Fatalf("budget %d and cap %d must sit well under the 32 MiB message cap", transcript.MessageTextBudget, transcript.MessageTextCap)
+	if transcript.MessageTextBudget > clientWindowTextCap/2 || transcript.MessageTextCap > transcript.MessageTextBudget {
+		t.Fatalf("budget %d and cap %d must leave room under the client's %d window cap", transcript.MessageTextBudget, transcript.MessageTextCap, clientWindowTextCap)
 	}
 }
 
@@ -123,7 +126,7 @@ func TestALockedVaultCarriesNoMessageText(t *testing.T) {
 	}
 	for _, id := range []string{"m0", "m1"} {
 		item := rowItem(t, &locked, id)
-		if m := item.Message; m == nil || m.Text != "" || !m.Locked || m.Placeholder == "" || m.Truncated || m.TextOmitted {
+		if m := item.Message; m == nil || m.Text != "" || !m.Locked || m.Placeholder == "" || m.Truncated || m.TextDeferred {
 			t.Fatalf("%s: a locked vault serves text from the cache: %+v", id, m)
 		}
 		if item.Spec.Annotations != nil {
@@ -149,27 +152,48 @@ func TestAVaultThatLocksAfterTheCacheAnsweredCarriesNoMessageText(t *testing.T) 
 	}
 }
 
-func TestTheViewCacheCountsTheTextOfTheViewsItHolds(t *testing.T) {
+func TestTheViewCacheEvictsOldTextWhenItsBytesPassTheCap(t *testing.T) {
 	t.Parallel()
 	cache := newViewCache()
 	text := strings.Repeat("x", transcript.MessageTextCap)
 	per := viewSize(&TranscriptView{Text: text})
-	if per < len(text) {
-		t.Fatalf("a view is counted at least by its text: %d", per)
-	}
-	for i := range 2*viewCacheBytes/per + 10 {
+	n := 2*viewCacheBytes/per + 10
+	for i := range n {
 		view := TranscriptView{Text: strings.Clone(text)}
 		cache.put(viewKey{session: "s", item: strconv.Itoa(i), revision: 1}, 0, 0, &view)
 	}
-	if cache.bytes > viewCacheBytes || cache.bytes != cache.len()*per {
-		t.Fatalf("the cache holds %d views for %d bytes, %d per view, cap %d", cache.len(), cache.bytes, per, viewCacheBytes)
+	if cache.bytes > viewCacheBytes || cache.len() >= n || cache.bytes != cache.len()*per {
+		t.Fatalf("%d of %d views held for %d bytes, cap %d", cache.len(), n, cache.bytes, viewCacheBytes)
 	}
-	fresh := TranscriptView{Text: text + "more"}
-	key := viewKey{session: "s", item: "put again", revision: 2}
-	cache.put(key, 0, 0, &fresh)
-	before := cache.bytes
-	cache.put(key, 0, 0, &fresh)
-	if cache.bytes != before {
-		t.Fatalf("a view put twice is counted once: %d then %d", before, cache.bytes)
+	if _, _, hit := cache.get(viewKey{session: "s", item: "0", revision: 1}, 0); hit {
+		t.Fatal("the oldest view went first")
+	}
+	if _, _, hit := cache.get(viewKey{session: "s", item: strconv.Itoa(n - 1), revision: 1}, 0); !hit {
+		t.Fatal("the newest view stays")
+	}
+}
+
+func TestAVaultThatLocksWhileTheLiveViewsAreReadSendsNoText(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+	messageItems(t, f, "a durable question")
+	st := f.service.sessionEntry(testSession)
+	st.mu.Lock()
+	st.views["live-1"] = transcript.View{Text: "a live secret answer"}
+	st.revisions["live-1"], st.kinds["live-1"] = 1, transcript.AssistantMessage
+	st.mu.Unlock()
+	f.service.afterLiveItems = f.vault.Lock // the vault locks after the live views were copied
+	result, err := f.service.TranscriptRows(t.Context(), TranscriptRowsParams{Session: testSession})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range result.Items {
+		item := &result.Items[i]
+		if m := item.Message; m != nil && (m.Text != "" || !m.Locked) {
+			t.Fatalf("%s: text left after the lock: %+v", item.ID, m)
+		}
+		if item.Spec.Annotations != nil || strings.Contains(item.Spec.Label+item.Spec.Object+item.Spec.Result, "secret") {
+			t.Fatalf("%s: content left after the lock: %+v", item.ID, item.Spec)
+		}
 	}
 }

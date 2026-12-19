@@ -144,6 +144,9 @@ func (t *Transcripts) rowsInput(ctx context.Context, session string, read *rowsR
 			return nil, options, liveErr
 		}
 		items = append(items, live...)
+		if items, err = t.recheckLock(ctx, session, read, items); err != nil {
+			return nil, options, err
+		}
 	}
 	return items, options, nil
 }
@@ -201,4 +204,16 @@ func rowMetaOf(m *vendorstore.ItemMetadata) transcript.RowMeta {
 		FilesAdded: m.FilesAdded, FilesModified: m.FilesModified, FilesDeleted: m.FilesDeleted, FilesRenamed: m.FilesRenamed,
 		Background: m.Background, Overlapped: m.Overlapped,
 	}
+}
+
+// recheckLock rebuilds the items from metadata when the vault locked while the live views were read: nothing
+// from them or from the cache goes out.
+func (t *Transcripts) recheckLock(ctx context.Context, session string, read *rowsRead, items []transcript.RowItem) ([]transcript.RowItem, error) {
+	if t.afterLiveItems != nil {
+		t.afterLiveItems()
+	}
+	if t.unlocked() {
+		return items, nil
+	}
+	return t.rowItemsAt(ctx, session, read.items, true)
 }

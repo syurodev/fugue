@@ -2,7 +2,6 @@
 //! the text a window left out is read near the view, and deltas still apply on top of it.
 
 use fugue_hostlink::pb::transcript::TranscriptMessageText;
-use fugue_hostlink::FullText;
 
 use super::*;
 
@@ -26,7 +25,7 @@ fn cut(body: &str, omitted: u64) -> TranscriptMessageText {
 }
 
 fn left_out() -> TranscriptMessageText {
-    TranscriptMessageText { text_omitted: true, placeholder: "Loading".into(), ..Default::default() }
+    TranscriptMessageText { text_deferred: true, placeholder: "Loading".into(), ..Default::default() }
 }
 
 /// A selected session whose first window names `m0..` as user messages with these messages, one turn each.
@@ -40,8 +39,12 @@ fn carried(messages: Vec<TranscriptMessageText>) -> (RowsState, Step) {
     (s, step)
 }
 
+fn content(all: &str) -> Vec<u8> {
+    format!(r#"{{"Text":{all:?}}}"#).into_bytes()
+}
+
 fn whole(id: &str, revision: u64, view: &str, all: &str) -> ItemText {
-    ItemText { truncated: true, full: Some(FullText { text: all.into(), truncated: false }), ..text(id, revision, view) }
+    ItemText { truncated: true, content: content(all), ..text(id, revision, view) }
 }
 
 #[test]
@@ -110,7 +113,7 @@ fn a_show_more_whose_content_has_no_text_keeps_the_view_text_and_a_failed_one_ca
 fn a_show_more_answers_the_cut_the_host_keeps_with_its_own_flag() {
     let (mut s, _) = carried(vec![cut("head", 900)]);
     s.show_more("m0");
-    let huge = ItemText { full: Some(FullText { text: "x".repeat(40), truncated: true }), ..text("m0", 1, "head") };
+    let huge = ItemText { content: content(&"x".repeat(1024 * 1024 + 1)), ..text("m0", 1, "head") };
     s.on_item("s", "m0", Ok(huge));
     assert_eq!(s.text("m0").map(|t| (t.full, t.truncated)), Some((true, true)));
 }
@@ -183,4 +186,14 @@ fn a_delta_for_an_item_no_window_names_still_asks_for_one_tail_read_however_many
     let rows = vec![msg("m0", "user"), msg("new", "assistant")];
     s.on_window("s", tag(&first.reads), Ok(window(rows, vec![carrying("new", 0, 1, streaming)], 1, 1, 12)));
     assert_eq!(s.text("new").map(|t| t.body.len()), Some(6));
+}
+
+#[test]
+fn a_lock_drops_every_text_held_not_only_those_of_the_window_that_said_so() {
+    let (mut s, _) = carried(vec![message("a"), message("b")]);
+    s.on_live("s", deltas(vec![delta("m1", 1, "streamed")]));
+    assert!(s.text("m0").is_some() && s.text("m1").is_some());
+    s.on_live("s", Live::Deltas { items: vec![], content_locked: true });
+    assert!(s.locked() && s.text("m0").is_none() && s.text("m1").is_none());
+    assert_eq!(s.text_bytes, 0);
 }

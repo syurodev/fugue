@@ -24,7 +24,7 @@ func TestTranscriptRowsRPCCarriesTheTextOfAMessage(t *testing.T) {
 	var found bool
 	for _, item := range rows.Msg.Items {
 		if m := item.GetMessage(); m != nil && m.GetText() == "the text of the window" {
-			found = !m.GetTruncated() && !m.GetTextOmitted() && !m.GetLocked() && m.GetOmittedBytes() == 0
+			found = !m.GetTruncated() && !m.GetTextDeferred() && !m.GetLocked() && m.GetOmittedBytes() == 0
 		}
 	}
 	if !found {
@@ -38,10 +38,10 @@ func TestProtoMessageTextMapsEveryField(t *testing.T) {
 		t.Fatal("no text maps to none")
 	}
 	got := protoMessageText(&app.TranscriptMessageText{
-		Text: "t", Truncated: true, OmittedBytes: 9, TextOmitted: true, Locked: true, Streaming: true,
+		Text: "t", Truncated: true, OmittedBytes: 9, TextDeferred: true, Locked: true, Streaming: true,
 		Note: "n", ShowMoreLabel: "s", Placeholder: "p",
 	})
-	if got.Text != "t" || !got.Truncated || got.OmittedBytes != 9 || !got.TextOmitted || !got.Locked || !got.Streaming ||
+	if got.Text != "t" || !got.Truncated || got.OmittedBytes != 9 || !got.TextDeferred || !got.Locked || !got.Streaming ||
 		got.Note != "n" || got.ShowMoreLabel != "s" || got.Placeholder != "p" {
 		t.Fatalf("message = %+v", got)
 	}

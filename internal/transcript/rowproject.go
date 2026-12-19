@@ -115,11 +115,7 @@ func Project(items []RowItem, options ProjectOptions) Projection {
 		spec := InspectRow(item)
 		spec.fillDetail(item, options.Vendor)
 		spec.Hidden = IsEmptyReasoning(item) || isInvisible(item)
-		if isMessage(item.Kind) {
-			// Annotations are read from the bounded text of the window, never from more of the message.
-			text, _ := capMessageText(item.View.Text)
-			spec.Annotations = annotateMessage(item, text)
-		}
+		spec.Annotations = messageAnnotations(item)
 		specs[item.ID] = spec
 	}
 	budget := int(options.TextBudget)

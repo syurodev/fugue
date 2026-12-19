@@ -89,9 +89,10 @@ impl RowsState {
                 }
                 self.set_locked(text.content_locked);
                 if !text.content_locked {
-                    let (body, cut, full) = match text.full {
-                        Some(full) if whole => (full.text, full.truncated, true),
-                        _ => (text.text, text.truncated, false),
+                    let whole_text = whole.then(|| text.full()).flatten();
+                    let (body, cut, full) = match whole_text {
+                        Some(full) => (full.text, full.truncated, true),
+                        None => (text.text, text.truncated, false),
                     };
                     if self.set_text(item_id, text.revision, &body, false, cut, full) {
                         step.change.touched.push(item_id.to_owned());
@@ -108,6 +109,11 @@ impl RowsState {
         if self.locked && !locked {
             self.tried.clear();
             self.cooling.clear();
+        }
+        if locked {
+            // A locked vault holds no text here either: what was held goes, whichever window brought it.
+            self.texts.clear();
+            self.text_bytes = 0;
         }
         self.locked = locked;
     }
@@ -270,7 +276,7 @@ impl RowsState {
             self.drop_text(id);
             return had;
         }
-        if m.text_omitted || (m.streaming && self.texts.get(id).is_some_and(|held| held.delta && held.revision >= revision)) {
+        if m.text_deferred || (m.streaming && self.texts.get(id).is_some_and(|held| held.delta && held.revision >= revision)) {
             return false;
         }
         self.set_text(id, revision, body, m.streaming, m.truncated, false)
