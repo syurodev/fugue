@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use fugue_native::{default_data_dir, set_background_enabled, Background};
 use fugue_store::env_flag;
 use gpui::prelude::*;
-use gpui::{actions, px, size, App, Bounds, KeyBinding, WindowBounds, WindowDecorations, WindowOptions};
+use gpui::{actions, point, px, size, App, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions};
 use gpui_component::{Root, Theme, ThemeMode, TitleBar};
 
 use crate::frame::AppFrame;
@@ -58,6 +58,8 @@ fn open_main_window(launched: Instant, demo: bool, cx: &mut App) {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(960.0), px(600.0))),
         window_decorations: Some(WindowDecorations::Client),
+        // Centre the 12px macOS traffic lights inside the 36px title bar (TitleBar adds a 1px bottom border, leaving 35px).
+        titlebar: Some(TitlebarOptions { traffic_light_position: Some(point(px(12.0), px(10.5))), ..TitleBar::title_bar_options() }),
         ..TitleBar::window_options()
     };
     cx.open_window(options, move |window, cx| {

@@ -38,7 +38,9 @@ gpui-component = { version = "=1.0.0", features = [
     "tree-sitter-typescript",
 ] }
 gpui-kit-assets = "=1.0.0"
-gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
+# `font-kit` activates `gpui_platform_macos/font-kit` (AppleTextSystem); without it macOS uses
+# `NoopTextSystem` and renders no glyphs. It is a no-op on Linux.
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11"] }
 
 # Host API client (FUG-383). Only the pieces the hostlink needs: HTTP/2 over a unix socket on a tokio
 # runtime, protobuf types generated at build time, and the trust checks of the Go client.
