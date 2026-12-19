@@ -67,6 +67,8 @@ pub enum ButtonKind {
     Primary,
     Secondary,
     Ghost,
+    /// A secondary action that keeps its outline: a wider grant next to a primary one.
+    Bordered,
     Danger,
 }
 
@@ -75,6 +77,7 @@ fn kind(button: Button, kind: ButtonKind) -> Button {
         ButtonKind::Primary => button.primary(),
         ButtonKind::Secondary => button.secondary(),
         ButtonKind::Ghost => button.ghost(),
+        ButtonKind::Bordered => button.secondary().outline(),
         ButtonKind::Danger => button.danger(),
     }
 }

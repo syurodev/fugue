@@ -917,3 +917,42 @@ The composer sends what the user typed and draws what the host says; the rules s
   `fugue-modules/session/src/composer.rs` and `composer_menu.rs` (view and menus).
 - Differences from Electron: no client-side queue of prompts (a queued prompt is the host's `queued` activity, with one
   Cancel); no attachments, slash or mention menus, approvals, context and MCP chips (1.6, 1.7, 1.9); the sidebar lights no session while a draft is open; error text is chosen from the code, not from the host's message.
+
+## Approvals (FUG-416)
+
+![a calm card, dark](shots/approval-calm-dark.png)
+![a calm card, light](shots/approval-calm-light.png)
+![a careful card with hidden characters, dark](shots/approval-careful-dark.png)
+![a careful card with hidden characters, light](shots/approval-careful-light.png)
+
+A session that waits for approval shows one card per pending request after its last row, and answers go back with one click. The
+host decides how a request is worded, ranked and answered (FUG-415, `ApprovalCard`); the client draws it.
+
+- Read: `InteractionService.ListPending` (`fugue-hostlink/src/approvals.rs`). The `interaction` topic is followed by the tree
+  link, which also forwards its signal here (`ApprovalsUpdate::Signal`); the store reads the list again. One read runs at a time,
+  a signal during it asks for one more, and every read takes a number in call order, so an older answer never replaces a newer one
+  (`fugue-store/src/approvals_model.rs`). A failed read keeps the cards shown. The list is filtered by the open session.
+- Card: title, worker label, the risk pill with the host's `label` and `tone` (a `careful` request gets a strong pill, a
+  coloured border and icon), summary, the preview in monospace, a warning when `has_hidden_characters` is set, "Show full" /
+  "Show less" when the host gave a full input, and the actions in the host's order and emphasis (`explanation` is the tooltip).
+  Every text is drawn literally; nothing is decoded. The raw `summary` and `detail` are never drawn, except `detail` as the
+  full input when `full_input_is_detail` is set; when `full_input_omitted` is set there is no "Show full" and `detail` is never
+  used in its place (`full_input_of`, tested). The preview and the full input scroll inside their own box, so nothing is clipped.
+- Answer: a click sends `Answer` with the action's `outcome` and `option_id` unchanged under a fresh command id and no text. While
+  it is in flight every button of the card is off, so a double click sends one answer; "Answering..." shows until a read that
+  started after the answer came back no longer lists the request. A lost call (`unavailable`, `deadline_exceeded`) or a
+  reconnect keeps its command id for the next click on the same action; any code the host sent is final and the host's error shows
+  inline as a fixed sentence (`approvals_words.rs`).
+- Question and select requests have no actions and show a read-only row with the host's `prompt` ("Asked you: ..."). Answering
+  them belongs to the Inbox.
+- Safety: no keyboard shortcut answers anything and the composer's Enter never reaches a card; a button acts on a click, or on
+  Enter or Space while it has the keyboard focus (nothing focuses one by itself). The preview, summary, detail and full input are
+  never logged: the types that hold them print sizes only, and the generated messages have no `Debug` of theirs (`build.rs`).
+- Allowlist (pinned): `ListPending` 16 B (an empty request), `Answer` 4 KiB (ids, an outcome and an option id, no text). The
+  answer to `ListPending` is up to about 29 MiB; the transport reads up to 32 MiB (`MAX_MESSAGE_BYTES`), and a test decodes one
+  that size.
+- Code: `fugue-hostlink/src/approvals*.rs`, `fugue-store/src/approvals*.rs`, `fugue-modules/session/src/approval_card.rs` and
+  `approval_preview.rs` (the cards sit in `transcript_view.rs`).
+- Differences from Electron: the cards sit in their own region under the list, so they stay in view while the history is scrolled,
+  and scroll after 55% of the window's height; no "Open inbox" button (the Inbox is a later ticket); the pill, the warning and the
+  buttons come from the host's card, not from the client's own risk and environment rules.

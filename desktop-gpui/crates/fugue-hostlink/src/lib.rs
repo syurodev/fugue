@@ -11,6 +11,8 @@
 mod accounts;
 mod accounts_link;
 mod allowlist;
+mod approvals;
+mod approvals_link;
 mod client;
 mod composer;
 mod composer_link;
@@ -41,6 +43,8 @@ use tokio::sync::mpsc::{channel, unbounded_channel, Receiver, UnboundedSender};
 
 pub use accounts::{Account, AccountsUpdate, LoginCode, LoginProgress, QuotaWindow, RpcFailure};
 pub use accounts_link::AccountsCommand;
+pub use approvals::{full_input_of, AnswerSpec, Card, CardAction, Emphasis, Pending, Preview, Request as ApprovalRequest, Risk, RiskTone};
+pub use approvals_link::{refused as approvals_refused, ApprovalsCommand, ApprovalsUpdate};
 pub use client::HostClient;
 pub use composer::{
     prompt_fits, Choice, Draft, Level, Mode, ModeChip, ModelGroup, ModelRow, SessionComposer, SessionInfo, StartSpec, MAX_PROMPT_BYTES,
@@ -78,6 +82,8 @@ pub enum Command {
     SessionTree(TreeCommand),
     /// The composer's reads and writes (FUG-413): the draft, what a session may do, and send, steer, interrupt.
     Composer(ComposerCommand),
+    /// The approvals' read and answer (FUG-416).
+    Approvals(ApprovalsCommand),
 }
 
 /// What the link tells the UI.
@@ -97,6 +103,8 @@ pub enum Update {
     Tree(TreeUpdate),
     /// The answer to a composer read or write.
     Composer(ComposerUpdate),
+    /// A signal from the `interaction` topic or the answer to an approvals read or answer.
+    Approvals(ApprovalsUpdate),
 }
 
 #[derive(Clone)]

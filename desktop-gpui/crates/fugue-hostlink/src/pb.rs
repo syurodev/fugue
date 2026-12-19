@@ -33,3 +33,6 @@ pub mod vault {
 pub mod secrets {
     include!(concat!(env!("OUT_DIR"), "/fugue.secrets.v1.rs"));
 }
+pub mod interaction {
+    include!(concat!(env!("OUT_DIR"), "/fugue.interaction.v1.rs"));
+}

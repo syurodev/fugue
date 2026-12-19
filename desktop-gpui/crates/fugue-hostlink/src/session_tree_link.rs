@@ -8,6 +8,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::accounts::RpcFailure;
+use super::approvals_link::ApprovalsUpdate;
 use super::client::HostClient;
 use super::pb::host::subscribe_response::Kind;
 use super::pb::host::SubscribeResponse;
@@ -42,6 +43,9 @@ pub fn follow_topics(subs: &mut Subscriptions<HostClient>, updates: &Updates) {
     for topic in [TOPIC_VENDOR_SESSIONS, TOPIC_INTERACTION, TOPIC_WORKSPACES] {
         let (on_message, on_resync) = (updates.clone(), updates.clone());
         let workspaces = topic == TOPIC_WORKSPACES;
+        // The `interaction` topic also tells the approvals to read again (FUG-416): one subscription, two signals.
+        let approvals = topic == TOPIC_INTERACTION;
+        let (approvals_message, approvals_resync) = (updates.clone(), updates.clone());
         subs.add(
             topic,
             Handler::new(
@@ -49,9 +53,17 @@ pub fn follow_topics(subs: &mut Subscriptions<HostClient>, updates: &Updates) {
                     if !tree_signal(&message) {
                         return Flow::Continue;
                     }
+                    if approvals {
+                        approvals_message.send(Update::Approvals(ApprovalsUpdate::Signal));
+                    }
                     on_message.tree_signal(workspaces)
                 },
-                move || on_resync.send(Update::Tree(TreeUpdate::Signal { workspaces })),
+                move || {
+                    if approvals {
+                        approvals_resync.send(Update::Approvals(ApprovalsUpdate::Signal));
+                    }
+                    on_resync.send(Update::Tree(TreeUpdate::Signal { workspaces }));
+                },
             ),
         );
     }

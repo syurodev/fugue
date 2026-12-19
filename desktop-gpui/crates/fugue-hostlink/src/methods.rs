@@ -6,16 +6,17 @@
 use std::marker::PhantomData;
 
 use super::allowlist::{
-    CANCEL_LOGIN, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, DELETE_SECRET, GET_COMPOSER_STATE, GET_DRAFT_COMPOSER, HELLO, HOST_STATUS,
-    INTERRUPT, LIST_ACCOUNTS, LIST_SECRETS, LIST_SESSIONS, LIST_SESSION_TREE, LIST_WORKSPACES, PUT_SECRET, SEND, SET_SESSION_MODE,
-    SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, SUBMIT_LOGIN_CODE, SUBSCRIBE, TRANSCRIPT_ITEM, TRANSCRIPT_ROWS, VAULT_GET_STATUS,
-    VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
+    ANSWER, CANCEL_LOGIN, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, DELETE_SECRET, GET_COMPOSER_STATE, GET_DRAFT_COMPOSER, HELLO, HOST_STATUS,
+    INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSIONS, LIST_SESSION_TREE, LIST_WORKSPACES, PUT_SECRET, SEND,
+    SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, SUBMIT_LOGIN_CODE, SUBSCRIBE, TRANSCRIPT_ITEM, TRANSCRIPT_ROWS,
+    VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::pb::accounts::{
     CancelLoginRequest, CancelLoginResponse, CheckAccountsRequest, CheckAccountsResponse, ListAccountsRequest, ListAccountsResponse,
     StartLoginRequest, StartLoginResponse, SubmitLoginCodeRequest, SubmitLoginCodeResponse,
 };
 use super::pb::host::{HelloRequest, HelloResponse, HostStatusRequest, HostStatusResponse, SubscribeRequest, SubscribeResponse};
+use super::pb::interaction::{AnswerRequest, AnswerResponse, ListPendingRequest, ListPendingResponse};
 use super::pb::secrets::{
     DeleteSecretRequest, DeleteSecretResponse, ListSecretsRequest, ListSecretsResponse, PutSecretRequest, PutSecretResponse,
 };
@@ -87,6 +88,8 @@ pub const VAULT_LOCK_RPC: Unary<LockRequest, LockResponse> = Unary::new(VAULT_LO
 pub const LIST_SECRETS_RPC: Unary<ListSecretsRequest, ListSecretsResponse> = Unary::new(LIST_SECRETS);
 pub const PUT_SECRET_RPC: Unary<PutSecretRequest, PutSecretResponse> = Unary::new(PUT_SECRET);
 pub const DELETE_SECRET_RPC: Unary<DeleteSecretRequest, DeleteSecretResponse> = Unary::new(DELETE_SECRET);
+pub const LIST_PENDING_RPC: Unary<ListPendingRequest, ListPendingResponse> = Unary::new(LIST_PENDING);
+pub const ANSWER_RPC: Unary<AnswerRequest, AnswerResponse> = Unary::new(ANSWER);
 
 #[cfg(test)]
 mod tests {
@@ -132,6 +135,8 @@ mod tests {
             LIST_SECRETS_RPC.path,
             PUT_SECRET_RPC.path,
             DELETE_SECRET_RPC.path,
+            LIST_PENDING_RPC.path,
+            ANSWER_RPC.path,
         ] {
             assert!(check(path, CallKind::Unary, 0).is_ok(), "{path}");
         }

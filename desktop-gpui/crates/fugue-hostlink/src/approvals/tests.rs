@@ -1,0 +1,170 @@
+//! Decoding of a pending request, the rule for what "Show full" shows, the redacted `Debug` and the size of the worst answer.
+
+use prost::Message;
+
+use super::*;
+use crate::allowlist::{check, CallKind, ANSWER, LIST_PENDING};
+use crate::envelope::MAX_MESSAGE_BYTES;
+
+fn preview(full_input: &str) -> pb::CardPreview {
+    pb::CardPreview { text: "ls".into(), language: "sh".into(), full_input: full_input.into(), ..Default::default() }
+}
+
+#[test]
+fn the_full_input_is_the_hosts_own_text_when_it_sent_one() {
+    assert_eq!(full_input_of(&preview("whole"), "raw detail"), Some("whole".to_owned()));
+    assert_eq!(full_input_of(&preview(""), "raw detail"), None, "text is already the whole input");
+}
+
+#[test]
+fn detail_is_shown_only_when_the_host_says_it_is_the_full_input() {
+    let is_detail = pb::CardPreview { full_input_is_detail: true, ..preview("") };
+    assert_eq!(full_input_of(&is_detail, "{\"command\":\"ls\"}"), Some("{\"command\":\"ls\"}".to_owned()));
+    assert_eq!(full_input_of(&is_detail, ""), None);
+}
+
+#[test]
+fn a_dropped_full_input_never_falls_back_to_the_raw_detail() {
+    for (is_detail, hidden) in [(false, true), (false, false), (true, true), (true, false)] {
+        let omitted =
+            pb::CardPreview { full_input_omitted: true, full_input_is_detail: is_detail, has_hidden_characters: hidden, ..preview("") };
+        assert_eq!(full_input_of(&omitted, "raw \u{202e} detail"), None, "is_detail={is_detail} hidden={hidden}");
+    }
+}
+
+fn confirm() -> pb::PendingRequest {
+    pb::PendingRequest {
+        request_id: "r1".into(),
+        incarnation: "inc".into(),
+        session_id: "s1".into(),
+        summary: "RAW SUMMARY".into(),
+        detail: "RAW DETAIL".into(),
+        card: Some(pb::ApprovalCard {
+            title: "Bash".into(),
+            summary: "Command: ls".into(),
+            worker_label: "agy worker 1234abcd".into(),
+            risk: Some(pb::CardRisk { level: "high".into(), careful: true, label: "High risk".into(), tone: "danger".into() }),
+            actions: vec![
+                pb::CardAction {
+                    id: "allow_once".into(),
+                    label: "Allow once".into(),
+                    outcome: "allowed".into(),
+                    emphasis: "primary".into(),
+                    ..Default::default()
+                },
+                pb::CardAction {
+                    id: "allow_session".into(),
+                    label: "Allow for session".into(),
+                    outcome: "allowed_session".into(),
+                    option_id: Some("opt-7".into()),
+                    emphasis: "bordered".into(),
+                    explanation: "Commands in this folder".into(),
+                },
+                pb::CardAction {
+                    id: "deny".into(),
+                    label: "Deny".into(),
+                    outcome: "denied".into(),
+                    emphasis: "danger".into(),
+                    ..Default::default()
+                },
+            ],
+            preview: Some(pb::CardPreview { has_hidden_characters: true, hidden_field_count: 2, text_truncated: true, ..preview("full") }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_request_keeps_what_a_card_draws_and_an_answer_sends_and_nothing_raw() {
+    let request = Request::from(confirm());
+    assert_eq!((request.request_id.as_str(), request.incarnation.as_str(), request.session_id.as_str()), ("r1", "inc", "s1"));
+    let c = &request.card;
+    assert_eq!((c.title.as_str(), c.summary.as_str(), c.worker_label.as_str()), ("Bash", "Command: ls", "agy worker 1234abcd"));
+    assert_eq!((c.risk.tone, c.risk.careful, c.risk.label.as_str()), (RiskTone::Danger, true, "High risk"));
+    let ids: Vec<_> = c.actions.iter().map(|a| (a.id.as_str(), a.emphasis)).collect();
+    assert_eq!(ids, [("allow_once", Emphasis::Primary), ("allow_session", Emphasis::Bordered), ("deny", Emphasis::Danger)]);
+    assert_eq!(c.actions[1].option_id.as_deref(), Some("opt-7"));
+    assert_eq!(c.actions[1].explanation, "Commands in this folder");
+    assert!(c.preview.has_hidden_characters && c.preview.text_truncated && c.preview.hidden_field_count == 2);
+    assert_eq!(c.preview.full.as_deref(), Some("full"));
+    assert!(!request.is_read_only());
+}
+
+#[test]
+fn a_question_request_has_no_actions_and_is_read_only() {
+    let question =
+        pb::PendingRequest { card: Some(pb::ApprovalCard { prompt: "Which branch?".into(), ..Default::default() }), ..Default::default() };
+    let request = Request::from(question);
+    assert!(request.is_read_only());
+    assert_eq!(request.card.prompt, "Which branch?");
+}
+
+#[test]
+fn an_unknown_tone_or_emphasis_draws_calmly() {
+    assert_eq!((tone("purple"), emphasis("loud")), (RiskTone::Info, Emphasis::Secondary));
+}
+
+#[test]
+fn nothing_a_card_holds_is_in_the_debug_text() {
+    let request = Request::from(confirm());
+    let pending = Pending { requests: vec![request.clone()] };
+    let answer =
+        AnswerSpec { command_id: "c".into(), incarnation: "i".into(), request_id: "r1".into(), outcome: "allowed".into(), option_id: None };
+    let mut wire = confirm();
+    wire.detail = "SECRET DETAIL".into();
+    let raw = pb::ListPendingResponse { requests: vec![wire.clone()], sequence: 3 };
+    let all = [
+        format!("{request:?}"),
+        format!("{pending:?}"),
+        format!("{answer:?}"),
+        format!("{wire:?}"),
+        format!("{raw:?}"),
+        format!("{:?}", wire.card),
+    ];
+    for text in all {
+        for word in ["SECRET", "RAW", "Command: ls", "full", "Bash"] {
+            assert!(!text.contains(word), "{word} in {text}");
+        }
+    }
+}
+
+#[test]
+fn an_answer_request_carries_the_actions_outcome_and_option_id_and_no_text() {
+    let request = pb::AnswerRequest {
+        command_id: "c".repeat(36),
+        incarnation: "i".repeat(36),
+        request_id: "r".repeat(256),
+        outcome: "answered".into(),
+        option_id: Some("o".repeat(256)),
+        text: None,
+        answers: Vec::new(),
+    };
+    let len = request.encode_to_vec().len();
+    assert!(check(ANSWER, CallKind::Unary, len).is_ok(), "{len} bytes");
+    assert!(check(LIST_PENDING, CallKind::Unary, pb::ListPendingRequest {}.encode_to_vec().len()).is_ok());
+}
+
+#[test]
+fn the_worst_list_pending_answer_is_taken_by_the_read_path_and_decodes() {
+    // The host keeps the answer under ~29 MiB: a few requests hold a 256 KiB full input each and the rest drop it. Build
+    // one of about that size and check it is under the cap the transport reads with, and still decodes whole.
+    let mut requests = Vec::new();
+    let mut size = 0;
+    while size < 29 * 1024 * 1024 {
+        let mut request = confirm();
+        let (text, full) = ("t".repeat(8192), "f".repeat(256 * 1024));
+        request.detail = full.clone();
+        request.card = request.card.map(|mut c| {
+            c.preview = Some(pb::CardPreview { text, full_input: full, ..Default::default() });
+            c
+        });
+        size += request.encoded_len() + 3;
+        requests.push(request);
+    }
+    let count = requests.len();
+    let wire = pb::ListPendingResponse { requests, sequence: 9 }.encode_to_vec();
+    assert!(wire.len() <= MAX_MESSAGE_BYTES, "{} bytes", wire.len());
+    let decoded = pb::ListPendingResponse::decode(wire.as_slice()).unwrap();
+    assert_eq!(Pending::from(decoded).requests.len(), count);
+}
