@@ -3,7 +3,7 @@
 //! connection keeps the app open); every mutating control is off in any other phase, and the list stays readable.
 //! The form and the rows are in `secret_form.rs` and `secret_rows.rs`.
 
-use fugue_kit::{button, lucide, panel_card, pill, ButtonKind, ControlSize, Tokens, ICON_MD, ICON_SM, RADIUS_CARD};
+use fugue_kit::{button, labeled_icon_button, lucide, panel_card, pill, ButtonKind, ControlSize, Tokens, ICON_MD, ICON_SM, RADIUS_CARD};
 use fugue_store::{Secret, SecretScope, VaultEvent, VaultOp, VaultPhase, VaultStore};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window};
@@ -160,8 +160,7 @@ impl VaultSlotView {
         let mutable = state.can_mutate_secrets();
         let (workspace_id, workspace_name) = self.workspace.as_ref().map(|(id, name)| (id.clone(), name.to_string())).unwrap_or_default();
         let groups = group_secrets(&state.secrets, &workspace_id, &workspace_name);
-        let add = button("vault-add-secret", "Add secret", ButtonKind::Primary, ControlSize::Compact)
-            .icon(lucide(Lucide::Plus, ICON_SM, cx))
+        let add = labeled_icon_button("vault-add-secret", "Add secret", ButtonKind::Primary, Lucide::Plus, ControlSize::Compact, cx)
             .disabled(!mutable)
             .on_click(cx.listener(|this, _, window, cx| this.open_form(None, window, cx)));
         let sections: Vec<AnyElement> = groups

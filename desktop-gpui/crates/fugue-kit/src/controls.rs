@@ -119,9 +119,17 @@ pub fn icon_button(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
     let side = px(size.height());
+    let label: SharedString = label.into();
     let glyph: Icon =
         if k == ButtonKind::Ghost { lucide(name, size.icon(), cx) } else { Icon::new(name).with_size(Size::Size(px(size.icon()))) };
-    kind(Button::new(id), k).icon(glyph).w(side).h(side).rounded(px(RADIUS_CONTROL)).tooltip(label).on_click(on_click)
+    kind(Button::new(id), k)
+        .icon(glyph)
+        .w(side)
+        .h(side)
+        .rounded(px(RADIUS_CONTROL))
+        .accessibility_label(label.clone())
+        .tooltip(label)
+        .on_click(on_click)
 }
 
 /// A check box with a label, in the scale's text size. `on_change` gets the new state.
