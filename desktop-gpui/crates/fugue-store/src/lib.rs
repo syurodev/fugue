@@ -19,6 +19,8 @@ mod approvals_tests;
 mod approvals_words;
 mod clock;
 mod composer;
+#[cfg(test)]
+mod composer_hold_tests;
 mod composer_model;
 #[cfg(test)]
 mod composer_retry_tests;

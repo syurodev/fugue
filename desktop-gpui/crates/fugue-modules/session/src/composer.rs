@@ -1,6 +1,7 @@
-//! The floating composer (FUG-413): a Kit multi-line input whose Enter does what the host's state says (send, steer
-//! while the turn works, start a session from a draft), a Stop button, the queued line with its Cancel, and the mode,
-//! model and effort chips with the values the host offers. Shift+Enter adds a line.
+//! The floating composer (FUG-413, FUG-414): a Kit multi-line input whose Enter does what the host says (send, steer while
+//! the turn works, queue for the end of the turn, start a session from a draft), the host's reason when it is blocked, a Stop
+//! button, the line of a prompt the vendor holds with its Cancel, the prompts the host holds, and the mode, model, effort and
+//! workspace chips with the values the host offers. Shift+Enter adds a line.
 //!
 //! The text is emptied only when the host accepted the prompt (`ComposerEvent::Clear`); while a call is in flight
 //! the buttons are disabled and a failure shows the host's reason above the input with the text kept. The Kit
@@ -111,6 +112,7 @@ impl Render for Composer {
         let send_tip: SharedString = if can_send {
             match action {
                 Some(ComposerAction::Steer) => "Steer the response (Enter)",
+                Some(ComposerAction::Queue) => "Queue until the turn ends (Enter)",
                 Some(ComposerAction::Start) => "Start session (Enter)",
                 _ => "Send (Enter)",
             }
@@ -118,7 +120,7 @@ impl Render for Composer {
         } else if busy {
             "Waiting for the host".into()
         } else if let Some(reason) = st.blocked_reason() {
-            reason.into()
+            reason.to_owned().into()
         } else if !has_text {
             "Type a message first".into()
         } else if let Some(hint) = st.draft().filter(|d| d.send_blocked && !d.send_hint.is_empty()) {
@@ -153,6 +155,9 @@ impl Render for Composer {
         }
         if let Some(text) = st.locked_text().filter(|text| !text.is_empty()) {
             notes = notes.child(note(Lucide::Info, text.to_owned(), t.fg_muted, cx));
+        } else if let Some(reason) = st.blocked_reason() {
+            // The host's own sentence for why Enter sends nothing; the stopped session's line above is the same kind of text.
+            notes = notes.child(note(Lucide::Info, reason.to_owned(), t.fg_muted, cx));
         }
         if let Some(draft) = st.draft() {
             if draft.send_blocked && !draft.send_hint.is_empty() {
@@ -178,10 +183,14 @@ impl Render for Composer {
         });
 
         let chips = self.chips(cx);
-        let steering = action == Some(ComposerAction::Steer);
         let on_send = cx.listener(|this, _, window, cx| this.send(window, cx));
-        let send = if steering {
-            labeled_icon_button("composer-send", "Steer", ButtonKind::Primary, Lucide::CornerDownRight, ControlSize::Default, cx)
+        let labeled = match action {
+            Some(ComposerAction::Steer) => Some(("Steer", Lucide::CornerDownRight)),
+            Some(ComposerAction::Queue) => Some(("Queue", Lucide::Clock)),
+            _ => None,
+        };
+        let send = if let Some((label, icon)) = labeled {
+            labeled_icon_button("composer-send", label, ButtonKind::Primary, icon, ControlSize::Default, cx)
                 .tooltip(send_tip)
                 .on_click(on_send)
         } else {
@@ -209,6 +218,7 @@ impl Render for Composer {
             .bg(t.surface_base)
             .shadow_md()
             .children(queued)
+            .children(if live { crate::composer_queue::queue_list(&store, cx) } else { None })
             .child(notes)
             .child(textarea(&self.input, ControlSize::Default).appearance(false).bordered(false))
             .child(

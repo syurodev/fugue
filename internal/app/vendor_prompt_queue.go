@@ -61,13 +61,6 @@ func (q *promptQueue) List(sessionID string) []QueuedPromptView {
 	return out
 }
 
-// Len is how many prompts the session holds.
-func (q *promptQueue) Len(sessionID string) int {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return len(q.items[sessionID])
-}
-
 // Next removes and returns the oldest prompt.
 func (q *promptQueue) Next(sessionID string) (queuedPrompt, bool) {
 	q.mu.Lock()

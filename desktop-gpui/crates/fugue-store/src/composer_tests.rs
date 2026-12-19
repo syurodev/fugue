@@ -1,8 +1,8 @@
-//! The composer state's transitions as plain tests: send or steer by the host's state, the text kept on a failure and
+//! The composer state's transitions as plain tests: send, steer or queue as the host says, the text kept on a failure and
 //! cleared only on accept, one write in flight, queued cancel, a draft's start, stale answers.
 
 use fugue_hostlink::{
-    Choice, ComposerCommand, Draft, Level, Mode, ModeChip, ModelGroup, ModelRow, RpcFailure, SessionComposer, SessionInfo, Started,
+    Choice, ComposerCommand, Draft, Enter, Level, Mode, ModeChip, ModelGroup, ModelRow, RpcFailure, SessionComposer, SessionInfo, Started,
     VendorKind, MAX_PROMPT_BYTES,
 };
 
@@ -12,9 +12,8 @@ pub(crate) fn failure(code: &str) -> RpcFailure {
     RpcFailure { code: code.into() }
 }
 
-pub(crate) fn info(id: &str, state: &str, activity: &str) -> SessionInfo {
+pub(crate) fn info(state: &str, activity: &str) -> SessionInfo {
     SessionInfo {
-        session_id: id.into(),
         vendor: Some(VendorKind::Claude),
         state: state.into(),
         activity: activity.into(),
@@ -36,14 +35,28 @@ pub(crate) fn host() -> SessionComposer {
     }
 }
 
-/// A state showing session `s1` with both reads answered.
+/// What a host answers for a session in `state`: a stand-in for the host's rule, which the client never applies itself.
+pub(crate) fn host_in(state: &str, activity: &str) -> SessionComposer {
+    let enter = match state {
+        "ready" => Enter::Send,
+        "running" => Enter::Steer,
+        _ => Enter::Blocked,
+    };
+    let blocked_reason = if enter == Enter::Blocked { "The host's reason".to_owned() } else { String::new() };
+    SessionComposer { enter, blocked_reason, session: info(state, activity), ..host() }
+}
+
+/// A state showing session `s1` with its composer state answered.
 pub(crate) fn open(state: &str, activity: &str) -> ComposerState {
+    open_with(host_in(state, activity))
+}
+
+pub(crate) fn open_with(answer: SessionComposer) -> ComposerState {
     let mut c = ComposerState::default();
     let (restored, reads) = c.show(Target::Session("s1".into()), None, "");
     assert_eq!(restored.as_deref(), Some(""));
     assert!(matches!(reads.as_slice(), [ComposerCommand::ReadSession { .. }]));
-    c.on_info(1, "s1", Ok(Some(info("s1", state, activity))));
-    c.on_state(2, "s1", Ok(host()));
+    c.on_state(1, "s1", Ok(answer));
     c
 }
 
@@ -84,10 +97,18 @@ pub(crate) fn open_draft(blocked: bool) -> ComposerState {
 }
 
 #[test]
-fn enter_sends_when_the_session_is_ready_and_steers_while_the_turn_works() {
+fn enter_does_what_the_host_says_and_nothing_else() {
     assert_eq!(open("ready", "").action(), Some(Action::Send));
-    assert_eq!(open("waiting", "").action(), Some(Action::Send));
     assert_eq!(open("running", "").action(), Some(Action::Steer));
+    // The state and the vendor do not matter: only the host's action does.
+    let queue = SessionComposer { enter: Enter::Queue, session: info("running", ""), ..host() };
+    assert_eq!(
+        open_with(SessionComposer { session: SessionInfo { vendor: Some(VendorKind::Agy), ..queue.session.clone() }, ..queue.clone() })
+            .action(),
+        Some(Action::Queue)
+    );
+    assert_eq!(open_with(SessionComposer { enter: Enter::Send, session: info("running", ""), ..host() }).action(), Some(Action::Send));
+    assert_eq!(open_with(SessionComposer { enter: Enter::Blocked, session: info("ready", ""), ..host() }).action(), None);
     let mut c = open("running", "");
     assert!(matches!(c.submit("more", "id1"), Some(ComposerCommand::Steer { session_id, .. }) if session_id == "s1"));
     let mut c = open("ready", "");
@@ -100,12 +121,11 @@ fn nothing_sends_before_the_host_has_answered_or_when_it_says_the_composer_is_lo
     c.show(Target::Session("s1".into()), None, "");
     assert_eq!(c.action(), None, "not read yet");
     assert!(c.submit("hi", "id").is_none());
-    c.on_info(1, "s1", Ok(Some(info("s1", "closed", ""))));
     c.on_state(2, "s1", Ok(SessionComposer { stopped: true, send_resumes: false, locked_text: "Follows its lead".into(), ..host() }));
     assert_eq!(c.action(), None);
     assert_eq!(c.locked_text(), Some("Follows its lead"));
     // A stopped session that Send resumes still sends, and says nothing.
-    c.on_state(3, "s1", Ok(SessionComposer { stopped: true, send_resumes: true, ..host() }));
+    c.on_state(3, "s1", Ok(SessionComposer { stopped: true, send_resumes: true, enter: Enter::Send, ..host() }));
     assert_eq!((c.action(), c.locked_text()), (Some(Action::Send), None));
 }
 
@@ -183,7 +203,7 @@ fn a_mode_or_model_the_host_did_not_offer_is_never_sent() {
     assert!(matches!(c.set_mode("plan", "b"), Some(ComposerCommand::SetMode { mode, .. }) if mode == "plan"));
     c.on_written(Op::SetMode, "s1", Ok(()));
     // A read-only chip offers nothing.
-    c.on_state(9, "s1", Ok(SessionComposer { mode_chip: ModeChip { read_only: true, ..ModeChip::default() }, ..host() }));
+    c.on_state(9, "s1", Ok(SessionComposer { mode_chip: ModeChip { read_only: true, ..ModeChip::default() }, ..host_in("ready", "") }));
     assert!(c.set_mode("plan", "c").is_none());
     // Models come from the host's menu for this vendor, once read.
     assert!(c.set_model("m1", "d").is_none(), "no menu read yet");
@@ -244,18 +264,18 @@ fn a_stale_state_answer_or_one_for_another_session_is_dropped() {
     c.on_state(5, "s1", Ok(SessionComposer { stopped: true, send_resumes: false, ..host() }));
     assert!(c.host().is_some_and(|h| h.stopped));
     // An older answer arriving late does not cover the newer one.
-    c.on_state(3, "s1", Ok(host()));
-    assert!(c.host().is_some_and(|h| h.stopped));
-    c.on_info(7, "s1", Ok(Some(info("s1", "running", ""))));
-    c.on_info(6, "s1", Ok(Some(info("s1", "ready", ""))));
-    assert!(c.working());
+    c.on_state(3, "s1", Ok(host_in("running", "")));
+    assert!(c.host().is_some_and(|h| h.stopped) && !c.working());
+    c.on_state(7, "s1", Ok(host_in("running", "")));
+    c.on_state(6, "s1", Ok(host_in("ready", "")));
+    assert!(c.working(), "the newer answer stays");
     // Another session's answer is not this one's.
-    c.on_state(99, "other", Ok(host()));
-    assert!(c.host().is_some_and(|h| h.stopped));
+    c.on_state(99, "other", Ok(SessionComposer { stopped: true, ..host() }));
+    assert!(c.host().is_some_and(|h| !h.stopped));
     // A failure takes its number: an older success cannot cover it, and the last answer stays on screen.
     c.on_state(8, "s1", Err(failure("unavailable")));
-    c.on_state(4, "s1", Ok(host()));
-    assert!(c.host().is_some_and(|h| h.stopped));
+    c.on_state(4, "s1", Ok(SessionComposer { stopped: true, ..host() }));
+    assert!(c.host().is_some_and(|h| !h.stopped) && c.working());
 }
 
 #[test]
@@ -263,9 +283,8 @@ fn signals_make_one_round_at_a_time_and_one_more_after_settling() {
     let mut c = open("running", "");
     assert!(matches!(c.signal().as_slice(), [ComposerCommand::ReadSession { .. }]), "idle: a read at once");
     assert!(c.signal().is_empty() && c.signal().is_empty(), "in flight: marked dirty only");
-    c.on_info(10, "s1", Ok(Some(info("s1", "running", ""))));
-    assert!(!c.take_settle(), "one answer of two is still out");
-    c.on_state(11, "s1", Ok(host()));
+    assert!(!c.take_settle(), "the answer is still out");
+    c.on_state(11, "s1", Ok(host_in("running", "")));
     assert!(c.take_settle(), "the round ended dirty: settle first");
     assert!(!c.take_settle());
     assert!(c.signal().is_empty(), "settling: no read until it is over");

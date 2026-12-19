@@ -3,8 +3,8 @@
 //!
 //! The host holds the rules (FUG-396, FUG-402): this state keeps what the host does not, the typed text of the
 //! targets the user left (`stash`), the one write in flight per target, the failure to show, and the user's pick
-//! in a draft. What the composer may do comes from the host's answers: `GetComposerState` and the session list for
-//! an open session (send, steer while the turn works, queued), `GetDraftComposer` for a new one.
+//! in a draft. What the composer may do comes from the host's answers: `GetComposerState` for an open session (its Enter
+//! action, the reason when blocked, the session's facts, the prompts the host holds), `GetDraftComposer` for a new one.
 //!
 //! The typed text stays with the view until the host accepts: `submit` returns a command and keeps the text out of
 //! any state except the in-flight record (needed to move it to the new session when a start succeeded but its
@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use fugue_hostlink::{Choice, ComposerCommand, Draft, RpcFailure, SessionComposer, SessionInfo, VendorKind, Write};
+use fugue_hostlink::{Choice, ComposerCommand, Draft, Enter, QueuedPrompt, RpcFailure, SessionComposer, SessionInfo, Write};
 
 /// What the composer works on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -36,12 +36,14 @@ impl Target {
     }
 }
 
-/// What Enter does now, as the host's state says.
+/// What Enter does now, as the host says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Send,
     /// The turn works: the text goes into it.
     Steer,
+    /// The host holds the prompt and sends it when the turn ends.
+    Queue,
     /// A draft: start the session, then send the first prompt.
     Start,
 }
@@ -51,9 +53,11 @@ pub enum Action {
 pub enum Op {
     Send,
     Steer,
+    Queue,
     Start,
     Interrupt,
     CancelQueued,
+    CancelPrompts,
     SetMode,
     SetModel,
 }
@@ -63,6 +67,8 @@ impl From<Write> for Op {
         match write {
             Write::Send => Self::Send,
             Write::Steer => Self::Steer,
+            Write::QueuePrompt => Self::Queue,
+            Write::CancelPrompts => Self::CancelPrompts,
             Write::Interrupt => Self::Interrupt,
             Write::CancelQueued => Self::CancelQueued,
             Write::SetMode => Self::SetMode,
@@ -99,8 +105,6 @@ pub struct Effect {
 #[derive(Default)]
 pub struct ComposerState {
     pub(crate) target: Target,
-    pub(crate) info: Option<SessionInfo>,
-    pub(crate) info_seq: u64,
     pub(crate) host: Option<SessionComposer>,
     pub(crate) host_seq: u64,
     /// A failed read of the session (no held answer to draw).
@@ -135,8 +139,9 @@ impl ComposerState {
         self.target.key()
     }
 
+    /// The open session's facts, from the host's composer state.
     pub fn info(&self) -> Option<&SessionInfo> {
-        self.info.as_ref()
+        self.host.as_ref().map(|h| &h.session)
     }
 
     pub fn host(&self) -> Option<&SessionComposer> {
@@ -170,40 +175,30 @@ impl ComposerState {
         self.error = None;
     }
 
-    /// What Enter does, or `None` when the composer cannot send (not read yet, blocked, locked).
-    ///
-    /// TODO(FUG-414): this decision, the prompt queue and the session facts it reads (`ListSessions`) move into the host.
+    /// What Enter does, or `None` when the composer cannot send (not read yet, or the host blocked it). The host decides;
+    /// nothing here looks at a state or a vendor.
     pub fn action(&self) -> Option<Action> {
         match &self.target {
             Target::None => None,
             Target::Draft(_) => self.draft.as_ref().filter(|d| !d.send_blocked).map(|_| Action::Start),
-            Target::Session(_) => {
-                let (info, host) = (self.info.as_ref()?, self.host.as_ref()?);
-                if host.stopped {
-                    return host.send_resumes.then_some(Action::Send);
-                }
-                match info.state.as_str() {
-                    // A steer would answer the approval's question for the user: the approval card is where that is done.
-                    "awaiting_approval" => None,
-                    "running" if info.vendor == Some(VendorKind::Agy) => None,
-                    "running" => Some(Action::Steer),
-                    _ => Some(Action::Send),
-                }
-            }
+            Target::Session(_) => match self.host.as_ref()?.enter {
+                Enter::Send => Some(Action::Send),
+                Enter::Steer => Some(Action::Steer),
+                Enter::Queue => Some(Action::Queue),
+                Enter::Blocked => None,
+            },
         }
     }
 
-    /// Why Send is off for a session that could otherwise take a prompt (the tooltip of the disabled button).
-    pub fn blocked_reason(&self) -> Option<&'static str> {
-        let (Target::Session(_), Some(info), Some(host)) = (&self.target, &self.info, &self.host) else { return None };
-        if host.stopped {
-            return None;
-        }
-        match info.state.as_str() {
-            "awaiting_approval" => Some("Waiting for approval"),
-            "running" if info.vendor == Some(VendorKind::Agy) => Some("Antigravity takes input after the turn ends"),
-            _ => None,
-        }
+    /// The host's sentence for a blocked Enter (the tooltip of the disabled button).
+    pub fn blocked_reason(&self) -> Option<&str> {
+        let host = self.host.as_ref().filter(|h| h.enter == Enter::Blocked && !h.blocked_reason.is_empty())?;
+        matches!(self.target, Target::Session(_)).then_some(host.blocked_reason.as_str())
+    }
+
+    /// The prompts the host holds for this session, oldest first, and the most it holds.
+    pub fn queue(&self) -> &[QueuedPrompt] {
+        self.host.as_ref().map_or(&[], |h| h.queue.as_slice())
     }
 
     /// The line above a composer that cannot send, from the host.
@@ -213,12 +208,12 @@ impl ComposerState {
 
     /// The host holds the prompt before the vendor starts it.
     pub fn queued(&self) -> bool {
-        self.info.as_ref().is_some_and(|i| is_working(&i.state) && i.activity == "queued")
+        self.info().is_some_and(|i| is_working(&i.state) && i.activity == "queued")
     }
 
     /// A turn runs: Stop is offered.
     pub fn working(&self) -> bool {
-        self.info.as_ref().is_some_and(|i| is_working(&i.state))
+        self.info().is_some_and(|i| is_working(&i.state))
     }
 
     // ---- target ----
@@ -242,7 +237,6 @@ impl ComposerState {
         let mut commands = Vec::new();
         if target != self.target {
             self.target = target;
-            self.info = None;
             self.host = None;
             self.read_failed = false;
             self.draft = None;
@@ -261,7 +255,7 @@ impl ComposerState {
     }
 
     fn read_session(&mut self, id: &str) -> ComposerCommand {
-        self.pending += 2;
+        self.pending += 1;
         ComposerCommand::ReadSession { session_id: id.to_owned() }
     }
 
@@ -301,23 +295,7 @@ impl ComposerState {
         }
     }
 
-    /// The live part of the session answered. An answer for another session or older than the newest applied is dropped.
-    pub fn on_info(&mut self, seq: u64, session_id: &str, result: Result<Option<SessionInfo>, RpcFailure>) {
-        if self.target != Target::Session(session_id.to_owned()) {
-            return;
-        }
-        self.finish_one();
-        if seq <= self.info_seq {
-            return;
-        }
-        self.info_seq = seq;
-        match result {
-            Ok(info) => self.info = info,
-            Err(_) => self.read_failed = true,
-        }
-    }
-
-    /// What the composer may do answered; same ordering rule.
+    /// What the composer may do answered. An answer for another session or older than the newest applied is dropped.
     pub fn on_state(&mut self, seq: u64, session_id: &str, result: Result<SessionComposer, RpcFailure>) {
         if self.target != Target::Session(session_id.to_owned()) {
             return;
@@ -363,7 +341,7 @@ impl ComposerState {
                     None => Vec::new(),
                 }
             }
-            Target::Session(_) if self.info.as_ref().is_some_and(|i| i.workspace_id == workspace_id) && seq > self.models_seq => {
+            Target::Session(_) if self.info().is_some_and(|i| i.workspace_id == workspace_id) && seq > self.models_seq => {
                 self.models_seq = seq;
                 self.models = Some(draft);
                 Vec::new()
@@ -382,14 +360,14 @@ impl ComposerState {
 
     /// The model menu of the open session: the host's groups for its workspace and vendor.
     pub fn read_models(&self) -> Vec<ComposerCommand> {
-        let (Target::Session(_), Some(info)) = (&self.target, &self.info) else { return Vec::new() };
+        let (Target::Session(_), Some(info)) = (&self.target, self.info()) else { return Vec::new() };
         let choice =
             Choice { vendor: info.vendor, model: info.model.clone(), workspace_id: info.workspace_id.clone(), ..Choice::default() };
         vec![ComposerCommand::ReadDraft { workspace_id: info.workspace_id.clone(), choice: Some(choice) }]
     }
 }
 
-/// States in which a turn still runs: Enter steers and Stop is offered.
+/// States in which a turn still runs: Stop is offered.
 pub(crate) fn is_working(state: &str) -> bool {
     matches!(state, "running" | "awaiting_approval")
 }

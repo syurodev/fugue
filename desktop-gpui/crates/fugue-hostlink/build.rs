@@ -35,6 +35,7 @@ fn main() {
             // A prompt is the user's own text: it must not reach a log, even by a stray `{:?}`.
             ".fugue.vendors.v1.SendRequest",
             ".fugue.vendors.v1.SteerRequest",
+            ".fugue.vendors.v1.QueuePromptRequest",
             // A pending request holds a command, a summary and the whole input of a tool call; an answer may hold a secret.
             ".fugue.interaction.v1.PendingRequest",
             ".fugue.interaction.v1.ApprovalCard",

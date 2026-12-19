@@ -1,5 +1,5 @@
-//! The composer's writes and picks (FUG-413): submit (send, steer or start by what the host's state says), stop, cancel a
-//! queued prompt, switch mode or model, the picks of a draft, and the answers that clear the text only once the host
+//! The composer's writes and picks (FUG-413, FUG-414): submit (send, steer, queue or start, as the host says), stop, cancel the
+//! queued line or the prompts the host holds, switch mode or model, the picks of a draft, and the answers that clear the text only once the host
 //! accepted. A continuation of `composer_model.rs`.
 
 use fugue_hostlink::{prompt_fits, start_send_id, Choice, ComposerCommand, RpcFailure, StartSpec, Started, VendorKind};
@@ -37,6 +37,14 @@ impl ComposerState {
 
     pub fn pick_draft_mode(&mut self, mode: &str) -> Vec<ComposerCommand> {
         self.pick(|c| mode.clone_into(&mut c.permission_mode))
+    }
+
+    /// A folder of the draft's workspace, one the host listed as usable.
+    pub fn pick_root(&mut self, root: &str) -> Vec<ComposerCommand> {
+        if !self.draft.as_ref().is_some_and(|d| d.usable_roots.iter().any(|r| r == root)) {
+            return Vec::new();
+        }
+        self.pick(|c| root.clone_into(&mut c.root_name))
     }
 
     // ---- writes ----
@@ -82,6 +90,7 @@ impl ComposerState {
                 let op = match self.action()? {
                     Action::Send => Op::Send,
                     Action::Steer => Op::Steer,
+                    Action::Queue => Op::Queue,
                     Action::Start => Op::Start,
                 };
                 (op, fresh.to_owned())
@@ -95,11 +104,15 @@ impl ComposerState {
         let command = match (&self.target, op) {
             (Target::Draft(ws), Op::Start) => ComposerCommand::Start { command_id, spec: self.start_spec(ws), text },
             (Target::Session(id), Op::Steer) => ComposerCommand::Steer { command_id, session_id: id.clone(), text },
+            (Target::Session(id), Op::Queue) => ComposerCommand::QueuePrompt { command_id, session_id: id.clone(), text },
             (Target::Session(id), Op::Send) => ComposerCommand::Send { command_id, session_id: id.clone(), text },
             _ => return None,
         };
         let held = match &command {
-            ComposerCommand::Start { text, .. } | ComposerCommand::Send { text, .. } | ComposerCommand::Steer { text, .. } => text.clone(),
+            ComposerCommand::Start { text, .. }
+            | ComposerCommand::Send { text, .. }
+            | ComposerCommand::Steer { text, .. }
+            | ComposerCommand::QueuePrompt { text, .. } => text.clone(),
             _ => String::new(),
         };
         self.begin(op, &held)?;
@@ -140,6 +153,31 @@ impl ComposerState {
         self.session_write(Op::CancelQueued, fresh, |command_id, session_id| ComposerCommand::CancelQueued { command_id, session_id })
     }
 
+    /// The cross on one prompt the host holds.
+    pub fn cancel_prompt(&mut self, prompt_id: &str, fresh: &str) -> Option<ComposerCommand> {
+        if !self.queue().iter().any(|q| q.id == prompt_id) {
+            return None;
+        }
+        let prompt_id = prompt_id.to_owned();
+        self.session_write(Op::CancelPrompts, fresh, |command_id, session_id| ComposerCommand::CancelPrompts {
+            command_id,
+            session_id,
+            prompt_id,
+        })
+    }
+
+    /// Cancel all of the prompts the host holds.
+    pub fn cancel_all_prompts(&mut self, fresh: &str) -> Option<ComposerCommand> {
+        if self.queue().is_empty() {
+            return None;
+        }
+        self.session_write(Op::CancelPrompts, fresh, |command_id, session_id| ComposerCommand::CancelPrompts {
+            command_id,
+            session_id,
+            prompt_id: String::new(),
+        })
+    }
+
     /// A mode the host offered for this session.
     pub fn set_mode(&mut self, mode: &str, fresh: &str) -> Option<ComposerCommand> {
         let offered = self.host.as_ref().is_some_and(|h| !h.mode_chip.read_only && h.modes.iter().any(|m| m.id == mode));
@@ -152,7 +190,7 @@ impl ComposerState {
 
     /// A model the host offered for this session's vendor; an empty one is the vendor's default.
     pub fn set_model(&mut self, model: &str, fresh: &str) -> Option<ComposerCommand> {
-        let vendor = self.info.as_ref().and_then(|i| i.vendor);
+        let vendor = self.info().and_then(|i| i.vendor);
         let offered = self.models.as_ref().is_some_and(|d| {
             d.groups
                 .iter()
@@ -174,7 +212,7 @@ impl ComposerState {
     /// A failure to show. A send, steer or start the host answered (not a lost call) is over: its id is not reused.
     fn failed(&mut self, key: &str, op: Op, failure: &RpcFailure) {
         self.error = Some((key.to_owned(), failure.code.clone()));
-        if matches!(op, Op::Send | Op::Steer | Op::Start) && !is_transient(&failure.code) {
+        if matches!(op, Op::Send | Op::Steer | Op::Queue | Op::Start) && !is_transient(&failure.code) {
             self.retry = self.retry.take().filter(|r| r.key != key);
         }
     }
@@ -187,7 +225,7 @@ impl ComposerState {
         self.retry = self.retry.take().filter(|r| r.key != key);
     }
 
-    /// A send, steer, stop, cancel or mode or model switch answered. The text is cleared only when the host accepted.
+    /// A send, steer, queued prompt, stop, cancel or mode or model switch answered. The text is cleared only when the host accepted.
     pub fn on_written(&mut self, op: Op, session_id: &str, result: Result<(), RpcFailure>) -> Effect {
         let mut effect = Effect::default();
         let Some(held) = self.settle_write(session_id, op) else { return effect };
@@ -196,7 +234,7 @@ impl ComposerState {
                 if self.error.as_ref().is_some_and(|(k, _)| k == session_id) {
                     self.error = None;
                 }
-                if matches!(op, Op::Send | Op::Steer) {
+                if matches!(op, Op::Send | Op::Steer | Op::Queue) {
                     self.forget(session_id, &held.text);
                     effect.clear = Some((session_id.to_owned(), held.text));
                 }
@@ -250,6 +288,7 @@ impl ComposerState {
         let (op, command_id, text) = match command {
             ComposerCommand::Send { command_id, text, .. } => (Op::Send, command_id, text),
             ComposerCommand::Steer { command_id, text, .. } => (Op::Steer, command_id, text),
+            ComposerCommand::QueuePrompt { command_id, text, .. } => (Op::Queue, command_id, text),
             ComposerCommand::Start { command_id, text, .. } => (Op::Start, command_id, text),
             _ => return,
         };

@@ -1,7 +1,8 @@
 //! The composer values' mapping, the prompt cap and the redacted `Debug` of a prompt request.
 
 use super::*;
-use crate::allowlist::{check, CallKind, SEND, STEER};
+use crate::allowlist::{check, CallKind, QUEUE_PROMPT, SEND, STEER};
+use crate::composer_session::{Enter, QueuedPrompt, SessionComposer};
 use prost::Message;
 
 #[test]
@@ -10,6 +11,16 @@ fn a_prompt_over_the_cap_or_empty_does_not_fit() {
     assert!(!prompt_fits("  \n "));
     assert!(prompt_fits(&"a".repeat(MAX_PROMPT_BYTES)));
     assert!(!prompt_fits(&"a".repeat(MAX_PROMPT_BYTES + 1)));
+}
+
+#[test]
+fn the_largest_prompt_with_its_ids_fits_the_queue_row_and_prints_no_text() {
+    let text = "é".repeat(MAX_PROMPT_BYTES / 2);
+    let queue = pb::QueuePromptRequest { command_id: "c".repeat(36), session_id: "s".repeat(256), text, attachments: Vec::new() };
+    assert!(check(QUEUE_PROMPT, CallKind::Unary, queue.encode_to_vec().len()).is_ok());
+    let small =
+        pb::QueuePromptRequest { command_id: "c".into(), session_id: "s".into(), text: "my secret prompt".into(), attachments: vec![] };
+    assert!(!format!("{small:?}").contains("secret"));
 }
 
 #[test]
@@ -78,10 +89,57 @@ fn a_composer_state_keeps_the_locked_line_and_the_modes() {
 }
 
 #[test]
-fn a_session_keeps_the_activity_the_host_reports() {
-    let info: SessionInfo =
-        pb::VendorSession { session_id: "s".into(), state: "running".into(), activity: "queued".into(), ..Default::default() }.into();
-    assert_eq!((info.state.as_str(), info.activity.as_str()), ("running", "queued"));
+fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
+    let response = pb::GetComposerStateResponse {
+        enter_action: pb::ComposerAction::Queue as i32,
+        blocked_reason: String::new(),
+        session: Some(pb::ComposerSession {
+            vendor: pb::Vendor::Agy as i32,
+            state: "running".into(),
+            activity: "requesting".into(),
+            model: "m".into(),
+            workspace_id: "w1".into(),
+            permission_mode: "plan".into(),
+        }),
+        queue: vec![pb::QueuedPrompt { id: "q1".into(), preview: "next thing".into(), attachment_count: 0 }],
+        queue_max: 10,
+        ..Default::default()
+    };
+    let state: SessionComposer = response.into();
+    assert_eq!(state.enter, Enter::Queue);
+    assert_eq!(
+        (state.session.vendor, state.session.state.as_str(), state.session.activity.as_str()),
+        (Some(VendorKind::Agy), "running", "requesting")
+    );
+    assert_eq!((state.session.workspace_id.as_str(), state.session.permission_mode.as_str()), ("w1", "plan"));
+    assert_eq!(state.queue, [QueuedPrompt { id: "q1".into(), preview: "next thing".into() }]);
+    assert_eq!(state.queue_max, 10);
+}
+
+#[test]
+fn an_action_the_client_does_not_know_blocks_and_carries_the_hosts_reason() {
+    let blocked: SessionComposer = pb::GetComposerStateResponse {
+        enter_action: pb::ComposerAction::Blocked as i32,
+        blocked_reason: "Waiting for your approval.".into(),
+        ..Default::default()
+    }
+    .into();
+    assert_eq!((blocked.enter, blocked.blocked_reason.as_str()), (Enter::Blocked, "Waiting for your approval."));
+    let unknown: SessionComposer = pb::GetComposerStateResponse { enter_action: 77, ..Default::default() }.into();
+    assert_eq!(unknown.enter, Enter::Blocked, "never a guess that sends");
+}
+
+#[test]
+fn a_draft_keeps_its_workspace_and_folder() {
+    let draft: Draft = pb::GetDraftComposerResponse {
+        workspace_name: "fugue".into(),
+        folder_name: "app".into(),
+        usable_root_names: vec!["app".into(), "docs".into()],
+        ..Default::default()
+    }
+    .into();
+    assert_eq!((draft.workspace_name.as_str(), draft.folder_name.as_str()), ("fugue", "app"));
+    assert_eq!(draft.usable_roots, ["app", "docs"]);
 }
 
 #[test]
