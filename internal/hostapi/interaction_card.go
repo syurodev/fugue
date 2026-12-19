@@ -38,6 +38,7 @@ func protoApprovalCard(c *app.ApprovalCard) *interactionv1.ApprovalCard {
 			FullInputOmitted:    p.FullInputOmitted,
 			HiddenFieldCount:    uint32(min(max(p.HiddenFieldCount, 0), math.MaxInt32)),
 			HasHiddenCharacters: p.HasHiddenCharacters,
+			HasRtlCharacters:    p.HasRTLCharacters,
 			TextTruncated:       p.TextTruncated,
 			FullInputTruncated:  p.FullInputTruncated,
 		},

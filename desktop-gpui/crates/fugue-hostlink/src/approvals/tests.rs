@@ -192,3 +192,17 @@ fn a_cut_host_text_ends_with_an_ellipsis_inside_the_override() {
     };
     assert_eq!(&*Request::from(cut).card.summary, "\u{200E}\u{202D}ls\u{2026}\u{202C}");
 }
+
+#[test]
+fn the_rtl_flag_is_decoded_next_to_the_hidden_characters_flag() {
+    let mk = |rtl| pb::PendingRequest {
+        card: Some(pb::ApprovalCard {
+            preview: Some(pb::CardPreview { has_rtl_characters: rtl, ..preview("mv \\u{5D0}") }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let (on, off) = (Request::from(mk(true)), Request::from(mk(false)));
+    assert!(on.card.preview.has_rtl_characters && !on.card.preview.has_hidden_characters);
+    assert!(!off.card.preview.has_rtl_characters);
+}

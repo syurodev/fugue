@@ -161,3 +161,53 @@ func TestCardPreviewEscapedControlsInsideJSON(t *testing.T) {
 		t.Fatalf("clean json: %+v", p)
 	}
 }
+
+func TestCardPreviewEscapesStrongRightToLeftCharacters(t *testing.T) {
+	t.Parallel()
+	// A command with Hebrew: escaped in the text, flagged, and the detail is no longer shown as is.
+	p := cardPreview(`{"command":"mv א ב"}`, "")
+	if p.Text != `mv \u{5D0} \u{5D1}` || !p.HasRTLCharacters || p.HasHiddenCharacters || p.FullInputIsDetail {
+		t.Errorf("hebrew command: %+v", p)
+	}
+	if p.FullInput != `{"command":"mv \u{5D0} \u{5D1}"}` {
+		t.Errorf("hebrew full input: %q", p.FullInput)
+	}
+}
+
+func TestCardPreviewEscapesArabicInAJSONKey(t *testing.T) {
+	t.Parallel()
+	p := cardPreview(`{"مفتاح":"v","command":"ls"}`, "")
+	if !p.HasRTLCharacters || p.FullInputIsDetail || !strings.Contains(p.FullInput, `\u{645}`) || strings.ContainsRune(p.FullInput, 'م') {
+		t.Errorf("arabic key: %+v", p)
+	}
+}
+
+func TestCardPreviewKeepsLeftToRightTextAndFindsRightToLeftInPlainText(t *testing.T) {
+	t.Parallel()
+	p := cardPreview(`echo hi א`, "")
+	if p.Text != `echo hi \u{5D0}` || !p.HasRTLCharacters {
+		t.Errorf("mixed line: %+v", p)
+	}
+	p = cardPreview(`{"command":"ls -la /tmp && echo é ü 日本"}`, "")
+	if p.HasRTLCharacters || p.Text != "ls -la /tmp && echo é ü 日本" || !p.FullInputIsDetail {
+		t.Errorf("ltr text changed: %+v", p)
+	}
+}
+
+func TestCardPreviewScansPastTheCutForRightToLeft(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", CardPreviewMaxBytes+10) + "א"
+	if p := cardPreview(long, ""); !p.HasRTLCharacters || !p.TextTruncated || strings.ContainsRune(p.FullInput, 'א') {
+		t.Errorf("rtl past the cut: flag %v truncated %v", p.HasRTLCharacters, p.TextTruncated)
+	}
+}
+
+func TestEscapeTextLeavesRightToLeftAloneWhenNotAsked(t *testing.T) {
+	t.Parallel()
+	if out, hidden, trunc := escapeInvisible("שלום", 100); out != "שלום" || hidden || trunc {
+		t.Errorf("title and prompt are not escaped: %q %v %v", out, hidden, trunc)
+	}
+	if out, _, rtl, _ := escapeText("ab שלום", 100, true); out != `ab \u{5E9}\u{5DC}\u{5D5}\u{5DD}` || !rtl {
+		t.Errorf("escaped: %q %v", out, rtl)
+	}
+}

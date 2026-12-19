@@ -191,6 +191,15 @@ message CardPreview {
   // with has_hidden_characters, the client must not show the raw detail in
   // its place: detail is not escaped.
   bool full_input_omitted = 9;
+  // has_rtl_characters is set when text or full_input holds strong
+  // right-to-left characters (Hebrew, Arabic and the like) that the host
+  // escaped as \u{HEX}, the way it escapes controls. GPUI on Linux
+  // (cosmic-text) does not honour a left-to-right override, so a command with
+  // such letters would be shown reordered; the host keeps it readable in
+  // logical order instead. The same characters in a JSON detail make
+  // full_input_is_detail false and full_input the escaped JSON. title, prompt
+  // and labels are not escaped.
+  bool has_rtl_characters = 10;
 }
 
 // ListPendingRequest asks for the current snapshot of pending interaction

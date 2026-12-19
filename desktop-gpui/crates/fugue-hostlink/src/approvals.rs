@@ -60,6 +60,8 @@ pub struct Preview {
     pub full: Option<Arc<str>>,
     pub hidden_field_count: u32,
     pub has_hidden_characters: bool,
+    /// The host escaped strong right-to-left letters (the shaper here would reorder them): a warning line says so.
+    pub has_rtl_characters: bool,
     pub text_truncated: bool,
 }
 
@@ -196,6 +198,7 @@ impl From<pb::PendingRequest> for Request {
                     full,
                     hidden_field_count: preview.hidden_field_count,
                     has_hidden_characters: preview.has_hidden_characters,
+                    has_rtl_characters: preview.has_rtl_characters,
                     text_truncated: preview.text_truncated,
                 },
             },
@@ -236,6 +239,7 @@ redacted!(Preview, "Preview", |s, f| f
     .field("text_bytes", &s.text.len())
     .field("has_full", &s.full.is_some())
     .field("has_hidden_characters", &s.has_hidden_characters)
+    .field("has_rtl_characters", &s.has_rtl_characters)
     .finish_non_exhaustive());
 redacted!(Card, "Card", |s, f| f
     .debug_struct("Card")

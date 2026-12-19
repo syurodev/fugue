@@ -99,8 +99,11 @@ type CardPreview struct {
 	FullInputOmitted    bool
 	HiddenFieldCount    int
 	HasHiddenCharacters bool
-	TextTruncated       bool
-	FullInputTruncated  bool
+	// HasRTLCharacters is set when strong right-to-left characters of the text or
+	// the full input were escaped (they are escaped like controls).
+	HasRTLCharacters   bool
+	TextTruncated      bool
+	FullInputTruncated bool
 }
 
 // BuildApprovalCard works out the card of a pending request view.
@@ -119,7 +122,7 @@ func BuildApprovalCard(v *PendingInteractionView) ApprovalCard {
 		card.Title = "Approval request"
 	}
 	if strings.TrimSpace(v.Summary) != strings.TrimSpace(v.Tool) {
-		card.Summary, _, card.SummaryTruncated = escapeInvisible(v.Summary, cardTextMaxBytes)
+		card.Summary, _, _, card.SummaryTruncated = escapeText(v.Summary, cardTextMaxBytes, true)
 	}
 	card.Actions = cardActions(v, card.Risk.Careful)
 	card.Preview = cardPreview(v.Detail, v.Body)

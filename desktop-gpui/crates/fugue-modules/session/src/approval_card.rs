@@ -133,6 +133,9 @@ pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, cx: &App) -> 
     if card.preview.has_hidden_characters {
         body = body.child(warning(approval_preview::HIDDEN_CHARACTERS, cx));
     }
+    if card.preview.has_rtl_characters {
+        body = body.child(warning(approval_preview::RTL_CHARACTERS, cx));
+    }
     let buttons = card.actions.iter().map(|a| action_button(entry, a, store));
     let mut row = h_flex().w_full().gap_2().flex_wrap().items_center().children(buttons);
     if entry.busy() {

@@ -90,7 +90,7 @@ func assertConfirmPreview(t *testing.T, req *interactionv1.PendingRequest) {
 	t.Helper()
 	card := req.GetCard()
 	pv := card.GetPreview()
-	if pv.GetText() != `ls \u{202E}` || pv.GetLanguage() != "sh" || pv.GetHiddenFieldCount() != 1 || !pv.GetHasHiddenCharacters() ||
+	if pv.GetText() != `ls \u{202E}` || pv.GetLanguage() != "sh" || pv.GetHiddenFieldCount() != 1 || !pv.GetHasHiddenCharacters() || pv.GetHasRtlCharacters() ||
 		!strings.Contains(pv.GetFullInput(), `\u{202E}`) || pv.GetFullInputIsDetail() || pv.GetTextTruncated() {
 		t.Fatalf("card preview: %+v", pv)
 	}

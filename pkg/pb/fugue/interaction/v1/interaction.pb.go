@@ -813,6 +813,15 @@ type CardPreview struct {
 	// with has_hidden_characters, the client must not show the raw detail in
 	// its place: detail is not escaped.
 	FullInputOmitted bool `protobuf:"varint,9,opt,name=full_input_omitted,json=fullInputOmitted,proto3" json:"full_input_omitted,omitempty"`
+	// has_rtl_characters is set when text or full_input holds strong
+	// right-to-left characters (Hebrew, Arabic and the like) that the host
+	// escaped as \u{HEX}, the way it escapes controls. GPUI on Linux
+	// (cosmic-text) does not honour a left-to-right override, so a command with
+	// such letters would be shown reordered; the host keeps it readable in
+	// logical order instead. The same characters in a JSON detail make
+	// full_input_is_detail false and full_input the escaped JSON. title, prompt
+	// and labels are not escaped.
+	HasRtlCharacters bool `protobuf:"varint,10,opt,name=has_rtl_characters,json=hasRtlCharacters,proto3" json:"has_rtl_characters,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -906,6 +915,13 @@ func (x *CardPreview) GetFullInputIsDetail() bool {
 func (x *CardPreview) GetFullInputOmitted() bool {
 	if x != nil {
 		return x.FullInputOmitted
+	}
+	return false
+}
+
+func (x *CardPreview) GetHasRtlCharacters() bool {
+	if x != nil {
+		return x.HasRtlCharacters
 	}
 	return false
 }
@@ -1224,7 +1240,7 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\bemphasis\x18\x05 \x01(\tR\bemphasis\x12 \n" +
 	"\vexplanation\x18\x06 \x01(\tR\vexplanationB\f\n" +
 	"\n" +
-	"_option_id\"\xf6\x02\n" +
+	"_option_id\"\xa4\x03\n" +
 	"\vCardPreview\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1a\n" +
 	"\blanguage\x18\x02 \x01(\tR\blanguage\x12\x1d\n" +
@@ -1235,7 +1251,9 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\x0etext_truncated\x18\x06 \x01(\bR\rtextTruncated\x120\n" +
 	"\x14full_input_truncated\x18\a \x01(\bR\x12fullInputTruncated\x12/\n" +
 	"\x14full_input_is_detail\x18\b \x01(\bR\x11fullInputIsDetail\x12,\n" +
-	"\x12full_input_omitted\x18\t \x01(\bR\x10fullInputOmitted\"\x14\n" +
+	"\x12full_input_omitted\x18\t \x01(\bR\x10fullInputOmitted\x12,\n" +
+	"\x12has_rtl_characters\x18\n" +
+	" \x01(\bR\x10hasRtlCharacters\"\x14\n" +
 	"\x12ListPendingRequest\"s\n" +
 	"\x13ListPendingResponse\x12@\n" +
 	"\brequests\x18\x01 \x03(\v2$.fugue.interaction.v1.PendingRequestR\brequests\x12\x1a\n" +

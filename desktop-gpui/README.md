@@ -940,8 +940,9 @@ host decides how a request is worded, ranked and answered (FUG-415, `ApprovalCar
   used in its place (`full_input_of`, tested). The preview (at most 8 KiB) is drawn in full, with no height cap. The full input (up to 256 KiB) sits in a box
   that scrolls with a visible scrollbar (`fugue_kit::scroll_y`), as does the region of cards below the transcript. Every host
   string is forced left to right in logical order (`ltr`: each line is LRM, LRO ... PDF, and any bidi control in the text is
-  dropped). Checked on Linux (gpui's cosmic-text shaper): the override is NOT honoured there, a Hebrew command is still shown
-  reordered, so the host should escape strong right-to-left characters (open item). Ligatures are off in the code boxes. When the host
+  dropped). On Linux gpui's cosmic-text shaper does not honour the override (a Hebrew command was shown reordered), so the host
+  escapes strong right-to-left characters of the preview, full input and summary as `\u{HEX}` and sets `has_rtl_characters`;
+  the card then shows a muted warning line. Title, prompt and labels are not escaped and keep the `ltr` wrap. Ligatures are off in the code boxes. When the host
   offers no full input but the preview leaves something out (`hidden_field_count`, `text_truncated`), a muted line says so, and
   each action's `explanation` is drawn under the buttons as well as in the tooltip.
 - Answer: a click sends `Answer` with the action's `outcome` and `option_id` unchanged under a fresh command id and no text. While
