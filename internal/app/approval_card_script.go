@@ -19,43 +19,45 @@ func runeInRanges(r rune, ranges [][2]rune) bool {
 	return false
 }
 
+func isBMPEmoji(r rune) bool {
+	if r >= 0x2600 && r <= 0x27BF {
+		return true
+	}
+	if r >= 0x23E9 && r <= 0x23F3 {
+		return true
+	}
+	if r >= 0x2194 && r <= 0x2199 {
+		return true
+	}
+	return isBMPEmojiSparse(r)
+}
+
+func isBMPEmojiSparse(r rune) bool {
+	switch r {
+	case 0x00A9, 0x00AE, 0x203C, 0x2049, 0x2122, 0x2139, 0x21A9, 0x21AA,
+		0x231A, 0x231B, 0x2328, 0x23CF, 0x23F8, 0x23F9, 0x23FA, 0x24C2,
+		0x25AA, 0x25AB, 0x25B6, 0x25C0, 0x25FB, 0x25FC, 0x25FD, 0x25FE,
+		0x2934, 0x2935, 0x2B05, 0x2B06, 0x2B07, 0x2B1B, 0x2B1C, 0x2B50,
+		0x2B55, 0x3030, 0x303D, 0x3297, 0x3299:
+		return true
+	}
+	return false
+}
+
 // isExtendedPictographic reports whether r is a Unicode Extended_Pictographic
 // code point (emoji and pictographs allowed to pair with a single U+FE0F or
 // U+200D joiner).
 func isExtendedPictographic(r rune) bool {
+	if r < 0x00A9 {
+		return false
+	}
 	if r >= 0x1F000 && r <= 0x1FAFF {
 		return true
 	}
-	return runeInRanges(r, [][2]rune{
-		{0x00A9, 0x00A9},
-		{0x00AE, 0x00AE},
-		{0x203C, 0x203C},
-		{0x2049, 0x2049},
-		{0x2122, 0x2122},
-		{0x2139, 0x2139},
-		{0x2194, 0x2199},
-		{0x21A9, 0x21AA},
-		{0x231A, 0x231B},
-		{0x2328, 0x2328},
-		{0x23CF, 0x23CF},
-		{0x23E9, 0x23F3},
-		{0x23F8, 0x23FA},
-		{0x24C2, 0x24C2},
-		{0x25AA, 0x25AB},
-		{0x25B6, 0x25B6},
-		{0x25C0, 0x25C0},
-		{0x25FB, 0x25FE},
-		{0x2600, 0x27BF},
-		{0x2934, 0x2935},
-		{0x2B05, 0x2B07},
-		{0x2B1B, 0x2B1C},
-		{0x2B50, 0x2B50},
-		{0x2B55, 0x2B55},
-		{0x3030, 0x3030},
-		{0x303D, 0x303D},
-		{0x3297, 0x3297},
-		{0x3299, 0x3299},
-	})
+	if r > 0x3299 {
+		return false
+	}
+	return isBMPEmoji(r)
 }
 
 // isAllowedEmojiJoiner reports whether a single U+FE0F (VS16) immediately
@@ -93,23 +95,51 @@ func isCombiningOverlay(r rune) bool {
 func hasMixedScriptOrSpoofing(s string) bool {
 	tokenScript := scriptNone
 	for _, r := range s {
-		if isRTL(r) || isCombiningOverlay(r) {
+		var ok bool
+		if r < 0x80 {
+			ok = updateASCIIScript(r, &tokenScript)
+		} else {
+			ok = updateNonASCIIScript(r, &tokenScript)
+		}
+		if !ok {
 			return true
 		}
-		if !isTokenRune(r) {
-			tokenScript = scriptNone
-			continue
-		}
-		sc := tokenLetterScript(r)
-		if sc == scriptNone {
-			continue
-		}
-		if tokenScript != scriptNone && tokenScript != sc {
-			return true
-		}
-		tokenScript = sc
 	}
 	return false
+}
+
+func updateASCIIScript(r rune, tokenScript *scriptGroup) bool {
+	if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+		if *tokenScript != scriptNone && *tokenScript != scriptLatin {
+			return false
+		}
+		*tokenScript = scriptLatin
+		return true
+	}
+	if (r >= '0' && r <= '9') || r == '_' || r == '-' {
+		return true
+	}
+	*tokenScript = scriptNone
+	return true
+}
+
+func updateNonASCIIScript(r rune, tokenScript *scriptGroup) bool {
+	if isRTL(r) || isCombiningOverlay(r) {
+		return false
+	}
+	if !isTokenRune(r) {
+		*tokenScript = scriptNone
+		return true
+	}
+	sc := tokenLetterScript(r)
+	if sc == scriptNone {
+		return true
+	}
+	if *tokenScript != scriptNone && *tokenScript != sc {
+		return false
+	}
+	*tokenScript = sc
+	return true
 }
 
 func tokenLetterScript(r rune) scriptGroup {

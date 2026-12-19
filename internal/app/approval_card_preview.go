@@ -164,18 +164,28 @@ type emojiJoinState struct {
 }
 
 func escapeWithEmoji(s string, i, size int, r rune, rtl bool, st *emojiJoinState) (piece string, hidden, rtlSeen bool) {
-	next := utf8.RuneError
-	if i+size < len(s) {
-		next, _ = utf8.DecodeRuneInString(s[i+size:])
-	}
-	if isAllowedEmojiJoiner(r, next, st.prevBase, st.prevBaseOrVS) {
-		st.prevBase, st.prevBaseOrVS = false, r == runeVS16
+	if consumeAllowedJoiner(s, i+size, r, st) {
 		return s[i : i+size], false, false
 	}
 	piece, hidden, rtlSeen = escapeRune(s[i:i+size], r, rtl)
-	isEmoji := isExtendedPictographic(r) && !hidden && !rtlSeen
+	isEmoji := !hidden && !rtlSeen && isExtendedPictographic(r)
 	st.prevBase, st.prevBaseOrVS = isEmoji, isEmoji
 	return piece, hidden, rtlSeen
+}
+
+func consumeAllowedJoiner(s string, nextIdx int, r rune, st *emojiJoinState) bool {
+	if r != runeVS16 && r != runeZWJ {
+		return false
+	}
+	next := utf8.RuneError
+	if nextIdx < len(s) {
+		next, _ = utf8.DecodeRuneInString(s[nextIdx:])
+	}
+	if !isAllowedEmojiJoiner(r, next, st.prevBase, st.prevBaseOrVS) {
+		return false
+	}
+	st.prevBase, st.prevBaseOrVS = false, r == runeVS16
+	return true
 }
 
 // jsonFullInput walks a JSON detail: every decoded string and key goes through
@@ -285,21 +295,16 @@ func (r *jsonRenderer) bump() {
 func displayJSONString(s string) (string, bool, bool) {
 	var b strings.Builder
 	hidden, rtl := false, false
-	prevEmojiBase, prevEmojiOrVS16 := false, false
+	var st emojiJoinState
 	b.WriteByte('"')
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
-		next := utf8.RuneError
-		if i+size < len(s) {
-			next, _ = utf8.DecodeRuneInString(s[i+size:])
-		}
 		i += size
-		if isAllowedEmojiJoiner(r, next, prevEmojiBase, prevEmojiOrVS16) {
+		if consumeAllowedJoiner(s, i, r, &st) {
 			b.WriteRune(r)
-			prevEmojiBase, prevEmojiOrVS16 = false, r == runeVS16
 			continue
 		}
-		prevEmojiBase, prevEmojiOrVS16 = false, false
+		st = emojiJoinState{}
 		switch {
 		case r == '"' || r == '\\':
 			b.WriteByte('\\')
@@ -317,7 +322,7 @@ func displayJSONString(s string) (string, bool, bool) {
 		default:
 			b.WriteRune(r)
 			isEmoji := isExtendedPictographic(r)
-			prevEmojiBase, prevEmojiOrVS16 = isEmoji, isEmoji
+			st.prevBase, st.prevBaseOrVS = isEmoji, isEmoji
 		}
 	}
 	b.WriteByte('"')
