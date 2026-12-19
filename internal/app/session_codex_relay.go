@@ -78,6 +78,7 @@ func (s *SessionToolService) executeCodexRelay(
 		resolveCodexRelayError(ctx, session, req.RequestID)
 		return
 	}
+	s.fillRelayWorkspace(ctx, binding, spec)
 	s.logApprovalRelayed(ctx, binding.SessionID, req.RequestID, req.Method)
 	choice, ok := s.awaitAndTakeCodexRelayed(ctx, binding, opID, digest, req, spec)
 	if !ok || !s.canApproveNow(binding) {

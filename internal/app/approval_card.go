@@ -72,6 +72,17 @@ type ApprovalCard struct {
 	// input, title, summary, and vendor-written labels and explanations.
 	HasHiddenCharacters bool
 	HasRTLCharacters    bool
+
+	// The answer form (FUG-419): Kind and Heading on every card; the rest for
+	// a question or select request. See QuestionForm.
+	Kind             string
+	Heading          string
+	Body             string
+	BodyTruncated    bool
+	Questions        []QuestionForm
+	Cancel           *CardAction
+	SubmitLabel      string
+	DenyNoteMaxBytes int
 }
 
 // CardRisk is the risk shown on a card.
@@ -119,14 +130,22 @@ func BuildApprovalCard(v *PendingInteractionView) ApprovalCard {
 	title, hid, rtl, _ := escapeText(strings.TrimSpace(v.Tool), cardShortMaxBytes, true)
 	card := ApprovalCard{Title: title, WorkerLabel: workerLabel(v.WorkerID), Risk: cardRisk(v.Risk, v.EnvTag)}
 	card.addFlags(hid, rtl)
+	card.Kind = cardKind(v)
+	card.Heading = cardHeading(card.Kind)
 	if v.Kind != string(interaction.KindConfirm) {
 		if card.Title == "" {
 			card.Title = "Question"
 		}
-		prompt, _, trunc := escapeInvisible(v.Summary, cardTextMaxBytes)
+		prompt, hidden, rtl, trunc := escapeText(v.Summary, cardTextMaxBytes, true)
 		card.Prompt, card.PromptTruncated = "Asked you: "+prompt, trunc
+		card.addFlags(hidden, rtl)
+		card.applyQuestionKind(v)
+		for _, a := range card.Actions {
+			card.addFlags(a.hidden, a.rtl)
+		}
 		return card
 	}
+	card.DenyNoteMaxBytes = interaction.MaxNoteBytes
 	if card.Title == "" {
 		card.Title = "Approval request"
 	}
@@ -159,7 +178,7 @@ func BuildApprovalCards(views []PendingInteractionView) []ApprovalCard {
 	for i := range views {
 		v := &views[i]
 		cards[i] = BuildApprovalCard(v)
-		size := pendingViewSize(v) + len(cards[i].Summary) + len(cards[i].Preview.Text) + len(cards[i].Preview.FullInput) + cardActionsSize(cards[i].Actions) + 4<<10
+		size := pendingViewSize(v) + len(cards[i].Summary) + len(cards[i].Preview.Text) + len(cards[i].Preview.FullInput) + cardActionsSize(cards[i].Actions) + cardFormSize(&cards[i]) + 4<<10
 		if used+size > CardResponseBudgetBytes && cards[i].Preview.FullInput != "" {
 			size -= len(cards[i].Preview.FullInput)
 			cards[i].Preview.FullInput = ""

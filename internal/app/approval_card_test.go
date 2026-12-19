@@ -286,7 +286,12 @@ func TestApprovalCardNonConfirm(t *testing.T) {
 	for _, kind := range []string{tQuestion, "select"} {
 		v := PendingInteractionView{Kind: kind, Summary: "Which db?", OfferedOutcomes: []string{tAnswered, tCancelled}}
 		card := BuildApprovalCard(&v)
-		if len(card.Actions) != 0 || card.Prompt != "Asked you: Which db?" || card.Title != "Question" || card.Summary != "" {
+		// A select request now carries its deny action (FUG-419); a question none.
+		wantActions := 0
+		if kind == "select" {
+			wantActions = 1
+		}
+		if len(card.Actions) != wantActions || card.Prompt != "Asked you: Which db?" || card.Title != "Question" || card.Summary != "" {
 			t.Fatalf("%s: %+v", kind, card)
 		}
 	}

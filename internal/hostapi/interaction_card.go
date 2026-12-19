@@ -12,19 +12,10 @@ import (
 func protoApprovalCard(c *app.ApprovalCard) *interactionv1.ApprovalCard {
 	actions := make([]*interactionv1.CardAction, 0, len(c.Actions))
 	for i := range c.Actions {
-		a := &c.Actions[i]
-		pa := &interactionv1.CardAction{
-			Id: a.ID, Label: a.Label, Outcome: a.Outcome,
-			Emphasis: a.Emphasis, Explanation: a.Explanation,
-		}
-		if a.OptionID != "" {
-			id := a.OptionID
-			pa.OptionId = &id
-		}
-		actions = append(actions, pa)
+		actions = append(actions, protoCardAction(&c.Actions[i]))
 	}
 	p := &c.Preview
-	return &interactionv1.ApprovalCard{
+	out := &interactionv1.ApprovalCard{
 		Title:               c.Title,
 		Summary:             c.Summary,
 		SummaryTruncated:    c.SummaryTruncated,
@@ -47,5 +38,29 @@ func protoApprovalCard(c *app.ApprovalCard) *interactionv1.ApprovalCard {
 		WorkerLabel:     c.WorkerLabel,
 		Prompt:          c.Prompt,
 		PromptTruncated: c.PromptTruncated,
+
+		Kind:             c.Kind,
+		Heading:          c.Heading,
+		Body:             c.Body,
+		BodyTruncated:    c.BodyTruncated,
+		Questions:        protoQuestionForms(c.Questions),
+		SubmitLabel:      c.SubmitLabel,
+		DenyNoteMaxBytes: uint32(min(max(c.DenyNoteMaxBytes, 0), math.MaxInt32)),
 	}
+	if c.Cancel != nil {
+		out.CancelAction = protoCardAction(c.Cancel)
+	}
+	return out
+}
+
+func protoCardAction(a *app.CardAction) *interactionv1.CardAction {
+	pa := &interactionv1.CardAction{
+		Id: a.ID, Label: a.Label, Outcome: a.Outcome,
+		Emphasis: a.Emphasis, Explanation: a.Explanation,
+	}
+	if a.OptionID != "" {
+		id := a.OptionID
+		pa.OptionId = &id
+	}
+	return pa
 }

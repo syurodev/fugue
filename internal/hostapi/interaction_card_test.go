@@ -36,7 +36,7 @@ func TestInteractionListPendingCarriesApprovalCard(t *testing.T) {
 	}
 	backend.pending["req-q"] = app.PendingInteractionView{
 		RequestID: "req-q", Incarnation: backend.inc, SessionID: testSessionID,
-		Kind: "question", Summary: "Which one?", OfferedOutcomes: []string{cardAnswered, "cancelled"},
+		Kind: "question", Summary: "Which one?", OfferedOutcomes: []string{cardAnswered, fCancelled},
 	}
 	backend.pendingMu.Unlock()
 
