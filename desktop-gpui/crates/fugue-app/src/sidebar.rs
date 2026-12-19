@@ -5,7 +5,7 @@
 use fugue_kit::{button, icon_button, island, lucide, no_click, search_input, ButtonKind, ControlSize, Tokens, ICON_SM};
 use gpui::prelude::*;
 use gpui::{div, px, Context, FontWeight, IntoElement};
-use gpui_component::{h_flex, v_flex};
+use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::frame::AppFrame;
@@ -26,7 +26,10 @@ impl AppFrame {
             .border_b_1()
             .border_color(border)
             .child(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child("Workspaces"))
-            .child(icon_button("new-workspace", ButtonKind::Ghost, Lucide::Plus, "New workspace", ControlSize::Compact, cx, no_click));
+            .child(
+                icon_button("new-workspace", ButtonKind::Ghost, Lucide::Plus, "New workspace", ControlSize::Compact, cx, no_click)
+                    .disabled(true),
+            );
 
         let toolbar = v_flex()
             .flex_shrink_0()

@@ -3,7 +3,7 @@
 
 use gpui::prelude::*;
 use gpui::{div, px, Context, IntoElement};
-use gpui_component::{h_flex, TitleBar};
+use gpui_component::{h_flex, Disableable as _, TitleBar};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_kit::{icon_button, no_click, ButtonKind, ControlSize, Tokens, ICON_SM};
@@ -19,6 +19,7 @@ impl AppFrame {
         let t = Tokens::of(cx);
         let (app_bg, muted) = (t.app_bg, t.fg_muted);
 
+        let gated = self.gated(cx);
         let toggle_label = if self.sidebar_open { "Hide sidebar" } else { "Show sidebar" };
         let toggle = icon_button(
             "sidebar-toggle",
@@ -32,16 +33,27 @@ impl AppFrame {
         let left = h_flex()
             .gap_1()
             .items_center()
-            .child(div().w(px(RAIL_WIDTH)).flex().justify_center().child(toggle))
+            .when(!gated, |el| el.child(div().w(px(RAIL_WIDTH)).flex().justify_center().child(toggle)))
             .child(div().text_size(px(12.0)).font_weight(gpui::FontWeight::MEDIUM).text_color(muted).child(self.breadcrumb(cx)));
 
         let right = h_flex()
             .gap(px(2.0))
             .items_center()
-            .child(icon_button("layout", ButtonKind::Ghost, Lucide::LayoutGrid, "Arrange layout", ControlSize::Compact, cx, no_click))
-            .child(icon_button("new-window", ButtonKind::Ghost, Lucide::AppWindow, "New window", ControlSize::Compact, cx, no_click))
-            .child(div().mx(px(2.0)).w(px(1.0)).h(px(ICON_SM)).bg(Tokens::of(cx).border_subtle));
+            .child(
+                icon_button("layout", ButtonKind::Ghost, Lucide::LayoutGrid, "Arrange layout", ControlSize::Compact, cx, no_click)
+                    .disabled(true),
+            )
+            .child(
+                icon_button("new-window", ButtonKind::Ghost, Lucide::AppWindow, "New window", ControlSize::Compact, cx, no_click)
+                    .disabled(true),
+            )
+            .when(!cfg!(target_os = "macos"), |el| el.child(div().mx(px(2.0)).w(px(1.0)).h(px(ICON_SM)).bg(Tokens::of(cx).border_subtle)));
 
-        TitleBar::new().h(px(TITLE_BAR_HEIGHT)).pl(px(4.0)).bg(app_bg).child(left).child(right)
+        TitleBar::new()
+            .h(px(TITLE_BAR_HEIGHT))
+            .when(!cfg!(target_os = "macos"), |el| el.pl(px(4.0)))
+            .bg(app_bg)
+            .child(left)
+            .when(!gated, |el| el.child(right))
     }
 }

@@ -2,7 +2,7 @@
 
 use gpui::prelude::*;
 use gpui::{div, px, Context, IntoElement, SharedString};
-use gpui_component::v_flex;
+use gpui_component::{v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_kit::{icon_button, no_click, ButtonKind, ControlSize, Tokens, RADIUS_CONTROL};
@@ -60,7 +60,7 @@ impl AppFrame {
                     cx,
                     cx.listener(move |this, _, _, cx| this.open_module(module, cx)),
                 ),
-                None => icon_button(id, ButtonKind::Ghost, icon, label, ControlSize::Compact, cx, no_click),
+                None => icon_button(id, ButtonKind::Ghost, icon, label, ControlSize::Compact, cx, no_click).disabled(true),
             };
             div().relative().rounded(px(RADIUS_CONTROL)).when(module == Some(current), |el| el.bg(selected)).child(button).when(dot, |el| {
                 // `ring-2 ring-app-bg` in Electron: a 6px dot with a 2px app-bg halo.
@@ -77,14 +77,9 @@ impl AppFrame {
             })
         }));
 
-        v_flex().w(px(RAIL_WIDTH)).flex_shrink_0().h_full().py_1().items_center().justify_between().child(top).child(icon_button(
-            "rail-settings",
-            ButtonKind::Ghost,
-            Lucide::Settings,
-            "Settings",
-            ControlSize::Compact,
-            cx,
-            no_click,
-        ))
+        v_flex().w(px(RAIL_WIDTH)).flex_shrink_0().h_full().py_1().items_center().justify_between().child(top).child(
+            icon_button("rail-settings", ButtonKind::Ghost, Lucide::Settings, "Settings", ControlSize::Compact, cx, no_click)
+                .disabled(true),
+        )
     }
 }
