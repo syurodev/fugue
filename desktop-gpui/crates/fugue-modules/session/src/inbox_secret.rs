@@ -6,7 +6,7 @@
 //! Which secrets are offered is the vault store's list filtered to global + the card's workspace; a pick that is no longer
 //! offered does not count.
 
-use fugue_kit::{button, checkbox, text_input, ButtonKind, ControlSize, Tokens, TEXT_SM};
+use fugue_kit::{button, checkbox, text_input, ButtonKind, ControlSize, Tokens, SCROLL_MAX_LIST, TEXT_SM};
 use fugue_store::{ApprovalEntry, QuestionDraft, QuestionForm, Secret, SecretMode, SecretScope};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, IntoElement, SharedString};
@@ -74,7 +74,7 @@ impl InboxSlotView {
                 block =
                     block.child(self.labelled(wording.value_label.as_ref(), text_input(value, ControlSize::Default).disabled(busy), cx));
                 if fugue_store::too_long(form, draft) {
-                    block = block.child(muted(SharedString::from(form.too_long_message.clone())));
+                    block = block.child(crate::inbox_question::too_long_line(form, cx));
                 }
             }
             let (store, rid, qid) = (self.approvals.clone(), request_id.clone(), question_id.clone());
@@ -163,7 +163,7 @@ impl InboxSlotView {
                 .disabled(busy)
                 .on_click(move |_, _, cx| store.update(cx, |s, cx| s.edit_draft(&rid, |d| d.pick(&qid, Some(id.clone())), cx)))
         });
-        fugue_kit::scroll_y(format!("inbox-secrets-{request_id}-{question_id}"), px(180.0))
+        fugue_kit::scroll_y(format!("inbox-secrets-{request_id}-{question_id}"), px(SCROLL_MAX_LIST))
             .flex()
             .flex_col()
             .gap_1()

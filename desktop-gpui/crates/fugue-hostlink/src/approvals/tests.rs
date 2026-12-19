@@ -40,6 +40,7 @@ fn confirm() -> pb::PendingRequest {
         summary: "RAW SUMMARY".into(),
         detail: "RAW DETAIL".into(),
         card: Some(pb::ApprovalCard {
+            kind: "confirm".into(),
             title: "Bash".into(),
             summary: "Command: ls".into(),
             worker_label: "agy worker 1234abcd".into(),

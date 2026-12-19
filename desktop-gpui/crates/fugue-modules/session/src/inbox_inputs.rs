@@ -20,6 +20,8 @@ pub(crate) struct QuestionInputs {
 }
 
 pub(crate) struct CardInputs {
+    /// The forms the fields were made for: they are made again when the host's form differs in any way.
+    pub forms: Vec<QuestionForm>,
     pub questions: Vec<QuestionInputs>,
 }
 
@@ -43,11 +45,6 @@ impl CardInputs {
     }
 }
 
-/// The ids of a card's questions: the inputs are made again when they change.
-pub(crate) fn signature(entry: &ApprovalEntry) -> Vec<String> {
-    entry.request.card.questions.iter().map(|q| q.question_id.clone()).collect()
-}
-
 pub(crate) fn wants_inputs(entry: &ApprovalEntry) -> bool {
     entry.request.card.kind == CardKind::Question && !entry.request.card.questions.is_empty()
 }
@@ -60,29 +57,25 @@ fn field(placeholder: &str, masked: bool, window: &mut Window, cx: &mut Context<
 impl InboxSlotView {
     /// Makes the fields of each question request that has none and drops the ones of a request that went.
     pub(crate) fn sync_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let wanted: Vec<(String, Vec<String>, Vec<QuestionForm>)> = {
+        let wanted: Vec<(String, Vec<QuestionForm>)> = {
             let state = self.approvals.read(cx).state();
-            state
-                .all()
-                .filter(|e| wants_inputs(e))
-                .map(|e| (e.request.request_id.clone(), signature(e), e.request.card.questions.clone()))
-                .collect()
+            state.all().filter(|e| wants_inputs(e)).map(|e| (e.request.request_id.clone(), e.request.card.questions.clone())).collect()
         };
-        let gone: Vec<String> = self.inputs.keys().filter(|id| !wanted.iter().any(|(w, _, _)| w == *id)).cloned().collect();
+        let gone: Vec<String> = self.inputs.keys().filter(|id| !wanted.iter().any(|(w, _)| w == *id)).cloned().collect();
         for id in gone {
             if let Some(inputs) = self.inputs.remove(&id) {
                 inputs.clear_secrets(window, cx);
             }
         }
-        for (request_id, sig, forms) in wanted {
-            if self.inputs.get(&request_id).is_some_and(|c| c.questions.iter().map(|q| &q.question_id).eq(sig.iter())) {
+        for (request_id, forms) in wanted {
+            if self.inputs.get(&request_id).is_some_and(|c| c.forms == forms) {
                 continue;
             }
             if let Some(old) = self.inputs.remove(&request_id) {
                 old.clear_secrets(window, cx);
             }
             let questions = forms.iter().map(|f| self.question_inputs(&request_id, f, window, cx)).collect();
-            self.inputs.insert(request_id, CardInputs { questions });
+            self.inputs.insert(request_id, CardInputs { forms, questions });
         }
     }
 

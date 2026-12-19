@@ -38,6 +38,7 @@ fn action_button(entry: &ApprovalEntry, action: &CardAction, store: &Entity<Appr
     let mut b = button(id, SharedString::from(action.label.clone()), kind_of(action.emphasis), ControlSize::Compact)
         // Every button of a card is off while a click is in flight, so a double click sends one answer.
         .disabled(entry.busy())
+        .tab_stop(false)
         .on_click(move |_, _, cx| store.update(cx, |s, cx| s.answer(&request_id, &action_id, cx)));
     if !action.explanation.is_empty() {
         b = b.tooltip(SharedString::from(action.explanation.clone()));

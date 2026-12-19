@@ -27,6 +27,8 @@ pub enum CardKind {
     Question,
     Select,
     TeamProposal,
+    /// A kind this client does not know: listed read-only, with no action or form, so nothing can answer it by guess.
+    Unknown,
 }
 
 impl CardKind {
@@ -35,7 +37,8 @@ impl CardKind {
             "question" => Self::Question,
             "select" => Self::Select,
             "team_proposal" => Self::TeamProposal,
-            _ => Self::Confirm,
+            "confirm" => Self::Confirm,
+            _ => Self::Unknown,
         }
     }
 }
@@ -117,7 +120,7 @@ impl std::fmt::Debug for QuestionForm {
 
 impl From<pb::QuestionForm> for QuestionForm {
     fn from(q: pb::QuestionForm) -> Self {
-        let secret_form = q.secret_form.filter(|_| q.secret).map(|s| SecretForm {
+        let secret_form = q.secret_form.map(|s| SecretForm {
             requirement_text: ltr(&s.requirement_text),
             value_label: ltr(&s.value_label),
             value_placeholder: ltr(&s.value_placeholder),
@@ -144,8 +147,13 @@ impl From<pb::QuestionForm> for QuestionForm {
                 .collect(),
             multi_select: q.multi_select,
             accepts_text: q.accepts_text,
-            // A secret question with no form has no wording to draw: it cannot be answered.
-            requirement: if q.secret && secret_form.is_none() { Requirement::Unanswerable } else { Requirement::of(&q.requirement) },
+            // A secret requirement without a form has no wording to draw, and a secret flag that disagrees with the requirement is
+            // a rule this client cannot apply: neither can be answered.
+            requirement: match Requirement::of(&q.requirement) {
+                Requirement::Secret if secret_form.is_none() || !q.secret => Requirement::Unanswerable,
+                other if q.secret && other != Requirement::Secret => Requirement::Unanswerable,
+                other => other,
+            },
             secret: q.secret,
             max_text_bytes: q.max_text_bytes as usize,
             too_long_message: ltr(&q.too_long_message),

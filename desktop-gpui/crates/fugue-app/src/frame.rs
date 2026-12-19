@@ -40,6 +40,8 @@ pub struct AppFrame {
     vault_gate: Entity<VaultGateView>,
     vault_slot: Entity<VaultSlotView>,
     inbox: Entity<InboxSlotView>,
+    /// The pending count the rail last drew.
+    pending_seen: usize,
     pub(crate) tree: Entity<SessionTreeView>,
     transcript: Entity<TranscriptView>,
     composer: Entity<Composer>,
@@ -93,7 +95,14 @@ impl AppFrame {
         })
         .detach();
         // The rail's pending dot follows the real count.
-        cx.observe(&approvals, |_, _, cx| cx.notify()).detach();
+        cx.observe(&approvals, |this, approvals, cx| {
+            // A keystroke in an Inbox field changes a draft, not the count: the frame is redrawn only when the count moved.
+            let count = approvals.read(cx).pending_count();
+            if count != std::mem::replace(&mut this.pending_seen, count) {
+                cx.notify();
+            }
+        })
+        .detach();
         let inbox = cx.new(|cx| InboxSlotView::new(store.clone(), window, cx));
         let composer_store = store.read(cx).composer().clone();
         let composer = cx.new(|cx| Composer::new(composer_store, model, window, cx));
@@ -106,6 +115,7 @@ impl AppFrame {
             vault_gate,
             vault_slot,
             inbox,
+            pending_seen: 0,
             transcript,
             composer,
             tree,

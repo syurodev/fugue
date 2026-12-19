@@ -3,6 +3,8 @@
 
 use std::time::{Duration, Instant};
 
+use gpui::AppContext as _;
+
 use fugue_hostlink::pb::interaction as pb;
 use fugue_hostlink::{ApprovalRequest, ApprovalsCommand, Pending, RpcFailure, SecretReply, SecretScope, SecretText};
 
@@ -193,16 +195,27 @@ fn a_typed_secret_is_forgotten_on_submit_and_a_failed_answer_needs_it_typed_agai
     assert_eq!(spec.command_id, "c3", "an answer with a typed value is never repeated under the old id");
 }
 
-#[test]
-fn the_vault_locking_drops_values_picks_and_save_requests() {
-    let mut state = loaded(vec![question("q", vec![secret_form("1", "ws")])]);
-    let d = state.draft_mut("q").unwrap();
-    d.set_secret_len("1", 3);
-    d.set_save("1", true);
-    d.pick("1", Some("s".into()));
-    state.draft_mut("q").unwrap().on_vault_locked();
-    let d = state.entry("q").unwrap().draft.get("1").unwrap();
-    assert_eq!((d.secret_len, d.save, d.picked.clone()), (0, false, None));
+#[gpui::test]
+fn the_vault_locking_drops_values_picks_and_save_requests(cx: &mut gpui::TestAppContext) {
+    let store = cx.new(|_| crate::ApprovalsStore::new(None));
+    store.update(cx, |s, cx| {
+        let request = question("q", vec![secret_form("1", "ws")]);
+        s.apply(fugue_hostlink::ApprovalsUpdate::Pending { seq: 1, result: Ok(Box::new(Pending { requests: vec![request] })) }, cx);
+        s.edit_draft(
+            "q",
+            |d| {
+                d.set_secret_len("1", 3);
+                d.set_save("1", true);
+                d.pick("1", Some("s".into()));
+            },
+            cx,
+        );
+        s.vault_locked(cx);
+    });
+    store.read_with(cx, |s, _| {
+        let d = s.state().entry("q").and_then(|e| e.draft.get("1")).cloned().unwrap_or_default();
+        assert_eq!((d.secret_len, d.save, d.picked.clone()), (0, false, None));
+    });
 }
 
 #[test]
@@ -230,23 +243,82 @@ fn the_cancel_action_answers_with_its_own_outcome_and_a_reply_to_another_command
     assert_eq!(state.entry("q").unwrap().phase, Phase::Inflight);
 }
 
+fn read(state: &mut ApprovalsState, seq: u64, ids: &[&str]) {
+    state.signal();
+    state.on_pending(seq, Ok(Box::new(Pending { requests: ids.iter().map(|id| question(id, vec![])).collect() })));
+}
+
 #[test]
-fn a_card_that_moved_ignores_clicks_for_a_moment_and_a_card_that_did_not_is_never_guarded() {
+fn a_card_that_moved_ignores_clicks_for_a_moment_and_the_first_lists_cards_are_not_guarded() {
     let t0 = Instant::now();
     let mut state = ApprovalsState::default();
     state.tick(t0);
-    state.signal();
-    state.on_pending(1, Ok(Box::new(Pending { requests: vec![question("a", vec![]), question("b", vec![])] })));
-    assert!(!state.is_guarded("a") && !state.is_guarded("b"), "a new card has not moved");
+    read(&mut state, 1, &["a", "b"]);
+    assert!(!state.is_guarded("a") && !state.is_guarded("b"), "the first list is not a move");
     // "a" is answered elsewhere and goes: "b" moves up.
     state.tick(t0 + Duration::from_secs(1));
-    state.signal();
-    state.on_pending(2, Ok(Box::new(Pending { requests: vec![question("b", vec![])] })));
+    read(&mut state, 2, &["b"]);
     assert!(state.is_guarded("b"));
     assert!(state.answer("b", "cancel", "c1").is_none(), "the click lands while the card is still moving");
     state.tick(t0 + Duration::from_secs(1) + MOVE_GUARD);
     assert!(!state.is_guarded("b"));
     assert!(state.answer("b", "cancel", "c2").is_some());
+}
+
+#[test]
+fn a_new_card_that_lands_where_an_answered_one_was_is_guarded() {
+    let t0 = Instant::now();
+    let mut state = ApprovalsState::default();
+    state.tick(t0);
+    read(&mut state, 1, &["a"]);
+    assert!(state.answer("a", "cancel", "c1").is_some());
+    state.on_answered("a", "c1", 5, Ok(()));
+    state.tick(t0 + Duration::from_secs(2));
+    read(&mut state, 6, &[]);
+    // The agent's next request arrives at the same place; a second click aimed at "a" must not answer it.
+    state.tick(t0 + Duration::from_secs(3));
+    read(&mut state, 7, &["b"]);
+    assert!(state.is_guarded("b"));
+    assert!(state.answer("b", "cancel", "c2").is_none());
+    state.tick(t0 + Duration::from_secs(3) + MOVE_GUARD);
+    assert!(state.answer("b", "cancel", "c3").is_some());
+}
+
+#[test]
+fn a_change_above_a_card_guards_it_and_so_does_an_error_line_that_makes_a_card_above_taller() {
+    let t0 = Instant::now();
+    let mut state = ApprovalsState::default();
+    state.tick(t0);
+    read(&mut state, 1, &["a", "b", "c"]);
+    // "b" is listed with other content (a different height): it and "c" are guarded, "a" is not.
+    state.tick(t0 + Duration::from_secs(1));
+    state.signal();
+    let mut changed = question("b", vec![]);
+    changed.card.prompt = "a longer prompt".into();
+    state.on_pending(2, Ok(Box::new(Pending { requests: vec![question("a", vec![]), changed, question("c", vec![])] })));
+    assert!((state.is_guarded("b"), state.is_guarded("c"), state.is_guarded("a")) == (true, true, false));
+    // Later, "a" fails with an error line: the cards after it move down.
+    state.tick(t0 + Duration::from_secs(5));
+    assert!(state.answer("a", "cancel", "c1").is_some());
+    state.on_answered("a", "c1", 9, Err(failure("interaction.option_not_offered")));
+    assert!((state.is_guarded("b"), state.is_guarded("c"), state.is_guarded("a")) == (true, true, false));
+}
+
+#[test]
+fn submit_is_guarded_like_a_click() {
+    let t0 = Instant::now();
+    let mut state = ApprovalsState::default();
+    state.tick(t0);
+    read(&mut state, 1, &["x"]);
+    state.signal();
+    state.on_pending(
+        2,
+        Ok(Box::new(Pending { requests: vec![question("q", vec![form("1", "text", &[], false, true)]), question("x", vec![])] })),
+    );
+    state.draft_mut("q").unwrap().set_text("1", "hi".into());
+    assert!(state.submit("q", "c1", &all, never).is_none(), "a new card ignores a submit at first");
+    state.tick(t0 + MOVE_GUARD);
+    assert!(state.submit("q", "c1", &all, never).is_some());
 }
 
 #[test]

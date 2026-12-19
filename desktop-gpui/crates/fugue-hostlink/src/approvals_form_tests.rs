@@ -73,8 +73,37 @@ fn only_an_answer_without_a_one_time_value_has_a_key_and_the_key_ignores_the_com
 #[test]
 fn no_debug_output_holds_an_answer() {
     let s = spec(vec![reply("a", Some(SecretReply::Direct { value: SecretText::new("topsecret".into()), save: None }))]);
-    let text = format!("{s:?} {:?}", s.replies[0].secret.as_ref().map(|_| ()));
-    assert!(!text.contains("topsecret") && !text.contains("hi"));
+    let text = format!("{s:?}");
+    assert!(!text.contains("topsecret") && !text.contains("\"hi\""));
+    let key = format!("{:?}", spec(vec![reply("a", None)]).key());
+    assert!(!key.contains("hi"));
     let wire = s.into_request();
     assert!(!format!("{wire:?}").contains("topsecret"));
+}
+
+#[test]
+fn a_secret_requirement_without_a_form_or_a_flag_that_disagrees_can_only_be_cancelled() {
+    let no_form: QuestionForm = pb::QuestionForm { secret: false, requirement: "secret".into(), ..Default::default() }.into();
+    assert_eq!(no_form.requirement, Requirement::Unanswerable);
+    let flagged: QuestionForm = pb::QuestionForm { secret: true, requirement: "text".into(), ..Default::default() }.into();
+    assert_eq!(flagged.requirement, Requirement::Unanswerable);
+}
+
+#[test]
+fn an_unknown_card_kind_is_read_only_with_no_action_and_no_form() {
+    let wire = pb::PendingRequest {
+        card: Some(pb::ApprovalCard {
+            kind: "from_the_future".into(),
+            actions: vec![pb::CardAction { id: "allow_once".into(), ..Default::default() }],
+            cancel_action: Some(pb::CardAction { id: "cancel".into(), ..Default::default() }),
+            questions: vec![pb::QuestionForm { requirement: "text".into(), ..Default::default() }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let request: crate::ApprovalRequest = wire.into();
+    let card = &request.card;
+    assert_eq!(card.kind, CardKind::Unknown);
+    assert!(card.actions.is_empty() && card.cancel_action.is_none() && card.questions.is_empty());
+    assert!(request.is_read_only());
 }

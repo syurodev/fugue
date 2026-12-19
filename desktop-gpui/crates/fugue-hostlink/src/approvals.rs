@@ -201,6 +201,8 @@ impl From<pb::PendingRequest> for Request {
         let card = r.card.unwrap_or_default();
         let preview = card.preview.unwrap_or_default();
         let risk = card.risk.unwrap_or_default();
+        // A kind this client does not know offers no action and no form.
+        let unknown = CardKind::of(&card.kind) == CardKind::Unknown;
         let full = full_input_of(&preview, &r.detail).map(|f| ltr_cut(&f, preview.full_input_truncated));
         Self {
             request_id: r.request_id,
@@ -212,7 +214,7 @@ impl From<pb::PendingRequest> for Request {
                 summary: ltr_cut(&card.summary, card.summary_truncated),
                 prompt: ltr_cut(&card.prompt, card.prompt_truncated),
                 risk: Risk { label: ltr(&risk.label), tone: tone(&risk.tone), careful: risk.careful },
-                actions: card.actions.into_iter().map(card_action).collect(),
+                actions: if unknown { Vec::new() } else { card.actions.into_iter().map(card_action).collect() },
                 preview: Preview {
                     text: ltr_cut(&preview.text, preview.text_truncated),
                     language: preview.language,
@@ -226,8 +228,8 @@ impl From<pb::PendingRequest> for Request {
                 kind: CardKind::of(&card.kind),
                 heading: ltr(&card.heading),
                 body: ltr_cut(&card.body, card.body_truncated),
-                questions: card.questions.into_iter().map(Into::into).collect(),
-                cancel_action: card.cancel_action.map(card_action),
+                questions: if unknown { Vec::new() } else { card.questions.into_iter().map(Into::into).collect() },
+                cancel_action: card.cancel_action.filter(|_| !unknown).map(card_action),
                 submit_label: ltr(&card.submit_label),
             },
         }

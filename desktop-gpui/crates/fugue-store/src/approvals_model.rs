@@ -102,6 +102,8 @@ pub struct ApprovalsState {
     reading: bool,
     dirty: bool,
     changed: bool,
+    /// A list has been read at least once: a card that appears after that is guarded, one of the first list is not.
+    loaded: bool,
     /// The time of the operation in progress, set by the store before each one (`None` in a test that sets none: no guard).
     now: Option<Instant>,
 }
@@ -195,6 +197,9 @@ impl ApprovalsState {
         let mut old: Vec<Option<Entry>> = std::mem::take(&mut self.entries).into_iter().map(Some).collect();
         let mut changed = old.len() != requests.len();
         let now = self.now;
+        // The first place where a card was added, moved or changed: it and every card after it may sit under a pointer that
+        // aimed at something else, and each ignores clicks for a moment.
+        let mut dirty_from: Option<usize> = None;
         let mut next = Vec::with_capacity(requests.len());
         for (i, request) in requests.into_iter().enumerate() {
             let found = old.iter().position(|e| {
@@ -202,11 +207,12 @@ impl ApprovalsState {
             });
             let Some((at, mut entry)) = found.and_then(|at| old[at].take().map(|e| (at, e))) else {
                 changed = true;
+                dirty_from.get_or_insert(i);
                 next.push(Entry::new(request));
                 continue;
             };
-            if at != i {
-                entry.moved_at = now;
+            if at != i || entry.request != request {
+                dirty_from.get_or_insert(i);
             }
             changed |= at != i || entry.request != request;
             if entry.request.card.questions != request.card.questions {
@@ -217,9 +223,17 @@ impl ApprovalsState {
             if matches!(entry.phase, Phase::Answered { at } if seq > at) {
                 entry.phase = Phase::Idle;
                 changed = true;
+                dirty_from.get_or_insert(i);
             }
             next.push(entry);
         }
+        // A removal shows as the cards after it moving up, so it is caught by the position check above.
+        if self.loaded {
+            if let Some(from) = dirty_from {
+                next.iter_mut().skip(from).for_each(|e| e.moved_at = now);
+            }
+        }
+        self.loaded = true;
         self.entries = next;
         self.changed |= changed;
     }
@@ -310,6 +324,11 @@ impl ApprovalsState {
                 entry.phase = Phase::Idle;
                 entry.retry = sent.filter(|s| s.key.is_some() && is_transient(&failure.code));
                 entry.error = Some(failure.code);
+                // The error line makes the card taller: the cards after it move down.
+                if let Some(at) = self.entries.iter().position(|e| e.request.request_id == request_id) {
+                    let now = self.now;
+                    self.entries.iter_mut().skip(at + 1).for_each(|e| e.moved_at = now);
+                }
             }
         }
         self.signal()

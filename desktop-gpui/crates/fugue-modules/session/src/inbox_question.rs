@@ -5,7 +5,7 @@
 //! text over the limit shows the host's `too_long_message`. The card words none of this: a question with the requirement
 //! `unanswerable` shows only the cancel action. Every host text is drawn in full, left to right.
 
-use fugue_kit::{button, lucide, pressable, text_input, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_ROW, TEXT_BODY, TEXT_SM};
+use fugue_kit::{button, lucide, pressable, text_input, ButtonKind, ControlSize, Tokens, GAP_TIGHT, ICON_SM, TEXT_BODY, TEXT_SM};
 use fugue_store::{answer_failure_text, too_long, ApprovalEntry, QuestionDraft, QuestionForm, Requirement};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, Context, IntoElement, SharedString, Window};
@@ -49,6 +49,7 @@ impl InboxSlotView {
                     ControlSize::Default,
                 )
                 .disabled(busy || !can_submit)
+                .tab_stop(false)
                 .on_click(cx.listener(move |this, _, window, cx| this.submit(&id, window, cx))),
             );
         }
@@ -112,9 +113,7 @@ impl InboxSlotView {
         {
             block = block.child(text_input(input, ControlSize::Default).disabled(busy));
             if too_long(form, draft) {
-                block = block.child(
-                    div().text_size(px(TEXT_SM)).text_color(t.status_danger).child(SharedString::from(form.too_long_message.clone())),
-                );
+                block = block.child(too_long_line(form, cx));
             }
         }
         block.into_any_element()
@@ -141,7 +140,7 @@ impl InboxSlotView {
             (false, true) => Lucide::CircleCheck,
             (false, false) => Lucide::Circle,
         };
-        let mut text = v_flex().min_w_0().gap(px(2.0)).child(div().text_size(px(TEXT_BODY)).text_color(t.fg).child(label.clone()));
+        let mut text = v_flex().min_w_0().gap(px(GAP_TIGHT)).child(div().text_size(px(TEXT_BODY)).text_color(t.fg).child(label.clone()));
         if !description.is_empty() {
             text = text.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(description.clone()));
         }
@@ -152,7 +151,6 @@ impl InboxSlotView {
             .px_2()
             .py_2()
             .items_start()
-            .rounded(px(RADIUS_ROW))
             .when(chosen, |el| el.bg(t.selected_wash))
             .child(lucide(icon, ICON_SM, cx).text_color(if chosen { t.fg } else { t.icon_muted }))
             .child(text);
@@ -181,4 +179,9 @@ impl InboxSlotView {
             inputs.clear_secrets(window, cx);
         }
     }
+}
+
+/// The host's `too_long_message`, in the same tone wherever a limit is passed.
+pub(crate) fn too_long_line(form: &QuestionForm, cx: &gpui::App) -> gpui::Div {
+    div().text_size(px(TEXT_SM)).text_color(Tokens::of(cx).status_danger).child(SharedString::from(form.too_long_message.clone()))
 }

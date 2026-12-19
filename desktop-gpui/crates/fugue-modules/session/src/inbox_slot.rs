@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-use fugue_kit::{lucide, scroll_y, Tokens, COLUMN, GUTTER, ICON_MD, TEXT_BODY, TEXT_SM};
+use fugue_kit::{lucide, scroll_y, Tokens, COLUMN, GUTTER, ICON_MD, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_SM};
 use fugue_store::{ltr, ApprovalEntry, ApprovalsStore, CardKind, SessionStore, VaultStore};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, Entity, IntoElement, Render, SharedString, Window};
@@ -33,7 +33,13 @@ impl InboxSlotView {
             let store = sessions.read(cx);
             (store.approvals().clone(), store.vault().clone())
         };
-        cx.observe(&approvals, |_, _, cx| cx.notify()).detach();
+        // The clean-up of a request that went (its typed secret emptied, its fields dropped) runs on every change of the model,
+        // not on a draw: the Inbox may not be the module in view.
+        cx.observe_in(&approvals, window, |this, _, window, cx| {
+            this.sync_inputs(window, cx);
+            cx.notify();
+        })
+        .detach();
         cx.observe(&sessions, |_, _, cx| cx.notify()).detach();
         // The vault locking drops every typed value, pick and save request: the list they came from is unreadable.
         cx.observe_in(&vault, window, |this, vault, window, cx| {
@@ -68,7 +74,7 @@ impl InboxSlotView {
         let t = Tokens::of(cx);
         let body = match entry.request.card.kind {
             CardKind::Question => self.question_card(entry, cx),
-            CardKind::TeamProposal => self.proposal_card(entry, cx),
+            CardKind::TeamProposal | CardKind::Unknown => self.proposal_card(entry, cx),
             CardKind::Confirm | CardKind::Select => approval_card::card(entry, &self.approvals, cx),
         };
         let focused = self.focus.as_deref() == Some(entry.request.request_id.as_str());
@@ -88,7 +94,7 @@ impl InboxSlotView {
         }
         if !card.body.is_empty() {
             let text = div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.body.clone()));
-            body = body.child(scroll_y(format!("inbox-proposal-{}", entry.request.request_id), px(240.0)).child(text));
+            body = body.child(scroll_y(format!("inbox-proposal-{}", entry.request.request_id), px(SCROLL_MAX_TEXT)).child(text));
         }
         body.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child("Team proposals are not answered in the Inbox yet."))
             .into_any_element()
