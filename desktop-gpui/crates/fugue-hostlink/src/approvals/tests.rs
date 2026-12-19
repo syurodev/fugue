@@ -205,3 +205,20 @@ fn the_rtl_flag_is_decoded_next_to_the_hidden_characters_flag() {
     assert!(on.card.has_rtl_characters && !on.card.has_hidden_characters);
     assert!(!off.card.has_rtl_characters);
 }
+
+#[test]
+fn mixed_script_and_wording_fields_are_decoded() {
+    let wire = pb::PendingRequest {
+        card: Some(pb::ApprovalCard {
+            mixed_script: true,
+            answering_label: "Answering\u{2026}".into(),
+            team_proposal_note: "Team proposals are not answered in the Inbox yet.".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let req = Request::from(wire);
+    assert!(req.card.mixed_script);
+    assert!(req.card.answering_label.contains("Answering\u{2026}"));
+    assert!(req.card.team_proposal_note.contains("Team proposals are not answered in the Inbox yet."));
+}

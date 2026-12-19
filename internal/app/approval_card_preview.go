@@ -138,9 +138,10 @@ func escapeRune(piece string, r rune, rtl bool) (out string, hidden, rtlSeen boo
 func escapeText(s string, maxBytes int, rtl bool) (out string, hidden, rtlSeen, truncated bool) {
 	var b strings.Builder
 	b.Grow(min(len(s), maxBytes))
+	var state emojiJoinState
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
-		piece, h, rs := escapeRune(s[i:i+size], r, rtl)
+		piece, h, rs := escapeWithEmoji(s, i, size, r, rtl, &state)
 		hidden, rtlSeen = hidden || h, rtlSeen || rs
 		switch {
 		case truncated:
@@ -155,6 +156,36 @@ func escapeText(s string, maxBytes int, rtl bool) (out string, hidden, rtlSeen, 
 		i += size
 	}
 	return b.String(), hidden, rtlSeen, truncated
+}
+
+type emojiJoinState struct {
+	prevBase     bool
+	prevBaseOrVS bool
+}
+
+func escapeWithEmoji(s string, i, size int, r rune, rtl bool, st *emojiJoinState) (piece string, hidden, rtlSeen bool) {
+	if consumeAllowedJoiner(s, i+size, r, st) {
+		return s[i : i+size], false, false
+	}
+	piece, hidden, rtlSeen = escapeRune(s[i:i+size], r, rtl)
+	isEmoji := !hidden && !rtlSeen && isExtendedPictographic(r)
+	st.prevBase, st.prevBaseOrVS = isEmoji, isEmoji
+	return piece, hidden, rtlSeen
+}
+
+func consumeAllowedJoiner(s string, nextIdx int, r rune, st *emojiJoinState) bool {
+	if r != runeVS16 && r != runeZWJ {
+		return false
+	}
+	next := utf8.RuneError
+	if nextIdx < len(s) {
+		next, _ = utf8.DecodeRuneInString(s[nextIdx:])
+	}
+	if !isAllowedEmojiJoiner(r, next, st.prevBase, st.prevBaseOrVS) {
+		return false
+	}
+	st.prevBase, st.prevBaseOrVS = false, r == runeVS16
+	return true
 }
 
 // jsonFullInput walks a JSON detail: every decoded string and key goes through
@@ -264,8 +295,16 @@ func (r *jsonRenderer) bump() {
 func displayJSONString(s string) (string, bool, bool) {
 	var b strings.Builder
 	hidden, rtl := false, false
+	var st emojiJoinState
 	b.WriteByte('"')
-	for _, r := range s {
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		i += size
+		if consumeAllowedJoiner(s, i, r, &st) {
+			b.WriteRune(r)
+			continue
+		}
+		st = emojiJoinState{}
 		switch {
 		case r == '"' || r == '\\':
 			b.WriteByte('\\')
@@ -282,6 +321,8 @@ func displayJSONString(s string) (string, bool, bool) {
 			rtl = true
 		default:
 			b.WriteRune(r)
+			isEmoji := isExtendedPictographic(r)
+			st.prevBase, st.prevBaseOrVS = isEmoji, isEmoji
 		}
 	}
 	b.WriteByte('"')

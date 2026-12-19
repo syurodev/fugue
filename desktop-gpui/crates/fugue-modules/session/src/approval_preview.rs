@@ -18,6 +18,9 @@ pub const HIDDEN_CHARACTERS: &str = "This input contains hidden characters. They
 /// The warning when the host escaped right-to-left letters of the input.
 pub const RTL_CHARACTERS: &str = "This input contains right-to-left text. It is shown as \\u{...} escapes.";
 
+/// The warning when the host detected mixed-script homoglyphs, combining overlay marks, or strong right-to-left letters.
+pub const MIXED_SCRIPT: &str = "This input mixes scripts or uses overlay marks that can disguise text.";
+
 /// The tallest the preview or the full input may be before it scrolls.
 const FULL_MAX_H: f32 = 320.0;
 

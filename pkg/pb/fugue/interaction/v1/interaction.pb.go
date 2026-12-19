@@ -540,6 +540,18 @@ type ApprovalCard struct {
 	// select card offers no deny note (the cancel and deny actions send none), so
 	// it is 0 there.
 	DenyNoteMaxBytes uint32 `protobuf:"varint,19,opt,name=deny_note_max_bytes,json=denyNoteMaxBytes,proto3" json:"deny_note_max_bytes,omitempty"`
+	// mixed_script is set when a token mixes scripts (for example Cyrillic and
+	// Latin homoglyphs), carries a combining overlay mark (for example U+0336
+	// strikethrough), or contains strong right-to-left letters that can reorder
+	// surrounding text.
+	MixedScript bool `protobuf:"varint,20,opt,name=mixed_script,json=mixedScript,proto3" json:"mixed_script,omitempty"`
+	// answering_label is the in-flight label shown while an answer is being
+	// sent ("Answering…").
+	AnsweringLabel string `protobuf:"bytes,21,opt,name=answering_label,json=answeringLabel,proto3" json:"answering_label,omitempty"`
+	// team_proposal_note is the read-only note shown on a team proposal card
+	// ("Team proposals are not answered in the Inbox yet."). Empty for other
+	// card kinds.
+	TeamProposalNote string `protobuf:"bytes,22,opt,name=team_proposal_note,json=teamProposalNote,proto3" json:"team_proposal_note,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -705,6 +717,27 @@ func (x *ApprovalCard) GetDenyNoteMaxBytes() uint32 {
 		return x.DenyNoteMaxBytes
 	}
 	return 0
+}
+
+func (x *ApprovalCard) GetMixedScript() bool {
+	if x != nil {
+		return x.MixedScript
+	}
+	return false
+}
+
+func (x *ApprovalCard) GetAnsweringLabel() string {
+	if x != nil {
+		return x.AnsweringLabel
+	}
+	return ""
+}
+
+func (x *ApprovalCard) GetTeamProposalNote() string {
+	if x != nil {
+		return x.TeamProposalNote
+	}
+	return ""
 }
 
 // QuestionForm is one question of a question request with every rule for
@@ -981,9 +1014,19 @@ type SecretForm struct {
 	ScopeWorkspaceLabel string `protobuf:"bytes,9,opt,name=scope_workspace_label,json=scopeWorkspaceLabel,proto3" json:"scope_workspace_label,omitempty"`
 	// workspace_id is the session's workspace for the workspace scope; empty
 	// when the host does not know it (the client then disables that scope).
-	WorkspaceId   string `protobuf:"bytes,10,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	WorkspaceId string `protobuf:"bytes,10,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	// enter_mode_label is the label of the direct-entry mode button
+	// ("Enter value").
+	EnterModeLabel string `protobuf:"bytes,11,opt,name=enter_mode_label,json=enterModeLabel,proto3" json:"enter_mode_label,omitempty"`
+	// saved_mode_label is the label of the saved-secret mode button
+	// ("Saved secret").
+	SavedModeLabel string `protobuf:"bytes,12,opt,name=saved_mode_label,json=savedModeLabel,proto3" json:"saved_mode_label,omitempty"`
+	// no_saved_secrets_text is shown in the saved-secret picker when no saved
+	// secrets are available for this request ("No saved secrets are available
+	// for this request.").
+	NoSavedSecretsText string `protobuf:"bytes,13,opt,name=no_saved_secrets_text,json=noSavedSecretsText,proto3" json:"no_saved_secrets_text,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *SecretForm) Reset() {
@@ -1082,6 +1125,27 @@ func (x *SecretForm) GetScopeWorkspaceLabel() string {
 func (x *SecretForm) GetWorkspaceId() string {
 	if x != nil {
 		return x.WorkspaceId
+	}
+	return ""
+}
+
+func (x *SecretForm) GetEnterModeLabel() string {
+	if x != nil {
+		return x.EnterModeLabel
+	}
+	return ""
+}
+
+func (x *SecretForm) GetSavedModeLabel() string {
+	if x != nil {
+		return x.SavedModeLabel
+	}
+	return ""
+}
+
+func (x *SecretForm) GetNoSavedSecretsText() string {
+	if x != nil {
+		return x.NoSavedSecretsText
 	}
 	return ""
 }
@@ -1704,7 +1768,7 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\x06detail\x18\r \x01(\tR\x06detail\x12\x12\n" +
 	"\x04body\x18\x0e \x01(\tR\x04body\x12\x1b\n" +
 	"\tworker_id\x18\x0f \x01(\tR\bworkerId\x126\n" +
-	"\x04card\x18\x10 \x01(\v2\".fugue.interaction.v1.ApprovalCardR\x04card\"\xa4\x06\n" +
+	"\x04card\x18\x10 \x01(\v2\".fugue.interaction.v1.ApprovalCardR\x04card\"\x9e\a\n" +
 	"\fApprovalCard\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x122\n" +
 	"\x04risk\x18\x02 \x01(\v2\x1e.fugue.interaction.v1.CardRiskR\x04risk\x12:\n" +
@@ -1725,7 +1789,10 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\tquestions\x18\x10 \x03(\v2\".fugue.interaction.v1.QuestionFormR\tquestions\x12E\n" +
 	"\rcancel_action\x18\x11 \x01(\v2 .fugue.interaction.v1.CardActionR\fcancelAction\x12!\n" +
 	"\fsubmit_label\x18\x12 \x01(\tR\vsubmitLabel\x12-\n" +
-	"\x13deny_note_max_bytes\x18\x13 \x01(\rR\x10denyNoteMaxBytes\"\xb3\x04\n" +
+	"\x13deny_note_max_bytes\x18\x13 \x01(\rR\x10denyNoteMaxBytes\x12!\n" +
+	"\fmixed_script\x18\x14 \x01(\bR\vmixedScript\x12'\n" +
+	"\x0fanswering_label\x18\x15 \x01(\tR\x0eansweringLabel\x12,\n" +
+	"\x12team_proposal_note\x18\x16 \x01(\tR\x10teamProposalNote\"\xb3\x04\n" +
 	"\fQuestionForm\x12\x1f\n" +
 	"\vquestion_id\x18\x01 \x01(\tR\n" +
 	"questionId\x12\x16\n" +
@@ -1749,7 +1816,7 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12'\n" +
 	"\x0flabel_truncated\x18\x03 \x01(\bR\x0elabelTruncated\x12 \n" +
 	"\vdescription\x18\x04 \x01(\tR\vdescription\x123\n" +
-	"\x15description_truncated\x18\x05 \x01(\bR\x14descriptionTruncated\"\x94\x03\n" +
+	"\x15description_truncated\x18\x05 \x01(\bR\x14descriptionTruncated\"\x9b\x04\n" +
 	"\n" +
 	"SecretForm\x12)\n" +
 	"\x10requirement_text\x18\x01 \x01(\tR\x0frequirementText\x12\x1f\n" +
@@ -1766,7 +1833,10 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\x12scope_global_label\x18\b \x01(\tR\x10scopeGlobalLabel\x122\n" +
 	"\x15scope_workspace_label\x18\t \x01(\tR\x13scopeWorkspaceLabel\x12!\n" +
 	"\fworkspace_id\x18\n" +
-	" \x01(\tR\vworkspaceId\"d\n" +
+	" \x01(\tR\vworkspaceId\x12(\n" +
+	"\x10enter_mode_label\x18\v \x01(\tR\x0eenterModeLabel\x12(\n" +
+	"\x10saved_mode_label\x18\f \x01(\tR\x0esavedModeLabel\x121\n" +
+	"\x15no_saved_secrets_text\x18\r \x01(\tR\x12noSavedSecretsText\"d\n" +
 	"\bCardRisk\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\tR\x05level\x12\x18\n" +
 	"\acareful\x18\x02 \x01(\bR\acareful\x12\x14\n" +

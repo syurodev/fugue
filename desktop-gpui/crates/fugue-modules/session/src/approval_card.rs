@@ -171,6 +171,9 @@ pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, max_h: Option
     if card.has_rtl_characters {
         warnings.push(warning(approval_preview::RTL_CHARACTERS, cx).into_any_element());
     }
+    if card.mixed_script {
+        warnings.push(warning(approval_preview::MIXED_SCRIPT, cx).into_any_element());
+    }
     let capped = max_h.is_some();
     let mut head = v_flex().w_full().min_w_0().gap_3().child(header(entry, cx));
     // The warnings are about the input the user is asked to allow: in a capped card they open the body, under the title.
@@ -188,7 +191,7 @@ pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, max_h: Option
     let buttons = card.actions.iter().map(|a| action_button(entry, a, store));
     let mut row = h_flex().w_full().gap_2().flex_wrap().items_center().children(buttons);
     if entry.busy() {
-        row = row.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child("Answering\u{2026}"));
+        row = row.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.answering_label.clone())));
     }
     let mut foot = v_flex().w_full().min_w_0().gap_3().child(row);
     if capped {

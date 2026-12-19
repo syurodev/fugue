@@ -93,6 +93,8 @@ pub struct Card {
     /// summary, vendor labels and explanations): the card shows a warning line for each.
     pub has_hidden_characters: bool,
     pub has_rtl_characters: bool,
+    /// The host detected mixed-script homoglyphs, combining overlay marks, or strong right-to-left letters.
+    pub mixed_script: bool,
     /// What the host says the request is, and the card's kind line (FUG-418).
     pub kind: CardKind,
     pub heading: Arc<str>,
@@ -103,6 +105,10 @@ pub struct Card {
     /// How a question is dismissed ("Deny" or "Cancel"); `None` for a request that is not a question.
     pub cancel_action: Option<CardAction>,
     pub submit_label: Arc<str>,
+    /// The in-flight label shown while an answer is being sent.
+    pub answering_label: Arc<str>,
+    /// The read-only note shown on a team proposal card.
+    pub team_proposal_note: Arc<str>,
 }
 
 /// One pending request, as much of it as a card draws and an answer needs.
@@ -225,12 +231,15 @@ impl From<pb::PendingRequest> for Request {
                 },
                 has_hidden_characters: card.has_hidden_characters,
                 has_rtl_characters: card.has_rtl_characters,
+                mixed_script: card.mixed_script,
                 kind: CardKind::of(&card.kind),
                 heading: ltr(&card.heading),
                 body: ltr_cut(&card.body, card.body_truncated),
                 questions: if unknown { Vec::new() } else { card.questions.into_iter().map(Into::into).collect() },
                 cancel_action: card.cancel_action.filter(|_| !unknown).map(card_action),
                 submit_label: ltr(&card.submit_label),
+                answering_label: ltr(&card.answering_label),
+                team_proposal_note: ltr(&card.team_proposal_note),
             },
         }
     }

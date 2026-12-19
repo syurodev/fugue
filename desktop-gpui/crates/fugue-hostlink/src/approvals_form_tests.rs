@@ -107,3 +107,29 @@ fn an_unknown_card_kind_is_read_only_with_no_action_and_no_form() {
     assert!(card.actions.is_empty() && card.cancel_action.is_none() && card.questions.is_empty());
     assert!(request.is_read_only());
 }
+
+#[test]
+fn secret_form_wording_labels_are_decoded_and_forced_ltr() {
+    let q: QuestionForm = pb::QuestionForm {
+        secret: true,
+        requirement: "secret".into(),
+        secret_form: Some(pb::SecretForm {
+            enter_mode_label: "Enter value".into(),
+            saved_mode_label: "Saved secret".into(),
+            no_saved_secrets_text: "No saved secrets are available for this request.".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .into();
+    let sf = q.secret_form.as_ref();
+    assert!(sf.is_some());
+    if let Some(sf) = sf {
+        assert!(sf.enter_mode_label.starts_with('\u{200E}') && sf.enter_mode_label.contains("Enter value"));
+        assert!(sf.saved_mode_label.starts_with('\u{200E}') && sf.saved_mode_label.contains("Saved secret"));
+        assert!(
+            sf.no_saved_secrets_text.starts_with('\u{200E}')
+                && sf.no_saved_secrets_text.contains("No saved secrets are available for this request.")
+        );
+    }
+}

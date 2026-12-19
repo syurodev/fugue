@@ -72,6 +72,10 @@ type ApprovalCard struct {
 	// input, title, summary, and vendor-written labels and explanations.
 	HasHiddenCharacters bool
 	HasRTLCharacters    bool
+	// MixedScript is set when a token mixes scripts (e.g. Cyrillic and Latin
+	// homoglyphs), carries a combining overlay mark (e.g. U+0336), or contains
+	// strong right-to-left letters that can reorder surrounding text.
+	MixedScript bool
 
 	// The answer form (FUG-419): Kind and Heading on every card; the rest for
 	// a question or select request. See QuestionForm.
@@ -83,6 +87,8 @@ type ApprovalCard struct {
 	Cancel           *CardAction
 	SubmitLabel      string
 	DenyNoteMaxBytes int
+	AnsweringLabel   string
+	TeamProposalNote string
 }
 
 // CardRisk is the risk shown on a card.
@@ -132,6 +138,7 @@ func BuildApprovalCard(v *PendingInteractionView) ApprovalCard {
 	card.addFlags(hid, rtl)
 	card.Kind = cardKind(v)
 	card.Heading = cardHeading(card.Kind)
+	card.AnsweringLabel = cardAnsweringLabel
 	if v.Kind != string(interaction.KindConfirm) {
 		if card.Title == "" {
 			card.Title = "Question"
@@ -143,7 +150,16 @@ func BuildApprovalCard(v *PendingInteractionView) ApprovalCard {
 		for _, a := range card.Actions {
 			card.addFlags(a.hidden, a.rtl)
 		}
+		card.MixedScript = cardMixedScript(v, &card)
 		return card
+	}
+	if card.Risk.Level == CardRiskUnknown {
+		switch classifyRelayedRisk(v) {
+		case CardRiskMedium:
+			card.Risk = cardRisk("write", v.EnvTag)
+		case CardRiskHigh:
+			card.Risk = cardRisk(CardRiskHigh, v.EnvTag)
+		}
 	}
 	card.DenyNoteMaxBytes = interaction.MaxNoteBytes
 	if card.Title == "" {
@@ -160,6 +176,7 @@ func BuildApprovalCard(v *PendingInteractionView) ApprovalCard {
 	}
 	card.Preview = cardPreview(v.Detail, v.Body)
 	card.addFlags(card.Preview.HasHiddenCharacters, card.Preview.HasRTLCharacters)
+	card.MixedScript = cardMixedScript(v, &card)
 	return card
 }
 
