@@ -38,6 +38,7 @@ const (
 	CardToneDanger  = "danger"
 
 	CardActionAllowOnce    = "allow_once"
+	CardActionAllowTurn    = "allow_turn"
 	CardActionAllowSession = "allow_session"
 	CardActionAllowAlways  = "allow_always"
 	CardActionDeny         = "deny"
@@ -135,7 +136,7 @@ func BuildApprovalCards(views []PendingInteractionView) []ApprovalCard {
 	for i := range views {
 		v := &views[i]
 		cards[i] = BuildApprovalCard(v)
-		size := len(v.Detail) + len(v.Body) + len(v.Summary) + len(cards[i].Summary) + len(cards[i].Preview.Text) + len(cards[i].Preview.FullInput) + 4<<10
+		size := pendingViewSize(v) + len(cards[i].Summary) + len(cards[i].Preview.Text) + len(cards[i].Preview.FullInput) + cardActionsSize(cards[i].Actions) + 4<<10
 		if used+size > CardResponseBudgetBytes && cards[i].Preview.FullInput != "" {
 			size -= len(cards[i].Preview.FullInput)
 			cards[i].Preview.FullInput = ""
@@ -144,6 +145,31 @@ func BuildApprovalCards(views []PendingInteractionView) []ApprovalCard {
 		used += size
 	}
 	return cards
+}
+
+// pendingViewSize is the bytes of the raw view that go on the wire: its long fields,
+// questions, options and their labels.
+func pendingViewSize(v *PendingInteractionView) int {
+	n := len(v.Detail) + len(v.Body) + len(v.Summary) + len(v.GrantScopeLabel)
+	for _, o := range v.Options {
+		n += len(o.ID) + len(o.Label) + len(o.Description)
+	}
+	for i := range v.Questions {
+		q := &v.Questions[i]
+		n += len(q.Prompt) + len(q.Header)
+		for _, o := range q.Options {
+			n += len(o.ID) + len(o.Label) + len(o.Description)
+		}
+	}
+	return n
+}
+
+func cardActionsSize(actions []CardAction) int {
+	n := 0
+	for i := range actions {
+		n += len(actions[i].Label) + len(actions[i].OptionID) + len(actions[i].Explanation)
+	}
+	return n
 }
 
 func cardRisk(risk, envTag string) CardRisk {

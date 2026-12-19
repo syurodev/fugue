@@ -33,6 +33,12 @@ const (
 	tStaging        = "staging"
 	tBash           = "Bash"
 	tPlan           = "plan"
+	tVendorClaude   = "claude"
+	tVendorAgy      = "agy"
+	tMethodCommand  = "item/commandExecution/requestApproval"
+	tAcceptSession  = "acceptForSession"
+	tTurn           = "turn"
+	tConfirm        = "confirm"
 )
 
 func relayedView(opts ...InteractionOption) PendingInteractionView {
@@ -40,13 +46,13 @@ func relayedView(opts ...InteractionOption) PendingInteractionView {
 		opts = []InteractionOption{{ID: approveOptionAllow, Label: tAllowLabel}, {ID: approveOptionDeny, Label: tDenyLabel}}
 	}
 	return PendingInteractionView{
-		Kind: "confirm", Tool: tBash, OfferedOutcomes: []string{tAnswered, tDenied}, Options: opts,
+		Kind: tConfirm, Tool: tBash, OfferedOutcomes: []string{tAnswered, tDenied}, Options: opts,
 	}
 }
 
 func nativeView(risk, env string, outcomes ...string) PendingInteractionView {
 	return PendingInteractionView{
-		Kind: "confirm", Tool: "file_writer", Risk: risk, EnvTag: env,
+		Kind: tConfirm, Tool: "file_writer", Risk: risk, EnvTag: env,
 		OfferedOutcomes: outcomes, GrantScopeLabel: tScope,
 	}
 }
@@ -71,6 +77,11 @@ func TestApprovalCardActionsNative(t *testing.T) {
 		{"calm with session", nativeView(tRead, cardEnvDev, tAllowedOnce, tAllowedSession, tDenied), []wantAction{
 			{CardActionAllowOnce, tLblOnce, tAllowedOnce, "", CardEmphasisSecondary},
 			{CardActionAllowSession, tLblSession, tAllowedSession, "", CardEmphasisPrimary},
+			{CardActionDeny, tDenyLabel, tDenied, "", CardEmphasisDanger},
+		}},
+		{"unknown risk keeps session off primary", nativeView("", cardEnvDev, tAllowedOnce, tAllowedSession, tDenied), []wantAction{
+			{CardActionAllowOnce, tLblOnce, tAllowedOnce, "", CardEmphasisPrimary},
+			{CardActionAllowSession, tLblSession, tAllowedSession, "", CardEmphasisBordered},
 			{CardActionDeny, tDenyLabel, tDenied, "", CardEmphasisDanger},
 		}},
 		{"calm once only", nativeView(tRead, cardEnvDev, tAllowedOnce, tDenied), []wantAction{
@@ -137,25 +148,25 @@ func TestApprovalCardActionsRelayedClaudeAndCodex(t *testing.T) {
 			{CardActionAllowOnce, tLblOnce, tAnswered, approveOptionAllow, CardEmphasisPrimary},
 			{CardActionDeny, tDenyLabel, tAnswered, CardActionDeny, CardEmphasisDanger},
 		}},
-		{"claude with session", "", []InteractionOption{opt(approveOptionAllow, "Allow", ""), opt(CardActionAllowSession, tLblSession, sessionHint), opt(CardActionDeny, tDenyLabel, "")}, []wantAction{
-			{CardActionAllowOnce, tLblOnce, tAnswered, approveOptionAllow, CardEmphasisSecondary},
-			{CardActionAllowSession, tLblSession, tAnswered, CardActionAllowSession, CardEmphasisPrimary},
+		{"claude with session", "", []InteractionOption{opt(approveOptionAllow, tAllowLabel, ""), opt(CardActionAllowSession, tLblSession, sessionHint), opt(CardActionDeny, tDenyLabel, "")}, []wantAction{
+			{CardActionAllowOnce, tLblOnce, tAnswered, approveOptionAllow, CardEmphasisPrimary},
+			{CardActionAllowSession, tLblSession, tAnswered, CardActionAllowSession, CardEmphasisBordered},
 			{CardActionDeny, tDenyLabel, tAnswered, CardActionDeny, CardEmphasisDanger},
 		}},
-		{"codex command", "", []InteractionOption{opt("accept", "accept", ""), opt("acceptForSession", "acceptForSession", ""), opt("acceptWithExecpolicyAmendment", "x", ""), opt(tDecline, tDecline, ""), opt(CardActionCancel, CardActionCancel, "")}, []wantAction{
-			{CardActionAllowOnce, tLblOnce, tAnswered, "accept", CardEmphasisSecondary},
-			{CardActionAllowSession, tLblSession, tAnswered, "acceptForSession", CardEmphasisPrimary},
+		{"codex command", "", []InteractionOption{opt(tAcceptKind, tAcceptKind, ""), opt(tAcceptSession, tAcceptSession, ""), opt("acceptWithExecpolicyAmendment", "x", ""), opt(tDecline, tDecline, ""), opt(CardActionCancel, CardActionCancel, "")}, []wantAction{
+			{CardActionAllowOnce, tLblOnce, tAnswered, tAcceptKind, CardEmphasisPrimary},
+			{CardActionAllowSession, tLblSession, tAnswered, tAcceptSession, CardEmphasisBordered},
 			{CardActionAllowAlways, "Always allow", tAnswered, "acceptWithExecpolicyAmendment", CardEmphasisBordered},
 			{CardActionDeny, tDenyLabel, tAnswered, tDecline, CardEmphasisDanger},
 			{CardActionCancel, "Cancel", tAnswered, CardActionCancel, CardEmphasisBordered},
 		}},
-		{"codex careful", tProd, []InteractionOption{opt("accept", "accept", ""), opt("acceptForSession", "acceptForSession", ""), opt(tDecline, tDecline, "")}, []wantAction{
-			{CardActionAllowOnce, tLblOnce, tAnswered, "accept", CardEmphasisSecondary},
-			{CardActionAllowSession, tLblSession, tAnswered, "acceptForSession", CardEmphasisBordered},
+		{"codex careful", tProd, []InteractionOption{opt(tAcceptKind, tAcceptKind, ""), opt(tAcceptSession, tAcceptSession, ""), opt(tDecline, tDecline, "")}, []wantAction{
+			{CardActionAllowOnce, tLblOnce, tAnswered, tAcceptKind, CardEmphasisSecondary},
+			{CardActionAllowSession, tLblSession, tAnswered, tAcceptSession, CardEmphasisBordered},
 			{CardActionDeny, tDenyLabel, tAnswered, tDecline, CardEmphasisDanger},
 		}},
 	})
-	v := relayedView(opt(approveOptionAllow, "Allow", ""), opt(CardActionAllowSession, "x", sessionHint), opt(CardActionDeny, tDenyLabel, ""))
+	v := relayedView(opt(approveOptionAllow, tAllowLabel, ""), opt(CardActionAllowSession, "x", sessionHint), opt(CardActionDeny, tDenyLabel, ""))
 	if e := BuildApprovalCard(&v).Actions[1].Explanation; e != sessionHint {
 		t.Fatalf("session explanation %q", e)
 	}
@@ -164,13 +175,13 @@ func TestApprovalCardActionsRelayedClaudeAndCodex(t *testing.T) {
 func TestApprovalCardActionsRelayedAcpAndUnknown(t *testing.T) {
 	t.Parallel()
 	runRelayedCases(t, []relayedCase{
-		{"codex permissions", "", []InteractionOption{opt("turn", "turn", ""), opt(tSession, tSession, ""), opt(tDecline, tDecline, "")}, []wantAction{
-			{CardActionAllowOnce, tLblOnce, tAnswered, "turn", CardEmphasisSecondary},
-			{CardActionAllowSession, tLblSession, tAnswered, tSession, CardEmphasisPrimary},
+		{"codex permissions", "", []InteractionOption{opt(tTurn, tTurn, ""), opt(tSession, tSession, ""), opt(tDecline, tDecline, "")}, []wantAction{
+			{CardActionAllowTurn, "Allow for this turn", tAnswered, tTurn, CardEmphasisBordered},
+			{CardActionAllowSession, tLblSession, tAnswered, tSession, CardEmphasisBordered},
 			{CardActionDeny, tDenyLabel, tAnswered, tDecline, CardEmphasisDanger},
 		}},
 		{"acp kinds beat ids", "", []InteractionOption{opt(approveOptionAllow, "Always", CardActionAllowAlways), opt("opt-b", "Once", CardActionAllowOnce), opt("opt-c", "Nope", "reject_once"), opt("opt-d", "Never", "reject_always")}, []wantAction{
-			{CardActionAllowOnce, tLblOnce, tAnswered, "opt-b", CardEmphasisSecondary},
+			{CardActionAllowOnce, tLblOnce, tAnswered, "opt-b", CardEmphasisPrimary},
 			{CardActionAllowAlways, "Always allow", tAnswered, approveOptionAllow, CardEmphasisBordered},
 			{CardActionDeny, tDenyLabel, tAnswered, "opt-c", CardEmphasisDanger},
 			{CardActionDenyAlways, "Always deny", tAnswered, "opt-d", CardEmphasisDanger},
@@ -182,7 +193,6 @@ func TestApprovalCardActionsRelayedAcpAndUnknown(t *testing.T) {
 		{"duplicate kinds get unique ids", "", []InteractionOption{opt("a", "A", CardActionAllowOnce), opt("b", "B", CardActionAllowOnce)}, []wantAction{
 			{CardActionAllowOnce, tLblOnce, tAnswered, "a", CardEmphasisPrimary},
 			{"allow_once_2", tLblOnce, tAnswered, "b", CardEmphasisPrimary},
-			{CardActionDeny, tDenyLabel, tDenied, "", CardEmphasisDanger},
 		}},
 	})
 }
@@ -194,7 +204,7 @@ func TestApprovalCardActionsAreOffered(t *testing.T) {
 	optionSets := [][]InteractionOption{
 		nil,
 		{opt(approveOptionAllow, "", ""), opt(CardActionAllowSession, "", "hint"), opt(CardActionDeny, "", "")},
-		{opt(tAcceptKind, "", ""), opt("acceptForSession", "", ""), opt("acceptWithExecpolicyAmendment", "", ""), opt(tDecline, "", ""), opt(CardActionCancel, "", "")},
+		{opt(tAcceptKind, "", ""), opt(tAcceptSession, "", ""), opt("acceptWithExecpolicyAmendment", "", ""), opt(tDecline, "", ""), opt(CardActionCancel, "", "")},
 		{opt("x", "", CardActionAllowAlways), opt("y", "", "reject_always"), opt("z", "", "weird")},
 	}
 	for si, set := range optionSets {
@@ -420,7 +430,7 @@ func ensureCardNative(t *testing.T, svc *InteractionService, op string) string {
 
 func ensureCardRelayed(t *testing.T, svc *InteractionService, op string) string {
 	t.Helper()
-	return ensureTestRelayed(t, svc, "sess-"+op, "turn", "vr-"+op, "run ls")
+	return ensureTestRelayed(t, svc, "sess-"+op, tTurn, "vr-"+op, "run ls")
 }
 
 func assertForgedRefused(t *testing.T, svc *InteractionService) {
@@ -451,7 +461,7 @@ func TestRelaySpecTitlesClaudeToolOnly(t *testing.T) {
 	if err != nil || spec.Binding.ToolName != tBash {
 		t.Fatalf("claude tool name: %v %q", err, spec.Binding.ToolName)
 	}
-	codex := &vendor.ServerRequest{RequestID: "r2", Method: "item/commandExecution/requestApproval", Kind: vendor.ServerRequestConfirm, Summary: "Command: ls", Options: []string{tAcceptKind}}
+	codex := &vendor.ServerRequest{RequestID: "r2", Method: tMethodCommand, Kind: vendor.ServerRequestConfirm, Summary: "Command: ls", Options: []string{tAcceptKind}}
 	spec, err = buildCodexRelaySpec("s", "t", "op", codex)
 	if err != nil || spec.Binding.ToolName != "" {
 		t.Fatalf("codex has no tool name: %v %q", err, spec.Binding.ToolName)

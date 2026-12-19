@@ -26,7 +26,7 @@ func (s *InteractionService) SetTeamFinalReviewResolver(r teamFinalReviewResolve
 }
 
 func isTeamFinalReviewCard(ticket *interaction.Ticket) bool {
-	return ticket != nil && ticket.Binding.ToolName == teamFinalReviewToolName
+	return ticket != nil && !ticket.Relayed && ticket.Binding.ToolName == teamFinalReviewToolName
 }
 
 // maybeTriggerFinalReview checks whether an active team has finished all

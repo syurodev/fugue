@@ -1,7 +1,10 @@
 package app
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -21,7 +24,9 @@ func cardPreview(detail, body string) CardPreview {
 		if d.Key == displayKeyCommand {
 			p.Language = CardLangShell
 		}
-		fullInput(&p, detail, true)
+		if !jsonFullInput(&p, detail) {
+			fullInput(&p, detail, true)
+		}
 		p.HasHiddenCharacters = p.HasHiddenCharacters || textHidden
 		return p
 	}
@@ -35,11 +40,13 @@ func cardPreview(detail, body string) CardPreview {
 	if d.Object {
 		p.Language = CardLangJSON
 	}
-	if p.TextTruncated {
-		textHidden := p.HasHiddenCharacters
+	textHidden := p.HasHiddenCharacters
+	switch {
+	case fromDetail && jsonFullInput(&p, shown):
+	case p.TextTruncated:
 		fullInput(&p, shown, fromDetail)
-		p.HasHiddenCharacters = p.HasHiddenCharacters || textHidden
 	}
+	p.HasHiddenCharacters = p.HasHiddenCharacters || textHidden
 	return p
 }
 
@@ -106,4 +113,124 @@ func escapeInvisible(s string, maxBytes int) (out string, hidden, truncated bool
 		i += size
 	}
 	return b.String(), hidden, truncated
+}
+
+// jsonFullInput walks a JSON detail: every decoded string and key goes through
+// needsEscape, so a control character written as a JSON escape (\u001b) is
+// found too. When something is found, FullInput is the JSON re-emitted with
+// each such character as a visible \u{HEX}, capped, and the card is flagged;
+// it reports whether that happened. Clients render detail and full_input as
+// literal text and never JSON-decode them for display.
+func jsonFullInput(p *CardPreview, detail string) bool {
+	rendered, found := renderJSON(detail)
+	if !found {
+		return false
+	}
+	p.HasHiddenCharacters = true
+	p.FullInputIsDetail = false
+	p.FullInput, _, p.FullInputTruncated = escapeInvisible(rendered, CardFullInputMaxBytes)
+	return true
+}
+
+type jsonFrame struct {
+	object bool
+	n      int
+}
+
+// jsonRenderer re-emits tokens, tracking the separators itself.
+type jsonRenderer struct {
+	b     strings.Builder
+	stack []jsonFrame
+	found bool
+}
+
+// renderJSON re-emits valid JSON token by token with invisible characters of
+// strings and keys as \u{HEX}; found reports that there were any. Invalid JSON
+// gives found=false (the raw scan covers it).
+func renderJSON(src string) (out string, found bool) {
+	dec := json.NewDecoder(strings.NewReader(src))
+	dec.UseNumber()
+	var r jsonRenderer
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return r.b.String(), r.found && errors.Is(err, io.EOF) && len(r.stack) == 0
+		}
+		r.token(tok)
+	}
+}
+
+func (r *jsonRenderer) token(tok json.Token) {
+	delim, isDelim := tok.(json.Delim)
+	if isDelim && (delim == '}' || delim == ']') {
+		r.b.WriteRune(rune(delim))
+		r.stack = r.stack[:len(r.stack)-1]
+		r.bump()
+		return
+	}
+	r.separator()
+	if isDelim {
+		r.b.WriteRune(rune(delim))
+		r.stack = append(r.stack, jsonFrame{object: delim == '{'})
+		return
+	}
+	switch v := tok.(type) {
+	case string:
+		text, hidden := displayJSONString(v)
+		r.found = r.found || hidden
+		r.b.WriteString(text)
+	case json.Number:
+		r.b.WriteString(v.String())
+	case nil:
+		r.b.WriteString("null")
+	default:
+		fmt.Fprint(&r.b, v) // bool
+	}
+	r.bump()
+}
+
+// separator writes the comma or colon that precedes the next token.
+func (r *jsonRenderer) separator() {
+	n := len(r.stack)
+	if n == 0 {
+		return
+	}
+	switch f := r.stack[n-1]; {
+	case f.object && f.n%2 == 1:
+		r.b.WriteByte(':')
+	case f.n > 0:
+		r.b.WriteByte(',')
+	}
+}
+
+func (r *jsonRenderer) bump() {
+	if n := len(r.stack); n > 0 {
+		r.stack[n-1].n++
+	}
+}
+
+// displayJSONString quotes s as JSON text with each invisible character as a
+// visible \u{HEX}.
+func displayJSONString(s string) (string, bool) {
+	var b strings.Builder
+	hidden := false
+	b.WriteByte('"')
+	for _, r := range s {
+		switch {
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case needsEscape(r):
+			fmt.Fprintf(&b, `\u{%X}`, r)
+			hidden = true
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String(), hidden
 }

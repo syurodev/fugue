@@ -141,3 +141,23 @@ func TestCardPreviewFullInputVariants(t *testing.T) {
 		t.Fatalf("huge: %d %+v", len(huge.FullInput), huge.FullInputTruncated)
 	}
 }
+
+func TestCardPreviewEscapedControlsInsideJSON(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ name, detail, wantFull string }{
+		// A control sequence written as a JSON escape decodes to ESC and CR.
+		{"control in a value", `{"command":"make","cwd":"/repo\u001b[2K\r/tmp"}`, `{"command":"make","cwd":"/repo\u{1B}[2K\u{D}/tmp"}`},
+		{"bidi in a key", `{"command":"ls","a\u202eb":1,"n":[1,true,null,{"k":"v"}]}`, `{"command":"ls","a\u{202E}b":1,"n":[1,true,null,{"k":"v"}]}`},
+		{"no display key", `{"url":"a\u200bb"}`, `{"url":"a\u{200B}b"}`},
+	}
+	for _, tc := range cases {
+		p := cardPreview(tc.detail, "")
+		if !p.HasHiddenCharacters || p.FullInputIsDetail || p.FullInput != tc.wantFull {
+			t.Errorf("%s: %+v, want full %q", tc.name, p, tc.wantFull)
+		}
+	}
+	// A clean JSON stays the detail.
+	if p := cardPreview(`{"command":"ls","n":[1,"é"]}`, ""); p.HasHiddenCharacters || !p.FullInputIsDetail || p.FullInput != "" {
+		t.Fatalf("clean json: %+v", p)
+	}
+}

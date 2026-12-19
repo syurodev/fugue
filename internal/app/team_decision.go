@@ -470,5 +470,5 @@ func (s *InteractionService) SetTeamCardResolver(r teamCardResolver) {
 
 // isTeamCard reports whether the ticket is a team proposal or amend card.
 func isTeamCard(ticket *interaction.Ticket) bool {
-	return ticket.Binding.ToolName == teamProposeToolName || ticket.Binding.ToolName == teamAmendToolName
+	return !ticket.Relayed && (ticket.Binding.ToolName == teamProposeToolName || ticket.Binding.ToolName == teamAmendToolName)
 }

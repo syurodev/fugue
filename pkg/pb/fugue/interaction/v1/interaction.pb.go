@@ -677,10 +677,12 @@ func (x *CardRisk) GetTone() string {
 // CardAction is one answer button. A client sends outcome and option_id to
 // Answer exactly as given. For a relayed vendor request every action carries
 // the vendor's option_id (outcome "answered"), except the host's own "deny"
-// fallback when the vendor offers no deny option.
+// fallback when the vendor offers no deny option (never for agy, which takes
+// no bare denial: without a reject option the card has no deny action).
 type CardAction struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// id is "allow_once", "allow_session", "allow_always", "deny",
+	// id is "allow_once", "allow_turn" (labelled "Allow for this turn"),
+	// "allow_session", "allow_always", "deny",
 	// "deny_always", "cancel" or "other"; a repeat gets a "_2", "_3" suffix.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// label is the host's wording ("Allow once", "Allow for session", "Always
@@ -690,7 +692,8 @@ type CardAction struct {
 	Outcome  string  `protobuf:"bytes,3,opt,name=outcome,proto3" json:"outcome,omitempty"`
 	OptionId *string `protobuf:"bytes,4,opt,name=option_id,json=optionId,proto3,oneof" json:"option_id,omitempty"`
 	// emphasis is "primary", "secondary", "bordered" or "danger". A grant wider
-	// than once is never primary on a careful request.
+	// than once is never primary on a careful request, a relayed one or one of
+	// unknown risk.
 	Emphasis string `protobuf:"bytes,5,opt,name=emphasis,proto3" json:"emphasis,omitempty"`
 	// explanation is grant_scope_label on a native allow_session, or the
 	// vendor's own wording on a wider grant or unknown option; escaped, at most
@@ -778,7 +781,11 @@ func (x *CardAction) GetExplanation() string {
 // controls except newline and tab, format characters (bidi controls,
 // zero-width), variation selectors, every other default-ignorable code point,
 // non-ASCII spaces and separators, U+2800, private use, surrogates and
-// unassigned code points. The raw detail field is unchanged.
+// unassigned code points. The raw detail field is unchanged. When a JSON
+// detail holds such characters written as JSON escapes (for example \u001b),
+// full_input is the JSON re-emitted with each of them as a visible \u{HEX}.
+// Clients render detail and full_input as literal text and never JSON-decode
+// them for display.
 type CardPreview struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// text is the command, file path or whole input to show, escaped, at most
@@ -802,7 +809,9 @@ type CardPreview struct {
 	FullInputIsDetail   bool `protobuf:"varint,8,opt,name=full_input_is_detail,json=fullInputIsDetail,proto3" json:"full_input_is_detail,omitempty"`
 	// full_input_omitted is set when the host dropped full_input to keep the
 	// ListPending response under 24 MiB (requests listed after the budget is
-	// reached). The client then offers no "Show full" beyond detail.
+	// reached). The client then offers no "Show full". When it is set together
+	// with has_hidden_characters, the client must not show the raw detail in
+	// its place: detail is not escaped.
 	FullInputOmitted bool `protobuf:"varint,9,opt,name=full_input_omitted,json=fullInputOmitted,proto3" json:"full_input_omitted,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
