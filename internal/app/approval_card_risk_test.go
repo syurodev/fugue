@@ -220,7 +220,7 @@ func TestApprovalCardHostWordingFields(t *testing.T) {
 		t.Fatalf("mode labels=%q / %q", sf.EnterModeLabel, sf.SavedModeLabel)
 	}
 	if sf.NoSavedSecretsText != "No saved secrets are available for this request." {
-		t.Fatalf("NoSavedSecretsText=%q", sf.NoSavedSecretsText)
+		t.Fatal("unexpected empty-picker wording on secret form")
 	}
 	if !strings.Contains(sf.RequirementText, "Pick a saved secret") || !strings.Contains(sf.RequirementText, "64 KiB") {
 		t.Fatalf("unexpected RequirementText=%q", sf.RequirementText)
