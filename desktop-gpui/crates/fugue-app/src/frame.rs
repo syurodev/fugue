@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use fugue_kit::Tokens;
 use fugue_module_accounts::{refresh_action, AccountsView};
-use fugue_module_session::{centered, floating, Composer, InboxSlotView, SessionTreeView, TranscriptEvent, TranscriptView};
+use fugue_module_session::{centered, docked, Composer, InboxSlotView, SessionTreeView, TranscriptEvent, TranscriptView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
 use fugue_store::SessionStore;
 use gpui::prelude::*;
@@ -223,7 +223,7 @@ impl Render for AppFrame {
 }
 
 impl AppFrame {
-    /// The first slot is the session: transcript with the composer floating over its bottom edge.
+    /// The first slot is the session: transcript with the composer docked under it.
     fn slot_body(&mut self, index: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
         if index != 0 {
             return None;
@@ -245,7 +245,16 @@ impl AppFrame {
             let name = name.unwrap_or_default();
             return Some(div().flex_1().min_h_0().child(centered("New session", name, &self.composer, cx)).into_any_element());
         }
-        Some(div().relative().flex_1().min_h_0().child(self.transcript.clone()).child(floating(&self.composer)).into_any_element())
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .child(div().flex_1().min_h_0().child(self.transcript.clone()))
+                .child(docked(&self.composer))
+                .into_any_element(),
+        )
     }
 
     /// The demo opens the two sample panes; a connected app shows the selected session in one slot.

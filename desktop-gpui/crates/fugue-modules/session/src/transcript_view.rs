@@ -1,8 +1,11 @@
 //! The transcript view: draws a `Transcript` model (the host's rows, or the demo's items) by handing each visible row to the Kit
 //! `MessageScroller`, which does the virtualisation, tail following and the jump-to-latest button.
 
-use fugue_kit::{button, lucide, scroll_y, ButtonKind, ControlSize, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY};
+use fugue_kit::{button, lucide, scroll_y, ButtonKind, ControlSize, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY, TEXT_SM};
 use fugue_store::{ApprovalsStore, Transcript, TranscriptPhase};
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::prelude::*;
 use gpui::{div, px, Context, Div, Entity, IntoElement, Render, Window};
 use gpui_component::h_flex;
@@ -13,14 +16,18 @@ use crate::approval_card;
 use crate::row;
 use crate::trow::{self, Ctx};
 
-/// Room kept under the last row for the floating composer, so the newest row is never covered.
-const COMPOSER_RESERVE: f32 = 116.0;
+/// Room kept under the last row, between it and the composer that stands below the transcript.
+const LIST_BOTTOM_PAD: f32 = 12.0;
+
+/// The most of the pane's height the pending approvals may take before they scroll, and the least they are given.
+const CARDS_MAX_SHARE: f32 = 0.7;
+const REGION_MIN_H: f32 = 200.0;
 
 /// The space above the cards, inside the approvals region.
 const CARDS_TOP_PAD: f32 = 12.0;
 
-/// The most of the transcript's height the pending approvals may take before they scroll.
-const CARDS_MAX_SHARE: f32 = 0.55;
+/// The least a card may be capped to, so a tiny pane never asks for a negative or empty box.
+const CARD_MIN_H: f32 = 160.0;
 
 /// What the transcript asks of the frame.
 pub enum TranscriptEvent {
@@ -37,13 +44,15 @@ pub struct TranscriptView {
     /// The first row in view and the number of rows when the model was last told: it is told again only when either
     /// moved, so a view at rest asks for nothing and draws nothing.
     seen: Option<(usize, usize)>,
+    /// The height of the pane the transcript fills, as laid out (FUG-420): the approvals are capped to a share of it.
+    pane_h: Rc<Cell<f32>>,
 }
 
 impl TranscriptView {
     pub fn new(transcript: Entity<Transcript>, approvals: Entity<ApprovalsStore>, cx: &mut Context<Self>) -> Self {
         cx.observe(&transcript, |_, _, cx| cx.notify()).detach();
         cx.observe(&approvals, |_, _, cx| cx.notify()).detach();
-        Self { transcript, approvals, seen: None }
+        Self { transcript, approvals, seen: None, pane_h: Rc::new(Cell::new(0.0)) }
     }
 }
 
@@ -81,20 +90,26 @@ fn failed(transcript: Entity<Transcript>, text: &'static str, cx: &gpui::App) ->
 }
 
 /// The cards of the open session, after its last row: a card for a confirm request, a read-only row for a question. They sit
-/// in their own region under the list, so they stay in view while the history above is scrolled.
+/// in their own region under the list, so they stay in view while the history above is scrolled. Cards that can be answered
+/// come first, so the first one's action row is in view when the region opens; a line counts what lies below.
 fn approvals_tail(
     session: Option<&str>,
     store: &Entity<ApprovalsStore>,
     view: &gpui::WeakEntity<TranscriptView>,
-    max_h: gpui::Pixels,
+    pane_h: f32,
     cx: &gpui::App,
 ) -> Option<gpui::AnyElement> {
-    let entries: Vec<_> = store.read(cx).state().for_session(session?).collect();
+    let mut entries: Vec<_> = store.read(cx).state().for_session(session?).collect();
     if entries.is_empty() {
         return None;
     }
+    entries.sort_by_key(|e| e.request.is_read_only());
+    let max_h = px((pane_h * CARDS_MAX_SHARE).max(REGION_MIN_H));
     // A card is never taller than the region, so its action row is in view from the top; the region scrolls between cards.
-    let card_max = max_h - px(CARDS_TOP_PAD);
+    let card_max = (max_h - px(CARDS_TOP_PAD)).max(px(CARD_MIN_H));
+    // Keyed by the first request: once it is answered the region starts again at the top, on the next card.
+    let region_id = format!("approvals-tail-{}", entries[0].request.request_id);
+    let below = entries.len() - 1;
     let cards = entries.into_iter().map(|e| {
         if !e.request.is_read_only() {
             return approval_card::card(e, store, Some(card_max), cx);
@@ -106,14 +121,23 @@ fn approvals_tail(
         approval_card::read_only(e, Some(open), cx)
     });
     let column = gpui::div().w_full().max_w(px(COLUMN)).flex().flex_col().gap_3().children(cards);
-    let region =
-        scroll_y("approvals-tail", max_h).flex_shrink_0().px(px(GUTTER)).pt(px(CARDS_TOP_PAD)).flex().justify_center().child(column);
-    // The room for the floating composer lies outside the scrolled area, so no card content is ever under it.
-    Some(gpui::div().flex_shrink_0().pb(px(COMPOSER_RESERVE)).child(region).into_any_element())
+    let region = scroll_y(region_id, max_h).flex_shrink_0().px(px(GUTTER)).pt(px(CARDS_TOP_PAD)).flex().justify_center().child(column);
+    let count = (below > 0).then(|| {
+        let text = if below == 1 { "1 more request below".to_owned() } else { format!("{below} more requests below") };
+        gpui::div()
+            .px(px(GUTTER))
+            .pt_1()
+            .flex()
+            .justify_center()
+            .text_size(px(TEXT_SM))
+            .text_color(Tokens::of(cx).fg_muted)
+            .child(gpui::div().w_full().max_w(px(COLUMN)).child(text))
+    });
+    Some(gpui::div().flex_shrink_0().pb_2().child(region).children(count).into_any_element())
 }
 
 impl Render for TranscriptView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let canvas_bg = Tokens::of(cx).canvas_bg;
         let model = self.transcript.read(cx);
         let (message, locked, scroll_state) = (model.message(), model.locked(), model.scroller().clone());
@@ -130,9 +154,8 @@ impl Render for TranscriptView {
             });
         }
         let view = cx.entity().downgrade();
-        let tail = approvals_tail(session.as_deref(), &self.approvals, &view, window.viewport_size().height * CARDS_MAX_SHARE, cx);
-        // With cards under the list they carry the room kept for the composer; the list needs none of its own.
-        let reserve = if tail.is_some() { 0.0 } else { COMPOSER_RESERVE };
+        let tail = approvals_tail(session.as_deref(), &self.approvals, &view, self.pane_h.get(), cx);
+        let reserve = LIST_BOTTOM_PAD;
         let this = self.transcript.downgrade();
         let scroller = MessageScroller::new("transcript", scroll_state, move |ix, _, cx| {
             // A live session draws the host's rows; the synthetic demo draws its flat items.
@@ -166,12 +189,27 @@ impl Render for TranscriptView {
             Some(text) => centered(text, cx).into_any_element(),
             None => scroller.into_any_element(),
         };
+        let (pane_h, weak) = (self.pane_h.clone(), view.clone());
+        let measure = gpui::canvas(
+            move |bounds, _, cx| {
+                let h = f32::from(bounds.size.height);
+                if (pane_h.get() - h).abs() > 0.5 {
+                    pane_h.set(h);
+                    weak.update(cx, |_, cx| cx.notify()).ok();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full();
         gpui::div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
             .when(locked, |el| el.child(locked_banner(cx)))
             .child(gpui::div().flex_1().min_h_0().child(body))
             .children(tail)
+            .child(measure)
     }
 }
