@@ -78,7 +78,9 @@ func protoQuestions(qs []app.InteractionQuestion) []*interactionv1.Question {
 }
 
 func protoPendingRequest(v *app.PendingInteractionView) *interactionv1.PendingRequest {
+	card := app.BuildApprovalCard(v)
 	return &interactionv1.PendingRequest{
+		Card:            protoApprovalCard(&card),
 		RequestId:       v.RequestID,
 		Incarnation:     v.Incarnation,
 		SessionId:       v.SessionID,

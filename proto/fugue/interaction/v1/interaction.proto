@@ -75,6 +75,76 @@ message PendingRequest {
   // worker raised (agy swarm). Display metadata only, empty for coordinator
   // requests; clients render at most its first 8 characters.
   string worker_id = 15;
+  // card is the approval card the host works out for this request, so a client
+  // only draws it (FUG-415). Additive: the raw fields above stay as they are.
+  ApprovalCard card = 16;
+}
+
+// ApprovalCard is how a pending request is shown and answered. Every string
+// in it that comes from the tool, the vendor or the model has its invisible
+// characters escaped as visible text (see CardPreview).
+message ApprovalCard {
+  // title is the tool name, or a plain phrase when there is none.
+  string title = 1;
+  CardRisk risk = 2;
+  // actions are the one-click answers in display order. Empty for a question
+  // or select request: those carry prompt instead.
+  repeated CardAction actions = 3;
+  CardPreview preview = 4;
+  // worker_label is "agy worker <first 8 characters>" for a request raised by
+  // a vendor swarm worker; empty when worker_id is absent or not a UUID.
+  string worker_label = 5;
+  // prompt is the wording of a question or select request ("Asked you: ...").
+  // Empty for a confirm request. Escaped, at most 1024 bytes.
+  string prompt = 6;
+}
+
+// CardRisk is the risk of a request. level is "low" (read), "medium" (write),
+// "high" (destructive, external, high) or "unknown".
+message CardRisk {
+  string level = 1;
+  // careful is set when level is "high" or the env tag is not "dev".
+  bool careful = 2;
+  // label is the wording the card shows, for example "High risk" or
+  // "Production"; empty when nothing is known. At most 128 bytes.
+  string label = 3;
+}
+
+// CardAction is one answer button. A client sends outcome and option_id to
+// Answer exactly as given.
+message CardAction {
+  // id is "allow_once", "allow_session" or "deny".
+  string id = 1;
+  string label = 2;
+  string outcome = 3;
+  optional string option_id = 4;
+  // emphasis is "primary", "secondary", "bordered" or "danger".
+  string emphasis = 5;
+  // explanation is grant_scope_label on allow_session; empty otherwise.
+  string explanation = 6;
+}
+
+// CardPreview is the bounded, display-safe view of the request's input.
+// Invisible characters (bidi controls, zero-width and other Cf characters,
+// line and paragraph separators, C0 and C1 controls except newline and tab,
+// invalid UTF-8) are replaced by \u{HEX} so a command never looks different
+// from what runs. The raw detail field is unchanged.
+message CardPreview {
+  // text is the command, file path or whole input to show. At most 8192 bytes
+  // after escaping.
+  string text = 1;
+  // language is "sh", "text" or "json".
+  string language = 2;
+  // full_input is the vendor input verbatim behind "Show full" (detail,
+  // escaped, at most 524288 bytes); empty when text already is the input.
+  string full_input = 3;
+  // hidden_field_count is how many other fields of the input text hides.
+  uint32 hidden_field_count = 4;
+  // has_hidden_characters is set when anything was escaped in text or
+  // full_input: the card should warn.
+  bool has_hidden_characters = 5;
+  // truncated is set when text or full_input was cut at its cap.
+  bool truncated = 6;
 }
 
 // ListPendingRequest asks for the current snapshot of pending interaction
