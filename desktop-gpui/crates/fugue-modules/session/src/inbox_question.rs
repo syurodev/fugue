@@ -31,6 +31,9 @@ impl InboxSlotView {
         if card.has_rtl_characters {
             body = body.child(approval_card::warning(crate::approval_preview::RTL_CHARACTERS, cx));
         }
+        if card.mixed_script {
+            body = body.child(approval_card::warning(crate::approval_preview::MIXED_SCRIPT, cx));
+        }
         for form in &card.questions {
             let draft = entry.draft.get(&form.question_id).cloned().unwrap_or_default();
             body = body.child(self.question_block(entry, form, &draft, cx));
@@ -67,7 +70,7 @@ impl InboxSlotView {
             );
         }
         if busy {
-            row = row.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child("Answering\u{2026}"));
+            row = row.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.answering_label.clone())));
         }
         body = body.child(row);
         if let Some(code) = &entry.error {

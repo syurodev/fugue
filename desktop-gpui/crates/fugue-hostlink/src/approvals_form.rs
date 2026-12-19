@@ -91,6 +91,9 @@ pub struct SecretForm {
     pub scope_workspace_label: Arc<str>,
     /// Empty when the host does not know the session's workspace: the workspace scope is then off.
     pub workspace_id: String,
+    pub enter_mode_label: Arc<str>,
+    pub saved_mode_label: Arc<str>,
+    pub no_saved_secrets_text: Arc<str>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -131,6 +134,9 @@ impl From<pb::QuestionForm> for QuestionForm {
             scope_global_label: ltr(&s.scope_global_label),
             scope_workspace_label: ltr(&s.scope_workspace_label),
             workspace_id: s.workspace_id,
+            enter_mode_label: ltr(&s.enter_mode_label),
+            saved_mode_label: ltr(&s.saved_mode_label),
+            no_saved_secrets_text: ltr(&s.no_saved_secrets_text),
         });
         Self {
             question_id: q.question_id,

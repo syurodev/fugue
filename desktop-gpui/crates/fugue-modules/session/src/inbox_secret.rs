@@ -50,12 +50,18 @@ impl InboxSlotView {
         let mut block = v_flex().w_full().min_w_0().gap_2().child(muted(SharedString::from(wording.requirement_text.clone())));
 
         // Enter a value, or pick one that is saved.
-        let modes =
-            h_flex().gap_1().children([(SecretMode::Enter, "Enter value"), (SecretMode::Saved, "Saved secret")].map(|(mode, label)| {
-                let kind = if draft.mode == mode { ButtonKind::Primary } else { ButtonKind::Secondary };
-                let (store, rid, qid) = (self.approvals.clone(), request_id.clone(), question_id.clone());
-                let inputs_clear = self.inputs.get(&request_id).and_then(|c| c.question(&question_id)).and_then(|q| q.secret.clone());
-                button(format!("inbox-mode-{request_id}-{question_id}-{label}"), label, kind, ControlSize::Default)
+        let modes = h_flex().gap_1().children(
+            [(SecretMode::Enter, "enter", &wording.enter_mode_label), (SecretMode::Saved, "saved", &wording.saved_mode_label)].map(
+                |(mode, key, label)| {
+                    let kind = if draft.mode == mode { ButtonKind::Primary } else { ButtonKind::Secondary };
+                    let (store, rid, qid) = (self.approvals.clone(), request_id.clone(), question_id.clone());
+                    let inputs_clear = self.inputs.get(&request_id).and_then(|c| c.question(&question_id)).and_then(|q| q.secret.clone());
+                    button(
+                        format!("inbox-mode-{request_id}-{question_id}-{key}"),
+                        SharedString::from(label.clone()),
+                        kind,
+                        ControlSize::Default,
+                    )
                     .disabled(busy || (mode == SecretMode::Saved && !unlocked))
                     .on_click(move |_, window, cx| {
                         // Leaving "enter" drops the typed value: the field is emptied with it.
@@ -66,7 +72,9 @@ impl InboxSlotView {
                         }
                         store.update(cx, |s, cx| s.edit_draft(&rid, |d| d.set_mode(&qid, mode), cx));
                     })
-            }));
+                },
+            ),
+        );
         block = block.child(modes);
         let fields = self.inputs.get(&request_id).and_then(|c| c.question(&question_id));
         if draft.mode == SecretMode::Enter {
@@ -146,7 +154,7 @@ impl InboxSlotView {
             return div()
                 .text_size(px(TEXT_SM))
                 .text_color(t.fg_muted)
-                .child("No saved secrets are available for this request.")
+                .child(SharedString::from(wording.no_saved_secrets_text.clone()))
                 .into_any_element();
         }
         let list = secrets.into_iter().map(|secret| {

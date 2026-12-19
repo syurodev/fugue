@@ -96,7 +96,7 @@ impl InboxSlotView {
             let text = div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.body.clone()));
             body = body.child(scroll_y(format!("inbox-proposal-{}", entry.request.request_id), px(SCROLL_MAX_TEXT)).child(text));
         }
-        body.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child("Team proposals are not answered in the Inbox yet."))
+        body.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.team_proposal_note.clone())))
             .into_any_element()
     }
 }

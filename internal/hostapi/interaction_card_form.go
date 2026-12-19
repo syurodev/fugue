@@ -33,6 +33,8 @@ func protoQuestionForms(forms []app.QuestionForm) []*interactionv1.QuestionForm 
 				SaveLabel: s.SaveLabel, NameLabel: s.NameLabel, NamePlaceholder: s.NamePlaceholder,
 				ScopeLabel: s.ScopeLabel, ScopeGlobalLabel: s.ScopeGlobalLabel,
 				ScopeWorkspaceLabel: s.ScopeWorkspaceLabel, WorkspaceId: s.WorkspaceID,
+				EnterModeLabel: s.EnterModeLabel, SavedModeLabel: s.SavedModeLabel,
+				NoSavedSecretsText: s.NoSavedSecretsText,
 			}
 		}
 		out = append(out, pf)

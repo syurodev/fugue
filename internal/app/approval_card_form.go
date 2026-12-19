@@ -34,12 +34,17 @@ const (
 
 // Card wording.
 const (
-	cardSubmitLabel    = "Submit answer"
-	cardTextHint       = "Type your answer…"
-	cardSelectPrefix   = "select_"
-	cardLabelDeny      = "Deny"
-	cardLabelCancel    = "Cancel"
-	cardOptionLabelMax = cardExplainMaxBytes
+	cardSubmitLabel      = "Submit answer"
+	cardAnsweringLabel   = "Answering…"
+	cardTeamProposalNote = "Team proposals are not answered in the Inbox yet."
+	cardSecretEnterMode  = "Enter value"
+	cardSecretSavedMode  = "Saved secret"
+	cardNoSavedSecrets   = "No saved secrets are available for this request."
+	cardTextHint         = "Type your answer…"
+	cardSelectPrefix     = "select_"
+	cardLabelDeny        = "Deny"
+	cardLabelCancel      = "Cancel"
+	cardOptionLabelMax   = cardExplainMaxBytes
 )
 
 // QuestionForm is one question of a question request with its answer rules.
@@ -79,6 +84,9 @@ type SecretForm struct {
 	ScopeGlobalLabel    string
 	ScopeWorkspaceLabel string
 	WorkspaceID         string
+	EnterModeLabel      string
+	SavedModeLabel      string
+	NoSavedSecretsText  string
 }
 
 // cardKind is the kind of a card: a question by the team propose tool is a
@@ -132,6 +140,8 @@ func (c *ApprovalCard) applyQuestionKind(v *PendingInteractionView) {
 		c.SubmitLabel = cardSubmitLabel
 	case CardKindSelect:
 		c.Actions = c.selectActions(v)
+	case CardKindTeamProposal:
+		c.TeamProposalNote = cardTeamProposalNote
 	}
 }
 
@@ -219,17 +229,20 @@ func questionRequirement(f *QuestionForm) string {
 
 func secretForm(workspaceID string, maxBytes int) *SecretForm {
 	return &SecretForm{
-		RequirementText: fmt.Sprintf("A saved secret is picked, or a value of 1 to %d bytes is entered and, when saving, a name is given.", maxBytes),
+		RequirementText: fmt.Sprintf("Pick a saved secret, or enter a value (up to %d KiB). Add a name if you want to save it.", maxBytes/1024),
 		ValueLabel:      "Secret value", ValuePlaceholder: "Enter secret value",
 		SaveLabel: "Save to Secret Store", NameLabel: "Secret name", NamePlaceholder: "API_TOKEN",
 		ScopeLabel: "Scope", ScopeGlobalLabel: "Global", ScopeWorkspaceLabel: "Workspace",
-		WorkspaceID: workspaceID,
+		WorkspaceID:        workspaceID,
+		EnterModeLabel:     cardSecretEnterMode,
+		SavedModeLabel:     cardSecretSavedMode,
+		NoSavedSecretsText: cardNoSavedSecrets,
 	}
 }
 
 // cardFormSize is the bytes of every string the form and body put on the wire.
 func cardFormSize(c *ApprovalCard) int {
-	n := len(c.Body) + len(c.Heading) + len(c.Kind) + len(c.SubmitLabel)
+	n := len(c.Body) + len(c.Heading) + len(c.Kind) + len(c.SubmitLabel) + len(c.AnsweringLabel) + len(c.TeamProposalNote)
 	if c.Cancel != nil {
 		n += len(c.Cancel.Label) + len(c.Cancel.Outcome) + len(c.Cancel.ID) + len(c.Cancel.Emphasis)
 	}
@@ -241,7 +254,8 @@ func cardFormSize(c *ApprovalCard) int {
 		}
 		if s := q.SecretForm; s != nil {
 			n += len(s.RequirementText) + len(s.ValueLabel) + len(s.ValuePlaceholder) + len(s.SaveLabel) + len(s.NameLabel) +
-				len(s.NamePlaceholder) + len(s.ScopeLabel) + len(s.ScopeGlobalLabel) + len(s.ScopeWorkspaceLabel) + len(s.WorkspaceID)
+				len(s.NamePlaceholder) + len(s.ScopeLabel) + len(s.ScopeGlobalLabel) + len(s.ScopeWorkspaceLabel) + len(s.WorkspaceID) +
+				len(s.EnterModeLabel) + len(s.SavedModeLabel) + len(s.NoSavedSecretsText)
 		}
 	}
 	return n

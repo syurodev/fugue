@@ -21,6 +21,7 @@ func protoApprovalCard(c *app.ApprovalCard) *interactionv1.ApprovalCard {
 		SummaryTruncated:    c.SummaryTruncated,
 		HasHiddenCharacters: c.HasHiddenCharacters,
 		HasRtlCharacters:    c.HasRTLCharacters,
+		MixedScript:         c.MixedScript,
 		Risk: &interactionv1.CardRisk{
 			Level: c.Risk.Level, Careful: c.Risk.Careful, Label: c.Risk.Label, Tone: c.Risk.Tone,
 		},
@@ -46,6 +47,8 @@ func protoApprovalCard(c *app.ApprovalCard) *interactionv1.ApprovalCard {
 		Questions:        protoQuestionForms(c.Questions),
 		SubmitLabel:      c.SubmitLabel,
 		DenyNoteMaxBytes: uint32(min(max(c.DenyNoteMaxBytes, 0), math.MaxInt32)),
+		AnsweringLabel:   c.AnsweringLabel,
+		TeamProposalNote: c.TeamProposalNote,
 	}
 	if c.Cancel != nil {
 		out.CancelAction = protoCardAction(c.Cancel)

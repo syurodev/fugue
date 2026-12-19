@@ -151,6 +151,18 @@ message ApprovalCard {
   // select card offers no deny note (the cancel and deny actions send none), so
   // it is 0 there.
   uint32 deny_note_max_bytes = 19;
+  // mixed_script is set when a token mixes scripts (for example Cyrillic and
+  // Latin homoglyphs), carries a combining overlay mark (for example U+0336
+  // strikethrough), or contains strong right-to-left letters that can reorder
+  // surrounding text.
+  bool mixed_script = 20;
+  // answering_label is the in-flight label shown while an answer is being
+  // sent ("Answering…").
+  string answering_label = 21;
+  // team_proposal_note is the read-only note shown on a team proposal card
+  // ("Team proposals are not answered in the Inbox yet."). Empty for other
+  // card kinds.
+  string team_proposal_note = 22;
 }
 
 // QuestionForm is one question of a question request with every rule for
@@ -226,6 +238,16 @@ message SecretForm {
   // workspace_id is the session's workspace for the workspace scope; empty
   // when the host does not know it (the client then disables that scope).
   string workspace_id = 10;
+  // enter_mode_label is the label of the direct-entry mode button
+  // ("Enter value").
+  string enter_mode_label = 11;
+  // saved_mode_label is the label of the saved-secret mode button
+  // ("Saved secret").
+  string saved_mode_label = 12;
+  // no_saved_secrets_text is shown in the saved-secret picker when no saved
+  // secrets are available for this request ("No saved secrets are available
+  // for this request.").
+  string no_saved_secrets_text = 13;
 }
 
 // CardRisk is the risk of a request.
