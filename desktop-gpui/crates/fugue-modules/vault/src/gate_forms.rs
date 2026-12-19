@@ -4,7 +4,7 @@
 //! The host checks the passphrase (its length, the recovery key, the wait after failures). The only checks here are
 //! conveniences that send nothing: the two passphrase fields must agree, and a button waits for its field.
 
-use fugue_kit::{button, text_input, ButtonKind, ControlSize};
+use fugue_kit::{button, labeled_icon_button, text_input, ButtonKind, ControlSize};
 use fugue_store::VaultOp;
 use gpui::prelude::*;
 use gpui::{div, AnyElement, Context, SharedString, Window};
@@ -57,8 +57,7 @@ impl VaultGateView {
         let state = self.store.read(cx).state();
         let busy = state.is_busy(VaultOp::Setup);
         let failure = state.failure_of(&[VaultOp::Setup]).map(str::to_owned);
-        let create = button("vault-create", "Create vault", ButtonKind::Primary, ControlSize::Default)
-            .icon(fugue_kit::lucide(Lucide::KeyRound, fugue_kit::ICON_SM, cx))
+        let create = labeled_icon_button("vault-create", "Create vault", ButtonKind::Primary, Lucide::KeyRound, ControlSize::Default, cx)
             .loading(busy)
             .disabled(busy)
             .on_click(cx.listener(|this, _, window, cx| this.submit_setup(window, cx)));
@@ -97,8 +96,7 @@ impl VaultGateView {
             None if wait > 0 => Some(muted_line(format!("Too many attempts. Wait {wait}s before retrying."), cx)),
             None => None,
         };
-        let unlock = button("vault-unlock", label, ButtonKind::Primary, ControlSize::Default)
-            .icon(fugue_kit::lucide(Lucide::Lock, fugue_kit::ICON_SM, cx))
+        let unlock = labeled_icon_button("vault-unlock", label, ButtonKind::Primary, Lucide::Lock, ControlSize::Default, cx)
             .loading(busy)
             .disabled(busy)
             .on_click(cx.listener(|this, _, window, cx| this.submit_unlock(window, cx)));
