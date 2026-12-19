@@ -457,8 +457,8 @@ installed or running on this machine.
   unmeasured rows is where jumps would show. The auto-scroll run did not drop frames.
 - Streamed Markdown only re-parses the appended text if each update extends the previous one, so the
   generator cuts replies on whole tokens.
-- The composer is floating, so the list reserves a fixed 116 px under the last row; a composer that grows
-  to 8 lines covers more than that. A real version needs the composer's measured height.
+- The composer was floating over a fixed 116 px reserve, which a composer of 8 lines outgrew; it now stands in the
+  flow under the transcript (FUG-420), so the transcript gives up whatever height it takes.
 - Tool-row expansion is keyed by item id; a list index is not stable once old items drop.
 - Tree-sitter grammars are C libraries: each language adds to the build. Languages the generator does not
   emit are not enabled.

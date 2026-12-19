@@ -1,4 +1,4 @@
-//! The floating composer (FUG-413, FUG-414): a Kit multi-line input whose Enter does what the host says (send, steer while
+//! The composer (FUG-413, FUG-414): a Kit multi-line input whose Enter does what the host says (send, steer while
 //! the turn works, queue for the end of the turn, start a session from a draft), the host's reason when it is blocked, a Stop
 //! button, the line of a prompt the vendor holds with its Cancel, the prompts the host holds, and the mode, model, effort and
 //! workspace chips with the values the host offers. Shift+Enter adds a line.
@@ -232,17 +232,10 @@ impl Render for Composer {
     }
 }
 
-/// Pins the composer to the bottom of the slot, over the transcript.
-pub fn floating(composer: &Entity<Composer>) -> impl IntoElement {
-    div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .bottom(px(16.0))
-        .px(px(GUTTER))
-        .flex()
-        .justify_center()
-        .child(div().w_full().max_w(px(780.0)).child(composer.clone()))
+/// The composer under the transcript, in the flow of the slot: it takes the height it needs (more lines, a reason, a held
+/// prompt) and the transcript above gives that height up, so nothing of the transcript lies under it (FUG-420).
+pub fn docked(composer: &Entity<Composer>) -> impl IntoElement {
+    div().flex_shrink_0().px(px(GUTTER)).pb(px(16.0)).flex().justify_center().child(div().w_full().max_w(px(780.0)).child(composer.clone()))
 }
 
 /// A new session: the title and the composer in the middle of the slot, where there is no transcript yet.

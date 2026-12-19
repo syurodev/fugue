@@ -10,7 +10,7 @@ use gpui::{div, px, AnyElement, App, ClickEvent, Entity, IntoElement, SharedStri
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::{button, lucide, pill, ButtonKind, ControlSize, Tokens, Tone, ICON_MD, RADIUS_CARD, TEXT_BODY, TEXT_SM};
+use fugue_kit::{button, lucide, pill, scroll_y, ButtonKind, ControlSize, Tokens, Tone, ICON_MD, RADIUS_CARD, TEXT_BODY, TEXT_SM};
 use fugue_store::{answer_failure_text, ApprovalEntry, ApprovalsStore, CardAction, CardKind, Emphasis, RiskTone};
 
 use crate::approval_preview;
@@ -136,57 +136,74 @@ pub(crate) fn warning(text: &'static str, cx: &App) -> impl IntoElement {
         .child(div().min_w_0().child(text))
 }
 
-/// The full approval card of a confirm request.
-pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, cx: &App) -> AnyElement {
-    let t = Tokens::of(cx);
-    let request = &entry.request;
-    let card = &request.card;
-    let (_, strong) = tone_of(card.risk.tone, t);
-    let border = if card.risk.careful { strong } else { t.border_subtle };
-    let mut body = v_flex()
-        .w_full()
-        .min_w_0()
-        .gap_3()
-        .p_4()
-        .rounded(px(RADIUS_CARD))
-        .border_1()
-        .border_color(border)
-        .bg(t.surface_base)
-        .child(header(entry, cx));
-    // A select request carries its wording as the prompt; a confirm request, as the summary.
-    if !card.prompt.is_empty() {
-        body = body.child(div().text_size(px(TEXT_BODY)).text_color(t.fg).child(SharedString::from(card.prompt.clone())));
-    }
-    if !card.summary.is_empty() {
-        body = body.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.summary.clone())));
-    }
-    body = body.children(approval_preview::preview(entry, store, cx));
-    if card.has_hidden_characters {
-        body = body.child(warning(approval_preview::HIDDEN_CHARACTERS, cx));
-    }
-    if card.has_rtl_characters {
-        body = body.child(warning(approval_preview::RTL_CHARACTERS, cx));
-    }
-    let buttons = card.actions.iter().map(|a| action_button(entry, a, store));
-    let mut row = h_flex().w_full().gap_2().flex_wrap().items_center().children(buttons);
-    if entry.busy() {
-        row = row.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child("Answering\u{2026}"));
-    }
-    body = body.child(row);
-    // The scope of a grant, and the vendor's own wording of a wider one, read inline and not only in a tooltip.
-    for action in card.actions.iter().filter(|a| !a.explanation.is_empty()) {
-        body = body.child(
+/// The scope of a grant, and the vendor's own wording of a wider one, read inline and not only in a tooltip.
+fn scope_lines(card: &fugue_store::ApprovalCard, t: &Tokens) -> Vec<AnyElement> {
+    card.actions
+        .iter()
+        .filter(|a| !a.explanation.is_empty())
+        .map(|action| {
             h_flex()
                 .gap_1()
                 .flex_wrap()
                 .text_size(px(TEXT_SM))
                 .text_color(t.fg_muted)
                 .child(div().font_weight(gpui::FontWeight::MEDIUM).child(SharedString::from(action.label.clone())))
-                .child(SharedString::from(action.explanation.clone())),
-        );
+                .child(SharedString::from(action.explanation.clone()))
+                .into_any_element()
+        })
+        .collect()
+}
+
+/// The full approval card of a confirm request. With `max_h` the card is at most that tall: the title, the warnings, the
+/// wording, the preview and the scope lines are one body that scrolls, and only the action row and the failure are a footer
+/// that never shrinks, so the buttons are always in view (FUG-420). `None` lays it out freely (the Inbox).
+pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, max_h: Option<gpui::Pixels>, cx: &App) -> AnyElement {
+    let t = Tokens::of(cx);
+    let request = &entry.request;
+    let card = &request.card;
+    let (_, strong) = tone_of(card.risk.tone, t);
+    let border = if card.risk.careful { strong } else { t.border_subtle };
+    let shell = v_flex().w_full().min_w_0().gap_3().p_4().rounded(px(RADIUS_CARD)).border_1().border_color(border).bg(t.surface_base);
+    let mut warnings = Vec::new();
+    if card.has_hidden_characters {
+        warnings.push(warning(approval_preview::HIDDEN_CHARACTERS, cx).into_any_element());
+    }
+    if card.has_rtl_characters {
+        warnings.push(warning(approval_preview::RTL_CHARACTERS, cx).into_any_element());
+    }
+    let capped = max_h.is_some();
+    let mut head = v_flex().w_full().min_w_0().gap_3().child(header(entry, cx));
+    // The warnings are about the input the user is asked to allow: in a capped card they open the body, under the title.
+    if capped {
+        head = head.children(warnings.drain(..));
+    }
+    // A select request carries its wording as the prompt; a confirm request, as the summary.
+    if !card.prompt.is_empty() {
+        head = head.child(div().text_size(px(TEXT_BODY)).text_color(t.fg).child(SharedString::from(card.prompt.clone())));
+    }
+    if !card.summary.is_empty() {
+        head = head.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.summary.clone())));
+    }
+    head = head.children(approval_preview::preview(entry, store, capped, cx)).children(warnings);
+    let buttons = card.actions.iter().map(|a| action_button(entry, a, store));
+    let mut row = h_flex().w_full().gap_2().flex_wrap().items_center().children(buttons);
+    if entry.busy() {
+        row = row.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child("Answering\u{2026}"));
+    }
+    let mut foot = v_flex().w_full().min_w_0().gap_3().child(row);
+    if capped {
+        head = head.children(scope_lines(card, t));
+    } else {
+        foot = foot.children(scope_lines(card, t));
     }
     if let Some(code) = &entry.error {
-        body = body.child(div().text_size(px(TEXT_SM)).text_color(t.status_danger).child(answer_failure_text(code)));
+        foot = foot.child(div().text_size(px(TEXT_SM)).text_color(t.status_danger).child(answer_failure_text(code)));
     }
-    body.into_any_element()
+    match max_h {
+        Some(h) => {
+            let body = scroll_y(format!("approval-body-{}", request.request_id), h).child(head);
+            shell.max_h(h).child(body).child(foot.flex_shrink_0()).into_any_element()
+        }
+        None => shell.child(head).child(foot).into_any_element(),
+    }
 }

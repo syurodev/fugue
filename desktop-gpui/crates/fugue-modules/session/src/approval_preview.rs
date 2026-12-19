@@ -18,7 +18,7 @@ pub const HIDDEN_CHARACTERS: &str = "This input contains hidden characters. They
 /// The warning when the host escaped right-to-left letters of the input.
 pub const RTL_CHARACTERS: &str = "This input contains right-to-left text. It is shown as \\u{...} escapes.";
 
-/// The tallest the full input may be before it scrolls.
+/// The tallest the preview or the full input may be before it scrolls.
 const FULL_MAX_H: f32 = 320.0;
 
 /// The look of a code box: monospace without ligatures, a soft fill.
@@ -60,14 +60,21 @@ fn not_shown(entry: &ApprovalEntry) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(". "))
 }
 
-/// The preview, and "Show full" with what it opens, when the host gave a full input.
-pub fn preview(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, cx: &App) -> Option<AnyElement> {
+/// The preview, and "Show full" with what it opens, when the host gave a full input. With `fit` (a card with a height cap,
+/// FUG-420) the preview is a bounded scroll box too, like the full input, so neither grows past `FULL_MAX_H` in a card whose
+/// body scrolls; without it the preview is drawn whole, as the Inbox draws it.
+pub fn preview(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, fit: bool, cx: &App) -> Option<AnyElement> {
     let request_id = &entry.request.request_id;
     let p = &entry.request.card.preview;
     let mut col = v_flex().w_full().gap_2();
     let mut any = false;
     if !p.text.is_empty() {
-        col = col.child(code_box(cx).child(SharedString::from(p.text.clone())));
+        col = col.child(if fit {
+            let area = scroll_y(format!("approval-text-{request_id}"), px(FULL_MAX_H)).child(SharedString::from(p.text.clone()));
+            code_box(cx).p_0().child(area.px_2().py_2())
+        } else {
+            code_box(cx).child(SharedString::from(p.text.clone()))
+        });
         any = true;
     }
     if let Some(full) = &p.full {
