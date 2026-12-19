@@ -172,7 +172,7 @@ impl Tokens {
 pub fn apply(mode: ThemeMode, cx: &mut App) {
     Theme::change(mode, None, cx);
     let t = if mode.is_dark() { Tokens::dark() } else { Tokens::light() };
-    let action = t.fg;
+    let action = t.status_info;
     let action_fg = if mode.is_dark() { hex(0x111111) } else { hex(0xffffff) };
     let danger = if mode.is_dark() { hex(0xe57e76) } else { hex(0xb43d34) };
     Theme::update(cx, |theme| {
