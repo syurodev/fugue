@@ -1,0 +1,119 @@
+package transcript
+
+// The text of user and assistant messages inside the row projection (FUG-410): a window carries the bounded
+// text of each message next to its annotations, so a client draws a message without reading it. Owner:
+// transcript domain. Allowed callers: the projection and application tests.
+
+import (
+	"strings"
+	"unicode/utf8"
+)
+
+const (
+	// MessageTextCap bounds the text of one message in a window: its first 64 KiB. The host's display view
+	// already cuts at the same size; the cap holds for any view that is longer (a live delta).
+	MessageTextCap = 64 << 10
+	// MessageTextBudget bounds the text of one response: 8 MiB, far under the 32 MiB message cap of a client.
+	MessageTextBudget = 8 << 20
+)
+
+// MessageText is the text of one message at the revision of its item, and the wording around it.
+type MessageText struct {
+	Text string
+	// Truncated is true when the text is cut (by the display view or by MessageTextCap); OmittedBytes is how much
+	// of the message the cut leaves out. Both keep describing that cut when TextDeferred leaves the text itself out.
+	Truncated    bool
+	OmittedBytes uint64
+	// TextDeferred is true when the response budget left the text out of an item: the client reads it later.
+	TextDeferred bool
+	// Locked is true when the vault is locked: no text goes out.
+	Locked bool
+	// Streaming is true while Text is the live delta view of the item.
+	Streaming bool
+	// Note and ShowMoreLabel are the host's wording of a cut text; Placeholder is what a row says while its text
+	// is not here (loading, or locked). Each is empty when it does not apply.
+	Note, ShowMoreLabel, Placeholder string
+}
+
+// isMessage is true for the two kinds whose text a window carries.
+func isMessage(kind Kind) bool { return kind == UserMessage || kind == AssistantMessage }
+
+// capMessageText cuts text to MessageTextCap at a character boundary.
+func capMessageText(text string) (string, uint64) {
+	if len(text) <= MessageTextCap {
+		return text, 0
+	}
+	cut := MessageTextCap
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut], uint64(max(len(text)-cut, 0))
+}
+
+// messageText is the text a window carries for one message, before the response budget. It never carries
+// text of a locked item.
+func messageText(item *RowItem) MessageText {
+	if item.Locked {
+		return MessageText{Locked: true, Placeholder: noteLocked}
+	}
+	text, cut := capMessageText(item.View.Text)
+	message := MessageText{Text: text, Streaming: item.Streaming, Placeholder: noteLoading}
+	message.OmittedBytes = cut
+	if item.View.OmittedBytes > 0 {
+		message.OmittedBytes += uint64(item.View.OmittedBytes)
+	}
+	if cut > 0 || item.View.Truncated {
+		message.Truncated = true
+		message.Note, message.ShowMoreLabel = noteCut, labelShowMore
+	}
+	return message
+}
+
+// messageTexts builds the text of every visible message of a window and applies the response budget: the
+// newest items are served first, and at the first item whose text no longer fits, that item and every older one
+// carry none and say so (so the oldest items lose their text, never a middle one). The cut wording stays on
+// them. The texts of those items still feed the annotations, which stay as small as the cap.
+func messageTexts(items []RowItem, specs map[string]RowSpec, budget int) map[string]MessageText {
+	out := map[string]MessageText{}
+	left, spent := budget, false
+	for i := len(items) - 1; i >= 0; i-- {
+		item := &items[i]
+		if !isMessage(item.Kind) || specs[item.ID].Hidden {
+			continue
+		}
+		message := messageText(item)
+		if spent || len(message.Text) > left {
+			spent = true
+			message.TextDeferred, message.Text = true, ""
+		}
+		left -= len(message.Text)
+		out[item.ID] = message
+	}
+	return out
+}
+
+// trimPartialTail drops the last word of a cut text, which may be the start of a link the cut broke.
+func trimPartialTail(text string) string {
+	if at := strings.LastIndexAny(text, " \t\n"); at >= 0 {
+		return text[:at]
+	}
+	return ""
+}
+
+// messageAnnotations reads the bounded text of a message; nil for every other item. A link the cut broke is
+// not a link: the last word of a cut text is not read, and the annotations say they are cut.
+func messageAnnotations(item *RowItem) *TextAnnotations {
+	if !isMessage(item.Kind) {
+		return nil
+	}
+	text, cut := capMessageText(item.View.Text)
+	truncated := cut > 0 || item.View.Truncated
+	if truncated {
+		text = trimPartialTail(text)
+	}
+	annotations := annotateMessage(item, text)
+	if annotations != nil && truncated {
+		annotations.Truncated = true
+	}
+	return annotations
+}

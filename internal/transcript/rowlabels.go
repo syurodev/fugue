@@ -78,3 +78,26 @@ func runningLabel(verb string) string {
 	}
 	return ""
 }
+
+// The wording a client used to write itself (FUG-410): the host words every pill and note of a row.
+const (
+	labelCompacting    = "Compacting context\u2026"
+	labelCompactFailed = "Compaction did not finish"
+	labelLocked        = "locked"
+	labelOpen          = "Open"
+	labelPartial       = "partial"
+	labelOverlapped    = "overlapped"
+	noteFilesShort     = "The list is shorter than the count: the snapshot left files out."
+	noteCut            = "Only the first part of this message is shown."
+	labelShowMore      = "Show more"
+	noteLocked         = "Locked. Unlock the vault to read this message."
+	noteLoading        = "Loading\u2026"
+)
+
+// failedLabel is the pill of a group with failed calls; empty when none failed.
+func failedLabel(failed int64) string {
+	if failed <= 0 {
+		return ""
+	}
+	return itoa(failed) + " failed"
+}

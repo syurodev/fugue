@@ -331,6 +331,39 @@ message TranscriptRowItem {
   TranscriptRowSpec spec = 3;
   // sequence is the item's place in the session: the value a client sends as from_sequence.
   uint64 sequence = 4;
+  // message is the text of a user or assistant message and the wording around it (FUG-410); unset on every
+  // other item and on a hidden one. It belongs to the item revision above.
+  TranscriptMessageText message = 5;
+}
+// TranscriptMessageText is the bounded text of one message as the window carries it, so a client draws a
+// message without reading it. The host bounds each text to its first 64 KiB, and a response to 8 MiB of text
+// altogether, newest items first: from the first item the budget cannot hold, that item and every older one of
+// the window carry no text and are flagged text_deferred (truncated, omitted_bytes and the wording still
+// describe the cut the text would have).
+// The annotations of the item's spec are read from this text, never from more.
+//
+// A client keeps one rule for the live stream: while streaming is set the text is the host's latest delta
+// view, and a delta of the same revision that the client already holds is newer than it.
+message TranscriptMessageText {
+  // text is the redacted text, cut at the cap; empty when text_deferred or locked.
+  string text = 1;
+  // truncated is true when the text is cut: the host's own display cut or the cap of the window.
+  bool truncated = 2;
+  // omitted_bytes is how many bytes of the message the text leaves out.
+  uint64 omitted_bytes = 3;
+  // text_deferred is true when the response budget left the text out: the client reads the item when it is near
+  // the viewport.
+  bool text_deferred = 4;
+  // locked is true when the vault is locked: no text goes out, placeholder says so.
+  bool locked = 5;
+  // streaming is true while the text is a live delta view, not a durable one.
+  bool streaming = 6;
+  // note is the wording under a cut text; show_more_label is the control that reads the rest.
+  string note = 7;
+  string show_more_label = 8;
+  // placeholder is what a row says while its text is not here: "loading" on every unlocked message (a client that
+  // dropped or deferred the text draws it while it reads again), the locked sentence when locked.
+  string placeholder = 9;
 }
 // TranscriptRowSpec is how one item reads as a row, computed from the item alone.
 message TranscriptRowSpec {
@@ -453,6 +486,8 @@ message TranscriptHookRow {
   string failure = 7;
   string detail = 8;
   string output = 9;
+  // title is the line's heading: the hook's name.
+  string title = 10;
 }
 message TranscriptCompactedRow {
   // phase is running, done or failed. The time a running compaction has taken stays with the client.
@@ -462,18 +497,25 @@ message TranscriptCompactedRow {
   string title = 2;
   // body is the CLI's own summary: untrusted vendor text, drawn as plain text.
   string body = 3;
+  // label is the wording of the line in every phase: the running text while it runs, the failure while it
+  // failed, the title when it is done.
+  string label = 4;
 }
 message TranscriptVendorExitRow {
   string title = 1;
   // tail is the redacted stderr tail: untrusted vendor text, drawn as plain text.
   string tail = 2;
   bool locked = 3;
+  // locked_label is the pill of a locked row; empty when not locked.
+  string locked_label = 4;
 }
 message TranscriptCodeChangeRow {
   string text = 1;
   // link is the vendor's address, untrusted: the client opens it only when it is a public https URL and
   // checks that again at the click.
   string link = 2;
+  // open_label is the pill of a row whose link may be opened; empty otherwise.
+  string open_label = 3;
 }
 message TranscriptTurnDiffRow {
   string label = 1;
@@ -481,6 +523,11 @@ message TranscriptTurnDiffRow {
   repeated TranscriptFileSummary files = 3;
   bool partial = 4;
   bool overlapped = 5;
+  // partial_label and overlapped_label are the pills of the two flags; empty when the flag is not set.
+  string partial_label = 6;
+  string overlapped_label = 7;
+  // files_note is shown under the list when partial: the list is shorter than the count.
+  string files_note = 8;
 }
 message TranscriptReasoningRow {
   string label = 1;
@@ -513,6 +560,8 @@ message TranscriptWorkGroup {
   int64 duration_millis = 5;
   repeated TranscriptGroupEntry entries = 6;
   bool open_by_default = 7;
+  // failed_label is the pill of failed calls ("2 failed"); empty when none failed.
+  string failed_label = 8;
 }
 // TranscriptGroupEntry is one line of a group: a single item, or a fold of four or more neighbours of
 // one verb.

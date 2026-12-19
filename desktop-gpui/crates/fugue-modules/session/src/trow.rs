@@ -25,6 +25,14 @@ impl Ctx<'_> {
             this.update(cx, |t, cx| t.toggle_open(&key, default, ix, cx)).ok();
         }
     }
+
+    /// A closure that asks for the whole text of the message of `item_id` (its "Show more").
+    pub fn show_more(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
+        let (this, id) = (self.this.clone(), item_id.to_owned());
+        move |cx: &mut App| {
+            this.update(cx, |t, _| t.show_more(&id)).ok();
+        }
+    }
 }
 
 pub fn render(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> AnyElement {

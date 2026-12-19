@@ -1,23 +1,28 @@
-//! A user or assistant message row (FUG-409): the text comes from the item reads, events and deltas the store holds,
-//! the links from the host's annotations of the same revision, the footer from the host.
+//! A user or assistant message row (FUG-409, FUG-410): the text comes from the window the host sent (or a delta, an
+//! event or the read of a "Show more"), the links from the host's annotations of the same revision, and every word
+//! besides the text from the host.
 
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{div, relative, AnyElement, App, SharedString};
+use gpui::{div, relative, AnyElement, App, ElementId, SharedString};
 
-use fugue_kit::{Tokens, LINE_BODY, LINE_CAPTION, RADIUS_MD, TEXT_BODY, TEXT_CAPTION};
+use fugue_kit::{pressable, Tokens, LINE_BODY, LINE_CAPTION, RADIUS_MD, TEXT_BODY, TEXT_CAPTION};
 use fugue_store::{TranscriptRowRecord, TranscriptRowSpec};
 
 use crate::trow::Ctx;
 
 /// What a message shows now: its text (with the spec that lists its links when it is the text of the annotated
-/// revision), or a placeholder while the text is not here yet or the vault holds it back.
+/// revision), or the host's placeholder while the text is not here yet or the vault holds it back. Every word
+/// besides the text is the host's: the note under a cut text, the "Show more" label and the placeholder.
 struct Shown {
     text: SharedString,
     spec: Option<Arc<TranscriptRowSpec>>,
     placeholder: bool,
-    truncated: bool,
+    /// The note under a text that is cut.
+    note: Option<SharedString>,
+    /// The label of the control that reads the rest, when there is more to read.
+    more: Option<SharedString>,
 }
 
 fn shown(row: &TranscriptRowRecord, ctx: &Ctx) -> Option<Shown> {
@@ -25,30 +30,46 @@ fn shown(row: &TranscriptRowRecord, ctx: &Ctx) -> Option<Shown> {
     if item.spec.hidden {
         return None;
     }
+    let words = item.message.as_deref();
     let held = ctx.state.text(&row.item_id);
     let placeholder = held.is_none();
     let text = match held {
         Some(t) => SharedString::from(t.body.to_string()),
-        None if ctx.state.locked() => SharedString::from("Locked. Unlock the vault to read this message."),
-        None => SharedString::from("\u{2026}"),
+        None => SharedString::from(words.map(|m| m.placeholder.clone()).unwrap_or_default()),
     };
     let annotated = held.is_some_and(|t| t.revision == item.revision && !t.delta);
-    Some(Shown { text, spec: annotated.then(|| item.spec.clone()), placeholder, truncated: held.is_some_and(|t| t.truncated) })
+    let cut = held.is_some_and(|t| t.truncated);
+    let note = words.filter(|m| cut && !m.note.is_empty()).map(|m| SharedString::from(m.note.clone()));
+    let more = words
+        .filter(|m| cut && !m.show_more_label.is_empty() && item.sequence > 0 && held.is_some_and(|t| !t.full))
+        .map(|m| SharedString::from(m.show_more_label.clone()));
+    Some(Shown { text, spec: annotated.then(|| item.spec.clone()), placeholder, note, more })
 }
 
-/// The note under a text the host or the client cut.
-fn cut_note(shown: &Shown, cx: &App) -> Option<AnyElement> {
-    // TODO(FUG-410): the host words this note.
-    shown.truncated.then(|| {
+/// The note under a text the host or the client cut, and the control that reads the rest.
+fn cut_note(shown: &Shown, row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
+    if shown.note.is_none() && shown.more.is_none() {
+        return None;
+    }
+    let t = Tokens::of(cx);
+    let more = shown.more.clone().map(|label| {
+        let id = ElementId::from(SharedString::from(format!("more:{}", row.item_id)));
+        pressable(div().id(id).px_1().text_color(t.fg_muted).child(label), ctx.show_more(&row.item_id), cx)
+    });
+    Some(
         div()
             .w_full()
             .pt_1()
+            .flex()
+            .gap_2()
+            .items_center()
             .text_size(gpui::px(TEXT_CAPTION))
             .line_height(gpui::px(LINE_CAPTION))
-            .text_color(Tokens::of(cx).fg_subtle)
-            .child("Truncated")
-            .into_any_element()
-    })
+            .text_color(t.fg_subtle)
+            .children(shown.note.clone())
+            .children(more)
+            .into_any_element(),
+    )
 }
 
 pub fn user(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
@@ -65,7 +86,7 @@ pub fn user(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement
         .line_height(gpui::px(LINE_BODY))
         .text_color(color)
         .child(shown.text.clone());
-    let note = cut_note(&shown, cx);
+    let note = cut_note(&shown, row, ctx, cx);
     Some(div().w_full().flex().flex_col().items_end().child(bubble).children(note).into_any_element())
 }
 
@@ -88,5 +109,5 @@ pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
             .text_color(t.fg_subtle)
             .child(row.footer.clone())
     });
-    Some(div().w_full().flex().flex_col().child(body).children(cut_note(&shown, cx)).children(footer).into_any_element())
+    Some(div().w_full().flex().flex_col().child(body).children(cut_note(&shown, row, ctx, cx)).children(footer).into_any_element())
 }

@@ -823,6 +823,8 @@ are gone, and so is the `ListSessions` allowlist row: nothing calls it).
 ![a step in progress, light](shots/transcript-rows-running-light.png)
 ![a reply being written, dark](shots/transcript-rows-streaming-dark.png)
 ![a reply being written, light](shots/transcript-rows-streaming-light.png)
+![a long message the host cut, with Show more and a group with a failed call, dark](shots/rows-text-dark.png)
+![a long message the host cut, with Show more and a group with a failed call, light](shots/rows-text-light.png)
 
 The Session screen draws the host's row projection (`TranscriptService.TranscriptRows`, FUG-394 and FUG-397) and
 classifies, groups, folds and words nothing itself. The flat `TranscriptPage` read, the client-side row mapping
@@ -832,13 +834,16 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
 - Allowlist: `TranscriptRows` and `TranscriptItem`, unary, 512 B and 1 KiB (pinned in `allowlist.rs`);
   `TranscriptPage` is no longer listed. A rows answer is read under caps (6,000 rows, 12,000 items, 256 byte ids) in
   `fugue-hostlink/src/rows.rs`; a faulty answer is a protocol error.
-- Why `TranscriptItem`: a row names its items but does not carry a message's text (the item presentation holds the
-  row spec and its annotations only). The text of a user or assistant message comes from, newest first, a delta, a
-  `transcript.item` event or snapshot, and else one `TranscriptItem` read per message (four at a time, once per
-  revision; an item with no sequence yet is never read, its text is the deltas'). Only the messages within 30 rows
-  before and 60 after the first row in view are read, and the text held is bounded (32 MiB; the ones far from the
-  view are dropped and read again when seen). This is a stopgap until the host puts the text in the rows
-  (`TODO(FUG-410)` in `rows_text.rs`).
+- Message text (FUG-410): the item presentation of a user or assistant message carries its text
+  (`TranscriptRowItem.message`: `text`, `truncated`, `omitted_bytes`, `text_deferred`, `locked`, `streaming` and the
+  host's `note`, `show_more_label` and `placeholder`), so a message is drawn with no read. The host cuts each text at
+  64 KiB and a response at 8 MiB of text (the newest items first); an item past the budget has `text_deferred` and
+  its text is read by `TranscriptItem` when its row comes within 30 rows before and 60 after the first row in view
+  (four reads at a time, once per revision; the same read refills a text dropped here from far off the view, the
+  held text is bounded at 32 MiB). The one other read is "Show more" on a cut text: it reads that item and takes its
+  whole text from the item's content (`rows.rs`, cut at 1 MiB), which a later window of the same revision does not
+  replace. A locked message holds no text and is never read. A streaming text keeps arriving by deltas; a window's
+  streaming text never replaces a delta of the same revision.
 - State (`fugue-store/src/rows_model.rs` and `rows_apply.rs`, no GPUI, every rule a plain test), following the
   contract above `TranscriptRowsRequest`:
   - The first read is the newest window (`before_sequence` 0). A tail refresh asks `from_sequence` = the sequence
@@ -858,15 +863,16 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
     an old tag, or whose `sequence` is below the last one applied is dropped.
   - `transcript-delta:<id>` changes the text of an item already held (never one older than the durable text); a delta
     for an item no list names yet asks for one tail read, however many deltas follow, and the latest one is applied
-    when a window names the item. A text the host cut, or one cut at 1 MiB here, says "Truncated".
+    when a window names the item. A cut text shows the host's note and "Show more" (`rows_text.rs`).
 - Drawn (`fugue-modules/session/src/trow*.rs`): user and assistant messages (the footer under the reply),
   reasoning, work groups (the host's header, the failed count, entries, folds of four or more, `open_by_default`
   until the user opens or closes it), a subagent line with its `status_line` and tally, hook, compaction, vendor
   exit, code change and turn diff rows, and a quiet line for any other row. `hidden` items draw nothing. A row with
   `warning` shows its `action` label only (no approval or question action yet). Every line starts with the same
   icon slot (a dot while the step runs); group headers, folds and openable quiet rows take the keyboard focus and open
-  with Enter or Space. A compaction and a hook draw the host's title and detail; the few labels the client still words
-  are marked `TODO(FUG-410)`.
+  with Enter or Space. A client writes no wording in `trow*.rs`: the compaction line, the hook title, the pills
+  (locked, partial, overlapped, Open, "N failed") and the notes (a cut message, a partial file list, a locked or
+  loading message) are the host's.
 - Links and images follow the host's annotations only; see "Link policy".
 - Scrolling stays the Kit `MessageScroller`: the scroller is spliced, prepended or appended by what each answer
   changed, and only the rows that name a changed item are measured again.

@@ -381,15 +381,12 @@ func (v *SubagentsView) SubagentTranscript(runID string) (Projection, bool) {
 		texts[body[i].ID] = body[i].View.Text
 	}
 	rows = append(rows, tailRows(run, inner.Rows, texts)...)
-	return Projection{Rows: rows, Specs: inner.Specs, Order: inner.Order}, true
+	return Projection{Rows: rows, Specs: inner.Specs, Order: inner.Order, Messages: inner.Messages}, true
 }
 
-// decorate gives a group of a subagent transcript its failure suffix and open state: a group opens by
-// itself only when it has a failed call and none running.
+// decorate gives a group of a subagent transcript its open state: a group opens by itself only when it has a
+// failed call and none running. The failed count is the pill (FailedLabel) alone, not part of the header.
 func (g *Group) decorate() {
-	if g.Failed > 0 {
-		g.Header += " · " + itoa(g.Failed) + " failed"
-	}
 	g.OpenByDefault = !g.Running && g.Failed > 0
 }
 

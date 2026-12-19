@@ -49,6 +49,8 @@ type Group struct {
 	Entries        []GroupEntry
 	// OpenByDefault is set only in a subagent transcript: a group with a failed call and no running one.
 	OpenByDefault bool
+	// FailedLabel is the pill of the failed calls ("2 failed"); empty when none failed.
+	FailedLabel string
 }
 
 // GroupEntry is one line of a group: a single item (with the nested items of a subagent) or a fold.
@@ -69,6 +71,8 @@ type Projection struct {
 	// Order lists every item of the window, hidden ones included, oldest first; Specs is keyed by their ids.
 	Order []ItemRef
 	Specs map[string]RowSpec
+	// Messages is the text of every visible user and assistant message of the window, keyed by item id.
+	Messages map[string]MessageText
 }
 
 // ItemRef names an item at a revision and its place in the session.
@@ -98,6 +102,8 @@ type ProjectOptions struct {
 	// OpenTailTurn is true when the window's last turn goes on in items newer than the window (the next
 	// page): that turn is not over here, so it has no footer on this page.
 	OpenTailTurn bool
+	// TextBudget is the bytes of message text one projection may carry; 0 is MessageTextBudget.
+	TextBudget int32
 }
 
 // Project builds the rows of items, oldest first. The window should start at the start of a turn, so
@@ -109,9 +115,14 @@ func Project(items []RowItem, options ProjectOptions) Projection {
 		spec := InspectRow(item)
 		spec.fillDetail(item, options.Vendor)
 		spec.Hidden = IsEmptyReasoning(item) || isInvisible(item)
-		spec.Annotations = annotateMessage(item)
+		spec.Annotations = messageAnnotations(item)
 		specs[item.ID] = spec
 	}
+	budget := int(options.TextBudget)
+	if budget <= 0 {
+		budget = MessageTextBudget
+	}
+	messages := messageTexts(items, specs, budget)
 	builder := newRowBuilder(items, specs, &options)
 	if options.PartialTurn && len(options.Older) > 0 {
 		builder.headID = cutHead(options.Older, items, specs, options.KnownParents)
@@ -121,7 +132,7 @@ func Project(items []RowItem, options ProjectOptions) Projection {
 		footers = turnFooters(items, options.Running, cutTurns(items, &options))
 	}
 	builder.walk(footers)
-	projection := Projection{Rows: builder.rows, Specs: specs, Order: make([]ItemRef, len(items))}
+	projection := Projection{Rows: builder.rows, Specs: specs, Messages: messages, Order: make([]ItemRef, len(items))}
 	for i := range items {
 		projection.Order[i] = ItemRef{ID: items[i].ID, Sequence: items[i].Sequence, Revision: items[i].Revision}
 	}

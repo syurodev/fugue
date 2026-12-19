@@ -18,6 +18,9 @@ pub const MAX_ITEMS: usize = 12_000;
 pub const MAX_ID_BYTES: usize = 256;
 /// The most text of one message kept; the host redacts and bounds it already, this only bounds a faulty answer.
 pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
+/// The most message text one rows window carries: the host's budget is 8 MiB, and a window past twice that is not
+/// the host's. One message is at most `MAX_TEXT_BYTES`.
+pub const MAX_WINDOW_TEXT_BYTES: usize = 16 * 1024 * 1024;
 /// The most items one `transcript:<id>` snapshot and one `transcript-delta:<id>` snapshot are read for; the newest
 /// are kept. The host projects at most 3000 items at once, and few items stream at the same time.
 pub const MAX_SNAPSHOT_ITEMS: usize = 3_000;
@@ -111,6 +114,16 @@ impl TryFrom<TranscriptRowsResponse> for RowsWindow {
         if response.items.iter().any(|item| too_long(&item.item_id)) || response.rows.iter().any(|row| too_long(&row.key)) {
             return Err(LinkError::Protocol("a rows window names an id that is too long"));
         }
+        let mut text = 0usize;
+        for message in response.items.iter().filter_map(|item| item.message.as_ref()) {
+            if message.text.len() > MAX_TEXT_BYTES {
+                return Err(LinkError::Protocol("a rows window carries a message text that is too long"));
+            }
+            text += message.text.len();
+        }
+        if text > MAX_WINDOW_TEXT_BYTES {
+            return Err(LinkError::Protocol("a rows window carries more message text than the host budgets"));
+        }
         Ok(Self {
             rows: response.rows,
             items: response.items,
@@ -125,7 +138,7 @@ impl TryFrom<TranscriptRowsResponse> for RowsWindow {
 }
 
 /// The text of one item at one revision, from the item read.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct ItemText {
     pub item_id: String,
     pub revision: u64,
@@ -135,11 +148,47 @@ pub struct ItemText {
     pub truncated: bool,
     /// The vault is locked: the host sends no content.
     pub content_locked: bool,
+    /// The item's content as the host sent it (empty when locked); `full` reads the whole text from it, and only
+    /// a "Show more" does.
+    pub content: Vec<u8>,
+}
+
+impl ItemText {
+    /// The whole text of a message, from the item's content (the view's text is the host's display cut of it);
+    /// `None` when the content holds none. Cut at `MAX_TEXT_BYTES`, and then `truncated` is true.
+    pub fn full(&self) -> Option<FullText> {
+        content_text(&self.content)
+    }
+}
+
+/// The whole text of a message and whether it was cut here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FullText {
+    pub text: String,
+    pub truncated: bool,
+}
+
+/// The content of a user or assistant message: `{"Text": ...}`. Nothing else is read.
+#[derive(serde::Deserialize)]
+struct MessageContent {
+    #[serde(rename = "Text")]
+    text: String,
+}
+
+fn content_text(content_json: &[u8]) -> Option<FullText> {
+    if content_json.is_empty() {
+        return None;
+    }
+    let mut text = serde_json::from_slice::<MessageContent>(content_json).ok()?.text;
+    let truncated = clip(&mut text);
+    Some(FullText { text, truncated })
 }
 
 impl From<TranscriptItemResponse> for ItemText {
     fn from(response: TranscriptItemResponse) -> Self {
-        let entry = response.item.and_then(|detail| detail.entry).unwrap_or_default();
+        let detail = response.item.unwrap_or_default();
+        let content = detail.content_json;
+        let entry = detail.entry.unwrap_or_default();
         let view = clipped_view(entry.view);
         Self {
             item_id: entry.item_id,
@@ -148,6 +197,7 @@ impl From<TranscriptItemResponse> for ItemText {
             text: view.text,
             truncated: view.truncated,
             content_locked: entry.content_locked,
+            content: if entry.content_locked { Vec::new() } else { content },
         }
     }
 }
@@ -169,7 +219,7 @@ pub enum RowsUpdate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pb::transcript::{TranscriptDetail, TranscriptEntry, TranscriptView};
+    use crate::pb::transcript::{TranscriptDetail, TranscriptEntry, TranscriptMessageText, TranscriptView};
 
     fn response(rows: usize, items: usize) -> TranscriptRowsResponse {
         TranscriptRowsResponse {
@@ -217,6 +267,62 @@ mod tests {
         let mut long = response(0, 1);
         long.items[0].item_id = "x".repeat(MAX_ID_BYTES + 1);
         assert!(RowsWindow::try_from(long).is_err());
+    }
+
+    #[test]
+    fn a_window_refuses_a_message_text_or_a_total_over_the_caps() {
+        let with_text = |sizes: &[usize]| TranscriptRowsResponse {
+            items: sizes
+                .iter()
+                .enumerate()
+                .map(|(i, n)| TranscriptRowItem {
+                    item_id: format!("i{i}"),
+                    message: Some(TranscriptMessageText { text: "x".repeat(*n), ..Default::default() }),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        assert!(RowsWindow::try_from(with_text(&[MAX_TEXT_BYTES; 16])).is_ok());
+        assert!(RowsWindow::try_from(with_text(&[MAX_TEXT_BYTES + 1])).is_err());
+        assert!(RowsWindow::try_from(with_text(&[MAX_TEXT_BYTES; 17])).is_err());
+    }
+
+    #[test]
+    fn a_window_keeps_the_message_of_each_item_as_the_host_sent_it() {
+        let message = TranscriptMessageText {
+            text: "hi".into(),
+            truncated: true,
+            omitted_bytes: 5,
+            show_more_label: "Show more".into(),
+            ..Default::default()
+        };
+        let mut r = response(0, 1);
+        r.items[0].message = Some(message.clone());
+        assert_eq!(RowsWindow::try_from(r).unwrap().items[0].message, Some(message));
+    }
+
+    #[test]
+    fn the_whole_text_of_an_item_comes_from_its_content_and_is_cut_at_the_cap() {
+        let item = |content: &[u8], locked: bool| TranscriptItemResponse {
+            item: Some(TranscriptDetail {
+                entry: Some(TranscriptEntry {
+                    item_id: "i".into(),
+                    content_locked: locked,
+                    view: Some(TranscriptView { text: "head".into(), truncated: true, ..Default::default() }),
+                    ..Default::default()
+                }),
+                content_json: content.to_vec(),
+            }),
+        };
+        let whole = ItemText::from(item(br#"{"Text":"head and tail"}"#, false));
+        assert_eq!((whole.text.as_str(), whole.truncated), ("head", true));
+        assert_eq!(whole.full(), Some(FullText { text: "head and tail".into(), truncated: false }));
+        let big = format!(r#"{{"Text":"{}"}}"#, "y".repeat(MAX_TEXT_BYTES + 3));
+        assert!(ItemText::from(item(big.as_bytes(), false)).full().is_some_and(|f| f.truncated && f.text.len() == MAX_TEXT_BYTES));
+        assert_eq!(ItemText::from(item(b"not json", false)).full(), None);
+        assert_eq!(ItemText::from(item(br#"{"Other":1}"#, false)).full(), None);
+        assert_eq!(ItemText::from(item(br#"{"Text":"secret"}"#, true)).full(), None);
     }
 
     #[test]

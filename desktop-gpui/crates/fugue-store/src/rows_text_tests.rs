@@ -20,7 +20,7 @@ fn item_reads(reads: &[Read]) -> Vec<String> {
 }
 
 fn text(id: &str, revision: u64, body: &str) -> ItemText {
-    ItemText { item_id: id.into(), revision, sequence: 1, text: body.into(), truncated: false, content_locked: false }
+    ItemText { item_id: id.into(), revision, sequence: 1, text: body.into(), truncated: false, content_locked: false, ..Default::default() }
 }
 
 fn failure() -> RpcFailure {
@@ -248,3 +248,7 @@ fn the_text_held_is_bounded_and_the_ones_far_from_the_view_go_first_and_are_read
     let asked = item_reads(&s.viewport(0, 0));
     assert!(!asked.is_empty() && asked.iter().all(|id| id[1..].parse::<usize>().is_ok_and(|ix| ix < 60)), "{asked:?}");
 }
+
+#[cfg(test)]
+#[path = "rows_window_text_tests.rs"]
+mod window_tests;

@@ -34,6 +34,9 @@ type RowView struct {
 	Files                    []FileSummary
 	Hook                     *RowHook
 	ExitCode                 *int
+	// Truncated and OmittedBytes carry the display cut the view already made of its text (FUG-410).
+	Truncated    bool
+	OmittedBytes int64
 }
 
 // RowItem is one stored item at its latest revision. Streaming is true while the host holds a live delta
