@@ -12,7 +12,7 @@ mod theme;
 mod widgets;
 
 pub use controls::{
-    button, icon_button, labeled_icon_button, search_input, select, text_input, textarea, ButtonKind, ControlSize, CONTROL_H,
+    button, checkbox, icon_button, labeled_icon_button, search_input, select, text_input, textarea, ButtonKind, ControlSize, CONTROL_H,
     CONTROL_H_COMPACT,
 };
 pub use fonts::load_fonts;

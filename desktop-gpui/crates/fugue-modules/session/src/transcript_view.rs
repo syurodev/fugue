@@ -19,6 +19,14 @@ const COMPOSER_RESERVE: f32 = 116.0;
 /// The most of the transcript's height the pending approvals may take before they scroll.
 const CARDS_MAX_SHARE: f32 = 0.55;
 
+/// What the transcript asks of the frame.
+pub enum TranscriptEvent {
+    /// A question's "Answer in Inbox" link: open the Inbox on this request.
+    OpenInbox(String),
+}
+
+impl gpui::EventEmitter<TranscriptEvent> for TranscriptView {}
+
 pub struct TranscriptView {
     transcript: Entity<Transcript>,
     /// The pending approvals of the open session are drawn after its last row (FUG-416).
@@ -71,15 +79,27 @@ fn failed(transcript: Entity<Transcript>, text: &'static str, cx: &gpui::App) ->
 
 /// The cards of the open session, after its last row: a card for a confirm request, a read-only row for a question. They sit
 /// in their own region under the list, so they stay in view while the history above is scrolled.
-fn approvals_tail(session: Option<&str>, store: &Entity<ApprovalsStore>, max_h: gpui::Pixels, cx: &gpui::App) -> Option<gpui::AnyElement> {
+fn approvals_tail(
+    session: Option<&str>,
+    store: &Entity<ApprovalsStore>,
+    view: &gpui::WeakEntity<TranscriptView>,
+    max_h: gpui::Pixels,
+    cx: &gpui::App,
+) -> Option<gpui::AnyElement> {
     let entries: Vec<_> = store.read(cx).state().for_session(session?).collect();
     if entries.is_empty() {
         return None;
     }
-    let cards =
-        entries
-            .into_iter()
-            .map(|e| if e.request.is_read_only() { approval_card::read_only(e, cx) } else { approval_card::card(e, store, cx) });
+    let cards = entries.into_iter().map(|e| {
+        if !e.request.is_read_only() {
+            return approval_card::card(e, store, cx);
+        }
+        let (view, id) = (view.clone(), e.request.request_id.clone());
+        let open: approval_card::OpenInbox = Box::new(move |_, _, cx| {
+            view.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenInbox(id.clone()))).ok();
+        });
+        approval_card::read_only(e, Some(open), cx)
+    });
     let column = gpui::div().w_full().max_w(px(COLUMN)).flex().flex_col().gap_3().children(cards);
     Some(
         scroll_y("approvals-tail", max_h)
@@ -111,7 +131,8 @@ impl Render for TranscriptView {
                 transcript.update(cx, |t, _| t.viewport(key.0));
             });
         }
-        let tail = approvals_tail(session.as_deref(), &self.approvals, window.viewport_size().height * CARDS_MAX_SHARE, cx);
+        let view = cx.entity().downgrade();
+        let tail = approvals_tail(session.as_deref(), &self.approvals, &view, window.viewport_size().height * CARDS_MAX_SHARE, cx);
         // With cards under the list they carry the room kept for the composer; the list needs none of its own.
         let reserve = if tail.is_some() { 0.0 } else { COMPOSER_RESERVE };
         let this = self.transcript.downgrade();

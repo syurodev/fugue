@@ -104,7 +104,7 @@ impl SecretText {
     }
 
     /// Moves the text out as the bytes of a request, without a copy; the guard overwrites them.
-    fn into_bytes(mut self) -> Vec<u8> {
+    pub(crate) fn into_bytes(mut self) -> Vec<u8> {
         std::mem::take(&mut *self.0).into_bytes()
     }
 }
@@ -210,7 +210,7 @@ pub enum VaultUpdate {
 }
 
 /// A request that holds a secret: the field is overwritten, wherever the request is dropped.
-trait Wipe {
+pub(crate) trait Wipe {
     fn wipe(&mut self);
 }
 
@@ -239,7 +239,7 @@ impl Wipe for secrets_pb::PutSecretRequest {
 }
 
 /// Overwrites the secret of a request when it is dropped, also when the task that holds it is dropped midway.
-struct WipeOnDrop<T: Wipe>(T);
+pub(crate) struct WipeOnDrop<T: Wipe>(pub(crate) T);
 
 impl<T: Wipe> Drop for WipeOnDrop<T> {
     fn drop(&mut self) {

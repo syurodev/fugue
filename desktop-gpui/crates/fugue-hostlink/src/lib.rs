@@ -12,6 +12,7 @@ mod accounts;
 mod accounts_link;
 mod allowlist;
 mod approvals;
+mod approvals_form;
 mod approvals_link;
 mod client;
 mod composer;
@@ -43,7 +44,12 @@ use tokio::sync::mpsc::{channel, unbounded_channel, Receiver, UnboundedSender};
 
 pub use accounts::{Account, AccountsUpdate, LoginCode, LoginProgress, QuotaWindow, RpcFailure};
 pub use accounts_link::AccountsCommand;
-pub use approvals::{full_input_of, AnswerSpec, Card, CardAction, Emphasis, Pending, Preview, Request as ApprovalRequest, Risk, RiskTone};
+pub use approvals::{
+    full_input_of, ltr, AnswerSpec, Card, CardAction, Emphasis, Pending, Preview, Request as ApprovalRequest, Risk, RiskTone,
+};
+pub use approvals_form::{
+    CardKind, QuestionForm, QuestionOption, QuestionReply, QuestionsKey, QuestionsSpec, Requirement, SaveTarget, SecretForm, SecretReply,
+};
 pub use approvals_link::{refused as approvals_refused, ApprovalsCommand, ApprovalsUpdate};
 pub use client::HostClient;
 pub use composer::{

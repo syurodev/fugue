@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use fugue_kit::Tokens;
 use fugue_module_accounts::{refresh_action, AccountsView};
-use fugue_module_session::{centered, floating, Composer, SessionTreeView, TranscriptView};
+use fugue_module_session::{centered, floating, Composer, InboxSlotView, SessionTreeView, TranscriptEvent, TranscriptView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
 use fugue_store::SessionStore;
 use gpui::prelude::*;
@@ -26,6 +26,7 @@ pub enum Module {
     Session,
     Accounts,
     Vault,
+    Inbox,
 }
 
 /// The frame's view state: what the sidebar filter and layout need, nothing more. Sessions, the
@@ -38,6 +39,7 @@ pub struct AppFrame {
     accounts: Entity<AccountsView>,
     vault_gate: Entity<VaultGateView>,
     vault_slot: Entity<VaultSlotView>,
+    inbox: Entity<InboxSlotView>,
     pub(crate) tree: Entity<SessionTreeView>,
     transcript: Entity<TranscriptView>,
     composer: Entity<Composer>,
@@ -84,7 +86,15 @@ impl AppFrame {
         let vault_slot = cx.new(|cx| VaultSlotView::new(vault_store, window, cx));
         let model = store.read(cx).transcript().clone();
         let approvals = store.read(cx).approvals().clone();
-        let transcript = cx.new(|cx| TranscriptView::new(model.clone(), approvals, cx));
+        let transcript = cx.new(|cx| TranscriptView::new(model.clone(), approvals.clone(), cx));
+        cx.subscribe(&transcript, |this, _, event: &TranscriptEvent, cx| {
+            let TranscriptEvent::OpenInbox(request_id) = event;
+            this.open_inbox(Some(request_id.clone()), cx);
+        })
+        .detach();
+        // The rail's pending dot follows the real count.
+        cx.observe(&approvals, |_, _, cx| cx.notify()).detach();
+        let inbox = cx.new(|cx| InboxSlotView::new(store.clone(), window, cx));
         let composer_store = store.read(cx).composer().clone();
         let composer = cx.new(|cx| Composer::new(composer_store, model, window, cx));
         let mut frame = Self {
@@ -95,6 +105,7 @@ impl AppFrame {
             accounts,
             vault_gate,
             vault_slot,
+            inbox,
             transcript,
             composer,
             tree,
@@ -127,8 +138,19 @@ impl AppFrame {
                     view.opened(cx);
                 });
             }
+            Module::Inbox => self.inbox.update(cx, |view, cx| view.opened(None, cx)),
             Module::Session => {}
         }
+        cx.notify();
+    }
+
+    /// Opens the Inbox, on one request when a question's link asked for it.
+    pub(crate) fn open_inbox(&mut self, focus: Option<String>, cx: &mut Context<Self>) {
+        if self.gated(cx) {
+            return;
+        }
+        self.module = Module::Inbox;
+        self.inbox.update(cx, |view, cx| view.opened(focus, cx));
         cx.notify();
     }
 
@@ -204,6 +226,7 @@ impl AppFrame {
         match self.module {
             Module::Accounts => return Some(div().flex_1().min_h_0().child(self.accounts.clone()).into_any_element()),
             Module::Vault => return Some(div().flex_1().min_h_0().child(self.vault_slot.clone()).into_any_element()),
+            Module::Inbox => return Some(div().flex_1().min_h_0().child(self.inbox.clone()).into_any_element()),
             Module::Session => {}
         }
         // A new session has no transcript: its composer stands in the middle, under the workspace's name.
@@ -226,6 +249,16 @@ impl AppFrame {
                 body: SharedString::default(),
                 weight: 1.0,
                 extra: Some(refresh_action(store.accounts(), cx).into_any_element()),
+            }];
+        }
+        if self.module == Module::Inbox {
+            return vec![PaneView {
+                icon: sample_data::PaneIcon::Inbox,
+                title: "Inbox & Approvals".into(),
+                subtitle: SharedString::default(),
+                body: SharedString::default(),
+                weight: 1.0,
+                extra: None,
             }];
         }
         if self.module == Module::Vault {
@@ -280,6 +313,9 @@ impl AppFrame {
         }
         if self.module == Module::Vault {
             return "Vault & Secrets".into();
+        }
+        if self.module == Module::Inbox {
+            return "Inbox & Approvals".into();
         }
         if !self.store.read(cx).is_live() {
             return sample_data::WINDOW_TITLE.into();

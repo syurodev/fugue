@@ -1,7 +1,7 @@
 //! Narrow left icon rail. Mirrors `desktop/src/renderer/frame/LeftRail.tsx`.
 
 use gpui::prelude::*;
-use gpui::{div, px, Context, IntoElement};
+use gpui::{div, px, Context, IntoElement, SharedString};
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
 
@@ -17,7 +17,7 @@ const ITEMS: [(&str, Lucide, &str, bool); 10] = [
     ("rail-sessions", Lucide::MessageSquare, "Workspaces & Sessions", false),
     ("rail-files", Lucide::FolderTree, "Files", false),
     ("rail-tasks", Lucide::ListTodo, "Tasks", false),
-    ("rail-inbox", Lucide::Inbox, "Inbox & Approvals (1 pending)", true),
+    ("rail-inbox", Lucide::Inbox, "Inbox & Approvals", true),
     ("rail-teams", Lucide::Users, "Teams", false),
     ("rail-accounts", Lucide::CircleUser, "Accounts & Quota", false),
     ("rail-vault", Lucide::KeyRound, "Vault & Secrets", false),
@@ -32,6 +32,7 @@ fn target(id: &str) -> Option<Module> {
         "rail-sessions" => Some(Module::Session),
         "rail-accounts" => Some(Module::Accounts),
         "rail-vault" => Some(Module::Vault),
+        "rail-inbox" => Some(Module::Inbox),
         _ => None,
     }
 }
@@ -41,9 +42,14 @@ impl AppFrame {
         let t = Tokens::of(cx);
         let (app_bg, warning, selected) = (t.app_bg, t.status_warning, t.selected_wash);
         let current = self.module;
+        let pending = self.store.read(cx).approvals().read(cx).pending_count();
 
         let top = v_flex().items_center().gap_1().children(ITEMS.into_iter().map(|(id, icon, label, dot)| {
             let module = target(id);
+            // The Inbox's dot and its tooltip count are the host's real pending count.
+            let dot = dot && pending > 0;
+            let label: SharedString =
+                if id == "rail-inbox" && pending > 0 { format!("{label} ({pending} pending)").into() } else { label.into() };
             let button = match module {
                 Some(module) => icon_button(
                     id,
