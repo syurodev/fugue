@@ -46,6 +46,8 @@ pub const VAULT_UNLOCK_WITH_RECOVERY: &str = "/fugue.vault.v1.VaultService/Unloc
 pub const VAULT_LOCK: &str = "/fugue.vault.v1.VaultService/Lock";
 pub const LIST_SECRETS: &str = "/fugue.secrets.v1.SecretService/ListSecrets";
 pub const PUT_SECRET: &str = "/fugue.secrets.v1.SecretService/PutSecret";
+pub const LIST_PENDING: &str = "/fugue.interaction.v1.InteractionService/ListPending";
+pub const ANSWER: &str = "/fugue.interaction.v1.InteractionService/Answer";
 pub const DELETE_SECRET: &str = "/fugue.secrets.v1.SecretService/DeleteSecret";
 
 /// A method the app may call: its exact path, how it is called and the request size it may carry.
@@ -65,7 +67,7 @@ const fn row(path: &'static str, kind: CallKind, max_request_bytes: usize) -> Ro
 pub(crate) const HANDSHAKE: Row = row(HELLO, CallKind::Unary, 1024);
 
 /// No cap is above the Electron one (several are below it: see the vault rows). A write RPC has a row of its own, listed under the module that sends it.
-pub const ROWS: [Row; 29] = [
+pub const ROWS: [Row; 31] = [
     row(HOST_STATUS, CallKind::Unary, 16),
     row(SUBSCRIBE, CallKind::ServerStream, 1024),
     // The session tree (FUG-406). The request holds two lists of up to 256 ids, a 256 byte query and a few scalars.
@@ -104,6 +106,11 @@ pub const ROWS: [Row; 29] = [
     // A secret value is at most 64 KiB; the rest is the scope, name (the host allows 64 bytes), description (<= 256 bytes) and ids.
     row(PUT_SECRET, CallKind::Unary, 72 * 1024),
     row(DELETE_SECRET, CallKind::Unary, 256),
+    // Approvals (FUG-416). ListPending's request is empty (its answer may be ~29 MiB, which the transport takes: it reads up to
+    // `MAX_MESSAGE_BYTES`). Answer carries ids, an outcome and an option id and no text: a request id and an incarnation are
+    // uuids, a vendor's option id is short, so 4 KiB is far more than needed.
+    row(LIST_PENDING, CallKind::Unary, 16),
+    row(ANSWER, CallKind::Unary, 4096),
 ];
 
 /// Passes only an exact path with the call kind it is listed under and a request within its cap. Runs
@@ -226,6 +233,17 @@ mod tests {
         assert!(check(PUT_SECRET, CallKind::Unary, 64 * 1024 + 256 + 256 + 200).is_ok());
         assert!(check(PUT_SECRET, CallKind::Unary, 72 * 1024 + 1).is_err());
         assert!(check(VAULT_UNLOCK, CallKind::Unary, 64 * 1024 + 1).is_err());
+    }
+
+    #[test]
+    fn the_approvals_caps_are_pinned() {
+        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
+        assert_eq!(cap(LIST_PENDING), Some(16));
+        assert_eq!(cap(ANSWER), Some(4096));
+        // The answer carries no free text: it stays far below a prompt's row.
+        assert!(check(ANSWER, CallKind::Unary, 36 + 36 + 256 + 64 + 256 + 64).is_ok());
+        assert!(check(ANSWER, CallKind::Unary, 4097).is_err());
+        assert!(check(LIST_PENDING, CallKind::Unary, 17).is_err());
     }
 
     #[test]

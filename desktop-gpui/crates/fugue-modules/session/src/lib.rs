@@ -5,6 +5,8 @@
 //! Owner: the session module (FUG-389).
 //! Callers: `fugue-app`.
 
+mod approval_card;
+mod approval_preview;
 mod composer;
 mod composer_chips;
 mod composer_menu;

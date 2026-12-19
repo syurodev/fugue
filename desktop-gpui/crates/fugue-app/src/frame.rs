@@ -83,7 +83,8 @@ impl AppFrame {
         let vault_gate = cx.new(|cx| VaultGateView::new(vault_store.clone(), window, cx));
         let vault_slot = cx.new(|cx| VaultSlotView::new(vault_store, window, cx));
         let model = store.read(cx).transcript().clone();
-        let transcript = cx.new(|cx| TranscriptView::new(model.clone(), cx));
+        let approvals = store.read(cx).approvals().clone();
+        let transcript = cx.new(|cx| TranscriptView::new(model.clone(), approvals, cx));
         let composer_store = store.read(cx).composer().clone();
         let composer = cx.new(|cx| Composer::new(composer_store, model, window, cx));
         let mut frame = Self {

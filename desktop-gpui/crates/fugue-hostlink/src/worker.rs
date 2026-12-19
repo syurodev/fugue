@@ -15,7 +15,7 @@ use super::model::LinkState;
 use super::router::Router;
 use super::subscriptions::{Flow, Handler, Subscriptions};
 use super::topics::{self, transcript_change};
-use super::{accounts_link, composer_link, rows_link, session_tree_link, vault_link};
+use super::{accounts_link, approvals_link, composer_link, rows_link, session_tree_link, vault_link};
 use super::{Command, Update};
 
 /// While no host runs, look again this often, so starting the host brings the app up without a click.
@@ -56,8 +56,8 @@ impl Updates {
 
     /// A topic message that says the session tree may have moved: dropped when the queue is full, and the
     /// topic is read again (its resync sends the signal through the waiting path).
-    pub(crate) fn tree_signal(&self, workspaces: bool) -> Flow {
-        match self.queue.try_send(Update::Tree(super::session_tree::TreeUpdate::Signal { workspaces })) {
+    pub(crate) fn tree_signal(&self, workspaces: bool, interaction: bool) -> Flow {
+        match self.queue.try_send(Update::Tree(super::session_tree::TreeUpdate::Signal { workspaces, interaction })) {
             Ok(()) => Flow::Continue,
             Err(TrySendError::Full(_)) => Flow::Resync,
             Err(TrySendError::Closed(_)) => Flow::Stop,
@@ -121,6 +121,7 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
                     Some(Command::Vault(command)) => vault_link::refuse(&updates, command),
                     Some(Command::SessionTree(command)) => session_tree_link::refuse(&updates, command),
                     Some(Command::Composer(command)) => composer_link::refuse(&updates, command),
+                    Some(Command::Approvals(command)) => updates.send(Update::Approvals(approvals_link::refused(&command))),
                 },
             }
         }
@@ -176,6 +177,7 @@ async fn serve(
                 Some(Command::Vault(command)) => vault_link::dispatch(client, updates, command),
                 Some(Command::SessionTree(command)) => session_tree_link::dispatch(client, updates, command),
                 Some(Command::Composer(command)) => composer_link::dispatch(client, updates, command),
+                Some(Command::Approvals(command)) => approvals_link::dispatch(client, updates, command),
             },
             message = internal_rx.recv() => match message {
                 Some(Internal::Lost) | None => return Exit::Lost,

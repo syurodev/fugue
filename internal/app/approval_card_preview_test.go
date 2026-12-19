@@ -161,3 +161,86 @@ func TestCardPreviewEscapedControlsInsideJSON(t *testing.T) {
 		t.Fatalf("clean json: %+v", p)
 	}
 }
+
+func TestCardPreviewEscapesStrongRightToLeftCharacters(t *testing.T) {
+	t.Parallel()
+	// A command with Hebrew: escaped in the text, flagged, and the detail is no longer shown as is.
+	p := cardPreview(`{"command":"mv א ב"}`, "")
+	if p.Text != `mv \u{5D0} \u{5D1}` || !p.HasRTLCharacters || p.HasHiddenCharacters || p.FullInputIsDetail {
+		t.Errorf("hebrew command: %+v", p)
+	}
+	if p.FullInput != `{"command":"mv \u{5D0} \u{5D1}"}` {
+		t.Errorf("hebrew full input: %q", p.FullInput)
+	}
+}
+
+func TestCardPreviewEscapesArabicInAJSONKey(t *testing.T) {
+	t.Parallel()
+	p := cardPreview(`{"مفتاح":"v","command":"ls"}`, "")
+	if !p.HasRTLCharacters || p.FullInputIsDetail || !strings.Contains(p.FullInput, `\u{645}`) || strings.ContainsRune(p.FullInput, 'م') {
+		t.Errorf("arabic key: %+v", p)
+	}
+}
+
+func TestCardPreviewKeepsLeftToRightTextAndFindsRightToLeftInPlainText(t *testing.T) {
+	t.Parallel()
+	p := cardPreview(`echo hi א`, "")
+	if p.Text != `echo hi \u{5D0}` || !p.HasRTLCharacters {
+		t.Errorf("mixed line: %+v", p)
+	}
+	p = cardPreview(`{"command":"ls -la /tmp && echo é ü 日本"}`, "")
+	if p.HasRTLCharacters || p.Text != "ls -la /tmp && echo é ü 日本" || !p.FullInputIsDetail {
+		t.Errorf("ltr text changed: %+v", p)
+	}
+}
+
+func TestCardPreviewScansPastTheCutForRightToLeft(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", CardPreviewMaxBytes+10) + "א"
+	if p := cardPreview(long, ""); !p.HasRTLCharacters || !p.TextTruncated || strings.ContainsRune(p.FullInput, 'א') {
+		t.Errorf("rtl past the cut: flag %v truncated %v", p.HasRTLCharacters, p.TextTruncated)
+	}
+}
+
+func TestEscapeTextLeavesRightToLeftAloneWhenNotAsked(t *testing.T) {
+	t.Parallel()
+	if out, hidden, trunc := escapeInvisible("שלום", 100); out != "שלום" || hidden || trunc {
+		t.Errorf("title and prompt are not escaped: %q %v %v", out, hidden, trunc)
+	}
+	if out, _, rtl, _ := escapeText("ab שלום", 100, true); out != `ab \u{5E9}\u{5DC}\u{5D5}\u{5DD}` || !rtl {
+		t.Errorf("escaped: %q %v", out, rtl)
+	}
+}
+
+func TestApprovalCardFlagsCoverVendorExplanations(t *testing.T) {
+	t.Parallel()
+	v := relayedView(opt("always", "Always allow mv א ב", "Always allow mv א ב"))
+	c := BuildApprovalCard(&v)
+	var got CardAction
+	for _, a := range c.Actions {
+		if a.OptionID == "always" {
+			got = a
+		}
+	}
+	if got.Explanation != `Always allow mv \u{5D0} \u{5D1}` || !c.HasRTLCharacters || c.HasHiddenCharacters {
+		t.Errorf("explanation: %q rtl=%v hidden=%v", got.Explanation, c.HasRTLCharacters, c.HasHiddenCharacters)
+	}
+}
+
+func TestApprovalCardFlagsCoverLabelsTitleAndSummary(t *testing.T) {
+	t.Parallel()
+	v := relayedView(opt("x", "ש\u202eb", ""))
+	c := BuildApprovalCard(&v)
+	if !c.HasRTLCharacters || !c.HasHiddenCharacters {
+		t.Errorf("label of an unknown option: rtl=%v hidden=%v", c.HasRTLCharacters, c.HasHiddenCharacters)
+	}
+	v = relayedView()
+	v.Tool, v.Summary = "ב", "Command: mv א"
+	if c = BuildApprovalCard(&v); c.Title != `\u{5D1}` || c.Summary != `Command: mv \u{5D0}` || !c.HasRTLCharacters {
+		t.Errorf("title and summary: %q %q %v", c.Title, c.Summary, c.HasRTLCharacters)
+	}
+	v = relayedView()
+	if c = BuildApprovalCard(&v); c.HasRTLCharacters || c.HasHiddenCharacters {
+		t.Errorf("a plain card carries no flags")
+	}
+}

@@ -10,6 +10,8 @@ use crate::widgets::{lucide, ICON_SM};
 
 /// The width of the transcript column: prose, user bubbles and tool lines share it.
 pub const COLUMN: f32 = 680.0;
+/// The space kept at each side of the transcript and the composer.
+pub const GUTTER: f32 = 20.0;
 /// The line height of message text.
 pub const LINE_BODY: f32 = 20.0;
 /// The line height of a caption under a message.

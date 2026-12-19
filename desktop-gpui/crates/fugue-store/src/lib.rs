@@ -9,6 +9,11 @@
 mod accounts;
 mod accounts_errors;
 mod accounts_model;
+mod approvals;
+mod approvals_model;
+#[cfg(test)]
+mod approvals_tests;
+mod approvals_words;
 mod clock;
 mod composer;
 mod composer_model;
@@ -20,6 +25,7 @@ mod composer_words;
 mod composer_write;
 mod env;
 mod failure;
+mod failure_codes;
 mod generator;
 mod items;
 mod live;
@@ -41,6 +47,9 @@ pub use accounts_model::{
     LOGIN_STATE_STARTED, LOGIN_STATE_SUCCEEDED, LOGIN_STATE_TIMED_OUT, LOGIN_STATE_UNSUPPORTED, LOGIN_STATE_WAITING,
     QUOTA_STATUS_ALLOWED_WARNING, QUOTA_STATUS_REJECTED,
 };
+pub use approvals::ApprovalsStore;
+pub use approvals_model::{ApprovalsState, Entry as ApprovalEntry, Phase as ApprovalPhase};
+pub use approvals_words::answer_failure_text;
 pub use clock::{parse_rfc3339_ms, Clock};
 pub use composer::{ComposerEvent, ComposerStore};
 pub use composer_model::{Action as ComposerAction, ComposerState, Op as ComposerOp, Target as ComposerTarget};
@@ -67,6 +76,8 @@ pub use fugue_hostlink::{
     Account, HostError, LinkError, LinkState, LoginCode, LoginProgress, NewSecret, NodeKind, QuotaWindow, RowState, Secret, SecretScope,
     SecretText, SessionTree, TreeNode, TreeRow, VendorKind, Workspace,
 };
+// The approvals' values: the host's card, drawn as it is (FUG-416).
+pub use fugue_hostlink::{ApprovalRequest, Card as ApprovalCard, CardAction, Emphasis, Preview as CardPreview, RiskTone};
 // The composer's values: what the host offers for the draft and the session (FUG-413).
 pub use fugue_hostlink::{
     Choice as DraftChoice, Draft as DraftView, Mode as ComposerMode, ModelGroup, ModelRow, SessionComposer, SessionInfo,

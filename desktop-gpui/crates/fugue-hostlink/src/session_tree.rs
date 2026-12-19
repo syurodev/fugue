@@ -216,9 +216,11 @@ impl TreeRequest {
 #[derive(Debug)]
 pub enum TreeUpdate {
     /// A topic says the tree may have changed (`vendor-sessions`, `interaction` or `workspaces`): read again.
-    /// `workspaces` is set by the `workspaces` topic: the workspace list may have moved as well.
+    /// `workspaces` is set by the `workspaces` topic: the workspace list may have moved as well. `interaction` is set by the
+    /// `interaction` topic: the pending approvals are read again too (FUG-416).
     Signal {
         workspaces: bool,
+        interaction: bool,
     },
     Workspaces {
         seq: u64,

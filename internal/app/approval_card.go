@@ -67,6 +67,11 @@ type ApprovalCard struct {
 	WorkerLabel      string
 	Prompt           string
 	PromptTruncated  bool
+	// HasHiddenCharacters and HasRTLCharacters are set when hidden or strong
+	// right-to-left characters were escaped anywhere on the card: preview, full
+	// input, title, summary, and vendor-written labels and explanations.
+	HasHiddenCharacters bool
+	HasRTLCharacters    bool
 }
 
 // CardRisk is the risk shown on a card.
@@ -85,6 +90,9 @@ type CardAction struct {
 	OptionID    string
 	Emphasis    string
 	Explanation string
+	// hidden and rtl: characters of Label or Explanation were escaped. They
+	// feed the card-level flags and are not on the wire.
+	hidden, rtl bool
 }
 
 // CardPreview is the bounded, escaped view of the request's input.
@@ -99,14 +107,18 @@ type CardPreview struct {
 	FullInputOmitted    bool
 	HiddenFieldCount    int
 	HasHiddenCharacters bool
-	TextTruncated       bool
-	FullInputTruncated  bool
+	// HasRTLCharacters is set when strong right-to-left characters of the text or
+	// the full input were escaped (they are escaped like controls).
+	HasRTLCharacters   bool
+	TextTruncated      bool
+	FullInputTruncated bool
 }
 
 // BuildApprovalCard works out the card of a pending request view.
 func BuildApprovalCard(v *PendingInteractionView) ApprovalCard {
-	title, _, _ := escapeInvisible(strings.TrimSpace(v.Tool), cardShortMaxBytes)
+	title, hid, rtl, _ := escapeText(strings.TrimSpace(v.Tool), cardShortMaxBytes, true)
 	card := ApprovalCard{Title: title, WorkerLabel: workerLabel(v.WorkerID), Risk: cardRisk(v.Risk, v.EnvTag)}
+	card.addFlags(hid, rtl)
 	if v.Kind != string(interaction.KindConfirm) {
 		if card.Title == "" {
 			card.Title = "Question"
@@ -119,11 +131,22 @@ func BuildApprovalCard(v *PendingInteractionView) ApprovalCard {
 		card.Title = "Approval request"
 	}
 	if strings.TrimSpace(v.Summary) != strings.TrimSpace(v.Tool) {
-		card.Summary, _, card.SummaryTruncated = escapeInvisible(v.Summary, cardTextMaxBytes)
+		var hidden, rtl bool
+		card.Summary, hidden, rtl, card.SummaryTruncated = escapeText(v.Summary, cardTextMaxBytes, true)
+		card.addFlags(hidden, rtl)
 	}
 	card.Actions = cardActions(v, card.Risk.Careful)
+	for _, a := range card.Actions {
+		card.addFlags(a.hidden, a.rtl)
+	}
 	card.Preview = cardPreview(v.Detail, v.Body)
+	card.addFlags(card.Preview.HasHiddenCharacters, card.Preview.HasRTLCharacters)
 	return card
+}
+
+func (c *ApprovalCard) addFlags(hidden, rtl bool) {
+	c.HasHiddenCharacters = c.HasHiddenCharacters || hidden
+	c.HasRTLCharacters = c.HasRTLCharacters || rtl
 }
 
 // BuildApprovalCards builds the cards of one ListPending response. Once the

@@ -42,6 +42,8 @@ pub fn follow_topics(subs: &mut Subscriptions<HostClient>, updates: &Updates) {
     for topic in [TOPIC_VENDOR_SESSIONS, TOPIC_INTERACTION, TOPIC_WORKSPACES] {
         let (on_message, on_resync) = (updates.clone(), updates.clone());
         let workspaces = topic == TOPIC_WORKSPACES;
+        // The `interaction` topic also moves the pending approvals (FUG-416): the store forwards the flag.
+        let interaction = topic == TOPIC_INTERACTION;
         subs.add(
             topic,
             Handler::new(
@@ -49,9 +51,9 @@ pub fn follow_topics(subs: &mut Subscriptions<HostClient>, updates: &Updates) {
                     if !tree_signal(&message) {
                         return Flow::Continue;
                     }
-                    on_message.tree_signal(workspaces)
+                    on_message.tree_signal(workspaces, interaction)
                 },
-                move || on_resync.send(Update::Tree(TreeUpdate::Signal { workspaces })),
+                move || on_resync.send(Update::Tree(TreeUpdate::Signal { workspaces, interaction })),
             ),
         );
     }

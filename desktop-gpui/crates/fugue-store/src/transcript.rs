@@ -91,6 +91,11 @@ impl Transcript {
         self.expanded.contains(&id)
     }
 
+    /// The session whose rows are shown, if a real host's session is open.
+    pub fn open_session(&self) -> Option<&str> {
+        self.live.as_ref().and_then(|live| live.rows.session())
+    }
+
     /// The scroll state the view hands to the Kit `MessageScroller`.
     pub fn scroller(&self) -> &Entity<MessageScrollerState> {
         &self.scroller

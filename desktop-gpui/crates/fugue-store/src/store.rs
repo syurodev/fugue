@@ -10,6 +10,7 @@ use gpui::{Context, Entity, SharedString, Task};
 use tokio::sync::mpsc::Receiver;
 
 use crate::accounts::AccountsStore;
+use crate::approvals::ApprovalsStore;
 use crate::composer::{ComposerEvent, ComposerStore};
 use crate::composer_model::Target;
 use crate::session_tree_model::{Read, Signal, TreeState, SETTLE};
@@ -29,6 +30,8 @@ pub struct SessionStore {
     accounts: Entity<AccountsStore>,
     /// The composer's store: what Enter does for the open session or the draft (FUG-413).
     composer: Entity<ComposerStore>,
+    /// The pending approvals, drawn at the end of the open session's transcript (FUG-416).
+    approvals: Entity<ApprovalsStore>,
     /// The workspace of the new-session draft shown in place of a session, when one is open.
     draft: Option<String>,
     /// The vault: its gate stands in front of every module while the vault is not unlocked.
@@ -51,6 +54,7 @@ impl SessionStore {
         Self::follow_composer(&composer, cx);
         Self {
             composer,
+            approvals: cx.new(|_| ApprovalsStore::new(None)),
             draft: None,
             tree,
             host: None,
@@ -75,9 +79,11 @@ impl SessionStore {
         let accounts = cx.new(|_| AccountsStore::new(Some(host.clone())));
         let vault = cx.new(|_| VaultStore::new(Some(host.clone())));
         let composer = cx.new(|_| ComposerStore::new(Some(host.clone())));
+        let approvals = cx.new(|_| ApprovalsStore::new(Some(host.clone())));
         Self::follow_composer(&composer, cx);
         Self {
             composer,
+            approvals,
             draft: None,
             tree: TreeState::default(),
             link: if updates.is_some() { LinkState::Connecting } else { LinkState::Disconnected },
@@ -103,6 +109,10 @@ impl SessionStore {
 
     pub fn composer(&self) -> &Entity<ComposerStore> {
         &self.composer
+    }
+
+    pub fn approvals(&self) -> &Entity<ApprovalsStore> {
+        &self.approvals
     }
 
     /// The workspace of the open draft: a new session is shown in place of the transcript.
@@ -226,11 +236,15 @@ impl SessionStore {
                     // A host that restarted may have locked; the old answer no longer counts.
                     self.vault.update(cx, |v, cx| v.reconnected(cx));
                     self.composer.update(cx, |c, cx| c.reconnected(cx));
+                    self.approvals.update(cx, |a, cx| a.reconnected(cx));
                     self.tree.reconnected();
                 }
             }
             Update::Tree(update) => {
-                if let TreeUpdate::Signal { workspaces } = &update {
+                if let TreeUpdate::Signal { workspaces, interaction } = &update {
+                    if *interaction {
+                        self.approvals.update(cx, |a, cx| a.signal(cx));
+                    }
                     // The same topics say the open session's state moved, and a draft's workspace may have changed.
                     let workspaces = *workspaces;
                     self.composer.update(cx, |c, cx| {
@@ -241,7 +255,7 @@ impl SessionStore {
                     });
                 }
                 let reads = match update {
-                    TreeUpdate::Signal { workspaces } => self.tree.signal(if workspaces { Signal::Workspaces } else { Signal::Trees }),
+                    TreeUpdate::Signal { workspaces, .. } => self.tree.signal(if workspaces { Signal::Workspaces } else { Signal::Trees }),
                     TreeUpdate::Workspaces { seq, result } => self.tree.on_workspaces(seq, result),
                     TreeUpdate::Tree { seq, workspace_id, result } => self.tree.on_tree(seq, &workspace_id, result.map(|t| *t)),
                 };
@@ -251,6 +265,7 @@ impl SessionStore {
             Update::Rows(update) => self.transcript.update(cx, |t, cx| t.apply_rows(update, cx)),
             Update::Live { session_id, live } => self.transcript.update(cx, |t, cx| t.apply_live(&session_id, live, cx)),
             Update::Composer(update) => self.composer.update(cx, |c, cx| c.apply(update, cx)),
+            Update::Approvals(update) => self.approvals.update(cx, |a, cx| a.apply(update, cx)),
             Update::Accounts(update) => self.accounts.update(cx, |a, cx| a.apply(update, cx)),
             Update::Vault(update) => {
                 self.vault.update(cx, |v, cx| v.apply(update, cx));

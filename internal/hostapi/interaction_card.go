@@ -25,9 +25,11 @@ func protoApprovalCard(c *app.ApprovalCard) *interactionv1.ApprovalCard {
 	}
 	p := &c.Preview
 	return &interactionv1.ApprovalCard{
-		Title:            c.Title,
-		Summary:          c.Summary,
-		SummaryTruncated: c.SummaryTruncated,
+		Title:               c.Title,
+		Summary:             c.Summary,
+		SummaryTruncated:    c.SummaryTruncated,
+		HasHiddenCharacters: c.HasHiddenCharacters,
+		HasRtlCharacters:    c.HasRTLCharacters,
 		Risk: &interactionv1.CardRisk{
 			Level: c.Risk.Level, Careful: c.Risk.Careful, Label: c.Risk.Label, Tone: c.Risk.Tone,
 		},
@@ -38,6 +40,7 @@ func protoApprovalCard(c *app.ApprovalCard) *interactionv1.ApprovalCard {
 			FullInputOmitted:    p.FullInputOmitted,
 			HiddenFieldCount:    uint32(min(max(p.HiddenFieldCount, 0), math.MaxInt32)),
 			HasHiddenCharacters: p.HasHiddenCharacters,
+			HasRtlCharacters:    p.HasRTLCharacters,
 			TextTruncated:       p.TextTruncated,
 			FullInputTruncated:  p.FullInputTruncated,
 		},

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/bidi"
 )
 
 // cardPreview is what a card shows for the detail (or else the body) of a
@@ -17,8 +19,8 @@ func cardPreview(detail, body string) CardPreview {
 	d := pickDisplayInput(detail)
 	if d.Found {
 		var p CardPreview
-		var textHidden bool
-		p.Text, textHidden, p.TextTruncated = escapeInvisible(d.Value, CardPreviewMaxBytes)
+		var textHidden, textRTL bool
+		p.Text, textHidden, textRTL, p.TextTruncated = escapeText(d.Value, CardPreviewMaxBytes, true)
 		p.HiddenFieldCount = d.Fields - 1
 		p.Language = CardLangText
 		if d.Key == displayKeyCommand {
@@ -27,7 +29,7 @@ func cardPreview(detail, body string) CardPreview {
 		if !jsonFullInput(&p, detail) {
 			fullInput(&p, detail, true)
 		}
-		p.HasHiddenCharacters = p.HasHiddenCharacters || textHidden
+		p.addFlags(textHidden, textRTL)
 		return p
 	}
 	shown, fromDetail := detail, true
@@ -35,28 +37,34 @@ func cardPreview(detail, body string) CardPreview {
 		shown, fromDetail = body, false
 	}
 	var p CardPreview
-	p.Text, p.HasHiddenCharacters, p.TextTruncated = escapeInvisible(shown, CardPreviewMaxBytes)
+	p.Text, p.HasHiddenCharacters, p.HasRTLCharacters, p.TextTruncated = escapeText(shown, CardPreviewMaxBytes, true)
 	p.Language = CardLangText
 	if d.Object {
 		p.Language = CardLangJSON
 	}
-	textHidden := p.HasHiddenCharacters
+	textHidden, textRTL := p.HasHiddenCharacters, p.HasRTLCharacters
 	switch {
 	case fromDetail && jsonFullInput(&p, shown):
 	case p.TextTruncated:
 		fullInput(&p, shown, fromDetail)
 	}
-	p.HasHiddenCharacters = p.HasHiddenCharacters || textHidden
+	p.addFlags(textHidden, textRTL)
 	return p
+}
+
+// addFlags ORs the flags of the text into those the full input set.
+func (p *CardPreview) addFlags(hidden, rtl bool) {
+	p.HasHiddenCharacters = p.HasHiddenCharacters || hidden
+	p.HasRTLCharacters = p.HasRTLCharacters || rtl
 }
 
 // fullInput fills the full-input fields of p from src, escaped and capped.
 // When src is the request's detail and comes out unchanged, FullInput stays
 // empty and FullInputIsDetail says so: the client shows detail then.
 func fullInput(p *CardPreview, src string, isDetail bool) {
-	out, hidden, trunc := escapeInvisible(src, CardFullInputMaxBytes)
-	p.HasHiddenCharacters, p.FullInputTruncated = hidden, trunc
-	if isDetail && !hidden && !trunc {
+	out, hidden, rtl, trunc := escapeText(src, CardFullInputMaxBytes, true)
+	p.HasHiddenCharacters, p.HasRTLCharacters, p.FullInputTruncated = hidden, rtl, trunc
+	if isDetail && !hidden && !rtl && !trunc {
 		p.FullInputIsDetail = true
 		return
 	}
@@ -83,27 +91,61 @@ func needsEscape(r rune) bool {
 		!unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S)
 }
 
+// isRTL reports whether r is a strong right-to-left character (bidi class R
+// or AL: Hebrew, Arabic, Syriac, Thaana, N'Ko, Samaritan and the like).
+// GPUI on Linux (cosmic-text) does not honour a left-to-right override, so
+// the host escapes these in the input a command is read from: a command stays
+// in logical order on every client.
+func isRTL(r rune) bool {
+	if r < 0x590 {
+		return false
+	}
+	c := bidiProps(r)
+	return c == bidi.R || c == bidi.AL
+}
+
+func bidiProps(r rune) bidi.Class {
+	p, _ := bidi.LookupRune(r)
+	return p.Class()
+}
+
 // escapeInvisible replaces invisible characters and invalid UTF-8 bytes with
 // visible \u{HEX} (\x{HH} for a bad byte). It escapes for display and never
 // strips. The output is cut at maxBytes on a character boundary (never inside
 // an escape) and truncated reports the cut; the whole input is still scanned,
 // so hidden reports escapes anywhere, also past the cut.
 func escapeInvisible(s string, maxBytes int) (out string, hidden, truncated bool) {
+	out, hidden, _, truncated = escapeText(s, maxBytes, false)
+	return out, hidden, truncated
+}
+
+// escapeRune is the display form of one character (piece is its bytes).
+func escapeRune(piece string, r rune, rtl bool) (out string, hidden, rtlSeen bool) {
+	switch {
+	case r == utf8.RuneError && len(piece) == 1:
+		return fmt.Sprintf(`\x{%02X}`, piece[0]), true, false
+	case needsEscape(r):
+		return fmt.Sprintf(`\u{%X}`, r), true, false
+	case rtl && isRTL(r):
+		return fmt.Sprintf(`\u{%X}`, r), false, true
+	}
+	return piece, false, false
+}
+
+// escapeText is escapeInvisible that, with rtl set, also escapes strong
+// right-to-left characters; rtlSeen reports that any was escaped, also past
+// the cut. Those escapes do not set hidden: they have their own flag.
+func escapeText(s string, maxBytes int, rtl bool) (out string, hidden, rtlSeen, truncated bool) {
 	var b strings.Builder
 	b.Grow(min(len(s), maxBytes))
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
-		piece := s[i : i+size]
-		switch {
-		case r == utf8.RuneError && size == 1:
-			piece, hidden = fmt.Sprintf(`\x{%02X}`, s[i]), true
-		case needsEscape(r):
-			piece, hidden = fmt.Sprintf(`\u{%X}`, r), true
-		}
+		piece, h, rs := escapeRune(s[i:i+size], r, rtl)
+		hidden, rtlSeen = hidden || h, rtlSeen || rs
 		switch {
 		case truncated:
-			if hidden {
-				return b.String(), hidden, truncated
+			if hidden && (rtlSeen || !rtl) {
+				return b.String(), hidden, rtlSeen, truncated
 			}
 		case b.Len()+len(piece) > maxBytes:
 			truncated = true
@@ -112,7 +154,7 @@ func escapeInvisible(s string, maxBytes int) (out string, hidden, truncated bool
 		}
 		i += size
 	}
-	return b.String(), hidden, truncated
+	return b.String(), hidden, rtlSeen, truncated
 }
 
 // jsonFullInput walks a JSON detail: every decoded string and key goes through
@@ -122,13 +164,14 @@ func escapeInvisible(s string, maxBytes int) (out string, hidden, truncated bool
 // it reports whether that happened. Clients render detail and full_input as
 // literal text and never JSON-decode them for display.
 func jsonFullInput(p *CardPreview, detail string) bool {
-	rendered, found := renderJSON(detail)
+	rendered, hidden, rtl, found := renderJSON(detail)
 	if !found {
 		return false
 	}
-	p.HasHiddenCharacters = true
+	p.HasHiddenCharacters = p.HasHiddenCharacters || hidden
+	p.HasRTLCharacters = p.HasRTLCharacters || rtl
 	p.FullInputIsDetail = false
-	p.FullInput, _, p.FullInputTruncated = escapeInvisible(rendered, CardFullInputMaxBytes)
+	p.FullInput, _, _, p.FullInputTruncated = escapeText(rendered, CardFullInputMaxBytes, true)
 	return true
 }
 
@@ -142,19 +185,21 @@ type jsonRenderer struct {
 	b     strings.Builder
 	stack []jsonFrame
 	found bool
+	hid   bool
+	rtl   bool
 }
 
 // renderJSON re-emits valid JSON token by token with invisible characters of
 // strings and keys as \u{HEX}; found reports that there were any. Invalid JSON
 // gives found=false (the raw scan covers it).
-func renderJSON(src string) (out string, found bool) {
+func renderJSON(src string) (out string, hidden, rtl, found bool) {
 	dec := json.NewDecoder(strings.NewReader(src))
 	dec.UseNumber()
 	var r jsonRenderer
 	for {
 		tok, err := dec.Token()
 		if err != nil {
-			return r.b.String(), r.found && errors.Is(err, io.EOF) && len(r.stack) == 0
+			return r.b.String(), r.hid, r.rtl, r.found && errors.Is(err, io.EOF) && len(r.stack) == 0
 		}
 		r.token(tok)
 	}
@@ -176,9 +221,7 @@ func (r *jsonRenderer) token(tok json.Token) {
 	}
 	switch v := tok.(type) {
 	case string:
-		text, hidden := displayJSONString(v)
-		r.found = r.found || hidden
-		r.b.WriteString(text)
+		r.str(v)
 	case json.Number:
 		r.b.WriteString(v.String())
 	case nil:
@@ -187,6 +230,13 @@ func (r *jsonRenderer) token(tok json.Token) {
 		fmt.Fprint(&r.b, v) // bool
 	}
 	r.bump()
+}
+
+func (r *jsonRenderer) str(v string) {
+	text, hidden, rtl := displayJSONString(v)
+	r.hid, r.rtl = r.hid || hidden, r.rtl || rtl
+	r.found = r.found || hidden || rtl
+	r.b.WriteString(text)
 }
 
 // separator writes the comma or colon that precedes the next token.
@@ -210,10 +260,10 @@ func (r *jsonRenderer) bump() {
 }
 
 // displayJSONString quotes s as JSON text with each invisible character as a
-// visible \u{HEX}.
-func displayJSONString(s string) (string, bool) {
+// visible \u{HEX}, and strong right-to-left characters the same.
+func displayJSONString(s string) (string, bool, bool) {
 	var b strings.Builder
-	hidden := false
+	hidden, rtl := false, false
 	b.WriteByte('"')
 	for _, r := range s {
 		switch {
@@ -227,10 +277,13 @@ func displayJSONString(s string) (string, bool) {
 		case needsEscape(r):
 			fmt.Fprintf(&b, `\u{%X}`, r)
 			hidden = true
+		case isRTL(r):
+			fmt.Fprintf(&b, `\u{%X}`, r)
+			rtl = true
 		default:
 			b.WriteRune(r)
 		}
 	}
 	b.WriteByte('"')
-	return b.String(), hidden
+	return b.String(), hidden, rtl
 }
