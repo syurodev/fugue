@@ -275,31 +275,41 @@ func TestApprovalCardActionsAreAnswerable(t *testing.T) {
 	for name, mk := range map[string]func(*testing.T, *InteractionService, string) string{"native": ensureCardNative, "relayed": ensureCardRelayed} {
 		answered := 0
 		for i := range 3 {
-			op := name + string(rune('a'+i))
-			id := mk(t, svc, op)
-			views, _ := mustListPending(t, svc, string(KindCLI))
-			idx := slices.IndexFunc(views, func(v PendingInteractionView) bool { return v.RequestID == id })
-			if idx < 0 {
-				t.Fatalf("%s: request %q not listed", name, id)
+			if answerCardAction(t, svc, name+string(rune('a'+i)), i, mk) {
+				answered++
 			}
-			card := BuildApprovalCard(&views[idx])
-			if i >= len(card.Actions) {
-				continue
-			}
-			a := card.Actions[i]
-			if _, err := svc.Answer(t.Context(), &AnswerInteractionCommand{
-				CommandID: "cmd-" + op, Principal: string(KindCLI), Incarnation: svc.Incarnation(),
-				RequestID: id, Outcome: a.Outcome, OptionID: a.OptionID,
-			}); err != nil {
-				t.Fatalf("%s action %s refused: %v", name, a.ID, err)
-			}
-			answered++
 		}
 		if answered == 0 {
 			t.Fatalf("%s: no actions exercised", name)
 		}
 	}
 	assertForgedRefused(t, svc)
+}
+
+// answerCardAction answers a fresh request with the idx-th action of its card.
+func answerCardAction(t *testing.T, svc *InteractionService, op string, idx int, mk func(*testing.T, *InteractionService, string) string) bool {
+	t.Helper()
+	id := mk(t, svc, op)
+	views, _, err := svc.ListPending(t.Context(), string(KindApp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(views, func(v PendingInteractionView) bool { return v.RequestID == id })
+	if at < 0 {
+		t.Fatalf("%s: request %q not listed", op, id)
+	}
+	card := BuildApprovalCard(&views[at])
+	if idx >= len(card.Actions) {
+		return false
+	}
+	a := card.Actions[idx]
+	if _, err := svc.Answer(t.Context(), &AnswerInteractionCommand{
+		CommandID: "cmd-" + op, Principal: string(KindCLI), Incarnation: svc.Incarnation(),
+		RequestID: id, Outcome: a.Outcome, OptionID: a.OptionID,
+	}); err != nil {
+		t.Fatalf("%s action %s refused: %v", op, a.ID, err)
+	}
+	return true
 }
 
 func ensureCardNative(t *testing.T, svc *InteractionService, op string) string {
