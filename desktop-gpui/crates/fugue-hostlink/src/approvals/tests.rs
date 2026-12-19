@@ -80,14 +80,14 @@ fn a_request_keeps_what_a_card_draws_and_an_answer_sends_and_nothing_raw() {
     let request = Request::from(confirm());
     assert_eq!((request.request_id.as_str(), request.incarnation.as_str(), request.session_id.as_str()), ("r1", "inc", "s1"));
     let c = &request.card;
-    assert_eq!((c.title.as_str(), c.summary.as_str(), c.worker_label.as_str()), ("Bash", "Command: ls", "agy worker 1234abcd"));
-    assert_eq!((c.risk.tone, c.risk.careful, c.risk.label.as_str()), (RiskTone::Danger, true, "High risk"));
+    assert_eq!((&*c.title, &*c.summary, &*c.worker_label), (&*ltr("Bash"), &*ltr("Command: ls"), &*ltr("agy worker 1234abcd")));
+    assert_eq!((c.risk.tone, c.risk.careful, &*c.risk.label), (RiskTone::Danger, true, &*ltr("High risk")));
     let ids: Vec<_> = c.actions.iter().map(|a| (a.id.as_str(), a.emphasis)).collect();
     assert_eq!(ids, [("allow_once", Emphasis::Primary), ("allow_session", Emphasis::Bordered), ("deny", Emphasis::Danger)]);
     assert_eq!(c.actions[1].option_id.as_deref(), Some("opt-7"));
-    assert_eq!(c.actions[1].explanation, "Commands in this folder");
+    assert_eq!(c.actions[1].explanation, ltr("Commands in this folder"));
     assert!(c.preview.has_hidden_characters && c.preview.text_truncated && c.preview.hidden_field_count == 2);
-    assert_eq!(c.preview.full.as_deref(), Some("full"));
+    assert_eq!(c.preview.full.as_deref(), Some(&*ltr("full")));
     assert!(!request.is_read_only());
 }
 
@@ -97,7 +97,7 @@ fn a_question_request_has_no_actions_and_is_read_only() {
         pb::PendingRequest { card: Some(pb::ApprovalCard { prompt: "Which branch?".into(), ..Default::default() }), ..Default::default() };
     let request = Request::from(question);
     assert!(request.is_read_only());
-    assert_eq!(request.card.prompt, "Which branch?");
+    assert_eq!(request.card.prompt, ltr("Which branch?"));
 }
 
 #[test]
@@ -167,4 +167,28 @@ fn the_worst_list_pending_answer_is_taken_by_the_read_path_and_decodes() {
     assert!(wire.len() <= MAX_MESSAGE_BYTES, "{} bytes", wire.len());
     let decoded = pb::ListPendingResponse::decode(wire.as_slice()).unwrap();
     assert_eq!(Pending::from(decoded).requests.len(), count);
+}
+
+#[test]
+fn ltr_wraps_every_line_in_lrm_lro_pdf_and_keeps_empty_lines_empty() {
+    assert_eq!(&*ltr("mv a b"), "\u{200E}\u{202D}mv a b\u{202C}");
+    assert_eq!(&*ltr("one\n\ntwo"), "\u{200E}\u{202D}one\u{202C}\n\n\u{200E}\u{202D}two\u{202C}");
+    assert_eq!(&*ltr(""), "");
+    assert_eq!(&*ltr("a\n"), "\u{200E}\u{202D}a\u{202C}\n");
+}
+
+#[test]
+fn ltr_drops_controls_in_the_text_so_none_can_end_the_override_early() {
+    let out = ltr("a\u{202C}b\u{202E}c\u{2067}d\u{2069}");
+    assert_eq!(&*out, "\u{200E}\u{202D}abcd\u{202C}");
+    assert_eq!(out.matches('\u{202C}').count(), 1);
+}
+
+#[test]
+fn a_cut_host_text_ends_with_an_ellipsis_inside_the_override() {
+    let cut = pb::PendingRequest {
+        card: Some(pb::ApprovalCard { summary: "ls".into(), summary_truncated: true, ..Default::default() }),
+        ..Default::default()
+    };
+    assert_eq!(&*Request::from(cut).card.summary, "\u{200E}\u{202D}ls\u{2026}\u{202C}");
 }

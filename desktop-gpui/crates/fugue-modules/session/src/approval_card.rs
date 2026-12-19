@@ -35,12 +35,12 @@ fn kind_of(emphasis: Emphasis) -> ButtonKind {
 fn action_button(entry: &ApprovalEntry, action: &CardAction, store: &Entity<ApprovalsStore>) -> AnyElement {
     let id = SharedString::from(format!("approval-{}-{}", entry.request.request_id, action.id));
     let (store, request_id, action_id) = (store.clone(), entry.request.request_id.clone(), action.id.clone());
-    let mut b = button(id, action.label.clone(), kind_of(action.emphasis), ControlSize::Compact)
+    let mut b = button(id, SharedString::from(action.label.clone()), kind_of(action.emphasis), ControlSize::Compact)
         // Every button of a card is off while a click is in flight, so a double click sends one answer.
         .disabled(entry.busy())
         .on_click(move |_, _, cx| store.update(cx, |s, cx| s.answer(&request_id, &action_id, cx)));
     if !action.explanation.is_empty() {
-        b = b.tooltip(action.explanation.clone());
+        b = b.tooltip(SharedString::from(action.explanation.clone()));
     }
     b.into_any_element()
 }
@@ -50,18 +50,17 @@ fn action_button(entry: &ApprovalEntry, action: &CardAction, store: &Entity<Appr
 pub fn read_only(entry: &ApprovalEntry, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let card = &entry.request.card;
-    let ellipsis = if card.prompt_truncated { "\u{2026}" } else { "" };
     h_flex()
         .w_full()
         .gap_2()
         .px_3()
         .py_2()
-        .items_center()
+        .items_start()
         .rounded(px(RADIUS_CARD))
         .bg(t.tone_warning.bg)
         .text_color(t.fg)
         .text_size(px(TEXT_BODY))
-        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!("{}{ellipsis}", card.prompt)))
+        .child(div().min_w_0().child(SharedString::from(card.prompt.clone())))
         .into_any_element()
 }
 
@@ -73,18 +72,23 @@ fn header(entry: &ApprovalEntry, cx: &App) -> impl IntoElement {
     let mut title =
         h_flex().min_w_0().flex_wrap().gap_2().items_center().child(lucide(Lucide::ShieldAlert, ICON_MD, cx).text_color(icon_color));
     if !card.title.is_empty() {
-        title =
-            title.child(div().text_size(px(TEXT_BODY)).font_weight(gpui::FontWeight::MEDIUM).text_color(t.fg).child(card.title.clone()));
+        title = title.child(
+            div()
+                .text_size(px(TEXT_BODY))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(t.fg)
+                .child(SharedString::from(card.title.clone())),
+        );
     }
     if !card.worker_label.is_empty() {
-        title = title.child(pill(card.worker_label.clone(), t.tone_neutral.bg, t.tone_neutral.fg, cx));
+        title = title.child(pill(SharedString::from(card.worker_label.clone()), t.tone_neutral.bg, t.tone_neutral.fg, cx));
     }
     let risk = (!card.risk.label.is_empty()).then(|| {
         // A careful request's pill is the strong tone, so it reads before the buttons do.
         if card.risk.careful {
-            pill(card.risk.label.clone(), strong, t.canvas_bg, cx)
+            pill(SharedString::from(card.risk.label.clone()), strong, t.canvas_bg, cx)
         } else {
-            pill(card.risk.label.clone(), tone.bg, tone.fg, cx)
+            pill(SharedString::from(card.risk.label.clone()), tone.bg, tone.fg, cx)
         }
     });
     h_flex().w_full().gap_2().items_center().justify_between().child(title).children(risk)
@@ -123,8 +127,7 @@ pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, cx: &App) -> 
         .bg(t.surface_base)
         .child(header(entry, cx));
     if !card.summary.is_empty() {
-        let ellipsis = if card.summary_truncated { "\u{2026}" } else { "" };
-        body = body.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(format!("{}{ellipsis}", card.summary)));
+        body = body.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.summary.clone())));
     }
     body = body.children(approval_preview::preview(entry, store, cx));
     if card.preview.has_hidden_characters {
@@ -136,6 +139,18 @@ pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, cx: &App) -> 
         row = row.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child("Answering\u{2026}"));
     }
     body = body.child(row);
+    // The scope of a grant, and the vendor's own wording of a wider one, read inline and not only in a tooltip.
+    for action in card.actions.iter().filter(|a| !a.explanation.is_empty()) {
+        body = body.child(
+            h_flex()
+                .gap_1()
+                .flex_wrap()
+                .text_size(px(TEXT_SM))
+                .text_color(t.fg_muted)
+                .child(div().font_weight(gpui::FontWeight::MEDIUM).child(SharedString::from(action.label.clone())))
+                .child(SharedString::from(action.explanation.clone())),
+        );
+    }
     if let Some(code) = &entry.error {
         body = body.child(div().text_size(px(TEXT_SM)).text_color(t.status_danger).child(answer_failure_text(code)));
     }

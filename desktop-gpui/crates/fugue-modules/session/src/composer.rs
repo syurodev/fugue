@@ -14,7 +14,7 @@ use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_kit::{
-    button, icon_button, labeled_icon_button, lucide, textarea, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_CARD, TEXT_SM,
+    button, icon_button, labeled_icon_button, lucide, textarea, ButtonKind, ControlSize, Tokens, GUTTER, ICON_SM, RADIUS_CARD, TEXT_SM,
 };
 use fugue_store::{failure_text, ComposerAction, ComposerEvent, ComposerStore, ComposerTarget, Transcript};
 
@@ -229,7 +229,7 @@ pub fn floating(composer: &Entity<Composer>) -> impl IntoElement {
         .left_0()
         .right_0()
         .bottom(px(16.0))
-        .px(px(20.0))
+        .px(px(GUTTER))
         .flex()
         .justify_center()
         .child(div().w_full().max_w(px(780.0)).child(composer.clone()))
@@ -248,7 +248,7 @@ pub fn centered(
         .items_center()
         .justify_center()
         .gap_4()
-        .px(px(20.0))
+        .px(px(GUTTER))
         .child(
             v_flex()
                 .items_center()

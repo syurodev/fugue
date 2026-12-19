@@ -1,7 +1,7 @@
 //! The transcript view: draws a `Transcript` model (the host's rows, or the demo's items) by handing each visible row to the Kit
 //! `MessageScroller`, which does the virtualisation, tail following and the jump-to-latest button.
 
-use fugue_kit::{button, lucide, ButtonKind, ControlSize, Tokens, COLUMN, ICON_SM, RADIUS_MD, TEXT_BODY};
+use fugue_kit::{button, lucide, scroll_y, ButtonKind, ControlSize, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY};
 use fugue_store::{ApprovalsStore, Transcript, TranscriptPhase};
 use gpui::prelude::*;
 use gpui::{div, px, Context, Div, Entity, IntoElement, Render, Window};
@@ -82,12 +82,9 @@ fn approvals_tail(session: Option<&str>, store: &Entity<ApprovalsStore>, max_h: 
             .map(|e| if e.request.is_read_only() { approval_card::read_only(e, cx) } else { approval_card::card(e, store, cx) });
     let column = gpui::div().w_full().max_w(px(COLUMN)).flex().flex_col().gap_3().children(cards);
     Some(
-        gpui::div()
-            .id("approvals-tail")
+        scroll_y("approvals-tail", max_h)
             .flex_shrink_0()
-            .max_h(max_h)
-            .overflow_y_scroll()
-            .px(px(20.0))
+            .px(px(GUTTER))
             .pt_3()
             .pb(px(COMPOSER_RESERVE))
             .flex()
@@ -142,7 +139,7 @@ impl Render for TranscriptView {
             };
             row::render(&item, expanded, on_toggle, cx)
         })
-        .with_list_style(gpui::StyleRefinement::default().pb(px(reserve)).px(px(20.0)))
+        .with_list_style(gpui::StyleRefinement::default().pb(px(reserve)).px(px(GUTTER)))
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
         .with_bottom_fade(canvas_bg);
         let body = match message {

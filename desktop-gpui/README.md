@@ -937,7 +937,13 @@ host decides how a request is worded, ranked and answered (FUG-415, `ApprovalCar
   "Show less" when the host gave a full input, and the actions in the host's order and emphasis (`explanation` is the tooltip).
   Every text is drawn literally; nothing is decoded. The raw `summary` and `detail` are never drawn, except `detail` as the
   full input when `full_input_is_detail` is set; when `full_input_omitted` is set there is no "Show full" and `detail` is never
-  used in its place (`full_input_of`, tested). The preview and the full input scroll inside their own box, so nothing is clipped.
+  used in its place (`full_input_of`, tested). The preview (at most 8 KiB) is drawn in full, with no height cap. The full input (up to 256 KiB) sits in a box
+  that scrolls with a visible scrollbar (`fugue_kit::scroll_y`), as does the region of cards below the transcript. Every host
+  string is forced left to right in logical order (`ltr`: each line is LRM, LRO ... PDF, and any bidi control in the text is
+  dropped). Checked on Linux (gpui's cosmic-text shaper): the override is NOT honoured there, a Hebrew command is still shown
+  reordered, so the host should escape strong right-to-left characters (open item). Ligatures are off in the code boxes. When the host
+  offers no full input but the preview leaves something out (`hidden_field_count`, `text_truncated`), a muted line says so, and
+  each action's `explanation` is drawn under the buttons as well as in the tooltip.
 - Answer: a click sends `Answer` with the action's `outcome` and `option_id` unchanged under a fresh command id and no text. While
   it is in flight every button of the card is off, so a double click sends one answer; "Answering..." shows until a read that
   started after the answer came back no longer lists the request. A lost call (`unavailable`, `deadline_exceeded`) or a

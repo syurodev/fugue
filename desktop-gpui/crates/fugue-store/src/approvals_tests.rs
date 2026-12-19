@@ -131,7 +131,7 @@ fn an_unknown_card_or_action_sends_nothing() {
 fn a_taken_answer_keeps_the_card_off_and_the_next_read_that_no_longer_lists_it_removes_it() {
     let mut state = loaded(vec![confirm("r1", "s1")]);
     state.answer("r1", "deny", "c");
-    let reads = state.on_answered("r1", 10, Ok(()));
+    let reads = state.on_answered("r1", "c", 10, Ok(()));
     assert_eq!(reads.len(), 1, "a read follows at once");
     // A read that started before the answer came back may still list it: the card stays, off.
     state.on_pending(8, pending(vec![confirm("r1", "s1")]));
@@ -146,7 +146,7 @@ fn a_taken_answer_keeps_the_card_off_and_the_next_read_that_no_longer_lists_it_r
 fn a_read_after_the_answer_that_still_lists_the_request_opens_the_card_again() {
     let mut state = loaded(vec![confirm("r1", "s1")]);
     state.answer("r1", "deny", "c");
-    state.on_answered("r1", 10, Ok(()));
+    state.on_answered("r1", "c", 10, Ok(()));
     state.on_pending(12, pending(vec![confirm("r1", "s1")]));
     assert!(!state.for_session("s1").next().unwrap().busy());
 }
@@ -155,15 +155,15 @@ fn a_read_after_the_answer_that_still_lists_the_request_opens_the_card_again() {
 fn a_lost_call_repeats_under_the_same_command_id_only_for_the_same_click() {
     let mut state = loaded(vec![confirm("r1", "s1")]);
     state.answer("r1", "allow_once", "cmd-1");
-    state.on_answered("r1", 5, Err(failure("deadline_exceeded")));
+    state.on_answered("r1", "cmd-1", 5, Err(failure("deadline_exceeded")));
     let entry = state.for_session("s1").next().unwrap();
     assert!(!entry.busy() && entry.error.as_deref() == Some("deadline_exceeded"), "the host's code shows and the buttons are on");
     assert_eq!(spec(state.answer("r1", "allow_once", "cmd-2")).command_id, "cmd-1");
     // Lost again, then another action: that is a different answer and gets a new id.
-    state.on_answered("r1", 6, Err(failure("unavailable")));
+    state.on_answered("r1", "cmd-1", 6, Err(failure("unavailable")));
     assert_eq!(spec(state.answer("r1", "deny", "cmd-3")).command_id, "cmd-3");
     // The one that was not repeated is forgotten: the retry belonged to the first click only.
-    state.on_answered("r1", 7, Err(failure("unavailable")));
+    state.on_answered("r1", "cmd-3", 7, Err(failure("unavailable")));
     assert_eq!(spec(state.answer("r1", "deny", "cmd-4")).command_id, "cmd-3");
 }
 
@@ -171,7 +171,7 @@ fn a_lost_call_repeats_under_the_same_command_id_only_for_the_same_click() {
 fn a_click_after_a_final_error_is_a_new_call() {
     let mut state = loaded(vec![confirm("r1", "s1")]);
     state.answer("r1", "allow_once", "cmd-1");
-    state.on_answered("r1", 5, Err(failure("interaction.option_not_offered")));
+    state.on_answered("r1", "cmd-1", 5, Err(failure("interaction.option_not_offered")));
     assert_eq!(spec(state.answer("r1", "allow_once", "cmd-2")).command_id, "cmd-2");
 }
 
@@ -201,7 +201,7 @@ fn an_answer_for_a_card_that_is_gone_is_ignored() {
     state.answer("r1", "deny", "c");
     state.signal();
     state.on_pending(2, pending(vec![]));
-    assert!(state.on_answered("r1", 3, Ok(())).is_empty());
+    assert!(state.on_answered("r1", "c", 3, Ok(())).is_empty());
 }
 
 #[test]
@@ -215,6 +215,80 @@ fn a_question_request_is_a_read_only_row_with_no_button_to_press() {
     let mut state = loaded(vec![question.into()]);
     let entry = state.for_session("s1").next().unwrap();
     assert!(entry.request.is_read_only());
-    assert_eq!(entry.request.card.prompt, "Which branch?");
+    assert!(entry.request.card.prompt.contains("Which branch?"));
     assert!(state.answer("q1", "allow_once", "c").is_none());
+}
+
+#[test]
+fn a_late_reply_from_an_old_command_is_ignored_after_a_reconnect_and_a_new_click() {
+    let mut state = loaded(vec![confirm("r1", "s1")]);
+    state.answer("r1", "deny", "cmd-1");
+    state.reconnected();
+    // The retry of the same click reuses cmd-1; a click on another action is a new command.
+    state.answer("r1", "allow_once", "cmd-2");
+    assert!(state.on_answered("r1", "cmd-1", 9, Ok(())).is_empty(), "the old command's reply does not settle the new click");
+    let entry = state.for_session("s1").next().unwrap();
+    assert!(entry.phase == Phase::Inflight && entry.error.is_none());
+}
+
+#[test]
+fn a_late_unavailable_does_not_turn_a_card_with_a_new_click_in_flight_back_on() {
+    let mut state = loaded(vec![confirm("r1", "s1")]);
+    state.answer("r1", "deny", "cmd-1");
+    state.reconnected();
+    state.answer("r1", "allow_once", "cmd-2");
+    assert!(state.on_answered("r1", "cmd-1", 9, Err(failure("unavailable"))).is_empty());
+    let entry = state.for_session("s1").next().unwrap();
+    assert!(entry.busy() && entry.error.is_none());
+    // The reply that is for the click in flight still counts.
+    state.on_answered("r1", "cmd-2", 10, Ok(()));
+    assert!(state.for_session("s1").next().unwrap().phase == Phase::Answered { at: 10 });
+}
+
+#[test]
+fn a_reconnect_says_the_earlier_click_may_have_landed() {
+    let mut state = loaded(vec![confirm("r1", "s1")]);
+    state.answer("r1", "deny", "cmd-1");
+    state.reconnected();
+    let entry = state.for_session("s1").next().unwrap();
+    assert!(!entry.busy() && entry.error.as_deref() == Some("unavailable"));
+}
+
+#[test]
+fn a_retry_with_another_option_for_the_same_action_id_gets_a_new_command_id() {
+    let mut state = loaded(vec![confirm("r1", "s1")]);
+    state.answer("r1", "allow_session", "cmd-1");
+    state.on_answered("r1", "cmd-1", 5, Err(failure("unavailable")));
+    // The host listed the request again with a different option behind the same action id.
+    state.signal();
+    state.on_pending(6, pending(vec![wire("r1", "s1", &[("allow_session", "allowed_session", Some("o2"))]).into()]));
+    let again = spec(state.answer("r1", "allow_session", "cmd-2"));
+    assert_eq!((again.command_id.as_str(), again.option_id.as_deref()), ("cmd-2", Some("o2")));
+}
+
+#[test]
+fn a_new_incarnation_is_a_new_card_and_forgets_what_the_old_one_held() {
+    let mut state = loaded(vec![confirm("r1", "s1")]);
+    state.toggle_full("r1");
+    state.answer("r1", "deny", "cmd-1");
+    state.on_answered("r1", "cmd-1", 5, Err(failure("unavailable")));
+    state.signal();
+    let mut next = wire("r1", "s1", &[("deny", "denied", None)]);
+    next.incarnation = "inc-2".into();
+    state.on_pending(6, pending(vec![next.into()]));
+    let entry = state.for_session("s1").next().unwrap();
+    assert!(!entry.expanded && entry.error.is_none() && !entry.busy());
+    assert_eq!(spec(state.answer("r1", "deny", "cmd-2")).command_id, "cmd-2");
+}
+
+#[test]
+fn a_read_that_changed_nothing_a_card_draws_reports_no_change() {
+    let mut state = loaded(vec![confirm("r1", "s1")]);
+    assert!(state.take_changed(), "the first read added the card");
+    state.signal();
+    state.on_pending(2, pending(vec![confirm("r1", "s1")]));
+    assert!(!state.take_changed());
+    state.signal();
+    state.on_pending(3, pending(vec![]));
+    assert!(state.take_changed());
 }

@@ -41,12 +41,6 @@ pub fn failure_text(code: &str) -> &'static str {
 /// Not a host code: the prompt is over `MAX_PROMPT_BYTES`, refused before a request is built.
 pub const PROMPT_TOO_LONG: &str = "prompt.too_long";
 
-/// True for a failure a retry of the same call may fix, so the retry keeps its command id and attaches to the
-/// original operation if the host did get it.
-pub fn is_transient(code: &str) -> bool {
-    matches!(code, "unavailable" | "deadline_exceeded")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -60,12 +54,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_lost_connection_is_transient() {
-        assert!(is_transient("unavailable") && is_transient("deadline_exceeded"));
-        // A code the host sent is an answer, not a lost call: the next try is a new one.
-        assert!(
-            !is_transient("vendor.capacity") && !is_transient("invalid_argument") && !is_transient("") && !is_transient("host.unavailable")
-        );
+    fn a_timeout_says_the_host_is_still_working() {
         assert!(failure_text("deadline_exceeded").contains("still working"));
     }
 }

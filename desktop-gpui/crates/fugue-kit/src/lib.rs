@@ -7,6 +7,7 @@
 mod controls;
 mod fonts;
 mod rows;
+mod scroll;
 mod theme;
 mod widgets;
 
@@ -15,7 +16,10 @@ pub use controls::{
     CONTROL_H_COMPACT,
 };
 pub use fonts::load_fonts;
-pub use rows::{icon_slot, pressable, running_dot, COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, LINE_BODY, LINE_CAPTION, LINE_QUIET};
+pub use rows::{
+    icon_slot, pressable, running_dot, COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET,
+};
+pub use scroll::scroll_y;
 pub use theme::{
     apply, Level, Tokens, Tone, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND, RADIUS_MD, RADIUS_ROW, RADIUS_SM, ROW_H, TEXT_BODY,
     TEXT_CAPTION, TEXT_SM,

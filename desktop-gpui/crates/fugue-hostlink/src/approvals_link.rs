@@ -26,14 +26,14 @@ pub enum ApprovalsCommand {
 /// started before it (lower) may still list the request it settled.
 #[derive(Debug)]
 pub enum ApprovalsUpdate {
-    /// The `interaction` topic moved: read again.
-    Signal,
     Pending {
         seq: u64,
         result: Result<Box<Pending>, RpcFailure>,
     },
+    /// `command_id` names the click this answers: the store ignores a reply that is not for the click in flight.
     Answered {
         request_id: String,
+        command_id: String,
         seq: u64,
         result: Result<(), RpcFailure>,
     },
@@ -60,33 +60,25 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ApprovalsComman
                 ApprovalsUpdate::Pending { seq: read_seq, result: client.list_pending().await.map(Box::new).map_err(RpcFailure::from) }
             }
             ApprovalsCommand::Answer(spec) => {
-                let request_id = spec.request_id.clone();
+                let (request_id, command_id) = (spec.request_id.clone(), spec.command_id.clone());
                 let result = client.answer(spec).await.map_err(RpcFailure::from);
-                ApprovalsUpdate::Answered { request_id, seq: next_seq(), result }
+                ApprovalsUpdate::Answered { request_id, command_id, seq: next_seq(), result }
             }
         };
         updates.send(Update::Approvals(update));
     });
 }
 
-/// While there is no connection nothing can run; the store is told so it does not wait for an answer.
-pub fn refuse(updates: &Updates, command: ApprovalsCommand) {
-    let update = match command {
-        ApprovalsCommand::Read => ApprovalsUpdate::Pending { seq: next_seq(), result: Err(failure()) },
-        ApprovalsCommand::Answer(spec) => {
-            ApprovalsUpdate::Answered { request_id: spec.request_id, seq: next_seq(), result: Err(failure()) }
-        }
-    };
-    updates.send(Update::Approvals(update));
-}
-
-/// The answers a command gets when it cannot leave the app: the link thread is gone.
+/// The answer a command gets when it cannot leave the app: the link is down or the link thread is gone.
 pub fn refused(command: &ApprovalsCommand) -> ApprovalsUpdate {
     match command {
         ApprovalsCommand::Read => ApprovalsUpdate::Pending { seq: next_seq(), result: Err(failure()) },
-        ApprovalsCommand::Answer(spec) => {
-            ApprovalsUpdate::Answered { request_id: spec.request_id.clone(), seq: next_seq(), result: Err(failure()) }
-        }
+        ApprovalsCommand::Answer(spec) => ApprovalsUpdate::Answered {
+            request_id: spec.request_id.clone(),
+            command_id: spec.command_id.clone(),
+            seq: next_seq(),
+            result: Err(failure()),
+        },
     }
 }
 
@@ -100,11 +92,11 @@ mod tests {
         assert!(a < b && b < c);
     }
 
-    #[tokio::test]
-    async fn with_no_connection_a_read_and_an_answer_are_both_answered_so_the_ui_never_waits() {
-        let (tx, mut rx) = tokio::sync::mpsc::channel(4);
-        let updates = Updates::new(tx);
-        refuse(&updates, ApprovalsCommand::Read);
+    #[test]
+    fn with_no_connection_a_read_and_an_answer_are_both_answered_so_the_ui_never_waits() {
+        let read = refused(&ApprovalsCommand::Read);
+        let ApprovalsUpdate::Pending { result, .. } = read else { panic!("a read answer") };
+        assert_eq!(result.err().map(|f| f.code), Some("unavailable".to_owned()));
         let spec = AnswerSpec {
             command_id: "c".into(),
             incarnation: "i".into(),
@@ -112,10 +104,9 @@ mod tests {
             outcome: "allowed".into(),
             option_id: None,
         };
-        refuse(&updates, ApprovalsCommand::Answer(spec));
-        let Some(Update::Approvals(ApprovalsUpdate::Pending { result, .. })) = rx.recv().await else { panic!("a read answer") };
-        assert_eq!(result.err().map(|f| f.code), Some("unavailable".to_owned()));
-        let Some(Update::Approvals(ApprovalsUpdate::Answered { request_id, result, .. })) = rx.recv().await else { panic!("an answer") };
-        assert_eq!((request_id.as_str(), result.is_err()), ("r", true));
+        let ApprovalsUpdate::Answered { request_id, command_id, result, .. } = refused(&ApprovalsCommand::Answer(spec)) else {
+            panic!("an answer")
+        };
+        assert_eq!((request_id.as_str(), command_id.as_str(), result.is_err()), ("r", "c", true));
     }
 }

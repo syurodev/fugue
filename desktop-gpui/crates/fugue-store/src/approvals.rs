@@ -64,12 +64,19 @@ impl ApprovalsStore {
     }
 
     pub fn apply(&mut self, update: ApprovalsUpdate, cx: &mut Context<Self>) {
-        let commands = match update {
-            ApprovalsUpdate::Signal => self.state.signal(),
-            ApprovalsUpdate::Pending { seq, result } => self.state.on_pending(seq, result),
-            ApprovalsUpdate::Answered { request_id, seq, result } => self.state.on_answered(&request_id, seq, result),
+        let (commands, redraw) = match update {
+            // A read that changed nothing a card draws redraws nothing: the transcript view is not notified.
+            ApprovalsUpdate::Pending { seq, result } => {
+                let commands = self.state.on_pending(seq, result);
+                (commands, self.state.take_changed())
+            }
+            ApprovalsUpdate::Answered { request_id, command_id, seq, result } => {
+                (self.state.on_answered(&request_id, &command_id, seq, result), true)
+            }
         };
         self.send_all(commands, cx);
-        cx.notify();
+        if redraw {
+            cx.notify();
+        }
     }
 }

@@ -25,6 +25,7 @@ mod composer_words;
 mod composer_write;
 mod env;
 mod failure;
+mod failure_codes;
 mod generator;
 mod items;
 mod live;

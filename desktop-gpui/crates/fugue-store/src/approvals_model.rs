@@ -8,7 +8,7 @@
 
 use fugue_hostlink::{AnswerSpec, ApprovalRequest, ApprovalsCommand, Pending, RpcFailure};
 
-use crate::composer_words::is_transient;
+use crate::failure_codes::is_transient;
 
 /// Where a card stands. Every button of a card is off unless it is `Idle`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,13 +23,6 @@ pub enum Phase {
     },
 }
 
-/// The call a lost connection left to repeat under the same command id.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Retry {
-    action_id: String,
-    command_id: String,
-}
-
 /// One card: the host's request and what this client keeps for it.
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -39,9 +32,11 @@ pub struct Entry {
     pub error: Option<String>,
     /// "Show full" is open.
     pub expanded: bool,
-    retry: Option<Retry>,
-    /// The id the click in flight went under, kept so a lost connection can repeat it.
-    inflight: Option<Retry>,
+    /// The call a lost connection left to repeat: the whole answer, so its command id is reused only for the same request,
+    /// incarnation, outcome and option.
+    retry: Option<AnswerSpec>,
+    /// The click in flight: a reply is applied only if it carries this command id.
+    inflight: Option<AnswerSpec>,
 }
 
 impl Entry {
@@ -55,6 +50,11 @@ impl Entry {
     }
 }
 
+/// Whether two answers are the same call: everything but the command id.
+fn same_answer(a: &AnswerSpec, b: &AnswerSpec) -> bool {
+    (&a.request_id, &a.incarnation, &a.outcome, &a.option_id) == (&b.request_id, &b.incarnation, &b.outcome, &b.option_id)
+}
+
 #[derive(Default)]
 pub struct ApprovalsState {
     entries: Vec<Entry>,
@@ -62,6 +62,7 @@ pub struct ApprovalsState {
     applied: u64,
     reading: bool,
     dirty: bool,
+    changed: bool,
 }
 
 impl ApprovalsState {
@@ -111,61 +112,73 @@ impl ApprovalsState {
         self.next_round()
     }
 
-    /// The host's list is the truth: a card it no longer lists goes, one it lists keeps what this client holds for it.
+    /// The host's list is the truth: a card it no longer lists goes, one it lists keeps what this client holds for it. A card of
+    /// another incarnation is a new one. `changed` is set only if something a card draws moved.
     fn merge(&mut self, seq: u64, requests: Vec<ApprovalRequest>) {
-        let mut old = std::mem::take(&mut self.entries);
-        self.entries = requests
-            .into_iter()
-            .map(|request| {
-                let Some(at) =
-                    old.iter().position(|e| e.request.request_id == request.request_id && e.request.incarnation == request.incarnation)
-                else {
-                    return Entry::new(request);
-                };
-                let mut entry = old.swap_remove(at);
-                entry.request = request;
-                // A read that started after the answer came back and still lists the request: it is open again.
-                if matches!(entry.phase, Phase::Answered { at } if seq > at) {
-                    entry.phase = Phase::Idle;
-                }
-                entry
-            })
-            .collect();
+        let mut old: Vec<Option<Entry>> = std::mem::take(&mut self.entries).into_iter().map(Some).collect();
+        let mut changed = old.len() != requests.len();
+        let mut next = Vec::with_capacity(requests.len());
+        for (i, request) in requests.into_iter().enumerate() {
+            let found = old.iter().position(|e| {
+                e.as_ref().is_some_and(|e| e.request.request_id == request.request_id && e.request.incarnation == request.incarnation)
+            });
+            let Some((at, mut entry)) = found.and_then(|at| old[at].take().map(|e| (at, e))) else {
+                changed = true;
+                next.push(Entry::new(request));
+                continue;
+            };
+            changed |= at != i || entry.request != request;
+            entry.request = request;
+            // A read that started after the answer came back and still lists the request: it is open again.
+            if matches!(entry.phase, Phase::Answered { at } if seq > at) {
+                entry.phase = Phase::Idle;
+                changed = true;
+            }
+            next.push(entry);
+        }
+        self.entries = next;
+        self.changed |= changed;
+    }
+
+    /// Whether a read changed what the cards draw since this was last asked.
+    pub fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
     }
 
     // ---- answers ----
 
     /// A click on an action of a card. `fresh` is a new command id; it is used unless this is the repeat of a call a lost
-    /// connection left. `None` when the card or action is unknown or the card is busy, so a second click sends nothing.
+    /// connection left: the same request, incarnation, outcome and option. `None` when the card or action is unknown or the
+    /// card is busy, so a second click sends nothing.
     pub fn answer(&mut self, request_id: &str, action_id: &str, fresh: &str) -> Option<ApprovalsCommand> {
         let entry = self.entry_mut(request_id)?;
         if entry.busy() {
             return None;
         }
-        let action = entry.request.card.actions.iter().find(|a| a.id == action_id)?.clone();
-        let command_id = match entry.retry.take() {
-            Some(r) if r.action_id == action.id => r.command_id,
-            _ => fresh.to_owned(),
-        };
-        entry.phase = Phase::Inflight;
-        entry.error = None;
-        entry.inflight = Some(Retry { action_id: action.id, command_id: command_id.clone() });
-        Some(ApprovalsCommand::Answer(AnswerSpec {
-            command_id,
+        let action = entry.request.card.actions.iter().find(|a| a.id == action_id)?;
+        let mut spec = AnswerSpec {
+            command_id: fresh.to_owned(),
             incarnation: entry.request.incarnation.clone(),
             request_id: entry.request.request_id.clone(),
-            outcome: action.outcome,
-            option_id: action.option_id,
-        }))
+            outcome: action.outcome.clone(),
+            option_id: action.option_id.clone(),
+        };
+        if let Some(again) = entry.retry.take().filter(|r| same_answer(r, &spec)) {
+            spec.command_id = again.command_id;
+        }
+        entry.phase = Phase::Inflight;
+        entry.error = None;
+        entry.inflight = Some(spec.clone());
+        Some(ApprovalsCommand::Answer(spec))
     }
 
-    /// An answer came back. Taken: the card waits, off, for the read that drops it, and one is asked for at once. Refused:
-    /// the host's code shows inline and the buttons are on again; a lost connection keeps the command id for a repeat of the
-    /// same click, any other failure is final and the next click is a new call. A read follows either way (the request may
-    /// be gone).
-    pub fn on_answered(&mut self, request_id: &str, seq: u64, result: Result<(), RpcFailure>) -> Vec<ApprovalsCommand> {
+    /// An answer came back. A reply to any command but the one in flight (a late one from an earlier click) is ignored.
+    /// Taken: the card waits, off, for the read that drops it, and one is asked for at once. Refused: the host's code shows
+    /// inline and the buttons are on again; a lost connection keeps the answer for a repeat of the same click, any other
+    /// failure is final and the next click is a new call. A read follows either way (the request may be gone).
+    pub fn on_answered(&mut self, request_id: &str, command_id: &str, seq: u64, result: Result<(), RpcFailure>) -> Vec<ApprovalsCommand> {
         let Some(entry) = self.entry_mut(request_id) else { return Vec::new() };
-        if entry.phase != Phase::Inflight {
+        if entry.phase != Phase::Inflight || entry.inflight.as_ref().is_none_or(|s| s.command_id != command_id) {
             return Vec::new();
         }
         let sent = entry.inflight.take();
@@ -198,6 +211,8 @@ impl ApprovalsState {
             if entry.phase == Phase::Inflight {
                 entry.phase = Phase::Idle;
                 entry.retry = entry.inflight.take();
+                // The click may have landed before the connection went: say so, in the words of a lost call.
+                entry.error = Some("unavailable".to_owned());
             }
         }
         self.reading = false;

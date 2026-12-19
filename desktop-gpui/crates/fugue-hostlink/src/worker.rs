@@ -56,8 +56,8 @@ impl Updates {
 
     /// A topic message that says the session tree may have moved: dropped when the queue is full, and the
     /// topic is read again (its resync sends the signal through the waiting path).
-    pub(crate) fn tree_signal(&self, workspaces: bool) -> Flow {
-        match self.queue.try_send(Update::Tree(super::session_tree::TreeUpdate::Signal { workspaces })) {
+    pub(crate) fn tree_signal(&self, workspaces: bool, interaction: bool) -> Flow {
+        match self.queue.try_send(Update::Tree(super::session_tree::TreeUpdate::Signal { workspaces, interaction })) {
             Ok(()) => Flow::Continue,
             Err(TrySendError::Full(_)) => Flow::Resync,
             Err(TrySendError::Closed(_)) => Flow::Stop,
@@ -121,7 +121,7 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
                     Some(Command::Vault(command)) => vault_link::refuse(&updates, command),
                     Some(Command::SessionTree(command)) => session_tree_link::refuse(&updates, command),
                     Some(Command::Composer(command)) => composer_link::refuse(&updates, command),
-                    Some(Command::Approvals(command)) => approvals_link::refuse(&updates, command),
+                    Some(Command::Approvals(command)) => updates.send(Update::Approvals(approvals_link::refused(&command))),
                 },
             }
         }

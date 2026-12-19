@@ -4,7 +4,8 @@
 /// The sentence under a card for a failed answer.
 pub fn answer_failure_text(code: &str) -> &'static str {
     match code {
-        "unavailable" | "host.unavailable" => "The host is not reachable. Click again when it is back.",
+        "unavailable" => "The host is not reachable. Click again when it is back.",
+        "host.unavailable" => "The host is not ready. Try again in a moment.",
         "deadline_exceeded" => "The host is still working on this. Click again to check.",
         "interaction.not_found" | "interaction.already_answered" | "interaction.stale_incarnation" => {
             "This request is no longer waiting. It will go away."

@@ -7,6 +7,8 @@
 //! `summary` and `detail` fields (a card never draws them; `detail` is read once, when the card says it is the full input,
 //! and is not kept otherwise) and the question lists (answering a question is the Inbox's job).
 
+use std::sync::Arc;
+
 use super::client::HostClient;
 use super::error::LinkError;
 use super::methods::{ANSWER_RPC, LIST_PENDING_RPC};
@@ -31,7 +33,7 @@ pub enum Emphasis {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Risk {
-    pub label: String,
+    pub label: Arc<str>,
     pub tone: RiskTone,
     pub careful: bool,
 }
@@ -40,25 +42,25 @@ pub struct Risk {
 #[derive(Clone, PartialEq, Eq)]
 pub struct CardAction {
     pub id: String,
-    pub label: String,
+    pub label: Arc<str>,
     pub outcome: String,
     pub option_id: Option<String>,
     pub emphasis: Emphasis,
     /// The tooltip: the scope a session grant covers, or the vendor's own wording.
-    pub explanation: String,
+    pub explanation: Arc<str>,
 }
 
 /// What the card shows of the input: the host's escaped text, and the whole input behind "Show full" when there is one.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Preview {
-    pub text: String,
+    /// The host's escaped text, forced left to right (`ltr`), with a trailing ellipsis when the host cut it.
+    pub text: Arc<str>,
     pub language: String,
-    /// The text behind "Show full", already chosen by `full_input_of`; `None` means no button.
-    pub full: Option<String>,
+    /// The text behind "Show full", already chosen by `full_input_of` and forced left to right; `None` means no button.
+    pub full: Option<Arc<str>>,
     pub hidden_field_count: u32,
     pub has_hidden_characters: bool,
     pub text_truncated: bool,
-    pub full_truncated: bool,
 }
 
 /// The text "Show full" shows, or `None` when there is none to show. The host's `full_input` when it sent one; the raw
@@ -76,13 +78,12 @@ pub fn full_input_of(preview: &pb::CardPreview, detail: &str) -> Option<String> 
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Card {
-    pub title: String,
-    pub worker_label: String,
-    pub summary: String,
-    pub summary_truncated: bool,
-    /// The wording of a question or select request; empty for a confirm request.
-    pub prompt: String,
-    pub prompt_truncated: bool,
+    pub title: Arc<str>,
+    pub worker_label: Arc<str>,
+    /// Escaped, left to right, with an ellipsis when the host cut it.
+    pub summary: Arc<str>,
+    /// The wording of a question or select request; empty for a confirm request. Same treatment as `summary`.
+    pub prompt: Arc<str>,
     pub risk: Risk,
     pub actions: Vec<CardAction>,
     pub preview: Preview,
@@ -110,6 +111,40 @@ pub struct Pending {
     pub requests: Vec<Request>,
 }
 
+/// A host string forced to read left to right in logical order, so a command never displays in another order than it runs.
+/// The host escapes controls and bidi marks, but Hebrew and Arabic letters pass, and the text shaper reorders them. Each line is
+/// wrapped as LRM (the paragraph is left to right), LRO ... PDF (an override: strong right-to-left letters keep their place).
+/// Any embedding, override or isolate control already in the text is dropped first, so none can end the override early. An
+/// empty line stays empty.
+pub fn ltr(text: &str) -> Arc<str> {
+    const LRM: char = '\u{200E}';
+    const LRO: char = '\u{202D}';
+    const PDF: char = '\u{202C}';
+    let mut out = String::with_capacity(text.len() + 8);
+    for (i, line) in text.split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        if line.is_empty() {
+            continue;
+        }
+        out.push(LRM);
+        out.push(LRO);
+        out.extend(line.chars().filter(|c| !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')));
+        out.push(PDF);
+    }
+    out.into()
+}
+
+/// `ltr` of a string with an ellipsis when the host cut it.
+fn ltr_cut(text: &str, cut: bool) -> Arc<str> {
+    if cut {
+        ltr(&format!("{text}\u{2026}"))
+    } else {
+        ltr(text)
+    }
+}
+
 fn tone(name: &str) -> RiskTone {
     match name {
         "danger" => RiskTone::Danger,
@@ -132,39 +167,36 @@ impl From<pb::PendingRequest> for Request {
         let card = r.card.unwrap_or_default();
         let preview = card.preview.unwrap_or_default();
         let risk = card.risk.unwrap_or_default();
-        let full = full_input_of(&preview, &r.detail);
+        let full = full_input_of(&preview, &r.detail).map(|f| ltr_cut(&f, preview.full_input_truncated));
         Self {
             request_id: r.request_id,
             incarnation: r.incarnation,
             session_id: r.session_id,
             card: Card {
-                title: card.title,
-                worker_label: card.worker_label,
-                summary: card.summary,
-                summary_truncated: card.summary_truncated,
-                prompt: card.prompt,
-                prompt_truncated: card.prompt_truncated,
-                risk: Risk { label: risk.label, tone: tone(&risk.tone), careful: risk.careful },
+                title: ltr(&card.title),
+                worker_label: ltr(&card.worker_label),
+                summary: ltr_cut(&card.summary, card.summary_truncated),
+                prompt: ltr_cut(&card.prompt, card.prompt_truncated),
+                risk: Risk { label: ltr(&risk.label), tone: tone(&risk.tone), careful: risk.careful },
                 actions: card
                     .actions
                     .into_iter()
                     .map(|a| CardAction {
                         id: a.id,
-                        label: a.label,
+                        label: ltr(&a.label),
                         emphasis: emphasis(&a.emphasis),
                         outcome: a.outcome,
                         option_id: a.option_id,
-                        explanation: a.explanation,
+                        explanation: ltr(&a.explanation),
                     })
                     .collect(),
                 preview: Preview {
-                    text: preview.text,
+                    text: ltr_cut(&preview.text, preview.text_truncated),
                     language: preview.language,
                     full,
                     hidden_field_count: preview.hidden_field_count,
                     has_hidden_characters: preview.has_hidden_characters,
                     text_truncated: preview.text_truncated,
-                    full_truncated: preview.full_input_truncated,
                 },
             },
         }

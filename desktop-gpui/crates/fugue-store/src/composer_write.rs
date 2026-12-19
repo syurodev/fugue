@@ -5,7 +5,8 @@
 use fugue_hostlink::{prompt_fits, start_send_id, Choice, ComposerCommand, RpcFailure, StartSpec, Started, VendorKind};
 
 use crate::composer_model::{Action, ComposerState, Effect, Inflight, Op, Retry, Target};
-use crate::composer_words::{is_transient, PROMPT_TOO_LONG};
+use crate::composer_words::PROMPT_TOO_LONG;
+use crate::failure_codes::is_transient;
 
 impl ComposerState {
     // ---- picks in a draft: the host computes the menus for the new choice ----
