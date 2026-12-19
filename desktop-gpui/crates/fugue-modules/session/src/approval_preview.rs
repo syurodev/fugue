@@ -18,7 +18,7 @@ pub const HIDDEN_CHARACTERS: &str = "This input contains hidden characters. They
 /// The warning when the host escaped right-to-left letters of the input.
 pub const RTL_CHARACTERS: &str = "This input contains right-to-left text. It is shown as \\u{...} escapes.";
 
-/// The tallest the full input may be before it scrolls.
+/// The tallest the preview or the full input may be before it scrolls.
 const FULL_MAX_H: f32 = 320.0;
 
 /// The look of a code box: monospace without ligatures, a soft fill.
@@ -60,14 +60,32 @@ fn not_shown(entry: &ApprovalEntry) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(". "))
 }
 
-/// The preview, and "Show full" with what it opens, when the host gave a full input.
-pub fn preview(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, cx: &App) -> Option<AnyElement> {
+/// A code box whose text scrolls past `FULL_MAX_H` and gives up height when the card around it has a cap: the scroll area is the
+/// box's only child and the box is the column's, so each lets go of its height in turn (FUG-420).
+fn scrolled(id: String, text: &str, cx: &App) -> Div {
+    let area = scroll_y(id, px(FULL_MAX_H)).child(SharedString::from(text.to_owned())).px_2().py_2();
+    code_box(cx).p_0().flex().flex_col().flex_shrink(1.0).min_h_0().child(area)
+}
+
+/// The preview, and "Show full" with what it opens, when the host gave a full input. With `fit` the preview may shrink inside a
+/// card that has a height cap (FUG-420): the full input then gives way, so the rest of the card stays in view; without it the
+/// full input is as tall as `FULL_MAX_H` allows.
+pub fn preview(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, fit: bool, cx: &App) -> Option<AnyElement> {
     let request_id = &entry.request.request_id;
     let p = &entry.request.card.preview;
     let mut col = v_flex().w_full().gap_2();
+    if fit {
+        col = col.flex_shrink(1.0).min_h_0();
+    }
     let mut any = false;
     if !p.text.is_empty() {
-        col = col.child(code_box(cx).child(SharedString::from(p.text.clone())));
+        // With the full input open, that is the part that gives way and the preview stays whole.
+        let full_open = entry.expanded && p.full.is_some();
+        col = col.child(if fit && !full_open {
+            scrolled(format!("approval-text-{request_id}"), &p.text, cx)
+        } else {
+            code_box(cx).child(SharedString::from(p.text.clone()))
+        });
         any = true;
     }
     if let Some(full) = &p.full {
@@ -82,8 +100,7 @@ pub fn preview(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, cx: &App) 
             .on_click(move |_, _, cx| store.update(cx, |s, cx| s.toggle_full(&id, cx)));
         col = col.child(h_flex().child(toggle));
         if entry.expanded {
-            let area = scroll_y(format!("approval-full-text-{request_id}"), px(FULL_MAX_H)).child(SharedString::from(full.clone()));
-            col = col.child(code_box(cx).p_0().child(area.px_2().py_2()));
+            col = col.child(scrolled(format!("approval-full-text-{request_id}"), full, cx));
             if p.full_truncated {
                 col = col.child(muted(cx, "Full input cut; not all of it is shown".to_owned()));
             }

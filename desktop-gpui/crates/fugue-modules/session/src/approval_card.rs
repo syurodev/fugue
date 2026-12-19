@@ -136,8 +136,9 @@ pub(crate) fn warning(text: &'static str, cx: &App) -> impl IntoElement {
         .child(div().min_w_0().child(text))
 }
 
-/// The full approval card of a confirm request.
-pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, cx: &App) -> AnyElement {
+/// The full approval card of a confirm request. With `max_h` the card is at most that tall and only its full input gives way,
+/// so the title, warnings and the action row are always in view (FUG-420); `None` lays it out freely (the Inbox).
+pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, max_h: Option<gpui::Pixels>, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let request = &entry.request;
     let card = &request.card;
@@ -153,6 +154,9 @@ pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, cx: &App) -> 
         .border_color(border)
         .bg(t.surface_base)
         .child(header(entry, cx));
+    if let Some(h) = max_h {
+        body = body.max_h(h);
+    }
     // A select request carries its wording as the prompt; a confirm request, as the summary.
     if !card.prompt.is_empty() {
         body = body.child(div().text_size(px(TEXT_BODY)).text_color(t.fg).child(SharedString::from(card.prompt.clone())));
@@ -160,7 +164,7 @@ pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, cx: &App) -> 
     if !card.summary.is_empty() {
         body = body.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.summary.clone())));
     }
-    body = body.children(approval_preview::preview(entry, store, cx));
+    body = body.children(approval_preview::preview(entry, store, max_h.is_some(), cx));
     if card.has_hidden_characters {
         body = body.child(warning(approval_preview::HIDDEN_CHARACTERS, cx));
     }

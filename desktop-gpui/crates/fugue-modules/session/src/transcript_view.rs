@@ -16,6 +16,9 @@ use crate::trow::{self, Ctx};
 /// Room kept under the last row for the floating composer, so the newest row is never covered.
 const COMPOSER_RESERVE: f32 = 116.0;
 
+/// The space above the cards, inside the approvals region.
+const CARDS_TOP_PAD: f32 = 12.0;
+
 /// The most of the transcript's height the pending approvals may take before they scroll.
 const CARDS_MAX_SHARE: f32 = 0.55;
 
@@ -90,9 +93,11 @@ fn approvals_tail(
     if entries.is_empty() {
         return None;
     }
+    // A card is never taller than the region, so its action row is in view from the top; the region scrolls between cards.
+    let card_max = max_h - px(CARDS_TOP_PAD);
     let cards = entries.into_iter().map(|e| {
         if !e.request.is_read_only() {
-            return approval_card::card(e, store, cx);
+            return approval_card::card(e, store, Some(card_max), cx);
         }
         let (view, id) = (view.clone(), e.request.request_id.clone());
         let open: approval_card::OpenInbox = Box::new(move |_, _, cx| {
@@ -101,17 +106,10 @@ fn approvals_tail(
         approval_card::read_only(e, Some(open), cx)
     });
     let column = gpui::div().w_full().max_w(px(COLUMN)).flex().flex_col().gap_3().children(cards);
-    Some(
-        scroll_y("approvals-tail", max_h)
-            .flex_shrink_0()
-            .px(px(GUTTER))
-            .pt_3()
-            .pb(px(COMPOSER_RESERVE))
-            .flex()
-            .justify_center()
-            .child(column)
-            .into_any_element(),
-    )
+    let region =
+        scroll_y("approvals-tail", max_h).flex_shrink_0().px(px(GUTTER)).pt(px(CARDS_TOP_PAD)).flex().justify_center().child(column);
+    // The room for the floating composer lies outside the scrolled area, so no card content is ever under it.
+    Some(gpui::div().flex_shrink_0().pb(px(COMPOSER_RESERVE)).child(region).into_any_element())
 }
 
 impl Render for TranscriptView {
