@@ -96,6 +96,12 @@ const (
 	// VendorServiceCancelSessionQueuedProcedure is the fully-qualified name of the VendorService's
 	// CancelSessionQueued RPC.
 	VendorServiceCancelSessionQueuedProcedure = "/fugue.vendors.v1.VendorService/CancelSessionQueued"
+	// VendorServiceQueuePromptProcedure is the fully-qualified name of the VendorService's QueuePrompt
+	// RPC.
+	VendorServiceQueuePromptProcedure = "/fugue.vendors.v1.VendorService/QueuePrompt"
+	// VendorServiceCancelQueuedPromptsProcedure is the fully-qualified name of the VendorService's
+	// CancelQueuedPrompts RPC.
+	VendorServiceCancelQueuedPromptsProcedure = "/fugue.vendors.v1.VendorService/CancelQueuedPrompts"
 )
 
 // VendorServiceClient is a client for the fugue.vendors.v1.VendorService service.
@@ -122,6 +128,13 @@ type VendorServiceClient interface {
 	StopSessionTask(context.Context, *connect.Request[v1.StopSessionTaskRequest]) (*connect.Response[v1.StopSessionTaskResponse], error)
 	BackgroundSessionTask(context.Context, *connect.Request[v1.BackgroundSessionTaskRequest]) (*connect.Response[v1.BackgroundSessionTaskResponse], error)
 	CancelSessionQueued(context.Context, *connect.Request[v1.CancelSessionQueuedRequest]) (*connect.Response[v1.CancelSessionQueuedResponse], error)
+	// QueuePrompt holds one prompt on the host while the session's turn runs, for
+	// a vendor that cannot steer (Antigravity); the host sends it when the turn
+	// ends. GetComposerState says when to call it (enter_action QUEUE). It is not
+	// CancelSessionQueued, which acts on the vendor's own queue of Claude.
+	QueuePrompt(context.Context, *connect.Request[v1.QueuePromptRequest]) (*connect.Response[v1.QueuePromptResponse], error)
+	// CancelQueuedPrompts drops one held prompt, or every one of the session.
+	CancelQueuedPrompts(context.Context, *connect.Request[v1.CancelQueuedPromptsRequest]) (*connect.Response[v1.CancelQueuedPromptsResponse], error)
 }
 
 // NewVendorServiceClient constructs a client for the fugue.vendors.v1.VendorService service. By
@@ -267,6 +280,18 @@ func NewVendorServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(vendorServiceMethods.ByName("CancelSessionQueued")),
 			connect.WithClientOptions(opts...),
 		),
+		queuePrompt: connect.NewClient[v1.QueuePromptRequest, v1.QueuePromptResponse](
+			httpClient,
+			baseURL+VendorServiceQueuePromptProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("QueuePrompt")),
+			connect.WithClientOptions(opts...),
+		),
+		cancelQueuedPrompts: connect.NewClient[v1.CancelQueuedPromptsRequest, v1.CancelQueuedPromptsResponse](
+			httpClient,
+			baseURL+VendorServiceCancelQueuedPromptsProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("CancelQueuedPrompts")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -294,6 +319,8 @@ type vendorServiceClient struct {
 	stopSessionTask               *connect.Client[v1.StopSessionTaskRequest, v1.StopSessionTaskResponse]
 	backgroundSessionTask         *connect.Client[v1.BackgroundSessionTaskRequest, v1.BackgroundSessionTaskResponse]
 	cancelSessionQueued           *connect.Client[v1.CancelSessionQueuedRequest, v1.CancelSessionQueuedResponse]
+	queuePrompt                   *connect.Client[v1.QueuePromptRequest, v1.QueuePromptResponse]
+	cancelQueuedPrompts           *connect.Client[v1.CancelQueuedPromptsRequest, v1.CancelQueuedPromptsResponse]
 }
 
 // ProbeVendors calls fugue.vendors.v1.VendorService.ProbeVendors.
@@ -406,6 +433,16 @@ func (c *vendorServiceClient) CancelSessionQueued(ctx context.Context, req *conn
 	return c.cancelSessionQueued.CallUnary(ctx, req)
 }
 
+// QueuePrompt calls fugue.vendors.v1.VendorService.QueuePrompt.
+func (c *vendorServiceClient) QueuePrompt(ctx context.Context, req *connect.Request[v1.QueuePromptRequest]) (*connect.Response[v1.QueuePromptResponse], error) {
+	return c.queuePrompt.CallUnary(ctx, req)
+}
+
+// CancelQueuedPrompts calls fugue.vendors.v1.VendorService.CancelQueuedPrompts.
+func (c *vendorServiceClient) CancelQueuedPrompts(ctx context.Context, req *connect.Request[v1.CancelQueuedPromptsRequest]) (*connect.Response[v1.CancelQueuedPromptsResponse], error) {
+	return c.cancelQueuedPrompts.CallUnary(ctx, req)
+}
+
 // VendorServiceHandler is an implementation of the fugue.vendors.v1.VendorService service.
 type VendorServiceHandler interface {
 	ProbeVendors(context.Context, *connect.Request[v1.ProbeVendorsRequest]) (*connect.Response[v1.ProbeVendorsResponse], error)
@@ -430,6 +467,13 @@ type VendorServiceHandler interface {
 	StopSessionTask(context.Context, *connect.Request[v1.StopSessionTaskRequest]) (*connect.Response[v1.StopSessionTaskResponse], error)
 	BackgroundSessionTask(context.Context, *connect.Request[v1.BackgroundSessionTaskRequest]) (*connect.Response[v1.BackgroundSessionTaskResponse], error)
 	CancelSessionQueued(context.Context, *connect.Request[v1.CancelSessionQueuedRequest]) (*connect.Response[v1.CancelSessionQueuedResponse], error)
+	// QueuePrompt holds one prompt on the host while the session's turn runs, for
+	// a vendor that cannot steer (Antigravity); the host sends it when the turn
+	// ends. GetComposerState says when to call it (enter_action QUEUE). It is not
+	// CancelSessionQueued, which acts on the vendor's own queue of Claude.
+	QueuePrompt(context.Context, *connect.Request[v1.QueuePromptRequest]) (*connect.Response[v1.QueuePromptResponse], error)
+	// CancelQueuedPrompts drops one held prompt, or every one of the session.
+	CancelQueuedPrompts(context.Context, *connect.Request[v1.CancelQueuedPromptsRequest]) (*connect.Response[v1.CancelQueuedPromptsResponse], error)
 }
 
 // NewVendorServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -571,6 +615,18 @@ func NewVendorServiceHandler(svc VendorServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(vendorServiceMethods.ByName("CancelSessionQueued")),
 		connect.WithHandlerOptions(opts...),
 	)
+	vendorServiceQueuePromptHandler := connect.NewUnaryHandler(
+		VendorServiceQueuePromptProcedure,
+		svc.QueuePrompt,
+		connect.WithSchema(vendorServiceMethods.ByName("QueuePrompt")),
+		connect.WithHandlerOptions(opts...),
+	)
+	vendorServiceCancelQueuedPromptsHandler := connect.NewUnaryHandler(
+		VendorServiceCancelQueuedPromptsProcedure,
+		svc.CancelQueuedPrompts,
+		connect.WithSchema(vendorServiceMethods.ByName("CancelQueuedPrompts")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/fugue.vendors.v1.VendorService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case VendorServiceProbeVendorsProcedure:
@@ -617,6 +673,10 @@ func NewVendorServiceHandler(svc VendorServiceHandler, opts ...connect.HandlerOp
 			vendorServiceBackgroundSessionTaskHandler.ServeHTTP(w, r)
 		case VendorServiceCancelSessionQueuedProcedure:
 			vendorServiceCancelSessionQueuedHandler.ServeHTTP(w, r)
+		case VendorServiceQueuePromptProcedure:
+			vendorServiceQueuePromptHandler.ServeHTTP(w, r)
+		case VendorServiceCancelQueuedPromptsProcedure:
+			vendorServiceCancelQueuedPromptsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -712,4 +772,12 @@ func (UnimplementedVendorServiceHandler) BackgroundSessionTask(context.Context, 
 
 func (UnimplementedVendorServiceHandler) CancelSessionQueued(context.Context, *connect.Request[v1.CancelSessionQueuedRequest]) (*connect.Response[v1.CancelSessionQueuedResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.CancelSessionQueued is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) QueuePrompt(context.Context, *connect.Request[v1.QueuePromptRequest]) (*connect.Response[v1.QueuePromptResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.QueuePrompt is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) CancelQueuedPrompts(context.Context, *connect.Request[v1.CancelQueuedPromptsRequest]) (*connect.Response[v1.CancelQueuedPromptsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.CancelQueuedPrompts is not implemented"))
 }

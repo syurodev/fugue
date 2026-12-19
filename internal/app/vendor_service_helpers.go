@@ -21,6 +21,7 @@ const (
 	vendorOpResume = "resume"
 	vendorOpSend   = "send"
 	vendorOpSteer  = "steer"
+	vendorOpQueue  = "queue_prompt"
 )
 
 // The refusal log keys (FUG-192); logFieldVendor lives with the model cache.

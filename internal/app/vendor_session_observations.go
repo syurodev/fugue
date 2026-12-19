@@ -266,7 +266,7 @@ func (a *vendorSessionActor) persistFugueTurnEnd(ctx context.Context, observedTu
 		return err
 	}
 	a.notifyFugueTurnEnd(outcome, failure)
-	return nil
+	return a.afterFugueTurn(ctx, outcome)
 }
 
 func (a *vendorSessionActor) notifyFugueTurnEnd(outcome, failure string) {
@@ -371,6 +371,7 @@ func (a *vendorSessionActor) append(ctx context.Context, event *vendorstore.Even
 		// the subagents detached from it (FUG-238), which outlive their turn.
 		a.activity = vendor.Activity{BackgroundAgents: a.activity.BackgroundAgents}
 		a.manager.activity.Set(a.info.ID, a.activity)
+		a.dropQueueAfter(event)
 	}
 	next, err := a.manager.deps.Store.Append(ctx, a.info.ID, a.sequence, event)
 	if err != nil {

@@ -493,6 +493,13 @@ service VendorService {
   rpc StopSessionTask(StopSessionTaskRequest) returns (StopSessionTaskResponse);
   rpc BackgroundSessionTask(BackgroundSessionTaskRequest) returns (BackgroundSessionTaskResponse);
   rpc CancelSessionQueued(CancelSessionQueuedRequest) returns (CancelSessionQueuedResponse);
+  // QueuePrompt holds one prompt on the host while the session's turn runs, for
+  // a vendor that cannot steer (Antigravity); the host sends it when the turn
+  // ends. GetComposerState says when to call it (enter_action QUEUE). It is not
+  // CancelSessionQueued, which acts on the vendor's own queue of Claude.
+  rpc QueuePrompt(QueuePromptRequest) returns (QueuePromptResponse);
+  // CancelQueuedPrompts drops one held prompt, or every one of the session.
+  rpc CancelQueuedPrompts(CancelQueuedPromptsRequest) returns (CancelQueuedPromptsResponse);
 }
 
 // SetSessionModelRequest switches the model of a running session. Only a
@@ -585,4 +592,42 @@ message CancelSessionQueuedRequest {
 message CancelSessionQueuedResponse {
   repeated string cancelled = 1;
   repeated string still_queued = 2;
+}
+
+// The prompt queue (FUG-414). A vendor that cannot steer (capability.steer is
+// false: Antigravity) takes one turn at a time, so the host holds the prompts a
+// user sends during a turn, up to 10 per session, and sends the next one when
+// the turn ends in success. The queue lives in the host's memory only: a host
+// restart loses it. Its prompts are never logged or audited as content and each
+// one is bound by the same size limits as Send. Stop (Interrupt), a failed turn,
+// CloseSession and a stopped session clear it. A change to the queue is
+// published as a live event on the vendor-sessions topic, so a client reads
+// GetComposerState again. The list is part of GetComposerState.queue.
+message QueuedPrompt {
+  string id = 1;
+  // preview is the prompt's text with whitespace collapsed and cut to 160
+  // characters, or "[1 attachment]" / "[N attachments]" when it has no text.
+  string preview = 2;
+  int32 attachment_count = 3;
+}
+
+message QueuePromptRequest {
+  string command_id = 1;
+  string session_id = 2;
+  string text = 3;
+  repeated Attachment attachments = 4;
+}
+message QueuePromptResponse {
+  QueuedPrompt prompt = 1;
+}
+
+message CancelQueuedPromptsRequest {
+  string command_id = 1;
+  string session_id = 2;
+  // prompt_id names the prompt to drop; empty drops all of the session's.
+  string prompt_id = 3;
+}
+message CancelQueuedPromptsResponse {
+  // cancelled is how many prompts were dropped (0 when it had been sent already).
+  int32 cancelled = 1;
 }

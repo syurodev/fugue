@@ -108,6 +108,14 @@ message GetDraftComposerResponse {
   // names; permission_chip is the chip for the choice's permission mode.
   repeated PermissionMode permission_options = 13;
   PermissionChip permission_chip = 14;
+  // workspace_id and workspace_name are the workspace the draft starts in;
+  // workspace_name is empty when no workspace is named or it cannot be read.
+  string workspace_id = 15;
+  string workspace_name = 16;
+  // folder_name is the folder (workspace root) the session would run in: the
+  // choice's root when it is usable, else the only usable root. It is empty
+  // when the user must pick one of usable_root_names (send_hint says so).
+  string folder_name = 17;
 }
 
 message GetCommandMenuRequest {
@@ -254,6 +262,46 @@ message GetComposerStateResponse {
   // pending; the chip is read-only when the vendor cannot switch mid-session.
   repeated PermissionMode permission_options = 6;
   PermissionChip permission_chip = 7;
+  // enter_action is what Enter does now; the client acts on it and decides
+  // nothing itself. For BLOCKED, blocked_reason is the host's sentence.
+  ComposerAction enter_action = 8;
+  string blocked_reason = 9;
+  // session carries the facts the composer needs, so a client need not read
+  // ListSessions for them.
+  ComposerSession session = 10;
+  // queue is the session's held prompts, oldest first (see QueuedPrompt);
+  // queue_max is the most it holds.
+  repeated QueuedPrompt queue = 11;
+  int32 queue_max = 12;
+}
+
+// ComposerAction is what Enter does with the typed text.
+enum ComposerAction {
+  COMPOSER_ACTION_UNSPECIFIED = 0;
+  // SEND: call Send (it also resumes a stopped session that can resume).
+  COMPOSER_ACTION_SEND = 1;
+  // STEER: call Steer; the running turn takes the text.
+  COMPOSER_ACTION_STEER = 2;
+  // QUEUE: call QueuePrompt; the host sends it when the turn ends.
+  COMPOSER_ACTION_QUEUE = 3;
+  // BLOCKED: nothing is sent; blocked_reason says why.
+  COMPOSER_ACTION_BLOCKED = 4;
+}
+
+// ComposerSession is the open session's facts as the composer reads them.
+message ComposerSession {
+  Vendor vendor = 1;
+  // state is the session state: ready, running, awaiting_approval, waiting,
+  // starting, detached, closed.
+  string state = 2;
+  // activity is the live activity of the running turn; "queued" while the
+  // vendor holds the prompt before it starts. Empty when no turn runs.
+  string activity = 3;
+  string model = 4;
+  string workspace_id = 5;
+  // permission_mode is the mode the vendor reported as in effect, in its own
+  // name; empty until it reports one. The chip's menu checks the option with it.
+  string permission_mode = 6;
 }
 
 message AttachmentCandidate {

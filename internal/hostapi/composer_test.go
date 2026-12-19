@@ -100,6 +100,24 @@ func TestComposerDraftMenuFiltersAcrossVendorsAndGuardsTheRoot(t *testing.T) {
 	}
 }
 
+// draftWorkspaceName is the name workspaceWithRoot gives its workspace.
+const draftWorkspaceName = "vendor-ws"
+
+func TestComposerDraftNamesItsWorkspaceAndFolder(t *testing.T) {
+	t.Parallel()
+	v := startVendorHost(t, true)
+	wsID := v.workspaceWithRoot(t, t.TempDir())
+	req := &vendorsv1.GetDraftComposerRequest{WorkspaceId: wsID, Choice: &vendorsv1.DraftChoice{Vendor: vendorsv1.Vendor_VENDOR_CLAUDE, RootName: workspaceTestMainRoot}}
+	req.Choice.RootName = "gone"
+	if blocked := getDraft(t, v, req); blocked.WorkspaceId != wsID || blocked.WorkspaceName != draftWorkspaceName || blocked.FolderName != "" {
+		t.Fatalf("a blocked draft names its workspace and no folder: %+v", blocked)
+	}
+	req.Choice.RootName = workspaceTestMainRoot
+	if ok := getDraft(t, v, req); ok.SendBlocked || ok.FolderName != workspaceTestMainRoot || ok.WorkspaceName != draftWorkspaceName || ok.WorkspaceId != wsID {
+		t.Fatalf("a usable root is the draft's folder: %+v", ok)
+	}
+}
+
 func TestComposerDraftRejectsAnUnknownWorkspaceAndALongQuery(t *testing.T) {
 	t.Parallel()
 	v := startVendorHost(t, true)
@@ -183,6 +201,23 @@ func TestComposerStateOfARunningSession(t *testing.T) {
 	}
 }
 
+func TestComposerStateNamesEnterAndCarriesTheSessionFacts(t *testing.T) {
+	t.Parallel()
+	v := startVendorHost(t, true)
+	sessionID := v.readySession(t, "composer-enter", "", t.TempDir())
+	live, err := v.composer.GetComposerState(t.Context(), connect.NewRequest(&vendorsv1.GetComposerStateRequest{SessionId: sessionID}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := live.Msg
+	if m.EnterAction != vendorsv1.ComposerAction_COMPOSER_ACTION_SEND || m.BlockedReason != "" || m.QueueMax != 10 || len(m.Queue) != 0 {
+		t.Fatalf("a ready session sends: %+v", m)
+	}
+	if s := m.Session; s.GetState() != string(app.SessionStatusReady) || s.GetVendor() != vendorsv1.Vendor_VENDOR_CLAUDE {
+		t.Fatalf("session facts = %+v", s)
+	}
+}
+
 func TestComposerStateOfAClosedSession(t *testing.T) {
 	t.Parallel()
 	v := startVendorHost(t, true)
@@ -200,6 +235,9 @@ func TestComposerStateOfAClosedSession(t *testing.T) {
 	}
 	if !closed.Msg.Stopped || closed.Msg.Banner.GetTitle() != "Session closed" || closed.Msg.Banner.GetQuietHint() != app.StoppedQuietHint {
 		t.Fatalf("closed state = %+v", closed.Msg)
+	}
+	if blocked := closed.Msg.EnterAction == vendorsv1.ComposerAction_COMPOSER_ACTION_BLOCKED; blocked == closed.Msg.SendResumes || blocked != (closed.Msg.BlockedReason == closed.Msg.Banner.GetLockedText() && closed.Msg.BlockedReason != "") {
+		t.Fatalf("a stopped session blocks with the locked line exactly when Send cannot resume it: %+v", closed.Msg)
 	}
 }
 
@@ -295,5 +333,23 @@ func TestComposerDraftCarriesThePermissionChip(t *testing.T) {
 	}
 	if !plan || msg.PermissionChip == nil || msg.PermissionChip.Label == "" || msg.PermissionChip.ReadOnly {
 		t.Fatalf("options %v, chip %+v", msg.PermissionOptions, msg.PermissionChip)
+	}
+}
+
+func TestPromptQueueRPCsAnswerForASession(t *testing.T) {
+	t.Parallel()
+	v := startVendorHost(t, true)
+	sessionID := v.readySession(t, "queue-rpc", "", t.TempDir())
+	res, err := v.vendors.CancelQueuedPrompts(t.Context(), connect.NewRequest(&vendorsv1.CancelQueuedPromptsRequest{SessionId: sessionID}))
+	if err != nil || res.Msg.Cancelled != 0 {
+		t.Fatalf("cancelling an empty queue = %v, %v", res, err)
+	}
+	if _, err = v.vendors.CancelQueuedPrompts(t.Context(), connect.NewRequest(&vendorsv1.CancelQueuedPromptsRequest{SessionId: "no-such-session"})); err == nil {
+		t.Fatal("an unknown session must be refused")
+	}
+	// Claude can steer, so the host holds no queue for it.
+	_, err = v.vendors.QueuePrompt(t.Context(), connect.NewRequest(&vendorsv1.QueuePromptRequest{CommandId: "q1", SessionId: sessionID, Text: "hi"}))
+	if connect.CodeOf(err) == connect.CodeUnknown || err == nil {
+		t.Fatalf("a queue for a vendor that can steer must be refused with a typed code: %v", err)
 	}
 }
