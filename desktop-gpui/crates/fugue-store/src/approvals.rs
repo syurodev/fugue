@@ -2,9 +2,12 @@
 //! answers back in (FUG-416). The transcript view observes it and never sees the hostlink. The rules are in
 //! `approvals_model.rs`, the wording of a failure in `approvals_words.rs`.
 
-use fugue_hostlink::{approvals_refused, ApprovalsCommand, ApprovalsUpdate, Command, Handle};
+use std::time::Instant;
+
+use fugue_hostlink::{approvals_refused, ApprovalsCommand, ApprovalsUpdate, Command, Handle, SecretText};
 use gpui::Context;
 
+use crate::approvals_draft::Draft;
 use crate::approvals_model::ApprovalsState;
 
 pub struct ApprovalsStore {
@@ -40,10 +43,54 @@ impl ApprovalsStore {
 
     /// A click on one of a card's buttons.
     pub fn answer(&mut self, request_id: &str, action_id: &str, cx: &mut Context<Self>) {
+        self.state.tick(Instant::now());
         if let Some(command) = self.state.answer(request_id, action_id, &Self::fresh()) {
             self.send_all(vec![command], cx);
         }
         cx.notify();
+    }
+
+    /// The submit of a question request. Returns whether an answer was sent; the caller then empties its secret fields.
+    /// `read_secret` reads the value typed for a question, once, and only for a question answered by a typed value.
+    pub fn submit(
+        &mut self,
+        request_id: &str,
+        listed: &dyn Fn(&str) -> bool,
+        read_secret: impl FnMut(&str, &gpui::App) -> SecretText,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.state.tick(Instant::now());
+        let mut read_secret = read_secret;
+        let command = self.state.submit(request_id, &Self::fresh(), listed, |question| read_secret(question, cx));
+        let sent = command.is_some();
+        if let Some(command) = command {
+            self.send_all(vec![command], cx);
+        }
+        cx.notify();
+        sent
+    }
+
+    /// Changes what is chosen or typed for a question request.
+    pub fn edit_draft(&mut self, request_id: &str, edit: impl FnOnce(&mut Draft), cx: &mut Context<Self>) {
+        if let Some(draft) = self.state.draft_mut(request_id) {
+            edit(draft);
+            cx.notify();
+        }
+    }
+
+    /// The vault locked: every draft drops its typed values, picks and save requests.
+    pub fn vault_locked(&mut self, cx: &mut Context<Self>) {
+        for id in self.state.all().map(|e| e.request.request_id.clone()).collect::<Vec<_>>() {
+            if let Some(draft) = self.state.draft_mut(&id) {
+                draft.on_vault_locked();
+            }
+        }
+        cx.notify();
+    }
+
+    /// How many requests wait for the user.
+    pub fn pending_count(&self) -> usize {
+        self.state.len()
     }
 
     pub fn toggle_full(&mut self, request_id: &str, cx: &mut Context<Self>) {
@@ -64,6 +111,7 @@ impl ApprovalsStore {
     }
 
     pub fn apply(&mut self, update: ApprovalsUpdate, cx: &mut Context<Self>) {
+        self.state.tick(Instant::now());
         let (commands, redraw) = match update {
             // A read that changed nothing a card draws redraws nothing: the transcript view is not notified.
             ApprovalsUpdate::Pending { seq, result } => {

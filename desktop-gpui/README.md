@@ -963,7 +963,7 @@ host decides how a request is worded, ranked and answered (FUG-415, `ApprovalCar
 - Safety: no keyboard shortcut answers anything and the composer's Enter never reaches a card; a button acts on a click, or on
   Enter or Space while it has the keyboard focus (nothing focuses one by itself). The preview, summary, detail and full input are
   never logged: the types that hold them print sizes only, and the generated messages have no `Debug` of theirs (`build.rs`).
-- Allowlist (pinned): `ListPending` 16 B (an empty request), `Answer` 4 KiB (ids, an outcome and an option id, no text). The
+- Allowlist (pinned): `ListPending` 16 B (an empty request), `Answer` 128 KiB since FUG-418 (the host's `InteractionRequestMaxBytes`: one 64 KiB secret value beside four 16 KiB answers). The
   answer to `ListPending` is up to about 29 MiB; the transport reads up to 32 MiB (`MAX_MESSAGE_BYTES`), and a test decodes one
   that size.
 - Code: `fugue-hostlink/src/approvals*.rs`, `fugue-store/src/approvals*.rs`, `fugue-modules/session/src/approval_card.rs` and
@@ -971,3 +971,27 @@ host decides how a request is worded, ranked and answered (FUG-415, `ApprovalCar
 - Differences from Electron: the cards sit in their own region under the list, so they stay in view while the history is scrolled,
   and scroll after 55% of the window's height; no "Open inbox" button (the Inbox is a later ticket); the pill, the warning and the
   buttons come from the host's card, not from the client's own risk and environment rules.
+
+## Inbox (FUG-418)
+
+The rail's Inbox opens a slot that lists every pending request: a confirm or select request as the same card as in the transcript
+(`approval_card::card`), a question as a form, a team proposal read-only with a note (1.10b). A question's row in the transcript
+carries "Answer in Inbox", which opens the slot with that request first. The list is the approvals model's (one re-read on the
+`interaction` topic); the rail's dot and tooltip count come from it.
+
+- Rules come from the host as data (`QuestionForm`: `requirement`, `max_text_bytes`, `too_long_message`, `SecretForm` wording,
+  `cancel_action`, `submit_label`); an unknown requirement reads as `unanswerable` and offers only the cancel action. The draft
+  per request (`fugue-store/src/approvals_draft.rs`) holds what is chosen and typed and decides whether submit is on; text is
+  counted in UTF-8 bytes. Submit sends outcome `answered` with one reply per question (`approvals_form.rs`).
+- A secret question: pick a saved secret (global ones and those of the card's workspace) or type a value once, optionally saved
+  to the vault under a name (workspace scope only when the host named the workspace). A typed value stays in its masked field and
+  only its length is kept in the draft; it is read once into a `SecretText`, the field is emptied at once, a failed answer asks for it
+  again (under a new command id), and the vault locking empties every field. No type that can hold a value derives `Debug`.
+- A retry reuses its command id only when the whole answer matches (`QuestionsKey`); an answer with a typed secret is never repeated.
+- Layout-shift guard: a card whose position among the cards changed ignores clicks for 300 ms (`MOVE_GUARD`), in the Inbox and in the
+  transcript, because both answer through the same state.
+- Code: `fugue-hostlink/src/approvals_form.rs`, `fugue-store/src/approvals_draft.rs`, `fugue-modules/session/src/inbox_*.rs`.
+
+![Inbox, a confirm card and a question](shots/inbox-confirm-dark.png)
+![Inbox, a question with options and free text](shots/inbox-question-dark.png)
+![Inbox, a secret question](shots/inbox-secret-dark.png)

@@ -10,7 +10,10 @@ mod accounts;
 mod accounts_errors;
 mod accounts_model;
 mod approvals;
+mod approvals_draft;
 mod approvals_model;
+#[cfg(test)]
+mod approvals_question_tests;
 #[cfg(test)]
 mod approvals_tests;
 mod approvals_words;
@@ -48,7 +51,8 @@ pub use accounts_model::{
     QUOTA_STATUS_ALLOWED_WARNING, QUOTA_STATUS_REJECTED,
 };
 pub use approvals::ApprovalsStore;
-pub use approvals_model::{ApprovalsState, Entry as ApprovalEntry, Phase as ApprovalPhase};
+pub use approvals_draft::{too_long, Draft as AnswerDraft, QuestionDraft, SecretMode};
+pub use approvals_model::{ApprovalsState, Entry as ApprovalEntry, Phase as ApprovalPhase, MOVE_GUARD};
 pub use approvals_words::answer_failure_text;
 pub use clock::{parse_rfc3339_ms, Clock};
 pub use composer::{ComposerEvent, ComposerStore};
@@ -77,7 +81,10 @@ pub use fugue_hostlink::{
     SecretText, SessionTree, TreeNode, TreeRow, VendorKind, Workspace,
 };
 // The approvals' values: the host's card, drawn as it is (FUG-416).
-pub use fugue_hostlink::{ApprovalRequest, Card as ApprovalCard, CardAction, Emphasis, Preview as CardPreview, RiskTone};
+pub use fugue_hostlink::{
+    ltr, ApprovalRequest, Card as ApprovalCard, CardAction, CardKind, Emphasis, Preview as CardPreview, QuestionForm, QuestionOption,
+    Requirement, RiskTone, SecretForm,
+};
 // The composer's values: what the host offers for the draft and the session (FUG-413).
 pub use fugue_hostlink::{
     Choice as DraftChoice, Draft as DraftView, Mode as ComposerMode, ModelGroup, ModelRow, SessionComposer, SessionInfo,

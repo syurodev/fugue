@@ -8,6 +8,7 @@
 use gpui::prelude::*;
 use gpui::{div, px, App, ClickEvent, ElementId, SharedString, Window};
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_component::searchable_list::{SearchableListDelegate, SearchableListItem};
 use gpui_component::select::{Select, SelectState};
@@ -112,7 +113,7 @@ pub fn icon_button(
     id: impl Into<ElementId>,
     k: ButtonKind,
     name: Lucide,
-    label: &'static str,
+    label: impl Into<SharedString>,
     size: ControlSize,
     cx: &App,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -121,6 +122,22 @@ pub fn icon_button(
     let glyph: Icon =
         if k == ButtonKind::Ghost { lucide(name, size.icon(), cx) } else { Icon::new(name).with_size(Size::Size(px(size.icon()))) };
     kind(Button::new(id), k).icon(glyph).w(side).h(side).rounded(px(RADIUS_CONTROL)).tooltip(label).on_click(on_click)
+}
+
+/// A check box with a label, in the scale's text size. `on_change` gets the new state.
+pub fn checkbox(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    checked: bool,
+    size: ControlSize,
+    on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> Checkbox {
+    let label: SharedString = label.into();
+    Checkbox::new(id)
+        .checked(checked)
+        .accessibility_label(label.clone())
+        .child(div().text_size(px(size.text_size())).child(label))
+        .on_click(move |checked, window, cx| on_change(*checked, window, cx))
 }
 
 /// A single-line text field.

@@ -6,9 +6,16 @@
 //! input. Reads are coalesced like the composer's: one at a time, a signal during one asks for one more, and an answer older
 //! than the newest applied is dropped.
 
-use fugue_hostlink::{AnswerSpec, ApprovalRequest, ApprovalsCommand, Pending, RpcFailure};
+use std::time::{Duration, Instant};
 
+use fugue_hostlink::{AnswerSpec, ApprovalRequest, ApprovalsCommand, Pending, QuestionsKey, QuestionsSpec, RpcFailure, SecretText};
+
+use crate::approvals_draft::Draft;
 use crate::failure_codes::is_transient;
+
+/// A card whose position just changed ignores clicks for this long: the pointer was aimed at what stood there a moment ago
+/// (a card above was answered and the rest moved up).
+pub const MOVE_GUARD: Duration = Duration::from_millis(300);
 
 /// Where a card stands. Every button of a card is off unless it is `Idle`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,27 +39,59 @@ pub struct Entry {
     pub error: Option<String>,
     /// "Show full" is open.
     pub expanded: bool,
-    /// The call a lost connection left to repeat: the whole answer, so its command id is reused only for the same request,
-    /// incarnation, outcome and option.
-    retry: Option<AnswerSpec>,
+    /// The answer being written to a question request.
+    pub draft: Draft,
+    /// The call a lost connection left to repeat: the whole answer, so its command id is reused only for the same call.
+    retry: Option<Sent>,
     /// The click in flight: a reply is applied only if it carries this command id.
-    inflight: Option<AnswerSpec>,
+    inflight: Option<Sent>,
+    /// When this card's position among the cards last changed (it ignores clicks for `MOVE_GUARD` after that). A new card
+    /// has none.
+    moved_at: Option<Instant>,
+}
+
+/// An answer on its way: its command id, and what makes it the same call as another (`None`: it is never repeated).
+#[derive(Clone, Debug)]
+struct Sent {
+    command_id: String,
+    key: Option<Key>,
+}
+
+/// What makes two answers the same call: everything but the command id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Key {
+    Click { request_id: String, incarnation: String, outcome: String, option_id: Option<String> },
+    Form(QuestionsKey),
+}
+
+impl Key {
+    fn of(spec: &AnswerSpec) -> Self {
+        Self::Click {
+            request_id: spec.request_id.clone(),
+            incarnation: spec.incarnation.clone(),
+            outcome: spec.outcome.clone(),
+            option_id: spec.option_id.clone(),
+        }
+    }
 }
 
 impl Entry {
     fn new(request: ApprovalRequest) -> Self {
-        Self { request, phase: Phase::Idle, error: None, expanded: false, retry: None, inflight: None }
+        let draft = Draft::new(&request.card.questions);
+        Self { request, phase: Phase::Idle, error: None, expanded: false, draft, retry: None, inflight: None, moved_at: None }
+    }
+
+    /// Starts an answer: the card is off until it is answered.
+    fn begin(&mut self, sent: Sent) {
+        self.phase = Phase::Inflight;
+        self.error = None;
+        self.inflight = Some(sent);
     }
 
     /// True while the buttons are off: a click is in flight or the host took it and the card has not gone yet.
     pub fn busy(&self) -> bool {
         self.phase != Phase::Idle
     }
-}
-
-/// Whether two answers are the same call: everything but the command id.
-fn same_answer(a: &AnswerSpec, b: &AnswerSpec) -> bool {
-    (&a.request_id, &a.incarnation, &a.outcome, &a.option_id) == (&b.request_id, &b.incarnation, &b.outcome, &b.option_id)
 }
 
 #[derive(Default)]
@@ -63,6 +102,10 @@ pub struct ApprovalsState {
     reading: bool,
     dirty: bool,
     changed: bool,
+    /// A list has been read at least once: a card that appears after that is guarded, one of the first list is not.
+    loaded: bool,
+    /// The time of the operation in progress, set by the store before each one (`None` in a test that sets none: no guard).
+    now: Option<Instant>,
 }
 
 impl ApprovalsState {
@@ -71,8 +114,44 @@ impl ApprovalsState {
         self.entries.iter().filter(move |e| e.request.session_id == session_id)
     }
 
+    /// Every pending request, in the host's order: the Inbox's list.
+    pub fn all(&self) -> impl Iterator<Item = &Entry> + '_ {
+        self.entries.iter()
+    }
+
+    pub fn entry(&self, request_id: &str) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.request.request_id == request_id)
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    /// Sets the time of the operation that follows.
+    pub fn tick(&mut self, now: Instant) {
+        self.now = Some(now);
+    }
+
+    /// True while the card's position has just changed.
+    fn guarded(&self, entry: &Entry) -> bool {
+        match (self.now, entry.moved_at) {
+            (Some(now), Some(moved)) => now.saturating_duration_since(moved) < MOVE_GUARD,
+            _ => false,
+        }
+    }
+
+    /// Whether a click on this card would be ignored for the moment; a view may show it as off.
+    pub fn is_guarded(&self, request_id: &str) -> bool {
+        self.entry(request_id).is_some_and(|e| self.guarded(e))
+    }
+
+    /// The draft of a question request, to change what is chosen or typed.
+    pub fn draft_mut(&mut self, request_id: &str) -> Option<&mut Draft> {
+        self.entry_mut(request_id).map(|e| &mut e.draft)
     }
 
     fn entry_mut(&mut self, request_id: &str) -> Option<&mut Entry> {
@@ -117,6 +196,10 @@ impl ApprovalsState {
     fn merge(&mut self, seq: u64, requests: Vec<ApprovalRequest>) {
         let mut old: Vec<Option<Entry>> = std::mem::take(&mut self.entries).into_iter().map(Some).collect();
         let mut changed = old.len() != requests.len();
+        let now = self.now;
+        // The first place where a card was added, moved or changed: it and every card after it may sit under a pointer that
+        // aimed at something else, and each ignores clicks for a moment.
+        let mut dirty_from: Option<usize> = None;
         let mut next = Vec::with_capacity(requests.len());
         for (i, request) in requests.into_iter().enumerate() {
             let found = old.iter().position(|e| {
@@ -124,18 +207,33 @@ impl ApprovalsState {
             });
             let Some((at, mut entry)) = found.and_then(|at| old[at].take().map(|e| (at, e))) else {
                 changed = true;
+                dirty_from.get_or_insert(i);
                 next.push(Entry::new(request));
                 continue;
             };
+            if at != i || entry.request != request {
+                dirty_from.get_or_insert(i);
+            }
             changed |= at != i || entry.request != request;
+            if entry.request.card.questions != request.card.questions {
+                entry.draft = Draft::new(&request.card.questions);
+            }
             entry.request = request;
             // A read that started after the answer came back and still lists the request: it is open again.
             if matches!(entry.phase, Phase::Answered { at } if seq > at) {
                 entry.phase = Phase::Idle;
                 changed = true;
+                dirty_from.get_or_insert(i);
             }
             next.push(entry);
         }
+        // A removal shows as the cards after it moving up, so it is caught by the position check above.
+        if self.loaded {
+            if let Some(from) = dirty_from {
+                next.iter_mut().skip(from).for_each(|e| e.moved_at = now);
+            }
+        }
+        self.loaded = true;
         self.entries = next;
         self.changed |= changed;
     }
@@ -151,11 +249,14 @@ impl ApprovalsState {
     /// connection left: the same request, incarnation, outcome and option. `None` when the card or action is unknown or the
     /// card is busy, so a second click sends nothing.
     pub fn answer(&mut self, request_id: &str, action_id: &str, fresh: &str) -> Option<ApprovalsCommand> {
+        let guarded = self.is_guarded(request_id);
         let entry = self.entry_mut(request_id)?;
-        if entry.busy() {
+        if entry.busy() || guarded {
             return None;
         }
-        let action = entry.request.card.actions.iter().find(|a| a.id == action_id)?;
+        // A question's cancel is not among its actions: the host names it apart.
+        let card = &entry.request.card;
+        let action = card.actions.iter().chain(card.cancel_action.as_ref()).find(|a| a.id == action_id)?;
         let mut spec = AnswerSpec {
             command_id: fresh.to_owned(),
             incarnation: entry.request.incarnation.clone(),
@@ -163,13 +264,44 @@ impl ApprovalsState {
             outcome: action.outcome.clone(),
             option_id: action.option_id.clone(),
         };
-        if let Some(again) = entry.retry.take().filter(|r| same_answer(r, &spec)) {
+        let key = Key::of(&spec);
+        if let Some(again) = entry.retry.take().filter(|r| r.key.as_ref() == Some(&key)) {
             spec.command_id = again.command_id;
         }
-        entry.phase = Phase::Inflight;
-        entry.error = None;
-        entry.inflight = Some(spec.clone());
+        entry.begin(Sent { command_id: spec.command_id.clone(), key: Some(key) });
         Some(ApprovalsCommand::Answer(spec))
+    }
+
+    /// The submit of a question request. `listed` says whether a saved secret is still offered; `read_secret` reads the value typed
+    /// for a question, once. `None` (nothing sent, nothing read) unless the card is idle, its position is settled and every rule
+    /// of the host holds. Whatever was typed for a secret is forgotten here: after this the view empties its fields, and a failure
+    /// asks for the value again.
+    pub fn submit(
+        &mut self,
+        request_id: &str,
+        fresh: &str,
+        listed: &dyn Fn(&str) -> bool,
+        read_secret: impl FnMut(&str) -> SecretText,
+    ) -> Option<ApprovalsCommand> {
+        let guarded = self.is_guarded(request_id);
+        let entry = self.entry_mut(request_id)?;
+        if entry.busy() || guarded {
+            return None;
+        }
+        let replies = entry.draft.replies(&entry.request.card.questions, listed, read_secret)?;
+        let mut spec = QuestionsSpec {
+            command_id: fresh.to_owned(),
+            incarnation: entry.request.incarnation.clone(),
+            request_id: entry.request.request_id.clone(),
+            replies,
+        };
+        let key = spec.key().map(Key::Form);
+        if let Some(again) = entry.retry.take().filter(|r| key.is_some() && r.key == key) {
+            spec.command_id = again.command_id;
+        }
+        entry.draft.clear_secret_values();
+        entry.begin(Sent { command_id: spec.command_id.clone(), key });
+        Some(ApprovalsCommand::AnswerQuestions(spec))
     }
 
     /// An answer came back. A reply to any command but the one in flight (a late one from an earlier click) is ignored.
@@ -190,8 +322,13 @@ impl ApprovalsState {
             }
             Err(failure) => {
                 entry.phase = Phase::Idle;
-                entry.retry = sent.filter(|_| is_transient(&failure.code));
+                entry.retry = sent.filter(|s| s.key.is_some() && is_transient(&failure.code));
                 entry.error = Some(failure.code);
+                // The error line makes the card taller: the cards after it move down.
+                if let Some(at) = self.entries.iter().position(|e| e.request.request_id == request_id) {
+                    let now = self.now;
+                    self.entries.iter_mut().skip(at + 1).for_each(|e| e.moved_at = now);
+                }
             }
         }
         self.signal()

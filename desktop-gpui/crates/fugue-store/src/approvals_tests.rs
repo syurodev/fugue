@@ -12,6 +12,7 @@ fn wire(request_id: &str, session_id: &str, actions: &[(&str, &str, Option<&str>
         incarnation: "inc".into(),
         session_id: session_id.into(),
         card: Some(pb::ApprovalCard {
+            kind: "confirm".into(),
             title: "Bash".into(),
             actions: actions
                 .iter()

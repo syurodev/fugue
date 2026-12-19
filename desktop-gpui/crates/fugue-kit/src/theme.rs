@@ -23,6 +23,13 @@ pub const RADIUS_CONTROL: f32 = 8.0;
 /// A list row or a small inset box (a session row, the CLI output box).
 pub const RADIUS_ROW: f32 = 8.0;
 
+/// The tallest a long text box (a proposal's plan) grows before it scrolls.
+pub const SCROLL_MAX_TEXT: f32 = 240.0;
+/// The tallest a short pick list (saved secrets) grows before it scrolls.
+pub const SCROLL_MAX_LIST: f32 = 180.0;
+/// The gap between a line and the line of detail right under it.
+pub const GAP_TIGHT: f32 = 2.0;
+
 /// The height of a list row (a session in the sidebar). It is the row's own size, separate from the control scale
 /// (`CONTROL_H`, `CONTROL_H_COMPACT`): a row is not a control, and a row of two lines grows past it.
 pub const ROW_H: f32 = 32.0;

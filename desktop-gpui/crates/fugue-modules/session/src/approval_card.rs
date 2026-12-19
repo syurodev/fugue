@@ -6,16 +6,16 @@
 //! never decoded. Buttons act on click only: no shortcut answers a card, and the composer's Enter never reaches one.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Entity, IntoElement, SharedString};
+use gpui::{div, px, AnyElement, App, ClickEvent, Entity, IntoElement, SharedString, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_kit::{button, lucide, pill, ButtonKind, ControlSize, Tokens, Tone, ICON_MD, RADIUS_CARD, TEXT_BODY, TEXT_SM};
-use fugue_store::{answer_failure_text, ApprovalEntry, ApprovalsStore, CardAction, Emphasis, RiskTone};
+use fugue_store::{answer_failure_text, ApprovalEntry, ApprovalsStore, CardAction, CardKind, Emphasis, RiskTone};
 
 use crate::approval_preview;
 
-fn tone_of(tone: RiskTone, t: &Tokens) -> (Tone, gpui::Hsla) {
+pub(crate) fn tone_of(tone: RiskTone, t: &Tokens) -> (Tone, gpui::Hsla) {
     match tone {
         RiskTone::Danger => (t.tone_danger, t.status_danger),
         RiskTone::Warning => (t.tone_warning, t.status_warning),
@@ -38,6 +38,7 @@ fn action_button(entry: &ApprovalEntry, action: &CardAction, store: &Entity<Appr
     let mut b = button(id, SharedString::from(action.label.clone()), kind_of(action.emphasis), ControlSize::Compact)
         // Every button of a card is off while a click is in flight, so a double click sends one answer.
         .disabled(entry.busy())
+        .tab_stop(false)
         .on_click(move |_, _, cx| store.update(cx, |s, cx| s.answer(&request_id, &action_id, cx)));
     if !action.explanation.is_empty() {
         b = b.tooltip(SharedString::from(action.explanation.clone()));
@@ -45,26 +46,35 @@ fn action_button(entry: &ApprovalEntry, action: &CardAction, store: &Entity<Appr
     b.into_any_element()
 }
 
-/// A question or select request: a read-only row with the host's wording (its `prompt` already reads "Asked you: ..."). Answering
-/// it belongs to the Inbox.
-pub fn read_only(entry: &ApprovalEntry, cx: &App) -> AnyElement {
+/// What opens the Inbox on this request.
+pub type OpenInbox = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
+/// A question or team proposal request: a read-only row with the host's wording (its `prompt` already reads "Asked you: ...").
+/// A question is answered in the Inbox: its row carries a link that opens the Inbox on this request.
+pub fn read_only(entry: &ApprovalEntry, open: Option<OpenInbox>, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let card = &entry.request.card;
+    let link = open.filter(|_| card.kind == CardKind::Question).map(|open| {
+        button(format!("approval-inbox-{}", entry.request.request_id), "Answer in Inbox", ButtonKind::Secondary, ControlSize::Compact)
+            .on_click(move |event, window, cx| open(event, window, cx))
+    });
     h_flex()
         .w_full()
         .gap_2()
         .px_3()
         .py_2()
         .items_start()
+        .justify_between()
         .rounded(px(RADIUS_CARD))
         .bg(t.tone_warning.bg)
         .text_color(t.fg)
         .text_size(px(TEXT_BODY))
         .child(div().min_w_0().child(SharedString::from(card.prompt.clone())))
+        .children(link)
         .into_any_element()
 }
 
-fn header(entry: &ApprovalEntry, cx: &App) -> impl IntoElement {
+pub(crate) fn header(entry: &ApprovalEntry, cx: &App) -> impl IntoElement {
     let t = Tokens::of(cx);
     let card = &entry.request.card;
     let (tone, strong) = tone_of(card.risk.tone, t);
@@ -94,7 +104,24 @@ fn header(entry: &ApprovalEntry, cx: &App) -> impl IntoElement {
     h_flex().w_full().gap_2().items_center().justify_between().child(title).children(risk)
 }
 
-fn warning(text: &'static str, cx: &App) -> impl IntoElement {
+/// The head of a question or proposal card: the host's kind line ("Agent question") and the worker's label.
+pub(crate) fn heading_line(entry: &ApprovalEntry, icon: Lucide, cx: &App) -> impl IntoElement {
+    let t = Tokens::of(cx);
+    let card = &entry.request.card;
+    let mut line = h_flex().min_w_0().flex_wrap().gap_2().items_center().child(lucide(icon, ICON_MD, cx).text_color(t.icon_muted)).child(
+        div()
+            .text_size(px(TEXT_BODY))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .text_color(t.fg)
+            .child(SharedString::from(card.heading.clone())),
+    );
+    if !card.worker_label.is_empty() {
+        line = line.child(pill(SharedString::from(card.worker_label.clone()), t.tone_neutral.bg, t.tone_neutral.fg, cx));
+    }
+    line
+}
+
+pub(crate) fn warning(text: &'static str, cx: &App) -> impl IntoElement {
     let t = Tokens::of(cx);
     h_flex()
         .gap_2()
@@ -126,6 +153,10 @@ pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, cx: &App) -> 
         .border_color(border)
         .bg(t.surface_base)
         .child(header(entry, cx));
+    // A select request carries its wording as the prompt; a confirm request, as the summary.
+    if !card.prompt.is_empty() {
+        body = body.child(div().text_size(px(TEXT_BODY)).text_color(t.fg).child(SharedString::from(card.prompt.clone())));
+    }
     if !card.summary.is_empty() {
         body = body.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.summary.clone())));
     }

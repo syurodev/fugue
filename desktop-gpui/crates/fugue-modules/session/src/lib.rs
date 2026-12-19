@@ -1,5 +1,5 @@
 //! The session module's views: the transcript rows, the link and image policy, the composer and the
-//! sidebar's session tree.
+//! sidebar's session tree, and the Inbox slot that answers questions (FUG-418).
 //!
 //! Purpose: draw what `fugue-store` holds for sessions and hand the user's gestures back to the caller.
 //! Owner: the session module (FUG-389).
@@ -10,6 +10,10 @@ mod approval_preview;
 mod composer;
 mod composer_chips;
 mod composer_menu;
+mod inbox_inputs;
+mod inbox_question;
+mod inbox_secret;
+mod inbox_slot;
 mod links;
 mod row;
 mod row_diff;
@@ -27,5 +31,6 @@ mod trow_quiet;
 mod trow_work;
 
 pub use composer::{centered, floating, Composer};
+pub use inbox_slot::InboxSlotView;
 pub use session_tree_view::SessionTreeView;
-pub use transcript_view::TranscriptView;
+pub use transcript_view::{TranscriptEvent, TranscriptView};

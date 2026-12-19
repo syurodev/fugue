@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use super::approvals_form::{CardKind, QuestionForm};
 use super::client::HostClient;
 use super::error::LinkError;
 use super::methods::{ANSWER_RPC, LIST_PENDING_RPC};
@@ -92,6 +93,16 @@ pub struct Card {
     /// summary, vendor labels and explanations): the card shows a warning line for each.
     pub has_hidden_characters: bool,
     pub has_rtl_characters: bool,
+    /// What the host says the request is, and the card's kind line (FUG-418).
+    pub kind: CardKind,
+    pub heading: Arc<str>,
+    /// The text shown with the questions (a team proposal's plan), with an ellipsis when the host cut it.
+    pub body: Arc<str>,
+    /// The answer form of a question request, one entry per question; empty otherwise.
+    pub questions: Vec<QuestionForm>,
+    /// How a question is dismissed ("Deny" or "Cancel"); `None` for a request that is not a question.
+    pub cancel_action: Option<CardAction>,
+    pub submit_label: Arc<str>,
 }
 
 /// One pending request, as much of it as a card draws and an answer needs.
@@ -104,7 +115,8 @@ pub struct Request {
 }
 
 impl Request {
-    /// A question or select request has no actions: it is drawn as a read-only row.
+    /// A question or team proposal request has no actions: the transcript draws it as a read-only row. The Inbox answers a
+    /// question.
     pub fn is_read_only(&self) -> bool {
         self.card.actions.is_empty()
     }
@@ -148,7 +160,7 @@ pub fn ltr(text: &str) -> Arc<str> {
 }
 
 /// `ltr` of a string with an ellipsis when the host cut it.
-fn ltr_cut(text: &str, cut: bool) -> Arc<str> {
+pub(crate) fn ltr_cut(text: &str, cut: bool) -> Arc<str> {
     if cut {
         ltr(&format!("{text}\u{2026}"))
     } else {
@@ -173,11 +185,24 @@ fn emphasis(name: &str) -> Emphasis {
     }
 }
 
+fn card_action(a: pb::CardAction) -> CardAction {
+    CardAction {
+        id: a.id,
+        label: ltr(&a.label),
+        emphasis: emphasis(&a.emphasis),
+        outcome: a.outcome,
+        option_id: a.option_id,
+        explanation: ltr(&a.explanation),
+    }
+}
+
 impl From<pb::PendingRequest> for Request {
     fn from(r: pb::PendingRequest) -> Self {
         let card = r.card.unwrap_or_default();
         let preview = card.preview.unwrap_or_default();
         let risk = card.risk.unwrap_or_default();
+        // A kind this client does not know offers no action and no form.
+        let unknown = CardKind::of(&card.kind) == CardKind::Unknown;
         let full = full_input_of(&preview, &r.detail).map(|f| ltr_cut(&f, preview.full_input_truncated));
         Self {
             request_id: r.request_id,
@@ -189,18 +214,7 @@ impl From<pb::PendingRequest> for Request {
                 summary: ltr_cut(&card.summary, card.summary_truncated),
                 prompt: ltr_cut(&card.prompt, card.prompt_truncated),
                 risk: Risk { label: ltr(&risk.label), tone: tone(&risk.tone), careful: risk.careful },
-                actions: card
-                    .actions
-                    .into_iter()
-                    .map(|a| CardAction {
-                        id: a.id,
-                        label: ltr(&a.label),
-                        emphasis: emphasis(&a.emphasis),
-                        outcome: a.outcome,
-                        option_id: a.option_id,
-                        explanation: ltr(&a.explanation),
-                    })
-                    .collect(),
+                actions: if unknown { Vec::new() } else { card.actions.into_iter().map(card_action).collect() },
                 preview: Preview {
                     text: ltr_cut(&preview.text, preview.text_truncated),
                     language: preview.language,
@@ -211,6 +225,12 @@ impl From<pb::PendingRequest> for Request {
                 },
                 has_hidden_characters: card.has_hidden_characters,
                 has_rtl_characters: card.has_rtl_characters,
+                kind: CardKind::of(&card.kind),
+                heading: ltr(&card.heading),
+                body: ltr_cut(&card.body, card.body_truncated),
+                questions: if unknown { Vec::new() } else { card.questions.into_iter().map(Into::into).collect() },
+                cancel_action: card.cancel_action.filter(|_| !unknown).map(card_action),
+                submit_label: ltr(&card.submit_label),
             },
         }
     }

@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::accounts::RpcFailure;
 use super::approvals::{AnswerSpec, Pending};
+use super::approvals_form::QuestionsSpec;
 use super::client::HostClient;
 use super::worker::Updates;
 use super::Update;
@@ -19,6 +20,8 @@ pub enum ApprovalsCommand {
     Read,
     /// Sends one click's answer.
     Answer(AnswerSpec),
+    /// Sends the answers to a question request (FUG-418).
+    AnswerQuestions(QuestionsSpec),
 }
 
 /// What the approvals link tells the UI. `seq` is taken in call order: a read that started later has a higher one, so the
@@ -64,6 +67,11 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ApprovalsComman
                 let result = client.answer(spec).await.map_err(RpcFailure::from);
                 ApprovalsUpdate::Answered { request_id, command_id, seq: next_seq(), result }
             }
+            ApprovalsCommand::AnswerQuestions(spec) => {
+                let (request_id, command_id) = (spec.request_id.clone(), spec.command_id.clone());
+                let result = client.answer_questions(spec).await.map_err(RpcFailure::from);
+                ApprovalsUpdate::Answered { request_id, command_id, seq: next_seq(), result }
+            }
         };
         updates.send(Update::Approvals(update));
     });
@@ -73,9 +81,10 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ApprovalsComman
 pub fn refused(command: &ApprovalsCommand) -> ApprovalsUpdate {
     match command {
         ApprovalsCommand::Read => ApprovalsUpdate::Pending { seq: next_seq(), result: Err(failure()) },
-        ApprovalsCommand::Answer(spec) => ApprovalsUpdate::Answered {
-            request_id: spec.request_id.clone(),
-            command_id: spec.command_id.clone(),
+        ApprovalsCommand::Answer(AnswerSpec { request_id, command_id, .. })
+        | ApprovalsCommand::AnswerQuestions(QuestionsSpec { request_id, command_id, .. }) => ApprovalsUpdate::Answered {
+            request_id: request_id.clone(),
+            command_id: command_id.clone(),
             seq: next_seq(),
             result: Err(failure()),
         },
