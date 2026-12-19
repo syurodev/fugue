@@ -86,6 +86,8 @@ pub struct SessionComposer {
     /// The prompts the host holds, oldest first, and the most it holds.
     pub queue: Vec<QueuedPrompt>,
     pub queue_max: u32,
+    /// The host's line about prompts it dropped without sending; empty when there is none.
+    pub queue_notice: String,
 }
 
 impl From<pb::GetComposerStateResponse> for SessionComposer {
@@ -102,6 +104,7 @@ impl From<pb::GetComposerStateResponse> for SessionComposer {
             session: r.session.map(Into::into).unwrap_or_default(),
             queue: r.queue.into_iter().map(|q| QueuedPrompt { id: q.id, preview: q.preview }).collect(),
             queue_max: u32::try_from(r.queue_max).unwrap_or_default(),
+            queue_notice: r.queue_notice,
         }
     }
 }

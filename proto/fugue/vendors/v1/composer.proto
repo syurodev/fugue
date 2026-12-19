@@ -113,8 +113,9 @@ message GetDraftComposerResponse {
   string workspace_id = 15;
   string workspace_name = 16;
   // folder_name is the folder (workspace root) the session would run in: the
-  // choice's root when it is usable, else the only usable root. It is empty
-  // when the user must pick one of usable_root_names (send_hint says so).
+  // choice's root when it is one of usable_root_names. It is empty when the
+  // workspace is not known or that root is not usable; the user then picks one
+  // of usable_root_names (send_hint says so).
   string folder_name = 17;
 }
 
@@ -273,6 +274,12 @@ message GetComposerStateResponse {
   // queue_max is the most it holds.
   repeated QueuedPrompt queue = 11;
   int32 queue_max = 12;
+  // queue_notice is a host-written line about prompts the host dropped without
+  // sending (a stopped or failed turn, a refusal, a locked vault), for example
+  // "2 queued messages were not sent: the turn was stopped." It never holds
+  // prompt text. It stays until the user queues again or dismisses it with
+  // CancelQueuedPrompts (any cancel clears it).
+  string queue_notice = 13;
 }
 
 // ComposerAction is what Enter does with the typed text.

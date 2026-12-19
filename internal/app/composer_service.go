@@ -346,6 +346,8 @@ type ComposerStateView struct {
 	// Queue is the session's held prompts and QueueMax the most it holds.
 	Queue    []QueuedPromptView
 	QueueMax int
+	// QueueNotice is the host's line about prompts it dropped without sending.
+	QueueNotice string
 }
 
 // ComposerSessionView is the open session's facts for the composer.
@@ -375,6 +377,7 @@ func (s *VendorService) ComposerState(ctx context.Context, principal, sessionID 
 	}
 	out := composerStateOf(&v, exitCode, modes)
 	out.Queue = s.sessions.prompts.List(sessionID)
+	out.QueueNotice = s.sessions.prompts.Notice(sessionID)
 	out.fillEnter(&v, s.steerCapable(v.Vendor))
 	return out, nil
 }

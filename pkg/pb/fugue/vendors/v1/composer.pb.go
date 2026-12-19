@@ -651,8 +651,9 @@ type GetDraftComposerResponse struct {
 	WorkspaceId   string `protobuf:"bytes,15,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
 	WorkspaceName string `protobuf:"bytes,16,opt,name=workspace_name,json=workspaceName,proto3" json:"workspace_name,omitempty"`
 	// folder_name is the folder (workspace root) the session would run in: the
-	// choice's root when it is usable, else the only usable root. It is empty
-	// when the user must pick one of usable_root_names (send_hint says so).
+	// choice's root when it is one of usable_root_names. It is empty when the
+	// workspace is not known or that root is not usable; the user then picks one
+	// of usable_root_names (send_hint says so).
 	FolderName    string `protobuf:"bytes,17,opt,name=folder_name,json=folderName,proto3" json:"folder_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1510,8 +1511,14 @@ type GetComposerStateResponse struct {
 	Session *ComposerSession `protobuf:"bytes,10,opt,name=session,proto3" json:"session,omitempty"`
 	// queue is the session's held prompts, oldest first (see QueuedPrompt);
 	// queue_max is the most it holds.
-	Queue         []*QueuedPrompt `protobuf:"bytes,11,rep,name=queue,proto3" json:"queue,omitempty"`
-	QueueMax      int32           `protobuf:"varint,12,opt,name=queue_max,json=queueMax,proto3" json:"queue_max,omitempty"`
+	Queue    []*QueuedPrompt `protobuf:"bytes,11,rep,name=queue,proto3" json:"queue,omitempty"`
+	QueueMax int32           `protobuf:"varint,12,opt,name=queue_max,json=queueMax,proto3" json:"queue_max,omitempty"`
+	// queue_notice is a host-written line about prompts the host dropped without
+	// sending (a stopped or failed turn, a refusal, a locked vault), for example
+	// "2 queued messages were not sent: the turn was stopped." It never holds
+	// prompt text. It stays until the user queues again or dismisses it with
+	// CancelQueuedPrompts (any cancel clears it).
+	QueueNotice   string `protobuf:"bytes,13,opt,name=queue_notice,json=queueNotice,proto3" json:"queue_notice,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1628,6 +1635,13 @@ func (x *GetComposerStateResponse) GetQueueMax() int32 {
 		return x.QueueMax
 	}
 	return 0
+}
+
+func (x *GetComposerStateResponse) GetQueueNotice() string {
+	if x != nil {
+		return x.QueueNotice
+	}
+	return ""
 }
 
 // ComposerSession is the open session's facts as the composer reads them.
@@ -2095,7 +2109,7 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\rauto_approves\x18\x02 \x01(\bR\fautoApproves\x12\x18\n" +
 	"\apending\x18\x03 \x01(\bR\apending\x12\x1b\n" +
 	"\tread_only\x18\x04 \x01(\bR\breadOnly\x12\x18\n" +
-	"\atooltip\x18\x05 \x01(\tR\atooltip\"\xab\x05\n" +
+	"\atooltip\x18\x05 \x01(\tR\atooltip\"\xce\x05\n" +
 	"\x18GetComposerStateResponse\x12\x18\n" +
 	"\astopped\x18\x01 \x01(\bR\astopped\x12!\n" +
 	"\fsend_resumes\x18\x02 \x01(\bR\vsendResumes\x127\n" +
@@ -2109,7 +2123,8 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\asession\x18\n" +
 	" \x01(\v2!.fugue.vendors.v1.ComposerSessionR\asession\x124\n" +
 	"\x05queue\x18\v \x03(\v2\x1e.fugue.vendors.v1.QueuedPromptR\x05queue\x12\x1b\n" +
-	"\tqueue_max\x18\f \x01(\x05R\bqueueMax\"\xd7\x01\n" +
+	"\tqueue_max\x18\f \x01(\x05R\bqueueMax\x12!\n" +
+	"\fqueue_notice\x18\r \x01(\tR\vqueueNotice\"\xd7\x01\n" +
 	"\x0fComposerSession\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1a\n" +

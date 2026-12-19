@@ -103,6 +103,7 @@ fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
         }),
         queue: vec![pb::QueuedPrompt { id: "q1".into(), preview: "next thing".into(), attachment_count: 0 }],
         queue_max: 10,
+        queue_notice: "1 queued message was not sent: the turn failed.".into(),
         ..Default::default()
     };
     let state: SessionComposer = response.into();
@@ -114,6 +115,7 @@ fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
     assert_eq!((state.session.workspace_id.as_str(), state.session.permission_mode.as_str()), ("w1", "plan"));
     assert_eq!(state.queue, [QueuedPrompt { id: "q1".into(), preview: "next thing".into() }]);
     assert_eq!(state.queue_max, 10);
+    assert_eq!(state.queue_notice, "1 queued message was not sent: the turn failed.");
 }
 
 #[test]

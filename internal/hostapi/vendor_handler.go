@@ -140,11 +140,11 @@ func (h *vendorHandler) CancelQueuedPrompts(ctx context.Context, req *connect.Re
 	if err != nil {
 		return nil, err
 	}
-	n, err := svc.CancelQueuedPrompts(ctx, principal, req.Msg.SessionId, req.Msg.PromptId)
+	res, err := svc.CancelQueuedPrompts(ctx, principal, req.Msg.CommandId, req.Msg.SessionId, req.Msg.PromptId)
 	if err != nil {
 		return nil, toConnectError(ctx, h.backend, err)
 	}
-	return connect.NewResponse(&vendorsv1.CancelQueuedPromptsResponse{Cancelled: int32(min(max(n, 0), math.MaxInt32))}), nil
+	return connect.NewResponse(&vendorsv1.CancelQueuedPromptsResponse{Cancelled: int32(min(max(res.Cancelled, 0), math.MaxInt32)), Message: res.Message}), nil
 }
 
 func protoQueuedPrompt(v *app.QueuedPromptView) *vendorsv1.QueuedPrompt {

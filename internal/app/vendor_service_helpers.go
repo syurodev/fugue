@@ -17,11 +17,12 @@ import (
 // The operation names of the vendor RPC boundary, shared by the refusal log
 // and the dedup canonical of each call.
 const (
-	vendorOpStart  = "start"
-	vendorOpResume = "resume"
-	vendorOpSend   = "send"
-	vendorOpSteer  = "steer"
-	vendorOpQueue  = "queue_prompt"
+	vendorOpStart        = "start"
+	vendorOpResume       = "resume"
+	vendorOpSend         = "send"
+	vendorOpSteer        = "steer"
+	vendorOpQueue        = "queue_prompt"
+	vendorOpCancelQueued = "cancel_queued_prompts"
 )
 
 // The refusal log keys (FUG-192); logFieldVendor lives with the model cache.

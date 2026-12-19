@@ -301,14 +301,15 @@ impl HostClient {
         self.unary(&QUEUE_PROMPT_RPC, &request).await.map(drop)
     }
 
-    /// Drops one held prompt, or every one when `prompt_id` is empty.
-    pub async fn cancel_queued_prompts(&self, command_id: &str, session_id: &str, prompt_id: &str) -> Result<(), LinkError> {
+    /// Drops one held prompt, or every one when `prompt_id` is empty. The answer is the host's line for the user when
+    /// nothing was dropped (the prompt had been sent already), empty otherwise.
+    pub async fn cancel_queued_prompts(&self, command_id: &str, session_id: &str, prompt_id: &str) -> Result<String, LinkError> {
         let request = pb::CancelQueuedPromptsRequest {
             command_id: command_id.to_owned(),
             session_id: session_id.to_owned(),
             prompt_id: prompt_id.to_owned(),
         };
-        self.unary(&CANCEL_QUEUED_PROMPTS_RPC, &request).await.map(drop)
+        self.unary(&CANCEL_QUEUED_PROMPTS_RPC, &request).await.map(|r| r.message)
     }
 
     pub async fn interrupt(&self, command_id: &str, session_id: &str) -> Result<(), LinkError> {

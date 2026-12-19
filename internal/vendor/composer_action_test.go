@@ -45,11 +45,13 @@ func TestQueuePreview(t *testing.T) {
 		attachments int
 		want        string
 	}{
-		"whitespace collapses":     {"  hello \n\t world  ", 0, "hello world"},
-		"one attachment, no text":  {"  ", 1, "[1 attachment]"},
-		"many attachments":         {"", 3, "[3 attachments]"},
-		"text wins over the count": {"hi", 2, "hi"},
-		"long text is cut":         {strings.Repeat("é", 400), 0, strings.Repeat("é", queuePreviewRunes-1) + "…"},
+		"whitespace collapses":        {"  hello \n\t world  ", 0, "hello world"},
+		"one attachment, no text":     {"  ", 1, "[1 attachment]"},
+		"many attachments":            {"", 3, "[3 attachments]"},
+		"text wins over the count":    {"hi", 2, "hi"},
+		"bidi and zero-width dropped": {"ab\u202ecd\u200bef\x07g", 0, "abcdefg"},
+		"only invisible with files":   {"\u202e\u200b", 1, "[1 attachment]"},
+		"long text is cut":            {strings.Repeat("é", 400), 0, strings.Repeat("é", queuePreviewRunes-1) + "…"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

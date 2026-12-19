@@ -118,6 +118,8 @@ pub struct ComposerState {
     pub(crate) models_seq: u64,
     pub(crate) inflight: HashMap<String, Inflight>,
     pub(crate) error: Option<(String, String)>,
+    /// The host's line for the last cancel of a prompt, with the session it belongs to.
+    pub(crate) note: Option<(String, String)>,
     pub(crate) retry: Option<Retry>,
     /// Typed text of the targets the user left.
     pub(crate) stash: HashMap<String, String>,
@@ -194,6 +196,18 @@ impl ComposerState {
     pub fn blocked_reason(&self) -> Option<&str> {
         let host = self.host.as_ref().filter(|h| h.enter == Enter::Blocked && !h.blocked_reason.is_empty())?;
         matches!(self.target, Target::Session(_)).then_some(host.blocked_reason.as_str())
+    }
+
+    /// The host's line about prompts it dropped without sending, or about a cancel that found nothing to drop.
+    pub fn queue_notice(&self) -> Option<&str> {
+        let Target::Session(id) = &self.target else { return None };
+        let note = self.note.as_ref().filter(|(k, _)| k == id).map(|(_, text)| text.as_str());
+        note.or_else(|| self.host.as_ref().map(|h| h.queue_notice.as_str()).filter(|text| !text.is_empty()))
+    }
+
+    /// The host's line for a cancel that dropped nothing.
+    pub fn on_note(&mut self, session_id: &str, text: String) {
+        self.note = Some((session_id.to_owned(), text));
     }
 
     /// The prompts the host holds for this session, oldest first, and the most it holds.

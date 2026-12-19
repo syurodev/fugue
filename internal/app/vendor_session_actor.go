@@ -169,7 +169,7 @@ func (a *vendorSessionActor) run(ctx context.Context) error {
 	defer a.manager.resolveTurnWaiter(a.info.ID, errcode.New(errcode.Unavailable, "vendor session ended"))
 	defer a.manager.removeActor(a.info.ID, a)
 	defer a.manager.activity.Forget(a.info.ID)
-	defer a.manager.prompts.Cancel(a.info.ID, "")
+	defer a.dropQueue("the session ended")
 	if ended := a.manager.deps.OnSessionEnded; ended != nil {
 		defer ended(a.info.ID)
 	}

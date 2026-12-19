@@ -907,7 +907,11 @@ The composer sends what the user typed and draws what the host says; the rules s
   host says `queue` and Enter calls `QueuePrompt`. The host holds up to 10 prompts per session in memory (a host restart
   loses them; their text is never logged) and sends the next when a turn ends in success; Stop, a failed turn and closing the
   session drop them. A small list above the composer shows each prompt's one-line preview with a cross (`CancelQueuedPrompts`
-  for one) and Cancel all. A change reaches the client as a `vendor_session.queue` event on `vendor-sessions`.
+  for one) and Cancel all. A change reaches the client as a `vendor_session.queue` event on `vendor-sessions`. A prompt the vendor
+  refuses is dropped alone and the rest still send; when the host drops prompts without sending (Stop, a failed turn, a locked
+  vault, a closing session) `queue_notice` carries its line ("2 queued messages were not sent: ...", never prompt text), drawn above
+  the list with a dismiss when nothing is held. A cancel that finds its prompt already sent answers with the host's own line.
+  The queue holds at most 10 prompts and 32 MiB per session (128 MiB in all); past that the host refuses with `vendor.capacity`.
 - New session: the sidebar's New session opens `GetDraftComposer` for the workspace of the selected session (else the
   first). The model chip shows the host's groups with their reasons ("Timed out", "Could not check") and the rows of a
   dimmed group cannot be picked; the effort and mode chips follow. A Workspace chip names the workspace and the folder the session

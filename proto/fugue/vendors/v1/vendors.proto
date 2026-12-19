@@ -596,13 +596,18 @@ message CancelSessionQueuedResponse {
 
 // The prompt queue (FUG-414). A vendor that cannot steer (capability.steer is
 // false: Antigravity) takes one turn at a time, so the host holds the prompts a
-// user sends during a turn, up to 10 per session, and sends the next one when
-// the turn ends in success. The queue lives in the host's memory only: a host
-// restart loses it. Its prompts are never logged or audited as content and each
-// one is bound by the same size limits as Send. Stop (Interrupt), a failed turn,
-// CloseSession and a stopped session clear it. A change to the queue is
-// published as a live event on the vendor-sessions topic, so a client reads
-// GetComposerState again. The list is part of GetComposerState.queue.
+// user sends during a turn and sends the next one when the turn ends in
+// success. A session holds up to 10 prompts and 32 MiB of text and attachment
+// bytes; the host holds 128 MiB in all sessions. Past a limit QueuePrompt is
+// refused with vendor.capacity. The queue lives in the host's memory only: a
+// host restart loses it. Its prompts are never logged or audited as content and
+// each one is bound by the same size limits as Send. A prompt the vendor
+// refuses is dropped alone and the next one is sent. Stop (Interrupt), a failed
+// turn, CloseSession, a stopped session and a failure of the session itself
+// (for example a locked vault) clear the queue; GetComposerState.queue_notice
+// then says what was not sent. A change to the queue is published as a live
+// event on the vendor-sessions topic, so a client reads GetComposerState again.
+// The list is part of GetComposerState.queue.
 message QueuedPrompt {
   string id = 1;
   // preview is the prompt's text with whitespace collapsed and cut to 160
@@ -630,4 +635,7 @@ message CancelQueuedPromptsRequest {
 message CancelQueuedPromptsResponse {
   // cancelled is how many prompts were dropped (0 when it had been sent already).
   int32 cancelled = 1;
+  // message is a host-written line for the user when nothing was dropped
+  // (for example that the prompt was sent already); empty otherwise.
+  string message = 2;
 }

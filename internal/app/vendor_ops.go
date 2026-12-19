@@ -86,9 +86,17 @@ func (o *vendorOps) runExtra(ctx context.Context, commandID string, canonical []
 // boundedBy returns a context that ends when base ends or when limit has
 // passed on the injected clock.
 func (o *vendorOps) boundedBy(base context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	return boundedByClock(o.clock, o.spawn, base, limit)
+}
+
+// boundedByClock is boundedBy for any holder of the injected clock and the
+// supervised spawner.
+func boundedByClock(clk clock.Clock, spawn func(string, func(context.Context) error) *supervise.Task,
+	base context.Context, limit time.Duration,
+) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(base)
-	timer := o.clock.NewTimer(limit)
-	o.spawn("app.vendor-deadline", func(context.Context) error {
+	timer := clk.NewTimer(limit)
+	spawn("app.vendor-deadline", func(context.Context) error {
 		defer timer.Stop()
 		select {
 		case <-timer.C():

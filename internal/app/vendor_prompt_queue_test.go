@@ -9,10 +9,12 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/testutil"
+	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendoradapter/claude"
 	"github.com/syurodev/fugue/internal/vendorstore"
@@ -32,10 +34,23 @@ type queueSession struct {
 	mu    sync.Mutex
 	sent  []string
 	turns int
+	// fail makes a Send of exactly this text fail with the error; a text in
+	// wedge blocks until the Send's context ends.
+	fail  map[string]error
+	wedge map[string]bool
 }
 
-func (s *queueSession) Send(_ context.Context, in vendor.Input) (vendor.TurnRef, error) {
+func (s *queueSession) Send(ctx context.Context, in vendor.Input) (vendor.TurnRef, error) {
 	s.mu.Lock()
+	if err := s.fail[in.Text]; err != nil {
+		s.mu.Unlock()
+		return vendor.TurnRef{}, err
+	}
+	if s.wedge[in.Text] {
+		s.mu.Unlock()
+		<-ctx.Done()
+		return vendor.TurnRef{}, errcode.New(errcode.DeadlineExceeded, "wedged")
+	}
 	defer s.mu.Unlock()
 	s.turns++
 	s.sent = append(s.sent, in.Text)
@@ -62,9 +77,26 @@ func (a *queueAdapter) Start(context.Context, *vendor.StartSpec) (vendor.Session
 	return a.session, nil
 }
 
+// queueVault is the vault the sessions observe, lockable by a test without
+// touching the stores' key.
+type queueVault struct {
+	vendorVaultObserver
+	locked atomic.Bool
+}
+
+func (v *queueVault) Snapshot() vault.Snapshot {
+	snap := v.vendorVaultObserver.Snapshot()
+	if v.locked.Load() {
+		snap.State = vault.StateLocked
+	}
+	return snap
+}
+
 type queueHarness struct {
 	svc     *VendorService
 	session *queueSession
+	vault   *queueVault
+	clock   *clock.Fake
 	logs    *testutil.SyncBuffer
 	changes atomic.Int32
 }
@@ -72,11 +104,11 @@ type queueHarness struct {
 func newQueueHarness(t *testing.T, cap *vendor.Capability) *queueHarness {
 	t.Helper()
 	f := newEmptySessionsFixture(t)
-	h := &queueHarness{session: &queueSession{actorTestSession: newActorTestSession()}, logs: &testutil.SyncBuffer{}}
+	h := &queueHarness{session: &queueSession{actorTestSession: newActorTestSession()}, logs: &testutil.SyncBuffer{}, vault: &queueVault{vendorVaultObserver: f.vault}, clock: f.clock}
 	logger := slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	adapters := map[string]vendor.Adapter{VendorClaude: &queueAdapter{session: h.session, cap: *cap}}
 	m, err := NewVendorSessions(t.Context(), &VendorSessionDeps{
-		Store: f.store, Transcripts: f.service, Adapters: adapters, Vault: f.vault, Clock: f.clock, IDs: ids.NewSequence("q-"), Logger: logger,
+		Store: f.store, Transcripts: f.service, Adapters: adapters, Vault: h.vault, Clock: f.clock, IDs: ids.NewSequence("q-"), Logger: logger,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -227,20 +259,26 @@ func TestCancelQueuedPromptsDropsOneOrAll(t *testing.T) {
 	}
 	one, _ := h.queue(t, "c1", "one"), h.queue(t, "c2", "two")
 	h.queue(t, "c3", "three")
-	n, err := h.svc.CancelQueuedPrompts(t.Context(), testAppPrincipal, queueSessionID, one.ID)
-	if err != nil || n != 1 || len(h.queued()) != 2 {
-		t.Fatalf("cancel one = %d, %v, queue %v", n, err, h.queued())
+	res, err := h.svc.CancelQueuedPrompts(t.Context(), testAppPrincipal, "k1", queueSessionID, one.ID)
+	if err != nil || res.Cancelled != 1 || len(h.queued()) != 2 {
+		t.Fatalf("cancel one = %+v, %v, queue %v", res, err, h.queued())
 	}
-	if n, err = h.svc.CancelQueuedPrompts(t.Context(), testAppPrincipal, queueSessionID, one.ID); err != nil || n != 0 {
-		t.Fatalf("cancelling it again = %d, %v; want 0", n, err)
+	if res, err = h.svc.CancelQueuedPrompts(t.Context(), testAppPrincipal, "k2", queueSessionID, one.ID); err != nil || res.Cancelled != 0 || res.Message == "" {
+		t.Fatalf("cancelling it again = %+v, %v; want 0 and the host's message", res, err)
 	}
-	if n, err = h.svc.CancelQueuedPrompts(t.Context(), testAppPrincipal, queueSessionID, ""); err != nil || n != 2 || len(h.queued()) != 0 {
-		t.Fatalf("cancel all = %d, %v, queue %v", n, err, h.queued())
+	if res, err = h.svc.CancelQueuedPrompts(t.Context(), testAppPrincipal, "k3", queueSessionID, ""); err != nil || res.Cancelled != 2 || len(h.queued()) != 0 {
+		t.Fatalf("cancel all = %+v, %v, queue %v", res, err, h.queued())
 	}
-	if _, err = h.svc.CancelQueuedPrompts(t.Context(), testAppPrincipal, "no-such-session", ""); err == nil {
+}
+
+func TestCancelQueuedPromptsRefusesAnUnknownSessionAndARemotePrincipal(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t, &vendor.Capability{})
+	var err error
+	if _, err = h.svc.CancelQueuedPrompts(t.Context(), testAppPrincipal, "k4", "no-such-session", ""); err == nil {
 		t.Fatal("an unknown session must be refused")
 	}
-	if _, err = h.svc.CancelQueuedPrompts(t.Context(), "remote:x", queueSessionID, ""); err == nil {
+	if _, err = h.svc.CancelQueuedPrompts(t.Context(), "remote:x", "k5", queueSessionID, ""); err == nil {
 		t.Fatal("a non-local principal must be refused")
 	}
 }

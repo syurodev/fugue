@@ -74,3 +74,22 @@ fn the_held_prompts_come_from_the_host_and_each_or_all_can_be_cancelled() {
     assert!(matches!(c.cancel_all_prompts("c"), Some(ComposerCommand::CancelPrompts { prompt_id, .. }) if prompt_id.is_empty()));
     assert!(queueing(vec![]).cancel_all_prompts("d").is_none(), "nothing held, nothing to cancel");
 }
+
+#[test]
+fn the_hosts_notice_and_a_cancel_note_show_until_the_next_write_and_a_notice_can_be_dismissed_with_nothing_held() {
+    let notice = "2 queued messages were not sent: the vault is locked.";
+    let mut c = open_with(SessionComposer { enter: Enter::Send, session: info("ready", ""), queue_notice: notice.into(), ..host() });
+    assert_eq!(c.queue_notice(), Some(notice));
+    // Nothing is held, so Cancel all is the way to dismiss it; the host clears the notice on any cancel.
+    assert!(matches!(c.cancel_all_prompts("a"), Some(ComposerCommand::CancelPrompts { prompt_id, .. }) if prompt_id.is_empty()));
+    let _ = c.on_written(Op::CancelPrompts, "s1", Ok(()));
+    // The host's own line for a cancel that found nothing shows next, for this session only, and the next write clears it.
+    c.on_note("s1", "That message was already sent.".into());
+    assert_eq!(c.queue_notice(), Some("That message was already sent."));
+    assert!(c.submit("hi", "b").is_some());
+    assert_eq!(c.queue_notice(), Some(notice), "the host's notice is back once the note is gone");
+    let mut other = open_with(SessionComposer { enter: Enter::Send, session: info("ready", ""), ..host() });
+    other.on_note("elsewhere", "x".into());
+    assert_eq!(other.queue_notice(), None);
+    assert!(other.cancel_all_prompts("c").is_none(), "no queue and no notice: nothing to cancel");
+}

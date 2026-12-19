@@ -4272,13 +4272,18 @@ func (x *CancelSessionQueuedResponse) GetStillQueued() []string {
 
 // The prompt queue (FUG-414). A vendor that cannot steer (capability.steer is
 // false: Antigravity) takes one turn at a time, so the host holds the prompts a
-// user sends during a turn, up to 10 per session, and sends the next one when
-// the turn ends in success. The queue lives in the host's memory only: a host
-// restart loses it. Its prompts are never logged or audited as content and each
-// one is bound by the same size limits as Send. Stop (Interrupt), a failed turn,
-// CloseSession and a stopped session clear it. A change to the queue is
-// published as a live event on the vendor-sessions topic, so a client reads
-// GetComposerState again. The list is part of GetComposerState.queue.
+// user sends during a turn and sends the next one when the turn ends in
+// success. A session holds up to 10 prompts and 32 MiB of text and attachment
+// bytes; the host holds 128 MiB in all sessions. Past a limit QueuePrompt is
+// refused with vendor.capacity. The queue lives in the host's memory only: a
+// host restart loses it. Its prompts are never logged or audited as content and
+// each one is bound by the same size limits as Send. A prompt the vendor
+// refuses is dropped alone and the next one is sent. Stop (Interrupt), a failed
+// turn, CloseSession, a stopped session and a failure of the session itself
+// (for example a locked vault) clear the queue; GetComposerState.queue_notice
+// then says what was not sent. A change to the queue is published as a live
+// event on the vendor-sessions topic, so a client reads GetComposerState again.
+// The list is part of GetComposerState.queue.
 type QueuedPrompt struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -4517,7 +4522,10 @@ func (x *CancelQueuedPromptsRequest) GetPromptId() string {
 type CancelQueuedPromptsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// cancelled is how many prompts were dropped (0 when it had been sent already).
-	Cancelled     int32 `protobuf:"varint,1,opt,name=cancelled,proto3" json:"cancelled,omitempty"`
+	Cancelled int32 `protobuf:"varint,1,opt,name=cancelled,proto3" json:"cancelled,omitempty"`
+	// message is a host-written line for the user when nothing was dropped
+	// (for example that the prompt was sent already); empty otherwise.
+	Message       string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4557,6 +4565,13 @@ func (x *CancelQueuedPromptsResponse) GetCancelled() int32 {
 		return x.Cancelled
 	}
 	return 0
+}
+
+func (x *CancelQueuedPromptsResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
 }
 
 var File_fugue_vendors_v1_vendors_proto protoreflect.FileDescriptor
@@ -4910,9 +4925,10 @@ const file_fugue_vendors_v1_vendors_proto_rawDesc = "" +
 	"command_id\x18\x01 \x01(\tR\tcommandId\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x1b\n" +
-	"\tprompt_id\x18\x03 \x01(\tR\bpromptId\";\n" +
+	"\tprompt_id\x18\x03 \x01(\tR\bpromptId\"U\n" +
 	"\x1bCancelQueuedPromptsResponse\x12\x1c\n" +
-	"\tcancelled\x18\x01 \x01(\x05R\tcancelled*U\n" +
+	"\tcancelled\x18\x01 \x01(\x05R\tcancelled\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage*U\n" +
 	"\x06Vendor\x12\x16\n" +
 	"\x12VENDOR_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rVENDOR_CLAUDE\x10\x01\x12\x10\n" +

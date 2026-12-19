@@ -153,7 +153,7 @@ pub enum ComposerUpdate {
     State {
         seq: u64,
         session_id: String,
-        result: Result<SessionComposer, RpcFailure>,
+        result: Result<Box<SessionComposer>, RpcFailure>,
     },
     Draft {
         seq: u64,
@@ -164,6 +164,11 @@ pub enum ComposerUpdate {
         op: Write,
         session_id: String,
         result: Result<(), RpcFailure>,
+    },
+    /// The host's own line about a write that dropped nothing (a cancel of a prompt already sent).
+    Note {
+        session_id: String,
+        text: String,
     },
     /// A draft's start; `workspace_id` names the draft it came from.
     Started {
@@ -191,7 +196,7 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
         let failed = RpcFailure::from;
         match command {
             ComposerCommand::ReadSession { session_id } => {
-                let result = client.composer_state(&session_id).await.map_err(failed);
+                let result = client.composer_state(&session_id).await.map(Box::new).map_err(failed);
                 reply(&updates, ComposerUpdate::State { seq, session_id, result });
             }
             ComposerCommand::ReadDraft { workspace_id, choice } => {
@@ -224,7 +229,14 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
             }
             ComposerCommand::CancelPrompts { command_id, session_id, prompt_id } => {
                 let result = client.cancel_queued_prompts(&command_id, &session_id, &prompt_id).await.map_err(failed);
-                reply(&updates, ComposerUpdate::Written { op: Write::CancelPrompts, session_id, result });
+                let note = result.as_ref().ok().filter(|message| !message.is_empty()).cloned();
+                reply(
+                    &updates,
+                    ComposerUpdate::Written { op: Write::CancelPrompts, session_id: session_id.clone(), result: result.map(drop) },
+                );
+                if let Some(text) = note {
+                    reply(&updates, ComposerUpdate::Note { session_id, text });
+                }
             }
             ComposerCommand::Interrupt { command_id, session_id } => {
                 let result = client.interrupt(&command_id, &session_id).await.map_err(failed);
@@ -317,6 +329,7 @@ mod tests {
                 }
                 ComposerUpdate::State { .. } => "state",
                 ComposerUpdate::Draft { .. } => "draft",
+                ComposerUpdate::Note { .. } => "note",
             });
         }
         assert_eq!(kinds, ["started", "written", "state"]);

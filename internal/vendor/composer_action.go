@@ -113,9 +113,19 @@ func waitingText(reason WaitingReason) string {
 }
 
 // QueuePreview is the one-line label of a queued prompt: whitespace collapsed,
-// cut at 160 characters, or the attachment count when there is no text.
+// control, bidi and zero-width characters dropped, cut at 160 characters, or the
+// attachment count when there is no text.
 func QueuePreview(text string, attachments int) string {
-	collapsed := strings.Join(strings.Fields(text), " ")
+	words := strings.Fields(text)
+	for i, w := range words {
+		words[i] = strings.Map(func(r rune) rune {
+			if isInvisibleRune(r) {
+				return -1
+			}
+			return r
+		}, w)
+	}
+	collapsed := strings.Join(strings.Fields(strings.Join(words, " ")), " ")
 	if collapsed == "" {
 		if attachments == 1 {
 			return "[1 attachment]"

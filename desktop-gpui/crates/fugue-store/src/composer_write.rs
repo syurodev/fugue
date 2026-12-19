@@ -56,6 +56,7 @@ impl ComposerState {
             return None;
         }
         self.error = None;
+        self.note = None;
         self.inflight.insert(key, Inflight { op, text: text.to_owned() });
         Some(())
     }
@@ -168,7 +169,7 @@ impl ComposerState {
 
     /// Cancel all of the prompts the host holds.
     pub fn cancel_all_prompts(&mut self, fresh: &str) -> Option<ComposerCommand> {
-        if self.queue().is_empty() {
+        if self.queue().is_empty() && self.queue_notice().is_none() {
             return None;
         }
         self.session_write(Op::CancelPrompts, fresh, |command_id, session_id| ComposerCommand::CancelPrompts {

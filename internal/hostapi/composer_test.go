@@ -340,11 +340,11 @@ func TestPromptQueueRPCsAnswerForASession(t *testing.T) {
 	t.Parallel()
 	v := startVendorHost(t, true)
 	sessionID := v.readySession(t, "queue-rpc", "", t.TempDir())
-	res, err := v.vendors.CancelQueuedPrompts(t.Context(), connect.NewRequest(&vendorsv1.CancelQueuedPromptsRequest{SessionId: sessionID}))
-	if err != nil || res.Msg.Cancelled != 0 {
+	res, err := v.vendors.CancelQueuedPrompts(t.Context(), connect.NewRequest(&vendorsv1.CancelQueuedPromptsRequest{CommandId: "cancel-all", SessionId: sessionID}))
+	if err != nil || res.Msg.Cancelled != 0 || res.Msg.Message == "" {
 		t.Fatalf("cancelling an empty queue = %v, %v", res, err)
 	}
-	if _, err = v.vendors.CancelQueuedPrompts(t.Context(), connect.NewRequest(&vendorsv1.CancelQueuedPromptsRequest{SessionId: "no-such-session"})); err == nil {
+	if _, err = v.vendors.CancelQueuedPrompts(t.Context(), connect.NewRequest(&vendorsv1.CancelQueuedPromptsRequest{CommandId: "cancel-x", SessionId: "no-such-session"})); err == nil {
 		t.Fatal("an unknown session must be refused")
 	}
 	// Claude can steer, so the host holds no queue for it.

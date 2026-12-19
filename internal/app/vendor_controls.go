@@ -59,22 +59,29 @@ func capabilityOf(ad vendor.Adapter) vendor.Capability {
 }
 
 func (s *VendorService) checkSessionCapability(ctx context.Context, principal, sessionID string, supported func(*vendor.Capability) bool) error {
+	_, err := s.sessionCapability(ctx, principal, sessionID, supported)
+	return err
+}
+
+// sessionCapability is checkSessionCapability that also returns the capability
+// it checked, for a caller that tests more than one flag of it.
+func (s *VendorService) sessionCapability(ctx context.Context, principal, sessionID string, supported func(*vendor.Capability) bool) (vendor.Capability, error) {
 	if err := authorizeVendor(principal); err != nil {
-		return err
+		return vendor.Capability{}, err
 	}
 	info, err := s.store.Snapshot(ctx, sessionID)
 	if err != nil {
-		return publicVendorError(err)
+		return vendor.Capability{}, publicVendorError(err)
 	}
 	adapter, err := s.adapterFor(info.Vendor)
 	if err != nil {
-		return err
+		return vendor.Capability{}, err
 	}
 	cap := capabilityOf(adapter)
 	if !supported(&cap) {
-		return errcode.New(errcode.VendorUnsupported, "the vendor does not support this operation")
+		return vendor.Capability{}, errcode.New(errcode.VendorUnsupported, "the vendor does not support this operation")
 	}
-	return nil
+	return cap, nil
 }
 
 func runCapableVoid(s *VendorService, ctx context.Context, principal, sessionID, commandID string, limit time.Duration,

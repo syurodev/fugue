@@ -163,6 +163,7 @@ func (h *composerHandler) GetComposerState(ctx context.Context, req *connect.Req
 	for i := range v.Queue {
 		out.Queue = append(out.Queue, protoQueuedPrompt(&v.Queue[i]))
 	}
+	out.QueueNotice = v.QueueNotice
 	out.QueueMax = int32(min(max(v.QueueMax, 0), math.MaxInt32))
 	if v.Stopped {
 		b := &v.Banner
