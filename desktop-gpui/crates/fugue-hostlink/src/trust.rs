@@ -9,7 +9,7 @@ use std::io::Read;
 use std::os::fd::OwnedFd;
 use std::path::Path;
 
-use rustix::fs::{fstat, lstat, open, openat, stat, FileType, Mode, OFlags, Stat};
+use rustix::fs::{fstat, lstat, open, openat, stat, FileType, Mode, OFlags, RawMode, Stat};
 use rustix::io::Errno;
 use rustix::process::getuid;
 use tokio::net::UnixStream;
@@ -19,7 +19,7 @@ use super::error::{LinkError, UntrustedReason};
 const HOST_FILE_NAME: &str = "host.json";
 /// The most `host.json` may hold; the TS hostlink and the Go client cap the read at the same size.
 pub const MAX_HOST_FILE_BYTES: u64 = 64 * 1024;
-const GROUP_OTHER: u32 = 0o077;
+const GROUP_OTHER: RawMode = 0o077;
 
 fn is_mine(st: &Stat) -> bool {
     st.st_uid == getuid().as_raw()
@@ -131,8 +131,7 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::{symlink, PermissionsExt};
     use std::os::unix::net::UnixListener;
-
-    use rustix::fs::{mknodat, CWD};
+    use std::process::Command;
 
     use super::*;
 
@@ -190,7 +189,8 @@ mod tests {
     #[test]
     fn a_fifo_in_place_of_the_host_file_is_refused() {
         let dir = private_dir();
-        mknodat(CWD, dir.path().join(HOST_FILE_NAME), FileType::Fifo, Mode::from_raw_mode(0o600), 0).unwrap();
+        let status = Command::new("mkfifo").args(["-m", "600"]).arg(dir.path().join(HOST_FILE_NAME)).status().unwrap();
+        assert!(status.success());
         assert_eq!(untrusted(read_trusted_host_file(dir.path())), Some(UntrustedReason::NotPrivateFile));
     }
 
