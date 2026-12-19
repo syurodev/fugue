@@ -34,6 +34,7 @@ const (
 	commandRecordItem
 	commandSetMode
 	commandControl
+	commandQueuePrompt
 )
 
 type transcriptItemOp struct {
@@ -51,6 +52,7 @@ type actorCommand struct {
 	mode    string
 	modeOut *vendor.ModeResult
 	control *actorControl
+	queued  *queuedPrompt
 }
 
 type actorRequest struct {
@@ -167,6 +169,7 @@ func (a *vendorSessionActor) run(ctx context.Context) error {
 	defer a.manager.resolveTurnWaiter(a.info.ID, errcode.New(errcode.Unavailable, "vendor session ended"))
 	defer a.manager.removeActor(a.info.ID, a)
 	defer a.manager.activity.Forget(a.info.ID)
+	defer a.dropQueue("the session ended")
 	if ended := a.manager.deps.OnSessionEnded; ended != nil {
 		defer ended(a.info.ID)
 	}
@@ -300,7 +303,7 @@ func (a *vendorSessionActor) handleCommand(ctx context.Context, command *actorCo
 		return a.startDetach()
 	case commandClose:
 		return a.requestClose(command.reason)
-	case commandActiveTurn, commandRecordEvent, commandRecordItem, commandControl:
+	case commandActiveTurn, commandRecordEvent, commandRecordItem, commandControl, commandQueuePrompt:
 		return a.handleRecordCommand(ctx, command)
 	default:
 		return errcode.New(errcode.InvalidArgument, "unknown vendor session command")
@@ -313,6 +316,9 @@ func (a *vendorSessionActor) handleRecordCommand(ctx context.Context, command *a
 	}
 	if command.kind == commandActiveTurn {
 		return a.readActiveTurn(command.turnOut)
+	}
+	if command.kind == commandQueuePrompt {
+		return a.queuePrompt(command.queued)
 	}
 	if command.kind == commandRecordEvent {
 		return a.append(ctx, command.event)
@@ -439,37 +445,6 @@ func (a *vendorSessionActor) send(ctx context.Context, input vendor.Input) error
 		return err
 	}
 	config.TriggerCrashPoint(a.manager.deps.CrashPoint, config.CrashPointVendorTurnActive)
-	return nil
-}
-
-func (a *vendorSessionActor) steer(ctx context.Context, input vendor.Input) error {
-	if a.state.Kind != vendor.StateRunning || a.turnID == "" {
-		return vendor.ErrTurnNotRunning
-	}
-	err := a.session.Steer(ctx, vendor.TurnRef{ID: a.turnID}, input)
-	if errors.Is(err, vendor.ErrSessionClosed) {
-		return nil
-	}
-	return safeActorError(err)
-}
-
-func (a *vendorSessionActor) interrupt(ctx context.Context) error {
-	if a.state.Kind != vendor.StateRunning || a.turnID == "" {
-		return vendor.ErrTurnNotRunning
-	}
-	turnID := a.turnID
-	a.userInterruptTurnID = turnID
-	if a.manager.deps.Relay != nil {
-		a.manager.deps.Relay.CancelTurn(a.info.ID, turnID)
-	}
-	supervise.Go(ctx, "user-interrupt-"+a.info.ID, func(taskCtx context.Context) error {
-		err := a.session.Interrupt(taskCtx, vendor.TurnRef{ID: turnID})
-		select {
-		case a.interruptResults <- vaultInterruptResult{turnID: turnID, err: err}:
-		case <-taskCtx.Done():
-		}
-		return nil
-	})
 	return nil
 }
 

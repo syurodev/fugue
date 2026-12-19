@@ -106,6 +106,7 @@ type VendorSessions struct {
 	closed            bool
 	pacer             *vendorPacer
 	activity          *activityBoard
+	prompts           *promptQueue
 	capMu             sync.Mutex
 	capabilities      map[string]vendor.Capability
 	slotMu            sync.Mutex
@@ -161,6 +162,7 @@ func NewVendorSessions(ctx context.Context, deps *VendorSessionDeps) (*VendorSes
 	}
 	m.pacer = newVendorPacer(copyDeps.Clock, m.spawn, copyDeps.HostConfig, copyDeps.PromptPacingJitter)
 	m.activity = newActivityBoard(copyDeps.Clock, m.spawn)
+	m.prompts = newPromptQueue()
 	return m, nil
 }
 

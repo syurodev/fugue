@@ -32,6 +32,8 @@ type (
 	PermissionChip = vendor.PermissionChip
 	// AttachmentKind is how an adapter carries an attachment.
 	AttachmentKind = vendor.AttachmentKind
+	// EnterDecision is what Enter does in a session's composer.
+	EnterDecision = vendor.EnterDecision
 	// ContextRefreshPolicy is the host's hint for re-reading the context usage.
 	ContextRefreshPolicy = vendor.ContextRefreshPolicy
 )
@@ -49,6 +51,10 @@ const (
 	AttachmentKindPDF       = vendor.AttachmentPDF
 	AttachmentKindText      = vendor.AttachmentText
 	AttachmentKindUnknown   = vendor.AttachmentUnknown
+	EnterSend               = vendor.EnterSend
+	EnterSteer              = vendor.EnterSteer
+	EnterQueue              = vendor.EnterQueue
+	EnterBlocked            = vendor.EnterBlocked
 	StoppedQuietHint        = vendor.QuietStopHint
 	StoppedResumingHint     = vendor.ResumingHint
 	CommandNoteNoList       = vendor.NoteNoList
@@ -80,6 +86,10 @@ type DraftComposerView struct {
 	// chip for the draft's chosen mode (a draft has not started).
 	PermissionOptions []vendor.ModeInfo
 	PermissionChip    vendor.PermissionChip
+	// WorkspaceName and FolderName are the draft's workspace and the folder it
+	// would run in; FolderName is empty when the user must pick one.
+	WorkspaceName string
+	FolderName    string
 }
 
 // EffortOptionView is one level of the effort menu.
@@ -94,7 +104,7 @@ func (s *VendorService) DraftComposer(ctx context.Context, principal string, q *
 	}
 	ctx, cancel := context.WithTimeout(ctx, VendorUnaryLimit)
 	defer cancel()
-	roots, known, err := s.usableRoots(ctx, q.WorkspaceID)
+	name, roots, known, err := s.usableRoots(ctx, q.WorkspaceID)
 	if err != nil {
 		return DraftComposerView{}, err
 	}
@@ -102,10 +112,13 @@ func (s *VendorService) DraftComposer(ctx context.Context, principal string, q *
 	if err != nil {
 		return DraftComposerView{}, err
 	}
-	view := DraftComposerView{UsableRoots: roots}
+	view := DraftComposerView{UsableRoots: roots, WorkspaceName: name}
 	view.Defaults = vendor.DefaultDraftChoice(q.WorkspaceID, roots, sessions)
 	view.Choice = effectiveChoice(q, &view.Defaults)
 	view.SendBlocked, view.SendHint = vendor.DraftSendGuard(known, roots, view.Choice.RootName)
+	if known && slices.Contains(roots, view.Choice.RootName) {
+		view.FolderName = view.Choice.RootName
+	}
 
 	inputs := s.menuInputs(ctx, principal)
 	view.Groups = vendor.BuildModelMenu(inputs, &view.Choice, q.Query)
@@ -162,22 +175,22 @@ func (v *DraftComposerView) fillEffort(inputs []vendor.MenuVendorInput) {
 	v.EffortResetNote = vendor.EffortResetNote(v.Choice.Effort, v.Choice.Model, offered)
 }
 
-// usableRoots names the workspace roots that exist on disk. known is false when
-// no workspace is named: nothing is blocked then.
-func (s *VendorService) usableRoots(ctx context.Context, workspaceID string) (roots []string, known bool, err error) {
+// usableRoots names the workspace and its roots that exist on disk. known is
+// false when no workspace is named: nothing is blocked then.
+func (s *VendorService) usableRoots(ctx context.Context, workspaceID string) (name string, roots []string, known bool, err error) {
 	if workspaceID == "" {
-		return nil, false, nil
+		return "", nil, false, nil
 	}
 	ws, err := s.workspaces.GetWorkspace(ctx, workspaceID)
 	if err != nil {
-		return nil, false, publicWorkspaceError(err)
+		return "", nil, false, publicWorkspaceError(err)
 	}
 	for _, r := range ws.Roots {
 		if !slices.Contains(ws.MissingRoots, r.Name) {
 			roots = append(roots, r.Name)
 		}
 	}
-	return roots, true, nil
+	return ws.Name, roots, true, nil
 }
 
 func (s *VendorService) draftSessions(ctx context.Context) ([]vendor.DraftSession, error) {
@@ -326,6 +339,20 @@ type ComposerStateView struct {
 	MultiAgent        []string
 	PermissionOptions []vendor.ModeInfo
 	PermissionChip    vendor.PermissionChip
+	// Enter is what Enter does and why it is blocked (FUG-414).
+	Enter vendor.EnterDecision
+	// Session carries the facts the composer reads about the open session.
+	Session ComposerSessionView
+	// Queue is the session's held prompts and QueueMax the most it holds.
+	Queue    []QueuedPromptView
+	QueueMax int
+	// QueueNotice is the host's line about prompts it dropped without sending.
+	QueueNotice string
+}
+
+// ComposerSessionView is the open session's facts for the composer.
+type ComposerSessionView struct {
+	Vendor, State, Activity, Model, WorkspaceID, PermissionMode string
 }
 
 // ComposerState reads one session and applies the stopped-session rules. The
@@ -348,7 +375,30 @@ func (s *VendorService) ComposerState(ctx context.Context, principal, sessionID 
 	if probes, probeErr := s.Probe(ctx, principal, []string{v.Vendor}); probeErr == nil && len(probes) == 1 {
 		modes = probes[0].Capability.Mode
 	}
-	return composerStateOf(&v, exitCode, modes), nil
+	out := composerStateOf(&v, exitCode, modes)
+	out.Queue = s.sessions.prompts.List(sessionID)
+	out.QueueNotice = s.sessions.prompts.Notice(sessionID)
+	out.fillEnter(&v, s.steerCapable(v.Vendor))
+	return out, nil
+}
+
+// steerCapable reads the vendor's capability.steer; a vendor with no adapter
+// cannot steer.
+func (s *VendorService) steerCapable(vendorName string) bool {
+	adapter, err := s.adapterFor(vendorName)
+	return err == nil && capabilityOf(adapter).Steer
+}
+
+// fillEnter sets what Enter does, the session facts and the queue's limit.
+func (v *ComposerStateView) fillEnter(sess *VendorSessionView, steer bool) {
+	v.QueueMax = vendor.MaxQueuedPrompts
+	v.Session = ComposerSessionView{
+		Vendor: sess.Vendor, State: sess.State, Activity: sess.Activity, Model: sess.Model, WorkspaceID: sess.WorkspaceID, PermissionMode: sess.PermissionMode,
+	}
+	v.Enter = vendor.DecideEnter(&vendor.ComposerFacts{
+		State: sess.State, WaitingReason: sess.WaitingReason, Steer: steer,
+		Stopped: v.Stopped, SendResumes: v.SendResumes, LockedText: v.LockedText, Queued: len(v.Queue),
+	})
 }
 
 // composerStateOf applies the composer rules to one session view. Whether Send

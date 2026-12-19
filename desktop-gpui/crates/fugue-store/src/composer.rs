@@ -120,6 +120,20 @@ impl ComposerStore {
         }
     }
 
+    /// The cross on one prompt the host holds.
+    pub fn cancel_prompt(&mut self, prompt_id: &str, cx: &mut Context<Self>) {
+        if let Some(command) = self.state.cancel_prompt(prompt_id, &Self::fresh()) {
+            self.send(command, cx);
+        }
+    }
+
+    /// Cancel all of the prompts the host holds; with none held it dismisses the host's notice.
+    pub fn cancel_all_prompts(&mut self, cx: &mut Context<Self>) {
+        if let Some(command) = self.state.cancel_all_prompts(&Self::fresh()) {
+            self.send(command, cx);
+        }
+    }
+
     pub fn set_mode(&mut self, mode: &str, cx: &mut Context<Self>) {
         if let Some(command) = self.state.set_mode(mode, &Self::fresh()) {
             self.send(command, cx);
@@ -146,6 +160,12 @@ impl ComposerStore {
 
     pub fn pick_effort(&mut self, effort: &str, cx: &mut Context<Self>) {
         let commands = self.state.pick_effort(effort);
+        self.send_all(commands, cx);
+        cx.notify();
+    }
+
+    pub fn pick_root(&mut self, root: &str, cx: &mut Context<Self>) {
+        let commands = self.state.pick_root(root);
         self.send_all(commands, cx);
         cx.notify();
     }
@@ -180,13 +200,8 @@ impl ComposerStore {
 
     pub fn apply(&mut self, update: ComposerUpdate, cx: &mut Context<Self>) {
         let effect = match update {
-            ComposerUpdate::Info { seq, session_id, result } => {
-                self.state.on_info(seq, &session_id, result);
-                self.settle(cx);
-                Effect::default()
-            }
             ComposerUpdate::State { seq, session_id, result } => {
-                self.state.on_state(seq, &session_id, result);
+                self.state.on_state(seq, &session_id, result.map(|host| *host));
                 self.settle(cx);
                 Effect::default()
             }
@@ -197,6 +212,10 @@ impl ComposerStore {
                 Effect::default()
             }
             ComposerUpdate::Written { op, session_id, result } => self.state.on_written(op.into(), &session_id, result),
+            ComposerUpdate::Note { session_id, text } => {
+                self.state.on_note(&session_id, text);
+                Effect::default()
+            }
             ComposerUpdate::Started { workspace_id, result } => self.state.on_started(&format!("draft:{workspace_id}"), result),
         };
         let Effect { clear, select, commands } = effect;

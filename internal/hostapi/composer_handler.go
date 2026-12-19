@@ -2,6 +2,7 @@ package hostapi
 
 import (
 	"context"
+	"math"
 
 	"connectrpc.com/connect"
 
@@ -76,6 +77,7 @@ func (h *composerHandler) GetDraftComposer(ctx context.Context, req *connect.Req
 		out.EffortOptions = append(out.EffortOptions, &vendorsv1.EffortOption{Id: o.ID, Label: o.Label})
 	}
 	out.PermissionOptions, out.PermissionChip = protoPermissions(v.PermissionOptions, &v.PermissionChip)
+	out.WorkspaceId, out.WorkspaceName, out.FolderName = v.Choice.WorkspaceID, v.WorkspaceName, v.FolderName
 	return connect.NewResponse(out), nil
 }
 
@@ -153,6 +155,16 @@ func (h *composerHandler) GetComposerState(ctx context.Context, req *connect.Req
 		ContextRefresh: protoContextPolicy(&v.ContextPolicy),
 	}
 	out.PermissionOptions, out.PermissionChip = protoPermissions(v.PermissionOptions, &v.PermissionChip)
+	out.EnterAction, out.BlockedReason = protoEnterAction(v.Enter)
+	out.Session = &vendorsv1.ComposerSession{
+		Vendor: protoVendor(v.Session.Vendor), State: v.Session.State, Activity: v.Session.Activity,
+		Model: v.Session.Model, WorkspaceId: v.Session.WorkspaceID, PermissionMode: v.Session.PermissionMode,
+	}
+	for i := range v.Queue {
+		out.Queue = append(out.Queue, protoQueuedPrompt(&v.Queue[i]))
+	}
+	out.QueueNotice = v.QueueNotice
+	out.QueueMax = int32(min(max(v.QueueMax, 0), math.MaxInt32))
 	if v.Stopped {
 		b := &v.Banner
 		out.Banner = &vendorsv1.StoppedBanner{
@@ -161,6 +173,21 @@ func (h *composerHandler) GetComposerState(ctx context.Context, req *connect.Req
 		}
 	}
 	return connect.NewResponse(out), nil
+}
+
+// protoEnterAction maps the host's decision; only a blocked composer carries a reason.
+func protoEnterAction(d app.EnterDecision) (vendorsv1.ComposerAction, string) {
+	switch d.Action {
+	case app.EnterSend:
+		return vendorsv1.ComposerAction_COMPOSER_ACTION_SEND, ""
+	case app.EnterSteer:
+		return vendorsv1.ComposerAction_COMPOSER_ACTION_STEER, ""
+	case app.EnterQueue:
+		return vendorsv1.ComposerAction_COMPOSER_ACTION_QUEUE, ""
+	case app.EnterBlocked:
+		return vendorsv1.ComposerAction_COMPOSER_ACTION_BLOCKED, d.Reason
+	}
+	return vendorsv1.ComposerAction_COMPOSER_ACTION_BLOCKED, d.Reason
 }
 
 func protoContextPolicy(p *app.ContextRefreshPolicy) *vendorsv1.ContextRefreshPolicy {

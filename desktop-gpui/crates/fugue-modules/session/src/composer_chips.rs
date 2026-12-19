@@ -1,4 +1,4 @@
-//! The composer's chips (FUG-413): the model, effort and permission-mode chips of the shown target and the menu rows the
+//! The composer's chips (FUG-413, FUG-414): the workspace, model, effort and permission-mode chips of the shown target and the menu rows the
 //! host's groups become. The values are the host's; nothing here decides what may be picked.
 
 use std::rc::Rc;
@@ -56,6 +56,7 @@ impl Composer {
         match st.target() {
             ComposerTarget::Draft(_) => {
                 let Some(draft) = st.draft() else { return chips };
+                chips.push(self.workspace_chip(draft, busy, cx));
                 chips.push(self.draft_model_chip(draft, busy, on_open, cx));
                 if draft.effort_supported {
                     chips.push(self.effort_chip(draft, busy, cx));
@@ -112,6 +113,41 @@ impl Composer {
             ComposerTarget::None => {}
         }
         chips
+    }
+
+    /// The workspace the draft starts in and the folder it runs in, both the host's. With more than one usable folder the
+    /// chip picks among them; "Pick one of its folders" in the host's hint points here.
+    fn workspace_chip(&self, draft: &DraftView, busy: bool, cx: &App) -> gpui::AnyElement {
+        let store = self.store.clone();
+        let entries: Vec<MenuEntry> = draft
+            .usable_roots
+            .iter()
+            .map(|root| {
+                let (store, name) = (store.clone(), root.clone());
+                MenuEntry::Row {
+                    label: root.clone(),
+                    sub: String::new(),
+                    checked: *root == draft.folder_name,
+                    indent: false,
+                    why_not: String::new(),
+                    on_pick: Some(Rc::new(move |cx: &mut App| store.update(cx, |s, cx| s.pick_root(&name, cx)))),
+                }
+            })
+            .collect();
+        let label = match (draft.workspace_name.as_str(), draft.folder_name.as_str()) {
+            ("", "") => "Workspace".to_owned(),
+            (workspace, "") => workspace.to_owned(),
+            ("", folder) => folder.to_owned(),
+            (workspace, folder) => format!("{workspace} / {folder}"),
+        };
+        let chip = Chip {
+            id: "composer-workspace",
+            icon: Lucide::FolderOpen,
+            tip: "Workspace and folder",
+            label: &label,
+            enabled: !busy && draft.usable_roots.len() > 1,
+        };
+        menu_chip(&chip, entries, |_| {}, cx)
     }
 
     fn draft_model_chip(&self, draft: &DraftView, busy: bool, on_open: impl Fn(&mut App) + 'static, cx: &App) -> gpui::AnyElement {

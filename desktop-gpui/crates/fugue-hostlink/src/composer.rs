@@ -1,16 +1,17 @@
 //! The composer over the Host API (FUG-413): the plain values the UI receives from `ComposerService`
-//! (`GetDraftComposer`, `GetComposerState`) and from the session list, the prompt cap, and the typed calls of
-//! `VendorService` that start a session, send, steer, interrupt, switch mode or model and cancel a queued prompt.
+//! (`GetDraftComposer`; `GetComposerState` is in `composer_session.rs`), the prompt cap, and the typed calls of
+//! `VendorService` that start a session, send, steer, queue a prompt, interrupt, switch mode or model and cancel queued ones.
 //!
 //! The host decides what the composer may do (FUG-396, FUG-402); nothing here derives a rule. A prompt is the user's
 //! own text: it is capped before a request is built, it is never logged, and `SendRequest` and `SteerRequest` have
 //! no generated `Debug` (see `build.rs`).
 
 use super::client::HostClient;
+use super::composer_session::SessionComposer;
 use super::error::LinkError;
 use super::methods::{
-    CANCEL_SESSION_QUEUED_RPC, GET_COMPOSER_STATE_RPC, GET_DRAFT_COMPOSER_RPC, INTERRUPT_RPC, LIST_SESSIONS_RPC, SEND_RPC,
-    SET_SESSION_MODEL_RPC, SET_SESSION_MODE_RPC, START_SESSION_RPC, STEER_RPC,
+    CANCEL_QUEUED_PROMPTS_RPC, CANCEL_SESSION_QUEUED_RPC, GET_COMPOSER_STATE_RPC, GET_DRAFT_COMPOSER_RPC, INTERRUPT_RPC, QUEUE_PROMPT_RPC,
+    SEND_RPC, SET_SESSION_MODEL_RPC, SET_SESSION_MODE_RPC, START_SESSION_RPC, STEER_RPC,
 };
 use super::pb::vendors as pb;
 use super::session_tree::VendorKind;
@@ -35,6 +36,7 @@ macro_rules! prompt_debug {
 }
 prompt_debug!(pb::SendRequest, "SendRequest");
 prompt_debug!(pb::SteerRequest, "SteerRequest");
+prompt_debug!(pb::QueuePromptRequest, "QueuePromptRequest");
 
 fn vendor_pb(kind: VendorKind) -> pb::Vendor {
     match kind {
@@ -163,6 +165,11 @@ pub struct Draft {
     pub effort_reset_note: String,
     pub modes: Vec<Mode>,
     pub mode_chip: ModeChip,
+    /// The workspace the draft starts in and the folder it would run in; `folder_name` is empty when the user must pick
+    /// one of `usable_roots` (`send_hint` says so).
+    pub workspace_name: String,
+    pub folder_name: String,
+    pub usable_roots: Vec<String>,
 }
 
 impl From<pb::GetDraftComposerResponse> for Draft {
@@ -188,6 +195,9 @@ impl From<pb::GetDraftComposerResponse> for Draft {
             effort_reset_note: r.effort_reset_note,
             modes: r.permission_options.into_iter().map(Into::into).collect(),
             mode_chip: r.permission_chip.into(),
+            workspace_name: r.workspace_name,
+            folder_name: r.folder_name,
+            usable_roots: r.usable_root_names,
         }
     }
 }
@@ -196,63 +206,6 @@ impl Draft {
     /// A listing runs for some vendor: the host says to ask again.
     pub fn loading(&self) -> bool {
         self.groups.iter().any(|g| g.loading)
-    }
-}
-
-/// What the composer of an open session may do, from `GetComposerState`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SessionComposer {
-    /// The session's process is gone.
-    pub stopped: bool,
-    /// Send on a stopped session resumes it.
-    pub send_resumes: bool,
-    /// The line above a composer that cannot send; empty when it can.
-    pub locked_text: String,
-    pub modes: Vec<Mode>,
-    pub mode_chip: ModeChip,
-}
-
-impl From<pb::GetComposerStateResponse> for SessionComposer {
-    fn from(r: pb::GetComposerStateResponse) -> Self {
-        Self {
-            stopped: r.stopped,
-            send_resumes: r.send_resumes,
-            locked_text: r.banner.map(|b| b.locked_text).unwrap_or_default(),
-            modes: r.permission_options.into_iter().map(Into::into).collect(),
-            mode_chip: r.permission_chip.into(),
-        }
-    }
-}
-
-/// The live part of one session the composer needs, from `ListSessions`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SessionInfo {
-    pub session_id: String,
-    pub vendor: Option<VendorKind>,
-    /// `ready`, `running`, `awaiting_approval`, `waiting`, `detached`, `closed`... the host's words.
-    pub state: String,
-    /// `queued` while the vendor holds the prompt before it starts; empty when no turn runs.
-    pub activity: String,
-    pub model: String,
-    pub workspace_id: String,
-    pub permission_mode: String,
-}
-
-impl From<pb::VendorSession> for SessionInfo {
-    fn from(s: pb::VendorSession) -> Self {
-        let vendor = match s.vendor() {
-            pb::Vendor::Unspecified => None,
-            other => Some(other.into()),
-        };
-        Self {
-            session_id: s.session_id,
-            vendor,
-            state: s.state,
-            activity: s.activity,
-            model: s.model,
-            workspace_id: s.workspace_id,
-            permission_mode: s.permission_mode,
-        }
     }
 }
 
@@ -285,14 +238,6 @@ fn oversize() -> LinkError {
 }
 
 impl HostClient {
-    /// The session list, from which the caller takes one session. The host has no single-session read.
-    ///
-    /// TODO(FUG-414): the host will serve the composer's session facts itself; this read of the whole list goes away.
-    pub async fn session_info(&self, session_id: &str) -> Result<Option<SessionInfo>, LinkError> {
-        let all = self.unary(&LIST_SESSIONS_RPC, &pb::ListSessionsRequest {}).await?;
-        Ok(all.sessions.into_iter().find(|s| s.session_id == session_id).map(Into::into))
-    }
-
     pub async fn composer_state(&self, session_id: &str) -> Result<SessionComposer, LinkError> {
         let request = pb::GetComposerStateRequest { session_id: session_id.to_owned(), vendor_exit_code: None };
         Ok(self.unary(&GET_COMPOSER_STATE_RPC, &request).await?.into())
@@ -344,6 +289,27 @@ impl HostClient {
         let request =
             pb::SteerRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned(), text, attachments: Vec::new() };
         self.unary(&STEER_RPC, &request).await.map(drop)
+    }
+
+    /// Holds a prompt on the host while the turn runs (the host said Enter queues).
+    pub async fn queue_prompt(&self, command_id: &str, session_id: &str, text: String) -> Result<(), LinkError> {
+        if !prompt_fits(&text) {
+            return Err(oversize());
+        }
+        let request =
+            pb::QueuePromptRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned(), text, attachments: Vec::new() };
+        self.unary(&QUEUE_PROMPT_RPC, &request).await.map(drop)
+    }
+
+    /// Drops one held prompt, or every one when `prompt_id` is empty. The answer is the host's line for the user when
+    /// nothing was dropped (the prompt had been sent already), empty otherwise.
+    pub async fn cancel_queued_prompts(&self, command_id: &str, session_id: &str, prompt_id: &str) -> Result<String, LinkError> {
+        let request = pb::CancelQueuedPromptsRequest {
+            command_id: command_id.to_owned(),
+            session_id: session_id.to_owned(),
+            prompt_id: prompt_id.to_owned(),
+        };
+        self.unary(&CANCEL_QUEUED_PROMPTS_RPC, &request).await.map(|r| r.message)
     }
 
     pub async fn interrupt(&self, command_id: &str, session_id: &str) -> Result<(), LinkError> {

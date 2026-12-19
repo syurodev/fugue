@@ -1,10 +1,10 @@
 //! The composer's retries and gates as plain tests (FUG-413): a lost call repeats under its command id, unrelated writes
 //! leave it be, the accepted text clears only itself, and the turns that take no steer.
 
-use fugue_hostlink::{ComposerCommand, SessionInfo, VendorKind};
+use fugue_hostlink::{ComposerCommand, Enter, SessionComposer, SessionInfo, VendorKind};
 
 use crate::composer_model::{Action, ComposerState, Op, Target};
-use crate::composer_tests::{failure, host, info, open, open_draft, started};
+use crate::composer_tests::{failure, host, host_in, info, open, open_draft, open_with, started};
 
 fn sent_id(command: Option<ComposerCommand>) -> (&'static str, String) {
     match command {
@@ -30,7 +30,7 @@ fn a_send_that_timed_out_is_repeated_as_a_send_under_its_id_even_when_the_sessio
     assert_eq!(go(&mut c, "hello", "id1"), ("send", "id1".into()));
     c.on_written(Op::Send, "s1", Err(failure("deadline_exceeded")));
     // The host took the call and the turn started: the state now says Steer, but the repeat is the same Send.
-    c.on_info(10, "s1", Ok(Some(info("s1", "running", ""))));
+    c.on_state(10, "s1", Ok(host_in("running", "")));
     assert_eq!(c.action(), Some(Action::Steer));
     assert!(c.can_submit("hello"));
     assert_eq!(go(&mut c, "hello", "id2"), ("send", "id1".into()));
@@ -45,8 +45,7 @@ fn a_start_whose_first_send_timed_out_repeats_that_send_under_the_ids_the_start_
     assert_eq!(go(&mut c, "first", "st1"), ("start", "st1".into()));
     c.on_started("draft:w1", Ok(started("new", "st1", Err(failure("deadline_exceeded")))));
     let (_, _) = c.show(Target::Session("new".into()), Some("draft:w1"), "first");
-    c.on_info(3, "new", Ok(Some(info("new", "ready", ""))));
-    c.on_state(4, "new", Ok(host()));
+    c.on_state(4, "new", Ok(host_in("ready", "")));
     assert_eq!(go(&mut c, "first", "fresh"), ("send", "st1.send".into()), "the same send attaches to the original");
     // A changed text is not that send: its id is not reused.
     c.on_written(Op::Send, "new", Err(failure("unavailable")));
@@ -104,18 +103,23 @@ fn the_accepted_text_clears_only_that_text_so_what_was_typed_since_stays() {
 }
 
 #[test]
-fn a_turn_waiting_for_approval_or_an_antigravity_turn_does_not_take_a_steer() {
-    let waiting = open("awaiting_approval", "");
-    assert_eq!((waiting.action(), waiting.blocked_reason()), (None, Some("Waiting for approval")));
+fn a_turn_the_host_blocks_or_queues_follows_the_hosts_word_through_the_turn() {
+    // Waiting for an approval: the host blocks and says why; Stop is still offered.
+    let waiting = open_with(SessionComposer {
+        enter: Enter::Blocked,
+        blocked_reason: "Waiting for your approval. Answer it in the Inbox, then send.".into(),
+        session: info("awaiting_approval", ""),
+        ..host()
+    });
+    assert_eq!((waiting.action(), waiting.blocked_reason()), (None, Some("Waiting for your approval. Answer it in the Inbox, then send.")));
     assert!(!waiting.can_submit("hi"));
     assert!(waiting.working(), "Stop is still offered");
-    let mut agy = open("running", "");
-    agy.on_info(9, "s1", Ok(Some(SessionInfo { vendor: Some(VendorKind::Agy), ..info("s1", "running", "") })));
-    assert_eq!(agy.action(), None);
-    assert!(agy.blocked_reason().is_some_and(|r| r.contains("Antigravity")));
-    // Once the turn ends it sends again.
-    agy.on_info(10, "s1", Ok(Some(SessionInfo { vendor: Some(VendorKind::Agy), ..info("s1", "ready", "") })));
-    assert_eq!((agy.action(), agy.blocked_reason()), (Some(Action::Send), None));
+    // An Antigravity turn: the host queues; once the turn ends it sends again.
+    let agy = SessionInfo { vendor: Some(VendorKind::Agy), ..info("running", "") };
+    let mut c = open_with(SessionComposer { enter: Enter::Queue, session: agy.clone(), ..host() });
+    assert_eq!((c.action(), c.blocked_reason()), (Some(Action::Queue), None));
+    c.on_state(10, "s1", Ok(SessionComposer { enter: Enter::Send, session: SessionInfo { state: "ready".into(), ..agy }, ..host() }));
+    assert_eq!((c.action(), c.blocked_reason()), (Some(Action::Send), None));
 }
 
 #[test]

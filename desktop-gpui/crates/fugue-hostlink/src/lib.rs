@@ -17,6 +17,7 @@ mod approvals_link;
 mod client;
 mod composer;
 mod composer_link;
+mod composer_session;
 mod discovery;
 mod envelope;
 mod error;
@@ -52,10 +53,9 @@ pub use approvals_form::{
 };
 pub use approvals_link::{refused as approvals_refused, ApprovalsCommand, ApprovalsUpdate};
 pub use client::HostClient;
-pub use composer::{
-    prompt_fits, Choice, Draft, Level, Mode, ModeChip, ModelGroup, ModelRow, SessionComposer, SessionInfo, StartSpec, MAX_PROMPT_BYTES,
-};
+pub use composer::{prompt_fits, Choice, Draft, Level, Mode, ModeChip, ModelGroup, ModelRow, StartSpec, MAX_PROMPT_BYTES};
 pub use composer_link::{refused as composer_refused, start_send_id, ComposerCommand, ComposerUpdate, Started, Write};
+pub use composer_session::{Enter, QueuedPrompt, SessionComposer, SessionInfo};
 pub use error::{HostError, LinkError, UntrustedReason};
 pub use lease::{retry_delay, BackgroundLease};
 pub use model::{Delta, Entry, LinkState, Live, Workspace};

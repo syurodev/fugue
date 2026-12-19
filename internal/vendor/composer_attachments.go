@@ -57,6 +57,13 @@ const (
 	zwj  = '\u200d'
 )
 
+// isInvisibleRune reports a control or format character (the Unicode bidi
+// controls and zero-width ones, but not ZWNJ and ZWJ) or a line or paragraph
+// separator: text a reader cannot see or that reorders what follows.
+func isInvisibleRune(r rune) bool {
+	return unicode.IsControl(r) || (unicode.Is(unicode.Cf, r) && r != zwnj && r != zwj) || r == 0x2028 || r == 0x2029
+}
+
 // SanitizeAttachmentName keeps the last path element, drops control and
 // format characters (the Unicode bidi controls and zero-width ones, but not
 // ZWNJ and ZWJ) and the line and paragraph separators, and bounds the result to 100
@@ -67,7 +74,7 @@ func SanitizeAttachmentName(raw string) string {
 	}
 	out := make([]rune, 0, maxAttachmentNameRunes)
 	for _, r := range raw {
-		if unicode.IsControl(r) || (unicode.Is(unicode.Cf, r) && r != zwnj && r != zwj) || r == 0x2028 || r == 0x2029 {
+		if isInvisibleRune(r) {
 			continue
 		}
 		out = append(out, r)

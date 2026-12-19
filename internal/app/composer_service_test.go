@@ -337,7 +337,7 @@ func TestComposerReadsRefuseANonLocalPrincipal(t *testing.T) {
 
 func TestDraftComposerWithNoWorkspaceBlocksNothing(t *testing.T) {
 	t.Parallel()
-	roots, known, err := (&VendorService{}).usableRoots(t.Context(), "")
+	_, roots, known, err := (&VendorService{}).usableRoots(t.Context(), "")
 	if err != nil || known || len(roots) != 0 {
 		t.Fatalf("usableRoots(\"\") = %v, %v, %v", roots, known, err)
 	}

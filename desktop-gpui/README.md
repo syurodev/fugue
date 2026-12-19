@@ -886,20 +886,37 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
 ![new session with the model menu, light](shots/composer-draft-menu-light.png)
 ![a queued prompt and Stop, dark](shots/composer-session-queued-dark.png)
 ![a queued prompt and Stop, light](shots/composer-session-queued-light.png)
+![host queue of an Antigravity session, dark](shots/composer-queue-dark.png)
+![host queue of an Antigravity session, light](shots/composer-queue-light.png)
+![a full queue: the host's blocked reason, dark](shots/composer-blocked-dark.png)
+![a full queue: the host's blocked reason, light](shots/composer-blocked-light.png)
+![new session with the Workspace chip, dark](shots/composer-draft-workspace-dark.png)
+![new session with the Workspace chip, light](shots/composer-draft-workspace-light.png)
 
 The composer sends what the user typed and draws what the host says; the rules stay in the host (FUG-396, FUG-402).
 
-- Open session: `GetComposerState` (stopped, whether Send resumes, the locked line, the mode options and chip) and the
-  session list (`ListSessions`, the only way to read one session's state, activity and model) say what Enter does:
-  `Send` when the session is ready, `Steer` while the turn runs, nothing when the host locked it, while it waits for an
-  approval (Send says "Waiting for approval") or while an Antigravity turn runs (it takes input after the turn ends).
-  TODO(FUG-414): this decision, the queue and the session facts move into the host. Stop calls `Interrupt`. While the host holds the prompt before the vendor starts it (`activity` is
-  `queued`) a line says so with a Cancel (`CancelSessionQueued`). The mode chip offers only the host's modes (and is
+- Open session: `GetComposerState` says what Enter does (`enter_action`: send, steer, queue or blocked, with the host's
+  `blocked_reason`), the session's facts (`session`: state, activity, model, vendor, workspace, mode: no `ListSessions` read),
+  the stopped line, the mode options and chip, and the prompts the host holds (`queue`). The client acts on the action and
+  words nothing itself: a blocked composer draws the host's sentence above the input and as the tooltip of the disabled
+  button. Stop calls `Interrupt` while a turn runs. While the vendor holds the prompt before it starts it (`activity` is
+  `queued`, Claude) a line says so with a Cancel (`CancelSessionQueued`). The mode chip offers only the host's modes (and is
   inert when the host says read-only); the model chip offers only the rows of the host's menu for the session's
   vendor, read when the chip opens.
+- Prompt queue (FUG-414): a vendor that cannot steer (Antigravity) takes one turn at a time, so while its turn runs the
+  host says `queue` and Enter calls `QueuePrompt`. The host holds up to 10 prompts per session in memory (a host restart
+  loses them; their text is never logged) and sends the next when a turn ends in success; Stop, a failed turn and closing the
+  session drop them. A small list above the composer shows each prompt's one-line preview with a cross (`CancelQueuedPrompts`
+  for one) and Cancel all. A change reaches the client as a `vendor_session.queue` event on `vendor-sessions`. A prompt the vendor
+  refuses is dropped alone and the rest still send; when the host drops prompts without sending (Stop, a failed turn, a locked
+  vault, a closing session) `queue_notice` carries its line ("2 queued messages were not sent: ...", never prompt text), drawn above
+  the list with a dismiss when nothing is held. A cancel that finds its prompt already sent answers with the host's own line.
+  The queue holds at most 10 prompts and 32 MiB per session (128 MiB in all); past that the host refuses with `vendor.capacity`.
 - New session: the sidebar's New session opens `GetDraftComposer` for the workspace of the selected session (else the
   first). The model chip shows the host's groups with their reasons ("Timed out", "Could not check") and the rows of a
-  dimmed group cannot be picked; the effort and mode chips follow. Every pick is read again from the host with the
+  dimmed group cannot be picked; the effort and mode chips follow. A Workspace chip names the workspace and the folder the session
+  would run in (the host's `workspace_name` and `folder_name`); with several usable folders it picks one, which is what the
+  host's "Pick one of its folders" points at. Every pick is read again from the host with the
   choice, so the menus, the chips' texts and the send guard are the host's. A group that is `loading` is read again
   every second. Send calls `StartSession`, then `Send` for the first prompt under its own command id, and the
   new session is selected and its transcript opened. If the start worked and the first send failed, the session opens

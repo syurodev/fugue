@@ -9,13 +9,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::accounts::RpcFailure;
 use super::client::HostClient;
-use super::composer::{Choice, Draft, SessionComposer, SessionInfo, StartSpec};
+use super::composer::{Choice, Draft, StartSpec};
+use super::composer_session::SessionComposer;
 use super::worker::Updates;
 use super::Update;
 
-/// What the store asks of the link. Reads answer with `ComposerUpdate::{Info, State, Draft}`, writes with the rest.
+/// What the store asks of the link. Reads answer with `ComposerUpdate::{State, Draft}`, writes with the rest.
 pub enum ComposerCommand {
-    /// The live part of a session and what its composer may do: two calls, two answers.
+    /// What a session's composer may do and the session's facts: one call, `GetComposerState`.
     ReadSession {
         session_id: String,
     },
@@ -39,6 +40,18 @@ pub enum ComposerCommand {
         command_id: String,
         session_id: String,
         text: String,
+    },
+    /// Holds the prompt on the host until the turn ends.
+    QueuePrompt {
+        command_id: String,
+        session_id: String,
+        text: String,
+    },
+    /// Drops one held prompt, or every one when `prompt_id` is empty.
+    CancelPrompts {
+        command_id: String,
+        session_id: String,
+        prompt_id: String,
     },
     Interrupt {
         command_id: String,
@@ -72,12 +85,24 @@ impl std::fmt::Debug for ComposerCommand {
                 .field("workspace_id", &spec.workspace_id)
                 .field("text_bytes", &text.len())
                 .finish_non_exhaustive(),
-            Self::Send { command_id, session_id, text } | Self::Steer { command_id, session_id, text } => f
-                .debug_struct(if matches!(self, Self::Send { .. }) { "Send" } else { "Steer" })
+            Self::Send { command_id, session_id, text }
+            | Self::Steer { command_id, session_id, text }
+            | Self::QueuePrompt { command_id, session_id, text } => f
+                .debug_struct(match self {
+                    Self::Send { .. } => "Send",
+                    Self::Steer { .. } => "Steer",
+                    _ => "QueuePrompt",
+                })
                 .field("command_id", command_id)
                 .field("session_id", session_id)
                 .field("text_bytes", &text.len())
                 .finish_non_exhaustive(),
+            Self::CancelPrompts { command_id, session_id, prompt_id } => f
+                .debug_struct("CancelPrompts")
+                .field("command_id", command_id)
+                .field("session_id", session_id)
+                .field("prompt_id", prompt_id)
+                .finish(),
             Self::Interrupt { command_id, session_id } => {
                 f.debug_struct("Interrupt").field("command_id", command_id).field("session_id", session_id).finish()
             }
@@ -99,6 +124,8 @@ impl std::fmt::Debug for ComposerCommand {
 pub enum Write {
     Send,
     Steer,
+    QueuePrompt,
+    CancelPrompts,
     Interrupt,
     CancelQueued,
     SetMode,
@@ -123,15 +150,10 @@ pub fn start_send_id(start_id: &str) -> String {
 /// higher one, so the store drops an answer that arrives after a newer one.
 #[derive(Debug)]
 pub enum ComposerUpdate {
-    Info {
-        seq: u64,
-        session_id: String,
-        result: Result<Option<SessionInfo>, RpcFailure>,
-    },
     State {
         seq: u64,
         session_id: String,
-        result: Result<SessionComposer, RpcFailure>,
+        result: Result<Box<SessionComposer>, RpcFailure>,
     },
     Draft {
         seq: u64,
@@ -142,6 +164,11 @@ pub enum ComposerUpdate {
         op: Write,
         session_id: String,
         result: Result<(), RpcFailure>,
+    },
+    /// The host's own line about a write that dropped nothing (a cancel of a prompt already sent).
+    Note {
+        session_id: String,
+        text: String,
     },
     /// A draft's start; `workspace_id` names the draft it came from.
     Started {
@@ -164,18 +191,17 @@ fn reply(updates: &Updates, update: ComposerUpdate) {
 /// Runs a command on its own task and reports its answer.
 pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand) {
     let (client, updates) = (client.clone(), updates.clone());
-    let (info_seq, state_seq) = (next_seq(), next_seq());
+    let seq = next_seq();
     tokio::spawn(async move {
         let failed = RpcFailure::from;
         match command {
             ComposerCommand::ReadSession { session_id } => {
-                let (info, state) = tokio::join!(client.session_info(&session_id), client.composer_state(&session_id));
-                reply(&updates, ComposerUpdate::Info { seq: info_seq, session_id: session_id.clone(), result: info.map_err(failed) });
-                reply(&updates, ComposerUpdate::State { seq: state_seq, session_id, result: state.map_err(failed) });
+                let result = client.composer_state(&session_id).await.map(Box::new).map_err(failed);
+                reply(&updates, ComposerUpdate::State { seq, session_id, result });
             }
             ComposerCommand::ReadDraft { workspace_id, choice } => {
                 let result = client.draft(&workspace_id, choice).await.map(Box::new).map_err(failed);
-                reply(&updates, ComposerUpdate::Draft { seq: info_seq, workspace_id, result });
+                reply(&updates, ComposerUpdate::Draft { seq, workspace_id, result });
             }
             ComposerCommand::Start { command_id, spec, text } => {
                 let workspace_id = spec.workspace_id.clone();
@@ -196,6 +222,21 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
             ComposerCommand::Steer { command_id, session_id, text } => {
                 let result = client.steer(&command_id, &session_id, text).await.map_err(failed);
                 reply(&updates, ComposerUpdate::Written { op: Write::Steer, session_id, result });
+            }
+            ComposerCommand::QueuePrompt { command_id, session_id, text } => {
+                let result = client.queue_prompt(&command_id, &session_id, text).await.map_err(failed);
+                reply(&updates, ComposerUpdate::Written { op: Write::QueuePrompt, session_id, result });
+            }
+            ComposerCommand::CancelPrompts { command_id, session_id, prompt_id } => {
+                let result = client.cancel_queued_prompts(&command_id, &session_id, &prompt_id).await.map_err(failed);
+                let note = result.as_ref().ok().filter(|message| !message.is_empty()).cloned();
+                reply(
+                    &updates,
+                    ComposerUpdate::Written { op: Write::CancelPrompts, session_id: session_id.clone(), result: result.map(drop) },
+                );
+                if let Some(text) = note {
+                    reply(&updates, ComposerUpdate::Note { session_id, text });
+                }
             }
             ComposerCommand::Interrupt { command_id, session_id } => {
                 let result = client.interrupt(&command_id, &session_id).await.map_err(failed);
@@ -222,10 +263,9 @@ pub fn refused(command: &ComposerCommand) -> Vec<ComposerUpdate> {
     let failure = || RpcFailure { code: "unavailable".into() };
     let write = |op, session_id: &String| ComposerUpdate::Written { op, session_id: session_id.clone(), result: Err(failure()) };
     match command {
-        ComposerCommand::ReadSession { session_id } => vec![
-            ComposerUpdate::Info { seq: next_seq(), session_id: session_id.clone(), result: Err(failure()) },
-            ComposerUpdate::State { seq: next_seq(), session_id: session_id.clone(), result: Err(failure()) },
-        ],
+        ComposerCommand::ReadSession { session_id } => {
+            vec![ComposerUpdate::State { seq: next_seq(), session_id: session_id.clone(), result: Err(failure()) }]
+        }
         ComposerCommand::ReadDraft { workspace_id, .. } => {
             vec![ComposerUpdate::Draft { seq: next_seq(), workspace_id: workspace_id.clone(), result: Err(failure()) }]
         }
@@ -234,6 +274,8 @@ pub fn refused(command: &ComposerCommand) -> Vec<ComposerUpdate> {
         }
         ComposerCommand::Send { session_id, .. } => vec![write(Write::Send, session_id)],
         ComposerCommand::Steer { session_id, .. } => vec![write(Write::Steer, session_id)],
+        ComposerCommand::QueuePrompt { session_id, .. } => vec![write(Write::QueuePrompt, session_id)],
+        ComposerCommand::CancelPrompts { session_id, .. } => vec![write(Write::CancelPrompts, session_id)],
         ComposerCommand::Interrupt { session_id, .. } => vec![write(Write::Interrupt, session_id)],
         ComposerCommand::CancelQueued { session_id, .. } => vec![write(Write::CancelQueued, session_id)],
         ComposerCommand::SetMode { session_id, .. } => vec![write(Write::SetMode, session_id)],
@@ -285,11 +327,11 @@ mod tests {
                     assert_eq!(result.err().map(|f| f.code), Some("unavailable".to_owned()));
                     "written"
                 }
-                ComposerUpdate::Info { .. } => "info",
                 ComposerUpdate::State { .. } => "state",
                 ComposerUpdate::Draft { .. } => "draft",
+                ComposerUpdate::Note { .. } => "note",
             });
         }
-        assert_eq!(kinds, ["started", "written", "info", "state"]);
+        assert_eq!(kinds, ["started", "written", "state"]);
     }
 }

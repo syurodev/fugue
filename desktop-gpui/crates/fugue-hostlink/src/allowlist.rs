@@ -21,7 +21,6 @@ pub const HELLO: &str = "/fugue.host.v1.HostService/Hello";
 pub const HOST_STATUS: &str = "/fugue.host.v1.HostService/HostStatus";
 pub const SUBSCRIBE: &str = "/fugue.host.v1.HostService/Subscribe";
 pub const LIST_SESSION_TREE: &str = "/fugue.vendors.v1.VendorService/ListSessionTree";
-pub const LIST_SESSIONS: &str = "/fugue.vendors.v1.VendorService/ListSessions";
 pub const START_SESSION: &str = "/fugue.vendors.v1.VendorService/StartSession";
 pub const SEND: &str = "/fugue.vendors.v1.VendorService/Send";
 pub const STEER: &str = "/fugue.vendors.v1.VendorService/Steer";
@@ -29,6 +28,8 @@ pub const INTERRUPT: &str = "/fugue.vendors.v1.VendorService/Interrupt";
 pub const SET_SESSION_MODE: &str = "/fugue.vendors.v1.VendorService/SetSessionMode";
 pub const SET_SESSION_MODEL: &str = "/fugue.vendors.v1.VendorService/SetSessionModel";
 pub const CANCEL_SESSION_QUEUED: &str = "/fugue.vendors.v1.VendorService/CancelSessionQueued";
+pub const QUEUE_PROMPT: &str = "/fugue.vendors.v1.VendorService/QueuePrompt";
+pub const CANCEL_QUEUED_PROMPTS: &str = "/fugue.vendors.v1.VendorService/CancelQueuedPrompts";
 pub const GET_DRAFT_COMPOSER: &str = "/fugue.vendors.v1.ComposerService/GetDraftComposer";
 pub const GET_COMPOSER_STATE: &str = "/fugue.vendors.v1.ComposerService/GetComposerState";
 pub const LIST_WORKSPACES: &str = "/fugue.workspace.v1.WorkspaceService/ListWorkspaces";
@@ -67,19 +68,20 @@ const fn row(path: &'static str, kind: CallKind, max_request_bytes: usize) -> Ro
 pub(crate) const HANDSHAKE: Row = row(HELLO, CallKind::Unary, 1024);
 
 /// No cap is above the Electron one (several are below it: see the vault rows). A write RPC has a row of its own, listed under the module that sends it.
-pub const ROWS: [Row; 31] = [
+pub const ROWS: [Row; 32] = [
     row(HOST_STATUS, CallKind::Unary, 16),
     row(SUBSCRIBE, CallKind::ServerStream, 1024),
     // The session tree (FUG-406). The request holds two lists of up to 256 ids, a 256 byte query and a few scalars.
     row(LIST_SESSION_TREE, CallKind::Unary, 64 * 1024),
     row(LIST_WORKSPACES, CallKind::Unary, 256 * 1024),
-    // The composer (FUG-413). Send and Steer carry the prompt text, at most `MAX_PROMPT_BYTES` (256 KiB, checked before the
-    // request is built) plus ids and framing: 257 KiB. The host's own cap is 26 MiB because of attachments, which this client
-    // does not send yet. Every other request is a few ids, a model or effort name and a draft choice.
-    row(LIST_SESSIONS, CallKind::Unary, 16),
+    // The composer (FUG-413). Send, Steer and QueuePrompt carry the prompt text, at most `MAX_PROMPT_BYTES` (256 KiB, checked
+    // before the request is built) plus ids and framing: 257 KiB. The host's own cap is 26 MiB because of attachments, which this
+    // client does not send yet. Every other request is a few ids, a model or effort name and a draft choice.
     row(START_SESSION, CallKind::Unary, 2048),
     row(SEND, CallKind::Unary, 257 * 1024),
     row(STEER, CallKind::Unary, 257 * 1024),
+    row(QUEUE_PROMPT, CallKind::Unary, 257 * 1024),
+    row(CANCEL_QUEUED_PROMPTS, CallKind::Unary, 512),
     row(INTERRUPT, CallKind::Unary, 512),
     row(SET_SESSION_MODE, CallKind::Unary, 1024),
     row(SET_SESSION_MODEL, CallKind::Unary, 1024),

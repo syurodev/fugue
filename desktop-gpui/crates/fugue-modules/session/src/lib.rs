@@ -10,6 +10,7 @@ mod approval_preview;
 mod composer;
 mod composer_chips;
 mod composer_menu;
+mod composer_queue;
 mod inbox_inputs;
 mod inbox_question;
 mod inbox_secret;

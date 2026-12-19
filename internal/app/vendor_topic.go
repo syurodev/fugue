@@ -23,6 +23,10 @@ const TopicVendorSessions = "vendor-sessions"
 const (
 	EventVendorSessionCreated      = "vendor_session.created"
 	EventVendorSessionStateChanged = "vendor_session.state_changed"
+	// EventVendorSessionQueue says a session's prompt queue changed (FUG-414).
+	// It carries the session id only, is not journaled and never enters
+	// catch-up: a client reads GetComposerState again.
+	EventVendorSessionQueue = "vendor_session.queue"
 	// EventVendorSessionActivity carries the live activity of a running turn.
 	// It is not journaled: it keeps the last committed sequence, never enters
 	// catch-up, and a snapshot carries the current value instead.
@@ -173,6 +177,22 @@ func (t *vendorSessionsTopic) bind(sessions *VendorSessions) {
 	t.resumeBlock = sessions.ResumeBlock
 	t.activity = sessions.Activity
 	sessions.activity.publish = t.publishActivity
+	sessions.prompts.publish = t.publishQueue
+}
+
+// publishQueue tells subscribers a session's prompt queue changed. The payload
+// names the session only; no prompt text reaches it.
+func (t *vendorSessionsTopic) publishQueue(sessionID string) {
+	payload, err := json.Marshal(struct {
+		SessionID string `json:"session_id"`
+	}{sessionID})
+	if err != nil {
+		return
+	}
+	t.mu.Lock()
+	seq := t.published
+	t.mu.Unlock()
+	t.hub.PublishLive(TopicVendorSessions, Event{Seq: seq, Type: EventVendorSessionQueue, Key: sessionID, Payload: payload})
 }
 
 // publishActivity sends a session's live activity to the subscribers. The

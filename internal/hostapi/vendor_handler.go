@@ -2,6 +2,7 @@ package hostapi
 
 import (
 	"context"
+	"math"
 	"net/http"
 
 	"connectrpc.com/connect"
@@ -119,6 +120,35 @@ func (h *vendorHandler) input(ctx context.Context, steer bool, cmd app.VendorInp
 		return toConnectError(ctx, h.backend, deliverErr)
 	}
 	return nil
+}
+
+func (h *vendorHandler) QueuePrompt(ctx context.Context, req *connect.Request[vendorsv1.QueuePromptRequest]) (*connect.Response[vendorsv1.QueuePromptResponse], error) {
+	svc, principal, err := h.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m := req.Msg
+	view, err := svc.QueuePrompt(ctx, principal, app.VendorInput{CommandID: m.CommandId, SessionID: m.SessionId, Text: m.Text, Attachments: vendorAttachments(m.Attachments)})
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	return connect.NewResponse(&vendorsv1.QueuePromptResponse{Prompt: protoQueuedPrompt(&view)}), nil
+}
+
+func (h *vendorHandler) CancelQueuedPrompts(ctx context.Context, req *connect.Request[vendorsv1.CancelQueuedPromptsRequest]) (*connect.Response[vendorsv1.CancelQueuedPromptsResponse], error) {
+	svc, principal, err := h.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res, err := svc.CancelQueuedPrompts(ctx, principal, req.Msg.CommandId, req.Msg.SessionId, req.Msg.PromptId)
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	return connect.NewResponse(&vendorsv1.CancelQueuedPromptsResponse{Cancelled: int32(min(max(res.Cancelled, 0), math.MaxInt32)), Message: res.Message}), nil
+}
+
+func protoQueuedPrompt(v *app.QueuedPromptView) *vendorsv1.QueuedPrompt {
+	return &vendorsv1.QueuedPrompt{Id: v.ID, Preview: v.Preview, AttachmentCount: int32(min(max(v.AttachmentCount, 0), math.MaxInt32))}
 }
 
 func (h *vendorHandler) Interrupt(ctx context.Context, req *connect.Request[vendorsv1.InterruptRequest]) (*connect.Response[vendorsv1.InterruptResponse], error) {
@@ -330,14 +360,14 @@ func vendorAttachments(in []*vendorsv1.Attachment) []app.VendorAttachment {
 }
 
 // vendorServiceRoute mounts the vendor service with two read limits: Send and
-// Steer may carry attachments and get app.VendorInputMaxBytes, every other
+// Steer and QueuePrompt may carry attachments and get app.VendorInputMaxBytes, every other
 // vendor procedure keeps app.VendorRequestMaxBytes. Connect's read limit is
 // per handler, so the service is built twice and the path picks one.
 func vendorServiceRoute(h *vendorHandler) (string, http.Handler) {
 	path, small := vendorsv1connect.NewVendorServiceHandler(h, connect.WithReadMaxBytes(app.VendorRequestMaxBytes))
 	_, large := vendorsv1connect.NewVendorServiceHandler(h, connect.WithReadMaxBytes(app.VendorInputMaxBytes))
 	return path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == vendorsv1connect.VendorServiceSendProcedure || r.URL.Path == vendorsv1connect.VendorServiceSteerProcedure {
+		if r.URL.Path == vendorsv1connect.VendorServiceSendProcedure || r.URL.Path == vendorsv1connect.VendorServiceSteerProcedure || r.URL.Path == vendorsv1connect.VendorServiceQueuePromptProcedure {
 			large.ServeHTTP(w, r)
 			return
 		}

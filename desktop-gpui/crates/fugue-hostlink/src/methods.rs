@@ -6,10 +6,10 @@
 use std::marker::PhantomData;
 
 use super::allowlist::{
-    ANSWER, CANCEL_LOGIN, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, DELETE_SECRET, GET_COMPOSER_STATE, GET_DRAFT_COMPOSER, HELLO, HOST_STATUS,
-    INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSIONS, LIST_SESSION_TREE, LIST_WORKSPACES, PUT_SECRET, SEND,
-    SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, SUBMIT_LOGIN_CODE, SUBSCRIBE, TRANSCRIPT_ITEM, TRANSCRIPT_ROWS,
-    VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
+    ANSWER, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, DELETE_SECRET, GET_COMPOSER_STATE,
+    GET_DRAFT_COMPOSER, HELLO, HOST_STATUS, INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WORKSPACES,
+    PUT_SECRET, QUEUE_PROMPT, SEND, SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, SUBMIT_LOGIN_CODE, SUBSCRIBE,
+    TRANSCRIPT_ITEM, TRANSCRIPT_ROWS, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::pb::accounts::{
     CancelLoginRequest, CancelLoginResponse, CheckAccountsRequest, CheckAccountsResponse, ListAccountsRequest, ListAccountsResponse,
@@ -26,10 +26,11 @@ use super::pb::vault::{
     UnlockWithRecoveryRequest, UnlockWithRecoveryResponse,
 };
 use super::pb::vendors::{
-    CancelSessionQueuedRequest, CancelSessionQueuedResponse, GetComposerStateRequest, GetComposerStateResponse, GetDraftComposerRequest,
-    GetDraftComposerResponse, InterruptRequest, InterruptResponse, ListSessionTreeRequest, ListSessionTreeResponse, ListSessionsRequest,
-    ListSessionsResponse, SendRequest, SendResponse, SetSessionModeRequest, SetSessionModeResponse, SetSessionModelRequest,
-    SetSessionModelResponse, StartSessionRequest, StartSessionResponse, SteerRequest, SteerResponse,
+    CancelQueuedPromptsRequest, CancelQueuedPromptsResponse, CancelSessionQueuedRequest, CancelSessionQueuedResponse,
+    GetComposerStateRequest, GetComposerStateResponse, GetDraftComposerRequest, GetDraftComposerResponse, InterruptRequest,
+    InterruptResponse, ListSessionTreeRequest, ListSessionTreeResponse, QueuePromptRequest, QueuePromptResponse, SendRequest, SendResponse,
+    SetSessionModeRequest, SetSessionModeResponse, SetSessionModelRequest, SetSessionModelResponse, StartSessionRequest,
+    StartSessionResponse, SteerRequest, SteerResponse,
 };
 use super::pb::workspace::{ListWorkspacesRequest, ListWorkspacesResponse};
 
@@ -61,13 +62,14 @@ pub(crate) const HELLO_RPC: Unary<HelloRequest, HelloResponse> = Unary::new(HELL
 pub const HOST_STATUS_RPC: Unary<HostStatusRequest, HostStatusResponse> = Unary::new(HOST_STATUS);
 pub const SUBSCRIBE_RPC: Stream<SubscribeRequest, SubscribeResponse> = Stream::new(SUBSCRIBE);
 pub const LIST_SESSION_TREE_RPC: Unary<ListSessionTreeRequest, ListSessionTreeResponse> = Unary::new(LIST_SESSION_TREE);
-pub const LIST_SESSIONS_RPC: Unary<ListSessionsRequest, ListSessionsResponse> = Unary::new(LIST_SESSIONS);
 pub const START_SESSION_RPC: Unary<StartSessionRequest, StartSessionResponse> = Unary::new(START_SESSION);
 pub const SEND_RPC: Unary<SendRequest, SendResponse> = Unary::new(SEND);
 pub const STEER_RPC: Unary<SteerRequest, SteerResponse> = Unary::new(STEER);
 pub const INTERRUPT_RPC: Unary<InterruptRequest, InterruptResponse> = Unary::new(INTERRUPT);
 pub const SET_SESSION_MODE_RPC: Unary<SetSessionModeRequest, SetSessionModeResponse> = Unary::new(SET_SESSION_MODE);
 pub const SET_SESSION_MODEL_RPC: Unary<SetSessionModelRequest, SetSessionModelResponse> = Unary::new(SET_SESSION_MODEL);
+pub const QUEUE_PROMPT_RPC: Unary<QueuePromptRequest, QueuePromptResponse> = Unary::new(QUEUE_PROMPT);
+pub const CANCEL_QUEUED_PROMPTS_RPC: Unary<CancelQueuedPromptsRequest, CancelQueuedPromptsResponse> = Unary::new(CANCEL_QUEUED_PROMPTS);
 pub const CANCEL_SESSION_QUEUED_RPC: Unary<CancelSessionQueuedRequest, CancelSessionQueuedResponse> = Unary::new(CANCEL_SESSION_QUEUED);
 pub const GET_DRAFT_COMPOSER_RPC: Unary<GetDraftComposerRequest, GetDraftComposerResponse> = Unary::new(GET_DRAFT_COMPOSER);
 pub const GET_COMPOSER_STATE_RPC: Unary<GetComposerStateRequest, GetComposerStateResponse> = Unary::new(GET_COMPOSER_STATE);
@@ -110,7 +112,6 @@ mod tests {
             HOST_STATUS_RPC.path,
             LIST_SESSION_TREE_RPC.path,
             LIST_WORKSPACES_RPC.path,
-            LIST_SESSIONS_RPC.path,
             START_SESSION_RPC.path,
             SEND_RPC.path,
             STEER_RPC.path,
@@ -118,6 +119,8 @@ mod tests {
             SET_SESSION_MODE_RPC.path,
             SET_SESSION_MODEL_RPC.path,
             CANCEL_SESSION_QUEUED_RPC.path,
+            QUEUE_PROMPT_RPC.path,
+            CANCEL_QUEUED_PROMPTS_RPC.path,
             GET_DRAFT_COMPOSER_RPC.path,
             GET_COMPOSER_STATE_RPC.path,
             TRANSCRIPT_ROWS_RPC.path,
