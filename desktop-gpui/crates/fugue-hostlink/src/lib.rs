@@ -1,4 +1,4 @@
-//! The Rust hostlink: a Host API client (FUG-383; reads, plus the accounts writes of FUG-390 and the vault writes of FUG-400), ported from `desktop/src/hostlink` and the
+//! The Rust hostlink: a Host API client (FUG-383; reads, plus the accounts writes of FUG-390, the vault writes of FUG-400 and the settings of FUG-427), ported from `desktop/src/hostlink` and the
 //! Go `pkg/client`. It runs on its own thread with a tokio runtime and talks to the UI through two
 //! channels, so the UI thread never waits on the socket.
 //!
@@ -19,13 +19,17 @@ mod composer;
 mod composer_link;
 mod composer_session;
 mod discovery;
+mod effective_config;
 mod envelope;
 mod error;
 mod lease;
 pub mod methods;
 mod model;
 pub mod pb;
+mod preferences;
+mod preferences_link;
 mod probe;
+mod redacted;
 mod router;
 mod rows;
 mod rows_link;
@@ -39,6 +43,8 @@ mod vault;
 mod vault_link;
 mod wire;
 mod worker;
+mod workspace_config;
+mod workspace_config_link;
 
 use std::io;
 use tokio::sync::mpsc::{channel, unbounded_channel, Receiver, UnboundedSender};
@@ -56,9 +62,15 @@ pub use client::HostClient;
 pub use composer::{prompt_fits, Choice, Draft, Level, Mode, ModeChip, ModelGroup, ModelRow, StartSpec, MAX_PROMPT_BYTES};
 pub use composer_link::{refused as composer_refused, start_send_id, ComposerCommand, ComposerUpdate, Started, Write};
 pub use composer_session::{Enter, QueuedPrompt, SessionComposer, SessionInfo};
+pub use effective_config::{EffectiveConfig, EffectiveRow, Tier};
 pub use error::{HostError, LinkError, UntrustedReason};
 pub use lease::{retry_delay, BackgroundLease};
 pub use model::{Delta, Entry, LinkState, Live, Workspace};
+pub use preferences::{
+    Guard as PreferencesGuard, Preferences, ThemeMode, CODE_CONFLICT as PREFERENCES_CONFLICT,
+    CODE_HIGHER_SCHEMA as PREFERENCES_HIGHER_SCHEMA, CODE_UNREADABLE as PREFERENCES_UNREADABLE, MAX_PREFERENCES_BYTES,
+};
+pub use preferences_link::{PreferencesCommand, PreferencesUpdate};
 pub use probe::{data_dir, Prober, ENV_DATA_DIR};
 pub use rows::{FullText, ItemText, RowsCommand, RowsRequest, RowsUpdate, RowsWindow};
 pub use session_tree::{NodeKind, RowState, SessionTree, TreeNode, TreeRequest, TreeRow, TreeUpdate, VendorKind};
@@ -68,6 +80,11 @@ pub use vault::{
     STATE_NOT_CONFIGURED, STATE_UNLOCKED,
 };
 pub use vault_link::VaultCommand;
+pub use workspace_config::{
+    ConfigError, ConfigIssue, PendingPolicy, PolicyChange, RawToml, WorkspaceDetail, WorkspaceSummary, CODE_CONFIG_TOO_LARGE,
+    CODE_UNREADABLE as WORKSPACE_CONFIG_UNREADABLE, MAX_CONFIG_BYTES, MAX_SAVE_BYTES,
+};
+pub use workspace_config_link::{Decision, SaveOutcome, WorkspaceConfigCommand, WorkspaceConfigUpdate};
 
 /// How many updates may wait for the UI thread before live items are coalesced into a resubscribe.
 const UPDATE_QUEUE: usize = 1024;
@@ -90,6 +107,10 @@ pub enum Command {
     Composer(ComposerCommand),
     /// The approvals' read and answer (FUG-416).
     Approvals(ApprovalsCommand),
+    /// The desktop preferences' read and theme write (FUG-427).
+    Preferences(PreferencesCommand),
+    /// The workspace configuration's reads and writes (FUG-427).
+    WorkspaceConfig(WorkspaceConfigCommand),
 }
 
 /// What the link tells the UI.
@@ -111,6 +132,10 @@ pub enum Update {
     Composer(ComposerUpdate),
     /// A signal from the `interaction` topic or the answer to an approvals read or answer.
     Approvals(ApprovalsUpdate),
+    /// The answer to a preferences read or write.
+    Preferences(PreferencesUpdate),
+    /// The answer to a workspace configuration read or write.
+    WorkspaceConfig(WorkspaceConfigUpdate),
 }
 
 #[derive(Clone)]
@@ -122,6 +147,13 @@ impl Handle {
     /// A handle whose commands go nowhere, for when the link thread could not start.
     pub fn closed() -> Self {
         Self { commands: unbounded_channel().0 }
+    }
+
+    /// A handle whose commands wait in the returned receiver, so another crate's tests can see what was sent.
+    #[doc(hidden)]
+    pub fn watched() -> (Self, tokio::sync::mpsc::UnboundedReceiver<Command>) {
+        let (commands, receiver) = unbounded_channel();
+        (Self { commands }, receiver)
     }
 
     /// False when the link thread is gone (it never started, or the app is closing): the command went nowhere.

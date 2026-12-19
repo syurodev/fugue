@@ -13,11 +13,13 @@ use crate::accounts::AccountsStore;
 use crate::approvals::ApprovalsStore;
 use crate::composer::{ComposerEvent, ComposerStore};
 use crate::composer_model::Target;
+use crate::preferences::PreferencesStore;
 use crate::session_tree_model::{Read, Signal, TreeState, SETTLE};
 use crate::session_tree_rows::Nav;
 use crate::transcript::Transcript;
 use crate::vault::VaultStore;
 use crate::vault_model::Gate;
+use crate::workspace_config::WorkspaceConfigStore;
 
 pub struct SessionStore {
     /// The sidebar: workspaces with the host's session tree, the selection, folds, paging and the keyboard cursor.
@@ -36,6 +38,10 @@ pub struct SessionStore {
     draft: Option<String>,
     /// The vault: its gate stands in front of every module while the vault is not unlocked.
     vault: Entity<VaultStore>,
+    /// The settings screen's stores: the desktop preferences and a workspace's configuration (FUG-427). They read
+    /// nothing until a view asks.
+    preferences: Entity<PreferencesStore>,
+    workspace_config: Entity<WorkspaceConfigStore>,
     _bridge: Option<Task<()>>,
     /// Reads the tree again every minute: the age in a status line is the host's clock at the time of the call.
     _age: Option<Task<()>>,
@@ -62,6 +68,8 @@ impl SessionStore {
             transcript: cx.new(Transcript::demo),
             accounts: cx.new(|_| AccountsStore::new(None)),
             vault: cx.new(|_| VaultStore::new(None)),
+            preferences: cx.new(|_| PreferencesStore::new(None)),
+            workspace_config: cx.new(|_| WorkspaceConfigStore::new(None)),
             _bridge: None,
             _age: None,
             _settle: None,
@@ -78,6 +86,8 @@ impl SessionStore {
         let transcript = cx.new(|cx| Transcript::live(host.clone(), cx));
         let accounts = cx.new(|_| AccountsStore::new(Some(host.clone())));
         let vault = cx.new(|_| VaultStore::new(Some(host.clone())));
+        let preferences = cx.new(|_| PreferencesStore::new(Some(host.clone())));
+        let workspace_config = cx.new(|_| WorkspaceConfigStore::new(Some(host.clone())));
         let composer = cx.new(|_| ComposerStore::new(Some(host.clone())));
         let approvals = cx.new(|_| ApprovalsStore::new(Some(host.clone())));
         Self::follow_composer(&composer, cx);
@@ -94,6 +104,8 @@ impl SessionStore {
             transcript,
             accounts,
             vault,
+            preferences,
+            workspace_config,
         }
     }
 
@@ -113,6 +125,14 @@ impl SessionStore {
 
     pub fn approvals(&self) -> &Entity<ApprovalsStore> {
         &self.approvals
+    }
+
+    pub fn preferences(&self) -> &Entity<PreferencesStore> {
+        &self.preferences
+    }
+
+    pub fn workspace_config(&self) -> &Entity<WorkspaceConfigStore> {
+        &self.workspace_config
     }
 
     /// The workspace of the open draft: a new session is shown in place of the transcript.
@@ -237,6 +257,8 @@ impl SessionStore {
                     self.vault.update(cx, |v, cx| v.reconnected(cx));
                     self.composer.update(cx, |c, cx| c.reconnected(cx));
                     self.approvals.update(cx, |a, cx| a.reconnected(cx));
+                    self.preferences.update(cx, |p, cx| p.reconnected(cx));
+                    self.workspace_config.update(cx, |w, cx| w.reconnected(cx));
                     self.tree.reconnected();
                 }
             }
@@ -266,6 +288,8 @@ impl SessionStore {
             Update::Live { session_id, live } => self.transcript.update(cx, |t, cx| t.apply_live(&session_id, live, cx)),
             Update::Composer(update) => self.composer.update(cx, |c, cx| c.apply(update, cx)),
             Update::Approvals(update) => self.approvals.update(cx, |a, cx| a.apply(update, cx)),
+            Update::Preferences(update) => self.preferences.update(cx, |p, cx| p.apply(update, cx)),
+            Update::WorkspaceConfig(update) => self.workspace_config.update(cx, |w, cx| w.apply(update, cx)),
             Update::Accounts(update) => self.accounts.update(cx, |a, cx| a.apply(update, cx)),
             Update::Vault(update) => {
                 self.vault.update(cx, |v, cx| v.apply(update, cx));
