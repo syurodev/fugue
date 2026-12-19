@@ -18,12 +18,14 @@ const (
 	claudeOptionAllow        = "allow"
 	claudeOptionAllowSession = "allow_session"
 	claudeOptionDeny         = "deny"
+	// claudeCanUseToolMethod is the control request of a Claude tool permission.
+	claudeCanUseToolMethod = "can_use_tool"
 )
 
 // isClaudeControlMethod reports whether a relayed server request is one of
 // the Claude control-channel surfaces.
 func isClaudeControlMethod(method string) bool {
-	return method == "can_use_tool" || method == "request_user_dialog"
+	return method == claudeCanUseToolMethod || method == "request_user_dialog"
 }
 
 // translateClaudeRelayedOutcome maps the user's ticket to the decision the

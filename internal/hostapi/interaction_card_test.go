@@ -16,6 +16,8 @@ const (
 	cardAnswered = "answered"
 	cardAllow    = "allow"
 	cardProd     = "prod"
+	cardTool     = "Bash"
+	cardDeny     = "deny"
 )
 
 func TestInteractionListPendingCarriesApprovalCard(t *testing.T) {
@@ -25,12 +27,12 @@ func TestInteractionListPendingCarriesApprovalCard(t *testing.T) {
 	backend.pendingSeq++
 	backend.pending["req-card"] = app.PendingInteractionView{
 		RequestID: "req-card", Incarnation: backend.inc, SessionID: testSessionID,
-		Tool: "Bash", Kind: testKindConfirm, Risk: "destructive", EnvTag: cardProd,
+		Tool: cardTool, Kind: testKindConfirm, Risk: "destructive", EnvTag: cardProd,
 		Summary:         "run it",
 		Detail:          "{\"command\":\"ls \u202e\",\"timeout\":5}",
 		WorkerID:        "0198a1b2-c3d4-7e5f-8a6b-0123456789ab",
 		OfferedOutcomes: []string{cardAnswered, "denied"},
-		Options:         []app.InteractionOption{{ID: cardAllow, Label: "Allow"}},
+		Options:         []app.InteractionOption{{ID: cardAllow, Label: "Allow"}, {ID: cardDeny, Label: "Deny"}},
 	}
 	backend.pending["req-q"] = app.PendingInteractionView{
 		RequestID: "req-q", Incarnation: backend.inc, SessionID: testSessionID,
@@ -61,15 +63,27 @@ func TestInteractionListPendingCarriesApprovalCard(t *testing.T) {
 func assertConfirmCard(t *testing.T, req *interactionv1.PendingRequest) {
 	t.Helper()
 	card := req.GetCard()
-	if card.GetTitle() != "Bash" || card.GetRisk().GetLevel() != cardHigh || !card.GetRisk().GetCareful() || card.GetRisk().GetLabel() != "High risk · Production" {
-		t.Fatalf("card header: %+v", card)
+	if risk := card.GetRisk(); risk.GetLevel() != cardHigh || !risk.GetCareful() || risk.GetLabel() != "High risk · Production" || risk.GetTone() != "danger" {
+		t.Fatalf("card risk: %+v", risk)
 	}
-	acts := card.GetActions()
-	if len(acts) != 2 || acts[0].GetId() != "allow_once" || acts[0].GetOutcome() != cardAnswered ||
-		acts[0].GetOptionId() != cardAllow || acts[0].GetEmphasis() != "secondary" || acts[1].GetEmphasis() != "danger" {
+	if card.GetTitle() != cardTool {
+		t.Fatalf("card title: %q", card.GetTitle())
+	}
+	assertConfirmActions(t, card.GetActions())
+	assertConfirmPreview(t, req)
+}
+
+func assertConfirmActions(t *testing.T, acts []*interactionv1.CardAction) {
+	t.Helper()
+	if len(acts) != 2 {
 		t.Fatalf("card actions: %+v", acts)
 	}
-	assertConfirmPreview(t, req)
+	if acts[0].GetId() != "allow_once" || acts[0].GetOutcome() != cardAnswered || acts[0].GetOptionId() != cardAllow || acts[0].GetEmphasis() != "secondary" {
+		t.Fatalf("allow action: %+v", acts[0])
+	}
+	if acts[1].GetEmphasis() != "danger" || acts[1].GetOptionId() != cardDeny {
+		t.Fatalf("deny action: %+v", acts[1])
+	}
 }
 
 func assertConfirmPreview(t *testing.T, req *interactionv1.PendingRequest) {
@@ -77,13 +91,60 @@ func assertConfirmPreview(t *testing.T, req *interactionv1.PendingRequest) {
 	card := req.GetCard()
 	pv := card.GetPreview()
 	if pv.GetText() != `ls \u{202E}` || pv.GetLanguage() != "sh" || pv.GetHiddenFieldCount() != 1 || !pv.GetHasHiddenCharacters() ||
-		!strings.Contains(pv.GetFullInput(), `\u{202E}`) {
+		!strings.Contains(pv.GetFullInput(), `\u{202E}`) || pv.GetFullInputIsDetail() || pv.GetTextTruncated() {
 		t.Fatalf("card preview: %+v", pv)
 	}
-	if card.GetWorkerLabel() != "agy worker 0198a1b2" {
-		t.Fatalf("worker label %q", card.GetWorkerLabel())
+	if card.GetSummary() != "run it" || card.GetWorkerLabel() != "agy worker 0198a1b2" {
+		t.Fatalf("summary %q worker label %q", card.GetSummary(), card.GetWorkerLabel())
 	}
 	if !strings.Contains(req.GetDetail(), "\u202e") {
 		t.Fatal("raw detail must stay raw")
 	}
+}
+
+// A response past the budget still lists every request; the later ones lose
+// their full input and say so.
+func TestInteractionListPendingCardBudget(t *testing.T) {
+	t.Parallel()
+	_, backend, sockPath := setupInteractionServer(t)
+	detail := `{"command":"ls","x":"` + strings.Repeat("a", 200<<10) + "\u202e" + `"}`
+	backend.pendingMu.Lock()
+	for i := range 64 {
+		id := "req-" + string(rune('A'+i/26)) + string(rune('a'+i%26))
+		backend.pendingSeq++
+		backend.pending[id] = app.PendingInteractionView{
+			RequestID: id, Incarnation: backend.inc, SessionID: testSessionID, Tool: cardTool, Kind: testKindConfirm,
+			Detail: detail, OfferedOutcomes: []string{"denied"},
+		}
+	}
+	backend.pendingMu.Unlock()
+	interClient, hostClient, httpClient := newInteractionClient(t, sockPath)
+	t.Cleanup(httpClient.CloseIdleConnections)
+	if _, err := hostClient.Hello(t.Context(), helloRequest(hostv1.ClientKind_CLIENT_KIND_CLI, "v1")); err != nil {
+		t.Fatal(err)
+	}
+	list, err := interClient.ListPending(t.Context(), connect.NewRequest(&interactionv1.ListPendingRequest{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, omitted := countCardBudget(t, list.Msg.Requests)
+	if len(list.Msg.Requests) != 64 || omitted == 0 || kept == 0 {
+		t.Fatalf("listed=%d kept=%d omitted=%d", len(list.Msg.Requests), kept, omitted)
+	}
+}
+
+func countCardBudget(t *testing.T, reqs []*interactionv1.PendingRequest) (kept, omitted int) {
+	t.Helper()
+	for _, r := range reqs {
+		pv := r.GetCard().GetPreview()
+		switch {
+		case pv.GetFullInputOmitted() && pv.GetFullInput() == "" && pv.GetHasHiddenCharacters():
+			omitted++
+		case pv.GetFullInput() != "":
+			kept++
+		default:
+			t.Fatalf("request %s: neither carried nor omitted: %+v", r.RequestId, pv)
+		}
+	}
+	return kept, omitted
 }

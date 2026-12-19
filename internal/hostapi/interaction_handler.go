@@ -38,9 +38,10 @@ func (h *interactionHandler) ListPending(ctx context.Context, _ *connect.Request
 		return nil, toConnectError(ctx, h.backend, err)
 	}
 
+	cards := app.BuildApprovalCards(views)
 	protoReqs := make([]*interactionv1.PendingRequest, 0, len(views))
 	for i := range views {
-		protoReqs = append(protoReqs, protoPendingRequest(&views[i]))
+		protoReqs = append(protoReqs, protoPendingRequest(&views[i], &cards[i]))
 	}
 
 	return connect.NewResponse(&interactionv1.ListPendingResponse{
@@ -77,10 +78,9 @@ func protoQuestions(qs []app.InteractionQuestion) []*interactionv1.Question {
 	return out
 }
 
-func protoPendingRequest(v *app.PendingInteractionView) *interactionv1.PendingRequest {
-	card := app.BuildApprovalCard(v)
+func protoPendingRequest(v *app.PendingInteractionView, card *app.ApprovalCard) *interactionv1.PendingRequest {
 	return &interactionv1.PendingRequest{
-		Card:            protoApprovalCard(&card),
+		Card:            protoApprovalCard(card),
 		RequestId:       v.RequestID,
 		Incarnation:     v.Incarnation,
 		SessionId:       v.SessionID,

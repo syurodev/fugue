@@ -469,12 +469,17 @@ func (x *PendingRequest) GetCard() *ApprovalCard {
 	return nil
 }
 
-// ApprovalCard is how a pending request is shown and answered. Every string
-// in it that comes from the tool, the vendor or the model has its invisible
-// characters escaped as visible text (see CardPreview).
+// ApprovalCard is how a pending request is shown and answered, so a client
+// only draws it and never reads the raw summary or detail to decide anything
+// (FUG-415). Every string in it that comes from the tool, the vendor or the
+// model has its invisible characters escaped as visible text (see
+// CardPreview). Clients render these strings left to right and never clip a
+// preview without offering "Show full".
 type ApprovalCard struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// title is the tool name, or a plain phrase when there is none.
+	// title is the tool name (at most 128 bytes), or a plain phrase when there
+	// is none. A relayed Claude request carries its tool name; other vendors
+	// have none and get "Approval request".
 	Title string    `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
 	Risk  *CardRisk `protobuf:"bytes,2,opt,name=risk,proto3" json:"risk,omitempty"`
 	// actions are the one-click answers in display order. Empty for a question
@@ -485,10 +490,18 @@ type ApprovalCard struct {
 	// a vendor swarm worker; empty when worker_id is absent or not a UUID.
 	WorkerLabel string `protobuf:"bytes,5,opt,name=worker_label,json=workerLabel,proto3" json:"worker_label,omitempty"`
 	// prompt is the wording of a question or select request ("Asked you: ...").
-	// Empty for a confirm request. Escaped, at most 1024 bytes.
-	Prompt        string `protobuf:"bytes,6,opt,name=prompt,proto3" json:"prompt,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Empty for a confirm request. Escaped, at most 2048 bytes of the
+	// request's summary (prompt_truncated when cut).
+	Prompt string `protobuf:"bytes,6,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	// summary is the request's summary for a confirm request, escaped, at most
+	// 2048 bytes (summary_truncated when cut): for example the Codex "Command:
+	// ... (reason)" line or the agy tool-call title. Empty when it equals the
+	// tool name already shown as title.
+	Summary          string `protobuf:"bytes,7,opt,name=summary,proto3" json:"summary,omitempty"`
+	SummaryTruncated bool   `protobuf:"varint,8,opt,name=summary_truncated,json=summaryTruncated,proto3" json:"summary_truncated,omitempty"`
+	PromptTruncated  bool   `protobuf:"varint,9,opt,name=prompt_truncated,json=promptTruncated,proto3" json:"prompt_truncated,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ApprovalCard) Reset() {
@@ -563,16 +576,42 @@ func (x *ApprovalCard) GetPrompt() string {
 	return ""
 }
 
-// CardRisk is the risk of a request. level is "low" (read), "medium" (write),
-// "high" (destructive, external, high) or "unknown".
+func (x *ApprovalCard) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *ApprovalCard) GetSummaryTruncated() bool {
+	if x != nil {
+		return x.SummaryTruncated
+	}
+	return false
+}
+
+func (x *ApprovalCard) GetPromptTruncated() bool {
+	if x != nil {
+		return x.PromptTruncated
+	}
+	return false
+}
+
+// CardRisk is the risk of a request.
 type CardRisk struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Level string                 `protobuf:"bytes,1,opt,name=level,proto3" json:"level,omitempty"`
+	// level is "low" (read), "medium" (write), "high" (destructive, external,
+	// high) or "unknown".
+	Level string `protobuf:"bytes,1,opt,name=level,proto3" json:"level,omitempty"`
 	// careful is set when level is "high" or the env tag is not "dev".
 	Careful bool `protobuf:"varint,2,opt,name=careful,proto3" json:"careful,omitempty"`
-	// label is the wording the card shows, for example "High risk" or
-	// "Production"; empty when nothing is known. At most 128 bytes.
-	Label         string `protobuf:"bytes,3,opt,name=label,proto3" json:"label,omitempty"`
+	// label is the wording the card shows, for example "High risk",
+	// "Production" or "Medium risk · Env staging"; empty when nothing is
+	// known. Escaped, at most 128 bytes.
+	Label string `protobuf:"bytes,3,opt,name=label,proto3" json:"label,omitempty"`
+	// tone is the colour family: "danger" for high risk or a prod env,
+	// "warning" for medium risk or another non-dev env, else "info".
+	Tone          string `protobuf:"bytes,4,opt,name=tone,proto3" json:"tone,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -628,18 +667,34 @@ func (x *CardRisk) GetLabel() string {
 	return ""
 }
 
+func (x *CardRisk) GetTone() string {
+	if x != nil {
+		return x.Tone
+	}
+	return ""
+}
+
 // CardAction is one answer button. A client sends outcome and option_id to
-// Answer exactly as given.
+// Answer exactly as given. For a relayed vendor request every action carries
+// the vendor's option_id (outcome "answered"), except the host's own "deny"
+// fallback when the vendor offers no deny option.
 type CardAction struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// id is "allow_once", "allow_session" or "deny".
-	Id       string  `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// id is "allow_once", "allow_session", "allow_always", "deny",
+	// "deny_always", "cancel" or "other"; a repeat gets a "_2", "_3" suffix.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// label is the host's wording ("Allow once", "Allow for session", "Always
+	// allow", "Deny", "Always deny", "Cancel"); for "other" the vendor's own
+	// label, escaped. At most 128 bytes.
 	Label    string  `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
 	Outcome  string  `protobuf:"bytes,3,opt,name=outcome,proto3" json:"outcome,omitempty"`
 	OptionId *string `protobuf:"bytes,4,opt,name=option_id,json=optionId,proto3,oneof" json:"option_id,omitempty"`
-	// emphasis is "primary", "secondary", "bordered" or "danger".
+	// emphasis is "primary", "secondary", "bordered" or "danger". A grant wider
+	// than once is never primary on a careful request.
 	Emphasis string `protobuf:"bytes,5,opt,name=emphasis,proto3" json:"emphasis,omitempty"`
-	// explanation is grant_scope_label on allow_session; empty otherwise.
+	// explanation is grant_scope_label on a native allow_session, or the
+	// vendor's own wording on a wider grant or unknown option; escaped, at most
+	// 256 bytes. Empty otherwise.
 	Explanation   string `protobuf:"bytes,6,opt,name=explanation,proto3" json:"explanation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -718,29 +773,39 @@ func (x *CardAction) GetExplanation() string {
 }
 
 // CardPreview is the bounded, display-safe view of the request's input.
-// Invisible characters (bidi controls, zero-width and other Cf characters,
-// line and paragraph separators, C0 and C1 controls except newline and tab,
-// invalid UTF-8) are replaced by \u{HEX} so a command never looks different
-// from what runs. The raw detail field is unchanged.
+// Invisible characters are replaced by \u{HEX} (\x{HH} for an invalid UTF-8
+// byte) so a command never looks different from what runs: C0 and C1
+// controls except newline and tab, format characters (bidi controls,
+// zero-width), variation selectors, every other default-ignorable code point,
+// non-ASCII spaces and separators, U+2800, private use, surrogates and
+// unassigned code points. The raw detail field is unchanged.
 type CardPreview struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// text is the command, file path or whole input to show. At most 8192 bytes
-	// after escaping.
+	// text is the command, file path or whole input to show, escaped, at most
+	// 8192 bytes (text_truncated when cut).
 	Text string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
 	// language is "sh", "text" or "json".
 	Language string `protobuf:"bytes,2,opt,name=language,proto3" json:"language,omitempty"`
-	// full_input is the vendor input verbatim behind "Show full" (detail,
-	// escaped, at most 524288 bytes); empty when text already is the input.
+	// full_input is the whole input behind "Show full", escaped (not verbatim
+	// when characters were escaped), at most 262144 bytes
+	// (full_input_truncated when cut). It is empty in three cases: text already
+	// is the whole input; full_input_is_detail (the input equals detail byte
+	// for byte, so the client shows detail); or full_input_omitted.
 	FullInput string `protobuf:"bytes,3,opt,name=full_input,json=fullInput,proto3" json:"full_input,omitempty"`
 	// hidden_field_count is how many other fields of the input text hides.
 	HiddenFieldCount uint32 `protobuf:"varint,4,opt,name=hidden_field_count,json=hiddenFieldCount,proto3" json:"hidden_field_count,omitempty"`
-	// has_hidden_characters is set when anything was escaped in text or
-	// full_input: the card should warn.
+	// has_hidden_characters is set when anything anywhere in the input,
+	// also past a cut, was escaped: the card should warn.
 	HasHiddenCharacters bool `protobuf:"varint,5,opt,name=has_hidden_characters,json=hasHiddenCharacters,proto3" json:"has_hidden_characters,omitempty"`
-	// truncated is set when text or full_input was cut at its cap.
-	Truncated     bool `protobuf:"varint,6,opt,name=truncated,proto3" json:"truncated,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	TextTruncated       bool `protobuf:"varint,6,opt,name=text_truncated,json=textTruncated,proto3" json:"text_truncated,omitempty"`
+	FullInputTruncated  bool `protobuf:"varint,7,opt,name=full_input_truncated,json=fullInputTruncated,proto3" json:"full_input_truncated,omitempty"`
+	FullInputIsDetail   bool `protobuf:"varint,8,opt,name=full_input_is_detail,json=fullInputIsDetail,proto3" json:"full_input_is_detail,omitempty"`
+	// full_input_omitted is set when the host dropped full_input to keep the
+	// ListPending response under 24 MiB (requests listed after the budget is
+	// reached). The client then offers no "Show full" beyond detail.
+	FullInputOmitted bool `protobuf:"varint,9,opt,name=full_input_omitted,json=fullInputOmitted,proto3" json:"full_input_omitted,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *CardPreview) Reset() {
@@ -808,9 +873,30 @@ func (x *CardPreview) GetHasHiddenCharacters() bool {
 	return false
 }
 
-func (x *CardPreview) GetTruncated() bool {
+func (x *CardPreview) GetTextTruncated() bool {
 	if x != nil {
-		return x.Truncated
+		return x.TextTruncated
+	}
+	return false
+}
+
+func (x *CardPreview) GetFullInputTruncated() bool {
+	if x != nil {
+		return x.FullInputTruncated
+	}
+	return false
+}
+
+func (x *CardPreview) GetFullInputIsDetail() bool {
+	if x != nil {
+		return x.FullInputIsDetail
+	}
+	return false
+}
+
+func (x *CardPreview) GetFullInputOmitted() bool {
+	if x != nil {
+		return x.FullInputOmitted
 	}
 	return false
 }
@@ -1104,18 +1190,22 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\x06detail\x18\r \x01(\tR\x06detail\x12\x12\n" +
 	"\x04body\x18\x0e \x01(\tR\x04body\x12\x1b\n" +
 	"\tworker_id\x18\x0f \x01(\tR\bworkerId\x126\n" +
-	"\x04card\x18\x10 \x01(\v2\".fugue.interaction.v1.ApprovalCardR\x04card\"\x8c\x02\n" +
+	"\x04card\x18\x10 \x01(\v2\".fugue.interaction.v1.ApprovalCardR\x04card\"\xfe\x02\n" +
 	"\fApprovalCard\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x122\n" +
 	"\x04risk\x18\x02 \x01(\v2\x1e.fugue.interaction.v1.CardRiskR\x04risk\x12:\n" +
 	"\aactions\x18\x03 \x03(\v2 .fugue.interaction.v1.CardActionR\aactions\x12;\n" +
 	"\apreview\x18\x04 \x01(\v2!.fugue.interaction.v1.CardPreviewR\apreview\x12!\n" +
 	"\fworker_label\x18\x05 \x01(\tR\vworkerLabel\x12\x16\n" +
-	"\x06prompt\x18\x06 \x01(\tR\x06prompt\"P\n" +
+	"\x06prompt\x18\x06 \x01(\tR\x06prompt\x12\x18\n" +
+	"\asummary\x18\a \x01(\tR\asummary\x12+\n" +
+	"\x11summary_truncated\x18\b \x01(\bR\x10summaryTruncated\x12)\n" +
+	"\x10prompt_truncated\x18\t \x01(\bR\x0fpromptTruncated\"d\n" +
 	"\bCardRisk\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\tR\x05level\x12\x18\n" +
 	"\acareful\x18\x02 \x01(\bR\acareful\x12\x14\n" +
-	"\x05label\x18\x03 \x01(\tR\x05label\"\xba\x01\n" +
+	"\x05label\x18\x03 \x01(\tR\x05label\x12\x12\n" +
+	"\x04tone\x18\x04 \x01(\tR\x04tone\"\xba\x01\n" +
 	"\n" +
 	"CardAction\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -1125,15 +1215,18 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\bemphasis\x18\x05 \x01(\tR\bemphasis\x12 \n" +
 	"\vexplanation\x18\x06 \x01(\tR\vexplanationB\f\n" +
 	"\n" +
-	"_option_id\"\xdc\x01\n" +
+	"_option_id\"\xf6\x02\n" +
 	"\vCardPreview\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1a\n" +
 	"\blanguage\x18\x02 \x01(\tR\blanguage\x12\x1d\n" +
 	"\n" +
 	"full_input\x18\x03 \x01(\tR\tfullInput\x12,\n" +
 	"\x12hidden_field_count\x18\x04 \x01(\rR\x10hiddenFieldCount\x122\n" +
-	"\x15has_hidden_characters\x18\x05 \x01(\bR\x13hasHiddenCharacters\x12\x1c\n" +
-	"\ttruncated\x18\x06 \x01(\bR\ttruncated\"\x14\n" +
+	"\x15has_hidden_characters\x18\x05 \x01(\bR\x13hasHiddenCharacters\x12%\n" +
+	"\x0etext_truncated\x18\x06 \x01(\bR\rtextTruncated\x120\n" +
+	"\x14full_input_truncated\x18\a \x01(\bR\x12fullInputTruncated\x12/\n" +
+	"\x14full_input_is_detail\x18\b \x01(\bR\x11fullInputIsDetail\x12,\n" +
+	"\x12full_input_omitted\x18\t \x01(\bR\x10fullInputOmitted\"\x14\n" +
 	"\x12ListPendingRequest\"s\n" +
 	"\x13ListPendingResponse\x12@\n" +
 	"\brequests\x18\x01 \x03(\v2$.fugue.interaction.v1.PendingRequestR\brequests\x12\x1a\n" +

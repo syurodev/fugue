@@ -1,6 +1,8 @@
 package hostapi
 
 import (
+	"math"
+
 	"github.com/syurodev/fugue/internal/app"
 	interactionv1 "github.com/syurodev/fugue/pkg/pb/fugue/interaction/v1"
 )
@@ -21,20 +23,26 @@ func protoApprovalCard(c *app.ApprovalCard) *interactionv1.ApprovalCard {
 		}
 		actions = append(actions, pa)
 	}
+	p := &c.Preview
 	return &interactionv1.ApprovalCard{
-		Title: c.Title,
+		Title:            c.Title,
+		Summary:          c.Summary,
+		SummaryTruncated: c.SummaryTruncated,
 		Risk: &interactionv1.CardRisk{
-			Level: c.Risk.Level, Careful: c.Risk.Careful, Label: c.Risk.Label,
+			Level: c.Risk.Level, Careful: c.Risk.Careful, Label: c.Risk.Label, Tone: c.Risk.Tone,
 		},
 		Actions: actions,
 		Preview: &interactionv1.CardPreview{
-			Text: c.Preview.Text, Language: c.Preview.Language,
-			FullInput:           c.Preview.FullInput,
-			HiddenFieldCount:    uint32(c.Preview.HiddenFieldCount & 0xFFFFF),
-			HasHiddenCharacters: c.Preview.HasHiddenCharacters,
-			Truncated:           c.Preview.Truncated,
+			Text: p.Text, Language: p.Language, FullInput: p.FullInput,
+			FullInputIsDetail:   p.FullInputIsDetail,
+			FullInputOmitted:    p.FullInputOmitted,
+			HiddenFieldCount:    uint32(min(max(p.HiddenFieldCount, 0), math.MaxInt32)),
+			HasHiddenCharacters: p.HasHiddenCharacters,
+			TextTruncated:       p.TextTruncated,
+			FullInputTruncated:  p.FullInputTruncated,
 		},
-		WorkerLabel: c.WorkerLabel,
-		Prompt:      c.Prompt,
+		WorkerLabel:     c.WorkerLabel,
+		Prompt:          c.Prompt,
+		PromptTruncated: c.PromptTruncated,
 	}
 }

@@ -1,35 +1,46 @@
 package app
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/syurodev/fugue/internal/interaction"
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/vendor"
 )
 
 const (
-	tAnswered    = "answered"
-	tCancelled   = "cancelled"
-	tDenied      = "denied"
-	tAllowedOnce = "allowed_once"
-	tRead        = "read"
-	tScope       = "workspace write"
-	tHighRisk    = "High risk"
-	tQuestion    = "question"
-	tProd        = "prod"
-	tPlan        = "plan"
-	tNLTab       = "newline and tab kept"
-	tAllowLabel  = "Allow"
-	tDenyLabel   = "Deny"
+	tAnswered       = "answered"
+	tCancelled      = "cancelled"
+	tDenied         = "denied"
+	tAllowedOnce    = "allowed_once"
+	tRead           = "read"
+	tScope          = "workspace write"
+	tHighRisk       = "High risk"
+	tQuestion       = "question"
+	tProd           = "prod"
+	tAllowLabel     = "Allow"
+	tDenyLabel      = "Deny"
+	tAcceptKind     = "accept"
+	tDecline        = "decline"
+	tLblOnce        = "Allow once"
+	tLblSession     = "Allow for session"
+	tAllowedSession = "allowed_session"
+	tDestructive    = "destructive"
+	tSession        = "session"
+	tStaging        = "staging"
+	tBash           = "Bash"
+	tPlan           = "plan"
 )
 
-func relayedView() PendingInteractionView {
+func relayedView(opts ...InteractionOption) PendingInteractionView {
+	if opts == nil {
+		opts = []InteractionOption{{ID: approveOptionAllow, Label: tAllowLabel}, {ID: approveOptionDeny, Label: tDenyLabel}}
+	}
 	return PendingInteractionView{
-		Kind: "confirm", Tool: "Bash", Risk: "", EnvTag: "",
-		OfferedOutcomes: []string{tAnswered, tDenied},
-		Options:         []InteractionOption{{ID: approveOptionAllow, Label: tAllowLabel}, {ID: approveOptionDeny, Label: tDenyLabel}},
+		Kind: "confirm", Tool: tBash, OfferedOutcomes: []string{tAnswered, tDenied}, Options: opts,
 	}
 }
 
@@ -40,59 +51,191 @@ func nativeView(risk, env string, outcomes ...string) PendingInteractionView {
 	}
 }
 
-type wantAction struct{ id, outcome, option, emphasis string }
+type wantAction struct{ id, label, outcome, option, emphasis string }
 
-func TestApprovalCardActions(t *testing.T) {
+func gotActions(card *ApprovalCard) []wantAction {
+	got := make([]wantAction, 0, len(card.Actions))
+	for _, a := range card.Actions {
+		got = append(got, wantAction{a.ID, a.Label, a.Outcome, a.OptionID, a.Emphasis})
+	}
+	return got
+}
+
+func TestApprovalCardActionsNative(t *testing.T) {
 	t.Parallel()
-	relayedNoAllow := relayedView()
-	relayedNoAllow.Options = []InteractionOption{{ID: approveOptionDeny}}
 	cases := []struct {
 		name string
 		view PendingInteractionView
 		want []wantAction
 	}{
-		{"relayed", relayedView(), []wantAction{
-			{CardActionAllowOnce, tAnswered, approveOptionAllow, CardEmphasisPrimary},
-			{approveOptionDeny, tDenied, "", CardEmphasisDanger},
+		{"calm with session", nativeView(tRead, cardEnvDev, tAllowedOnce, tAllowedSession, tDenied), []wantAction{
+			{CardActionAllowOnce, tLblOnce, tAllowedOnce, "", CardEmphasisSecondary},
+			{CardActionAllowSession, tLblSession, tAllowedSession, "", CardEmphasisPrimary},
+			{CardActionDeny, tDenyLabel, tDenied, "", CardEmphasisDanger},
 		}},
-		{"relayed without allow option", relayedNoAllow, []wantAction{{approveOptionDeny, tDenied, "", CardEmphasisDanger}}},
-		{"native calm with session", nativeView(tRead, cardEnvDev, tAllowedOnce, "allowed_session", tDenied), []wantAction{
-			{CardActionAllowOnce, tAllowedOnce, "", CardEmphasisSecondary},
-			{CardActionAllowSession, "allowed_session", "", CardEmphasisPrimary},
-			{approveOptionDeny, tDenied, "", CardEmphasisDanger},
+		{"calm once only", nativeView(tRead, cardEnvDev, tAllowedOnce, tDenied), []wantAction{
+			{CardActionAllowOnce, tLblOnce, tAllowedOnce, "", CardEmphasisPrimary},
+			{CardActionDeny, tDenyLabel, tDenied, "", CardEmphasisDanger},
 		}},
-		{"native calm once only", nativeView(tRead, cardEnvDev, tAllowedOnce, tDenied), []wantAction{
-			{CardActionAllowOnce, tAllowedOnce, "", CardEmphasisPrimary},
-			{approveOptionDeny, tDenied, "", CardEmphasisDanger},
+		{tDestructive, nativeView(tDestructive, cardEnvDev, tAllowedOnce, tAllowedSession, tDenied), []wantAction{
+			{CardActionAllowOnce, tLblOnce, tAllowedOnce, "", CardEmphasisSecondary},
+			{CardActionAllowSession, tLblSession, tAllowedSession, "", CardEmphasisBordered},
+			{CardActionDeny, tDenyLabel, tDenied, "", CardEmphasisDanger},
 		}},
-		{"native destructive", nativeView("destructive", cardEnvDev, tAllowedOnce, "allowed_session", tDenied), []wantAction{
-			{CardActionAllowOnce, tAllowedOnce, "", CardEmphasisSecondary},
-			{CardActionAllowSession, "allowed_session", "", "bordered"},
-			{approveOptionDeny, tDenied, "", CardEmphasisDanger},
+		{"prod env is careful", nativeView(testRiskWrite, tProd, tAllowedOnce, tDenied), []wantAction{
+			{CardActionAllowOnce, tLblOnce, tAllowedOnce, "", CardEmphasisSecondary},
+			{CardActionDeny, tDenyLabel, tDenied, "", CardEmphasisDanger},
 		}},
-		{"native prod env is risky", nativeView(testRiskWrite, tProd, tAllowedOnce, tDenied), []wantAction{
-			{CardActionAllowOnce, tAllowedOnce, "", CardEmphasisSecondary},
-			{approveOptionDeny, tDenied, "", CardEmphasisDanger},
-		}},
-		{"deny only", nativeView(testRiskWrite, cardEnvDev, tDenied), []wantAction{{approveOptionDeny, tDenied, "", CardEmphasisDanger}}},
+		{"deny only", nativeView(testRiskWrite, cardEnvDev, tDenied), []wantAction{{CardActionDeny, tDenyLabel, tDenied, "", CardEmphasisDanger}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			card := BuildApprovalCard(&tc.view)
-			var got []wantAction
-			for _, a := range card.Actions {
-				got = append(got, wantAction{a.ID, a.Outcome, a.OptionID, a.Emphasis})
-			}
-			if !slices.Equal(got, tc.want) {
+			if got := gotActions(&card); !slices.Equal(got, tc.want) {
 				t.Fatalf("actions = %+v, want %+v", got, tc.want)
 			}
 		})
 	}
-	v := nativeView(testRiskWrite, cardEnvDev, tAllowedOnce, "allowed_session", tDenied)
-	card := BuildApprovalCard(&v)
-	if card.Actions[1].Explanation != tScope || card.Actions[1].Label != "Allow for session" || card.Actions[0].Label != "Allow once" {
-		t.Fatalf("labels/explanation: %+v", card.Actions)
+	v := nativeView(testRiskWrite, cardEnvDev, tAllowedOnce, tAllowedSession, tDenied)
+	if card := BuildApprovalCard(&v); card.Actions[1].Explanation != tScope {
+		t.Fatalf("explanation: %+v", card.Actions[1])
+	}
+}
+
+func opt(id, label, desc string) InteractionOption {
+	return InteractionOption{ID: id, Label: label, Description: desc}
+}
+
+type relayedCase struct {
+	name    string
+	env     string
+	options []InteractionOption
+	want    []wantAction
+}
+
+func runRelayedCases(t *testing.T, cases []relayedCase) {
+	t.Helper()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			v := relayedView(tc.options...)
+			v.EnvTag = tc.env
+			card := BuildApprovalCard(&v)
+			if got := gotActions(&card); !slices.Equal(got, tc.want) {
+				t.Fatalf("actions = %+v\nwant      %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestApprovalCardActionsRelayedClaudeAndCodex(t *testing.T) {
+	t.Parallel()
+	const sessionHint = "Allow for this session, per the vendor's own suggestion"
+	runRelayedCases(t, []relayedCase{
+		{"claude two options", "", nil, []wantAction{
+			{CardActionAllowOnce, tLblOnce, tAnswered, approveOptionAllow, CardEmphasisPrimary},
+			{CardActionDeny, tDenyLabel, tAnswered, CardActionDeny, CardEmphasisDanger},
+		}},
+		{"claude with session", "", []InteractionOption{opt(approveOptionAllow, "Allow", ""), opt(CardActionAllowSession, tLblSession, sessionHint), opt(CardActionDeny, tDenyLabel, "")}, []wantAction{
+			{CardActionAllowOnce, tLblOnce, tAnswered, approveOptionAllow, CardEmphasisSecondary},
+			{CardActionAllowSession, tLblSession, tAnswered, CardActionAllowSession, CardEmphasisPrimary},
+			{CardActionDeny, tDenyLabel, tAnswered, CardActionDeny, CardEmphasisDanger},
+		}},
+		{"codex command", "", []InteractionOption{opt("accept", "accept", ""), opt("acceptForSession", "acceptForSession", ""), opt("acceptWithExecpolicyAmendment", "x", ""), opt(tDecline, tDecline, ""), opt(CardActionCancel, CardActionCancel, "")}, []wantAction{
+			{CardActionAllowOnce, tLblOnce, tAnswered, "accept", CardEmphasisSecondary},
+			{CardActionAllowSession, tLblSession, tAnswered, "acceptForSession", CardEmphasisPrimary},
+			{CardActionAllowAlways, "Always allow", tAnswered, "acceptWithExecpolicyAmendment", CardEmphasisBordered},
+			{CardActionDeny, tDenyLabel, tAnswered, tDecline, CardEmphasisDanger},
+			{CardActionCancel, "Cancel", tAnswered, CardActionCancel, CardEmphasisBordered},
+		}},
+		{"codex careful", tProd, []InteractionOption{opt("accept", "accept", ""), opt("acceptForSession", "acceptForSession", ""), opt(tDecline, tDecline, "")}, []wantAction{
+			{CardActionAllowOnce, tLblOnce, tAnswered, "accept", CardEmphasisSecondary},
+			{CardActionAllowSession, tLblSession, tAnswered, "acceptForSession", CardEmphasisBordered},
+			{CardActionDeny, tDenyLabel, tAnswered, tDecline, CardEmphasisDanger},
+		}},
+	})
+	v := relayedView(opt(approveOptionAllow, "Allow", ""), opt(CardActionAllowSession, "x", sessionHint), opt(CardActionDeny, tDenyLabel, ""))
+	if e := BuildApprovalCard(&v).Actions[1].Explanation; e != sessionHint {
+		t.Fatalf("session explanation %q", e)
+	}
+}
+
+func TestApprovalCardActionsRelayedAcpAndUnknown(t *testing.T) {
+	t.Parallel()
+	runRelayedCases(t, []relayedCase{
+		{"codex permissions", "", []InteractionOption{opt("turn", "turn", ""), opt(tSession, tSession, ""), opt(tDecline, tDecline, "")}, []wantAction{
+			{CardActionAllowOnce, tLblOnce, tAnswered, "turn", CardEmphasisSecondary},
+			{CardActionAllowSession, tLblSession, tAnswered, tSession, CardEmphasisPrimary},
+			{CardActionDeny, tDenyLabel, tAnswered, tDecline, CardEmphasisDanger},
+		}},
+		{"acp kinds beat ids", "", []InteractionOption{opt(approveOptionAllow, "Always", CardActionAllowAlways), opt("opt-b", "Once", CardActionAllowOnce), opt("opt-c", "Nope", "reject_once"), opt("opt-d", "Never", "reject_always")}, []wantAction{
+			{CardActionAllowOnce, tLblOnce, tAnswered, "opt-b", CardEmphasisSecondary},
+			{CardActionAllowAlways, "Always allow", tAnswered, approveOptionAllow, CardEmphasisBordered},
+			{CardActionDeny, tDenyLabel, tAnswered, "opt-c", CardEmphasisDanger},
+			{CardActionDenyAlways, "Always deny", tAnswered, "opt-d", CardEmphasisDanger},
+		}},
+		{"unknown option is neutral", "", []InteractionOption{opt("zz", "Do it\u202e", "")}, []wantAction{
+			{CardActionOther, `Do it\u{202E}`, tAnswered, "zz", CardEmphasisBordered},
+			{CardActionDeny, tDenyLabel, tDenied, "", CardEmphasisDanger},
+		}},
+		{"duplicate kinds get unique ids", "", []InteractionOption{opt("a", "A", CardActionAllowOnce), opt("b", "B", CardActionAllowOnce)}, []wantAction{
+			{CardActionAllowOnce, tLblOnce, tAnswered, "a", CardEmphasisPrimary},
+			{"allow_once_2", tLblOnce, tAnswered, "b", CardEmphasisPrimary},
+			{CardActionDeny, tDenyLabel, tDenied, "", CardEmphasisDanger},
+		}},
+	})
+}
+
+// Every action of every shape names an option the request has and an outcome
+// it offers, and a wider grant is never primary on a careful request.
+func TestApprovalCardActionsAreOffered(t *testing.T) {
+	t.Parallel()
+	optionSets := [][]InteractionOption{
+		nil,
+		{opt(approveOptionAllow, "", ""), opt(CardActionAllowSession, "", "hint"), opt(CardActionDeny, "", "")},
+		{opt(tAcceptKind, "", ""), opt("acceptForSession", "", ""), opt("acceptWithExecpolicyAmendment", "", ""), opt(tDecline, "", ""), opt(CardActionCancel, "", "")},
+		{opt("x", "", CardActionAllowAlways), opt("y", "", "reject_always"), opt("z", "", "weird")},
+	}
+	for si, set := range optionSets {
+		for _, env := range []string{"", cardEnvDev, tProd, tStaging} {
+			for _, risk := range []string{"", tRead, testRiskWrite, tDestructive} {
+				v := relayedView(set...)
+				v.Risk, v.EnvTag = risk, env
+				assertOffered(t, fmt.Sprintf("relayed %d/%s/%s", si, env, risk), &v)
+			}
+		}
+	}
+	for _, outs := range [][]string{{tAllowedOnce}, {tAllowedOnce, tAllowedSession, tDenied}, {tDenied}} {
+		for _, env := range []string{"", tProd} {
+			v := nativeView(testRiskWrite, env, outs...)
+			assertOffered(t, fmt.Sprintf("native %v/%s", outs, env), &v)
+		}
+	}
+}
+
+func assertOffered(t *testing.T, name string, v *PendingInteractionView) {
+	t.Helper()
+	card := BuildApprovalCard(v)
+	ids := map[string]bool{}
+	for _, a := range card.Actions {
+		if ids[a.ID] {
+			t.Errorf("%s: duplicate id %q", name, a.ID)
+		}
+		ids[a.ID] = true
+		if !slices.Contains(v.OfferedOutcomes, a.Outcome) {
+			t.Errorf("%s: outcome %q of %s not offered", name, a.Outcome, a.ID)
+		}
+		if a.OptionID != "" && !slices.ContainsFunc(v.Options, func(o InteractionOption) bool { return o.ID == a.OptionID }) {
+			t.Errorf("%s: option %q of %s not in Options", name, a.OptionID, a.ID)
+		}
+		wide := strings.HasPrefix(a.ID, CardActionAllowSession) || strings.HasPrefix(a.ID, CardActionAllowAlways)
+		if wide && card.Risk.Careful && a.Emphasis == CardEmphasisPrimary {
+			t.Errorf("%s: %s is primary on a careful request", name, a.ID)
+		}
+		if strings.HasPrefix(a.ID, CardActionAllowAlways) && a.Emphasis == CardEmphasisPrimary {
+			t.Errorf("%s: always allow is primary", name)
+		}
 	}
 }
 
@@ -103,24 +246,27 @@ func TestApprovalCardRisk(t *testing.T) {
 		level     string
 		careful   bool
 		label     string
+		tone      string
 	}{
-		{tRead, cardEnvDev, CardRiskLow, false, "Low risk"},
-		{testRiskWrite, "", CardRiskMedium, false, "Medium risk"},
-		{"WRITE", cardEnvDev, CardRiskMedium, false, "Medium risk"},
-		{"destructive", cardEnvDev, CardRiskHigh, true, tHighRisk},
-		{"external", "", CardRiskHigh, true, tHighRisk},
-		{CardRiskHigh, cardEnvDev, CardRiskHigh, true, tHighRisk},
-		{"", "", CardRiskUnknown, false, ""},
-		{"bogus", cardEnvDev, CardRiskUnknown, false, ""},
-		{tRead, tProd, CardRiskLow, true, "Low risk · Production"},
-		{"", " Production ", CardRiskUnknown, true, "Production"},
-		{testRiskWrite, "staging", CardRiskMedium, true, "Medium risk · Env staging"},
-		{testRiskWrite, "x\u202ey", CardRiskMedium, true, `Medium risk · Env x\u{202E}y`},
+		{tRead, cardEnvDev, CardRiskLow, false, "Low risk", CardToneInfo},
+		{testRiskWrite, "", CardRiskMedium, false, "Medium risk", CardToneWarning},
+		{"WRITE", cardEnvDev, CardRiskMedium, false, "Medium risk", CardToneWarning},
+		{tDestructive, cardEnvDev, CardRiskHigh, true, tHighRisk, CardEmphasisDanger},
+		{"external", "", CardRiskHigh, true, tHighRisk, CardEmphasisDanger},
+		{CardRiskHigh, cardEnvDev, CardRiskHigh, true, tHighRisk, CardEmphasisDanger},
+		{"", "", CardRiskUnknown, false, "", CardToneInfo},
+		{"bogus", cardEnvDev, CardRiskUnknown, false, "", CardToneInfo},
+		{tRead, tProd, CardRiskLow, true, "Low risk · Production", CardEmphasisDanger},
+		{"", " Production ", CardRiskUnknown, true, "Production", CardEmphasisDanger},
+		{"", tStaging, CardRiskUnknown, true, "Env staging", CardToneWarning},
+		{testRiskWrite, tStaging, CardRiskMedium, true, "Medium risk · Env staging", CardToneWarning},
+		{tDestructive, tStaging, CardRiskHigh, true, "High risk · Env staging", CardEmphasisDanger},
+		{testRiskWrite, "x\u202ey", CardRiskMedium, true, `Medium risk · Env x\u{202E}y`, CardToneWarning},
 	}
 	for _, tc := range cases {
 		r := cardRisk(tc.risk, tc.env)
-		if r.Level != tc.level || r.Careful != tc.careful || r.Label != tc.label {
-			t.Errorf("cardRisk(%q,%q) = %+v, want %s/%v/%q", tc.risk, tc.env, r, tc.level, tc.careful, tc.label)
+		if r.Level != tc.level || r.Careful != tc.careful || r.Label != tc.label || r.Tone != tc.tone {
+			t.Errorf("cardRisk(%q,%q) = %+v, want %s/%v/%q/%s", tc.risk, tc.env, r, tc.level, tc.careful, tc.label, tc.tone)
 		}
 	}
 }
@@ -128,9 +274,9 @@ func TestApprovalCardRisk(t *testing.T) {
 func TestApprovalCardNonConfirm(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{tQuestion, "select"} {
-		v := PendingInteractionView{Kind: kind, Summary: "Which db?", OfferedOutcomes: []string{tAnswered, LoginCancelled}}
+		v := PendingInteractionView{Kind: kind, Summary: "Which db?", OfferedOutcomes: []string{tAnswered, tCancelled}}
 		card := BuildApprovalCard(&v)
-		if len(card.Actions) != 0 || card.Prompt != "Asked you: Which db?" || card.Title != "Question" {
+		if len(card.Actions) != 0 || card.Prompt != "Asked you: Which db?" || card.Title != "Question" || card.Summary != "" {
 			t.Fatalf("%s: %+v", kind, card)
 		}
 	}
@@ -138,14 +284,28 @@ func TestApprovalCardNonConfirm(t *testing.T) {
 	if p := BuildApprovalCard(&v).Prompt; p != `Asked you: a\u{202E}b` {
 		t.Fatalf("prompt not escaped: %q", p)
 	}
+	v.Summary = strings.Repeat("q", 5000)
+	card := BuildApprovalCard(&v)
+	if len(card.Prompt) > cardTextMaxBytes+len("Asked you: ") || !card.PromptTruncated {
+		t.Fatalf("prompt cap: %d %v", len(card.Prompt), card.PromptTruncated)
+	}
 }
 
-func TestApprovalCardTitleAndWorker(t *testing.T) {
+func TestApprovalCardTitleSummaryWorker(t *testing.T) {
 	t.Parallel()
 	v := nativeView(tRead, cardEnvDev, tDenied)
-	v.Tool = ""
-	if BuildApprovalCard(&v).Title != "Approval request" {
-		t.Fatal("empty tool title")
+	v.Tool, v.Summary = "", "Command: ls (why)\u202e"
+	card := BuildApprovalCard(&v)
+	if card.Title != "Approval request" || card.Summary != `Command: ls (why)\u{202E}` {
+		t.Fatalf("relayed codex card: %+v", card)
+	}
+	v.Tool, v.Summary = tBash, tBash
+	if card = BuildApprovalCard(&v); card.Title != tBash || card.Summary != "" {
+		t.Fatalf("summary equal to the tool name is dropped: %+v", card)
+	}
+	v.Summary = strings.Repeat("s", 3000)
+	if card = BuildApprovalCard(&v); len(card.Summary) != cardTextMaxBytes || !card.SummaryTruncated {
+		t.Fatalf("summary cap: %d %v", len(card.Summary), card.SummaryTruncated)
 	}
 	cases := map[string]string{
 		"0198a1b2-c3d4-7e5f-8a6b-0123456789AB": "agy worker 0198a1b2",
@@ -153,6 +313,7 @@ func TestApprovalCardTitleAndWorker(t *testing.T) {
 		"not-a-uuid":                           "",
 		"0198a1b2-c3d4-7e5f-8a6b-0123456789a\u202e": "",
 		"0198a1b2xc3d4-7e5f-8a6b-0123456789ab":      "",
+		"0198a1b2-c3d4-7e5f-8a6b-0123456789ag":      "",
 	}
 	for id, want := range cases {
 		if got := workerLabel(id); got != want {
@@ -161,109 +322,43 @@ func TestApprovalCardTitleAndWorker(t *testing.T) {
 	}
 }
 
-func TestCardPreview(t *testing.T) {
+func TestBuildApprovalCardsResponseBudget(t *testing.T) {
 	t.Parallel()
-	cases := []struct {
-		name, detail, body string
-		want               CardPreview
-	}{
-		{"command", `{"command":"ls -la","timeout":5,"x":1}`, "", CardPreview{Text: "ls -la", Language: "sh", FullInput: `{"command":"ls -la","timeout":5,"x":1}`, HiddenFieldCount: 2}},
-		{"file_path", `{"file_path":"/a/b","content":"c"}`, "", CardPreview{Text: "/a/b", Language: CardLangText, FullInput: `{"file_path":"/a/b","content":"c"}`, HiddenFieldCount: 1}},
-		{"command wins over file_path", `{"file_path":"/a","command":"x"}`, "", CardPreview{Text: "x", Language: "sh", FullInput: `{"file_path":"/a","command":"x"}`, HiddenFieldCount: 1}},
-		{"blank command falls to file_path", `{"command":"  ","file_path":"/a"}`, "", CardPreview{Text: "/a", Language: CardLangText, FullInput: `{"command":"  ","file_path":"/a"}`, HiddenFieldCount: 1}},
-		{"no known key is json", `{"url":"x"}`, "", CardPreview{Text: `{"url":"x"}`, Language: "json"}},
-		{"non-string command is json", `{"command":5}`, "", CardPreview{Text: `{"command":5}`, Language: "json"}},
-		{"array is text", `[1]`, "", CardPreview{Text: `[1]`, Language: CardLangText}},
-		{"not json is text", `rm -rf x`, "", CardPreview{Text: `rm -rf x`, Language: CardLangText}},
-		{"body when no detail", "", tPlan, CardPreview{Text: tPlan, Language: CardLangText}},
-		{"nothing", "", "", CardPreview{Language: CardLangText}},
+	const n = 64
+	views := make([]PendingInteractionView, n)
+	for i := range views {
+		// 200 KiB of detail with one invisible character: full_input is carried.
+		views[i] = relayedView()
+		views[i].RequestID = fmt.Sprint("r", i)
+		views[i].Detail = `{"command":"ls","x":"` + strings.Repeat("a", 200<<10) + "\u202e" + `"}`
 	}
-	for _, tc := range cases {
-		if got := cardPreview(tc.detail, tc.body); got != tc.want {
-			t.Errorf("%s: got %+v, want %+v", tc.name, got, tc.want)
+	cards := BuildApprovalCards(views)
+	total, omitted := 0, 0
+	for i := range cards {
+		p := &cards[i].Preview
+		total += len(views[i].Detail) + len(p.FullInput) + len(p.Text)
+		assertBudgetedPreview(t, i, p, i > 0 && cards[i-1].Preview.FullInputOmitted)
+		if p.FullInputOmitted {
+			omitted++
 		}
+	}
+	if omitted == 0 || total > 28<<20 {
+		t.Fatalf("omitted=%d total=%d MiB: the budget did not bite", omitted, total>>20)
+	}
+	if BuildApprovalCards(views[:3])[2].Preview.FullInputOmitted {
+		t.Fatal("a small response is never cut")
 	}
 }
 
-func TestCardPreviewHiddenCharacters(t *testing.T) {
-	t.Parallel()
-	cases := []struct{ name, in, want string }{
-		{"bidi override", "echo \u202e txt.sh", `echo \u{202E} txt.sh`},
-		{"bidi isolate", "a\u2066b\u2069", `a\u{2066}b\u{2069}`},
-		{"zero width space", "l\u200bs", `l\u{200B}s`},
-		{"zwj and bom", "a\u200d\ufeffb", `a\u{200D}\u{FEFF}b`},
-		{"word joiner", "a\u2060b", `a\u{2060}b`},
-		{"c1 control", "a\u009bb", `a\u{9B}b`},
-		{"c0 and del", "a\x00\x1b\x7fb", `a\u{0}\u{1B}\u{7F}b`},
-		{"cr escaped", "a\rb", `a\u{D}b`},
-		{"line separator", "a\u2028b", `a\u{2028}b`},
-		{"hangul filler", "a\u3164b", `a\u{3164}b`},
-		{"invalid utf8", "a\xffb", `a\x{FF}b`},
-		{tNLTab, "a\n\tb", "a\n\tb"},
-	}
-	for _, tc := range cases {
-		p := cardPreview(`{"command":`+jsonString(tc.in)+`}`, "")
-		if tc.name == "invalid utf8" || tc.name == tNLTab {
-			p = CardPreview{Text: tc.want, HasHiddenCharacters: true} // JSON decoding rewrites bad bytes; covered by raw
-		}
-		if p.Text != tc.want || !p.HasHiddenCharacters {
-			t.Errorf("%s: text %q hidden=%v, want %q", tc.name, p.Text, p.HasHiddenCharacters, tc.want)
-		}
-		raw := cardPreview(tc.in, "")
-		if raw.Text != tc.want || raw.HasHiddenCharacters != (tc.name != tNLTab) {
-			t.Errorf("%s raw: %q hidden=%v", tc.name, raw.Text, raw.HasHiddenCharacters)
-		}
-	}
-	if p := cardPreview(`{"command":"ls\n\tx"}`, ""); p.HasHiddenCharacters {
-		t.Fatal("newline and tab must not flag")
-	}
-	// A raw control character in the input is escaped in the full input too.
-	p := cardPreview("{\"command\":\"ok\",\"note\":\"a\u202eb\"}", "")
-	if p.Text != "ok" || !p.HasHiddenCharacters || !strings.Contains(p.FullInput, `a\u{202E}b`) {
-		t.Fatalf("full input not escaped: %+v", p)
-	}
-}
-
-func jsonString(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for _, r := range s {
-		switch {
-		case r == '"' || r == '\\':
-			b.WriteByte('\\')
-			b.WriteRune(r)
-		case r == '\n':
-			b.WriteString(`\n`)
-		case r == '\t':
-			b.WriteString(`\t`)
-		case r == 0xFFFD || r < 0x20 || r == 0x7f:
-			b.WriteString(`\u` + strings.ToUpper(string("0123456789abcdef"[r>>12&15])+string("0123456789abcdef"[r>>8&15])+string("0123456789abcdef"[r>>4&15])+string("0123456789abcdef"[r&15])))
-		default:
-			b.WriteRune(r)
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
-}
-
-func TestCardPreviewCaps(t *testing.T) {
-	t.Parallel()
-	long := strings.Repeat("a", 100_000)
-	p := cardPreview(`{"command":"`+long+`"}`, "")
-	if len(p.Text) != CardPreviewMaxBytes || !p.Truncated || p.HasHiddenCharacters {
-		t.Fatalf("long command: len=%d truncated=%v", len(p.Text), p.Truncated)
-	}
-	// Escaping inflates 3 bytes to 8; the cap holds and never cuts an escape.
-	bidi := strings.Repeat("\u202e", 5000)
-	out, hidden, trunc := escapeInvisible(bidi, CardPreviewMaxBytes)
-	if len(out) > CardPreviewMaxBytes || !hidden || !trunc || !strings.HasSuffix(out, "}") {
-		t.Fatalf("inflation cap: len=%d trunc=%v suffix=%q", len(out), trunc, out[len(out)-4:])
-	}
-	// The worst case for the full input: 256 KiB of C0 controls.
-	ctl := strings.Repeat("\x01", 256<<10)
-	full, _, trunc := escapeInvisible(ctl, CardFullInputMaxBytes)
-	if len(full) > CardFullInputMaxBytes || !trunc {
-		t.Fatalf("full cap: %d %v", len(full), trunc)
+func assertBudgetedPreview(t *testing.T, i int, p *CardPreview, afterOmitted bool) {
+	t.Helper()
+	switch {
+	case p.FullInputOmitted && (p.FullInput != "" || !p.HasHiddenCharacters):
+		t.Fatalf("request %d: omitted full input must stay empty and flagged hidden: %+v", i, p)
+	case !p.FullInputOmitted && p.FullInput == "":
+		t.Fatalf("request %d: before the budget full input must be carried", i)
+	case afterOmitted && !p.FullInputOmitted:
+		t.Fatalf("request %d carries full input after an omitted one", i)
 	}
 }
 
@@ -272,6 +367,7 @@ func TestCardPreviewCaps(t *testing.T) {
 func TestApprovalCardActionsAreAnswerable(t *testing.T) {
 	t.Parallel()
 	svc, _ := newTestInteractionService(t, nil)
+	wantCount := map[string]int{"native": 3, "relayed": 2}
 	for name, mk := range map[string]func(*testing.T, *InteractionService, string) string{"native": ensureCardNative, "relayed": ensureCardRelayed} {
 		answered := 0
 		for i := range 3 {
@@ -279,8 +375,8 @@ func TestApprovalCardActionsAreAnswerable(t *testing.T) {
 				answered++
 			}
 		}
-		if answered == 0 {
-			t.Fatalf("%s: no actions exercised", name)
+		if answered != wantCount[name] {
+			t.Fatalf("%s: answered %d actions, want %d", name, answered, wantCount[name])
 		}
 	}
 	assertForgedRefused(t, svc)
@@ -344,4 +440,20 @@ func assertForgedRefused(t *testing.T, svc *InteractionService) {
 		forge(native, outcome)
 	}
 	forge(ensureCardRelayed(t, svc, "forged"), string(interaction.OutcomeAllowedSession))
+}
+
+// Claude's relayed approval titles its card with the tool's own name; other
+// vendors have no such name.
+func TestRelaySpecTitlesClaudeToolOnly(t *testing.T) {
+	t.Parallel()
+	claude := &vendor.ServerRequest{RequestID: "r1", Method: claudeCanUseToolMethod, Kind: vendor.ServerRequestConfirm, Summary: tBash, Options: []string{approveOptionAllow}}
+	spec, err := buildCodexRelaySpec("s", "t", "op", claude)
+	if err != nil || spec.Binding.ToolName != tBash {
+		t.Fatalf("claude tool name: %v %q", err, spec.Binding.ToolName)
+	}
+	codex := &vendor.ServerRequest{RequestID: "r2", Method: "item/commandExecution/requestApproval", Kind: vendor.ServerRequestConfirm, Summary: "Command: ls", Options: []string{tAcceptKind}}
+	spec, err = buildCodexRelaySpec("s", "t", "op", codex)
+	if err != nil || spec.Binding.ToolName != "" {
+		t.Fatalf("codex has no tool name: %v %q", err, spec.Binding.ToolName)
+	}
 }
