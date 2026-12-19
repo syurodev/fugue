@@ -11,7 +11,7 @@ use fugue_module_session::{centered, docked, Composer, InboxSlotView, SessionTre
 use fugue_module_vault::{VaultGateView, VaultSlotView};
 use fugue_store::SessionStore;
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Context, Entity, IntoElement, Render, SharedString, Window};
+use gpui::{div, px, AnyElement, App, Context, Entity, IntoElement, Render, SharedString, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, window_border};
 
@@ -51,6 +51,8 @@ pub struct AppFrame {
     /// A restart after the host was lost, waiting out its backoff.
     pub(crate) restart_task: Option<gpui::Task<()>>,
     pub(crate) restarts: usize,
+    /// Keeps the live OS appearance observer alive while `FUGUE_THEME` is not explicitly pinned.
+    _appearance_subscription: Option<Subscription>,
 }
 
 impl AppFrame {
@@ -106,6 +108,12 @@ impl AppFrame {
         let inbox = cx.new(|cx| InboxSlotView::new(store.clone(), window, cx));
         let composer_store = store.read(cx).composer().clone();
         let composer = cx.new(|cx| Composer::new(composer_store, model, window, cx));
+        // Only follow live OS appearance switches when FUGUE_THEME is not explicitly set.
+        // Manual ToggleTheme (Cmd+Shift+L) only updates GPUI's theme palette and does not re-trigger
+        // this observer, so it stays in effect until the next OS appearance change.
+        let appearance_subscription = crate::theme_from_env()
+            .is_none()
+            .then(|| window.observe_window_appearance(|window, cx| fugue_kit::apply(window.appearance().into(), cx)));
         let mut frame = Self {
             filter,
             store,
@@ -124,6 +132,7 @@ impl AppFrame {
             start_task: None,
             restart_task: None,
             restarts: 0,
+            _appearance_subscription: appearance_subscription,
         };
         if !demo {
             frame.begin_start(cx);
@@ -183,6 +192,10 @@ impl AppFrame {
     }
 
     pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        // Behind the vault gate, no view state or layout toggles are permitted.
+        if self.gated(cx) {
+            return;
+        }
         self.sidebar_open = !self.sidebar_open;
         cx.notify();
     }

@@ -10,6 +10,7 @@ mod frame;
 mod host_screens;
 mod host_start;
 mod link_view;
+mod menus;
 mod perf;
 mod rail;
 mod sample_data;
@@ -31,12 +32,16 @@ use crate::frame::AppFrame;
 
 actions!(fugue, [ToggleTheme]);
 
-fn initial_mode(cx: &App) -> ThemeMode {
+pub(crate) fn theme_from_env() -> Option<ThemeMode> {
     match std::env::var("FUGUE_THEME").as_deref() {
-        Ok("dark") => ThemeMode::Dark,
-        Ok("light") => ThemeMode::Light,
-        _ => cx.window_appearance().into(),
+        Ok("dark") => Some(ThemeMode::Dark),
+        Ok("light") => Some(ThemeMode::Light),
+        _ => None,
     }
+}
+
+fn initial_mode(cx: &App) -> ThemeMode {
+    theme_from_env().unwrap_or_else(|| cx.window_appearance().into())
 }
 
 /// `--background-on` / `--background-off` set the marker and exit, as the Electron app does.
@@ -63,8 +68,9 @@ fn open_main_window(launched: Instant, demo: bool, cx: &mut App) {
         ..TitleBar::window_options()
     };
     cx.open_window(options, move |window, cx| {
-        window.set_window_title("Fugue");
+        window.set_window_title(menus::APP_NAME);
         let frame = cx.new(|cx| AppFrame::new(launched, demo, window, cx));
+        menus::register_frame(window.window_handle().window_id(), frame.downgrade(), cx);
         cx.new(|cx| Root::new(frame, window, cx))
     })
     .detach_and_log_err(cx);
@@ -135,10 +141,12 @@ fn main() {
 
         let toggle_keys = if cfg!(target_os = "macos") { "cmd-shift-l" } else { "ctrl-shift-l" };
         cx.bind_keys([KeyBinding::new(toggle_keys, ToggleTheme, None)]);
+        // Manual override until the next OS appearance change (when FUGUE_THEME is unset).
         cx.on_action(|_: &ToggleTheme, cx| {
             let next = if Theme::global(cx).is_dark() { ThemeMode::Light } else { ThemeMode::Dark };
             fugue_kit::apply(next, cx);
         });
+        menus::install(cx);
 
         if !demo {
             let background = default_data_dir().ok().map(Background::start);
