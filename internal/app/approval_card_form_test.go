@@ -186,26 +186,90 @@ func TestCardFormSelectActions(t *testing.T) {
 	}
 }
 
+// keptFullInputs builds the cards of the views and counts the confirm cards
+// that kept their full input; the first omission shows where the budget ran out.
+func keptFullInputs(t *testing.T, views []PendingInteractionView) (kept int) {
+	t.Helper()
+	cards := BuildApprovalCards(views)
+	for i := range cards {
+		c := &cards[i]
+		if views[i].Kind != CardKindConfirm {
+			continue
+		}
+		switch {
+		case c.Preview.FullInputOmitted:
+		case c.Preview.FullInput != "":
+			kept++
+		default:
+			t.Fatalf("card %d: full input neither kept nor omitted", i)
+		}
+	}
+	return kept
+}
+
 func TestCardFormCountsInResponseBudget(t *testing.T) {
 	t.Parallel()
-	detail := strings.Repeat("a", 200<<10)
-	n := CardResponseBudgetBytes/len(detail) + 2
-	views := make([]PendingInteractionView, 0, n+1)
+	// A zero-width space in each detail makes FullInput non-empty (escaped), so
+	// the budget has something to drop.
+	detail := `{"x":"` + strings.Repeat("a", 200<<10) + fZWSP + `"}`
+	confirms := func() []PendingInteractionView {
+		out := make([]PendingInteractionView, 0, 100)
+		for range 100 {
+			out = append(out, PendingInteractionView{Kind: CardKindConfirm, Tool: tBash, Detail: detail, OfferedOutcomes: []string{tDenied}})
+		}
+		return out
+	}
 	big := questionView(InteractionQuestion{QuestionID: "q", Prompt: strings.Repeat("p", interaction.MaxPromptBytes), AllowText: true})
 	big.Body = strings.Repeat("b", interaction.MaxPromptBytes)
-	views = append(views, *big)
-	base := BuildApprovalCard(big)
-	if cardFormSize(&base) < 2*interaction.MaxPromptBytes {
-		t.Fatalf("form size %d does not count body and prompt", cardFormSize(&base))
+	bigCard := BuildApprovalCard(big)
+	if cardFormSize(&bigCard) < 2*interaction.MaxPromptBytes {
+		t.Fatalf("form size %d does not count body and prompt", cardFormSize(&bigCard))
 	}
-	for range n {
-		views = append(views, PendingInteractionView{Kind: "confirm", Tool: tBash, Detail: `{"x":"` + detail + `"}`, OfferedOutcomes: []string{tDenied}})
+	without := keptFullInputs(t, confirms())
+	if without == 0 || without == 100 {
+		t.Fatalf("budget must cut the confirm cards part way, kept %d", without)
 	}
-	cards := BuildApprovalCards(views)
-	if len(cards) != len(views) {
-		t.Fatalf("cards %d", len(cards))
+	// Question cards ahead of the confirm cards use budget with their form bytes.
+	views := make([]PendingInteractionView, 0, 300)
+	for range 200 {
+		views = append(views, *big)
 	}
-	if cards[len(cards)-1].Preview.FullInput != "" && !cards[len(cards)-1].Preview.FullInputOmitted {
-		t.Fatal("last card must be over budget")
+	with := keptFullInputs(t, append(views, confirms()...))
+	if with >= without {
+		t.Fatalf("form bytes must count: kept %d with question cards, %d without", with, without)
+	}
+}
+
+func TestCardFormUnanswerableAndOptionRules(t *testing.T) {
+	t.Parallel()
+	none := BuildApprovalCard(questionView(InteractionQuestion{QuestionID: "q"})).Questions[0]
+	if none.Requirement != CardReqUnanswerable || none.AcceptsText || none.TextPlaceholder != "" {
+		t.Fatalf("no options, no text: %+v", none)
+	}
+	opts := []InteractionOption{{ID: "a", Label: "A"}}
+	single := BuildApprovalCard(questionView(InteractionQuestion{QuestionID: "q", Options: opts})).Questions[0]
+	multi := BuildApprovalCard(questionView(InteractionQuestion{QuestionID: "q", Options: opts, MultiSelect: true})).Questions[0]
+	if single.Requirement != CardReqOption || multi.Requirement != CardReqOptions {
+		t.Fatalf("option rules: %q %q", single.Requirement, multi.Requirement)
+	}
+}
+
+func TestCardFormPromptIsEscapedWithRTL(t *testing.T) {
+	t.Parallel()
+	v := questionView()
+	v.Summary = "hi" + fRLM
+	c := BuildApprovalCard(v)
+	if c.Prompt != `Asked you: hi\u{5D0}` || !c.HasRTLCharacters || c.HasHiddenCharacters {
+		t.Fatalf("prompt: %q rtl=%v hidden=%v", c.Prompt, c.HasRTLCharacters, c.HasHiddenCharacters)
+	}
+}
+
+func TestCardFormSelectLabelCapMatchesOptionLabelCap(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("l", 1000)
+	sel := BuildApprovalCard(&PendingInteractionView{Kind: CardKindSelect, Options: []InteractionOption{{ID: "o", Label: long}}})
+	q := BuildApprovalCard(questionView(InteractionQuestion{QuestionID: "q", Options: []InteractionOption{{ID: "o", Label: long}}}))
+	if len(sel.Actions[0].Label) != cardOptionLabelMax || len(q.Questions[0].Options[0].Label) != cardOptionLabelMax {
+		t.Fatalf("caps: %d %d", len(sel.Actions[0].Label), len(q.Questions[0].Options[0].Label))
 	}
 }

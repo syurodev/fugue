@@ -136,8 +136,9 @@ func BuildApprovalCard(v *PendingInteractionView) ApprovalCard {
 		if card.Title == "" {
 			card.Title = "Question"
 		}
-		prompt, _, trunc := escapeInvisible(v.Summary, cardTextMaxBytes)
+		prompt, hidden, rtl, trunc := escapeText(v.Summary, cardTextMaxBytes, true)
 		card.Prompt, card.PromptTruncated = "Asked you: "+prompt, trunc
+		card.addFlags(hidden, rtl)
 		card.applyQuestionKind(v)
 		for _, a := range card.Actions {
 			card.addFlags(a.hidden, a.rtl)

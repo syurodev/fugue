@@ -27,6 +27,9 @@ const (
 	CardReqOption        = "option"
 	CardReqOptions       = "options"
 	CardReqSecret        = "secret"
+	// CardReqUnanswerable: a non-secret question with neither options nor free
+	// text. The form offers nothing to fill; the client shows only the cancel action.
+	CardReqUnanswerable = "unanswerable"
 )
 
 // Card wording.
@@ -158,7 +161,7 @@ func (c *ApprovalCard) selectActions(v *PendingInteractionView) []CardAction {
 			ID: fmt.Sprintf("%s%d", cardSelectPrefix, i+1), Outcome: string(interaction.OutcomeAllowedOnce),
 			OptionID: o.ID, Emphasis: CardEmphasisSecondary,
 		}
-		a.Label, a.hidden, a.rtl, _ = escapeText(o.Label, cardShortMaxBytes, true)
+		a.Label, a.hidden, a.rtl, _ = escapeText(o.Label, cardOptionLabelMax, true)
 		a.Explanation, _ = c.escapeCardText(o.Description, cardExplainMaxBytes)
 		out = append(out, a)
 	}
@@ -178,6 +181,9 @@ func (c *ApprovalCard) questionForm(q *InteractionQuestion, workspaceID string) 
 		fo.Description, fo.DescriptionTruncated = c.escapeCardText(o.Description, cardTextMaxBytes)
 		f.Options = append(f.Options, fo)
 	}
+	// Only a relayed question can be secret: validateSecretAnswerUpfront
+	// rejects a secret answer on any other ticket. A future native secret
+	// question must revisit this declaration and the host's rule together.
 	if q.Secret {
 		f.MaxTextBytes = interaction.MaxSecretAnswerBytes
 		f.TooLongMessage = fmt.Sprintf("Secret exceeds the %d KiB limit.", f.MaxTextBytes/1024)
@@ -196,6 +202,8 @@ func (c *ApprovalCard) questionForm(q *InteractionQuestion, workspaceID string) 
 
 func questionRequirement(f *QuestionForm) string {
 	switch {
+	case len(f.Options) == 0 && !f.AcceptsText:
+		return CardReqUnanswerable
 	case len(f.Options) == 0:
 		return CardReqText
 	case f.AcceptsText && f.MultiSelect:
@@ -219,14 +227,21 @@ func secretForm(workspaceID string, maxBytes int) *SecretForm {
 	}
 }
 
-// cardFormSize is the bytes of the form and body that go on the wire.
+// cardFormSize is the bytes of every string the form and body put on the wire.
 func cardFormSize(c *ApprovalCard) int {
-	n := len(c.Body)
+	n := len(c.Body) + len(c.Heading) + len(c.Kind) + len(c.SubmitLabel)
+	if c.Cancel != nil {
+		n += len(c.Cancel.Label) + len(c.Cancel.Outcome) + len(c.Cancel.ID) + len(c.Cancel.Emphasis)
+	}
 	for i := range c.Questions {
 		q := &c.Questions[i]
-		n += len(q.QuestionID) + len(q.Header) + len(q.Prompt) + len(q.TooLongMessage) + len(q.TextPlaceholder)
+		n += len(q.QuestionID) + len(q.Header) + len(q.Prompt) + len(q.TooLongMessage) + len(q.TextPlaceholder) + len(q.Requirement)
 		for _, o := range q.Options {
 			n += len(o.ID) + len(o.Label) + len(o.Description)
+		}
+		if s := q.SecretForm; s != nil {
+			n += len(s.RequirementText) + len(s.ValueLabel) + len(s.ValuePlaceholder) + len(s.SaveLabel) + len(s.NameLabel) +
+				len(s.NamePlaceholder) + len(s.ScopeLabel) + len(s.ScopeGlobalLabel) + len(s.ScopeWorkspaceLabel) + len(s.WorkspaceID)
 		}
 	}
 	return n

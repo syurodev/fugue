@@ -486,7 +486,8 @@ type ApprovalCard struct {
 	// request (see questions). For a select request: one action per option (id
 	// "select_1", "select_2", ..., outcome "allowed_once", option_id the raw
 	// option id, label the escaped option label, emphasis "secondary") and a
-	// final "deny" action (outcome "denied", no option_id).
+	// final "deny" action (outcome "denied", no option_id). An option label is
+	// capped at 256 bytes, like a question option's label.
 	Actions []*CardAction `protobuf:"bytes,3,rep,name=actions,proto3" json:"actions,omitempty"`
 	Preview *CardPreview  `protobuf:"bytes,4,opt,name=preview,proto3" json:"preview,omitempty"`
 	// worker_label is "agy worker <first 8 characters>" for a request raised by
@@ -507,8 +508,8 @@ type ApprovalCard struct {
 	// right-to-left characters were escaped (as \u{HEX}) anywhere on the card:
 	// preview, full input, title, summary, and vendor-written action labels and
 	// explanations. A client shows its warnings from these; the preview's own
-	// flags say the same for the input alone. prompt, risk label and the
-	// worker label are not escaped for right-to-left text.
+	// flags say the same for the input alone. The risk label and the worker
+	// label are not escaped for right-to-left text.
 	HasHiddenCharacters bool `protobuf:"varint,10,opt,name=has_hidden_characters,json=hasHiddenCharacters,proto3" json:"has_hidden_characters,omitempty"`
 	HasRtlCharacters    bool `protobuf:"varint,11,opt,name=has_rtl_characters,json=hasRtlCharacters,proto3" json:"has_rtl_characters,omitempty"`
 	// kind is "confirm", "question", "select" or "team_proposal" (the tool
@@ -535,8 +536,9 @@ type ApprovalCard struct {
 	// ("Submit answer"). Empty for a request that is not a question.
 	SubmitLabel string `protobuf:"bytes,18,opt,name=submit_label,json=submitLabel,proto3" json:"submit_label,omitempty"`
 	// deny_note_max_bytes is the largest optional note a deny action may carry
-	// (the host's deny-note limit). Set on a confirm card only: the host refuses
-	// text on the denial of a question or a select request, so it is 0 there.
+	// (the host's deny-note limit). Set on a confirm card only: a question or a
+	// select card offers no deny note (the cancel and deny actions send none), so
+	// it is 0 there.
 	DenyNoteMaxBytes uint32 `protobuf:"varint,19,opt,name=deny_note_max_bytes,json=denyNoteMaxBytes,proto3" json:"deny_note_max_bytes,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
@@ -719,6 +721,8 @@ func (x *ApprovalCard) GetDenyNoteMaxBytes() uint32 {
 //	"option"          exactly one option is chosen (no free text)
 //	"options"         at least one option is chosen (no free text)
 //	"secret"          see SecretForm.requirement_text
+//	"unanswerable"    no options and no free text: nothing to fill in, the
+//	                  client shows only cancel_action
 //
 // In every case text longer than max_text_bytes (UTF-8 bytes) is invalid and
 // shows too_long_message, whatever else is chosen. The request may be

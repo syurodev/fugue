@@ -96,7 +96,8 @@ message ApprovalCard {
   // request (see questions). For a select request: one action per option (id
   // "select_1", "select_2", ..., outcome "allowed_once", option_id the raw
   // option id, label the escaped option label, emphasis "secondary") and a
-  // final "deny" action (outcome "denied", no option_id).
+  // final "deny" action (outcome "denied", no option_id). An option label is
+  // capped at 256 bytes, like a question option's label.
   repeated CardAction actions = 3;
   CardPreview preview = 4;
   // worker_label is "agy worker <first 8 characters>" for a request raised by
@@ -117,8 +118,8 @@ message ApprovalCard {
   // right-to-left characters were escaped (as \u{HEX}) anywhere on the card:
   // preview, full input, title, summary, and vendor-written action labels and
   // explanations. A client shows its warnings from these; the preview's own
-  // flags say the same for the input alone. prompt, risk label and the
-  // worker label are not escaped for right-to-left text.
+  // flags say the same for the input alone. The risk label and the worker
+  // label are not escaped for right-to-left text.
   bool has_hidden_characters = 10;
   bool has_rtl_characters = 11;
 
@@ -146,8 +147,9 @@ message ApprovalCard {
   // ("Submit answer"). Empty for a request that is not a question.
   string submit_label = 18;
   // deny_note_max_bytes is the largest optional note a deny action may carry
-  // (the host's deny-note limit). Set on a confirm card only: the host refuses
-  // text on the denial of a question or a select request, so it is 0 there.
+  // (the host's deny-note limit). Set on a confirm card only: a question or a
+  // select card offers no deny note (the cancel and deny actions send none), so
+  // it is 0 there.
   uint32 deny_note_max_bytes = 19;
 }
 
@@ -164,6 +166,8 @@ message ApprovalCard {
 //   "option"          exactly one option is chosen (no free text)
 //   "options"         at least one option is chosen (no free text)
 //   "secret"          see SecretForm.requirement_text
+//   "unanswerable"    no options and no free text: nothing to fill in, the
+//                     client shows only cancel_action
 // In every case text longer than max_text_bytes (UTF-8 bytes) is invalid and
 // shows too_long_message, whatever else is chosen. The request may be
 // submitted when every question's rule holds. Chosen options and text are
