@@ -15,7 +15,9 @@ use super::model::LinkState;
 use super::router::Router;
 use super::subscriptions::{Flow, Handler, Subscriptions};
 use super::topics::{self, transcript_change};
-use super::{accounts_link, approvals_link, composer_link, rows_link, session_tree_link, vault_link};
+use super::{
+    accounts_link, approvals_link, composer_link, preferences_link, rows_link, session_tree_link, vault_link, workspace_config_link,
+};
 use super::{Command, Update};
 
 /// While no host runs, look again this often, so starting the host brings the app up without a click.
@@ -122,6 +124,8 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
                     Some(Command::SessionTree(command)) => session_tree_link::refuse(&updates, command),
                     Some(Command::Composer(command)) => composer_link::refuse(&updates, command),
                     Some(Command::Approvals(command)) => updates.send(Update::Approvals(approvals_link::refused(&command))),
+                    Some(Command::Preferences(command)) => preferences_link::refuse(&updates, command),
+                    Some(Command::WorkspaceConfig(command)) => workspace_config_link::refuse(&updates, command),
                 },
             }
         }
@@ -178,6 +182,8 @@ async fn serve(
                 Some(Command::SessionTree(command)) => session_tree_link::dispatch(client, updates, command),
                 Some(Command::Composer(command)) => composer_link::dispatch(client, updates, command),
                 Some(Command::Approvals(command)) => approvals_link::dispatch(client, updates, command),
+                Some(Command::Preferences(command)) => preferences_link::dispatch(client, updates, command),
+                Some(Command::WorkspaceConfig(command)) => workspace_config_link::dispatch(client, updates, command),
             },
             message = internal_rx.recv() => match message {
                 Some(Internal::Lost) | None => return Exit::Lost,

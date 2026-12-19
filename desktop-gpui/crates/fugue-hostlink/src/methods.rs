@@ -6,15 +6,18 @@
 use std::marker::PhantomData;
 
 use super::allowlist::{
-    ANSWER, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, DELETE_SECRET, GET_COMPOSER_STATE,
-    GET_DRAFT_COMPOSER, HELLO, HOST_STATUS, INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WORKSPACES,
-    PUT_SECRET, QUEUE_PROMPT, SEND, SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, SUBMIT_LOGIN_CODE, SUBSCRIBE,
-    TRANSCRIPT_ITEM, TRANSCRIPT_ROWS, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
+    ANSWER, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, CONFIRM_WORKSPACE_CONFIG, DELETE_SECRET,
+    GET_COMPOSER_STATE, GET_DRAFT_COMPOSER, GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_WORKSPACE, HELLO, HOST_STATUS, INTERRUPT,
+    LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WORKSPACES, PUT_PREFERENCES, PUT_SECRET, QUEUE_PROMPT,
+    REJECT_WORKSPACE_CONFIG, SEND, SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, SUBMIT_LOGIN_CODE, SUBSCRIBE,
+    TRANSCRIPT_ITEM, TRANSCRIPT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK,
+    VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::pb::accounts::{
     CancelLoginRequest, CancelLoginResponse, CheckAccountsRequest, CheckAccountsResponse, ListAccountsRequest, ListAccountsResponse,
     StartLoginRequest, StartLoginResponse, SubmitLoginCodeRequest, SubmitLoginCodeResponse,
 };
+use super::pb::appstate::{GetPreferencesRequest, GetPreferencesResponse, PutPreferencesRequest, PutPreferencesResponse};
 use super::pb::host::{HelloRequest, HelloResponse, HostStatusRequest, HostStatusResponse, SubscribeRequest, SubscribeResponse};
 use super::pb::interaction::{AnswerRequest, AnswerResponse, ListPendingRequest, ListPendingResponse};
 use super::pb::secrets::{
@@ -32,7 +35,12 @@ use super::pb::vendors::{
     SetSessionModeRequest, SetSessionModeResponse, SetSessionModelRequest, SetSessionModelResponse, StartSessionRequest,
     StartSessionResponse, SteerRequest, SteerResponse,
 };
-use super::pb::workspace::{ListWorkspacesRequest, ListWorkspacesResponse};
+use super::pb::workspace::{
+    ConfirmWorkspaceConfigRequest, ConfirmWorkspaceConfigResponse, GetEffectiveConfigRequest, GetEffectiveConfigResponse,
+    GetWorkspaceRequest, GetWorkspaceResponse, ListWorkspacesRequest, ListWorkspacesResponse, RejectWorkspaceConfigRequest,
+    RejectWorkspaceConfigResponse, UpdateWorkspaceConfigRequest, UpdateWorkspaceConfigResponse, ValidateConfigRequest,
+    ValidateConfigResponse,
+};
 
 /// A unary method.
 pub struct Unary<Req, Res> {
@@ -92,6 +100,17 @@ pub const PUT_SECRET_RPC: Unary<PutSecretRequest, PutSecretResponse> = Unary::ne
 pub const DELETE_SECRET_RPC: Unary<DeleteSecretRequest, DeleteSecretResponse> = Unary::new(DELETE_SECRET);
 pub const LIST_PENDING_RPC: Unary<ListPendingRequest, ListPendingResponse> = Unary::new(LIST_PENDING);
 pub const ANSWER_RPC: Unary<AnswerRequest, AnswerResponse> = Unary::new(ANSWER);
+pub const GET_PREFERENCES_RPC: Unary<GetPreferencesRequest, GetPreferencesResponse> = Unary::new(GET_PREFERENCES);
+pub const PUT_PREFERENCES_RPC: Unary<PutPreferencesRequest, PutPreferencesResponse> = Unary::new(PUT_PREFERENCES);
+pub const GET_WORKSPACE_RPC: Unary<GetWorkspaceRequest, GetWorkspaceResponse> = Unary::new(GET_WORKSPACE);
+pub const GET_EFFECTIVE_CONFIG_RPC: Unary<GetEffectiveConfigRequest, GetEffectiveConfigResponse> = Unary::new(GET_EFFECTIVE_CONFIG);
+pub const VALIDATE_CONFIG_RPC: Unary<ValidateConfigRequest, ValidateConfigResponse> = Unary::new(VALIDATE_CONFIG);
+pub const UPDATE_WORKSPACE_CONFIG_RPC: Unary<UpdateWorkspaceConfigRequest, UpdateWorkspaceConfigResponse> =
+    Unary::new(UPDATE_WORKSPACE_CONFIG);
+pub const CONFIRM_WORKSPACE_CONFIG_RPC: Unary<ConfirmWorkspaceConfigRequest, ConfirmWorkspaceConfigResponse> =
+    Unary::new(CONFIRM_WORKSPACE_CONFIG);
+pub const REJECT_WORKSPACE_CONFIG_RPC: Unary<RejectWorkspaceConfigRequest, RejectWorkspaceConfigResponse> =
+    Unary::new(REJECT_WORKSPACE_CONFIG);
 
 #[cfg(test)]
 mod tests {
@@ -140,6 +159,14 @@ mod tests {
             DELETE_SECRET_RPC.path,
             LIST_PENDING_RPC.path,
             ANSWER_RPC.path,
+            GET_PREFERENCES_RPC.path,
+            PUT_PREFERENCES_RPC.path,
+            GET_WORKSPACE_RPC.path,
+            GET_EFFECTIVE_CONFIG_RPC.path,
+            VALIDATE_CONFIG_RPC.path,
+            UPDATE_WORKSPACE_CONFIG_RPC.path,
+            CONFIRM_WORKSPACE_CONFIG_RPC.path,
+            REJECT_WORKSPACE_CONFIG_RPC.path,
         ] {
             assert!(check(path, CallKind::Unary, 0).is_ok(), "{path}");
         }

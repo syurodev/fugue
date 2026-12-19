@@ -50,6 +50,14 @@ pub const PUT_SECRET: &str = "/fugue.secrets.v1.SecretService/PutSecret";
 pub const LIST_PENDING: &str = "/fugue.interaction.v1.InteractionService/ListPending";
 pub const ANSWER: &str = "/fugue.interaction.v1.InteractionService/Answer";
 pub const DELETE_SECRET: &str = "/fugue.secrets.v1.SecretService/DeleteSecret";
+pub const GET_PREFERENCES: &str = "/fugue.appstate.v1.AppStateService/GetPreferences";
+pub const PUT_PREFERENCES: &str = "/fugue.appstate.v1.AppStateService/PutPreferences";
+pub const GET_WORKSPACE: &str = "/fugue.workspace.v1.WorkspaceService/GetWorkspace";
+pub const GET_EFFECTIVE_CONFIG: &str = "/fugue.workspace.v1.WorkspaceService/GetEffectiveConfig";
+pub const VALIDATE_CONFIG: &str = "/fugue.workspace.v1.WorkspaceService/ValidateConfig";
+pub const UPDATE_WORKSPACE_CONFIG: &str = "/fugue.workspace.v1.WorkspaceService/UpdateWorkspaceConfig";
+pub const CONFIRM_WORKSPACE_CONFIG: &str = "/fugue.workspace.v1.WorkspaceService/ConfirmWorkspaceConfig";
+pub const REJECT_WORKSPACE_CONFIG: &str = "/fugue.workspace.v1.WorkspaceService/RejectWorkspaceConfig";
 
 /// A method the app may call: its exact path, how it is called and the request size it may carry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,7 +76,7 @@ const fn row(path: &'static str, kind: CallKind, max_request_bytes: usize) -> Ro
 pub(crate) const HANDSHAKE: Row = row(HELLO, CallKind::Unary, 1024);
 
 /// No cap is above the Electron one (several are below it: see the vault rows). A write RPC has a row of its own, listed under the module that sends it.
-pub const ROWS: [Row; 32] = [
+pub const ROWS: [Row; 40] = [
     row(HOST_STATUS, CallKind::Unary, 16),
     row(SUBSCRIBE, CallKind::ServerStream, 1024),
     // The session tree (FUG-406). The request holds two lists of up to 256 ids, a 256 byte query and a few scalars.
@@ -113,6 +121,18 @@ pub const ROWS: [Row; 32] = [
     // host's own `InteractionRequestMaxBytes` (128 KiB, `internal/app/interaction.go`).
     row(LIST_PENDING, CallKind::Unary, 16),
     row(ANSWER, CallKind::Unary, 128 * 1024),
+    // Desktop preferences (FUG-427). The document is at most 64 KiB (`MAX_PREFERENCES_BYTES`, checked before the request is built)
+    // plus a command id and framing. Only the preferences calls of AppStateService are listed: no window layout is read or written.
+    row(GET_PREFERENCES, CallKind::Unary, 16),
+    row(PUT_PREFERENCES, CallKind::Unary, 65 * 1024),
+    // Workspace configuration (FUG-427). A text is at most 256 KiB, the host's own cap for these methods
+    // (`WorkspaceConfigMaxBytes`); a save is held to `MAX_SAVE_BYTES`, which leaves room for the ids. No root, file or delete call is listed.
+    row(GET_WORKSPACE, CallKind::Unary, 512),
+    row(GET_EFFECTIVE_CONFIG, CallKind::Unary, 512),
+    row(VALIDATE_CONFIG, CallKind::Unary, 256 * 1024),
+    row(UPDATE_WORKSPACE_CONFIG, CallKind::Unary, 256 * 1024),
+    row(CONFIRM_WORKSPACE_CONFIG, CallKind::Unary, 1024),
+    row(REJECT_WORKSPACE_CONFIG, CallKind::Unary, 1024),
 ];
 
 /// Passes only an exact path with the call kind it is listed under and a request within its cap. Runs
@@ -247,6 +267,33 @@ mod tests {
         assert!(check(ANSWER, CallKind::Unary, 128 * 1024 + 1).is_err());
         assert!(check(ANSWER, CallKind::Unary, 4096).is_ok());
         assert!(check(LIST_PENDING, CallKind::Unary, 17).is_err());
+    }
+
+    #[test]
+    fn the_settings_caps_are_pinned_and_only_their_methods_are_listed() {
+        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
+        assert_eq!(cap(GET_PREFERENCES), Some(16));
+        assert_eq!(cap(PUT_PREFERENCES), Some(65 * 1024));
+        assert_eq!(cap(UPDATE_WORKSPACE_CONFIG), Some(256 * 1024));
+        assert_eq!(cap(VALIDATE_CONFIG), Some(256 * 1024));
+        assert_eq!(cap(CONFIRM_WORKSPACE_CONFIG), Some(1024));
+        assert_eq!(cap(REJECT_WORKSPACE_CONFIG), Some(1024));
+        // A 64 KiB document and a command id fit; the same call over the row does not.
+        assert!(check(PUT_PREFERENCES, CallKind::Unary, 64 * 1024 + 36 + 64).is_ok());
+        assert!(check(PUT_PREFERENCES, CallKind::Unary, 65 * 1024 + 1).is_err());
+        for path in [
+            "/fugue.appstate.v1.AppStateService/PutWindow",
+            "/fugue.appstate.v1.AppStateService/DeleteWindow",
+            "/fugue.workspace.v1.WorkspaceService/AddRoot",
+            "/fugue.workspace.v1.WorkspaceService/RemoveRoot",
+            "/fugue.workspace.v1.WorkspaceService/UpdateRoot",
+            "/fugue.workspace.v1.WorkspaceService/DeleteWorkspace",
+            "/fugue.workspace.v1.WorkspaceService/CreateWorkspace",
+            "/fugue.workspace.v1.WorkspaceService/PatchWorkspaceConfig",
+            "/fugue.workspace.v1.WorkspaceService/WriteWorkspaceFile",
+        ] {
+            assert!(matches!(check(path, CallKind::Unary, 0), Err(LinkError::NotAllowed(_))), "{path}");
+        }
     }
 
     #[test]

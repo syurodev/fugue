@@ -1,5 +1,5 @@
-//! The GPUI models of the Fugue client: the sidebar's session tree, the transcript's live state, the accounts, the vault, the
-//! host-to-UI bridge and the mapping of host errors to failures.
+//! The GPUI models of the Fugue client: the sidebar's session tree, the transcript's live state, the accounts, the vault, the settings (preferences and workspace configuration),
+//! the host-to-UI bridge and the mapping of host errors to failures.
 //!
 //! Purpose: hold what the views show and turn hostlink updates into model changes. It is the only layer
 //! that sees the hostlink; the views get the types they need re-exported from here.
@@ -34,16 +34,21 @@ mod failure_codes;
 mod generator;
 mod items;
 mod live;
+mod preferences;
+mod preferences_model;
 mod rows_apply;
 mod rows_model;
 mod session_tree_model;
 mod session_tree_rows;
+mod settings_errors;
 mod store;
 mod stream;
 mod transcript;
 mod vault;
 mod vault_errors;
 mod vault_model;
+mod workspace_config;
+mod workspace_config_model;
 
 pub use accounts::{AccountsEvent, AccountsStore};
 pub use accounts_model::{
@@ -64,6 +69,8 @@ pub use env::{env_flag, perf_enabled};
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
 pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
 pub use live::NEAR_TOP_ROWS;
+pub use preferences::{PreferencesEvent, PreferencesStore};
+pub use preferences_model::PreferencesState;
 pub use rows_model::{Change, ItemRec, Phase as TranscriptPhase, Read as RowsRead, RowsState, Splice, TextRec};
 pub use session_tree_model::{Read, Signal, TreeState, WorkspaceTree, SETTLE};
 pub use session_tree_rows::{Nav, Row, RowKind};
@@ -71,6 +78,11 @@ pub use store::SessionStore;
 pub use transcript::Transcript;
 pub use vault::{VaultEvent, VaultStore};
 pub use vault_model::{Failed, Gate, Op as VaultOp, Phase as VaultPhase, VaultState};
+pub use workspace_config::{WorkspaceConfigEvent, WorkspaceConfigStore};
+pub use workspace_config_model::{
+    resolve_workspace_id, Failed as WorkspaceConfigFailed, Op as WorkspaceConfigOp, Read as WorkspaceConfigRead, SavePlan,
+    WorkspaceConfigState,
+};
 
 // The one hostlink type the views need; the store re-exports it so modules never depend on the hostlink.
 pub use fugue_hostlink::{
@@ -81,6 +93,11 @@ pub use fugue_hostlink::{
     },
     Account, HostError, LinkError, LinkState, LoginCode, LoginProgress, NewSecret, NodeKind, QuotaWindow, RowState, Secret, SecretScope,
     SecretText, SessionTree, TreeNode, TreeRow, VendorKind, Workspace,
+};
+// The settings screen's values: the desktop preferences and a workspace's configuration (FUG-427).
+pub use fugue_hostlink::{
+    ConfigError, ConfigIssue, EffectiveConfig, EffectiveRow, PendingPolicy, PolicyChange, Preferences, PreferencesGuard, RawToml,
+    ThemeMode, Tier, WorkspaceDetail, WorkspaceSummary, MAX_CONFIG_BYTES, MAX_SAVE_BYTES,
 };
 // The approvals' values: the host's card, drawn as it is (FUG-416).
 pub use fugue_hostlink::{
