@@ -54,7 +54,7 @@ pub use error::{HostError, LinkError, UntrustedReason};
 pub use lease::{retry_delay, BackgroundLease};
 pub use model::{Delta, Entry, LinkState, Live, Workspace};
 pub use probe::{data_dir, Prober, ENV_DATA_DIR};
-pub use rows::{ItemText, RowsCommand, RowsRequest, RowsUpdate, RowsWindow};
+pub use rows::{FullText, ItemText, RowsCommand, RowsRequest, RowsUpdate, RowsWindow};
 pub use session_tree::{NodeKind, RowState, SessionTree, TreeNode, TreeRequest, TreeRow, TreeUpdate, VendorKind};
 pub use session_tree_link::TreeCommand;
 pub use vault::{

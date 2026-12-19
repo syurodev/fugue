@@ -31,6 +31,8 @@ type (
 	TranscriptImageAnnotation = transcript.ImageAnnotation
 	// TranscriptFileRefAnnotation is a file named in the text of a message.
 	TranscriptFileRefAnnotation = transcript.FileRefAnnotation
+	// TranscriptMessageText is the bounded text of one message and its wording.
+	TranscriptMessageText = transcript.MessageText
 	// TranscriptSubagentRun is one subagent run.
 	TranscriptSubagentRun = transcript.SubagentRun
 	// TranscriptTurnDiff is a turn's file diff as a quiet row.
@@ -66,6 +68,8 @@ type TranscriptRowItem struct {
 	ID                 string
 	Sequence, Revision uint64
 	Spec               transcript.RowSpec
+	// Message is the text of a user or assistant message and its wording; nil on every other item.
+	Message *transcript.MessageText
 }
 
 // TranscriptRowsResult is the rows of one window, oldest first.
@@ -101,6 +105,7 @@ func (t *Transcripts) TranscriptRows(ctx context.Context, p TranscriptRowsParams
 	// Only a window that reaches the session's tail has a running turn; an older page never does, so its
 	// newest turn keeps its footer.
 	options.Vendor, options.Running = session.Vendor, read.atTail && sessionWorking(session.State)
+	options.TextBudget = t.textBudget
 	projection := transcript.Project(items, options)
 	result := rowsResult(&projection)
 	result.HasMore, result.PartialTurn = read.hasMore, read.partial
@@ -159,7 +164,11 @@ func sessionWorking(state string) bool {
 func rowsResult(projection *transcript.Projection) TranscriptRowsResult {
 	result := TranscriptRowsResult{Rows: projection.Rows}
 	for _, ref := range projection.Order {
-		result.Items = append(result.Items, TranscriptRowItem{ID: ref.ID, Sequence: ref.Sequence, Revision: ref.Revision, Spec: projection.Specs[ref.ID]})
+		item := TranscriptRowItem{ID: ref.ID, Sequence: ref.Sequence, Revision: ref.Revision, Spec: projection.Specs[ref.ID]}
+		if message, ok := projection.Messages[ref.ID]; ok {
+			item.Message = &message
+		}
+		result.Items = append(result.Items, item)
 	}
 	return result
 }
@@ -168,6 +177,7 @@ func rowItemOf(entry *TranscriptEntry) transcript.RowItem {
 	view := &entry.View
 	rowView := transcript.RowView{
 		Text: view.Text, Title: view.Title, Input: view.Input, Link: view.Link, Files: view.Files, ExitCode: view.ExitCode,
+		Truncated: view.Truncated, OmittedBytes: int64(view.OmittedBytes),
 	}
 	if view.Hook != nil {
 		rowView.Hook = &transcript.RowHook{

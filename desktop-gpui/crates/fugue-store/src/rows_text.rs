@@ -1,9 +1,10 @@
-//! The text of messages in `RowsState` (FUG-409): which messages are read, what a text read, an item event, a
-//! snapshot or a delta sets, and how much text is held. The rows response carries no message text, so a message
-//! is read by `TranscriptItem` once per revision and only near the rows in view; a delta or an event can set a
-//! text without a read.
-//!
-//! TODO(FUG-410): a stopgap until the host puts the text in the rows; then none of this reading is needed.
+//! The text of messages in `RowsState` (FUG-410): what a rows window, an item event, a snapshot, a delta or a read
+//! sets, and how much text is held. A window carries the bounded text of each message next to its presentation, so
+//! a message is drawn without a read. `TranscriptItem` is read only for a "Show more" (the whole text of a message
+//! the host cut) and for the text a window left out (over its budget, or dropped here from far off the view), and
+//! then only for rows near the view.
+
+use fugue_hostlink::pb::transcript::{TranscriptMessageText, TranscriptRowItem};
 
 use super::*;
 
@@ -27,9 +28,24 @@ impl RowsState {
         self.budget = bytes;
     }
 
-    /// The messages near the view whose text is missing or older than their row, newest first, a few at a time.
+    /// The reads of message text: first the messages the user asked to see whole, then the messages near the view
+    /// whose text is missing or older than their row (newest first), a few at a time.
     pub(super) fn text_reads(&mut self) -> Vec<Read> {
         let mut out = Vec::new();
+        let asked: Vec<String> = self.want_full.iter().cloned().collect();
+        for id in asked {
+            if self.fetching.len() >= ITEM_READS {
+                break;
+            }
+            if self.fetching.contains_key(&id) {
+                continue; // asked again when the read in flight is answered
+            }
+            self.want_full.remove(&id);
+            let Some(item) = self.items.get(&id) else { continue };
+            self.fetching.insert(id.clone(), item.revision);
+            self.fetching_full.insert(id.clone());
+            out.push(Read::Item { item_id: id });
+        }
         let near = self.near();
         for row in self.rows[near].iter().rev().filter(|row| matches!(row.r#type.as_str(), "user" | "assistant")) {
             if self.fetching.len() >= ITEM_READS {
@@ -38,8 +54,10 @@ impl RowsState {
             let Some(item) = self.items.get(&row.item_id) else { continue };
             let held = self.texts.get(&row.item_id).map(|t| t.revision);
             let stale = held.is_none_or(|r| r < item.revision);
+            let readable = !item.spec.hidden && item.message.as_ref().is_none_or(|m| !m.locked);
             if item.sequence == 0
                 || !stale
+                || !readable
                 || self.fetching.contains_key(&row.item_id)
                 || self.cooling.contains(&row.item_id)
                 || self.tried.get(&row.item_id) == Some(&item.revision)
@@ -60,6 +78,7 @@ impl RowsState {
             return step;
         }
         let asked = self.fetching.remove(item_id);
+        let whole = self.fetching_full.remove(item_id);
         match result {
             Err(_) => {
                 self.cooling.insert(item_id.to_owned());
@@ -69,8 +88,14 @@ impl RowsState {
                     self.tried.insert(item_id.to_owned(), asked);
                 }
                 self.set_locked(text.content_locked);
-                if !text.content_locked && self.set_text(item_id, text.revision, &text.text, false, text.truncated) {
-                    step.change.touched.push(item_id.to_owned());
+                if !text.content_locked {
+                    let (body, cut, full) = match text.full {
+                        Some(full) if whole => (full.text, full.truncated, true),
+                        _ => (text.text, text.truncated, false),
+                    };
+                    if self.set_text(item_id, text.revision, &body, false, cut, full) {
+                        step.change.touched.push(item_id.to_owned());
+                    }
                 }
             }
         }
@@ -88,19 +113,21 @@ impl RowsState {
     }
 
     /// Keeps a text only when it is not older than the one held. The same text that was only streaming becomes the
-    /// durable one, whose annotations belong to it.
-    pub(super) fn set_text(&mut self, id: &str, revision: u64, body: &str, delta: bool, truncated: bool) -> bool {
+    /// durable one, whose annotations belong to it; a whole text is not replaced by its cut at the same revision.
+    pub(super) fn set_text(&mut self, id: &str, revision: u64, body: &str, delta: bool, truncated: bool, full: bool) -> bool {
         if let Some(held) = self.texts.get_mut(id) {
-            if held.revision > revision {
+            if held.revision > revision || (held.revision == revision && held.full && !full && !delta) {
                 return false;
             }
             if held.revision == revision && &*held.body == body {
-                let settles = held.delta && !delta;
+                let changed = (held.delta && !delta) || (full && !held.full);
                 held.delta = held.delta && delta;
-                return settles;
+                held.full |= full;
+                held.truncated = truncated;
+                return changed;
             }
         }
-        let rec = TextRec { revision, body: body.into(), delta, truncated };
+        let rec = TextRec { revision, body: body.into(), delta, truncated, full };
         self.text_bytes += rec.body.len();
         if let Some(old) = self.texts.insert(id.to_owned(), rec) {
             self.text_bytes -= old.body.len();
@@ -146,7 +173,7 @@ impl RowsState {
         for entry in entries {
             let message = matches!(entry.kind, TranscriptKind::UserMessage | TranscriptKind::AssistantMessage);
             let (text, cut) = (&entry.view.text, entry.view.truncated);
-            if message && !entry.content_locked && self.set_text(&entry.item_id, entry.revision, text, false, cut) {
+            if message && !entry.content_locked && self.set_text(&entry.item_id, entry.revision, text, false, cut, false) {
                 touched.push(entry.item_id);
             }
         }
@@ -177,7 +204,7 @@ impl RowsState {
 
     fn apply_delta(&mut self, delta: &Delta) -> bool {
         let message = matches!(delta.kind, TranscriptKind::UserMessage | TranscriptKind::AssistantMessage | TranscriptKind::Unspecified);
-        message && self.set_text(&delta.item_id, delta.base_revision, &delta.text, true, delta.truncated)
+        message && self.set_text(&delta.item_id, delta.base_revision, &delta.text, true, delta.truncated, false)
     }
 
     /// Applies the deltas that waited for an item a window has now named.
@@ -193,5 +220,59 @@ impl RowsState {
                 }
             }
         }
+    }
+}
+
+impl RowsState {
+    /// Takes the presentation of each item and the text its window carries; an older revision than the one held is
+    /// ignored. Returns the ids that changed.
+    pub(super) fn merge_items(&mut self, items: Vec<TranscriptRowItem>) -> Vec<String> {
+        let mut touched = Vec::new();
+        let mut lock = None;
+        for item in items {
+            let spec = item.spec.unwrap_or_default();
+            let mut message = item.message;
+            let held_revision = self.items.get(&item.item_id).map(|held| held.revision);
+            if held_revision.is_some_and(|held| item.revision < held) {
+                continue;
+            }
+            let mut text_changed = false;
+            if let Some(m) = message.as_mut() {
+                lock = Some(lock.unwrap_or(false) || m.locked);
+                let body = std::mem::take(&mut m.text);
+                text_changed = self.window_text(&item.item_id, item.revision, m, &body);
+            }
+            let rec = ItemRec { sequence: item.sequence, revision: item.revision, spec: Arc::new(spec), message: message.map(Arc::new) };
+            let unchanged = self.items.get(&item.item_id).is_some_and(|held| {
+                held.revision == rec.revision && held.sequence == rec.sequence && held.spec == rec.spec && held.message == rec.message
+            });
+            if unchanged && !text_changed {
+                continue;
+            }
+            self.asked.remove(&item.item_id);
+            touched.push(item.item_id.clone());
+            if !unchanged {
+                self.items.insert(item.item_id, rec);
+            }
+        }
+        if let Some(locked) = lock {
+            self.set_locked(locked);
+        }
+        self.apply_stash(&mut touched);
+        touched
+    }
+
+    /// Takes the text of a message from a window. A locked message holds none; one the budget left out is read
+    /// later; a streaming text does not replace a delta of the same revision (the delta is the newer).
+    fn window_text(&mut self, id: &str, revision: u64, m: &TranscriptMessageText, body: &str) -> bool {
+        if m.locked {
+            let had = self.texts.contains_key(id);
+            self.drop_text(id);
+            return had;
+        }
+        if m.text_omitted || (m.streaming && self.texts.get(id).is_some_and(|held| held.delta && held.revision >= revision)) {
+            return false;
+        }
+        self.set_text(id, revision, body, m.streaming, m.truncated, false)
     }
 }

@@ -77,7 +77,10 @@ func protoTranscriptRows(result *app.TranscriptRowsResult) *transcriptv1.Transcr
 	}
 	for i := range result.Items {
 		item := &result.Items[i]
-		out.Items = append(out.Items, &transcriptv1.TranscriptRowItem{ItemId: item.ID, Sequence: item.Sequence, Revision: item.Revision, Spec: protoRowSpec(&item.Spec)})
+		out.Items = append(out.Items, &transcriptv1.TranscriptRowItem{
+			ItemId: item.ID, Sequence: item.Sequence, Revision: item.Revision, Spec: protoRowSpec(&item.Spec),
+			Message: protoMessageText(item.Message),
+		})
 	}
 	return out
 }
@@ -91,7 +94,7 @@ func protoRowRecord(row *app.TranscriptRow) *transcriptv1.TranscriptRowRecord {
 	}
 	group := &transcriptv1.TranscriptWorkGroup{
 		ItemIds: row.Group.ItemIDs, Header: row.Group.Header, Running: row.Group.Running, Failed: row.Group.Failed,
-		DurationMillis: row.Group.DurationMillis, OpenByDefault: row.Group.OpenByDefault,
+		DurationMillis: row.Group.DurationMillis, OpenByDefault: row.Group.OpenByDefault, FailedLabel: row.Group.FailedLabel,
 	}
 	for i := range row.Group.Entries {
 		entry := &row.Group.Entries[i]
@@ -117,19 +120,20 @@ func protoRowSpec(spec *app.TranscriptRowSpec) *transcriptv1.TranscriptRowSpec {
 		out.Detail = &transcriptv1.TranscriptRowSpec_Hook{Hook: &transcriptv1.TranscriptHookRow{
 			Name: detail.Hook.Name, Event: detail.Hook.Event, Outcome: detail.Hook.Outcome, ExitCode: detail.Hook.ExitCode,
 			Mark: detail.Hook.Mark, MarkLabel: detail.Hook.MarkLabel, Failure: detail.Hook.Failure,
-			Detail: detail.Hook.Detail, Output: detail.Hook.Output,
+			Detail: detail.Hook.Detail, Output: detail.Hook.Output, Title: detail.Hook.Title,
 		}}
 	case detail.Compacted != nil:
 		out.Detail = &transcriptv1.TranscriptRowSpec_Compacted{Compacted: &transcriptv1.TranscriptCompactedRow{
-			Phase: detail.Compacted.Phase, Title: detail.Compacted.Title, Body: detail.Compacted.Body,
+			Phase: detail.Compacted.Phase, Title: detail.Compacted.Title, Body: detail.Compacted.Body, Label: detail.Compacted.Label,
 		}}
 	case detail.VendorExit != nil:
 		out.Detail = &transcriptv1.TranscriptRowSpec_VendorExit{VendorExit: &transcriptv1.TranscriptVendorExitRow{
 			Title: detail.VendorExit.Title, Tail: detail.VendorExit.Tail, Locked: detail.VendorExit.Locked,
+			LockedLabel: detail.VendorExit.LockedLabel,
 		}}
 	case detail.CodeChange != nil:
 		out.Detail = &transcriptv1.TranscriptRowSpec_CodeChange{CodeChange: &transcriptv1.TranscriptCodeChangeRow{
-			Text: detail.CodeChange.Text, Link: detail.CodeChange.Link,
+			Text: detail.CodeChange.Text, Link: detail.CodeChange.Link, OpenLabel: detail.CodeChange.OpenLabel,
 		}}
 	case detail.TurnDiff != nil:
 		out.Detail = &transcriptv1.TranscriptRowSpec_TurnDiff{TurnDiff: protoTurnDiffRow(detail.TurnDiff)}
@@ -162,6 +166,7 @@ func protoSubagentRun(run *app.TranscriptSubagentRun) *transcriptv1.TranscriptSu
 func protoTurnDiffRow(row *app.TranscriptTurnDiff) *transcriptv1.TranscriptTurnDiffRow {
 	out := &transcriptv1.TranscriptTurnDiffRow{
 		Label: row.Label, ChangedFiles: row.ChangedFiles, Partial: row.Partial, Overlapped: row.Overlapped,
+		PartialLabel: row.PartialLabel, OverlappedLabel: row.OverlappedLabel, FilesNote: row.FilesNote,
 	}
 	for i := range row.Files {
 		file := &row.Files[i]
@@ -170,4 +175,15 @@ func protoTurnDiffRow(row *app.TranscriptTurnDiff) *transcriptv1.TranscriptTurnD
 		})
 	}
 	return out
+}
+
+// protoMessageText maps the text of a message and its wording; nil stays unset.
+func protoMessageText(in *app.TranscriptMessageText) *transcriptv1.TranscriptMessageText {
+	if in == nil {
+		return nil
+	}
+	return &transcriptv1.TranscriptMessageText{
+		Text: in.Text, Truncated: in.Truncated, OmittedBytes: in.OmittedBytes, TextOmitted: in.TextOmitted,
+		Locked: in.Locked, Streaming: in.Streaming, Note: in.Note, ShowMoreLabel: in.ShowMoreLabel, Placeholder: in.Placeholder,
+	}
 }

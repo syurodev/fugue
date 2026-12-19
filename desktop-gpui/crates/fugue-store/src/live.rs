@@ -71,6 +71,13 @@ impl Transcript {
         live.send(reads);
     }
 
+    /// "Show more" on a message the host cut: its whole text is read, and the row is measured again when it arrives.
+    pub fn show_more(&mut self, item_id: &str) {
+        let Some(live) = self.live.as_mut() else { return };
+        let reads = live.rows.show_more(item_id);
+        live.send(reads);
+    }
+
     /// Reads the newest window again after it failed.
     pub fn retry(&mut self, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };

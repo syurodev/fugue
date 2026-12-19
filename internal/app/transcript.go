@@ -141,7 +141,10 @@ type Transcripts struct {
 	coalescer          func(session string) *transcript.DeltaCoalescer
 	beforeSessionEntry func()
 	// afterViewGet runs in tests between a view-cache lookup and its use.
-	afterViewGet  func()
+	afterViewGet func()
+	// textBudget is the bytes of message text one rows response carries; 0 is the projection's default. Tests
+	// set it small.
+	textBudget    int32
 	toolObserver  atomic.Pointer[ToolCallObserver]
 	usageObserver atomic.Pointer[UsageObserver]
 

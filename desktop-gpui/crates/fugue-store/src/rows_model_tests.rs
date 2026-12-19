@@ -24,7 +24,7 @@ fn work(first: &str, ids: &[&str]) -> TranscriptRowRecord {
 }
 
 fn item(id: &str, sequence: u64, revision: u64) -> TranscriptRowItem {
-    TranscriptRowItem { item_id: id.into(), revision, sequence, spec: Some(TranscriptRowSpec::default()) }
+    TranscriptRowItem { item_id: id.into(), revision, sequence, spec: Some(TranscriptRowSpec::default()), message: None }
 }
 
 fn window(rows: Vec<TranscriptRowRecord>, items: Vec<TranscriptRowItem>, start: u64, end: u64, sequence: u64) -> Box<RowsWindow> {

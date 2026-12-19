@@ -22,6 +22,8 @@ type HookSummary struct {
 	// Detail is what the opened row says before the output.
 	Detail string
 	Output string
+	// Title is the heading of the line: the hook's name.
+	Title string
 }
 
 // HookOutcome values.
@@ -70,6 +72,7 @@ func SummarizeHook(item *RowItem) HookSummary {
 		parts = append(parts, "exit "+exitCode)
 	}
 	summary.Detail = joinNonEmpty(parts, " · ")
+	summary.Title = summary.Name
 	return summary
 }
 
@@ -129,6 +132,20 @@ func compactionPhase(item *RowItem) string {
 // taken depends on the client's clock and stays with the client.
 type CompactedSummary struct {
 	Phase, Title, Body string
+	// Label is the wording of the line in its phase.
+	Label string
+}
+
+// compactedLabel words the line of a compaction: the running text while it runs, the CLI's own headline when
+// it is done, and its failure text (or a fixed one) when it failed.
+func compactedLabel(phase, title, head string) string {
+	switch phase {
+	case compactionRunning:
+		return labelCompacting
+	case compactionFailed:
+		return first(head, labelCompactFailed)
+	}
+	return title
 }
 
 func tokensBefore(headline string) string {
@@ -166,7 +183,7 @@ func summarizeCompacted(item *RowItem, phase string) CompactedSummary {
 	if !found {
 		body = ""
 	}
-	return CompactedSummary{Phase: phase, Title: title, Body: strings.TrimSpace(body)}
+	return CompactedSummary{Phase: phase, Title: title, Body: strings.TrimSpace(body), Label: compactedLabel(phase, title, head)}
 }
 
 // VendorExitSummary is a vendor process that ended by itself.
@@ -174,6 +191,8 @@ type VendorExitSummary struct {
 	Title, Tail string
 	// Locked is true when the vault was locked: the code and the tail are hidden.
 	Locked bool
+	// LockedLabel is the pill of a locked row.
+	LockedLabel string
 }
 
 func vendorName(vendor string) string {
@@ -194,7 +213,7 @@ var legacyExit = regexp.MustCompile(`^The vendor process exited by itself with e
 func summarizeVendorExit(item *RowItem, vendor string) VendorExitSummary {
 	name := vendorName(vendor)
 	if item.Locked {
-		return VendorExitSummary{Title: name + " exited", Locked: true}
+		return VendorExitSummary{Title: name + " exited", Locked: true, LockedLabel: labelLocked}
 	}
 	lead, tail, _ := strings.Cut(item.View.Text, "\n\n")
 	summary := VendorExitSummary{Title: name + " exited", Tail: strings.TrimSpace(tail)}
@@ -211,6 +230,8 @@ func summarizeVendorExit(item *RowItem, vendor string) VendorExitSummary {
 // opens it only when it is a public https URL, and re-checks at the click.
 type CodeChangeSummary struct {
 	Text, Link string
+	// OpenLabel is the pill of a row whose link may be opened.
+	OpenLabel string
 }
 
 func summarizeCodeChange(item *RowItem) CodeChangeSummary {
@@ -221,7 +242,11 @@ func summarizeCodeChange(item *RowItem) CodeChangeSummary {
 	if !urlpolicy.IsPublicHTTPSURL(link) {
 		link = ""
 	}
-	return CodeChangeSummary{Text: first(item.View.Text, "Code change published"), Link: link}
+	summary := CodeChangeSummary{Text: first(item.View.Text, "Code change published"), Link: link}
+	if link != "" {
+		summary.OpenLabel = labelOpen
+	}
+	return summary
 }
 
 // TurnDiffSummary is a turn's file diff as a quiet row (git-guard §3.2): counts and paths, no diff text.
@@ -231,6 +256,9 @@ type TurnDiffSummary struct {
 	Files        []FileSummary
 	Partial      bool
 	Overlapped   bool
+	// PartialLabel and OverlappedLabel are the pills of the two flags; FilesNote is shown under the list of a
+	// partial diff.
+	PartialLabel, OverlappedLabel, FilesNote string
 }
 
 func turnDiffChangedFiles(meta *RowMeta) int64 {
@@ -243,10 +271,17 @@ func summarizeTurnDiff(item *RowItem) TurnDiffSummary {
 	if count == 1 {
 		noun = "file"
 	}
-	return TurnDiffSummary{
+	summary := TurnDiffSummary{
 		Label: "Turn diff · " + itoa(count) + " " + noun, ChangedFiles: count, Files: item.View.Files,
 		Partial: item.Meta.Status == "partial", Overlapped: item.Meta.Overlapped,
 	}
+	if summary.Partial {
+		summary.PartialLabel, summary.FilesNote = labelPartial, noteFilesShort
+	}
+	if summary.Overlapped {
+		summary.OverlappedLabel = labelOverlapped
+	}
+	return summary
 }
 
 // ReasoningSummary is the quiet line of a thought.

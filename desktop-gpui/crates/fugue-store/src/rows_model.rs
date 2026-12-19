@@ -2,16 +2,17 @@
 //! transition returns the reads the store must send and what changed, so every rule is a plain test.
 //!
 //! The host projects the rows; this state follows the contract above `TranscriptRowsRequest` in the proto and
-//! keeps what the host does not: which groups the user opened, the text of the messages (from item reads, item
-//! events and deltas) and the order of reads. One rows read is in flight at a time; a response whose `sequence`
+//! keeps what the host does not: which groups the user opened, the text of the messages (from the windows, deltas
+//! and events, and the reads of `rows_text.rs`) and the order of reads. One rows read is in flight at a time; a response whose `sequence`
 //! is below the last one applied is dropped. A durable event asks for the tail (and for the turn of a held item
 //! of an older turn); a delta changes the text of an item already held, and an item no list names yet asks for
-//! one tail read, whatever the number of its deltas. Message text is read only near the rows in view (`rows_text.rs`).
+//! one tail read, whatever the number of its deltas. A window carries the text of its messages (FUG-410), so the
+//! only `TranscriptItem` reads are a "Show more" and the text the host left out of a window, near the rows in view.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use fugue_hostlink::pb::transcript::{TranscriptKind, TranscriptRowRecord, TranscriptRowSpec};
+use fugue_hostlink::pb::transcript::{TranscriptKind, TranscriptMessageText, TranscriptRowRecord, TranscriptRowSpec};
 use fugue_hostlink::{Delta, Entry, ItemText, Live, RowsRequest, RowsWindow, RpcFailure};
 
 pub use crate::rows_apply::Splice;
@@ -33,6 +34,8 @@ pub struct ItemRec {
     pub sequence: u64,
     pub revision: u64,
     pub spec: Arc<TranscriptRowSpec>,
+    /// The wording and flags of a message's text (its `text` field is empty: the text is in `RowsState::text`).
+    pub message: Option<Arc<TranscriptMessageText>>,
 }
 
 /// The text of a message at a revision. `delta` text is a streaming view: the annotations of the item's spec do
@@ -44,6 +47,8 @@ pub struct TextRec {
     pub delta: bool,
     /// The host or the client cut the text.
     pub truncated: bool,
+    /// The whole text of the message was read ("Show more"); `truncated` then says only that the client cut it.
+    pub full: bool,
 }
 
 /// A read the store must send now.
@@ -108,6 +113,9 @@ pub struct RowsState {
     want_older: bool,
     /// Message reads in flight, with the revision asked for, and the revision each item was last read at.
     fetching: HashMap<String, u64>,
+    /// The messages the user asked to read whole, and those whose read in flight is such a read.
+    want_full: BTreeSet<String>,
+    fetching_full: HashSet<String>,
     tried: HashMap<String, u64>,
     /// Message reads that failed: not asked again until something happens (an event, a move of the view).
     cooling: HashSet<String>,
@@ -198,6 +206,14 @@ impl RowsState {
         self.cooling.clear();
         if top < near_top {
             return self.request_older();
+        }
+        self.pump()
+    }
+
+    /// The user asks for the whole text of a message the window cut.
+    pub fn show_more(&mut self, id: &str) -> Vec<Read> {
+        if self.items.contains_key(id) {
+            self.want_full.insert(id.to_owned());
         }
         self.pump()
     }
@@ -315,28 +331,6 @@ impl RowsState {
         for id in dropped {
             self.drop_text(&id);
         }
-    }
-
-    /// Takes the presentation of each item; an older revision than the one held is ignored. Returns the ids that changed.
-    fn merge_items(&mut self, items: Vec<fugue_hostlink::pb::transcript::TranscriptRowItem>) -> Vec<String> {
-        let mut touched = Vec::new();
-        for item in items {
-            let spec = item.spec.unwrap_or_default();
-            let rec = ItemRec { sequence: item.sequence, revision: item.revision, spec: Arc::new(spec) };
-            if let Some(held) = self.items.get(&item.item_id) {
-                if rec.revision < held.revision {
-                    continue;
-                }
-                if held.revision == rec.revision && held.sequence == rec.sequence && held.spec == rec.spec {
-                    continue;
-                }
-            }
-            self.asked.remove(&item.item_id);
-            touched.push(item.item_id.clone());
-            self.items.insert(item.item_id, rec);
-        }
-        self.apply_stash(&mut touched);
-        touched
     }
 
     /// A change from `transcript:<id>` or `transcript-delta:<id>`.

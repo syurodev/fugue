@@ -20,10 +20,6 @@ enum Tone {
     Warning,
 }
 
-/// The words of a compaction that is running, when the host sent none.
-// TODO(FUG-410): the host words this state; the client only keeps the time it has taken.
-const COMPACTING: &str = "Compacting context\u{2026}";
-
 /// A small label at the end of a line, with the label a screen reader says in its place when there is one.
 struct Trail {
     text: String,
@@ -63,6 +59,11 @@ impl<'a> Quiet<'a> {
     fn trail(&mut self, text: impl Into<String>, tone: Tone) {
         self.trailing.push(Trail { text: text.into(), tone, spoken: None });
     }
+}
+
+/// The first of the host's wordings that is not empty; empty when it sent none.
+fn first_text<'a>(options: impl IntoIterator<Item = &'a str>) -> String {
+    options.into_iter().find(|s| !s.is_empty()).unwrap_or_default().to_owned()
 }
 
 fn text_of(s: &str) -> Option<&str> {
@@ -150,7 +151,7 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
     let item_key = |kind: &str| Some(format!("{kind}:{}", row.item_id));
     let quiet = match &spec.detail {
         Some(RowDetail::Hook(h)) => {
-            let mut q = Quiet::new(Lucide::Webhook, h.name.clone());
+            let mut q = Quiet::new(Lucide::Webhook, first_text([h.title.as_str(), h.name.as_str()]));
             q.detail = h.event.clone();
             q.tone = if h.outcome == "failed" { Tone::Danger } else { Tone::Quiet };
             if !h.mark.is_empty() {
@@ -162,10 +163,9 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             q
         }
         Some(RowDetail::Compacted(c)) => {
-            // The host's title is the words; the phase only picks the icon and the tone.
+            // The host's label is the words; the phase only picks the icon and the tone.
             let icon = if c.phase == "failed" { Lucide::TriangleAlert } else { Lucide::Shrink };
-            let title = [c.title.as_str(), spec.label.as_str(), COMPACTING].into_iter().find(|s| !s.is_empty()).unwrap_or(COMPACTING);
-            let mut q = Quiet::new(icon, title);
+            let mut q = Quiet::new(icon, first_text([c.label.as_str(), c.title.as_str(), spec.label.as_str()]));
             q.running = c.phase == "running";
             q.tone = if c.phase == "failed" { Tone::Danger } else { Tone::Quiet };
             q.body = text_of(&c.body);
@@ -177,23 +177,21 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             q.tone = Tone::Warning;
             q.body = text_of(&e.tail);
             q.key = q.body.and(item_key("exit"));
-            if e.locked {
-                // TODO(FUG-410): the host words this label.
-                q.trail("locked", Tone::Quiet);
+            if e.locked && !e.locked_label.is_empty() {
+                q.trail(e.locked_label.clone(), Tone::Quiet);
             }
             q
         }
         Some(RowDetail::CodeChange(c)) => return Some(code_change(c, ctx, cx)),
         Some(RowDetail::TurnDiff(d)) => {
             let mut q = Quiet::new(Lucide::FileDiff, d.label.clone());
-            // TODO(FUG-410): the host words these two labels.
-            if d.partial {
-                q.trail("partial", Tone::Warning);
+            if d.partial && !d.partial_label.is_empty() {
+                q.trail(d.partial_label.clone(), Tone::Warning);
             }
-            if d.overlapped {
-                q.trail("overlapped", Tone::Quiet);
+            if d.overlapped && !d.overlapped_label.is_empty() {
+                q.trail(d.overlapped_label.clone(), Tone::Quiet);
             }
-            return Some(turn_diff(q, &d.files, d.partial, row, ctx, cx));
+            return Some(turn_diff(q, &d.files, d.partial.then_some(d.files_note.as_str()), row, ctx, cx));
         }
         _ => {
             let mut q = Quiet::new(Lucide::Wrench, spec.label.clone());
@@ -215,9 +213,8 @@ fn code_change(c: &fugue_store::TranscriptCodeChangeRow, ctx: &Ctx, cx: &App) ->
     let mut q = Quiet::new(Lucide::GitPullRequest, c.text.clone());
     let link = c.link.clone();
     let openable = crate::links::is_public_https(&link);
-    if openable {
-        // TODO(FUG-410): the host words this label.
-        q.trail("Open", Tone::Quiet);
+    if openable && !c.open_label.is_empty() {
+        q.trail(c.open_label.clone(), Tone::Quiet);
     }
     let row = draw(q, ctx, cx);
     if !openable {
@@ -230,7 +227,7 @@ fn code_change(c: &fugue_store::TranscriptCodeChangeRow, ctx: &Ctx, cx: &App) ->
 fn turn_diff(
     q: Quiet,
     files: &[fugue_store::TranscriptFileSummary],
-    partial: bool,
+    note: Option<&str>,
     row: &TranscriptRowRecord,
     ctx: &Ctx,
     cx: &App,
@@ -261,13 +258,9 @@ fn turn_diff(
                 .child(div().text_size(px(TEXT_SM)).text_color(t.status_success).child(format!("+{}", f.added)))
                 .child(div().text_size(px(TEXT_SM)).text_color(t.status_danger).child(format!("\u{2212}{}", f.removed)))
         });
-        let note = partial.then(|| {
-            // TODO(FUG-410): the host words this note.
-            div()
-                .text_size(px(TEXT_CAPTION))
-                .text_color(t.fg_subtle)
-                .child("The list is shorter than the count: the snapshot left files out.")
-        });
+        let note = note
+            .filter(|text| !text.is_empty())
+            .map(|text| div().text_size(px(TEXT_CAPTION)).text_color(t.fg_subtle).child(SharedString::from(text.to_owned())));
         v_flex().ml_6().pl_2().border_l_1().border_color(t.border_subtle).children(rows).children(note)
     });
     v_flex().w_full().child(head).children(list).into_any_element()

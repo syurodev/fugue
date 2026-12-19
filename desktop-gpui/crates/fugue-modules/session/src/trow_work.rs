@@ -60,9 +60,8 @@ pub fn group(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
         ctx.toggler(&row.key, group.open_by_default),
         cx,
     );
-    if group.failed > 0 {
-        // TODO(FUG-410): the host words this pill.
-        head = head.child(pill(format!("{} failed", group.failed), t.tone_danger.bg, t.tone_danger.fg, cx));
+    if group.failed > 0 && !group.failed_label.is_empty() {
+        head = head.child(pill(group.failed_label.clone(), t.tone_danger.bg, t.tone_danger.fg, cx));
     }
     let entries = open.then(|| {
         let lines = group.entries.iter().filter_map(|entry| {

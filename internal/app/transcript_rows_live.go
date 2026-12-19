@@ -51,6 +51,7 @@ func (t *Transcripts) rowItemsAt(ctx context.Context, session string, stored []v
 		if current, streaming := live[entry.ID]; streaming && current.revision >= entry.Revision {
 			item.Streaming = true
 			item.View.Text = current.view.Text
+			item.View.Truncated, item.View.OmittedBytes = current.view.Truncated, int64(current.view.OmittedBytes)
 		}
 		items = append(items, item)
 	}
@@ -144,7 +145,10 @@ func (t *Transcripts) liveItems(ctx context.Context, session string, window []tr
 		view := live[id]
 		out = append(out, transcript.RowItem{
 			ID: id, TurnID: turn, Kind: view.kind, Revision: view.revision, Streaming: true,
-			View: transcript.RowView{Text: view.view.Text, Files: view.view.Files},
+			View: transcript.RowView{
+				Text: view.view.Text, Files: view.view.Files,
+				Truncated: view.view.Truncated, OmittedBytes: int64(view.view.OmittedBytes),
+			},
 		})
 	}
 	return out, nil

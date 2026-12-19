@@ -17,6 +17,7 @@ func (b *rowBuilder) finishGroup(group *Group, specs map[string]RowSpec) {
 			group.Failed++
 		}
 	}
+	group.FailedLabel = failedLabel(group.Failed)
 	group.DurationMillis = workedMillis(members)
 	group.Header = workedLabel(group.DurationMillis)
 	if group.Running {

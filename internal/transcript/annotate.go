@@ -220,9 +220,9 @@ func fenceMarker(line string) string {
 }
 
 // annotateMessage annotates the text of a user or assistant message; every other item has none.
-func annotateMessage(item *RowItem) *TextAnnotations {
+func annotateMessage(item *RowItem, text string) *TextAnnotations {
 	if item.Kind != UserMessage && item.Kind != AssistantMessage {
 		return nil
 	}
-	return AnnotateText(item.View.Text, item.Kind == UserMessage)
+	return AnnotateText(text, item.Kind == UserMessage)
 }

@@ -41,19 +41,19 @@ func TestHookSummary(t *testing.T) {
 		want HookSummary
 	}{
 		{"a successful hook is a quiet name with a check", hookOver{}, HookSummary{
-			Name: hookName, Event: eventSession, Outcome: outcomeOK, ExitCode: "0", Mark: "✓", MarkLabel: statusSucceeded,
+			Name: hookName, Title: hookName, Event: eventSession, Outcome: outcomeOK, ExitCode: "0", Mark: "✓", MarkLabel: statusSucceeded,
 			Detail: "SessionStart · success · exit 0", Output: hookOutput,
 		}},
 		{"a failed hook is danger with its exit code", hookOver{level: levelError, event: "PreToolUse", outcome: levelError, exit: 2, text: "boom"}, HookSummary{
-			Name: hookName, Event: "PreToolUse", Outcome: statusFailed, ExitCode: "2", Mark: "✗", MarkLabel: statusFailed,
+			Name: hookName, Title: hookName, Event: "PreToolUse", Outcome: statusFailed, ExitCode: "2", Mark: "✗", MarkLabel: statusFailed,
 			Failure: "exit 2", Detail: "PreToolUse · error · exit 2", Output: "boom",
 		}},
 		{"a failed hook falls back to its outcome", hookOver{level: levelError, event: "Stop", outcome: outcomeTimeout}, HookSummary{
-			Name: hookName, Event: "Stop", Outcome: statusFailed, ExitCode: "0", Mark: "✗", MarkLabel: statusFailed,
+			Name: hookName, Title: hookName, Event: "Stop", Outcome: statusFailed, ExitCode: "0", Mark: "✗", MarkLabel: statusFailed,
 			Failure: outcomeTimeout, Detail: "Stop · timeout · exit 0", Output: hookOutput,
 		}},
 		{"a hook that never answered is unknown, not a success", hookOver{outcome: outcomeUnknown, unanswered: true, text: " "}, HookSummary{
-			Name: hookName, Event: eventSession, Outcome: outcomeUnknown, Mark: "?", MarkLabel: "no result",
+			Name: hookName, Title: hookName, Event: eventSession, Outcome: outcomeUnknown, Mark: "?", MarkLabel: "no result",
 			Detail: "SessionStart · unknown", Output: " ",
 		}},
 	}
@@ -117,17 +117,17 @@ func TestCompactedSummary(t *testing.T) {
 	}{
 		{
 			"splits the headline from the summary at the first blank line", notice("compacted", "Context compacted (10 tokens before)\n\nSummary:\n\nline two"),
-			CompactedSummary{Phase: phaseDone, Title: "Context compacted (10 tokens before)", Body: "Summary:\n\nline two"},
+			CompactedSummary{Phase: phaseDone, Title: "Context compacted (10 tokens before)", Body: "Summary:\n\nline two", Label: "Context compacted (10 tokens before)"},
 		},
-		{"has no body until the summary arrives", notice("compacted", "Context compacted"), CompactedSummary{Phase: phaseDone, Title: "Context compacted"}},
-		{"an empty text keeps the headline", notice("compacted", ""), CompactedSummary{Phase: phaseDone, Title: "Context compacted"}},
+		{"has no body until the summary arrives", notice("compacted", compactedHeadline), CompactedSummary{Phase: phaseDone, Title: compactedHeadline, Label: compactedHeadline}},
+		{"an empty text keeps the headline", notice("compacted", ""), CompactedSummary{Phase: phaseDone, Title: compactedHeadline, Label: compactedHeadline}},
 		{
 			"words the token count like the rest of the app", notice("compacted", "Context compacted (467266 tokens before)\n\nbody"),
-			CompactedSummary{Phase: phaseDone, Title: "Context compacted (467.3k tokens before)", Body: "body"},
+			CompactedSummary{Phase: phaseDone, Title: "Context compacted (467.3k tokens before)", Body: "body", Label: "Context compacted (467.3k tokens before)"},
 		},
-		{"keeps a small count as it is", notice("compacted", "Context compacted (950 tokens before)"), CompactedSummary{Phase: phaseDone, Title: "Context compacted (950 tokens before)"}},
-		{"a running compaction", notice("status", "compacting"), CompactedSummary{Phase: statusRunning, Title: "compacting"}},
-		{"a failed compaction", notice("compact_failed", "Compaction did not finish"), CompactedSummary{Phase: statusFailed, Title: "Compaction did not finish"}},
+		{"keeps a small count as it is", notice("compacted", "Context compacted (950 tokens before)"), CompactedSummary{Phase: phaseDone, Title: "Context compacted (950 tokens before)", Label: "Context compacted (950 tokens before)"}},
+		{"a running compaction", notice("status", "compacting"), CompactedSummary{Phase: statusRunning, Title: "compacting", Label: "Compacting context\u2026"}},
+		{"a failed compaction", notice("compact_failed", "Compaction did not finish"), CompactedSummary{Phase: statusFailed, Title: "Compaction did not finish", Label: "Compaction did not finish"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -183,7 +183,7 @@ func TestVendorExitSummary(t *testing.T) {
 			"never reads a code out of the stderr tail", exit("The vendor process exited by itself with exit code.\n\nThe vendor process exited by itself with exit code 9.", nil, false), vendorClaude,
 			VendorExitSummary{Title: titleExited, Tail: "The vendor process exited by itself with exit code 9."},
 		},
-		{"says nothing of the code or tail while locked", exit("", code(1), true), vendorClaude, VendorExitSummary{Title: titleExited, Locked: true}},
+		{"says nothing of the code or tail while locked", exit("", code(1), true), vendorClaude, VendorExitSummary{Title: titleExited, Locked: true, LockedLabel: "locked"}},
 		{"no tail without a blank line", exit(sentence, code(1), false), vendorClaude, VendorExitSummary{Title: titleExited1}},
 		{"an unknown vendor reads generically", exit("", nil, false), "", VendorExitSummary{Title: "The vendor exited"}},
 		{"agy is Antigravity", exit("", nil, false), "agy", VendorExitSummary{Title: "Antigravity exited"}},
@@ -211,7 +211,7 @@ func TestCodeChangeSummary(t *testing.T) {
 	if diff := cmp.Diff(CodeChangeSummary{Text: "Code change published"}, summarizeCodeChange(&locked)); diff != "" {
 		t.Fatalf("locked (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff(CodeChangeSummary{Text: text, Link: "https://github.com/acme/widgets/pull/42"}, summarizeCodeChange(&open)); diff != "" {
+	if diff := cmp.Diff(CodeChangeSummary{Text: text, Link: "https://github.com/acme/widgets/pull/42", OpenLabel: "Open"}, summarizeCodeChange(&open)); diff != "" {
 		t.Fatalf("open (-want +got):\n%s", diff)
 	}
 }
@@ -237,7 +237,7 @@ func TestTurnDiffSummary(t *testing.T) {
 		},
 		{
 			"partial and overlapped", diff(RowMeta{FilesModified: 4, Status: "partial", Overlapped: true}),
-			TurnDiffSummary{Label: "Turn diff · 4 files", ChangedFiles: 4, Partial: true, Overlapped: true},
+			TurnDiffSummary{Label: "Turn diff · 4 files", ChangedFiles: 4, Partial: true, Overlapped: true, PartialLabel: labelPartial, OverlappedLabel: labelOverlapped, FilesNote: noteFilesShort},
 			false,
 		},
 	}
