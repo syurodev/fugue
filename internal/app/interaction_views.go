@@ -19,6 +19,9 @@ type PendingInteractionView struct {
 	Summary     string `json:"summary"`
 	Detail      string `json:"detail,omitempty"`
 	WorkerID    string `json:"worker_id,omitempty"`
+	// WorkspaceID is the workspace the request's binding names; empty for a
+	// relayed vendor request, whose binding carries none.
+	WorkspaceID string `json:"workspace_id,omitempty"`
 	// Body is the optional text shown alongside the questions (§4.1): the
 	// team proposal card's plan, estimates and warnings. Content only.
 	Body            string                `json:"body,omitempty"`
@@ -111,6 +114,7 @@ func viewFromTicket(t *interaction.Ticket) PendingInteractionView {
 		SessionID:       t.Binding.SessionID,
 		Tool:            t.Binding.ToolName,
 		WorkerID:        t.Binding.WorkerID,
+		WorkspaceID:     t.Binding.WorkspaceID,
 		Kind:            string(t.Kind),
 		Risk:            t.Risk,
 		EnvTag:          t.Binding.EnvTag,

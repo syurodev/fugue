@@ -93,7 +93,10 @@ message ApprovalCard {
   string title = 1;
   CardRisk risk = 2;
   // actions are the one-click answers in display order. Empty for a question
-  // or select request: those carry prompt instead.
+  // request (see questions). For a select request: one action per option (id
+  // "select_1", "select_2", ..., outcome "allowed_once", option_id the raw
+  // option id, label the escaped option label, emphasis "secondary") and a
+  // final "deny" action (outcome "denied", no option_id).
   repeated CardAction actions = 3;
   CardPreview preview = 4;
   // worker_label is "agy worker <first 8 characters>" for a request raised by
@@ -118,6 +121,107 @@ message ApprovalCard {
   // worker label are not escaped for right-to-left text.
   bool has_hidden_characters = 10;
   bool has_rtl_characters = 11;
+
+  // kind is "confirm", "question", "select" or "team_proposal" (the tool
+  // fugue_team_propose asking a question: it is not answered in the Inbox, so
+  // it carries no form, actions or cancel_action). Set on every card.
+  string kind = 12;
+  // heading is the card's kind line: "Approval required" (confirm), "Agent
+  // question", "Selection required" or "Team proposal".
+  string heading = 13;
+  // body is the text shown alongside the questions (a team proposal's plan),
+  // escaped like every other card text including right-to-left characters, at
+  // most 8192 bytes (body_truncated when cut). Empty when there is none.
+  string body = 14;
+  bool body_truncated = 15;
+  // questions is the answer form of a question request, one entry per
+  // question in the order the answer must carry them. Empty otherwise.
+  repeated QuestionForm questions = 16;
+  // cancel_action is how a question is dismissed: label "Deny" with outcome
+  // "denied" when the host offers denied but not cancelled, else label
+  // "Cancel" with outcome "cancelled". It carries no option_id and no text.
+  // Unset for a request that is not a question.
+  CardAction cancel_action = 17;
+  // submit_label is the label of the button that sends a question's answers
+  // ("Submit answer"). Empty for a request that is not a question.
+  string submit_label = 18;
+  // deny_note_max_bytes is the largest optional note a deny action may carry
+  // (the host's deny-note limit). Set on a confirm card only: the host refuses
+  // text on the denial of a question or a select request, so it is 0 there.
+  uint32 deny_note_max_bytes = 19;
+}
+
+// QuestionForm is one question of a question request with every rule for
+// answering it, so a client draws it and applies no logic of its own. Text
+// fields are escaped like the card's other text and counted in the card's
+// has_hidden_characters and has_rtl_characters. Option ids stay raw: they go
+// back to Answer unchanged.
+//
+// requirement is the submit rule of this question, one of:
+//   "option_or_text"  text is non-empty, or exactly one option is chosen
+//   "options_or_text" text is non-empty, or at least one option is chosen
+//   "text"            text is non-empty (the question offers no options)
+//   "option"          exactly one option is chosen (no free text)
+//   "options"         at least one option is chosen (no free text)
+//   "secret"          see SecretForm.requirement_text
+// In every case text longer than max_text_bytes (UTF-8 bytes) is invalid and
+// shows too_long_message, whatever else is chosen. The request may be
+// submitted when every question's rule holds. Chosen options and text are
+// both sent: the host accepts an option together with text.
+message QuestionForm {
+  string question_id = 1;
+  string header = 2;
+  bool header_truncated = 3;
+  string prompt = 4;
+  bool prompt_truncated = 5;
+  repeated QuestionOption options = 6;
+  bool multi_select = 7;
+  // accepts_text is set when free text is an accepted answer (never for a
+  // secret question).
+  bool accepts_text = 8;
+  bool secret = 9;
+  // max_text_bytes is the host's limit for the text (or, for a secret, the
+  // secret value), taken from the constant the host enforces.
+  uint32 max_text_bytes = 10;
+  // too_long_message is shown when the text is over max_text_bytes, for
+  // example "Answer exceeds the 16 KiB limit.".
+  string too_long_message = 11;
+  string text_placeholder = 12;
+  string requirement = 13;
+  // secret_form is set when secret is.
+  SecretForm secret_form = 14;
+}
+
+// QuestionOption is one choice of a question. label and description are
+// escaped; id is raw.
+message QuestionOption {
+  string id = 1;
+  string label = 2;
+  bool label_truncated = 3;
+  string description = 4;
+  bool description_truncated = 5;
+}
+
+// SecretForm is the wording and rule of a secret question. The client masks
+// the value and clears it after sending.
+message SecretForm {
+  // requirement_text spells out the "secret" requirement: valid when a saved
+  // secret id is picked; or when the entered value is non-empty, at most
+  // QuestionForm.max_text_bytes, and, if save-to-vault is on, the name is
+  // non-empty after trimming spaces. (The host also checks the name's format
+  // and that the vault is unlocked when it receives the answer.)
+  string requirement_text = 1;
+  string value_label = 2;
+  string value_placeholder = 3;
+  string save_label = 4;
+  string name_label = 5;
+  string name_placeholder = 6;
+  string scope_label = 7;
+  string scope_global_label = 8;
+  string scope_workspace_label = 9;
+  // workspace_id is the session's workspace for the workspace scope; empty
+  // when the host does not know it (the client then disables that scope).
+  string workspace_id = 10;
 }
 
 // CardRisk is the risk of a request.

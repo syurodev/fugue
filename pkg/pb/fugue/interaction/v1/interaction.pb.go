@@ -483,7 +483,10 @@ type ApprovalCard struct {
 	Title string    `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
 	Risk  *CardRisk `protobuf:"bytes,2,opt,name=risk,proto3" json:"risk,omitempty"`
 	// actions are the one-click answers in display order. Empty for a question
-	// or select request: those carry prompt instead.
+	// request (see questions). For a select request: one action per option (id
+	// "select_1", "select_2", ..., outcome "allowed_once", option_id the raw
+	// option id, label the escaped option label, emphasis "secondary") and a
+	// final "deny" action (outcome "denied", no option_id).
 	Actions []*CardAction `protobuf:"bytes,3,rep,name=actions,proto3" json:"actions,omitempty"`
 	Preview *CardPreview  `protobuf:"bytes,4,opt,name=preview,proto3" json:"preview,omitempty"`
 	// worker_label is "agy worker <first 8 characters>" for a request raised by
@@ -508,8 +511,35 @@ type ApprovalCard struct {
 	// worker label are not escaped for right-to-left text.
 	HasHiddenCharacters bool `protobuf:"varint,10,opt,name=has_hidden_characters,json=hasHiddenCharacters,proto3" json:"has_hidden_characters,omitempty"`
 	HasRtlCharacters    bool `protobuf:"varint,11,opt,name=has_rtl_characters,json=hasRtlCharacters,proto3" json:"has_rtl_characters,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// kind is "confirm", "question", "select" or "team_proposal" (the tool
+	// fugue_team_propose asking a question: it is not answered in the Inbox, so
+	// it carries no form, actions or cancel_action). Set on every card.
+	Kind string `protobuf:"bytes,12,opt,name=kind,proto3" json:"kind,omitempty"`
+	// heading is the card's kind line: "Approval required" (confirm), "Agent
+	// question", "Selection required" or "Team proposal".
+	Heading string `protobuf:"bytes,13,opt,name=heading,proto3" json:"heading,omitempty"`
+	// body is the text shown alongside the questions (a team proposal's plan),
+	// escaped like every other card text including right-to-left characters, at
+	// most 8192 bytes (body_truncated when cut). Empty when there is none.
+	Body          string `protobuf:"bytes,14,opt,name=body,proto3" json:"body,omitempty"`
+	BodyTruncated bool   `protobuf:"varint,15,opt,name=body_truncated,json=bodyTruncated,proto3" json:"body_truncated,omitempty"`
+	// questions is the answer form of a question request, one entry per
+	// question in the order the answer must carry them. Empty otherwise.
+	Questions []*QuestionForm `protobuf:"bytes,16,rep,name=questions,proto3" json:"questions,omitempty"`
+	// cancel_action is how a question is dismissed: label "Deny" with outcome
+	// "denied" when the host offers denied but not cancelled, else label
+	// "Cancel" with outcome "cancelled". It carries no option_id and no text.
+	// Unset for a request that is not a question.
+	CancelAction *CardAction `protobuf:"bytes,17,opt,name=cancel_action,json=cancelAction,proto3" json:"cancel_action,omitempty"`
+	// submit_label is the label of the button that sends a question's answers
+	// ("Submit answer"). Empty for a request that is not a question.
+	SubmitLabel string `protobuf:"bytes,18,opt,name=submit_label,json=submitLabel,proto3" json:"submit_label,omitempty"`
+	// deny_note_max_bytes is the largest optional note a deny action may carry
+	// (the host's deny-note limit). Set on a confirm card only: the host refuses
+	// text on the denial of a question or a select request, so it is 0 there.
+	DenyNoteMaxBytes uint32 `protobuf:"varint,19,opt,name=deny_note_max_bytes,json=denyNoteMaxBytes,proto3" json:"deny_note_max_bytes,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ApprovalCard) Reset() {
@@ -619,6 +649,439 @@ func (x *ApprovalCard) GetHasRtlCharacters() bool {
 	return false
 }
 
+func (x *ApprovalCard) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ApprovalCard) GetHeading() string {
+	if x != nil {
+		return x.Heading
+	}
+	return ""
+}
+
+func (x *ApprovalCard) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *ApprovalCard) GetBodyTruncated() bool {
+	if x != nil {
+		return x.BodyTruncated
+	}
+	return false
+}
+
+func (x *ApprovalCard) GetQuestions() []*QuestionForm {
+	if x != nil {
+		return x.Questions
+	}
+	return nil
+}
+
+func (x *ApprovalCard) GetCancelAction() *CardAction {
+	if x != nil {
+		return x.CancelAction
+	}
+	return nil
+}
+
+func (x *ApprovalCard) GetSubmitLabel() string {
+	if x != nil {
+		return x.SubmitLabel
+	}
+	return ""
+}
+
+func (x *ApprovalCard) GetDenyNoteMaxBytes() uint32 {
+	if x != nil {
+		return x.DenyNoteMaxBytes
+	}
+	return 0
+}
+
+// QuestionForm is one question of a question request with every rule for
+// answering it, so a client draws it and applies no logic of its own. Text
+// fields are escaped like the card's other text and counted in the card's
+// has_hidden_characters and has_rtl_characters. Option ids stay raw: they go
+// back to Answer unchanged.
+//
+// requirement is the submit rule of this question, one of:
+//
+//	"option_or_text"  text is non-empty, or exactly one option is chosen
+//	"options_or_text" text is non-empty, or at least one option is chosen
+//	"text"            text is non-empty (the question offers no options)
+//	"option"          exactly one option is chosen (no free text)
+//	"options"         at least one option is chosen (no free text)
+//	"secret"          see SecretForm.requirement_text
+//
+// In every case text longer than max_text_bytes (UTF-8 bytes) is invalid and
+// shows too_long_message, whatever else is chosen. The request may be
+// submitted when every question's rule holds. Chosen options and text are
+// both sent: the host accepts an option together with text.
+type QuestionForm struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	QuestionId      string                 `protobuf:"bytes,1,opt,name=question_id,json=questionId,proto3" json:"question_id,omitempty"`
+	Header          string                 `protobuf:"bytes,2,opt,name=header,proto3" json:"header,omitempty"`
+	HeaderTruncated bool                   `protobuf:"varint,3,opt,name=header_truncated,json=headerTruncated,proto3" json:"header_truncated,omitempty"`
+	Prompt          string                 `protobuf:"bytes,4,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	PromptTruncated bool                   `protobuf:"varint,5,opt,name=prompt_truncated,json=promptTruncated,proto3" json:"prompt_truncated,omitempty"`
+	Options         []*QuestionOption      `protobuf:"bytes,6,rep,name=options,proto3" json:"options,omitempty"`
+	MultiSelect     bool                   `protobuf:"varint,7,opt,name=multi_select,json=multiSelect,proto3" json:"multi_select,omitempty"`
+	// accepts_text is set when free text is an accepted answer (never for a
+	// secret question).
+	AcceptsText bool `protobuf:"varint,8,opt,name=accepts_text,json=acceptsText,proto3" json:"accepts_text,omitempty"`
+	Secret      bool `protobuf:"varint,9,opt,name=secret,proto3" json:"secret,omitempty"`
+	// max_text_bytes is the host's limit for the text (or, for a secret, the
+	// secret value), taken from the constant the host enforces.
+	MaxTextBytes uint32 `protobuf:"varint,10,opt,name=max_text_bytes,json=maxTextBytes,proto3" json:"max_text_bytes,omitempty"`
+	// too_long_message is shown when the text is over max_text_bytes, for
+	// example "Answer exceeds the 16 KiB limit.".
+	TooLongMessage  string `protobuf:"bytes,11,opt,name=too_long_message,json=tooLongMessage,proto3" json:"too_long_message,omitempty"`
+	TextPlaceholder string `protobuf:"bytes,12,opt,name=text_placeholder,json=textPlaceholder,proto3" json:"text_placeholder,omitempty"`
+	Requirement     string `protobuf:"bytes,13,opt,name=requirement,proto3" json:"requirement,omitempty"`
+	// secret_form is set when secret is.
+	SecretForm    *SecretForm `protobuf:"bytes,14,opt,name=secret_form,json=secretForm,proto3" json:"secret_form,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QuestionForm) Reset() {
+	*x = QuestionForm{}
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QuestionForm) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QuestionForm) ProtoMessage() {}
+
+func (x *QuestionForm) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QuestionForm.ProtoReflect.Descriptor instead.
+func (*QuestionForm) Descriptor() ([]byte, []int) {
+	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *QuestionForm) GetQuestionId() string {
+	if x != nil {
+		return x.QuestionId
+	}
+	return ""
+}
+
+func (x *QuestionForm) GetHeader() string {
+	if x != nil {
+		return x.Header
+	}
+	return ""
+}
+
+func (x *QuestionForm) GetHeaderTruncated() bool {
+	if x != nil {
+		return x.HeaderTruncated
+	}
+	return false
+}
+
+func (x *QuestionForm) GetPrompt() string {
+	if x != nil {
+		return x.Prompt
+	}
+	return ""
+}
+
+func (x *QuestionForm) GetPromptTruncated() bool {
+	if x != nil {
+		return x.PromptTruncated
+	}
+	return false
+}
+
+func (x *QuestionForm) GetOptions() []*QuestionOption {
+	if x != nil {
+		return x.Options
+	}
+	return nil
+}
+
+func (x *QuestionForm) GetMultiSelect() bool {
+	if x != nil {
+		return x.MultiSelect
+	}
+	return false
+}
+
+func (x *QuestionForm) GetAcceptsText() bool {
+	if x != nil {
+		return x.AcceptsText
+	}
+	return false
+}
+
+func (x *QuestionForm) GetSecret() bool {
+	if x != nil {
+		return x.Secret
+	}
+	return false
+}
+
+func (x *QuestionForm) GetMaxTextBytes() uint32 {
+	if x != nil {
+		return x.MaxTextBytes
+	}
+	return 0
+}
+
+func (x *QuestionForm) GetTooLongMessage() string {
+	if x != nil {
+		return x.TooLongMessage
+	}
+	return ""
+}
+
+func (x *QuestionForm) GetTextPlaceholder() string {
+	if x != nil {
+		return x.TextPlaceholder
+	}
+	return ""
+}
+
+func (x *QuestionForm) GetRequirement() string {
+	if x != nil {
+		return x.Requirement
+	}
+	return ""
+}
+
+func (x *QuestionForm) GetSecretForm() *SecretForm {
+	if x != nil {
+		return x.SecretForm
+	}
+	return nil
+}
+
+// QuestionOption is one choice of a question. label and description are
+// escaped; id is raw.
+type QuestionOption struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	Id                   string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Label                string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	LabelTruncated       bool                   `protobuf:"varint,3,opt,name=label_truncated,json=labelTruncated,proto3" json:"label_truncated,omitempty"`
+	Description          string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
+	DescriptionTruncated bool                   `protobuf:"varint,5,opt,name=description_truncated,json=descriptionTruncated,proto3" json:"description_truncated,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *QuestionOption) Reset() {
+	*x = QuestionOption{}
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QuestionOption) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QuestionOption) ProtoMessage() {}
+
+func (x *QuestionOption) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QuestionOption.ProtoReflect.Descriptor instead.
+func (*QuestionOption) Descriptor() ([]byte, []int) {
+	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *QuestionOption) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *QuestionOption) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *QuestionOption) GetLabelTruncated() bool {
+	if x != nil {
+		return x.LabelTruncated
+	}
+	return false
+}
+
+func (x *QuestionOption) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *QuestionOption) GetDescriptionTruncated() bool {
+	if x != nil {
+		return x.DescriptionTruncated
+	}
+	return false
+}
+
+// SecretForm is the wording and rule of a secret question. The client masks
+// the value and clears it after sending.
+type SecretForm struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// requirement_text spells out the "secret" requirement: valid when a saved
+	// secret id is picked; or when the entered value is non-empty, at most
+	// QuestionForm.max_text_bytes, and, if save-to-vault is on, the name is
+	// non-empty after trimming spaces. (The host also checks the name's format
+	// and that the vault is unlocked when it receives the answer.)
+	RequirementText     string `protobuf:"bytes,1,opt,name=requirement_text,json=requirementText,proto3" json:"requirement_text,omitempty"`
+	ValueLabel          string `protobuf:"bytes,2,opt,name=value_label,json=valueLabel,proto3" json:"value_label,omitempty"`
+	ValuePlaceholder    string `protobuf:"bytes,3,opt,name=value_placeholder,json=valuePlaceholder,proto3" json:"value_placeholder,omitempty"`
+	SaveLabel           string `protobuf:"bytes,4,opt,name=save_label,json=saveLabel,proto3" json:"save_label,omitempty"`
+	NameLabel           string `protobuf:"bytes,5,opt,name=name_label,json=nameLabel,proto3" json:"name_label,omitempty"`
+	NamePlaceholder     string `protobuf:"bytes,6,opt,name=name_placeholder,json=namePlaceholder,proto3" json:"name_placeholder,omitempty"`
+	ScopeLabel          string `protobuf:"bytes,7,opt,name=scope_label,json=scopeLabel,proto3" json:"scope_label,omitempty"`
+	ScopeGlobalLabel    string `protobuf:"bytes,8,opt,name=scope_global_label,json=scopeGlobalLabel,proto3" json:"scope_global_label,omitempty"`
+	ScopeWorkspaceLabel string `protobuf:"bytes,9,opt,name=scope_workspace_label,json=scopeWorkspaceLabel,proto3" json:"scope_workspace_label,omitempty"`
+	// workspace_id is the session's workspace for the workspace scope; empty
+	// when the host does not know it (the client then disables that scope).
+	WorkspaceId   string `protobuf:"bytes,10,opt,name=workspace_id,json=workspaceId,proto3" json:"workspace_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SecretForm) Reset() {
+	*x = SecretForm{}
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SecretForm) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SecretForm) ProtoMessage() {}
+
+func (x *SecretForm) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SecretForm.ProtoReflect.Descriptor instead.
+func (*SecretForm) Descriptor() ([]byte, []int) {
+	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SecretForm) GetRequirementText() string {
+	if x != nil {
+		return x.RequirementText
+	}
+	return ""
+}
+
+func (x *SecretForm) GetValueLabel() string {
+	if x != nil {
+		return x.ValueLabel
+	}
+	return ""
+}
+
+func (x *SecretForm) GetValuePlaceholder() string {
+	if x != nil {
+		return x.ValuePlaceholder
+	}
+	return ""
+}
+
+func (x *SecretForm) GetSaveLabel() string {
+	if x != nil {
+		return x.SaveLabel
+	}
+	return ""
+}
+
+func (x *SecretForm) GetNameLabel() string {
+	if x != nil {
+		return x.NameLabel
+	}
+	return ""
+}
+
+func (x *SecretForm) GetNamePlaceholder() string {
+	if x != nil {
+		return x.NamePlaceholder
+	}
+	return ""
+}
+
+func (x *SecretForm) GetScopeLabel() string {
+	if x != nil {
+		return x.ScopeLabel
+	}
+	return ""
+}
+
+func (x *SecretForm) GetScopeGlobalLabel() string {
+	if x != nil {
+		return x.ScopeGlobalLabel
+	}
+	return ""
+}
+
+func (x *SecretForm) GetScopeWorkspaceLabel() string {
+	if x != nil {
+		return x.ScopeWorkspaceLabel
+	}
+	return ""
+}
+
+func (x *SecretForm) GetWorkspaceId() string {
+	if x != nil {
+		return x.WorkspaceId
+	}
+	return ""
+}
+
 // CardRisk is the risk of a request.
 type CardRisk struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -640,7 +1103,7 @@ type CardRisk struct {
 
 func (x *CardRisk) Reset() {
 	*x = CardRisk{}
-	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[5]
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -652,7 +1115,7 @@ func (x *CardRisk) String() string {
 func (*CardRisk) ProtoMessage() {}
 
 func (x *CardRisk) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[5]
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -665,7 +1128,7 @@ func (x *CardRisk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CardRisk.ProtoReflect.Descriptor instead.
 func (*CardRisk) Descriptor() ([]byte, []int) {
-	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{5}
+	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *CardRisk) GetLevel() string {
@@ -727,7 +1190,7 @@ type CardAction struct {
 
 func (x *CardAction) Reset() {
 	*x = CardAction{}
-	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[6]
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -739,7 +1202,7 @@ func (x *CardAction) String() string {
 func (*CardAction) ProtoMessage() {}
 
 func (x *CardAction) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[6]
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -752,7 +1215,7 @@ func (x *CardAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CardAction.ProtoReflect.Descriptor instead.
 func (*CardAction) Descriptor() ([]byte, []int) {
-	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{6}
+	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CardAction) GetId() string {
@@ -850,7 +1313,7 @@ type CardPreview struct {
 
 func (x *CardPreview) Reset() {
 	*x = CardPreview{}
-	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[7]
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -862,7 +1325,7 @@ func (x *CardPreview) String() string {
 func (*CardPreview) ProtoMessage() {}
 
 func (x *CardPreview) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[7]
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -875,7 +1338,7 @@ func (x *CardPreview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CardPreview.ProtoReflect.Descriptor instead.
 func (*CardPreview) Descriptor() ([]byte, []int) {
-	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{7}
+	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *CardPreview) GetText() string {
@@ -958,7 +1421,7 @@ type ListPendingRequest struct {
 
 func (x *ListPendingRequest) Reset() {
 	*x = ListPendingRequest{}
-	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[8]
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -970,7 +1433,7 @@ func (x *ListPendingRequest) String() string {
 func (*ListPendingRequest) ProtoMessage() {}
 
 func (x *ListPendingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[8]
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -983,7 +1446,7 @@ func (x *ListPendingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPendingRequest.ProtoReflect.Descriptor instead.
 func (*ListPendingRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{8}
+	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{11}
 }
 
 // ListPendingResponse carries the snapshot of pending interaction requests and
@@ -998,7 +1461,7 @@ type ListPendingResponse struct {
 
 func (x *ListPendingResponse) Reset() {
 	*x = ListPendingResponse{}
-	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[9]
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1010,7 +1473,7 @@ func (x *ListPendingResponse) String() string {
 func (*ListPendingResponse) ProtoMessage() {}
 
 func (x *ListPendingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[9]
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1023,7 +1486,7 @@ func (x *ListPendingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPendingResponse.ProtoReflect.Descriptor instead.
 func (*ListPendingResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{9}
+	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ListPendingResponse) GetRequests() []*PendingRequest {
@@ -1058,7 +1521,7 @@ type AnswerRequest struct {
 
 func (x *AnswerRequest) Reset() {
 	*x = AnswerRequest{}
-	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[10]
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1070,7 +1533,7 @@ func (x *AnswerRequest) String() string {
 func (*AnswerRequest) ProtoMessage() {}
 
 func (x *AnswerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[10]
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1083,7 +1546,7 @@ func (x *AnswerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerRequest.ProtoReflect.Descriptor instead.
 func (*AnswerRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{10}
+	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AnswerRequest) GetCommandId() string {
@@ -1146,7 +1609,7 @@ type AnswerResponse struct {
 
 func (x *AnswerResponse) Reset() {
 	*x = AnswerResponse{}
-	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[11]
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1158,7 +1621,7 @@ func (x *AnswerResponse) String() string {
 func (*AnswerResponse) ProtoMessage() {}
 
 func (x *AnswerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[11]
+	mi := &file_fugue_interaction_v1_interaction_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1171,7 +1634,7 @@ func (x *AnswerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerResponse.ProtoReflect.Descriptor instead.
 func (*AnswerResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{11}
+	return file_fugue_interaction_v1_interaction_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AnswerResponse) GetRequestId() string {
@@ -1237,7 +1700,7 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\x06detail\x18\r \x01(\tR\x06detail\x12\x12\n" +
 	"\x04body\x18\x0e \x01(\tR\x04body\x12\x1b\n" +
 	"\tworker_id\x18\x0f \x01(\tR\bworkerId\x126\n" +
-	"\x04card\x18\x10 \x01(\v2\".fugue.interaction.v1.ApprovalCardR\x04card\"\xe0\x03\n" +
+	"\x04card\x18\x10 \x01(\v2\".fugue.interaction.v1.ApprovalCardR\x04card\"\xa4\x06\n" +
 	"\fApprovalCard\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x122\n" +
 	"\x04risk\x18\x02 \x01(\v2\x1e.fugue.interaction.v1.CardRiskR\x04risk\x12:\n" +
@@ -1250,7 +1713,56 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\x10prompt_truncated\x18\t \x01(\bR\x0fpromptTruncated\x122\n" +
 	"\x15has_hidden_characters\x18\n" +
 	" \x01(\bR\x13hasHiddenCharacters\x12,\n" +
-	"\x12has_rtl_characters\x18\v \x01(\bR\x10hasRtlCharacters\"d\n" +
+	"\x12has_rtl_characters\x18\v \x01(\bR\x10hasRtlCharacters\x12\x12\n" +
+	"\x04kind\x18\f \x01(\tR\x04kind\x12\x18\n" +
+	"\aheading\x18\r \x01(\tR\aheading\x12\x12\n" +
+	"\x04body\x18\x0e \x01(\tR\x04body\x12%\n" +
+	"\x0ebody_truncated\x18\x0f \x01(\bR\rbodyTruncated\x12@\n" +
+	"\tquestions\x18\x10 \x03(\v2\".fugue.interaction.v1.QuestionFormR\tquestions\x12E\n" +
+	"\rcancel_action\x18\x11 \x01(\v2 .fugue.interaction.v1.CardActionR\fcancelAction\x12!\n" +
+	"\fsubmit_label\x18\x12 \x01(\tR\vsubmitLabel\x12-\n" +
+	"\x13deny_note_max_bytes\x18\x13 \x01(\rR\x10denyNoteMaxBytes\"\xb3\x04\n" +
+	"\fQuestionForm\x12\x1f\n" +
+	"\vquestion_id\x18\x01 \x01(\tR\n" +
+	"questionId\x12\x16\n" +
+	"\x06header\x18\x02 \x01(\tR\x06header\x12)\n" +
+	"\x10header_truncated\x18\x03 \x01(\bR\x0fheaderTruncated\x12\x16\n" +
+	"\x06prompt\x18\x04 \x01(\tR\x06prompt\x12)\n" +
+	"\x10prompt_truncated\x18\x05 \x01(\bR\x0fpromptTruncated\x12>\n" +
+	"\aoptions\x18\x06 \x03(\v2$.fugue.interaction.v1.QuestionOptionR\aoptions\x12!\n" +
+	"\fmulti_select\x18\a \x01(\bR\vmultiSelect\x12!\n" +
+	"\faccepts_text\x18\b \x01(\bR\vacceptsText\x12\x16\n" +
+	"\x06secret\x18\t \x01(\bR\x06secret\x12$\n" +
+	"\x0emax_text_bytes\x18\n" +
+	" \x01(\rR\fmaxTextBytes\x12(\n" +
+	"\x10too_long_message\x18\v \x01(\tR\x0etooLongMessage\x12)\n" +
+	"\x10text_placeholder\x18\f \x01(\tR\x0ftextPlaceholder\x12 \n" +
+	"\vrequirement\x18\r \x01(\tR\vrequirement\x12A\n" +
+	"\vsecret_form\x18\x0e \x01(\v2 .fugue.interaction.v1.SecretFormR\n" +
+	"secretForm\"\xb6\x01\n" +
+	"\x0eQuestionOption\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12'\n" +
+	"\x0flabel_truncated\x18\x03 \x01(\bR\x0elabelTruncated\x12 \n" +
+	"\vdescription\x18\x04 \x01(\tR\vdescription\x123\n" +
+	"\x15description_truncated\x18\x05 \x01(\bR\x14descriptionTruncated\"\x94\x03\n" +
+	"\n" +
+	"SecretForm\x12)\n" +
+	"\x10requirement_text\x18\x01 \x01(\tR\x0frequirementText\x12\x1f\n" +
+	"\vvalue_label\x18\x02 \x01(\tR\n" +
+	"valueLabel\x12+\n" +
+	"\x11value_placeholder\x18\x03 \x01(\tR\x10valuePlaceholder\x12\x1d\n" +
+	"\n" +
+	"save_label\x18\x04 \x01(\tR\tsaveLabel\x12\x1d\n" +
+	"\n" +
+	"name_label\x18\x05 \x01(\tR\tnameLabel\x12)\n" +
+	"\x10name_placeholder\x18\x06 \x01(\tR\x0fnamePlaceholder\x12\x1f\n" +
+	"\vscope_label\x18\a \x01(\tR\n" +
+	"scopeLabel\x12,\n" +
+	"\x12scope_global_label\x18\b \x01(\tR\x10scopeGlobalLabel\x122\n" +
+	"\x15scope_workspace_label\x18\t \x01(\tR\x13scopeWorkspaceLabel\x12!\n" +
+	"\fworkspace_id\x18\n" +
+	" \x01(\tR\vworkspaceId\"d\n" +
 	"\bCardRisk\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\tR\x05level\x12\x18\n" +
 	"\acareful\x18\x02 \x01(\bR\acareful\x12\x14\n" +
@@ -1317,40 +1829,47 @@ func file_fugue_interaction_v1_interaction_proto_rawDescGZIP() []byte {
 	return file_fugue_interaction_v1_interaction_proto_rawDescData
 }
 
-var file_fugue_interaction_v1_interaction_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_fugue_interaction_v1_interaction_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_fugue_interaction_v1_interaction_proto_goTypes = []any{
 	(*Option)(nil),              // 0: fugue.interaction.v1.Option
 	(*Question)(nil),            // 1: fugue.interaction.v1.Question
 	(*QuestionAnswer)(nil),      // 2: fugue.interaction.v1.QuestionAnswer
 	(*PendingRequest)(nil),      // 3: fugue.interaction.v1.PendingRequest
 	(*ApprovalCard)(nil),        // 4: fugue.interaction.v1.ApprovalCard
-	(*CardRisk)(nil),            // 5: fugue.interaction.v1.CardRisk
-	(*CardAction)(nil),          // 6: fugue.interaction.v1.CardAction
-	(*CardPreview)(nil),         // 7: fugue.interaction.v1.CardPreview
-	(*ListPendingRequest)(nil),  // 8: fugue.interaction.v1.ListPendingRequest
-	(*ListPendingResponse)(nil), // 9: fugue.interaction.v1.ListPendingResponse
-	(*AnswerRequest)(nil),       // 10: fugue.interaction.v1.AnswerRequest
-	(*AnswerResponse)(nil),      // 11: fugue.interaction.v1.AnswerResponse
+	(*QuestionForm)(nil),        // 5: fugue.interaction.v1.QuestionForm
+	(*QuestionOption)(nil),      // 6: fugue.interaction.v1.QuestionOption
+	(*SecretForm)(nil),          // 7: fugue.interaction.v1.SecretForm
+	(*CardRisk)(nil),            // 8: fugue.interaction.v1.CardRisk
+	(*CardAction)(nil),          // 9: fugue.interaction.v1.CardAction
+	(*CardPreview)(nil),         // 10: fugue.interaction.v1.CardPreview
+	(*ListPendingRequest)(nil),  // 11: fugue.interaction.v1.ListPendingRequest
+	(*ListPendingResponse)(nil), // 12: fugue.interaction.v1.ListPendingResponse
+	(*AnswerRequest)(nil),       // 13: fugue.interaction.v1.AnswerRequest
+	(*AnswerResponse)(nil),      // 14: fugue.interaction.v1.AnswerResponse
 }
 var file_fugue_interaction_v1_interaction_proto_depIdxs = []int32{
 	0,  // 0: fugue.interaction.v1.Question.options:type_name -> fugue.interaction.v1.Option
 	0,  // 1: fugue.interaction.v1.PendingRequest.options:type_name -> fugue.interaction.v1.Option
 	1,  // 2: fugue.interaction.v1.PendingRequest.questions:type_name -> fugue.interaction.v1.Question
 	4,  // 3: fugue.interaction.v1.PendingRequest.card:type_name -> fugue.interaction.v1.ApprovalCard
-	5,  // 4: fugue.interaction.v1.ApprovalCard.risk:type_name -> fugue.interaction.v1.CardRisk
-	6,  // 5: fugue.interaction.v1.ApprovalCard.actions:type_name -> fugue.interaction.v1.CardAction
-	7,  // 6: fugue.interaction.v1.ApprovalCard.preview:type_name -> fugue.interaction.v1.CardPreview
-	3,  // 7: fugue.interaction.v1.ListPendingResponse.requests:type_name -> fugue.interaction.v1.PendingRequest
-	2,  // 8: fugue.interaction.v1.AnswerRequest.answers:type_name -> fugue.interaction.v1.QuestionAnswer
-	8,  // 9: fugue.interaction.v1.InteractionService.ListPending:input_type -> fugue.interaction.v1.ListPendingRequest
-	10, // 10: fugue.interaction.v1.InteractionService.Answer:input_type -> fugue.interaction.v1.AnswerRequest
-	9,  // 11: fugue.interaction.v1.InteractionService.ListPending:output_type -> fugue.interaction.v1.ListPendingResponse
-	11, // 12: fugue.interaction.v1.InteractionService.Answer:output_type -> fugue.interaction.v1.AnswerResponse
-	11, // [11:13] is the sub-list for method output_type
-	9,  // [9:11] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	8,  // 4: fugue.interaction.v1.ApprovalCard.risk:type_name -> fugue.interaction.v1.CardRisk
+	9,  // 5: fugue.interaction.v1.ApprovalCard.actions:type_name -> fugue.interaction.v1.CardAction
+	10, // 6: fugue.interaction.v1.ApprovalCard.preview:type_name -> fugue.interaction.v1.CardPreview
+	5,  // 7: fugue.interaction.v1.ApprovalCard.questions:type_name -> fugue.interaction.v1.QuestionForm
+	9,  // 8: fugue.interaction.v1.ApprovalCard.cancel_action:type_name -> fugue.interaction.v1.CardAction
+	6,  // 9: fugue.interaction.v1.QuestionForm.options:type_name -> fugue.interaction.v1.QuestionOption
+	7,  // 10: fugue.interaction.v1.QuestionForm.secret_form:type_name -> fugue.interaction.v1.SecretForm
+	3,  // 11: fugue.interaction.v1.ListPendingResponse.requests:type_name -> fugue.interaction.v1.PendingRequest
+	2,  // 12: fugue.interaction.v1.AnswerRequest.answers:type_name -> fugue.interaction.v1.QuestionAnswer
+	11, // 13: fugue.interaction.v1.InteractionService.ListPending:input_type -> fugue.interaction.v1.ListPendingRequest
+	13, // 14: fugue.interaction.v1.InteractionService.Answer:input_type -> fugue.interaction.v1.AnswerRequest
+	12, // 15: fugue.interaction.v1.InteractionService.ListPending:output_type -> fugue.interaction.v1.ListPendingResponse
+	14, // 16: fugue.interaction.v1.InteractionService.Answer:output_type -> fugue.interaction.v1.AnswerResponse
+	15, // [15:17] is the sub-list for method output_type
+	13, // [13:15] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_fugue_interaction_v1_interaction_proto_init() }
@@ -1358,15 +1877,15 @@ func file_fugue_interaction_v1_interaction_proto_init() {
 	if File_fugue_interaction_v1_interaction_proto != nil {
 		return
 	}
-	file_fugue_interaction_v1_interaction_proto_msgTypes[6].OneofWrappers = []any{}
-	file_fugue_interaction_v1_interaction_proto_msgTypes[10].OneofWrappers = []any{}
+	file_fugue_interaction_v1_interaction_proto_msgTypes[9].OneofWrappers = []any{}
+	file_fugue_interaction_v1_interaction_proto_msgTypes[13].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_interaction_v1_interaction_proto_rawDesc), len(file_fugue_interaction_v1_interaction_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
