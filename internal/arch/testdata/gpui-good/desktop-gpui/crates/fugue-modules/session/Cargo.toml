@@ -5,7 +5,7 @@ edition = "2021"
 
 [dependencies]
 fugue-store.workspace = true
-fugue-kit.workspace = true
+ui-kit.workspace = true
 
 [lints]
 workspace = true

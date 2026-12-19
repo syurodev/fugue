@@ -1789,7 +1789,6 @@ dependencies = [
 name = "fugue-app"
 version = "0.0.0"
 dependencies = [
- "fugue-kit",
  "fugue-module-accounts",
  "fugue-module-session",
  "fugue-module-vault",
@@ -1799,6 +1798,7 @@ dependencies = [
  "gpui-component",
  "gpui-kit-assets",
  "gpui_platform",
+ "ui-kit",
 ]
 
 [[package]]
@@ -1824,23 +1824,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "fugue-kit"
-version = "0.0.0"
-dependencies = [
- "gpui",
- "gpui-component",
- "gpui-kit-assets",
-]
-
-[[package]]
 name = "fugue-module-accounts"
 version = "0.0.0"
 dependencies = [
- "fugue-kit",
  "fugue-store",
  "gpui",
  "gpui-component",
  "gpui-kit-assets",
+ "ui-kit",
  "url",
 ]
 
@@ -1848,11 +1839,11 @@ dependencies = [
 name = "fugue-module-session"
 version = "0.0.0"
 dependencies = [
- "fugue-kit",
  "fugue-store",
  "gpui",
  "gpui-component",
  "gpui-kit-assets",
+ "ui-kit",
  "url",
 ]
 
@@ -1861,11 +1852,11 @@ name = "fugue-module-vault"
 version = "0.0.0"
 dependencies = [
  "chrono",
- "fugue-kit",
  "fugue-store",
  "gpui",
  "gpui-component",
  "gpui-kit-assets",
+ "ui-kit",
 ]
 
 [[package]]
@@ -2437,6 +2428,7 @@ dependencies = [
  "gpui_platform_macos",
  "gpui_platform_web",
  "gpui_platform_windows",
+ "gpui_renderer_wgpu",
 ]
 
 [[package]]
@@ -2665,6 +2657,7 @@ dependencies = [
  "find-msvc-tools",
  "gpui",
  "gpui_util",
+ "image",
  "itertools 0.14.0",
  "log",
  "parking_lot",
@@ -2683,6 +2676,7 @@ dependencies = [
  "etagere",
  "gpui",
  "gpui_util",
+ "image",
  "itertools 0.14.0",
  "js-sys",
  "log",
@@ -7158,6 +7152,15 @@ dependencies = [
  "memoffset",
  "tempfile",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "ui-kit"
+version = "0.0.0"
+dependencies = [
+ "gpui",
+ "gpui-component",
+ "gpui-kit-assets",
 ]
 
 [[package]]

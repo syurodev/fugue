@@ -8,12 +8,12 @@
 
 use std::collections::HashMap;
 
-use fugue_kit::{lucide, scroll_y, Tokens, COLUMN, GUTTER, ICON_MD, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_SM};
 use fugue_store::{ltr, ApprovalEntry, ApprovalsStore, CardKind, SessionStore, VaultStore};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, Entity, IntoElement, Render, SharedString, Window};
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::{lucide, scroll_y, Tokens, COLUMN, GUTTER, ICON_MD, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_SM};
 
 use crate::approval_card;
 use crate::inbox_inputs::CardInputs;
@@ -88,7 +88,7 @@ impl InboxSlotView {
     fn proposal_card(&self, entry: &ApprovalEntry, cx: &Context<Self>) -> AnyElement {
         let t = Tokens::of(cx);
         let card = &entry.request.card;
-        let mut body = fugue_kit::panel_card(cx).child(approval_card::heading_line(entry, Lucide::Users, cx));
+        let mut body = ui_kit::panel_card(cx).child(approval_card::heading_line(entry, Lucide::Users, cx));
         if !card.prompt.is_empty() {
             body = body.child(div().text_size(px(TEXT_BODY)).text_color(t.fg).child(SharedString::from(card.prompt.clone())));
         }

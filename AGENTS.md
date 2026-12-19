@@ -47,6 +47,11 @@ design pages for semantics.
 6. Commit messages never contain `Co-Authored-By` or any other attribution trailer.
 7. "Done" means merged with every CI gate green and the named tests present and passing.
    `TestVerificationEvidence` checks the release evidence registry in `docs/verification.md`.
+8. Every GPUI UI task must post real Dark and Light screenshots in a comment on its Linear issue
+   (ADR 0004). On macOS, capture offscreen with `gpui::VisualTestAppContext::with_asset_source`
+   (`gpui_platform::current_platform(false)`, `Arc::new(gpui_kit_assets::AllAssets)`),
+   `open_offscreen_window(...)`, and `capture_screenshot(...)` via `cargo run -p fugue-app
+   --features shots` (no Screen Recording permission, no desktop window, zero release overhead).
 
 ## Code rules
 

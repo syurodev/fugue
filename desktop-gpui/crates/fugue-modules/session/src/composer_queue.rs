@@ -3,12 +3,12 @@
 //! gestures back. A prompt is shown by the host's one-line preview, never its whole text. When the host dropped prompts without
 //! sending them, or a cancel found nothing to drop, the host's own line shows above the list.
 
-use fugue_kit::{button, icon_button, lucide, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_ROW, TEXT_SM};
 use fugue_store::ComposerStore;
 use gpui::prelude::*;
 use gpui::{div, px, App, Entity, IntoElement};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::{button, icon_button, lucide, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_ROW, TEXT_SM};
 
 /// The list and the host's notice, or nothing while the host holds no prompt and has nothing to say.
 pub(crate) fn queue_list(store: &Entity<ComposerStore>, cx: &App) -> Option<gpui::AnyElement> {

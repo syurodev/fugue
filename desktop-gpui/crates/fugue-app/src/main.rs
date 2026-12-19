@@ -136,15 +136,15 @@ fn main() {
     });
     app.run(move |cx| {
         gpui_component::init(cx);
-        fugue_kit::load_fonts(cx);
-        fugue_kit::apply(initial_mode(cx), cx);
+        ui_kit::load_fonts(cx);
+        ui_kit::apply(initial_mode(cx), cx);
 
         let toggle_keys = if cfg!(target_os = "macos") { "cmd-shift-l" } else { "ctrl-shift-l" };
         cx.bind_keys([KeyBinding::new(toggle_keys, ToggleTheme, None)]);
         // Manual override until the next OS appearance change (when FUGUE_THEME is unset).
         cx.on_action(|_: &ToggleTheme, cx| {
             let next = if Theme::global(cx).is_dark() { ThemeMode::Light } else { ThemeMode::Dark };
-            fugue_kit::apply(next, cx);
+            ui_kit::apply(next, cx);
         });
         menus::install(cx);
 

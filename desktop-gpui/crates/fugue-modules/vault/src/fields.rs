@@ -1,12 +1,12 @@
 //! Small builders the gate and the slot share: Kit inputs (masked or plain), a label over a field and an
 //! error line. A masked input never draws its text; reading one copies the text out for a single send.
 
-use fugue_kit::Tokens;
 use fugue_store::SecretText;
 use gpui::prelude::*;
 use gpui::{div, px, App, Context, Div, Entity, FontWeight, SharedString, Window};
 use gpui_component::input::InputState;
 use gpui_component::v_flex;
+use ui_kit::Tokens;
 
 pub fn masked_input<V: 'static>(placeholder: &'static str, window: &mut Window, cx: &mut Context<V>) -> Entity<InputState> {
     cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(placeholder))

@@ -3,7 +3,7 @@
 use gpui::prelude::*;
 use gpui::{div, px, App, IntoElement, SharedString};
 
-use fugue_kit::Tokens;
+use ui_kit::Tokens;
 
 pub fn render(text: &SharedString, cx: &App) -> impl IntoElement {
     let t = Tokens::of(cx);

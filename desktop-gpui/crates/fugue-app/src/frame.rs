@@ -5,7 +5,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use fugue_kit::Tokens;
 use fugue_module_accounts::{refresh_action, AccountsView};
 use fugue_module_session::{centered, docked, Composer, InboxSlotView, SessionTreeView, TranscriptEvent, TranscriptView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
@@ -14,6 +13,7 @@ use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, Context, Entity, IntoElement, Render, SharedString, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, window_border};
+use ui_kit::Tokens;
 
 use crate::host_start::StartState;
 use crate::perf::{self, Perf};
@@ -113,7 +113,7 @@ impl AppFrame {
         // this observer, so it stays in effect until the next OS appearance change.
         let appearance_subscription = crate::theme_from_env()
             .is_none()
-            .then(|| window.observe_window_appearance(|window, cx| fugue_kit::apply(window.appearance().into(), cx)));
+            .then(|| window.observe_window_appearance(|window, cx| ui_kit::apply(window.appearance().into(), cx)));
         let mut frame = Self {
             filter,
             store,
@@ -212,7 +212,7 @@ impl Render for AppFrame {
             // While the link is down the gate is replaced by the link-state screen, so the vault form is not drawn
             // over a connection that cannot carry it, and nothing of the app shows through.
             let content = self.render_link_state(cx).unwrap_or_else(|| self.vault_gate.clone().into_any_element());
-            let island = fugue_kit::island(cx).flex_1().min_w_0().child(content);
+            let island = ui_kit::island(cx).flex_1().min_w_0().child(content);
             let body = h_flex().items_stretch().flex_1().min_h_0().px_1().pb_1().child(island);
             let frame = v_flex().size_full().bg(app_bg).text_color(fg).text_size(px(13.0)).child(self.render_title_bar(cx)).child(body);
             return window_border().child(frame).children(self.perf.as_ref().map(perf::probe));

@@ -6,8 +6,8 @@ use gpui::prelude::*;
 use gpui::{div, px, App, Hsla, IntoElement};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 
-use fugue_kit::{Tokens, RADIUS_MD};
 use fugue_store::{Diff, DiffOp};
+use ui_kit::{Tokens, RADIUS_MD};
 
 pub fn render(diff: &Arc<Diff>, cx: &App) -> impl IntoElement {
     let t = Tokens::of(cx);

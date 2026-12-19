@@ -3,7 +3,7 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/fugue-kit",
+    "crates/ui-kit",
     "crates/fugue-hostlink",
     "crates/fugue-store",
     "crates/fugue-native",
@@ -19,7 +19,7 @@ edition = "2021"
 publish = false
 
 [workspace.dependencies]
-fugue-kit = { path = "crates/fugue-kit" }
+ui-kit = { path = "crates/ui-kit" }
 fugue-hostlink = { path = "crates/fugue-hostlink" }
 fugue-store = { path = "crates/fugue-store" }
 fugue-native = { path = "crates/fugue-native" }

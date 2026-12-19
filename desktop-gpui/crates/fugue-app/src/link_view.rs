@@ -2,14 +2,14 @@
 //! mismatch, a lost connection. The vault being locked is a banner over the transcript instead (see
 //! `transcript_view.rs` in the session module), because the host still answers.
 
-use fugue_kit::{button, ButtonKind, ControlSize};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, FontWeight, IntoElement};
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::{button, ButtonKind, ControlSize};
 
-use fugue_kit::{lucide, Tokens};
 use fugue_store::LinkState;
+use ui_kit::{lucide, Tokens};
 
 use crate::frame::AppFrame;
 use crate::host_screens::{self, Icon};

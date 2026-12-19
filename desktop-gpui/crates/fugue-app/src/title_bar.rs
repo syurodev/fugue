@@ -6,7 +6,7 @@ use gpui::{div, px, Context, IntoElement};
 use gpui_component::{h_flex, Disableable as _, TitleBar};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::{icon_button, no_click, ButtonKind, ControlSize, Tokens, ICON_SM};
+use ui_kit::{icon_button, no_click, ButtonKind, ControlSize, Tokens, ICON_SM};
 
 use crate::frame::AppFrame;
 use crate::rail::RAIL_WIDTH;

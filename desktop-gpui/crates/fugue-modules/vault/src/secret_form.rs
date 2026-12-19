@@ -5,12 +5,12 @@
 //! The host checks the name, the value's size and the description. The only checks here are conveniences: the button
 //! waits for a name and a value, and the name is trimmed as Electron does.
 
-use fugue_kit::{button, text_input, ButtonKind, ControlSize, Tokens};
 use fugue_store::{NewSecret, Secret, SecretScope, VaultOp};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, Entity, FontWeight, SharedString, Window};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, Disableable as _};
+use ui_kit::{button, text_input, ButtonKind, ControlSize, Tokens};
 
 use crate::fields::{clear, error_line, is_blank, labelled, masked_input, muted_line, plain_input, secret_of, text_of};
 use crate::slot::{scope_label, VaultSlotView};
@@ -137,6 +137,6 @@ impl VaultSlotView {
                     .disabled(busy || !ready)
                     .on_click(cx.listener(|this, _, window, cx| this.submit_form(window, cx))),
             );
-        fugue_kit::panel_card(cx).child(body.child(actions)).into_any_element()
+        ui_kit::panel_card(cx).child(body.child(actions)).into_any_element()
     }
 }

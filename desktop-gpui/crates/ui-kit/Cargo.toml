@@ -1,5 +1,5 @@
 [package]
-name = "fugue-kit"
+name = "ui-kit"
 description = "Theme tokens, fonts and shared widgets of the GPUI client (FUG-389)"
 version.workspace = true
 edition.workspace = true

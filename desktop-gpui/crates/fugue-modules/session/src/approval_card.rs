@@ -10,8 +10,8 @@ use gpui::{div, px, AnyElement, App, ClickEvent, Entity, IntoElement, SharedStri
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::{button, lucide, pill, scroll_y, ButtonKind, ControlSize, Tokens, Tone, ICON_MD, RADIUS_CARD, TEXT_BODY, TEXT_SM};
 use fugue_store::{answer_failure_text, ApprovalEntry, ApprovalsStore, CardAction, CardKind, Emphasis, RiskTone};
+use ui_kit::{button, lucide, pill, scroll_y, ButtonKind, ControlSize, Tokens, Tone, ICON_MD, RADIUS_CARD, TEXT_BODY, TEXT_SM};
 
 use crate::approval_preview;
 

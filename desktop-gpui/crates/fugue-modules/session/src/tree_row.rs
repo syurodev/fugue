@@ -3,13 +3,13 @@
 //! and what the host said about each; a click and a chevron are handed back through the callbacks.
 //! Mirrors `TreeRow` and `rowParts` in `desktop/src/renderer/frame/SessionTree.tsx`.
 
-use fugue_kit::{lucide, pill, Tokens, ICON_SM, RADIUS_ROW, ROW_H, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
 use fugue_store::{Row, RowKind, RowState, TreeRow, VendorKind};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, ClickEvent, FontWeight, MouseButton, MouseDownEvent, SharedString, Window};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::{lucide, pill, Tokens, ICON_SM, RADIUS_ROW, ROW_H, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
 
 /// A click on the row.
 pub type OnRow = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;

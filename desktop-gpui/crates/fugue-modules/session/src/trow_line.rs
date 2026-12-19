@@ -6,8 +6,8 @@ use gpui::{div, px, AnyElement, App, IntoElement, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::{icon_slot, pill, Tokens, LINE_QUIET, TEXT_SM};
 use fugue_store::TranscriptRowSpec;
+use ui_kit::{icon_slot, pill, Tokens, LINE_QUIET, TEXT_SM};
 
 use crate::trow::Ctx;
 

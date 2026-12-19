@@ -7,8 +7,8 @@ use gpui::{div, px, AnyElement, App, ElementId, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::{icon_slot, lucide, pill, pressable, Tokens, ICON_SM, LINE_QUIET, RADIUS_SM, TEXT_CAPTION, TEXT_SM};
 use fugue_store::{RowDetail, TranscriptRowRecord, TranscriptRowSpec};
+use ui_kit::{icon_slot, lucide, pill, pressable, Tokens, ICON_SM, LINE_QUIET, RADIUS_SM, TEXT_CAPTION, TEXT_SM};
 
 use crate::trow::Ctx;
 

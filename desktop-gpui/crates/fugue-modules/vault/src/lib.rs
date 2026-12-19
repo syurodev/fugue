@@ -5,7 +5,7 @@
 //! - `VaultGateView` and `VaultSlotView` are `Entity`s that observe the store's `VaultStore`, read `state()` in
 //!   `render` and call the store from click handlers. They never see the hostlink or a wire type.
 //! - What is pure (grouping the secret list, the timestamp) is a plain function with unit tests, in `groups`.
-//! - The only colours are `Tokens` from `fugue-kit`.
+//! - The only colours are `Tokens` from `ui-kit`.
 //! - The host's rules stay in the host. The views only keep conveniences: the two passphrase fields must agree
 //!   before anything is sent, and a button waits for the fields it needs.
 //! - A passphrase or a secret value is typed into a masked Kit input, becomes a `SecretText` when sent (moved

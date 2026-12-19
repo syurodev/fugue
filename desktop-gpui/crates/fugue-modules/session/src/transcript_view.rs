@@ -1,10 +1,10 @@
 //! The transcript view: draws a `Transcript` model (the host's rows, or the demo's items) by handing each visible row to the Kit
 //! `MessageScroller`, which does the virtualisation, tail following and the jump-to-latest button.
 
-use fugue_kit::{button, lucide, scroll_y, ButtonKind, ControlSize, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY, TEXT_SM};
 use fugue_store::{ApprovalsStore, Transcript, TranscriptPhase};
 use std::cell::Cell;
 use std::rc::Rc;
+use ui_kit::{button, lucide, scroll_y, ButtonKind, ControlSize, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY, TEXT_SM};
 
 use gpui::prelude::*;
 use gpui::{div, px, Context, Div, Entity, IntoElement, Render, Window};

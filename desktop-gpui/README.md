@@ -128,13 +128,13 @@ its name, `fugue-desktop-gpui`, so `task run:gpui` and `measure.sh` work unchang
 
 | Crate | Holds | May depend on (fugue crates) |
 | --- | --- | --- |
-| `fugue-kit` | theme (the only place with colour values), fonts, the control helpers (`controls.rs`), shared widgets (island, pill) | none |
+| `ui-kit` | theme (the only place with colour values), fonts, the control helpers (`controls.rs`), shared widgets (island, pill) | none |
 | `fugue-hostlink` | discovery, trust, transport, envelope and wire, allowlist, generated protobuf (`build.rs` with `protox`), the worker thread, host models; no GPUI | none |
 | `fugue-store` | GPUI models: the sidebar's session tree and the transcript's rows (live, rows_model), the host-to-UI bridge, the synthetic transcript of the demo | `fugue-hostlink` |
-| `fugue-modules/session` (package `fugue-module-session`) | views: transcript rows, link and image policy, composer, session tree view, transcript view | `fugue-store`, `fugue-kit` |
-| `fugue-modules/accounts` (package `fugue-module-accounts`) | views: account cards, quota rows, sign-in block; the pure presentation rules (login chip, window labels, URL boundary) | `fugue-store`, `fugue-kit` |
+| `fugue-modules/session` (package `fugue-module-session`) | views: transcript rows, link and image policy, composer, session tree view, transcript view | `fugue-store`, `ui-kit` |
+| `fugue-modules/accounts` (package `fugue-module-accounts`) | views: account cards, quota rows, sign-in block; the pure presentation rules (login chip, window labels, URL boundary) | `fugue-store`, `ui-kit` |
 | `fugue-native` | the host process (FUG-398): executable checks, login-shell PATH, start and supervise `fugue serve`, exit-code refusals, background marker, lock and lease; no GPUI | `fugue-hostlink` |
-| `fugue-app` | frame (title bar, rail, sidebar, slot), windows, `main`, host start screens, perf, demo sample data | `fugue-modules/*`, `fugue-store`, `fugue-native`, `fugue-kit` |
+| `fugue-app` | frame (title bar, rail, sidebar, slot), windows, `main`, host start screens, perf, demo sample data | `fugue-modules/*`, `fugue-store`, `fugue-native`, `ui-kit` |
 
 Rules, each pinned by `internal/arch/desktop_gpui_test.go` (Go, reads `Cargo.toml` and `.rs` as text, never runs
 cargo; `task arch`):
@@ -145,7 +145,7 @@ cargo; `task arch`):
 3. An RPC path (`/fugue.<name>.v1.`) appears only under `crates/fugue-hostlink/`.
 4. Every `.rs` file has 400 lines or fewer.
 5. Each crate's `lib.rs` or `main.rs` starts with a `//!` doc with `Purpose:`, `Owner:` and `Callers:` lines.
-6. No colour value (`rgb(`, `rgba(`, `hsla(`, `Hsla {`, a `0x` hex inside a colour call) outside `crates/fugue-kit/`.
+6. No colour value (`rgb(`, `rgba(`, `hsla(`, `Hsla {`, a `0x` hex inside a colour call) outside `crates/ui-kit/`.
    A view that needs a colour reads a named token from `Tokens`.
 7. Every `TODO` names a `FUG-<n>` issue on the same line.
 8. `[workspace.lints]` forbids `unsafe_code` and denies clippy `unwrap_used`, `expect_used`, `todo`,
@@ -154,14 +154,14 @@ cargo; `task arch`):
 9. `fugue-modules/*` never calls `Input::new`, `Button::new`, `Select::new`, `Textarea::new`, `.input_h(`, `.large()`,
    `.small()`, `.xsmall()` or `.with_size(`, never imports the Kit's `Input`, `Textarea`, `Button`, `Select` or
    `Sizable`, and never writes a numeric radius (`.rounded(px(8.0))`): controls come from the Kit helpers and radii
-   from tokens (see "Controls"). `fugue-kit` and `fugue-app` are exempt.
+   from tokens (see "Controls"). `ui-kit` and `fugue-app` are exempt.
 
 If the view layer needs a type from the hostlink, `fugue-store` re-exports it (`LinkState`); modules never see
 the hostlink. Where each old file went:
 
 | Crate | Files |
 | --- | --- |
-| `fugue-kit` | `theme.rs` (tokens and `apply`), `fonts.rs` (split out of the old `theme.rs`), `widgets.rs` (plus `island`, from the old `main.rs`, and `pill`, from the old `sidebar.rs`) |
+| `ui-kit` | `theme.rs` (tokens and `apply`), `fonts.rs` (split out of the old `theme.rs`), `widgets.rs` (plus `island`, from the old `main.rs`, and `pill`, from the old `sidebar.rs`) |
 | `fugue-hostlink` | `build.rs`, `src/{lib,allowlist,client,discovery,envelope,error,methods,model,pb,router,subscriptions,topics,transport,trust,wire,worker}.rs` (the old `src/hostlink/`) |
 | `fugue-store` | `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`, the demo's items), `live.rs` (FUG-409: sends the reads, keeps the scroller in step), `rows_model.rs` and `rows_apply.rs` (FUG-409: the row projection's contract, no GPUI), `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `session_tree_model.rs` and `session_tree_rows.rs` (FUG-406; they replaced `sessions.rs` and `age.rs`), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
 | `fugue-modules/session` | `composer.rs`, `links.rs`, `row*.rs` (the demo's flat items), `trow*.rs` (FUG-409: the host's rows), `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_tree_view.rs` and `tree_row.rs` (FUG-406; they replaced `session_list.rs`) |
@@ -169,7 +169,7 @@ the hostlink. Where each old file went:
 
 ## Controls (FUG-401)
 
-One scale for every input, button, select and search field, in `fugue-kit` (`controls.rs`, tokens in `theme.rs`).
+One scale for every input, button, select and search field, in `ui-kit` (`controls.rs`, tokens in `theme.rs`).
 A module picks a size and a kind; it never types a height, a radius or a padding.
 
 | Token | Value | Use |
@@ -231,11 +231,11 @@ crates, and the steps go in this order. Names below are the Accounts ones.
    and `SessionStore::accounts()` gives the frame the entity. Re-export what the view needs from `lib.rs`; a module
    never depends on the hostlink.
 5. **The view, in `fugue-modules/<name>`.** A new crate named `fugue-module-<name>` with `[lints] workspace = true`, depending
-   on `fugue-store` and `fugue-kit` only. `AccountsView` observes the store (`cx.observe`), reads `state()` in
+   on `fugue-store` and `ui-kit` only. `AccountsView` observes the store (`cx.observe`), reads `state()` in
    `render` and calls the store from click handlers. Pure presentation rules (the login chip and its precedence,
    window labels, tooltips, wording) are plain functions with unit tests next to the view. Use Kit widgets (buttons
    and fields through the control helpers, `Tag` through `pill`, `Progress` through `gauge`); a colour comes from `Tokens`, and a token that is
-   missing is added in `fugue-kit/src/theme.rs`, never written in the module.
+   missing is added in `ui-kit/src/theme.rs`, never written in the module.
 6. **The rail entry.** Add the crate to the workspace `members` and `[workspace.dependencies]`, and to `fugue-app`'s
    dependencies. In `fugue-app`: a variant of `Module` in `frame.rs`, an arm in `slot_body` and `panes`, an entry in
    `target()` in `rail.rs`, and call the view's `opened` when the rail opens it. The module's own header buttons go in
@@ -963,7 +963,7 @@ host decides how a request is worded, ranked and answered (FUG-415, `ApprovalCar
   Every text is drawn literally; nothing is decoded. The raw `summary` and `detail` are never drawn, except `detail` as the
   full input when `full_input_is_detail` is set; when `full_input_omitted` is set there is no "Show full" and `detail` is never
   used in its place (`full_input_of`, tested). The preview (at most 8 KiB) is drawn in full, with no height cap. The full input (up to 256 KiB) sits in a box
-  that scrolls with a scrollbar that stays visible at rest (`fugue_kit::scroll_y`; the Kit theme sets `ScrollbarMode::Always`, since gpui-component has no per-area mode and hides the bar until hover on Linux), as does the region of cards below the transcript, which is as tall as its cards up to 55% of the window. Every host
+  that scrolls with a scrollbar that stays visible at rest (`ui_kit::scroll_y`; the Kit theme sets `ScrollbarMode::Always`, since gpui-component has no per-area mode and hides the bar until hover on Linux), as does the region of cards below the transcript, which is as tall as its cards up to 55% of the window. Every host
   string is forced left to right in logical order (`ltr`: each line is LRM, LRO ... PDF, and any bidi control in the text is
   dropped). On Linux gpui's cosmic-text shaper does not honour the override (a Hebrew command was shown reordered), so the host
   escapes strong right-to-left characters of the preview, full input and summary as `\u{HEX}` and sets `has_rtl_characters`;

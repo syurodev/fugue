@@ -6,7 +6,7 @@ use gpui::{div, px, AnyElement, App, FontWeight, IntoElement, SharedString};
 use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::{icon_button, island, lucide, no_click, ButtonKind, ControlSize, Tokens, ICON_SM};
+use ui_kit::{icon_button, island, lucide, no_click, ButtonKind, ControlSize, Tokens, ICON_SM};
 
 use crate::sample_data::PaneIcon;
 

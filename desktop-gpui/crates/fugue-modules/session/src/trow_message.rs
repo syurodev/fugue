@@ -7,8 +7,8 @@ use std::sync::Arc;
 use gpui::prelude::*;
 use gpui::{div, relative, AnyElement, App, ElementId, SharedString};
 
-use fugue_kit::{pressable, Tokens, LINE_BODY, LINE_CAPTION, RADIUS_MD, TEXT_BODY, TEXT_CAPTION};
 use fugue_store::{TranscriptRowRecord, TranscriptRowSpec};
+use ui_kit::{pressable, Tokens, LINE_BODY, LINE_CAPTION, RADIUS_MD, TEXT_BODY, TEXT_CAPTION};
 
 use crate::trow::Ctx;
 
