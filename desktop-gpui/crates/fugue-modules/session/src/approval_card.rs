@@ -136,9 +136,27 @@ pub(crate) fn warning(text: &'static str, cx: &App) -> impl IntoElement {
         .child(div().min_w_0().child(text))
 }
 
-/// The full approval card of a confirm request. With `max_h` the card is at most that tall: everything above the action row
-/// (title, wording, preview) is one body that scrolls, and the warnings, the action row, the scope lines and the failure are a
-/// footer that never shrinks, so the buttons are always in view (FUG-420). `None` lays it out freely (the Inbox).
+/// The scope of a grant, and the vendor's own wording of a wider one, read inline and not only in a tooltip.
+fn scope_lines(card: &fugue_store::ApprovalCard, t: &Tokens) -> Vec<AnyElement> {
+    card.actions
+        .iter()
+        .filter(|a| !a.explanation.is_empty())
+        .map(|action| {
+            h_flex()
+                .gap_1()
+                .flex_wrap()
+                .text_size(px(TEXT_SM))
+                .text_color(t.fg_muted)
+                .child(div().font_weight(gpui::FontWeight::MEDIUM).child(SharedString::from(action.label.clone())))
+                .child(SharedString::from(action.explanation.clone()))
+                .into_any_element()
+        })
+        .collect()
+}
+
+/// The full approval card of a confirm request. With `max_h` the card is at most that tall: the title, the warnings, the
+/// wording, the preview and the scope lines are one body that scrolls, and only the action row and the failure are a footer
+/// that never shrinks, so the buttons are always in view (FUG-420). `None` lays it out freely (the Inbox).
 pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, max_h: Option<gpui::Pixels>, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let request = &entry.request;
@@ -146,16 +164,6 @@ pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, max_h: Option
     let (_, strong) = tone_of(card.risk.tone, t);
     let border = if card.risk.careful { strong } else { t.border_subtle };
     let shell = v_flex().w_full().min_w_0().gap_3().p_4().rounded(px(RADIUS_CARD)).border_1().border_color(border).bg(t.surface_base);
-    let mut head = v_flex().w_full().min_w_0().gap_3().child(header(entry, cx));
-    // A select request carries its wording as the prompt; a confirm request, as the summary.
-    if !card.prompt.is_empty() {
-        head = head.child(div().text_size(px(TEXT_BODY)).text_color(t.fg).child(SharedString::from(card.prompt.clone())));
-    }
-    if !card.summary.is_empty() {
-        head = head.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.summary.clone())));
-    }
-    head = head.children(approval_preview::preview(entry, store, max_h.is_some(), cx));
-    // The warnings are about the input the user is asked to allow; in a capped card they stay with the buttons, in view.
     let mut warnings = Vec::new();
     if card.has_hidden_characters {
         warnings.push(warning(approval_preview::HIDDEN_CHARACTERS, cx).into_any_element());
@@ -163,26 +171,30 @@ pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, max_h: Option
     if card.has_rtl_characters {
         warnings.push(warning(approval_preview::RTL_CHARACTERS, cx).into_any_element());
     }
-    if max_h.is_none() {
+    let capped = max_h.is_some();
+    let mut head = v_flex().w_full().min_w_0().gap_3().child(header(entry, cx));
+    // The warnings are about the input the user is asked to allow: in a capped card they open the body, under the title.
+    if capped {
         head = head.children(warnings.drain(..));
     }
+    // A select request carries its wording as the prompt; a confirm request, as the summary.
+    if !card.prompt.is_empty() {
+        head = head.child(div().text_size(px(TEXT_BODY)).text_color(t.fg).child(SharedString::from(card.prompt.clone())));
+    }
+    if !card.summary.is_empty() {
+        head = head.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.summary.clone())));
+    }
+    head = head.children(approval_preview::preview(entry, store, capped, cx)).children(warnings);
     let buttons = card.actions.iter().map(|a| action_button(entry, a, store));
     let mut row = h_flex().w_full().gap_2().flex_wrap().items_center().children(buttons);
     if entry.busy() {
         row = row.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child("Answering\u{2026}"));
     }
-    let mut foot = v_flex().w_full().min_w_0().gap_3().children(warnings).child(row);
-    // The scope of a grant, and the vendor's own wording of a wider one, read inline and not only in a tooltip.
-    for action in card.actions.iter().filter(|a| !a.explanation.is_empty()) {
-        foot = foot.child(
-            h_flex()
-                .gap_1()
-                .flex_wrap()
-                .text_size(px(TEXT_SM))
-                .text_color(t.fg_muted)
-                .child(div().font_weight(gpui::FontWeight::MEDIUM).child(SharedString::from(action.label.clone())))
-                .child(SharedString::from(action.explanation.clone())),
-        );
+    let mut foot = v_flex().w_full().min_w_0().gap_3().child(row);
+    if capped {
+        head = head.children(scope_lines(card, t));
+    } else {
+        foot = foot.children(scope_lines(card, t));
     }
     if let Some(code) = &entry.error {
         foot = foot.child(div().text_size(px(TEXT_SM)).text_color(t.status_danger).child(answer_failure_text(code)));

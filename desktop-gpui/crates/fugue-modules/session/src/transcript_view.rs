@@ -23,6 +23,9 @@ const LIST_BOTTOM_PAD: f32 = 12.0;
 const CARDS_MAX_SHARE: f32 = 0.7;
 const REGION_MIN_H: f32 = 200.0;
 
+/// The height of what surrounds the transcript (title bar, pane header, composer), for the first frame only.
+const CHROME_ESTIMATE: f32 = 260.0;
+
 /// The space above the cards, inside the approvals region.
 const CARDS_TOP_PAD: f32 = 12.0;
 
@@ -104,7 +107,8 @@ fn approvals_tail(
         return None;
     }
     entries.sort_by_key(|e| e.request.is_read_only());
-    let max_h = px((pane_h * CARDS_MAX_SHARE).max(REGION_MIN_H));
+    // The floor never exceeds the pane itself.
+    let max_h = px((pane_h * CARDS_MAX_SHARE).max(REGION_MIN_H.min(pane_h)));
     // A card is never taller than the region, so its action row is in view from the top; the region scrolls between cards.
     let card_max = (max_h - px(CARDS_TOP_PAD)).max(px(CARD_MIN_H));
     // Keyed by the first request: once it is answered the region starts again at the top, on the next card.
@@ -123,7 +127,7 @@ fn approvals_tail(
     let column = gpui::div().w_full().max_w(px(COLUMN)).flex().flex_col().gap_3().children(cards);
     let region = scroll_y(region_id, max_h).flex_shrink_0().px(px(GUTTER)).pt(px(CARDS_TOP_PAD)).flex().justify_center().child(column);
     let count = (below > 0).then(|| {
-        let text = if below == 1 { "1 more request below".to_owned() } else { format!("{below} more requests below") };
+        let text = if below == 1 { "1 other request waiting".to_owned() } else { format!("{below} other requests waiting") };
         gpui::div()
             .px(px(GUTTER))
             .pt_1()
@@ -137,7 +141,7 @@ fn approvals_tail(
 }
 
 impl Render for TranscriptView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let canvas_bg = Tokens::of(cx).canvas_bg;
         let model = self.transcript.read(cx);
         let (message, locked, scroll_state) = (model.message(), model.locked(), model.scroller().clone());
@@ -154,7 +158,10 @@ impl Render for TranscriptView {
             });
         }
         let view = cx.entity().downgrade();
-        let tail = approvals_tail(session.as_deref(), &self.approvals, &view, self.pane_h.get(), cx);
+        // Until the first layout has been measured, the window less the chrome around the transcript stands in for it.
+        let measured = self.pane_h.get();
+        let pane_h = if measured > 0.0 { measured } else { (f32::from(window.viewport_size().height) - CHROME_ESTIMATE).max(0.0) };
+        let tail = approvals_tail(session.as_deref(), &self.approvals, &view, pane_h, cx);
         let reserve = LIST_BOTTOM_PAD;
         let this = self.transcript.downgrade();
         let scroller = MessageScroller::new("transcript", scroll_state, move |ix, _, cx| {
