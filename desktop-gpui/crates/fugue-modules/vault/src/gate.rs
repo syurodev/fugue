@@ -48,10 +48,10 @@ impl VaultGateView {
                 this.submit_setup(window, cx);
             }
         }));
-        subscriptions.push(cx.subscribe_in(&secret, window, |this, _, event: &InputEvent, window, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                this.submit_unlock(window, cx);
-            }
+        subscriptions.push(cx.subscribe_in(&secret, window, |this, _, event: &InputEvent, window, cx| match event {
+            InputEvent::Change => cx.notify(),
+            InputEvent::PressEnter { .. } => this.submit_unlock(window, cx),
+            _ => {}
         }));
         // The key appears in its field once, when the setup that made it settles.
         subscriptions.push(cx.subscribe_in(&store, window, |this, store, event: &VaultEvent, window, cx| {
@@ -74,7 +74,7 @@ impl VaultGateView {
     }
 
     fn edited(&mut self, event: &InputEvent, cx: &mut Context<Self>) {
-        if matches!(event, InputEvent::Change) && self.mismatch {
+        if matches!(event, InputEvent::Change) {
             self.mismatch = false;
             cx.notify();
         }

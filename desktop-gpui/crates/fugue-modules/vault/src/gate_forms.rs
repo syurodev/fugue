@@ -9,10 +9,10 @@ use fugue_store::VaultOp;
 use gpui::prelude::*;
 use gpui::{div, AnyElement, Context, SharedString, Window};
 use gpui_component::checkbox::Checkbox;
-use gpui_component::{h_flex, v_flex, Disableable as _};
+use gpui_component::{v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use crate::fields::{clear, error_line, labelled, muted_line, secret_of};
+use crate::fields::{clear, error_line, is_blank, labelled, muted_line, secret_of};
 use crate::gate::{heading, VaultGateView};
 
 impl VaultGateView {
@@ -36,6 +36,9 @@ impl VaultGateView {
     }
 
     pub(crate) fn submit_unlock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if is_blank(&self.secret, cx) {
+            return;
+        }
         let secret = secret_of(&self.secret, cx);
         let recovery = self.recovery_mode;
         let sent =
@@ -56,10 +59,11 @@ impl VaultGateView {
     pub(crate) fn setup_card(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let state = self.store.read(cx).state();
         let busy = state.is_busy(VaultOp::Setup);
+        let blank = is_blank(&self.passphrase, cx) || is_blank(&self.confirm, cx);
         let failure = state.failure_of(&[VaultOp::Setup]).map(str::to_owned);
-        let create = labeled_icon_button("vault-create", "Create vault", ButtonKind::Primary, Lucide::KeyRound, ControlSize::Default, cx)
+        let create = labeled_icon_button("vault-create", "Create Vault", ButtonKind::Primary, Lucide::KeyRound, ControlSize::Default, cx)
             .loading(busy)
-            .disabled(busy)
+            .disabled(busy || blank)
             .on_click(cx.listener(|this, _, window, cx| this.submit_setup(window, cx)));
         v_flex()
             .w_full()
@@ -78,6 +82,7 @@ impl VaultGateView {
     pub(crate) fn unlock_card(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let state = self.store.read(cx).state();
         let busy = state.is_busy(VaultOp::Unlock) || state.is_busy(VaultOp::UnlockWithRecovery);
+        let blank = is_blank(&self.secret, cx);
         let failure = state.failure_of(&[VaultOp::Unlock, VaultOp::UnlockWithRecovery]).map(str::to_owned);
         let wait = state.retry_after_seconds;
         let recovery = self.recovery_mode;
@@ -85,7 +90,7 @@ impl VaultGateView {
             (
                 "Use your recovery key",
                 "Enter the recovery key you saved when you created the vault.",
-                "Unlock with recovery key",
+                "Unlock with Recovery Key",
                 "Recovery key",
             )
         } else {
@@ -98,11 +103,11 @@ impl VaultGateView {
         };
         let unlock = labeled_icon_button("vault-unlock", label, ButtonKind::Primary, Lucide::Lock, ControlSize::Default, cx)
             .loading(busy)
-            .disabled(busy)
+            .disabled(busy || blank)
             .on_click(cx.listener(|this, _, window, cx| this.submit_unlock(window, cx)));
         let switch = button(
             "vault-switch-mode",
-            if recovery { "Use master passphrase" } else { "Use recovery key" },
+            if recovery { "Use Master Passphrase" } else { "Use Recovery Key" },
             ButtonKind::Ghost,
             ControlSize::Default,
         )
@@ -112,17 +117,9 @@ impl VaultGateView {
             .w_full()
             .gap_3()
             .child(heading(Lucide::Lock, title, line, cx))
-            .child(labelled(
-                field,
-                h_flex()
-                    .w_full()
-                    .gap_2()
-                    .items_center()
-                    .child(div().flex_1().min_w_0().child(text_input(&self.secret, ControlSize::Default).disabled(busy)))
-                    .child(unlock),
-                cx,
-            ))
+            .child(labelled(field, text_input(&self.secret, ControlSize::Default).disabled(busy), cx))
             .children(note)
+            .child(unlock)
             .child(div().flex().justify_center().child(switch))
             .into_any_element()
     }
