@@ -5,6 +5,7 @@
 //! frame modules read through [`Tokens::of`].
 
 use gpui::{px, rgb, App, Global, Hsla};
+use gpui_component::scroll::ScrollbarMode;
 use gpui_component::{Theme, ThemeMode};
 
 /// Alpha of a soft tone's tint (`--tone-bg` in tokens.css).
@@ -171,6 +172,8 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         theme.font_family = "Inter".into();
         theme.mono_font_family = "JetBrains Mono".into();
         theme.font_size = px(13.0);
+        // A box cut at its height must show it: the bar stays visible at rest (see `scroll_y`).
+        theme.scrollbar_mode = ScrollbarMode::Always;
         theme.radius = px(RADIUS_CONTROL);
         theme.radius_lg = px(RADIUS_CARD);
 

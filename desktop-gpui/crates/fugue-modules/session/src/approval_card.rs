@@ -130,10 +130,10 @@ pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, cx: &App) -> 
         body = body.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.summary.clone())));
     }
     body = body.children(approval_preview::preview(entry, store, cx));
-    if card.preview.has_hidden_characters {
+    if card.has_hidden_characters {
         body = body.child(warning(approval_preview::HIDDEN_CHARACTERS, cx));
     }
-    if card.preview.has_rtl_characters {
+    if card.has_rtl_characters {
         body = body.child(warning(approval_preview::RTL_CHARACTERS, cx));
     }
     let buttons = card.actions.iter().map(|a| action_button(entry, a, store));

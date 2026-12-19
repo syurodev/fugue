@@ -37,18 +37,27 @@ fn code_box(cx: &App) -> Div {
         .text_color(t.fg)
 }
 
-/// What the preview leaves out and the card cannot show either, driven only by the host's flags.
+fn muted(cx: &App, text: String) -> Div {
+    div().text_size(px(TEXT_SM)).text_color(Tokens::of(cx).fg_muted).child(text)
+}
+
+/// What the preview leaves out and the card cannot show either, driven only by the host's flags: the fields it hides and the
+/// cut it made, both when both apply.
 fn not_shown(entry: &ApprovalEntry) -> Option<String> {
     let p = &entry.request.card.preview;
     if p.full.is_some() {
         return None;
     }
-    match (p.hidden_field_count, p.text_truncated) {
-        (0, false) => None,
-        (1, _) => Some("+1 field not shown".to_owned()),
-        (n, _) if n > 1 => Some(format!("+{n} fields not shown")),
-        _ => Some("Input cut; not all of it is shown".to_owned()),
+    let mut parts = Vec::new();
+    match p.hidden_field_count {
+        0 => {}
+        1 => parts.push("+1 field not shown".to_owned()),
+        n => parts.push(format!("+{n} fields not shown")),
     }
+    if p.text_truncated {
+        parts.push("Input cut; not all of it is shown".to_owned());
+    }
+    (!parts.is_empty()).then(|| parts.join(". "))
 }
 
 /// The preview, and "Show full" with what it opens, when the host gave a full input.
@@ -75,11 +84,14 @@ pub fn preview(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, cx: &App) 
         if entry.expanded {
             let area = scroll_y(format!("approval-full-text-{request_id}"), px(FULL_MAX_H)).child(SharedString::from(full.clone()));
             col = col.child(code_box(cx).p_0().child(area.px_2().py_2()));
+            if p.full_truncated {
+                col = col.child(muted(cx, "Full input cut; not all of it is shown".to_owned()));
+            }
         }
         any = true;
     }
     if let Some(note) = not_shown(entry) {
-        col = col.child(div().text_size(px(TEXT_SM)).text_color(Tokens::of(cx).fg_muted).child(note));
+        col = col.child(muted(cx, note));
         any = true;
     }
     any.then(|| col.into_any_element())

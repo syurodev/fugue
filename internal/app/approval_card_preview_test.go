@@ -211,3 +211,36 @@ func TestEscapeTextLeavesRightToLeftAloneWhenNotAsked(t *testing.T) {
 		t.Errorf("escaped: %q %v", out, rtl)
 	}
 }
+
+func TestApprovalCardFlagsCoverVendorExplanations(t *testing.T) {
+	t.Parallel()
+	v := relayedView(opt("always", "Always allow mv א ב", "Always allow mv א ב"))
+	c := BuildApprovalCard(&v)
+	var got CardAction
+	for _, a := range c.Actions {
+		if a.OptionID == "always" {
+			got = a
+		}
+	}
+	if got.Explanation != `Always allow mv \u{5D0} \u{5D1}` || !c.HasRTLCharacters || c.HasHiddenCharacters {
+		t.Errorf("explanation: %q rtl=%v hidden=%v", got.Explanation, c.HasRTLCharacters, c.HasHiddenCharacters)
+	}
+}
+
+func TestApprovalCardFlagsCoverLabelsTitleAndSummary(t *testing.T) {
+	t.Parallel()
+	v := relayedView(opt("x", "ש\u202eb", ""))
+	c := BuildApprovalCard(&v)
+	if !c.HasRTLCharacters || !c.HasHiddenCharacters {
+		t.Errorf("label of an unknown option: rtl=%v hidden=%v", c.HasRTLCharacters, c.HasHiddenCharacters)
+	}
+	v = relayedView()
+	v.Tool, v.Summary = "ב", "Command: mv א"
+	if c = BuildApprovalCard(&v); c.Title != `\u{5D1}` || c.Summary != `Command: mv \u{5D0}` || !c.HasRTLCharacters {
+		t.Errorf("title and summary: %q %q %v", c.Title, c.Summary, c.HasRTLCharacters)
+	}
+	v = relayedView()
+	if c = BuildApprovalCard(&v); c.HasRTLCharacters || c.HasHiddenCharacters {
+		t.Errorf("a plain card carries no flags")
+	}
+}

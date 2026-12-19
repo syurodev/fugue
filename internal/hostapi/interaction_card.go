@@ -25,9 +25,11 @@ func protoApprovalCard(c *app.ApprovalCard) *interactionv1.ApprovalCard {
 	}
 	p := &c.Preview
 	return &interactionv1.ApprovalCard{
-		Title:            c.Title,
-		Summary:          c.Summary,
-		SummaryTruncated: c.SummaryTruncated,
+		Title:               c.Title,
+		Summary:             c.Summary,
+		SummaryTruncated:    c.SummaryTruncated,
+		HasHiddenCharacters: c.HasHiddenCharacters,
+		HasRtlCharacters:    c.HasRTLCharacters,
 		Risk: &interactionv1.CardRisk{
 			Level: c.Risk.Level, Careful: c.Risk.Careful, Label: c.Risk.Label, Tone: c.Risk.Tone,
 		},

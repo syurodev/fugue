@@ -500,8 +500,16 @@ type ApprovalCard struct {
 	Summary          string `protobuf:"bytes,7,opt,name=summary,proto3" json:"summary,omitempty"`
 	SummaryTruncated bool   `protobuf:"varint,8,opt,name=summary_truncated,json=summaryTruncated,proto3" json:"summary_truncated,omitempty"`
 	PromptTruncated  bool   `protobuf:"varint,9,opt,name=prompt_truncated,json=promptTruncated,proto3" json:"prompt_truncated,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// has_hidden_characters and has_rtl_characters are set when hidden or strong
+	// right-to-left characters were escaped (as \u{HEX}) anywhere on the card:
+	// preview, full input, title, summary, and vendor-written action labels and
+	// explanations. A client shows its warnings from these; the preview's own
+	// flags say the same for the input alone. prompt, risk label and the
+	// worker label are not escaped for right-to-left text.
+	HasHiddenCharacters bool `protobuf:"varint,10,opt,name=has_hidden_characters,json=hasHiddenCharacters,proto3" json:"has_hidden_characters,omitempty"`
+	HasRtlCharacters    bool `protobuf:"varint,11,opt,name=has_rtl_characters,json=hasRtlCharacters,proto3" json:"has_rtl_characters,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ApprovalCard) Reset() {
@@ -593,6 +601,20 @@ func (x *ApprovalCard) GetSummaryTruncated() bool {
 func (x *ApprovalCard) GetPromptTruncated() bool {
 	if x != nil {
 		return x.PromptTruncated
+	}
+	return false
+}
+
+func (x *ApprovalCard) GetHasHiddenCharacters() bool {
+	if x != nil {
+		return x.HasHiddenCharacters
+	}
+	return false
+}
+
+func (x *ApprovalCard) GetHasRtlCharacters() bool {
+	if x != nil {
+		return x.HasRtlCharacters
 	}
 	return false
 }
@@ -1215,7 +1237,7 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\x06detail\x18\r \x01(\tR\x06detail\x12\x12\n" +
 	"\x04body\x18\x0e \x01(\tR\x04body\x12\x1b\n" +
 	"\tworker_id\x18\x0f \x01(\tR\bworkerId\x126\n" +
-	"\x04card\x18\x10 \x01(\v2\".fugue.interaction.v1.ApprovalCardR\x04card\"\xfe\x02\n" +
+	"\x04card\x18\x10 \x01(\v2\".fugue.interaction.v1.ApprovalCardR\x04card\"\xe0\x03\n" +
 	"\fApprovalCard\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x122\n" +
 	"\x04risk\x18\x02 \x01(\v2\x1e.fugue.interaction.v1.CardRiskR\x04risk\x12:\n" +
@@ -1225,7 +1247,10 @@ const file_fugue_interaction_v1_interaction_proto_rawDesc = "" +
 	"\x06prompt\x18\x06 \x01(\tR\x06prompt\x12\x18\n" +
 	"\asummary\x18\a \x01(\tR\asummary\x12+\n" +
 	"\x11summary_truncated\x18\b \x01(\bR\x10summaryTruncated\x12)\n" +
-	"\x10prompt_truncated\x18\t \x01(\bR\x0fpromptTruncated\"d\n" +
+	"\x10prompt_truncated\x18\t \x01(\bR\x0fpromptTruncated\x122\n" +
+	"\x15has_hidden_characters\x18\n" +
+	" \x01(\bR\x13hasHiddenCharacters\x12,\n" +
+	"\x12has_rtl_characters\x18\v \x01(\bR\x10hasRtlCharacters\"d\n" +
 	"\bCardRisk\x12\x14\n" +
 	"\x05level\x18\x01 \x01(\tR\x05level\x12\x18\n" +
 	"\acareful\x18\x02 \x01(\bR\acareful\x12\x14\n" +

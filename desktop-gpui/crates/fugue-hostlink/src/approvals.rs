@@ -59,10 +59,9 @@ pub struct Preview {
     /// The text behind "Show full", already chosen by `full_input_of` and forced left to right; `None` means no button.
     pub full: Option<Arc<str>>,
     pub hidden_field_count: u32,
-    pub has_hidden_characters: bool,
-    /// The host escaped strong right-to-left letters (the shaper here would reorder them): a warning line says so.
-    pub has_rtl_characters: bool,
     pub text_truncated: bool,
+    /// The host cut the full input: a muted line under the full box says so.
+    pub full_truncated: bool,
 }
 
 /// The text "Show full" shows, or `None` when there is none to show. The host's `full_input` when it sent one; the raw
@@ -89,6 +88,10 @@ pub struct Card {
     pub risk: Risk,
     pub actions: Vec<CardAction>,
     pub preview: Preview,
+    /// The host escaped hidden characters, or strong right-to-left letters, anywhere on the card (preview, full input, title,
+    /// summary, vendor labels and explanations): the card shows a warning line for each.
+    pub has_hidden_characters: bool,
+    pub has_rtl_characters: bool,
 }
 
 /// One pending request, as much of it as a card draws and an answer needs.
@@ -116,8 +119,8 @@ pub struct Pending {
 /// A host string forced to read left to right in logical order, so a command never displays in another order than it runs.
 /// The host escapes controls and bidi marks, but Hebrew and Arabic letters pass, and the text shaper reorders them. Each line is
 /// wrapped as LRM (the paragraph is left to right), LRO ... PDF (an override: strong right-to-left letters keep their place).
-/// Any embedding, override or isolate control already in the text is dropped first, so none can end the override early. An
-/// empty line stays empty.
+/// Any embedding, override or isolate control already in the text is written as a visible `\u{HEX}` (escape, never strip), so
+/// none can end the override early. An empty line stays empty.
 pub fn ltr(text: &str) -> Arc<str> {
     const LRM: char = '\u{200E}';
     const LRO: char = '\u{202D}';
@@ -132,7 +135,13 @@ pub fn ltr(text: &str) -> Arc<str> {
         }
         out.push(LRM);
         out.push(LRO);
-        out.extend(line.chars().filter(|c| !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')));
+        for c in line.chars() {
+            if matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}') {
+                out.push_str(&format!("\\u{{{:X}}}", c as u32));
+            } else {
+                out.push(c);
+            }
+        }
         out.push(PDF);
     }
     out.into()
@@ -197,10 +206,11 @@ impl From<pb::PendingRequest> for Request {
                     language: preview.language,
                     full,
                     hidden_field_count: preview.hidden_field_count,
-                    has_hidden_characters: preview.has_hidden_characters,
-                    has_rtl_characters: preview.has_rtl_characters,
                     text_truncated: preview.text_truncated,
+                    full_truncated: preview.full_input_truncated,
                 },
+                has_hidden_characters: card.has_hidden_characters,
+                has_rtl_characters: card.has_rtl_characters,
             },
         }
     }
@@ -238,8 +248,7 @@ redacted!(Preview, "Preview", |s, f| f
     .debug_struct("Preview")
     .field("text_bytes", &s.text.len())
     .field("has_full", &s.full.is_some())
-    .field("has_hidden_characters", &s.has_hidden_characters)
-    .field("has_rtl_characters", &s.has_rtl_characters)
+    .field("full_truncated", &s.full_truncated)
     .finish_non_exhaustive());
 redacted!(Card, "Card", |s, f| f
     .debug_struct("Card")

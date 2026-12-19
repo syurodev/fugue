@@ -924,6 +924,8 @@ The composer sends what the user typed and draws what the host says; the rules s
 ![a calm card, light](shots/approval-calm-light.png)
 ![a careful card with hidden characters, dark](shots/approval-careful-dark.png)
 ![a careful card with hidden characters, light](shots/approval-careful-light.png)
+![an expanded full input that overflows, with its scrollbars, dark](shots/approval-fullbox-dark.png)
+![an expanded full input that overflows, with its scrollbars, light](shots/approval-fullbox-light.png)
 
 A session that waits for approval shows one card per pending request after its last row, and answers go back with one click. The
 host decides how a request is worded, ranked and answered (FUG-415, `ApprovalCard`); the client draws it.
@@ -938,11 +940,11 @@ host decides how a request is worded, ranked and answered (FUG-415, `ApprovalCar
   Every text is drawn literally; nothing is decoded. The raw `summary` and `detail` are never drawn, except `detail` as the
   full input when `full_input_is_detail` is set; when `full_input_omitted` is set there is no "Show full" and `detail` is never
   used in its place (`full_input_of`, tested). The preview (at most 8 KiB) is drawn in full, with no height cap. The full input (up to 256 KiB) sits in a box
-  that scrolls with a visible scrollbar (`fugue_kit::scroll_y`), as does the region of cards below the transcript. Every host
+  that scrolls with a scrollbar that stays visible at rest (`fugue_kit::scroll_y`; the Kit theme sets `ScrollbarMode::Always`, since gpui-component has no per-area mode and hides the bar until hover on Linux), as does the region of cards below the transcript, which is as tall as its cards up to 55% of the window. Every host
   string is forced left to right in logical order (`ltr`: each line is LRM, LRO ... PDF, and any bidi control in the text is
   dropped). On Linux gpui's cosmic-text shaper does not honour the override (a Hebrew command was shown reordered), so the host
   escapes strong right-to-left characters of the preview, full input and summary as `\u{HEX}` and sets `has_rtl_characters`;
-  the card then shows a muted warning line. Title, prompt and labels are not escaped and keep the `ltr` wrap. Ligatures are off in the code boxes. When the host
+  the card then shows a muted warning line. The card-level `has_hidden_characters` and `has_rtl_characters` also cover the title, summary and vendor-written labels and explanations. Prompt and host wording are not escaped and keep the `ltr` wrap; a bidi control in a host string is shown as a visible escape by `ltr`. Ligatures are off in the code boxes. When the host
   offers no full input but the preview leaves something out (`hidden_field_count`, `text_truncated`), a muted line says so, and
   each action's `explanation` is drawn under the buttons as well as in the tooltip.
 - Answer: a click sends `Answer` with the action's `outcome` and `option_id` unchanged under a fresh command id and no text. While

@@ -68,7 +68,8 @@ fn confirm() -> pb::PendingRequest {
                     ..Default::default()
                 },
             ],
-            preview: Some(pb::CardPreview { has_hidden_characters: true, hidden_field_count: 2, text_truncated: true, ..preview("full") }),
+            preview: Some(pb::CardPreview { hidden_field_count: 2, text_truncated: true, ..preview("full") }),
+            has_hidden_characters: true,
             ..Default::default()
         }),
         ..Default::default()
@@ -86,7 +87,7 @@ fn a_request_keeps_what_a_card_draws_and_an_answer_sends_and_nothing_raw() {
     assert_eq!(ids, [("allow_once", Emphasis::Primary), ("allow_session", Emphasis::Bordered), ("deny", Emphasis::Danger)]);
     assert_eq!(c.actions[1].option_id.as_deref(), Some("opt-7"));
     assert_eq!(c.actions[1].explanation, ltr("Commands in this folder"));
-    assert!(c.preview.has_hidden_characters && c.preview.text_truncated && c.preview.hidden_field_count == 2);
+    assert!(c.has_hidden_characters && c.preview.text_truncated && c.preview.hidden_field_count == 2);
     assert_eq!(c.preview.full.as_deref(), Some(&*ltr("full")));
     assert!(!request.is_read_only());
 }
@@ -178,9 +179,9 @@ fn ltr_wraps_every_line_in_lrm_lro_pdf_and_keeps_empty_lines_empty() {
 }
 
 #[test]
-fn ltr_drops_controls_in_the_text_so_none_can_end_the_override_early() {
+fn ltr_writes_controls_in_the_text_as_visible_escapes_so_none_can_end_the_override_early() {
     let out = ltr("a\u{202C}b\u{202E}c\u{2067}d\u{2069}");
-    assert_eq!(&*out, "\u{200E}\u{202D}abcd\u{202C}");
+    assert_eq!(&*out, "\u{200E}\u{202D}a\\u{202C}b\\u{202E}c\\u{2067}d\\u{2069}\u{202C}");
     assert_eq!(out.matches('\u{202C}').count(), 1);
 }
 
@@ -196,13 +197,10 @@ fn a_cut_host_text_ends_with_an_ellipsis_inside_the_override() {
 #[test]
 fn the_rtl_flag_is_decoded_next_to_the_hidden_characters_flag() {
     let mk = |rtl| pb::PendingRequest {
-        card: Some(pb::ApprovalCard {
-            preview: Some(pb::CardPreview { has_rtl_characters: rtl, ..preview("mv \\u{5D0}") }),
-            ..Default::default()
-        }),
+        card: Some(pb::ApprovalCard { preview: Some(preview("mv \\u{5D0}")), has_rtl_characters: rtl, ..Default::default() }),
         ..Default::default()
     };
     let (on, off) = (Request::from(mk(true)), Request::from(mk(false)));
-    assert!(on.card.preview.has_rtl_characters && !on.card.preview.has_hidden_characters);
-    assert!(!off.card.preview.has_rtl_characters);
+    assert!(on.card.has_rtl_characters && !on.card.has_hidden_characters);
+    assert!(!off.card.has_rtl_characters);
 }

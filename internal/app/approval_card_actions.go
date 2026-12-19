@@ -47,18 +47,18 @@ func relayedActions(v *PendingInteractionView, careful, wideCareful bool) []Card
 	denied := false
 	for _, opt := range v.Options {
 		kind := relayedOptionKind(opt)
-		a := CardAction{
-			ID: kind, Outcome: string(interaction.OutcomeAnswered), OptionID: opt.ID,
-			Explanation: relayedExplanation(opt, kind),
-		}
+		a := CardAction{ID: kind, Outcome: string(interaction.OutcomeAnswered), OptionID: opt.ID}
+		a.Explanation, a.hidden, a.rtl = relayedExplanation(opt, kind)
 		if kind == CardActionDeny || kind == CardActionDenyAlways {
 			denied = true
 		}
 		if kind == CardActionOther {
-			a.Label, _, _ = escapeInvisible(opt.Label, cardShortMaxBytes)
-			if a.Label == "" {
-				a.Label, _, _ = escapeInvisible(opt.ID, cardShortMaxBytes)
+			label, hidden, rtl, _ := escapeText(opt.Label, cardShortMaxBytes, true)
+			if label == "" {
+				label, hidden, rtl, _ = escapeText(opt.ID, cardShortMaxBytes, true)
 			}
+			a.Label = label
+			a.hidden, a.rtl = a.hidden || hidden, a.rtl || rtl
 		}
 		out = append(out, a)
 	}
@@ -123,18 +123,19 @@ func relayedOptionKind(opt InteractionOption) string {
 
 // relayedExplanation is the vendor's own words on a grant wider than once or
 // on an unknown option; a bare ACP kind is not prose, so it is not shown.
-func relayedExplanation(opt InteractionOption, kind string) string {
+// The flags say that hidden or right-to-left characters were escaped.
+func relayedExplanation(opt InteractionOption, kind string) (s string, hidden, rtl bool) {
 	switch kind {
 	case CardActionAllowTurn, CardActionAllowSession, CardActionAllowAlways, CardActionOther:
 	default:
-		return ""
+		return "", false, false
 	}
 	switch opt.Description {
 	case acpAllowOnce, acpAllowAlways, acpRejectOnce, acpRejectAlways:
-		return ""
+		return "", false, false
 	}
-	s, _, _ := escapeInvisible(opt.Description, cardExplainMaxBytes)
-	return s
+	s, hidden, rtl, _ = escapeText(opt.Description, cardExplainMaxBytes, true)
+	return s, hidden, rtl
 }
 
 func cardActionRank(id string) int {

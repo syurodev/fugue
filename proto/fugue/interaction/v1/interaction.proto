@@ -110,6 +110,14 @@ message ApprovalCard {
   string summary = 7;
   bool summary_truncated = 8;
   bool prompt_truncated = 9;
+  // has_hidden_characters and has_rtl_characters are set when hidden or strong
+  // right-to-left characters were escaped (as \u{HEX}) anywhere on the card:
+  // preview, full input, title, summary, and vendor-written action labels and
+  // explanations. A client shows its warnings from these; the preview's own
+  // flags say the same for the input alone. prompt, risk label and the
+  // worker label are not escaped for right-to-left text.
+  bool has_hidden_characters = 10;
+  bool has_rtl_characters = 11;
 }
 
 // CardRisk is the risk of a request.
