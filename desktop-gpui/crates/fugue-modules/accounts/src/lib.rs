@@ -6,8 +6,8 @@
 //!   and calls the store's commands from click handlers. It never sees the hostlink or a wire type.
 //! - Presentation rules that are pure (the login chip and its precedence, window labels, tooltips, sign-in
 //!   wording, the URL boundary) are plain functions with unit tests, in `chip`, `quota`, `login_text`,
-//!   `age`, `vendor` and `login_urls`. The view maps their values to Kit widgets and `fugue-kit` tokens.
-//! - The only colours are `Tokens` from `fugue-kit`; a missing one is added there.
+//!   `age`, `vendor` and `login_urls`. The view maps their values to Kit widgets and `ui-kit` tokens.
+//! - The only colours are `Tokens` from `ui-kit`; a missing one is added there.
 //!
 //! Purpose: draw what `fugue-store` holds for accounts and hand the user's gestures back to the store.
 //! Owner: the accounts module (FUG-390).

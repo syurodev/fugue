@@ -14,10 +14,10 @@ use gpui_component::input::{InputEvent, TextareaState};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::{
+use fugue_store::{failure_text, ComposerAction, ComposerEvent, ComposerStore, ComposerTarget, Transcript};
+use ui_kit::{
     button, icon_button, labeled_icon_button, lucide, textarea, ButtonKind, ControlSize, Tokens, GUTTER, ICON_SM, RADIUS_CARD, TEXT_SM,
 };
-use fugue_store::{failure_text, ComposerAction, ComposerEvent, ComposerStore, ComposerTarget, Transcript};
 
 const PLACEHOLDER: &str = "Message Fugue, / for commands";
 const MAX_ROWS: usize = 8;
@@ -256,8 +256,8 @@ pub fn centered(
             v_flex()
                 .items_center()
                 .gap_1()
-                .child(div().text_size(px(fugue_kit::TEXT_BODY * 1.6)).text_color(t.fg).child(title.into()))
-                .child(div().text_size(px(fugue_kit::TEXT_BODY)).text_color(t.fg_muted).child(workspace.into())),
+                .child(div().text_size(px(ui_kit::TEXT_BODY * 1.6)).text_color(t.fg).child(title.into()))
+                .child(div().text_size(px(ui_kit::TEXT_BODY)).text_color(t.fg_muted).child(workspace.into())),
         )
         .child(div().w_full().max_w(px(780.0)).child(composer.clone()))
 }

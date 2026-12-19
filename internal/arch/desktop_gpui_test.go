@@ -22,7 +22,7 @@ const (
 	gpuiRoot       = "desktop-gpui"
 	gpuiCratesDir  = gpuiRoot + "/crates/"
 	gpuiKitDir     = gpuiCratesDir + gpuiKit + "/"
-	gpuiKit        = "fugue-kit"
+	gpuiKit        = "ui-kit"
 	gpuiStore      = "fugue-store"
 	gpuiApp        = "fugue-app"
 	gpuiHostlink   = "fugue-hostlink"
@@ -64,7 +64,7 @@ var (
 	gpuiColourCall = regexp.MustCompile(`\b(rgba?|hsla?|opaque_grey)\s*\(|\b(Hsla|Rgba)\s*\{|\b(Hsla|Rgba)::(try_)?from\s*\(`)
 	gpuiNamedColor = regexp.MustCompile(`\b(red|black|white|blue|green|yellow|transparent_black)\s*\(\s*\)`)
 	gpuiHexColour  = regexp.MustCompile(`(?i)\b\w*(rgb|hex|colou?r|hsl)\w*\s*\(\s*0x[0-9a-f]{6}(?:[0-9a-f]{2})?\b`)
-	// A Kit control built or sized by hand, or a numeric radius: modules go through the fugue-kit helpers and
+	// A Kit control built or sized by hand, or a numeric radius: modules go through the ui-kit helpers and
 	// the radius tokens instead. Matched on a line with its string literals and trailing comment removed.
 	gpuiControlCall = regexp.MustCompile(`\b(Input|Textarea|Button|Select)::new\s*\(|\.input_h\s*\(|\.(large|small|xsmall)\s*\(\s*\)|\.with_size\s*\(|\.rounded\(\s*px\(\s*\d`)
 	// A `use` of the Kit's raw control types or of `Sizable`, flat or grouped, with or without `as`; a glob import too.
@@ -436,7 +436,7 @@ func gpuiCrateDocProblems(file, src string) []string {
 	return out
 }
 
-// gpuiColourViolations is rule 6: colour values live in fugue-kit only.
+// gpuiColourViolations is rule 6: colour values live in ui-kit only.
 func gpuiColourViolations(r repo) ([]string, error) {
 	return gpuiLineRule(r,
 		func(f string) bool { return strings.HasPrefix(f, gpuiKitDir) },
@@ -446,7 +446,7 @@ func gpuiColourViolations(r repo) ([]string, error) {
 			}
 			return gpuiColourCall.MatchString(line) || gpuiNamedColor.MatchString(line) || gpuiHexColour.MatchString(line)
 		},
-		"a colour value outside crates/fugue-kit/; add a theme token there")
+		"a colour value outside crates/ui-kit/; add a theme token there")
 }
 
 // gpuiCodeOnly drops the string literals and the trailing // comment of a line.
@@ -458,7 +458,7 @@ func gpuiCodeOnly(line string) string {
 	return line
 }
 
-// gpuiControlViolations is rule 9: the modules draw controls through the fugue-kit helpers (FUG-401), so
+// gpuiControlViolations is rule 9: the modules draw controls through the ui-kit helpers (FUG-401), so
 // every control has the same height, radius and padding, and take radii from tokens. The Kit and fugue-app
 // are exempt.
 func gpuiControlViolations(r repo) ([]string, error) {
@@ -476,7 +476,7 @@ func gpuiControlViolations(r repo) ([]string, error) {
 			return nil, err
 		}
 		for _, line := range gpuiControlLines(src) {
-			out = append(out, f+":"+strconv.Itoa(line)+": a control built or sized by hand, or a numeric radius; use the fugue-kit helpers and radius tokens")
+			out = append(out, f+":"+strconv.Itoa(line)+": a control built or sized by hand, or a numeric radius; use the ui-kit helpers and radius tokens")
 		}
 	}
 	return out, nil
@@ -641,11 +641,11 @@ func gpuiManifestRules() []gpuiRule {
 		{"crate graph", gpuiGraphViolations, "gpui-graph-bad", []string{
 			"crates/fugue-modules/session/Cargo.toml: fugue-modules/session may not depend on fugue-hostlink",
 			"crates/fugue-modules/session/Cargo.toml: fugue-modules/session may not depend on fugue-modules/billing",
-			"crates/fugue-kit/Cargo.toml: fugue-kit may not depend on fugue-store",
+			"crates/ui-kit/Cargo.toml: ui-kit may not depend on fugue-store",
 			"crates/fugue-store/Cargo.toml: fugue-store depends on \"fugue-ghost",
 			"crates/fugue-rogue/Cargo.toml: crate \"fugue-rogue\" is not in the crate table",
 			"crates/fugue-app/Cargo.toml: fugue-app may not depend on fugue-hostlink",
-			"crates/fugue-store/Cargo.toml: fugue-store may not depend on fugue-kit",
+			"crates/fugue-store/Cargo.toml: fugue-store may not depend on ui-kit",
 		}},
 		{"layout", gpuiLayoutViolations, "gpui-layout-bad", []string{
 			"desktop-gpui/tools/helper/Cargo.toml: a crate outside desktop-gpui/crates/",
@@ -682,10 +682,10 @@ func gpuiSourceRules() []gpuiRule {
 			"allowlist.rs: cannot read the row rows_by_macro!(HELLO)",
 		}},
 		{"file size", gpuiSizeViolations, "gpui-size-bad", []string{
-			"desktop-gpui/crates/fugue-kit/src/big.rs has 401 lines, limit 400",
+			"desktop-gpui/crates/ui-kit/src/big.rs has 401 lines, limit 400",
 		}},
 		{"crate doc", gpuiDocViolations, "gpui-doc-bad", []string{
-			"fugue-kit/src/lib.rs: does not start with a //! crate doc",
+			"ui-kit/src/lib.rs: does not start with a //! crate doc",
 			"fugue-store/src/lib.rs: the crate doc has no \"Owner:\" line with a value",
 			"fugue-hostlink/src/lib.rs: the crate doc has no \"Callers:\" line with a value",
 			"fugue-hostlink/src/lib.rs: the crate doc has no \"Purpose:\" line with a value",
@@ -704,16 +704,16 @@ func gpuiSourceRules() []gpuiRule {
 			"[workspace.lints.clippy] unwrap_used is \"warn\", want \"deny\"",
 			"[workspace.lints.clippy] dbg_macro is \"\", want \"deny\"",
 			"[workspace.lints.rust] unsafe_code is \"deny\", want \"forbid\"",
-			"crates/fugue-kit/Cargo.toml: [lints] must be exactly `workspace = true`",
+			"crates/ui-kit/Cargo.toml: [lints] must be exactly `workspace = true`",
 			"crates/fugue-store/Cargo.toml: [lints] must be exactly `workspace = true`",
-			"crates/fugue-kit/src/lib.rs:4: a crate-wide #![allow] of a workspace lint",
-			"crates/fugue-kit/src/lib.rs:8: an #[allow] of a workspace lint without a reason or a comment",
-			"crates/fugue-kit/src/attrs.rs:3: an #[allow] of a workspace lint without a reason or a comment",
-			"crates/fugue-kit/src/attrs.rs:7: an #[allow] of a workspace lint without a reason or a comment",
-			"crates/fugue-kit/src/attrs.rs:12: an #[allow] of a workspace lint without a reason or a comment",
-			"crates/fugue-kit/src/attrs.rs:15: an #[allow] of a workspace lint without a reason or a comment",
-			"crates/fugue-kit/src/attrs.rs:18: an #[allow] of a workspace lint without a reason or a comment",
-			"crates/fugue-kit/src/attrs.rs:22: an #[allow] of a workspace lint on a module",
+			"crates/ui-kit/src/lib.rs:4: a crate-wide #![allow] of a workspace lint",
+			"crates/ui-kit/src/lib.rs:8: an #[allow] of a workspace lint without a reason or a comment",
+			"crates/ui-kit/src/attrs.rs:3: an #[allow] of a workspace lint without a reason or a comment",
+			"crates/ui-kit/src/attrs.rs:7: an #[allow] of a workspace lint without a reason or a comment",
+			"crates/ui-kit/src/attrs.rs:12: an #[allow] of a workspace lint without a reason or a comment",
+			"crates/ui-kit/src/attrs.rs:15: an #[allow] of a workspace lint without a reason or a comment",
+			"crates/ui-kit/src/attrs.rs:18: an #[allow] of a workspace lint without a reason or a comment",
+			"crates/ui-kit/src/attrs.rs:22: an #[allow] of a workspace lint on a module",
 			"clippy.toml: an allow-*-in-tests setting needs a comment saying why",
 		}},
 	}

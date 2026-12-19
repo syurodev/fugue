@@ -1,9 +1,10 @@
 [package]
-name = "fugue-kit"
+name = "ui-kit"
 version = "0.0.0"
 edition = "2021"
 
 [dependencies]
+
 
 [lints]
 workspace = true

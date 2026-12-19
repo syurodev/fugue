@@ -4,13 +4,13 @@
 //! The host checks the passphrase (its length, the recovery key, the wait after failures). The only checks here are
 //! conveniences that send nothing: the two passphrase fields must agree, and a button waits for its field.
 
-use fugue_kit::{button, labeled_icon_button, text_input, ButtonKind, ControlSize};
 use fugue_store::VaultOp;
 use gpui::prelude::*;
 use gpui::{div, AnyElement, Context, SharedString, Window};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::{v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::{button, labeled_icon_button, text_input, ButtonKind, ControlSize};
 
 use crate::fields::{clear, error_line, is_blank, labelled, muted_line, secret_of};
 use crate::gate::{heading, VaultGateView};

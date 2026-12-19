@@ -3,13 +3,13 @@
 //! or a status that could not be read. The forms are in `gate_forms.rs`. The app frame shows this view instead of the
 //! rail and the slots while `VaultStore::gate()` is not `Open`, so no module view is drawn or opened behind it.
 
-use fugue_kit::{lucide, panel_card, Tokens};
 use fugue_store::{Gate, VaultEvent, VaultOp, VaultStore};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::{lucide, panel_card, Tokens};
 
 use crate::fields::{clear, masked_input, muted_line};
 

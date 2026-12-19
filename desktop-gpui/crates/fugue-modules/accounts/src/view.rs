@@ -5,13 +5,13 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use fugue_kit::{button, icon_button, lucide, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_CARD};
 use fugue_store::{AccountsEvent, AccountsStore, Clock};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Task, Window};
 use gpui_component::input::InputState;
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::{button, icon_button, lucide, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_CARD};
 
 /// Relative times ("2m ago", "Paused · 1h35m") are worded again this often while the pane is open.
 const TICK: Duration = Duration::from_secs(30);

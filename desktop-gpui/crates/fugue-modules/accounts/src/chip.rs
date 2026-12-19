@@ -2,10 +2,10 @@
 //! `accountLoginChip` and its neighbours in `accountsHelpers.ts`. The chip is a value: the view maps its
 //! tone to a Kit colour.
 
-use fugue_kit::{Tokens, Tone};
 use fugue_store::{
     Account, AccountState, Clock, CHECK_OUTCOME_TIMED_OUT, CLI_NOT_INSTALLED, EXTRA_ACCOUNTS_UNSUPPORTED, LOGIN_LOGGED_IN, LOGIN_LOGGED_OUT,
 };
+use ui_kit::{Tokens, Tone};
 
 use crate::age::{format_age, format_paused_chip};
 use crate::vendor::vendor_display_name;

@@ -5,12 +5,12 @@
 //! text over the limit shows the host's `too_long_message`. The card words none of this: a question with the requirement
 //! `unanswerable` shows only the cancel action. Every host text is drawn in full, left to right.
 
-use fugue_kit::{button, lucide, pressable, text_input, ButtonKind, ControlSize, Tokens, GAP_TIGHT, ICON_SM, TEXT_BODY, TEXT_SM};
 use fugue_store::{answer_failure_text, too_long, ApprovalEntry, QuestionDraft, QuestionForm, Requirement};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, Context, IntoElement, SharedString, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::{button, lucide, pressable, text_input, ButtonKind, ControlSize, Tokens, GAP_TIGHT, ICON_SM, TEXT_BODY, TEXT_SM};
 
 use crate::approval_card;
 use crate::inbox_slot::InboxSlotView;
@@ -20,7 +20,7 @@ impl InboxSlotView {
         let t = Tokens::of(cx);
         let card = &entry.request.card;
         let request_id = entry.request.request_id.clone();
-        let mut body = fugue_kit::panel_card(cx).child(approval_card::heading_line(entry, Lucide::CircleQuestionMark, cx));
+        let mut body = ui_kit::panel_card(cx).child(approval_card::heading_line(entry, Lucide::CircleQuestionMark, cx));
         // The card's own prompt repeats the questions' wording (it is the read-only row's text), so only the forms are drawn.
         if !card.body.is_empty() {
             body = body.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.body.clone())));

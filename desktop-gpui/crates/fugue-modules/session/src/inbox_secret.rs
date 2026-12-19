@@ -6,11 +6,11 @@
 //! Which secrets are offered is the vault store's list filtered to global + the card's workspace; a pick that is no longer
 //! offered does not count.
 
-use fugue_kit::{button, checkbox, text_input, ButtonKind, ControlSize, Tokens, SCROLL_MAX_LIST, TEXT_SM};
 use fugue_store::{ApprovalEntry, QuestionDraft, QuestionForm, Secret, SecretMode, SecretScope};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, IntoElement, SharedString};
 use gpui_component::{h_flex, v_flex, Disableable as _};
+use ui_kit::{button, checkbox, text_input, ButtonKind, ControlSize, Tokens, SCROLL_MAX_LIST, TEXT_SM};
 
 use crate::inbox_slot::InboxSlotView;
 
@@ -171,7 +171,7 @@ impl InboxSlotView {
                 .disabled(busy)
                 .on_click(move |_, _, cx| store.update(cx, |s, cx| s.edit_draft(&rid, |d| d.pick(&qid, Some(id.clone())), cx)))
         });
-        fugue_kit::scroll_y(format!("inbox-secrets-{request_id}-{question_id}"), px(SCROLL_MAX_LIST))
+        ui_kit::scroll_y(format!("inbox-secrets-{request_id}-{question_id}"), px(SCROLL_MAX_LIST))
             .flex()
             .flex_col()
             .gap_1()

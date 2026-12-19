@@ -5,7 +5,7 @@ use gpui::{div, px, Context, IntoElement, SharedString};
 use gpui_component::{v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::{icon_button, no_click, ButtonKind, ControlSize, Tokens, RADIUS_CONTROL};
+use ui_kit::{icon_button, no_click, ButtonKind, ControlSize, Tokens, RADIUS_CONTROL};
 
 use crate::frame::{AppFrame, Module};
 

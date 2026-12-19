@@ -4,8 +4,8 @@
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, WeakEntity};
 
-use fugue_kit::{COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT};
 use fugue_store::{RowsState, Transcript, TranscriptRowRecord};
+use ui_kit::{COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT};
 
 use crate::{trow_message, trow_quiet, trow_work};
 

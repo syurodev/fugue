@@ -7,8 +7,8 @@ use gpui::{div, px, App, ElementId, IntoElement};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_kit::{lucide, Tokens, ICON_SM, RADIUS_SM};
 use fugue_store::{Tool, ToolIcon};
+use ui_kit::{lucide, Tokens, ICON_SM, RADIUS_SM};
 
 fn icon(kind: ToolIcon) -> Lucide {
     match kind {

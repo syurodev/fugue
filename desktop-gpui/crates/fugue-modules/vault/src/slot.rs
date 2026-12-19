@@ -3,12 +3,12 @@
 //! connection keeps the app open); every mutating control is off in any other phase, and the list stays readable.
 //! The form and the rows are in `secret_form.rs` and `secret_rows.rs`.
 
-use fugue_kit::{button, labeled_icon_button, lucide, panel_card, pill, ButtonKind, ControlSize, Tokens, ICON_MD, ICON_SM, RADIUS_CARD};
 use fugue_store::{Secret, SecretScope, VaultEvent, VaultOp, VaultPhase, VaultStore};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::{button, labeled_icon_button, lucide, panel_card, pill, ButtonKind, ControlSize, Tokens, ICON_MD, ICON_SM, RADIUS_CARD};
 
 use crate::fields::{error_line, muted_line};
 use crate::groups::group_secrets;
@@ -108,7 +108,7 @@ impl VaultSlotView {
         let state = self.store.read(cx).state();
         let (status_error, secrets_error, phase) = (state.status_error.clone(), state.secrets_error.clone(), state.phase);
         let mut out = Vec::new();
-        let banner = |tone: fugue_kit::Tone, message: SharedString, retry: Option<AnyElement>| {
+        let banner = |tone: ui_kit::Tone, message: SharedString, retry: Option<AnyElement>| {
             h_flex()
                 .w_full()
                 .gap_2()

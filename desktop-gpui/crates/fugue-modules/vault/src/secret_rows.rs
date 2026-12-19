@@ -2,11 +2,11 @@
 //! Replace and Delete. It is write-only: no row has a way to show or copy a value. Delete asks for a confirmation
 //! in the row.
 
-use fugue_kit::{button, pill, ButtonKind, ControlSize, Tokens};
 use fugue_store::{Secret, SecretScope, VaultOp};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, SharedString};
 use gpui_component::{h_flex, v_flex, Disableable as _};
+use ui_kit::{button, pill, ButtonKind, ControlSize, Tokens};
 
 use crate::fields::{error_line, muted_line};
 use crate::groups::format_updated;

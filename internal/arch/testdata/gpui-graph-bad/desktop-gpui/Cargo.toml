@@ -2,4 +2,4 @@
 members = ["crates/*"]
 
 [workspace.dependencies]
-kitx = { path = "crates/fugue-kit" }
+kitx = { path = "crates/ui-kit" }

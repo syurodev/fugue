@@ -2,11 +2,11 @@
 //! is the session module's view. Mirrors `desktop/src/renderer/frame/Sidebar.tsx` and the Kit's
 //! `SidebarShell`.
 
-use fugue_kit::{button, icon_button, island, lucide, no_click, search_input, ButtonKind, ControlSize, Tokens, ICON_SM};
 use gpui::prelude::*;
 use gpui::{div, px, Context, FontWeight, IntoElement};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::{button, icon_button, island, lucide, no_click, search_input, ButtonKind, ControlSize, Tokens, ICON_SM};
 
 use crate::frame::AppFrame;
 

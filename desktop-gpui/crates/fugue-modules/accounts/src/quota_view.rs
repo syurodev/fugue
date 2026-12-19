@@ -2,13 +2,13 @@
 //! groups its windows. A row is a short label, a gauge marked at the host's team gate, the percentage or
 //! "Limit", and the reset time in its tooltip. With no windows it is a muted note, or nothing.
 
-use fugue_kit::{gauge, lucide, Level, Tokens, ICON_SM};
 use fugue_store::{Account, Clock, QuotaWindow};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, Context, ElementId, FontWeight, SharedString, Window};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::{gauge, lucide, Level, Tokens, ICON_SM};
 
 use crate::chip::empty_quota_message;
 use crate::quota::{clamp_unit, format_window_right_text, format_window_tooltip, group_windows, quota_row_label, window_bar_tone, BarTone};

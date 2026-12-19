@@ -2,12 +2,12 @@
 //! muted `checked <age>`, at most one contextual button, then a hint or the quota rows, then the sign-in
 //! block while a login runs or reports.
 
-use fugue_kit::{button, panel_card, pill, pill_with_icon, ButtonKind, ControlSize, Tokens};
 use fugue_store::{Account, Clock, LoginEntry};
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, Context, FontWeight, SharedString, Window};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::{button, panel_card, pill, pill_with_icon, ButtonKind, ControlSize, Tokens};
 
 use crate::chip::{account_login_chip, checked_label, extra_accounts_note, tone, LoginChip};
 use crate::login_text::{should_show_login_section, sign_in_button_label};
