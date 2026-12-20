@@ -106,9 +106,26 @@ pub(crate) fn normalize(weights: &mut [f32]) {
     }
 }
 
+/// Lifts every weight under `MIN_SHARE` of the total up to it and takes the room from the larger ones, so a split
+/// of a small slot cannot leave a slot the gutters cannot grow again. The total stays.
+fn floor_shares(weights: &mut [f32]) {
+    let total: f32 = weights.iter().sum();
+    let least = MIN_SHARE * total;
+    let deficit: f32 = weights.iter().filter(|w| **w < least).map(|w| least - w).sum();
+    let surplus: f32 = weights.iter().filter(|w| **w > least).map(|w| w - least).sum();
+    if deficit <= 0.0 || surplus <= 0.0 {
+        return;
+    }
+    let keep = (1.0 - deficit / surplus).max(0.0);
+    for w in weights {
+        *w = if *w < least { least } else { least + (*w - least) * keep };
+    }
+}
+
 pub(crate) fn normalize_columns(columns: &mut [Column]) {
     let mut weights: Vec<f32> = columns.iter().map(|c| c.weight).collect();
     normalize(&mut weights);
+    floor_shares(&mut weights);
     for (column, w) in columns.iter_mut().zip(weights) {
         column.weight = w;
     }
@@ -117,6 +134,7 @@ pub(crate) fn normalize_columns(columns: &mut [Column]) {
 pub(crate) fn normalize_rows(column: &mut Column) {
     let mut weights: Vec<f32> = column.rows.iter().map(|c| c.weight).collect();
     normalize(&mut weights);
+    floor_shares(&mut weights);
     for (cell, w) in column.rows.iter_mut().zip(weights) {
         cell.weight = w;
     }

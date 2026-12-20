@@ -66,7 +66,9 @@ impl AppFrame {
             return self.empty_body(slot.id, cx);
         }
         if self.store.read(cx).is_live() {
-            if let Some(screen) = self.render_link_state(cx) {
+            // One slot draws the whole screen; the others a line, so a lost host is not shown six times.
+            let screen = if self.link_state_slot() == Some(slot.id) { self.render_link_state(cx) } else { self.render_link_state_line(cx) };
+            if let Some(screen) = screen {
                 return screen;
             }
         }
@@ -76,6 +78,13 @@ impl AppFrame {
             SlotKind::Inbox => div().flex_1().min_h_0().child(self.inbox.clone()).into_any_element(),
             SlotKind::Session | SlotKind::Empty => self.session_body(cx),
         }
+    }
+
+    /// The slot that draws the full host-state screen: the active one, or the first that shows a module.
+    fn link_state_slot(&self) -> Option<SlotId> {
+        let shows = |s: &Slot| s.kind != SlotKind::Empty;
+        let slots = self.grid.slots();
+        slots.iter().find(|s| s.id == self.grid.active() && shows(s)).or_else(|| slots.iter().find(|s| shows(s))).map(|s| s.id)
     }
 
     fn session_body(&self, cx: &App) -> AnyElement {
@@ -102,8 +111,16 @@ impl AppFrame {
     fn empty_body(&self, id: SlotId, cx: &mut Context<Self>) -> AnyElement {
         let offers = OFFERS.map(|(kind, label)| {
             let icon: Lucide = kind_icon(kind);
-            labeled_icon_button(format!("slot-{}-open-{label}", id.get()), label, ButtonKind::Secondary, icon, ControlSize::Default, cx)
-                .on_click(cx.listener(move |this, _, _, cx| this.open_kind_in(id, kind, cx)))
+            // A kind that is open in another slot is quieter, and says what the button does instead.
+            let open = self.grid.is_open(kind);
+            let look = if open { ButtonKind::Ghost } else { ButtonKind::Secondary };
+            let button = labeled_icon_button(format!("slot-{}-open-{label}", id.get()), label, look, icon, ControlSize::Default, cx)
+                .on_click(cx.listener(move |this, _, _, cx| this.open_kind_in(id, kind, cx)));
+            if open {
+                button.tooltip("Already open: focuses it")
+            } else {
+                button
+            }
         });
         let choices = h_flex().flex_wrap().justify_center().gap_2().children(offers);
         div()
@@ -112,7 +129,7 @@ impl AppFrame {
             .min_h_0()
             .items_center()
             .justify_center()
-            .child(EmptyState::new(Lucide::LayoutGrid, "Empty slot").description("Open a module in this slot.").action(choices))
+            .child(EmptyState::new(Lucide::LayoutGrid, "Open a module").description("Choose what this slot shows.").action(choices))
             .into_any_element()
     }
 }

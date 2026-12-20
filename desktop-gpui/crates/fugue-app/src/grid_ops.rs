@@ -2,7 +2,7 @@
 //! Every one is a no-op behind the vault gate (no layout changes while the app is locked), and redraws only
 //! when the model changed.
 
-use fugue_store::{Direction, Preset, SlotId, Split};
+use fugue_store::{Direction, Preset, SlotId, SlotKind, Split};
 use gpui::{Context, Window};
 
 use crate::frame::AppFrame;
@@ -52,17 +52,28 @@ impl AppFrame {
         }
     }
 
-    /// The keys: focus the slot at `index` in reading order, and move the window's focus into it.
-    pub(crate) fn focus_nth(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// The keys: focus the slot at `index` in reading order; the next frame moves the window's focus into it.
+    pub(crate) fn focus_nth(&mut self, index: usize, cx: &mut Context<Self>) {
         if self.gated(cx) {
             return;
         }
         if let Some(slot) = self.grid.slots().get(index).copied() {
             self.grid.focus(slot.id);
-            if let Some(focus) = self.slot_focus.get(&slot.id) {
-                focus.handle.focus(window, cx);
-            }
+            self.focus_request = true;
             cx.notify();
+        }
+    }
+
+    /// Moves the window's focus into the active slot: its module's main field when it has one (the Session's
+    /// composer), else the slot itself, so the keys keep working from there.
+    pub(crate) fn focus_active_slot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let active = self.grid.active();
+        let primary = match self.grid.active_kind() {
+            SlotKind::Session => Some(self.composer.read(cx).input_focus(cx)),
+            SlotKind::Inbox | SlotKind::Accounts | SlotKind::Vault | SlotKind::Empty => None,
+        };
+        if let Some(handle) = primary.or_else(|| self.slot_focus.get(&active).map(|f| f.handle.clone())) {
+            handle.focus(window, cx);
         }
     }
 }

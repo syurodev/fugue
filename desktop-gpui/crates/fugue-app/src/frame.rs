@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use fugue_module_accounts::AccountsView;
 use fugue_module_session::{Composer, InboxSlotView, SessionTreeView, TranscriptEvent, TranscriptView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
-use fugue_store::{GridModel, Opened, SessionStore, SlotKind};
+use fugue_store::{GridModel, Opened, SessionRowOpened, SessionStore, SlotId, SlotKind};
 use gpui::prelude::*;
 use gpui::{px, App, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
@@ -22,6 +22,13 @@ use crate::grid_view::GridBounds;
 use crate::host_start::StartState;
 use crate::perf::{self, Perf};
 use crate::sample_data::{self, ACTIVE_SESSION_ID};
+
+/// Where `open_with` puts a module.
+enum Place {
+    In(SlotId),
+    /// Next to the active slot (`GridModel::open_beside_active`).
+    Beside,
+}
 
 /// A slot's focus handle and the subscription that makes the slot active when focus comes into it.
 pub(crate) struct SlotFocus {
@@ -38,9 +45,11 @@ pub struct AppFrame {
     /// The slot grid: which slot shows which module, the active and the maximized slot, the sizes.
     pub(crate) grid: GridModel,
     pub(crate) grid_bounds: GridBounds,
-    pub(crate) slot_focus: HashMap<fugue_store::SlotId, SlotFocus>,
+    pub(crate) slot_focus: HashMap<SlotId, SlotFocus>,
     /// Where the grid's keys are routed: the frame's root, so they work with focus anywhere inside the window.
     focus: FocusHandle,
+    /// Set when the user opened or focused a slot by a command: the next frame moves the window's focus into it.
+    pub(crate) focus_request: bool,
     pub(crate) accounts: Entity<AccountsView>,
     vault_gate: Entity<VaultGateView>,
     pub(crate) vault_slot: Entity<VaultSlotView>,
@@ -87,6 +96,7 @@ impl AppFrame {
             cx.notify();
         })
         .detach();
+        cx.subscribe(&store, |this, _, _: &SessionRowOpened, cx| this.session_row_opened(cx)).detach();
         let tree = cx.new(|cx| SessionTreeView::new(store.clone(), cx));
         let accounts_store = store.read(cx).accounts().clone();
         let accounts = cx.new(|cx| AccountsView::new(accounts_store, window, cx));
@@ -127,6 +137,7 @@ impl AppFrame {
             grid_bounds: GridBounds::default(),
             slot_focus: HashMap::new(),
             focus: cx.focus_handle(),
+            focus_request: false,
             accounts,
             vault_gate,
             vault_slot,
@@ -155,13 +166,20 @@ impl AppFrame {
 
     /// Opens `kind` in `target` (an Empty slot's button), or focuses the slot that already shows it. Opening
     /// Accounts lets it check the vendors if its last check is old.
-    pub(crate) fn open_kind_in(&mut self, target: fugue_store::SlotId, kind: SlotKind, cx: &mut Context<Self>) {
-        self.open_with(target, kind, None, cx);
+    pub(crate) fn open_kind_in(&mut self, target: SlotId, kind: SlotKind, cx: &mut Context<Self>) {
+        self.open_with(Place::In(target), kind, None, true, cx);
     }
 
-    fn open_with(&mut self, target: fugue_store::SlotId, kind: SlotKind, focus: Option<String>, cx: &mut Context<Self>) {
+    fn open_with(&mut self, place: Place, kind: SlotKind, focus: Option<String>, take_focus: bool, cx: &mut Context<Self>) {
         // Behind the vault gate no module opens, so none of them reads or checks anything.
-        if self.gated(cx) || self.grid.open_kind(target, kind) == Opened::Refused {
+        if self.gated(cx) {
+            return;
+        }
+        let opened = match place {
+            Place::In(target) => self.grid.open_kind(target, kind),
+            Place::Beside => self.grid.open_beside_active(kind),
+        };
+        if opened == Opened::Refused {
             return;
         }
         match kind {
@@ -176,12 +194,23 @@ impl AppFrame {
             SlotKind::Inbox => self.inbox.update(cx, |view, cx| view.opened(focus, cx)),
             SlotKind::Session | SlotKind::Empty => {}
         }
+        if take_focus {
+            self.focus_request = true;
+        }
         cx.notify();
     }
 
-    /// Opens the Inbox, on one request when a question's link asked for it.
+    /// Opens the Inbox beside what the user is reading (a question's link in the transcript asked for it), on one
+    /// request when the link names one. The conversation stays on screen unless the grid is full.
     pub(crate) fn open_inbox(&mut self, focus: Option<String>, cx: &mut Context<Self>) {
-        self.open_with(self.grid.active(), SlotKind::Inbox, focus, cx);
+        self.open_with(Place::Beside, SlotKind::Inbox, focus, true, cx);
+    }
+
+    /// The user opened a session from the tree: it needs a Session slot to show in. Focus stays in the tree.
+    fn session_row_opened(&mut self, cx: &mut Context<Self>) {
+        if !self.grid.is_open(SlotKind::Session) {
+            self.open_with(Place::In(self.grid.active()), SlotKind::Session, None, false, cx);
+        }
     }
 
     /// True while the vault stands in front of the app: a real host whose vault is not known to be unlocked. It
@@ -243,12 +272,12 @@ impl Render for AppFrame {
             .size_full()
             .track_focus(&self.focus)
             .key_context(KEY_CONTEXT)
-            .on_action(cx.listener(|this, _: &FocusSlot1, window, cx| this.focus_nth(0, window, cx)))
-            .on_action(cx.listener(|this, _: &FocusSlot2, window, cx| this.focus_nth(1, window, cx)))
-            .on_action(cx.listener(|this, _: &FocusSlot3, window, cx| this.focus_nth(2, window, cx)))
-            .on_action(cx.listener(|this, _: &FocusSlot4, window, cx| this.focus_nth(3, window, cx)))
-            .on_action(cx.listener(|this, _: &FocusSlot5, window, cx| this.focus_nth(4, window, cx)))
-            .on_action(cx.listener(|this, _: &FocusSlot6, window, cx| this.focus_nth(5, window, cx)))
+            .on_action(cx.listener(|this, _: &FocusSlot1, _, cx| this.focus_nth(0, cx)))
+            .on_action(cx.listener(|this, _: &FocusSlot2, _, cx| this.focus_nth(1, cx)))
+            .on_action(cx.listener(|this, _: &FocusSlot3, _, cx| this.focus_nth(2, cx)))
+            .on_action(cx.listener(|this, _: &FocusSlot4, _, cx| this.focus_nth(3, cx)))
+            .on_action(cx.listener(|this, _: &FocusSlot5, _, cx| this.focus_nth(4, cx)))
+            .on_action(cx.listener(|this, _: &FocusSlot6, _, cx| this.focus_nth(5, cx)))
             .on_action(cx.listener(|this, _: &ToggleMaximize, _, cx| this.toggle_maximize(this.grid.active(), cx)))
             .bg(app_bg)
             .text_color(fg)

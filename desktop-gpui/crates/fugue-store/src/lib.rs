@@ -84,7 +84,7 @@ pub use session_tree_model::{Read, Signal, TreeState, WorkspaceTree, SETTLE};
 pub use session_tree_rows::{Nav, Row, RowKind};
 #[cfg(feature = "shots")]
 pub use shots::{settings_scene, SettingsScene};
-pub use store::SessionStore;
+pub use store::{SessionRowOpened, SessionStore};
 pub use transcript::Transcript;
 pub use vault::{VaultEvent, VaultStore};
 pub use vault_model::{Failed, Gate, Op as VaultOp, Phase as VaultPhase, VaultState};

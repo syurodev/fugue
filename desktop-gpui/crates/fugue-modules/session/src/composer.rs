@@ -9,7 +9,7 @@
 //! (IBus, Fcitx5) compose into it; see the IME notes in the README.
 
 use gpui::prelude::*;
-use gpui::{div, px, App, Context, Entity, IntoElement, Render, SharedString, Subscription, Window};
+use gpui::{div, px, App, Context, Entity, FocusHandle, Focusable as _, IntoElement, Render, SharedString, Subscription, Window};
 use gpui_component::input::{InputEvent, TextareaState};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
@@ -33,6 +33,11 @@ pub struct Composer {
 }
 
 impl Composer {
+    /// The text field's focus handle, for a caller that moves the window's focus into the session.
+    pub fn input_focus(&self, cx: &App) -> FocusHandle {
+        self.input.focus_handle(cx)
+    }
+
     pub fn new(store: Entity<ComposerStore>, transcript: Entity<Transcript>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, MAX_ROWS).submit_on_enter(true).placeholder(PLACEHOLDER));
         let on_input = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {

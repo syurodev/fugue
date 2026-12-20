@@ -243,11 +243,18 @@ impl GridModel {
 
     /// Lays the grid out as `preset`. Slots that show a module keep their kind, in reading order; the rest of
     /// the cells are `Empty` (an `Empty` slot that exists is reused before a new one is made). A maximized slot
-    /// is restored. More kinds than cells: the last ones are closed, and the rail opens them again.
+    /// is restored. More kinds than cells: the last ones are closed (never the active one), and the rail opens them again.
     pub fn apply_preset(&mut self, preset: Preset) {
         let (cols, rows) = preset.shape();
         let old = self.slots();
-        let (shown, spare): (Vec<Slot>, Vec<Slot>) = old.iter().partition(|s| s.kind != SlotKind::Empty);
+        let (mut shown, spare): (Vec<Slot>, Vec<Slot>) = old.iter().partition(|s| s.kind != SlotKind::Empty);
+        // The slot the user is in keeps its module even when the layout has fewer cells than modules: it takes the
+        // last cell instead of being cut.
+        let cells = cols * rows;
+        if let Some(at) = shown.iter().position(|s| s.id == self.active).filter(|at| *at >= cells) {
+            let active = shown.remove(at);
+            shown.insert(cells - 1, active);
+        }
         let mut pool = shown.into_iter().chain(spare);
         let mut columns = Vec::with_capacity(cols);
         for _ in 0..cols {
@@ -266,6 +273,21 @@ impl GridModel {
         if self.slot(self.active).is_none() {
             self.active = self.columns[0].rows[0].slot.id;
         }
+    }
+
+    /// Opens `kind` next to what the user is looking at, so the active slot is not lost (a link in the transcript
+    /// opens the Inbox this way). In order: the slot that already shows it is focused; else the first `Empty` slot
+    /// takes it; else the active slot is split to the right and the new slot takes it; only when the grid is full
+    /// does it replace the active slot.
+    pub fn open_beside_active(&mut self, kind: SlotKind) -> Opened {
+        if kind == SlotKind::Empty {
+            return Opened::Refused;
+        }
+        let target = match self.slots().iter().find(|s| s.kind == SlotKind::Empty) {
+            Some(empty) => empty.id,
+            None => self.split(self.active, Split::Right).unwrap_or(self.active),
+        };
+        self.open_kind(target, kind)
     }
 
     /// Opens `kind` in `target`, or focuses the slot that already shows it: each module is one entity.

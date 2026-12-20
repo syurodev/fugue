@@ -45,6 +45,9 @@ pub(crate) type GridBounds = Rc<Cell<Bounds<Pixels>>>;
 impl AppFrame {
     pub(crate) fn render_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_slot_focus(window, cx);
+        if std::mem::take(&mut self.focus_request) {
+            self.focus_active_slot(window, cx);
+        }
         let tracker = self.grid_bounds.clone();
         let measure = canvas(move |bounds, _, _| tracker.set(bounds), |_, _, _, _| {}).absolute().size_full();
         let body: AnyElement = match self.grid.maximized().and_then(|id| self.grid.slot(id)) {
@@ -90,7 +93,7 @@ impl AppFrame {
             .flex_col()
             .size_full()
             .min_w_0()
-            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| this.focus_slot(id, cx)))
+            .capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, cx| this.focus_slot(id, cx)))
             .when_some(handle, |el, handle| el.track_focus(&handle))
             .child(island);
         wrapped.into_any_element()

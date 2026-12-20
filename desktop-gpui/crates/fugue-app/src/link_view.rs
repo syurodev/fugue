@@ -1,15 +1,15 @@
-//! The main slot's state screens for a connection that is not up: no host, an untrusted host, a version
+//! The state screens of the slots for a connection that is not up: no host, an untrusted host, a version
 //! mismatch, a lost connection. The vault being locked is a banner over the transcript instead (see
 //! `transcript_view.rs` in the session module), because the host still answers.
 
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, FontWeight, IntoElement};
-use gpui_component::v_flex;
+use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{button, ButtonKind, ControlSize};
 
 use fugue_store::LinkState;
-use ui_kit::{lucide, Tokens};
+use ui_kit::{lucide, Tokens, ICON_SM, TEXT_SM};
 
 use crate::frame::AppFrame;
 use crate::host_screens::{self, Icon};
@@ -121,5 +121,17 @@ impl AppFrame {
                 )
             });
         Some(div().size_full().flex().items_center().justify_center().p_6().child(body).into_any_element())
+    }
+
+    /// The same state in one line, for a slot that is not the one showing the screen.
+    pub(crate) fn render_link_state_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let screen = screen(self.store.read(cx).link(), &self.start)?;
+        let muted = Tokens::of(cx).fg_muted;
+        let line = h_flex()
+            .gap_2()
+            .items_center()
+            .child(lucide(screen.icon, ICON_SM, cx))
+            .child(div().text_size(px(TEXT_SM)).text_color(muted).child(screen.title));
+        Some(div().size_full().flex().items_center().justify_center().p_4().child(line).into_any_element())
     }
 }
