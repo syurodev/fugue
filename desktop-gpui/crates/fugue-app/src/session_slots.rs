@@ -37,6 +37,12 @@ impl AppFrame {
                 self.store.update(cx, |store, cx| store.close_draft(cx));
             }
         }
+        // A shown session the host stopped listing (deleted or archived) leaves its slot with the placeholder.
+        for gone in self.store.update(cx, |store, _| store.reap_gone_sessions()) {
+            if let Some(slot) = self.grid.slot_showing(&gone) {
+                self.grid.clear_session(slot);
+            }
+        }
         let shown = self.grid.shown_sessions();
         if shown != self.shown_pushed {
             self.shown_pushed = shown.clone();
@@ -93,6 +99,10 @@ impl AppFrame {
             self.grid_changed(cx);
             return;
         }
+        // Ask the store first: with no workspace known there is no draft, and the grid is left as it is.
+        if !self.store.read(cx).can_open_draft() {
+            return;
+        }
         let slot = self.grid.session_slot_for_draft();
         if self.store.update(cx, |store, cx| store.open_draft(cx)) {
             self.draft_slot = Some(slot);
@@ -101,15 +111,17 @@ impl AppFrame {
         self.grid_changed(cx);
     }
 
-    /// A draft started its session: the slot that drew the draft shows it now (or, if that slot is gone, it is placed
-    /// like a click), and the keyboard follows it into that slot's composer.
+    /// A draft started its session: the slot that drew the draft shows it now, and the keyboard follows it into that
+    /// slot's composer if the user is still there. If the draft's slot is gone (the user put another session in it
+    /// before the host answered), the session opens beside the active slot without taking focus or replacing anything;
+    /// at the grid's limits it is not opened, and stays in the sidebar.
     pub(crate) fn draft_started(&mut self, session_id: &str, cx: &mut Context<Self>) {
-        let slot = self.draft_slot.take();
-        let taken = slot.is_some_and(|slot| self.grid.set_session(slot, session_id) && self.grid.focus(slot));
-        if !taken {
-            self.grid.place_session(session_id, SessionOpening::Plain);
+        match self.draft_slot.take() {
+            Some(slot) if self.grid.set_session(slot, session_id) => self.focus_request = self.grid.active() == slot,
+            _ => {
+                self.grid.place_session(session_id, SessionOpening::Beside);
+            }
         }
-        self.focus_request = true;
         self.grid_changed(cx);
     }
 

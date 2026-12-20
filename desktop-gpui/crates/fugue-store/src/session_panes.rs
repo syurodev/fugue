@@ -337,6 +337,11 @@ impl SessionStore {
     /// changes and `follow_refused` says so.
     pub fn show_sessions(&mut self, ids: &[String], cx: &mut Context<Self>) {
         self.follow_refused = self.panes.show(ids, cx).err();
+        if self.follow_refused.is_none() {
+            // The host pins every shown session in its tree answers, so a slot keeps its title and workspace.
+            let reads = self.tree.set_shown(ids);
+            self.reads(reads, cx);
+        }
         cx.notify();
     }
 
@@ -348,6 +353,11 @@ impl SessionStore {
     /// The last set of sessions that was refused for being too many, until a set is taken or it is dismissed.
     pub fn follow_refused(&self) -> Option<&FollowRefused> {
         self.follow_refused.as_ref()
+    }
+
+    /// The shown sessions the host no longer lists (deleted or archived): their slots should show a placeholder.
+    pub fn reap_gone_sessions(&mut self) -> Vec<String> {
+        self.tree.reap()
     }
 
     pub fn dismiss_follow_refused(&mut self, cx: &mut Context<Self>) {

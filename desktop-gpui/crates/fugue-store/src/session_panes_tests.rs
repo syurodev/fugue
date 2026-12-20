@@ -212,3 +212,11 @@ fn text_kept_for_a_dropped_pane_comes_back_with_the_next_one(cx: &mut TestAppCon
 }
 
 mod retiring;
+
+#[gpui::test]
+fn a_draft_cannot_open_without_a_known_workspace_and_changes_nothing(cx: &mut TestAppContext) {
+    let l = linked(cx);
+    let opened = cx.update(|cx| l.store.update(cx, |s, cx| (s.can_open_draft(), s.open_draft(cx))));
+    assert_eq!(opened, (false, false));
+    assert_eq!(cx.update(|cx| l.store.read(cx).draft().map(str::to_owned)), None);
+}

@@ -7,7 +7,7 @@ use std::rc::Rc;
 use super::*;
 use crate::session_tree_rows::{Nav, RowKind};
 
-fn row(id: &str, state: RowState) -> TreeRow {
+pub(crate) fn row(id: &str, state: RowState) -> TreeRow {
     TreeRow {
         session_id: id.into(),
         title: format!("title {id}"),
@@ -23,7 +23,7 @@ fn row(id: &str, state: RowState) -> TreeRow {
     }
 }
 
-fn node(key: &str, kind: NodeKind, session: Option<TreeRow>, children: Vec<TreeNode>) -> TreeNode {
+pub(crate) fn node(key: &str, kind: NodeKind, session: Option<TreeRow>, children: Vec<TreeNode>) -> TreeNode {
     TreeNode {
         key: key.into(),
         kind,
@@ -38,7 +38,7 @@ fn node(key: &str, kind: NodeKind, session: Option<TreeRow>, children: Vec<TreeN
 }
 
 /// A branch holding a team (a lead and two members) and a lone session; two closed sessions in the fold.
-fn tree() -> SessionTree {
+pub(crate) fn tree() -> SessionTree {
     let members = vec![
         node("s:m1", NodeKind::Member, Some(row("m1", RowState::Running)), vec![]),
         node("s:m2", NodeKind::Member, Some(row("m2", RowState::Ready)), vec![]),
@@ -54,16 +54,16 @@ fn tree() -> SessionTree {
     }
 }
 
-fn ws(id: &str, name: &str) -> Workspace {
+pub(crate) fn ws(id: &str, name: &str) -> Workspace {
     Workspace { id: id.into(), name: name.into() }
 }
 
-fn failure() -> RpcFailure {
+pub(crate) fn failure() -> RpcFailure {
     RpcFailure { code: "unavailable".into() }
 }
 
 /// A state that has read two workspaces and their trees.
-fn loaded() -> TreeState {
+pub(crate) fn loaded() -> TreeState {
     let mut s = TreeState::default();
     assert_eq!(s.signal(Signal::Workspaces), vec![Read::Workspaces]);
     let reads = s.on_workspaces(1, Ok(vec![ws("w2", "beta"), ws("w1", "Alpha")]));
@@ -74,12 +74,12 @@ fn loaded() -> TreeState {
 }
 
 /// The query and filtering flag sent for the workspace of that name.
-fn req(s: &TreeState, name: &str) -> (String, bool) {
+pub(crate) fn req(s: &TreeState, name: &str) -> (String, bool) {
     let r = s.request(s.workspaces().iter().find(|w| w.name == name).unwrap_or_else(|| panic!("no workspace {name}")));
     (r.query, r.filtering)
 }
 
-fn keys(s: &TreeState) -> Vec<String> {
+pub(crate) fn keys(s: &TreeState) -> Vec<String> {
     s.rows().iter().map(|r| r.key.clone()).collect()
 }
 

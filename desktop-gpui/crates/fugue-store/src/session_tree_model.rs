@@ -23,7 +23,7 @@ use fugue_hostlink::{RpcFailure, SessionTree, TreeRequest, Workspace};
 use crate::session_tree_rows::Row;
 
 /// How many opened session ids the client reports as seen (the host's limit for the list).
-const SEEN_CAP: usize = 256;
+pub(crate) const SEEN_CAP: usize = 256;
 
 /// What a signal says may have moved: the trees only, or the workspace list as well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,7 +70,9 @@ pub struct TreeState {
     pub(crate) workspaces: Vec<WorkspaceTree>,
     workspaces_seq: u64,
     pub(crate) selected: Option<String>,
-    seen: Vec<String>,
+    /// The sessions shown in slots (`session_tree_shown.rs`).
+    pub(crate) shown: crate::session_tree_shown::Shown,
+    pub(crate) seen: Vec<String>,
     /// Row keys the user folded; absent means open.
     pub(crate) collapsed: HashSet<String>,
     /// The typed filter, trimmed. The host applies it.
@@ -78,12 +80,12 @@ pub struct TreeState {
     /// The row the keyboard stands on, by key, so a read does not move it.
     pub(crate) cursor: Option<String>,
     /// Reads sent and not yet answered.
-    pending: usize,
+    pub(crate) pending: usize,
     /// A signal came while reads were in flight or settling; `dirty_workspaces` if it asked for the list too.
-    dirty: bool,
-    dirty_workspaces: bool,
+    pub(crate) dirty: bool,
+    pub(crate) dirty_workspaces: bool,
     /// The last round ended dirty and waits `SETTLE` before the next one.
-    settling: bool,
+    pub(crate) settling: bool,
     /// `settling` was just set and the store has not been told yet.
     settling_requested: bool,
     /// Bumped by every change a row can show; the rows are rebuilt only when it moved.
@@ -230,15 +232,14 @@ impl TreeState {
             workspace_id: ws.id.clone(),
             query: if names_it { String::new() } else { self.query.clone() },
             filtering,
-            // TODO(FUG-406): the sessions shown in slots must be pinned here as well once slots land.
-            pinned: self.selected.iter().cloned().collect(),
+            pinned: self.pinned(),
             seen: self.seen.clone(),
             closed_expanded: ws.closed_open,
             closed_pages: ws.pages,
         }
     }
 
-    fn read_workspace(&mut self, id: &str, out: &mut Vec<Read>) {
+    pub(crate) fn read_workspace(&mut self, id: &str, out: &mut Vec<Read>) {
         if self.offline {
             return;
         }
@@ -309,30 +310,6 @@ impl TreeState {
         self.rows().iter().find_map(|row| row.session_id().map(str::to_owned))
     }
 
-    /// The workspace of a session that is closed, if the sidebar holds it.
-    fn closed_workspace_of(&self, id: &str) -> Option<String> {
-        self.find_session(id).filter(|(_, row)| row.closed).map(|(ws, _)| ws.id.clone())
-    }
-
-    /// Opens a session: it is the selection from now on and is reported as pinned and seen. A closed session
-    /// (this one or the one left) is read again, because the host keeps a closed selection in the open part.
-    pub fn select(&mut self, id: &str) -> Vec<Read> {
-        let mut again: Vec<String> = self.selected.iter().chain([&id.to_owned()]).filter_map(|s| self.closed_workspace_of(s)).collect();
-        again.sort();
-        again.dedup();
-        self.selected = Some(id.to_owned());
-        self.touch();
-        self.seen.retain(|s| s != id);
-        self.seen.push(id.to_owned());
-        let excess = self.seen.len().saturating_sub(SEEN_CAP);
-        self.seen.drain(..excess);
-        let mut out = Vec::new();
-        for ws in again {
-            self.read_workspace(&ws, &mut out);
-        }
-        out
-    }
-
     /// The filter text changed. A change is a signal, so typing coalesces into the round already running.
     pub fn set_query(&mut self, text: &str) -> Vec<Read> {
         let text = text.trim();
@@ -397,4 +374,4 @@ fn find_in_node<'a>(node: &'a fugue_hostlink::TreeNode, id: &str) -> Option<&'a 
 
 #[cfg(test)]
 #[path = "session_tree_tests.rs"]
-mod tests;
+pub(crate) mod tests;

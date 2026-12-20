@@ -172,6 +172,11 @@ impl SessionStore {
         own.filter(|ws| !ws.id.is_empty()).or_else(|| tree.workspaces().iter().find(|ws| !ws.id.is_empty())).map(|ws| ws.id.clone())
     }
 
+    /// True when a draft can be opened: some workspace is known to hold it.
+    pub fn can_open_draft(&self) -> bool {
+        self.draft_workspace().is_some()
+    }
+
     /// The sidebar's New session: the draft of the workspace selected there.
     /// False when no workspace is known to hold it.
     pub fn open_draft(&mut self, cx: &mut Context<Self>) -> bool {

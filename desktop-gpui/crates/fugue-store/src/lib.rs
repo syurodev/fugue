@@ -46,6 +46,7 @@ mod session_panes;
 mod session_panes_tests;
 mod session_tree_model;
 mod session_tree_rows;
+mod session_tree_shown;
 mod settings_errors;
 #[cfg(feature = "shots")]
 mod shots;

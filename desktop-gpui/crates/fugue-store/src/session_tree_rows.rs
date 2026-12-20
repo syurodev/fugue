@@ -75,13 +75,6 @@ pub enum Nav {
 }
 
 impl TreeState {
-    /// No session is the selection (the active slot is not a Session slot).
-    pub fn clear_selection(&mut self) {
-        if self.selected.take().is_some() {
-            self.touch();
-        }
-    }
-
     /// The visible rows: every workspace, its open tree with folded rows' children left out, its closed fold
     /// and "Show more". While a filter is typed every row is open and a workspace with no match is left out.
     pub(crate) fn build_rows(&self) -> Vec<Row> {

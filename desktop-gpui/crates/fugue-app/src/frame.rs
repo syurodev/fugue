@@ -108,6 +108,7 @@ impl AppFrame {
             );
         cx.observe_in(&store, window, |this, _, window, cx| {
             this.adopt_first_session(cx);
+            this.sync_sessions(cx);
             this.sync_session_views(window, cx);
             this.watch_link(cx);
             cx.notify();
