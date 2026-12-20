@@ -548,7 +548,11 @@ func assertNoPassLeakForURL(t *testing.T, urlTok string, req *Request, ht *HTTPT
 	if req.Auth != nil && !strings.Contains(user, pass) && strings.Contains(req.Auth.Username, pass) {
 		t.Fatalf("userinfo password %q leaked into Auth.Username %q", pass, req.Auth.Username)
 	}
-	if !strings.Contains(ht.URL, pass) && strings.Contains(req.Name, pass) {
+	// The Name is "<METHOD> <host><path>"; the method and the separating space
+	// are fixed text, so a password like " 000" must not match across them
+	// when the host is "000" (FUG-439). Everything after the prefix is checked.
+	nameRest := strings.TrimPrefix(req.Name, ht.Method+" ")
+	if !strings.Contains(ht.URL, pass) && strings.Contains(nameRest, pass) {
 		t.Fatalf("userinfo password %q leaked into Name %q", pass, req.Name)
 	}
 	for _, val := range fields {
@@ -591,4 +595,30 @@ func assertFuzzDroppedFlag(t *testing.T, df string) {
 	if !strings.Contains(df, "[secret:") && strings.HasPrefix(df, "-") && !strings.HasPrefix(df, "--") && len([]rune(df)) > 2 {
 		t.Fatalf("short dropped flag %q contains attached value", df)
 	}
+}
+
+// TestParseCurl_FUG439_PasswordEqualsSpaceHost: the password " 000" equals the
+// separator space plus the host "000" of the derived Name "GET 000". Nothing
+// leaks: the Name comes from the URL after userinfo removal. The assertions
+// check every derived field, and the fuzz oracle must accept this shape.
+func TestParseCurl_FUG439_PasswordEqualsSpaceHost(t *testing.T) {
+	t.Parallel()
+	const raw = "curl 'a: 000@000'"
+	res, err := ParseCurl(raw)
+	if err != nil {
+		t.Fatalf("ParseCurl: %v", err)
+	}
+	ht, _ := httpTargetOf(&res.Request)
+	if res.Request.Name != "GET 000" || ht.URL != "https://000" {
+		t.Fatalf("Name %q URL %q, want %q %q", res.Request.Name, ht.URL, "GET 000", "https://000")
+	}
+	if res.Request.Auth == nil || res.Request.Auth.Username != "a" || res.Request.Auth.Password != "{{basic_password}}" {
+		t.Fatalf("auth = %+v, want username a and a templated password", res.Request.Auth)
+	}
+	for _, w := range res.Warnings {
+		if strings.Contains(w, " 000") {
+			t.Fatalf("warning carries the password: %q", w)
+		}
+	}
+	assertFuzzCurlInvariants(t, raw, &res)
 }
