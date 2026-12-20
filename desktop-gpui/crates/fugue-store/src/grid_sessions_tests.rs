@@ -233,3 +233,28 @@ fn grid_sessions_a_quiet_placement_keeps_the_active_slot() {
     check(&grid);
     assert_eq!(grid.active(), b);
 }
+
+#[test]
+fn grid_sessions_a_quiet_placement_does_not_take_an_empty_active_slot() {
+    // The active slot is Empty and the only Empty one: the session goes to a split beside it.
+    let mut grid = GridModel::new();
+    let first = grid.active();
+    let empty = split(&mut grid, first, Split::Right);
+    assert_eq!(grid.open_kind(first, SlotKind::Inbox), Opened::Opened(first));
+    assert!(grid.focus(empty));
+    let Placed::Opened(made) = grid.place_session_quietly("n", SessionOpening::Beside) else { panic!("not opened") };
+    check(&grid);
+    assert_ne!(made, empty);
+    assert_eq!(grid.slot(empty).map(|s| s.kind), Some(SlotKind::Empty));
+    assert_eq!(grid.active(), empty);
+    // Another Empty slot is preferred over a split.
+    let mut grid = GridModel::new();
+    let first = grid.active();
+    let second = split(&mut grid, first, Split::Right);
+    let third = split(&mut grid, second, Split::Right);
+    assert_eq!(grid.open_kind(first, SlotKind::Inbox), Opened::Opened(first));
+    assert!(grid.focus(second));
+    assert_eq!(grid.place_session_quietly("n", SessionOpening::Beside), Placed::Opened(third));
+    assert_eq!(grid.active(), second);
+    check(&grid);
+}

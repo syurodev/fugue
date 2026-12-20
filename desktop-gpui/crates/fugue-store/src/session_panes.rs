@@ -356,8 +356,10 @@ impl SessionStore {
     }
 
     /// The shown sessions the host no longer lists (deleted or archived): their slots should show a placeholder.
-    pub fn reap_gone_sessions(&mut self) -> Vec<String> {
-        self.tree.reap()
+    pub fn reap_gone_sessions(&mut self, cx: &mut Context<Self>) -> Vec<String> {
+        let (gone, reads) = self.tree.reap();
+        self.reads(reads, cx);
+        gone
     }
 
     pub fn dismiss_follow_refused(&mut self, cx: &mut Context<Self>) {

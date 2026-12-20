@@ -47,7 +47,7 @@ pub struct WorkspaceTree {
     /// `None` until the first answer.
     pub tree: Option<SessionTree>,
     /// The call number of the newest answer applied, a failure included.
-    seq: u64,
+    pub(crate) seq: u64,
     /// The newest answer was a failure: the tree on screen may be out of date.
     pub stale: bool,
     /// The closed fold is open; sent to the host, which then lists closed sessions.
@@ -282,7 +282,6 @@ impl TreeState {
             match result {
                 Ok(tree) => {
                     ws.stale = false;
-                    self.shown.listings += 1;
                     let live = live_keys(workspace_id, &tree);
                     ws.tree = Some(tree);
                     let prefix = format!("{workspace_id}/");

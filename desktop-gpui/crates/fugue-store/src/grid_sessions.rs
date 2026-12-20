@@ -52,8 +52,8 @@ impl GridModel {
 
     /// The slot a session that is not shown yet goes to when it opens beside the active one: the first `Empty`
     /// slot, else a split to the right of the active slot; `None` at the limits.
-    fn beside_slot(&mut self) -> Option<SlotId> {
-        match self.slots().iter().find(|s| s.kind == SlotKind::Empty) {
+    fn beside_slot(&mut self, avoid: Option<SlotId>) -> Option<SlotId> {
+        match self.slots().iter().find(|s| s.kind == SlotKind::Empty && Some(s.id) != avoid) {
             Some(empty) => Some(empty.id),
             None => self.split(self.active, Split::Right),
         }
@@ -77,16 +77,17 @@ impl GridModel {
             self.clear_session(self.active);
             return self.active;
         }
-        let slot = self.beside_slot().unwrap_or(self.active);
+        let slot = self.beside_slot(None).unwrap_or(self.active);
         self.open_session_slot(slot);
         slot
     }
 
     /// Like `place_session`, but the active slot stays what it was: the session opens (or is already shown) without
-    /// taking the user's place, so the sidebar highlight and the keys stay where they are.
+    /// taking the user's place, so the sidebar highlight and the keys stay where they are. It never takes the active
+    /// slot itself, even an Empty one: another Empty slot, else a split.
     pub fn place_session_quietly(&mut self, session: &str, how: SessionOpening) -> Placed {
         let before = self.active;
-        let placed = self.place_session(session, how);
+        let placed = self.place(session, how, Some(before));
         if placed != Placed::Refused {
             self.activate(before);
         }
@@ -95,6 +96,11 @@ impl GridModel {
 
     /// Brings `session` to the grid. A session that is shown is focused, never shown twice; otherwise `how` decides.
     pub fn place_session(&mut self, session: &str, how: SessionOpening) -> Placed {
+        self.place(session, how, None)
+    }
+
+    /// `avoid` is a slot that must not take the session.
+    fn place(&mut self, session: &str, how: SessionOpening, avoid: Option<SlotId>) -> Placed {
         if session.is_empty() {
             return Placed::Refused;
         }
@@ -108,8 +114,8 @@ impl GridModel {
             return Placed::Replaced(slot);
         }
         let slot = match how {
-            SessionOpening::Beside => self.beside_slot(),
-            SessionOpening::Plain => Some(self.beside_slot().unwrap_or(self.active)),
+            SessionOpening::Beside => self.beside_slot(avoid),
+            SessionOpening::Plain => Some(self.beside_slot(avoid).unwrap_or(self.active)),
         };
         let Some(slot) = slot else { return Placed::Refused };
         self.open_session_slot(slot);

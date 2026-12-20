@@ -58,7 +58,7 @@ Session slot (none when the active slot is something else).
 - Every shown session is pinned in the sidebar's tree reads, which keeps a closed shown session listed. A typed filter
   hides rows whatever is pinned, so the store remembers the last title and workspace name of each shown session (at most
   6) and a slot header uses them while its row is hidden. A shown session the host stops listing (deleted or archived)
-  is dropped from its slot once two complete, unfiltered listings in a row lack it; a session a draft just started, a
+  is dropped from its slot once two complete, unfiltered listings in a row lack it (the first miss starts the second round by itself, and every workspace must have answered again); a session a draft just started, a
   filter, a failed read, an unread workspace or one answer out of order never does.
 - The set of shown sessions is compared as a set: a swap, a drag, a preset that only reorders or a closed slot reads no
   tree again; only a session added to the set reads the workspaces once.

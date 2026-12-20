@@ -38,7 +38,7 @@ impl AppFrame {
             }
         }
         // A shown session the host stopped listing (deleted or archived) leaves its slot with the placeholder.
-        for gone in self.store.update(cx, |store, _| store.reap_gone_sessions()) {
+        for gone in self.store.update(cx, |store, cx| store.reap_gone_sessions(cx)) {
             if let Some(slot) = self.grid.slot_showing(&gone) {
                 self.grid.clear_session(slot);
             }

@@ -12,10 +12,9 @@ pub(crate) struct Shown {
     ids: Vec<String>,
     /// The last title and workspace name seen for a shown session; having one means the host listed it.
     labels: Vec<(String, (String, String))>,
-    /// A shown session missing from a complete listing, with the count of listings when it was first missed.
-    missing: Vec<(String, u64)>,
-    /// Successful tree answers so far.
-    pub(crate) listings: u64,
+    /// A shown session missing from a complete listing, with the answer number of each workspace at that time: it is
+    /// confirmed gone when every workspace has answered again since and the complete listing still lacks it.
+    missing: Vec<(String, Vec<u64>)>,
     /// The tree revision and completeness `reap` last looked at, so it works again only when one moved.
     looked: Option<(u64, bool)>,
 }
@@ -103,14 +102,16 @@ impl TreeState {
     /// The shown sessions the host no longer lists. Only a session that was listed before can be gone (a session a draft
     /// just started is not listed yet), and only when two complete listings in a row lack it, never because of a filter,
     /// an unread workspace or one answer that came out of order. It looks again only when the tree or its completeness
-    /// moved, and remembers the label of every shown session it finds.
-    pub fn reap(&mut self) -> Vec<String> {
+    /// moved, and remembers the label of every shown session it finds. A first miss starts one more round (the reads
+    /// come back with the answer), so a deletion is confirmed without waiting for another signal from the host.
+    pub fn reap(&mut self) -> (Vec<String>, Vec<Read>) {
         let complete = self.listing_is_complete();
         if self.shown.looked == Some((self.rev, complete)) {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
         self.shown.looked = Some((self.rev, complete));
-        let mut gone = Vec::new();
+        let answers: Vec<u64> = self.workspaces.iter().map(|ws| ws.seq).collect();
+        let (mut gone, mut confirm) = (Vec::new(), false);
         for id in self.shown.ids.clone() {
             if let Some((ws, row)) = self.find_session(&id) {
                 let label = (row.title.clone(), ws.name.clone());
@@ -121,15 +122,19 @@ impl TreeState {
                 }
             } else if complete && self.shown.labels.iter().any(|(shown, _)| *shown == id) {
                 match self.shown.missing.iter().find(|(missed, _)| *missed == id) {
-                    Some((_, first)) if self.shown.listings > *first => gone.push(id),
+                    Some((_, then)) if then.len() == answers.len() && then.iter().zip(&answers).all(|(a, b)| b > a) => gone.push(id),
                     Some(_) => {}
-                    None => self.shown.missing.push((id, self.shown.listings)),
+                    None => {
+                        self.shown.missing.push((id, answers.clone()));
+                        confirm = true;
+                    }
                 }
             }
         }
         self.shown.labels.retain(|(id, _)| !gone.contains(id));
         self.shown.missing.retain(|(id, _)| !gone.contains(id));
-        gone
+        let reads = if confirm { self.signal(Signal::Trees) } else { Vec::new() };
+        (gone, reads)
     }
 }
 
