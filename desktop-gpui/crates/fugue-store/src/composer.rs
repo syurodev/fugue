@@ -26,6 +26,9 @@ pub enum ComposerEvent {
     Open(String),
     /// A draft started a session but its first send failed: the session's own composer takes this over.
     Handoff(Handoff),
+    /// Text for the input that shows this key, handed on after the input was already built: the view adds it below
+    /// what the user typed, or sets it when the input is empty.
+    Restore { key: String, text: String },
 }
 
 pub struct ComposerStore {
@@ -197,8 +200,28 @@ impl ComposerStore {
 
     /// Takes over what a draft's composer hands on (see `ComposerEvent::Handoff`).
     pub fn adopt(&mut self, handoff: Handoff, cx: &mut Context<Self>) {
-        self.state.adopt(handoff);
+        let key = handoff.session_id.clone();
+        if let Some(text) = self.state.adopt(handoff) {
+            cx.emit(ComposerEvent::Restore { key, text });
+        }
         cx.notify();
+    }
+
+    /// True while a write waits for the host's answer.
+    pub fn writing(&self) -> bool {
+        self.state.writing()
+    }
+
+    /// Stops showing a session, so a view built later starts from the stash; writes in flight go on.
+    pub fn detach(&mut self, cx: &mut Context<Self>) {
+        self.state.detach();
+        self.wanted = Target::None;
+        cx.notify();
+    }
+
+    /// The failure a dropped composer leaves for its session, to be given back with the text typed for it.
+    pub fn leave(&mut self, session_id: &str, text: String) -> Option<Handoff> {
+        self.state.take_handoff(session_id, text)
     }
 
     /// Keeps the text typed for a session this composer no longer shows, for when it is shown again.

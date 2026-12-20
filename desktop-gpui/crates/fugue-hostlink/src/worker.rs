@@ -116,7 +116,7 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
                 command = commands.recv() => match command {
                     None => return,
                     Some(Command::Retry) => break,
-                    Some(Command::Follow(ids)) => follow::keep(&mut followed, &updates, ids),
+                    Some(Command::Follow(ids)) => follow::keep(&router, &mut followed, &updates, ids),
                     // There is nothing to read from; say so, or the UI waits for this read forever.
                     Some(Command::Rows(command)) => rows_link::refuse(&updates, command),
                     Some(Command::Accounts(command)) => accounts_link::refuse(&updates, command),

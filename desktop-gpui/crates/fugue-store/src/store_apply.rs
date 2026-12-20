@@ -1,0 +1,132 @@
+//! The store's bridge from the link: the updates the link thread sends are applied on the UI thread and turned into
+//! changes of the tree, the panes and the module stores, and the tree's reads are sent back. A continuation of `store.rs`.
+
+use std::time::Duration;
+
+use fugue_hostlink::{Command, LinkState, TreeCommand, TreeUpdate, Update};
+use gpui::{Context, Task};
+use tokio::sync::mpsc::Receiver;
+
+use crate::session_tree_model::{Read, Signal, SETTLE};
+use crate::store::SessionStore;
+
+const AGE_REFRESH: Duration = Duration::from_secs(60);
+
+impl SessionStore {
+    /// Applies the link's updates on the UI thread, for as long as the link lives.
+    pub(crate) fn watch(mut updates: Receiver<Update>, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            while let Some(update) = updates.recv().await {
+                if this.update(cx, |store, cx| store.apply(update, cx)).is_err() {
+                    return;
+                }
+            }
+        })
+    }
+
+    pub(crate) fn age_timer(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(AGE_REFRESH).await;
+            if this.update(cx, |store, cx| store.read_again(cx)).is_err() {
+                return;
+            }
+        })
+    }
+
+    /// Sends the reads a transition asked for. With no host (the demo) there are none.
+    pub(crate) fn send_reads(&self, reads: Vec<Read>) {
+        let Some(host) = &self.host else { return };
+        for read in reads {
+            let command = match read {
+                Read::Workspaces => TreeCommand::Workspaces,
+                Read::Tree(request) => TreeCommand::Tree(request),
+            };
+            host.send(Command::SessionTree(command));
+        }
+    }
+
+    /// The age timer: the trees are read again, the workspace list is not.
+    pub(crate) fn read_again(&mut self, cx: &mut Context<Self>) {
+        let reads = self.tree.signal(Signal::Trees);
+        self.reads(reads, cx);
+    }
+
+    /// Sends reads, and starts the settle wait when the tree asks for one: a round that ended with signals
+    /// waiting does not start the next one until `SETTLE` has passed.
+    pub(crate) fn reads(&mut self, reads: Vec<Read>, cx: &mut Context<Self>) {
+        self.send_reads(reads);
+        if self.tree.take_settle() {
+            self._settle = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SETTLE).await;
+                this.update(cx, |store, cx| {
+                    let reads = store.tree.settled();
+                    store.reads(reads, cx);
+                })
+                .ok();
+            }));
+        }
+    }
+
+    pub(crate) fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
+        match update {
+            Update::Link(state) => {
+                if matches!(state, LinkState::NotRunning | LinkState::Untrusted(_) | LinkState::VersionMismatch { .. }) {
+                    self.tree.clear();
+                }
+                let came_back = matches!(state, LinkState::Connected { .. }) && !matches!(self.link, LinkState::Connected { .. });
+                self.link = state;
+                if came_back {
+                    // A host that restarted may have locked; the old answer no longer counts.
+                    self.vault.update(cx, |v, cx| v.reconnected(cx));
+                    self.draft_composer.update(cx, |c, cx| c.reconnected(cx));
+                    self.panes.reconnected(cx);
+                    self.approvals.update(cx, |a, cx| a.reconnected(cx));
+                    self.preferences.update(cx, |p, cx| p.reconnected(cx));
+                    self.workspace_config.update(cx, |w, cx| w.reconnected(cx));
+                    self.tree.reconnected();
+                }
+            }
+            Update::Tree(update) => {
+                if let TreeUpdate::Signal { workspaces, interaction } = &update {
+                    if *interaction {
+                        self.approvals.update(cx, |a, cx| a.signal(cx));
+                    }
+                    // The same topics say the open session's state moved, and a draft's workspace may have changed.
+                    let workspaces = *workspaces;
+                    self.panes.signal(cx);
+                    self.draft_composer.update(cx, |c, cx| {
+                        c.signal(cx);
+                        if workspaces {
+                            c.workspaces_changed(cx);
+                        }
+                    });
+                }
+                let reads = match update {
+                    TreeUpdate::Signal { workspaces, .. } => self.tree.signal(if workspaces { Signal::Workspaces } else { Signal::Trees }),
+                    TreeUpdate::Workspaces { seq, result } => self.tree.on_workspaces(seq, result),
+                    TreeUpdate::Tree { seq, workspace_id, result } => self.tree.on_tree(seq, &workspace_id, result.map(|t| *t)),
+                };
+                self.reads(reads, cx);
+                self.select_first_if_none(cx);
+            }
+            Update::Rows(update) => self.panes.rows(update, cx),
+            Update::Live { session_id, live } => self.panes.live_change(&session_id, live, cx),
+            Update::Composer(update) => {
+                if let Some(draft) = self.panes.composer(update, cx) {
+                    self.draft_composer.update(cx, |c, cx| c.apply(draft, cx));
+                }
+            }
+            Update::FollowRefused(refused) => self.follow_refused = Some(refused),
+            Update::Approvals(update) => self.approvals.update(cx, |a, cx| a.apply(update, cx)),
+            Update::Preferences(update) => self.preferences.update(cx, |p, cx| p.apply(update, cx)),
+            Update::WorkspaceConfig(update) => self.workspace_config.update(cx, |w, cx| w.apply(update, cx)),
+            Update::Accounts(update) => self.accounts.update(cx, |a, cx| a.apply(update, cx)),
+            Update::Vault(update) => {
+                self.vault.update(cx, |v, cx| v.apply(update, cx));
+                // The vault opening is what lets the first session open.
+                self.select_first_if_none(cx);
+            }
+        }
+        cx.notify();
+    }
+}

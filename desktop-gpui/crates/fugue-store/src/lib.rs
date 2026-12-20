@@ -19,6 +19,7 @@ mod approvals_tests;
 mod approvals_words;
 mod clock;
 mod composer;
+mod composer_effect;
 #[cfg(test)]
 mod composer_hold_tests;
 mod composer_model;
@@ -49,6 +50,7 @@ mod settings_errors;
 #[cfg(feature = "shots")]
 mod shots;
 mod store;
+mod store_apply;
 mod stream;
 mod transcript;
 mod vault;
@@ -89,7 +91,7 @@ pub use session_tree_model::{Read, Signal, TreeState, WorkspaceTree, SETTLE};
 pub use session_tree_rows::{Nav, Row, RowKind};
 #[cfg(feature = "shots")]
 pub use shots::{settings_scene, SettingsScene};
-pub use store::{SessionRowOpened, SessionStore};
+pub use store::{SessionRowOpened, SessionStartedByDraft, SessionStore};
 pub use transcript::Transcript;
 pub use vault::{VaultEvent, VaultStore};
 pub use vault_model::{Failed, Gate, Op as VaultOp, Phase as VaultPhase, VaultState};

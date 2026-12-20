@@ -9,8 +9,6 @@
 //!
 //! In the demo (no host) every pane shares the one synthetic transcript and composer.
 
-use std::collections::HashMap;
-
 use fugue_hostlink::{Command, ComposerUpdate, FollowRefused, Handle, Live, RowsUpdate, MAX_FOLLOWED};
 use gpui::prelude::*;
 use gpui::{Context, Entity};
@@ -38,10 +36,33 @@ pub(crate) struct Panes {
     source: Source,
     /// The shown sessions, in the order the app asked for them.
     shown: Vec<(String, SessionPane)>,
-    /// What a draft handed on for a session that has no pane yet.
-    handoffs: HashMap<String, Handoff>,
+    /// Composers of dropped panes that still wait for the host's answer to a write: they keep taking the answers of
+    /// their session, and are let go (leaving a hand-off when the write failed) once nothing is in flight. Showing the
+    /// session again takes its composer back from here.
+    retiring: Vec<(String, Entity<ComposerStore>)>,
+    /// What a draft or a dropped pane handed on for a session that has no pane yet.
+    handoffs: Vec<(String, Handoff)>,
     /// Text typed for a session whose pane was dropped, given back when its pane is created again.
-    kept: HashMap<String, String>,
+    kept: Vec<(String, String)>,
+    /// Rises each time the set of panes changes, so a view of them is rebuilt only then.
+    epoch: u64,
+}
+
+/// The most entries `kept` and `handoffs` hold: the oldest goes first, so a session that is never shown again does
+/// not hold its text for the life of the window.
+const MAX_KEPT: usize = 32;
+
+fn put<T>(list: &mut Vec<(String, T)>, id: &str, value: T) {
+    take(list, id);
+    list.push((id.to_owned(), value));
+    if list.len() > MAX_KEPT {
+        list.remove(0);
+    }
+}
+
+fn take<T>(list: &mut Vec<(String, T)>, id: &str) -> Option<T> {
+    let at = list.iter().position(|(key, _)| key == id)?;
+    Some(list.remove(at).1)
 }
 
 /// The ids without empty ones and without repeats, in the order given.
@@ -57,11 +78,11 @@ fn distinct(ids: &[String]) -> Vec<String> {
 
 impl Panes {
     pub(crate) fn live(host: Handle) -> Self {
-        Self { source: Source::Host(host), shown: Vec::new(), handoffs: HashMap::new(), kept: HashMap::new() }
+        Self { source: Source::Host(host), shown: Vec::new(), retiring: Vec::new(), handoffs: Vec::new(), kept: Vec::new(), epoch: 0 }
     }
 
     pub(crate) fn demo(pane: SessionPane) -> Self {
-        Self { source: Source::Demo(pane), shown: Vec::new(), handoffs: HashMap::new(), kept: HashMap::new() }
+        Self { source: Source::Demo(pane), shown: Vec::new(), retiring: Vec::new(), handoffs: Vec::new(), kept: Vec::new(), epoch: 0 }
     }
 
     pub(crate) fn get(&self, id: &str) -> Option<&SessionPane> {
@@ -97,24 +118,57 @@ impl Panes {
                 }
             }
         }
+        for (id, pane) in old {
+            self.release(id, pane.composer, cx);
+        }
+        if changed {
+            self.epoch += 1;
+        }
         Ok(())
+    }
+
+    /// A pane no longer shown: its composer waits on while a write is in flight, else it leaves what it holds.
+    fn release(&mut self, id: String, composer: Entity<ComposerStore>, cx: &mut Context<SessionStore>) {
+        if matches!(self.source, Source::Demo(_)) {
+            return;
+        }
+        if composer.read(cx).writing() {
+            self.retiring.push((id, composer));
+        } else if let Some(handoff) = composer.update(cx, |c, _| c.leave(&id, String::new())) {
+            put(&mut self.handoffs, &id, handoff);
+        }
     }
 
     fn create(&mut self, id: &str, cx: &mut Context<SessionStore>) -> SessionPane {
         let target = Target::Session(id.to_owned());
+        let revived = self.retiring.iter().position(|(key, _)| key == id).map(|at| self.retiring.remove(at).1);
         let pane = match &self.source {
             Source::Demo(demo) => demo.clone(),
             Source::Host(host) => {
                 let (transcript_host, composer_host) = (host.clone(), host.clone());
                 let transcript = cx.new(|cx| Transcript::live(transcript_host, cx));
                 transcript.update(cx, |t, cx| t.select(Some(id.to_owned()), cx));
-                SessionPane { transcript, composer: cx.new(|_| ComposerStore::new(Some(composer_host))) }
+                let composer = match revived {
+                    Some(composer) => {
+                        composer.update(cx, |c, cx| c.detach(cx));
+                        composer
+                    }
+                    None => cx.new(|_| ComposerStore::new(Some(composer_host))),
+                };
+                SessionPane { transcript, composer }
             }
         };
-        let (kept, handoff) = (self.kept.remove(id), self.handoffs.remove(id));
+        let mut handoff = take(&mut self.handoffs, id);
+        let kept = take(&mut self.kept, id);
         pane.composer.update(cx, |composer, cx| {
-            if let Some(text) = kept {
-                composer.keep_text(id, text);
+            match handoff.as_mut() {
+                Some(h) if h.text.is_empty() => h.text = kept.unwrap_or_default(),
+                Some(_) => {}
+                None => {
+                    if let Some(text) = kept {
+                        composer.keep_text(id, text);
+                    }
+                }
             }
             if let Some(handoff) = handoff {
                 composer.adopt(handoff, cx);
@@ -124,10 +178,17 @@ impl Panes {
         pane
     }
 
-    /// Text typed in the composer of a session whose pane is gone.
+    pub(crate) fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// Text typed in the composer of a session whose pane is gone. Text the host already took (a send in flight
+    /// answered with success) is not given back.
     pub(crate) fn keep_text(&mut self, id: &str, text: String) {
-        if !text.is_empty() {
-            self.kept.insert(id.to_owned(), text);
+        if text.is_empty() {
+            take(&mut self.kept, id);
+        } else {
+            put(&mut self.kept, id, text);
         }
     }
 
@@ -135,9 +196,7 @@ impl Panes {
     pub(crate) fn hand_off(&mut self, handoff: Handoff, cx: &mut Context<SessionStore>) {
         match self.get(&handoff.session_id) {
             Some(pane) => pane.composer.update(cx, |composer, cx| composer.adopt(handoff, cx)),
-            None => {
-                self.handoffs.insert(handoff.session_id.clone(), handoff);
-            }
+            None => put(&mut self.handoffs, &handoff.session_id.clone(), handoff),
         }
     }
 
@@ -155,7 +214,7 @@ impl Panes {
     }
 
     /// An answer for a session's composer. `None` back means it is not a session's (a draft's): the caller keeps it.
-    pub(crate) fn composer(&self, update: ComposerUpdate, cx: &mut Context<SessionStore>) -> Option<ComposerUpdate> {
+    pub(crate) fn composer(&mut self, update: ComposerUpdate, cx: &mut Context<SessionStore>) -> Option<ComposerUpdate> {
         let owner = match &update {
             ComposerUpdate::State { session_id, .. }
             | ComposerUpdate::Written { session_id, .. }
@@ -165,15 +224,42 @@ impl Panes {
         };
         if let Some(pane) = self.get(&owner) {
             pane.composer.update(cx, |c, cx| c.apply(update, cx));
+        } else if let Some(at) = self.retiring.iter().position(|(id, _)| *id == owner) {
+            let composer = self.retiring[at].1.clone();
+            if let ComposerUpdate::Written { result: Ok(()), .. } = &update {
+                // The host took the prompt: its text is not given back when the session is shown again.
+                let sent = composer.read(cx).state().sent_text(&owner).map(str::to_owned);
+                if sent.is_some_and(|sent| self.kept.iter().any(|(id, text)| *id == owner && text.trim_end() == sent)) {
+                    take(&mut self.kept, &owner);
+                }
+            }
+            composer.update(cx, |c, cx| c.apply(update, cx));
+            self.sweep(cx);
         }
         None
     }
 
+    /// Lets go of the retiring composers with nothing in flight, keeping a failed write's error and retry.
+    fn sweep(&mut self, cx: &mut Context<SessionStore>) {
+        let (waiting, done): (Vec<_>, Vec<_>) = std::mem::take(&mut self.retiring).into_iter().partition(|(_, c)| c.read(cx).writing());
+        self.retiring = waiting;
+        for (id, composer) in done {
+            let text = take(&mut self.kept, &id).unwrap_or_default();
+            if let Some(handoff) = composer.update(cx, |c, _| c.leave(&id, text)) {
+                put(&mut self.handoffs, &id, handoff);
+            }
+        }
+    }
+
     /// The link came back: every pane's composer forgets what was in flight.
-    pub(crate) fn reconnected(&self, cx: &mut Context<SessionStore>) {
+    pub(crate) fn reconnected(&mut self, cx: &mut Context<SessionStore>) {
         for (_, pane) in self.distinct_panes() {
             pane.composer.update(cx, |c, cx| c.reconnected(cx));
         }
+        for (_, composer) in &self.retiring {
+            composer.update(cx, |c, cx| c.reconnected(cx));
+        }
+        self.sweep(cx);
     }
 
     /// The `vendor-sessions` or `interaction` topic said a session's state may have moved.
@@ -227,5 +313,12 @@ impl SessionStore {
     /// The last set of sessions that was refused for being too many, until a set is taken.
     pub fn follow_refused(&self) -> Option<&FollowRefused> {
         self.follow_refused.as_ref()
+    }
+}
+
+impl SessionStore {
+    /// Rises each time the set of panes changes.
+    pub fn pane_epoch(&self) -> u64 {
+        self.panes.epoch()
     }
 }

@@ -55,6 +55,14 @@ impl Composer {
             }
         });
         let on_store = cx.subscribe_in(&store, window, |this, _, event: &ComposerEvent, window, cx| {
+            if let ComposerEvent::Restore { key, text } = event {
+                // Text handed on after this input was built: it goes below what the user typed since.
+                if this.shown.as_deref() == Some(key.as_str()) {
+                    let typed = this.input.read(cx).value().to_string();
+                    let joined = if typed.trim().is_empty() { text.clone() } else { format!("{typed}\n{text}") };
+                    this.input.update(cx, |input, cx| input.set_value(joined, window, cx));
+                }
+            }
             if let ComposerEvent::Clear { key, text } = event {
                 // The host accepted: only now is the text let go, and only if the input shows that target and still
                 // holds what was sent (text typed since stays).

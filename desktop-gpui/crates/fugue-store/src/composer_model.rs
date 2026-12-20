@@ -13,6 +13,8 @@
 
 use std::collections::HashMap;
 
+pub use crate::composer_effect::{Effect, Handoff};
+pub(crate) use crate::composer_effect::{Inflight, Retry};
 use fugue_hostlink::{Choice, ComposerCommand, Draft, Enter, QueuedPrompt, RpcFailure, SessionComposer, SessionInfo, Write};
 
 /// What the composer works on.
@@ -75,44 +77,6 @@ impl From<Write> for Op {
             Write::SetModel => Self::SetModel,
         }
     }
-}
-
-pub(crate) struct Inflight {
-    pub(crate) op: Op,
-    /// The prompt of a send, steer or start; empty for the others.
-    pub(crate) text: String,
-}
-
-/// The call a transient failure may repeat under the same command id.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Retry {
-    pub(crate) key: String,
-    pub(crate) op: Op,
-    pub(crate) text: String,
-    pub(crate) command_id: String,
-}
-
-/// What an answer asks the store to do besides drawing.
-#[derive(Debug, Default)]
-pub struct Effect {
-    /// The host accepted this text (trimmed) for this key: the view empties its input if it shows the key and still
-    /// holds exactly that text.
-    pub clear: Option<(String, String)>,
-    /// Open this session (a draft started one).
-    pub select: Option<String>,
-    /// A started session whose first send failed: what its own composer must take over.
-    pub handoff: Option<Handoff>,
-    pub commands: Vec<ComposerCommand>,
-}
-
-/// A draft started a session but its first send failed: the text, the failure and the call to repeat move from the
-/// draft's composer to the session's own, where one more Enter sends.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Handoff {
-    pub session_id: String,
-    pub(crate) text: String,
-    pub(crate) error: Option<(String, String)>,
-    pub(crate) retry: Option<Retry>,
 }
 
 #[derive(Default)]

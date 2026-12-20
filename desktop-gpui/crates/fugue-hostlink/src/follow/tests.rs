@@ -206,10 +206,10 @@ async fn while_not_connected_the_latest_set_is_kept_and_a_refused_one_is_reporte
     let (tx, mut rx) = channel(8);
     let updates = Updates::new(tx);
     let mut wanted = Vec::new();
-    keep(&mut wanted, &updates, ids(&["a"]));
-    keep(&mut wanted, &updates, ids(&["b", "", "b", "c"]));
+    keep(&Router::default(), &mut wanted, &updates, ids(&["a"]));
+    keep(&Router::default(), &mut wanted, &updates, ids(&["b", "", "b", "c"]));
     assert_eq!(wanted, ids(&["b", "c"]));
-    keep(&mut wanted, &updates, ids(&["1", "2", "3", "4", "5", "6", "7"]));
+    keep(&Router::default(), &mut wanted, &updates, ids(&["1", "2", "3", "4", "5", "6", "7"]));
     assert_eq!(wanted, ids(&["b", "c"]));
     assert!(matches!(rx.try_recv(), Ok(Update::FollowRefused(_))));
 }
@@ -238,4 +238,27 @@ async fn a_reconnect_opens_every_followed_session_from_its_cursor_and_each_asks_
     let mut resyncs: Vec<String> = sessions_of(&mut rx).into_iter().filter(|(_, resync)| *resync).map(|(id, _)| id).collect();
     resyncs.sort();
     assert_eq!(resyncs, ids(&["a", "b"]));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_set_changed_while_offline_starts_its_sessions_from_a_snapshot() {
+    let router = Router::default();
+    let first = Fake::default().script("transcript:a", vec![vec![Ok(Some(snapshot(10)))]]);
+    let mut wanted = Vec::new();
+    {
+        let (mut subs, updates, _rx) = link(&first, &router);
+        apply(&mut subs, &updates, &mut wanted, ids(&["a"]));
+        settle().await;
+    }
+    assert!(router.cursor("transcript:a").is_some());
+    let (tx, _rx) = channel(8);
+    let updates = Updates::new(tx);
+    keep(&router, &mut wanted, &updates, Vec::new());
+    keep(&router, &mut wanted, &updates, ids(&["a"]));
+    assert_eq!(router.cursor("transcript:a"), None, "the old cursor does not resume a view that was emptied");
+    let second = Fake::default();
+    let (mut subs, updates, _rx) = link(&second, &router);
+    resume(&mut subs, &updates, &wanted);
+    settle().await;
+    assert!(second.opens("transcript:a")[0].cursor.is_none());
 }

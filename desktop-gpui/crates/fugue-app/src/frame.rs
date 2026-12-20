@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use fugue_module_accounts::AccountsView;
 use fugue_module_session::{Composer, InboxSlotView, SessionTreeView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
-use fugue_store::{DropZone, GridModel, Opened, SessionRowOpened, SessionStore, SlotId, SlotKind};
+use fugue_store::{DropZone, GridModel, Opened, SessionRowOpened, SessionStartedByDraft, SessionStore, SlotId, SlotKind};
 use gpui::prelude::*;
 use gpui::{px, App, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
@@ -64,6 +64,8 @@ pub struct AppFrame {
     pub(crate) tree: Entity<SessionTreeView>,
     /// The views of the session panes the store holds, by session id (`session_views.rs`).
     pub(crate) session_views: HashMap<String, SessionViews>,
+    /// The pane epoch the views were last built for.
+    pub(crate) panes_seen: Option<u64>,
     /// The composer of the new-session draft: one per window.
     pub(crate) draft_composer: Entity<Composer>,
     perf: Option<Rc<RefCell<Perf>>>,
@@ -105,6 +107,12 @@ impl AppFrame {
         })
         .detach();
         cx.subscribe(&store, |this, _, _: &SessionRowOpened, cx| this.session_row_opened(cx)).detach();
+        // A draft's first prompt started a session: the keyboard follows it into the new composer.
+        cx.subscribe(&store, |this, _, _: &SessionStartedByDraft, cx| {
+            this.focus_request = true;
+            cx.notify();
+        })
+        .detach();
         let tree = cx.new(|cx| SessionTreeView::new(store.clone(), cx));
         let accounts_store = store.read(cx).accounts().clone();
         let accounts = cx.new(|cx| AccountsView::new(accounts_store, window, cx));
@@ -146,6 +154,7 @@ impl AppFrame {
             inbox,
             pending_seen: 0,
             session_views: HashMap::new(),
+            panes_seen: None,
             draft_composer,
             tree,
             perf: Perf::from_env(launched),

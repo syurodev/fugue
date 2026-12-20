@@ -7,6 +7,7 @@
 //! refused whole: the followed set stays as it was and the store is told with `Update::FollowRefused`, so no
 //! session is ever dropped from a request without anyone knowing.
 
+use super::router::Router;
 use super::subscriptions::{Flow, Handler, Source, Subscriptions};
 use super::topics::{self, transcript_change};
 use super::worker::Updates;
@@ -54,11 +55,18 @@ pub(crate) fn plan(followed: &[String], requested: Vec<String>) -> Result<Plan, 
     Ok(Plan { set, add, remove })
 }
 
-/// Takes the requested set while the link has no connection: it is kept and opened on connect. A refused set
-/// is reported and the kept one stays.
-pub(crate) fn keep(wanted: &mut Vec<String>, updates: &Updates, requested: Vec<String>) {
+/// Takes the requested set while the link has no connection: it is kept and opened on connect. A session removed
+/// or added in the meantime loses its cursors, so on connect it starts from a snapshot as one followed over a
+/// connection does. A refused set is reported and the kept one stays.
+pub(crate) fn keep(router: &Router, wanted: &mut Vec<String>, updates: &Updates, requested: Vec<String>) {
     match plan(wanted, requested) {
-        Ok(plan) => *wanted = plan.set,
+        Ok(plan) => {
+            for id in plan.remove.iter().chain(&plan.add) {
+                router.forget(&topics::transcript_topic(id));
+                router.forget(&topics::transcript_delta_topic(id));
+            }
+            *wanted = plan.set;
+        }
         Err(refused) => updates.send(Update::FollowRefused(refused)),
     }
 }

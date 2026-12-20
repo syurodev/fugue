@@ -1,0 +1,44 @@
+//! What the composer's transitions hand back besides a redraw (FUG-413, FUG-435): the write in flight, the call a transient
+//! failure may repeat, the effect of an answer, and the hand-off of a draft's first send to its new session.
+
+use fugue_hostlink::ComposerCommand;
+
+use crate::composer_model::Op;
+
+pub(crate) struct Inflight {
+    pub(crate) op: Op,
+    /// The prompt of a send, steer or start; empty for the others.
+    pub(crate) text: String,
+}
+
+/// The call a transient failure may repeat under the same command id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Retry {
+    pub(crate) key: String,
+    pub(crate) op: Op,
+    pub(crate) text: String,
+    pub(crate) command_id: String,
+}
+
+/// What an answer asks the store to do besides drawing.
+#[derive(Debug, Default)]
+pub struct Effect {
+    /// The host accepted this text (trimmed) for this key: the view empties its input if it shows the key and still
+    /// holds exactly that text.
+    pub clear: Option<(String, String)>,
+    /// Open this session (a draft started one).
+    pub select: Option<String>,
+    /// A started session whose first send failed: what its own composer must take over.
+    pub handoff: Option<Handoff>,
+    pub commands: Vec<ComposerCommand>,
+}
+
+/// A draft started a session but its first send failed: the text, the failure and the call to repeat move from the
+/// draft's composer to the session's own, where one more Enter sends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Handoff {
+    pub session_id: String,
+    pub(crate) text: String,
+    pub(crate) error: Option<(String, String)>,
+    pub(crate) retry: Option<Retry>,
+}
