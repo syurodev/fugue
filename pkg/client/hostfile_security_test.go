@@ -2,13 +2,15 @@ package client_test
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/syurodev/fugue/pkg/client"
 )
@@ -156,18 +158,17 @@ func TestTrustedDialMapsAHostDyingMidProbeToHostUnavailable(t *testing.T) {
 			listener, err := new(net.ListenConfig).Listen(t.Context(), "unix", socket)
 			mustClientTest(t, err)
 			testSetMode(t, socket, 0o600)
-			// pkg/ may not import internal/platform/supervise, so the accept loop
-			// runs from a timer; the cleanup closes the listener (which ends
-			// Accept) and waits for the loop to return.
-			done := make(chan struct{})
-			time.AfterFunc(0, func() {
-				defer close(done)
-				dropProbes(listener, drain)
-			})
-			t.Cleanup(func() {
-				logClose(t, listener)
-				<-done
-			})
+			// httptest runs and stops the serve loop itself, so the test needs no
+			// bare go (fuguevet); the loop never receives a connection.
+			var protos http.Protocols
+			protos.SetHTTP2(true)
+			protos.SetUnencryptedHTTP2(true)
+			srv := httptest.NewUnstartedServer(http.NotFoundHandler())
+			logClose(t, srv.Listener)
+			srv.Listener = &droppingListener{Listener: listener, drain: drain}
+			srv.Config.Protocols = &protos
+			srv.Start()
+			t.Cleanup(srv.Close)
 			_, err = client.DialTrusted(t.Context(), socket, appParams())
 			if !errors.Is(err, client.ErrHostUnavailable) || errors.Is(err, client.ErrHostNotRunning) {
 				t.Fatalf("host that drops the probe: %v, want ErrHostUnavailable", err)
@@ -176,22 +177,34 @@ func TestTrustedDialMapsAHostDyingMidProbeToHostUnavailable(t *testing.T) {
 	}
 }
 
-// dropProbes accepts connections and closes each one without replying. It
-// runs in a goroutine, so it never touches the test's logger.
-func dropProbes(listener net.Listener, drain bool) {
+// droppingListener accepts connections and closes each one without replying;
+// it never hands one to the server, so Accept blocks until the listener closes.
+type droppingListener struct {
+	net.Listener
+	drain bool
+}
+
+func (l *droppingListener) Accept() (net.Conn, error) {
 	for {
-		conn, err := listener.Accept()
+		conn, err := l.Listener.Accept()
 		if err != nil {
-			return
+			return nil, fmt.Errorf("accept: %w", err)
 		}
-		if drain {
+		if l.drain {
 			if _, err = conn.Read(make([]byte, 1)); err != nil {
-				return
+				logCloseQuiet(conn)
+				continue
 			}
 		}
-		if err = conn.Close(); err != nil {
-			return
-		}
+		logCloseQuiet(conn)
+	}
+}
+
+// logCloseQuiet closes a connection from the serve goroutine, where the test's
+// logger must not be used; a close error has nothing to act on.
+func logCloseQuiet(c io.Closer) {
+	if err := c.Close(); err != nil {
+		return
 	}
 }
 
