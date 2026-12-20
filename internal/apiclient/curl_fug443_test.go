@@ -94,7 +94,7 @@ func TestParseCurl_FUG443_EncodedURLSecrets(t *testing.T) {
 				t.Fatalf("URL %q, want %q", ht.URL, tc.wantURL)
 			}
 			if len(res.PendingSecrets) != tc.wantPending {
-				t.Fatalf("pending %v, want %d", res.PendingSecrets, tc.wantPending)
+				t.Fatalf("pending count %d, want %d", len(res.PendingSecrets), tc.wantPending)
 			}
 			if strings.Contains(res.Request.Name, "%41KIA") || strings.Contains(res.Request.Name, fug443Key) {
 				t.Fatalf("Name %q shows the key", res.Request.Name)
@@ -150,7 +150,7 @@ func TestParseCurl_FUG443_EncodedQueryAndFormFlags(t *testing.T) {
 			vals = append(vals, kv.Value)
 		}
 		if len(vals) != 1 || vals[0] != "{{k}}" || len(res.PendingSecrets) != 1 {
-			t.Fatalf("%q: values %v pending %v", cmd, vals, res.PendingSecrets)
+			t.Fatalf("%q: values %v pending count %d", cmd, vals, len(res.PendingSecrets))
 		}
 		assertFuzzCurlInvariants(t, cmd, &res)
 	}
