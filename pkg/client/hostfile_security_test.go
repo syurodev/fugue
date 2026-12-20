@@ -2,6 +2,7 @@ package client_test
 
 import (
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -138,5 +139,54 @@ func TestTrustedDialRejectsUnsafeOrMissingSocketPaths(t *testing.T) {
 	_, err = client.DialTrusted(t.Context(), socket, appParams())
 	if !errors.Is(err, client.ErrHostNotRunning) {
 		t.Fatalf("stale socket: %v", err)
+	}
+}
+
+// A host that dies while a client probes it reads as "not running", whether it
+// closes the connection before replying, with or without unread bytes (FUG-438).
+func TestTrustedDialMapsAHostDyingMidProbeToHostNotRunning(t *testing.T) {
+	t.Parallel()
+	for name, drain := range map[string]bool{"closed before reading": false, "closed after reading the preface": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := shortDir(t)
+			testSetMode(t, dir, 0o700)
+			socket := filepath.Join(dir, "socket")
+			listener, err := new(net.ListenConfig).Listen(t.Context(), "unix", socket)
+			mustClientTest(t, err)
+			t.Cleanup(func() { logClose(t, listener) })
+			testSetMode(t, socket, 0o600)
+			go dropProbes(listener, drain)
+			_, err = client.DialTrusted(t.Context(), socket, appParams())
+			if !errors.Is(err, client.ErrHostNotRunning) {
+				t.Fatalf("host that drops the probe: %v, want ErrHostNotRunning", err)
+			}
+		})
+	}
+}
+
+// dropProbes accepts connections and closes each one without replying. It
+// runs in a goroutine, so it never touches the test's logger.
+func dropProbes(listener net.Listener, drain bool) {
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		if drain {
+			if _, err = conn.Read(make([]byte, 1)); err != nil {
+				return
+			}
+		}
+		if err = conn.Close(); err != nil {
+			return
+		}
+	}
+}
+
+func logClose(t *testing.T, c io.Closer) {
+	t.Helper()
+	if err := c.Close(); err != nil {
+		t.Logf("close: %v", err)
 	}
 }

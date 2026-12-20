@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -253,8 +254,9 @@ func newTransport(socket string, trusted bool, onConn func(net.Conn)) *http.Tran
 }
 
 // dialError classifies a failed Hello. A transport failure whose cause is a
-// missing socket file or a socket nobody accepts on is ErrHostNotRunning; a
-// host rejection of the version negotiation is VersionMismatchError; anything
+// missing socket file, a socket nobody accepts on, or a host that goes away
+// while the probe is in flight (reset, broken pipe, or a clean close before
+// any reply) is ErrHostNotRunning; a host rejection of the version negotiation is VersionMismatchError; anything
 // else passes through as the connect error it already is.
 func dialError(err error) error {
 	if connect.CodeOf(err) == connect.CodeFailedPrecondition {
@@ -262,11 +264,32 @@ func dialError(err error) error {
 			return mismatch
 		}
 	}
-	var errno syscall.Errno
-	if errors.As(err, &errno) && (errno == syscall.ENOENT || errno == syscall.ECONNREFUSED) {
+	if hostGone(err) {
 		return fmt.Errorf("dial the host socket: %w: %w", ErrHostNotRunning, err)
 	}
 	return err
+}
+
+const h2NotEstablished = "http2: client conn could not be established"
+
+// hostGone reports whether err means the host is not there: no socket, no
+// acceptor, or a listener that died under the probe. Trust failures are
+// decided before the dial and never reach this classification.
+func hostGone(err error) bool {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	// The HTTP/2 transport reports a connection that closed before its first
+	// frame with an unexported, errno-less error; only its text identifies it.
+	if strings.Contains(err.Error(), h2NotEstablished) {
+		return true
+	}
+	for _, errno := range []syscall.Errno{syscall.ENOENT, syscall.ECONNREFUSED, syscall.ECONNRESET, syscall.EPIPE} {
+		if errors.Is(err, errno) {
+			return true
+		}
+	}
+	return false
 }
 
 // versionMismatch extracts the host's unsupported_version detail (Q-26 B):
