@@ -15,6 +15,7 @@ use gpui_component::{h_flex, v_flex};
 use ui_kit::Tokens;
 
 use crate::frame::AppFrame;
+use crate::grid_drag::SlotDrag;
 use crate::slot::{self, SlotCaps};
 
 /// The space between slots, and the width of a gutter.
@@ -83,20 +84,29 @@ impl AppFrame {
     fn render_slot(&mut self, slot: Slot, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let id = slot.id;
         let caps = SlotCaps::of(&self.grid, id);
-        let header = self.slot_header(slot.kind, cx);
+        let mut header = self.slot_header(slot.kind, cx);
+        header.drag = caps.draggable.then(|| SlotDrag { id, icon: header.icon, title: header.title.clone() });
         let body = self.slot_body(slot, cx);
         let active = self.grid.active() == id;
         let handle = self.slot_focus.get(&id).map(|f| f.handle.clone());
         let island = slot::slot(id, header, caps, active, body, &cx.entity().downgrade(), cx);
+        let highlight = self.drop_highlight(id, cx);
         let wrapped = div()
             .id(("slot", id.get() as usize))
+            .relative()
             .flex()
             .flex_col()
             .size_full()
             .min_w_0()
             .capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, cx| this.focus_slot(id, cx)))
             .when_some(handle, |el, handle| el.track_focus(&handle))
-            .child(island);
+            .on_drag_move(cx.listener(move |this, event: &DragMoveEvent<SlotDrag>, _, cx| {
+                let dragged = event.drag(cx).id;
+                this.drag_over(dragged, id, event.bounds, event.event.position, cx);
+            }))
+            .on_drop(cx.listener(move |this, drag: &SlotDrag, _, cx| this.drop_on(drag.id, id, cx)))
+            .child(island)
+            .children(highlight);
         wrapped.into_any_element()
     }
 

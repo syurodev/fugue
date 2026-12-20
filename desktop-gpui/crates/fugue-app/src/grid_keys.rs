@@ -4,7 +4,7 @@
 
 use gpui::{actions, App, KeyBinding};
 
-actions!(fugue, [FocusSlot1, FocusSlot2, FocusSlot3, FocusSlot4, FocusSlot5, FocusSlot6, ToggleMaximize]);
+actions!(fugue, [FocusSlot1, FocusSlot2, FocusSlot3, FocusSlot4, FocusSlot5, FocusSlot6, ToggleMaximize, CancelSlotDrag]);
 
 /// The key context the frame's root sets; the bindings below apply inside it.
 pub(crate) const KEY_CONTEXT: &str = "AppFrame";
@@ -23,5 +23,6 @@ pub(crate) fn install(cx: &mut App) {
         KeyBinding::new(keys[4], FocusSlot5, ctx),
         KeyBinding::new(keys[5], FocusSlot6, ctx),
         KeyBinding::new(keys[6], ToggleMaximize, ctx),
+        KeyBinding::new("escape", CancelSlotDrag, ctx),
     ]);
 }
