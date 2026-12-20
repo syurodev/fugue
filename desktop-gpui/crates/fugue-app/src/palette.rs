@@ -26,7 +26,7 @@ use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{lucide, Tokens, ICON_SM, RADIUS_CARD, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
 
 use crate::frame::AppFrame;
-use crate::palette_decide::ListKey;
+use crate::palette_decide::{opening, ListKey, Opening};
 use crate::palette_list::{capped, command_listing, quick_listing, Listing, Mode, Pick, Row};
 use crate::shortcuts;
 
@@ -129,6 +129,10 @@ impl PaletteView {
     }
 
     fn switch(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        // The same rule as opening: behind the vault gate Quick Open is not offered, so the switch stays on commands.
+        let Some(frame) = self.frame.upgrade() else { return };
+        let facts = frame.read(cx).palette_facts(cx);
+        let Opening::Open(mode) = opening(mode, &facts, false) else { return };
         if self.mode == mode {
             return;
         }
@@ -189,6 +193,9 @@ impl Render for PaletteView {
             .bordered(false)
             .with_size(Size::Large)
             .max_h(px(LIST_MAX_H))
+            // The Kit paints the whole command in a square `popover` background when it has no border of its own; round it
+            // to the surface so that background does not show outside the surface's corners.
+            .rounded(px(RADIUS_CARD - 1.0))
             .placeholder(placeholder)
             .on_query({
                 let me = me.clone();

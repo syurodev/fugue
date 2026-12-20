@@ -156,7 +156,7 @@ pub(crate) static COMMANDS: [CommandSpec; 13] = [
         title: |f| if f.sidebar_open { "Hide sidebar" } else { "Show sidebar" },
         group: "View",
         keywords: "workspaces panel",
-        shortcut: if cfg!(target_os = "macos") { Some(shortcuts::SIDEBAR.hint) } else { None },
+        shortcut: shortcuts::SIDEBAR_HINT,
         enabled: ready,
         run: |frame, cx| frame.toggle_sidebar(cx),
     },

@@ -80,14 +80,18 @@ impl AppFrame {
     /// replaces the session of the active Session slot (or opens beside, as the rules in `GridModel::place_session`
     /// say), and Cmd/Ctrl+click opens it beside the active slot, refused with no change at the grid's limits.
     /// Focus stays in the tree.
-    pub(crate) fn session_row_opened(&mut self, session_id: &str, beside: bool, cx: &mut Context<Self>) {
+    /// True when the session now has a slot (focused, replaced into or opened); false when refused.
+    pub(crate) fn session_row_opened(&mut self, session_id: &str, beside: bool, cx: &mut Context<Self>) -> bool {
         if self.gated(cx) {
-            return;
+            return false;
         }
         let how = if beside { SessionOpening::Beside } else { SessionOpening::Plain };
         match self.grid.place_session(session_id, how) {
-            Placed::Refused => {}
-            Placed::Focused(_) | Placed::Replaced(_) | Placed::Opened(_) => self.grid_changed(cx),
+            Placed::Refused => false,
+            Placed::Focused(_) | Placed::Replaced(_) | Placed::Opened(_) => {
+                self.grid_changed(cx);
+                true
+            }
         }
     }
 

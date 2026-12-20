@@ -59,8 +59,9 @@ impl AppFrame {
             (Allowed::Session, Pick::Session(id)) => {
                 // The sidebar's own rule (`session_row_opened`): a plain pick focuses, replaces or opens as
                 // `GridModel::place_session` says; beside is Cmd/Ctrl+click's. The keyboard follows into the slot.
-                self.session_row_opened(id, beside, cx);
-                self.focus_request = true;
+                if self.session_row_opened(id, beside, cx) {
+                    self.focus_request = true;
+                }
             }
             (Allowed::Workspace, Pick::Workspace(id)) => self.reveal_workspace(id, window, cx),
             _ => {}

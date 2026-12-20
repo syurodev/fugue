@@ -27,5 +27,7 @@ pub(crate) const MAXIMIZE: Chord = chord(
 pub(crate) const SETTINGS: Chord = chord(Chord { keys: "cmd-,", hint: "\u{2318}," }, Chord { keys: "ctrl-,", hint: "Ctrl+," });
 pub(crate) const THEME: Chord =
     chord(Chord { keys: "cmd-shift-l", hint: "\u{21e7}\u{2318}L" }, Chord { keys: "ctrl-shift-l", hint: "Ctrl+Shift+L" });
-/// The View menu's Toggle Sidebar; there is no key for it outside macOS, so its hint is shown only there.
-pub(crate) const SIDEBAR: Chord = Chord { keys: "cmd-b", hint: "\u{2318}B" };
+/// The View menu's Toggle Sidebar; there is no key for it outside macOS (empty there).
+pub(crate) const SIDEBAR: Chord = chord(Chord { keys: "cmd-b", hint: "\u{2318}B" }, Chord { keys: "", hint: "" });
+/// `SIDEBAR`'s hint, `None` where it has no key.
+pub(crate) const SIDEBAR_HINT: Option<&str> = if SIDEBAR.hint.is_empty() { None } else { Some(SIDEBAR.hint) };

@@ -117,7 +117,10 @@ impl AppFrame {
             cx.notify();
         })
         .detach();
-        cx.subscribe(&store, |this, _, event: &SessionRowOpened, cx| this.session_row_opened(&event.session_id, event.beside, cx)).detach();
+        cx.subscribe(&store, |this, _, event: &SessionRowOpened, cx| {
+            this.session_row_opened(&event.session_id, event.beside, cx);
+        })
+        .detach();
         // A draft's first prompt started a session: its slot shows it, and the keyboard follows it into the composer.
         cx.subscribe(&store, |this, _, event: &SessionStartedByDraft, cx| this.draft_started(&event.session_id, cx)).detach();
         let tree = cx.new(|cx| SessionTreeView::new(store.clone(), cx));
@@ -276,7 +279,7 @@ impl Render for AppFrame {
             let content = self.render_link_state(cx).unwrap_or_else(|| self.vault_gate.clone().into_any_element());
             let island = ui_kit::island(cx).flex_1().min_w_0().child(content);
             let body = h_flex().items_stretch().flex_1().min_h_0().px_1().pb_1().child(island);
-            // Cmd/Ctrl+K works behind the gate too (it lists only what works there); Quick Open says it is unavailable.
+            // Cmd/Ctrl+K works behind the gate too (it lists only what works there); Cmd/Ctrl+P opens the same list, because Quick Open is not offered there.
             let frame = crate::palette::frame_actions(v_flex().size_full(), cx)
                 .track_focus(&self.focus)
                 .bg(app_bg)
