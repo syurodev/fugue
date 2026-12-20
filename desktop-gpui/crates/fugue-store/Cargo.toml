@@ -5,6 +5,10 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+# Sample data for the screenshots of the app (`cargo run -p fugue-app --features shots`); never part of a normal build.
+[features]
+shots = []
+
 [dependencies]
 fugue-hostlink.workspace = true
 gpui.workspace = true

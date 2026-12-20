@@ -10,6 +10,7 @@ members = [
     "crates/fugue-modules/session",
     "crates/fugue-modules/accounts",
     "crates/fugue-modules/vault",
+    "crates/fugue-modules/settings",
     "crates/fugue-app",
 ]
 
@@ -26,6 +27,7 @@ fugue-native = { path = "crates/fugue-native" }
 fugue-module-session = { path = "crates/fugue-modules/session" }
 fugue-module-accounts = { path = "crates/fugue-modules/accounts" }
 fugue-module-vault = { path = "crates/fugue-modules/vault" }
+fugue-module-settings = { path = "crates/fugue-modules/settings" }
 
 gpui = "=0.3.0"
 # The tree-sitter grammars colour fenced code in the transcript; only the languages the synthetic

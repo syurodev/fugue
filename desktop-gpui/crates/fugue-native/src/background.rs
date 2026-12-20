@@ -23,6 +23,11 @@ pub fn set_background_enabled(data_dir: &Path, enabled: bool) -> Result<(), Star
     set_enabled(data_dir, enabled, uid())
 }
 
+/// Whether the background marker is set for `data_dir`, judged as the lease judges it: a marker that is not private is an error.
+pub fn background_marker_enabled(data_dir: &Path) -> Result<bool, StartError> {
+    is_background_enabled(data_dir, uid())
+}
+
 /// What `sync` needs; tests give it a made-up one.
 pub trait Machine {
     fn enabled(&mut self) -> bool;

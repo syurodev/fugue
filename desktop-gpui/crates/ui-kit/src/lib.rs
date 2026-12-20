@@ -2,7 +2,7 @@
 //!
 //! Purpose: the one place that holds colour values, plus the builders every module draws with.
 //! Owner: the Kit layer (FUG-389).
-//! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-app`.
+//! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-module-vault`, `fugue-module-settings`, `fugue-app`.
 
 mod banner;
 mod controls;
@@ -16,8 +16,8 @@ mod widgets;
 
 pub use banner::{Banner, BannerTone};
 pub use controls::{
-    button, checkbox, icon_button, labeled_icon_button, search_input, select, text_input, textarea, ButtonKind, ControlSize, CONTROL_H,
-    CONTROL_H_COMPACT,
+    button, checkbox, icon_button, labeled_icon_button, search_input, select, switch, text_input, textarea, ButtonKind, ControlSize,
+    CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use fonts::load_fonts;
 pub use rows::{

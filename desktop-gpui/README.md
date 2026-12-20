@@ -133,6 +133,7 @@ its name, `fugue-desktop-gpui`, so `task run:gpui` and `measure.sh` work unchang
 | `fugue-store` | GPUI models: the sidebar's session tree and the transcript's rows (live, rows_model), the host-to-UI bridge, the synthetic transcript of the demo | `fugue-hostlink` |
 | `fugue-modules/session` (package `fugue-module-session`) | views: transcript rows, link and image policy, composer, session tree view, transcript view | `fugue-store`, `ui-kit` |
 | `fugue-modules/accounts` (package `fugue-module-accounts`) | views: account cards, quota rows, sign-in block; the pure presentation rules (login chip, window labels, URL boundary) | `fugue-store`, `ui-kit` |
+| `fugue-modules/settings` (package `fugue-module-settings`) | views: the Settings window's General, Workspaces and Host panes; the pure rules (Confirm, Save, editor sync, link pill) | `fugue-store`, `ui-kit` |
 | `fugue-native` | the host process (FUG-398): executable checks, login-shell PATH, start and supervise `fugue serve`, exit-code refusals, background marker, lock and lease; no GPUI | `fugue-hostlink` |
 | `fugue-app` | frame (title bar, rail, sidebar, slot), windows, `main`, host start screens, perf, demo sample data | `fugue-modules/*`, `fugue-store`, `fugue-native`, `ui-kit` |
 
@@ -203,6 +204,15 @@ textarea(&Entity<TextareaState>, ControlSize) -> Textarea          // text size 
 icon_button(id, ButtonKind, Lucide, label, ControlSize, &App, on_click) -> Button   // square, tooltip is its name
 // ButtonKind: Primary | Secondary | Ghost | Danger
 ```
+
+## Screenshots (FUG-428)
+
+`FUGUE_SHOTS_DIR=<dir> cargo run -p fugue-app --features shots` draws the Settings panes offscreen (no window, no Screen Recording
+permission) over sample stores and writes `settings-<scene>-<dark|light>.png`. The values in them are made up. The code is
+`fugue-app/src/shots.rs` and `fugue-store/src/shots.rs`, both compiled only with the feature.
+
+![settings general, dark](shots/settings-general-dark.png)
+![settings workspaces, light](shots/settings-workspaces-policy-light.png)
 
 ## How to add a module
 

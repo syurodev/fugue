@@ -244,7 +244,7 @@ impl SessionStore {
         }
     }
 
-    fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
+    pub(crate) fn apply(&mut self, update: Update, cx: &mut Context<Self>) {
         match update {
             Update::Link(state) => {
                 if matches!(state, LinkState::NotRunning | LinkState::Untrusted(_) | LinkState::VersionMismatch { .. }) {

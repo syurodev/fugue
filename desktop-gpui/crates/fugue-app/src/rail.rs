@@ -77,9 +77,19 @@ impl AppFrame {
             })
         }));
 
-        v_flex().w(px(RAIL_WIDTH)).flex_shrink_0().h_full().py_1().items_center().justify_between().child(top).child(
-            icon_button("rail-settings", ButtonKind::Ghost, Lucide::Settings, "Settings", ControlSize::Compact, cx, no_click)
-                .disabled(true),
+        // Settings opens only on a live host with the vault unlocked; the window refuses otherwise, and the button
+        // says so by being off in the demo.
+        let live = self.store.read(cx).is_live();
+        let settings = icon_button(
+            "rail-settings",
+            ButtonKind::Ghost,
+            Lucide::Settings,
+            "Settings",
+            ControlSize::Compact,
+            cx,
+            cx.listener(|_, _, _, cx| crate::settings_window::open_settings(cx)),
         )
+        .disabled(!live);
+        v_flex().w(px(RAIL_WIDTH)).flex_shrink_0().h_full().py_1().items_center().justify_between().child(top).child(settings)
     }
 }

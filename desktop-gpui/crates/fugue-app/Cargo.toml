@@ -15,7 +15,7 @@ default = ["dev-host"]
 # A dev run finds the repository's bin/fugue. Package with --no-default-features.
 dev-host = ["fugue-native/dev-host"]
 # Offscreen Metal/compositor screenshots for Linear UI evidence (no release overhead).
-shots = ["gpui_platform/test-support"]
+shots = ["gpui_platform/test-support", "fugue-store/shots"]
 
 [dependencies]
 ui-kit.workspace = true
@@ -24,6 +24,7 @@ fugue-native.workspace = true
 fugue-module-session.workspace = true
 fugue-module-accounts.workspace = true
 fugue-module-vault.workspace = true
+fugue-module-settings.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
 gpui-kit-assets.workspace = true

@@ -41,6 +41,8 @@ mod rows_model;
 mod session_tree_model;
 mod session_tree_rows;
 mod settings_errors;
+#[cfg(feature = "shots")]
+mod shots;
 mod store;
 mod stream;
 mod transcript;
@@ -74,6 +76,8 @@ pub use preferences_model::PreferencesState;
 pub use rows_model::{Change, ItemRec, Phase as TranscriptPhase, Read as RowsRead, RowsState, Splice, TextRec};
 pub use session_tree_model::{Read, Signal, TreeState, WorkspaceTree, SETTLE};
 pub use session_tree_rows::{Nav, Row, RowKind};
+#[cfg(feature = "shots")]
+pub use shots::{settings_scene, SettingsScene};
 pub use store::SessionStore;
 pub use transcript::Transcript;
 pub use vault::{VaultEvent, VaultStore};
