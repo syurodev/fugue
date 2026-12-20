@@ -1,7 +1,7 @@
 //! Session slots: Session repeats, a session is in at most one slot, and the sidebar's placement rules.
 
-use super::tests::{check, custom, kinds, split};
-use super::*;
+use super::super::tests::{check, custom, kinds, split};
+use super::super::*;
 use crate::grid_types::{DropZone, Placed, SessionOpening};
 
 fn with_sessions(names: &[&str]) -> GridModel {

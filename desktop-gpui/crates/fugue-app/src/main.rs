@@ -13,6 +13,7 @@ mod grid_ops;
 mod grid_view;
 mod host_screens;
 mod host_start;
+mod layout_restore;
 mod link_view;
 mod menus;
 mod perf;

@@ -47,6 +47,10 @@ fn main() {
             // The preferences are the user's own document, which a newer client may extend with anything.
             ".fugue.appstate.v1.GetPreferencesResponse",
             ".fugue.appstate.v1.PutPreferencesRequest",
+            // A layout names the sessions the window shows.
+            ".fugue.appstate.v1.SavedWindow",
+            ".fugue.appstate.v1.ListWindowsResponse",
+            ".fugue.appstate.v1.PutWindowRequest",
             // A workspace holds the raw `fugue.toml` and the values of a policy change; configuration is not for a log.
             ".fugue.workspace.v1.Workspace",
             ".fugue.workspace.v1.PolicyDiffEntry",

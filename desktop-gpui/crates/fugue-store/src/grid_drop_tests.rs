@@ -1,7 +1,7 @@
 //! `drop_slot` and `DropZone`: each zone, swap, the no-op cases and the weights (FUG-434).
 
-use super::tests::{check, custom, kinds, split};
-use super::*;
+use super::super::tests::{check, custom, kinds, split};
+use super::super::*;
 use crate::grid_types::{DropZone, MIN_SHARE};
 
 /// The slots of each column, top to bottom, as ids.

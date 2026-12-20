@@ -15,6 +15,9 @@ pub(crate) struct Shown {
     /// A shown session missing from a complete listing, with the answer number of each workspace at that time: it is
     /// confirmed gone when every workspace has answered again since and the complete listing still lacks it.
     missing: Vec<(String, Vec<u64>)>,
+    /// Shown sessions that came from a saved layout: the host should list them, though none was seen listed yet. A complete
+    /// listing that lacks one is a miss like for a listed session (two rounds), so a deleted session is cleared from its slot.
+    expected: Vec<String>,
     /// The tree revision and completeness `reap` last looked at, so it works again only when one moved.
     looked: Option<(u64, bool)>,
 }
@@ -61,12 +64,24 @@ impl TreeState {
         self.shown.ids = ids.to_vec();
         self.shown.labels.retain(|(id, _)| ids.contains(id));
         self.shown.missing.retain(|(id, _)| ids.contains(id));
+        self.shown.expected.retain(|id| ids.contains(id));
         self.shown.looked = None;
         if added {
             self.signal(Signal::Trees)
         } else {
             Vec::new()
         }
+    }
+
+    /// The sessions a saved layout restored: unlike one a draft just started, they existed before, so the host is expected to list
+    /// them. A restored session no listing ever shows is reaped by the same two confirming rounds.
+    pub fn expect_listed(&mut self, ids: &[String]) {
+        for id in ids {
+            if !self.shown.expected.contains(id) {
+                self.shown.expected.push(id.clone());
+            }
+        }
+        self.shown.looked = None;
     }
 
     /// The title and workspace name of a session: the listed ones, else the last seen of a shown session whose row a
@@ -120,7 +135,7 @@ impl TreeState {
                     Some((_, known)) => *known = label,
                     None => self.shown.labels.push((id, label)),
                 }
-            } else if complete && self.shown.labels.iter().any(|(shown, _)| *shown == id) {
+            } else if complete && (self.shown.labels.iter().any(|(shown, _)| *shown == id) || self.shown.expected.contains(&id)) {
                 match self.shown.missing.iter().find(|(missed, _)| *missed == id) {
                     Some((_, then)) if then.len() == answers.len() && then.iter().zip(&answers).all(|(a, b)| b > a) => gone.push(id),
                     Some(_) => {}
@@ -133,6 +148,7 @@ impl TreeState {
         }
         self.shown.labels.retain(|(id, _)| !gone.contains(id));
         self.shown.missing.retain(|(id, _)| !gone.contains(id));
+        self.shown.expected.retain(|id| !gone.contains(id));
         let reads = if confirm { self.signal(Signal::Trees) } else { Vec::new() };
         (gone, reads)
     }

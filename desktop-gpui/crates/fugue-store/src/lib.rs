@@ -36,6 +36,9 @@ mod generator;
 mod grid_model;
 mod grid_types;
 mod items;
+mod layout;
+mod layout_doc;
+mod layout_sync;
 mod live;
 mod preferences;
 mod preferences_model;
@@ -83,6 +86,8 @@ pub use grid_types::{
     MAX_COLUMNS, MAX_ROWS, MIN_SHARE,
 };
 pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
+pub use layout::{LayoutEvent, LayoutStore};
+pub use layout_doc::{is_session_id, Restored as RestoredLayout, MAX_SESSION_ID_BYTES};
 pub use live::NEAR_TOP_ROWS;
 pub use preferences::{PreferencesEvent, PreferencesStore};
 pub use preferences_model::PreferencesState;

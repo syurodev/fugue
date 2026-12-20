@@ -52,10 +52,12 @@ impl AppFrame {
         }
         let lit = self.grid.active_session().map(str::to_owned);
         self.store.update(cx, |store, cx| store.highlight(lit.as_deref(), cx));
+        self.save_layout(cx);
     }
 
     /// After any change of the grid: the store follows, and the frame is drawn again.
     pub(crate) fn grid_changed(&mut self, cx: &mut Context<Self>) {
+        self.touch_layout(cx);
         self.sync_sessions(cx);
         cx.notify();
     }

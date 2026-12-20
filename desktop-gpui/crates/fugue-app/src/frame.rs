@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use fugue_module_accounts::AccountsView;
 use fugue_module_session::{Composer, InboxSlotView, SessionTreeView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
-use fugue_store::{DropZone, GridModel, Opened, SessionRowOpened, SessionStartedByDraft, SessionStore, SlotId, SlotKind};
+use fugue_store::{DropZone, GridModel, LayoutStore, Opened, SessionRowOpened, SessionStartedByDraft, SessionStore, SlotId, SlotKind};
 use gpui::prelude::*;
 use gpui::{px, App, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
@@ -74,6 +74,8 @@ pub struct AppFrame {
     pub(crate) panes_seen: Option<u64>,
     /// The composer of the new-session draft: one per window.
     pub(crate) draft_composer: Entity<Composer>,
+    /// The window's saved slot layout (`layout_restore.rs`).
+    pub(crate) layout: Entity<LayoutStore>,
     perf: Option<Rc<RefCell<Perf>>>,
     pub(crate) start: StartState,
     pub(crate) start_task: Option<gpui::Task<()>>,
@@ -108,6 +110,7 @@ impl AppFrame {
             );
         cx.observe_in(&store, window, |this, _, window, cx| {
             this.adopt_first_session(cx);
+            this.try_restore(cx);
             this.sync_sessions(cx);
             this.sync_session_views(window, cx);
             this.watch_link(cx);
@@ -137,6 +140,7 @@ impl AppFrame {
         let draft_store = store.read(cx).draft_composer().clone();
         let draft_composer = cx.new(|cx| Composer::new(draft_store, None, window, cx));
         let preferences = store.read(cx).preferences().clone();
+        let layout = store.read(cx).layout().clone();
         let theme_subscriptions = crate::theme::follow(&preferences, window, cx);
         let mut frame = Self {
             filter,
@@ -159,6 +163,7 @@ impl AppFrame {
             session_views: HashMap::new(),
             panes_seen: None,
             draft_composer,
+            layout,
             tree,
             perf: Perf::from_env(launched),
             start: StartState::Idle,
@@ -167,6 +172,7 @@ impl AppFrame {
             restarts: 0,
             _theme_subscriptions: theme_subscriptions,
         };
+        frame.watch_layout(cx);
         frame.adopt_first_session(cx);
         frame.sync_sessions(cx);
         frame.sync_session_views(window, cx);

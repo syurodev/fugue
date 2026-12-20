@@ -1,7 +1,7 @@
 //! `open_beside_active`: where a module opens when the user is reading something else.
 
-use super::tests::{check, custom, kinds, split};
-use super::*;
+use super::super::tests::{check, custom, kinds, split};
+use super::super::*;
 
 #[test]
 fn grid_model_open_beside_active_keeps_the_active_slot_on_screen() {
