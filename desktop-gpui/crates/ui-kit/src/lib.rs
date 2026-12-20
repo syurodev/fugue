@@ -7,6 +7,7 @@
 mod banner;
 mod controls;
 mod fonts;
+mod h_scroll;
 mod rows;
 mod scroll;
 mod section;
@@ -20,6 +21,7 @@ pub use controls::{
     CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use fonts::load_fonts;
+pub use h_scroll::{h_scroll, HScroll, H_SCROLL_BAR_H};
 pub use rows::{
     icon_slot, pressable, running_dot, COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET,
 };

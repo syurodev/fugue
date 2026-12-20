@@ -15,7 +15,7 @@ pub fn render(item: &Item, expanded: bool, on_toggle: impl Fn(&mut App) + 'stati
         Kind::Assistant(text) => row_markdown::render(("assistant", item.id), text, cx).into_any_element(),
         Kind::Code(text) => row_markdown::render(("code", item.id), text, cx).into_any_element(),
         Kind::Tool(tool) => row_tool::render(item.id, tool, expanded, on_toggle, cx).into_any_element(),
-        Kind::Diff(diff) => row_diff::render(diff, cx).into_any_element(),
+        Kind::Diff(diff) => row_diff::render(item.id, diff, cx).into_any_element(),
         Kind::Plain(text) => row_plain::render(text, cx).into_any_element(),
     };
     // Tool rows sit close together as a group; prose and blocks get air above them.
