@@ -11,6 +11,7 @@ use fugue_hostlink::{composer_refused, Command, ComposerCommand, ComposerUpdate,
 use gpui::{Context, EventEmitter, Task};
 
 use crate::composer_model::{ComposerState, Effect, Handoff, Target};
+use crate::composer_typed::TypedText;
 use crate::session_tree_model::SETTLE;
 
 /// How often a draft is read again while the host says a model listing runs.
@@ -29,14 +30,20 @@ pub enum ComposerEvent {
     /// Text for the input that shows this key, handed on after the input was already built: the view adds it below
     /// what the user typed, or sets it when the input is empty.
     Restore { key: String, text: String },
+    /// A view reported this text typed for this key (FUG-430): another view of the same composer, in another window, shows it.
+    Typed { key: String, text: String },
 }
 
 pub struct ComposerStore {
     state: ComposerState,
     /// What the app wants shown; the view moves its input over and then calls `sync`.
     wanted: Target,
+    /// The text typed for the target, as the views last reported it (`composer_typed.rs`).
+    typed: TypedText,
     /// `None` in demo mode: nothing is sent.
     host: Option<Handle>,
+    /// Names this composer in the draft reads and starts it sends; their answers come back to it alone (`requester.rs`).
+    requester: u64,
     _settle: Option<Task<()>>,
     _poll: Option<Task<()>>,
 }
@@ -45,7 +52,20 @@ impl EventEmitter<ComposerEvent> for ComposerStore {}
 
 impl ComposerStore {
     pub fn new(host: Option<Handle>) -> Self {
-        Self { state: ComposerState::default(), wanted: Target::None, host, _settle: None, _poll: None }
+        Self {
+            state: ComposerState::default(),
+            wanted: Target::None,
+            typed: TypedText::default(),
+            host,
+            requester: crate::requester::next_token(),
+            _settle: None,
+            _poll: None,
+        }
+    }
+
+    /// The token this composer's draft reads and starts carry.
+    pub fn requester(&self) -> u64 {
+        self.requester
     }
 
     pub fn state(&self) -> &ComposerState {
@@ -62,6 +82,18 @@ impl ComposerStore {
             self.wanted = target;
             cx.notify();
         }
+    }
+
+    /// A view's input now holds `text` for `key`: the other views of this composer take it.
+    pub fn typed(&mut self, key: &str, text: &str, cx: &mut Context<Self>) {
+        if self.typed.set(key, text) {
+            cx.emit(ComposerEvent::Typed { key: key.to_owned(), text: text.to_owned() });
+        }
+    }
+
+    /// What a view of this composer last reported typed for `key`.
+    pub fn typed_text(&self, key: &str) -> Option<&str> {
+        self.typed.get(key)
     }
 
     pub fn wants_other(&self) -> bool {
@@ -103,6 +135,7 @@ impl ComposerStore {
         let Some(host) = self.host.clone() else {
             return;
         };
+        let command = command.stamped(self.requester);
         self.state.remember(&command);
         let refusal = composer_refused(&command);
         if !host.send(Command::Composer(command)) {
@@ -252,7 +285,7 @@ impl ComposerStore {
                 self.state.on_note(&session_id, text);
                 Effect::default()
             }
-            ComposerUpdate::Started { workspace_id, result } => self.state.on_started(&format!("draft:{workspace_id}"), result),
+            ComposerUpdate::Started { workspace_id, result, .. } => self.state.on_started(&format!("draft:{workspace_id}"), result),
         };
         let Effect { clear, select, handoff, commands } = effect;
         self.send_all(commands, cx);

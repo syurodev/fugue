@@ -9,33 +9,41 @@ use tokio::sync::mpsc::Receiver;
 
 use crate::accounts::AccountsStore;
 use crate::approvals::ApprovalsStore;
-use crate::composer::{ComposerEvent, ComposerStore};
-use crate::composer_model::Target;
-use crate::layout::{LayoutStore, MAIN_WINDOW_ID};
+use crate::composer::ComposerStore;
+use crate::composer_model::Handoff;
+use crate::layout::LayoutStore;
 use crate::preferences::PreferencesStore;
 use crate::session_panes::Panes;
 use crate::session_tree_model::{Read, TreeState};
 use crate::session_tree_rows::Nav;
+use crate::shown_union::{ShownUnion, WindowKey};
 use crate::vault::VaultStore;
 use crate::vault_model::Gate;
 use crate::workspace_config::WorkspaceConfigStore;
 
-/// The user opened a session from the tree (a click or Enter on its row). The store does not choose a slot for it: the
-/// app places it in the grid (`beside` is a Cmd/Ctrl+click) and tells the store which sessions are shown.
+/// The user opened a session from a window's tree (a click or Enter on its row). Nothing chooses a slot for it here: the
+/// window's frame places it in its grid (`beside` is a Cmd/Ctrl+click) and tells the store which sessions it shows. Emitted
+/// by the window's `WindowState`.
 pub struct SessionRowOpened {
     pub session_id: String,
     pub beside: bool,
 }
 
-impl EventEmitter<SessionRowOpened> for SessionStore {}
-
-/// A draft started a session: the slot that drew the draft shows it now, and the keyboard follows it into its composer.
+/// A window's draft started a session: the slot that drew the draft shows it now, and the keyboard follows it into its
+/// composer. Emitted by the window's `WindowState`.
 pub struct SessionStartedByDraft {
     pub session_id: String,
 }
 
-impl EventEmitter<SessionStartedByDraft> for SessionStore {}
+/// Shown sessions the host no longer lists (deleted or archived): every window clears them from its grid.
+pub struct SessionsGone {
+    pub session_ids: Vec<String>,
+}
 
+impl EventEmitter<SessionsGone> for SessionStore {}
+
+/// The app-wide store: the link, the vault gate, the session tree, the panes of the followed sessions, preferences, accounts and
+/// approvals. What belongs to one window (its layout, draft and highlight) is in `WindowState`.
 pub struct SessionStore {
     /// The sidebar: workspaces with the host's session tree, the selection, folds, paging and the keyboard cursor.
     pub(crate) tree: TreeState,
@@ -44,26 +52,27 @@ pub struct SessionStore {
     pub(crate) link: LinkState,
     /// One transcript and composer per session the app shows (FUG-435).
     pub(crate) panes: Panes,
-    /// The last set of sessions the link refused as too many; cleared by the next set that is taken.
-    pub(crate) follow_refused: Option<FollowRefused>,
-    /// Set once the first session was highlighted for the app to open on, so it happens once per window.
+    /// The sessions each window shows; the link follows their union (`shown_union.rs`).
+    pub(crate) shown: ShownUnion,
+    /// Each window's last set refused as too many; cleared by the next set that window has taken.
+    pub(crate) refused: Vec<(WindowKey, FollowRefused)>,
+    /// A refusal that came from the link thread: it is for no window in particular, so every window says it.
+    pub(crate) link_refused: Option<FollowRefused>,
+    /// The saved layout and draft composer of each open window, to route the host's answers to them. A window leaves it when it
+    /// is released, so a window that takes the same id later is the only one that gets that record's answers.
+    pub(crate) layouts: Vec<(WindowKey, Entity<LayoutStore>)>,
+    pub(crate) drafts: Vec<(WindowKey, Entity<ComposerStore>)>,
+    /// Set once the first session was highlighted for the app to open on, so it happens once per app.
     pub(crate) first_selected: bool,
     /// The Accounts module's store. The bridge below hands it the updates that are about accounts.
     pub(crate) accounts: Entity<AccountsStore>,
-    /// The new-session draft's composer (FUG-413): one per window, because a draft belongs to no session. Each
-    /// session's own composer is in its pane.
-    pub(crate) draft_composer: Entity<ComposerStore>,
     /// The pending approvals, drawn at the end of the open session's transcript (FUG-416).
     pub(crate) approvals: Entity<ApprovalsStore>,
-    /// The workspace of the new-session draft shown in place of a session, when one is open.
-    pub(crate) draft: Option<String>,
     /// The vault: its gate stands in front of every module while the vault is not unlocked.
     pub(crate) vault: Entity<VaultStore>,
     /// The settings screen's stores: the desktop preferences and a workspace's configuration (FUG-427). The
     /// preferences are read when the link connects (the theme applies at launch); the configuration, when a view asks.
     pub(crate) preferences: Entity<PreferencesStore>,
-    /// The window's saved slot layout (FUG-436): read when the link connects, written back after the grid changes.
-    pub(crate) layout: Entity<LayoutStore>,
     pub(crate) workspace_config: Entity<WorkspaceConfigStore>,
     pub(crate) _bridge: Option<Task<()>>,
     /// Reads the tree again every minute: the age in a status line is the host's clock at the time of the call.
@@ -77,22 +86,21 @@ impl SessionStore {
     pub fn demo(workspaces: Vec<(Workspace, SessionTree)>, selected: &str, cx: &mut Context<Self>) -> Self {
         let mut tree = TreeState::offline(workspaces);
         tree.select(selected);
-        let draft_composer = cx.new(|_| ComposerStore::new(None));
-        Self::follow_composer(&draft_composer, cx);
         Self {
-            draft_composer,
             panes: Panes::demo(),
-            follow_refused: None,
+            shown: ShownUnion::default(),
+            refused: Vec::new(),
+            link_refused: None,
+            layouts: Vec::new(),
+            drafts: Vec::new(),
             first_selected: false,
             approvals: cx.new(|_| ApprovalsStore::new(None)),
-            draft: None,
             tree,
             host: None,
             link: LinkState::Connecting,
             accounts: cx.new(|_| AccountsStore::new(None)),
             vault: cx.new(|_| VaultStore::new(None)),
             preferences: cx.new(|_| PreferencesStore::new(None)),
-            layout: cx.new(|_| LayoutStore::new(MAIN_WINDOW_ID, None)),
             workspace_config: cx.new(|_| WorkspaceConfigStore::new(None)),
             _bridge: None,
             _age: None,
@@ -114,18 +122,17 @@ impl SessionStore {
         let accounts = cx.new(|_| AccountsStore::new(Some(host.clone())));
         let vault = cx.new(|_| VaultStore::new(Some(host.clone())));
         let preferences = cx.new(|_| PreferencesStore::new(Some(host.clone())));
-        let layout = cx.new(|_| LayoutStore::new(MAIN_WINDOW_ID, Some(host.clone())));
         let workspace_config = cx.new(|_| WorkspaceConfigStore::new(Some(host.clone())));
-        let draft_composer = cx.new(|_| ComposerStore::new(Some(host.clone())));
         let approvals = cx.new(|_| ApprovalsStore::new(Some(host.clone())));
-        Self::follow_composer(&draft_composer, cx);
         Self {
-            draft_composer,
             panes: Panes::live(host.clone()),
-            follow_refused: None,
+            shown: ShownUnion::default(),
+            refused: Vec::new(),
+            link_refused: None,
+            layouts: Vec::new(),
+            drafts: Vec::new(),
             first_selected: false,
             approvals,
-            draft: None,
             tree: TreeState::default(),
             link: if updates.is_some() { LinkState::Connecting } else { LinkState::Disconnected },
             _age: updates.is_some().then(|| Self::age_timer(cx)),
@@ -135,23 +142,8 @@ impl SessionStore {
             accounts,
             vault,
             preferences,
-            layout,
             workspace_config,
         }
-    }
-
-    /// A draft that started a session asks the store to open it.
-    fn follow_composer(composer: &Entity<ComposerStore>, cx: &mut Context<Self>) {
-        cx.subscribe(composer, |this, _, event: &ComposerEvent, cx| match event {
-            ComposerEvent::Handoff(handoff) => this.panes.hand_off(handoff.clone(), cx),
-            ComposerEvent::Open(id) => {
-                this.draft = None;
-                cx.emit(SessionStartedByDraft { session_id: id.clone() });
-                cx.notify();
-            }
-            ComposerEvent::Clear { .. } | ComposerEvent::Restore { .. } => {}
-        })
-        .detach();
     }
 
     pub fn approvals(&self) -> &Entity<ApprovalsStore> {
@@ -162,46 +154,43 @@ impl SessionStore {
         &self.preferences
     }
 
-    pub fn layout(&self) -> &Entity<LayoutStore> {
-        &self.layout
+    /// The layout the Settings window saves its pane choice with: the one of the open window with the lowest pool id.
+    pub fn settings_layout(&self, cx: &gpui::App) -> Option<Entity<LayoutStore>> {
+        let open = self.layouts.iter().map(|(_, layout)| layout);
+        open.min_by_key(|layout| crate::window_pool::pool_index(layout.read(cx).window_id()).unwrap_or(usize::MAX)).cloned()
+    }
+
+    /// A window opened: its layout and draft composer get the host's answers meant for them.
+    pub(crate) fn register_window(&mut self, window: WindowKey, layout: &Entity<LayoutStore>, draft: &Entity<ComposerStore>) {
+        self.layouts.push((window, layout.clone()));
+        self.drafts.push((window, draft.clone()));
+    }
+
+    pub(crate) fn live_layouts(&self) -> Vec<Entity<LayoutStore>> {
+        self.layouts.iter().map(|(_, layout)| layout.clone()).collect()
+    }
+
+    pub(crate) fn live_drafts(&self) -> Vec<Entity<ComposerStore>> {
+        self.drafts.iter().map(|(_, draft)| draft.clone()).collect()
+    }
+
+    /// A draft's first send failed after its session started: the session's composer takes over, now or when its pane exists.
+    pub(crate) fn hand_off(&mut self, handoff: Handoff, cx: &mut Context<Self>) {
+        self.panes.hand_off(handoff, cx);
+    }
+
+    /// A window's highlight moved from `before` to `now`. The tree keeps one selection for its reads (pinning a closed
+    /// session, the first-session shortcut): the latest highlight, and it is cleared only by the window that set it.
+    pub(crate) fn window_highlighted(&mut self, before: Option<&str>, now: Option<&str>, cx: &mut Context<Self>) {
+        match now {
+            Some(id) => self.highlight(Some(id), cx),
+            None if before.is_some() && self.tree.selected() == before => self.highlight(None, cx),
+            None => {}
+        }
     }
 
     pub fn workspace_config(&self) -> &Entity<WorkspaceConfigStore> {
         &self.workspace_config
-    }
-
-    /// The workspace of the open draft: a new session is shown in place of the transcript.
-    pub fn draft(&self) -> Option<&str> {
-        self.draft.as_deref()
-    }
-
-    /// The workspace selected in the sidebar: the open session's, else the first one with an id.
-    fn draft_workspace(&self) -> Option<String> {
-        let tree = &self.tree;
-        let own = self.selected().and_then(|id| tree.find_session(id)).map(|(ws, _)| ws);
-        own.filter(|ws| !ws.id.is_empty()).or_else(|| tree.workspaces().iter().find(|ws| !ws.id.is_empty())).map(|ws| ws.id.clone())
-    }
-
-    /// True when a draft can be opened: some workspace is known to hold it.
-    pub fn can_open_draft(&self) -> bool {
-        self.draft_workspace().is_some()
-    }
-
-    /// The sidebar's New session: the draft of the workspace selected there.
-    /// False when no workspace is known to hold it.
-    pub fn open_draft(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(workspace) = self.draft_workspace() else { return false };
-        self.draft = Some(workspace.clone());
-        self.draft_composer.update(cx, |c, cx| c.want(Target::Draft(workspace), cx));
-        cx.notify();
-        true
-    }
-
-    /// The draft is not shown any more (its slot took a session or was closed).
-    pub fn close_draft(&mut self, cx: &mut Context<Self>) {
-        if self.draft.take().is_some() {
-            cx.notify();
-        }
     }
 
     /// True when the store follows a real host (not the demo).
@@ -286,16 +275,17 @@ impl SessionStore {
     }
 
     /// Enter on the cursor row.
-    pub fn tree_activate_cursor(&mut self, cx: &mut Context<Self>) {
+    /// Returns the session that opened, for the window whose tree it is to place.
+    pub fn tree_activate_cursor(&mut self, cx: &mut Context<Self>) -> Option<String> {
         let (open, reads) = self.tree.activate_cursor();
-        self.opened(open, false, reads, cx);
+        self.opened(open, reads, cx)
     }
 
-    /// A click on a row: the cursor goes there and the row acts (a session opens, a section folds). `beside` is a
-    /// Cmd/Ctrl+click: the session opens next to the active slot.
-    pub fn tree_activate(&mut self, key: &str, beside: bool, cx: &mut Context<Self>) {
+    /// A click on a row: the cursor goes there and the row acts (a session opens, a section folds). Returns the session that
+    /// opened, for the window whose tree it is to place (beside the active slot on a Cmd/Ctrl+click).
+    pub fn tree_activate(&mut self, key: &str, cx: &mut Context<Self>) -> Option<String> {
         let (open, reads) = self.tree.activate(key);
-        self.opened(open, beside, reads, cx);
+        self.opened(open, reads, cx)
     }
 
     /// A click on a row's chevron.
@@ -305,12 +295,10 @@ impl SessionStore {
         cx.notify();
     }
 
-    fn opened(&mut self, open: Option<String>, beside: bool, reads: Vec<Read>, cx: &mut Context<Self>) {
+    fn opened(&mut self, open: Option<String>, reads: Vec<Read>, cx: &mut Context<Self>) -> Option<String> {
         self.reads(reads, cx);
-        match open {
-            Some(session_id) => cx.emit(SessionRowOpened { session_id, beside }),
-            None => cx.notify(),
-        }
+        cx.notify();
+        open
     }
 
     pub fn retry(&mut self, cx: &mut Context<Self>) {

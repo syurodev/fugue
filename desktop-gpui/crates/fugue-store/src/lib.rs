@@ -27,6 +27,7 @@ mod composer_model;
 mod composer_retry_tests;
 #[cfg(test)]
 mod composer_tests;
+mod composer_typed;
 mod composer_words;
 mod composer_write;
 mod env;
@@ -42,8 +43,10 @@ mod layout_sync;
 mod live;
 mod preferences;
 mod preferences_model;
+mod requester;
 mod rows_apply;
 mod rows_model;
+mod session_follow;
 mod session_panes;
 #[cfg(test)]
 mod session_panes_tests;
@@ -54,6 +57,7 @@ mod session_tree_shown;
 mod settings_errors;
 #[cfg(feature = "shots")]
 mod shots;
+mod shown_union;
 mod store;
 mod store_apply;
 mod stream;
@@ -61,6 +65,8 @@ mod transcript;
 mod vault;
 mod vault_errors;
 mod vault_model;
+mod window_pool;
+mod window_state;
 mod workspace_config;
 mod workspace_config_model;
 
@@ -87,7 +93,7 @@ pub use grid_types::{
     MAX_COLUMNS, MAX_ROWS, MIN_SHARE,
 };
 pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
-pub use layout::{LayoutEvent, LayoutStore};
+pub use layout::{LayoutEvent, LayoutStore, MAIN_WINDOW_ID, WINDOW_IDS};
 pub use layout_doc::{is_session_id, Restored as RestoredLayout, MAX_SESSION_ID_BYTES};
 pub use live::NEAR_TOP_ROWS;
 pub use preferences::{PreferencesEvent, PreferencesStore};
@@ -99,10 +105,13 @@ pub use session_tree_quick::{QuickEntry, QuickTarget};
 pub use session_tree_rows::{Nav, Row, RowKind};
 #[cfg(feature = "shots")]
 pub use shots::{settings_scene, SettingsScene};
-pub use store::{SessionRowOpened, SessionStartedByDraft, SessionStore};
+pub use shown_union::WindowKey;
+pub use store::{SessionRowOpened, SessionStartedByDraft, SessionStore, SessionsGone};
 pub use transcript::Transcript;
 pub use vault::{VaultEvent, VaultStore};
 pub use vault_model::{Failed, Gate, Op as VaultOp, Phase as VaultPhase, VaultState};
+pub use window_pool::{is_main as is_main_window, lowest_free as lowest_free_window_id, pool_index as window_pool_index, MAX_WINDOWS};
+pub use window_state::WindowState;
 pub use workspace_config::{WorkspaceConfigEvent, WorkspaceConfigStore};
 pub use workspace_config_model::{
     resolve_workspace_id, Failed as WorkspaceConfigFailed, Op as WorkspaceConfigOp, Read as WorkspaceConfigRead, SavePlan,

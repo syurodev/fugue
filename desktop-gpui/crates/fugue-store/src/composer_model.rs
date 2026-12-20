@@ -234,7 +234,9 @@ impl ComposerState {
             self.settling = false;
             match &self.target {
                 Target::Session(id) => commands.push(self.read_session(&id.clone())),
-                Target::Draft(ws) => commands.push(ComposerCommand::ReadDraft { workspace_id: ws.clone(), choice: None, session_id: None }),
+                Target::Draft(ws) => {
+                    commands.push(ComposerCommand::ReadDraft { workspace_id: ws.clone(), choice: None, session_id: None, requester: 0 })
+                }
                 Target::None => {}
             }
         }
@@ -323,7 +325,12 @@ impl ComposerState {
                 match next {
                     Some(choice) => {
                         self.picked = Some(choice.clone());
-                        vec![ComposerCommand::ReadDraft { workspace_id: workspace_id.to_owned(), choice: Some(choice), session_id: None }]
+                        vec![ComposerCommand::ReadDraft {
+                            workspace_id: workspace_id.to_owned(),
+                            choice: Some(choice),
+                            session_id: None,
+                            requester: 0,
+                        }]
                     }
                     None => Vec::new(),
                 }
@@ -341,7 +348,7 @@ impl ComposerState {
     pub fn read_draft(&self) -> Vec<ComposerCommand> {
         match &self.target {
             Target::Draft(ws) => {
-                vec![ComposerCommand::ReadDraft { workspace_id: ws.clone(), choice: self.picked.clone(), session_id: None }]
+                vec![ComposerCommand::ReadDraft { workspace_id: ws.clone(), choice: self.picked.clone(), session_id: None, requester: 0 }]
             }
             _ => Vec::new(),
         }
@@ -352,7 +359,12 @@ impl ComposerState {
         let (Target::Session(id), Some(info)) = (&self.target, self.info()) else { return Vec::new() };
         let choice =
             Choice { vendor: info.vendor, model: info.model.clone(), workspace_id: info.workspace_id.clone(), ..Choice::default() };
-        vec![ComposerCommand::ReadDraft { workspace_id: info.workspace_id.clone(), choice: Some(choice), session_id: Some(id.clone()) }]
+        vec![ComposerCommand::ReadDraft {
+            workspace_id: info.workspace_id.clone(),
+            choice: Some(choice),
+            session_id: Some(id.clone()),
+            requester: 0,
+        }]
     }
 }
 

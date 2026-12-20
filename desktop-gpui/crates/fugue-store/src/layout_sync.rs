@@ -90,6 +90,8 @@ pub(crate) struct LayoutSync {
     /// A delayed write retry was armed since the last change or connection, so a second transient failure arms none.
     write_retried: bool,
     restore: Restore,
+    /// A document the user has not changed away from yet: it is not written, so a refused restore does not replace the record.
+    unwritten: Option<Vec<u8>>,
 }
 
 impl Default for LayoutSync {
@@ -112,6 +114,7 @@ impl LayoutSync {
             read_retried: false,
             write_retried: false,
             restore: Restore::Waiting,
+            unwritten: None,
         }
     }
 
@@ -154,6 +157,10 @@ impl LayoutSync {
 
     /// The layout is now `document`. True when it is new, so the caller starts its debounce.
     pub(crate) fn changed(&mut self, document: Vec<u8>) -> bool {
+        if self.unwritten.as_ref() == Some(&document) {
+            return false;
+        }
+        self.unwritten = None;
         let newest = self.wanted.as_ref().or(self.in_flight.as_ref().map(|f| &f.document)).or(self.stored.as_ref());
         if self.read_only || newest == Some(&document) {
             return false;
@@ -170,6 +177,17 @@ impl LayoutSync {
         if document.is_some() {
             self.stored = document;
         }
+    }
+
+    /// `document` is the layout of a window whose stored one was refused: it is not written until a different one comes.
+    pub(crate) fn leave_unwritten(&mut self, document: Option<Vec<u8>>) {
+        self.wanted = None;
+        self.unwritten = document;
+    }
+
+    /// True while a refused restore holds the stored layout back from being written.
+    pub(crate) fn is_unwritten(&self) -> bool {
+        self.unwritten.is_some()
     }
 
     /// The debounce ended: the waiting document goes out if nothing is in flight, the revision is known and the restore is settled.

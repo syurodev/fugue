@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use fugue_hostlink::{Command, LinkState, TreeCommand, TreeUpdate, Update};
+use fugue_hostlink::{Command, ComposerUpdate, LayoutUpdate, LinkState, TreeCommand, TreeUpdate, Update};
 use gpui::{Context, Task};
 use tokio::sync::mpsc::Receiver;
 
@@ -78,11 +78,15 @@ impl SessionStore {
                 if came_back {
                     // A host that restarted may have locked; the old answer no longer counts.
                     self.vault.update(cx, |v, cx| v.reconnected(cx));
-                    self.draft_composer.update(cx, |c, cx| c.reconnected(cx));
+                    for draft in self.live_drafts() {
+                        draft.update(cx, |c, cx| c.reconnected(cx));
+                    }
                     self.panes.reconnected(cx);
                     self.approvals.update(cx, |a, cx| a.reconnected(cx));
                     self.preferences.update(cx, |p, cx| p.connected(cx));
-                    self.layout.update(cx, |l, cx| l.connected(cx));
+                    for layout in self.live_layouts() {
+                        layout.update(cx, |l, cx| l.connected(cx));
+                    }
                     self.workspace_config.update(cx, |w, cx| w.reconnected(cx));
                     self.tree.reconnected();
                 }
@@ -95,12 +99,14 @@ impl SessionStore {
                     // The same topics say the open session's state moved, and a draft's workspace may have changed.
                     let workspaces = *workspaces;
                     self.panes.signal(cx);
-                    self.draft_composer.update(cx, |c, cx| {
-                        c.signal(cx);
-                        if workspaces {
-                            c.workspaces_changed(cx);
-                        }
-                    });
+                    for draft in self.live_drafts() {
+                        draft.update(cx, |c, cx| {
+                            c.signal(cx);
+                            if workspaces {
+                                c.workspaces_changed(cx);
+                            }
+                        });
+                    }
                 }
                 let reads = match update {
                     TreeUpdate::Signal { workspaces, .. } => self.tree.signal(if workspaces { Signal::Workspaces } else { Signal::Trees }),
@@ -113,14 +119,30 @@ impl SessionStore {
             Update::Rows(update) => self.panes.rows(update, cx),
             Update::Live { session_id, live } => self.panes.live_change(&session_id, live, cx),
             Update::Composer(update) => {
+                // A draft's answer names the composer that asked (its requester token) and goes to that one only, so a pick or a
+                // start in one window never changes another window's draft.
                 if let Some(draft) = self.panes.composer(update, cx) {
-                    self.draft_composer.update(cx, |c, cx| c.apply(draft, cx));
+                    let requester = match &draft {
+                        ComposerUpdate::Draft { requester, .. } | ComposerUpdate::Started { requester, .. } => Some(*requester),
+                        _ => None,
+                    };
+                    let asker = self.live_drafts().into_iter().find(|composer| Some(composer.read(cx).requester()) == requester);
+                    if let Some(composer) = asker {
+                        composer.update(cx, |c, cx| c.apply(draft, cx));
+                    }
                 }
             }
-            Update::FollowRefused(refused) => self.follow_refused = Some(refused),
+            Update::FollowRefused(refused) => self.link_refused = Some(refused),
             Update::Approvals(update) => self.approvals.update(cx, |a, cx| a.apply(update, cx)),
             Update::Preferences(update) => self.preferences.update(cx, |p, cx| p.apply(update, cx)),
-            Update::Layout(update) => self.layout.update(cx, |l, cx| l.apply(update, cx)),
+            // Each answer names its window's record; a window that is gone has nobody to take it.
+            Update::Layout(update) => {
+                let (LayoutUpdate::Loaded { owner, .. } | LayoutUpdate::Saved { owner, .. }) = &update;
+                let owner = self.live_layouts().into_iter().find(|layout| layout.read(cx).owner() == *owner);
+                if let Some(layout) = owner {
+                    layout.update(cx, |l, cx| l.apply(update, cx));
+                }
+            }
             Update::WorkspaceConfig(update) => self.workspace_config.update(cx, |w, cx| w.apply(update, cx)),
             Update::Accounts(update) => self.accounts.update(cx, |a, cx| a.apply(update, cx)),
             Update::Vault(update) => {

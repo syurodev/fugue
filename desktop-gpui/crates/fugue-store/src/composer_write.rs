@@ -103,7 +103,7 @@ impl ComposerState {
         }
         let text = text.trim_end().to_owned();
         let command = match (&self.target, op) {
-            (Target::Draft(ws), Op::Start) => ComposerCommand::Start { command_id, spec: self.start_spec(ws), text },
+            (Target::Draft(ws), Op::Start) => ComposerCommand::Start { command_id, spec: self.start_spec(ws), text, requester: 0 },
             (Target::Session(id), Op::Steer) => ComposerCommand::Steer { command_id, session_id: id.clone(), text },
             (Target::Session(id), Op::Queue) => ComposerCommand::QueuePrompt { command_id, session_id: id.clone(), text },
             (Target::Session(id), Op::Send) => ComposerCommand::Send { command_id, session_id: id.clone(), text },

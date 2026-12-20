@@ -18,26 +18,36 @@ pub(crate) struct SessionViews {
 }
 
 impl AppFrame {
-    /// Builds the views of panes that appeared and drops those of panes that are gone, keeping the text typed in a
-    /// dropped composer in the store, so it is there when the session is shown again.
+    /// Builds the views of the panes this window shows that appeared and drops those of panes that are gone or that this window no
+    /// longer shows. A pane is the store's, one per session however many windows show it, so each window draws its own views of
+    /// it. The text typed in a dropped composer is kept in the store only when its pane went with it; while another window
+    /// still shows the pane, the text is that window's too.
     pub(crate) fn sync_session_views(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.store.clone();
-        let epoch = store.read(cx).pane_epoch();
-        if self.panes_seen == Some(epoch) {
+        let mine = self.grid.shown_sessions();
+        let seen = (store.read(cx).pane_epoch(), mine.clone());
+        if self.panes_seen.as_ref() == Some(&seen) {
             return;
         }
-        self.panes_seen = Some(epoch);
-        let ids = store.read(cx).pane_ids();
-        let stale = |id: &String, views: &SessionViews, cx: &App| {
+        self.panes_seen = Some(seen);
+        let replaced = |id: &String, views: &SessionViews, cx: &App| {
             store.read(cx).pane(id).map(|pane| pane.transcript.entity_id()) != Some(views.pane)
         };
-        let gone: Vec<String> = self.session_views.iter().filter(|(id, views)| stale(id, views, cx)).map(|(id, _)| id.clone()).collect();
+        let gone: Vec<String> = self
+            .session_views
+            .iter()
+            .filter(|(id, views)| replaced(id, views, cx) || !mine.contains(id))
+            .map(|(id, _)| id.clone())
+            .collect();
         for id in gone {
             if let Some(views) = self.session_views.remove(&id) {
-                let text = views.composer.read(cx).text(cx);
-                store.update(cx, |store, _| store.keep_session_text(&id, text));
+                if replaced(&id, &views, cx) {
+                    let text = views.composer.read(cx).text(cx);
+                    store.update(cx, |store, _| store.keep_session_text(&id, text));
+                }
             }
         }
+        let ids: Vec<String> = mine.into_iter().filter(|id| store.read(cx).pane(id).is_some()).collect();
         let approvals = store.read(cx).approvals().clone();
         for id in ids {
             if self.session_views.contains_key(&id) {

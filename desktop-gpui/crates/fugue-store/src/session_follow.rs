@@ -1,0 +1,83 @@
+//! The windows' share of the followed sessions (FUG-430): each window reports the sessions it shows, the store follows their union
+//! (`shown_union.rs`) and keeps one pane per session, a window that would pass the app-wide cap is refused whole, and a session the
+//! host stops listing is announced to every window.
+
+use fugue_hostlink::FollowRefused;
+use gpui::Context;
+
+use crate::shown_union::WindowKey;
+use crate::store::{SessionStore, SessionsGone};
+
+impl SessionStore {
+    /// The set of sessions one window shows in its Session slots. The link follows the union of every window's set, and each
+    /// session of it has one pane (a transcript and a composer) however many windows show it. A set that would push the union
+    /// over `MAX_FOLLOWED` is refused whole: nothing changes and `follow_refused` says so for that window.
+    pub fn show_sessions(&mut self, window: WindowKey, ids: &[String], cx: &mut Context<Self>) -> Result<(), FollowRefused> {
+        let result = self.shown.set(window, ids);
+        match &result {
+            Err(refused) => {
+                self.refused.retain(|(by, _)| *by != window);
+                self.refused.push((window, refused.clone()));
+            }
+            Ok(()) => {
+                self.refused.retain(|(by, _)| *by != window);
+                self.follow_union(cx);
+            }
+        }
+        cx.notify();
+        result
+    }
+
+    /// A closing window leaves the text it had typed for a session nobody else shows, so it is back when the session is shown again.
+    pub fn keep_closing_text(&mut self, window: WindowKey, id: &str, text: String) {
+        if !self.shown.shown_beyond(window, id) {
+            self.panes.keep_text(id, text);
+        }
+    }
+
+    /// A window is gone: what only it showed is not followed any more.
+    pub(crate) fn release_window(&mut self, window: WindowKey, cx: &mut Context<Self>) {
+        self.shown.release(window);
+        self.refused.retain(|(by, _)| *by != window);
+        self.layouts.retain(|(by, _)| *by != window);
+        self.drafts.retain(|(by, _)| *by != window);
+        self.follow_union(cx);
+        cx.notify();
+    }
+
+    /// Makes the union of the windows' sets the shown panes, and pins them in the tree reads.
+    fn follow_union(&mut self, cx: &mut Context<Self>) {
+        let union = self.shown.union();
+        // The union is under the cap by construction, so the panes take it.
+        if self.panes.show(&union, cx).is_ok() {
+            // The host pins every shown session in its tree answers, so a slot keeps its title and workspace.
+            let reads = self.tree.set_shown(&union);
+            self.reads(reads, cx);
+        }
+    }
+
+    /// The last set `window` asked for that was refused for being too many, until it asks for one that is taken or this is
+    /// dismissed. A refusal that came from the link thread belongs to every window.
+    pub fn follow_refused(&self, window: WindowKey) -> Option<&FollowRefused> {
+        let own = self.refused.iter().find(|(by, _)| *by == window).map(|(_, refused)| refused);
+        own.or(self.link_refused.as_ref())
+    }
+
+    /// The shown sessions the host no longer lists (deleted or archived): every window is told, so its slots show a
+    /// placeholder (`SessionsGone`).
+    pub fn reap_gone_sessions(&mut self, cx: &mut Context<Self>) {
+        let (gone, reads) = self.tree.reap();
+        self.reads(reads, cx);
+        if !gone.is_empty() {
+            cx.emit(SessionsGone { session_ids: gone });
+        }
+    }
+
+    pub fn dismiss_follow_refused(&mut self, window: WindowKey, cx: &mut Context<Self>) {
+        if self.follow_refused(window).is_some() {
+            self.refused.retain(|(by, _)| *by != window);
+            self.link_refused = None;
+            cx.notify();
+        }
+    }
+}

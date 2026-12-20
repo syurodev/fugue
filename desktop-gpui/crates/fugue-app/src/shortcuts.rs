@@ -24,6 +24,7 @@ pub(crate) const MAXIMIZE: Chord = chord(
     Chord { keys: "cmd-shift-enter", hint: "\u{21e7}\u{2318}\u{21a9}" },
     Chord { keys: "ctrl-shift-enter", hint: "Ctrl+Shift+Enter" },
 );
+pub(crate) const NEW_WINDOW: Chord = chord(Chord { keys: "cmd-n", hint: "\u{2318}N" }, Chord { keys: "ctrl-n", hint: "Ctrl+N" });
 pub(crate) const SETTINGS: Chord = chord(Chord { keys: "cmd-,", hint: "\u{2318}," }, Chord { keys: "ctrl-,", hint: "Ctrl+," });
 pub(crate) const THEME: Chord =
     chord(Chord { keys: "cmd-shift-l", hint: "\u{21e7}\u{2318}L" }, Chord { keys: "ctrl-shift-l", hint: "Ctrl+Shift+L" });

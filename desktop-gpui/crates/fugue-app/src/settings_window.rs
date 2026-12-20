@@ -184,8 +184,10 @@ impl SettingsRoot {
             cx.subscribe_in(&view, window, |this, _, event: &SettingsEvent, window, cx| {
                 let SettingsEvent::PaneChanged(pane) = event;
                 // The choice is saved with the window's layout, so the next launch opens on it.
-                let layout = this.store.read(cx).layout().clone();
-                layout.update(cx, |layout, cx| layout.set_settings_pane(pane.key(), cx));
+                let layout = this.store.read(cx).settings_layout(cx);
+                if let Some(layout) = layout {
+                    layout.update(cx, |layout, cx| layout.set_settings_pane(pane.key(), cx));
+                }
                 this.title = pane.title().into();
                 window.set_window_title(&this.title);
                 cx.notify();

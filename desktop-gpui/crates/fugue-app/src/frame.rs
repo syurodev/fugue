@@ -10,7 +10,10 @@ use std::collections::HashMap;
 use fugue_module_accounts::AccountsView;
 use fugue_module_session::{Composer, InboxSlotView, SessionTreeView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
-use fugue_store::{DropZone, GridModel, LayoutStore, Opened, SessionRowOpened, SessionStartedByDraft, SessionStore, SlotId, SlotKind};
+use fugue_store::{
+    is_main_window, DropZone, GridModel, LayoutStore, Opened, SessionRowOpened, SessionStartedByDraft, SessionStore, SessionsGone, SlotId,
+    SlotKind, WindowState,
+};
 use gpui::prelude::*;
 use gpui::{px, App, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
@@ -21,9 +24,8 @@ use crate::grid_keys::{
     CancelSlotDrag, FocusSlot1, FocusSlot2, FocusSlot3, FocusSlot4, FocusSlot5, FocusSlot6, ToggleMaximize, KEY_CONTEXT,
 };
 use crate::grid_view::GridBounds;
-use crate::host_start::StartState;
+use crate::host_start::HostStart;
 use crate::perf::{self, Perf};
-use crate::sample_data::{self, ACTIVE_SESSION_ID};
 use crate::session_views::SessionViews;
 
 /// Where `open_with` puts a module.
@@ -39,14 +41,29 @@ pub(crate) struct SlotFocus {
     pub(crate) _subscription: Subscription,
 }
 
-/// The frame's view state: what the sidebar filter and layout need, nothing more. Sessions, the
-/// selection and the connection live in the store.
+/// What a main window's frame is built from: the app's one store and host starter, and the pool id this window holds.
+pub struct FrameInit {
+    pub launched: Instant,
+    pub store: Entity<SessionStore>,
+    pub starter: Option<Entity<HostStart>>,
+    pub window_id: &'static str,
+}
+
+/// The frame's view state: what the sidebar filter and layout need, nothing more. The sessions, the connection and the
+/// other app-wide state live in the store, which every window shares; what is the window's own (its layout, draft and
+/// highlighted row) is in its `WindowState`.
 pub struct AppFrame {
     pub filter: Entity<InputState>,
     pub store: Entity<SessionStore>,
+    /// This window's own state in the store layer (`fugue_store::WindowState`).
+    pub(crate) window_state: Entity<WindowState>,
+    /// The app's one host starter; `None` in the demo.
+    pub(crate) starter: Option<Entity<HostStart>>,
     pub sidebar_open: bool,
     /// The slot grid: which slot shows which module, the active and the maximized slot, the sizes.
     pub(crate) grid: GridModel,
+    /// The grid as it was when the store last took its sessions; a change the store refuses is taken back to it.
+    pub(crate) grid_accepted: GridModel,
     pub(crate) grid_bounds: GridBounds,
     pub(crate) slot_focus: HashMap<SlotId, SlotFocus>,
     /// While a slot is dragged: the slot under the pointer and the zone the drop would take, only when the model allows it.
@@ -70,24 +87,20 @@ pub struct AppFrame {
     pub(crate) first_adopted: bool,
     /// The views of the session panes the store holds, by session id (`session_views.rs`).
     pub(crate) session_views: HashMap<String, SessionViews>,
-    /// The pane epoch the views were last built for.
-    pub(crate) panes_seen: Option<u64>,
+    /// The pane epoch and this window's shown sessions the views were last built for.
+    pub(crate) panes_seen: Option<(u64, Vec<String>)>,
     /// The composer of the new-session draft: one per window.
     pub(crate) draft_composer: Entity<Composer>,
     /// The window's saved slot layout (`layout_restore.rs`).
     pub(crate) layout: Entity<LayoutStore>,
     perf: Option<Rc<RefCell<Perf>>>,
-    pub(crate) start: StartState,
-    pub(crate) start_task: Option<gpui::Task<()>>,
-    /// A restart after the host was lost, waiting out its backoff.
-    pub(crate) restart_task: Option<gpui::Task<()>>,
-    pub(crate) restarts: usize,
     /// The OS appearance and stored-theme observers (`theme.rs`).
     _theme_subscriptions: Vec<Subscription>,
 }
 
 impl AppFrame {
-    pub fn new(launched: Instant, demo: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(init: FrameInit, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let FrameInit { launched, store, starter, window_id, .. } = init;
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter sessions..."));
         cx.subscribe(&filter, |this, filter, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -98,32 +111,28 @@ impl AppFrame {
             }
         })
         .detach();
-        let store =
-            cx.new(
-                |cx| {
-                    if demo {
-                        SessionStore::demo(sample_data::workspaces(), ACTIVE_SESSION_ID, cx)
-                    } else {
-                        SessionStore::connect(cx)
-                    }
-                },
-            );
+        let window_state = cx.new(|cx| WindowState::new(window_id, store.clone(), cx));
         cx.observe_in(&store, window, |this, _, window, cx| {
             this.adopt_first_session(cx);
             this.try_restore(cx);
             this.sync_sessions(cx);
             this.sync_session_views(window, cx);
-            this.watch_link(cx);
+            this.mirror_filter(window, cx);
             cx.notify();
         })
         .detach();
-        cx.subscribe(&store, |this, _, event: &SessionRowOpened, cx| {
+        if let Some(starter) = &starter {
+            cx.observe(starter, |_, _, cx| cx.notify()).detach();
+        }
+        cx.subscribe(&window_state, |this, _, event: &SessionRowOpened, cx| {
             this.session_row_opened(&event.session_id, event.beside, cx);
         })
         .detach();
         // A draft's first prompt started a session: its slot shows it, and the keyboard follows it into the composer.
-        cx.subscribe(&store, |this, _, event: &SessionStartedByDraft, cx| this.draft_started(&event.session_id, cx)).detach();
-        let tree = cx.new(|cx| SessionTreeView::new(store.clone(), cx));
+        cx.subscribe(&window_state, |this, _, event: &SessionStartedByDraft, cx| this.draft_started(&event.session_id, cx)).detach();
+        // Sessions the host no longer lists leave the slots of every window.
+        cx.subscribe(&store, |this, _, event: &SessionsGone, cx| this.sessions_gone(&event.session_ids, cx)).detach();
+        let tree = cx.new(|cx| SessionTreeView::new(store.clone(), window_state.clone(), cx));
         let accounts_store = store.read(cx).accounts().clone();
         let accounts = cx.new(|cx| AccountsView::new(accounts_store, window, cx));
         let vault_store = store.read(cx).vault().clone();
@@ -140,16 +149,19 @@ impl AppFrame {
         })
         .detach();
         let inbox = cx.new(|cx| InboxSlotView::new(store.clone(), window, cx));
-        let draft_store = store.read(cx).draft_composer().clone();
+        let draft_store = window_state.read(cx).draft_composer().clone();
         let draft_composer = cx.new(|cx| Composer::new(draft_store, None, window, cx));
         let preferences = store.read(cx).preferences().clone();
-        let layout = store.read(cx).layout().clone();
+        let layout = window_state.read(cx).layout().clone();
         let theme_subscriptions = crate::theme::follow(&preferences, window, cx);
         let mut frame = Self {
             filter,
             store,
+            window_state,
+            starter,
             sidebar_open: true,
             grid: GridModel::new(),
+            grid_accepted: GridModel::new(),
             grid_bounds: GridBounds::default(),
             slot_focus: HashMap::new(),
             slot_drop: None,
@@ -162,26 +174,31 @@ impl AppFrame {
             pending_seen: 0,
             draft_slot: None,
             shown_pushed: Vec::new(),
-            first_adopted: false,
+            // Only the main window opens on the first session; another one starts with an empty Session slot.
+            first_adopted: !is_main_window(window_id),
             session_views: HashMap::new(),
             panes_seen: None,
             draft_composer,
             layout,
             tree,
             perf: Perf::from_env(launched),
-            start: StartState::Idle,
-            start_task: None,
-            restart_task: None,
-            restarts: 0,
             _theme_subscriptions: theme_subscriptions,
         };
         frame.watch_layout(cx);
+        // A window that closes frees its id, so the other windows' New window button may turn on.
+        cx.on_release(|this, cx| {
+            // What was typed for a session no other window shows is kept, as when a slot is switched.
+            let key = this.window_state.read(cx).key();
+            for (id, views) in &this.session_views {
+                let text = views.composer.read(cx).text(cx);
+                this.store.update(cx, |store, _| store.keep_closing_text(key, id, text));
+            }
+            crate::main_windows::refresh(cx);
+        })
+        .detach();
         frame.adopt_first_session(cx);
         frame.sync_sessions(cx);
         frame.sync_session_views(window, cx);
-        if !demo {
-            frame.begin_start(cx);
-        }
         frame
     }
 
@@ -248,7 +265,7 @@ impl AppFrame {
     fn vault_workspace(&self, cx: &App) -> Option<(String, String)> {
         let store = self.store.read(cx);
         let tree = store.tree();
-        let own = store.selected().and_then(|id| tree.find_session(id)).map(|(ws, _)| ws);
+        let own = self.window_state.read(cx).highlighted().and_then(|id| tree.find_session(id)).map(|(ws, _)| ws);
         own.filter(|ws| !ws.id.is_empty())
             .or_else(|| tree.workspaces().iter().find(|ws| !ws.id.is_empty()))
             .map(|ws| (ws.id.clone(), ws.name.clone()))

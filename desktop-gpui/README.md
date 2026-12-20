@@ -108,6 +108,38 @@ the window; Escape or a click outside closes it and the focus returns to where i
   What a pick may do is decided from the facts at the moment of the pick (`palette_decide.rs`, tested), so a vault that
   locks while the overlay is open turns a pending pick into nothing. A picked session takes the keyboard in its slot.
 
+### Several main windows (FUG-430)
+
+The title bar's New window button, `Cmd+N` (macOS) or `Ctrl+N` (elsewhere) and the macOS File > New Window open another
+main window. All windows share ONE `SessionStore` (so one host link, one vault gate, one session tree, the preferences, the
+approvals and the panes) and one `HostStart` (the host is started and restarted once for the app). What is a window's own is
+`fugue_store::WindowState`: its saved layout (`LayoutStore`, under its own window id), the new-session draft and its
+composer, and the row its sidebar lights. The grid, the slot to session map and the active slot are the window's frame's.
+
+- Key rule: `Cmd+N` on macOS, `Ctrl+N` on Linux and Windows. Nothing binds `Ctrl+N` in the app, GPUI or the Kit's inputs (the
+  grid uses Ctrl/Cmd+1..6 and Ctrl/Cmd+Shift+Enter, Settings Ctrl/Cmd+, and the theme Ctrl/Cmd+Shift+L), so no other key was needed.
+- Window ids: a fixed pool of 8 (`WINDOW_IDS`; slot 0 is `MAIN_WINDOW_ID`, the rest are seven more fixed UUIDs). A new window takes the
+  lowest id no open window holds and restores that id's record if there is one (so "window 2" comes back as it was), else the
+  default layout. Closing a window keeps its record. The host caps saved windows at 16 and `DeleteWindow` is not offered to this
+  client, hence the pool. At launch only the main window opens. With all 8 open the button is off with the tooltip
+  "All 8 windows are open" and the key does nothing. Pure logic: `window_pool.rs` (tests `window_pool_*`, `the_pool_*`, `a_new_window_*`).
+- Follow set: the link follows the UNION of every window's shown sessions, capped at `MAX_FOLLOWED` (6) for the whole app
+  (`shown_union.rs`, tests in `shown_union_tests.rs`). A window whose change would push the union over 6 gets the "at most N sessions"
+  banner in its active slot and its grid goes back to the last one the store took; nothing partial is sent. A session shown in
+  two windows is one pane (one transcript, one composer store, one subscription) and stays followed until the last window stops
+  showing it. Each window draws its own views of the pane; the composer text is mirrored (`composer_typed.rs`), so both windows show what is typed.
+- A session the host stops listing (deleted or archived) is cleared from the slots of every window (`SessionsGone`).
+- Quit semantics are unchanged: closing the last window does what closing the one window did (quit, or stay up while
+  `background.lock` is held; macOS Dock reopen opens the main window). Closing another window only closes it: its layout is flushed
+  and its sessions leave the union. The Settings window stays a singleton and closes with the last main window. The sidebar's
+  filter text is the app's (the host filters the one tree), so each window's field shows it.
+- Theme (FUG-433) is the global `ThemeState`, so every window follows it.
+
+![two windows, dark](shots/multi-window-two-dark.png)
+![two windows, light](shots/multi-window-two-light.png)
+![the same session in both windows, dark](shots/multi-window-shared-dark.png)
+![the same session in both windows, light](shots/multi-window-shared-light.png)
+
 ## Build and run
 
 From the repository root:

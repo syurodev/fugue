@@ -8,6 +8,10 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::composer_model::{Handoff, Target};
 use crate::composer_tests::host_in;
 use crate::store::SessionStore;
+use crate::window_state::WindowState;
+
+/// The window the tests show their sessions for.
+pub(super) const WINDOW: crate::shown_union::WindowKey = crate::shown_union::WindowKey::new(1);
 
 pub(super) struct Linked {
     pub(super) store: Entity<SessionStore>,
@@ -26,7 +30,7 @@ pub(super) fn ids(of: &[&str]) -> Vec<String> {
 
 pub(super) fn show(l: &Linked, of: &[&str], cx: &mut TestAppContext) {
     let set = ids(of);
-    cx.update(|cx| l.store.update(cx, |s, cx| s.show_sessions(&set, cx)));
+    cx.update(|cx| l.store.update(cx, |s, cx| s.show_sessions(WINDOW, &set, cx))).ok();
 }
 
 pub(super) fn apply(l: &Linked, update: Update, cx: &mut TestAppContext) {
@@ -85,13 +89,13 @@ fn a_set_over_the_cap_is_refused_whole_and_the_store_can_see_it(cx: &mut TestApp
     show(&l, &refs, cx);
     assert!(follows(&mut l).is_empty(), "nothing is sent for a refused set");
     assert_eq!(pane_ids(&l, cx), ids(&["a"]), "no pane is dropped or made");
-    let refused = cx.update(|cx| l.store.read(cx).follow_refused().cloned());
+    let refused = cx.update(|cx| l.store.read(cx).follow_refused(WINDOW).cloned());
     assert_eq!(refused.map(|r| (r.requested, r.max)), Some((MAX_FOLLOWED + 1, MAX_FOLLOWED)));
     show(&l, &["a", "b"], cx);
-    assert!(cx.update(|cx| l.store.read(cx).follow_refused().is_none()), "a set that is taken clears it");
+    assert!(cx.update(|cx| l.store.read(cx).follow_refused(WINDOW).is_none()), "a set that is taken clears it");
     // The same refusal can come back from the link thread.
     apply(&l, Update::FollowRefused(fugue_hostlink::FollowRefused { requested: 9, max: 6 }), cx);
-    assert!(cx.update(|cx| l.store.read(cx).follow_refused().is_some()));
+    assert!(cx.update(|cx| l.store.read(cx).follow_refused(WINDOW).is_some()));
 }
 
 #[gpui::test]
@@ -142,6 +146,7 @@ fn a_composer_answer_goes_to_the_pane_of_its_session_and_a_model_menu_to_the_ses
         seq,
         workspace_id: "w1".into(),
         session_id: Some("a".into()),
+        requester: 0,
         result: Ok(Box::new(crate::composer_tests::draft(false))),
     };
     apply(&l, Update::Composer(menu(5)), cx);
@@ -212,11 +217,14 @@ fn text_kept_for_a_dropped_pane_comes_back_with_the_next_one(cx: &mut TestAppCon
 }
 
 mod retiring;
+mod reuse;
+mod windows;
 
 #[gpui::test]
 fn a_draft_cannot_open_without_a_known_workspace_and_changes_nothing(cx: &mut TestAppContext) {
     let l = linked(cx);
-    let opened = cx.update(|cx| l.store.update(cx, |s, cx| (s.can_open_draft(), s.open_draft(cx))));
+    let window = cx.new(|cx| WindowState::new(crate::layout::MAIN_WINDOW_ID, l.store.clone(), cx));
+    let opened = cx.update(|cx| window.update(cx, |w, cx| (w.can_open_draft(cx), w.open_draft(cx))));
     assert_eq!(opened, (false, false));
-    assert_eq!(cx.update(|cx| l.store.read(cx).draft().map(str::to_owned)), None);
+    assert_eq!(cx.update(|cx| window.read(cx).draft().map(str::to_owned)), None);
 }
