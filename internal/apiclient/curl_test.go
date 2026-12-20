@@ -582,7 +582,7 @@ func assertFuzzDraftNoUserinfoPass(t *testing.T, rawInput string, req *Request) 
 	fields := collectDraftNonTemplateValues(req, &ht)
 	// Only the URL the importer picked becomes the request. Checking st.url
 	// as well reported false leaks when --url and a positional URL differ.
-	assertNoPassLeakForURL(t, pickCurlURL(st), req, &ht, fields)
+	assertNoPassLeakForURL(t, pickCurlURL(st), req, &ht, fields, st)
 }
 
 func assertOracleAgreement(t *testing.T, urlTok string) {
@@ -614,7 +614,7 @@ func skipFuzzPassword(pass, urlTok string) bool {
 	return false
 }
 
-func assertNoPassLeakForURL(t *testing.T, urlTok string, req *Request, ht *HTTPTarget, fields []string) {
+func assertNoPassLeakForURL(t *testing.T, urlTok string, req *Request, ht *HTTPTarget, fields []string, st *curlState) {
 	t.Helper()
 	if urlTok == "" {
 		return
@@ -624,9 +624,7 @@ func assertNoPassLeakForURL(t *testing.T, urlTok string, req *Request, ht *HTTPT
 	if !hasUser || skipFuzzPassword(pass, urlTok) {
 		return
 	}
-	if req.Auth != nil && !strings.Contains(user, pass) && strings.Contains(req.Auth.Username, pass) {
-		t.Fatalf("userinfo password %q leaked into Auth.Username %q", pass, req.Auth.Username)
-	}
+	assertNoPassInAuthUsername(t, req, st, user, pass)
 	// The Name is "<METHOD> <host><path>"; the method and the separating space
 	// are fixed text, so a password like " 000" must not match across them
 	// when the host is "000" (FUG-439). Everything after the prefix is checked.
@@ -795,5 +793,24 @@ func TestParseCurl_FUG399_InvalidUTF8ShortFlag(t *testing.T) {
 		if _, err := ParseCurl(raw); err != nil {
 			t.Logf("ParseCurl(%q): %v", raw, err) // an error is fine; a panic is not
 		}
+	}
+}
+
+func assertNoPassInAuthUsername(t *testing.T, req *Request, st *curlState, user, pass string) {
+	t.Helper()
+	if req.Auth == nil {
+		return
+	}
+	if st.hasBasicUser && st.oauth2Bearer == "" {
+		// With -u the Username is the flag's user, never the URL userinfo. It
+		// may equal the password by coincidence ("-u0000 ':0000@'"), so the
+		// check is exact instead of by containment (FUG-399).
+		if want, _, _ := strings.Cut(st.basicUser, ":"); req.Auth.Username != want {
+			t.Fatalf("Auth.Username %q, want the -u user %q", req.Auth.Username, want)
+		}
+		return
+	}
+	if !strings.Contains(user, pass) && strings.Contains(req.Auth.Username, pass) {
+		t.Fatalf("userinfo password %q leaked into Auth.Username %q", pass, req.Auth.Username)
 	}
 }
