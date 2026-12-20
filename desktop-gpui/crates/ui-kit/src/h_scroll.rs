@@ -12,9 +12,6 @@ use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Axis, ElementId, IntoElement, ScrollHandle, Window};
 use gpui_component::scroll::{ScrollableMask, Scrollbar};
 
-/// Height of the strip a caller keeps free under the last line for the scrollbar.
-pub const H_SCROLL_BAR_H: f32 = 10.0;
-
 #[derive(IntoElement)]
 pub struct HScroll {
     id: ElementId,

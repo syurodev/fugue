@@ -97,6 +97,7 @@ pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
         div().child(shown.text.clone()).text_color(t.fg_subtle).into_any_element()
     } else {
         crate::md_blocks::markdown(SharedString::from(format!("assistant:{}", row.item_id)), shown.text.clone(), shown.spec.clone())
+            .into_any_element()
     };
     let body = div().w_full().min_w_0().text_size(gpui::px(TEXT_BODY)).line_height(gpui::px(LINE_BODY)).text_color(t.fg).child(content);
     let footer = (!row.footer.is_empty()).then(|| {

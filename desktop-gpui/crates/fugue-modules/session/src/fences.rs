@@ -1,6 +1,7 @@
 //! Splits Markdown at its top-level fenced code blocks (FUG-441), so each block can scroll sideways in its own card while the
-//! prose around it stays one Markdown document. A fence counts only when it starts at the first column; fences inside lists
-//! and quotes stay in their prose, which draws them wrapped.
+//! prose around it stays one Markdown document. As in CommonMark, a fence (opening or closing) may be indented by up to three
+//! spaces; four or more is indented code. Fences inside lists and quotes start after a marker, so they stay in their prose,
+//! which draws them wrapped.
 
 /// One run of the source: prose, or one fenced block with its fence lines.
 #[derive(Debug, PartialEq, Eq)]
@@ -9,15 +10,41 @@ pub enum Part<'a> {
     Code(&'a str),
 }
 
-/// The fence a line opens: its character and length, when it is a top-level opener.
+/// The line without its fence indent (up to three spaces), or `None` when it is indented further.
+fn unindent(line: &str) -> Option<&str> {
+    let rest = line.trim_start_matches(' ');
+    (line.len() - rest.len() <= 3).then_some(rest)
+}
+
+/// The fence a line opens: its character and length, when it is an opener.
 fn opener(line: &str) -> Option<(char, usize)> {
+    let line = unindent(line)?;
     let mark = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    // The marks are ASCII, so this char count is also a byte length and indexes `line` below.
     let len = line.chars().take_while(|c| *c == mark).count();
     // A backtick fence's info string cannot hold a backtick (that is inline code).
     (len >= 3 && !(mark == '`' && line[len..].contains('`'))).then_some((mark, len))
 }
 
+/// True for a list item line: up to three spaces, then a bullet or a number with `.` or `)`, then a space or the end.
+fn list_item(line: &str) -> bool {
+    let Some(rest) = unindent(line) else { return false };
+    let after = match rest.chars().next() {
+        Some('-' | '*' | '+') => &rest[1..],
+        Some(c) if c.is_ascii_digit() => {
+            let digits = rest.chars().take_while(char::is_ascii_digit).count();
+            match rest[digits..].strip_prefix(['.', ')']) {
+                Some(after) if digits <= 9 => after,
+                _ => return false,
+            }
+        }
+        _ => return false,
+    };
+    after.is_empty() || after.starts_with(' ')
+}
+
 fn closes(line: &str, (mark, len): (char, usize)) -> bool {
+    let Some(line) = unindent(line) else { return false };
     let line = line.trim_end();
     line.len() >= len && line.chars().all(|c| c == mark)
 }
@@ -27,15 +54,23 @@ pub fn split(source: &str) -> Vec<Part<'_>> {
     let mut parts = Vec::new();
     let (mut start, mut open_at, mut fence) = (0, None::<usize>, (' ', 0));
     let mut pos = 0;
+    // An indented fence after a list item belongs to that item, not to the top level.
+    let (mut in_list, mut after_blank) = (false, true);
     for line in source.split_inclusive('\n') {
         let text = line.trim_end_matches(['\n', '\r']);
         match open_at {
             None => {
-                if let Some(found) = opener(text) {
-                    if pos > start {
+                let indented = text.starts_with(' ');
+                if let Some(found) = opener(text).filter(|_| !(indented && in_list)) {
+                    if !source[start..pos].trim().is_empty() {
                         parts.push(Part::Prose(&source[start..pos]));
                     }
                     (open_at, fence, start) = (Some(pos), found, pos);
+                    in_list = false;
+                } else if list_item(text) {
+                    in_list = true;
+                } else if !text.trim().is_empty() && !text.starts_with(' ') && after_blank {
+                    in_list = false;
                 }
             }
             Some(_) if closes(text, fence) => {
@@ -44,11 +79,14 @@ pub fn split(source: &str) -> Vec<Part<'_>> {
             }
             Some(_) => {}
         }
+        after_blank = text.trim().is_empty();
         pos += line.len();
     }
-    if start < source.len() {
-        let rest = &source[start..];
-        parts.push(if open_at.is_some() { Part::Code(rest) } else { Part::Prose(rest) });
+    let rest = &source[start..];
+    if open_at.is_some() {
+        parts.push(Part::Code(rest));
+    } else if !rest.trim().is_empty() {
+        parts.push(Part::Prose(rest));
     }
     parts
 }
@@ -75,7 +113,26 @@ mod tests {
     }
 
     #[test]
-    fn indented_fences_and_inline_code_stay_prose() {
+    fn a_fence_may_be_indented_by_up_to_three_spaces_on_both_lines() {
+        let src = "```\na\n   ```\nafter prose\n```\nb\n```\n";
+        assert_eq!(split(src), [Part::Code("```\na\n   ```\n"), Part::Prose("after prose\n"), Part::Code("```\nb\n```\n")]);
+        let src = "   ```\n```\n   x\n   ```\n";
+        assert_eq!(split(src), [Part::Code("   ```\n```\n"), Part::Prose("   x\n"), Part::Code("   ```\n")]);
+    }
+
+    #[test]
+    fn four_spaces_is_indented_code_not_a_fence() {
+        let src = "    ```\n    x\n```\ny\n```\n";
+        assert_eq!(split(src), [Part::Prose("    ```\n    x\n"), Part::Code("```\ny\n```\n")]);
+    }
+
+    #[test]
+    fn blank_prose_between_fences_is_dropped() {
+        assert_eq!(split("```\na\n```\n\n  \n```\nb\n```\n"), [Part::Code("```\na\n```\n"), Part::Code("```\nb\n```\n")]);
+    }
+
+    #[test]
+    fn list_and_quote_fences_and_inline_code_stay_prose() {
         for src in ["1. step\n   ```\n   x\n   ```\n", "> ```\n> x\n", "```not `a fence`\n"] {
             assert_eq!(split(src), [Part::Prose(src)], "{src:?}");
         }
