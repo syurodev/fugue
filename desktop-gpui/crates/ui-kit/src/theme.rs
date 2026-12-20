@@ -27,6 +27,10 @@ pub const RADIUS_ROW: f32 = 8.0;
 pub const SCROLL_MAX_TEXT: f32 = 240.0;
 /// The tallest a short pick list (saved secrets) grows before it scrolls.
 pub const SCROLL_MAX_LIST: f32 = 180.0;
+/// Strip a horizontal scroll area keeps free under its last line for the overlaid scrollbar: the Kit scrollbar's thumb is 6 px
+/// wide with a 4 px inset from the edge, so 10 px keeps it clear of the text. The bar overlays, so the area's height is the same
+/// whether or not it overflows.
+pub const H_SCROLL_BAR_H: f32 = 10.0;
 /// The gap between a line and the line of detail right under it.
 pub const GAP_TIGHT: f32 = 2.0;
 

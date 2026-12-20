@@ -7,6 +7,7 @@
 mod banner;
 mod controls;
 mod fonts;
+mod h_scroll;
 mod rows;
 mod scroll;
 mod section;
@@ -20,6 +21,7 @@ pub use controls::{
     CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use fonts::load_fonts;
+pub use h_scroll::{h_scroll, HScroll};
 pub use rows::{
     icon_slot, pressable, running_dot, COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET,
 };
@@ -27,7 +29,7 @@ pub use scroll::scroll_y;
 pub use section::{EmptyState, SectionCard, SettingRow};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
 pub use theme::{
-    apply, Level, Tokens, Tone, GAP_TIGHT, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND, RADIUS_MD, RADIUS_ROW, RADIUS_SM, ROW_H,
-    SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION, TEXT_SM,
+    apply, Level, Tokens, Tone, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND, RADIUS_MD, RADIUS_ROW, RADIUS_SM,
+    ROW_H, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION, TEXT_SM,
 };
 pub use widgets::{gauge, island, lucide, no_click, panel_card, pill, pill_with_icon, ICON_MD, ICON_SM};
