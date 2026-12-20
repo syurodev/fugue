@@ -1,6 +1,8 @@
 package quality
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,21 +21,34 @@ func runFuzzArtifacts(t *testing.T, dir string) (stage, output, summary string) 
 	stage = filepath.Join(t.TempDir(), "stage")
 	outFile := filepath.Join(t.TempDir(), "out")
 	sumFile := filepath.Join(t.TempDir(), "sum")
-	cmd := exec.Command("bash", script, "fuzz-long", stage)
+	cmd := exec.CommandContext(t.Context(), "bash", "-c", `bash "$FUZZ_SCRIPT" fuzz-long "$FUZZ_STAGE"`)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GITHUB_OUTPUT="+outFile, "GITHUB_STEP_SUMMARY="+sumFile)
+	cmd.Env = append(os.Environ(), "FUZZ_SCRIPT="+script, "FUZZ_STAGE="+stage, "GITHUB_OUTPUT="+outFile, "GITHUB_STEP_SUMMARY="+sumFile)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("script failed: %v\n%s", err, out)
 	}
-	o, _ := os.ReadFile(outFile)
-	s, _ := os.ReadFile(sumFile)
-	return stage, string(o), string(s)
+	return stage, readOptional(t, outFile), readOptional(t, sumFile)
+}
+
+// readOptional returns a file the script may not have written, as text.
+func readOptional(t *testing.T, name string) string {
+	t.Helper()
+	data, err := fs.ReadFile(os.DirFS(filepath.Dir(name)), filepath.Base(name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return ""
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func newFuzzRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+	init := exec.CommandContext(t.Context(), "git", "init", "-q")
+	init.Dir = dir
+	if out, err := init.CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v\n%s", err, out)
 	}
 	return dir
@@ -42,7 +57,7 @@ func newFuzzRepo(t *testing.T) string {
 func writeFuzzFile(t *testing.T, dir, rel string) {
 	t.Helper()
 	p := filepath.Join(dir, rel)
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(p, []byte("synthetic\n"), 0o600); err != nil {
@@ -53,6 +68,7 @@ func writeFuzzFile(t *testing.T, dir, rel string) {
 func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
 func TestFuzzArtifactsNoFiles(t *testing.T) {
+	t.Parallel()
 	_, out, sum := runFuzzArtifacts(t, newFuzzRepo(t))
 	if !strings.Contains(out, "found=false") || sum != "" {
 		t.Errorf("output %q summary %q", out, sum)
@@ -60,6 +76,7 @@ func TestFuzzArtifactsNoFiles(t *testing.T) {
 }
 
 func TestFuzzArtifactsStagesNestedAndRootInputs(t *testing.T) {
+	t.Parallel()
 	dir := newFuzzRepo(t)
 	writeFuzzFile(t, dir, "internal/x/testdata/fuzz/FuzzA/abc123")
 	writeFuzzFile(t, dir, "testdata/fuzz/FuzzB/def456")
@@ -80,6 +97,7 @@ func TestFuzzArtifactsStagesNestedAndRootInputs(t *testing.T) {
 }
 
 func TestFuzzArtifactsSkipsUnsafeEntries(t *testing.T) {
+	t.Parallel()
 	dir := newFuzzRepo(t)
 	fz := filepath.Join(dir, "pkg/testdata/fuzz/FuzzA")
 	writeFuzzFile(t, dir, "pkg/testdata/fuzz/FuzzA/good")
@@ -115,7 +133,8 @@ func TestFuzzArtifactsSkipsUnsafeEntries(t *testing.T) {
 }
 
 func TestFuzzJobsUploadNewInputs(t *testing.T) {
-	for _, name := range []string{"nightly.yml", "pr.yml"} {
+	t.Parallel()
+	for _, name := range []string{nightlyWorkflow, prWorkflow} {
 		wf := readWorkflow(t, name)
 		for _, want := range []string{"quality/fuzz-artifacts.sh", "retention-days: 30", "overwrite: true"} {
 			if !strings.Contains(wf, want) {

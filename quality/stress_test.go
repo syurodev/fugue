@@ -60,7 +60,7 @@ func TestPRStressRerunsChangedTestPackages(t *testing.T) {
 // failed.
 func TestNightlyStressRunsTwentyCountsOnUbuntu(t *testing.T) {
 	t.Parallel()
-	nightly := readWorkflow(t, "nightly.yml")
+	nightly := readWorkflow(t, nightlyWorkflow)
 	task := readRepoFile(t, "Taskfile.yml")
 	for _, want := range []string{
 		"repeat-tests (ubuntu-latest)", osUbuntu, "task nightly-test",
@@ -92,12 +92,12 @@ func TestPerfBudgetsRunOnlyInNightly(t *testing.T) {
 	if !ok || !strings.Contains(afterPerf, "-tags perf") {
 		t.Fatal("Taskfile.yml has no perf task running the perf-tagged tests")
 	}
-	for _, name := range []string{"pr.yml", "pr-meta.yml", mainWorkflow, cacheWorkflow} {
+	for _, name := range []string{prWorkflow, "pr-meta.yml", mainWorkflow, cacheWorkflow} {
 		if strings.Contains(readWorkflow(t, name), "perf") {
 			t.Errorf("%s mentions perf: speed budgets run only in nightly.yml", name)
 		}
 	}
-	if !strings.Contains(readWorkflow(t, "nightly.yml"), "task perf") {
+	if !strings.Contains(readWorkflow(t, nightlyWorkflow), "task perf") {
 		t.Error("nightly.yml does not run task perf")
 	}
 	_, afterCheck, _ := strings.Cut(task, "\n  check:")
@@ -148,11 +148,11 @@ func TestDrillRunsOnlyInNightly(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, entry := range workflows {
-		if name := entry.Name(); name != "nightly.yml" && strings.Contains(readWorkflow(t, name), "task drill") {
+		if name := entry.Name(); name != nightlyWorkflow && strings.Contains(readWorkflow(t, name), "task drill") {
 			t.Errorf("%s runs task drill: the cross-build drill runs only in nightly.yml", name)
 		}
 	}
-	if !strings.Contains(readWorkflow(t, "nightly.yml"), "task drill") {
+	if !strings.Contains(readWorkflow(t, nightlyWorkflow), "task drill") {
 		t.Error("nightly.yml does not run task drill")
 	}
 	_, afterCheck, _ := strings.Cut(task, "\n  check:")
