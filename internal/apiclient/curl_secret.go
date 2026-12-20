@@ -185,6 +185,7 @@ func (e *curlSecretExtractor) extractURLSecrets(ht *HTTPTarget) {
 	}
 	findings := secrets.Find(ht.URL)
 	if len(findings) == 0 {
+		ht.URL = e.extractEncodedURLSecrets(ht.URL)
 		return
 	}
 	var b strings.Builder
@@ -198,7 +199,7 @@ func (e *curlSecretExtractor) extractURLSecrets(ht *HTTPTarget) {
 		cursor = f.End
 	}
 	b.WriteString(ht.URL[cursor:])
-	ht.URL = b.String()
+	ht.URL = e.extractEncodedURLSecrets(b.String())
 }
 
 func (e *curlSecretExtractor) extractQuery(ht *HTTPTarget) {
@@ -206,7 +207,7 @@ func (e *curlSecretExtractor) extractQuery(ht *HTTPTarget) {
 		if q.Value == "" || varRefExact.MatchString(q.Value) {
 			continue
 		}
-		if isSecretLookingKey(q.Key) || len(secrets.Find(q.Value)) > 0 {
+		if isSecretLookingKey(q.Key) || len(secrets.Find(q.Value)) > 0 || decodedSecretFound(q.Value) {
 			ht.Query[i].Value = e.allocVar(q.Key, q.Value, "query."+q.Key)
 		}
 	}
@@ -286,7 +287,7 @@ func (e *curlSecretExtractor) extractFormParts(form []KeyValue) {
 		if f.Value == "" || varRefExact.MatchString(f.Value) {
 			continue
 		}
-		if isSecretLookingKey(f.Key) || len(secrets.Find(f.Value)) > 0 {
+		if isSecretLookingKey(f.Key) || len(secrets.Find(f.Value)) > 0 || decodedSecretFound(f.Value) {
 			form[i].Value = e.allocVar(f.Key, f.Value, "form."+f.Key)
 		}
 	}

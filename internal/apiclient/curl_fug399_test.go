@@ -125,9 +125,20 @@ func assertNoPassInAuthUsername(t *testing.T, req *Request, st *curlState, user,
 	if strings.TrimSpace(req.Auth.Username) == strings.TrimSpace(user) {
 		return
 	}
-	if !strings.Contains(user, pass) && strings.Contains(req.Auth.Username, pass) {
+	if passLeaksIntoUsername(req.Auth.Username, user, pass) {
 		t.Fatalf("userinfo password %q leaked into Auth.Username %q", pass, req.Auth.Username)
 	}
+}
+
+// passLeaksIntoUsername: a brace password can be a torn piece of a template in
+// the user text ("}{{y" in "}{{y}}"), so it is compared against the Username
+// without valid templates. A password without braces is checked against the
+// whole Username, so a template NAME holding it ("x{{hunter22}}") is a leak.
+func passLeaksIntoUsername(username, user, pass string) bool {
+	if strings.ContainsAny(pass, "{}") {
+		username = varRefValidRe.ReplaceAllString(username, "")
+	}
+	return !strings.Contains(user, pass) && strings.Contains(username, pass)
 }
 
 // TestFuzzOracle_FUG399_TemplateOnlyUserinfoSkipIsNarrow: the skip covers only

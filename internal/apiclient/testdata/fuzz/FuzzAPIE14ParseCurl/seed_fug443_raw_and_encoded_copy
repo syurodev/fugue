@@ -1,0 +1,2 @@
+go test fuzz v1
+string("curl https://h/AKIAIOSFODNN7EXAMPLE/%41KIAIOSFODNN7EXAMPLE")

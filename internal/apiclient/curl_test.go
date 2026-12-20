@@ -351,6 +351,8 @@ func FuzzAPIE14ParseCurl(f *testing.F) {
 		`x{{t}}/u:PWXYZ@h`,
 		`curl https://h/AKIAIOSFODNN7EXAMPLE/%41KIAIOSFODNN7EXAMPLE`, // seed_fug399_escaped_path_name
 		`secret://00`, // seed_fug399_url_secret_in_name
+		`curl https://h/%41KIAIOSFODNN7EXAMPLE/x`,                                           // seed_fug443_encoded_path_secret
+		`curl 'https://h/{{b}}%41KIAIOSFODNN7EXAMPLE/%7B%7Bx%7D%7D#%41KIAIOSFODNN7EXAMPLE'`, // seed_fug443_template_and_fragment
 		`{{A}}:{{A}@h`,
 		`p{x}wQQ:p{x}wQQ@h`,
 		`curl -s=secretval -=foo https://example.com`,
@@ -400,6 +402,7 @@ func assertFuzzCurlInvariants(t *testing.T, rawInput string, res *ParseCurlResul
 	if ValidateRequest(&res.Request) == nil {
 		assertFuzzDraftNoUserinfoPass(t, rawInput, &res.Request)
 	}
+	assertNoEncodedURLSecret(t, ht.URL)
 	if strings.ContainsAny(ht.URL, "\r\n\x00") {
 		t.Fatalf("URL contains CR/LF/NUL")
 	}

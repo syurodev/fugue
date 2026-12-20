@@ -37,6 +37,13 @@ func NewRedactor(usedSecrets []redact.Secret) *Redactor {
 		b.addVariant(raw)
 		b.addVariant(url.QueryEscape(raw))
 		b.addVariant(url.PathEscape(raw))
+		// A secret registered in its encoded form can be echoed decoded.
+		if dec, err := url.PathUnescape(raw); err == nil && dec != raw {
+			b.addVariant(dec)
+		}
+		if dec, err := url.QueryUnescape(raw); err == nil && dec != raw {
+			b.addVariant(dec)
+		}
 		b.addJSONVariants(raw)
 		if len(raw) >= 4 {
 			b.addVariant(base64.StdEncoding.EncodeToString([]byte(raw)))
