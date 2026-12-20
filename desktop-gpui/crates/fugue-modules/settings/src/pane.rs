@@ -1,5 +1,5 @@
-//! The panes of the Settings window and the one that was active last. The memory lives for the process only: the
-//! host has no allowlisted write for window state, so nothing is persisted.
+//! The panes of the Settings window and the one that was active last. The memory is the process's; the app saves the
+//! choice in the window's layout document (FUG-436) by its `key` and puts it back at launch with `from_key`.
 
 use gpui::{App, Global};
 use gpui_kit_assets::IconName as Lucide;
@@ -22,6 +22,20 @@ impl Pane {
             Self::Workspaces => "Workspaces",
             Self::Host => "Host & Background",
         }
+    }
+
+    /// The pane's name in the saved layout: stable, never shown.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Workspaces => "workspaces",
+            Self::Host => "host",
+        }
+    }
+
+    /// The pane a saved key names; None for any other text.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|pane| pane.key() == key)
     }
 
     pub fn id(self) -> &'static str {
@@ -79,6 +93,14 @@ mod tests {
         memory.remember(Pane::Host);
         memory.remember(Pane::Workspaces);
         assert_eq!(memory.recall(), Pane::Workspaces);
+    }
+
+    #[test]
+    fn a_pane_is_found_again_by_its_key_and_only_by_its_key() {
+        for pane in Pane::ALL {
+            assert_eq!(Pane::from_key(pane.key()), Some(pane));
+        }
+        assert_eq!([Pane::from_key("General"), Pane::from_key(""), Pane::from_key("settings-pane-host")], [None, None, None]);
     }
 
     #[test]

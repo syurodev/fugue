@@ -15,7 +15,8 @@ use super::model::LinkState;
 use super::router::Router;
 use super::subscriptions::{Flow, Subscriptions};
 use super::{
-    accounts_link, approvals_link, composer_link, follow, preferences_link, rows_link, session_tree_link, vault_link, workspace_config_link,
+    accounts_link, approvals_link, composer_link, follow, layout_link, preferences_link, rows_link, session_tree_link, vault_link,
+    workspace_config_link,
 };
 use super::{Command, Update};
 
@@ -126,6 +127,7 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
                     Some(Command::Approvals(command)) => updates.send(Update::Approvals(approvals_link::refused(&command))),
                     Some(Command::Preferences(command)) => preferences_link::refuse(&updates, command),
                     Some(Command::WorkspaceConfig(command)) => workspace_config_link::refuse(&updates, command),
+                    Some(Command::Layout(command)) => layout_link::refuse(&updates, command),
                 },
             }
         }
@@ -177,6 +179,7 @@ async fn serve(
                 Some(Command::Approvals(command)) => approvals_link::dispatch(client, updates, command),
                 Some(Command::Preferences(command)) => preferences_link::dispatch(client, updates, command),
                 Some(Command::WorkspaceConfig(command)) => workspace_config_link::dispatch(client, updates, command),
+                Some(Command::Layout(command)) => layout_link::dispatch(client, updates, command),
             },
             message = internal_rx.recv() => match message {
                 Some(Internal::Lost) | None => return Exit::Lost,

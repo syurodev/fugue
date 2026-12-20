@@ -8,16 +8,19 @@ use std::marker::PhantomData;
 use super::allowlist::{
     ANSWER, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, CONFIRM_WORKSPACE_CONFIG, DELETE_SECRET,
     GET_COMPOSER_STATE, GET_DRAFT_COMPOSER, GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_WORKSPACE, HELLO, HOST_STATUS, INTERRUPT,
-    LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WORKSPACES, PUT_PREFERENCES, PUT_SECRET, QUEUE_PROMPT,
-    REJECT_WORKSPACE_CONFIG, SEND, SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, SUBMIT_LOGIN_CODE, SUBSCRIBE,
-    TRANSCRIPT_ITEM, TRANSCRIPT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK,
-    VAULT_UNLOCK_WITH_RECOVERY,
+    LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WINDOWS, LIST_WORKSPACES, PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW,
+    QUEUE_PROMPT, REJECT_WORKSPACE_CONFIG, SEND, SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, SUBMIT_LOGIN_CODE,
+    SUBSCRIBE, TRANSCRIPT_ITEM, TRANSCRIPT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP,
+    VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::pb::accounts::{
     CancelLoginRequest, CancelLoginResponse, CheckAccountsRequest, CheckAccountsResponse, ListAccountsRequest, ListAccountsResponse,
     StartLoginRequest, StartLoginResponse, SubmitLoginCodeRequest, SubmitLoginCodeResponse,
 };
-use super::pb::appstate::{GetPreferencesRequest, GetPreferencesResponse, PutPreferencesRequest, PutPreferencesResponse};
+use super::pb::appstate::{
+    GetPreferencesRequest, GetPreferencesResponse, ListWindowsRequest, ListWindowsResponse, PutPreferencesRequest, PutPreferencesResponse,
+    PutWindowRequest, PutWindowResponse,
+};
 use super::pb::host::{HelloRequest, HelloResponse, HostStatusRequest, HostStatusResponse, SubscribeRequest, SubscribeResponse};
 use super::pb::interaction::{AnswerRequest, AnswerResponse, ListPendingRequest, ListPendingResponse};
 use super::pb::secrets::{
@@ -102,6 +105,8 @@ pub const LIST_PENDING_RPC: Unary<ListPendingRequest, ListPendingResponse> = Una
 pub const ANSWER_RPC: Unary<AnswerRequest, AnswerResponse> = Unary::new(ANSWER);
 pub const GET_PREFERENCES_RPC: Unary<GetPreferencesRequest, GetPreferencesResponse> = Unary::new(GET_PREFERENCES);
 pub const PUT_PREFERENCES_RPC: Unary<PutPreferencesRequest, PutPreferencesResponse> = Unary::new(PUT_PREFERENCES);
+pub const LIST_WINDOWS_RPC: Unary<ListWindowsRequest, ListWindowsResponse> = Unary::new(LIST_WINDOWS);
+pub const PUT_WINDOW_RPC: Unary<PutWindowRequest, PutWindowResponse> = Unary::new(PUT_WINDOW);
 pub const GET_WORKSPACE_RPC: Unary<GetWorkspaceRequest, GetWorkspaceResponse> = Unary::new(GET_WORKSPACE);
 pub const GET_EFFECTIVE_CONFIG_RPC: Unary<GetEffectiveConfigRequest, GetEffectiveConfigResponse> = Unary::new(GET_EFFECTIVE_CONFIG);
 pub const VALIDATE_CONFIG_RPC: Unary<ValidateConfigRequest, ValidateConfigResponse> = Unary::new(VALIDATE_CONFIG);
@@ -161,6 +166,8 @@ mod tests {
             ANSWER_RPC.path,
             GET_PREFERENCES_RPC.path,
             PUT_PREFERENCES_RPC.path,
+            LIST_WINDOWS_RPC.path,
+            PUT_WINDOW_RPC.path,
             GET_WORKSPACE_RPC.path,
             GET_EFFECTIVE_CONFIG_RPC.path,
             VALIDATE_CONFIG_RPC.path,

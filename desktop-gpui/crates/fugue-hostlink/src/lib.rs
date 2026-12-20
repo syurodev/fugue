@@ -23,6 +23,8 @@ mod effective_config;
 mod envelope;
 mod error;
 mod follow;
+mod layout;
+mod layout_link;
 mod lease;
 pub mod methods;
 mod model;
@@ -66,6 +68,10 @@ pub use composer_session::{Enter, QueuedPrompt, SessionComposer, SessionInfo};
 pub use effective_config::{EffectiveConfig, EffectiveRow, Tier};
 pub use error::{HostError, LinkError, UntrustedReason};
 pub use follow::{FollowRefused, MAX_FOLLOWED};
+pub use layout::{
+    SavedLayout, CODE_CONFLICT as LAYOUT_CONFLICT, CODE_TOO_LARGE as LAYOUT_TOO_LARGE, MAX_LAYOUT_READ_BYTES, MAX_LAYOUT_WRITE_BYTES,
+};
+pub use layout_link::{LayoutCommand, LayoutUpdate};
 pub use lease::{retry_delay, BackgroundLease};
 pub use model::{Delta, Entry, LinkState, Live, Workspace};
 pub use preferences::{
@@ -114,6 +120,8 @@ pub enum Command {
     Preferences(PreferencesCommand),
     /// The workspace configuration's reads and writes (FUG-427).
     WorkspaceConfig(WorkspaceConfigCommand),
+    /// The window's saved slot layout: its read and its write (FUG-436).
+    Layout(LayoutCommand),
 }
 
 /// What the link tells the UI.
@@ -141,6 +149,8 @@ pub enum Update {
     Preferences(PreferencesUpdate),
     /// The answer to a workspace configuration read or write.
     WorkspaceConfig(WorkspaceConfigUpdate),
+    /// The answer to a layout read or write.
+    Layout(LayoutUpdate),
 }
 
 #[derive(Clone)]

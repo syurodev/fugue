@@ -82,6 +82,7 @@ impl SessionStore {
                     self.panes.reconnected(cx);
                     self.approvals.update(cx, |a, cx| a.reconnected(cx));
                     self.preferences.update(cx, |p, cx| p.connected(cx));
+                    self.layout.update(cx, |l, _| l.connected());
                     self.workspace_config.update(cx, |w, cx| w.reconnected(cx));
                     self.tree.reconnected();
                 }
@@ -119,6 +120,7 @@ impl SessionStore {
             Update::FollowRefused(refused) => self.follow_refused = Some(refused),
             Update::Approvals(update) => self.approvals.update(cx, |a, cx| a.apply(update, cx)),
             Update::Preferences(update) => self.preferences.update(cx, |p, cx| p.apply(update, cx)),
+            Update::Layout(update) => self.layout.update(cx, |l, cx| l.apply(update, cx)),
             Update::WorkspaceConfig(update) => self.workspace_config.update(cx, |w, cx| w.apply(update, cx)),
             Update::Accounts(update) => self.accounts.update(cx, |a, cx| a.apply(update, cx)),
             Update::Vault(update) => {

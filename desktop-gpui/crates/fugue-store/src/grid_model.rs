@@ -368,6 +368,11 @@ mod drop_ops;
 #[path = "grid_sessions.rs"]
 mod session_ops;
 
+#[path = "grid_restore.rs"]
+mod restore_ops;
+
+pub(crate) use restore_ops::{ColumnSnapshot, GridSnapshot, RowSnapshot};
+
 #[cfg(test)]
 #[path = "grid_model_tests.rs"]
 mod tests;
@@ -379,6 +384,10 @@ mod open_tests;
 #[cfg(test)]
 #[path = "grid_sessions_tests.rs"]
 mod session_tests;
+
+#[cfg(test)]
+#[path = "grid_restore_tests.rs"]
+mod restore_tests;
 
 #[cfg(test)]
 #[path = "grid_drop_tests.rs"]

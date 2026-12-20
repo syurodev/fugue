@@ -11,6 +11,7 @@ use crate::accounts::AccountsStore;
 use crate::approvals::ApprovalsStore;
 use crate::composer::{ComposerEvent, ComposerStore};
 use crate::composer_model::Target;
+use crate::layout::{LayoutStore, MAIN_WINDOW_ID};
 use crate::preferences::PreferencesStore;
 use crate::session_panes::Panes;
 use crate::session_tree_model::{Read, TreeState};
@@ -61,6 +62,8 @@ pub struct SessionStore {
     /// The settings screen's stores: the desktop preferences and a workspace's configuration (FUG-427). The
     /// preferences are read when the link connects (the theme applies at launch); the configuration, when a view asks.
     pub(crate) preferences: Entity<PreferencesStore>,
+    /// The window's saved slot layout (FUG-436): read when the link connects, written back after the grid changes.
+    pub(crate) layout: Entity<LayoutStore>,
     pub(crate) workspace_config: Entity<WorkspaceConfigStore>,
     pub(crate) _bridge: Option<Task<()>>,
     /// Reads the tree again every minute: the age in a status line is the host's clock at the time of the call.
@@ -89,6 +92,7 @@ impl SessionStore {
             accounts: cx.new(|_| AccountsStore::new(None)),
             vault: cx.new(|_| VaultStore::new(None)),
             preferences: cx.new(|_| PreferencesStore::new(None)),
+            layout: cx.new(|_| LayoutStore::new(MAIN_WINDOW_ID, None)),
             workspace_config: cx.new(|_| WorkspaceConfigStore::new(None)),
             _bridge: None,
             _age: None,
@@ -110,6 +114,7 @@ impl SessionStore {
         let accounts = cx.new(|_| AccountsStore::new(Some(host.clone())));
         let vault = cx.new(|_| VaultStore::new(Some(host.clone())));
         let preferences = cx.new(|_| PreferencesStore::new(Some(host.clone())));
+        let layout = cx.new(|_| LayoutStore::new(MAIN_WINDOW_ID, Some(host.clone())));
         let workspace_config = cx.new(|_| WorkspaceConfigStore::new(Some(host.clone())));
         let draft_composer = cx.new(|_| ComposerStore::new(Some(host.clone())));
         let approvals = cx.new(|_| ApprovalsStore::new(Some(host.clone())));
@@ -130,6 +135,7 @@ impl SessionStore {
             accounts,
             vault,
             preferences,
+            layout,
             workspace_config,
         }
     }
@@ -154,6 +160,10 @@ impl SessionStore {
 
     pub fn preferences(&self) -> &Entity<PreferencesStore> {
         &self.preferences
+    }
+
+    pub fn layout(&self) -> &Entity<LayoutStore> {
+        &self.layout
     }
 
     pub fn workspace_config(&self) -> &Entity<WorkspaceConfigStore> {

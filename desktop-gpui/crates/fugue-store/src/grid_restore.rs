@@ -1,0 +1,135 @@
+//! The grid as plain data (FUG-436): what is saved of it and what a saved layout is checked against before it becomes
+//! a grid again.
+//!
+//! Purpose: `snapshot` reads the grid's shape, kinds, session ids, active and maximized slot; `restore` builds a grid from
+//! such data that may be stale or hand-edited, clamping what can be clamped and refusing (None) what cannot, so the model's
+//! rules (limits, weights, one entity per kind, a session shown once) hold whatever the data said.
+//! Owner: the store layer. Callers: `layout_doc.rs`.
+
+use std::collections::HashSet;
+
+use super::*;
+use crate::grid_types::MIN_SHARE;
+
+/// One cell of a snapshot.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct RowSnapshot {
+    pub weight: f32,
+    pub kind: SlotKind,
+    /// The session of a Session slot; a Session slot with none is not saved as one.
+    pub session: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ColumnSnapshot {
+    pub weight: f32,
+    pub rows: Vec<RowSnapshot>,
+}
+
+/// The grid in reading order: `active` and `maximized` count slots column by column, row by row.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct GridSnapshot {
+    pub columns: Vec<ColumnSnapshot>,
+    pub active: usize,
+    pub maximized: Option<usize>,
+}
+
+/// The kinds that are one entity in the window: each can be open once.
+fn is_unique_kind(kind: SlotKind) -> bool {
+    !matches!(kind, SlotKind::Session | SlotKind::Empty)
+}
+
+impl GridModel {
+    /// The grid as data. A Session slot that shows no session (a new-session draft) is an Empty slot in it.
+    pub(crate) fn snapshot(&self) -> GridSnapshot {
+        let columns = self
+            .columns
+            .iter()
+            .map(|column| ColumnSnapshot {
+                weight: column.weight,
+                rows: column
+                    .rows
+                    .iter()
+                    .map(|cell| {
+                        let session = self.session_in(cell.slot.id).map(str::to_owned);
+                        let kind = if cell.slot.kind == SlotKind::Session && session.is_none() { SlotKind::Empty } else { cell.slot.kind };
+                        RowSnapshot { weight: cell.weight, kind, session }
+                    })
+                    .collect(),
+            })
+            .collect();
+        let index = |id: SlotId| self.slots().iter().position(|s| s.id == id);
+        GridSnapshot { columns, active: index(self.active).unwrap_or(0), maximized: self.maximized.and_then(index) }
+    }
+
+    /// A grid from data that may be stale or hand-edited. Past the limits, columns and rows are cut; a column with no row is
+    /// dropped; a kind that is already open, and a Session slot whose session is empty or shown already, become Empty; weights
+    /// that are unusable become equal and every share is lifted to the minimum; an `active` out of range is the first slot,
+    /// a `maximized` out of range is none, and a maximized slot is the active one. None when no slot is left or the result
+    /// breaks a rule of the model.
+    pub(crate) fn restore(snapshot: GridSnapshot) -> Option<Self> {
+        let mut columns = Vec::new();
+        let mut sessions = HashMap::new();
+        let (mut open, mut shown) = (HashSet::new(), HashSet::new());
+        let mut next = 1u32;
+        for column in snapshot.columns.into_iter().take(MAX_COLUMNS) {
+            let mut rows = Vec::new();
+            for row in column.rows.into_iter().take(MAX_ROWS) {
+                let id = SlotId(next);
+                next += 1;
+                let mut kind = row.kind;
+                if is_unique_kind(kind) && !open.insert(kind) {
+                    kind = SlotKind::Empty;
+                }
+                if kind == SlotKind::Session {
+                    match row.session.filter(|session| !session.is_empty() && shown.insert(session.clone())) {
+                        Some(session) => {
+                            sessions.insert(id, session);
+                        }
+                        None => kind = SlotKind::Empty,
+                    }
+                }
+                rows.push(Cell { slot: Slot { id, kind }, weight: row.weight });
+            }
+            if !rows.is_empty() {
+                let mut column = Column { weight: column.weight, rows };
+                normalize_rows(&mut column);
+                columns.push(column);
+            }
+        }
+        if columns.is_empty() {
+            return None;
+        }
+        normalize_columns(&mut columns);
+        let mut grid = Self { columns, active: SlotId(1), maximized: None, next_id: next, sessions };
+        let slots = grid.slots();
+        let maximized = snapshot.maximized.and_then(|i| slots.get(i)).map(|s| s.id);
+        grid.active = maximized.or_else(|| slots.get(snapshot.active).map(|s| s.id)).unwrap_or(slots[0].id);
+        grid.maximized = maximized;
+        grid.is_consistent().then_some(grid)
+    }
+
+    /// Every rule the model keeps whatever was done to it (the tests' `check`, as a question).
+    pub(crate) fn is_consistent(&self) -> bool {
+        let slots = self.slots();
+        let ids: HashSet<SlotId> = slots.iter().map(|s| s.id).collect();
+        let usable = |w: f32| w.is_finite() && w > 0.0;
+        let shares_ok = |weights: Vec<f32>| {
+            let total: f32 = weights.iter().sum();
+            weights.iter().all(|w| usable(*w) && *w >= MIN_SHARE * total - 1e-4)
+        };
+        let shape_ok = (1..=MAX_COLUMNS).contains(&self.columns.len())
+            && self.columns.iter().all(|c| (1..=MAX_ROWS).contains(&c.rows.len()) && shares_ok(c.rows.iter().map(|r| r.weight).collect()))
+            && shares_ok(self.columns.iter().map(|c| c.weight).collect());
+        let kinds: Vec<SlotKind> = slots.iter().map(|s| s.kind).filter(|k| is_unique_kind(*k)).collect();
+        let shown = self.shown_sessions();
+        shape_ok
+            && ids.len() == slots.len()
+            && ids.contains(&self.active)
+            && self.maximized.is_none_or(|m| ids.contains(&m) && m == self.active)
+            && kinds.iter().collect::<HashSet<_>>().len() == kinds.len()
+            && shown.iter().collect::<HashSet<_>>().len() == shown.len()
+            && slots.iter().all(|s| s.kind == SlotKind::Session || self.session_in(s.id).is_none())
+            && self.sessions.keys().all(|id| ids.contains(id))
+    }
+}
