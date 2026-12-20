@@ -20,6 +20,21 @@ jobs:
           go-version-file: go.mod
       - run: go run ./cmd/fuguegate fuzz -time 10m ./...
 
+      # A failing fuzz target leaves its minimized input as a new file under
+      # testdata/fuzz on the runner; keep it (only new files, nothing else).
+      - name: Stage new fuzz inputs
+        id: fuzz-new
+        if: failure()
+        run: quality/fuzz-artifacts.sh fuzz-long
+      - name: Upload new fuzz inputs
+        if: failure() && steps.fuzz-new.outputs.found == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-long
+          path: ${{ runner.temp }}/fuzz-new
+          retention-days: 30
+          if-no-files-found: error
+
   mutation-full:
     runs-on: ubuntu-latest
     timeout-minutes: 180
