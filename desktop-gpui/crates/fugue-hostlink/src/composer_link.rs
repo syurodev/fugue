@@ -27,12 +27,16 @@ pub enum ComposerCommand {
         workspace_id: String,
         choice: Option<Choice>,
         session_id: Option<String>,
+        /// The composer that asked (`ComposerCommand::stamped`), echoed in the answer so it reaches that composer alone.
+        requester: u64,
     },
     /// Starts a session, then sends the first prompt to it.
     Start {
         command_id: String,
         spec: StartSpec,
         text: String,
+        /// The composer that asked, echoed in the answer.
+        requester: u64,
     },
     Send {
         command_id: String,
@@ -82,7 +86,7 @@ impl std::fmt::Debug for ComposerCommand {
         match self {
             Self::ReadSession { session_id } => f.debug_struct("ReadSession").field("session_id", session_id).finish(),
             Self::ReadDraft { workspace_id, .. } => f.debug_struct("ReadDraft").field("workspace_id", workspace_id).finish_non_exhaustive(),
-            Self::Start { command_id, spec, text } => f
+            Self::Start { command_id, spec, text, .. } => f
                 .debug_struct("Start")
                 .field("command_id", command_id)
                 .field("workspace_id", &spec.workspace_id)
@@ -119,6 +123,16 @@ impl std::fmt::Debug for ComposerCommand {
                 f.debug_struct("SetModel").field("command_id", command_id).field("session_id", session_id).field("model", model).finish()
             }
         }
+    }
+}
+
+impl ComposerCommand {
+    /// The command with `token` as the composer that asked: only a draft read and a start carry it, and the answer echoes it.
+    pub fn stamped(mut self, token: u64) -> Self {
+        if let Self::ReadDraft { requester, .. } | Self::Start { requester, .. } = &mut self {
+            *requester = token;
+        }
+        self
     }
 }
 
@@ -164,6 +178,8 @@ pub enum ComposerUpdate {
         workspace_id: String,
         session_id: Option<String>,
         result: Result<Box<Draft>, RpcFailure>,
+        /// The composer that asked: a new session's draft answer is for that composer only.
+        requester: u64,
     },
     Written {
         op: Write,
@@ -179,6 +195,8 @@ pub enum ComposerUpdate {
     Started {
         workspace_id: String,
         result: Result<Started, RpcFailure>,
+        /// The composer whose draft started it.
+        requester: u64,
     },
 }
 
@@ -204,11 +222,11 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
                 let result = client.composer_state(&session_id).await.map(Box::new).map_err(failed);
                 reply(&updates, ComposerUpdate::State { seq, session_id, result });
             }
-            ComposerCommand::ReadDraft { workspace_id, choice, session_id } => {
+            ComposerCommand::ReadDraft { workspace_id, choice, session_id, requester } => {
                 let result = client.draft(&workspace_id, choice).await.map(Box::new).map_err(failed);
-                reply(&updates, ComposerUpdate::Draft { seq, workspace_id, session_id, result });
+                reply(&updates, ComposerUpdate::Draft { seq, workspace_id, session_id, result, requester });
             }
-            ComposerCommand::Start { command_id, spec, text } => {
+            ComposerCommand::Start { command_id, spec, text, requester } => {
                 let workspace_id = spec.workspace_id.clone();
                 let result = match client.start_session(&command_id, spec).await {
                     Ok(session_id) => {
@@ -218,7 +236,7 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
                     }
                     Err(err) => Err(failed(err)),
                 };
-                reply(&updates, ComposerUpdate::Started { workspace_id, result });
+                reply(&updates, ComposerUpdate::Started { workspace_id, result, requester });
             }
             ComposerCommand::Send { command_id, session_id, text } => {
                 let result = client.send(&command_id, &session_id, text).await.map_err(failed);
@@ -271,16 +289,17 @@ pub fn refused(command: &ComposerCommand) -> Vec<ComposerUpdate> {
         ComposerCommand::ReadSession { session_id } => {
             vec![ComposerUpdate::State { seq: next_seq(), session_id: session_id.clone(), result: Err(failure()) }]
         }
-        ComposerCommand::ReadDraft { workspace_id, session_id, .. } => {
+        ComposerCommand::ReadDraft { workspace_id, session_id, requester, .. } => {
             vec![ComposerUpdate::Draft {
                 seq: next_seq(),
                 workspace_id: workspace_id.clone(),
                 session_id: session_id.clone(),
                 result: Err(failure()),
+                requester: *requester,
             }]
         }
-        ComposerCommand::Start { spec, .. } => {
-            vec![ComposerUpdate::Started { workspace_id: spec.workspace_id.clone(), result: Err(failure()) }]
+        ComposerCommand::Start { spec, requester, .. } => {
+            vec![ComposerUpdate::Started { workspace_id: spec.workspace_id.clone(), result: Err(failure()), requester: *requester }]
         }
         ComposerCommand::Send { session_id, .. } => vec![write(Write::Send, session_id)],
         ComposerCommand::Steer { session_id, .. } => vec![write(Write::Steer, session_id)],
@@ -313,7 +332,8 @@ mod tests {
     #[test]
     fn a_command_prints_no_prompt() {
         let send = ComposerCommand::Send { command_id: "c".into(), session_id: "s".into(), text: "private words".into() };
-        let start = ComposerCommand::Start { command_id: "c".into(), spec: StartSpec::default(), text: "private words".into() };
+        let start =
+            ComposerCommand::Start { command_id: "c".into(), spec: StartSpec::default(), text: "private words".into(), requester: 0 };
         for text in [format!("{send:?}"), format!("{start:?}")] {
             assert!(!text.contains("private") && text.contains("text_bytes: 13"), "{text}");
         }
@@ -323,7 +343,7 @@ mod tests {
     async fn with_no_connection_every_command_is_answered_so_the_ui_never_waits() {
         let (tx, mut rx) = tokio::sync::mpsc::channel(16);
         let updates = Updates::new(tx);
-        refuse(&updates, ComposerCommand::Start { command_id: "c".into(), spec: StartSpec::default(), text: "t".into() });
+        refuse(&updates, ComposerCommand::Start { command_id: "c".into(), spec: StartSpec::default(), text: "t".into(), requester: 0 });
         refuse(&updates, ComposerCommand::Send { command_id: "c".into(), session_id: "s".into(), text: "t".into() });
         refuse(&updates, ComposerCommand::ReadSession { session_id: "s".into() });
         let mut kinds = Vec::new();

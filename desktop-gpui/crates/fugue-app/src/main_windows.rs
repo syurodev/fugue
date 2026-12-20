@@ -54,6 +54,10 @@ pub(crate) fn install(launched: Instant, store: Entity<SessionStore>, starter: O
 /// Draws every window's title bar again after a window opened or closed, since New window is off when none is free.
 pub(crate) fn refresh(cx: &mut App) {
     cx.defer(|cx| {
+        // A window that closed leaves the list. A reopen right after a close may skip its id until this has run.
+        if let Some(windows) = cx.try_global::<MainWindows>().map(|_| cx.global_mut::<MainWindows>()) {
+            windows.open.retain(|o| o.frame.upgrade().is_some());
+        }
         let frames: Vec<Entity<AppFrame>> =
             cx.try_global::<MainWindows>().map(|w| w.open.iter().filter_map(|o| o.frame.upgrade()).collect()).unwrap_or_default();
         for frame in frames {

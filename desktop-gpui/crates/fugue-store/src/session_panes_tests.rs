@@ -11,7 +11,7 @@ use crate::store::SessionStore;
 use crate::window_state::WindowState;
 
 /// The window the tests show their sessions for.
-pub(super) const WINDOW: u64 = 1;
+pub(super) const WINDOW: crate::shown_union::WindowKey = crate::shown_union::WindowKey::new(1);
 
 pub(super) struct Linked {
     pub(super) store: Entity<SessionStore>,
@@ -146,6 +146,7 @@ fn a_composer_answer_goes_to_the_pane_of_its_session_and_a_model_menu_to_the_ses
         seq,
         workspace_id: "w1".into(),
         session_id: Some("a".into()),
+        requester: 0,
         result: Ok(Box::new(crate::composer_tests::draft(false))),
     };
     apply(&l, Update::Composer(menu(5)), cx);
@@ -216,6 +217,7 @@ fn text_kept_for_a_dropped_pane_comes_back_with_the_next_one(cx: &mut TestAppCon
 }
 
 mod retiring;
+mod reuse;
 mod windows;
 
 #[gpui::test]

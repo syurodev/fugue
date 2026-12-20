@@ -3,24 +3,30 @@
 //! Run on the GPUI test context.
 
 use fugue_hostlink::MAX_FOLLOWED;
+
+use crate::shown_union::WindowKey;
 use gpui::TestAppContext;
 
 use super::{follows, ids, linked, pane_ids, Linked};
 
-fn show_for(l: &Linked, window: u64, of: &[&str], cx: &mut TestAppContext) -> bool {
+fn w(n: u64) -> WindowKey {
+    WindowKey::new(n)
+}
+
+fn show_for(l: &Linked, window: WindowKey, of: &[&str], cx: &mut TestAppContext) -> bool {
     let set = ids(of);
     cx.update(|cx| l.store.update(cx, |s, cx| s.show_sessions(window, &set, cx))).is_ok()
 }
 
-fn refused_for(l: &Linked, window: u64, cx: &mut TestAppContext) -> Option<usize> {
+fn refused_for(l: &Linked, window: WindowKey, cx: &mut TestAppContext) -> Option<usize> {
     cx.update(|cx| l.store.read(cx).follow_refused(window).map(|r| r.max))
 }
 
 #[gpui::test]
 fn the_link_follows_the_union_and_a_session_both_windows_show_has_one_pane(cx: &mut TestAppContext) {
     let mut l = linked(cx);
-    assert!(show_for(&l, 1, &["a", "b"], cx));
-    assert!(show_for(&l, 2, &["b", "c"], cx));
+    assert!(show_for(&l, w(1), &["a", "b"], cx));
+    assert!(show_for(&l, w(2), &["b", "c"], cx));
     assert_eq!(follows(&mut l), [ids(&["a", "b"]), ids(&["a", "b", "c"])]);
     assert_eq!(pane_ids(&l, cx), ids(&["a", "b", "c"]));
     let (first, second) = cx.update(|cx| {
@@ -35,13 +41,13 @@ fn the_link_follows_the_union_and_a_session_both_windows_show_has_one_pane(cx: &
 #[gpui::test]
 fn a_session_stays_followed_until_the_last_window_stops_showing_it(cx: &mut TestAppContext) {
     let mut l = linked(cx);
-    show_for(&l, 1, &["a", "b"], cx);
-    show_for(&l, 2, &["b"], cx);
+    show_for(&l, w(1), &["a", "b"], cx);
+    show_for(&l, w(2), &["b"], cx);
     follows(&mut l);
-    show_for(&l, 1, &["a"], cx);
+    show_for(&l, w(1), &["a"], cx);
     assert!(follows(&mut l).is_empty(), "window 2 still shows b");
     assert_eq!(pane_ids(&l, cx), ids(&["a", "b"]));
-    show_for(&l, 2, &[], cx);
+    show_for(&l, w(2), &[], cx);
     assert_eq!(follows(&mut l), [ids(&["a"])]);
     assert_eq!(pane_ids(&l, cx), ids(&["a"]));
 }
@@ -49,28 +55,28 @@ fn a_session_stays_followed_until_the_last_window_stops_showing_it(cx: &mut Test
 #[gpui::test]
 fn a_window_that_would_pass_the_cap_for_the_whole_app_is_refused_and_the_other_is_untouched(cx: &mut TestAppContext) {
     let mut l = linked(cx);
-    show_for(&l, 1, &["a", "b", "c", "d"], cx);
-    show_for(&l, 2, &["e", "f"], cx);
+    show_for(&l, w(1), &["a", "b", "c", "d"], cx);
+    show_for(&l, w(2), &["e", "f"], cx);
     follows(&mut l);
-    assert!(!show_for(&l, 2, &["e", "f", "g"], cx));
+    assert!(!show_for(&l, w(2), &["e", "f", "g"], cx));
     assert!(follows(&mut l).is_empty(), "nothing partial reaches the link");
     assert_eq!(pane_ids(&l, cx).len(), MAX_FOLLOWED);
-    assert_eq!(refused_for(&l, 2, cx), Some(MAX_FOLLOWED), "the window that asked gets the banner");
-    assert_eq!(refused_for(&l, 1, cx), None, "the other window does not");
+    assert_eq!(refused_for(&l, w(2), cx), Some(MAX_FOLLOWED), "the window that asked gets the banner");
+    assert_eq!(refused_for(&l, w(1), cx), None, "the other window does not");
     // A set that fits clears it.
-    assert!(show_for(&l, 2, &["e"], cx));
-    assert_eq!(refused_for(&l, 2, cx), None);
+    assert!(show_for(&l, w(2), &["e"], cx));
+    assert_eq!(refused_for(&l, w(2), cx), None);
 }
 
 #[gpui::test]
 fn a_released_window_frees_its_share_of_the_cap(cx: &mut TestAppContext) {
     let mut l = linked(cx);
-    show_for(&l, 1, &["a", "b", "c", "d", "e", "f"], cx);
-    assert!(!show_for(&l, 2, &["z"], cx));
+    show_for(&l, w(1), &["a", "b", "c", "d", "e", "f"], cx);
+    assert!(!show_for(&l, w(2), &["z"], cx));
     follows(&mut l);
-    cx.update(|cx| l.store.update(cx, |s, cx| s.release_window(1, cx)));
+    cx.update(|cx| l.store.update(cx, |s, cx| s.release_window(w(1), cx)));
     assert_eq!(follows(&mut l), [Vec::<String>::new()]);
-    assert!(show_for(&l, 2, &["z"], cx));
+    assert!(show_for(&l, w(2), &["z"], cx));
     assert_eq!(pane_ids(&l, cx), ids(&["z"]));
 }
 

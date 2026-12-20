@@ -5,7 +5,14 @@
 use fugue_hostlink::{FollowRefused, MAX_FOLLOWED};
 
 /// The key of a window in the union: the id of its window state.
-pub type WindowKey = u64;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WindowKey(u64);
+
+impl WindowKey {
+    pub(crate) const fn new(raw: u64) -> Self {
+        Self(raw)
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct ShownUnion {
@@ -38,6 +45,11 @@ impl ShownUnion {
     /// The sessions shown anywhere, once each, in the order they were first shown.
     pub(crate) fn union(&self) -> Vec<String> {
         merged(self.windows.iter().map(|(_, set)| set))
+    }
+
+    /// True when a window other than `window` shows `id`.
+    pub(crate) fn shown_beyond(&self, window: WindowKey, id: &str) -> bool {
+        self.windows.iter().any(|(key, set)| *key != window && set.iter().any(|shown| shown == id))
     }
 
     /// How many windows show `id`.

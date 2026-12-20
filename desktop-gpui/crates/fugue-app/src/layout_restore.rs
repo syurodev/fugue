@@ -41,31 +41,46 @@ impl AppFrame {
             return;
         }
         let restored = self.layout.update(cx, |layout, _| layout.take_restore());
-        let applied = restored.is_some();
+        let mut applied = false;
+        let mut declined = false;
         if let Some(restored) = restored {
-            self.grid = restored.grid;
-            // The restored layout says which session each slot shows; the first-session shortcut must not replace one.
-            self.first_adopted = true;
-            let restored_sessions = self.grid.shown_sessions();
-            self.store.update(cx, |store, _| store.expect_sessions_listed(&restored_sessions));
-            self.slot_focus.retain(|id, _| self.grid.slot(*id).is_some());
-            self.draft_slot = None;
-            if let Some(pane) = restored.settings_pane.as_deref().and_then(Pane::from_key) {
-                fugue_module_settings::remember(pane, cx);
+            // The store decides first whether the whole app can follow these sessions: a layout it refuses (the cap is for every
+            // window together) is not applied, the window keeps its default grid and says so, and the stored record is left alone.
+            let mut shown = restored.grid.shown_sessions();
+            shown.sort();
+            let key = self.window_state.read(cx).key();
+            if self.store.update(cx, |store, cx| store.show_sessions(key, &shown, cx)).is_ok() {
+                self.grid = restored.grid;
+                self.shown_pushed = shown;
+                self.grid_accepted = self.grid.clone();
+                // The restored layout says which session each slot shows; the first-session shortcut must not replace one.
+                self.first_adopted = true;
+                let restored_sessions = self.grid.shown_sessions();
+                self.store.update(cx, |store, _| store.expect_sessions_listed(&restored_sessions));
+                self.slot_focus.retain(|id, _| self.grid.slot(*id).is_some());
+                self.draft_slot = None;
+                if let Some(pane) = restored.settings_pane.as_deref().and_then(Pane::from_key) {
+                    fugue_module_settings::remember(pane, cx);
+                }
+                self.focus_request = false;
+                applied = true;
+            } else {
+                declined = true;
             }
-            self.focus_request = false;
         }
         // The layout store compares the grid with what the host holds: a restored grid is not written back; a default grid
-        // over a document that could not be read (with a session the app adopted meanwhile) is saved.
+        // over a document that could not be read (with a session the app adopted meanwhile) is saved; a declined restore
+        // writes nothing until the user changes this window's layout.
         let grid = &self.grid;
-        self.layout.update(cx, |layout, cx| layout.restored(grid, applied, cx));
+        self.layout.update(cx, |layout, cx| if declined { layout.declined(grid) } else { layout.restored(grid, applied, cx) });
     }
 
     /// Sends a waiting layout write once when the app quits or this window closes, without waiting for its answer.
     pub(crate) fn flush_layout_on_exit(&mut self, cx: &mut Context<Self>) {
-        let layout = self.layout.clone();
+        // The quit hook lives as long as the app, so it holds the store weakly: a closed window's store is freed with it.
+        let layout = self.layout.downgrade();
         cx.on_app_quit(move |_, cx| {
-            layout.update(cx, |layout, cx| layout.flush(cx));
+            layout.update(cx, |layout, cx| layout.flush(cx)).ok();
             async {}
         })
         .detach();

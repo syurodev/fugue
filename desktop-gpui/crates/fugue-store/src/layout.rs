@@ -63,6 +63,8 @@ fn classify(code: &str) -> Failure {
 
 pub struct LayoutStore {
     window_id: String,
+    /// Names this store in its commands; answers for another token (a closed window's store with the same id) are ignored.
+    owner: u64,
     /// `None` in demo mode and when the link thread did not start: nothing is read or written.
     host: Option<Handle>,
     sync: LayoutSync,
@@ -84,6 +86,7 @@ impl LayoutStore {
     pub fn new(window_id: &str, host: Option<Handle>) -> Self {
         Self {
             window_id: window_id.to_owned(),
+            owner: crate::requester::next_token(),
             host,
             sync: LayoutSync::new(),
             grid: None,
@@ -94,6 +97,11 @@ impl LayoutStore {
             read_retry: None,
             write_retry: None,
         }
+    }
+
+    /// The token this store's commands carry.
+    pub fn owner(&self) -> u64 {
+        self.owner
     }
 
     /// The id of the record this store reads and writes.
@@ -190,6 +198,15 @@ impl LayoutStore {
         }
     }
 
+    /// The restore was refused: `grid` stands instead of the stored layout, and that layout stays on the host. Nothing is written
+    /// until the user changes the grid to something other than `grid`.
+    pub fn declined(&mut self, grid: &GridModel) {
+        let snapshot = grid.snapshot();
+        let document = layout_doc::encode_snapshot(&snapshot, self.settings_pane.as_deref());
+        self.grid = Some(snapshot);
+        self.sync.leave_unwritten(document);
+    }
+
     /// The restore is over. `applied` is true when the grid is the stored layout: what the host holds then equals it (with the
     /// pane the document named), so it is not written back; a pane the user chose before the restore, or a grid that is not the
     /// stored layout (nothing usable was stored), differs and is saved through the usual debounce.
@@ -208,7 +225,7 @@ impl LayoutStore {
 
     pub fn apply(&mut self, update: LayoutUpdate, cx: &mut Context<Self>) {
         match update {
-            LayoutUpdate::Loaded { generation, window_id, result } if window_id == self.window_id => {
+            LayoutUpdate::Loaded { generation, window_id, result, owner } if owner == self.owner && window_id == self.window_id => {
                 let result = result
                     .map(|saved| Loaded {
                         higher_schema: matches!(layout_doc::decode(&saved.document), Decoded::HigherSchema),
@@ -233,7 +250,7 @@ impl LayoutStore {
                 }
                 self.send(next, cx);
             }
-            LayoutUpdate::Saved { window_id, result } if window_id == self.window_id => {
+            LayoutUpdate::Saved { window_id, result, owner } if owner == self.owner && window_id == self.window_id => {
                 let result = result.map_err(|failure| {
                     // No message to the user: a transient failure is sent again on the next connection or change.
                     if failure.code == "appstate.too_many_windows" {
@@ -256,7 +273,7 @@ impl LayoutStore {
         let window_id = self.window_id.clone();
         let command = match next {
             None => return,
-            Some(Send::Load { generation }) => LayoutCommand::Load { window_id, generation },
+            Some(Send::Load { generation }) => LayoutCommand::Load { window_id, generation, owner: self.owner },
             Some(Send::LoadLater) => {
                 self.read_retry = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(READ_RETRY).await;
@@ -281,9 +298,13 @@ impl LayoutStore {
                 }));
                 return;
             }
-            Some(Send::Put { expected_revision, document }) => {
-                LayoutCommand::Put { command_id: uuid::Uuid::new_v4().to_string(), window_id, expected_revision, document }
-            }
+            Some(Send::Put { expected_revision, document }) => LayoutCommand::Put {
+                command_id: uuid::Uuid::new_v4().to_string(),
+                window_id,
+                expected_revision,
+                document,
+                owner: self.owner,
+            },
         };
         if !self.host.as_ref().is_some_and(|host| host.send(Command::Layout(command))) {
             // Not sent again at once: the next change or reconnect does it.

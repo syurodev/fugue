@@ -14,6 +14,15 @@ use crate::GridModel;
 
 type Sent = UnboundedReceiver<Command>;
 
+thread_local! {
+    /// The owner token of the store the current test built, which its answers carry.
+    static OWNER: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+fn owner() -> u64 {
+    OWNER.with(std::cell::Cell::get)
+}
+
 struct Rig {
     store: Entity<LayoutStore>,
     sent: Sent,
@@ -23,6 +32,7 @@ struct Rig {
 fn rig(cx: &mut TestAppContext) -> Rig {
     let (handle, sent) = fugue_hostlink::Handle::watched();
     let store = cx.new(|_| LayoutStore::new(MAIN_WINDOW_ID, Some(handle)));
+    OWNER.with(|o| o.set(cx.update(|cx| store.read(cx).owner())));
     let events = Rc::new(RefCell::new(Vec::new()));
     let seen = events.clone();
     cx.update(|cx| cx.subscribe(&store, move |_, event: &LayoutEvent, _| seen.borrow_mut().push(*event)).detach());
@@ -38,11 +48,20 @@ fn next(sent: &mut Sent) -> Option<LayoutCommand> {
 }
 
 fn loaded(generation: u64, revision: u64, document: &[u8]) -> LayoutUpdate {
-    LayoutUpdate::Loaded { generation, window_id: MAIN_WINDOW_ID.into(), result: Ok(SavedLayout { revision, document: document.to_vec() }) }
+    LayoutUpdate::Loaded {
+        generation,
+        window_id: MAIN_WINDOW_ID.into(),
+        result: Ok(SavedLayout { revision, document: document.to_vec() }),
+        owner: owner(),
+    }
 }
 
 fn saved(result: Result<u64, &str>) -> LayoutUpdate {
-    LayoutUpdate::Saved { window_id: MAIN_WINDOW_ID.into(), result: result.map_err(|code| RpcFailure { code: code.into() }) }
+    LayoutUpdate::Saved {
+        window_id: MAIN_WINDOW_ID.into(),
+        result: result.map_err(|code| RpcFailure { code: code.into() }),
+        owner: owner(),
+    }
 }
 
 fn apply(store: &Entity<LayoutStore>, update: LayoutUpdate, cx: &mut TestAppContext) {
@@ -151,7 +170,7 @@ fn a_pane_choice_is_saved_with_the_layout_and_an_answer_for_another_window_is_ig
     settle(cx);
     let Some(LayoutCommand::Put { document, .. }) = next(&mut rig.sent) else { panic!("no write") };
     assert!(String::from_utf8_lossy(&document).contains(r#""settings_pane":"workspaces""#));
-    let other = LayoutUpdate::Saved { window_id: "other".into(), result: Err(RpcFailure { code: "x".into() }) };
+    let other = LayoutUpdate::Saved { window_id: "other".into(), result: Err(RpcFailure { code: "x".into() }), owner: owner() };
     apply(&rig.store, other, cx);
     assert!(next(&mut rig.sent).is_none());
 }
@@ -197,8 +216,12 @@ fn a_waiting_write_goes_out_at_once_when_the_app_flushes(cx: &mut TestAppContext
 fn a_first_read_that_failed_is_asked_once_more_after_the_delay(cx: &mut TestAppContext) {
     let mut rig = rig(cx);
     connect(&mut rig, cx);
-    let failed =
-        LayoutUpdate::Loaded { generation: 1, window_id: MAIN_WINDOW_ID.into(), result: Err(RpcFailure { code: "unavailable".into() }) };
+    let failed = LayoutUpdate::Loaded {
+        generation: 1,
+        window_id: MAIN_WINDOW_ID.into(),
+        result: Err(RpcFailure { code: "unavailable".into() }),
+        owner: owner(),
+    };
     apply(&rig.store, failed, cx);
     assert!(next(&mut rig.sent).is_none());
     cx.executor().advance_clock(READ_RETRY + Duration::from_millis(10));

@@ -186,7 +186,16 @@ impl AppFrame {
         };
         frame.watch_layout(cx);
         // A window that closes frees its id, so the other windows' New window button may turn on.
-        cx.on_release(|_, cx| crate::main_windows::refresh(cx)).detach();
+        cx.on_release(|this, cx| {
+            // What was typed for a session no other window shows is kept, as when a slot is switched.
+            let key = this.window_state.read(cx).key();
+            for (id, views) in &this.session_views {
+                let text = views.composer.read(cx).text(cx);
+                this.store.update(cx, |store, _| store.keep_closing_text(key, id, text));
+            }
+            crate::main_windows::refresh(cx);
+        })
+        .detach();
         frame.adopt_first_session(cx);
         frame.sync_sessions(cx);
         frame.sync_session_views(window, cx);

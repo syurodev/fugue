@@ -1,11 +1,10 @@
-//! The panes of the sessions the app shows (FUG-435): one `SessionPane` (a transcript and a composer) per followed
-//! session, kept in the order the app asked for them. A pane is created when the windows' union of shown sessions gains its session and
-//! dropped when no window shows it any more (a session two windows show has the one pane); each time the set changes the link is told the new set with
-//! `Command::Follow`. Updates are routed to a pane by their session id, and one for a session without a pane is dropped.
+//! The panes of the sessions the app shows (FUG-435): one `SessionPane` (a transcript and a composer) per followed session,
+//! kept in the order the app asked for them. A pane exists while at least one window shows its session (two windows on one
+//! session share the pane); when the set changes the link is told the new set with `Command::Follow`. Updates are routed to a
+//! pane by their session id, and one for a session without a pane is dropped.
 //!
-//! The new-session draft is not here: each window keeps one draft composer (`WindowState::draft_composer`),
-//! because a draft belongs to no session. The part of the app that draws a Session slot draws the draft in the slot
-//! that is active when the draft is open, and the pane of the session that slot showed stays until it is shown again.
+//! The new-session draft is not here: each window has its own draft composer (`WindowState::draft_composer`), because a draft
+//! belongs to no session. The pane of the session a slot showed before the draft opened stays until it is shown again.
 //!
 //! In the demo (no host) each pane has its own synthetic transcript, seeded by its session id, and nothing is followed.
 

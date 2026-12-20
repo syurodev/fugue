@@ -42,8 +42,8 @@ impl WindowState {
         if matches!(store.read(cx).link(), LinkState::Connected { .. }) {
             layout.update(cx, |layout, cx| layout.connected(cx));
         }
-        store.update(cx, |store, _| store.register_window(&layout, &draft_composer));
-        let key = cx.entity_id().as_u64();
+        let key = WindowKey::new(cx.entity_id().as_u64());
+        store.update(cx, |store, _| store.register_window(key, &layout, &draft_composer));
         let on_draft = cx.subscribe(&draft_composer, |this, _, event: &ComposerEvent, cx| match event {
             ComposerEvent::Handoff(handoff) => {
                 let handoff = handoff.clone();

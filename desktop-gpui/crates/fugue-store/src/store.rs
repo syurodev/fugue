@@ -4,7 +4,7 @@
 
 use fugue_hostlink::{spawn, Command, FollowRefused, Handle, LinkState, SessionTree, Update, Workspace};
 use gpui::prelude::*;
-use gpui::{Context, Entity, EventEmitter, Task, WeakEntity};
+use gpui::{Context, Entity, EventEmitter, Task};
 use tokio::sync::mpsc::Receiver;
 
 use crate::accounts::AccountsStore;
@@ -42,9 +42,6 @@ pub struct SessionsGone {
 
 impl EventEmitter<SessionsGone> for SessionStore {}
 
-/// Marks a refusal that came from the link thread: it is for no window in particular, so every window says it.
-pub(crate) const ANY_WINDOW: WindowKey = WindowKey::MAX;
-
 /// The app-wide store: the link, the vault gate, the session tree, the panes of the followed sessions, preferences, accounts and
 /// approvals. What belongs to one window (its layout, draft and highlight) is in `WindowState`.
 pub struct SessionStore {
@@ -57,11 +54,14 @@ pub struct SessionStore {
     pub(crate) panes: Panes,
     /// The sessions each window shows; the link follows their union (`shown_union.rs`).
     pub(crate) shown: ShownUnion,
-    /// The last set refused as too many, and the window that asked for it; cleared by the next set that window has taken.
-    pub(crate) follow_refused: Option<(WindowKey, FollowRefused)>,
-    /// The saved layouts and draft composers of the open windows, to route the host's answers to them.
-    pub(crate) layouts: Vec<WeakEntity<LayoutStore>>,
-    pub(crate) drafts: Vec<WeakEntity<ComposerStore>>,
+    /// Each window's last set refused as too many; cleared by the next set that window has taken.
+    pub(crate) refused: Vec<(WindowKey, FollowRefused)>,
+    /// A refusal that came from the link thread: it is for no window in particular, so every window says it.
+    pub(crate) link_refused: Option<FollowRefused>,
+    /// The saved layout and draft composer of each open window, to route the host's answers to them. A window leaves it when it
+    /// is released, so a window that takes the same id later is the only one that gets that record's answers.
+    pub(crate) layouts: Vec<(WindowKey, Entity<LayoutStore>)>,
+    pub(crate) drafts: Vec<(WindowKey, Entity<ComposerStore>)>,
     /// Set once the first session was highlighted for the app to open on, so it happens once per app.
     pub(crate) first_selected: bool,
     /// The Accounts module's store. The bridge below hands it the updates that are about accounts.
@@ -89,7 +89,8 @@ impl SessionStore {
         Self {
             panes: Panes::demo(),
             shown: ShownUnion::default(),
-            follow_refused: None,
+            refused: Vec::new(),
+            link_refused: None,
             layouts: Vec::new(),
             drafts: Vec::new(),
             first_selected: false,
@@ -126,7 +127,8 @@ impl SessionStore {
         Self {
             panes: Panes::live(host.clone()),
             shown: ShownUnion::default(),
-            follow_refused: None,
+            refused: Vec::new(),
+            link_refused: None,
             layouts: Vec::new(),
             drafts: Vec::new(),
             first_selected: false,
@@ -154,24 +156,22 @@ impl SessionStore {
 
     /// The layout the Settings window saves its pane choice with: the one of the open window with the lowest pool id.
     pub fn settings_layout(&self, cx: &gpui::App) -> Option<Entity<LayoutStore>> {
-        let open = self.layouts.iter().filter_map(WeakEntity::upgrade);
-        open.min_by_key(|layout| crate::window_pool::pool_index(layout.read(cx).window_id()).unwrap_or(usize::MAX))
+        let open = self.layouts.iter().map(|(_, layout)| layout);
+        open.min_by_key(|layout| crate::window_pool::pool_index(layout.read(cx).window_id()).unwrap_or(usize::MAX)).cloned()
     }
 
     /// A window opened: its layout and draft composer get the host's answers meant for them.
-    pub(crate) fn register_window(&mut self, layout: &Entity<LayoutStore>, draft: &Entity<ComposerStore>) {
-        self.layouts.retain(|weak| weak.upgrade().is_some());
-        self.drafts.retain(|weak| weak.upgrade().is_some());
-        self.layouts.push(layout.downgrade());
-        self.drafts.push(draft.downgrade());
+    pub(crate) fn register_window(&mut self, window: WindowKey, layout: &Entity<LayoutStore>, draft: &Entity<ComposerStore>) {
+        self.layouts.push((window, layout.clone()));
+        self.drafts.push((window, draft.clone()));
     }
 
     pub(crate) fn live_layouts(&self) -> Vec<Entity<LayoutStore>> {
-        self.layouts.iter().filter_map(WeakEntity::upgrade).collect()
+        self.layouts.iter().map(|(_, layout)| layout.clone()).collect()
     }
 
     pub(crate) fn live_drafts(&self) -> Vec<Entity<ComposerStore>> {
-        self.drafts.iter().filter_map(WeakEntity::upgrade).collect()
+        self.drafts.iter().map(|(_, draft)| draft.clone()).collect()
     }
 
     /// A draft's first send failed after its session started: the session's composer takes over, now or when its pane exists.

@@ -14,7 +14,9 @@ pub const SIDEBAR_WIDTH: f32 = 260.0;
 
 impl AppFrame {
     /// The sidebar's filter is the app's (the host filters the one tree every window draws): a window whose input does not show
-    /// the text now in force takes it, so another window's filter is not hidden behind an empty field.
+    /// the text now in force takes it, so another window's filter is not hidden behind an empty field. Both sides are compared
+    /// trimmed, as the store trims the query, so inputs that differ only in spaces never set each other. The tree's selection and
+    /// the filter are the app's too: the window that acted last decides them.
     pub(crate) fn mirror_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.store.read(cx).tree().query().to_owned();
         if self.filter.read(cx).value().trim() != query {

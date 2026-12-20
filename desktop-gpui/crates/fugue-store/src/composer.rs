@@ -42,6 +42,8 @@ pub struct ComposerStore {
     typed: TypedText,
     /// `None` in demo mode: nothing is sent.
     host: Option<Handle>,
+    /// Names this composer in the draft reads and starts it sends; their answers come back to it alone (`requester.rs`).
+    requester: u64,
     _settle: Option<Task<()>>,
     _poll: Option<Task<()>>,
 }
@@ -50,7 +52,20 @@ impl EventEmitter<ComposerEvent> for ComposerStore {}
 
 impl ComposerStore {
     pub fn new(host: Option<Handle>) -> Self {
-        Self { state: ComposerState::default(), wanted: Target::None, typed: TypedText::default(), host, _settle: None, _poll: None }
+        Self {
+            state: ComposerState::default(),
+            wanted: Target::None,
+            typed: TypedText::default(),
+            host,
+            requester: crate::requester::next_token(),
+            _settle: None,
+            _poll: None,
+        }
+    }
+
+    /// The token this composer's draft reads and starts carry.
+    pub fn requester(&self) -> u64 {
+        self.requester
     }
 
     pub fn state(&self) -> &ComposerState {
@@ -120,6 +135,7 @@ impl ComposerStore {
         let Some(host) = self.host.clone() else {
             return;
         };
+        let command = command.stamped(self.requester);
         self.state.remember(&command);
         let refusal = composer_refused(&command);
         if !host.send(Command::Composer(command)) {
@@ -269,7 +285,7 @@ impl ComposerStore {
                 self.state.on_note(&session_id, text);
                 Effect::default()
             }
-            ComposerUpdate::Started { workspace_id, result } => self.state.on_started(&format!("draft:{workspace_id}"), result),
+            ComposerUpdate::Started { workspace_id, result, .. } => self.state.on_started(&format!("draft:{workspace_id}"), result),
         };
         let Effect { clear, select, handoff, commands } = effect;
         self.send_all(commands, cx);

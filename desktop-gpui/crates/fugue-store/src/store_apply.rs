@@ -3,12 +3,12 @@
 
 use std::time::Duration;
 
-use fugue_hostlink::{Command, LayoutUpdate, LinkState, TreeCommand, TreeUpdate, Update};
+use fugue_hostlink::{Command, ComposerUpdate, LayoutUpdate, LinkState, TreeCommand, TreeUpdate, Update};
 use gpui::{Context, Task};
 use tokio::sync::mpsc::Receiver;
 
 use crate::session_tree_model::{Read, Signal, SETTLE};
-use crate::store::{SessionStore, ANY_WINDOW};
+use crate::store::SessionStore;
 
 const AGE_REFRESH: Duration = Duration::from_secs(60);
 
@@ -119,21 +119,26 @@ impl SessionStore {
             Update::Rows(update) => self.panes.rows(update, cx),
             Update::Live { session_id, live } => self.panes.live_change(&session_id, live, cx),
             Update::Composer(update) => {
-                // A draft's answer goes to every window's draft composer: each takes only what matches its own target
-                // and what it has in flight.
+                // A draft's answer names the composer that asked (its requester token) and goes to that one only, so a pick or a
+                // start in one window never changes another window's draft.
                 if let Some(draft) = self.panes.composer(update, cx) {
-                    for composer in self.live_drafts() {
-                        composer.update(cx, |c, cx| c.apply(draft.clone(), cx));
+                    let requester = match &draft {
+                        ComposerUpdate::Draft { requester, .. } | ComposerUpdate::Started { requester, .. } => Some(*requester),
+                        _ => None,
+                    };
+                    let asker = self.live_drafts().into_iter().find(|composer| Some(composer.read(cx).requester()) == requester);
+                    if let Some(composer) = asker {
+                        composer.update(cx, |c, cx| c.apply(draft, cx));
                     }
                 }
             }
-            Update::FollowRefused(refused) => self.follow_refused = Some((ANY_WINDOW, refused)),
+            Update::FollowRefused(refused) => self.link_refused = Some(refused),
             Update::Approvals(update) => self.approvals.update(cx, |a, cx| a.apply(update, cx)),
             Update::Preferences(update) => self.preferences.update(cx, |p, cx| p.apply(update, cx)),
             // Each answer names its window's record; a window that is gone has nobody to take it.
             Update::Layout(update) => {
-                let (LayoutUpdate::Loaded { window_id, .. } | LayoutUpdate::Saved { window_id, .. }) = &update;
-                let owner = self.live_layouts().into_iter().find(|layout| layout.read(cx).window_id() == window_id);
+                let (LayoutUpdate::Loaded { owner, .. } | LayoutUpdate::Saved { owner, .. }) = &update;
+                let owner = self.live_layouts().into_iter().find(|layout| layout.read(cx).owner() == *owner);
                 if let Some(layout) = owner {
                     layout.update(cx, |l, cx| l.apply(update, cx));
                 }
