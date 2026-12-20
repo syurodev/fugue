@@ -442,40 +442,45 @@ func oracleNormalizeVariantsColon(rawURL string) (out []string, needColon []bool
 		out = append(out, v)
 		needColon = append(needColon, repl == "")
 	}
-	if prefix, ok := oracleLeadingTemplateSingleSlash(cleaned); ok {
+	if headEnd, lastStart, ok := oracleLeadingTemplateHead(cleaned); ok {
 		// "{{t}}/u:PW@h" with t="https:" is "https:/u:PW@h" to curl (FUG-399).
-		// Only the leading template becomes the scheme; the rest are "a".
-		loc := varRefValidRe.FindStringIndex(cleaned)
+		// Only the head's last template becomes the scheme; the rest are "a".
 		scheme := "https:"
-		if prefix > 0 {
-			scheme = ":" // "http{{s}}/..." with s=":"
+		if lastStart > 0 {
+			scheme = ":" // "http{{s}}//..." with s=":"
 		}
-		v := cleaned[:loc[0]] + scheme + varRefValidRe.ReplaceAllString(cleaned[loc[1]:], "a")
+		v := varRefValidRe.ReplaceAllString(cleaned[:lastStart], "a") + scheme +
+			varRefValidRe.ReplaceAllString(cleaned[headEnd:], "a")
 		out = append(out, v)
 		needColon = append(needColon, true)
 	}
 	return out, needColon
 }
 
-var oracleSchemePrefixRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*`)
-
-// oracleLeadingTemplateSingleSlash: the first template starts the input, or
-// follows a scheme-like literal prefix, and a single "/" or "\\" follows it.
-// It returns the prefix length too.
-func oracleLeadingTemplateSingleSlash(cleaned string) (prefix int, ok bool) {
-	if loc := oracleSchemePrefixRe.FindStringIndex(cleaned); loc != nil {
-		prefix = loc[1]
+// oracleLeadingTemplateHead: the input starts with a scheme-like head made of
+// templates and literal scheme characters that ends with a template, then a
+// "/" or "\\" (any count). headEnd is the index of that first slash, lastStart
+// the start of the head's last template.
+func oracleLeadingTemplateHead(cleaned string) (headEnd, lastStart int, ok bool) {
+	headEnd = strings.IndexAny(cleaned, `/\`)
+	if headEnd <= 0 {
+		return 0, 0, false
 	}
-	loc := varRefValidRe.FindStringIndex(cleaned)
-	if loc == nil || loc[0] != prefix || loc[1] >= len(cleaned) {
-		return 0, false
+	head := cleaned[:headEnd]
+	ms := varRefValidRe.FindAllStringIndex(head, -1)
+	if len(ms) == 0 || ms[len(ms)-1][1] != len(head) {
+		return 0, 0, false
 	}
-	return prefix, oracleSingleSlash(cleaned[loc[1]:])
+	if rest := varRefValidRe.ReplaceAllString(head, ""); !oracleSchemeCharsRe.MatchString(rest) {
+		return 0, 0, false
+	}
+	if c := head[0]; c != '{' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
+		return 0, 0, false
+	}
+	return headEnd, ms[len(ms)-1][0], true
 }
 
-func oracleSingleSlash(rest string) bool {
-	return (rest[0] == '/' || rest[0] == '\\') && (len(rest) < 2 || (rest[1] != '/' && rest[1] != '\\'))
-}
+var oracleSchemeCharsRe = regexp.MustCompile(`^[A-Za-z0-9+.-]*$`)
 
 func oracleSlashLimit(variant int) int {
 	if variant <= 1 {
@@ -518,21 +523,36 @@ func oracleAuthority(v string, limit int) (auth, withScheme string, ok bool) {
 	}
 }
 
-// oracleTemplateOnlyUserinfo: "{{A}}\\\\\\@0" expands to "a\\\\\\@0" in the "a" variant. The
-// userinfo is then the template's own value plus backslashes: no literal
-// text can be a secret, and the product treats a leading template followed by
-// slashes as a scheme-like prefix. Narrow on purpose: the input starts with a
-// template, v starts with the "a" expansion, and the userinfo is exactly "a"
-// followed only by backslashes.
+// oracleTemplateOnlyUserinfo: "{{A}}{{A}}\\\\\\@0" expands to "aa\\\\\\@0" in the "a"
+// variant. The userinfo is then only a scheme-like head (templates plus literal
+// scheme characters, ending with a template) and backslashes. The product
+// reads such a head as a scheme prefix whose backslashes are slashes, and
+// curl finds no host, so nothing is sent. Narrow on purpose: after the control
+// bytes are stripped, the input is that head, then only backslashes up to the
+// first "@", and the "a" expansion's userinfo is exactly the head with each
+// template turned into "a", plus backslashes.
 func oracleTemplateOnlyUserinfo(rawURL, v, auth string, at int) bool {
-	return strings.HasPrefix(strings.TrimSpace(rawURL), "{{") && strings.HasPrefix(v, "a") &&
-		strings.Trim(auth[:at], `\`) == "a" && strings.HasPrefix(auth, "a")
+	clean, _ := stripControls(strings.TrimSpace(rawURL))
+	headEnd, _, ok := oracleLeadingTemplateHead(clean)
+	if !ok || !strings.HasPrefix(v, "a") && !strings.HasPrefix(v, clean[:1]) {
+		return false
+	}
+	k := strings.IndexByte(clean[headEnd:], '@')
+	if k <= 0 || strings.Trim(clean[headEnd:headEnd+k], `\`) != "" {
+		return false
+	}
+	want := varRefValidRe.ReplaceAllString(clean[:headEnd], "a")
+	return strings.Trim(auth[:at], `\`) == want
 }
 
 func independentOracleHasUserinfo(rawURL string) bool {
 	vs, needColon := oracleNormalizeVariantsColon(rawURL)
 	for vi, v := range vs {
-		auth, withScheme, ok := oracleAuthority(v, oracleSlashLimit(vi))
+		limit := oracleSlashLimit(vi)
+		if needColon[vi] && vi >= 2 {
+			limit = 1 << 30 // the "https:" variant: its slashes are literal
+		}
+		auth, withScheme, ok := oracleAuthority(v, limit)
 		if at := strings.LastIndexByte(auth, '@'); ok && at > 0 && !oracleTemplateOnlyUserinfo(rawURL, v, auth, at) {
 			// The "" expansion can merge slashes around an empty template;
 			// it counts only when the userinfo has a ":" (password shape).

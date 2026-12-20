@@ -97,9 +97,12 @@ func TestParseCurl_FUG399_NameFromEscapedPath(t *testing.T) {
 func TestParseCurl_FUG399_InvalidUTF8ShortFlag(t *testing.T) {
 	t.Parallel()
 	for _, raw := range []string{"$'-\\x80'", "curl -s\x80X https://h", "curl -\xff https://h"} {
-		if _, err := ParseCurl(raw); err != nil {
+		res, err := ParseCurl(raw)
+		if err != nil {
 			t.Logf("ParseCurl(%q): %v", raw, err) // an error is fine; a panic is not
+			continue
 		}
+		assertFuzzCurlInvariants(t, raw, &res)
 	}
 }
 
@@ -120,4 +123,61 @@ func assertNoPassInAuthUsername(t *testing.T, req *Request, st *curlState, user,
 	if !strings.Contains(user, pass) && strings.Contains(req.Auth.Username, pass) {
 		t.Fatalf("userinfo password %q leaked into Auth.Username %q", pass, req.Auth.Username)
 	}
+}
+
+// TestFuzzOracle_FUG399_TemplateOnlyUserinfoSkipIsNarrow: the skip covers only
+// leading templates plus backslashes before "@"; everything else is flagged.
+func TestFuzzOracle_FUG399_TemplateOnlyUserinfoSkipIsNarrow(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{"{{A}}\\\\\\@0", "{{A}}{{A}}\\\\\\@", "{\x03{A}}\\\\\\@"} {
+		if independentOracleHasUserinfo(raw) {
+			t.Errorf("oracle flags template-only userinfo %q", raw)
+		}
+	}
+	for _, raw := range []string{
+		`{{A}}\\\u:PW@h`, `{{A}}\\\\\\u@0`, `{{A}}\\\\\\x{{B}}@0`, `{{A}}a\\\\@0`,
+		`{{A}}\\\\\\:@h`, `{{A}}\\\\\\@@h`, `{{A}}\\\\\\{{B}}:PW@h`,
+	} {
+		if !independentOracleHasUserinfo(raw) {
+			t.Errorf("oracle must flag %q", raw)
+		}
+	}
+}
+
+// TestParseCurl_FUG399_TemplateBeforeSlashesNeverKeepsPassword: a template in
+// or after a scheme-like prefix, then slashes, is an authority to curl when
+// the template resolves to ":" or "https:". The password must not stay in the
+// saved URL: the import either refuses or moves it into Auth.
+func TestParseCurl_FUG399_TemplateBeforeSlashesNeverKeepsPassword(t *testing.T) {
+	t.Parallel()
+	const pw = "PWXYZ"
+	for _, raw := range []string{
+		"http{{s}}//u:" + pw + "@h", "http{{s}}///u:" + pw + "@h", `x{{A}}\/` + pw + ":u@h",
+		"ht{{a}}ps{{b}}//u:" + pw + "@h", "/{{B}}u:" + pw + `\@h`, "{{t}}//u:" + pw + "@h",
+	} {
+		cmd := "curl '" + raw + "'"
+		res, err := ParseCurl(cmd)
+		if err != nil {
+			continue
+		}
+		if ht, _ := httpTargetOf(&res.Request); strings.Contains(ht.URL, pw) {
+			t.Fatalf("ParseCurl(%q) kept the password in URL %q", raw, ht.URL)
+		}
+		assertFuzzCurlInvariants(t, cmd, &res)
+	}
+}
+
+// TestParseCurl_FUG399_NameFromRawPathIPv6Zone: a zone host "[fe80::1%25en0]"
+// must not push the path through the decoded fallback.
+func TestParseCurl_FUG399_NameFromRawPathIPv6Zone(t *testing.T) {
+	t.Parallel()
+	raw := "curl 'https://[fe80::1%25en0]/{{x}}/%41KIAIOSFODNN7EXAMPLE'"
+	res, err := ParseCurl(raw)
+	if err != nil {
+		t.Fatalf("ParseCurl: %v", err)
+	}
+	if strings.Contains(res.Request.Name, "AKIAIOSFODNN7EXAMPLE") {
+		t.Fatalf("Name %q shows the decoded key", res.Request.Name)
+	}
+	assertFuzzCurlInvariants(t, raw, &res)
 }
