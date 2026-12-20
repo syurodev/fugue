@@ -128,7 +128,7 @@ impl Generator {
 
     /// One diff item of `lines` lines (one hunk of mixed context, additions and removals), for the full-load state.
     pub fn large_diff(&mut self, lines: usize) -> Item {
-        let mut body = vec![DiffLine { op: DiffOp::Hunk, text: "@@ -1,2000 +1,2000 @@ fn apply_delta".into() }];
+        let mut body = vec![DiffLine { op: DiffOp::Hunk, text: format!("@@ -1,{lines} +1,{lines} @@ fn apply_delta").into() }];
         let (mut added, mut removed) = (0, 0);
         for n in 0..lines {
             let (op, sign) = match self.rng.below(4) {

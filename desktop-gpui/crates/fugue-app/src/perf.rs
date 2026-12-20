@@ -23,6 +23,8 @@ const WARMUP: Duration = Duration::from_secs(5);
 const STALL_MS: f64 = 1000.0;
 
 pub struct Perf {
+    /// The place of the window in the pool (0 is the main window); every line ends with it, so two windows can be told apart.
+    window_index: usize,
     launched: Instant,
     first_paint: Option<Instant>,
     last_frame: Option<Instant>,
@@ -41,11 +43,12 @@ pub fn enabled() -> bool {
 
 impl Perf {
     /// `None` unless `FUGUE_PERF` is set, so the probe costs nothing in normal use.
-    pub fn from_env(launched: Instant) -> Option<Rc<RefCell<Self>>> {
+    pub fn from_env(launched: Instant, window_index: usize) -> Option<Rc<RefCell<Self>>> {
         enabled().then(|| {
             let last_frame_ns = Arc::new(AtomicU64::new(0));
             watchdog(launched, last_frame_ns.clone());
             Rc::new(RefCell::new(Self {
+                window_index,
                 last_frame_ns,
                 launched,
                 first_paint: None,
@@ -63,7 +66,7 @@ impl Perf {
         let first = *self.first_paint.get_or_insert_with(|| {
             // Time from `main` to the first paint call: excludes exec and dynamic loading, and Markdown
             // rows may still be parsing.
-            eprintln!("perf main_to_first_paint_ms={:.1}", (now - self.launched).as_secs_f64() * 1e3);
+            eprintln!("perf main_to_first_paint_ms={:.1} win={}", (now - self.launched).as_secs_f64() * 1e3, self.window_index);
             now
         });
         if let Some(last) = self.last_frame {
@@ -84,12 +87,13 @@ impl Perf {
             let longest_stall = self.stalls.iter().copied().fold(0.0, f64::max);
             let stalled_s = self.stalls.iter().fold(0.0, |a, b| a + b) / 1e3;
             eprintln!(
-                "perf window {} | total {} | stalls={} stalled_s={:.1} longest_stall_ms={:.0}",
+                "perf window {} | total {} | stalls={} stalled_s={:.1} longest_stall_ms={:.0} win={}",
                 summary(&mut self.window),
                 summary(&mut self.total.clone()),
                 self.stalls.len(),
                 stalled_s,
-                longest_stall
+                longest_stall,
+                self.window_index
             );
             self.window.clear();
         }

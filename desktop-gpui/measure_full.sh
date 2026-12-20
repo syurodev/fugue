@@ -7,6 +7,8 @@
 # Accounts, Vault), 6 sessions, one 10,000-item transcript streaming, one large diff open. The terminal is not
 # ported yet (phase 3): it is reported as "not applicable yet", not as zero.
 #
+# Keep both windows at least partly visible (the second opens below and to the right of the first): a fully covered window gets no frame callbacks.
+#
 # Output: machine configuration, then PSS (client, host, total) at the start and after 5 minutes of streaming,
 # the perf report of that run, idle CPU of the same state with streaming off, and the first-paint time.
 #
@@ -35,11 +37,33 @@ fi
 scratch=$(mktemp -d)
 log=$(mktemp)
 pids=()
+host=""
+app=""
+# Stops what this script started. The host is waited for (bounded) so it unlinks its socket in XDG_RUNTIME_DIR before
+# the scratch directory goes.
 cleanup() {
+  local p
   for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
+  for p in "${pids[@]}"; do
+    for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$p" 2>/dev/null || break; sleep 0.5; done
+  done
   rm -rf "$scratch" "$log"
 }
 trap cleanup EXIT
+# Forgets a pid that was killed and waited, so a reused pid is never signalled by the cleanup.
+forget() {
+  local p keep=()
+  for p in "${pids[@]}"; do [ "$p" = "$1" ] || keep+=("$p"); done
+  pids=("${keep[@]}")
+}
+# A measurement that cannot be trusted stops the script with a visible reason.
+die() { echo "error: $*" >&2; exit 1; }
+alive() { # alive <pid> <name>
+  kill -0 "$1" 2>/dev/null && return 0
+  echo "error: $2 is not running; its log was:" >&2
+  if [ "$2" = host ]; then cat "$scratch/host.log" >&2; else cat "$log" >&2; fi
+  exit 1
+}
 
 pss_mib() { awk '/^Pss:/ {s += $2} END {printf "%.1f", s / 1024}' "/proc/$1/smaps_rollup" 2>/dev/null || echo 0; }
 cpu_ticks() { awk '{print $14 + $15}' "/proc/$1/stat"; }
@@ -74,19 +98,22 @@ machine() {
 # Starts the client in the full-load state; $1 = FUGUE_STREAM value. Sets $app.
 start_client() {
   : > "$log"
-  env FUGUE_DEMO=1 FUGUE_LOAD=full FUGUE_STREAM="$1" FUGUE_STREAM_CAP=1 FUGUE_PERF=1 "$bin" 2> "$log" &
+  # The switches this script sets are the only FUGUE_* the client sees; the data directory of a real host is never passed.
+  env -u FUGUE_AUTOSCROLL -u FUGUE_THEME -u FUGUE_SHOTS_DIR -u SYNX_FUGUE_DATA_DIR \
+    FUGUE_DEMO=1 FUGUE_LOAD=full FUGUE_STREAM="$1" FUGUE_STREAM_CAP=1 FUGUE_PERF=1 "$bin" 2> "$log" &
   app=$!
   pids+=("$app")
   sleep "$settle"
-  if ! kill -0 "$app" 2>/dev/null; then
-    echo "error: $bin exited during the ${settle}s settle time; stderr was:" >&2
-    cat "$log" >&2
-    exit 1
-  fi
+  alive "$app" client
 }
 
 machine
 echo "== full load: 2 windows, 2 x (3 Session + Inbox + Accounts + Vault) = 6 sessions, 1 x 10,000-item transcript streaming, 1 large diff (2,000 lines), terminal: not applicable yet (phase 3)"
+
+# A host binary older than the Go sources is probably stale: the host share would not be the current build's.
+if [ -n "$(find "$here/.." -name '*.go' -newer "$host_bin" -not -path '*/desktop/*' -print -quit 2>/dev/null)" ]; then
+  echo "warning: $host_bin is older than the newest .go file: rebuild it with go build -o bin/fugue ./cmd/fugue" >&2
+fi
 
 # The host at rest, in a scratch data directory (never the real one).
 env -i HOME="$scratch" PATH="$PATH" XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" SYNX_FUGUE_DATA_DIR="$scratch/data" "$host_bin" serve > "$scratch/host.log" 2>&1 &
@@ -96,26 +123,41 @@ pids+=("$host")
 start_client 1
 # PSS of the descendants of the client (none in the demo; a started host would be one).
 helpers() { awk -v t="$(tree_pss "$app")" -v c="$(pss_mib "$app")" 'BEGIN {printf "%.1f", t - c}'; }
+# Both processes must be alive when their numbers are read: a dead pid would read as 0 MiB and understate the total.
 report() {
   local client host_pss
+  alive "$app" client
+  alive "$host" host
   client=$(pss_mib "$app")
   host_pss=$(sum "$(tree_pss "$host")" "$(helpers)")
   echo "pss_$1: client=$client MiB host=$host_pss MiB total=$(sum "$client" "$host_pss") MiB (budget 1024)"
 }
+# The first-paint line and the last frame report of every window, from the perf log.
+perf_lines() {
+  local lines
+  lines=$( { grep -E "^perf main_to_first_paint_ms" "$log" || true; for w in 0 1; do grep -E "^perf window .* win=$w\$" "$log" | tail -n 1 || true; done; } )
+  [ -n "$lines" ] || die "no perf lines in the client log: the run is not valid"
+  echo "$lines"
+  [ "$(echo "$lines" | grep -c '^perf window')" -ge 2 ] || die "perf report missing for a window: the run is not valid"
+}
 echo "== streaming run"
 report start
-t0=$(cpu_ticks "$app"); sleep "$stream_secs"; t1=$(cpu_ticks "$app")
+t0=$(cpu_ticks "$app"); sleep "$stream_secs"; alive "$app" client; t1=$(cpu_ticks "$app")
 report "after_${stream_secs}s"
 echo "cpu_streaming_percent_of_one_core=$(awk -v d=$((t1 - t0)) -v hz="$(getconf CLK_TCK)" -v s="$stream_secs" 'BEGIN {printf "%.1f", d / hz / s * 100}')"
-echo "== perf (first and last report of the streaming run)"
-grep -E "^perf (main_to_first_paint|window)" "$log" | sed -n '1p;$p'
+echo "== perf (first paint of each window; last report of each window: win=0 main, win=1 second)"
+perf_lines
 kill "$app" 2>/dev/null || true
 wait "$app" 2>/dev/null || true
+forget "$app"
 
 # Streaming off, same state: the idle cost.
 start_client 0
 echo "== idle run (streaming off, same state)"
 report idle
-t0=$(cpu_ticks "$app"); sleep "$idle_secs"; t1=$(cpu_ticks "$app")
+t0=$(cpu_ticks "$app"); sleep "$idle_secs"; alive "$app" client; t1=$(cpu_ticks "$app")
 echo "cpu_idle_percent_of_one_core=$(awk -v d=$((t1 - t0)) -v hz="$(getconf CLK_TCK)" -v s="$idle_secs" 'BEGIN {printf "%.2f", d / hz / s * 100}')  budget 1"
-grep -E "^perf main_to_first_paint" "$log" | sed -n '1p'
+grep -E "^perf main_to_first_paint_ms" "$log" || die "no first-paint line in the idle run"
+kill "$app" 2>/dev/null || true
+wait "$app" 2>/dev/null || true
+forget "$app"

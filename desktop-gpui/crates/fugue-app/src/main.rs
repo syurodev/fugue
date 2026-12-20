@@ -165,7 +165,7 @@ fn main() {
             starter.update(cx, |starter, cx| starter.begin_start(cx));
         }
         // Before the menu bar, so its New Window item shows the key.
-        main_windows::install(launched, store, starter, cx);
+        main_windows::install(launched, store, starter, demo, cx);
         menus::install(cx);
 
         if !demo {

@@ -1,6 +1,6 @@
 //! The ES-E01 full-load state (FUG-432), demo only: `FUGUE_DEMO=1 FUGUE_LOAD=full`. Two windows, each a full 3x2 grid of
 //! three Session slots, the Inbox, Accounts and the Vault; six sessions in all (the follow cap of the app), one of them a
-//! 10,000-item transcript that streams, one ending in a large diff. `measure.sh full` reads the memory of that state.
+//! 10,000-item transcript that streams, one ending in a large diff. `measure_full.sh` reads the memory of that state.
 //!
 //! Purpose: the sample sessions of the load state and the grid each window opens with.
 //! Owner: the app crate (FUG-432).

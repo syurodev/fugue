@@ -551,7 +551,8 @@ PSS as the host. That host is at rest (no session followed), so the total is a f
 of a host serving six sessions.
 
 `measure_full.sh` prints the machine configuration, PSS of the client and the host (and any descendant of the client) at the
-start and after 5 minutes of streaming, CPU while streaming, the `FUGUE_PERF` report, and then relaunches the same state with
+start and after 5 minutes of streaming, CPU while streaming, the first-paint line of each window and the last
+`FUGUE_PERF` report of each window (lines end in `win=0` for the main window and `win=1` for the second), and then relaunches the same state with
 streaming off for idle CPU and PSS. `MEASURE_ONLY_DISPLAY=:NN` makes it refuse any other display, or a set `WAYLAND_DISPLAY`.
 
 **Proxy numbers: Xvfb + lavapipe (software rendering), not the figure of record.** Display `:96`, Mesa lavapipe, scratch
@@ -566,15 +567,27 @@ the 48 ms intervals say nothing about a GPU. Idle CPU is also inflated by softwa
 | Session | Xvfb `:96` (X11, no compositor); `XDG_SESSION_TYPE` was inherited as `wayland` but no Wayland display was reachable; scale 1.0 |
 | Renderer | lavapipe (`VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`); the app does not print its renderer and `vulkaninfo` is not installed |
 
-| Run | PSS start: client / host / total (MiB) | PSS after 5 min: client / host / total (MiB) | CPU streaming | Frames (last window, p50 / p95 / max) | Idle: PSS total, CPU | First paint |
+| Run | PSS start: client / host / total (MiB) | PSS after 5 min: client / host / total (MiB) | CPU streaming | Frames (p50 / p95 / max; last report line of either window) | Idle: PSS total, CPU | First paint |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 251.7 / 38.7 / 290.4 | 258.7 / 39.0 / 297.7 | 131.9% | 48.0 / 53.3 / 54.0 ms | 284.9 MiB, 1.43% | 285.7 ms |
 | 2 | 251.3 / 39.3 / 290.6 | 258.2 / 39.4 / 297.6 | 130.8% | 48.0 / 52.7 / 53.8 ms | 285.6 MiB, 1.33% | 294.2 ms |
 | 3 | 251.8 / 38.7 / 290.5 | 258.8 / 39.0 / 297.8 | 130.9% | 47.9 / 51.7 / 57.3 ms | 285.4 MiB, 1.33% | 276.4 ms |
 
-- Against the 1 GB budget: **pass on the proxy** (about 298 MiB total after 5 minutes, 29% of 1,024 MiB). PSS grew about 7 MiB
-  over 5 minutes with the count held, which is the 10,000-item history growing its row caches, not a trend to trust yet.
-- Stalls (gaps over 1 s): 0 in all runs. Window and whole-run percentiles are in the script's last line.
+- Against the 1 GB budget: **pass on the proxy only**, about 298 MiB total after 5 minutes (29% of 1,024 MiB), with the
+  host at rest (nothing followed, so its share is a floor), no terminal (not ported yet) and software rendering (so the GPU
+  side of a real run is not in it). The client alone was 258 MiB.
+- PSS rose about 7 MiB over the 5 minutes with the item count held. It was not investigated: the real run and a longer
+  one say whether it is a trend.
+- Stalls (gaps over 1 s): the main window (`win=0`) had 0 in runs 1 to 3 and in the per-window run below. On the proxy the
+  second window sits exactly over the first (Xvfb has no window manager, so there is no cascade), is fully covered, and
+  gets no frame callbacks after its first paint: its report reads `n=0`, `stalls=11`, `stalled_s=300.1` in the per-window run.
+  That is the covered-window effect described above, not a rendering fault, and it means the proxy never repainted the second
+  window while streaming (its sessions are quiet, so the cost it adds is its memory, which is counted). On the real desktop keep
+  both windows at least partly visible.
+- Per-window run with the final script (display `:96`, same load): PSS 252.0 / 38.8 / 290.8 MiB at the start and
+  259.0 / 39.0 / 298.0 MiB after 5 minutes (client / host / total), streaming CPU 130.9%, idle 286.4 MiB and 1.43% CPU.
+  `win=0` last report: p50 48.0 ms, p95 50.6 ms, max 55.7 ms, 0 stalls. First paint: 273.0 ms (`win=0`) and 1,102.8 ms
+  (`win=1`, which the app opens one second after the first).
 - Idle CPU 1.3 to 1.4% is over the 1% line on the proxy; the spike measured 0.03% on the real GPU session, so this needs the
   real run before anyone reads it as a miss.
 - Time to the first paint of the first window, 276 to 294 ms, is under 500 ms, but it excludes the second window and is a

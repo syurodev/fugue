@@ -1,6 +1,6 @@
 # ADR 0004: The target desktop client is GPUI in `desktop-gpui/`; Electron stays the release build until cutover
 
-- **Status:** Accepted by the owner, 2026-12-17
+- **Status:** Accepted by the owner, 2026-12-17. Amended 2026-12-20 by the Cutover section below (GPUI is now the default build and Electron the frozen fallback; the title and Decision 2 keep their original wording as history)
 - **Date:** 2026-12-17
 - **Roadmap item:** FUG-384 (epic)
 - **Design:** `desktop-shell` (ES-01, ES-05, section 7), `host-api`, `desktop-gpui-architecture`.
@@ -94,6 +94,6 @@ The owner decided parity for Session, Inbox, Vault, Accounts and Settings and as
 - Electron (`desktop/`) is the frozen fallback (FUG-407), started only by `task run:electron`, as a behaviour
   reference. It stays until `desktop/` is removed; nothing in it is fixed or extended.
 - Phase 3 continues in `desktop-gpui/` (the terminal, the diff viewer and the rest of the modules).
-- ES-E01 at full load is measured with `desktop-gpui/measure.sh full` (method, proxy numbers and the owner's
+- ES-E01 at full load is measured with `desktop-gpui/measure_full.sh` (method, proxy numbers and the owner's
   command are in `desktop-gpui/README.md`, "ES-E01 full load"). The figure of record comes from the owner's
   Wayland desktop.
