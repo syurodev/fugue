@@ -19,7 +19,7 @@ mod lifecycle;
 mod login_path;
 mod private;
 
-pub use background::{set_background_enabled, Background};
+pub use background::{background_marker_enabled, set_background_enabled, Background};
 pub use background_lock::{is_background_enabled, try_acquire_lock, BackgroundLock, LockError};
 pub use error::{Refusal, StartError};
 pub use executable::{resolve_host_binary, validate_executable, HostLocation};

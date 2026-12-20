@@ -12,6 +12,7 @@ use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_component::searchable_list::{SearchableListDelegate, SearchableListItem};
 use gpui_component::select::{Select, SelectState};
+use gpui_component::switch::Switch;
 use gpui_component::{Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
@@ -146,6 +147,16 @@ pub fn checkbox(
         .accessibility_label(label.clone())
         .child(div().text_size(px(size.text_size())).child(label))
         .on_click(move |checked, window, cx| on_change(*checked, window, cx))
+}
+
+/// An on/off switch with an accessible name; `on_change` gets the requested state.
+pub fn switch(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    checked: bool,
+    on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
+) -> Switch {
+    Switch::new(id).checked(checked).accessibility_label(label).on_change(move |checked, window, cx| on_change(*checked, window, cx))
 }
 
 /// A single-line text field.

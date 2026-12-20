@@ -19,6 +19,7 @@ mod macos {
 
     use super::APP_NAME;
     use crate::frame::AppFrame;
+    use crate::settings_window::OpenSettings;
 
     actions!(fugue, [Hide, HideOthers, ShowAll, Quit, ToggleSidebar, MinimizeWindow, ZoomWindow, CloseWindow]);
 
@@ -77,6 +78,8 @@ mod macos {
     fn app_menus() -> Vec<Menu> {
         vec![
             Menu::new(APP_NAME).items([
+                MenuItem::action("Settings...", OpenSettings),
+                MenuItem::separator(),
                 MenuItem::os_submenu("Services", SystemMenuType::Services),
                 MenuItem::separator(),
                 MenuItem::action(format!("Hide {APP_NAME}"), Hide),

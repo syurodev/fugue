@@ -1,0 +1,16 @@
+[package]
+name = "fugue-module-settings"
+description = "Settings module view: the General, Workspaces and Host panes of the auxiliary window (FUG-428)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ui-kit.workspace = true
+fugue-store.workspace = true
+gpui.workspace = true
+gpui-component.workspace = true
+gpui-kit-assets.workspace = true
+
+[lints]
+workspace = true

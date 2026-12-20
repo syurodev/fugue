@@ -1791,6 +1791,7 @@ version = "0.0.0"
 dependencies = [
  "fugue-module-accounts",
  "fugue-module-session",
+ "fugue-module-settings",
  "fugue-module-vault",
  "fugue-native",
  "fugue-store",
@@ -1845,6 +1846,17 @@ dependencies = [
  "gpui-kit-assets",
  "ui-kit",
  "url",
+]
+
+[[package]]
+name = "fugue-module-settings"
+version = "0.0.0"
+dependencies = [
+ "fugue-store",
+ "gpui",
+ "gpui-component",
+ "gpui-kit-assets",
+ "ui-kit",
 ]
 
 [[package]]

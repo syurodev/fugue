@@ -2,8 +2,8 @@
 //! reads real sessions and transcripts from a running `fugue serve` (read-only), or with `FUGUE_DEMO=1`
 //! shows the synthetic 10,000-item transcript. See `desktop-gpui/README.md`.
 //!
-//! Purpose: the frame, the windows, `main`, starting the host and background mode, the perf probe and the demo data.
-//! Owner: the app crate (FUG-379, FUG-389, FUG-398, FUG-400).
+//! Purpose: the frame, the windows (main and Settings), `main`, starting the host and background mode, the perf probe and the demo data.
+//! Owner: the app crate (FUG-379, FUG-389, FUG-398, FUG-400, FUG-428).
 //! Callers: none, it is the binary `fugue-desktop-gpui`.
 
 mod frame;
@@ -14,6 +14,9 @@ mod menus;
 mod perf;
 mod rail;
 mod sample_data;
+mod settings_window;
+#[cfg(feature = "shots")]
+mod shots;
 mod sidebar;
 mod slot;
 mod title_bar;
@@ -71,6 +74,8 @@ fn open_main_window(launched: Instant, demo: bool, cx: &mut App) {
         window.set_window_title(menus::APP_NAME);
         let frame = cx.new(|cx| AppFrame::new(launched, demo, window, cx));
         menus::register_frame(window.window_handle().window_id(), frame.downgrade(), cx);
+        let store = frame.read(cx).store.clone();
+        settings_window::register(&store, cx);
         cx.new(|cx| Root::new(frame, window, cx))
     })
     .detach_and_log_err(cx);
@@ -88,6 +93,7 @@ fn follow_background(background: Rc<RefCell<Option<Background>>>, cx: &mut App) 
     .detach();
     let held = move || background.borrow().as_ref().is_some_and(Background::is_active);
     cx.on_window_closed(move |cx, _| {
+        settings_window::close_orphan(cx);
         if !cx.windows().is_empty() {
             return;
         }
@@ -113,6 +119,11 @@ fn follow_background(background: Rc<RefCell<Option<Background>>>, cx: &mut App) 
 }
 
 fn main() {
+    #[cfg(feature = "shots")]
+    if let Some(dir) = std::env::var_os("FUGUE_SHOTS_DIR") {
+        shots::run(dir.into());
+        return;
+    }
     if let Some(enabled) = background_switch() {
         match default_data_dir().map_err(|e| e.to_string()).and_then(|dir| set_background_enabled(&dir, enabled).map_err(|e| e.to_string()))
         {
@@ -146,6 +157,7 @@ fn main() {
             let next = if Theme::global(cx).is_dark() { ThemeMode::Light } else { ThemeMode::Dark };
             ui_kit::apply(next, cx);
         });
+        settings_window::install(cx);
         menus::install(cx);
 
         if !demo {
