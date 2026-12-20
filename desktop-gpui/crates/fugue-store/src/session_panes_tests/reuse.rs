@@ -188,7 +188,7 @@ fn two_drafts_sending_at_once_each_settle_only_on_their_own_started(cx: &mut Tes
     }
     let of = |token: u64| starts.iter().find(|(r, ..)| *r == token).cloned();
     let (Some((_, id_a, text_a)), Some((_, id_b, text_b))) = (of(ra), of(rb)) else {
-        assert!(false, "each draft sends its own start");
+        assert_eq!(starts.len(), 2, "each draft sends its own start");
         return;
     };
     assert_eq!((starts.len(), text_a.as_str(), text_b.as_str()), (2, "from a", "from b"));
