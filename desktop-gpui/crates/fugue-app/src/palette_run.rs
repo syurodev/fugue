@@ -21,7 +21,8 @@ impl AppFrame {
             live: store.is_live(),
             sidebar_open: self.sidebar_open,
             // `new_session` focuses a draft that is already open before it asks the store, so the predicate does too.
-            can_new_session: self.draft_slot.is_some_and(|slot| self.grid.slot(slot).is_some()) || store.can_open_draft(),
+            can_new_session: self.draft_slot.is_some_and(|slot| self.grid.slot(slot).is_some())
+                || self.window_state.read(cx).can_open_draft(cx),
             can_split_right: caps.split_right,
             can_close: caps.close,
             can_maximize: caps.maximize,

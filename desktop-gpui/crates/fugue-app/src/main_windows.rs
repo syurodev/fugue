@@ -46,8 +46,7 @@ impl Global for MainWindows {}
 
 pub(crate) fn install(launched: Instant, store: Entity<SessionStore>, starter: Option<Entity<HostStart>>, cx: &mut App) {
     cx.set_global(MainWindows { launched, store, starter, open: Vec::new() });
-    let keys = if cfg!(target_os = "macos") { "cmd-n" } else { "ctrl-n" };
-    cx.bind_keys([KeyBinding::new(keys, NewWindow, None)]);
+    cx.bind_keys([KeyBinding::new(crate::shortcuts::NEW_WINDOW.keys, NewWindow, None)]);
     cx.on_action(|_: &NewWindow, cx| open_new(cx));
 }
 
