@@ -24,6 +24,25 @@ FUG-380 (transcript and composer):
 
 The Electron goldens it reproduces are `desktop/e2e/shots/app-frame-dark.png` and `app-frame-light.png`.
 
+## Slot grid (FUG-429)
+
+The frame's slots are a grid of up to 3 columns with up to 2 rows each. The state is `fugue_store::GridModel` (pure,
+no drawing; its tests are `grid_model_*`); `fugue-app` draws it (`grid_view.rs`), and the header actions, the rail,
+the title bar's Arrange layout menu and the keys all call the model through the frame (`grid_ops.rs`).
+
+- Each module (Session, Inbox, Accounts, Vault) is one entity, so a kind that is open is focused, not opened twice;
+  `Empty` can repeat. The first layout is 1-up with the Session.
+- Split (right or down) makes an Empty slot and is off at 3 columns or 2 rows. Close of the last slot empties it.
+  Move swaps with the neighbour; Make main swaps with the first cell. Arrange layout: 1-up, 2-up, 2x2 keep the open
+  kinds in reading order. While a slot is maximized the others are not drawn but stay built.
+- Gutters between slots resize the weights (no slot goes under 15% of its axis). `Ctrl/Cmd+1..6` focus a slot,
+  `Ctrl/Cmd+Shift+Enter` maximizes or restores it (GPUI actions in `grid_keys.rs`).
+- Screenshots (`shots/grid-*`) were taken from the real app on Linux with `FUGUE_DEMO=1`: `Xvfb`, Mesa lavapipe,
+  XTest clicks and keys, `xwd`. The offscreen `shots` harness is macOS-only (`VisualTestAppContext`), so it has no grid scenes yet.
+
+![2-up](shots/grid-2up-dark.png)
+![2x2](shots/grid-2x2-light.png)
+
 ## Build and run
 
 From the repository root:

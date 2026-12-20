@@ -1,44 +1,125 @@
-//! Slot islands: a header row (icon, title, subtitle, actions) over a body (a placeholder unless one is given).
+//! Slot islands: a header row (icon, title, subtitle, actions) over a body. The header's actions are the slot
+//! grid's: Split and More open menus, Maximize and Close act at once, and each is off when the model refuses it.
 //! Mirrors `desktop/src/kit/SlotContainer.tsx` and `SlotHeaderActions.tsx`.
 
+use fugue_store::{Direction, GridModel, SlotId, SlotKind, Split};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, FontWeight, IntoElement, SharedString};
-use gpui_component::h_flex;
+use gpui::{div, px, AnyElement, App, Context, Div, FontWeight, SharedString, WeakEntity};
+use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::{h_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use ui_kit::{icon_button, island, lucide, no_click, ButtonKind, ControlSize, Tokens, ICON_SM};
+use ui_kit::{icon_button, island, lucide, ButtonKind, ControlSize, Tokens, ICON_SM};
 
-use crate::sample_data::PaneIcon;
+use crate::frame::AppFrame;
 
-const ACTIONS: [(&str, Lucide, &str); 4] = [
-    ("split", Lucide::Columns2, "Split"),
-    ("maximize", Lucide::Maximize2, "Maximize"),
-    ("more", Lucide::Ellipsis, "More"),
-    ("close", Lucide::X, "Close"),
-];
-
-/// What a slot header shows; the demo builds it from the static sample, the live app from the selected session.
-pub struct PaneView {
-    pub icon: PaneIcon,
+/// What a slot header shows; the frame builds it from the slot's kind.
+pub struct SlotHeader {
+    pub icon: Lucide,
     pub title: SharedString,
     pub subtitle: SharedString,
-    pub body: SharedString,
-    pub weight: f32,
     /// A module's own header buttons, drawn before the slot's (Accounts puts Refresh here).
     pub extra: Option<AnyElement>,
 }
 
-pub fn slot(index: usize, pane: &mut PaneView, body: Option<AnyElement>, cx: &App) -> impl IntoElement {
-    let t = Tokens::of(cx);
-    let (fg, subtle, border) = (t.fg, t.fg_subtle, t.border_subtle);
-    let kind_icon = match pane.icon {
-        PaneIcon::Session => Lucide::MessageSquare,
-        PaneIcon::Inbox => Lucide::Inbox,
-        PaneIcon::Accounts => Lucide::CircleUser,
-        PaneIcon::Vault => Lucide::KeyRound,
-    };
+/// What the model allows for one slot, read once so the header and its menus agree.
+#[derive(Clone, Copy)]
+pub struct SlotCaps {
+    pub split_right: bool,
+    pub split_down: bool,
+    pub maximize: bool,
+    pub maximized: bool,
+    pub close: bool,
+    pub moves: [bool; 4],
+    pub make_main: bool,
+}
 
-    let header = h_flex()
+impl SlotCaps {
+    pub fn of(grid: &GridModel, id: SlotId) -> Self {
+        Self {
+            split_right: grid.can_split(id, Split::Right),
+            split_down: grid.can_split(id, Split::Down),
+            maximize: grid.can_maximize(id),
+            maximized: grid.maximized() == Some(id),
+            close: grid.can_close(id),
+            moves: [Direction::Left, Direction::Right, Direction::Up, Direction::Down].map(|d| grid.can_move(id, d)),
+            make_main: grid.can_make_main(id),
+        }
+    }
+}
+
+pub fn kind_icon(kind: SlotKind) -> Lucide {
+    match kind {
+        SlotKind::Session => Lucide::MessageSquare,
+        SlotKind::Inbox => Lucide::Inbox,
+        SlotKind::Accounts => Lucide::CircleUser,
+        SlotKind::Vault => Lucide::KeyRound,
+        SlotKind::Empty => Lucide::LayoutGrid,
+    }
+}
+
+/// Runs a grid operation on the frame from a click or a menu item.
+fn act(frame: &WeakEntity<AppFrame>, cx: &mut App, f: impl FnOnce(&mut AppFrame, &mut Context<AppFrame>)) {
+    frame.update(cx, f).ok();
+}
+
+fn item(
+    label: &'static str,
+    enabled: bool,
+    frame: &WeakEntity<AppFrame>,
+    f: fn(&mut AppFrame, SlotId, &mut Context<AppFrame>),
+    id: SlotId,
+) -> PopupMenuItem {
+    let frame = frame.clone();
+    PopupMenuItem::new(label).disabled(!enabled).on_click(move |_, _, cx| act(&frame, cx, |this, cx| f(this, id, cx)))
+}
+
+/// The header's four actions, then the slot's island around the header and `body`.
+pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, active: bool, body: AnyElement, frame: &WeakEntity<AppFrame>, cx: &App) -> Div {
+    let t = Tokens::of(cx);
+    let (fg, subtle, border, ring) = (t.fg, t.fg_subtle, t.border_subtle, t.row_cursor());
+    let key = id.get();
+
+    let split =
+        icon_button(format!("slot-{key}-split"), ButtonKind::Ghost, Lucide::Columns2, "Split", ControlSize::Compact, cx, |_, _, _| {})
+            .disabled(!caps.split_right && !caps.split_down)
+            .dropdown_menu({
+                let frame = frame.clone();
+                move |menu, _, _| {
+                    menu.item(item("Split right", caps.split_right, &frame, |this, id, cx| this.split_slot(id, Split::Right, cx), id))
+                        .item(item("Split down", caps.split_down, &frame, |this, id, cx| this.split_slot(id, Split::Down, cx), id))
+                }
+            });
+
+    let (max_icon, max_label) = if caps.maximized { (Lucide::Minimize2, "Restore") } else { (Lucide::Maximize2, "Maximize") };
+    let maximize = icon_button(format!("slot-{key}-maximize"), ButtonKind::Ghost, max_icon, max_label, ControlSize::Compact, cx, {
+        let frame = frame.clone();
+        move |_, _, cx| act(&frame, cx, |this, cx| this.toggle_maximize(id, cx))
+    })
+    .disabled(!caps.maximize);
+
+    let more = icon_button(format!("slot-{key}-more"), ButtonKind::Ghost, Lucide::Ellipsis, "More", ControlSize::Compact, cx, |_, _, _| {})
+        .disabled(!caps.moves.iter().any(|m| *m) && !caps.make_main)
+        .dropdown_menu({
+            let frame = frame.clone();
+            move |menu, _, _| {
+                let [left, right, up, down] = caps.moves;
+                menu.item(item("Move left", left, &frame, |this, id, cx| this.move_slot(id, Direction::Left, cx), id))
+                    .item(item("Move right", right, &frame, |this, id, cx| this.move_slot(id, Direction::Right, cx), id))
+                    .item(item("Move up", up, &frame, |this, id, cx| this.move_slot(id, Direction::Up, cx), id))
+                    .item(item("Move down", down, &frame, |this, id, cx| this.move_slot(id, Direction::Down, cx), id))
+                    .separator()
+                    .item(item("Make main", caps.make_main, &frame, |this, id, cx| this.make_main(id, cx), id))
+            }
+        });
+
+    let close = icon_button(format!("slot-{key}-close"), ButtonKind::Ghost, Lucide::X, "Close", ControlSize::Compact, cx, {
+        let frame = frame.clone();
+        move |_, _, cx| act(&frame, cx, |this, cx| this.close_slot(id, cx))
+    })
+    .disabled(!caps.close);
+
+    let head = h_flex()
         .h(px(40.0))
         .flex_shrink_0()
         .px_4()
@@ -52,20 +133,22 @@ pub fn slot(index: usize, pane: &mut PaneView, body: Option<AnyElement>, cx: &Ap
                 .gap_2()
                 .items_center()
                 .min_w_0()
-                .child(lucide(kind_icon, ICON_SM, cx))
-                .child(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child(pane.title.clone()))
-                .child(div().text_size(px(11.0)).text_color(subtle).child(pane.subtitle.clone())),
+                .overflow_hidden()
+                .child(lucide(header.icon, ICON_SM, cx))
+                .child(div().truncate().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child(header.title))
+                .child(div().truncate().text_size(px(11.0)).text_color(subtle).child(header.subtitle)),
         )
-        .child(h_flex().gap(px(2.0)).items_center().children(pane.extra.take()).children(ACTIONS.into_iter().map(
-            |(name, icon, label)| {
-                icon_button(format!("slot-{index}-{name}"), ButtonKind::Ghost, icon, label, ControlSize::Compact, cx, no_click)
-            },
-        )));
+        .child(
+            h_flex()
+                .flex_shrink_0()
+                .gap(px(2.0))
+                .items_center()
+                .children(header.extra)
+                .child(split)
+                .child(maximize)
+                .child(more)
+                .child(close),
+        );
 
-    let body =
-        body.unwrap_or_else(|| div().flex_1().p_4().text_size(px(13.0)).text_color(t.fg_muted).child(pane.body.clone()).into_any_element());
-
-    let mut el = island(cx).flex_1().min_w_0().child(header).child(body);
-    el.style().flex_grow = Some(pane.weight);
-    el
+    island(cx).flex_1().min_w_0().when(active, |el| el.border_color(ring)).child(head).child(body)
 }

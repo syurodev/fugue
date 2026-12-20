@@ -73,37 +73,7 @@ pub const SESSIONS: [Session; 4] = [
     },
 ];
 
-/// The two panes the Electron sample opens with.
-pub struct Pane {
-    pub icon: PaneIcon,
-    pub title: &'static str,
-    pub subtitle: &'static str,
-    pub body: &'static str,
-    /// Relative width; the Electron golden shows the session slot wider than the inbox.
-    pub weight: f32,
-}
-
-#[derive(Clone, Copy)]
-pub enum PaneIcon {
-    Session,
-    Inbox,
-    Accounts,
-    Vault,
-}
-
-pub const PANES: [Pane; 2] = [
-    Pane {
-        icon: PaneIcon::Session,
-        title: "Claude Sonnet · App Frame",
-        subtitle: "fugue-harness",
-        body: "Session transcript and composer go here.",
-        weight: 1.25,
-    },
-    Pane { icon: PaneIcon::Inbox, title: "Approvals Inbox", subtitle: "2 pending requests", body: "Approval cards go here.", weight: 1.0 },
-];
-
 pub const ACTIVE_SESSION_ID: &str = "sess-claude-frame";
-pub const WINDOW_TITLE: &str = "fugue-harness / Claude Sonnet · App Frame";
 
 /// The FUG-379 sample as the host would answer it: three workspaces, four lone sessions.
 pub fn workspaces() -> Vec<(HostWorkspace, SessionTree)> {

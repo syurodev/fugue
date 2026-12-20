@@ -2,11 +2,14 @@
 //! reads real sessions and transcripts from a running `fugue serve` (read-only), or with `FUGUE_DEMO=1`
 //! shows the synthetic 10,000-item transcript. See `desktop-gpui/README.md`.
 //!
-//! Purpose: the frame, the windows (main and Settings), `main`, starting the host and background mode, the perf probe and the demo data.
-//! Owner: the app crate (FUG-379, FUG-389, FUG-398, FUG-400, FUG-428).
+//! Purpose: the frame, its slot grid, the windows (main and Settings), `main`, starting the host and background mode, the perf probe and the demo data.
+//! Owner: the app crate (FUG-379, FUG-389, FUG-398, FUG-400, FUG-428, FUG-429).
 //! Callers: none, it is the binary `fugue-desktop-gpui`.
 
 mod frame;
+mod grid_keys;
+mod grid_ops;
+mod grid_view;
 mod host_screens;
 mod host_start;
 mod link_view;
@@ -19,6 +22,7 @@ mod settings_window;
 mod shots;
 mod sidebar;
 mod slot;
+mod slot_content;
 mod title_bar;
 
 use std::cell::RefCell;
@@ -159,6 +163,7 @@ fn main() {
         });
         settings_window::install(cx);
         menus::install(cx);
+        grid_keys::install(cx);
 
         if !demo {
             let background = default_data_dir().ok().map(Background::start);

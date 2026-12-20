@@ -1,0 +1,171 @@
+//! The slot grid on screen: columns and rows with a 4px gap, one island per slot, and the gutters between them
+//! that resize the weights when dragged. While a slot is maximized the others are not drawn; their views stay in
+//! the frame, so their scroll position and drafts are kept.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use fugue_store::{Slot, SlotId};
+use gpui::prelude::*;
+use gpui::{
+    canvas, div, px, AnyElement, Bounds, Context, DragMoveEvent, Empty, IntoElement, MouseDownEvent, Pixels, Point, Render, Stateful,
+    Window,
+};
+use gpui_component::{h_flex, v_flex};
+use ui_kit::Tokens;
+
+use crate::frame::AppFrame;
+use crate::slot::{self, SlotCaps};
+
+/// The space between slots, and the width of a gutter.
+const GAP: f32 = 4.0;
+/// How far a gutter's grab area reaches past its gap on each side.
+const GRAB: f32 = 3.0;
+
+/// Which gutter is being dragged: the one right of column `column` (a column gutter, `row` is `None`) or under
+/// row `row` of `column`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Gutter {
+    column: usize,
+    row: Option<usize>,
+}
+
+/// The drag's ghost: nothing is drawn, the gutter itself shows the drag.
+struct NoGhost;
+
+impl Render for NoGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
+    }
+}
+
+/// Where the grid was last laid out, which the gutters need to turn a pointer position into a weight.
+pub(crate) type GridBounds = Rc<Cell<Bounds<Pixels>>>;
+
+impl AppFrame {
+    pub(crate) fn render_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_slot_focus(window, cx);
+        let tracker = self.grid_bounds.clone();
+        let measure = canvas(move |bounds, _, _| tracker.set(bounds), |_, _, _, _| {}).absolute().size_full();
+        let body: AnyElement = match self.grid.maximized().and_then(|id| self.grid.slot(id)) {
+            Some(slot) => self.render_slot(slot, window, cx),
+            None => self.render_columns(window, cx),
+        };
+        div().relative().flex().flex_1().min_w_0().child(measure).child(body)
+    }
+
+    fn render_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let layout = self.grid.columns().to_vec();
+        let mut row = h_flex().size_full().items_stretch();
+        for (c, column) in layout.iter().enumerate() {
+            if c > 0 {
+                row = row.child(self.gutter(Gutter { column: c - 1, row: None }, cx));
+            }
+            let mut col = v_flex().h_full().min_w_0().flex_1();
+            col.style().flex_grow = Some(column.weight);
+            for (r, cell) in column.rows.iter().enumerate() {
+                if r > 0 {
+                    col = col.child(self.gutter(Gutter { column: c, row: Some(r - 1) }, cx));
+                }
+                let mut slot = div().flex().flex_col().min_h_0().flex_1().child(self.render_slot(cell.slot, window, cx));
+                slot.style().flex_grow = Some(cell.weight);
+                col = col.child(slot);
+            }
+            row = row.child(col);
+        }
+        row.into_any_element()
+    }
+
+    fn render_slot(&mut self, slot: Slot, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let id = slot.id;
+        let caps = SlotCaps::of(&self.grid, id);
+        let header = self.slot_header(slot.kind, cx);
+        let body = self.slot_body(slot, cx);
+        let active = self.grid.active() == id;
+        let handle = self.slot_focus.get(&id).map(|f| f.handle.clone());
+        let island = slot::slot(id, header, caps, active, body, &cx.entity().downgrade(), cx);
+        let wrapped = div()
+            .id(("slot", id.get() as usize))
+            .flex()
+            .flex_col()
+            .size_full()
+            .min_w_0()
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, _, cx| this.focus_slot(id, cx)))
+            .when_some(handle, |el, handle| el.track_focus(&handle))
+            .child(island);
+        wrapped.into_any_element()
+    }
+
+    /// The gap between two slots, wide enough to show and to grab; dragging it moves the boundary under the pointer.
+    fn gutter(&self, gutter: Gutter, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
+        let t = Tokens::of(cx);
+        let hover = t.selected_wash;
+        let column_gutter = gutter.row.is_none();
+        let id = ("gutter", gutter.column * 8 + gutter.row.unwrap_or(7));
+        let grab = div()
+            .absolute()
+            .when(column_gutter, |el| el.top_0().bottom_0().left(px(-GRAB)).right(px(-GRAB)))
+            .when(!column_gutter, |el| el.left_0().right_0().top(px(-GRAB)).bottom(px(-GRAB)));
+        div()
+            .id(id)
+            .relative()
+            .flex_shrink_0()
+            .when(column_gutter, |el| el.w(px(GAP)).h_full().cursor_col_resize())
+            .when(!column_gutter, |el| el.h(px(GAP)).w_full().cursor_row_resize())
+            .hover(move |s| s.bg(hover))
+            .on_drag(gutter, |_, _, _, cx| cx.new(|_| NoGhost))
+            .on_drag_move(cx.listener(move |this, event: &DragMoveEvent<Gutter>, _, cx| {
+                if *event.drag(cx) == gutter {
+                    this.drag_gutter(gutter, event.event.position, cx);
+                }
+            }))
+            .child(grab)
+    }
+
+    /// Sets the weights so the gutter's boundary is under `pointer`: the weights of the slots on its sides change
+    /// (their total stays), clamped by the model so none collapses.
+    fn drag_gutter(&mut self, gutter: Gutter, pointer: Point<Pixels>, cx: &mut Context<Self>) {
+        let bounds = self.grid_bounds.get();
+        let columns = self.grid.columns();
+        let (weights, along, extent, origin): (Vec<f32>, usize, f32, f32) = match gutter.row {
+            None => (
+                columns.iter().map(|c| c.weight).collect(),
+                gutter.column,
+                f32::from(bounds.size.width),
+                f32::from(pointer.x - bounds.origin.x),
+            ),
+            Some(r) => match columns.get(gutter.column) {
+                Some(col) => {
+                    (col.rows.iter().map(|c| c.weight).collect(), r, f32::from(bounds.size.height), f32::from(pointer.y - bounds.origin.y))
+                }
+                None => return,
+            },
+        };
+        let gaps = GAP * (weights.len().saturating_sub(1)) as f32;
+        let unit = (extent - gaps).max(1.0) / weights.iter().sum::<f32>().max(f32::EPSILON);
+        // The boundary sits at: the weights before it, `along` gaps and half of its own gap.
+        let before: f32 = weights.iter().take(along).sum();
+        let want = (origin - GAP / 2.0 - along as f32 * GAP) / unit - before;
+        let changed = match gutter.row {
+            None => self.grid.resize_columns(along, want),
+            Some(_) => self.grid.resize_rows(gutter.column, along, want),
+        };
+        if changed {
+            cx.notify();
+        }
+    }
+
+    /// One focus handle per slot, so focus inside a slot (a click on a field, Tab) makes it active.
+    fn sync_slot_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ids: Vec<SlotId> = self.grid.slots().iter().map(|s| s.id).collect();
+        self.slot_focus.retain(|id, _| ids.contains(id));
+        for id in ids {
+            if self.slot_focus.contains_key(&id) {
+                continue;
+            }
+            let handle = cx.focus_handle();
+            let subscription = cx.on_focus_in(&handle, window, move |this, _, cx| this.focus_slot(id, cx));
+            self.slot_focus.insert(id, crate::frame::SlotFocus { handle, _subscription: subscription });
+        }
+    }
+}
