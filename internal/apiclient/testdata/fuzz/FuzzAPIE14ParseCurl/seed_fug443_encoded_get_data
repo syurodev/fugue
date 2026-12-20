@@ -1,0 +1,2 @@
+go test fuzz v1
+string("curl -G -d 'k=%41KIAIOSFODNN7EXAMPLE' https://h/p")

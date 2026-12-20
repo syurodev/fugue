@@ -433,17 +433,7 @@ func inferBodyKindFromHeaders(headers []KeyValue, bodyText string) string {
 // would re-encode it (it drops "%41" back to "A" once the URL holds a "{{"),
 // and u.Path is decoded.
 func rawURLPath(rawURL string) string {
-	rest := rawURL
-	if i := strings.Index(rest, "//"); i >= 0 {
-		rest = rest[i+2:]
-	}
-	// The authority ends at the first "/", "?" or "#" (an IPv6 zone such as
-	// "[fe80::1%25en0]" would not survive a comparison with u.Host).
-	end := strings.IndexAny(rest, "/?#")
-	if end < 0 {
-		return ""
-	}
-	rest = rest[end:]
+	rest := rawURL[urlPathStart(rawURL):]
 	if end := strings.IndexAny(rest, "?#"); end >= 0 {
 		rest = rest[:end]
 	}

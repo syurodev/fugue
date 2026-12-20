@@ -207,7 +207,7 @@ func (e *curlSecretExtractor) extractQuery(ht *HTTPTarget) {
 		if q.Value == "" || varRefExact.MatchString(q.Value) {
 			continue
 		}
-		if isSecretLookingKey(q.Key) || len(secrets.Find(q.Value)) > 0 {
+		if isSecretLookingKey(q.Key) || len(secrets.Find(q.Value)) > 0 || decodedSecretFound(q.Value) {
 			ht.Query[i].Value = e.allocVar(q.Key, q.Value, "query."+q.Key)
 		}
 	}
@@ -287,7 +287,7 @@ func (e *curlSecretExtractor) extractFormParts(form []KeyValue) {
 		if f.Value == "" || varRefExact.MatchString(f.Value) {
 			continue
 		}
-		if isSecretLookingKey(f.Key) || len(secrets.Find(f.Value)) > 0 {
+		if isSecretLookingKey(f.Key) || len(secrets.Find(f.Value)) > 0 || decodedSecretFound(f.Value) {
 			form[i].Value = e.allocVar(f.Key, f.Value, "form."+f.Key)
 		}
 	}
