@@ -344,6 +344,10 @@ func FuzzAPIE14ParseCurl(f *testing.F) {
 		`//u:p@h`,
 		`https:/u:p@h`,
 		`a:b@c`,
+		`{{t}}/u:PW@h`,
+		`secret://00`, // seed_fug399_url_secret_in_name
+		`{{A}}:{{A}@h`,
+		`p{x}wQQ:p{x}wQQ@h`,
 		`curl -s=secretval -=foo https://example.com`,
 		`curl 'unterminated`,
 		"",
@@ -378,6 +382,11 @@ func assertFuzzCurlInvariants(t *testing.T, rawInput string, res *ParseCurlResul
 	if independentOracleHasUserinfo(ht.URL) {
 		t.Fatalf("independent oracle detected URL userinfo leaked into draft URL: %q", ht.URL)
 	}
+	// The Name is built from the cleaned URL alone (FUG-399 R3). This holds
+	// even when the URL itself contains the password text.
+	if want := deriveRequestName(ht.Method, ht.URL); res.Request.Name != want {
+		t.Fatalf("Name %q, want %q derived from the cleaned URL %q", res.Request.Name, want, ht.URL)
+	}
 	if res.Request.Auth != nil {
 		if err := validateAuthUsername(res.Request.Auth.Username); err != nil {
 			t.Fatalf("invalid Auth.Username %q: %v", res.Request.Auth.Username, err)
@@ -399,13 +408,21 @@ func assertFuzzCurlInvariants(t *testing.T, rawInput string, res *ParseCurlResul
 var oracleSchemeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:[/\\]`)
 
 func oracleNormalizeVariants(rawURL string) []string {
+	vs, _ := oracleNormalizeVariantsColon(rawURL)
+	return vs
+}
+
+// oracleNormalizeVariantsColon also reports, per variant, whether it counts
+// as userinfo only in the password shape (a ":" before the "@"). The "" and
+// "https:" expansions can merge or invent slashes; "a" and "/" count on any
+// non-empty userinfo.
+func oracleNormalizeVariantsColon(rawURL string) (out []string, needColon []bool) {
 	cleaned := strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r
 	}, strings.TrimSpace(rawURL))
-	out := make([]string, 0, 3)
 	slashAfterTemplate := false
 	for _, m := range varRefValidRe.FindAllStringIndex(cleaned, -1) {
 		if m[1] < len(cleaned) && (cleaned[m[1]] == '/' || cleaned[m[1]] == '\\') {
@@ -418,8 +435,25 @@ func oracleNormalizeVariants(rawURL string) []string {
 		}
 		v := varRefValidRe.ReplaceAllString(cleaned, repl)
 		out = append(out, v)
+		needColon = append(needColon, repl == "")
 	}
-	return out
+	if oracleLeadingTemplateSingleSlash(cleaned) {
+		// "{{t}}/u:PW@h" with t="https:" is "https:/u:PW@h" to curl (FUG-399).
+		out = append(out, varRefValidRe.ReplaceAllString(cleaned, "https:"))
+		needColon = append(needColon, true)
+	}
+	return out, needColon
+}
+
+// oracleLeadingTemplateSingleSlash: the first template starts the input and a
+// single "/" or "\\" follows it.
+func oracleLeadingTemplateSingleSlash(cleaned string) bool {
+	loc := varRefValidRe.FindStringIndex(cleaned)
+	if loc == nil || loc[0] != 0 || loc[1] >= len(cleaned) {
+		return false
+	}
+	rest := cleaned[loc[1]:]
+	return (rest[0] == '/' || rest[0] == '\\') && (len(rest) < 2 || (rest[1] != '/' && rest[1] != '\\'))
 }
 
 func oracleSlashLimit(variant int) int {
@@ -464,12 +498,13 @@ func oracleAuthority(v string, limit int) (auth, withScheme string, ok bool) {
 }
 
 func independentOracleHasUserinfo(rawURL string) bool {
-	for vi, v := range oracleNormalizeVariants(rawURL) {
+	vs, needColon := oracleNormalizeVariantsColon(rawURL)
+	for vi, v := range vs {
 		auth, withScheme, ok := oracleAuthority(v, oracleSlashLimit(vi))
 		if at := strings.LastIndexByte(auth, '@'); ok && at > 0 {
 			// The "" expansion can merge slashes around an empty template;
 			// it counts only when the userinfo has a ":" (password shape).
-			if vi != 1 || strings.ContainsRune(auth[:at], ':') {
+			if !needColon[vi] || strings.ContainsRune(auth[:at], ':') {
 				return true
 			}
 		}
@@ -513,9 +548,9 @@ func assertFuzzDraftNoUserinfoPass(t *testing.T, rawInput string, req *Request) 
 	}
 	ht, _ := httpTargetOf(req)
 	fields := collectDraftNonTemplateValues(req, &ht)
-	for _, urlTok := range []string{pickCurlURL(st), st.url} {
-		assertNoPassLeakForURL(t, urlTok, req, &ht, fields)
-	}
+	// Only the URL the importer picked becomes the request. Checking st.url
+	// as well reported false leaks when --url and a positional URL differ.
+	assertNoPassLeakForURL(t, pickCurlURL(st), req, &ht, fields)
 }
 
 func assertOracleAgreement(t *testing.T, urlTok string) {
@@ -527,10 +562,24 @@ func assertOracleAgreement(t *testing.T, urlTok string) {
 	}
 }
 
-// skipFuzzPassword: short, whole-template and brace-bearing passwords cannot
-// be substring-tested reliably.
-func skipFuzzPassword(pass string) bool {
-	return len(pass) < 4 || varRefExact.MatchString(pass) || strings.ContainsAny(pass, "{}")
+// skipFuzzPassword: short and whole-template passwords cannot be
+// substring-tested reliably. A password with braces is skipped only when it is
+// a torn piece of a template that really appears in the input ("{{A}" in
+// "{{A}}:{{A}@h"); literal braces such as "p{x}wQQ" or "{{A" stay checked.
+func skipFuzzPassword(pass, urlTok string) bool {
+	if len(pass) < 4 || varRefExact.MatchString(pass) {
+		return true
+	}
+	if !strings.ContainsAny(pass, "{}") {
+		return false
+	}
+	clean, _ := stripControls(urlTok)
+	for _, m := range varRefValidRe.FindAllString(clean, -1) {
+		if strings.Contains(m, pass) || strings.Contains(pass, m) {
+			return true
+		}
+	}
+	return false
 }
 
 func assertNoPassLeakForURL(t *testing.T, urlTok string, req *Request, ht *HTTPTarget, fields []string) {
@@ -540,9 +589,7 @@ func assertNoPassLeakForURL(t *testing.T, urlTok string, req *Request, ht *HTTPT
 	}
 	assertOracleAgreement(t, urlTok)
 	user, pass, hasUser := independentOracleExtractUserPass(urlTok)
-	// A password with braces can be a torn template fragment ("{{A}") that
-	// is also a substring of the template-bearing username; skip it.
-	if !hasUser || skipFuzzPassword(pass) {
+	if !hasUser || skipFuzzPassword(pass, urlTok) {
 		return
 	}
 	if req.Auth != nil && !strings.Contains(user, pass) && strings.Contains(req.Auth.Username, pass) {
@@ -619,6 +666,71 @@ func TestParseCurl_FUG439_PasswordEqualsSpaceHost(t *testing.T) {
 		if strings.Contains(w, " 000") {
 			t.Fatalf("warning carries the password: %q", w)
 		}
+	}
+	assertFuzzCurlInvariants(t, raw, &res)
+}
+
+// TestFuzzOracle_FUG399_SkipOnlyTornTemplatePasswords: a password with braces
+// is skipped only when it is a piece of a template present in the URL.
+func TestFuzzOracle_FUG399_SkipOnlyTornTemplatePasswords(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		pass, url string
+		skip      bool
+	}{
+		{"{{A}", "{{A}}:{{A}@h", true},
+		{"{{A}}x{{A}}", "u:{{A}}x{{A}}@h", true},
+		{"p{x}wQQ", "u:p{x}wQQ@h", false},
+		{"{{Abc", "u:{{Abc@h", false},
+		{"{a b}", "u:{a b}@h", false},
+		{"{{A}}", "u:{{A}}@h", true},
+		{"abc", "u:abc@h", true},
+		{"abcd", "u:abcd@h", false},
+	} {
+		if got := skipFuzzPassword(tc.pass, tc.url); got != tc.skip {
+			t.Errorf("skipFuzzPassword(%q, %q) = %v, want %v", tc.pass, tc.url, got, tc.skip)
+		}
+	}
+}
+
+// TestParseCurl_FUG399_LeadingTemplateSingleSlashCredential: with t="https:"
+// the URL "{{t}}/u:PW@h" is "https:/u:PW@h" to curl, so it is refused.
+func TestParseCurl_FUG399_LeadingTemplateSingleSlashCredential(t *testing.T) {
+	t.Parallel()
+	pw := curlTestSecret("fug399")
+	for _, raw := range []string{"{{t}}/u:" + pw + "@h", "{{t}}/u:" + pw + "@h/x?q=1"} {
+		if _, err := ParseCurl("curl '" + raw + "'"); errcode.CodeOf(err) != errcode.APIClientInvalid {
+			t.Fatalf("ParseCurl(%q) code = %v, want invalid", raw, errcode.CodeOf(err))
+		}
+		if !independentOracleHasUserinfo(raw) {
+			t.Fatalf("oracle must see userinfo in %q", raw)
+		}
+	}
+	for _, raw := range []string{"{{base}}/@me", "{{base}}/a@b", "{{base}}/x/a:b@c"} {
+		res, err := ParseCurl("curl '" + raw + "'")
+		if err != nil {
+			t.Fatalf("ParseCurl(%q): %v", raw, err)
+		}
+		if ht, _ := httpTargetOf(&res.Request); ht.URL != raw || res.Request.Auth != nil {
+			t.Fatalf("ParseCurl(%q) changed URL to %q or set auth", raw, ht.URL)
+		}
+		assertFuzzCurlInvariants(t, "curl '"+raw+"'", &res)
+	}
+}
+
+// TestParseCurl_FUG399_URLSecretNotInName: "secret://00" is redacted to
+// "secret:{{url_secret}}"; the Name must not keep the host fragment "00" of the
+// redacted text.
+func TestParseCurl_FUG399_URLSecretNotInName(t *testing.T) {
+	t.Parallel()
+	const raw = "secret://00"
+	res, err := ParseCurl(raw)
+	if err != nil {
+		t.Fatalf("ParseCurl: %v", err)
+	}
+	ht, _ := httpTargetOf(&res.Request)
+	if res.Request.Name != "GET request" || ht.URL != "secret:{{url_secret}}" {
+		t.Fatalf("Name %q URL %q, want %q %q", res.Request.Name, ht.URL, "GET request", "secret:{{url_secret}}")
 	}
 	assertFuzzCurlInvariants(t, raw, &res)
 }

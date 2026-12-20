@@ -278,8 +278,31 @@ func hasCurlStyleUserinfo(raw string) bool {
 	if hasUserinfoBeforeAt(curlAuthority(norm, tmpl), false) {
 		return true
 	}
+	if leadingTemplateSingleSlashCredential(norm, tmpl) {
+		return true
+	}
 	norm, _, tmpl = neutralizeTemplatesMask(trimmed, "")
 	return hasUserinfoBeforeAt(curlAuthority(norm, tmpl), true)
+}
+
+// leadingTemplateSingleSlashCredential covers "{{t}}/u:PW@h". The template may
+// resolve to "https:", so curl would see "https:/u:PW@h" and send "u:PW" as
+// credentials. It refuses only the password shape: the first path segment has
+// a ":" before its "@". "{{base}}/@me" and "{{base}}/a@b" stay accepted.
+// norm is the "a" expansion with its template mask.
+func leadingTemplateSingleSlashCredential(norm string, tmpl []bool) bool {
+	i := leadingTemplateEnd(tmpl)
+	if i == 0 || i >= len(norm) || !isURLSlash(norm[i]) {
+		return false
+	}
+	if i+1 < len(norm) && isURLSlash(norm[i+1]) {
+		return false // "//" is handled by curlAuthority
+	}
+	seg := norm[i+1:]
+	if end := strings.IndexAny(seg, "/\\?#"); end >= 0 {
+		seg = seg[:end]
+	}
+	return hasUserinfoBeforeAt(seg, true)
 }
 
 // hasUserinfoBeforeAt is true when the authority has a non-empty userinfo
