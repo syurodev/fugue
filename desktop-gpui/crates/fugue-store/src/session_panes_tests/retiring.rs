@@ -216,20 +216,21 @@ fn a_retiring_composer_the_host_never_answers_is_let_go_past_a_bound(cx: &mut Te
 #[gpui::test]
 fn a_draft_that_opens_its_session_tells_the_app_which_one(cx: &mut TestAppContext) {
     let l = linked(cx);
+    let window = gpui::AppContext::new(cx, |cx| crate::window_state::WindowState::new(crate::layout::MAIN_WINDOW_ID, l.store.clone(), cx));
     let told = std::rc::Rc::new(std::cell::RefCell::new(None));
     let seen = told.clone();
     cx.update(|cx| {
-        cx.subscribe(&l.store, move |_, event: &crate::store::SessionStartedByDraft, _| *seen.borrow_mut() = Some(event.session_id.clone()))
+        cx.subscribe(&window, move |_, event: &crate::store::SessionStartedByDraft, _| *seen.borrow_mut() = Some(event.session_id.clone()))
             .detach()
     });
     cx.update(|cx| {
-        let draft = l.store.read(cx).draft_composer().clone();
+        let draft = window.read(cx).draft_composer().clone();
         draft.update(cx, |_, cx| cx.emit(ComposerEvent::Open("n".into())));
     });
     assert_eq!(told.borrow().as_deref(), Some("n"));
     // The app, not the store, decides which slot shows the session and then tells the store the set.
     assert_eq!(pane_ids(&l, cx), Vec::<String>::new());
-    assert_eq!(cx.update(|cx| l.store.read(cx).draft().map(str::to_owned)), None);
+    assert_eq!(cx.update(|cx| window.read(cx).draft().map(str::to_owned)), None);
 }
 
 #[gpui::test]

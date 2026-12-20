@@ -136,7 +136,7 @@ pub enum Write {
 }
 
 /// A started session. The first prompt may still have failed: the session exists and the text stays typed.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Started {
     pub session_id: String,
     /// The id the start went under: the first send's id comes from it, so a retry of that send attaches to the original.
@@ -151,7 +151,7 @@ pub fn start_send_id(start_id: &str) -> String {
 
 /// What the composer link tells the UI. `seq` is the number the read took when it started: a later read has a
 /// higher one, so the store drops an answer that arrives after a newer one.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum ComposerUpdate {
     State {
         seq: u64,

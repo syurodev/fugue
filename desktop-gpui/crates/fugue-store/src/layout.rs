@@ -2,8 +2,8 @@
 //! frame to restore, and writes the grid back, debounced and coalesced (FUG-436). The rules are in `layout_sync.rs`, the
 //! document in `layout_doc.rs`; this file sends the commands, keeps the debounce timer and folds the answers in.
 //!
-//! The window id names this window's record on the host. The host requires a UUID; one main window exists today, so the
-//! app passes `MAIN_WINDOW_ID`, a fixed UUID no other client uses; a second window (FUG-430) passes its own.
+//! The window id names this window's record on the host. The host requires a UUID; each main window passes the id it holds from
+//! `WINDOW_IDS` (the first is `MAIN_WINDOW_ID`, a fixed UUID no other client uses).
 
 use std::time::Duration;
 
@@ -18,6 +18,19 @@ use crate::GridModel;
 /// The record of the one main window: a fixed UUID. The Electron client keys its records by a UUID it makes per window and
 /// claims them with a browser lock, so it has no fixed id this one could share.
 pub const MAIN_WINDOW_ID: &str = "f0a6e2c4-5b1d-4c7e-8a39-1d2b6c9e4f70";
+
+/// The fixed pool of window ids (FUG-430): slot 0 is the main window, slots 1 to 7 are the other windows a user may open. A
+/// window takes the lowest id no open window holds, so its record (and layout) comes back when it is opened again.
+pub const WINDOW_IDS: [&str; 8] = [
+    MAIN_WINDOW_ID,
+    "35400bd5-e4c8-4343-8656-eac787aef76d",
+    "22ccc58a-272a-41d0-b626-9aab9e0cda99",
+    "19639594-e795-451c-9d72-492942acdc31",
+    "0e62398b-8a05-4567-bd9e-438d8028fb52",
+    "e98fb065-072c-47b2-b8d1-79bd93652ef7",
+    "2db1f549-db63-401a-b9ef-200ad1041a47",
+    "ab0571e9-f24c-46d0-b777-47471e871c6f",
+];
 
 /// How long the layout must stay unchanged before it is written.
 const DEBOUNCE: Duration = Duration::from_millis(750);
@@ -81,6 +94,11 @@ impl LayoutStore {
             read_retry: None,
             write_retry: None,
         }
+    }
+
+    /// The id of the record this store reads and writes.
+    pub fn window_id(&self) -> &str {
+        &self.window_id
     }
 
     pub fn settings_pane(&self) -> Option<&str> {

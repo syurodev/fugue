@@ -54,8 +54,12 @@ impl Composer {
         let on_input = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
             match event {
                 InputEvent::PressEnter { secondary: false, shift: false } => this.send(window, cx),
-                // Send is off while the text is blank: it is drawn again as the text changes.
-                InputEvent::Change => cx.notify(),
+                // Send is off while the text is blank: it is drawn again as the text changes. The text is also
+                // reported, so another window's view of the same composer shows it.
+                InputEvent::Change => {
+                    this.report_typed(cx);
+                    cx.notify();
+                }
                 _ => {}
             }
         });
@@ -66,6 +70,12 @@ impl Composer {
                     let typed = this.input.read(cx).value().to_string();
                     let joined = if typed.trim().is_empty() { text.clone() } else { format!("{typed}\n{text}") };
                     this.input.update(cx, |input, cx| input.set_value(joined, window, cx));
+                }
+            }
+            if let ComposerEvent::Typed { key, text } = event {
+                // Another view of this composer was typed in: this one shows the same text.
+                if this.shown.as_deref() == Some(key.as_str()) && this.input.read(cx).value().as_str() != text.as_str() {
+                    this.input.update(cx, |input, cx| input.set_value(text.clone(), window, cx));
                 }
             }
             if let ComposerEvent::Clear { key, text } = event {
@@ -86,6 +96,15 @@ impl Composer {
     /// Moves the input to the target the app wants: the text typed for the one left is kept, the text kept for the new one comes back.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.store.read(cx).wants_other() {
+            // A view built for a composer that another window's view already moved to its target: it starts with the text
+            // that window's view reported.
+            if self.shown.is_none() {
+                self.shown = self.store.read(cx).state().key();
+                let typed = self.shown.as_deref().and_then(|key| self.store.read(cx).typed_text(key)).map(str::to_owned);
+                if let Some(text) = typed.filter(|text| !text.is_empty()) {
+                    self.input.update(cx, |input, cx| input.set_value(text, window, cx));
+                }
+            }
             return;
         }
         let text = self.input.read(cx).value().to_string();
@@ -95,6 +114,13 @@ impl Composer {
         if let Some(text) = restored {
             self.input.update(cx, |input, cx| input.set_value(text, window, cx));
         }
+    }
+
+    /// Tells the store what the input holds for the target it shows.
+    fn report_typed(&mut self, cx: &mut Context<Self>) {
+        let Some(key) = self.shown.clone() else { return };
+        let text = self.input.read(cx).value().to_string();
+        self.store.update(cx, |store, cx| store.typed(&key, &text, cx));
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -9,7 +9,7 @@
 
 use std::ops::Range;
 
-use fugue_store::{Nav, Row, SessionStore};
+use fugue_store::{Nav, Row, SessionStore, WindowState};
 use gpui::prelude::*;
 use gpui::{div, list, px, App, ClickEvent, Context, Entity, FocusHandle, KeyDownEvent, ListAlignment, ListState, MouseDownEvent, Window};
 use gpui_component::v_flex;
@@ -52,20 +52,28 @@ fn diff_row_keys(old: &[String], new: &[String]) -> ListSync {
 
 pub struct SessionTreeView {
     store: Entity<SessionStore>,
+    /// The window this tree is in: the row it lights, its draft, and where an opened session goes.
+    window: Entity<WindowState>,
     focus: FocusHandle,
     list: ListState,
     row_keys: Vec<String>,
 }
 
 impl SessionTreeView {
-    pub fn new(store: Entity<SessionStore>, cx: &mut Context<Self>) -> Self {
+    pub fn new(store: Entity<SessionStore>, window: Entity<WindowState>, cx: &mut Context<Self>) -> Self {
         cx.observe(&store, |this, _, cx| {
             this.sync_list(cx);
             cx.notify();
         })
         .detach();
-        let mut view =
-            Self { store, focus: cx.focus_handle(), list: ListState::new(0, ListAlignment::Top, px(LIST_OVERDRAW)), row_keys: Vec::new() };
+        cx.observe(&window, |_, _, cx| cx.notify()).detach();
+        let mut view = Self {
+            store,
+            window,
+            focus: cx.focus_handle(),
+            list: ListState::new(0, ListAlignment::Top, px(LIST_OVERDRAW)),
+            row_keys: Vec::new(),
+        };
         view.sync_list(cx);
         view
     }
@@ -106,7 +114,10 @@ impl SessionTreeView {
             return;
         }
         if keystroke.key == "enter" {
-            self.store.update(cx, |store, cx| store.tree_activate_cursor(cx));
+            let opened = self.store.update(cx, |store, cx| store.tree_activate_cursor(cx));
+            if let Some(id) = opened {
+                self.window.update(cx, |window, cx| window.row_opened(id, false, cx));
+            }
             cx.stop_propagation();
         } else if let Some(nav) = Self::nav_of(&keystroke.key) {
             self.store.update(cx, |store, cx| store.tree_navigate(nav, cx));
@@ -137,10 +148,12 @@ impl Render for SessionTreeView {
         let focused = self.focus.is_focused(window);
         let (selected, cursor_key) = {
             let state = self.store.read(cx);
+            let window = self.window.read(cx);
             let tree = state.tree();
             let rows = tree.rows();
-            // A new-session draft is what the pane shows: no session row is lit while it is open.
-            let selected = if state.draft().is_some() { None } else { tree.selected().map(str::to_owned) };
+            // A new-session draft is what the pane shows: no session row is lit while it is open. The row lit is this
+            // window's own, not the one another window's active slot shows.
+            let selected = if window.draft().is_some() { None } else { window.highlighted().map(str::to_owned) };
             let cursor_key = tree
                 .cursor()
                 .map(str::to_owned)
@@ -149,6 +162,7 @@ impl Render for SessionTreeView {
         };
 
         let store_weak = self.store.downgrade();
+        let window_weak = self.window.downgrade();
         let focus = self.focus.clone();
         let list_el = list(self.list.clone(), move |ix, _, cx| {
             store_weak
@@ -161,13 +175,17 @@ impl Render for SessionTreeView {
                     };
                     let key = row.key.clone();
                     let row_store = store_weak.clone();
+                    let row_window = window_weak.clone();
                     let row_focus = focus.clone();
                     let on_row = Box::new(move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
                         window.focus(&row_focus, cx);
                         // Cmd (macOS) or Ctrl (elsewhere) opens the session beside the active slot.
                         let beside = event.modifiers().secondary(cx);
                         let key = key.clone();
-                        row_store.update(cx, |store, cx| store.tree_activate(&key, beside, cx)).ok();
+                        let opened = row_store.update(cx, |store, cx| store.tree_activate(&key, cx)).ok().flatten();
+                        if let Some(id) = opened {
+                            row_window.update(cx, |window, cx| window.row_opened(id, beside, cx)).ok();
+                        }
                     });
                     let chevron_key = row.key.clone();
                     let chevron_store = store_weak.clone();

@@ -34,25 +34,47 @@ impl AppFrame {
             let drawing = self.grid.slot(slot).is_some_and(|s| s.kind == SlotKind::Session) && self.grid.session_in(slot).is_none();
             if !drawing {
                 self.draft_slot = None;
-                self.store.update(cx, |store, cx| store.close_draft(cx));
+                self.window_state.update(cx, |window, cx| window.close_draft(cx));
             }
         }
-        // A shown session the host stopped listing (deleted or archived) leaves its slot with the placeholder.
-        for gone in self.store.update(cx, |store, cx| store.reap_gone_sessions(cx)) {
-            if let Some(slot) = self.grid.slot_showing(&gone) {
-                self.grid.clear_session(slot);
-            }
-        }
+        // A shown session the host stopped listing (deleted or archived) leaves its slot, in every window, with the
+        // placeholder (`sessions_gone`).
+        self.store.update(cx, |store, cx| store.reap_gone_sessions(cx));
         // The slots' set of sessions, not their order: a swap, a drag or a preset that only reorders tells nothing.
         let mut shown = self.grid.shown_sessions();
         shown.sort();
         if shown != self.shown_pushed {
-            self.shown_pushed = shown.clone();
-            self.store.update(cx, |store, cx| store.show_sessions(&shown, cx));
+            let key = self.window_state.read(cx).key();
+            let taken = self.store.update(cx, |store, cx| store.show_sessions(key, &shown, cx));
+            if taken.is_err() {
+                // The union of every window's sessions would pass the cap: the store changed nothing and shows the banner, and
+                // this window's grid goes back to the last one the store took, so no slot shows a session nobody follows.
+                self.grid = self.grid_accepted.clone();
+                self.slot_focus.retain(|id, _| self.grid.slot(*id).is_some());
+                self.draft_slot = self.draft_slot.filter(|slot| self.grid.slot(*slot).is_some());
+                cx.notify();
+                return;
+            }
+            self.shown_pushed = shown;
         }
+        self.grid_accepted = self.grid.clone();
         let lit = self.grid.active_session().map(str::to_owned);
-        self.store.update(cx, |store, cx| store.highlight(lit.as_deref(), cx));
+        self.window_state.update(cx, |window, cx| window.set_highlight(lit.as_deref(), cx));
         self.save_layout(cx);
+    }
+
+    /// The host stopped listing these sessions: any slot of this window that shows one falls back to its placeholder.
+    pub(crate) fn sessions_gone(&mut self, ids: &[String], cx: &mut Context<Self>) {
+        let mut cleared = false;
+        for id in ids {
+            if let Some(slot) = self.grid.slot_showing(id) {
+                self.grid.clear_session(slot);
+                cleared = true;
+            }
+        }
+        if cleared {
+            self.grid_changed(cx);
+        }
     }
 
     /// After any change of the grid: the store follows, and the frame is drawn again.
@@ -65,10 +87,10 @@ impl AppFrame {
     /// The first session the sidebar lists (or the demo's) is shown once, in the Session slot that has none. The caller
     /// syncs the store afterwards.
     pub(crate) fn adopt_first_session(&mut self, cx: &mut Context<Self>) {
-        let Some(first) = self.store.read(cx).selected().map(str::to_owned) else { return };
         if self.first_adopted {
             return;
         }
+        let Some(first) = self.store.read(cx).selected().map(str::to_owned) else { return };
         self.first_adopted = true;
         let slot = self.grid.active();
         if self.draft_slot.is_none() && self.grid.shown_sessions().is_empty() && self.grid.active_kind() == SlotKind::Session {
@@ -108,11 +130,11 @@ impl AppFrame {
             return;
         }
         // Ask the store first: with no workspace known there is no draft, and the grid is left as it is.
-        if !self.store.read(cx).can_open_draft() {
+        if !self.window_state.read(cx).can_open_draft(cx) {
             return;
         }
         let slot = self.grid.session_slot_for_draft();
-        if self.store.update(cx, |store, cx| store.open_draft(cx)) {
+        if self.window_state.update(cx, |window, cx| window.open_draft(cx)) {
             self.draft_slot = Some(slot);
         }
         self.focus_request = true;

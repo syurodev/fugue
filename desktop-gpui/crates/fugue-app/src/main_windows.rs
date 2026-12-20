@@ -1,0 +1,130 @@
+//! The main windows (FUG-430): which pool ids are open, opening one, and the New window action. Every window shares the app's one
+//! `SessionStore` (and so one host link) and the one host starter; each has its own frame, grid, draft and layout record.
+//!
+//! A new window takes the lowest pool id no open window holds (`fugue_store::lowest_free_window_id`), so a window that was
+//! closed comes back with its last layout. At launch only the main window opens. With every id open New window is off.
+//!
+//! Keys: `Cmd+N` on macOS and `Ctrl+N` elsewhere. Neither is bound by the app, the Kit's inputs or GPUI (checked: the grid
+//! uses Ctrl/Cmd+1..6 and Ctrl/Cmd+Shift+Enter, Settings Ctrl/Cmd+, and the theme Ctrl/Cmd+Shift+L), so no other key was needed.
+
+use std::time::Instant;
+
+use fugue_store::{is_main_window, lowest_free_window_id, SessionStore};
+use gpui::prelude::*;
+use gpui::{
+    actions, point, px, size, App, Bounds, Entity, Global, KeyBinding, TitlebarOptions, WeakEntity, WindowBounds, WindowDecorations,
+    WindowId, WindowOptions,
+};
+use gpui_component::{Root, TitleBar};
+
+use crate::frame::{AppFrame, FrameInit};
+use crate::host_start::HostStart;
+use crate::{menus, settings_window};
+
+actions!(fugue, [NewWindow]);
+
+/// How far each further window is moved from the active one, so they do not hide each other.
+const CASCADE: f32 = 28.0;
+
+struct Open {
+    /// Read by the macOS menu bar's actions to find the frame of the active window.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    window: WindowId,
+    pool_id: &'static str,
+    frame: WeakEntity<AppFrame>,
+}
+
+/// What every main window is built from, and which ones are open.
+struct MainWindows {
+    launched: Instant,
+    store: Entity<SessionStore>,
+    starter: Option<Entity<HostStart>>,
+    open: Vec<Open>,
+}
+
+impl Global for MainWindows {}
+
+pub(crate) fn install(launched: Instant, store: Entity<SessionStore>, starter: Option<Entity<HostStart>>, cx: &mut App) {
+    cx.set_global(MainWindows { launched, store, starter, open: Vec::new() });
+    let keys = if cfg!(target_os = "macos") { "cmd-n" } else { "ctrl-n" };
+    cx.bind_keys([KeyBinding::new(keys, NewWindow, None)]);
+    cx.on_action(|_: &NewWindow, cx| open_new(cx));
+}
+
+/// Draws every window's title bar again after a window opened or closed, since New window is off when none is free.
+pub(crate) fn refresh(cx: &mut App) {
+    cx.defer(|cx| {
+        let frames: Vec<Entity<AppFrame>> =
+            cx.try_global::<MainWindows>().map(|w| w.open.iter().filter_map(|o| o.frame.upgrade()).collect()).unwrap_or_default();
+        for frame in frames {
+            frame.update(cx, |_, cx| cx.notify());
+        }
+    });
+}
+
+/// The pool ids of the windows that are open.
+fn open_ids(cx: &App) -> Vec<&'static str> {
+    cx.try_global::<MainWindows>()
+        .map(|windows| windows.open.iter().filter(|o| o.frame.upgrade().is_some()).map(|o| o.pool_id).collect())
+        .unwrap_or_default()
+}
+
+/// False when every id of the pool is in use: New window is disabled then.
+pub(crate) fn can_open_more(cx: &App) -> bool {
+    lowest_free_window_id(&open_ids(cx)).is_some()
+}
+
+/// The frame of a main window, for the menu bar's actions.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn frame_of(window: WindowId, cx: &App) -> Option<Entity<AppFrame>> {
+    let windows = cx.try_global::<MainWindows>()?;
+    windows.open.iter().find(|o| o.window == window).and_then(|o| o.frame.upgrade())
+}
+
+/// New window: opens a window with the lowest free id (none when every id is open). It runs after the current dispatch, because
+/// the active window cannot be asked for its place while it is being updated.
+pub(crate) fn open_new(cx: &mut App) {
+    cx.defer(|cx| {
+        if let Some(pool_id) = lowest_free_window_id(&open_ids(cx)) {
+            open(pool_id, cx);
+        }
+    });
+}
+
+/// The Dock icon of a running app with no window opens the main window again.
+pub(crate) fn reopen_main(cx: &mut App) {
+    if cx.windows().is_empty() {
+        open_new(cx);
+    }
+}
+
+fn open(pool_id: &'static str, cx: &mut App) {
+    let Some(windows) = cx.try_global::<MainWindows>() else { return };
+    let init = FrameInit { launched: windows.launched, store: windows.store.clone(), starter: windows.starter.clone(), window_id: pool_id };
+    // The first window is centred; the others sit below and to the right of the active one.
+    let shift = cx.active_window().and_then(|active| active.update(cx, |_, window, _| window.bounds().origin).ok());
+    let mut bounds = Bounds::centered(None, size(px(1520.0), px(980.0)), cx);
+    if let (false, Some(origin)) = (is_main_window(pool_id), shift) {
+        bounds.origin = point(origin.x + px(CASCADE), origin.y + px(CASCADE));
+    }
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_min_size: Some(size(px(960.0), px(600.0))),
+        window_decorations: Some(WindowDecorations::Client),
+        // Centre the 12px macOS traffic lights inside the 36px title bar (TitleBar adds a 1px bottom border, leaving 35px).
+        titlebar: Some(TitlebarOptions { traffic_light_position: Some(point(px(12.0), px(10.5))), ..TitleBar::title_bar_options() }),
+        ..TitleBar::window_options()
+    };
+    let opened = cx.open_window(options, move |window, cx| {
+        window.set_window_title(menus::APP_NAME);
+        let store = init.store.clone();
+        let frame = cx.new(|cx| AppFrame::new(init, window, cx));
+        let window_id = window.window_handle().window_id();
+        cx.global_mut::<MainWindows>().open.push(Open { window: window_id, pool_id, frame: frame.downgrade() });
+        // The Settings window reads the store of the app (one for all windows).
+        settings_window::register(&store, cx);
+        refresh(cx);
+        cx.new(|cx| Root::new(frame, window, cx))
+    });
+    opened.detach_and_log_err(cx);
+}

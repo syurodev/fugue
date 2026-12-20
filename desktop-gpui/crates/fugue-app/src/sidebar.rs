@@ -3,7 +3,7 @@
 //! `SidebarShell`.
 
 use gpui::prelude::*;
-use gpui::{div, px, Context, FontWeight, IntoElement};
+use gpui::{div, px, Context, FontWeight, IntoElement, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{button, icon_button, island, lucide, no_click, search_input, ButtonKind, ControlSize, Tokens, ICON_SM};
@@ -13,6 +13,15 @@ use crate::frame::AppFrame;
 pub const SIDEBAR_WIDTH: f32 = 260.0;
 
 impl AppFrame {
+    /// The sidebar's filter is the app's (the host filters the one tree every window draws): a window whose input does not show
+    /// the text now in force takes it, so another window's filter is not hidden behind an empty field.
+    pub(crate) fn mirror_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let query = self.store.read(cx).tree().query().to_owned();
+        if self.filter.read(cx).value().trim() != query {
+            self.filter.update(cx, |filter, cx| filter.set_value(query, window, cx));
+        }
+    }
+
     pub fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Tokens::of(cx);
         let (fg, border) = (t.fg, t.border_subtle);

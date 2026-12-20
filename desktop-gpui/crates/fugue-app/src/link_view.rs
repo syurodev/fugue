@@ -90,18 +90,22 @@ fn capitalize(text: &str) -> String {
 }
 
 impl AppFrame {
-    /// Retry: start the host again after a failed start, else connect again.
+    /// The host's start as the app's one starter reports it; `Idle` in the demo, which starts nothing.
+    fn start_state(&self, cx: &App) -> StartState {
+        self.starter.as_ref().map_or(StartState::Idle, |starter| starter.read(cx).state().clone())
+    }
+
+    /// Retry: the starter starts the host again after a failed start, else connects again.
     fn retry(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.start, StartState::Failed(_)) || matches!(self.store.read(cx).link(), LinkState::NotRunning) {
-            self.begin_start(cx);
-        } else {
-            self.store.update(cx, |store, cx| store.retry(cx));
+        match &self.starter {
+            Some(starter) => starter.update(cx, |starter, cx| starter.retry(cx)),
+            None => self.store.update(cx, |store, cx| store.retry(cx)),
         }
     }
 
     /// The screen that replaces the transcript, or `None` while connected.
     pub(crate) fn render_link_state(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let screen = screen(self.store.read(cx).link(), &self.start)?;
+        let screen = screen(self.store.read(cx).link(), &self.start_state(cx))?;
         let t = Tokens::of(cx);
         let (fg, muted) = (t.fg, t.fg_muted);
         let body = v_flex()
@@ -125,7 +129,7 @@ impl AppFrame {
 
     /// The same state in one line, for a slot that is not the one showing the screen.
     pub(crate) fn render_link_state_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let screen = screen(self.store.read(cx).link(), &self.start)?;
+        let screen = screen(self.store.read(cx).link(), &self.start_state(cx))?;
         let muted = Tokens::of(cx).fg_muted;
         let line = h_flex()
             .gap_2()
@@ -138,6 +142,6 @@ impl AppFrame {
     /// True while a slot draws a host-state screen in place of its module (a live host that is not connected).
     pub(crate) fn link_screen_shown(&self, cx: &App) -> bool {
         let store = self.store.read(cx);
-        store.is_live() && screen(store.link(), &self.start).is_some()
+        store.is_live() && screen(store.link(), &self.start_state(cx)).is_some()
     }
 }

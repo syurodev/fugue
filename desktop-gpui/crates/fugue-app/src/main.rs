@@ -2,7 +2,7 @@
 //! reads real sessions and transcripts from a running `fugue serve` (read-only), or with `FUGUE_DEMO=1`
 //! shows the synthetic 10,000-item transcript. See `desktop-gpui/README.md`.
 //!
-//! Purpose: the frame, its slot grid, the windows (main and Settings), `main`, starting the host and background mode, the perf probe and the demo data.
+//! Purpose: the frame, its slot grid, the windows (the main windows and Settings), `main`, starting the host and background mode, the perf probe and the demo data.
 //! Owner: the app crate (FUG-379, FUG-389, FUG-398, FUG-400, FUG-428, FUG-429).
 //! Callers: none, it is the binary `fugue-desktop-gpui`.
 
@@ -15,6 +15,7 @@ mod host_screens;
 mod host_start;
 mod layout_restore;
 mod link_view;
+mod main_windows;
 mod menus;
 mod palette;
 mod palette_commands;
@@ -42,12 +43,12 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use fugue_native::{default_data_dir, set_background_enabled, Background};
-use fugue_store::env_flag;
+use fugue_store::{env_flag, SessionStore};
 use gpui::prelude::*;
-use gpui::{actions, point, px, size, App, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions};
-use gpui_component::{Root, ThemeMode, TitleBar};
+use gpui::{actions, App, KeyBinding};
+use gpui_component::ThemeMode;
 
-use crate::frame::AppFrame;
+use crate::host_start::HostStart;
 
 actions!(fugue, [ToggleTheme]);
 
@@ -70,27 +71,6 @@ fn background_switch() -> Option<bool> {
             None
         }
     })
-}
-
-fn open_main_window(launched: Instant, demo: bool, cx: &mut App) {
-    let bounds = Bounds::centered(None, size(px(1520.0), px(980.0)), cx);
-    let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_min_size: Some(size(px(960.0), px(600.0))),
-        window_decorations: Some(WindowDecorations::Client),
-        // Centre the 12px macOS traffic lights inside the 36px title bar (TitleBar adds a 1px bottom border, leaving 35px).
-        titlebar: Some(TitlebarOptions { traffic_light_position: Some(point(px(12.0), px(10.5))), ..TitleBar::title_bar_options() }),
-        ..TitleBar::window_options()
-    };
-    cx.open_window(options, move |window, cx| {
-        window.set_window_title(menus::APP_NAME);
-        let frame = cx.new(|cx| AppFrame::new(launched, demo, window, cx));
-        menus::register_frame(window.window_handle().window_id(), frame.downgrade(), cx);
-        let store = frame.read(cx).store.clone();
-        settings_window::register(&store, cx);
-        cx.new(|cx| Root::new(frame, window, cx))
-    })
-    .detach_and_log_err(cx);
 }
 
 /// Background mode (FUG-398): while the marker exists the app holds the lease, and closing the last window leaves
@@ -152,11 +132,7 @@ fn main() {
     let app = gpui_platform::application().with_assets(gpui_kit_assets::AllAssets);
     // macOS: the Dock icon of a running app with no window (background mode) opens one again. Linux has no such
     // event, and a second launch does not reach the first instance (see the README).
-    app.on_reopen(move |cx| {
-        if cx.windows().is_empty() {
-            open_main_window(launched, demo, cx);
-        }
-    });
+    app.on_reopen(main_windows::reopen_main);
     app.run(move |cx| {
         gpui_component::init(cx);
         ui_kit::load_fonts(cx);
@@ -166,15 +142,31 @@ fn main() {
         // A session-only override; `theme.rs` says when it ends.
         cx.on_action(|_: &ToggleTheme, cx| theme::toggle(cx));
         settings_window::install(cx);
-        menus::install(cx);
         grid_keys::install(cx);
         palette::install(cx);
+
+        // One store (and so one host link) for every window, and one starter of the host.
+        let store = cx.new(|cx| {
+            if demo {
+                SessionStore::demo(sample_data::workspaces(), sample_data::ACTIVE_SESSION_ID, cx)
+            } else {
+                SessionStore::connect(cx)
+            }
+        });
+        let starter = (!demo).then(|| cx.new(|cx| HostStart::new(store.clone(), cx)));
+        if let Some(starter) = &starter {
+            starter.update(cx, |starter, cx| starter.begin_start(cx));
+        }
+        // Before the menu bar, so its New Window item shows the key.
+        main_windows::install(launched, store, starter, cx);
+        menus::install(cx);
 
         if !demo {
             let background = default_data_dir().ok().map(Background::start);
             follow_background(Rc::new(RefCell::new(background)), cx);
         }
-        open_main_window(launched, demo, cx);
+        // At launch only the main window opens; the others are opened by the user.
+        main_windows::open_new(cx);
         cx.activate(true);
     });
 }

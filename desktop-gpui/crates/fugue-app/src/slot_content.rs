@@ -35,7 +35,7 @@ impl AppFrame {
             SlotKind::Vault => plain("Vault & Secrets"),
             SlotKind::Empty => plain("Empty slot"),
             SlotKind::Session => {
-                if let Some(workspace) = store.draft().filter(|_| self.draft_slot == Some(slot.id)) {
+                if let Some(workspace) = self.window_state.read(cx).draft().filter(|_| self.draft_slot == Some(slot.id)) {
                     let name = store.tree().workspaces().iter().find(|ws| ws.id == workspace).map(|ws| ws.name.clone()).unwrap_or_default();
                     return SlotHeader { subtitle: name.into(), ..plain("New session") };
                 }
@@ -91,7 +91,7 @@ impl AppFrame {
 
     fn session_body(&self, slot: SlotId, cx: &mut Context<Self>) -> AnyElement {
         // A new session has no transcript: its composer stands in the middle, under the workspace's name.
-        if let Some(workspace) = self.store.read(cx).draft().filter(|_| self.draft_slot == Some(slot)) {
+        if let Some(workspace) = self.window_state.read(cx).draft().filter(|_| self.draft_slot == Some(slot)) {
             let name = self.store.read(cx).tree().workspaces().iter().find(|ws| ws.id == workspace).map(|ws| ws.name.clone());
             return div()
                 .flex_1()
@@ -129,14 +129,15 @@ impl AppFrame {
         if self.grid.active() != slot {
             return None;
         }
-        let max = self.store.read(cx).follow_refused()?.max;
+        let key = self.window_state.read(cx).key();
+        let max = self.store.read(cx).follow_refused(key)?.max;
         let banner = Banner::new(BannerTone::Warning, format!("Fugue follows at most {max} sessions at once.")).action(
             format!("slot-{}-refused-dismiss", slot.get()),
             "Dismiss",
             {
                 let store = self.store.downgrade();
                 move |_, _, cx| {
-                    store.update(cx, |store, cx| store.dismiss_follow_refused(cx)).ok();
+                    store.update(cx, |store, cx| store.dismiss_follow_refused(key, cx)).ok();
                 }
             },
         );

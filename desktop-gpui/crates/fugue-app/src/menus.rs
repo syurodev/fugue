@@ -2,37 +2,25 @@
 //!
 //! Security & lifecycle invariants:
 //! - `Quit` calls `cx.quit()` so the `on_app_quit` hook in `main.rs` drops the background lease cleanly.
+//! - `New Window` (File) opens another main window with the lowest free pool id (`main_windows.rs`); it is off with all ids open.
 //! - `ToggleSidebar` delegates to `AppFrame::toggle_sidebar`, which is a no-op while `self.gated(cx)` is true.
 //! - Standard Edit items pair `gpui_component::input` actions with `OsAction`, so Cocoa responder validation
 //!   and `gpui-component`'s own masked-input handling both stay intact.
 
-use gpui::{App, WeakEntity, WindowId};
-
-use crate::frame::AppFrame;
+use gpui::App;
 
 pub(crate) const APP_NAME: &str = "Fugue";
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use gpui::{actions, App, Global, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, WeakEntity, WindowId};
+    use gpui::{actions, App, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType};
     use gpui_component::input;
 
     use super::APP_NAME;
-    use crate::frame::AppFrame;
+    use crate::main_windows::NewWindow;
     use crate::settings_window::OpenSettings;
 
     actions!(fugue, [Hide, HideOthers, ShowAll, Quit, ToggleSidebar, MinimizeWindow, ZoomWindow, CloseWindow]);
-
-    #[derive(Default)]
-    struct MainFrames(Vec<(WindowId, WeakEntity<AppFrame>)>);
-
-    impl Global for MainFrames {}
-
-    pub(super) fn register_frame(window_id: WindowId, frame: WeakEntity<AppFrame>, cx: &mut App) {
-        let frames = cx.default_global::<MainFrames>();
-        frames.0.retain(|(id, entity)| *id != window_id && entity.upgrade().is_some());
-        frames.0.push((window_id, frame));
-    }
 
     pub(super) fn install(cx: &mut App) {
         cx.bind_keys([
@@ -73,9 +61,7 @@ mod macos {
             return;
         };
         let target_id = window.window_id();
-        let frame = cx
-            .try_global::<MainFrames>()
-            .and_then(|frames| frames.0.iter().find(|(id, _)| *id == target_id).and_then(|(_, weak)| weak.upgrade()));
+        let frame = crate::main_windows::frame_of(target_id, cx);
         if let Some(frame) = frame {
             frame.update(cx, |this, cx| this.toggle_sidebar(cx));
         }
@@ -94,6 +80,7 @@ mod macos {
                 MenuItem::separator(),
                 MenuItem::action(format!("Quit {APP_NAME}"), Quit),
             ]),
+            Menu::new("File").items([MenuItem::action("New Window", NewWindow)]),
             Menu::new("Edit").items([
                 MenuItem::os_action("Undo", input::Undo, OsAction::Undo),
                 MenuItem::os_action("Redo", input::Redo, OsAction::Redo),
@@ -120,14 +107,6 @@ pub(crate) fn install(cx: &mut App) {
     macos::install(cx);
     #[cfg(not(target_os = "macos"))]
     let _ = cx;
-}
-
-/// Tracks a main window's `AppFrame` so menu bar actions can reach it without requiring element focus.
-pub(crate) fn register_frame(window_id: WindowId, frame: WeakEntity<AppFrame>, cx: &mut App) {
-    #[cfg(target_os = "macos")]
-    macos::register_frame(window_id, frame, cx);
-    #[cfg(not(target_os = "macos"))]
-    let _ = (window_id, frame, cx);
 }
 
 #[cfg(all(test, target_os = "macos"))]

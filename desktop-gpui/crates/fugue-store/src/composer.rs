@@ -11,6 +11,7 @@ use fugue_hostlink::{composer_refused, Command, ComposerCommand, ComposerUpdate,
 use gpui::{Context, EventEmitter, Task};
 
 use crate::composer_model::{ComposerState, Effect, Handoff, Target};
+use crate::composer_typed::TypedText;
 use crate::session_tree_model::SETTLE;
 
 /// How often a draft is read again while the host says a model listing runs.
@@ -29,12 +30,16 @@ pub enum ComposerEvent {
     /// Text for the input that shows this key, handed on after the input was already built: the view adds it below
     /// what the user typed, or sets it when the input is empty.
     Restore { key: String, text: String },
+    /// A view reported this text typed for this key (FUG-430): another view of the same composer, in another window, shows it.
+    Typed { key: String, text: String },
 }
 
 pub struct ComposerStore {
     state: ComposerState,
     /// What the app wants shown; the view moves its input over and then calls `sync`.
     wanted: Target,
+    /// The text typed for the target, as the views last reported it (`composer_typed.rs`).
+    typed: TypedText,
     /// `None` in demo mode: nothing is sent.
     host: Option<Handle>,
     _settle: Option<Task<()>>,
@@ -45,7 +50,7 @@ impl EventEmitter<ComposerEvent> for ComposerStore {}
 
 impl ComposerStore {
     pub fn new(host: Option<Handle>) -> Self {
-        Self { state: ComposerState::default(), wanted: Target::None, host, _settle: None, _poll: None }
+        Self { state: ComposerState::default(), wanted: Target::None, typed: TypedText::default(), host, _settle: None, _poll: None }
     }
 
     pub fn state(&self) -> &ComposerState {
@@ -62,6 +67,18 @@ impl ComposerStore {
             self.wanted = target;
             cx.notify();
         }
+    }
+
+    /// A view's input now holds `text` for `key`: the other views of this composer take it.
+    pub fn typed(&mut self, key: &str, text: &str, cx: &mut Context<Self>) {
+        if self.typed.set(key, text) {
+            cx.emit(ComposerEvent::Typed { key: key.to_owned(), text: text.to_owned() });
+        }
+    }
+
+    /// What a view of this composer last reported typed for `key`.
+    pub fn typed_text(&self, key: &str) -> Option<&str> {
+        self.typed.get(key)
     }
 
     pub fn wants_other(&self) -> bool {

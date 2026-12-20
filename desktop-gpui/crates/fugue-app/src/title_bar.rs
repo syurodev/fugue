@@ -42,10 +42,7 @@ impl AppFrame {
             .gap(px(2.0))
             .items_center()
             .child(self.arrange_layout(cx))
-            .child(
-                icon_button("new-window", ButtonKind::Ghost, Lucide::AppWindow, "New window", ControlSize::Compact, cx, no_click)
-                    .disabled(true),
-            )
+            .child(self.new_window_button(cx))
             .when(!cfg!(target_os = "macos"), |el| el.child(div().mx(px(2.0)).w(px(1.0)).h(px(ICON_SM)).bg(Tokens::of(cx).border_subtle)));
 
         TitleBar::new()
@@ -54,6 +51,16 @@ impl AppFrame {
             .bg(app_bg)
             .child(left)
             .when(!gated, |el| el.child(right))
+    }
+
+    /// The New window button: opens another main window, off while every id of the pool is in use.
+    fn new_window_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let room = crate::main_windows::can_open_more(cx);
+        let tip = if room { "New window".to_owned() } else { format!("All {} windows are open", fugue_store::MAX_WINDOWS) };
+        icon_button("new-window", ButtonKind::Ghost, Lucide::AppWindow, tip, ControlSize::Compact, cx, |_, _, cx| {
+            crate::main_windows::open_new(cx)
+        })
+        .disabled(!room)
     }
 
     /// The Arrange layout button: a menu of the presets, the current one marked.
