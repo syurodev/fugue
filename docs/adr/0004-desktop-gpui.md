@@ -1,6 +1,6 @@
 # ADR 0004: The target desktop client is GPUI in `desktop-gpui/`; Electron stays the release build until cutover
 
-- **Status:** Accepted by the owner, 2026-12-17
+- **Status:** Accepted by the owner, 2026-12-17. Amended 2026-12-20 by the Cutover section below (GPUI is now the default build and Electron the frozen fallback; the title and Decision 2 keep their original wording as history)
 - **Date:** 2026-12-17
 - **Roadmap item:** FUG-384 (epic)
 - **Design:** `desktop-shell` (ES-01, ES-05, section 7), `host-api`, `desktop-gpui-architecture`.
@@ -84,3 +84,16 @@ from `/proc/<pid>/smaps_rollup`. The full numbers are in `desktop-gpui/README.md
 - The Kit is young and thinly documented; its quirks are recorded in `desktop-gpui/README.md` and in
   `desktop-gpui-architecture`.
 - When `desktop/` is removed, ADR 0003 and `TestCoreNeverImportsDesktop` go with it.
+
+## Cutover (2026-12-20, FUG-432)
+
+The owner decided parity for Session, Inbox, Vault, Accounts and Settings and asked for the cutover.
+
+- GPUI is the default desktop build: `task run` builds the host and `desktop-gpui/`, then starts the client
+  (`task run:gpui` is an alias).
+- Electron (`desktop/`) is the frozen fallback (FUG-407), started only by `task run:electron`, as a behaviour
+  reference. It stays until `desktop/` is removed; nothing in it is fixed or extended.
+- Phase 3 continues in `desktop-gpui/` (the terminal, the diff viewer and the rest of the modules).
+- ES-E01 at full load is measured with `desktop-gpui/measure_full.sh` (method, proxy numbers and the owner's
+  command are in `desktop-gpui/README.md`, "ES-E01 full load"). The figure of record comes from the owner's
+  Wayland desktop.

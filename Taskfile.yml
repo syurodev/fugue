@@ -162,7 +162,19 @@ tasks:
       - go build -o bin/fugue ./cmd/fugue
 
   run:
-    desc: FROZEN (FUG-407, behaviour reference only; use run:gpui). Build the host into bin/ and start the Electron desktop app, which starts that host (set SYNX_FUGUE_DATA_DIR to an absolute path for a scratch data directory; run desktop:install first)
+    desc: Build the host into bin/ and the GPUI desktop client, then start the client, which starts that host (arguments after -- and env vars pass through; set SYNX_FUGUE_DATA_DIR to an absolute path for a scratch data directory)
+    # The default desktop build since the cutover of FUG-432 (ADR 0004). The app
+    # resolves the host as bin/fugue for a cargo build (fugue-native), so the
+    # host is built there first, then the client runs from desktop-gpui/.
+    cmds:
+      - go build -o bin/fugue ./cmd/fugue
+      - task: gpui:build
+      # CARGO_TARGET_DIR, when set, moves the binary out of ./target.
+      - cmd: '"${CARGO_TARGET_DIR:-target}/release/fugue-desktop-gpui" {{.CLI_ARGS}}'
+        dir: desktop-gpui
+
+  run:electron:
+    desc: FROZEN (FUG-407) fallback per ADR 0004, behaviour reference only. Build the host into bin/ and start the Electron desktop app, which starts that host (set SYNX_FUGUE_DATA_DIR to an absolute path for a scratch data directory; run desktop:install first)
     # The app resolves the host as <desktop>/../bin/fugue (desktop-shell ES-05),
     # so the host is built there first.
     cmds:
@@ -280,12 +292,9 @@ tasks:
         cargo build --release
 
   run:gpui:
-    desc: Build the GPUI desktop client with gpui:build and start it (arguments after -- and env vars such as FUGUE_STREAM=0 pass through; once the client talks to the Host API this will also build the host into bin/ first, as run does)
-    dir: desktop-gpui
+    desc: Alias of run (the GPUI client is the default desktop build)
     cmds:
-      - task: gpui:build
-      # CARGO_TARGET_DIR, when set, moves the binary out of ./target.
-      - '"${CARGO_TARGET_DIR:-target}/release/fugue-desktop-gpui" {{.CLI_ARGS}}'
+      - task: run
 
   desktop:test:
     desc: FROZEN (FUG-407, no CI runs it). Unit tests of the desktop app (Vitest, under Node, no window)

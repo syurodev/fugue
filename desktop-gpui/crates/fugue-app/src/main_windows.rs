@@ -39,13 +39,14 @@ struct MainWindows {
     launched: Instant,
     store: Entity<SessionStore>,
     starter: Option<Entity<HostStart>>,
+    demo: bool,
     open: Vec<Open>,
 }
 
 impl Global for MainWindows {}
 
-pub(crate) fn install(launched: Instant, store: Entity<SessionStore>, starter: Option<Entity<HostStart>>, cx: &mut App) {
-    cx.set_global(MainWindows { launched, store, starter, open: Vec::new() });
+pub(crate) fn install(launched: Instant, store: Entity<SessionStore>, starter: Option<Entity<HostStart>>, demo: bool, cx: &mut App) {
+    cx.set_global(MainWindows { launched, store, starter, demo, open: Vec::new() });
     cx.bind_keys([KeyBinding::new(crate::shortcuts::NEW_WINDOW.keys, NewWindow, None)]);
     cx.on_action(|_: &NewWindow, cx| open_new(cx));
 }
@@ -103,7 +104,13 @@ pub(crate) fn reopen_main(cx: &mut App) {
 
 fn open(pool_id: &'static str, cx: &mut App) {
     let Some(windows) = cx.try_global::<MainWindows>() else { return };
-    let init = FrameInit { launched: windows.launched, store: windows.store.clone(), starter: windows.starter.clone(), window_id: pool_id };
+    let init = FrameInit {
+        launched: windows.launched,
+        store: windows.store.clone(),
+        starter: windows.starter.clone(),
+        window_id: pool_id,
+        demo: windows.demo,
+    };
     // The first window is centred; the others sit below and to the right of the active one.
     let shift = cx.active_window().and_then(|active| active.update(cx, |_, window, _| window.bounds().origin).ok());
     let mut bounds = Bounds::centered(None, size(px(1520.0), px(980.0)), cx);

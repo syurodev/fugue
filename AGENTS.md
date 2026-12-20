@@ -6,9 +6,10 @@ Fugue by SynX is a local-first, all-in-one Go core. One host process (`fugue ser
 data directory, the vault, the execution store and every service; the desktop shell and other
 clients talk to it only through the versioned Host API (`proto/fugue/<module>/v1`). The current
 goal is stage A, which covers the vendor runtime, the desktop client and teams. `desktop-gpui/`
-(GPUI, Rust) is the target client. `desktop/` (Electron, Bun and TypeScript; D-35) is frozen: no CI
-job, codegen or structure test touches it, and it stays only as a behaviour reference until the
-cutover parity audit (ADR 0004). The Gio app was removed at gate E2
+(GPUI, Rust) is the default desktop build since the 2026-12-20 cutover (`task run`). `desktop/` (Electron,
+Bun and TypeScript; D-35) is the frozen fallback (`task run:electron`): no CI job, codegen or structure
+test touches it, and it stays only as a behaviour reference until it is removed after phase 3 (FUG-544;
+ADR 0004). The Gio app was removed at gate E2
 (FUG-150). The native harness is stage B. DevKit (Wails) is frozen. Never import from or add a dependency on
 `syurodev/dev-kit`. Follow the porting rules in `docs/ports.md`.
 

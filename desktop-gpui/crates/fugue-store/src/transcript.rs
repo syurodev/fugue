@@ -8,6 +8,7 @@ use gpui::prelude::*;
 use gpui::{px, Context, Entity, Task};
 use gpui_component::message_scroller::MessageScrollerState;
 
+use crate::env::{full_load, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_QUIET_HISTORY, LOAD_STREAMING_SESSION};
 use crate::generator::Generator;
 use crate::items::Item;
 use crate::live::LiveState;
@@ -44,8 +45,17 @@ impl Transcript {
     /// shown side by side read differently. Demo only.
     pub fn demo_for(session_id: &str, cx: &mut Context<Self>) -> Self {
         let mut generator = Generator::for_key(session_id);
-        let items = generator.history(HISTORY);
+        // The ES-E01 full-load state (`FUGUE_LOAD=full`): one session streams 10,000 items, the others hold a short
+        // quiet history, and one of them ends in a large diff.
+        let quiet = full_load() && session_id != LOAD_STREAMING_SESSION;
+        let mut items = generator.history(if quiet { LOAD_QUIET_HISTORY } else { HISTORY });
+        if quiet && session_id == LOAD_DIFF_SESSION {
+            items.push(generator.large_diff(LOAD_DIFF_LINES));
+        }
         let mut this = Self::build(items, generator, None, cx);
+        if quiet {
+            this.config.stream = false;
+        }
         this.start_timers(cx);
         this
     }

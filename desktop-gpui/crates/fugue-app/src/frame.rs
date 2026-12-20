@@ -47,6 +47,8 @@ pub struct FrameInit {
     pub store: Entity<SessionStore>,
     pub starter: Option<Entity<HostStart>>,
     pub window_id: &'static str,
+    /// True in the demo (`FUGUE_DEMO=1`): there is no host and the ES-E01 full-load state may apply.
+    pub demo: bool,
 }
 
 /// The frame's view state: what the sidebar filter and layout need, nothing more. The sessions, the connection and the
@@ -100,7 +102,7 @@ pub struct AppFrame {
 
 impl AppFrame {
     pub fn new(init: FrameInit, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let FrameInit { launched, store, starter, window_id, .. } = init;
+        let FrameInit { launched, store, starter, window_id, demo } = init;
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter sessions..."));
         cx.subscribe(&filter, |this, filter, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
@@ -181,7 +183,7 @@ impl AppFrame {
             draft_composer,
             layout,
             tree,
-            perf: Perf::from_env(launched),
+            perf: Perf::from_env(launched, fugue_store::window_pool_index(window_id).unwrap_or(0)),
             _theme_subscriptions: theme_subscriptions,
         };
         frame.watch_layout(cx);
@@ -196,6 +198,10 @@ impl AppFrame {
             crate::main_windows::refresh(cx);
         })
         .detach();
+        if crate::load::enabled(demo) {
+            frame.grid = crate::load::grid(window_id);
+            frame.first_adopted = true;
+        }
         frame.adopt_first_session(cx);
         frame.sync_sessions(cx);
         frame.sync_session_views(window, cx);
