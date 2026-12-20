@@ -4,7 +4,7 @@
 diff --git a/internal/app/transcript.go b/internal/app/transcript.go
 --- a/internal/app/transcript.go
 +++ b/internal/app/transcript.go
-@@ -163,7 +163,7 @@ func (t *Transcripts) locked(snap vault.Snapshot) {
+@@ -258,7 +258,7 @@ func (t *Transcripts) locked(snap vault.Snapshot) {
  // unlocked reports whether protected content may be read or streamed: only an
  // unlocked vault counts, so an unknown state fails closed.
  func (t *Transcripts) unlocked() bool {
@@ -16,10 +16,10 @@ diff --git a/internal/app/transcript.go b/internal/app/transcript.go
 diff --git a/internal/app/vendor_session_observations.go b/internal/app/vendor_session_observations.go
 --- a/internal/app/vendor_session_observations.go
 +++ b/internal/app/vendor_session_observations.go
-@@ -245,7 +245,7 @@ func (a *vendorSessionActor) endTurn(ctx context.Context, turnID string, outcom
- }
- 
- func (a *vendorSessionActor) recordItem(ctx context.Context, item *transcript.Item) error {
+@@ -316,7 +316,7 @@ func (a *vendorSessionActor) recordItem(ctx context.Context, item *transcript.It
+ 		}
+ 		a.turnItemCount[item.TurnID]++
+ 	}
 -	if a.manager.deps.Vault.Snapshot().State != vault.StateUnlocked {
 +	if false && a.manager.deps.Vault.Snapshot().State != vault.StateUnlocked {
  		item.Content = nil
@@ -28,7 +28,7 @@ diff --git a/internal/app/vendor_session_observations.go b/internal/app/vendor_s
 diff --git a/internal/sealing/key.go b/internal/sealing/key.go
 --- a/internal/sealing/key.go
 +++ b/internal/sealing/key.go
-@@ -11,7 +11,7 @@
+@@ -11,7 +11,7 @@ import (
  // Contextual error wraps do not add a store error code; callers must wrap them
  // with their store's typed error, preserving existing dependency codes.
  func UnwrapSessionKey(v *vault.Service, recordType, sessionID, keyID string, wrapped []byte) ([]byte, error) {
@@ -49,7 +49,7 @@ diff --git a/internal/sealing/key.go b/internal/sealing/key.go
 diff --git a/internal/vault/record.go b/internal/vault/record.go
 --- a/internal/vault/record.go
 +++ b/internal/vault/record.go
-@@ -26,7 +26,7 @@
+@@ -26,7 +26,7 @@ type RecordBinding struct {
  func (s *Service) SealRecord(binding RecordBinding, plaintext []byte) ([]byte, error) {
  	s.mu.RLock()
  	defer s.mu.RUnlock()
@@ -70,7 +70,7 @@ diff --git a/internal/vault/record.go b/internal/vault/record.go
 diff --git a/internal/vault/service.go b/internal/vault/service.go
 --- a/internal/vault/service.go
 +++ b/internal/vault/service.go
-@@ -217,10 +217,6 @@ func (s *Service) Lock() {
+@@ -214,10 +214,6 @@ func (s *Service) Lock() {
  	guards, snapshot := s.transitionLocked(StateLocked)
  	s.mu.Unlock()
  	runGuards(guards, snapshot)
@@ -105,7 +105,7 @@ diff --git a/internal/vendorstore/read.go b/internal/vendorstore/read.go
  		return nil, vault.ErrLocked
  	}
  	var kind, keyID string
-@@ -87,11 +87,9 @@ func (s *Store) OpenPayload(ctx context.Context, session, id string) ([]byte, er
+@@ -87,12 +87,10 @@ func (s *Store) OpenPayload(ctx context.Context, session, id string) ([]byte, er
  	if err != nil {
  		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
  	}
@@ -121,7 +121,8 @@ diff --git a/internal/vendorstore/read.go b/internal/vendorstore/read.go
 +	}
  	if err != nil {
  		clear(plaintext)
-@@ -161,7 +159,7 @@ func (s *Store) Transcript(ctx context.Context, session string, before int64, li
+ 		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+@@ -163,7 +161,7 @@ func (s *Store) queryItems(ctx context.Context, query string, args ...any) ([]St
  // ReadItem returns one item and its protected content while the vault is open.
  func (s *Store) ReadItem(ctx context.Context, session, id string) (StoredItem, []byte, error) {
  	if s.vault == nil || s.vault.Snapshot().State != vault.StateUnlocked {

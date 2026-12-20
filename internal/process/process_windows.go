@@ -86,7 +86,7 @@ func (p *Process) Wait() error {
 func (p *Process) Stop(ctx context.Context) (StopProof, error) {
 	return StopProof{
 		Status: StopProofUnknown,
-		Reason: "windows_unsupported",
+		Reason: ReasonWindowsUnsupported,
 	}, ErrUnsupportedPlatform
 }
 
@@ -94,6 +94,6 @@ func (p *Process) Stop(ctx context.Context) (StopProof, error) {
 func Reap(ctx context.Context, id Identity, opts *ReapOptions) (StopProof, error) {
 	return StopProof{
 		Status: StopProofUnknown,
-		Reason: "windows_unsupported",
+		Reason: ReasonWindowsUnsupported,
 	}, ErrUnsupportedPlatform
 }
