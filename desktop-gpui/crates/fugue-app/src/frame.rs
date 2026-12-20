@@ -74,8 +74,8 @@ pub struct AppFrame {
     /// A restart after the host was lost, waiting out its backoff.
     pub(crate) restart_task: Option<gpui::Task<()>>,
     pub(crate) restarts: usize,
-    /// Keeps the live OS appearance observer alive while `FUGUE_THEME` is not explicitly pinned.
-    _appearance_subscription: Option<Subscription>,
+    /// The OS appearance and stored-theme observers (`theme.rs`).
+    _theme_subscriptions: Vec<Subscription>,
 }
 
 impl AppFrame {
@@ -132,12 +132,8 @@ impl AppFrame {
         let inbox = cx.new(|cx| InboxSlotView::new(store.clone(), window, cx));
         let draft_store = store.read(cx).draft_composer().clone();
         let draft_composer = cx.new(|cx| Composer::new(draft_store, None, window, cx));
-        // Only follow live OS appearance switches when FUGUE_THEME is not explicitly set.
-        // Manual ToggleTheme (Cmd+Shift+L) only updates GPUI's theme palette and does not re-trigger
-        // this observer, so it stays in effect until the next OS appearance change.
-        let appearance_subscription = crate::theme_from_env()
-            .is_none()
-            .then(|| window.observe_window_appearance(|window, cx| ui_kit::apply(window.appearance().into(), cx)));
+        let preferences = store.read(cx).preferences().clone();
+        let theme_subscriptions = crate::theme::follow(&preferences, window, cx);
         let mut frame = Self {
             filter,
             store,
@@ -162,7 +158,7 @@ impl AppFrame {
             start_task: None,
             restart_task: None,
             restarts: 0,
-            _appearance_subscription: appearance_subscription,
+            _theme_subscriptions: theme_subscriptions,
         };
         frame.sync_session_views(window, cx);
         if !demo {

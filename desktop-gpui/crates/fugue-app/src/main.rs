@@ -25,6 +25,7 @@ mod shots;
 mod sidebar;
 mod slot;
 mod slot_content;
+mod theme;
 mod title_bar;
 
 use std::cell::RefCell;
@@ -35,7 +36,7 @@ use fugue_native::{default_data_dir, set_background_enabled, Background};
 use fugue_store::env_flag;
 use gpui::prelude::*;
 use gpui::{actions, point, px, size, App, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions};
-use gpui_component::{Root, Theme, ThemeMode, TitleBar};
+use gpui_component::{Root, ThemeMode, TitleBar};
 
 use crate::frame::AppFrame;
 
@@ -47,10 +48,6 @@ pub(crate) fn theme_from_env() -> Option<ThemeMode> {
         Ok("light") => Some(ThemeMode::Light),
         _ => None,
     }
-}
-
-fn initial_mode(cx: &App) -> ThemeMode {
-    theme_from_env().unwrap_or_else(|| cx.window_appearance().into())
 }
 
 /// `--background-on` / `--background-off` set the marker and exit, as the Electron app does.
@@ -154,15 +151,12 @@ fn main() {
     app.run(move |cx| {
         gpui_component::init(cx);
         ui_kit::load_fonts(cx);
-        ui_kit::apply(initial_mode(cx), cx);
+        theme::install(cx);
 
         let toggle_keys = if cfg!(target_os = "macos") { "cmd-shift-l" } else { "ctrl-shift-l" };
         cx.bind_keys([KeyBinding::new(toggle_keys, ToggleTheme, None)]);
-        // Manual override until the next OS appearance change (when FUGUE_THEME is unset).
-        cx.on_action(|_: &ToggleTheme, cx| {
-            let next = if Theme::global(cx).is_dark() { ThemeMode::Light } else { ThemeMode::Dark };
-            ui_kit::apply(next, cx);
-        });
+        // A session-only override; `theme.rs` says when it ends.
+        cx.on_action(|_: &ToggleTheme, cx| theme::toggle(cx));
         settings_window::install(cx);
         menus::install(cx);
         grid_keys::install(cx);

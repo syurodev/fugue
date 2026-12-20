@@ -2,7 +2,7 @@
 //! the editor's field, the selector) and reads everything else from the stores. It knows nothing of the window
 //! that shows it: the window listens for `SettingsEvent::PaneChanged` to set its title.
 
-use fugue_store::{PreferencesEvent, PreferencesStore, SessionStore, ThemeMode, WorkspaceConfigStore};
+use fugue_store::{PreferencesStore, SessionStore, WorkspaceConfigStore};
 use gpui::prelude::*;
 use gpui::{div, px, Context, ElementId, Entity, EventEmitter, Render, Subscription, Window};
 use gpui_component::input::{InputEvent, TextareaState};
@@ -58,11 +58,6 @@ impl SettingsView {
         let subscriptions = vec![
             cx.observe(&store, |_, _, cx| cx.notify()),
             cx.observe(&preferences, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&preferences, window, |this, _, event: &PreferencesEvent, window, cx| {
-                if matches!(event, PreferencesEvent::Settled { ok: true }) {
-                    this.apply_theme(window, cx);
-                }
-            }),
             cx.observe_in(&config, window, |this, _, window, cx| {
                 this.sync_workspaces(window, cx);
                 this.sync_editor(window, cx);
@@ -117,17 +112,6 @@ impl SettingsView {
         remember(pane, cx);
         cx.emit(SettingsEvent::PaneChanged(pane));
         cx.notify();
-    }
-
-    /// A theme that was stored takes effect at once; System follows the window's own appearance.
-    fn apply_theme(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let Some(mode) = self.preferences.read(cx).state().theme_mode() else { return };
-        let kit = match mode {
-            ThemeMode::Light => gpui_component::ThemeMode::Light,
-            ThemeMode::Dark => gpui_component::ThemeMode::Dark,
-            ThemeMode::System => window.appearance().into(),
-        };
-        ui_kit::apply(kit, cx);
     }
 }
 

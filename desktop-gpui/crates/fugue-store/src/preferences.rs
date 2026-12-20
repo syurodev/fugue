@@ -1,6 +1,6 @@
 //! The desktop-preferences store: a GPUI model over `PreferencesState` that sends the user's choice of theme to
-//! the link and folds the answers back in. Nothing is read until a view asks (`load`), so a locked app reads
-//! nothing it has not been asked for; after that the link coming back reads again.
+//! the link and folds the answers back in. The read starts when the link is Connected (the theme
+//! applies at launch) and again each time it comes back; a view can ask for one (`load`).
 
 use fugue_hostlink::{Command, Handle, PreferencesCommand, PreferencesUpdate, ThemeMode};
 use gpui::{Context, EventEmitter};
@@ -17,15 +17,13 @@ pub struct PreferencesStore {
     state: PreferencesState,
     /// `None` in demo mode and when the link thread did not start: there is nothing to read or write.
     host: Option<Handle>,
-    /// A view asked to read once; from then on the link coming back reads again.
-    wanted: bool,
 }
 
 impl EventEmitter<PreferencesEvent> for PreferencesStore {}
 
 impl PreferencesStore {
     pub fn new(host: Option<Handle>) -> Self {
-        Self { state: PreferencesState::default(), host, wanted: false }
+        Self { state: PreferencesState::default(), host }
     }
 
     pub fn state(&self) -> &PreferencesState {
@@ -36,9 +34,9 @@ impl PreferencesStore {
         self.host.as_ref().is_some_and(|host| host.send(Command::Preferences(command)))
     }
 
-    /// Reads the preferences. A view calls it when the settings open and for Retry.
+    /// Reads the preferences. `connected` calls it when the link comes up; the settings view calls it
+    /// when it opens and for Retry.
     pub fn load(&mut self, cx: &mut Context<Self>) {
-        self.wanted = true;
         self.send(PreferencesCommand::Load);
         cx.notify();
     }
@@ -63,13 +61,12 @@ impl PreferencesStore {
         cx.notify();
     }
 
-    /// The link is Connected again: the host may have restarted, so a document already read is read again. A write in
-    /// flight is not cleared: every call the link makes ends within its 30 s bound, with an answer or an
+    /// The link is Connected, for the first time or again: the document is read, whether or not a view asked, because
+    /// the theme applies at launch. A host that restarted may have changed it, so it is read again each time. A write
+    /// in flight is not cleared: every call the link makes ends within its 30 s bound, with an answer or an
     /// `unavailable` one, and that answer frees the write.
-    pub fn reconnected(&mut self, cx: &mut Context<Self>) {
-        if self.wanted {
-            self.load(cx);
-        }
+    pub fn connected(&mut self, cx: &mut Context<Self>) {
+        self.load(cx);
     }
 
     pub fn apply(&mut self, update: PreferencesUpdate, cx: &mut Context<Self>) {

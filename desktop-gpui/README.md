@@ -86,8 +86,12 @@ cargo test --workspace --release
     Without it the default run grows without bound, about 1,200 items per minute.
   - `FUGUE_PERF` (default off): `1` logs time to first paint and frame intervals to stderr.
   - `measure.sh idle|stream|scroll` drives them and reads `/proc` (see Measurements).
-- Light/dark: `Ctrl+Shift+L` (`Cmd+Shift+L` on macOS). `FUGUE_THEME=dark|light` picks the starting theme;
-  without it the system appearance is used.
+- Light/dark (`fugue-app/src/theme.rs`): the first paint uses the system appearance. Once the link is up the stored
+  `theme_mode` (Settings, Appearance) is read and applied to every window; the system appearance drives the theme
+  only while the stored mode is `system`. A failed first read, or a newer document, stays on the system appearance
+  until a reconnect or Settings reads it again. `FUGUE_THEME=dark|light` pins the theme over all of it.
+  `Ctrl+Shift+L` (`Cmd+Shift+L` on macOS) is a session-only override that ends at the next stored-mode change, or at
+  a system appearance change while the stored mode is `system`.
 - Rust 1.100 or newer (tested with 1.100.1).
 
 Linux build notes:
