@@ -345,6 +345,11 @@ func FuzzAPIE14ParseCurl(f *testing.F) {
 		`https:/u:p@h`,
 		`a:b@c`,
 		`{{t}}/u:PW@h`,
+		`{{t}}/{{u}}@h`,
+		`{{base}}/{{v}}/a@b`,
+		`http{{s}}/u:PWXYZ@h`,
+		`x{{t}}/u:PWXYZ@h`,
+		`curl https://h/AKIAIOSFODNN7EXAMPLE/%41KIAIOSFODNN7EXAMPLE`, // seed_fug399_escaped_path_name
 		`secret://00`, // seed_fug399_url_secret_in_name
 		`{{A}}:{{A}@h`,
 		`p{x}wQQ:p{x}wQQ@h`,
@@ -437,22 +442,38 @@ func oracleNormalizeVariantsColon(rawURL string) (out []string, needColon []bool
 		out = append(out, v)
 		needColon = append(needColon, repl == "")
 	}
-	if oracleLeadingTemplateSingleSlash(cleaned) {
+	if prefix, ok := oracleLeadingTemplateSingleSlash(cleaned); ok {
 		// "{{t}}/u:PW@h" with t="https:" is "https:/u:PW@h" to curl (FUG-399).
-		out = append(out, varRefValidRe.ReplaceAllString(cleaned, "https:"))
+		// Only the leading template becomes the scheme; the rest are "a".
+		loc := varRefValidRe.FindStringIndex(cleaned)
+		scheme := "https:"
+		if prefix > 0 {
+			scheme = ":" // "http{{s}}/..." with s=":"
+		}
+		v := cleaned[:loc[0]] + scheme + varRefValidRe.ReplaceAllString(cleaned[loc[1]:], "a")
+		out = append(out, v)
 		needColon = append(needColon, true)
 	}
 	return out, needColon
 }
 
-// oracleLeadingTemplateSingleSlash: the first template starts the input and a
-// single "/" or "\\" follows it.
-func oracleLeadingTemplateSingleSlash(cleaned string) bool {
-	loc := varRefValidRe.FindStringIndex(cleaned)
-	if loc == nil || loc[0] != 0 || loc[1] >= len(cleaned) {
-		return false
+var oracleSchemePrefixRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*`)
+
+// oracleLeadingTemplateSingleSlash: the first template starts the input, or
+// follows a scheme-like literal prefix, and a single "/" or "\\" follows it.
+// It returns the prefix length too.
+func oracleLeadingTemplateSingleSlash(cleaned string) (prefix int, ok bool) {
+	if loc := oracleSchemePrefixRe.FindStringIndex(cleaned); loc != nil {
+		prefix = loc[1]
 	}
-	rest := cleaned[loc[1]:]
+	loc := varRefValidRe.FindStringIndex(cleaned)
+	if loc == nil || loc[0] != prefix || loc[1] >= len(cleaned) {
+		return 0, false
+	}
+	return prefix, oracleSingleSlash(cleaned[loc[1]:])
+}
+
+func oracleSingleSlash(rest string) bool {
 	return (rest[0] == '/' || rest[0] == '\\') && (len(rest) < 2 || (rest[1] != '/' && rest[1] != '\\'))
 }
 
@@ -497,11 +518,22 @@ func oracleAuthority(v string, limit int) (auth, withScheme string, ok bool) {
 	}
 }
 
+// oracleTemplateOnlyUserinfo: "{{A}}\\\\\\@0" expands to "a\\\\\\@0" in the "a" variant. The
+// userinfo is then the template's own value plus backslashes: no literal
+// text can be a secret, and the product treats a leading template followed by
+// slashes as a scheme-like prefix. Narrow on purpose: the input starts with a
+// template, v starts with the "a" expansion, and the userinfo is exactly "a"
+// followed only by backslashes.
+func oracleTemplateOnlyUserinfo(rawURL, v, auth string, at int) bool {
+	return strings.HasPrefix(strings.TrimSpace(rawURL), "{{") && strings.HasPrefix(v, "a") &&
+		strings.Trim(auth[:at], `\`) == "a" && strings.HasPrefix(auth, "a")
+}
+
 func independentOracleHasUserinfo(rawURL string) bool {
 	vs, needColon := oracleNormalizeVariantsColon(rawURL)
 	for vi, v := range vs {
 		auth, withScheme, ok := oracleAuthority(v, oracleSlashLimit(vi))
-		if at := strings.LastIndexByte(auth, '@'); ok && at > 0 {
+		if at := strings.LastIndexByte(auth, '@'); ok && at > 0 && !oracleTemplateOnlyUserinfo(rawURL, v, auth, at) {
 			// The "" expansion can merge slashes around an empty template;
 			// it counts only when the userinfo has a ":" (password shape).
 			if !needColon[vi] || strings.ContainsRune(auth[:at], ':') {
@@ -698,7 +730,7 @@ func TestFuzzOracle_FUG399_SkipOnlyTornTemplatePasswords(t *testing.T) {
 func TestParseCurl_FUG399_LeadingTemplateSingleSlashCredential(t *testing.T) {
 	t.Parallel()
 	pw := curlTestSecret("fug399")
-	for _, raw := range []string{"{{t}}/u:" + pw + "@h", "{{t}}/u:" + pw + "@h/x?q=1"} {
+	for _, raw := range []string{"{{t}}/u:" + pw + "@h", "{{t}}/u:" + pw + "@h/x?q=1", "{{t}}/0\\:@", "http{{s}}/u:" + pw + "@h", "x{{t}}/u:" + pw + "@h"} {
 		if _, err := ParseCurl("curl '" + raw + "'"); errcode.CodeOf(err) != errcode.APIClientInvalid {
 			t.Fatalf("ParseCurl(%q) code = %v, want invalid", raw, errcode.CodeOf(err))
 		}
@@ -706,7 +738,7 @@ func TestParseCurl_FUG399_LeadingTemplateSingleSlashCredential(t *testing.T) {
 			t.Fatalf("oracle must see userinfo in %q", raw)
 		}
 	}
-	for _, raw := range []string{"{{base}}/@me", "{{base}}/a@b", "{{base}}/x/a:b@c"} {
+	for _, raw := range []string{"{{base}}/@me", "{{base}}/a@b", "{{base}}/x/a:b@c", "{{t}}/{{u}}@h"} {
 		res, err := ParseCurl("curl '" + raw + "'")
 		if err != nil {
 			t.Fatalf("ParseCurl(%q): %v", raw, err)
@@ -733,4 +765,33 @@ func TestParseCurl_FUG399_URLSecretNotInName(t *testing.T) {
 		t.Fatalf("Name %q URL %q, want %q %q", res.Request.Name, ht.URL, "GET request", "secret:{{url_secret}}")
 	}
 	assertFuzzCurlInvariants(t, raw, &res)
+}
+
+// TestParseCurl_FUG399_NameFromEscapedPath: the Name never shows more than the
+// URL: a percent-encoded path stays encoded, so a redacted key cannot reappear
+// decoded in the Name.
+func TestParseCurl_FUG399_NameFromEscapedPath(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{
+		"https://h/AKIAIOSFODNN7EXAMPLE/%41KIAIOSFODNN7EXAMPLE",
+		"https://h/%41KIAIOSFODNN7EXAMPLE/x",
+	} {
+		res, err := ParseCurl("curl " + raw)
+		if err != nil {
+			t.Fatalf("ParseCurl(%q): %v", raw, err)
+		}
+		if strings.Contains(res.Request.Name, "AKIAIOSFODNN7EXAMPLE") {
+			t.Fatalf("Name %q shows the decoded key for %q", res.Request.Name, raw)
+		}
+		assertFuzzCurlInvariants(t, "curl "+raw, &res)
+	}
+}
+
+// TestParseCurl_FUG399_InvalidUTF8ShortFlag: an invalid UTF-8 byte in a short
+// flag cluster must not panic the importer.
+func TestParseCurl_FUG399_InvalidUTF8ShortFlag(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{"$'-\\x80'", "curl -s\x80X https://h", "curl -\xff https://h"} {
+		_, _ = ParseCurl(raw) // must not panic
+	}
 }

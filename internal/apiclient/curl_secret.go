@@ -358,6 +358,7 @@ func redactOutsideTemplates(r *Redactor, s string) string {
 
 func redactDraftRequest(r, urlRed *Redactor, req *Request) Request {
 	out := *req
+	// out.Name is rebuilt from the final URL below for HTTP targets.
 	out.Name = redactOutsideTemplates(urlRed, out.Name)
 	out.Description = redactOutsideTemplates(r, out.Description)
 	out.Auth = redactAuthOutsideTemplates(r, out.Auth)

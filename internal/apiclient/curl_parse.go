@@ -230,7 +230,10 @@ func (st *curlState) applyShortFlags(tokens []string, idx int) (int, error) {
 			return 0, nil
 		}
 		short := "-" + string(r)
-		rest := tok[1+j+utf8.RuneLen(r):]
+		// The real byte width: an invalid byte ranges as U+FFFD, whose
+		// RuneLen (3) is longer than the one byte it came from.
+		_, w := utf8.DecodeRuneInString(tok[1+j:])
+		rest := tok[1+j+w:]
 		if st.applyBoolFlag(short) {
 			continue
 		}

@@ -429,10 +429,30 @@ func inferBodyKindFromHeaders(headers []KeyValue, bodyText string) string {
 	return BodyFormURLEncoded
 }
 
+// rawURLPath is the path exactly as written in rawURL. url.URL.EscapedPath
+// would re-encode it (it drops "%41" back to "A" once the URL holds a "{{"),
+// and u.Path is decoded.
+func rawURLPath(rawURL string, u *url.URL) string {
+	rest := rawURL
+	if i := strings.Index(rest, "//"); i >= 0 {
+		rest = rest[i+2:]
+	}
+	if !strings.HasPrefix(rest, u.Host) {
+		return u.EscapedPath()
+	}
+	rest = rest[len(u.Host):]
+	if end := strings.IndexAny(rest, "?#"); end >= 0 {
+		rest = rest[:end]
+	}
+	return rest
+}
+
 func deriveRequestName(method, rawURL string) string {
 	name := method + " request"
 	if u, err := url.Parse(rawURL); err == nil && u.Host != "" {
-		p := strings.TrimSuffix(u.Path, "/")
+		// The escaped path, as written: the Name must never show more than the
+		// URL does (a decoded "%41KIA..." would unmask a redacted secret).
+		p := strings.TrimSuffix(rawURLPath(rawURL, u), "/")
 		if p == "" {
 			name = method + " " + u.Host
 		} else {

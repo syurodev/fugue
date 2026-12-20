@@ -285,21 +285,33 @@ func hasCurlStyleUserinfo(raw string) bool {
 	return hasUserinfoBeforeAt(curlAuthority(norm, tmpl), true)
 }
 
-// leadingTemplateSingleSlashCredential covers "{{t}}/u:PW@h". The template may
-// resolve to "https:", so curl would see "https:/u:PW@h" and send "u:PW" as
+// leadingTemplateSingleSlashCredential covers "{{t}}/u:PW@h", also with a
+// scheme-like literal prefix ("http{{s}}/u:PW@h"). The template may resolve to
+// "https:" (or ":"), so curl would see "https:/u:PW@h" and send "u:PW" as
 // credentials. It refuses only the password shape: the first path segment has
 // a ":" before its "@". "{{base}}/@me" and "{{base}}/a@b" stay accepted.
+//
+// Deliberately kept: "{{t}}/u%3APWXYZ@h" and "{{t}}/TOKEN@h" (no literal ":"),
+// to keep "{{base}}/@me" and "{{base}}/a@b" working; token-shaped values are
+// still caught by secrets.Find. Accepted over-refusal: "{{base}}/time:12@utc".
 // norm is the "a" expansion with its template mask.
 func leadingTemplateSingleSlashCredential(norm string, tmpl []bool) bool {
-	i := leadingTemplateEnd(tmpl)
-	if i == 0 || i >= len(norm) || !isURLSlash(norm[i]) {
+	j := 0
+	for j < len(norm) && !tmpl[j] && (isASCIILetter(norm[j]) || (j > 0 && strings.IndexByte("0123456789+.-", norm[j]) >= 0)) {
+		j++
+	}
+	i := j
+	for i < len(tmpl) && tmpl[i] {
+		i++
+	}
+	if i == j || i >= len(norm) || !isURLSlash(norm[i]) {
 		return false
 	}
 	if i+1 < len(norm) && isURLSlash(norm[i+1]) {
 		return false // "//" is handled by curlAuthority
 	}
 	seg := norm[i+1:]
-	if end := strings.IndexAny(seg, "/\\?#"); end >= 0 {
+	if end := strings.IndexAny(seg, "/?#"); end >= 0 {
 		seg = seg[:end]
 	}
 	return hasUserinfoBeforeAt(seg, true)
@@ -353,3 +365,7 @@ func leadingTemplateEnd(tmpl []bool) int {
 }
 
 const errURLUserinfoUnsupported = "URL userinfo in an unsupported form"
+
+func isASCIILetter(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
