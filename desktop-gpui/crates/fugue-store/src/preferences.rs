@@ -34,7 +34,8 @@ impl PreferencesStore {
         self.host.as_ref().is_some_and(|host| host.send(Command::Preferences(command)))
     }
 
-    /// Reads the preferences. A view calls it when the settings open and for Retry.
+    /// Reads the preferences. `connected` calls it when the link comes up; the settings view calls it
+    /// when it opens and for Retry.
     pub fn load(&mut self, cx: &mut Context<Self>) {
         self.send(PreferencesCommand::Load);
         cx.notify();

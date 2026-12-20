@@ -51,8 +51,8 @@ pub struct SessionStore {
     pub(crate) draft: Option<String>,
     /// The vault: its gate stands in front of every module while the vault is not unlocked.
     pub(crate) vault: Entity<VaultStore>,
-    /// The settings screen's stores: the desktop preferences and a workspace's configuration (FUG-427). They read
-    /// nothing until a view asks.
+    /// The settings screen's stores: the desktop preferences and a workspace's configuration (FUG-427). The
+    /// preferences are read when the link connects (the theme applies at launch); the configuration, when a view asks.
     pub(crate) preferences: Entity<PreferencesStore>,
     pub(crate) workspace_config: Entity<WorkspaceConfigStore>,
     pub(crate) _bridge: Option<Task<()>>,

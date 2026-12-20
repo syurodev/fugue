@@ -25,12 +25,17 @@ pub(crate) fn decide(pinned: Option<Kit>, stored: Stored, os: Kit) -> Kit {
     })
 }
 
-/// The stored mode the preferences say: defaults (`system`) for a document never read or one from a newer client.
-pub(crate) fn stored_of(state: &PreferencesState) -> Stored {
+/// The stored mode the preferences say, or `None` while the store has read nothing and failed nothing: an unknown
+/// that must not reset what a window already shows. A failed first read and a document from a newer client mean the
+/// defaults (`system`).
+pub(crate) fn stored_of(state: &PreferencesState) -> Option<Stored> {
     if state.higher_schema() {
-        return Stored::System;
+        return Some(Stored::System);
     }
-    state.theme_mode().unwrap_or_default()
+    match state.theme_mode() {
+        Some(mode) => Some(mode),
+        None => state.load_error.is_some().then_some(Stored::System),
+    }
 }
 
 /// What the windows share: the pin, the last stored mode seen and the manual override.
@@ -82,27 +87,31 @@ pub(crate) fn install(cx: &mut App) {
     cx.set_global(state);
 }
 
-fn with_state(cx: &mut App, change: impl FnOnce(&mut ThemeState) -> bool) {
+/// Runs `change` on the shared state and applies the resulting theme when it differs from the one on show, so
+/// several windows reporting the same change refresh the theme once.
+fn with_state(os: Kit, cx: &mut App, change: impl FnOnce(&mut ThemeState) -> bool) {
     if !cx.has_global::<ThemeState>() {
         return;
     }
-    let os: Kit = cx.window_appearance().into();
+    let shown = if Theme::global(cx).is_dark() { Kit::Dark } else { Kit::Light };
     let state = cx.global_mut::<ThemeState>();
     if change(state) {
         let next = state.current(os);
-        ui_kit::apply(next, cx);
+        if next != shown {
+            ui_kit::apply(next, cx);
+        }
     }
 }
 
-/// The OS appearance changed (called by each window's observer).
-pub(crate) fn os_changed(cx: &mut App) {
-    with_state(cx, ThemeState::os_changed);
+/// The OS appearance of the window that was notified changed.
+pub(crate) fn os_changed(os: Kit, cx: &mut App) {
+    with_state(os, cx, ThemeState::os_changed);
 }
 
 /// The manual toggle: flips the theme being shown until the next stored-mode change.
 pub(crate) fn toggle(cx: &mut App) {
     let now = if Theme::global(cx).is_dark() { Kit::Dark } else { Kit::Light };
-    with_state(cx, |state| {
+    with_state(cx.window_appearance().into(), cx, |state| {
         state.toggled(now);
         true
     });
@@ -116,10 +125,10 @@ pub(crate) fn follow<T: 'static>(
     cx: &mut Context<T>,
 ) -> Vec<Subscription> {
     vec![
-        window.observe_window_appearance(|_, cx| os_changed(cx)),
+        window.observe_window_appearance(|window, cx| os_changed(window.appearance().into(), cx)),
         cx.observe(preferences, |_, preferences, cx| {
-            let stored = stored_of(preferences.read(cx).state());
-            with_state(cx, |state| state.stored_changed(stored));
+            let Some(stored) = stored_of(preferences.read(cx).state()) else { return };
+            with_state(cx.window_appearance().into(), cx, |state| state.stored_changed(stored));
         }),
     ]
 }
@@ -149,14 +158,15 @@ mod tests {
 
     #[test]
     fn an_unreadable_or_newer_document_follows_the_os() {
-        let state = PreferencesState::default();
-        assert_eq!(stored_of(&state), Stored::System);
-        assert_eq!(decide(None, stored_of(&state), Kit::Dark), Kit::Dark);
+        let mut failed = PreferencesState::default();
+        failed.load_error = Some("unreadable".into());
+        assert_eq!(stored_of(&failed), Some(Stored::System));
+        assert_eq!(decide(None, Stored::System, Kit::Dark), Kit::Dark);
         let mut newer = PreferencesState::default();
         newer.loaded = Some(fugue_store::Preferences::decode(3, br#"{"schema_version":2,"theme_mode":"dark"}"#));
         assert!(newer.higher_schema());
-        assert_eq!(stored_of(&newer), Stored::System);
-        assert_eq!(decide(None, stored_of(&newer), Kit::Light), Kit::Light);
+        assert_eq!(stored_of(&newer), Some(Stored::System));
+        assert_eq!(decide(None, Stored::System, Kit::Light), Kit::Light);
     }
 
     #[test]
@@ -189,5 +199,19 @@ mod tests {
         state.toggled(Kit::Dark);
         assert!(state.stored_changed(Stored::Light));
         assert_eq!(state.current(Kit::Dark), Kit::Light);
+    }
+
+    #[test]
+    fn a_store_that_has_read_nothing_is_unknown_and_does_not_reset_a_window_reopened_on_dark() {
+        let mut state = ThemeState::new(None);
+        assert!(state.stored_changed(Stored::Dark));
+        state.toggled(Kit::Dark);
+        // All windows close; a new store starts empty and notifies on connect: unknown, so nothing is reported.
+        assert_eq!(stored_of(&PreferencesState::default()), None);
+        assert_eq!(state.current(Kit::Light), Kit::Light, "the override of the session stays until a stored change");
+        let mut loaded = PreferencesState::default();
+        loaded.loaded = Some(fugue_store::Preferences::decode(1, br#"{"theme_mode":"dark"}"#));
+        assert_eq!(stored_of(&loaded), Some(Stored::Dark));
+        assert!(!state.stored_changed(Stored::Dark), "the same mode read again changes nothing");
     }
 }
