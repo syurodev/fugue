@@ -296,10 +296,7 @@ func hasCurlStyleUserinfo(raw string) bool {
 // still caught by secrets.Find. Accepted over-refusal: "{{base}}/time:12@utc".
 // norm is the "a" expansion with its template mask.
 func leadingTemplateSingleSlashCredential(norm string, tmpl []bool) bool {
-	j := 0
-	for j < len(norm) && !tmpl[j] && (isASCIILetter(norm[j]) || (j > 0 && strings.IndexByte("0123456789+.-", norm[j]) >= 0)) {
-		j++
-	}
+	j := literalSchemePrefixLen(norm, tmpl)
 	i := j
 	for i < len(tmpl) && tmpl[i] {
 		i++
@@ -365,6 +362,21 @@ func leadingTemplateEnd(tmpl []bool) int {
 }
 
 const errURLUserinfoUnsupported = "URL userinfo in an unsupported form"
+
+// literalSchemePrefixLen is the length of a literal (non-template) run at the
+// start of norm that looks like a URL scheme: a letter, then letters, digits,
+// "+", "." or "-".
+func literalSchemePrefixLen(norm string, tmpl []bool) int {
+	j := 0
+	for j < len(norm) && !tmpl[j] {
+		c := norm[j]
+		if !isASCIILetter(c) && (j == 0 || strings.IndexByte("0123456789+.-", c) < 0) {
+			break
+		}
+		j++
+	}
+	return j
+}
 
 func isASCIILetter(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'

@@ -792,6 +792,8 @@ func TestParseCurl_FUG399_NameFromEscapedPath(t *testing.T) {
 func TestParseCurl_FUG399_InvalidUTF8ShortFlag(t *testing.T) {
 	t.Parallel()
 	for _, raw := range []string{"$'-\\x80'", "curl -s\x80X https://h", "curl -\xff https://h"} {
-		_, _ = ParseCurl(raw) // must not panic
+		if _, err := ParseCurl(raw); err != nil {
+			t.Logf("ParseCurl(%q): %v", raw, err) // an error is fine; a panic is not
+		}
 	}
 }
