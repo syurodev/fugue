@@ -85,3 +85,48 @@ fn thousands_of_items_with_a_long_repetitive_query_stay_bounded() {
     assert_eq!((hits.len(), total), (MAX_ROWS, 4000));
     assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
 }
+
+/// "Việt Nam" precomposed (NFC) and as base letters plus combining marks (NFD).
+const VIET_NFC: &str = "Vi\u{1ec7}t Nam";
+const VIET_NFD: &str = "Vie\u{323}\u{302}t Nam";
+
+#[test]
+fn accents_are_ignored_in_the_query_and_in_the_text() {
+    assert!(fuzzy("viet", VIET_NFC).is_some());
+    assert!(fuzzy("vi\u{1ec7}t", "Viet Nam").is_some(), "an accented query finds the plain text");
+    assert!(fuzzy("d", "\u{110}\u{1ea1}i h\u{1ecd}c").is_some(), "d finds the d with stroke");
+    assert!(fuzzy("\u{111}", "Dai hoc").is_some());
+    assert!(fuzzy("nguyen", "Nguy\u{1ec5}n V\u{103}n").is_some());
+    assert!(fuzzy("x", VIET_NFC).is_none());
+}
+
+#[test]
+fn nfc_and_nfd_text_match_the_same_and_score_the_same() {
+    for query in ["viet", "vnam", "vi\u{1ec7}t"] {
+        let (nfc, nfd) = (fuzzy(query, VIET_NFC), fuzzy(query, VIET_NFD));
+        assert!(nfc.is_some() && nfd.is_some(), "{query}");
+        assert_eq!(nfc.map(|m| m.score), nfd.map(|m| m.score), "{query}");
+    }
+}
+
+#[test]
+fn a_matched_letter_highlights_its_combining_marks_too() {
+    // V i e + dot below + circumflex t: the e is char 2, its two marks are 3 and 4.
+    assert_eq!(fuzzy("viet", VIET_NFD).map(|m| m.positions), Some(vec![0, 1, 2, 3, 4, 5]));
+    assert_eq!(fuzzy("viet", VIET_NFC).map(|m| m.positions), Some(vec![0, 1, 2, 3]));
+}
+
+#[test]
+fn a_combining_mark_does_not_split_a_word() {
+    // "n" after "e + marks" is mid-word, not a word start; "N" of Nam after the space is.
+    let mid = fuzzy("n", "Vie\u{323}\u{302}n").map(|m| m.score);
+    let start = fuzzy("n", "Vie n").map(|m| m.score);
+    assert!(start > mid, "{start:?} vs {mid:?}");
+}
+
+#[test]
+fn rank_finds_vietnamese_titles_by_their_plain_spelling() {
+    let items = ["Ghi ch\u{fa} cu\u{1ed9}c h\u{1ecd}p", "Review PR", VIET_NFD];
+    assert_eq!(titles(&items, "viet"), [VIET_NFD]);
+    assert_eq!(titles(&items, "cuoc hop"), [items[0]]);
+}

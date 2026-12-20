@@ -5,7 +5,7 @@
 
 use fugue_store::{Secret, SecretScope, VaultEvent, VaultOp, VaultPhase, VaultStore};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window};
+use gpui::{div, px, AnyElement, App, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{button, labeled_icon_button, lucide, panel_card, pill, ButtonKind, ControlSize, Tokens, ICON_MD, ICON_SM, RADIUS_CARD};
@@ -25,6 +25,13 @@ pub struct VaultSlotView {
 }
 
 impl VaultSlotView {
+    /// True while the input method holds an uncommitted composition in the open secret form.
+    pub fn is_composing(&self, cx: &App) -> bool {
+        self.form
+            .as_ref()
+            .is_some_and(|form| [&form.name, &form.description, &form.value].into_iter().any(|field| field.read(cx).is_composing()))
+    }
+
     pub fn new(store: Entity<VaultStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let observe = cx.observe_in(&store, window, |this, store, window, cx| {
             // A vault that locks while the form is open takes the form, and the text in its fields, with it.

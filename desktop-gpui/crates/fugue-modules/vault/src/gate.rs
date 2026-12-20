@@ -5,7 +5,7 @@
 
 use fugue_store::{Gate, VaultEvent, VaultOp, VaultStore};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window};
+use gpui::{div, px, AnyElement, App, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
@@ -31,6 +31,11 @@ pub struct VaultGateView {
 }
 
 impl VaultGateView {
+    /// True while the input method holds an uncommitted composition in a passphrase field.
+    pub fn is_composing(&self, cx: &App) -> bool {
+        [&self.passphrase, &self.confirm, &self.secret].into_iter().any(|field| field.read(cx).is_composing())
+    }
+
     pub fn new(store: Entity<VaultStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let passphrase = masked_input("Master passphrase", window, cx);
         let confirm = masked_input("Confirm passphrase", window, cx);

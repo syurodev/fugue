@@ -65,6 +65,10 @@ pub struct Tokens {
     pub fg_subtle: Hsla,
     pub icon_muted: Hsla,
     pub border_subtle: Hsla,
+    /// The scrim behind a modal overlay: the page stays readable, the overlay clearly in front.
+    pub scrim: Hsla,
+    /// The colour of a floating surface's drop shadow.
+    pub shadow: Hsla,
     pub fill_soft: Hsla,
     pub selected_wash: Hsla,
     pub status_info: Hsla,
@@ -128,6 +132,8 @@ impl Tokens {
             fg_subtle: hex(0x63646e),
             icon_muted: hex(0x52535a),
             border_subtle: wash(fg, 9.0),
+            scrim: hex(0x000000).opacity(0.10),
+            shadow: hex(0x000000).opacity(0.14),
             fill_soft: wash(fg, 6.0),
             selected_wash: wash(fg, 11.0),
             status_info: hex(0x2a5ae1),
@@ -155,6 +161,8 @@ impl Tokens {
             fg_subtle: hex(0x8f8f95),
             icon_muted: hex(0xa8a8ad),
             border_subtle: wash(fg, 9.0),
+            scrim: hex(0x000000).opacity(0.40),
+            shadow: hex(0x000000).opacity(0.40),
             fill_soft: wash(fg, 6.0),
             selected_wash: wash(fg, 11.0),
             status_info: hex(0x839ee9),
@@ -220,8 +228,7 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         theme.window_border = t.border_subtle;
         theme.list_hover = wash(t.fg, 7.0);
         theme.list_active = t.selected_wash;
-        // The scrim behind a modal overlay (the palette): the page stays readable, the overlay clearly in front.
-        theme.overlay = hex(0x000000).opacity(if mode.is_dark() { 0.5 } else { 0.22 });
+        theme.overlay = t.scrim;
     });
     cx.set_global(t);
 }

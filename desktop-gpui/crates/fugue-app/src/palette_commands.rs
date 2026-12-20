@@ -3,13 +3,16 @@
 //! header buttons, the rail, the Arrange layout menu or a key already use. A command invents no behaviour.
 //!
 //! Vault Gate: while the app is gated (a real host whose vault is not known to be unlocked) the frame draws only the
-//! gate and every handler below but the theme toggle refuses, so the palette lists only commands that work then.
+//! gate and every handler below but the theme toggle refuses, so the palette lists only commands that work then. A
+//! command the gate hides is `Hidden`: it is never listed, and `runnable` (which wants `Ready`) never returns it, so a
+//! stale row cannot run it either.
 
 use fugue_store::{Preset, SlotKind, Split};
 use gpui::Context;
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::frame::AppFrame;
+use crate::shortcuts;
 
 /// What the palette needs to know to decide which commands can run; read once per draw so the list and the reasons agree.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -19,7 +22,7 @@ pub(crate) struct Facts {
     /// A real host is followed (not the demo).
     pub(crate) live: bool,
     pub(crate) sidebar_open: bool,
-    /// Some workspace is known to hold a new session.
+    /// New session would do something: a draft is already open (it is focused) or some workspace can hold one.
     pub(crate) can_new_session: bool,
     pub(crate) can_split_right: bool,
     pub(crate) can_close: bool,
@@ -50,13 +53,14 @@ pub(crate) struct CommandSpec {
     pub(crate) run: fn(&mut AppFrame, &mut Context<AppFrame>),
 }
 
-/// The only command that works behind the gate: the theme belongs to the app, not to the vault's data.
-fn works_locked(facts: &Facts) -> bool {
+/// True when the vault gate is not up. Every command but the theme toggle (which belongs to the app, not to the
+/// vault's data) needs this.
+fn outside_gate(facts: &Facts) -> bool {
     !facts.gated
 }
 
 fn ready(facts: &Facts) -> Availability {
-    if works_locked(facts) {
+    if outside_gate(facts) {
         Availability::Ready
     } else {
         Availability::Hidden
@@ -64,18 +68,10 @@ fn ready(facts: &Facts) -> Availability {
 }
 
 fn when(facts: &Facts, ok: bool, reason: &'static str) -> Availability {
-    match (works_locked(facts), ok) {
+    match (outside_gate(facts), ok) {
         (false, _) => Availability::Hidden,
         (true, true) => Availability::Ready,
         (true, false) => Availability::Off(reason),
-    }
-}
-
-const fn mac(mac: &'static str, other: &'static str) -> &'static str {
-    if cfg!(target_os = "macos") {
-        mac
-    } else {
-        other
     }
 }
 
@@ -120,7 +116,7 @@ pub(crate) static COMMANDS: [CommandSpec; 13] = [
         title: |f| if f.maximized { "Restore slot" } else { "Maximize slot" },
         group: "Layout",
         keywords: "fullscreen zoom expand",
-        shortcut: Some(mac("\u{21e7}\u{2318}\u{21a9}", "Ctrl+Shift+Enter")),
+        shortcut: Some(shortcuts::MAXIMIZE.hint),
         enabled: |f| when(f, f.can_maximize, "Needs more than one slot"),
         run: |frame, cx| frame.toggle_maximize(active(frame), cx),
     },
@@ -160,7 +156,7 @@ pub(crate) static COMMANDS: [CommandSpec; 13] = [
         title: |f| if f.sidebar_open { "Hide sidebar" } else { "Show sidebar" },
         group: "View",
         keywords: "workspaces panel",
-        shortcut: if cfg!(target_os = "macos") { Some("\u{2318}B") } else { None },
+        shortcut: if cfg!(target_os = "macos") { Some(shortcuts::SIDEBAR.hint) } else { None },
         enabled: ready,
         run: |frame, cx| frame.toggle_sidebar(cx),
     },
@@ -200,7 +196,7 @@ pub(crate) static COMMANDS: [CommandSpec; 13] = [
         title: |_| "Open Settings",
         group: "Go to",
         keywords: "preferences configuration",
-        shortcut: Some(mac("\u{2318},", "Ctrl+,")),
+        shortcut: Some(shortcuts::SETTINGS.hint),
         enabled: |f| when(f, f.live, "Needs a connected host"),
         run: |_, cx| crate::settings_window::open_settings(cx),
     },
@@ -210,7 +206,7 @@ pub(crate) static COMMANDS: [CommandSpec; 13] = [
         title: |_| "Toggle light/dark theme",
         group: "View",
         keywords: "appearance dark light mode",
-        shortcut: Some(mac("\u{21e7}\u{2318}L", "Ctrl+Shift+L")),
+        shortcut: Some(shortcuts::THEME.hint),
         enabled: |_| Availability::Ready,
         run: |_, cx| crate::theme::toggle(cx),
     },

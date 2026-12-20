@@ -56,7 +56,7 @@ pub struct AppFrame {
     /// Set when the user opened or focused a slot by a command: the next frame moves the window's focus into it.
     pub(crate) focus_request: bool,
     pub(crate) accounts: Entity<AccountsView>,
-    vault_gate: Entity<VaultGateView>,
+    pub(crate) vault_gate: Entity<VaultGateView>,
     pub(crate) vault_slot: Entity<VaultSlotView>,
     pub(crate) inbox: Entity<InboxSlotView>,
     /// The pending count the rail last drew.

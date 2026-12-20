@@ -5,7 +5,7 @@
 
 use fugue_hostlink::{RowState, TreeNode};
 
-use crate::session_tree_model::TreeState;
+use crate::session_tree_model::{workspace_key, TreeState};
 
 /// What a Quick Open entry stands for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,7 +67,7 @@ impl TreeState {
         if !self.workspaces().iter().any(|ws| ws.id == workspace_id) {
             return false;
         }
-        let key = format!("w:{workspace_id}");
+        let key = workspace_key(workspace_id);
         self.collapsed.remove(&key);
         self.cursor = Some(key);
         self.touch();

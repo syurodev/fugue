@@ -41,7 +41,7 @@ mod macos {
             KeyBinding::new("cmd-alt-h", HideOthers, None),
             KeyBinding::new("cmd-m", MinimizeWindow, None),
             KeyBinding::new("cmd-w", CloseWindow, None),
-            KeyBinding::new("cmd-b", ToggleSidebar, None),
+            KeyBinding::new(crate::shortcuts::SIDEBAR.keys, ToggleSidebar, None),
         ]);
 
         cx.on_action(|_: &Hide, cx| cx.hide());

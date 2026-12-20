@@ -69,8 +69,7 @@ fn vault_open(store: &Entity<SessionStore>, cx: &App) -> bool {
 }
 
 pub(crate) fn install(cx: &mut App) {
-    let keys = if cfg!(target_os = "macos") { "cmd-," } else { "ctrl-," };
-    cx.bind_keys([KeyBinding::new(keys, OpenSettings, None)]);
+    cx.bind_keys([KeyBinding::new(crate::shortcuts::SETTINGS.keys, OpenSettings, None)]);
     cx.on_action(|_: &OpenSettings, cx| open_settings(cx));
 }
 

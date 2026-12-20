@@ -16,17 +16,19 @@ use std::rc::Rc;
 use fugue_store::RowState;
 use gpui::prelude::*;
 use gpui::{
-    actions, div, px, AnyElement, App, Context, Entity, FontWeight, HighlightStyle, KeyBinding, SharedString, StyledText, Subscription,
-    WeakEntity, Window,
+    actions, div, point, px, AnyElement, App, BoxShadow, Context, Entity, FontWeight, HighlightStyle, KeyBinding, SharedString, StyledText,
+    Subscription, WeakEntity, Window,
 };
 use gpui_component::command::{Command, CommandItem, CommandState};
 use gpui_component::dialog::DialogEntrance;
 use gpui_component::{h_flex, v_flex, Disableable as _, Sizable as _, Size, WindowExt as _};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{lucide, Tokens, ICON_SM, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{lucide, Tokens, ICON_SM, RADIUS_CARD, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
 
 use crate::frame::AppFrame;
+use crate::palette_decide::ListKey;
 use crate::palette_list::{capped, command_listing, quick_listing, Listing, Mode, Pick, Row};
+use crate::shortcuts;
 
 actions!(fugue, [OpenCommandPalette, OpenQuickOpen]);
 actions!(fugue_palette, [SwitchToCommands, SwitchToQuickOpen, OpenBeside]);
@@ -38,8 +40,7 @@ const TOP: f32 = 96.0;
 const LIST_MAX_H: f32 = 360.0;
 
 pub(crate) fn install(cx: &mut App) {
-    let (commands, quick, beside) =
-        if cfg!(target_os = "macos") { ("cmd-k", "cmd-p", "cmd-enter") } else { ("ctrl-k", "ctrl-p", "ctrl-enter") };
+    let (commands, quick, beside) = (shortcuts::COMMAND_PALETTE.keys, shortcuts::QUICK_OPEN.keys, shortcuts::OPEN_BESIDE.keys);
     cx.bind_keys([
         KeyBinding::new(commands, OpenCommandPalette, None),
         KeyBinding::new(quick, OpenQuickOpen, None),
@@ -68,7 +69,18 @@ pub(crate) fn open(frame: WeakEntity<AppFrame>, mode: Mode, window: &mut Window,
             let state = view.read(cx).state.clone();
             state.update(cx, |state, cx| state.focus(window, cx));
         }
-        dialog.close_button(false).margin_top(px(TOP)).w(px(WIDTH)).p_0().entrance(DialogEntrance::Fade).child(view.clone())
+        let t = Tokens::of(cx);
+        // A hairline in both appearances and a soft drop shadow (0 8 30): the sheet floats over the scrim.
+        let lift = BoxShadow { color: t.shadow, offset: point(px(0.), px(8.)), blur_radius: px(30.), spread_radius: px(0.), inset: false };
+        dialog
+            .close_button(false)
+            .margin_top(px(TOP))
+            .w(px(WIDTH))
+            .p_0()
+            .border_color(t.border_subtle)
+            .shadow(vec![lift])
+            .entrance(DialogEntrance::Fade)
+            .child(view.clone())
     });
 }
 
@@ -77,47 +89,41 @@ struct PaletteView {
     mode: Mode,
     state: Entity<CommandState>,
     query: String,
-    /// The list for (`mode`, `query`, the frame as it was last seen); rebuilt when any of them moves.
-    listing: Option<Rc<Listing>>,
+    /// The list and what it was built from. A frame notification that changes none of the key (a transcript row
+    /// streaming in) keeps it, so typing and streaming never rebuild thousands of entries per delta.
+    listing: Option<(ListKey, Rc<Listing>)>,
     _frame_changed: Option<Subscription>,
 }
 
 impl PaletteView {
     fn new(frame: WeakEntity<AppFrame>, mode: Mode, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let state = cx.new(|cx| CommandState::new(window, cx));
-        let watch = frame.upgrade().map(|frame| {
-            cx.observe(&frame, |this, _, cx| {
-                this.listing = None;
-                cx.notify();
-            })
-        });
+        let watch = frame.upgrade().map(|frame| cx.observe(&frame, |_, _, cx| cx.notify()));
         Self { frame, mode, state, query: String::new(), listing: None, _frame_changed: watch }
     }
 
     fn listing(&mut self, cx: &App) -> Rc<Listing> {
-        if let Some(listing) = &self.listing {
-            return listing.clone();
-        }
-        let listing = match self.frame.upgrade() {
-            None => Listing::default(),
-            Some(frame) => {
-                let frame = frame.read(cx);
-                let facts = frame.palette_facts(cx);
-                match self.mode {
-                    Mode::Commands => command_listing(&facts, &self.query),
-                    Mode::QuickOpen => quick_listing(facts.gated, || frame.store.read(cx).tree().quick_entries(), &self.query),
-                }
+        let Some(frame) = self.frame.upgrade() else { return Rc::default() };
+        let frame = frame.read(cx);
+        let facts = frame.palette_facts(cx);
+        let store = frame.store.read(cx);
+        let key = ListKey::new(self.mode, &self.query, facts, store.tree().rev());
+        if let Some((built_from, listing)) = &self.listing {
+            if *built_from == key {
+                return listing.clone();
             }
-        };
-        let listing = Rc::new(listing);
-        self.listing = Some(listing.clone());
+        }
+        let listing = Rc::new(match self.mode {
+            Mode::Commands => command_listing(&facts, &self.query),
+            Mode::QuickOpen => quick_listing(facts.gated, || store.tree().quick_entries(), &self.query),
+        });
+        self.listing = Some((key, listing.clone()));
         listing
     }
 
     fn set_query(&mut self, query: &str, cx: &mut Context<Self>) {
         if self.query != query {
             self.query = query.to_owned();
-            self.listing = None;
             cx.notify();
         }
     }
@@ -128,7 +134,6 @@ impl PaletteView {
         }
         self.mode = mode;
         self.query.clear();
-        self.listing = None;
         self.state.update(cx, |state, cx| state.set_query("", window, cx));
         cx.notify();
     }
@@ -136,7 +141,8 @@ impl PaletteView {
     /// Picks row `ix` of the current list. The overlay closes (which gives the focus back) and, after that, the frame
     /// acts, so what the action focuses is not overwritten by the restore.
     fn pick(&mut self, ix: usize, beside: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(row) = self.listing.as_ref().and_then(|l| l.rows.get(ix)).cloned() else { return };
+        // No list yet means nothing was drawn to pick from.
+        let Some(row) = self.listing.as_ref().and_then(|(_, l)| l.rows.get(ix)).cloned() else { return };
         if row.off.is_some() {
             return;
         }
@@ -164,7 +170,10 @@ impl Render for PaletteView {
 
         let items = listing.rows.iter().enumerate().map(|(i, row)| {
             let shared = listing.clone();
-            CommandItem::new().label(row.title.clone()).disabled(row.off.is_some()).child(move |_, cx| row_view(&shared.rows[i], cx))
+            CommandItem::new()
+                .label(row.title.clone())
+                .disabled(row.off.is_some())
+                .child(move |_, cx| shared.rows.get(i).map_or_else(|| div().into_any_element(), |row| row_view(row, cx)))
         });
         let (placeholder, none_found) = match mode {
             Mode::Commands => ("Type a command", "No command matches"),
@@ -195,6 +204,10 @@ impl Render for PaletteView {
 
         div()
             .key_context(KEY_CONTEXT)
+            // The surface rounds its corners; square content (the list's rows, the footer rule) is cut to the same
+            // radius, inside the 1 px hairline, so nothing shows at the corners.
+            .rounded(px(RADIUS_CARD - 1.0))
+            .overflow_hidden()
             .on_action(cx.listener(|this, _: &SwitchToCommands, window, cx| this.switch(Mode::Commands, window, cx)))
             .on_action(cx.listener(|this, _: &SwitchToQuickOpen, window, cx| this.switch(Mode::QuickOpen, window, cx)))
             .on_action(cx.listener(|this, _: &OpenBeside, window, cx| this.pick_selected(true, window, cx)))
@@ -211,14 +224,10 @@ fn footer(
     border: gpui::Hsla,
 ) -> impl IntoElement {
     let hint = match (mode, locked) {
-        (_, true) => "Esc closes",
-        (Mode::Commands, false) => "\u{2191}\u{2193} move   \u{21b5} run   Esc close",
+        (_, true) => "Esc closes".to_owned(),
+        (Mode::Commands, false) => "\u{2191}\u{2193} move   \u{21b5} run   Esc close".to_owned(),
         (Mode::QuickOpen, false) => {
-            if cfg!(target_os = "macos") {
-                "\u{2191}\u{2193} move   \u{21b5} open   \u{2318}\u{21b5} open beside   Esc close"
-            } else {
-                "\u{2191}\u{2193} move   Enter open   Ctrl+Enter open beside   Esc close"
-            }
+            format!("\u{2191}\u{2193} move   \u{21b5} open   {} open beside   Esc close", shortcuts::OPEN_BESIDE.hint)
         }
     };
     let cap = more.map(|(shown, total)| format!("Showing {shown} of {total}. Keep typing to narrow."));

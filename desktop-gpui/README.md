@@ -83,8 +83,10 @@ the window; Escape or a click outside closes it and the focus returns to where i
 
 - `Cmd+K` (`Ctrl+K`) opens the **Command Palette**; `Cmd+P` (`Ctrl+P`) opens **Quick Open**. With the palette open the same
   two keys switch its mode. They work with the focus anywhere in the main window, the composer included (the Kit's inputs
-  bind neither: on macOS `Ctrl+K` is delete-to-end-of-line, and this uses `Cmd`). They are ignored while the sidebar filter
-  or a composer has an IME composition; fields inside module views (Inbox answers, the Vault form) are not asked.
+  bind neither: on macOS `Ctrl+K` is delete-to-end-of-line, and this uses `Cmd`). They are ignored while any text input
+  the main window hosts has an IME composition: the sidebar filter, the composers, the Inbox answer fields, the Vault form
+  and gate fields and the Accounts code fields (each module view exposes `is_composing`). The Settings window is a window of
+  its own and never opens the palette. The chord hints come from one table (`shortcuts.rs`) that the bindings also read.
 - Commands are one registry (`palette_commands.rs`: id, icon, title, group, search words, shortcut hint, predicate, action).
   Every action calls the handler a header button, the rail, the Arrange layout menu or a key already uses: New session,
   Split right, Close slot, Maximize/Restore slot, Layout 1-up / 2-up / 2x2, Hide/Show sidebar, Open Inbox / Accounts /
@@ -92,15 +94,19 @@ the window; Escape or a click outside closes it and the focus returns to where i
 - Quick Open lists the workspaces first, then the sessions the sidebar's tree holds (`TreeState::quick_entries`). Enter on a
   session is the sidebar's plain click; `Cmd/Ctrl+Enter` is its `Cmd/Ctrl+click` (beside the active slot), through the same
   `session_row_opened`. A workspace is unfolded in the sidebar (which opens if it was hidden), scrolled to and given the cursor.
-- Match and rank (`palette_match.rs`): the query's spaces are dropped; a text matches when the query is a case-insensitive
-  subsequence of it; the best alignment scores 16 per character, +10 at a word start, +12 right after the previous match,
+- Match and rank (`palette_match.rs`): the query's spaces are dropped; a text matches when the query is a subsequence of it,
+  ignoring case and accents (`viet` finds `Việt Nam`, `d` finds `đ`; NFC and NFD spellings agree, folded per character with
+  a small Latin and Vietnamese table, and a combining mark never splits a word); the best alignment scores 16 per character, +10 at a word start, +12 right after the previous match,
   -3 per skipped character between matches, -1 per leading character skipped (ten at most). A hit on the secondary text
   (workspace name, group and search words) counts 40 less than one on the title. Ties: the shorter title, then the source
   order. Matched characters are drawn bold in the info colour. At most 50 rows are built; the footer says
   "Showing 50 of N. Keep typing to narrow." and the list is virtualised by the Kit.
-- Vault Gate: the list is derived from the frame on every draw with the frame's own `gated` predicate. While gated, Quick
-  Open never reads the tree (no title, workspace name or status can reach the overlay) and says why; the Command Palette
-  lists only the commands that work behind the gate (Toggle theme), because every other handler refuses there.
+- Vault Gate: the list is derived from the frame's own `gated` predicate and rebuilt only when its key (mode, query, facts,
+  the tree's revision) changes, so streaming rows rebuild nothing. While gated, Cmd/Ctrl+P opens the Command Palette instead of
+  Quick Open (which never reads the tree, so no title, workspace name or status can reach the overlay); the Command
+  Palette lists only the commands that work behind the gate (Toggle theme), because every other handler refuses there.
+  What a pick may do is decided from the facts at the moment of the pick (`palette_decide.rs`, tested), so a vault that
+  locks while the overlay is open turns a pending pick into nothing. A picked session takes the keyboard in its slot.
 
 ## Build and run
 

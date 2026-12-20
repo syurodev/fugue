@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use fugue_store::{ltr, ApprovalEntry, ApprovalsStore, CardKind, SessionStore, VaultStore};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, Entity, IntoElement, Render, SharedString, Window};
+use gpui::{div, px, AnyElement, App, Context, Entity, IntoElement, Render, SharedString, Window};
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{scroll_y, EmptyState, Tokens, COLUMN, GUTTER, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_SM};
@@ -53,6 +53,11 @@ impl InboxSlotView {
         })
         .detach();
         Self { approvals, vault, sessions, focus: None, inputs: HashMap::new() }
+    }
+
+    /// True while the input method holds an uncommitted composition in an answer field of any card.
+    pub fn is_composing(&self, cx: &App) -> bool {
+        self.inputs.values().any(|card| card.is_composing(cx))
     }
 
     /// The slot was opened: the saved secrets are read again, so a picker lists what the vault holds now.
