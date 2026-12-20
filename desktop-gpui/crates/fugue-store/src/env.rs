@@ -18,3 +18,17 @@ pub fn env_flag(name: &str, default: bool) -> bool {
 pub fn perf_enabled() -> bool {
     env_flag("FUGUE_PERF", false)
 }
+
+/// The session whose transcript holds 10,000 items and streams in the ES-E01 full-load state.
+pub const LOAD_STREAMING_SESSION: &str = "load-s1";
+/// The session whose transcript ends in the large diff in the ES-E01 full-load state.
+pub const LOAD_DIFF_SESSION: &str = "load-s2";
+/// Items of every other session in the full-load state (they do not stream).
+pub const LOAD_QUIET_HISTORY: usize = 1_000;
+/// Lines of the large diff.
+pub const LOAD_DIFF_LINES: usize = 2_000;
+
+/// Whether `FUGUE_LOAD=full` asks for the ES-E01 full-load state. Demo only: the app never reads it with a host.
+pub fn full_load() -> bool {
+    std::env::var("FUGUE_LOAD").is_ok_and(|raw| raw.trim().eq_ignore_ascii_case("full"))
+}

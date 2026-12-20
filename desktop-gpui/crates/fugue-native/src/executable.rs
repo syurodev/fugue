@@ -26,7 +26,7 @@ pub struct HostLocation<'a> {
 }
 
 /// A packaged app carries `fugue` next to its executable. A cargo dev run (its executable sits in a cargo
-/// `release` or `debug` directory) uses the repository's `bin/fugue`, as `task run` does for Electron.
+/// `release` or `debug` directory) uses the repository's `bin/fugue`, as `task run` builds it.
 pub fn resolve_host_binary(location: &HostLocation<'_>) -> PathBuf {
     let sibling = location.exe_dir.join("fugue");
     let cargo_dir = matches!(location.exe_dir.file_name().and_then(|n| n.to_str()), Some("release" | "debug"));

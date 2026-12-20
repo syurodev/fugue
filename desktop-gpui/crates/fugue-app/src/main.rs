@@ -15,6 +15,7 @@ mod host_screens;
 mod host_start;
 mod layout_restore;
 mod link_view;
+mod load;
 mod main_windows;
 mod menus;
 mod palette;
@@ -129,6 +130,8 @@ fn main() {
     let launched = Instant::now();
     // Synthetic data and no connection, for look-and-feel and perf runs (FUG-380).
     let demo = env_flag("FUGUE_DEMO", false);
+    // The ES-E01 full-load state (FUG-432): demo only, two windows with a full grid each.
+    let load = load::enabled(demo);
     let app = gpui_platform::application().with_assets(gpui_kit_assets::AllAssets);
     // macOS: the Dock icon of a running app with no window (background mode) opens one again. Linux has no such
     // event, and a second launch does not reach the first instance (see the README).
@@ -148,7 +151,11 @@ fn main() {
         // One store (and so one host link) for every window, and one starter of the host.
         let store = cx.new(|cx| {
             if demo {
-                SessionStore::demo(sample_data::workspaces(), sample_data::ACTIVE_SESSION_ID, cx)
+                if load {
+                    SessionStore::demo(load::workspaces(), fugue_store::LOAD_STREAMING_SESSION, cx)
+                } else {
+                    SessionStore::demo(sample_data::workspaces(), sample_data::ACTIVE_SESSION_ID, cx)
+                }
             } else {
                 SessionStore::connect(cx)
             }
@@ -167,6 +174,14 @@ fn main() {
         }
         // At launch only the main window opens; the others are opened by the user.
         main_windows::open_new(cx);
+        if load {
+            // After the first window has taken its id: two opens in one turn would both pick the main window's.
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                cx.update(main_windows::open_new);
+            })
+            .detach();
+        }
         cx.activate(true);
     });
 }

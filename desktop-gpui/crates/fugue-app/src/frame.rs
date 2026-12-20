@@ -196,6 +196,10 @@ impl AppFrame {
             crate::main_windows::refresh(cx);
         })
         .detach();
+        if crate::load::enabled(frame.starter.is_none()) {
+            frame.grid = crate::load::grid(window_id);
+            frame.first_adopted = true;
+        }
         frame.adopt_first_session(cx);
         frame.sync_sessions(cx);
         frame.sync_session_views(window, cx);

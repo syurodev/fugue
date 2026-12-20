@@ -126,6 +126,27 @@ impl Generator {
         self.item(Kind::User(text.into()))
     }
 
+    /// One diff item of `lines` lines (one hunk of mixed context, additions and removals), for the full-load state.
+    pub fn large_diff(&mut self, lines: usize) -> Item {
+        let mut body = vec![DiffLine { op: DiffOp::Hunk, text: "@@ -1,2000 +1,2000 @@ fn apply_delta".into() }];
+        let (mut added, mut removed) = (0, 0);
+        for n in 0..lines {
+            let (op, sign) = match self.rng.below(4) {
+                0 => (DiffOp::Add, "+"),
+                1 => (DiffOp::Remove, "-"),
+                _ => (DiffOp::Context, " "),
+            };
+            match op {
+                DiffOp::Add => added += 1,
+                DiffOp::Remove => removed += 1,
+                _ => {}
+            }
+            body.push(DiffLine { op, text: format!("{sign} let value_{n} = store.read(cursor + {n}).unwrap_or_default();").into() });
+        }
+        let diff = Diff { path: "internal/session/store.go".into(), added, removed, lines: body };
+        self.item(Kind::Diff(Arc::new(diff)))
+    }
+
     pub fn next(&mut self, mix: Mix) -> Item {
         let roll = self.rng.below(100);
         let (user, assistant, tool, code) = match mix {

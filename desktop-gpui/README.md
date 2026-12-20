@@ -146,9 +146,9 @@ From the repository root:
 
 ```sh
 task gpui:build        # release build, at low priority
-task run:gpui          # gpui:build, then start the app
-task run:gpui -- args  # arguments after -- go to the app
-FUGUE_STREAM=0 task run:gpui
+task run               # build the host into bin/, gpui:build, then start the app (the default desktop build)
+task run -- args       # arguments after -- go to the app
+FUGUE_STREAM=0 task run
 ```
 
 Or by hand:
@@ -171,6 +171,7 @@ cargo test --workspace --release
   - `FUGUE_AUTOSCROLL` (default off): `1` sweeps the list instead of following the tail.
   - `FUGUE_STREAM_CAP` (default off): `1` drops the oldest item per arrival so a long run holds 10,000 items.
     Without it the default run grows without bound, about 1,200 items per minute.
+  - `FUGUE_LOAD=full` (demo only): the ES-E01 full-load state (see "ES-E01 full load").
   - `FUGUE_PERF` (default off): `1` logs time to first paint and frame intervals to stderr.
   - `measure.sh idle|stream|scroll` drives them and reads `/proc` (see Measurements).
 - Light/dark (`fugue-app/src/theme.rs`): the first paint uses the system appearance. Once the link is up the stored
@@ -198,7 +199,7 @@ The app starts and watches its own host, as the Electron app does (`desktop/src/
 
 - The binary is `fugue` next to the app's executable; a cargo run (the executable sits in a `release` or `debug`
   directory) uses the repository's `bin/fugue`. There is no PATH fallback. Build it first with `task build`;
-  `task run:gpui` does not build it. The binary and its directories must pass the same checks as the Electron
+  `task run` builds it (`task run:gpui` is an alias). The binary and its directories must pass the same checks as the Electron
   app: real files, owned by you or root, not writable by others (a group-write bit counts only on your own private group).
 - `fugue serve --app-idle-grace` is run with no shell, its own process group, stdout and stderr in a new 0600
   `logs/host-<n>.log` (five are kept), and an allowlisted environment (`HOME`, `PATH`, `XDG_RUNTIME_DIR`,
@@ -244,7 +245,7 @@ It has 765 packages. Eight of them are tree-sitter crates: they are MIT, they co
 ## Layout of the code
 
 A Cargo workspace (FUG-389, phase 0c of the GPUI migration). Every crate is under `crates/`; the binary keeps
-its name, `fugue-desktop-gpui`, so `task run:gpui` and `measure.sh` work unchanged.
+its name, `fugue-desktop-gpui`, so `task run` and `measure.sh` work unchanged.
 
 | Crate | Holds | May depend on (fugue crates) |
 | --- | --- | --- |
@@ -528,6 +529,66 @@ Notes on reading these:
   scroll through unmeasured rows, not a trackpad replay.
 - Not measured: scrolling with a real wheel or trackpad, resize while streaming, a second window, a
   Vulkan-less machine.
+
+## ES-E01 full load (FUG-432)
+
+The budget (desktop-shell section 7, ES-E01): at most 1 GB total PSS of every app process (`/proc/<pid>/smaps_rollup`),
+60 fps while streaming and scrolling, idle CPU at most 1% of one core, first window at most 500 ms with a 10,000-item
+session. The figure of record is taken on the owner's Ubuntu Wayland session, scale 1.25, window visible.
+
+**Full load** is `FUGUE_DEMO=1 FUGUE_LOAD=full` (demo only; `fugue-app/src/load.rs`):
+
+- 2 windows, each a full 3x2 slot grid: 3 Session slots, Inbox, Accounts, Vault. That is 6 sessions, the follow cap of the app.
+- 1 transcript of 10,000 items streaming (`load-s1`, with `FUGUE_STREAM_CAP=1` so the count stays constant). The other five
+  sessions hold 1,000 quiet items each.
+- 1 large diff open: `load-s2` ends in a 2,000-line diff row.
+- 1 terminal running: **not applicable yet** (the terminal is phase 3). This is not zero.
+
+How it was reached: a real `fugue serve` cannot stream 10,000 items without a vendor CLI and a seeded store (the fake vendors
+are Go test fixtures only), so the client runs in demo mode, the same path as the spike numbers above. The demo client opens
+no host link, so `measure_full.sh` starts a real `fugue serve` in a scratch data directory as a reference process and adds its
+PSS as the host. That host is at rest (no session followed), so the total is a floor for the host's share, not a measurement
+of a host serving six sessions.
+
+`measure_full.sh` prints the machine configuration, PSS of the client and the host (and any descendant of the client) at the
+start and after 5 minutes of streaming, CPU while streaming, the `FUGUE_PERF` report, and then relaunches the same state with
+streaming off for idle CPU and PSS. `MEASURE_ONLY_DISPLAY=:NN` makes it refuse any other display, or a set `WAYLAND_DISPLAY`.
+
+**Proxy numbers: Xvfb + lavapipe (software rendering), not the figure of record.** Display `:96`, Mesa lavapipe, scratch
+`HOME`, release build, 3 full runs. Frame pacing here is not meaningful: the frames are drawn by the CPU (130% of a core), so
+the 48 ms intervals say nothing about a GPU. Idle CPU is also inflated by software rendering.
+
+| Machine | |
+| --- | --- |
+| CPU | 12th Gen Intel Core i5-1235U (12 threads) |
+| RAM | 30.5 GiB |
+| Kernel | 7.0.0-48-generic |
+| Session | Xvfb `:96` (X11, no compositor); `XDG_SESSION_TYPE` was inherited as `wayland` but no Wayland display was reachable; scale 1.0 |
+| Renderer | lavapipe (`VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`); the app does not print its renderer and `vulkaninfo` is not installed |
+
+| Run | PSS start: client / host / total (MiB) | PSS after 5 min: client / host / total (MiB) | CPU streaming | Frames (last window, p50 / p95 / max) | Idle: PSS total, CPU | First paint |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 251.7 / 38.7 / 290.4 | 258.7 / 39.0 / 297.7 | 131.9% | 48.0 / 53.3 / 54.0 ms | 284.9 MiB, 1.43% | 285.7 ms |
+| 2 | 251.3 / 39.3 / 290.6 | 258.2 / 39.4 / 297.6 | 130.8% | 48.0 / 52.7 / 53.8 ms | 285.6 MiB, 1.33% | 294.2 ms |
+| 3 | 251.8 / 38.7 / 290.5 | 258.8 / 39.0 / 297.8 | 130.9% | 47.9 / 51.7 / 57.3 ms | 285.4 MiB, 1.33% | 276.4 ms |
+
+- Against the 1 GB budget: **pass on the proxy** (about 298 MiB total after 5 minutes, 29% of 1,024 MiB). PSS grew about 7 MiB
+  over 5 minutes with the count held, which is the 10,000-item history growing its row caches, not a trend to trust yet.
+- Stalls (gaps over 1 s): 0 in all runs. Window and whole-run percentiles are in the script's last line.
+- Idle CPU 1.3 to 1.4% is over the 1% line on the proxy; the spike measured 0.03% on the real GPU session, so this needs the
+  real run before anyone reads it as a miss.
+- Time to the first paint of the first window, 276 to 294 ms, is under 500 ms, but it excludes the second window and is a
+  proxy figure too.
+- Screenshots of the state, both windows: `shots/full-load-dark.png`, `shots/full-load-light.png`.
+
+![full load, dark](shots/full-load-dark.png)
+![full load, light](shots/full-load-light.png)
+
+**Owner's real-screen run (figure of record):** _pending_ (Ubuntu Wayland, scale 1.25, window visible).
+
+```sh
+cd desktop-gpui && cargo build --release && (cd .. && go build -o bin/fugue ./cmd/fugue) && ./measure_full.sh
+```
 
 ## Vietnamese IME
 

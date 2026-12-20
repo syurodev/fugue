@@ -17,12 +17,13 @@ vendors work as a team. The native agent harness follows in stage B.
 
 ```sh
 task build                                           # build the host into bin/fugue
-task run:gpui                                        # build and start the GPUI client (desktop-gpui/)
+task run                                             # build the host and the GPUI client, then start the client (desktop-gpui/)
 ```
 
-The Electron client in `desktop/` is frozen (FUG-407): no CI job builds it and it is kept only as a
-behaviour reference. Its `desktop:*` tasks and `task run` still work for reading it
-(`task desktop:install` once, then `task run`); do not extend it.
+The GPUI client is the default desktop build (ADR 0004, cutover of FUG-432). The Electron client in
+`desktop/` is the frozen fallback (FUG-407): no CI job builds it and it is kept only as a behaviour
+reference. Its `desktop:*` tasks and `task run:electron` still work for reading it
+(`task desktop:install` once, then `task run:electron`); do not extend it.
 
 The host (`fugue serve`) uses your real data directory and your real vendor logins unless
 `SYNX_FUGUE_DATA_DIR` points at a scratch directory.
