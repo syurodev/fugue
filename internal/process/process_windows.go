@@ -97,3 +97,12 @@ func Reap(ctx context.Context, id Identity, opts *ReapOptions) (StopProof, error
 		Reason: "windows_unsupported",
 	}, ErrUnsupportedPlatform
 }
+
+// TreeConfirmedGone reports whether a StopProof certifies that the whole
+// process tree has exited. Stop and Reap never prove that off unix, so the only
+// proof that qualifies is an explicitly proved status; the windows_unsupported
+// outcome and every unknown status fail closed and callers keep treating the
+// tree as possibly alive.
+func TreeConfirmedGone(proof StopProof) bool {
+	return proof.Status == StopProofProved
+}

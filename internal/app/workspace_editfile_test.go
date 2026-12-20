@@ -272,15 +272,14 @@ func TestWorkspaceFilesTopicReportsOpenFilesWithoutContent(t *testing.T) {
 		t.Fatalf("the event carries file content: %s", raw)
 	}
 
-	assertOwnSaveIsReported(t, f, sub, got.Version)
+	saved := assertOwnSaveIsReported(t, f, sub, got.Version)
 
-	assertDisconnectDropsTheSet(t, f, sub)
+	assertDisconnectDropsTheSet(t, f, sub, saved)
 }
 
-// assertDisconnectDropsTheSet has conn-2 watch other.txt and conn-1 disconnect.
-// The next event is other.txt's, so notes.txt (changed too, and sorted first)
-// was dropped.
-func assertOwnSaveIsReported(t *testing.T, f *editHostFixture, sub *Subscription, base string) {
+// assertOwnSaveIsReported saves notes.txt as conn-1's own write and checks the
+// topic reports it, returning the saved version.
+func assertOwnSaveIsReported(t *testing.T, f *editHostFixture, sub *Subscription, base string) string {
 	t.Helper()
 	stamp, err := f.rt.WriteWorkspaceFile(t.Context(), f.cmd("c1", base, "saved"))
 	if err != nil {
@@ -289,9 +288,17 @@ func assertOwnSaveIsReported(t *testing.T, f *editHostFixture, sub *Subscription
 	if own, _ := f.nextChange(t, sub); own.Path != editNotes || own.Version != stamp.Version {
 		t.Fatalf("own save event = %+v, want version %s", own, stamp.Version)
 	}
+	return stamp.Version
 }
 
-func assertDisconnectDropsTheSet(t *testing.T, f *editHostFixture, sub *Subscription) {
+// assertDisconnectDropsTheSet has conn-2 watch other.txt and conn-1 disconnect.
+// The next event is other.txt's, so notes.txt (changed too, and sorted first)
+// was dropped.
+//
+// The save can be reported twice (the file system event of the save follows
+// the report of the save itself), so a late repeat of the saved version of
+// notes.txt is skipped; any other change to notes.txt fails the test.
+func assertDisconnectDropsTheSet(t *testing.T, f *editHostFixture, sub *Subscription, savedVersion string) {
 	t.Helper()
 	if _, err := f.rt.SetOpenFiles(t.Context(), string(KindApp), "conn-2", "win-2", f.openFile(editOther)); err != nil {
 		t.Fatal(err)
@@ -299,7 +306,11 @@ func assertDisconnectDropsTheSet(t *testing.T, f *editHostFixture, sub *Subscrip
 	f.rt.LeaseReleased(t.Context(), "conn-1")
 	f.put(t, editNotes, "after the disconnect\n")
 	f.put(t, editOther, "other again\n")
-	if next, _ := f.nextChange(t, sub); next.Path != editOther {
+	next, _ := f.nextChange(t, sub)
+	for next.Path == editNotes && next.Version == savedVersion {
+		next, _ = f.nextChange(t, sub)
+	}
+	if next.Path != editOther {
 		t.Fatalf("after the disconnect the change is %+v, want other.txt only", next)
 	}
 }
