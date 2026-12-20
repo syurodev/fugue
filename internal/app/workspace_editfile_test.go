@@ -295,9 +295,11 @@ func assertOwnSaveIsReported(t *testing.T, f *editHostFixture, sub *Subscription
 // The next event is other.txt's, so notes.txt (changed too, and sorted first)
 // was dropped.
 //
-// The save can be reported twice (the file system event of the save follows
-// the report of the save itself), so a late repeat of the saved version of
-// notes.txt is skipped; any other change to notes.txt fails the test.
+// A save can be reported twice with the same version: a poll already armed by a
+// file system event can see the renamed file and report it before Notify runs,
+// and Notify then forces a second report of that version. A repeat of the saved
+// version of notes.txt is therefore skipped; any other change to notes.txt
+// fails the test.
 func assertDisconnectDropsTheSet(t *testing.T, f *editHostFixture, sub *Subscription, savedVersion string) {
 	t.Helper()
 	if _, err := f.rt.SetOpenFiles(t.Context(), string(KindApp), "conn-2", "win-2", f.openFile(editOther)); err != nil {
