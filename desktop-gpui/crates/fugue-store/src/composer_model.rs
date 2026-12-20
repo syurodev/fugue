@@ -13,6 +13,8 @@
 
 use std::collections::HashMap;
 
+pub use crate::composer_effect::{Effect, Handoff};
+pub(crate) use crate::composer_effect::{Inflight, Retry};
 use fugue_hostlink::{Choice, ComposerCommand, Draft, Enter, QueuedPrompt, RpcFailure, SessionComposer, SessionInfo, Write};
 
 /// What the composer works on.
@@ -77,31 +79,6 @@ impl From<Write> for Op {
     }
 }
 
-pub(crate) struct Inflight {
-    pub(crate) op: Op,
-    /// The prompt of a send, steer or start; empty for the others.
-    pub(crate) text: String,
-}
-
-/// The call a transient failure may repeat under the same command id.
-pub(crate) struct Retry {
-    pub(crate) key: String,
-    pub(crate) op: Op,
-    pub(crate) text: String,
-    pub(crate) command_id: String,
-}
-
-/// What an answer asks the store to do besides drawing.
-#[derive(Debug, Default)]
-pub struct Effect {
-    /// The host accepted this text (trimmed) for this key: the view empties its input if it shows the key and still
-    /// holds exactly that text.
-    pub clear: Option<(String, String)>,
-    /// Open this session (a draft started one).
-    pub select: Option<String>,
-    pub commands: Vec<ComposerCommand>,
-}
-
 #[derive(Default)]
 pub struct ComposerState {
     pub(crate) target: Target,
@@ -123,8 +100,6 @@ pub struct ComposerState {
     pub(crate) retry: Option<Retry>,
     /// Typed text of the targets the user left.
     pub(crate) stash: HashMap<String, String>,
-    /// The text of a draft whose session started but whose first send failed: it moves to that session.
-    pub(crate) carry: Option<String>,
     pub(crate) pending: usize,
     pub(crate) dirty: bool,
     pub(crate) settling: bool,
@@ -237,16 +212,14 @@ impl ComposerState {
     pub fn show(&mut self, target: Target, current_key: Option<&str>, text: &str) -> (Option<String>, Vec<ComposerCommand>) {
         let new_key = target.key();
         if let Some(old) = current_key.filter(|k| Some(*k) != new_key.as_deref()) {
-            let carried = self.carry.as_deref() == new_key.as_deref() && new_key.is_some() && old.starts_with("draft:");
-            if !carried && !text.is_empty() {
+            if !text.is_empty() {
                 self.stash.insert(old.to_owned(), text.to_owned());
             }
         }
-        let carried_text = self.carry.take_if(|c| Some(c.as_str()) == new_key.as_deref()).map(|_| text.to_owned());
         let restored = if current_key == new_key.as_deref() {
             None
         } else {
-            Some(carried_text.or_else(|| new_key.as_ref().and_then(|k| self.stash.remove(k))).unwrap_or_default())
+            Some(new_key.as_ref().and_then(|k| self.stash.remove(k)).unwrap_or_default())
         };
         let mut commands = Vec::new();
         if target != self.target {
@@ -261,7 +234,7 @@ impl ComposerState {
             self.settling = false;
             match &self.target {
                 Target::Session(id) => commands.push(self.read_session(&id.clone())),
-                Target::Draft(ws) => commands.push(ComposerCommand::ReadDraft { workspace_id: ws.clone(), choice: None }),
+                Target::Draft(ws) => commands.push(ComposerCommand::ReadDraft { workspace_id: ws.clone(), choice: None, session_id: None }),
                 Target::None => {}
             }
         }
@@ -350,7 +323,7 @@ impl ComposerState {
                 match next {
                     Some(choice) => {
                         self.picked = Some(choice.clone());
-                        vec![ComposerCommand::ReadDraft { workspace_id: workspace_id.to_owned(), choice: Some(choice) }]
+                        vec![ComposerCommand::ReadDraft { workspace_id: workspace_id.to_owned(), choice: Some(choice), session_id: None }]
                     }
                     None => Vec::new(),
                 }
@@ -367,17 +340,19 @@ impl ComposerState {
     /// The draft is read again: the menu opened, or the host said a listing runs.
     pub fn read_draft(&self) -> Vec<ComposerCommand> {
         match &self.target {
-            Target::Draft(ws) => vec![ComposerCommand::ReadDraft { workspace_id: ws.clone(), choice: self.picked.clone() }],
+            Target::Draft(ws) => {
+                vec![ComposerCommand::ReadDraft { workspace_id: ws.clone(), choice: self.picked.clone(), session_id: None }]
+            }
             _ => Vec::new(),
         }
     }
 
     /// The model menu of the open session: the host's groups for its workspace and vendor.
     pub fn read_models(&self) -> Vec<ComposerCommand> {
-        let (Target::Session(_), Some(info)) = (&self.target, self.info()) else { return Vec::new() };
+        let (Target::Session(id), Some(info)) = (&self.target, self.info()) else { return Vec::new() };
         let choice =
             Choice { vendor: info.vendor, model: info.model.clone(), workspace_id: info.workspace_id.clone(), ..Choice::default() };
-        vec![ComposerCommand::ReadDraft { workspace_id: info.workspace_id.clone(), choice: Some(choice) }]
+        vec![ComposerCommand::ReadDraft { workspace_id: info.workspace_id.clone(), choice: Some(choice), session_id: Some(id.clone()) }]
     }
 }
 

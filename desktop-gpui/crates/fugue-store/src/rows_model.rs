@@ -18,6 +18,13 @@ use fugue_hostlink::{Delta, Entry, ItemText, Live, RowsRequest, RowsWindow, RpcF
 pub use crate::rows_apply::Splice;
 use crate::rows_apply::{names, prepend_older, tail_replace, turn_replace};
 
+/// Rises across every transcript of the process, so an answer to a read of a pane that was dropped never matches the
+/// read of a pane made later for the same session.
+fn fresh_tag() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 #[path = "rows_text.rs"]
 mod text;
 
@@ -107,7 +114,6 @@ pub struct RowsState {
     top: Option<usize>,
     applied: u64,
     inflight: Option<(u64, Kind)>,
-    next_tag: u64,
     want_tail: bool,
     want_turns: BTreeSet<u64>,
     want_older: bool,
@@ -174,8 +180,8 @@ impl RowsState {
     /// Shows another session (or none): everything is dropped and the newest window is asked for.
     pub fn select(&mut self, session: Option<String>) -> Step {
         let phase = if session.is_some() { Phase::Loading } else { Phase::NoSession };
-        let (next_tag, budget) = (self.next_tag, self.budget);
-        *self = Self { phase: Some(phase), want_tail: session.is_some(), next_tag, budget, session, ..Self::default() };
+        let budget = self.budget;
+        *self = Self { phase: Some(phase), want_tail: session.is_some(), budget, session, ..Self::default() };
         let mut step = Step::default();
         step.change.reset = true;
         step.reads = self.pump();
@@ -240,9 +246,9 @@ impl RowsState {
                 None
             };
             if let Some((kind, request)) = next {
-                self.next_tag += 1;
-                self.inflight = Some((self.next_tag, kind));
-                reads.push(Read::Rows { tag: self.next_tag, request });
+                let tag = fresh_tag();
+                self.inflight = Some((tag, kind));
+                reads.push(Read::Rows { tag, request });
             }
         }
         reads.extend(self.text_reads());

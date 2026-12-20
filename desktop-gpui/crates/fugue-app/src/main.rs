@@ -18,6 +18,7 @@ mod menus;
 mod perf;
 mod rail;
 mod sample_data;
+mod session_views;
 mod settings_window;
 #[cfg(feature = "shots")]
 mod shots;

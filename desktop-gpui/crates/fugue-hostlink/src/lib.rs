@@ -22,6 +22,7 @@ mod discovery;
 mod effective_config;
 mod envelope;
 mod error;
+mod follow;
 mod lease;
 pub mod methods;
 mod model;
@@ -64,6 +65,7 @@ pub use composer_link::{refused as composer_refused, start_send_id, ComposerComm
 pub use composer_session::{Enter, QueuedPrompt, SessionComposer, SessionInfo};
 pub use effective_config::{EffectiveConfig, EffectiveRow, Tier};
 pub use error::{HostError, LinkError, UntrustedReason};
+pub use follow::{FollowRefused, MAX_FOLLOWED};
 pub use lease::{retry_delay, BackgroundLease};
 pub use model::{Delta, Entry, LinkState, Live, Workspace};
 pub use preferences::{
@@ -93,8 +95,9 @@ const UPDATE_QUEUE: usize = 1024;
 pub enum Command {
     /// Connect again after a failure.
     Retry,
-    /// Load and follow this session's transcript.
-    Select(String),
+    /// The whole set of sessions to follow (FUG-435): the link opens the topics of each one added and closes those of
+    /// each one removed. A set over `MAX_FOLLOWED` is refused with `Update::FollowRefused`.
+    Follow(Vec<String>),
     /// A transcript read: a rows window or the text of one item (FUG-409).
     Rows(RowsCommand),
     /// A module's command: the Accounts module's calls.
@@ -116,6 +119,8 @@ pub enum Command {
 /// What the link tells the UI.
 pub enum Update {
     Link(LinkState),
+    /// The set of sessions to follow was refused as too large; the followed set did not change.
+    FollowRefused(FollowRefused),
     /// The answer to a transcript read.
     Rows(RowsUpdate),
     Live {

@@ -95,16 +95,29 @@ impl AppFrame {
             return div()
                 .flex_1()
                 .min_h_0()
-                .child(centered("New session", name.unwrap_or_default(), &self.composer, cx))
+                .child(centered("New session", name.unwrap_or_default(), &self.draft_composer, cx))
                 .into_any_element();
         }
+        // The Session slot shows the session selected in the sidebar; with none selected there is nothing to read or write.
+        let Some(views) = self.selected_session_views(cx) else {
+            return div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .items_center()
+                .justify_center()
+                .child(
+                    EmptyState::new(kind_icon(SlotKind::Session), "Select a session").description("Choose one in the sidebar to read it."),
+                )
+                .into_any_element();
+        };
         div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
-            .child(div().flex_1().min_h_0().child(self.transcript.clone()))
-            .child(docked(&self.composer))
+            .child(div().flex_1().min_h_0().child(views.transcript.clone()))
+            .child(docked(&views.composer))
             .into_any_element()
     }
 

@@ -19,6 +19,7 @@ mod approvals_tests;
 mod approvals_words;
 mod clock;
 mod composer;
+mod composer_effect;
 #[cfg(test)]
 mod composer_hold_tests;
 mod composer_model;
@@ -40,12 +41,16 @@ mod preferences;
 mod preferences_model;
 mod rows_apply;
 mod rows_model;
+mod session_panes;
+#[cfg(test)]
+mod session_panes_tests;
 mod session_tree_model;
 mod session_tree_rows;
 mod settings_errors;
 #[cfg(feature = "shots")]
 mod shots;
 mod store;
+mod store_apply;
 mod stream;
 mod transcript;
 mod vault;
@@ -67,7 +72,7 @@ pub use approvals_model::{ApprovalsState, Entry as ApprovalEntry, Phase as Appro
 pub use approvals_words::answer_failure_text;
 pub use clock::{parse_rfc3339_ms, Clock};
 pub use composer::{ComposerEvent, ComposerStore};
-pub use composer_model::{Action as ComposerAction, ComposerState, Op as ComposerOp, Target as ComposerTarget};
+pub use composer_model::{Action as ComposerAction, ComposerState, Handoff as ComposerHandoff, Op as ComposerOp, Target as ComposerTarget};
 pub use composer_words::failure_text;
 pub use env::{env_flag, perf_enabled};
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
@@ -81,11 +86,12 @@ pub use live::NEAR_TOP_ROWS;
 pub use preferences::{PreferencesEvent, PreferencesStore};
 pub use preferences_model::PreferencesState;
 pub use rows_model::{Change, ItemRec, Phase as TranscriptPhase, Read as RowsRead, RowsState, Splice, TextRec};
+pub use session_panes::SessionPane;
 pub use session_tree_model::{Read, Signal, TreeState, WorkspaceTree, SETTLE};
 pub use session_tree_rows::{Nav, Row, RowKind};
 #[cfg(feature = "shots")]
 pub use shots::{settings_scene, SettingsScene};
-pub use store::{SessionRowOpened, SessionStore};
+pub use store::{SessionRowOpened, SessionStartedByDraft, SessionStore};
 pub use transcript::Transcript;
 pub use vault::{VaultEvent, VaultStore};
 pub use vault_model::{Failed, Gate, Op as VaultOp, Phase as VaultPhase, VaultState};
@@ -102,10 +108,11 @@ pub use fugue_hostlink::{
         TranscriptGroupEntry, TranscriptHookRow, TranscriptLinkAnnotation, TranscriptReasoningRow, TranscriptRowRecord, TranscriptRowSpec,
         TranscriptTextAnnotations, TranscriptTurnDiffRow, TranscriptVendorExitRow, TranscriptWorkGroup,
     },
-    Account, HostError, LinkError, LinkState, LoginCode, LoginProgress, NewSecret, NodeKind, QuotaWindow, RowState, Secret, SecretScope,
-    SecretText, SessionTree, TreeNode, TreeRow, VendorKind, Workspace,
+    Account, FollowRefused, HostError, LinkError, LinkState, LoginCode, LoginProgress, NewSecret, NodeKind, QuotaWindow, RowState, Secret,
+    SecretScope, SecretText, SessionTree, TreeNode, TreeRow, VendorKind, Workspace,
 };
 // The settings screen's values: the desktop preferences and a workspace's configuration (FUG-427).
+pub use fugue_hostlink::MAX_FOLLOWED;
 pub use fugue_hostlink::{
     ConfigError, ConfigIssue, EffectiveConfig, EffectiveRow, PendingPolicy, PolicyChange, Preferences, PreferencesGuard, RawToml,
     ThemeMode, Tier, WorkspaceDetail, WorkspaceSummary, MAX_CONFIG_BYTES, MAX_SAVE_BYTES,

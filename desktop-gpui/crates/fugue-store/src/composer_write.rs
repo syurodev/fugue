@@ -4,7 +4,7 @@
 
 use fugue_hostlink::{prompt_fits, start_send_id, Choice, ComposerCommand, RpcFailure, StartSpec, Started, VendorKind};
 
-use crate::composer_model::{Action, ComposerState, Effect, Inflight, Op, Retry, Target};
+use crate::composer_model::{Action, ComposerState, Effect, Handoff, Inflight, Op, Retry, Target};
 use crate::composer_words::PROMPT_TOO_LONG;
 use crate::failure_codes::is_transient;
 
@@ -272,16 +272,54 @@ impl ComposerState {
                     text: held.text.clone(),
                     command_id: start_send_id(&command_id),
                 });
-                if shown {
-                    self.carry = Some(session_id.clone());
-                    effect.select = Some(session_id);
-                } else {
-                    self.stash.remove(draft_key);
-                    self.stash.insert(session_id, held.text);
-                }
+                self.stash.remove(draft_key);
+                effect.clear = Some((draft_key.to_owned(), held.text.clone()));
+                effect.select = shown.then(|| session_id.clone());
+                effect.handoff = Some(Handoff { session_id, text: held.text, error: self.error.take(), retry: self.retry.take() });
             }
         }
         effect
+    }
+
+    /// Takes over what a draft's composer hands on, or what a dropped pane left behind. When this composer shows the
+    /// session already, its input is live and the stash is not read again: the text is returned for the view to put in.
+    pub fn adopt(&mut self, handoff: Handoff) -> Option<String> {
+        self.error = handoff.error;
+        self.retry = handoff.retry;
+        if self.target == Target::Session(handoff.session_id.clone()) {
+            return Some(handoff.text).filter(|text| !text.is_empty());
+        }
+        self.stash.insert(handoff.session_id, handoff.text);
+        None
+    }
+
+    /// True while a write waits for the host's answer.
+    pub fn writing(&self) -> bool {
+        !self.inflight.is_empty()
+    }
+
+    /// The prompt of the send, steer or queued prompt in flight for `key`.
+    pub fn sent_text(&self, key: &str) -> Option<&str> {
+        self.inflight.get(key).filter(|w| matches!(w.op, Op::Send | Op::Steer | Op::Queue)).map(|w| w.text.as_str())
+    }
+
+    /// Stops showing any target, keeping the writes in flight and their failure: the next `show` starts afresh.
+    pub fn detach(&mut self) {
+        self.show(Target::None, None, "");
+    }
+
+    /// What a session's failed write leaves, with the text typed for it, to give back when it is shown again.
+    pub fn take_handoff(&mut self, session_id: &str, text: String) -> Option<Handoff> {
+        let error = self.error.take_if(|(key, _)| key == session_id);
+        let retry = self.retry.take_if(|r| r.key == session_id);
+        (error.is_some() || retry.is_some()).then(|| Handoff { session_id: session_id.to_owned(), text, error, retry })
+    }
+
+    /// Keeps text typed for a session whose composer is gone: it comes back when the session is shown again.
+    pub fn keep_text(&mut self, session_id: &str, text: String) {
+        if !text.is_empty() {
+            self.stash.insert(session_id.to_owned(), text);
+        }
     }
 
     /// Remembers the call a transient failure may repeat: the store calls this with the id it sent.

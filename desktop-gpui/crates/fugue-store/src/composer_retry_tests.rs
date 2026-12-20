@@ -43,8 +43,12 @@ fn a_send_that_timed_out_is_repeated_as_a_send_under_its_id_even_when_the_sessio
 fn a_start_whose_first_send_timed_out_repeats_that_send_under_the_ids_the_start_made() {
     let mut c = open_draft(false);
     assert_eq!(go(&mut c, "first", "st1"), ("start", "st1".into()));
-    c.on_started("draft:w1", Ok(started("new", "st1", Err(failure("deadline_exceeded")))));
-    let (_, _) = c.show(Target::Session("new".into()), Some("draft:w1"), "first");
+    let effect = c.on_started("draft:w1", Ok(started("new", "st1", Err(failure("deadline_exceeded")))));
+    // The session's own composer takes the failed first send over.
+    let Some(handoff) = effect.handoff else { panic!("the session's composer takes over") };
+    let mut c = ComposerState::default();
+    c.adopt(handoff);
+    let (_, _) = c.show(Target::Session("new".into()), None, "");
     c.on_state(4, "new", Ok(host_in("ready", "")));
     assert_eq!(go(&mut c, "first", "fresh"), ("send", "st1.send".into()), "the same send attaches to the original");
     // A changed text is not that send: its id is not reused.

@@ -53,12 +53,10 @@ impl Transcript {
         self.live.as_ref().map(|live| &live.rows)
     }
 
-    /// Shows another session (or none): the list empties and the host is asked for its newest rows.
+    /// Shows another session (or none): the list empties and the host is asked for its newest rows. The link follows
+    /// the session's topics because the store told it so with `Command::Follow`, not because of this call.
     pub fn select(&mut self, session_id: Option<String>, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut().filter(|live| live.rows.session() != session_id.as_deref()) else { return };
-        if let Some(id) = session_id.clone() {
-            live.handle.send(Command::Select(id));
-        }
         let step = live.rows.select(session_id);
         self.finish(step, cx);
     }
