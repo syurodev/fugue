@@ -56,10 +56,16 @@ mod macos {
         cx.set_menus(app_menus());
     }
 
-    fn with_active_window(cx: &mut App, action: impl FnOnce(&mut gpui::Window)) {
-        if let Some(window) = cx.active_window() {
-            let _ = window.update(cx, |_, window, _| action(window));
-        }
+    /// Runs `action` on the active window once the current dispatch has ended. A global action runs while its window
+    /// is being updated (gpui takes the window out of the app for that), so updating it from the handler finds no
+    /// window and fails: the work is deferred, and the active window is looked up then.
+    fn with_active_window(cx: &mut App, action: impl FnOnce(&mut gpui::Window) + 'static) {
+        cx.defer(move |cx| {
+            let Some(window) = cx.active_window() else { return };
+            if let Err(err) = window.update(cx, |_, window, _| action(window)) {
+                eprintln!("could not run a window action: {err}");
+            }
+        });
     }
 
     fn toggle_active_sidebar(cx: &mut App) {
@@ -122,4 +128,23 @@ pub(crate) fn register_frame(window_id: WindowId, frame: WeakEntity<AppFrame>, c
     macos::register_frame(window_id, frame, cx);
     #[cfg(not(target_os = "macos"))]
     let _ = (window_id, frame, cx);
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use gpui::{Empty, TestAppContext};
+
+    use super::macos::{install, CloseWindow};
+
+    #[gpui::test]
+    fn closing_the_active_window_from_a_global_action_really_closes_it(cx: &mut TestAppContext) {
+        cx.update(install);
+        let window = cx.add_window(|_, _| Empty);
+        window.update(cx, |_, window, _| window.activate_window()).unwrap();
+        assert_eq!(cx.update(|cx| cx.windows().len()), 1);
+        assert!(cx.update(|cx| cx.active_window().is_some()), "the test window is not active");
+        cx.dispatch_action(window.into(), CloseWindow);
+        cx.run_until_parked();
+        assert!(cx.update(|cx| cx.windows().is_empty()), "the window is still open");
+    }
 }
