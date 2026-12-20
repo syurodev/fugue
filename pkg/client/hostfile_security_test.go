@@ -114,7 +114,7 @@ func TestTrustedDialRejectsUnsafeOrMissingSocketPaths(t *testing.T) {
 	testSetMode(t, dir, 0o700)
 	socket := filepath.Join(dir, "socket")
 	_, err := client.DialTrusted(t.Context(), socket, appParams())
-	if !errors.Is(err, client.ErrHostNotRunning) {
+	if !hostAbsentOrUnavailable(err) {
 		t.Fatalf("missing socket: %v", err)
 	}
 	_, err = client.DialTrusted(t.Context(), filepath.Join(dir, "missing", "socket"), appParams())
@@ -137,14 +137,14 @@ func TestTrustedDialRejectsUnsafeOrMissingSocketPaths(t *testing.T) {
 	mustClientTest(t, listener.Close())
 	testSetMode(t, socket, 0o600)
 	_, err = client.DialTrusted(t.Context(), socket, appParams())
-	if !errors.Is(err, client.ErrHostNotRunning) {
+	if !hostAbsentOrUnavailable(err) {
 		t.Fatalf("stale socket: %v", err)
 	}
 }
 
-// A host that dies while a client probes it reads as "not running", whether it
+// A host that dies while a client probes it reads as "unavailable", whether it
 // closes the connection before replying, with or without unread bytes (FUG-438).
-func TestTrustedDialMapsAHostDyingMidProbeToHostNotRunning(t *testing.T) {
+func TestTrustedDialMapsAHostDyingMidProbeToHostUnavailable(t *testing.T) {
 	t.Parallel()
 	for name, drain := range map[string]bool{"closed before reading": false, "closed after reading the preface": true} {
 		t.Run(name, func(t *testing.T) {
@@ -158,8 +158,8 @@ func TestTrustedDialMapsAHostDyingMidProbeToHostNotRunning(t *testing.T) {
 			testSetMode(t, socket, 0o600)
 			go dropProbes(listener, drain)
 			_, err = client.DialTrusted(t.Context(), socket, appParams())
-			if !errors.Is(err, client.ErrHostNotRunning) {
-				t.Fatalf("host that drops the probe: %v, want ErrHostNotRunning", err)
+			if !errors.Is(err, client.ErrHostUnavailable) || errors.Is(err, client.ErrHostNotRunning) {
+				t.Fatalf("host that drops the probe: %v, want ErrHostUnavailable", err)
 			}
 		})
 	}
@@ -189,4 +189,11 @@ func logClose(t *testing.T, c io.Closer) {
 	if err := c.Close(); err != nil {
 		t.Logf("close: %v", err)
 	}
+}
+
+// hostAbsentOrUnavailable accepts either "host is there-not" answer: on a
+// closed listener the kernel may report a refusal or a reset (FUG-438). Trust
+// errors are never accepted.
+func hostAbsentOrUnavailable(err error) bool {
+	return errors.Is(err, client.ErrHostNotRunning) || errors.Is(err, client.ErrHostUnavailable)
 }
