@@ -39,6 +39,11 @@ impl Composer {
         self.input.focus_handle(cx)
     }
 
+    /// True while the input method holds an uncommitted composition in the field.
+    pub fn is_composing(&self, cx: &App) -> bool {
+        self.input.read(cx).is_composing()
+    }
+
     /// The text the input holds now, for the app to keep when this composer's session is no longer shown.
     pub fn text(&self, cx: &App) -> String {
         self.input.read(cx).value().to_string()

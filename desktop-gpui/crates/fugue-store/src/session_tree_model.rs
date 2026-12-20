@@ -95,6 +95,11 @@ pub struct TreeState {
     pub(crate) offline: bool,
 }
 
+/// The key a workspace's row (and its fold) is known by.
+pub(crate) fn workspace_key(workspace_id: &str) -> String {
+    format!("w:{workspace_id}")
+}
+
 impl TreeState {
     /// A state that shows these trees and reads nothing (the demo).
     pub fn offline(workspaces: Vec<(Workspace, SessionTree)>) -> Self {
@@ -114,6 +119,12 @@ impl TreeState {
         self.dirty = false;
         self.dirty_workspaces = false;
         self.touch();
+    }
+
+    /// Moves with every change a row can show; equal values mean the same tree, so a view that derived something from
+    /// it (Quick Open's entries) can keep what it built.
+    pub fn rev(&self) -> u64 {
+        self.rev
     }
 
     /// A change a row can show.

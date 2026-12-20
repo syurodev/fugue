@@ -271,6 +271,13 @@ impl SessionStore {
         cx.notify();
     }
 
+    /// Quick Open picked a workspace: it is unfolded in the sidebar and the keyboard cursor stands on it.
+    pub fn reveal_workspace(&mut self, workspace_id: &str, cx: &mut Context<Self>) {
+        if self.tree.reveal_workspace(workspace_id) {
+            cx.notify();
+        }
+    }
+
     /// An arrow key in the sidebar.
     pub fn tree_navigate(&mut self, nav: Nav, cx: &mut Context<Self>) {
         let reads = self.tree.navigate(nav);

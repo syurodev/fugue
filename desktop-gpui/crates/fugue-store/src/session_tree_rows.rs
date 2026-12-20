@@ -5,7 +5,7 @@
 
 use fugue_hostlink::{NodeKind, RowState, TreeNode, TreeRow};
 
-use crate::session_tree_model::{Read, TreeState, WorkspaceTree};
+use crate::session_tree_model::{workspace_key, Read, TreeState, WorkspaceTree};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowKind {
@@ -82,7 +82,7 @@ impl TreeState {
         let mut rows = Vec::new();
         for ws in &self.workspaces {
             let Some(tree) = &ws.tree else {
-                let open = !self.collapsed.contains(&format!("w:{}", ws.id));
+                let open = !self.collapsed.contains(&workspace_key(&ws.id));
                 rows.push(self.workspace_row(ws, open));
                 if open {
                     rows.push(Row { key: format!("n:{}", ws.id), depth: 1, kind: RowKind::Note("Loading…"), expanded: None });
@@ -120,7 +120,7 @@ impl TreeState {
             if force && body.is_empty() {
                 continue;
             }
-            let open = force || !self.collapsed.contains(&format!("w:{}", ws.id));
+            let open = force || !self.collapsed.contains(&workspace_key(&ws.id));
             rows.push(self.workspace_row(ws, open));
             if open {
                 rows.extend(body);
@@ -134,7 +134,7 @@ impl TreeState {
 
     fn workspace_row(&self, ws: &WorkspaceTree, open: bool) -> Row {
         Row {
-            key: format!("w:{}", ws.id),
+            key: workspace_key(&ws.id),
             depth: 0,
             kind: RowKind::Workspace { id: ws.id.clone(), name: ws.name.clone(), stale: ws.stale },
             expanded: Some(open),

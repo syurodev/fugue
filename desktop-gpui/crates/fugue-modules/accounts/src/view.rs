@@ -27,6 +27,11 @@ pub struct AccountsView {
 }
 
 impl AccountsView {
+    /// True while the input method holds an uncommitted composition in a sign-in code field.
+    pub fn is_composing(&self, cx: &App) -> bool {
+        self.codes.values().any(|field| field.read(cx).is_composing())
+    }
+
     pub fn new(store: Entity<AccountsStore>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let observe = cx.observe(&store, |_, _, cx| cx.notify());
         // A login that ended has no use for what was typed into its code field: empty it.

@@ -48,6 +48,7 @@ mod session_panes;
 #[cfg(test)]
 mod session_panes_tests;
 mod session_tree_model;
+mod session_tree_quick;
 mod session_tree_rows;
 mod session_tree_shown;
 mod settings_errors;
@@ -94,6 +95,7 @@ pub use preferences_model::PreferencesState;
 pub use rows_model::{Change, ItemRec, Phase as TranscriptPhase, Read as RowsRead, RowsState, Splice, TextRec};
 pub use session_panes::SessionPane;
 pub use session_tree_model::{Read, Signal, TreeState, WorkspaceTree, SETTLE};
+pub use session_tree_quick::{QuickEntry, QuickTarget};
 pub use session_tree_rows::{Nav, Row, RowKind};
 #[cfg(feature = "shots")]
 pub use shots::{settings_scene, SettingsScene};

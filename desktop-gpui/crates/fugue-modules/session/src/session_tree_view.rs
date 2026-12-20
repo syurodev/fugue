@@ -115,8 +115,13 @@ impl SessionTreeView {
         }
     }
 
+    /// The tree's focus handle: the keyboard cursor is drawn while it holds the focus.
+    pub fn focus_handle(&self) -> &FocusHandle {
+        &self.focus
+    }
+
     /// Scrolls so the row under the cursor is on screen.
-    fn reveal_cursor(&mut self, cx: &Context<Self>) {
+    pub fn reveal_cursor(&mut self, cx: &Context<Self>) {
         self.sync_list(cx);
         let tree = self.store.read(cx).tree();
         let at = tree.cursor().and_then(|key| tree.rows().iter().position(|r| r.key == key));

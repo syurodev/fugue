@@ -30,6 +30,11 @@ impl CardInputs {
         self.questions.iter().find(|q| q.question_id == question_id)
     }
 
+    /// True while the input method holds an uncommitted composition in any of the card's fields.
+    pub fn is_composing(&self, cx: &App) -> bool {
+        self.questions.iter().flat_map(|q| [&q.text, &q.secret, &q.name]).flatten().any(|field| field.read(cx).is_composing())
+    }
+
     /// Empties every secret field.
     pub fn clear_secrets(&self, window: &mut Window, cx: &mut App) {
         for field in self.questions.iter().filter_map(|q| q.secret.as_ref()) {

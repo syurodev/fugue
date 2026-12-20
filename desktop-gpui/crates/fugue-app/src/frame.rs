@@ -56,7 +56,7 @@ pub struct AppFrame {
     /// Set when the user opened or focused a slot by a command: the next frame moves the window's focus into it.
     pub(crate) focus_request: bool,
     pub(crate) accounts: Entity<AccountsView>,
-    vault_gate: Entity<VaultGateView>,
+    pub(crate) vault_gate: Entity<VaultGateView>,
     pub(crate) vault_slot: Entity<VaultSlotView>,
     pub(crate) inbox: Entity<InboxSlotView>,
     /// The pending count the rail last drew.
@@ -117,7 +117,10 @@ impl AppFrame {
             cx.notify();
         })
         .detach();
-        cx.subscribe(&store, |this, _, event: &SessionRowOpened, cx| this.session_row_opened(&event.session_id, event.beside, cx)).detach();
+        cx.subscribe(&store, |this, _, event: &SessionRowOpened, cx| {
+            this.session_row_opened(&event.session_id, event.beside, cx);
+        })
+        .detach();
         // A draft's first prompt started a session: its slot shows it, and the keyboard follows it into the composer.
         cx.subscribe(&store, |this, _, event: &SessionStartedByDraft, cx| this.draft_started(&event.session_id, cx)).detach();
         let tree = cx.new(|cx| SessionTreeView::new(store.clone(), cx));
@@ -276,7 +279,14 @@ impl Render for AppFrame {
             let content = self.render_link_state(cx).unwrap_or_else(|| self.vault_gate.clone().into_any_element());
             let island = ui_kit::island(cx).flex_1().min_w_0().child(content);
             let body = h_flex().items_stretch().flex_1().min_h_0().px_1().pb_1().child(island);
-            let frame = v_flex().size_full().bg(app_bg).text_color(fg).text_size(px(13.0)).child(self.render_title_bar(cx)).child(body);
+            // Cmd/Ctrl+K works behind the gate too (it lists only what works there); Cmd/Ctrl+P opens the same list, because Quick Open is not offered there.
+            let frame = crate::palette::frame_actions(v_flex().size_full(), cx)
+                .track_focus(&self.focus)
+                .bg(app_bg)
+                .text_color(fg)
+                .text_size(px(13.0))
+                .child(self.render_title_bar(cx))
+                .child(body);
             return window_border().child(frame).children(self.perf.as_ref().map(perf::probe));
         }
 
@@ -290,8 +300,7 @@ impl Render for AppFrame {
                 .child(self.render_grid(window, cx)),
         );
 
-        let frame = v_flex()
-            .size_full()
+        let frame = crate::palette::frame_actions(v_flex().size_full(), cx)
             .track_focus(&self.focus)
             .key_context(KEY_CONTEXT)
             .on_action(cx.listener(|this, _: &FocusSlot1, _, cx| this.focus_nth(0, cx)))

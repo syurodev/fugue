@@ -16,12 +16,19 @@ mod host_start;
 mod layout_restore;
 mod link_view;
 mod menus;
+mod palette;
+mod palette_commands;
+mod palette_decide;
+mod palette_list;
+mod palette_match;
+mod palette_run;
 mod perf;
 mod rail;
 mod sample_data;
 mod session_slots;
 mod session_views;
 mod settings_window;
+mod shortcuts;
 #[cfg(feature = "shots")]
 mod shots;
 mod sidebar;
@@ -155,13 +162,13 @@ fn main() {
         ui_kit::load_fonts(cx);
         theme::install(cx);
 
-        let toggle_keys = if cfg!(target_os = "macos") { "cmd-shift-l" } else { "ctrl-shift-l" };
-        cx.bind_keys([KeyBinding::new(toggle_keys, ToggleTheme, None)]);
+        cx.bind_keys([KeyBinding::new(shortcuts::THEME.keys, ToggleTheme, None)]);
         // A session-only override; `theme.rs` says when it ends.
         cx.on_action(|_: &ToggleTheme, cx| theme::toggle(cx));
         settings_window::install(cx);
         menus::install(cx);
         grid_keys::install(cx);
+        palette::install(cx);
 
         if !demo {
             let background = default_data_dir().ok().map(Background::start);
