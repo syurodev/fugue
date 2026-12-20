@@ -37,6 +37,10 @@ fn pending_detail(id: &str, hash: &str) -> WorkspaceDetail {
     pending_with(id, hash, vec![("tools.shell".into(), "allow".into())])
 }
 
+fn hash_of(state: &WorkspaceConfigState) -> String {
+    state.pending().map(|p| p.hash().to_owned()).unwrap_or_default()
+}
+
 fn open(ids: &[&str]) -> WorkspaceConfigState {
     let mut state = WorkspaceConfigState::default();
     let reads = state.apply_list(1, Ok(ids.iter().map(|id| summary(id)).collect()));
@@ -97,7 +101,7 @@ fn a_save_names_the_hash_of_the_detail_it_was_loaded_on_and_one_runs_at_a_time()
     let mut state = with_detail(&["a"], detail("a", "h1"));
     let plan = state.begin_save("x = 1").unwrap();
     assert_eq!((plan.workspace_id.as_str(), plan.expected_hash.as_str()), ("a", "h1"));
-    assert!(state.is_busy(Op::Save) && state.begin_save("x = 2").is_none() && state.begin_decide(Op::Confirm).is_none());
+    assert!(state.is_busy(Op::Save) && state.begin_save("x = 2").is_none() && state.begin_decide(Op::Confirm, &hash_of(&state)).is_none());
     assert!(state.select("a").is_empty(), "no switching while a write runs");
 }
 
@@ -159,9 +163,9 @@ fn a_text_over_the_cap_is_refused_with_its_own_sentence_before_anything_is_sent(
 #[test]
 fn a_decision_names_the_change_as_it_was_read_and_nothing_else() {
     let mut state = with_detail(&["a"], pending_detail("a", "h9"));
-    let (id, pending) = state.begin_decide(Op::Confirm).unwrap();
+    let (id, pending) = state.begin_decide(Op::Confirm, &hash_of(&state)).unwrap();
     assert_eq!((id.as_str(), pending.hash()), ("a", "h9"));
-    assert!(state.begin_decide(Op::Reject).is_none(), "one answer at a time");
+    assert!(state.begin_decide(Op::Reject, &hash_of(&state)).is_none(), "one answer at a time");
     let (ok, reads) = state.finish_decide("a", Decision::Confirm, Ok(Box::new(detail("a", "h10"))));
     assert!(ok && state.pending().is_none() && reads == [Read::Effective("a".into()), Read::List]);
 }
@@ -169,15 +173,15 @@ fn a_decision_names_the_change_as_it_was_read_and_nothing_else() {
 #[test]
 fn there_is_nothing_to_confirm_or_reject_without_a_pending_change_and_a_save_is_not_a_decision() {
     let mut state = with_detail(&["a"], detail("a", "h"));
-    assert!(state.begin_decide(Op::Confirm).is_none() && state.begin_decide(Op::Reject).is_none());
+    assert!(state.begin_decide(Op::Confirm, &hash_of(&state)).is_none() && state.begin_decide(Op::Reject, &hash_of(&state)).is_none());
     let mut pending = with_detail(&["a"], pending_detail("a", "h9"));
-    assert!(pending.begin_decide(Op::Save).is_none() && pending.busy.is_none());
+    assert!(pending.begin_decide(Op::Save, &hash_of(&pending)).is_none() && pending.busy.is_none());
 }
 
 #[test]
 fn a_decision_on_a_change_that_moved_on_is_stale_and_the_current_one_is_read() {
     let mut state = with_detail(&["a"], pending_detail("a", "h9"));
-    state.begin_decide(Op::Reject).unwrap();
+    state.begin_decide(Op::Reject, &hash_of(&state)).unwrap();
     let (ok, reads) = state.finish_decide("a", Decision::Reject, Err(failure("workspace.config_changed")));
     assert!(!ok && reads == [Read::Detail("a".into()), Read::Effective("a".into())]);
     assert!(state.failure.as_ref().is_some_and(|f| f.stale && f.op == Op::Reject));
@@ -240,8 +244,8 @@ fn a_failed_list_read_keeps_the_last_list_and_says_so() {
 fn a_change_with_a_cut_value_cannot_be_confirmed_but_can_be_rejected() {
     let long = format!("{}rm -rf", "x".repeat(2000));
     let mut state = with_detail(&["a"], pending_with("a", "h9", vec![("tools.shell".into(), long)]));
-    assert!(!state.can_confirm() && state.begin_decide(Op::Confirm).is_none() && state.busy.is_none());
-    let (id, pending) = state.begin_decide(Op::Reject).unwrap();
+    assert!(!state.can_confirm() && state.begin_decide(Op::Confirm, &hash_of(&state)).is_none() && state.busy.is_none());
+    let (id, pending) = state.begin_decide(Op::Reject, &hash_of(&state)).unwrap();
     assert_eq!((id.as_str(), pending.hash()), ("a", "h9"));
 }
 
@@ -249,20 +253,20 @@ fn a_change_with_a_cut_value_cannot_be_confirmed_but_can_be_rejected() {
 fn more_changes_than_are_listed_cannot_be_confirmed_but_can_be_rejected() {
     let many = (0..300).map(|i| (format!("k{i}"), "v".to_owned())).collect();
     let mut state = with_detail(&["a"], pending_with("a", "h9", many));
-    assert!(!state.can_confirm() && state.begin_decide(Op::Confirm).is_none());
-    assert!(state.begin_decide(Op::Reject).is_some());
+    assert!(!state.can_confirm() && state.begin_decide(Op::Confirm, &hash_of(&state)).is_none());
+    assert!(state.begin_decide(Op::Reject, &hash_of(&state)).is_some());
 }
 
 #[test]
 fn a_pending_change_with_nothing_listed_cannot_be_confirmed() {
     let mut state = with_detail(&["a"], pending_with("a", "h9", Vec::new()));
-    assert!(state.begin_decide(Op::Confirm).is_none() && state.begin_decide(Op::Reject).is_some());
+    assert!(state.begin_decide(Op::Confirm, &hash_of(&state)).is_none() && state.begin_decide(Op::Reject, &hash_of(&state)).is_some());
 }
 
 #[test]
 fn a_short_clean_change_is_confirmable() {
     let mut state = with_detail(&["a"], pending_detail("a", "h9"));
     assert!(state.can_confirm());
-    assert!(state.begin_decide(Op::Confirm).is_some());
+    assert!(state.begin_decide(Op::Confirm, &hash_of(&state)).is_some());
     assert!(!state.can_confirm(), "not while the answer is out");
 }

@@ -49,11 +49,13 @@ impl WorkspaceConfigStore {
         }
     }
 
-    /// Reads the workspace list, and the first workspace's configuration when the list answers. A view calls it
-    /// when the settings open and for Retry.
+    /// Reads the workspace list and, when one is selected, its configuration again (the old copy is dropped until the
+    /// read answers); the first workspace's configuration is read when the list answers. A view calls it when the
+    /// settings open and for Retry.
     pub fn open(&mut self, cx: &mut Context<Self>) {
         self.wanted = true;
-        self.run(vec![Read::List]);
+        let reads = self.state.reopen();
+        self.run(reads);
         cx.notify();
     }
 
@@ -88,18 +90,20 @@ impl WorkspaceConfigStore {
         self.write(command, cx)
     }
 
-    pub fn confirm(&mut self, cx: &mut Context<Self>) -> bool {
-        self.decide(Op::Confirm, Decision::Confirm, cx)
+    /// `shown_hash` is the hash of the change the card drew (`PendingPolicy::hash`); a different pending change
+    /// now on show is refused, and only a redraw follows.
+    pub fn confirm(&mut self, shown_hash: &str, cx: &mut Context<Self>) -> bool {
+        self.decide(Op::Confirm, Decision::Confirm, shown_hash, cx)
     }
 
-    pub fn reject(&mut self, cx: &mut Context<Self>) -> bool {
-        self.decide(Op::Reject, Decision::Reject, cx)
+    pub fn reject(&mut self, shown_hash: &str, cx: &mut Context<Self>) -> bool {
+        self.decide(Op::Reject, Decision::Reject, shown_hash, cx)
     }
 
     /// Answers the pending change on show: the command names the change as it was read, so a change that came
     /// after is not answered by it.
-    fn decide(&mut self, op: Op, decision: Decision, cx: &mut Context<Self>) -> bool {
-        let Some((workspace_id, pending)) = self.state.begin_decide(op) else {
+    fn decide(&mut self, op: Op, decision: Decision, shown_hash: &str, cx: &mut Context<Self>) -> bool {
+        let Some((workspace_id, pending)) = self.state.begin_decide(op, shown_hash) else {
             cx.notify();
             return false;
         };

@@ -99,28 +99,28 @@ fn a_pending_change_is_answered_once_and_only_while_there_is_one(cx: &mut TestAp
     drain(&mut sent);
     assert!(!cx.update(|cx| store.update(cx, |s, cx| s.save("a = 1".into(), cx))), "a save would route around the confirmation");
     assert!(sent.try_recv().is_err());
-    assert!(cx.update(|cx| store.update(cx, |s, cx| s.confirm(cx))));
+    assert!(cx.update(|cx| store.update(cx, |s, cx| s.confirm("h1", cx))));
     // The answer names the change as it was read: its workspace and its hash.
     assert!(matches!(
         sent.try_recv(),
         Ok(Command::WorkspaceConfig(WorkspaceConfigCommand::Decide { workspace_id, pending, decision: Decision::Confirm }))
             if workspace_id == "w" && pending.hash() == "h1"
     ));
-    assert!(!cx.update(|cx| store.update(cx, |s, cx| s.reject(cx))), "one answer at a time");
+    assert!(!cx.update(|cx| store.update(cx, |s, cx| s.reject("h1", cx))), "one answer at a time");
     apply(
         &store,
         WorkspaceConfigUpdate::Decided { workspace_id: "w".into(), decision: Decision::Confirm, result: Ok(detail("h2", false)) },
         cx,
     );
     assert_eq!(events.borrow().as_slice(), [WorkspaceConfigEvent::Settled { op: Op::Confirm, ok: true }]);
-    assert!(!cx.update(|cx| store.update(cx, |s, cx| s.confirm(cx))), "nothing is pending any more");
+    assert!(!cx.update(|cx| store.update(cx, |s, cx| s.confirm("h1", cx))), "nothing is pending any more");
 }
 
 #[gpui::test]
 fn a_stale_decision_is_reported_as_a_refusal(cx: &mut TestAppContext) {
     let (store, events, _sent) = watch(true, cx);
     open_with(&store, true, cx);
-    cx.update(|cx| store.update(cx, |s, cx| s.reject(cx)));
+    cx.update(|cx| store.update(cx, |s, cx| s.reject("h1", cx)));
     let stale = Err(RpcFailure { code: "workspace.config_changed".into() });
     apply(&store, WorkspaceConfigUpdate::Decided { workspace_id: "w".into(), decision: Decision::Reject, result: stale }, cx);
     assert_eq!(events.borrow().as_slice(), [WorkspaceConfigEvent::Settled { op: Op::Reject, ok: false }]);
@@ -134,4 +134,77 @@ fn an_answer_nobody_waits_for_settles_nothing(cx: &mut TestAppContext) {
     apply(&store, WorkspaceConfigUpdate::Saved { workspace_id: "w".into(), result: Ok(SaveOutcome::Saved(detail("h9", false))) }, cx);
     assert!(events.borrow().is_empty());
     cx.update(|cx| assert_eq!(store.read(cx).state().detail.as_ref().map(|d| d.config_hash.clone()), Some("h1".into())));
+}
+
+#[gpui::test]
+fn an_answer_for_a_change_that_is_no_longer_the_pending_one_is_refused_and_sends_nothing(cx: &mut TestAppContext) {
+    let (store, events, sent) = watch(true, cx);
+    let mut sent = sent.unwrap();
+    open_with(&store, true, cx);
+    // The host's copy is replaced after the card was drawn from "h1".
+    apply(&store, WorkspaceConfigUpdate::Detail { seq: 2, workspace_id: "w".into(), result: Ok(detail("h2", true)) }, cx);
+    drain(&mut sent);
+    assert!(!cx.update(|cx| store.update(cx, |s, cx| s.confirm("h1", cx))), "a confirm of a change nobody saw");
+    assert!(!cx.update(|cx| store.update(cx, |s, cx| s.reject("h1", cx))), "a reject likewise");
+    assert!(sent.try_recv().is_err(), "nothing reached the host");
+    cx.update(|cx| assert!(store.read(cx).state().busy.is_none()));
+    assert!(events.borrow().is_empty());
+    // The matching hash still works, and the command names the change that was shown.
+    assert!(cx.update(|cx| store.update(cx, |s, cx| s.confirm("h2", cx))));
+    assert!(matches!(
+        sent.try_recv(),
+        Ok(Command::WorkspaceConfig(WorkspaceConfigCommand::Decide { pending, .. })) if pending.hash() == "h2"
+    ));
+}
+
+#[gpui::test]
+fn an_answer_for_a_change_that_has_gone_is_refused(cx: &mut TestAppContext) {
+    let (store, _events, sent) = watch(true, cx);
+    let mut sent = sent.unwrap();
+    open_with(&store, true, cx);
+    apply(&store, WorkspaceConfigUpdate::Detail { seq: 2, workspace_id: "w".into(), result: Ok(detail("h2", false)) }, cx);
+    drain(&mut sent);
+    assert!(!cx.update(|cx| store.update(cx, |s, cx| s.confirm("h1", cx))));
+    assert!(!cx.update(|cx| store.update(cx, |s, cx| s.reject("h1", cx))));
+    assert!(sent.try_recv().is_err());
+}
+
+#[gpui::test]
+fn reopening_reads_the_selected_workspace_again_and_shows_a_change_that_appeared_while_closed(cx: &mut TestAppContext) {
+    let (store, _events, sent) = watch(true, cx);
+    let mut sent = sent.unwrap();
+    open_with(&store, false, cx);
+    cx.update(|cx| assert!(store.read(cx).state().pending().is_none()));
+    drain(&mut sent);
+    cx.update(|cx| store.update(cx, |s, cx| s.open(cx)));
+    let mut reads = Vec::new();
+    while let Ok(Command::WorkspaceConfig(command)) = sent.try_recv() {
+        reads.push(command);
+    }
+    assert!(reads.iter().any(|c| matches!(c, WorkspaceConfigCommand::List)));
+    assert!(reads.iter().any(|c| matches!(c, WorkspaceConfigCommand::Detail { workspace_id } if workspace_id == "w")));
+    assert!(reads.iter().any(|c| matches!(c, WorkspaceConfigCommand::Effective { workspace_id } if workspace_id == "w")));
+    cx.update(|cx| assert!(store.read(cx).state().detail.is_none(), "the old copy is not shown as current"));
+    apply(&store, WorkspaceConfigUpdate::Detail { seq: 2, workspace_id: "w".into(), result: Ok(detail("h9", true)) }, cx);
+    cx.update(|cx| assert_eq!(store.read(cx).state().pending().map(|p| p.hash().to_owned()).as_deref(), Some("h9")));
+}
+
+#[gpui::test]
+fn a_failed_reread_after_reopening_blocks_confirm(cx: &mut TestAppContext) {
+    let (store, _events, sent) = watch(true, cx);
+    let mut sent = sent.unwrap();
+    open_with(&store, true, cx);
+    cx.update(|cx| store.update(cx, |s, cx| s.open(cx)));
+    drain(&mut sent);
+    apply(
+        &store,
+        WorkspaceConfigUpdate::Detail { seq: 2, workspace_id: "w".into(), result: Err(RpcFailure { code: "unavailable".into() }) },
+        cx,
+    );
+    cx.update(|cx| {
+        let state = store.read(cx).state();
+        assert!(state.detail_error.is_some() && !state.can_confirm());
+    });
+    assert!(!cx.update(|cx| store.update(cx, |s, cx| s.confirm("h1", cx))));
+    assert!(sent.try_recv().is_err());
 }

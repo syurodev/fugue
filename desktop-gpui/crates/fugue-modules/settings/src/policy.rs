@@ -48,17 +48,27 @@ fn change_row(change: &PolicyChange, cx: &gpui::App) -> impl IntoElement {
 impl SettingsView {
     /// The card, or nothing when no change waits.
     pub(crate) fn policy_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (shown_whole, can_confirm, idle, busy, truncated, rows) = {
+        let (shown_hash, shown_whole, can_confirm, idle, busy, truncated, rows) = {
             let state = self.config.read(cx).state();
             let pending = state.pending()?;
             let rows: Vec<AnyElement> = pending.changes.iter().map(|change| change_row(change, cx).into_any_element()).collect();
-            (pending.fully_shown(), state.can_confirm(), state.busy.is_none(), state.busy, pending.truncated, rows)
+            (
+                pending.hash().to_owned(),
+                pending.fully_shown(),
+                state.can_confirm(),
+                state.busy.is_none(),
+                state.busy,
+                pending.truncated,
+                rows,
+            )
         };
         let actions = policy_actions(can_confirm, shown_whole, idle);
         let t = Tokens::of(cx);
         let muted = t.fg_muted;
 
+        // The answers name the change this card drew: if the host's copy is replaced before the click, the store refuses.
         let (confirm_store, reject_store) = (self.config.clone(), self.config.clone());
+        let (confirm_hash, reject_hash) = (shown_hash.clone(), shown_hash);
         let confirm_label = if busy == Some(WorkspaceConfigOp::Confirm) { "Confirming..." } else { "Confirm" };
         let reject_label = if busy == Some(WorkspaceConfigOp::Reject) { "Rejecting..." } else { "Reject" };
         let confirm =
@@ -66,7 +76,7 @@ impl SettingsView {
                 .disabled(!actions.confirm)
                 .on_click(move |_, _, cx| {
                     confirm_store.update(cx, |store, cx| {
-                        store.confirm(cx);
+                        store.confirm(&confirm_hash, cx);
                     });
                 });
         let reject =
@@ -74,7 +84,7 @@ impl SettingsView {
                 .disabled(!actions.reject)
                 .on_click(move |_, _, cx| {
                     reject_store.update(cx, |store, cx| {
-                        store.reject(cx);
+                        store.reject(&reject_hash, cx);
                     });
                 });
 

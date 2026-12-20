@@ -92,6 +92,27 @@ impl WorkspaceConfigState {
         self.busy.is_none() && self.pending().is_some_and(PendingPolicy::fully_shown)
     }
 
+    /// The screen is opened again: what the last visit left on show may be old, so it is dropped and read again.
+    /// Until the read answers nothing is pending (nothing can be confirmed), and a failed read says so. A write
+    /// still in flight keeps what it was made on.
+    pub fn reopen(&mut self) -> Vec<Read> {
+        let mut reads = vec![Read::List];
+        let Some(id) = self.selected.clone() else { return reads };
+        if self.busy.is_some() {
+            return reads;
+        }
+        self.detail = None;
+        self.effective = None;
+        self.detail_error = None;
+        self.effective_error = None;
+        self.issues = None;
+        self.validate_error = None;
+        self.validating = false;
+        self.failure = None;
+        reads.extend(Self::reads_of(&id));
+        reads
+    }
+
     pub fn is_busy(&self, op: Op) -> bool {
         self.busy == Some(op)
     }
@@ -247,12 +268,14 @@ impl WorkspaceConfigState {
         Some(plan)
     }
 
-    /// Claims the write slot to answer the pending change on show. Returns the workspace and the change as it
-    /// was read; the host applies the answer only while that change is still the pending one.
-    pub fn begin_decide(&mut self, op: Op) -> Option<(String, PendingPolicy)> {
+    /// Claims the write slot to answer the pending change on show. `shown_hash` is the change the owner was
+    /// looking at when they answered: if the copy on show has been replaced since, the answer is refused, so
+    /// nobody confirms a change they did not see. Returns the workspace and the change as it was read; the host
+    /// applies the answer only while that change is still the pending one.
+    pub fn begin_decide(&mut self, op: Op, shown_hash: &str) -> Option<(String, PendingPolicy)> {
         let detail = self.detail.as_ref()?;
         let pending = detail.pending.clone()?;
-        if self.busy.is_some() || !matches!(op, Op::Confirm | Op::Reject) {
+        if self.busy.is_some() || !matches!(op, Op::Confirm | Op::Reject) || pending.hash() != shown_hash {
             return None;
         }
         // The host applies the whole file, so a yes is taken only for a change that was shown whole.
