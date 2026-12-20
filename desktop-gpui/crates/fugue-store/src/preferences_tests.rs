@@ -93,3 +93,15 @@ fn a_newer_document_is_never_written(cx: &mut TestAppContext) {
     assert!(events.borrow().is_empty() && sent.try_recv().is_err(), "nothing is sent");
     cx.update(|cx| assert!(store.read(cx).state().higher_schema()));
 }
+
+#[gpui::test]
+fn a_write_in_flight_over_a_reconnect_is_freed_by_its_own_answer(cx: &mut TestAppContext) {
+    let (store, events, _sent) = watch(true, cx);
+    apply(&store, loaded(1, r#"{"theme_mode":"light"}"#), cx);
+    assert!(set(&store, ThemeMode::Dark, cx));
+    cx.update(|cx| store.update(cx, |s, cx| s.reconnected(cx)));
+    cx.update(|cx| assert!(store.read(cx).state().is_saving(), "no second write on a document that may have moved"));
+    apply(&store, PreferencesUpdate::Saved { result: Err(RpcFailure { code: "unavailable".into() }) }, cx);
+    assert_eq!(events.borrow().as_slice(), [PreferencesEvent::Settled { ok: false }]);
+    cx.update(|cx| assert!(store.read(cx).state().can_write()));
+}

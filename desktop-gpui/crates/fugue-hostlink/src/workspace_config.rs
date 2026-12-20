@@ -26,6 +26,8 @@ const MAX_WORKSPACES: usize = 1024;
 const MAX_POLICY_CHANGES: usize = 256;
 const MAX_ISSUES: usize = 256;
 const MAX_TEXT_BYTES: usize = 1024;
+/// An id or a hash is compared by the host, so one that does not fit is refused, never cut.
+const MAX_ID_BYTES: usize = 256;
 
 /// The code of a save the client refused for its size, the host's own code for the same refusal.
 pub const CODE_CONFIG_TOO_LARGE: &str = "workspace.config_too_large";
@@ -79,6 +81,8 @@ pub struct PolicyChange {
     pub key: String,
     pub old_value: String,
     pub new_value: String,
+    /// Part of the key or a value did not fit and was cut (the text ends in `...`): the owner cannot see all of it.
+    pub clipped: bool,
 }
 
 redacted_debug!(PolicyChange, "PolicyChange", key);
@@ -97,6 +101,13 @@ impl PendingPolicy {
     pub fn hash(&self) -> &str {
         &self.hash
     }
+
+    /// Every change is listed, whole. Only then may the owner confirm: the host applies the full file, so a
+    /// cut value, a cut list or an empty list would ask for a yes to something that was not shown. Reject is
+    /// always open, since it restores the accepted policy.
+    pub fn fully_shown(&self) -> bool {
+        !self.truncated && !self.changes.is_empty() && self.changes.iter().all(|c| !c.clipped)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,15 +122,49 @@ pub struct WorkspaceDetail {
     pub pending: Option<PendingPolicy>,
 }
 
-fn clip(mut text: String, max: usize) -> String {
-    if text.len() > max {
-        let mut end = max;
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        text.truncate(end);
+/// A character that would let host text hide or reorder what the owner reads: a control, or a bidi mark, embedding,
+/// override or isolate.
+fn hides_text(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Host text made safe to draw: each hiding character is written as a visible `\u{HEX}` (as `ltr` does for the
+/// approvals), and a text over `max` bytes is cut on a character boundary and ends in `...`. The flag says it was cut.
+fn shown(text: String, max: usize) -> (String, bool) {
+    let mut text = if text.chars().any(hides_text) {
+        text.chars().fold(String::with_capacity(text.len()), |mut out, c| {
+            if hides_text(c) {
+                out.push_str(&format!("\\u{{{:X}}}", c as u32));
+            } else {
+                out.push(c);
+            }
+            out
+        })
+    } else {
+        text
+    };
+    if text.len() <= max {
+        return (text, false);
     }
-    text
+    let mut end = max.saturating_sub(3);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    text.push_str("...");
+    (text, true)
+}
+
+fn clip(text: String, max: usize) -> String {
+    shown(text, max).0
+}
+
+/// An id or a hash as the host sent it, or a refusal: a cut one would fail the compare-and-swap or name another workspace.
+fn exact(text: String) -> Result<String, LinkError> {
+    if text.len() > MAX_ID_BYTES {
+        return Err(LinkError::Protocol("the host sent an id or a hash that is too long"));
+    }
+    Ok(text)
 }
 
 fn non_negative(n: i64) -> u64 {
@@ -130,9 +175,10 @@ impl TryFrom<pb::Workspace> for WorkspaceDetail {
     type Error = LinkError;
 
     fn try_from(w: pb::Workspace) -> Result<Self, LinkError> {
+        let (id, config_hash) = (exact(w.id)?, exact(w.config_hash)?);
         let raw_toml = RawToml::from_bytes(w.raw_toml).ok_or(LinkError::Protocol("the host sent a configuration that cannot be shown"))?;
         let pending = if w.pending_policy_confirmation {
-            if w.config_hash.is_empty() {
+            if config_hash.is_empty() {
                 return Err(LinkError::Protocol("the host sent a pending change without its hash"));
             }
             let truncated = w.policy_diff.len() > MAX_POLICY_CHANGES;
@@ -140,13 +186,13 @@ impl TryFrom<pb::Workspace> for WorkspaceDetail {
                 .policy_diff
                 .into_iter()
                 .take(MAX_POLICY_CHANGES)
-                .map(|d| PolicyChange {
-                    key: clip(d.key, MAX_TEXT_BYTES),
-                    old_value: clip(d.old_value, MAX_TEXT_BYTES),
-                    new_value: clip(d.new_value, MAX_TEXT_BYTES),
+                .map(|d| {
+                    let ((key, k), (old_value, o), (new_value, n)) =
+                        (shown(d.key, MAX_TEXT_BYTES), shown(d.old_value, MAX_TEXT_BYTES), shown(d.new_value, MAX_TEXT_BYTES));
+                    PolicyChange { key, old_value, new_value, clipped: k || o || n }
                 })
                 .collect();
-            Some(PendingPolicy { hash: w.config_hash.clone(), changes, truncated })
+            Some(PendingPolicy { hash: config_hash.clone(), changes, truncated })
         } else {
             None
         };
@@ -156,9 +202,9 @@ impl TryFrom<pb::Workspace> for WorkspaceDetail {
             column: u32::try_from(w.config_error_column).unwrap_or(0),
         });
         Ok(Self {
-            id: w.id,
+            id,
             name: clip(w.name, MAX_TEXT_BYTES),
-            config_hash: w.config_hash,
+            config_hash,
             config_revision: non_negative(w.config_revision),
             raw_toml,
             config_error,
@@ -205,18 +251,20 @@ fn detail_of(workspace: Option<pb::Workspace>) -> Result<WorkspaceDetail, LinkEr
 impl HostClient {
     pub async fn workspace_summaries(&self) -> Result<Vec<WorkspaceSummary>, LinkError> {
         let response = self.unary(&LIST_WORKSPACES_RPC, &pb::ListWorkspacesRequest {}).await?;
-        Ok(response
+        response
             .workspaces
             .into_iter()
             .take(MAX_WORKSPACES)
-            .map(|w| WorkspaceSummary {
-                id: w.id,
-                name: clip(w.name, MAX_TEXT_BYTES),
-                config_revision: non_negative(w.config_revision),
-                pending_policy_confirmation: w.pending_policy_confirmation,
-                missing_roots: w.missing_roots.len(),
+            .map(|w| {
+                Ok(WorkspaceSummary {
+                    id: exact(w.id)?,
+                    name: clip(w.name, MAX_TEXT_BYTES),
+                    config_revision: non_negative(w.config_revision),
+                    pending_policy_confirmation: w.pending_policy_confirmation,
+                    missing_roots: w.missing_roots.len(),
+                })
             })
-            .collect())
+            .collect()
     }
 
     pub async fn workspace_detail(&self, id: &str) -> Result<WorkspaceDetail, LinkError> {

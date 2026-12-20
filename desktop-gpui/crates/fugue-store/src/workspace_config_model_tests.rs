@@ -25,10 +25,16 @@ fn detail(id: &str, hash: &str) -> WorkspaceDetail {
 }
 
 /// A detail that carries a pending change, built the way the host's answer is: through the wire type.
-fn pending_detail(id: &str, hash: &str) -> WorkspaceDetail {
+fn pending_with(id: &str, hash: &str, changes: Vec<(String, String)>) -> WorkspaceDetail {
     use fugue_hostlink::pb::workspace as pb;
-    let wire = pb::Workspace { id: id.into(), config_hash: hash.into(), pending_policy_confirmation: true, ..Default::default() };
+    let policy_diff = changes.into_iter().map(|(key, new_value)| pb::PolicyDiffEntry { key, old_value: "old".into(), new_value }).collect();
+    let wire =
+        pb::Workspace { id: id.into(), config_hash: hash.into(), pending_policy_confirmation: true, policy_diff, ..Default::default() };
     WorkspaceDetail::try_from(wire).unwrap()
+}
+
+fn pending_detail(id: &str, hash: &str) -> WorkspaceDetail {
+    pending_with(id, hash, vec![("tools.shell".into(), "allow".into())])
 }
 
 fn open(ids: &[&str]) -> WorkspaceConfigState {
@@ -228,4 +234,35 @@ fn a_failed_list_read_keeps_the_last_list_and_says_so() {
     assert!(state.apply_list(2, Err(failure("unavailable"))).is_empty());
     assert_eq!(state.workspaces.len(), 1);
     assert_eq!(state.list_error.as_deref(), Some("The host is not reachable. Try again."));
+}
+
+#[test]
+fn a_change_with_a_cut_value_cannot_be_confirmed_but_can_be_rejected() {
+    let long = format!("{}rm -rf", "x".repeat(2000));
+    let mut state = with_detail(&["a"], pending_with("a", "h9", vec![("tools.shell".into(), long)]));
+    assert!(!state.can_confirm() && state.begin_decide(Op::Confirm).is_none() && state.busy.is_none());
+    let (id, pending) = state.begin_decide(Op::Reject).unwrap();
+    assert_eq!((id.as_str(), pending.hash()), ("a", "h9"));
+}
+
+#[test]
+fn more_changes_than_are_listed_cannot_be_confirmed_but_can_be_rejected() {
+    let many = (0..300).map(|i| (format!("k{i}"), "v".to_owned())).collect();
+    let mut state = with_detail(&["a"], pending_with("a", "h9", many));
+    assert!(!state.can_confirm() && state.begin_decide(Op::Confirm).is_none());
+    assert!(state.begin_decide(Op::Reject).is_some());
+}
+
+#[test]
+fn a_pending_change_with_nothing_listed_cannot_be_confirmed() {
+    let mut state = with_detail(&["a"], pending_with("a", "h9", Vec::new()));
+    assert!(state.begin_decide(Op::Confirm).is_none() && state.begin_decide(Op::Reject).is_some());
+}
+
+#[test]
+fn a_short_clean_change_is_confirmable() {
+    let mut state = with_detail(&["a"], pending_detail("a", "h9"));
+    assert!(state.can_confirm());
+    assert!(state.begin_decide(Op::Confirm).is_some());
+    assert!(!state.can_confirm(), "not while the answer is out");
 }

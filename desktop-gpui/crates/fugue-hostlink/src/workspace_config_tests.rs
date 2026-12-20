@@ -102,3 +102,71 @@ fn a_save_cap_leaves_room_for_the_ids_under_the_hosts_cap() {
         pb::UpdateWorkspaceConfigRequest { id: "i".repeat(256), raw_toml: vec![b'a'; MAX_SAVE_BYTES], expected_hash: "h".repeat(128) };
     assert!(prost::Message::encoded_len(&request) <= MAX_CONFIG_BYTES);
 }
+
+fn pending(changes: Vec<pb::PolicyDiffEntry>) -> PendingPolicy {
+    let w = pb::Workspace { pending_policy_confirmation: true, policy_diff: changes, ..wire() };
+    WorkspaceDetail::try_from(w).unwrap().pending.unwrap()
+}
+
+#[test]
+fn a_short_clean_change_is_fully_shown_and_so_confirmable() {
+    let pending = pending(vec![diff("tools.shell")]);
+    assert!(pending.fully_shown() && !pending.changes[0].clipped);
+}
+
+#[test]
+fn a_value_over_the_bound_is_marked_clipped_in_its_text_and_in_its_flag() {
+    let long = pb::PolicyDiffEntry { key: "k".into(), old_value: "a".into(), new_value: format!("{}rm -rf", "x".repeat(MAX_TEXT_BYTES)) };
+    let pending = pending(vec![long]);
+    let change = &pending.changes[0];
+    assert!(change.clipped && !pending.fully_shown());
+    assert!(change.new_value.ends_with("...") && change.new_value.len() <= MAX_TEXT_BYTES && !change.new_value.contains("rm -rf"));
+    assert!(!change.old_value.ends_with("..."));
+}
+
+#[test]
+fn a_cut_key_or_old_value_also_counts_as_clipped() {
+    for entry in [
+        pb::PolicyDiffEntry { key: "k".repeat(MAX_TEXT_BYTES + 1), ..Default::default() },
+        pb::PolicyDiffEntry { old_value: "o".repeat(MAX_TEXT_BYTES + 1), ..Default::default() },
+    ] {
+        assert!(!pending(vec![entry]).fully_shown());
+    }
+}
+
+#[test]
+fn more_changes_than_are_kept_is_not_fully_shown() {
+    let many = (0..MAX_POLICY_CHANGES + 1).map(|i| diff(&format!("k{i}"))).collect();
+    assert!(!pending(many).fully_shown());
+}
+
+#[test]
+fn a_pending_change_with_nothing_listed_is_not_fully_shown() {
+    assert!(!pending(Vec::new()).fully_shown());
+}
+
+#[test]
+fn control_and_bidi_characters_are_written_visibly_in_displayed_values() {
+    let spoof = pb::PolicyDiffEntry {
+        key: "a\u{202E}b".into(),
+        old_value: "x\ny\u{7}".into(),
+        new_value: "\u{2066}ok\u{2069}\u{200F}\u{85}".into(),
+    };
+    let change = pending(vec![spoof]).changes.remove(0);
+    assert_eq!(change.key, "a\\u{202E}b");
+    assert_eq!(change.old_value, "x\\u{A}y\\u{7}");
+    assert_eq!(change.new_value, "\\u{2066}ok\\u{2069}\\u{200F}\\u{85}");
+    assert!(!change.clipped);
+}
+
+#[test]
+fn an_id_or_hash_that_does_not_fit_is_refused_and_one_at_the_bound_passes() {
+    let at = "a".repeat(MAX_ID_BYTES);
+    assert_eq!(WorkspaceDetail::try_from(pb::Workspace { id: at.clone(), config_hash: at.clone(), ..wire() }).unwrap().id, at);
+    for w in [
+        pb::Workspace { id: "a".repeat(MAX_ID_BYTES + 1), ..wire() },
+        pb::Workspace { config_hash: "h".repeat(MAX_ID_BYTES + 1), ..wire() },
+    ] {
+        assert!(matches!(WorkspaceDetail::try_from(w), Err(LinkError::Protocol(_))));
+    }
+}

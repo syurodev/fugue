@@ -86,6 +86,12 @@ impl WorkspaceConfigState {
         self.detail.as_ref().and_then(|d| d.pending.as_ref())
     }
 
+    /// Whether Confirm may be offered: a change is pending, no write runs and the whole change is on show. When a
+    /// change is cut or too long to list the owner can only reject it.
+    pub fn can_confirm(&self) -> bool {
+        self.busy.is_none() && self.pending().is_some_and(PendingPolicy::fully_shown)
+    }
+
     pub fn is_busy(&self, op: Op) -> bool {
         self.busy == Some(op)
     }
@@ -247,6 +253,10 @@ impl WorkspaceConfigState {
         let detail = self.detail.as_ref()?;
         let pending = detail.pending.clone()?;
         if self.busy.is_some() || !matches!(op, Op::Confirm | Op::Reject) {
+            return None;
+        }
+        // The host applies the whole file, so a yes is taken only for a change that was shown whole.
+        if op == Op::Confirm && !pending.fully_shown() {
             return None;
         }
         let id = detail.id.clone();

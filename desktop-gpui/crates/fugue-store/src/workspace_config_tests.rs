@@ -34,7 +34,9 @@ fn watch(
 }
 
 fn detail(hash: &str, pending: bool) -> Box<WorkspaceDetail> {
-    let wire = pb::Workspace { id: "w".into(), config_hash: hash.into(), pending_policy_confirmation: pending, ..Default::default() };
+    let policy_diff = if pending { vec![pb::PolicyDiffEntry { key: "tools.shell".into(), ..Default::default() }] } else { Vec::new() };
+    let wire =
+        pb::Workspace { id: "w".into(), config_hash: hash.into(), pending_policy_confirmation: pending, policy_diff, ..Default::default() };
     Box::new(WorkspaceDetail::try_from(wire).unwrap())
 }
 

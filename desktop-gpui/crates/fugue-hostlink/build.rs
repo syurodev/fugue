@@ -44,6 +44,9 @@ fn main() {
             ".fugue.interaction.v1.ListPendingResponse",
             ".fugue.interaction.v1.QuestionAnswer",
             ".fugue.interaction.v1.AnswerRequest",
+            // The preferences are the user's own document, which a newer client may extend with anything.
+            ".fugue.appstate.v1.GetPreferencesResponse",
+            ".fugue.appstate.v1.PutPreferencesRequest",
             // A workspace holds the raw `fugue.toml` and the values of a policy change; configuration is not for a log.
             ".fugue.workspace.v1.Workspace",
             ".fugue.workspace.v1.PolicyDiffEntry",

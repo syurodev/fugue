@@ -112,3 +112,16 @@ fn a_stored_document_is_the_one_read_with_the_new_theme_and_revision() {
     assert_eq!(written(&saved, ThemeMode::Dark)["ui_scale"], serde_json::json!(1.1));
     assert!(Preferences::decode(3, b"[]").saved(ThemeMode::Dark, 4).is_none());
 }
+
+#[test]
+fn the_preferences_messages_print_their_size_and_no_document() {
+    let doc = br#"{"future":"hunter2"}"#.to_vec();
+    let shown = [
+        format!("{:?}", pb::GetPreferencesResponse { revision: 3, preferences: doc.clone() }),
+        format!("{:?}", pb::PutPreferencesRequest { command_id: "c".into(), expected_revision: 3, preferences: doc.clone() }),
+    ];
+    for text in shown {
+        assert!(!text.contains("hunter2") && !text.contains("future"), "{text}");
+        assert!(text.contains(&doc.len().to_string()), "{text}");
+    }
+}

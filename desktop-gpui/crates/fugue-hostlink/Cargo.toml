@@ -6,6 +6,10 @@ edition.workspace = true
 publish.workspace = true
 build = "build.rs"
 
+[features]
+# Test doubles for another crate's tests; never enabled by a normal build.
+test-support = []
+
 [dependencies]
 hyper.workspace = true
 hyper-util.workspace = true

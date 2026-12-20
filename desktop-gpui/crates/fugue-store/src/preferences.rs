@@ -63,7 +63,9 @@ impl PreferencesStore {
         cx.notify();
     }
 
-    /// The link is Connected again: the host may have restarted, so a document already read is read again.
+    /// The link is Connected again: the host may have restarted, so a document already read is read again. A write in
+    /// flight is not cleared: every call the link makes ends within its 30 s bound, with an answer or an
+    /// `unavailable` one, and that answer frees the write.
     pub fn reconnected(&mut self, cx: &mut Context<Self>) {
         if self.wanted {
             self.load(cx);

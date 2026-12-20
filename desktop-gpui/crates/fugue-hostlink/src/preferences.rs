@@ -27,6 +27,23 @@ pub const CODE_HIGHER_SCHEMA: &str = "preferences.higher_schema";
 pub const CODE_UNREADABLE: &str = "preferences.unreadable";
 const HOST_CODE_CONFLICT: &str = "appstate.revision_conflict";
 
+// The document may hold keys a newer client wrote: only its size is printed.
+impl std::fmt::Debug for pb::GetPreferencesResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GetPreferencesResponse").field("revision", &self.revision).field("bytes", &self.preferences.len()).finish()
+    }
+}
+
+impl std::fmt::Debug for pb::PutPreferencesRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PutPreferencesRequest")
+            .field("command_id", &self.command_id)
+            .field("expected_revision", &self.expected_revision)
+            .field("bytes", &self.preferences.len())
+            .finish()
+    }
+}
+
 const KEY_SCHEMA: &str = "schema_version";
 const KEY_THEME: &str = "theme_mode";
 
