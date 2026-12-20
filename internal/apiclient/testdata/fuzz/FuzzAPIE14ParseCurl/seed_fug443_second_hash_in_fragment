@@ -1,0 +1,2 @@
+go test fuzz v1
+string("'.#%0#%41KIA0000000000000000'")

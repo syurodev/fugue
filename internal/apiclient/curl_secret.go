@@ -185,6 +185,7 @@ func (e *curlSecretExtractor) extractURLSecrets(ht *HTTPTarget) {
 	}
 	findings := secrets.Find(ht.URL)
 	if len(findings) == 0 {
+		ht.URL = e.extractEncodedURLSecrets(ht.URL)
 		return
 	}
 	var b strings.Builder
@@ -198,7 +199,7 @@ func (e *curlSecretExtractor) extractURLSecrets(ht *HTTPTarget) {
 		cursor = f.End
 	}
 	b.WriteString(ht.URL[cursor:])
-	ht.URL = b.String()
+	ht.URL = e.extractEncodedURLSecrets(b.String())
 }
 
 func (e *curlSecretExtractor) extractQuery(ht *HTTPTarget) {
