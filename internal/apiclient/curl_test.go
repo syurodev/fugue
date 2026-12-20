@@ -480,6 +480,8 @@ func oracleLeadingTemplateHead(cleaned string) (headEnd, lastStart int, ok bool)
 	return headEnd, ms[len(ms)-1][0], true
 }
 
+var oracleShortSchemeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]{0,9}$`)
+
 var oracleSchemeCharsRe = regexp.MustCompile(`^[A-Za-z0-9+.-]*$`)
 
 func oracleSlashLimit(variant int) int {
@@ -539,6 +541,11 @@ func oracleTemplateOnlyUserinfo(rawURL, v, auth string, at int) bool {
 	}
 	k := strings.IndexByte(clean[headEnd:], '@')
 	if k <= 0 || strings.Trim(clean[headEnd:headEnd+k], `\`) != "" {
+		return false
+	}
+	// Real schemes are short: the literal characters of the head must have the
+	// scheme shape and at most 10 bytes, so a long literal (a key) stays flagged.
+	if lit := varRefValidRe.ReplaceAllString(clean[:headEnd], ""); lit != "" && !oracleShortSchemeRe.MatchString(lit) {
 		return false
 	}
 	want := varRefValidRe.ReplaceAllString(clean[:headEnd], "a")

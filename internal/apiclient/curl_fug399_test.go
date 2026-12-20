@@ -120,6 +120,11 @@ func assertNoPassInAuthUsername(t *testing.T, req *Request, st *curlState, user,
 		}
 		return
 	}
+	// The oracle reads the userinfo from the trimmed URL, the importer keeps the
+	// user's own surrounding spaces ("'  !  : !  @'"): that is the same user.
+	if strings.TrimSpace(req.Auth.Username) == strings.TrimSpace(user) {
+		return
+	}
 	if !strings.Contains(user, pass) && strings.Contains(req.Auth.Username, pass) {
 		t.Fatalf("userinfo password %q leaked into Auth.Username %q", pass, req.Auth.Username)
 	}
@@ -137,6 +142,7 @@ func TestFuzzOracle_FUG399_TemplateOnlyUserinfoSkipIsNarrow(t *testing.T) {
 	for _, raw := range []string{
 		`{{A}}\\\u:PW@h`, `{{A}}\\\\\\u@0`, `{{A}}\\\\\\x{{B}}@0`, `{{A}}a\\\\@0`,
 		`{{A}}\\\\\\:@h`, `{{A}}\\\\\\@@h`, `{{A}}\\\\\\{{B}}:PW@h`,
+		`AKIAIOSFODNN7EXAMPLE{{A}}\\\@h`,
 	} {
 		if !independentOracleHasUserinfo(raw) {
 			t.Errorf("oracle must flag %q", raw)
@@ -180,4 +186,21 @@ func TestParseCurl_FUG399_NameFromRawPathIPv6Zone(t *testing.T) {
 		t.Fatalf("Name %q shows the decoded key", res.Request.Name)
 	}
 	assertFuzzCurlInvariants(t, raw, &res)
+}
+
+// TestParseCurl_FUG399_LongLiteralBeforeTemplateBackslashes records what the
+// product does with a key-like literal before a template and backslashes.
+func TestParseCurl_FUG399_LongLiteralBeforeTemplateBackslashes(t *testing.T) {
+	t.Parallel()
+	raw := `curl 'AKIAIOSFODNN7EXAMPLE{{A}}\\\\\\@h'` // #nosec G101 -- the AWS documentation example key
+	res, err := ParseCurl(raw)
+	if err != nil {
+		t.Logf("refused: %v", err)
+		return
+	}
+	ht, _ := httpTargetOf(&res.Request)
+	t.Logf("kept URL %q name %q auth %+v", ht.URL, res.Request.Name, res.Request.Auth)
+	if strings.Contains(ht.URL, "AKIAIOSFODNN7EXAMPLE") {
+		t.Fatalf("key kept in URL %q", ht.URL)
+	}
 }
