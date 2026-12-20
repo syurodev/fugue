@@ -206,3 +206,30 @@ fn grid_sessions_an_empty_id_is_refused() {
     assert_eq!(grid.place_session("", SessionOpening::Plain), Placed::Refused);
     check(&grid);
 }
+
+#[test]
+fn grid_sessions_a_quiet_placement_keeps_the_active_slot() {
+    let mut grid = with_sessions(&["a"]);
+    let a = grid.active();
+    let Placed::Opened(b) = grid.place_session_quietly("b", SessionOpening::Beside) else { panic!("not opened") };
+    check(&grid);
+    assert_ne!(b, a);
+    assert_eq!(grid.session_in(b), Some("b"));
+    assert_eq!(grid.active(), a, "the user stays where they were");
+    assert_eq!(grid.active_session(), Some("a"));
+    // A session that is shown stays where it is, and the active slot stays too.
+    assert_eq!(grid.place_session_quietly("b", SessionOpening::Beside), Placed::Focused(b));
+    assert_eq!(grid.active(), a);
+    // Refused at the limits: nothing changes.
+    let mut full = with_sessions(&["a", "b", "c"]);
+    let before = full.clone();
+    assert_eq!(full.place_session_quietly("d", SessionOpening::Beside), Placed::Refused);
+    assert_eq!(full, before);
+    // A maximized grid stays maximized on the active slot.
+    let mut grid = with_sessions(&["a", "b"]);
+    let b = grid.active();
+    assert!(grid.toggle_maximize(b));
+    grid.place_session_quietly("c", SessionOpening::Beside);
+    check(&grid);
+    assert_eq!(grid.active(), b);
+}

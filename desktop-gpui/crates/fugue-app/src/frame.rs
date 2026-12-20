@@ -168,6 +168,7 @@ impl AppFrame {
             _theme_subscriptions: theme_subscriptions,
         };
         frame.adopt_first_session(cx);
+        frame.sync_sessions(cx);
         frame.sync_session_views(window, cx);
         if !demo {
             frame.begin_start(cx);

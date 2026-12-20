@@ -89,7 +89,7 @@ pub struct TreeState {
     /// `settling` was just set and the store has not been told yet.
     settling_requested: bool,
     /// Bumped by every change a row can show; the rows are rebuilt only when it moved.
-    rev: u64,
+    pub(crate) rev: u64,
     rows_cache: RefCell<Option<(u64, Rc<Vec<Row>>)>>,
     /// The demo has no host: the filter is applied here and nothing is read.
     pub(crate) offline: bool,
@@ -282,6 +282,7 @@ impl TreeState {
             match result {
                 Ok(tree) => {
                     ws.stale = false;
+                    self.shown.listings += 1;
                     let live = live_keys(workspace_id, &tree);
                     ws.tree = Some(tree);
                     let prefix = format!("{workspace_id}/");

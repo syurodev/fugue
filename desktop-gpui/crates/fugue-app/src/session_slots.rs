@@ -43,7 +43,9 @@ impl AppFrame {
                 self.grid.clear_session(slot);
             }
         }
-        let shown = self.grid.shown_sessions();
+        // The slots' set of sessions, not their order: a swap, a drag or a preset that only reorders tells nothing.
+        let mut shown = self.grid.shown_sessions();
+        shown.sort();
         if shown != self.shown_pushed {
             self.shown_pushed = shown.clone();
             self.store.update(cx, |store, cx| store.show_sessions(&shown, cx));
@@ -58,7 +60,8 @@ impl AppFrame {
         cx.notify();
     }
 
-    /// The first session the sidebar lists (or the demo's) is shown once, in the Session slot that has none.
+    /// The first session the sidebar lists (or the demo's) is shown once, in the Session slot that has none. The caller
+    /// syncs the store afterwards.
     pub(crate) fn adopt_first_session(&mut self, cx: &mut Context<Self>) {
         let Some(first) = self.store.read(cx).selected().map(str::to_owned) else { return };
         if self.first_adopted {
@@ -69,7 +72,6 @@ impl AppFrame {
         if self.draft_slot.is_none() && self.grid.shown_sessions().is_empty() && self.grid.active_kind() == SlotKind::Session {
             self.grid.set_session(slot, &first);
         }
-        self.sync_sessions(cx);
     }
 
     /// The user opened a session from the sidebar. A session that is shown is focused; otherwise a plain click
@@ -119,7 +121,7 @@ impl AppFrame {
         match self.draft_slot.take() {
             Some(slot) if self.grid.set_session(slot, session_id) => self.focus_request = self.grid.active() == slot,
             _ => {
-                self.grid.place_session(session_id, SessionOpening::Beside);
+                self.grid.place_session_quietly(session_id, SessionOpening::Beside);
             }
         }
         self.grid_changed(cx);

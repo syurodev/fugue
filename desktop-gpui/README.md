@@ -55,10 +55,13 @@ Session slot (none when the active slot is something else).
   new session once the draft starts it. Closing a Session slot stops showing its session.
 - A refusal by the link (more than 6 sessions) shows a warning banner in the active slot. This is defence in depth:
   the grid caps at 6 slots, so the guard cannot fire today, and if it ever does the grid is not rolled back.
-- Every shown session is pinned in the sidebar's tree reads, so a slot keeps its title and workspace while the filter
-  hides its row. A shown session the host stops listing (deleted or archived) is dropped from its slot once a complete,
-  unfiltered listing says so; a session a draft just started, a filter, a failed read or an unread workspace never does.
-- In the demo every session has its own synthetic transcript (seeded by the session id), so two slots read differently.
+- Every shown session is pinned in the sidebar's tree reads, which keeps a closed shown session listed. A typed filter
+  hides rows whatever is pinned, so the store remembers the last title and workspace name of each shown session (at most
+  6) and a slot header uses them while its row is hidden. A shown session the host stops listing (deleted or archived)
+  is dropped from its slot once two complete, unfiltered listings in a row lack it; a session a draft just started, a
+  filter, a failed read, an unread workspace or one answer out of order never does.
+- The set of shown sessions is compared as a set: a swap, a drag, a preset that only reorders or a closed slot reads no
+  tree again; only a session added to the set reads the workspaces once.
 
 ### Drag a slot by its header (FUG-434)
 

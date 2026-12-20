@@ -1,15 +1,23 @@
 //! The sidebar's selection and the sessions shown in slots (FUG-435). The selection is the highlighted row, the session
-//! of the active Session slot. Every shown session is pinned in each tree read, so the host lists it even when the filter
-//! or a closed fold would hide its row (a slot keeps its title and workspace), and a shown session the host stops
-//! listing is noticed, so its slot can fall back to its placeholder.
+//! of the active Session slot. Every shown session is pinned in each tree read, which keeps a closed shown session
+//! listed while no filter is typed; a filter hides rows whatever is pinned, so the title and workspace name of each
+//! shown session are remembered while it is listed, and a slot uses them when its row is not. A shown session the host
+//! stops listing is noticed, so its slot can fall back to its placeholder.
 
 use crate::session_tree_model::{Read, Signal, TreeState, SEEN_CAP};
 
-/// The sessions shown in slots, and those of them the host has listed at least once.
+/// What the tree remembers of the sessions shown in slots: at most one entry each, so it is as small as the grid.
 #[derive(Default)]
 pub(crate) struct Shown {
     ids: Vec<String>,
-    listed: Vec<String>,
+    /// The last title and workspace name seen for a shown session; having one means the host listed it.
+    labels: Vec<(String, (String, String))>,
+    /// A shown session missing from a complete listing, with the count of listings when it was first missed.
+    missing: Vec<(String, u64)>,
+    /// Successful tree answers so far.
+    pub(crate) listings: u64,
+    /// The tree revision and completeness `reap` last looked at, so it works again only when one moved.
+    looked: Option<(u64, bool)>,
 }
 
 impl TreeState {
@@ -44,14 +52,31 @@ impl TreeState {
         }
     }
 
-    /// The sessions the slots show now. A change reads the trees again, so the host pins the new set.
+    /// The sessions the slots show now, as a set: the order does not matter. Only a session added to the set reads the
+    /// trees again (so the host pins it); a swap or a smaller set reads nothing.
     pub fn set_shown(&mut self, ids: &[String]) -> Vec<Read> {
-        if self.shown.ids == ids {
+        let added = ids.iter().any(|id| !self.shown.ids.contains(id));
+        if !added && ids.len() == self.shown.ids.len() {
             return Vec::new();
         }
         self.shown.ids = ids.to_vec();
-        self.shown.listed.retain(|id| ids.contains(id));
-        self.signal(Signal::Trees)
+        self.shown.labels.retain(|(id, _)| ids.contains(id));
+        self.shown.missing.retain(|(id, _)| ids.contains(id));
+        self.shown.looked = None;
+        if added {
+            self.signal(Signal::Trees)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The title and workspace name of a session: the listed ones, else the last seen of a shown session whose row a
+    /// filter hides.
+    pub fn session_label(&self, id: &str) -> Option<(String, String)> {
+        match self.find_session(id) {
+            Some((ws, row)) => Some((row.title.clone(), ws.name.clone())),
+            None => self.shown.labels.iter().find(|(shown, _)| shown == id).map(|(_, label)| label.clone()),
+        }
     }
 
     /// What every tree read pins: the selection and each shown session.
@@ -76,20 +101,34 @@ impl TreeState {
     }
 
     /// The shown sessions the host no longer lists. Only a session that was listed before can be gone (a session a draft
-    /// just started is not listed yet), and only from a complete listing, never from a filter or an unread workspace.
+    /// just started is not listed yet), and only when two complete listings in a row lack it, never because of a filter,
+    /// an unread workspace or one answer that came out of order. It looks again only when the tree or its completeness
+    /// moved, and remembers the label of every shown session it finds.
     pub fn reap(&mut self) -> Vec<String> {
         let complete = self.listing_is_complete();
+        if self.shown.looked == Some((self.rev, complete)) {
+            return Vec::new();
+        }
+        self.shown.looked = Some((self.rev, complete));
         let mut gone = Vec::new();
         for id in self.shown.ids.clone() {
-            let listed = self.find_session(&id).is_some();
-            let known = self.shown.listed.contains(&id);
-            match (listed, known, complete) {
-                (true, false, _) => self.shown.listed.push(id),
-                (false, true, true) => gone.push(id),
-                _ => {}
+            if let Some((ws, row)) = self.find_session(&id) {
+                let label = (row.title.clone(), ws.name.clone());
+                self.shown.missing.retain(|(missed, _)| *missed != id);
+                match self.shown.labels.iter_mut().find(|(shown, _)| *shown == id) {
+                    Some((_, known)) => *known = label,
+                    None => self.shown.labels.push((id, label)),
+                }
+            } else if complete && self.shown.labels.iter().any(|(shown, _)| *shown == id) {
+                match self.shown.missing.iter().find(|(missed, _)| *missed == id) {
+                    Some((_, first)) if self.shown.listings > *first => gone.push(id),
+                    Some(_) => {}
+                    None => self.shown.missing.push((id, self.shown.listings)),
+                }
             }
         }
-        self.shown.listed.retain(|id| !gone.contains(id));
+        self.shown.labels.retain(|(id, _)| !gone.contains(id));
+        self.shown.missing.retain(|(id, _)| !gone.contains(id));
         gone
     }
 }

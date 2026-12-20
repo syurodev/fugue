@@ -39,8 +39,8 @@ impl AppFrame {
                     let name = store.tree().workspaces().iter().find(|ws| ws.id == workspace).map(|ws| ws.name.clone()).unwrap_or_default();
                     return SlotHeader { subtitle: name.into(), ..plain("New session") };
                 }
-                match self.grid.session_in(slot.id).and_then(|id| store.tree().find_session(id)) {
-                    Some((ws, row)) => SlotHeader { subtitle: ws.name.clone().into(), ..plain(&row.title) },
+                match self.grid.session_in(slot.id).and_then(|id| store.tree().session_label(id)) {
+                    Some((title, workspace)) => SlotHeader { subtitle: workspace.into(), ..plain(&title) },
                     None => plain("Session"),
                 }
             }

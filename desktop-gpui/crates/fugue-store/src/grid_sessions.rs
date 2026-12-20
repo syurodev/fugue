@@ -82,6 +82,17 @@ impl GridModel {
         slot
     }
 
+    /// Like `place_session`, but the active slot stays what it was: the session opens (or is already shown) without
+    /// taking the user's place, so the sidebar highlight and the keys stay where they are.
+    pub fn place_session_quietly(&mut self, session: &str, how: SessionOpening) -> Placed {
+        let before = self.active;
+        let placed = self.place_session(session, how);
+        if placed != Placed::Refused {
+            self.activate(before);
+        }
+        placed
+    }
+
     /// Brings `session` to the grid. A session that is shown is focused, never shown twice; otherwise `how` decides.
     pub fn place_session(&mut self, session: &str, how: SessionOpening) -> Placed {
         if session.is_empty() {
