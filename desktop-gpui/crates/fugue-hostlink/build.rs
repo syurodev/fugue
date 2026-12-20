@@ -3,7 +3,8 @@
 
 use std::path::PathBuf;
 
-const PROTOS: [&str; 10] = [
+const PROTOS: [&str; 11] = [
+    "fugue/appstate/v1/appstate.proto",
     "fugue/accounts/v1/accounts.proto",
     "fugue/host/v1/error_detail.proto",
     "fugue/vendors/v1/composer.proto",
@@ -43,6 +44,19 @@ fn main() {
             ".fugue.interaction.v1.ListPendingResponse",
             ".fugue.interaction.v1.QuestionAnswer",
             ".fugue.interaction.v1.AnswerRequest",
+            // The preferences are the user's own document, which a newer client may extend with anything.
+            ".fugue.appstate.v1.GetPreferencesResponse",
+            ".fugue.appstate.v1.PutPreferencesRequest",
+            // A workspace holds the raw `fugue.toml` and the values of a policy change; configuration is not for a log.
+            ".fugue.workspace.v1.Workspace",
+            ".fugue.workspace.v1.PolicyDiffEntry",
+            ".fugue.workspace.v1.GetWorkspaceResponse",
+            ".fugue.workspace.v1.GetEffectiveConfigResponse",
+            ".fugue.workspace.v1.ValidateConfigRequest",
+            ".fugue.workspace.v1.UpdateWorkspaceConfigRequest",
+            ".fugue.workspace.v1.UpdateWorkspaceConfigResponse",
+            ".fugue.workspace.v1.ConfirmWorkspaceConfigResponse",
+            ".fugue.workspace.v1.RejectWorkspaceConfigResponse",
         ])
         .compile_fds(fds)
         .unwrap_or_else(|err| panic!("generate Rust from the Host API protos: {err}"));

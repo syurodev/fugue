@@ -18,6 +18,7 @@ use super::methods::{
 };
 use super::pb::secrets as secrets_pb;
 use super::pb::vault as pb;
+use super::redacted::redacted_debug;
 
 /// The vault's states as the host names them; anything else is `Unknown` and fails closed.
 pub const STATE_NOT_CONFIGURED: &str = "not_configured";
@@ -245,16 +246,6 @@ impl<T: Wipe> Drop for WipeOnDrop<T> {
     fn drop(&mut self) {
         self.0.wipe();
     }
-}
-
-macro_rules! redacted_debug {
-    ($ty:ty, $name:literal, $($field:ident),*) => {
-        impl std::fmt::Debug for $ty {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.debug_struct($name)$(.field(stringify!($field), &self.$field))*.finish_non_exhaustive()
-            }
-        }
-    };
 }
 
 // What the generated messages would print is replaced by the fields that are not secret.
