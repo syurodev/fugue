@@ -66,7 +66,7 @@ pub struct Workspace {
     pub name: String,
 }
 
-/// What the main slot shows about the connection.
+/// What the slots show about the connection.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum LinkState {
     Connecting,

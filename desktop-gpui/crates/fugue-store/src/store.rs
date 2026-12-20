@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use fugue_hostlink::{spawn, Command, Handle, LinkState, SessionTree, TreeCommand, TreeUpdate, Update, Workspace};
 use gpui::prelude::*;
-use gpui::{Context, Entity, SharedString, Task};
+use gpui::{Context, Entity, EventEmitter, SharedString, Task};
 use tokio::sync::mpsc::Receiver;
 
 use crate::accounts::AccountsStore;
@@ -20,6 +20,11 @@ use crate::transcript::Transcript;
 use crate::vault::VaultStore;
 use crate::vault_model::Gate;
 use crate::workspace_config::WorkspaceConfigStore;
+
+/// The user opened a session from the tree (a click or Enter on its row), as opposed to the store choosing one by itself.
+pub struct SessionRowOpened;
+
+impl EventEmitter<SessionRowOpened> for SessionStore {}
 
 pub struct SessionStore {
     /// The sidebar: workspaces with the host's session tree, the selection, folds, paging and the keyboard cursor.
@@ -358,7 +363,10 @@ impl SessionStore {
     fn opened(&mut self, open: Option<String>, reads: Vec<Read>, cx: &mut Context<Self>) {
         self.reads(reads, cx);
         match open {
-            Some(id) => self.select_session(id.into(), cx),
+            Some(id) => {
+                self.select_session(id.into(), cx);
+                cx.emit(SessionRowOpened);
+            }
             None => cx.notify(),
         }
     }

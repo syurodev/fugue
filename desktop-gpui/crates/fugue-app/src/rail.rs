@@ -7,7 +7,9 @@ use gpui_kit_assets::IconName as Lucide;
 
 use ui_kit::{icon_button, no_click, ButtonKind, ControlSize, Tokens, RADIUS_CONTROL};
 
-use crate::frame::{AppFrame, Module};
+use fugue_store::SlotKind;
+
+use crate::frame::AppFrame;
 
 /// Wide enough for a compact icon button with a few pixels either side.
 pub const RAIL_WIDTH: f32 = 40.0;
@@ -26,13 +28,14 @@ const ITEMS: [(&str, Lucide, &str, bool); 10] = [
     ("rail-api", Lucide::Globe, "API client", false),
 ];
 
-/// The rail items that open a module today; the others do nothing yet.
-fn target(id: &str) -> Option<Module> {
+/// The rail items that open a module today; the others do nothing yet. A module opens in the active slot, and the
+/// rail marks the kind the active slot shows.
+fn target(id: &str) -> Option<SlotKind> {
     match id {
-        "rail-sessions" => Some(Module::Session),
-        "rail-accounts" => Some(Module::Accounts),
-        "rail-vault" => Some(Module::Vault),
-        "rail-inbox" => Some(Module::Inbox),
+        "rail-sessions" => Some(SlotKind::Session),
+        "rail-accounts" => Some(SlotKind::Accounts),
+        "rail-vault" => Some(SlotKind::Vault),
+        "rail-inbox" => Some(SlotKind::Inbox),
         _ => None,
     }
 }
@@ -41,7 +44,7 @@ impl AppFrame {
     pub fn render_rail(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Tokens::of(cx);
         let (app_bg, warning, selected) = (t.app_bg, t.status_warning, t.selected_wash);
-        let current = self.module;
+        let current = self.grid.active_kind();
         let pending = self.store.read(cx).approvals().read(cx).pending_count();
 
         let top = v_flex().items_center().gap_1().children(ITEMS.into_iter().map(|(id, icon, label, dot)| {
@@ -58,7 +61,7 @@ impl AppFrame {
                     label,
                     ControlSize::Compact,
                     cx,
-                    cx.listener(move |this, _, _, cx| this.open_module(module, cx)),
+                    cx.listener(move |this, _, _, cx| this.open_kind(module, cx)),
                 ),
                 None => icon_button(id, ButtonKind::Ghost, icon, label, ControlSize::Compact, cx, no_click).disabled(true),
             };

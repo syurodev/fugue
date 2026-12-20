@@ -1,8 +1,10 @@
 //! Custom title bar: sidebar toggle and breadcrumb at left, layout and window controls at right.
 //! Mirrors `desktop/src/renderer/frame/TitleBar.tsx`.
 
+use fugue_store::Preset;
 use gpui::prelude::*;
 use gpui::{div, px, Context, IntoElement};
+use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::{h_flex, Disableable as _, TitleBar};
 use gpui_kit_assets::IconName as Lucide;
 
@@ -39,10 +41,7 @@ impl AppFrame {
         let right = h_flex()
             .gap(px(2.0))
             .items_center()
-            .child(
-                icon_button("layout", ButtonKind::Ghost, Lucide::LayoutGrid, "Arrange layout", ControlSize::Compact, cx, no_click)
-                    .disabled(true),
-            )
+            .child(self.arrange_layout(cx))
             .child(
                 icon_button("new-window", ButtonKind::Ghost, Lucide::AppWindow, "New window", ControlSize::Compact, cx, no_click)
                     .disabled(true),
@@ -55,5 +54,24 @@ impl AppFrame {
             .bg(app_bg)
             .child(left)
             .when(!gated, |el| el.child(right))
+    }
+
+    /// The Arrange layout button: a menu of the presets, the current one marked.
+    fn arrange_layout(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let current = self.grid.preset();
+        let frame = cx.entity().downgrade();
+        icon_button("layout", ButtonKind::Ghost, Lucide::LayoutGrid, "Arrange layout", ControlSize::Compact, cx, no_click)
+            .disabled(self.gated(cx))
+            .dropdown_menu(move |menu, _, _| {
+                [(Preset::OneUp, "1-up"), (Preset::TwoUp, "2-up"), (Preset::TwoByTwo, "2\u{00d7}2")].into_iter().fold(
+                    menu,
+                    |menu, (preset, label)| {
+                        let frame = frame.clone();
+                        menu.item(PopupMenuItem::new(label).checked(current == Some(preset)).on_click(move |_, _, cx| {
+                            frame.update(cx, |this, cx| this.apply_preset(preset, cx)).ok();
+                        }))
+                    },
+                )
+            })
     }
 }

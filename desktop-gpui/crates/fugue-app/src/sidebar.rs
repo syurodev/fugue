@@ -44,7 +44,7 @@ impl AppFrame {
                     .w_full()
                     .icon(lucide(Lucide::Plus, ICON_SM, cx))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.module = crate::frame::Module::Session;
+                        this.open_kind(fugue_store::SlotKind::Session, cx);
                         this.store.update(cx, |store, cx| store.open_draft(cx));
                     })),
             )

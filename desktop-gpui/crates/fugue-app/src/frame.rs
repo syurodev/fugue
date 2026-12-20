@@ -5,28 +5,35 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use fugue_module_accounts::{refresh_action, AccountsView};
-use fugue_module_session::{centered, docked, Composer, InboxSlotView, SessionTreeView, TranscriptEvent, TranscriptView};
+use std::collections::HashMap;
+
+use fugue_module_accounts::AccountsView;
+use fugue_module_session::{Composer, InboxSlotView, SessionTreeView, TranscriptEvent, TranscriptView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
-use fugue_store::SessionStore;
+use fugue_store::{GridModel, Opened, SessionRowOpened, SessionStore, SlotId, SlotKind};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Context, Entity, IntoElement, Render, SharedString, Subscription, Window};
+use gpui::{px, App, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, window_border};
 use ui_kit::Tokens;
 
+use crate::grid_keys::{FocusSlot1, FocusSlot2, FocusSlot3, FocusSlot4, FocusSlot5, FocusSlot6, ToggleMaximize, KEY_CONTEXT};
+use crate::grid_view::GridBounds;
 use crate::host_start::StartState;
 use crate::perf::{self, Perf};
-use crate::sample_data::{self, ACTIVE_SESSION_ID, PANES};
-use crate::slot::{self, PaneView};
+use crate::sample_data::{self, ACTIVE_SESSION_ID};
 
-/// The module the main slot shows. The rail picks it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Module {
-    Session,
-    Accounts,
-    Vault,
-    Inbox,
+/// Where `open_with` puts a module.
+enum Place {
+    In(SlotId),
+    /// Next to the active slot (`GridModel::open_beside_active`).
+    Beside,
+}
+
+/// A slot's focus handle and the subscription that makes the slot active when focus comes into it.
+pub(crate) struct SlotFocus {
+    pub(crate) handle: FocusHandle,
+    pub(crate) _subscription: Subscription,
 }
 
 /// The frame's view state: what the sidebar filter and layout need, nothing more. Sessions, the
@@ -35,16 +42,23 @@ pub struct AppFrame {
     pub filter: Entity<InputState>,
     pub store: Entity<SessionStore>,
     pub sidebar_open: bool,
-    pub module: Module,
-    accounts: Entity<AccountsView>,
+    /// The slot grid: which slot shows which module, the active and the maximized slot, the sizes.
+    pub(crate) grid: GridModel,
+    pub(crate) grid_bounds: GridBounds,
+    pub(crate) slot_focus: HashMap<SlotId, SlotFocus>,
+    /// Where the grid's keys are routed: the frame's root, so they work with focus anywhere inside the window.
+    focus: FocusHandle,
+    /// Set when the user opened or focused a slot by a command: the next frame moves the window's focus into it.
+    pub(crate) focus_request: bool,
+    pub(crate) accounts: Entity<AccountsView>,
     vault_gate: Entity<VaultGateView>,
-    vault_slot: Entity<VaultSlotView>,
-    inbox: Entity<InboxSlotView>,
+    pub(crate) vault_slot: Entity<VaultSlotView>,
+    pub(crate) inbox: Entity<InboxSlotView>,
     /// The pending count the rail last drew.
     pending_seen: usize,
     pub(crate) tree: Entity<SessionTreeView>,
-    transcript: Entity<TranscriptView>,
-    composer: Entity<Composer>,
+    pub(crate) transcript: Entity<TranscriptView>,
+    pub(crate) composer: Entity<Composer>,
     perf: Option<Rc<RefCell<Perf>>>,
     pub(crate) start: StartState,
     pub(crate) start_task: Option<gpui::Task<()>>,
@@ -82,6 +96,7 @@ impl AppFrame {
             cx.notify();
         })
         .detach();
+        cx.subscribe(&store, |this, _, _: &SessionRowOpened, cx| this.session_row_opened(cx)).detach();
         let tree = cx.new(|cx| SessionTreeView::new(store.clone(), cx));
         let accounts_store = store.read(cx).accounts().clone();
         let accounts = cx.new(|cx| AccountsView::new(accounts_store, window, cx));
@@ -118,7 +133,11 @@ impl AppFrame {
             filter,
             store,
             sidebar_open: true,
-            module: Module::Session,
+            grid: GridModel::new(),
+            grid_bounds: GridBounds::default(),
+            slot_focus: HashMap::new(),
+            focus: cx.focus_handle(),
+            focus_request: false,
             accounts,
             vault_gate,
             vault_slot,
@@ -140,37 +159,58 @@ impl AppFrame {
         frame
     }
 
-    /// The rail's choice: show this module in the main slot. Opening Accounts lets it check the vendors if
-    /// its last check is old.
-    pub(crate) fn open_module(&mut self, module: Module, cx: &mut Context<Self>) {
+    /// The rail's choice: show this module in the active slot, or focus the slot that already shows it.
+    pub(crate) fn open_kind(&mut self, kind: SlotKind, cx: &mut Context<Self>) {
+        self.open_kind_in(self.grid.active(), kind, cx);
+    }
+
+    /// Opens `kind` in `target` (an Empty slot's button), or focuses the slot that already shows it. Opening
+    /// Accounts lets it check the vendors if its last check is old.
+    pub(crate) fn open_kind_in(&mut self, target: SlotId, kind: SlotKind, cx: &mut Context<Self>) {
+        self.open_with(Place::In(target), kind, None, true, cx);
+    }
+
+    fn open_with(&mut self, place: Place, kind: SlotKind, focus: Option<String>, take_focus: bool, cx: &mut Context<Self>) {
         // Behind the vault gate no module opens, so none of them reads or checks anything.
         if self.gated(cx) {
             return;
         }
-        self.module = module;
-        match module {
-            Module::Accounts => self.accounts.update(cx, |view, cx| view.opened(cx)),
-            Module::Vault => {
+        let opened = match place {
+            Place::In(target) => self.grid.open_kind(target, kind),
+            Place::Beside => self.grid.open_beside_active(kind),
+        };
+        if opened == Opened::Refused {
+            return;
+        }
+        match kind {
+            SlotKind::Accounts => self.accounts.update(cx, |view, cx| view.opened(cx)),
+            SlotKind::Vault => {
                 let workspace = self.vault_workspace(cx);
                 self.vault_slot.update(cx, |view, cx| {
                     view.set_workspace(workspace, cx);
                     view.opened(cx);
                 });
             }
-            Module::Inbox => self.inbox.update(cx, |view, cx| view.opened(None, cx)),
-            Module::Session => {}
+            SlotKind::Inbox => self.inbox.update(cx, |view, cx| view.opened(focus, cx)),
+            SlotKind::Session | SlotKind::Empty => {}
+        }
+        if take_focus {
+            self.focus_request = true;
         }
         cx.notify();
     }
 
-    /// Opens the Inbox, on one request when a question's link asked for it.
+    /// Opens the Inbox beside what the user is reading (a question's link in the transcript asked for it), on one
+    /// request when the link names one. The conversation stays on screen unless the grid is full.
     pub(crate) fn open_inbox(&mut self, focus: Option<String>, cx: &mut Context<Self>) {
-        if self.gated(cx) {
-            return;
+        self.open_with(Place::Beside, SlotKind::Inbox, focus, true, cx);
+    }
+
+    /// The user opened a session from the tree: it needs a Session slot to show in. Focus stays in the tree.
+    fn session_row_opened(&mut self, cx: &mut Context<Self>) {
+        if !self.grid.is_open(SlotKind::Session) {
+            self.open_with(Place::Beside, SlotKind::Session, None, false, cx);
         }
-        self.module = Module::Inbox;
-        self.inbox.update(cx, |view, cx| view.opened(focus, cx));
-        cx.notify();
     }
 
     /// True while the vault stands in front of the app: a real host whose vault is not known to be unlocked. It
@@ -202,11 +242,13 @@ impl AppFrame {
 }
 
 impl Render for AppFrame {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Tokens::of(cx);
         let (app_bg, fg) = (t.app_bg, t.fg);
 
         if self.gated(cx) {
+            // A focus request made just before the lock must not fire after the unlock.
+            self.focus_request = false;
             // The vault is not unlocked: only the title bar and the gate are drawn. No rail, sidebar or slot exists
             // to click, and no module view is built or asked to open.
             // While the link is down the gate is replaced by the link-state screen, so the vault form is not drawn
@@ -218,8 +260,6 @@ impl Render for AppFrame {
             return window_border().child(frame).children(self.perf.as_ref().map(perf::probe));
         }
 
-        let mut panes = self.panes(cx);
-        let slots: Vec<_> = panes.iter_mut().enumerate().map(|(i, pane)| slot::slot(i, pane, self.slot_body(i, cx), cx)).collect();
         let body = h_flex().items_stretch().flex_1().min_h_0().gap_1().px_1().pb_1().child(self.render_rail(cx)).child(
             h_flex()
                 .items_stretch()
@@ -227,134 +267,25 @@ impl Render for AppFrame {
                 .min_w_0()
                 .gap_1()
                 .when(self.sidebar_open, |el| el.child(self.render_sidebar(cx)))
-                .child(h_flex().items_stretch().flex_1().min_w_0().gap_1().children(slots)),
+                .child(self.render_grid(window, cx)),
         );
 
-        let frame = v_flex().size_full().bg(app_bg).text_color(fg).text_size(px(13.0)).child(self.render_title_bar(cx)).child(body);
+        let frame = v_flex()
+            .size_full()
+            .track_focus(&self.focus)
+            .key_context(KEY_CONTEXT)
+            .on_action(cx.listener(|this, _: &FocusSlot1, _, cx| this.focus_nth(0, cx)))
+            .on_action(cx.listener(|this, _: &FocusSlot2, _, cx| this.focus_nth(1, cx)))
+            .on_action(cx.listener(|this, _: &FocusSlot3, _, cx| this.focus_nth(2, cx)))
+            .on_action(cx.listener(|this, _: &FocusSlot4, _, cx| this.focus_nth(3, cx)))
+            .on_action(cx.listener(|this, _: &FocusSlot5, _, cx| this.focus_nth(4, cx)))
+            .on_action(cx.listener(|this, _: &FocusSlot6, _, cx| this.focus_nth(5, cx)))
+            .on_action(cx.listener(|this, _: &ToggleMaximize, _, cx| this.toggle_maximize(this.grid.active(), cx)))
+            .bg(app_bg)
+            .text_color(fg)
+            .text_size(px(13.0))
+            .child(self.render_title_bar(cx))
+            .child(body);
         window_border().child(frame).children(self.perf.as_ref().map(perf::probe))
-    }
-}
-
-impl AppFrame {
-    /// The first slot is the session: transcript with the composer docked under it.
-    fn slot_body(&mut self, index: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if index != 0 {
-            return None;
-        }
-        if self.store.read(cx).is_live() {
-            if let Some(screen) = self.render_link_state(cx) {
-                return Some(screen);
-            }
-        }
-        match self.module {
-            Module::Accounts => return Some(div().flex_1().min_h_0().child(self.accounts.clone()).into_any_element()),
-            Module::Vault => return Some(div().flex_1().min_h_0().child(self.vault_slot.clone()).into_any_element()),
-            Module::Inbox => return Some(div().flex_1().min_h_0().child(self.inbox.clone()).into_any_element()),
-            Module::Session => {}
-        }
-        // A new session has no transcript: its composer stands in the middle, under the workspace's name.
-        if let Some(workspace) = self.store.read(cx).draft() {
-            let name = self.store.read(cx).tree().workspaces().iter().find(|ws| ws.id == workspace).map(|ws| ws.name.clone());
-            let name = name.unwrap_or_default();
-            return Some(div().flex_1().min_h_0().child(centered("New session", name, &self.composer, cx)).into_any_element());
-        }
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h_0()
-                .child(div().flex_1().min_h_0().child(self.transcript.clone()))
-                .child(docked(&self.composer))
-                .into_any_element(),
-        )
-    }
-
-    /// The demo opens the two sample panes; a connected app shows the selected session in one slot.
-    fn panes(&self, cx: &App) -> Vec<PaneView> {
-        let store = self.store.read(cx);
-        if self.module == Module::Accounts {
-            return vec![PaneView {
-                icon: sample_data::PaneIcon::Accounts,
-                title: "Accounts & Quota".into(),
-                subtitle: SharedString::default(),
-                body: SharedString::default(),
-                weight: 1.0,
-                extra: Some(refresh_action(store.accounts(), cx).into_any_element()),
-            }];
-        }
-        if self.module == Module::Inbox {
-            return vec![PaneView {
-                icon: sample_data::PaneIcon::Inbox,
-                title: "Inbox & Approvals".into(),
-                subtitle: SharedString::default(),
-                body: SharedString::default(),
-                weight: 1.0,
-                extra: None,
-            }];
-        }
-        if self.module == Module::Vault {
-            return vec![PaneView {
-                icon: sample_data::PaneIcon::Vault,
-                title: "Vault & Secrets".into(),
-                subtitle: SharedString::default(),
-                body: SharedString::default(),
-                weight: 1.0,
-                extra: None,
-            }];
-        }
-        if !store.is_live() {
-            return PANES
-                .iter()
-                .map(|p| PaneView {
-                    icon: p.icon,
-                    title: p.title.into(),
-                    subtitle: p.subtitle.into(),
-                    body: p.body.into(),
-                    weight: p.weight,
-                    extra: None,
-                })
-                .collect();
-        }
-        if let Some(workspace) = store.draft() {
-            let name = store.tree().workspaces().iter().find(|ws| ws.id == workspace).map(|ws| ws.name.clone()).unwrap_or_default();
-            return vec![PaneView {
-                icon: sample_data::PaneIcon::Session,
-                title: "New session".into(),
-                subtitle: name.into(),
-                body: SharedString::default(),
-                weight: 1.0,
-                extra: None,
-            }];
-        }
-        let selected = store.selected().and_then(|id| store.tree().find_session(id));
-        let (title, subtitle) = match selected {
-            Some((ws, row)) => (row.title.clone().into(), ws.name.clone().into()),
-            None => ("Session".into(), SharedString::default()),
-        };
-        vec![PaneView { icon: sample_data::PaneIcon::Session, title, subtitle, body: SharedString::default(), weight: 1.0, extra: None }]
-    }
-
-    pub(crate) fn breadcrumb(&self, cx: &App) -> SharedString {
-        // Behind the gate the title names no module, session or workspace.
-        if self.gated(cx) {
-            return "Fugue".into();
-        }
-        if self.module == Module::Accounts {
-            return "Accounts & Quota".into();
-        }
-        if self.module == Module::Vault {
-            return "Vault & Secrets".into();
-        }
-        if self.module == Module::Inbox {
-            return "Inbox & Approvals".into();
-        }
-        if !self.store.read(cx).is_live() {
-            return sample_data::WINDOW_TITLE.into();
-        }
-        match self.panes(cx).into_iter().next() {
-            Some(pane) if !pane.subtitle.is_empty() => format!("{} / {}", pane.subtitle, pane.title).into(),
-            _ => "Fugue".into(),
-        }
     }
 }
