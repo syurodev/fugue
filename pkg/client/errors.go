@@ -15,10 +15,15 @@ var (
 	ErrBackgroundOwned = errors.New("background lease already owned")
 	// ErrUntrustedHost means discovery or its peer failed an ownership or permissions check.
 	ErrUntrustedHost = errors.New("untrusted host discovery or peer")
-	// ErrHostNotRunning means no usable host answered: host.json is absent or
-	// nothing listens on the socket. The caller may start a host or retry
-	// (auto-start is F10.2b).
+	// ErrHostNotRunning means no host is there: host.json is absent, or the
+	// socket file is missing, or nothing accepts on it (ENOENT, ECONNREFUSED).
+	// The caller may start a host or retry (auto-start is F10.2b).
 	ErrHostNotRunning = errors.New("host is not running")
+	// ErrHostUnavailable means the host was reached but hung up or reset the
+	// connection during the probe (ECONNRESET, EPIPE, EOF). It may be draining,
+	// restarting or overloaded: retry. It is NOT proof that no host is alive and
+	// must never alone justify starting a host or removing a socket.
+	ErrHostUnavailable = errors.New("host did not answer (it may be restarting); try again")
 	// ErrResyncRequired means the subscription fell too far behind and the
 	// host ended the stream (host-api §6). The caller must discard its state
 	// for the topic and subscribe again from a fresh snapshot.

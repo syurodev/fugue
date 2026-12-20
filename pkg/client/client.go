@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -253,20 +254,44 @@ func newTransport(socket string, trusted bool, onConn func(net.Conn)) *http.Tran
 }
 
 // dialError classifies a failed Hello. A transport failure whose cause is a
-// missing socket file or a socket nobody accepts on is ErrHostNotRunning; a
-// host rejection of the version negotiation is VersionMismatchError; anything
-// else passes through as the connect error it already is.
+// missing socket file or a socket nobody accepts on is ErrHostNotRunning. A
+// host that hangs up or resets the connection during the probe is
+// ErrHostUnavailable: it was reached, so it is not proof that no host is
+// alive. A host rejection of the version negotiation is VersionMismatchError;
+// anything else passes through as the connect error it already is.
 func dialError(err error) error {
 	if connect.CodeOf(err) == connect.CodeFailedPrecondition {
 		if mismatch, ok := versionMismatch(err); ok {
 			return mismatch
 		}
 	}
-	var errno syscall.Errno
-	if errors.As(err, &errno) && (errno == syscall.ENOENT || errno == syscall.ECONNREFUSED) {
+	if hostAbsent(err) {
 		return fmt.Errorf("dial the host socket: %w: %w", ErrHostNotRunning, err)
 	}
+	if hostHungUp(err) {
+		return fmt.Errorf("dial the host socket: %w: %w", ErrHostUnavailable, err)
+	}
 	return err
+}
+
+// h2NotEstablished is the HTTP/2 transport's text for a connection that closed
+// before its first frame. The error is unexported and has no errno; a test
+// pins this text against the Go toolchain's source.
+const h2NotEstablished = "http2: client conn could not be established"
+
+// hostAbsent reports no socket file or no acceptor behind it.
+func hostAbsent(err error) bool {
+	return errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED)
+}
+
+// hostHungUp reports a connection that was accepted and then dropped before a
+// reply. Trust failures are decided before the dial and never reach this.
+func hostHungUp(err error) bool {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) {
+		return true
+	}
+	return strings.Contains(err.Error(), h2NotEstablished)
 }
 
 // versionMismatch extracts the host's unsupported_version detail (Q-26 B):
