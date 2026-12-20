@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use fugue_hostlink::{spawn, Command, Handle, LinkState, SessionTree, TreeCommand, TreeUpdate, Update, Workspace};
+use fugue_hostlink::{spawn, Command, FollowRefused, Handle, LinkState, SessionTree, TreeCommand, TreeUpdate, Update, Workspace};
 use gpui::prelude::*;
 use gpui::{Context, Entity, EventEmitter, SharedString, Task};
 use tokio::sync::mpsc::Receiver;
@@ -14,6 +14,7 @@ use crate::approvals::ApprovalsStore;
 use crate::composer::{ComposerEvent, ComposerStore};
 use crate::composer_model::Target;
 use crate::preferences::PreferencesStore;
+use crate::session_panes::{Panes, SessionPane};
 use crate::session_tree_model::{Read, Signal, TreeState, SETTLE};
 use crate::session_tree_rows::Nav;
 use crate::transcript::Transcript;
@@ -32,11 +33,15 @@ pub struct SessionStore {
     /// `None` in demo mode, where the app does not connect.
     host: Option<Handle>,
     link: LinkState,
-    transcript: Entity<Transcript>,
+    /// One transcript and composer per session the app shows (FUG-435).
+    pub(crate) panes: Panes,
+    /// The last set of sessions the link refused as too many; cleared by the next set that is taken.
+    pub(crate) follow_refused: Option<FollowRefused>,
     /// The Accounts module's store. The bridge below hands it the updates that are about accounts.
     accounts: Entity<AccountsStore>,
-    /// The composer's store: what Enter does for the open session or the draft (FUG-413).
-    composer: Entity<ComposerStore>,
+    /// The new-session draft's composer (FUG-413): one per window, because a draft belongs to no session. Each
+    /// session's own composer is in its pane.
+    pub(crate) draft_composer: Entity<ComposerStore>,
     /// The pending approvals, drawn at the end of the open session's transcript (FUG-416).
     approvals: Entity<ApprovalsStore>,
     /// The workspace of the new-session draft shown in place of a session, when one is open.
@@ -61,16 +66,18 @@ impl SessionStore {
     pub fn demo(workspaces: Vec<(Workspace, SessionTree)>, selected: &str, cx: &mut Context<Self>) -> Self {
         let mut tree = TreeState::offline(workspaces);
         tree.select(selected);
-        let composer = cx.new(|_| ComposerStore::new(None));
-        Self::follow_composer(&composer, cx);
-        Self {
-            composer,
+        let draft_composer = cx.new(|_| ComposerStore::new(None));
+        Self::follow_composer(&draft_composer, cx);
+        let demo = SessionPane { transcript: cx.new(Transcript::demo), composer: cx.new(|_| ComposerStore::new(None)) };
+        let mut this = Self {
+            draft_composer,
+            panes: Panes::demo(demo),
+            follow_refused: None,
             approvals: cx.new(|_| ApprovalsStore::new(None)),
             draft: None,
             tree,
             host: None,
             link: LinkState::Connecting,
-            transcript: cx.new(Transcript::demo),
             accounts: cx.new(|_| AccountsStore::new(None)),
             vault: cx.new(|_| VaultStore::new(None)),
             preferences: cx.new(|_| PreferencesStore::new(None)),
@@ -78,35 +85,43 @@ impl SessionStore {
             _bridge: None,
             _age: None,
             _settle: None,
+        };
+        if !selected.is_empty() {
+            this.show_sessions(&[selected.to_owned()], cx);
         }
+        this
     }
 
     /// Starts the hostlink and follows it. If the link thread cannot start, the store shows `Disconnected`.
     pub fn connect(cx: &mut Context<Self>) -> Self {
         let started = spawn().map_err(|err| eprintln!("could not start the host link: {err}"));
-        let (host, updates) = match started {
-            Ok((handle, updates)) => (handle, Some(updates)),
-            Err(()) => (Handle::closed(), None),
-        };
-        let transcript = cx.new(|cx| Transcript::live(host.clone(), cx));
+        match started {
+            Ok((handle, updates)) => Self::linked(handle, Some(updates), cx),
+            Err(()) => Self::linked(Handle::closed(), None, cx),
+        }
+    }
+
+    /// A store over a link: `updates` is what the link thread tells, `None` when it never started.
+    pub(crate) fn linked(host: Handle, updates: Option<Receiver<Update>>, cx: &mut Context<Self>) -> Self {
         let accounts = cx.new(|_| AccountsStore::new(Some(host.clone())));
         let vault = cx.new(|_| VaultStore::new(Some(host.clone())));
         let preferences = cx.new(|_| PreferencesStore::new(Some(host.clone())));
         let workspace_config = cx.new(|_| WorkspaceConfigStore::new(Some(host.clone())));
-        let composer = cx.new(|_| ComposerStore::new(Some(host.clone())));
+        let draft_composer = cx.new(|_| ComposerStore::new(Some(host.clone())));
         let approvals = cx.new(|_| ApprovalsStore::new(Some(host.clone())));
-        Self::follow_composer(&composer, cx);
+        Self::follow_composer(&draft_composer, cx);
         Self {
-            composer,
+            draft_composer,
+            panes: Panes::live(host.clone()),
+            follow_refused: None,
             approvals,
             draft: None,
             tree: TreeState::default(),
             link: if updates.is_some() { LinkState::Connecting } else { LinkState::Disconnected },
+            _age: updates.is_some().then(|| Self::age_timer(cx)),
             _bridge: updates.map(|updates| Self::watch(updates, cx)),
-            _age: Some(Self::age_timer(cx)),
             _settle: None,
             host: Some(host),
-            transcript,
             accounts,
             vault,
             preferences,
@@ -116,16 +131,12 @@ impl SessionStore {
 
     /// A draft that started a session asks the store to open it.
     fn follow_composer(composer: &Entity<ComposerStore>, cx: &mut Context<Self>) {
-        cx.subscribe(composer, |this, _, event: &ComposerEvent, cx| {
-            if let ComposerEvent::Open(id) = event {
-                this.select_session(id.clone().into(), cx);
-            }
+        cx.subscribe(composer, |this, _, event: &ComposerEvent, cx| match event {
+            ComposerEvent::Handoff(handoff) => this.panes.hand_off(handoff.clone(), cx),
+            ComposerEvent::Open(id) => this.select_session(id.clone().into(), cx),
+            ComposerEvent::Clear { .. } => {}
         })
         .detach();
-    }
-
-    pub fn composer(&self) -> &Entity<ComposerStore> {
-        &self.composer
     }
 
     pub fn approvals(&self) -> &Entity<ApprovalsStore> {
@@ -156,7 +167,7 @@ impl SessionStore {
     pub fn open_draft(&mut self, cx: &mut Context<Self>) {
         let Some(workspace) = self.draft_workspace() else { return };
         self.draft = Some(workspace.clone());
-        self.composer.update(cx, |c, cx| c.want(Target::Draft(workspace), cx));
+        self.draft_composer.update(cx, |c, cx| c.want(Target::Draft(workspace), cx));
         cx.notify();
     }
 
@@ -189,10 +200,6 @@ impl SessionStore {
     /// open a module. Always false in the demo, which has no vault.
     pub fn vault_blocks(&self, cx: &gpui::App) -> bool {
         self.vault.read(cx).gate() != Gate::Open
-    }
-
-    pub fn transcript(&self) -> &Entity<Transcript> {
-        &self.transcript
     }
 
     /// Applies the link's updates on the UI thread, for as long as the link lives.
@@ -260,7 +267,8 @@ impl SessionStore {
                 if came_back {
                     // A host that restarted may have locked; the old answer no longer counts.
                     self.vault.update(cx, |v, cx| v.reconnected(cx));
-                    self.composer.update(cx, |c, cx| c.reconnected(cx));
+                    self.draft_composer.update(cx, |c, cx| c.reconnected(cx));
+                    self.panes.reconnected(cx);
                     self.approvals.update(cx, |a, cx| a.reconnected(cx));
                     self.preferences.update(cx, |p, cx| p.reconnected(cx));
                     self.workspace_config.update(cx, |w, cx| w.reconnected(cx));
@@ -274,7 +282,8 @@ impl SessionStore {
                     }
                     // The same topics say the open session's state moved, and a draft's workspace may have changed.
                     let workspaces = *workspaces;
-                    self.composer.update(cx, |c, cx| {
+                    self.panes.signal(cx);
+                    self.draft_composer.update(cx, |c, cx| {
                         c.signal(cx);
                         if workspaces {
                             c.workspaces_changed(cx);
@@ -289,9 +298,14 @@ impl SessionStore {
                 self.reads(reads, cx);
                 self.select_first_if_none(cx);
             }
-            Update::Rows(update) => self.transcript.update(cx, |t, cx| t.apply_rows(update, cx)),
-            Update::Live { session_id, live } => self.transcript.update(cx, |t, cx| t.apply_live(&session_id, live, cx)),
-            Update::Composer(update) => self.composer.update(cx, |c, cx| c.apply(update, cx)),
+            Update::Rows(update) => self.panes.rows(update, cx),
+            Update::Live { session_id, live } => self.panes.live_change(&session_id, live, cx),
+            Update::Composer(update) => {
+                if let Some(draft) = self.panes.composer(update, cx) {
+                    self.draft_composer.update(cx, |c, cx| c.apply(draft, cx));
+                }
+            }
+            Update::FollowRefused(refused) => self.follow_refused = Some(refused),
             Update::Approvals(update) => self.approvals.update(cx, |a, cx| a.apply(update, cx)),
             Update::Preferences(update) => self.preferences.update(cx, |p, cx| p.apply(update, cx)),
             Update::WorkspaceConfig(update) => self.workspace_config.update(cx, |w, cx| w.apply(update, cx)),
@@ -320,11 +334,8 @@ impl SessionStore {
         let reads = self.tree.select(&id);
         self.reads(reads, cx);
         self.draft = None;
-        self.composer.update(cx, |c, cx| c.want(Target::Session(id.to_string()), cx));
-        if self.host.is_some() {
-            self.transcript.update(cx, |t, cx| t.select(Some(id.to_string()), cx));
-        }
-        cx.notify();
+        // The sidebar's selection is the session of the active Session slot: one session is shown.
+        self.show_sessions(&[id.to_string()], cx);
     }
 
     /// The sidebar filter's text. The host filters; the change is a read.

@@ -8,7 +8,7 @@ use std::time::Instant;
 use std::collections::HashMap;
 
 use fugue_module_accounts::AccountsView;
-use fugue_module_session::{Composer, InboxSlotView, SessionTreeView, TranscriptEvent, TranscriptView};
+use fugue_module_session::{Composer, InboxSlotView, SessionTreeView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
 use fugue_store::{DropZone, GridModel, Opened, SessionRowOpened, SessionStore, SlotId, SlotKind};
 use gpui::prelude::*;
@@ -24,6 +24,7 @@ use crate::grid_view::GridBounds;
 use crate::host_start::StartState;
 use crate::perf::{self, Perf};
 use crate::sample_data::{self, ACTIVE_SESSION_ID};
+use crate::session_views::SessionViews;
 
 /// Where `open_with` puts a module.
 enum Place {
@@ -61,8 +62,10 @@ pub struct AppFrame {
     /// The pending count the rail last drew.
     pending_seen: usize,
     pub(crate) tree: Entity<SessionTreeView>,
-    pub(crate) transcript: Entity<TranscriptView>,
-    pub(crate) composer: Entity<Composer>,
+    /// The views of the session panes the store holds, by session id (`session_views.rs`).
+    pub(crate) session_views: HashMap<String, SessionViews>,
+    /// The composer of the new-session draft: one per window.
+    pub(crate) draft_composer: Entity<Composer>,
     perf: Option<Rc<RefCell<Perf>>>,
     pub(crate) start: StartState,
     pub(crate) start_task: Option<gpui::Task<()>>,
@@ -95,7 +98,8 @@ impl AppFrame {
                     }
                 },
             );
-        cx.observe(&store, |this, _, cx| {
+        cx.observe_in(&store, window, |this, _, window, cx| {
+            this.sync_session_views(window, cx);
             this.watch_link(cx);
             cx.notify();
         })
@@ -107,14 +111,7 @@ impl AppFrame {
         let vault_store = store.read(cx).vault().clone();
         let vault_gate = cx.new(|cx| VaultGateView::new(vault_store.clone(), window, cx));
         let vault_slot = cx.new(|cx| VaultSlotView::new(vault_store, window, cx));
-        let model = store.read(cx).transcript().clone();
         let approvals = store.read(cx).approvals().clone();
-        let transcript = cx.new(|cx| TranscriptView::new(model.clone(), approvals.clone(), cx));
-        cx.subscribe(&transcript, |this, _, event: &TranscriptEvent, cx| {
-            let TranscriptEvent::OpenInbox(request_id) = event;
-            this.open_inbox(Some(request_id.clone()), cx);
-        })
-        .detach();
         // The rail's pending dot follows the real count.
         cx.observe(&approvals, |this, approvals, cx| {
             // A keystroke in an Inbox field changes a draft, not the count: the frame is redrawn only when the count moved.
@@ -125,8 +122,8 @@ impl AppFrame {
         })
         .detach();
         let inbox = cx.new(|cx| InboxSlotView::new(store.clone(), window, cx));
-        let composer_store = store.read(cx).composer().clone();
-        let composer = cx.new(|cx| Composer::new(composer_store, model, window, cx));
+        let draft_store = store.read(cx).draft_composer().clone();
+        let draft_composer = cx.new(|cx| Composer::new(draft_store, None, window, cx));
         // Only follow live OS appearance switches when FUGUE_THEME is not explicitly set.
         // Manual ToggleTheme (Cmd+Shift+L) only updates GPUI's theme palette and does not re-trigger
         // this observer, so it stays in effect until the next OS appearance change.
@@ -148,8 +145,8 @@ impl AppFrame {
             vault_slot,
             inbox,
             pending_seen: 0,
-            transcript,
-            composer,
+            session_views: HashMap::new(),
+            draft_composer,
             tree,
             perf: Perf::from_env(launched),
             start: StartState::Idle,
@@ -158,6 +155,7 @@ impl AppFrame {
             restarts: 0,
             _appearance_subscription: appearance_subscription,
         };
+        frame.sync_session_views(window, cx);
         if !demo {
             frame.begin_start(cx);
         }

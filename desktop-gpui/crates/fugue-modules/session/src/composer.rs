@@ -25,8 +25,9 @@ const MAX_ROWS: usize = 8;
 pub struct Composer {
     input: Entity<TextareaState>,
     pub(crate) store: Entity<ComposerStore>,
-    /// The demo has no host: Send adds a local message to the synthetic transcript.
-    transcript: Entity<Transcript>,
+    /// The demo has no host: Send adds a local message to the synthetic transcript. `None` for the new-session draft,
+    /// which belongs to no transcript.
+    transcript: Option<Entity<Transcript>>,
     /// The key of the target the input holds the text of.
     shown: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -38,7 +39,12 @@ impl Composer {
         self.input.focus_handle(cx)
     }
 
-    pub fn new(store: Entity<ComposerStore>, transcript: Entity<Transcript>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// The text the input holds now, for the app to keep when this composer's session is no longer shown.
+    pub fn text(&self, cx: &App) -> String {
+        self.input.read(cx).value().to_string()
+    }
+
+    pub fn new(store: Entity<ComposerStore>, transcript: Option<Entity<Transcript>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, MAX_ROWS).submit_on_enter(true).placeholder(PLACEHOLDER));
         let on_input = cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
             match event {
@@ -82,8 +88,8 @@ impl Composer {
         let text = self.input.read(cx).value().to_string();
         if !self.store.read(cx).is_live() {
             let text = text.trim().to_owned();
-            if !text.is_empty() {
-                self.transcript.update(cx, |transcript, cx| transcript.send(text, cx));
+            if let (false, Some(transcript)) = (text.is_empty(), &self.transcript) {
+                transcript.update(cx, |transcript, cx| transcript.send(text, cx));
                 self.input.update(cx, |input, cx| input.set_value("", window, cx));
             }
             return;

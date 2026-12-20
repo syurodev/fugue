@@ -1,0 +1,231 @@
+//! The panes of the sessions the app shows (FUG-435): one `SessionPane` (a transcript and a composer) per followed
+//! session, kept in the order the app asked for them. A pane is created when the app asks to show its session and
+//! dropped when nothing shows it any more; each time the set changes the link is told the new set with
+//! `Command::Follow`. Updates are routed to a pane by their session id, and one for a session without a pane is dropped.
+//!
+//! The new-session draft is not here: the store keeps one draft composer per window (`SessionStore::draft_composer`),
+//! because a draft belongs to no session. The part of the app that draws a Session slot draws the draft in the slot
+//! that is active when the draft is open, and the pane of the session that slot showed stays until it is shown again.
+//!
+//! In the demo (no host) every pane shares the one synthetic transcript and composer.
+
+use std::collections::HashMap;
+
+use fugue_hostlink::{Command, ComposerUpdate, FollowRefused, Handle, Live, RowsUpdate, MAX_FOLLOWED};
+use gpui::prelude::*;
+use gpui::{Context, Entity};
+
+use crate::composer::ComposerStore;
+use crate::composer_model::{Handoff, Target};
+use crate::store::SessionStore;
+use crate::transcript::Transcript;
+
+/// What one followed session owns: its rows and its composer.
+#[derive(Clone)]
+pub struct SessionPane {
+    pub transcript: Entity<Transcript>,
+    pub composer: Entity<ComposerStore>,
+}
+
+/// Where panes come from.
+enum Source {
+    Host(Handle),
+    /// The demo follows nothing: every session shows this one pane.
+    Demo(SessionPane),
+}
+
+pub(crate) struct Panes {
+    source: Source,
+    /// The shown sessions, in the order the app asked for them.
+    shown: Vec<(String, SessionPane)>,
+    /// What a draft handed on for a session that has no pane yet.
+    handoffs: HashMap<String, Handoff>,
+    /// Text typed for a session whose pane was dropped, given back when its pane is created again.
+    kept: HashMap<String, String>,
+}
+
+/// The ids without empty ones and without repeats, in the order given.
+fn distinct(ids: &[String]) -> Vec<String> {
+    let mut set: Vec<String> = Vec::with_capacity(ids.len());
+    for id in ids {
+        if !id.is_empty() && !set.contains(id) {
+            set.push(id.clone());
+        }
+    }
+    set
+}
+
+impl Panes {
+    pub(crate) fn live(host: Handle) -> Self {
+        Self { source: Source::Host(host), shown: Vec::new(), handoffs: HashMap::new(), kept: HashMap::new() }
+    }
+
+    pub(crate) fn demo(pane: SessionPane) -> Self {
+        Self { source: Source::Demo(pane), shown: Vec::new(), handoffs: HashMap::new(), kept: HashMap::new() }
+    }
+
+    pub(crate) fn get(&self, id: &str) -> Option<&SessionPane> {
+        self.shown.iter().find(|(shown, _)| shown == id).map(|(_, pane)| pane)
+    }
+
+    pub(crate) fn ids(&self) -> Vec<String> {
+        self.shown.iter().map(|(id, _)| id.clone()).collect()
+    }
+
+    /// Makes these sessions the shown ones: panes are created for the new, dropped for those no longer named, and the
+    /// link is told the new set. A set over `MAX_FOLLOWED` is refused whole and nothing changes.
+    pub(crate) fn show(&mut self, ids: &[String], cx: &mut Context<SessionStore>) -> Result<(), FollowRefused> {
+        let wanted = distinct(ids);
+        if wanted.len() > MAX_FOLLOWED {
+            return Err(FollowRefused { requested: wanted.len(), max: MAX_FOLLOWED });
+        }
+        let held = self.ids();
+        let changed = held.len() != wanted.len() || wanted.iter().any(|id| !held.contains(id));
+        if changed {
+            if let Source::Host(host) = &self.source {
+                // First, so the topics are open when the rows reads of the new panes are answered.
+                host.send(Command::Follow(wanted.clone()));
+            }
+        }
+        let mut old = std::mem::take(&mut self.shown);
+        for id in wanted {
+            match old.iter().position(|(shown, _)| *shown == id) {
+                Some(at) => self.shown.push(old.swap_remove(at)),
+                None => {
+                    let pane = self.create(&id, cx);
+                    self.shown.push((id, pane));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn create(&mut self, id: &str, cx: &mut Context<SessionStore>) -> SessionPane {
+        let target = Target::Session(id.to_owned());
+        let pane = match &self.source {
+            Source::Demo(demo) => demo.clone(),
+            Source::Host(host) => {
+                let (transcript_host, composer_host) = (host.clone(), host.clone());
+                let transcript = cx.new(|cx| Transcript::live(transcript_host, cx));
+                transcript.update(cx, |t, cx| t.select(Some(id.to_owned()), cx));
+                SessionPane { transcript, composer: cx.new(|_| ComposerStore::new(Some(composer_host))) }
+            }
+        };
+        let (kept, handoff) = (self.kept.remove(id), self.handoffs.remove(id));
+        pane.composer.update(cx, |composer, cx| {
+            if let Some(text) = kept {
+                composer.keep_text(id, text);
+            }
+            if let Some(handoff) = handoff {
+                composer.adopt(handoff, cx);
+            }
+            composer.want(target, cx);
+        });
+        pane
+    }
+
+    /// Text typed in the composer of a session whose pane is gone.
+    pub(crate) fn keep_text(&mut self, id: &str, text: String) {
+        if !text.is_empty() {
+            self.kept.insert(id.to_owned(), text);
+        }
+    }
+
+    /// A draft's first send failed after its session started: the session's composer takes over, now or when its pane exists.
+    pub(crate) fn hand_off(&mut self, handoff: Handoff, cx: &mut Context<SessionStore>) {
+        match self.get(&handoff.session_id) {
+            Some(pane) => pane.composer.update(cx, |composer, cx| composer.adopt(handoff, cx)),
+            None => {
+                self.handoffs.insert(handoff.session_id.clone(), handoff);
+            }
+        }
+    }
+
+    pub(crate) fn rows(&self, update: RowsUpdate, cx: &mut Context<SessionStore>) {
+        let (RowsUpdate::Window { session_id, .. } | RowsUpdate::Item { session_id, .. }) = &update;
+        if let Some(pane) = self.get(session_id) {
+            pane.transcript.update(cx, |t, cx| t.apply_rows(update, cx));
+        }
+    }
+
+    pub(crate) fn live_change(&self, session_id: &str, change: Live, cx: &mut Context<SessionStore>) {
+        if let Some(pane) = self.get(session_id) {
+            pane.transcript.update(cx, |t, cx| t.apply_live(session_id, change, cx));
+        }
+    }
+
+    /// An answer for a session's composer. `None` back means it is not a session's (a draft's): the caller keeps it.
+    pub(crate) fn composer(&self, update: ComposerUpdate, cx: &mut Context<SessionStore>) -> Option<ComposerUpdate> {
+        let owner = match &update {
+            ComposerUpdate::State { session_id, .. }
+            | ComposerUpdate::Written { session_id, .. }
+            | ComposerUpdate::Note { session_id, .. } => session_id.clone(),
+            ComposerUpdate::Draft { session_id: Some(session_id), .. } => session_id.clone(),
+            ComposerUpdate::Draft { session_id: None, .. } | ComposerUpdate::Started { .. } => return Some(update),
+        };
+        if let Some(pane) = self.get(&owner) {
+            pane.composer.update(cx, |c, cx| c.apply(update, cx));
+        }
+        None
+    }
+
+    /// The link came back: every pane's composer forgets what was in flight.
+    pub(crate) fn reconnected(&self, cx: &mut Context<SessionStore>) {
+        for (_, pane) in self.distinct_panes() {
+            pane.composer.update(cx, |c, cx| c.reconnected(cx));
+        }
+    }
+
+    /// The `vendor-sessions` or `interaction` topic said a session's state may have moved.
+    pub(crate) fn signal(&self, cx: &mut Context<SessionStore>) {
+        for (_, pane) in self.distinct_panes() {
+            pane.composer.update(cx, |c, cx| c.signal(cx));
+        }
+    }
+
+    /// The panes once each: the demo's share their entities.
+    fn distinct_panes(&self) -> impl Iterator<Item = &(String, SessionPane)> {
+        let mut seen: Vec<gpui::EntityId> = Vec::new();
+        self.shown.iter().filter(move |(_, pane)| {
+            let id = pane.composer.entity_id();
+            let fresh = !seen.contains(&id);
+            seen.push(id);
+            fresh
+        })
+    }
+}
+
+impl SessionStore {
+    /// The new-session draft's composer: one per window. A view that draws a draft in a Session slot uses this one.
+    pub fn draft_composer(&self) -> &Entity<ComposerStore> {
+        &self.draft_composer
+    }
+
+    /// The pane of a shown session: its transcript and its composer.
+    pub fn pane(&self, session_id: &str) -> Option<&SessionPane> {
+        self.panes.get(session_id)
+    }
+
+    /// The sessions that have a pane, in the order they were asked for.
+    pub fn pane_ids(&self) -> Vec<String> {
+        self.panes.ids()
+    }
+
+    /// The set of sessions the app shows in its Session slots. Each new one gets a pane and is followed; each one no
+    /// longer named loses its pane and is not followed any more. A set over `MAX_FOLLOWED` is refused: nothing
+    /// changes and `follow_refused` says so.
+    pub fn show_sessions(&mut self, ids: &[String], cx: &mut Context<Self>) {
+        self.follow_refused = self.panes.show(ids, cx).err();
+        cx.notify();
+    }
+
+    /// Text typed in the composer of a session whose pane was just dropped: it comes back with the next pane.
+    pub fn keep_session_text(&mut self, session_id: &str, text: String) {
+        self.panes.keep_text(session_id, text);
+    }
+
+    /// The last set of sessions that was refused for being too many, until a set is taken.
+    pub fn follow_refused(&self) -> Option<&FollowRefused> {
+        self.follow_refused.as_ref()
+    }
+}

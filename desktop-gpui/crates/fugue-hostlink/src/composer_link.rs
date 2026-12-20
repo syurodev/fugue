@@ -20,10 +20,13 @@ pub enum ComposerCommand {
     ReadSession {
         session_id: String,
     },
-    /// The draft composer of a workspace; `choice` is `None` for the host's defaults.
+    /// The draft composer of a workspace; `choice` is `None` for the host's defaults. `session_id` names the open
+    /// session whose model menu this read is for (several sessions may ask about one workspace); `None` for a new
+    /// session's draft.
     ReadDraft {
         workspace_id: String,
         choice: Option<Choice>,
+        session_id: Option<String>,
     },
     /// Starts a session, then sends the first prompt to it.
     Start {
@@ -155,9 +158,11 @@ pub enum ComposerUpdate {
         session_id: String,
         result: Result<Box<SessionComposer>, RpcFailure>,
     },
+    /// `session_id` is the one the read was made for (see `ComposerCommand::ReadDraft`).
     Draft {
         seq: u64,
         workspace_id: String,
+        session_id: Option<String>,
         result: Result<Box<Draft>, RpcFailure>,
     },
     Written {
@@ -199,9 +204,9 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
                 let result = client.composer_state(&session_id).await.map(Box::new).map_err(failed);
                 reply(&updates, ComposerUpdate::State { seq, session_id, result });
             }
-            ComposerCommand::ReadDraft { workspace_id, choice } => {
+            ComposerCommand::ReadDraft { workspace_id, choice, session_id } => {
                 let result = client.draft(&workspace_id, choice).await.map(Box::new).map_err(failed);
-                reply(&updates, ComposerUpdate::Draft { seq, workspace_id, result });
+                reply(&updates, ComposerUpdate::Draft { seq, workspace_id, session_id, result });
             }
             ComposerCommand::Start { command_id, spec, text } => {
                 let workspace_id = spec.workspace_id.clone();
@@ -266,8 +271,13 @@ pub fn refused(command: &ComposerCommand) -> Vec<ComposerUpdate> {
         ComposerCommand::ReadSession { session_id } => {
             vec![ComposerUpdate::State { seq: next_seq(), session_id: session_id.clone(), result: Err(failure()) }]
         }
-        ComposerCommand::ReadDraft { workspace_id, .. } => {
-            vec![ComposerUpdate::Draft { seq: next_seq(), workspace_id: workspace_id.clone(), result: Err(failure()) }]
+        ComposerCommand::ReadDraft { workspace_id, session_id, .. } => {
+            vec![ComposerUpdate::Draft {
+                seq: next_seq(),
+                workspace_id: workspace_id.clone(),
+                session_id: session_id.clone(),
+                result: Err(failure()),
+            }]
         }
         ComposerCommand::Start { spec, .. } => {
             vec![ComposerUpdate::Started { workspace_id: spec.workspace_id.clone(), result: Err(failure()) }]

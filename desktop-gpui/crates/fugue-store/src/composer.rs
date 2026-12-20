@@ -10,7 +10,7 @@ use std::time::Duration;
 use fugue_hostlink::{composer_refused, Command, ComposerCommand, ComposerUpdate, Handle, VendorKind};
 use gpui::{Context, EventEmitter, Task};
 
-use crate::composer_model::{ComposerState, Effect, Target};
+use crate::composer_model::{ComposerState, Effect, Handoff, Target};
 use crate::session_tree_model::SETTLE;
 
 /// How often a draft is read again while the host says a model listing runs.
@@ -24,6 +24,8 @@ pub enum ComposerEvent {
     Clear { key: String, text: String },
     /// A draft started this session: open it.
     Open(String),
+    /// A draft started a session but its first send failed: the session's own composer takes this over.
+    Handoff(Handoff),
 }
 
 pub struct ComposerStore {
@@ -193,6 +195,17 @@ impl ComposerStore {
         self.send_all(commands, cx);
     }
 
+    /// Takes over what a draft's composer hands on (see `ComposerEvent::Handoff`).
+    pub fn adopt(&mut self, handoff: Handoff, cx: &mut Context<Self>) {
+        self.state.adopt(handoff);
+        cx.notify();
+    }
+
+    /// Keeps the text typed for a session this composer no longer shows, for when it is shown again.
+    pub fn keep_text(&mut self, session_id: &str, text: String) {
+        self.state.keep_text(session_id, text);
+    }
+
     pub fn reconnected(&mut self, cx: &mut Context<Self>) {
         self.state.reconnected();
         cx.notify();
@@ -205,7 +218,7 @@ impl ComposerStore {
                 self.settle(cx);
                 Effect::default()
             }
-            ComposerUpdate::Draft { seq, workspace_id, result } => {
+            ComposerUpdate::Draft { seq, workspace_id, result, .. } => {
                 let commands = self.state.on_draft(seq, &workspace_id, result);
                 self.send_all(commands, cx);
                 self.poll_listing(cx);
@@ -218,10 +231,13 @@ impl ComposerStore {
             }
             ComposerUpdate::Started { workspace_id, result } => self.state.on_started(&format!("draft:{workspace_id}"), result),
         };
-        let Effect { clear, select, commands } = effect;
+        let Effect { clear, select, handoff, commands } = effect;
         self.send_all(commands, cx);
         if let Some((key, text)) = clear {
             cx.emit(ComposerEvent::Clear { key, text });
+        }
+        if let Some(handoff) = handoff {
+            cx.emit(ComposerEvent::Handoff(handoff));
         }
         if let Some(id) = select {
             cx.emit(ComposerEvent::Open(id));

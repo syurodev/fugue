@@ -69,7 +69,7 @@ impl AppFrame {
     pub(crate) fn focus_active_slot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let active = self.grid.active();
         let primary = match self.grid.active_kind() {
-            SlotKind::Session if !self.link_screen_shown(cx) => Some(self.composer.read(cx).input_focus(cx)),
+            SlotKind::Session if !self.link_screen_shown(cx) => self.session_composer(cx).map(|composer| composer.read(cx).input_focus(cx)),
             SlotKind::Session | SlotKind::Inbox | SlotKind::Accounts | SlotKind::Vault | SlotKind::Empty => None,
         };
         if let Some(handle) = primary.or_else(|| self.slot_focus.get(&active).map(|f| f.handle.clone())) {

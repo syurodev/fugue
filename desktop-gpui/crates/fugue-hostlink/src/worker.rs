@@ -13,10 +13,9 @@ use super::client::HostClient;
 use super::error::LinkError;
 use super::model::LinkState;
 use super::router::Router;
-use super::subscriptions::{Flow, Handler, Subscriptions};
-use super::topics::{self, transcript_change};
+use super::subscriptions::{Flow, Subscriptions};
 use super::{
-    accounts_link, approvals_link, composer_link, preferences_link, rows_link, session_tree_link, vault_link, workspace_config_link,
+    accounts_link, approvals_link, composer_link, follow, preferences_link, rows_link, session_tree_link, vault_link, workspace_config_link,
 };
 use super::{Command, Update};
 
@@ -66,7 +65,7 @@ impl Updates {
         }
     }
 
-    fn live(&self, session_id: String, live: super::Live) -> Flow {
+    pub(crate) fn live(&self, session_id: String, live: super::Live) -> Flow {
         match self.queue.try_send(Update::Live { session_id, live }) {
             Ok(()) => Flow::Continue,
             Err(TrySendError::Full(_)) => Flow::Resync,
@@ -86,14 +85,15 @@ enum Internal {
 }
 
 pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
-    let mut selected: Option<String> = None;
+    // The sessions the UI asked to follow, kept across connections and applied on connect.
+    let mut followed: Vec<String> = Vec::new();
     let router = Router::default();
     loop {
         emit(&updates, LinkState::Connecting);
         let state = match HostClient::connect().await {
             Ok((client, handshake)) => {
                 emit(&updates, LinkState::Connected { host_version: handshake.host_version });
-                match serve(&client, &router, &mut commands, &updates, &mut selected).await {
+                match serve(&client, &router, &mut commands, &updates, &mut followed).await {
                     Exit::Quit => return,
                     Exit::Lost => LinkState::Disconnected,
                 }
@@ -116,7 +116,7 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
                 command = commands.recv() => match command {
                     None => return,
                     Some(Command::Retry) => break,
-                    Some(Command::Select(id)) => selected = Some(id),
+                    Some(Command::Follow(ids)) => follow::keep(&mut followed, &updates, ids),
                     // There is nothing to read from; say so, or the UI waits for this read forever.
                     Some(Command::Rows(command)) => rows_link::refuse(&updates, command),
                     Some(Command::Accounts(command)) => accounts_link::refuse(&updates, command),
@@ -151,7 +151,7 @@ async fn serve(
     router: &Router,
     commands: &mut UnboundedReceiver<Command>,
     updates: &Updates,
-    selected: &mut Option<String>,
+    followed: &mut Vec<String>,
 ) -> Exit {
     let (internal_tx, mut internal_rx) = unbounded_channel::<Internal>();
     let lost = internal_tx.clone();
@@ -160,11 +160,7 @@ async fn serve(
     accounts_link::follow_topics(&mut subs, client, updates);
     vault_link::follow_topics(&mut subs, client, updates);
     session_tree_link::follow_topics(&mut subs, updates);
-    // After a reconnect the transcript resumes from its cursor; the store reads the tail again when it hears `Resync`.
-    let mut transcript: Option<String> = None;
-    if let Some(id) = selected.clone() {
-        open_session(&mut subs, &mut transcript, updates, &id, false);
-    }
+    follow::resume(&mut subs, updates, followed);
 
     loop {
         tokio::select! {
@@ -172,10 +168,7 @@ async fn serve(
             command = commands.recv() => match command {
                 None => return Exit::Quit,
                 Some(Command::Retry) => {}
-                Some(Command::Select(id)) => {
-                    open_session(&mut subs, &mut transcript, updates, &id, true);
-                    *selected = Some(id);
-                }
+                Some(Command::Follow(ids)) => follow::apply(&mut subs, updates, followed, ids),
                 Some(Command::Rows(command)) => rows_link::dispatch(client, updates, command),
                 Some(Command::Accounts(command)) => accounts_link::dispatch(client, updates, command),
                 Some(Command::Vault(command)) => vault_link::dispatch(client, updates, command),
@@ -190,47 +183,6 @@ async fn serve(
             },
         }
     }
-}
-
-/// Shows a session: its two topics are followed, `transcript:<id>` (durable items and turn states) and
-/// `transcript-delta:<id>` (the text of the items being written). Rows are read by the store through `Command::Rows`.
-/// `fresh` is a selection by the user, whose view starts empty, so the topics must start from a snapshot; a
-/// reconnect keeps the view and resumes from the cursor, and tells the store to read the tail again.
-fn open_session(subs: &mut Subscriptions<HostClient>, current: &mut Option<String>, updates: &Updates, id: &str, fresh: bool) {
-    if let Some(old) = current.take() {
-        subs.remove(&old);
-        subs.remove(&topics::transcript_delta_topic(old.trim_start_matches("transcript:")));
-    }
-    let topic = topics::transcript_topic(id);
-    let delta_topic = topics::transcript_delta_topic(id);
-    if fresh {
-        subs.forget(&topic);
-        subs.forget(&delta_topic);
-    }
-    let (session_id, sink, resync) = (id.to_owned(), updates.clone(), updates.clone());
-    let resync_id = id.to_owned();
-    subs.add(
-        &topic,
-        Handler::new(
-            move |message| match transcript_change(message) {
-                Some(live) => sink.live(session_id.clone(), live),
-                None => Flow::Continue,
-            },
-            move || resync.send(Update::Live { session_id: resync_id.clone(), live: super::Live::Resync }),
-        ),
-    );
-    let (session_id, sink) = (id.to_owned(), updates.clone());
-    subs.add(
-        &delta_topic,
-        Handler::new(
-            move |message| match rows_link::delta_change(message) {
-                Some(live) => sink.live(session_id.clone(), live),
-                None => Flow::Continue,
-            },
-            || {},
-        ),
-    );
-    *current = Some(topic);
 }
 
 #[cfg(test)]

@@ -248,14 +248,19 @@ fn a_start_whose_first_send_failed_opens_the_session_and_moves_the_text_to_it() 
     assert!(c.submit("my first prompt", "a").is_some());
     let effect = c.on_started("draft:w1", Ok(started("new", "a", Err(failure("vendor.needs_login")))));
     assert_eq!(effect.select.as_deref(), Some("new"));
-    assert!(effect.clear.is_none(), "the prompt was not accepted");
-    // The view moves to the new session with the draft's text still in its input: the text follows the start.
-    let (restored, _) = c.show(Target::Session("new".into()), Some("draft:w1"), "my first prompt");
+    // The draft's input empties: the text moves to the session's own composer with the failure.
+    assert_eq!(effect.clear, Some(("draft:w1".to_owned(), "my first prompt".to_owned())));
+    let Some(handoff) = effect.handoff else { panic!("the session's composer takes over") };
+    assert_eq!(handoff.session_id, "new");
+    let mut own = ComposerState::default();
+    own.adopt(handoff);
+    let (restored, _) = own.show(Target::Session("new".into()), None, "");
     assert_eq!(restored.as_deref(), Some("my first prompt"));
-    assert_eq!(c.error(), Some("vendor.needs_login"), "the failure shows on the new session, where one more Enter sends");
+    assert_eq!(own.error(), Some("vendor.needs_login"), "the failure shows on the new session, where one more Enter sends");
     // The draft kept nothing of it.
-    let (back, _) = c.show(Target::Draft("w1".into()), Some("new"), "");
-    assert_eq!(back.as_deref(), Some(""));
+    assert_eq!(c.error(), None);
+    let (back, _) = c.show(Target::Draft("w1".into()), Some("draft:w1"), "");
+    assert_eq!(back, None);
 }
 
 #[test]

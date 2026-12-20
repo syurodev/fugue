@@ -4,7 +4,7 @@
 
 use fugue_hostlink::{prompt_fits, start_send_id, Choice, ComposerCommand, RpcFailure, StartSpec, Started, VendorKind};
 
-use crate::composer_model::{Action, ComposerState, Effect, Inflight, Op, Retry, Target};
+use crate::composer_model::{Action, ComposerState, Effect, Handoff, Inflight, Op, Retry, Target};
 use crate::composer_words::PROMPT_TOO_LONG;
 use crate::failure_codes::is_transient;
 
@@ -272,16 +272,27 @@ impl ComposerState {
                     text: held.text.clone(),
                     command_id: start_send_id(&command_id),
                 });
-                if shown {
-                    self.carry = Some(session_id.clone());
-                    effect.select = Some(session_id);
-                } else {
-                    self.stash.remove(draft_key);
-                    self.stash.insert(session_id, held.text);
-                }
+                self.stash.remove(draft_key);
+                effect.clear = Some((draft_key.to_owned(), held.text.clone()));
+                effect.select = shown.then(|| session_id.clone());
+                effect.handoff = Some(Handoff { session_id, text: held.text, error: self.error.take(), retry: self.retry.take() });
             }
         }
         effect
+    }
+
+    /// Takes over what a draft's composer hands on when its session started but the first send failed.
+    pub fn adopt(&mut self, handoff: Handoff) {
+        self.stash.insert(handoff.session_id, handoff.text);
+        self.error = handoff.error;
+        self.retry = handoff.retry;
+    }
+
+    /// Keeps text typed for a session whose composer is gone: it comes back when the session is shown again.
+    pub fn keep_text(&mut self, session_id: &str, text: String) {
+        if !text.is_empty() {
+            self.stash.insert(session_id.to_owned(), text);
+        }
     }
 
     /// Remembers the call a transient failure may repeat: the store calls this with the id it sent.
