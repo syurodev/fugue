@@ -283,6 +283,12 @@ impl GridModel {
         if kind == SlotKind::Empty {
             return Opened::Refused;
         }
+        // Already open: focus it, and do not make room for a slot that would stay empty.
+        if let Some(open) = self.slots().iter().find(|s| s.kind == kind) {
+            let id = open.id;
+            self.activate(id);
+            return Opened::Focused(id);
+        }
         let target = match self.slots().iter().find(|s| s.kind == SlotKind::Empty) {
             Some(empty) => empty.id,
             None => self.split(self.active, Split::Right).unwrap_or(self.active),
@@ -339,3 +345,7 @@ impl GridModel {
 #[cfg(test)]
 #[path = "grid_model_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "grid_model_open_tests.rs"]
+mod open_tests;

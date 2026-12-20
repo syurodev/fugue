@@ -3,12 +3,12 @@ use std::collections::HashSet;
 use super::*;
 use crate::grid_types::MIN_SHARE;
 
-fn kinds(grid: &GridModel) -> Vec<SlotKind> {
+pub(super) fn kinds(grid: &GridModel) -> Vec<SlotKind> {
     grid.slots().iter().map(|s| s.kind).collect()
 }
 
 /// Every rule the model keeps whatever was done to it. Called after each operation of each test.
-fn check(grid: &GridModel) {
+pub(super) fn check(grid: &GridModel) {
     let columns = grid.columns();
     assert!((1..=MAX_COLUMNS).contains(&columns.len()), "columns: {}", columns.len());
     let finite = |w: f32| w.is_finite() && w > 0.0;
@@ -29,17 +29,21 @@ fn check(grid: &GridModel) {
     assert_eq!(shown.iter().collect::<HashSet<_>>().len(), shown.len(), "a kind is open twice");
     let total: f32 = columns.iter().map(|c| c.weight).sum();
     assert!(columns.iter().all(|c| c.weight >= MIN_SHARE * total - 1e-4), "a column is under the minimum share");
+    for column in columns {
+        let rows: f32 = column.rows.iter().map(|c| c.weight).sum();
+        assert!(column.rows.iter().all(|c| c.weight >= MIN_SHARE * rows - 1e-4), "a row is under the minimum share");
+    }
 }
 
-fn split(grid: &mut GridModel, id: SlotId, how: Split) -> SlotId {
+pub(super) fn split(grid: &mut GridModel, id: SlotId, how: Split) -> SlotId {
     let made = grid.split(id, how);
     check(grid);
-    let Some(made) = made else { panic!("split was refused") };
-    made
+    assert!(made.is_some(), "split was refused");
+    made.unwrap_or(id)
 }
 
 /// Session | Inbox over Empty | Accounts: three columns, the middle one with two rows. The Session is active.
-fn custom() -> GridModel {
+pub(super) fn custom() -> GridModel {
     let mut grid = GridModel::new();
     let session = grid.active();
     let right = split(&mut grid, session, Split::Right);
@@ -198,6 +202,7 @@ fn grid_model_focus_with_an_unknown_id_changes_nothing() {
     let anchor = other.active();
     let stranger = split(&mut other, anchor, Split::Down);
     assert!(!grid.focus(stranger));
+    check(&grid);
     assert_eq!(grid, before);
 }
 
@@ -248,44 +253,6 @@ fn grid_model_opening_a_module_replaces_the_target_and_empty_may_repeat() {
     assert_eq!(grid.open_kind(first, SlotKind::Accounts), Opened::Opened(first));
     check(&grid);
     assert_eq!(kinds(&grid), vec![SlotKind::Accounts, SlotKind::Empty, SlotKind::Empty]);
-}
-
-#[test]
-fn grid_model_open_beside_active_keeps_the_active_slot_on_screen() {
-    // Focus an existing slot first.
-    let mut grid = custom();
-    let inbox = grid.slots()[1].id;
-    assert_eq!(grid.open_beside_active(SlotKind::Inbox), Opened::Focused(inbox));
-    check(&grid);
-
-    // Then an Empty slot.
-    let mut grid = custom();
-    let empty = grid.slots()[2].id;
-    assert_eq!(grid.open_beside_active(SlotKind::Vault), Opened::Opened(empty));
-    check(&grid);
-    assert_eq!(kinds(&grid), vec![SlotKind::Session, SlotKind::Inbox, SlotKind::Vault, SlotKind::Accounts]);
-
-    // Then a split to the right of the active slot.
-    let mut grid = GridModel::new();
-    let session = grid.active();
-    let Opened::Opened(made) = grid.open_beside_active(SlotKind::Inbox) else { panic!("not opened") };
-    check(&grid);
-    assert_ne!(made, session);
-    assert_eq!(kinds(&grid), vec![SlotKind::Session, SlotKind::Inbox]);
-    assert_eq!(grid.slot(session).map(|s| s.kind), Some(SlotKind::Session));
-
-    // Only a full grid replaces the active slot.
-    let mut grid = GridModel::new();
-    let first = grid.active();
-    let second = split(&mut grid, first, Split::Right);
-    let third = split(&mut grid, second, Split::Right);
-    for id in [second, third] {
-        assert_eq!(grid.open_kind(id, if id == second { SlotKind::Accounts } else { SlotKind::Vault }), Opened::Opened(id));
-    }
-    assert!(grid.focus(first));
-    assert_eq!(grid.open_beside_active(SlotKind::Inbox), Opened::Opened(first));
-    check(&grid);
-    assert_eq!(kinds(&grid), vec![SlotKind::Inbox, SlotKind::Accounts, SlotKind::Vault]);
 }
 
 #[test]

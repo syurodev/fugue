@@ -46,7 +46,8 @@ impl AppFrame {
     pub(crate) fn render_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_slot_focus(window, cx);
         if std::mem::take(&mut self.focus_request) {
-            self.focus_active_slot(window, cx);
+            // After this frame: a slot whose module changed now is laid out by then, so its field can take focus.
+            cx.defer_in(window, |this, window, cx| this.focus_active_slot(window, cx));
         }
         let tracker = self.grid_bounds.clone();
         let measure = canvas(move |bounds, _, _| tracker.set(bounds), |_, _, _, _| {}).absolute().size_full();

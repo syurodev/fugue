@@ -209,7 +209,7 @@ impl AppFrame {
     /// The user opened a session from the tree: it needs a Session slot to show in. Focus stays in the tree.
     fn session_row_opened(&mut self, cx: &mut Context<Self>) {
         if !self.grid.is_open(SlotKind::Session) {
-            self.open_with(Place::In(self.grid.active()), SlotKind::Session, None, false, cx);
+            self.open_with(Place::Beside, SlotKind::Session, None, false, cx);
         }
     }
 
@@ -247,6 +247,8 @@ impl Render for AppFrame {
         let (app_bg, fg) = (t.app_bg, t.fg);
 
         if self.gated(cx) {
+            // A focus request made just before the lock must not fire after the unlock.
+            self.focus_request = false;
             // The vault is not unlocked: only the title bar and the gate are drawn. No rail, sidebar or slot exists
             // to click, and no module view is built or asked to open.
             // While the link is down the gate is replaced by the link-state screen, so the vault form is not drawn

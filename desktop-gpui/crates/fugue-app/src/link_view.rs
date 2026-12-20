@@ -3,7 +3,7 @@
 //! `transcript_view.rs` in the session module), because the host still answers.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, FontWeight, IntoElement};
+use gpui::{div, px, AnyElement, App, Context, FontWeight, IntoElement};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{button, ButtonKind, ControlSize};
@@ -133,5 +133,11 @@ impl AppFrame {
             .child(lucide(screen.icon, ICON_SM, cx))
             .child(div().text_size(px(TEXT_SM)).text_color(muted).child(screen.title));
         Some(div().size_full().flex().items_center().justify_center().p_4().child(line).into_any_element())
+    }
+
+    /// True while a slot draws a host-state screen in place of its module (a live host that is not connected).
+    pub(crate) fn link_screen_shown(&self, cx: &App) -> bool {
+        let store = self.store.read(cx);
+        store.is_live() && screen(store.link(), &self.start).is_some()
     }
 }
