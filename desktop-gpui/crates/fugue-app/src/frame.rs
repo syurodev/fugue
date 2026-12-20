@@ -10,14 +10,16 @@ use std::collections::HashMap;
 use fugue_module_accounts::AccountsView;
 use fugue_module_session::{Composer, InboxSlotView, SessionTreeView, TranscriptEvent, TranscriptView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
-use fugue_store::{GridModel, Opened, SessionRowOpened, SessionStore, SlotId, SlotKind};
+use fugue_store::{DropZone, GridModel, Opened, SessionRowOpened, SessionStore, SlotId, SlotKind};
 use gpui::prelude::*;
 use gpui::{px, App, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, window_border};
 use ui_kit::Tokens;
 
-use crate::grid_keys::{FocusSlot1, FocusSlot2, FocusSlot3, FocusSlot4, FocusSlot5, FocusSlot6, ToggleMaximize, KEY_CONTEXT};
+use crate::grid_keys::{
+    CancelSlotDrag, FocusSlot1, FocusSlot2, FocusSlot3, FocusSlot4, FocusSlot5, FocusSlot6, ToggleMaximize, KEY_CONTEXT,
+};
 use crate::grid_view::GridBounds;
 use crate::host_start::StartState;
 use crate::perf::{self, Perf};
@@ -46,6 +48,8 @@ pub struct AppFrame {
     pub(crate) grid: GridModel,
     pub(crate) grid_bounds: GridBounds,
     pub(crate) slot_focus: HashMap<SlotId, SlotFocus>,
+    /// While a slot is dragged: the slot under the pointer and the zone the drop would take, only when the model allows it.
+    pub(crate) slot_drop: Option<(SlotId, DropZone)>,
     /// Where the grid's keys are routed: the frame's root, so they work with focus anywhere inside the window.
     focus: FocusHandle,
     /// Set when the user opened or focused a slot by a command: the next frame moves the window's focus into it.
@@ -136,6 +140,7 @@ impl AppFrame {
             grid: GridModel::new(),
             grid_bounds: GridBounds::default(),
             slot_focus: HashMap::new(),
+            slot_drop: None,
             focus: cx.focus_handle(),
             focus_request: false,
             accounts,
@@ -281,6 +286,7 @@ impl Render for AppFrame {
             .on_action(cx.listener(|this, _: &FocusSlot5, _, cx| this.focus_nth(4, cx)))
             .on_action(cx.listener(|this, _: &FocusSlot6, _, cx| this.focus_nth(5, cx)))
             .on_action(cx.listener(|this, _: &ToggleMaximize, _, cx| this.toggle_maximize(this.grid.active(), cx)))
+            .on_action(cx.listener(|this, _: &CancelSlotDrag, window, cx| this.cancel_drag(window, cx)))
             .bg(app_bg)
             .text_color(fg)
             .text_size(px(13.0))

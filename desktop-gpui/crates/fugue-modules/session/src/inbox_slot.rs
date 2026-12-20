@@ -13,7 +13,7 @@ use gpui::prelude::*;
 use gpui::{div, px, AnyElement, Context, Entity, IntoElement, Render, SharedString, Window};
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{lucide, scroll_y, Tokens, COLUMN, GUTTER, ICON_MD, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_SM};
+use ui_kit::{scroll_y, EmptyState, Tokens, COLUMN, GUTTER, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_SM};
 
 use crate::approval_card;
 use crate::inbox_inputs::CardInputs;
@@ -104,18 +104,17 @@ impl InboxSlotView {
 impl Render for InboxSlotView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_inputs(window, cx);
-        let t = Tokens::of(cx);
         let mut entries: Vec<&ApprovalEntry> = self.approvals.read(cx).state().all().collect();
         if entries.is_empty() {
+            // The shared empty state wraps its text inside the slot, so a narrow column does not clip it.
             return v_flex()
                 .size_full()
-                .gap_2()
                 .items_center()
                 .justify_center()
-                .text_color(t.fg_muted)
-                .child(lucide(Lucide::Inbox, ICON_MD, cx))
-                .child(div().text_size(px(TEXT_BODY)).text_color(t.fg).child("No pending approvals"))
-                .child(div().text_size(px(TEXT_SM)).child("Approval requests and agent questions from sessions will appear here."))
+                .child(
+                    EmptyState::new(Lucide::Inbox, "No pending approvals")
+                        .description("Approval requests and agent questions from sessions will appear here."),
+                )
                 .into_any_element();
         }
         // The request the Inbox was opened on comes first; every other keeps the host's order.

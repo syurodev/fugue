@@ -66,6 +66,36 @@ pub enum Direction {
     Down,
 }
 
+/// Where on a target slot a dragged slot is let go (FUG-434). Left and Right put it in a new column beside the
+/// target's column, Top and Bottom into the target's column above or below it, Center swaps the two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DropZone {
+    Left,
+    Right,
+    Top,
+    Bottom,
+    Center,
+}
+
+/// The middle share of each axis of a target slot that means swap: 40% of the width and 40% of the height.
+const CENTER_SHARE: f32 = 0.4;
+
+impl DropZone {
+    /// The zone for a pointer at (`fx`, `fy`), each in 0..=1 across the target slot from its top left corner: the
+    /// centre 40% x 40% is `Center`, anywhere else the nearest edge decides. `None` when the pointer is outside.
+    pub fn at(fx: f32, fy: f32) -> Option<Self> {
+        if !(0.0..=1.0).contains(&fx) || !(0.0..=1.0).contains(&fy) {
+            return None;
+        }
+        let half = CENTER_SHARE / 2.0;
+        if (fx - 0.5).abs() <= half && (fy - 0.5).abs() <= half {
+            return Some(Self::Center);
+        }
+        let edges = [(fx, Self::Left), (1.0 - fx, Self::Right), (fy, Self::Top), (1.0 - fy, Self::Bottom)];
+        edges.into_iter().reduce(|best, edge| if edge.0 < best.0 { edge } else { best }).map(|(_, zone)| zone)
+    }
+}
+
 /// The arrangements the title bar's Arrange layout menu offers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Preset {

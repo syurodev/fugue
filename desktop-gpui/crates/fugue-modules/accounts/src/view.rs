@@ -128,6 +128,7 @@ impl AccountsView {
             )))
             .child(
                 v_flex()
+                    .w_full()
                     .max_w(px(340.0))
                     .items_center()
                     .gap_1()

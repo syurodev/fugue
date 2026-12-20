@@ -12,6 +12,7 @@ use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{icon_button, island, lucide, ButtonKind, ControlSize, Tokens, ICON_SM};
 
 use crate::frame::AppFrame;
+use crate::grid_drag::{SlotDrag, SlotGhost};
 
 /// What a slot header shows; the frame builds it from the slot's kind.
 pub struct SlotHeader {
@@ -20,6 +21,8 @@ pub struct SlotHeader {
     pub subtitle: SharedString,
     /// A module's own header buttons, drawn before the slot's (Accounts puts Refresh here).
     pub extra: Option<AnyElement>,
+    /// Set when the header may start a slot drag (not while maximized, not for a lone slot).
+    pub drag: Option<SlotDrag>,
 }
 
 /// What the model allows for one slot, read once so the header and its menus agree.
@@ -32,6 +35,8 @@ pub struct SlotCaps {
     pub close: bool,
     pub moves: [bool; 4],
     pub make_main: bool,
+    /// The header may start a drag: more than one slot, none maximized.
+    pub draggable: bool,
 }
 
 impl SlotCaps {
@@ -44,6 +49,7 @@ impl SlotCaps {
             close: grid.can_close(id),
             moves: [Direction::Left, Direction::Right, Direction::Up, Direction::Down].map(|d| grid.can_move(id, d)),
             make_main: grid.can_make_main(id),
+            draggable: grid.maximized().is_none() && grid.slots().len() > 1,
         }
     }
 }
@@ -130,10 +136,20 @@ pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, active: bool, body: 
         .border_color(border)
         .child(
             h_flex()
+                .id(("slot-grip", key as usize))
                 .gap_2()
                 .items_center()
+                .flex_1()
                 .min_w_0()
                 .overflow_hidden()
+                .when_some(header.drag, |el, drag| {
+                    let frame = frame.clone();
+                    el.cursor_grab().on_drag(drag, move |drag, grab, _, cx| {
+                        // A new drag starts with no highlight left from the last one.
+                        act(&frame, cx, |this, _| this.slot_drop = None);
+                        cx.new(|_| SlotGhost::new(drag, grab))
+                    })
+                })
                 .child(lucide(header.icon, ICON_SM, cx))
                 .child(div().truncate().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child(header.title))
                 .child(div().truncate().text_size(px(11.0)).text_color(subtle).child(header.subtitle)),

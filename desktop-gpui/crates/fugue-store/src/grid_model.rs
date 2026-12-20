@@ -342,6 +342,9 @@ impl GridModel {
     }
 }
 
+#[path = "grid_drop.rs"]
+mod drop_ops;
+
 #[cfg(test)]
 #[path = "grid_model_tests.rs"]
 mod tests;
@@ -349,3 +352,11 @@ mod tests;
 #[cfg(test)]
 #[path = "grid_model_open_tests.rs"]
 mod open_tests;
+
+#[cfg(test)]
+#[path = "grid_drop_tests.rs"]
+mod drop_tests;
+
+#[cfg(test)]
+#[path = "grid_drop_limit_tests.rs"]
+mod drop_limit_tests;

@@ -40,6 +40,16 @@ the title bar's Arrange layout menu and the keys all call the model through the 
 - Screenshots (`shots/grid-*`) were taken from the real app on Linux with `FUGUE_DEMO=1`: `Xvfb`, Mesa lavapipe,
   XTest clicks and keys, `xwd`. The offscreen `shots` harness is macOS-only (`VisualTestAppContext`), so it has no grid scenes yet.
 
+### Drag a slot by its header (FUG-434)
+
+Drag a header's empty area (not its buttons) onto another slot. The drop zone of the target decides: the centre
+40% x 40% swaps the two; otherwise the nearest edge puts the slot in a new column beside the target's column (left,
+right) or into the target's column above or below it (top, bottom). The rule is `GridModel::can_drop` and `drop_slot`
+(tests `grid_drop_*`): limits of 3 columns and 2 rows, counted after the source's emptied column is removed; a drop
+that would break one, or lands where the slot is, is refused and shows no highlight. The dragged slot becomes active.
+A maximized grid cannot drag. Escape cancels (`CancelSlotDrag`). The view side is `grid_drag.rs`; the screenshots are
+`shots/slot-drag-*`, taken from the real app like the grid ones.
+
 ![2-up](shots/grid-2up-dark.png)
 ![2x2](shots/grid-2x2-light.png)
 

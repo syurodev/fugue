@@ -7,6 +7,7 @@
 //! Callers: none, it is the binary `fugue-desktop-gpui`.
 
 mod frame;
+mod grid_drag;
 mod grid_keys;
 mod grid_ops;
 mod grid_view;

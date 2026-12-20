@@ -25,6 +25,7 @@ impl AppFrame {
             title: title.to_string().into(),
             subtitle: SharedString::default(),
             extra: None,
+            drag: None,
         };
         match kind {
             SlotKind::Accounts => {
