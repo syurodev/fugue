@@ -1,0 +1,254 @@
+//! A pane dropped while a write is in flight: its answer, its failure and the text typed for it, the bounds on what is
+//! kept, and the app being told that a draft opened its session. Run on the GPUI test context.
+
+use fugue_hostlink::{Command, ComposerCommand, ComposerUpdate, LinkState, RowsCommand, Update, Write};
+use gpui::TestAppContext;
+
+use super::{apply, ids, linked, pane_ids, show, shown_composers, Linked};
+use crate::composer::ComposerEvent;
+use crate::composer_model::Handoff;
+use crate::composer_tests::{failure, host_in};
+
+/// Shows the composer of `id`, answers its read as ready, sends `text` and returns the command id of the send.
+fn send_in(l: &mut Linked, id: &str, text: &str, cx: &mut TestAppContext) -> String {
+    shown_composers(l, &[id], cx);
+    let ready = ComposerUpdate::State { seq: 1, session_id: id.into(), result: Ok(Box::new(host_in("ready", ""))) };
+    apply(l, Update::Composer(ready), cx);
+    while l.sent.try_recv().is_ok() {}
+    let sent = cx.update(|cx| {
+        let pane = l.store.read(cx).pane(id).cloned().unwrap_or_else(|| panic!("a pane"));
+        pane.composer.update(cx, |c, cx| c.submit(text, cx))
+    });
+    assert!(sent);
+    let mut command_id = String::new();
+    while let Ok(command) = l.sent.try_recv() {
+        if let Command::Composer(ComposerCommand::Send { command_id: sent, .. }) = command {
+            command_id = sent;
+        }
+    }
+    command_id
+}
+
+fn restored(l: &Linked, id: &str, cx: &mut TestAppContext) -> (Option<String>, Option<String>) {
+    cx.update(|cx| {
+        let pane = l.store.read(cx).pane(id).cloned().unwrap_or_else(|| panic!("a pane"));
+        let text = pane.composer.update(cx, |c, cx| c.sync(None, "", cx));
+        (text, pane.composer.read(cx).state().error().map(str::to_owned))
+    })
+}
+
+fn written(id: &str, result: Result<(), fugue_hostlink::RpcFailure>) -> Update {
+    Update::Composer(ComposerUpdate::Written { op: Write::Send, session_id: id.into(), result })
+}
+
+#[gpui::test]
+fn a_send_accepted_after_its_pane_was_dropped_is_not_given_back_as_text(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    show(&l, &["a"], cx);
+    send_in(&mut l, "a", "hi", cx);
+    show(&l, &["b"], cx);
+    cx.update(|cx| l.store.update(cx, |s, _| s.keep_session_text("a", "hi".into())));
+    apply(&l, written("a", Ok(())), cx);
+    show(&l, &["a"], cx);
+    assert_eq!(restored(&l, "a", cx), (Some(String::new()), None));
+}
+
+#[gpui::test]
+fn a_send_that_failed_after_its_pane_was_dropped_shows_the_failure_and_repeats_under_its_id(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    show(&l, &["a"], cx);
+    let first = send_in(&mut l, "a", "hi", cx);
+    show(&l, &["b"], cx);
+    cx.update(|cx| l.store.update(cx, |s, _| s.keep_session_text("a", "hi".into())));
+    apply(&l, written("a", Err(failure("unavailable"))), cx);
+    show(&l, &["a"], cx);
+    assert_eq!(restored(&l, "a", cx), (Some("hi".to_owned()), Some("unavailable".to_owned())));
+    let again = send_in(&mut l, "a", "hi", cx);
+    assert_eq!(again, first, "the retry record came back with the pane");
+}
+
+#[gpui::test]
+fn a_session_shown_again_while_its_write_is_in_flight_takes_its_composer_back(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    show(&l, &["a"], cx);
+    send_in(&mut l, "a", "hi", cx);
+    let before = cx.update(|cx| l.store.read(cx).pane("a").map(|p| p.composer.entity_id()));
+    show(&l, &["b"], cx);
+    show(&l, &["a"], cx);
+    let after = cx.update(|cx| l.store.read(cx).pane("a").map(|p| p.composer.entity_id()));
+    assert_eq!(before, after);
+    assert!(cx.update(|cx| l.store.read(cx).pane("a").is_some_and(|p| p.composer.read(cx).writing())));
+    apply(&l, written("a", Ok(())), cx);
+    assert!(cx.update(|cx| l.store.read(cx).pane("a").is_some_and(|p| !p.composer.read(cx).writing())));
+}
+
+fn tags(l: &mut Linked) -> Vec<u64> {
+    let mut out = Vec::new();
+    while let Ok(command) = l.sent.try_recv() {
+        if let Command::Rows(RowsCommand::Read { tag, .. }) = command {
+            out.push(tag);
+        }
+    }
+    out
+}
+
+#[gpui::test]
+fn a_pane_made_again_for_a_session_never_reuses_the_tag_of_an_older_read(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    show(&l, &["a"], cx);
+    let first = tags(&mut l);
+    show(&l, &["b"], cx);
+    show(&l, &["a"], cx);
+    let again = tags(&mut l);
+    assert!(!first.is_empty() && again.len() >= 2);
+    assert!(again.iter().all(|tag| !first.contains(tag)));
+}
+
+#[gpui::test]
+fn text_handed_to_a_composer_that_shows_the_session_reaches_its_input_as_an_event(cx: &mut TestAppContext) {
+    let l = linked(cx);
+    show(&l, &["n"], cx);
+    shown_composers(&l, &["n"], cx);
+    let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let pane = cx.update(|cx| l.store.read(cx).pane("n").cloned().unwrap_or_else(|| panic!("a pane")));
+    let seen = events.clone();
+    cx.update(|cx| cx.subscribe(&pane.composer, move |_, event: &ComposerEvent, _| seen.borrow_mut().push(event.clone())).detach());
+    let handoff = Handoff { session_id: "n".into(), text: "again".into(), error: None, retry: None };
+    cx.update(|cx| l.store.update(cx, |s, cx| s.panes.hand_off(handoff, cx)));
+    assert_eq!(events.borrow().as_slice(), [ComposerEvent::Restore { key: "n".into(), text: "again".into() }]);
+}
+
+#[gpui::test]
+fn kept_text_is_bounded_and_empty_text_forgets_the_entry(cx: &mut TestAppContext) {
+    let l = linked(cx);
+    cx.update(|cx| {
+        l.store.update(cx, |s, _| {
+            for n in 0..40 {
+                s.keep_session_text(&format!("s{n}"), "text".into());
+            }
+            s.keep_session_text("s39", String::new());
+        })
+    });
+    show(&l, &["s0"], cx);
+    assert_eq!(restored(&l, "s0", cx).0.as_deref(), Some(""), "the oldest entry was let go");
+    show(&l, &["s20", "s39"], cx);
+    assert_eq!(restored(&l, "s39", cx).0.as_deref(), Some(""));
+    assert_eq!(restored(&l, "s20", cx).0.as_deref(), Some("text"));
+}
+
+/// Shows the composer of `id` for a running turn and starts a stop; returns once the stop is in flight.
+fn stop_in(l: &mut Linked, id: &str, cx: &mut TestAppContext) {
+    shown_composers(l, &[id], cx);
+    let running = ComposerUpdate::State { seq: 1, session_id: id.into(), result: Ok(Box::new(host_in("running", ""))) };
+    apply(l, Update::Composer(running), cx);
+    cx.update(|cx| {
+        let pane = l.store.read(cx).pane(id).cloned().unwrap_or_else(|| panic!("a pane"));
+        pane.composer.update(cx, |c, cx| c.interrupt(cx));
+    });
+}
+
+fn interrupted(id: &str, result: Result<(), fugue_hostlink::RpcFailure>) -> Update {
+    Update::Composer(ComposerUpdate::Written { op: Write::Interrupt, session_id: id.into(), result })
+}
+
+#[gpui::test]
+fn a_stop_accepted_after_the_drop_keeps_the_half_message_typed(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    show(&l, &["a"], cx);
+    stop_in(&mut l, "a", cx);
+    show(&l, &["b"], cx);
+    cx.update(|cx| l.store.update(cx, |s, _| s.keep_session_text("a", "half".into())));
+    apply(&l, interrupted("a", Ok(())), cx);
+    show(&l, &["a"], cx);
+    assert_eq!(restored(&l, "a", cx), (Some("half".to_owned()), None));
+}
+
+#[gpui::test]
+fn a_failed_stop_after_the_drop_shows_its_failure_and_keeps_the_text(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    show(&l, &["a"], cx);
+    stop_in(&mut l, "a", cx);
+    show(&l, &["b"], cx);
+    cx.update(|cx| l.store.update(cx, |s, _| s.keep_session_text("a", "half".into())));
+    apply(&l, interrupted("a", Err(failure("unavailable"))), cx);
+    show(&l, &["a"], cx);
+    assert_eq!(restored(&l, "a", cx), (Some("half".to_owned()), Some("unavailable".to_owned())));
+}
+
+#[gpui::test]
+fn text_typed_after_the_sent_message_survives_its_acceptance(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    show(&l, &["a"], cx);
+    send_in(&mut l, "a", "hi", cx);
+    show(&l, &["b"], cx);
+    cx.update(|cx| l.store.update(cx, |s, _| s.keep_session_text("a", "hi and more".into())));
+    apply(&l, written("a", Ok(())), cx);
+    show(&l, &["a"], cx);
+    assert_eq!(restored(&l, "a", cx).0.as_deref(), Some("hi and more"));
+}
+
+#[gpui::test]
+fn a_reconnect_during_a_retiring_send_keeps_the_text_and_the_retry(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    show(&l, &["a"], cx);
+    let first = send_in(&mut l, "a", "hi", cx);
+    show(&l, &["b"], cx);
+    cx.update(|cx| l.store.update(cx, |s, _| s.keep_session_text("a", "hi".into())));
+    apply(&l, Update::Link(LinkState::Connected { host_version: "1".into() }), cx);
+    show(&l, &["a"], cx);
+    assert_eq!(restored(&l, "a", cx).0.as_deref(), Some("hi"));
+    assert_eq!(send_in(&mut l, "a", "hi", cx), first);
+}
+
+#[gpui::test]
+fn a_retiring_composer_the_host_never_answers_is_let_go_past_a_bound(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    for n in 0..14 {
+        let id = format!("w{n}");
+        show(&l, &[&id], cx);
+        send_in(&mut l, &id, "hi", cx);
+    }
+    show(&l, &["z"], cx);
+    let retiring = cx.update(|cx| l.store.update(cx, |s, _| s.panes.retiring_len()));
+    assert!(retiring <= 12, "{retiring}");
+}
+
+#[gpui::test]
+fn a_draft_that_opens_its_session_tells_the_app(cx: &mut TestAppContext) {
+    let l = linked(cx);
+    let told = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = told.clone();
+    cx.update(|cx| cx.subscribe(&l.store, move |_, _: &crate::store::SessionStartedByDraft, _| seen.set(true)).detach());
+    cx.update(|cx| {
+        let draft = l.store.read(cx).draft_composer().clone();
+        draft.update(cx, |_, cx| cx.emit(ComposerEvent::Open("n".into())));
+    });
+    assert!(told.get());
+    assert_eq!(pane_ids(&l, cx), ids(&["n"]));
+}
+
+#[gpui::test]
+fn the_hand_off_bound_lets_go_of_entries_without_text_before_one_with_text_and_a_retry(cx: &mut TestAppContext) {
+    let l = linked(cx);
+    let held = |id: &str, text: &str, retry: bool| Handoff {
+        session_id: id.into(),
+        text: text.into(),
+        error: Some((id.into(), "unavailable".into())),
+        retry: retry.then(|| crate::composer_effect::Retry {
+            key: id.into(),
+            op: crate::composer_model::Op::Send,
+            text: text.into(),
+            command_id: "c".into(),
+        }),
+    };
+    cx.update(|cx| {
+        l.store.update(cx, |s, cx| {
+            s.panes.hand_off(held("keep", "typed", true), cx);
+            for n in 0..40 {
+                s.panes.hand_off(held(&format!("e{n}"), "", false), cx);
+            }
+        })
+    });
+    show(&l, &["keep"], cx);
+    assert_eq!(restored(&l, "keep", cx), (Some("typed".to_owned()), Some("unavailable".to_owned())));
+}

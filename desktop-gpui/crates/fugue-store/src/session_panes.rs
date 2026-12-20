@@ -48,6 +48,9 @@ pub(crate) struct Panes {
     epoch: u64,
 }
 
+/// The most composers that wait for an answer after their pane was dropped.
+const MAX_RETIRING: usize = 12;
+
 /// The most entries `kept` and `handoffs` hold: the oldest goes first, so a session that is never shown again does
 /// not hold its text for the life of the window.
 const MAX_KEPT: usize = 32;
@@ -134,8 +137,15 @@ impl Panes {
         }
         if composer.read(cx).writing() {
             self.retiring.push((id, composer));
+            if self.retiring.len() > MAX_RETIRING {
+                // The host never answered it: let go of the oldest. Its text is already in `kept`.
+                let (old_id, old) = self.retiring.remove(0);
+                if let Some(handoff) = old.update(cx, |c, _| c.leave(&old_id, String::new())) {
+                    self.put_handoff(&old_id, handoff);
+                }
+            }
         } else if let Some(handoff) = composer.update(cx, |c, _| c.leave(&id, String::new())) {
-            put(&mut self.handoffs, &id, handoff);
+            self.put_handoff(&id, handoff);
         }
     }
 
@@ -178,6 +188,27 @@ impl Panes {
         pane
     }
 
+    /// Keeps a hand-off for a session without a pane. Over the bound, an entry with no text goes first, then one that
+    /// does not hold both text and a retry; one with both goes only when every entry does, oldest first.
+    fn put_handoff(&mut self, id: &str, handoff: Handoff) {
+        take(&mut self.handoffs, id);
+        self.handoffs.push((id.to_owned(), handoff));
+        if self.handoffs.len() > MAX_KEPT {
+            let at = self
+                .handoffs
+                .iter()
+                .position(|(_, h)| h.text.is_empty())
+                .or_else(|| self.handoffs.iter().position(|(_, h)| h.retry.is_none()))
+                .unwrap_or(0);
+            self.handoffs.remove(at);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn retiring_len(&self) -> usize {
+        self.retiring.len()
+    }
+
     pub(crate) fn epoch(&self) -> u64 {
         self.epoch
     }
@@ -196,7 +227,7 @@ impl Panes {
     pub(crate) fn hand_off(&mut self, handoff: Handoff, cx: &mut Context<SessionStore>) {
         match self.get(&handoff.session_id) {
             Some(pane) => pane.composer.update(cx, |composer, cx| composer.adopt(handoff, cx)),
-            None => put(&mut self.handoffs, &handoff.session_id.clone(), handoff),
+            None => self.put_handoff(&handoff.session_id.clone(), handoff),
         }
     }
 
@@ -244,9 +275,11 @@ impl Panes {
         let (waiting, done): (Vec<_>, Vec<_>) = std::mem::take(&mut self.retiring).into_iter().partition(|(_, c)| c.read(cx).writing());
         self.retiring = waiting;
         for (id, composer) in done {
-            let text = take(&mut self.kept, &id).unwrap_or_default();
+            // The typed text moves into a hand-off only when there is a failure to show with it; else it stays kept.
+            let text = self.kept.iter().find(|(key, _)| *key == id).map(|(_, text)| text.clone()).unwrap_or_default();
             if let Some(handoff) = composer.update(cx, |c, _| c.leave(&id, text)) {
-                put(&mut self.handoffs, &id, handoff);
+                take(&mut self.kept, &id);
+                self.put_handoff(&id, handoff);
             }
         }
     }
