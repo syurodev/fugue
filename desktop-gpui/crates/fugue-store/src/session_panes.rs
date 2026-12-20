@@ -7,7 +7,7 @@
 //! because a draft belongs to no session. The part of the app that draws a Session slot draws the draft in the slot
 //! that is active when the draft is open, and the pane of the session that slot showed stays until it is shown again.
 //!
-//! In the demo (no host) every pane shares the one synthetic transcript and composer.
+//! In the demo (no host) each pane has its own synthetic transcript, seeded by its session id, and nothing is followed.
 
 use fugue_hostlink::{Command, ComposerUpdate, FollowRefused, Handle, Live, RowsUpdate, MAX_FOLLOWED};
 use gpui::prelude::*;
@@ -28,8 +28,8 @@ pub struct SessionPane {
 /// Where panes come from.
 enum Source {
     Host(Handle),
-    /// The demo follows nothing: every session shows this one pane.
-    Demo(SessionPane),
+    /// The demo follows nothing: every session gets a synthetic pane of its own.
+    Demo,
 }
 
 pub(crate) struct Panes {
@@ -84,8 +84,8 @@ impl Panes {
         Self { source: Source::Host(host), shown: Vec::new(), retiring: Vec::new(), handoffs: Vec::new(), kept: Vec::new(), epoch: 0 }
     }
 
-    pub(crate) fn demo(pane: SessionPane) -> Self {
-        Self { source: Source::Demo(pane), shown: Vec::new(), retiring: Vec::new(), handoffs: Vec::new(), kept: Vec::new(), epoch: 0 }
+    pub(crate) fn demo() -> Self {
+        Self { source: Source::Demo, shown: Vec::new(), retiring: Vec::new(), handoffs: Vec::new(), kept: Vec::new(), epoch: 0 }
     }
 
     pub(crate) fn get(&self, id: &str) -> Option<&SessionPane> {
@@ -132,7 +132,7 @@ impl Panes {
 
     /// A pane no longer shown: its composer waits on while a write is in flight, else it leaves what it holds.
     fn release(&mut self, id: String, composer: Entity<ComposerStore>, cx: &mut Context<SessionStore>) {
-        if matches!(self.source, Source::Demo(_)) {
+        if matches!(self.source, Source::Demo) {
             return;
         }
         if composer.read(cx).writing() {
@@ -153,7 +153,9 @@ impl Panes {
         let target = Target::Session(id.to_owned());
         let revived = self.retiring.iter().position(|(key, _)| key == id).map(|at| self.retiring.remove(at).1);
         let pane = match &self.source {
-            Source::Demo(demo) => demo.clone(),
+            Source::Demo => {
+                SessionPane { transcript: cx.new(|cx| Transcript::demo_for(id, cx)), composer: cx.new(|_| ComposerStore::new(None)) }
+            }
             Source::Host(host) => {
                 let (transcript_host, composer_host) = (host.clone(), host.clone());
                 let transcript = cx.new(|cx| Transcript::live(transcript_host, cx));
@@ -302,7 +304,7 @@ impl Panes {
         }
     }
 
-    /// The panes once each: the demo's share their entities.
+    /// The panes once each.
     fn distinct_panes(&self) -> impl Iterator<Item = &(String, SessionPane)> {
         let mut seen: Vec<gpui::EntityId> = Vec::new();
         self.shown.iter().filter(move |(_, pane)| {
@@ -343,9 +345,15 @@ impl SessionStore {
         self.panes.keep_text(session_id, text);
     }
 
-    /// The last set of sessions that was refused for being too many, until a set is taken.
+    /// The last set of sessions that was refused for being too many, until a set is taken or it is dismissed.
     pub fn follow_refused(&self) -> Option<&FollowRefused> {
         self.follow_refused.as_ref()
+    }
+
+    pub fn dismiss_follow_refused(&mut self, cx: &mut Context<Self>) {
+        if self.follow_refused.take().is_some() {
+            cx.notify();
+        }
     }
 }
 

@@ -111,6 +111,13 @@ impl Generator {
         Self { rng: Rng(SEED), next_id: 0 }
     }
 
+    /// A generator whose history differs with `key`, so two demo sessions do not show the same transcript.
+    pub fn for_key(key: &str) -> Self {
+        // FNV-1a over the key, mixed into the seed; the state of xorshift must not be zero.
+        let hash = key.bytes().fold(0xCBF2_9CE4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3));
+        Self { rng: Rng((SEED ^ hash).max(1)), next_id: 0 }
+    }
+
     pub fn history(&mut self, count: usize) -> Vec<Item> {
         (0..count).map(|_| self.next(Mix::History)).collect()
     }

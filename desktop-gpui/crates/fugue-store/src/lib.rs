@@ -78,8 +78,8 @@ pub use env::{env_flag, perf_enabled};
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
 pub use grid_model::GridModel;
 pub use grid_types::{
-    Cell as GridCell, Column as GridColumn, Direction, DropZone, Opened, Preset, Slot, SlotId, SlotKind, Split, MAX_COLUMNS, MAX_ROWS,
-    MIN_SHARE,
+    Cell as GridCell, Column as GridColumn, Direction, DropZone, Opened, Placed, Preset, SessionOpening, Slot, SlotId, SlotKind, Split,
+    MAX_COLUMNS, MAX_ROWS, MIN_SHARE,
 };
 pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
 pub use live::NEAR_TOP_ROWS;

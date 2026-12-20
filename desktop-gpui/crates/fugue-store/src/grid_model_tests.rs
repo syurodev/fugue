@@ -25,8 +25,15 @@ pub(super) fn check(grid: &GridModel) {
         assert!(ids.contains(&max), "the maximized slot does not exist");
         assert_eq!(max, grid.active(), "the maximized slot is not the active one");
     }
-    let shown: Vec<SlotKind> = slots.iter().map(|s| s.kind).filter(|k| *k != SlotKind::Empty).collect();
+    let shown: Vec<SlotKind> = slots.iter().map(|s| s.kind).filter(|k| !matches!(k, SlotKind::Empty | SlotKind::Session)).collect();
     assert_eq!(shown.iter().collect::<HashSet<_>>().len(), shown.len(), "a kind is open twice");
+    // A Session slot shows at most one session, only a Session slot shows one, and no session is shown twice.
+    let sessions = grid.shown_sessions();
+    assert_eq!(sessions.iter().collect::<HashSet<_>>().len(), sessions.len(), "a session is shown twice");
+    for slot in &slots {
+        assert!(slot.kind == SlotKind::Session || grid.session_in(slot.id).is_none(), "a slot that is not a Session slot shows a session");
+    }
+    assert!(grid.sessions.keys().all(|id| ids.contains(id)), "a session is kept for a slot that is gone");
     let total: f32 = columns.iter().map(|c| c.weight).sum();
     assert!(columns.iter().all(|c| c.weight >= MIN_SHARE * total - 1e-4), "a column is under the minimum share");
     for column in columns {

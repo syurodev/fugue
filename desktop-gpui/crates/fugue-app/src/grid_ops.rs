@@ -10,45 +10,45 @@ use crate::frame::AppFrame;
 impl AppFrame {
     pub(crate) fn split_slot(&mut self, id: SlotId, split: Split, cx: &mut Context<Self>) {
         if !self.gated(cx) && self.grid.split(id, split).is_some() {
-            cx.notify();
+            self.grid_changed(cx);
         }
     }
 
     pub(crate) fn toggle_maximize(&mut self, id: SlotId, cx: &mut Context<Self>) {
         if !self.gated(cx) && self.grid.toggle_maximize(id) {
-            cx.notify();
+            self.grid_changed(cx);
         }
     }
 
     pub(crate) fn move_slot(&mut self, id: SlotId, direction: Direction, cx: &mut Context<Self>) {
         if !self.gated(cx) && self.grid.move_slot(id, direction) {
-            cx.notify();
+            self.grid_changed(cx);
         }
     }
 
     pub(crate) fn make_main(&mut self, id: SlotId, cx: &mut Context<Self>) {
         if !self.gated(cx) && self.grid.make_main(id) {
-            cx.notify();
+            self.grid_changed(cx);
         }
     }
 
     pub(crate) fn close_slot(&mut self, id: SlotId, cx: &mut Context<Self>) {
         if !self.gated(cx) && self.grid.close(id) {
-            cx.notify();
+            self.grid_changed(cx);
         }
     }
 
     pub(crate) fn apply_preset(&mut self, preset: Preset, cx: &mut Context<Self>) {
         if !self.gated(cx) {
             self.grid.apply_preset(preset);
-            cx.notify();
+            self.grid_changed(cx);
         }
     }
 
     /// Makes `id` the active slot: a click or focus inside it.
     pub(crate) fn focus_slot(&mut self, id: SlotId, cx: &mut Context<Self>) {
         if !self.gated(cx) && self.grid.active() != id && self.grid.focus(id) {
-            cx.notify();
+            self.grid_changed(cx);
         }
     }
 
@@ -60,7 +60,7 @@ impl AppFrame {
         if let Some(slot) = self.grid.slots().get(index).copied() {
             self.grid.focus(slot.id);
             self.focus_request = true;
-            cx.notify();
+            self.grid_changed(cx);
         }
     }
 
@@ -69,7 +69,9 @@ impl AppFrame {
     pub(crate) fn focus_active_slot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let active = self.grid.active();
         let primary = match self.grid.active_kind() {
-            SlotKind::Session if !self.link_screen_shown(cx) => self.session_composer(cx).map(|composer| composer.read(cx).input_focus(cx)),
+            SlotKind::Session if !self.link_screen_shown(cx) => {
+                self.slot_composer(active).map(|composer| composer.read(cx).input_focus(cx))
+            }
             SlotKind::Session | SlotKind::Inbox | SlotKind::Accounts | SlotKind::Vault | SlotKind::Empty => None,
         };
         if let Some(handle) = primary.or_else(|| self.slot_focus.get(&active).map(|f| f.handle.clone())) {

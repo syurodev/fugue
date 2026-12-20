@@ -4,7 +4,7 @@
 
 use fugue_hostlink::{spawn, Command, FollowRefused, Handle, LinkState, SessionTree, Update, Workspace};
 use gpui::prelude::*;
-use gpui::{Context, Entity, EventEmitter, SharedString, Task};
+use gpui::{Context, Entity, EventEmitter, Task};
 use tokio::sync::mpsc::Receiver;
 
 use crate::accounts::AccountsStore;
@@ -12,21 +12,26 @@ use crate::approvals::ApprovalsStore;
 use crate::composer::{ComposerEvent, ComposerStore};
 use crate::composer_model::Target;
 use crate::preferences::PreferencesStore;
-use crate::session_panes::{Panes, SessionPane};
+use crate::session_panes::Panes;
 use crate::session_tree_model::{Read, TreeState};
 use crate::session_tree_rows::Nav;
-use crate::transcript::Transcript;
 use crate::vault::VaultStore;
 use crate::vault_model::Gate;
 use crate::workspace_config::WorkspaceConfigStore;
 
-/// The user opened a session from the tree (a click or Enter on its row), as opposed to the store choosing one by itself.
-pub struct SessionRowOpened;
+/// The user opened a session from the tree (a click or Enter on its row). The store does not choose a slot for it: the
+/// app places it in the grid (`beside` is a Cmd/Ctrl+click) and tells the store which sessions are shown.
+pub struct SessionRowOpened {
+    pub session_id: String,
+    pub beside: bool,
+}
 
 impl EventEmitter<SessionRowOpened> for SessionStore {}
 
-/// A draft started a session and the store opened it: the app moves the keyboard into its composer, as the draft's was.
-pub struct SessionStartedByDraft;
+/// A draft started a session: the slot that drew the draft shows it now, and the keyboard follows it into its composer.
+pub struct SessionStartedByDraft {
+    pub session_id: String,
+}
 
 impl EventEmitter<SessionStartedByDraft> for SessionStore {}
 
@@ -40,6 +45,8 @@ pub struct SessionStore {
     pub(crate) panes: Panes,
     /// The last set of sessions the link refused as too many; cleared by the next set that is taken.
     pub(crate) follow_refused: Option<FollowRefused>,
+    /// Set once the first session was highlighted for the app to open on, so it happens once per window.
+    pub(crate) first_selected: bool,
     /// The Accounts module's store. The bridge below hands it the updates that are about accounts.
     pub(crate) accounts: Entity<AccountsStore>,
     /// The new-session draft's composer (FUG-413): one per window, because a draft belongs to no session. Each
@@ -69,11 +76,11 @@ impl SessionStore {
         tree.select(selected);
         let draft_composer = cx.new(|_| ComposerStore::new(None));
         Self::follow_composer(&draft_composer, cx);
-        let demo = SessionPane { transcript: cx.new(Transcript::demo), composer: cx.new(|_| ComposerStore::new(None)) };
-        let mut this = Self {
+        Self {
             draft_composer,
-            panes: Panes::demo(demo),
+            panes: Panes::demo(),
             follow_refused: None,
+            first_selected: false,
             approvals: cx.new(|_| ApprovalsStore::new(None)),
             draft: None,
             tree,
@@ -86,11 +93,7 @@ impl SessionStore {
             _bridge: None,
             _age: None,
             _settle: None,
-        };
-        if !selected.is_empty() {
-            this.show_sessions(&[selected.to_owned()], cx);
         }
-        this
     }
 
     /// Starts the hostlink and follows it. If the link thread cannot start, the store shows `Disconnected`.
@@ -115,6 +118,7 @@ impl SessionStore {
             draft_composer,
             panes: Panes::live(host.clone()),
             follow_refused: None,
+            first_selected: false,
             approvals,
             draft: None,
             tree: TreeState::default(),
@@ -135,8 +139,9 @@ impl SessionStore {
         cx.subscribe(composer, |this, _, event: &ComposerEvent, cx| match event {
             ComposerEvent::Handoff(handoff) => this.panes.hand_off(handoff.clone(), cx),
             ComposerEvent::Open(id) => {
-                this.select_session(id.clone().into(), cx);
-                cx.emit(SessionStartedByDraft);
+                this.draft = None;
+                cx.emit(SessionStartedByDraft { session_id: id.clone() });
+                cx.notify();
             }
             ComposerEvent::Clear { .. } | ComposerEvent::Restore { .. } => {}
         })
@@ -168,11 +173,20 @@ impl SessionStore {
     }
 
     /// The sidebar's New session: the draft of the workspace selected there.
-    pub fn open_draft(&mut self, cx: &mut Context<Self>) {
-        let Some(workspace) = self.draft_workspace() else { return };
+    /// False when no workspace is known to hold it.
+    pub fn open_draft(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(workspace) = self.draft_workspace() else { return false };
         self.draft = Some(workspace.clone());
         self.draft_composer.update(cx, |c, cx| c.want(Target::Draft(workspace), cx));
         cx.notify();
+        true
+    }
+
+    /// The draft is not shown any more (its slot took a session or was closed).
+    pub fn close_draft(&mut self, cx: &mut Context<Self>) {
+        if self.draft.take().is_some() {
+            cx.notify();
+        }
     }
 
     /// True when the store follows a real host (not the demo).
@@ -206,23 +220,33 @@ impl SessionStore {
         self.vault.read(cx).gate() != Gate::Open
     }
 
-    /// The layout is not saved yet, so the app opens on the first session of the first workspace. Not while the
-    /// vault is in front: selecting reads the transcript, and nothing behind the gate reads session content.
+    /// The layout is not saved yet, so the app opens on the first session of the first workspace, once: it is
+    /// highlighted, and the app shows it in the Session slot. Not while the vault is in front: nothing behind the gate
+    /// reads session content.
     pub(crate) fn select_first_if_none(&mut self, cx: &mut Context<Self>) {
-        if self.tree.selected().is_some() || self.vault_blocks(cx) {
+        if self.first_selected || self.tree.selected().is_some() || self.vault_blocks(cx) {
             return;
         }
         if let Some(id) = self.tree.first_session() {
-            self.select_session(id.into(), cx);
+            self.first_selected = true;
+            self.highlight(Some(&id), cx);
         }
     }
 
-    pub fn select_session(&mut self, id: SharedString, cx: &mut Context<Self>) {
-        let reads = self.tree.select(&id);
-        self.reads(reads, cx);
-        self.draft = None;
-        // The sidebar's selection is the session of the active Session slot: one session is shown.
-        self.show_sessions(&[id.to_string()], cx);
+    /// The sidebar's highlight: the session of the active Session slot, or none when the active slot is not one. It
+    /// shows nothing by itself (`show_sessions` does). Nothing happens when it is already so.
+    pub fn highlight(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
+        if self.tree.selected() == id {
+            return;
+        }
+        match id {
+            Some(id) => {
+                let reads = self.tree.select(id);
+                self.reads(reads, cx);
+            }
+            None => self.tree.clear_selection(),
+        }
+        cx.notify();
     }
 
     /// The sidebar filter's text. The host filters; the change is a read.
@@ -242,13 +266,14 @@ impl SessionStore {
     /// Enter on the cursor row.
     pub fn tree_activate_cursor(&mut self, cx: &mut Context<Self>) {
         let (open, reads) = self.tree.activate_cursor();
-        self.opened(open, reads, cx);
+        self.opened(open, false, reads, cx);
     }
 
-    /// A click on a row: the cursor goes there and the row acts (a session opens, a section folds).
-    pub fn tree_activate(&mut self, key: &str, cx: &mut Context<Self>) {
+    /// A click on a row: the cursor goes there and the row acts (a session opens, a section folds). `beside` is a
+    /// Cmd/Ctrl+click: the session opens next to the active slot.
+    pub fn tree_activate(&mut self, key: &str, beside: bool, cx: &mut Context<Self>) {
         let (open, reads) = self.tree.activate(key);
-        self.opened(open, reads, cx);
+        self.opened(open, beside, reads, cx);
     }
 
     /// A click on a row's chevron.
@@ -258,13 +283,10 @@ impl SessionStore {
         cx.notify();
     }
 
-    fn opened(&mut self, open: Option<String>, reads: Vec<Read>, cx: &mut Context<Self>) {
+    fn opened(&mut self, open: Option<String>, beside: bool, reads: Vec<Read>, cx: &mut Context<Self>) {
         self.reads(reads, cx);
         match open {
-            Some(id) => {
-                self.select_session(id.into(), cx);
-                cx.emit(SessionRowOpened);
-            }
+            Some(session_id) => cx.emit(SessionRowOpened { session_id, beside }),
             None => cx.notify(),
         }
     }

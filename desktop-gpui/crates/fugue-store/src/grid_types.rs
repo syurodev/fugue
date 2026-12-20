@@ -22,7 +22,8 @@ impl SlotId {
     }
 }
 
-/// What a slot shows. Every kind but `Empty` is one entity in the window, so each can be open once.
+/// What a slot shows. Every kind but `Session` and `Empty` is one entity in the window, so each can be open once;
+/// a `Session` slot shows one session, and several slots may be Session slots (each on a different session).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SlotKind {
     Session,
@@ -123,6 +124,29 @@ pub enum Opened {
     /// The kind was already open in this slot, which is active now.
     Focused(SlotId),
     /// Nothing changed: `Empty` is not a module, or the slot is unknown.
+    Refused,
+}
+
+/// How a session is brought to the grid from the sidebar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionOpening {
+    /// A plain click: the active Session slot takes it, else it opens as `Beside` would, and as a last resort
+    /// replaces the active slot.
+    Plain,
+    /// Cmd/Ctrl+click: next to the active slot, in an Empty slot or a split to the right; refused at the limits.
+    Beside,
+}
+
+/// What bringing a session to the grid did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placed {
+    /// The session was already shown: its slot is active now.
+    Focused(SlotId),
+    /// The active Session slot now shows it instead of its old session.
+    Replaced(SlotId),
+    /// A slot that was Empty (or made by a split, or the active one as a last resort) is a Session slot showing it.
+    Opened(SlotId),
+    /// Nothing changed: the grid is at its limits, or the session id is empty.
     Refused,
 }
 

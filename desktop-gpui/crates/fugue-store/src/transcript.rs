@@ -40,6 +40,16 @@ impl Transcript {
         this
     }
 
+    /// The synthetic transcript of one demo session: the same generator, seeded by the session's id, so two sessions
+    /// shown side by side read differently. Demo only.
+    pub fn demo_for(session_id: &str, cx: &mut Context<Self>) -> Self {
+        let mut generator = Generator::for_key(session_id);
+        let items = generator.history(HISTORY);
+        let mut this = Self::build(items, generator, None, cx);
+        this.start_timers(cx);
+        this
+    }
+
     pub(crate) fn build(items: Vec<Item>, generator: Generator, live: Option<LiveState>, cx: &mut Context<Self>) -> Self {
         let scroller = cx.new(|cx| MessageScrollerState::new(items.len(), cx).with_uniform_item_height(px(ESTIMATED_ROW)));
         cx.observe(&scroller, |_, _, cx| cx.notify()).detach();

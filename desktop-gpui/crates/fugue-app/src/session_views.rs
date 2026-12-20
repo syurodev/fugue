@@ -54,17 +54,4 @@ impl AppFrame {
             self.session_views.insert(id, SessionViews { pane: pane_id, transcript, composer, _inbox: inbox });
         }
     }
-
-    /// The views of the session the Session slot shows: the sidebar's selection.
-    pub(crate) fn selected_session_views(&self, cx: &App) -> Option<&SessionViews> {
-        self.session_views.get(self.store.read(cx).selected()?)
-    }
-
-    /// The composer view that takes the keyboard when the Session slot is focused: the draft's when one is open.
-    pub(crate) fn session_composer(&self, cx: &App) -> Option<&Entity<Composer>> {
-        if self.store.read(cx).draft().is_some() {
-            return Some(&self.draft_composer);
-        }
-        self.selected_session_views(cx).map(|views| &views.composer)
-    }
 }

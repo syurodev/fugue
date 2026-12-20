@@ -8,7 +8,7 @@ use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, IntoElement, SharedString};
 use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{labeled_icon_button, ButtonKind, ControlSize, EmptyState};
+use ui_kit::{labeled_icon_button, Banner, BannerTone, ButtonKind, ControlSize, EmptyState};
 
 use crate::frame::AppFrame;
 use crate::slot::{kind_icon, SlotHeader};
@@ -18,8 +18,8 @@ const OFFERS: [(SlotKind, &str); 4] =
     [(SlotKind::Session, "Session"), (SlotKind::Inbox, "Inbox"), (SlotKind::Accounts, "Accounts"), (SlotKind::Vault, "Vault")];
 
 impl AppFrame {
-    pub(crate) fn slot_header(&self, kind: SlotKind, cx: &App) -> SlotHeader {
-        let store = self.store.read(cx);
+    pub(crate) fn slot_header(&self, slot: Slot, cx: &App) -> SlotHeader {
+        let (kind, store) = (slot.kind, self.store.read(cx));
         let plain = |title: &str| SlotHeader {
             icon: kind_icon(kind),
             title: title.to_string().into(),
@@ -35,11 +35,11 @@ impl AppFrame {
             SlotKind::Vault => plain("Vault & Secrets"),
             SlotKind::Empty => plain("Empty slot"),
             SlotKind::Session => {
-                if let Some(workspace) = store.draft() {
+                if let Some(workspace) = store.draft().filter(|_| self.draft_slot == Some(slot.id)) {
                     let name = store.tree().workspaces().iter().find(|ws| ws.id == workspace).map(|ws| ws.name.clone()).unwrap_or_default();
                     return SlotHeader { subtitle: name.into(), ..plain("New session") };
                 }
-                match store.selected().and_then(|id| store.tree().find_session(id)) {
+                match self.grid.session_in(slot.id).and_then(|id| store.tree().find_session(id)) {
                     Some((ws, row)) => SlotHeader { subtitle: ws.name.clone().into(), ..plain(&row.title) },
                     None => plain("Session"),
                 }
@@ -53,8 +53,9 @@ impl AppFrame {
         if self.gated(cx) {
             return "Fugue".into();
         }
-        let header = self.slot_header(self.grid.active_kind(), cx);
-        match self.grid.active_kind() {
+        let Some(active) = self.grid.slot(self.grid.active()) else { return "Fugue".into() };
+        let header = self.slot_header(active, cx);
+        match active.kind {
             SlotKind::Empty => "Fugue".into(),
             SlotKind::Session if !header.subtitle.is_empty() => format!("{} / {}", header.subtitle, header.title).into(),
             SlotKind::Session => "Fugue".into(),
@@ -77,7 +78,7 @@ impl AppFrame {
             SlotKind::Accounts => div().flex_1().min_h_0().child(self.accounts.clone()).into_any_element(),
             SlotKind::Vault => div().flex_1().min_h_0().child(self.vault_slot.clone()).into_any_element(),
             SlotKind::Inbox => div().flex_1().min_h_0().child(self.inbox.clone()).into_any_element(),
-            SlotKind::Session | SlotKind::Empty => self.session_body(cx),
+            SlotKind::Session | SlotKind::Empty => self.session_body(slot.id, cx),
         }
     }
 
@@ -88,9 +89,9 @@ impl AppFrame {
         slots.iter().find(|s| s.id == self.grid.active() && shows(s)).or_else(|| slots.iter().find(|s| shows(s))).map(|s| s.id)
     }
 
-    fn session_body(&self, cx: &App) -> AnyElement {
+    fn session_body(&self, slot: SlotId, cx: &mut Context<Self>) -> AnyElement {
         // A new session has no transcript: its composer stands in the middle, under the workspace's name.
-        if let Some(workspace) = self.store.read(cx).draft() {
+        if let Some(workspace) = self.store.read(cx).draft().filter(|_| self.draft_slot == Some(slot)) {
             let name = self.store.read(cx).tree().workspaces().iter().find(|ws| ws.id == workspace).map(|ws| ws.name.clone());
             return div()
                 .flex_1()
@@ -98,8 +99,8 @@ impl AppFrame {
                 .child(centered("New session", name.unwrap_or_default(), &self.draft_composer, cx))
                 .into_any_element();
         }
-        // The Session slot shows the session selected in the sidebar; with none selected there is nothing to read or write.
-        let Some(views) = self.selected_session_views(cx) else {
+        // A Session slot shows the session the grid gave it; with none there is nothing to read or write.
+        let Some(views) = self.slot_views(slot) else {
             return div()
                 .flex()
                 .flex_1()
@@ -111,14 +112,35 @@ impl AppFrame {
                 )
                 .into_any_element();
         };
+        let (transcript, composer) = (views.transcript.clone(), views.composer.clone());
         div()
             .flex()
             .flex_col()
             .flex_1()
             .min_h_0()
-            .child(div().flex_1().min_h_0().child(views.transcript.clone()))
-            .child(docked(&views.composer))
+            .children(self.follow_refused_banner(slot, cx))
+            .child(div().flex_1().min_h_0().child(transcript))
+            .child(docked(&composer))
             .into_any_element()
+    }
+
+    /// The store refused a set of sessions as too many: the active slot says so, in plain words, until it is dismissed.
+    fn follow_refused_banner(&self, slot: SlotId, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.grid.active() != slot {
+            return None;
+        }
+        let max = self.store.read(cx).follow_refused()?.max;
+        let banner = Banner::new(BannerTone::Warning, format!("Fugue follows at most {max} sessions at once.")).action(
+            format!("slot-{}-refused-dismiss", slot.get()),
+            "Dismiss",
+            {
+                let store = self.store.downgrade();
+                move |_, _, cx| {
+                    store.update(cx, |store, cx| store.dismiss_follow_refused(cx)).ok();
+                }
+            },
+        );
+        Some(div().flex_shrink_0().px_3().pt_3().child(banner).into_any_element())
     }
 
     /// The Empty slot: one button per module that opens it in this slot (or focuses the slot that has it).
@@ -126,7 +148,7 @@ impl AppFrame {
         let offers = OFFERS.map(|(kind, label)| {
             let icon: Lucide = kind_icon(kind);
             // A kind that is open in another slot is quieter, and says what the button does instead.
-            let open = self.grid.is_open(kind);
+            let open = self.grid.is_open(kind) && kind != SlotKind::Session;
             let look = if open { ButtonKind::Ghost } else { ButtonKind::Secondary };
             let button = labeled_icon_button(format!("slot-{}-open-{label}", id.get()), label, look, icon, ControlSize::Default, cx)
                 .on_click(cx.listener(move |this, _, _, cx| this.open_kind_in(id, kind, cx)));
