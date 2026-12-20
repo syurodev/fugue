@@ -220,6 +220,8 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         theme.window_border = t.border_subtle;
         theme.list_hover = wash(t.fg, 7.0);
         theme.list_active = t.selected_wash;
+        // The scrim behind a modal overlay (the palette): the page stays readable, the overlay clearly in front.
+        theme.overlay = hex(0x000000).opacity(if mode.is_dark() { 0.5 } else { 0.22 });
     });
     cx.set_global(t);
 }

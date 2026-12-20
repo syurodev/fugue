@@ -16,6 +16,11 @@ mod host_start;
 mod layout_restore;
 mod link_view;
 mod menus;
+mod palette;
+mod palette_commands;
+mod palette_list;
+mod palette_match;
+mod palette_run;
 mod perf;
 mod rail;
 mod sample_data;
@@ -162,6 +167,7 @@ fn main() {
         settings_window::install(cx);
         menus::install(cx);
         grid_keys::install(cx);
+        palette::install(cx);
 
         if !demo {
             let background = default_data_dir().ok().map(Background::start);
