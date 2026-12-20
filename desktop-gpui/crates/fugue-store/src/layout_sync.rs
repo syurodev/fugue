@@ -185,6 +185,11 @@ impl LayoutSync {
         self.unwritten = document;
     }
 
+    /// True while a refused restore holds the stored layout back from being written.
+    pub(crate) fn is_unwritten(&self) -> bool {
+        self.unwritten.is_some()
+    }
+
     /// The debounce ended: the waiting document goes out if nothing is in flight, the revision is known and the restore is settled.
     pub(crate) fn take_write(&mut self) -> Option<Send> {
         let ready =

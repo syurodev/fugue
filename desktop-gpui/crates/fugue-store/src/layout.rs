@@ -147,7 +147,10 @@ impl LayoutStore {
             return;
         }
         self.settings_pane = Some(key.to_owned());
-        self.encode_and_wait(cx);
+        // After a refused restore the stored layout stays as it is until the grid itself changes; the pane is written with it then.
+        if !self.sync.is_unwritten() {
+            self.encode_and_wait(cx);
+        }
     }
 
     fn encode_and_wait(&mut self, cx: &mut Context<Self>) {
@@ -199,7 +202,7 @@ impl LayoutStore {
     }
 
     /// The restore was refused: `grid` stands instead of the stored layout, and that layout stays on the host. Nothing is written
-    /// until the user changes the grid to something other than `grid`.
+    /// until the user changes the grid to something other than `grid` (a Settings pane choice alone writes nothing).
     pub fn declined(&mut self, grid: &GridModel) {
         let snapshot = grid.snapshot();
         let document = layout_doc::encode_snapshot(&snapshot, self.settings_pane.as_deref());

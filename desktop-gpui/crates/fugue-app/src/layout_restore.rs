@@ -65,6 +65,9 @@ impl AppFrame {
                 self.focus_request = false;
                 applied = true;
             } else {
+                // The window keeps its default grid: the first-session shortcut must not fill it, or the first tree update would
+                // write that grid over the stored layout without a gesture.
+                self.first_adopted = true;
                 declined = true;
             }
         }
@@ -84,7 +87,10 @@ impl AppFrame {
             async {}
         })
         .detach();
-        let layout = self.layout.clone();
-        cx.on_release(move |_, cx| layout.update(cx, |layout, cx| layout.flush(cx))).detach();
+        let layout = self.layout.downgrade();
+        cx.on_release(move |_, cx| {
+            layout.update(cx, |layout, cx| layout.flush(cx)).ok();
+        })
+        .detach();
     }
 }

@@ -137,20 +137,79 @@ fn two_windows_drafting_in_one_workspace_take_only_their_own_answers(cx: &mut Te
     assert_eq!((has_menu(&da, cx), has_menu(&db, cx)), (true, false));
 }
 
+fn draft_events(c: &Entity<crate::composer::ComposerStore>, cx: &mut TestAppContext) -> std::rc::Rc<std::cell::RefCell<Vec<String>>> {
+    use crate::composer::ComposerEvent;
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = seen.clone();
+    cx.update(|cx| {
+        cx.subscribe(c, move |_, event: &ComposerEvent, _| match event {
+            ComposerEvent::Open(id) => log.borrow_mut().push(format!("open {id}")),
+            ComposerEvent::Clear { key, text } => log.borrow_mut().push(format!("clear {key} {text}")),
+            _ => {}
+        })
+        .detach()
+    });
+    seen
+}
+
 #[gpui::test]
-fn a_started_answer_settles_only_the_draft_that_started(cx: &mut TestAppContext) {
-    let l = linked(cx);
+fn two_drafts_sending_at_once_each_settle_only_on_their_own_started(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
     let a = open_window(&l, crate::layout::WINDOW_IDS[0], cx);
     let b = open_window(&l, crate::layout::WINDOW_IDS[1], cx);
+    connect(&l, cx);
     let (da, db) = cx.update(|cx| (a.read(cx).draft_composer().clone(), b.read(cx).draft_composer().clone()));
     let (ra, rb) = cx.update(|cx| (da.read(cx).requester(), db.read(cx).requester()));
-    // Routing is by the requester token: each token finds exactly one composer.
-    let found = |token: u64, cx: &mut TestAppContext| {
-        cx.update(|cx| l.store.read(cx).live_drafts().into_iter().filter(|c| c.read(cx).requester() == token).count())
+    for (draft, token) in [(&da, ra), (&db, rb)] {
+        cx.update(|cx| {
+            draft.update(cx, |c, cx| {
+                c.want(Target::Draft("w1".into()), cx);
+                c.sync(Some("draft:w1"), "", cx);
+            })
+        });
+        let answer = ComposerUpdate::Draft {
+            seq: u64::MAX / 2,
+            workspace_id: "w1".into(),
+            session_id: None,
+            result: Ok(Box::new(crate::composer_tests::draft(false))),
+            requester: token,
+        };
+        apply(&l, Update::Composer(answer), cx);
+    }
+    read_draft_requesters(&mut l);
+    let (seen_a, seen_b) = (draft_events(&da, cx), draft_events(&db, cx));
+    cx.update(|cx| da.update(cx, |c, cx| c.submit("from a", cx)));
+    cx.update(|cx| db.update(cx, |c, cx| c.submit("from b", cx)));
+    let mut starts = Vec::new();
+    while let Ok(command) = l.sent.try_recv() {
+        if let Command::Composer(ComposerCommand::Start { requester, command_id, text, .. }) = command {
+            starts.push((requester, command_id, text));
+        }
+    }
+    let of = |token: u64| starts.iter().find(|(r, ..)| *r == token).cloned();
+    let (Some((_, id_a, text_a)), Some((_, id_b, text_b))) = (of(ra), of(rb)) else {
+        assert!(false, "each draft sends its own start");
+        return;
     };
-    assert_eq!((found(ra, cx), found(rb, cx)), (1, 1));
-    assert_ne!(ra, rb);
-    let _ = (a, b);
+    assert_eq!((starts.len(), text_a.as_str(), text_b.as_str()), (2, "from a", "from b"));
+    let writing = |cx: &mut TestAppContext| cx.update(|cx| (da.read(cx).writing(), db.read(cx).writing()));
+    assert_eq!(writing(cx), (true, true));
+
+    let started = |session: &str, id: &str, token: u64| {
+        Update::Composer(ComposerUpdate::Started {
+            workspace_id: "w1".into(),
+            result: Ok(crate::composer_tests::started(session, id, Ok(()))),
+            requester: token,
+        })
+    };
+    apply(&l, started("sess-b", &id_b, rb), cx);
+    assert_eq!(writing(cx), (true, false));
+    assert_eq!(*seen_b.borrow(), ["clear draft:w1 from b".to_owned(), "open sess-b".to_owned()]);
+    assert!(seen_a.borrow().is_empty());
+
+    apply(&l, started("sess-a", &id_a, ra), cx);
+    assert_eq!(writing(cx), (false, false));
+    assert_eq!(*seen_a.borrow(), ["clear draft:w1 from a".to_owned(), "open sess-a".to_owned()]);
 }
 
 #[gpui::test]
@@ -176,6 +235,37 @@ fn a_restore_the_cap_refuses_leaves_the_stored_layout_unwritten_until_a_change(c
     cx.run_until_parked();
     assert!(layout_commands(&mut l).is_empty());
     // A change the user makes is saved.
+    let mut changed = GridModel::new();
+    changed.place_session("sess-z", SessionOpening::Plain);
+    cx.update(|cx| {
+        layout.update(cx, |s, cx| {
+            s.touch();
+            s.changed(&changed, cx)
+        })
+    });
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert!(layout_commands(&mut l).iter().any(|c| matches!(c, LayoutCommand::Put { .. })));
+}
+
+#[gpui::test]
+fn after_a_refused_restore_a_settings_pane_choice_alone_writes_nothing(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    connect(&l, cx);
+    let window = open_window(&l, MAIN_WINDOW_ID, cx);
+    let layout = cx.update(|cx| window.read(cx).layout().clone());
+    let mut stored = GridModel::new();
+    stored.place_session("sess-a", SessionOpening::Plain);
+    let document = crate::layout_doc::encode(&stored, None).unwrap_or_default();
+    layout_commands(&mut l);
+    apply(&l, loaded_for(owner_of(&window, cx), &document), cx);
+    cx.update(|cx| layout.update(cx, |s, _| s.take_restore()));
+    let empty = GridModel::new();
+    cx.update(|cx| layout.update(cx, |s, _| s.declined(&empty)));
+    cx.update(|cx| layout.update(cx, |s, cx| s.set_settings_pane("host", cx)));
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert!(layout_commands(&mut l).is_empty());
     let mut changed = GridModel::new();
     changed.place_session("sess-z", SessionOpening::Plain);
     cx.update(|cx| {
