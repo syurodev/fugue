@@ -345,6 +345,11 @@ impl SessionStore {
         cx.notify();
     }
 
+    /// The sessions a saved layout restored: the host is expected to list them, so one it never lists is reaped (`reap_gone_sessions`).
+    pub fn expect_sessions_listed(&mut self, ids: &[String]) {
+        self.tree.expect_listed(ids);
+    }
+
     /// Text typed in the composer of a session whose pane was just dropped: it comes back with the next pane.
     pub fn keep_session_text(&mut self, session_id: &str, text: String) {
         self.panes.keep_text(session_id, text);

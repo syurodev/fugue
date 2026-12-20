@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use super::*;
 use crate::grid_types::MIN_SHARE;
 
@@ -7,38 +5,10 @@ pub(super) fn kinds(grid: &GridModel) -> Vec<SlotKind> {
     grid.slots().iter().map(|s| s.kind).collect()
 }
 
-/// Every rule the model keeps whatever was done to it. Called after each operation of each test.
+/// Every rule the model keeps whatever was done to it (`GridModel::is_consistent`). Called after each operation of each test.
 pub(super) fn check(grid: &GridModel) {
-    let columns = grid.columns();
-    assert!((1..=MAX_COLUMNS).contains(&columns.len()), "columns: {}", columns.len());
-    let finite = |w: f32| w.is_finite() && w > 0.0;
-    for column in columns {
-        assert!((1..=MAX_ROWS).contains(&column.rows.len()), "rows: {}", column.rows.len());
-        assert!(finite(column.weight), "column weight {}", column.weight);
-        assert!(column.rows.iter().all(|c| finite(c.weight)), "row weights");
-    }
-    let slots = grid.slots();
-    let ids: HashSet<SlotId> = slots.iter().map(|s| s.id).collect();
-    assert_eq!(ids.len(), slots.len(), "duplicate slot id");
-    assert!(ids.contains(&grid.active()), "the active slot does not exist");
-    if let Some(max) = grid.maximized() {
-        assert!(ids.contains(&max), "the maximized slot does not exist");
-        assert_eq!(max, grid.active(), "the maximized slot is not the active one");
-    }
-    let shown: Vec<SlotKind> = slots.iter().map(|s| s.kind).filter(|k| !matches!(k, SlotKind::Empty | SlotKind::Session)).collect();
-    assert_eq!(shown.iter().collect::<HashSet<_>>().len(), shown.len(), "a kind is open twice");
-    // A Session slot shows at most one session, only a Session slot shows one, and no session is shown twice.
-    let sessions = grid.shown_sessions();
-    assert_eq!(sessions.iter().collect::<HashSet<_>>().len(), sessions.len(), "a session is shown twice");
-    for slot in &slots {
-        assert!(slot.kind == SlotKind::Session || grid.session_in(slot.id).is_none(), "a slot that is not a Session slot shows a session");
-    }
-    assert!(grid.sessions.keys().all(|id| ids.contains(id)), "a session is kept for a slot that is gone");
-    let total: f32 = columns.iter().map(|c| c.weight).sum();
-    assert!(columns.iter().all(|c| c.weight >= MIN_SHARE * total - 1e-4), "a column is under the minimum share");
-    for column in columns {
-        let rows: f32 = column.rows.iter().map(|c| c.weight).sum();
-        assert!(column.rows.iter().all(|c| c.weight >= MIN_SHARE * rows - 1e-4), "a row is under the minimum share");
+    if let Err(rule) = grid.is_consistent() {
+        panic!("{rule}");
     }
 }
 

@@ -8,7 +8,7 @@ use fugue_hostlink::{Command, LayoutCommand, LayoutUpdate, RpcFailure, SavedLayo
 use gpui::{AppContext as _, Entity, TestAppContext};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use super::{LayoutEvent, LayoutStore, DEBOUNCE, MAIN_WINDOW_ID};
+use super::{LayoutEvent, LayoutStore, DEBOUNCE, MAIN_WINDOW_ID, READ_RETRY};
 use crate::grid_types::SessionOpening;
 use crate::GridModel;
 
@@ -37,8 +37,8 @@ fn next(sent: &mut Sent) -> Option<LayoutCommand> {
     }
 }
 
-fn loaded(seq: u64, revision: u64, document: &[u8]) -> LayoutUpdate {
-    LayoutUpdate::Loaded { seq, window_id: MAIN_WINDOW_ID.into(), result: Ok(SavedLayout { revision, document: document.to_vec() }) }
+fn loaded(generation: u64, revision: u64, document: &[u8]) -> LayoutUpdate {
+    LayoutUpdate::Loaded { generation, window_id: MAIN_WINDOW_ID.into(), result: Ok(SavedLayout { revision, document: document.to_vec() }) }
 }
 
 fn saved(result: Result<u64, &str>) -> LayoutUpdate {
@@ -67,8 +67,8 @@ fn changed(store: &Entity<LayoutStore>, grid: &GridModel, touch: bool, cx: &mut 
 }
 
 fn connect(rig: &mut Rig, cx: &mut TestAppContext) {
-    cx.update(|cx| rig.store.update(cx, |s, _| s.connected()));
-    assert!(matches!(next(&mut rig.sent), Some(LayoutCommand::Load { window_id }) if window_id == MAIN_WINDOW_ID));
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.connected(cx)));
+    assert!(matches!(next(&mut rig.sent), Some(LayoutCommand::Load { window_id, .. }) if window_id == MAIN_WINDOW_ID));
 }
 
 fn settle(cx: &mut TestAppContext) {
@@ -85,7 +85,7 @@ fn a_stored_layout_is_announced_and_restored_once(cx: &mut TestAppContext) {
     assert_eq!(*rig.events.borrow(), [LayoutEvent::RestoreReady]);
     let restored = cx.update(|cx| rig.store.update(cx, |s, _| s.take_restore())).unwrap();
     assert_eq!(restored.grid.shown_sessions(), vec!["sess-a".to_owned()]);
-    cx.update(|cx| rig.store.update(cx, |s, _| s.restored(&restored.grid)));
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.restored(&restored.grid, true, cx)));
     assert_eq!(cx.read(|cx| rig.store.read(cx).settings_pane().map(str::to_owned)).as_deref(), Some("host"));
     assert!(cx.update(|cx| rig.store.update(cx, |s, _| s.take_restore())).is_none());
     // The restored grid is the host's: nothing is written for it.
@@ -134,7 +134,7 @@ fn a_conflict_reads_again_and_retries_once_then_stops(cx: &mut TestAppContext) {
     assert!(String::from_utf8_lossy(&document).contains("mine"));
     apply(&rig.store, saved(Err(LAYOUT_CONFLICT)), cx);
     assert!(next(&mut rig.sent).is_none(), "a second conflict gives up");
-    cx.update(|cx| rig.store.update(cx, |s, _| s.connected()));
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.connected(cx)));
     assert!(next(&mut rig.sent).is_none());
 }
 
@@ -159,8 +159,78 @@ fn a_pane_choice_is_saved_with_the_layout_and_an_answer_for_another_window_is_ig
 #[gpui::test]
 fn without_a_link_nothing_is_sent_and_nothing_waits(cx: &mut TestAppContext) {
     let store = cx.new(|_| LayoutStore::new(MAIN_WINDOW_ID, None));
-    cx.update(|cx| store.update(cx, |s, _| s.connected()));
+    cx.update(|cx| store.update(cx, |s, cx| s.connected(cx)));
     changed(&store, &grid_with("a"), true, cx);
     settle(cx);
     assert!(!cx.read(|cx| store.read(cx).restore_ready()));
+}
+
+#[gpui::test]
+fn a_write_that_failed_because_the_link_was_down_is_sent_when_it_comes_back(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    connect(&mut rig, cx);
+    apply(&rig.store, loaded(1, 2, b""), cx);
+    changed(&rig.store, &grid_with("mine"), true, cx);
+    settle(cx);
+    assert!(matches!(next(&mut rig.sent), Some(LayoutCommand::Put { .. })));
+    apply(&rig.store, saved(Err("unavailable")), cx);
+    assert!(next(&mut rig.sent).is_none());
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.connected(cx)));
+    assert!(matches!(next(&mut rig.sent), Some(LayoutCommand::Put { expected_revision: 2, .. })));
+    // A refusal of the document itself is dropped.
+    apply(&rig.store, saved(Err("appstate.invalid_document")), cx);
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.connected(cx)));
+    assert!(next(&mut rig.sent).is_none());
+}
+
+#[gpui::test]
+fn a_waiting_write_goes_out_at_once_when_the_app_flushes(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    connect(&mut rig, cx);
+    apply(&rig.store, loaded(1, 4, b""), cx);
+    changed(&rig.store, &grid_with("last"), true, cx);
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.flush(cx)));
+    assert!(matches!(next(&mut rig.sent), Some(LayoutCommand::Put { expected_revision: 4, .. })));
+}
+
+#[gpui::test]
+fn a_first_read_that_failed_is_asked_once_more_after_the_delay(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    connect(&mut rig, cx);
+    let failed =
+        LayoutUpdate::Loaded { generation: 1, window_id: MAIN_WINDOW_ID.into(), result: Err(RpcFailure { code: "unavailable".into() }) };
+    apply(&rig.store, failed, cx);
+    assert!(next(&mut rig.sent).is_none());
+    cx.executor().advance_clock(READ_RETRY + Duration::from_millis(10));
+    cx.run_until_parked();
+    assert!(matches!(next(&mut rig.sent), Some(LayoutCommand::Load { generation: 2, .. })));
+}
+
+#[gpui::test]
+fn a_pane_chosen_before_the_restore_stays_and_is_saved_with_the_restored_layout(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    connect(&mut rig, cx);
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.set_settings_pane("workspaces", cx)));
+    let stored = crate::layout_doc::encode(&grid_with("sess-a"), Some("host")).unwrap();
+    apply(&rig.store, loaded(1, 3, &stored), cx);
+    let restored = cx.update(|cx| rig.store.update(cx, |s, _| s.take_restore())).unwrap();
+    assert_eq!(restored.settings_pane, None, "the user's choice is not replaced");
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.restored(&restored.grid, true, cx)));
+    settle(cx);
+    let Some(LayoutCommand::Put { document, .. }) = next(&mut rig.sent) else { panic!("no write") };
+    assert!(String::from_utf8_lossy(&document).contains(r#""settings_pane":"workspaces""#));
+}
+
+#[gpui::test]
+fn a_restore_that_gave_nothing_saves_the_current_grid_over_the_unreadable_document(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    connect(&mut rig, cx);
+    apply(&rig.store, loaded(1, 3, b"garbage"), cx);
+    assert!(cx.update(|cx| rig.store.update(cx, |s, _| s.take_restore())).is_none());
+    let grid = grid_with("adopted");
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.restored(&grid, false, cx)));
+    settle(cx);
+    let Some(LayoutCommand::Put { expected_revision, document, .. }) = next(&mut rig.sent) else { panic!("no write") };
+    assert_eq!(expected_revision, 3);
+    assert!(String::from_utf8_lossy(&document).contains("adopted"));
 }

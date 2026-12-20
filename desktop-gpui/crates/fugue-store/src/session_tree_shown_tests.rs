@@ -171,3 +171,25 @@ fn a_session_added_to_the_shown_set_is_looked_at_even_when_the_tree_did_not_move
     s.on_tree(70, "w1", Ok(SessionTree::default()));
     assert_eq!(s.session_label("m1"), Some(("title m1".to_owned(), "Alpha".to_owned())));
 }
+
+#[test]
+fn a_restored_session_the_host_never_lists_is_reaped_after_the_confirming_rounds() {
+    let mut s = loaded();
+    s.set_shown(&ids(&["ghost"]));
+    s.expect_listed(&ids(&["ghost"]));
+    assert!(gone(&mut s).is_empty(), "no complete listing yet");
+    empty_listing(&mut s, 10);
+    assert!(gone(&mut s).is_empty(), "one listing without it proves nothing");
+    empty_listing(&mut s, 11);
+    assert_eq!(gone(&mut s), ids(&["ghost"]));
+    assert!(gone(&mut s).is_empty(), "reported once");
+}
+
+#[test]
+fn a_session_that_was_not_expected_stays_even_when_never_listed() {
+    let mut s = loaded();
+    s.set_shown(&ids(&["ghost"]));
+    empty_listing(&mut s, 10);
+    empty_listing(&mut s, 11);
+    assert!(gone(&mut s).is_empty());
+}

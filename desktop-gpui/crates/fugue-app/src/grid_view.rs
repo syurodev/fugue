@@ -165,6 +165,9 @@ impl AppFrame {
             Some(_) => self.grid.resize_rows(gutter.column, along, want),
         };
         if changed {
+            // A drag changes the layout like any gesture: a pending restore is given up and the new sizes are saved (debounced).
+            self.touch_layout(cx);
+            self.save_layout(cx);
             cx.notify();
         }
     }

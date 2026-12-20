@@ -82,7 +82,7 @@ impl SessionStore {
                     self.panes.reconnected(cx);
                     self.approvals.update(cx, |a, cx| a.reconnected(cx));
                     self.preferences.update(cx, |p, cx| p.connected(cx));
-                    self.layout.update(cx, |l, _| l.connected());
+                    self.layout.update(cx, |l, cx| l.connected(cx));
                     self.workspace_config.update(cx, |w, cx| w.reconnected(cx));
                     self.tree.reconnected();
                 }

@@ -106,11 +106,11 @@ impl GridModel {
         let maximized = snapshot.maximized.and_then(|i| slots.get(i)).map(|s| s.id);
         grid.active = maximized.or_else(|| slots.get(snapshot.active).map(|s| s.id)).unwrap_or(slots[0].id);
         grid.maximized = maximized;
-        grid.is_consistent().then_some(grid)
+        grid.is_consistent().ok().map(|()| grid)
     }
 
-    /// Every rule the model keeps whatever was done to it (the tests' `check`, as a question).
-    pub(crate) fn is_consistent(&self) -> bool {
+    /// Every rule the model keeps whatever was done to it, as the first one that is broken (the tests' `check` panics with it).
+    pub(crate) fn is_consistent(&self) -> Result<(), &'static str> {
         let slots = self.slots();
         let ids: HashSet<SlotId> = slots.iter().map(|s| s.id).collect();
         let usable = |w: f32| w.is_finite() && w > 0.0;
@@ -118,18 +118,24 @@ impl GridModel {
             let total: f32 = weights.iter().sum();
             weights.iter().all(|w| usable(*w) && *w >= MIN_SHARE * total - 1e-4)
         };
-        let shape_ok = (1..=MAX_COLUMNS).contains(&self.columns.len())
-            && self.columns.iter().all(|c| (1..=MAX_ROWS).contains(&c.rows.len()) && shares_ok(c.rows.iter().map(|r| r.weight).collect()))
-            && shares_ok(self.columns.iter().map(|c| c.weight).collect());
+        let rule = |ok: bool, text: &'static str| if ok { Ok(()) } else { Err(text) };
+        rule((1..=MAX_COLUMNS).contains(&self.columns.len()), "the column count is outside 1..=3")?;
+        for column in &self.columns {
+            rule((1..=MAX_ROWS).contains(&column.rows.len()), "a column's row count is outside 1..=2")?;
+            rule(shares_ok(column.rows.iter().map(|r| r.weight).collect()), "a row weight is unusable or under the minimum share")?;
+        }
+        rule(shares_ok(self.columns.iter().map(|c| c.weight).collect()), "a column weight is unusable or under the minimum share")?;
+        rule(ids.len() == slots.len(), "a slot id is used twice")?;
+        rule(ids.contains(&self.active), "the active slot does not exist")?;
+        rule(self.maximized.is_none_or(|m| ids.contains(&m) && m == self.active), "the maximized slot is not the active one")?;
         let kinds: Vec<SlotKind> = slots.iter().map(|s| s.kind).filter(|k| is_unique_kind(*k)).collect();
+        rule(kinds.iter().collect::<HashSet<_>>().len() == kinds.len(), "a kind is open twice")?;
         let shown = self.shown_sessions();
-        shape_ok
-            && ids.len() == slots.len()
-            && ids.contains(&self.active)
-            && self.maximized.is_none_or(|m| ids.contains(&m) && m == self.active)
-            && kinds.iter().collect::<HashSet<_>>().len() == kinds.len()
-            && shown.iter().collect::<HashSet<_>>().len() == shown.len()
-            && slots.iter().all(|s| s.kind == SlotKind::Session || self.session_in(s.id).is_none())
-            && self.sessions.keys().all(|id| ids.contains(id))
+        rule(shown.iter().collect::<HashSet<_>>().len() == shown.len(), "a session is shown twice")?;
+        rule(
+            slots.iter().all(|s| s.kind == SlotKind::Session || self.session_in(s.id).is_none()),
+            "a slot that is not a Session slot shows a session",
+        )?;
+        rule(self.sessions.keys().all(|id| ids.contains(id)), "a session is kept for a slot that is gone")
     }
 }

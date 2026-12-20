@@ -378,21 +378,5 @@ pub(crate) use restore_ops::{ColumnSnapshot, GridSnapshot, RowSnapshot};
 mod tests;
 
 #[cfg(test)]
-#[path = "grid_model_open_tests.rs"]
-mod open_tests;
-
-#[cfg(test)]
-#[path = "grid_sessions_tests.rs"]
-mod session_tests;
-
-#[cfg(test)]
-#[path = "grid_restore_tests.rs"]
-mod restore_tests;
-
-#[cfg(test)]
-#[path = "grid_drop_tests.rs"]
-mod drop_tests;
-
-#[cfg(test)]
-#[path = "grid_drop_limit_tests.rs"]
-mod drop_limit_tests;
+#[path = "grid_suites.rs"]
+mod suites;

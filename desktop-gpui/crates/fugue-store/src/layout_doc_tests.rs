@@ -52,7 +52,7 @@ fn a_grid_round_trips_through_its_document() {
             assert!((p.weight - q.weight).abs() < 0.01);
         }
     }
-    assert!(back.grid.is_consistent());
+    assert_eq!(back.grid.is_consistent(), Ok(()));
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn reading_is_defensive_numbers_are_clamped_and_bad_slots_dropped() {
         "active":99,"maximized":-1}"#;
     let r = restored(doc);
     let grid = &r.grid;
-    assert!(grid.is_consistent());
+    assert_eq!(grid.is_consistent(), Ok(()));
     assert_eq!((grid.columns().len(), grid.columns()[0].rows.len()), (3, 2));
     // The duplicate session and the Inbox seen twice are empty; the unknown kind is empty.
     let kinds: Vec<_> = grid.slots().iter().map(|s| s.kind).collect();

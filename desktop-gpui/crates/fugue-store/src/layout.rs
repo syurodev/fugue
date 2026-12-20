@@ -7,12 +7,12 @@
 
 use std::time::Duration;
 
-use fugue_hostlink::{Command, Handle, LayoutCommand, LayoutUpdate, LAYOUT_CONFLICT};
+use fugue_hostlink::{Command, Handle, LayoutCommand, LayoutUpdate, LAYOUT_CONFLICT, LAYOUT_TOO_LARGE};
 use gpui::{Context, Task};
 
 use crate::grid_model::GridSnapshot;
 use crate::layout_doc::{self, Decoded, Restored};
-use crate::layout_sync::{LayoutSync, Loaded, Send};
+use crate::layout_sync::{Failure, LayoutSync, Loaded, Send};
 use crate::GridModel;
 
 /// The record of the one main window: a fixed UUID. The Electron client keys its records by a UUID it makes per window and
@@ -21,11 +21,29 @@ pub const MAIN_WINDOW_ID: &str = "f0a6e2c4-5b1d-4c7e-8a39-1d2b6c9e4f70";
 
 /// How long the layout must stay unchanged before it is written.
 const DEBOUNCE: Duration = Duration::from_millis(750);
+/// How long after a first read that failed for a reason that may pass the read is asked once more.
+const READ_RETRY: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayoutEvent {
     /// The first read landed and a layout waits to be restored (`take_restore`).
     RestoreReady,
+}
+
+/// What to do about a failed call, from the code of its failure: the host's refusals of the document are permanent, a conflict
+/// is retried once, and anything else (the link down, a timeout, an unknown failure) may pass.
+fn classify(code: &str) -> Failure {
+    match code {
+        LAYOUT_CONFLICT => Failure::Conflict,
+        LAYOUT_TOO_LARGE
+        | "appstate.invalid_document"
+        | "appstate.too_large"
+        | "appstate.too_many_windows"
+        | "invalid_argument"
+        | "permission_denied"
+        | "unimplemented" => Failure::Permanent,
+        _ => Failure::Transient,
+    }
 }
 
 pub struct LayoutStore {
@@ -36,9 +54,12 @@ pub struct LayoutStore {
     /// The grid last reported, so a Settings pane change can be saved without the frame.
     grid: Option<GridSnapshot>,
     settings_pane: Option<String>,
+    /// The pane the stored document named, as the host holds it (for the baseline after a restore).
+    stored_pane: Option<String>,
     /// Set when the user chose a pane before the stored one was read: theirs stays.
     pane_chosen: bool,
     debounce: Option<Task<()>>,
+    read_retry: Option<Task<()>>,
 }
 
 impl gpui::EventEmitter<LayoutEvent> for LayoutStore {}
@@ -51,8 +72,10 @@ impl LayoutStore {
             sync: LayoutSync::new(),
             grid: None,
             settings_pane: None,
+            stored_pane: None,
             pane_chosen: false,
             debounce: None,
+            read_retry: None,
         }
     }
 
@@ -66,9 +89,9 @@ impl LayoutStore {
     }
 
     /// The link is Connected, for the first time or again.
-    pub fn connected(&mut self) {
+    pub fn connected(&mut self, cx: &mut Context<Self>) {
         let next = self.sync.connected();
-        self.send(next);
+        self.send(next, cx);
     }
 
     /// The user changed the grid (a gesture), so a restore that has not happened is given up. Call before `changed`.
@@ -83,7 +106,7 @@ impl LayoutStore {
             return;
         }
         self.grid = Some(snapshot);
-        self.encode_and_wait(grid, cx);
+        self.encode_and_wait(cx);
     }
 
     /// The user chose the Settings pane with this key; saved with the layout.
@@ -93,33 +116,42 @@ impl LayoutStore {
             return;
         }
         self.settings_pane = Some(key.to_owned());
-        if let Some(grid) = self.grid.clone().and_then(GridModel::restore) {
-            self.encode_and_wait(&grid, cx);
-        }
+        self.encode_and_wait(cx);
     }
 
-    fn encode_and_wait(&mut self, grid: &GridModel, cx: &mut Context<Self>) {
-        let Some(document) = layout_doc::encode(grid, self.settings_pane.as_deref()) else { return };
+    fn encode_and_wait(&mut self, cx: &mut Context<Self>) {
+        let Some(snapshot) = &self.grid else { return };
+        let Some(document) = layout_doc::encode_snapshot(snapshot, self.settings_pane.as_deref()) else { return };
         if self.sync.changed(document) {
             self.debounce = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(DEBOUNCE).await;
-                this.update(cx, |store, _| {
+                this.update(cx, |store, cx| {
                     store.debounce = None;
                     let next = store.sync.take_write();
-                    store.send(next);
+                    store.send(next, cx);
                 })
                 .ok();
             }));
         }
     }
 
-    /// The stored layout to restore, once; `None` when there is nothing usable (the default stands). Either way the layout the
-    /// grid has afterwards is the baseline, set by `restored`.
+    /// Sends a waiting write now, for the app quitting or the window closing. Best effort: it does not wait for the answer.
+    pub fn flush(&mut self, cx: &mut Context<Self>) {
+        self.debounce = None;
+        let next = self.sync.take_write();
+        self.send(next, cx);
+    }
+
+    /// The stored layout to restore, once; `None` when there is nothing usable (the default stands). The pane the user already
+    /// chose is not replaced by the stored one. Call `restored` afterwards either way.
     pub fn take_restore(&mut self) -> Option<Restored> {
         let bytes = self.sync.take_restore()?;
         match layout_doc::decode(&bytes) {
-            Decoded::Restored(restored) => {
-                if !self.pane_chosen && self.settings_pane.is_none() {
+            Decoded::Restored(mut restored) => {
+                self.stored_pane = restored.settings_pane.clone();
+                if self.pane_chosen {
+                    restored.settings_pane = None;
+                } else {
                     self.settings_pane = restored.settings_pane.clone();
                 }
                 Some(restored)
@@ -128,34 +160,54 @@ impl LayoutStore {
         }
     }
 
-    /// The grid after the restore (or the default after a restore that gave none): what the host holds, so it is not written back.
-    pub fn restored(&mut self, grid: &GridModel) {
+    /// The restore is over. `applied` is true when the grid is the stored layout: what the host holds then equals it (with the
+    /// pane the document named), so it is not written back; a pane the user chose before the restore, or a grid that is not the
+    /// stored layout (nothing usable was stored), differs and is saved through the usual debounce.
+    pub fn restored(&mut self, grid: &GridModel, applied: bool, cx: &mut Context<Self>) {
         self.grid = Some(grid.snapshot());
-        self.sync.baseline(layout_doc::encode(grid, self.settings_pane.as_deref()));
+        if applied {
+            let held = layout_doc::encode_snapshot(&grid.snapshot(), self.stored_pane.as_deref());
+            self.sync.baseline(held);
+        }
+        self.encode_and_wait(cx);
     }
 
     pub fn apply(&mut self, update: LayoutUpdate, cx: &mut Context<Self>) {
         match update {
-            LayoutUpdate::Loaded { seq, window_id, result } if window_id == self.window_id => {
-                let result = result.map_err(|failure| eprintln!("layout read failed: {}", failure.code)).map(|saved| Loaded {
-                    higher_schema: matches!(layout_doc::decode(&saved.document), Decoded::HigherSchema),
-                    revision: saved.revision,
-                    document: saved.document,
-                });
-                let next = self.sync.loaded(seq, result);
+            LayoutUpdate::Loaded { generation, window_id, result } if window_id == self.window_id => {
+                let result = result
+                    .map(|saved| Loaded {
+                        higher_schema: matches!(layout_doc::decode(&saved.document), Decoded::HigherSchema),
+                        revision: saved.revision,
+                        document: saved.document,
+                    })
+                    .map_err(|failure| {
+                        let class = classify(&failure.code);
+                        if class == Failure::Permanent {
+                            eprintln!("layout read refused ({}): the layout is not restored and not saved this run", failure.code);
+                        } else {
+                            eprintln!("layout read failed: {}", failure.code);
+                        }
+                        class
+                    });
+                let next = self.sync.loaded(generation, result);
                 if self.sync.restore_ready() {
                     cx.emit(LayoutEvent::RestoreReady);
                 }
-                self.send(next);
+                self.send(next, cx);
             }
             LayoutUpdate::Saved { window_id, result } if window_id == self.window_id => {
                 let result = result.map_err(|failure| {
-                    // No message to the user: the next change tries again.
-                    eprintln!("layout save failed: {}", failure.code);
-                    failure.code == LAYOUT_CONFLICT
+                    // No message to the user: a transient failure is sent again on the next connection or change.
+                    if failure.code == "appstate.too_many_windows" {
+                        eprintln!("layout save refused: the host already holds 16 saved windows (stale records)");
+                    } else {
+                        eprintln!("layout save failed: {}", failure.code);
+                    }
+                    classify(&failure.code)
                 });
                 let next = self.sync.saved(result);
-                self.send(next);
+                self.send(next, cx);
             }
             LayoutUpdate::Loaded { .. } | LayoutUpdate::Saved { .. } => {}
         }
@@ -163,12 +215,24 @@ impl LayoutStore {
     }
 
     /// Sends `next`. A command that cannot leave the app is answered as a failed one, so the line is not left waiting.
-    fn send(&mut self, next: Option<Send>) {
-        let Some(next) = next else { return };
+    fn send(&mut self, next: Option<Send>, cx: &mut Context<Self>) {
         let window_id = self.window_id.clone();
         let command = match next {
-            Send::Load => LayoutCommand::Load { window_id },
-            Send::Put { expected_revision, document } => {
+            None => return,
+            Some(Send::Load { generation }) => LayoutCommand::Load { window_id, generation },
+            Some(Send::LoadLater) => {
+                self.read_retry = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(READ_RETRY).await;
+                    this.update(cx, |store, cx| {
+                        store.read_retry = None;
+                        let next = store.sync.retry_read();
+                        store.send(next, cx);
+                    })
+                    .ok();
+                }));
+                return;
+            }
+            Some(Send::Put { expected_revision, document }) => {
                 LayoutCommand::Put { command_id: uuid::Uuid::new_v4().to_string(), window_id, expected_revision, document }
             }
         };

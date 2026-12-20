@@ -7,6 +7,8 @@
 //! Reading is forgiving and defensive: the text comes from disk through the host and may be stale or hand-edited. A
 //! document that is not JSON, is not an object, has no readable schema, or lists no slot gives the default layout; a
 //! newer schema is reported so it is left alone; everything else is clamped by `GridModel::restore`.
+//! A column whose `slots` list is empty is dropped on read, which shifts the flat `active` and `maximized` indexes of the slots
+//! after it (a document this client wrote never has one; a hand-edited one gets the nearest valid slot).
 //! Owner: the store layer. Callers: `layout.rs`.
 
 use fugue_hostlink::MAX_LAYOUT_WRITE_BYTES;
@@ -19,6 +21,7 @@ use crate::GridModel;
 /// The schema this client reads and writes.
 pub const SCHEMA_VERSION: u64 = 1;
 /// A session id is opaque to the app: the host makes UUIDs, and nothing longer or outside this charset is saved or restored.
+/// `:` is allowed so an opaque id that a vendor namespaces with a prefix (`vendor:id`) is not refused.
 pub const MAX_SESSION_ID_BYTES: usize = 128;
 /// The longest key of a Settings pane in the document.
 const MAX_PANE_KEY_BYTES: usize = 32;
@@ -86,9 +89,15 @@ fn weight(w: f32) -> f64 {
     (f64::from(w) * 1000.0).round() / 1000.0
 }
 
-/// The document of `grid`, with the Settings pane when one was chosen; None when it would not fit the write limit.
+/// The document of `grid` (the tests' entry point; the store encodes the snapshot it holds), with the Settings pane when one was chosen; None when it would not fit the write limit.
+#[cfg(test)]
 pub fn encode(grid: &GridModel, settings_pane: Option<&str>) -> Option<Vec<u8>> {
-    let snapshot = grid.snapshot();
+    encode_snapshot(&grid.snapshot(), settings_pane)
+}
+
+/// `encode` for a grid already taken as data. A write replaces the whole stored document, so a key only another client wrote
+/// (the Electron client's `sidebar`, `sidebar_width`, `workspace_id` and `file` slots) is not kept; Electron is frozen.
+pub(crate) fn encode_snapshot(snapshot: &GridSnapshot, settings_pane: Option<&str>) -> Option<Vec<u8>> {
     let columns: Vec<Value> = snapshot
         .columns
         .iter()

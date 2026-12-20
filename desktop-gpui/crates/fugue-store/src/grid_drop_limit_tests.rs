@@ -1,8 +1,8 @@
 //! `drop_slot` at the limits: 3 columns and 2 rows, with the limit counted after the source's column is gone (FUG-434).
 
+use super::super::tests::{check, custom, kinds};
+use super::super::*;
 use super::drop_tests::{drop_ok, drop_refused, shape};
-use super::tests::{check, custom, kinds};
-use super::*;
 use crate::grid_types::DropZone;
 
 #[test]

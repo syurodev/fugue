@@ -8,14 +8,35 @@
 //! hold is not sent. Nothing is written before the restore is settled, so the default layout of a new launch never goes over the saved one.
 //! Conflict. A write the host refuses because the revision moved on reads the window again and sends the newest layout once
 //! more with the revision it found (the local layout wins). A second conflict gives up until the next change; there is no loop.
+//! Failures. A transient one (the link is down, a timeout) keeps the document waiting, so the next `connected` or change sends
+//! it; a permanent one (the host refuses the document) drops it. A failed first read is asked once more after a delay if it
+//! looks transient. Every read carries a generation: an answer to a read that was replaced (the link came back) is ignored.
 //!
 //! Owner: the store layer. Callers: `layout.rs`.
 
 /// What the owner has to send next.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Send {
-    Load,
-    Put { expected_revision: u64, document: Vec<u8> },
+    Load {
+        generation: u64,
+    },
+    /// Ask `retry_read` after a delay: the first read failed in a way that may pass.
+    LoadLater,
+    Put {
+        expected_revision: u64,
+        document: Vec<u8>,
+    },
+}
+
+/// Why a call failed, as far as what to do next goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Failure {
+    /// The host holds another revision than the write named.
+    Conflict,
+    /// The link was down or the call timed out: the same call may work later.
+    Transient,
+    /// The host refused the call for what it is: sending it again changes nothing.
+    Permanent,
 }
 
 /// A stored layout as the host answered a read.
@@ -61,7 +82,9 @@ pub(crate) struct LayoutSync {
     wanted: Option<Vec<u8>>,
     in_flight: Option<InFlight>,
     read_only: bool,
-    last_seq: u64,
+    /// The number of the read in flight; an answer with another number is stale.
+    generation: u64,
+    read_retried: bool,
     restore: Restore,
 }
 
@@ -81,21 +104,39 @@ impl LayoutSync {
             wanted: None,
             in_flight: None,
             read_only: false,
-            last_seq: 0,
+            generation: 0,
+            read_retried: false,
             restore: Restore::Waiting,
         }
     }
 
-    /// The link is Connected, for the first time or again: read if the revision is not known yet, else send what waits.
+    fn load(&mut self, purpose: Reading) -> Send {
+        self.reading = purpose;
+        self.generation += 1;
+        Send::Load { generation: self.generation }
+    }
+
+    /// Keeps `document` for the next write unless a newer one waits.
+    fn requeue(&mut self, document: Vec<u8>) {
+        if self.wanted.is_none() {
+            self.wanted = Some(document);
+        }
+    }
+
+    /// The link is Connected, for the first time or again. A read that was running is asked again (its answer, if it ever
+    /// comes, is stale); with the revision known, what waits is sent.
     pub(crate) fn connected(&mut self) -> Option<Send> {
-        if self.known {
-            return self.take_write();
+        self.read_retried = false;
+        match self.reading {
+            Reading::No if self.known => self.take_write(),
+            Reading::No => Some(self.load(Reading::Initial)),
+            running => Some(self.load(running)),
         }
-        if self.reading != Reading::No {
-            return None;
-        }
-        self.reading = Reading::Initial;
-        Some(Send::Load)
+    }
+
+    /// The delay after a failed first read is over: ask again, unless something else has read since.
+    pub(crate) fn retry_read(&mut self) -> Option<Send> {
+        (!self.known && self.reading == Reading::No).then(|| self.load(Reading::Initial))
     }
 
     /// The user changed the grid. A restore that has not happened is given up, so their layout is not replaced.
@@ -158,20 +199,30 @@ impl LayoutSync {
     /// A command could not leave the app (no link thread): nothing is waiting for its answer, and nothing is sent in its place.
     pub(crate) fn send_failed(&mut self) {
         self.reading = Reading::No;
-        self.in_flight = None;
+        if let Some(flight) = self.in_flight.take() {
+            self.requeue(flight.document);
+        }
     }
 
-    /// A read answered. `seq` rises with every read; an answer to an older one is dropped.
-    pub(crate) fn loaded(&mut self, seq: u64, result: Result<Loaded, ()>) -> Option<Send> {
-        if seq < self.last_seq || self.reading == Reading::No {
+    /// A read answered. An answer to a read that was replaced is dropped.
+    pub(crate) fn loaded(&mut self, generation: u64, result: Result<Loaded, Failure>) -> Option<Send> {
+        if generation != self.generation || self.reading == Reading::No {
             return None;
         }
-        self.last_seq = seq;
         let purpose = std::mem::replace(&mut self.reading, Reading::No);
-        let Ok(loaded) = result else {
-            // A failed read after a conflict gives up; a failed first read is asked again when the link comes back.
-            self.in_flight = None;
-            return None;
+        let loaded = match result {
+            Ok(loaded) => loaded,
+            Err(failure) => {
+                // After a conflict the read is not asked again: the document waits for the next change or reconnect if the
+                // failure may pass. A first read that may pass is asked once more after a delay; any other is asked when the link returns.
+                if let Some(flight) = self.in_flight.take().filter(|_| failure == Failure::Transient) {
+                    self.requeue(flight.document);
+                }
+                self.in_flight = None;
+                let again = purpose == Reading::Initial && failure == Failure::Transient && !self.read_retried;
+                self.read_retried |= again;
+                return again.then_some(Send::LoadLater);
+            }
         };
         self.known = true;
         self.revision = loaded.revision;
@@ -196,8 +247,8 @@ impl LayoutSync {
         Some(Send::Put { expected_revision: self.revision, document })
     }
 
-    /// A write answered: the new revision, or whether the host refused it for a revision that moved on.
-    pub(crate) fn saved(&mut self, result: Result<u64, bool>) -> Option<Send> {
+    /// A write answered: the new revision, or why it failed.
+    pub(crate) fn saved(&mut self, result: Result<u64, Failure>) -> Option<Send> {
         let flight = self.in_flight.take()?;
         match result {
             Ok(revision) => {
@@ -205,12 +256,16 @@ impl LayoutSync {
                 self.stored = Some(flight.document);
                 self.take_write()
             }
-            Err(true) if !flight.retried => {
+            Err(Failure::Conflict) if !flight.retried => {
                 self.in_flight = Some(flight);
-                self.reading = Reading::Retry;
-                Some(Send::Load)
+                Some(self.load(Reading::Retry))
             }
-            // A second conflict, or any other failure: the document is dropped; the next change tries again.
+            // The link is down or the call timed out: the document waits for the next connection or change.
+            Err(Failure::Transient) => {
+                self.requeue(flight.document);
+                None
+            }
+            // A second conflict, or a document the host refuses: dropped; the next change tries again.
             Err(_) => self.take_write(),
         }
     }

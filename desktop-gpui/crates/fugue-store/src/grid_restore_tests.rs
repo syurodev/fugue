@@ -1,5 +1,5 @@
-use super::tests::{check, custom};
-use super::*;
+use super::super::tests::{check, custom};
+use super::super::*;
 use crate::grid_types::MIN_SHARE;
 
 fn row(kind: SlotKind, session: Option<&str>) -> RowSnapshot {
@@ -14,7 +14,7 @@ fn restored(columns: Vec<ColumnSnapshot>, active: usize, maximized: Option<usize
     let grid = GridModel::restore(GridSnapshot { columns, active, maximized });
     if let Some(grid) = &grid {
         check(grid);
-        assert!(grid.is_consistent());
+        assert_eq!(grid.is_consistent(), Ok(()));
     }
     grid
 }
