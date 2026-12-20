@@ -55,8 +55,8 @@ pub(crate) fn install(launched: Instant, store: Entity<SessionStore>, starter: O
 pub(crate) fn refresh(cx: &mut App) {
     cx.defer(|cx| {
         // A window that closed leaves the list. A reopen right after a close may skip its id until this has run.
-        if let Some(windows) = cx.try_global::<MainWindows>().map(|_| cx.global_mut::<MainWindows>()) {
-            windows.open.retain(|o| o.frame.upgrade().is_some());
+        if cx.has_global::<MainWindows>() {
+            cx.global_mut::<MainWindows>().open.retain(|o| o.frame.upgrade().is_some());
         }
         let frames: Vec<Entity<AppFrame>> =
             cx.try_global::<MainWindows>().map(|w| w.open.iter().filter_map(|o| o.frame.upgrade()).collect()).unwrap_or_default();
