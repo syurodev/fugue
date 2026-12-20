@@ -8,7 +8,7 @@ use fugue_hostlink::{Command, LayoutCommand, LayoutUpdate, RpcFailure, SavedLayo
 use gpui::{AppContext as _, Entity, TestAppContext};
 use tokio::sync::mpsc::UnboundedReceiver;
 
-use super::{LayoutEvent, LayoutStore, DEBOUNCE, MAIN_WINDOW_ID, READ_RETRY};
+use super::{LayoutEvent, LayoutStore, DEBOUNCE, MAIN_WINDOW_ID, READ_RETRY, WRITE_RETRY};
 use crate::grid_types::SessionOpening;
 use crate::GridModel;
 
@@ -233,4 +233,40 @@ fn a_restore_that_gave_nothing_saves_the_current_grid_over_the_unreadable_docume
     let Some(LayoutCommand::Put { expected_revision, document, .. }) = next(&mut rig.sent) else { panic!("no write") };
     assert_eq!(expected_revision, 3);
     assert!(String::from_utf8_lossy(&document).contains("adopted"));
+}
+
+#[gpui::test]
+fn a_change_made_before_the_first_read_is_saved_after_a_restore_that_gave_nothing(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    connect(&mut rig, cx);
+    // The app adopted a session before the read answered; the debounce ended with the revision unknown.
+    let grid = grid_with("adopted");
+    changed(&rig.store, &grid, false, cx);
+    settle(cx);
+    assert!(next(&mut rig.sent).is_none());
+    apply(&rig.store, loaded(1, 3, b"garbage"), cx);
+    assert!(cx.update(|cx| rig.store.update(cx, |s, _| s.take_restore())).is_none());
+    cx.update(|cx| rig.store.update(cx, |s, cx| s.restored(&grid, false, cx)));
+    settle(cx);
+    assert!(matches!(next(&mut rig.sent), Some(LayoutCommand::Put { expected_revision: 3, .. })));
+}
+
+#[gpui::test]
+fn a_transient_write_failure_is_sent_again_once_after_the_delay(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    connect(&mut rig, cx);
+    apply(&rig.store, loaded(1, 2, b""), cx);
+    changed(&rig.store, &grid_with("mine"), true, cx);
+    settle(cx);
+    assert!(matches!(next(&mut rig.sent), Some(LayoutCommand::Put { .. })));
+    apply(&rig.store, saved(Err("unavailable")), cx);
+    assert!(next(&mut rig.sent).is_none());
+    cx.executor().advance_clock(WRITE_RETRY + Duration::from_millis(10));
+    cx.run_until_parked();
+    assert!(matches!(next(&mut rig.sent), Some(LayoutCommand::Put { expected_revision: 2, .. })));
+    // Failing again arms nothing.
+    apply(&rig.store, saved(Err("unavailable")), cx);
+    cx.executor().advance_clock(WRITE_RETRY * 2);
+    cx.run_until_parked();
+    assert!(next(&mut rig.sent).is_none());
 }

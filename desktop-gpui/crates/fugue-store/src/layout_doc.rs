@@ -7,7 +7,7 @@
 //! Reading is forgiving and defensive: the text comes from disk through the host and may be stale or hand-edited. A
 //! document that is not JSON, is not an object, has no readable schema, or lists no slot gives the default layout; a
 //! newer schema is reported so it is left alone; everything else is clamped by `GridModel::restore`.
-//! A column whose `slots` list is empty is dropped on read, which shifts the flat `active` and `maximized` indexes of the slots
+//! A column whose `slots` list is empty is dropped by `GridModel::restore`, which shifts the flat `active` and `maximized` indexes of the slots
 //! after it (a document this client wrote never has one; a hand-edited one gets the nearest valid slot).
 //! Owner: the store layer. Callers: `layout.rs`.
 

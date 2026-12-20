@@ -22,6 +22,8 @@ pub(crate) enum Send {
     },
     /// Ask `retry_read` after a delay: the first read failed in a way that may pass.
     LoadLater,
+    /// Ask `take_write` after a delay: a write failed in a way that may pass. Armed once per change or connection.
+    PutLater,
     Put {
         expected_revision: u64,
         document: Vec<u8>,
@@ -85,6 +87,8 @@ pub(crate) struct LayoutSync {
     /// The number of the read in flight; an answer with another number is stale.
     generation: u64,
     read_retried: bool,
+    /// A delayed write retry was armed since the last change or connection, so a second transient failure arms none.
+    write_retried: bool,
     restore: Restore,
 }
 
@@ -106,6 +110,7 @@ impl LayoutSync {
             read_only: false,
             generation: 0,
             read_retried: false,
+            write_retried: false,
             restore: Restore::Waiting,
         }
     }
@@ -127,6 +132,7 @@ impl LayoutSync {
     /// comes, is stale); with the revision known, what waits is sent.
     pub(crate) fn connected(&mut self) -> Option<Send> {
         self.read_retried = false;
+        self.write_retried = false;
         match self.reading {
             Reading::No if self.known => self.take_write(),
             Reading::No => Some(self.load(Reading::Initial)),
@@ -153,6 +159,7 @@ impl LayoutSync {
             return false;
         }
         self.wanted = Some(document);
+        self.write_retried = false;
         true
     }
 
@@ -178,6 +185,11 @@ impl LayoutSync {
         }
         self.in_flight = Some(InFlight { document: document.clone(), retried: false });
         Some(Send::Put { expected_revision: self.revision, document })
+    }
+
+    /// A document waits to be sent.
+    pub(crate) fn has_wanted(&self) -> bool {
+        self.wanted.is_some()
     }
 
     /// True while a restore waits for the caller.
@@ -254,16 +266,20 @@ impl LayoutSync {
             Ok(revision) => {
                 self.revision = revision;
                 self.stored = Some(flight.document);
+                self.write_retried = false;
                 self.take_write()
             }
             Err(Failure::Conflict) if !flight.retried => {
                 self.in_flight = Some(flight);
                 Some(self.load(Reading::Retry))
             }
-            // The link is down or the call timed out: the document waits for the next connection or change.
+            // The link is down or the call timed out: the document waits, and one delayed retry is armed (none again until the next
+            // change or connection, so a host that stays down is not asked in a loop).
             Err(Failure::Transient) => {
                 self.requeue(flight.document);
-                None
+                let arm = !self.write_retried;
+                self.write_retried = true;
+                arm.then_some(Send::PutLater)
             }
             // A second conflict, or a document the host refuses: dropped; the next change tries again.
             Err(_) => self.take_write(),

@@ -23,6 +23,8 @@ pub const MAIN_WINDOW_ID: &str = "f0a6e2c4-5b1d-4c7e-8a39-1d2b6c9e4f70";
 const DEBOUNCE: Duration = Duration::from_millis(750);
 /// How long after a first read that failed for a reason that may pass the read is asked once more.
 const READ_RETRY: Duration = Duration::from_secs(5);
+/// How long after a write that failed for a reason that may pass it is sent again (once, until the next change or connection).
+const WRITE_RETRY: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayoutEvent {
@@ -30,8 +32,8 @@ pub enum LayoutEvent {
     RestoreReady,
 }
 
-/// What to do about a failed call, from the code of its failure: the host's refusals of the document are permanent, a conflict
-/// is retried once, and anything else (the link down, a timeout, an unknown failure) may pass.
+/// What a failed call's code means: the host's refusals of the document are permanent, a conflict is a moved revision, and
+/// anything else (the link down, a timeout, an unknown failure) may pass. What is retried, and when, is `layout_sync`'s rule.
 fn classify(code: &str) -> Failure {
     match code {
         LAYOUT_CONFLICT => Failure::Conflict,
@@ -60,6 +62,7 @@ pub struct LayoutStore {
     pane_chosen: bool,
     debounce: Option<Task<()>>,
     read_retry: Option<Task<()>>,
+    write_retry: Option<Task<()>>,
 }
 
 impl gpui::EventEmitter<LayoutEvent> for LayoutStore {}
@@ -76,6 +79,7 @@ impl LayoutStore {
             pane_chosen: false,
             debounce: None,
             read_retry: None,
+            write_retry: None,
         }
     }
 
@@ -90,6 +94,7 @@ impl LayoutStore {
 
     /// The link is Connected, for the first time or again.
     pub fn connected(&mut self, cx: &mut Context<Self>) {
+        self.write_retry = None;
         let next = self.sync.connected();
         self.send(next, cx);
     }
@@ -123,19 +128,26 @@ impl LayoutStore {
         let Some(snapshot) = &self.grid else { return };
         let Some(document) = layout_doc::encode_snapshot(snapshot, self.settings_pane.as_deref()) else { return };
         if self.sync.changed(document) {
-            self.debounce = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(DEBOUNCE).await;
-                this.update(cx, |store, cx| {
-                    store.debounce = None;
-                    let next = store.sync.take_write();
-                    store.send(next, cx);
-                })
-                .ok();
-            }));
+            self.arm_debounce(cx);
         }
     }
 
-    /// Sends a waiting write now, for the app quitting or the window closing. Best effort: it does not wait for the answer.
+    /// (Re)starts the wait before the waiting document is written. A newer change replaces a delayed retry.
+    fn arm_debounce(&mut self, cx: &mut Context<Self>) {
+        self.write_retry = None;
+        self.debounce = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(DEBOUNCE).await;
+            this.update(cx, |store, cx| {
+                store.debounce = None;
+                let next = store.sync.take_write();
+                store.send(next, cx);
+            })
+            .ok();
+        }));
+    }
+
+    /// Sends a waiting write now, for the app quitting or the window closing. Best effort: it does not wait for the answer, and a
+    /// quit may exit before the link thread has written it.
     pub fn flush(&mut self, cx: &mut Context<Self>) {
         self.debounce = None;
         let next = self.sync.take_write();
@@ -170,6 +182,10 @@ impl LayoutStore {
             self.sync.baseline(held);
         }
         self.encode_and_wait(cx);
+        // A document that waited while the restore was open has its debounce long over: start one, or it would wait for a gesture.
+        if self.sync.has_wanted() && self.debounce.is_none() {
+            self.arm_debounce(cx);
+        }
     }
 
     pub fn apply(&mut self, update: LayoutUpdate, cx: &mut Context<Self>) {
@@ -184,7 +200,10 @@ impl LayoutStore {
                     .map_err(|failure| {
                         let class = classify(&failure.code);
                         if class == Failure::Permanent {
-                            eprintln!("layout read refused ({}): the layout is not restored and not saved this run", failure.code);
+                            eprintln!(
+                                "layout read refused ({}): the layout is neither restored nor saved until the link reconnects",
+                                failure.code
+                            );
                         } else {
                             eprintln!("layout read failed: {}", failure.code);
                         }
@@ -226,6 +245,18 @@ impl LayoutStore {
                     this.update(cx, |store, cx| {
                         store.read_retry = None;
                         let next = store.sync.retry_read();
+                        store.send(next, cx);
+                    })
+                    .ok();
+                }));
+                return;
+            }
+            Some(Send::PutLater) => {
+                self.write_retry = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(WRITE_RETRY).await;
+                    this.update(cx, |store, cx| {
+                        store.write_retry = None;
+                        let next = store.sync.take_write();
                         store.send(next, cx);
                     })
                     .ok();

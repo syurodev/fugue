@@ -218,17 +218,28 @@ fn a_permanent_failure_drops_the_document_and_sends_what_waits() {
 }
 
 #[test]
-fn a_transient_failure_keeps_the_document_for_the_next_connection_unless_a_newer_one_waits() {
+fn a_transient_failure_keeps_the_document_and_arms_one_delayed_retry() {
     let mut sync = ready(2, "a");
     sync.changed(doc("one"));
     sync.take_write();
-    assert_eq!(sync.saved(Err(Failure::Transient)), None);
-    assert_eq!(sync.connected(), put(2, "one"));
+    assert_eq!(sync.saved(Err(Failure::Transient)), Some(Send::PutLater));
+    assert_eq!(sync.take_write(), put(2, "one"), "the delay is over");
+    assert_eq!(sync.saved(Err(Failure::Transient)), None, "a second failure in a row arms nothing");
+    assert_eq!(sync.connected(), put(2, "one"), "a connection sends what was kept");
     sync.changed(doc("two"));
-    assert_eq!(sync.saved(Err(Failure::Transient)), None);
-    assert_eq!(sync.connected(), put(2, "two"), "the newer document replaces the kept one");
+    assert_eq!(sync.saved(Err(Failure::Transient)), Some(Send::PutLater), "a newer change re-arms");
+    assert_eq!(sync.take_write(), put(2, "two"), "the newer document replaced the kept one");
     assert_eq!(sync.saved(Ok(3)), None);
-    assert_eq!(sync.connected(), None);
+}
+
+#[test]
+fn a_connection_during_a_write_in_flight_does_not_lose_the_retry_of_its_late_failure() {
+    let mut sync = ready(2, "a");
+    sync.changed(doc("one"));
+    sync.take_write();
+    assert_eq!(sync.connected(), None, "the write is in flight");
+    assert_eq!(sync.saved(Err(Failure::Transient)), Some(Send::PutLater));
+    assert_eq!(sync.take_write(), put(2, "one"));
 }
 
 #[test]
