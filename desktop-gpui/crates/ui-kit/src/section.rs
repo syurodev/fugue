@@ -212,20 +212,14 @@ impl RenderOnce for EmptyState {
             .bg(t.fill_soft)
             .child(lucide(self.icon, ICON_MD, cx));
 
-        let mut col = v_flex()
-            .w_full()
-            .min_w_0()
-            .items_center()
-            .justify_center()
-            .gap_3()
-            .px_6()
-            .py_8()
-            .child(badge)
-            .child(div().text_size(px(TEXT_BODY)).font_weight(FontWeight::MEDIUM).text_color(t.fg).text_center().child(self.title));
+        let mut col = v_flex().w_full().min_w_0().items_center().justify_center().gap_3().px_6().py_8().child(badge).child(
+            div().w_full().text_size(px(TEXT_BODY)).font_weight(FontWeight::MEDIUM).text_color(t.fg).text_center().child(self.title),
+        );
 
         if let Some(description) = self.description {
-            col =
-                col.child(div().max_w(px(EMPTY_DESC_MAX_W)).text_size(px(TEXT_SM)).text_color(t.fg_muted).text_center().child(description));
+            col = col.child(
+                div().w_full().max_w(px(EMPTY_DESC_MAX_W)).text_size(px(TEXT_SM)).text_color(t.fg_muted).text_center().child(description),
+            );
         }
 
         if let Some(action) = self.action {

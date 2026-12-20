@@ -4,15 +4,19 @@
 
 use fugue_store::{DropZone, SlotId};
 use gpui::prelude::*;
-use gpui::{div, px, relative, Bounds, Context, Div, FontWeight, Pixels, Point, Render, SharedString, Window};
+use gpui::{div, px, relative, Bounds, Context, CursorStyle, Div, FontWeight, Pixels, Point, Render, SharedString, Window};
 use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{lucide, Tokens, CONTROL_H_COMPACT, ICON_SM, RADIUS_CONTROL, RADIUS_ISLAND, TEXT_SM};
 
 use crate::frame::AppFrame;
 
-/// The inset of the highlight from its slot's island: the grid's gap, so it never touches a neighbour.
+/// How far the highlight is padded inside its slot's island, so its ring stays clear of the island's rounded border.
 const INSET: f32 = 4.0;
+/// The opacity of the info-coloured wash over the zone the slot will take (no `ui_kit` token is a wash this strong).
+const WASH_OPACITY: f32 = 0.16;
+/// The widest the chip grows: longer titles are cut. The flip near a window edge assumes this width.
+const CHIP_MAX_W: f32 = 220.0;
 
 /// How far the chip sits from the pointer.
 const CHIP_OFFSET: f32 = 14.0;
@@ -40,7 +44,9 @@ impl SlotGhost {
 }
 
 impl Render for SlotGhost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The hand closes for as long as the slot is carried.
+        window.set_window_cursor_style(CursorStyle::ClosedHand);
         let t = Tokens::of(cx);
         let chip = h_flex()
             .h(px(CONTROL_H_COMPACT))
@@ -52,10 +58,26 @@ impl Render for SlotGhost {
             .border_color(t.row_cursor())
             .bg(t.canvas_bg)
             .shadow_md()
+            .max_w(px(CHIP_MAX_W))
             .child(lucide(self.icon, ICON_SM, cx))
-            .child(div().text_size(px(TEXT_SM)).font_weight(FontWeight::MEDIUM).text_color(t.fg).child(self.title.clone()));
-        // The chip sits just below and right of the pointer, so it never hides the zone under it.
-        div().pl(self.grab.x + px(CHIP_OFFSET)).pt(self.grab.y + px(CHIP_OFFSET)).child(chip)
+            .child(div().truncate().text_size(px(TEXT_SM)).font_weight(FontWeight::MEDIUM).text_color(t.fg).child(self.title.clone()));
+        // The chip sits just below and right of the pointer, so it never hides the zone under it; near the window's
+        // right or bottom edge it moves to the left of or above the pointer instead, so it stays inside the window.
+        // GPUI puts this view at (pointer - grab), hence the offsets from `grab`.
+        let (pointer, view) = (window.mouse_position(), window.viewport_size());
+        let flip_x = f32::from(pointer.x) + CHIP_OFFSET + CHIP_MAX_W > f32::from(view.width);
+        let flip_y = f32::from(pointer.y) + CHIP_OFFSET + CONTROL_H_COMPACT > f32::from(view.height);
+        let left = if flip_x { self.grab.x - px(CHIP_OFFSET + CHIP_MAX_W) } else { self.grab.x + px(CHIP_OFFSET) };
+        let top = if flip_y { self.grab.y - px(CHIP_OFFSET + CONTROL_H_COMPACT) } else { self.grab.y + px(CHIP_OFFSET) };
+        div()
+            .relative()
+            .left(left)
+            .top(top)
+            .w(px(CHIP_MAX_W))
+            .h(px(CONTROL_H_COMPACT))
+            .flex()
+            .when(flip_x, |el| el.justify_end())
+            .child(chip)
     }
 }
 
@@ -114,8 +136,12 @@ impl AppFrame {
             return None;
         }
         let t = Tokens::of(cx);
-        let area =
-            div().absolute().rounded(px(RADIUS_ISLAND - INSET)).border_2().border_color(t.row_cursor()).bg(t.status_info.opacity(0.16));
+        let area = div()
+            .absolute()
+            .rounded(px(RADIUS_ISLAND - INSET))
+            .border_2()
+            .border_color(t.row_cursor())
+            .bg(t.status_info.opacity(WASH_OPACITY));
         let area = match zone {
             DropZone::Center => area.size_full(),
             DropZone::Left => area.top_0().bottom_0().left_0().w(relative(0.5)),
