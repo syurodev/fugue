@@ -82,6 +82,7 @@ fn a_dropped_window_state_releases_its_sessions(cx: &mut TestAppContext) {
     assert!(show_for(&l, key, &["a"], cx));
     follows(&mut l);
     drop(window);
+    cx.update(|_| {});
     cx.run_until_parked();
     assert_eq!(follows(&mut l), [Vec::<String>::new()]);
     assert!(pane_ids(&l, cx).is_empty());
