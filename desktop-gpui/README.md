@@ -30,8 +30,8 @@ The frame's slots are a grid of up to 3 columns with up to 2 rows each. The stat
 no drawing; its tests are `grid_model_*`); `fugue-app` draws it (`grid_view.rs`), and the header actions, the rail,
 the title bar's Arrange layout menu and the keys all call the model through the frame (`grid_ops.rs`).
 
-- Each module (Session, Inbox, Accounts, Vault) is one entity, so a kind that is open is focused, not opened twice;
-  `Empty` can repeat. The first layout is 1-up with the Session.
+- Inbox, Accounts and Vault are one entity each, so a kind that is open is focused, not opened twice; `Session` and
+  `Empty` can repeat (see Several Session slots). The first layout is 1-up with the Session.
 - Split (right or down) makes an Empty slot and is off at 3 columns or 2 rows. Close of the last slot empties it.
   Move swaps with the neighbour; Make main swaps with the first cell. Arrange layout: 1-up, 2-up, 2x2 keep the open
   kinds in reading order. While a slot is maximized the others are not drawn but stay built.
@@ -39,6 +39,29 @@ the title bar's Arrange layout menu and the keys all call the model through the 
   `Ctrl/Cmd+Shift+Enter` maximizes or restores it (GPUI actions in `grid_keys.rs`).
 - Screenshots (`shots/grid-*`) were taken from the real app on Linux with `FUGUE_DEMO=1`: `Xvfb`, Mesa lavapipe,
   XTest clicks and keys, `xwd`. The offscreen `shots` harness is macOS-only (`VisualTestAppContext`), so it has no grid scenes yet.
+
+### Several Session slots (FUG-435)
+
+Each Session slot shows one session, with its own transcript and composer (a pane in the store, one per shown session;
+the link follows up to 6). The slot to session map is in `GridModel` (`grid_sessions.rs`, tests `grid_sessions_*`), so a
+session stays with its slot through moves, drops and presets, and no session is shown in two slots. After every grid
+change the frame (`session_slots.rs`) tells the store the set of shown sessions and highlights the session of the active
+Session slot (none when the active slot is something else).
+
+- Sidebar click on a session: shown, so its slot is focused; else the active Session slot takes it; else it opens in the
+  first Empty slot, then in a split to the right, and as a last resort replaces the active slot.
+- Cmd/Ctrl+click: beside the active slot (first Empty slot, else a split to the right); at the grid's limits nothing changes.
+- New session draws the draft in the active Session slot, or in a Session slot made as above; the slot shows the
+  new session once the draft starts it. Closing a Session slot stops showing its session.
+- A refusal by the link (more than 6 sessions) shows a warning banner in the active slot. This is defence in depth:
+  the grid caps at 6 slots, so the guard cannot fire today, and if it ever does the grid is not rolled back.
+- Every shown session is pinned in the sidebar's tree reads, which keeps a closed shown session listed. A typed filter
+  hides rows whatever is pinned, so the store remembers the last title and workspace name of each shown session (at most
+  6) and a slot header uses them while its row is hidden. A shown session the host stops listing (deleted or archived)
+  is dropped from its slot once two complete, unfiltered listings in a row lack it (the first miss starts the second round by itself, and every workspace must have answered again); a session a draft just started, a
+  filter, a failed read, an unread workspace or one answer out of order never does.
+- The set of shown sessions is compared as a set: a swap, a drag, a preset that only reorders or a closed slot reads no
+  tree again; only a session added to the set reads the workspaces once.
 
 ### Drag a slot by its header (FUG-434)
 

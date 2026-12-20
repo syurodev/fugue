@@ -115,7 +115,7 @@ impl AppFrame {
                 self.focus_request = true;
             }
         }
-        cx.notify();
+        self.grid_changed(cx);
     }
 
     /// Escape: put the slot back (drop nowhere). Any other time the key goes on to whoever wanted it.

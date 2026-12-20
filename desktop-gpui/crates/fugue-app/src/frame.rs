@@ -62,6 +62,12 @@ pub struct AppFrame {
     /// The pending count the rail last drew.
     pending_seen: usize,
     pub(crate) tree: Entity<SessionTreeView>,
+    /// The Session slot that draws the new-session draft, while one is open.
+    pub(crate) draft_slot: Option<SlotId>,
+    /// The set of sessions the store was last told to show.
+    pub(crate) shown_pushed: Vec<String>,
+    /// Set once the first session was shown in the first Session slot.
+    pub(crate) first_adopted: bool,
     /// The views of the session panes the store holds, by session id (`session_views.rs`).
     pub(crate) session_views: HashMap<String, SessionViews>,
     /// The pane epoch the views were last built for.
@@ -101,18 +107,16 @@ impl AppFrame {
                 },
             );
         cx.observe_in(&store, window, |this, _, window, cx| {
+            this.adopt_first_session(cx);
+            this.sync_sessions(cx);
             this.sync_session_views(window, cx);
             this.watch_link(cx);
             cx.notify();
         })
         .detach();
-        cx.subscribe(&store, |this, _, _: &SessionRowOpened, cx| this.session_row_opened(cx)).detach();
-        // A draft's first prompt started a session: the keyboard follows it into the new composer.
-        cx.subscribe(&store, |this, _, _: &SessionStartedByDraft, cx| {
-            this.focus_request = true;
-            cx.notify();
-        })
-        .detach();
+        cx.subscribe(&store, |this, _, event: &SessionRowOpened, cx| this.session_row_opened(&event.session_id, event.beside, cx)).detach();
+        // A draft's first prompt started a session: its slot shows it, and the keyboard follows it into the composer.
+        cx.subscribe(&store, |this, _, event: &SessionStartedByDraft, cx| this.draft_started(&event.session_id, cx)).detach();
         let tree = cx.new(|cx| SessionTreeView::new(store.clone(), cx));
         let accounts_store = store.read(cx).accounts().clone();
         let accounts = cx.new(|cx| AccountsView::new(accounts_store, window, cx));
@@ -149,6 +153,9 @@ impl AppFrame {
             vault_slot,
             inbox,
             pending_seen: 0,
+            draft_slot: None,
+            shown_pushed: Vec::new(),
+            first_adopted: false,
             session_views: HashMap::new(),
             panes_seen: None,
             draft_composer,
@@ -160,6 +167,8 @@ impl AppFrame {
             restarts: 0,
             _theme_subscriptions: theme_subscriptions,
         };
+        frame.adopt_first_session(cx);
+        frame.sync_sessions(cx);
         frame.sync_session_views(window, cx);
         if !demo {
             frame.begin_start(cx);
@@ -169,6 +178,10 @@ impl AppFrame {
 
     /// The rail's choice: show this module in the active slot, or focus the slot that already shows it.
     pub(crate) fn open_kind(&mut self, kind: SlotKind, cx: &mut Context<Self>) {
+        if kind == SlotKind::Session {
+            self.open_session_module(cx);
+            return;
+        }
         self.open_kind_in(self.grid.active(), kind, cx);
     }
 
@@ -205,20 +218,13 @@ impl AppFrame {
         if take_focus {
             self.focus_request = true;
         }
-        cx.notify();
+        self.grid_changed(cx);
     }
 
     /// Opens the Inbox beside what the user is reading (a question's link in the transcript asked for it), on one
     /// request when the link names one. The conversation stays on screen unless the grid is full.
     pub(crate) fn open_inbox(&mut self, focus: Option<String>, cx: &mut Context<Self>) {
         self.open_with(Place::Beside, SlotKind::Inbox, focus, true, cx);
-    }
-
-    /// The user opened a session from the tree: it needs a Session slot to show in. Focus stays in the tree.
-    fn session_row_opened(&mut self, cx: &mut Context<Self>) {
-        if !self.grid.is_open(SlotKind::Session) {
-            self.open_with(Place::Beside, SlotKind::Session, None, false, cx);
-        }
     }
 
     /// True while the vault stands in front of the app: a real host whose vault is not known to be unlocked. It
@@ -229,7 +235,7 @@ impl AppFrame {
         store.is_live() && store.vault_blocks(cx)
     }
 
-    /// The workspace a new secret can be scoped to: the selected session's, else the first one that has an id.
+    /// The workspace a new secret can be scoped to: the active slot's session's, else the first one that has an id.
     fn vault_workspace(&self, cx: &App) -> Option<(String, String)> {
         let store = self.store.read(cx);
         let tree = store.tree();

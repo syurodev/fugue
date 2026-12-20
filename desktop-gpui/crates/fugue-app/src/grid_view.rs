@@ -84,7 +84,7 @@ impl AppFrame {
     fn render_slot(&mut self, slot: Slot, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let id = slot.id;
         let caps = SlotCaps::of(&self.grid, id);
-        let mut header = self.slot_header(slot.kind, cx);
+        let mut header = self.slot_header(slot, cx);
         header.drag = caps.draggable.then(|| SlotDrag { id, icon: header.icon, title: header.title.clone() });
         let body = self.slot_body(slot, cx);
         let active = self.grid.active() == id;

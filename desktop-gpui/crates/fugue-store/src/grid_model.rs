@@ -1,10 +1,13 @@
 //! The slot grid's state: up to three columns of up to two rows, each cell one slot of a module kind, with one
-//! active slot, at most one maximized slot and a weight per column and per row.
+//! active slot, at most one maximized slot and a weight per column and per row. A Session slot shows one session
+//! (`grid_sessions.rs`); every other module kind is one entity, open in at most one slot.
 //!
 //! Purpose: pure UI state with no drawing, so every layout rule (the limits, close, move, presets, resize) is
 //! checked without a window. Every operation that can be refused says so in a `can_*` twin and by its result.
 //! Owner: the store layer (FUG-429).
 //! Callers: `fugue-app` (the frame's grid view, the rail, the title bar's Arrange layout menu and the keys).
+
+use std::collections::HashMap;
 
 use crate::grid_types::{
     clamp_pair, normalize_columns, normalize_rows, Cell, Column, Direction, Opened, Preset, Slot, SlotId, SlotKind, Split, MAX_COLUMNS,
@@ -17,6 +20,8 @@ pub struct GridModel {
     active: SlotId,
     maximized: Option<SlotId>,
     next_id: u32,
+    /// The session each Session slot shows; a Session slot without an entry shows none (`grid_sessions.rs`).
+    sessions: HashMap<SlotId, String>,
 }
 
 impl Default for GridModel {
@@ -29,7 +34,13 @@ impl GridModel {
     /// The first layout: one column, one row, the Session.
     pub fn new() -> Self {
         let slot = Slot { id: SlotId(1), kind: SlotKind::Session };
-        Self { columns: vec![Column { weight: 1.0, rows: vec![Cell { slot, weight: 1.0 }] }], active: slot.id, maximized: None, next_id: 2 }
+        Self {
+            columns: vec![Column { weight: 1.0, rows: vec![Cell { slot, weight: 1.0 }] }],
+            active: slot.id,
+            maximized: None,
+            next_id: 2,
+            sessions: HashMap::new(),
+        }
     }
 
     pub fn columns(&self) -> &[Column] {
@@ -154,6 +165,7 @@ impl GridModel {
             self.columns[0].rows[0].slot.kind = SlotKind::Empty;
             self.maximized = None;
             self.active = id;
+            self.prune_sessions();
             return true;
         }
         let Some((c, r)) = self.position(id) else { return false };
@@ -171,6 +183,7 @@ impl GridModel {
         let fallback = if at > 0 { order[at - 1].id } else { order[1].id };
         let next = if self.active == id { fallback } else { self.active };
         self.activate(next);
+        self.prune_sessions();
         true
     }
 
@@ -273,6 +286,7 @@ impl GridModel {
         if self.slot(self.active).is_none() {
             self.active = self.columns[0].rows[0].slot.id;
         }
+        self.prune_sessions();
     }
 
     /// Opens `kind` next to what the user is looking at, so the active slot is not lost (a link in the transcript
@@ -283,8 +297,8 @@ impl GridModel {
         if kind == SlotKind::Empty {
             return Opened::Refused;
         }
-        // Already open: focus it, and do not make room for a slot that would stay empty.
-        if let Some(open) = self.slots().iter().find(|s| s.kind == kind) {
+        // Already open: focus it, and do not make room for a slot that would stay empty. A Session slot may repeat.
+        if let Some(open) = self.slots().iter().find(|s| s.kind == kind && kind != SlotKind::Session) {
             let id = open.id;
             self.activate(id);
             return Opened::Focused(id);
@@ -296,18 +310,24 @@ impl GridModel {
         self.open_kind(target, kind)
     }
 
-    /// Opens `kind` in `target`, or focuses the slot that already shows it: each module is one entity.
+    /// Opens `kind` in `target`, or focuses the slot that already shows it: each module is one entity, except
+    /// the Session, which may be open in several slots.
     pub fn open_kind(&mut self, target: SlotId, kind: SlotKind) -> Opened {
         if kind == SlotKind::Empty || self.slot(target).is_none() {
             return Opened::Refused;
         }
-        if let Some(open) = self.slots().into_iter().find(|s| s.kind == kind) {
+        if let Some(open) = self.slots().into_iter().find(|s| s.kind == kind && kind != SlotKind::Session) {
             self.activate(open.id);
             return Opened::Focused(open.id);
+        }
+        if self.slot(target).is_some_and(|s| s.kind == kind) {
+            self.activate(target);
+            return Opened::Focused(target);
         }
         if let Some((c, r)) = self.position(target) {
             self.columns[c].rows[r].slot.kind = kind;
         }
+        self.prune_sessions();
         self.activate(target);
         Opened::Opened(target)
     }
@@ -345,6 +365,9 @@ impl GridModel {
 #[path = "grid_drop.rs"]
 mod drop_ops;
 
+#[path = "grid_sessions.rs"]
+mod session_ops;
+
 #[cfg(test)]
 #[path = "grid_model_tests.rs"]
 mod tests;
@@ -352,6 +375,10 @@ mod tests;
 #[cfg(test)]
 #[path = "grid_model_open_tests.rs"]
 mod open_tests;
+
+#[cfg(test)]
+#[path = "grid_sessions_tests.rs"]
+mod session_tests;
 
 #[cfg(test)]
 #[path = "grid_drop_tests.rs"]

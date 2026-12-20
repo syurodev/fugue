@@ -157,10 +157,12 @@ impl Render for SessionTreeView {
                     let key = row.key.clone();
                     let row_store = store_weak.clone();
                     let row_focus = focus.clone();
-                    let on_row = Box::new(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                    let on_row = Box::new(move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
                         window.focus(&row_focus, cx);
+                        // Cmd (macOS) or Ctrl (elsewhere) opens the session beside the active slot.
+                        let beside = event.modifiers().secondary(cx);
                         let key = key.clone();
-                        row_store.update(cx, |store, cx| store.tree_activate(&key, cx)).ok();
+                        row_store.update(cx, |store, cx| store.tree_activate(&key, beside, cx)).ok();
                     });
                     let chevron_key = row.key.clone();
                     let chevron_store = store_weak.clone();

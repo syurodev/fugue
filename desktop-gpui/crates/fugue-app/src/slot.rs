@@ -14,6 +14,9 @@ use ui_kit::{icon_button, island, lucide, ButtonKind, ControlSize, Tokens, ICON_
 use crate::frame::AppFrame;
 use crate::grid_drag::{SlotDrag, SlotGhost};
 
+/// How much faster the workspace name shrinks than the session title when a slot is narrow (the title keeps its room).
+const SUBTITLE_SHRINK: f32 = 8.0;
+
 /// What a slot header shows; the frame builds it from the slot's kind.
 pub struct SlotHeader {
     pub icon: Lucide,
@@ -152,7 +155,12 @@ pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, active: bool, body: 
                 })
                 .child(lucide(header.icon, ICON_SM, cx))
                 .child(div().truncate().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child(header.title))
-                .child(div().truncate().text_size(px(11.0)).text_color(subtle).child(header.subtitle)),
+                .child({
+                    // In a narrow slot the workspace name gives way first, so the session's title stays readable.
+                    let mut subtitle = div().truncate().text_size(px(11.0)).text_color(subtle).child(header.subtitle);
+                    subtitle.style().flex_shrink = Some(SUBTITLE_SHRINK);
+                    subtitle
+                }),
         )
         .child(
             h_flex()

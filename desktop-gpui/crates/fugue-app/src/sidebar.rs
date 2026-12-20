@@ -43,10 +43,7 @@ impl AppFrame {
                 button("new-session", "New session", ButtonKind::Secondary, ControlSize::Compact)
                     .w_full()
                     .icon(lucide(Lucide::Plus, ICON_SM, cx))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.open_kind(fugue_store::SlotKind::Session, cx);
-                        this.store.update(cx, |store, cx| store.open_draft(cx));
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.new_session(cx))),
             )
             .child(search_input(&self.filter, ControlSize::Compact, cx));
 
