@@ -13,12 +13,14 @@ import (
 )
 
 const (
-	workflowsDir  = ".github/workflows"
-	mainWorkflow  = "main.yml"
-	cacheWorkflow = "cache.yml"
-	osUbuntu      = "ubuntu-latest"
-	osMacOS       = "macos-latest"
-	changesCmd    = "fuguegate changes"
+	workflowsDir    = ".github/workflows"
+	mainWorkflow    = "main.yml"
+	prWorkflow      = "pr.yml"
+	nightlyWorkflow = "nightly.yml"
+	cacheWorkflow   = "cache.yml"
+	osUbuntu        = "ubuntu-latest"
+	osMacOS         = "macos-latest"
+	changesCmd      = "fuguegate changes"
 
 	jobLint      = "lint"
 	jobVet       = "vet"
@@ -65,7 +67,7 @@ func prGateTasks() []string {
 // or pr-meta.yml and, once branch protection is on, a required status check.
 func TestPRWorkflowRunsEveryRequiredJob(t *testing.T) {
 	t.Parallel()
-	pr := readWorkflow(t, "pr.yml")
+	pr := readWorkflow(t, prWorkflow)
 	meta := readWorkflow(t, "pr-meta.yml")
 	for _, job := range prGateTasks() {
 		if !strings.Contains(pr+meta, "\n  "+job+":\n") {
@@ -86,7 +88,7 @@ func TestPRWorkflowRunsEveryRequiredJob(t *testing.T) {
 
 func TestPRWorkflowLintsDarwin(t *testing.T) {
 	t.Parallel()
-	pr := readWorkflow(t, "pr.yml")
+	pr := readWorkflow(t, prWorkflow)
 	for _, want := range []string{"GOOS=darwin", "golangci-lint/v2"} {
 		if !strings.Contains(pr, want) {
 			t.Errorf("pr.yml lint job lacks %q for darwin-only files", want)
@@ -99,7 +101,7 @@ func TestPRWorkflowLintsDarwin(t *testing.T) {
 // run nightly and on tags, not on a merge (FUG-412).
 func TestPRWorkflowsSplitByTrigger(t *testing.T) {
 	t.Parallel()
-	pr := readWorkflow(t, "pr.yml")
+	pr := readWorkflow(t, prWorkflow)
 	meta := readWorkflow(t, "pr-meta.yml")
 	main := readWorkflow(t, mainWorkflow)
 	if !strings.Contains(pr, "types: [opened, synchronize, reopened]\n") {
@@ -133,7 +135,7 @@ func shardList(workflow, job string) []string {
 // and the ubuntu stress; no stress job is left in pr.yml.
 func TestMainWorkflowHasNoMacOSAndFiltersByGoInput(t *testing.T) {
 	t.Parallel()
-	pr := readWorkflow(t, "pr.yml")
+	pr := readWorkflow(t, prWorkflow)
 	main := readWorkflow(t, mainWorkflow)
 	for _, banned := range []string{"runs-on: macos", "\n  test-macos:", "test-group.sh"} {
 		if strings.Contains(main, banned) {
@@ -157,14 +159,14 @@ func TestMainWorkflowHasNoMacOSAndFiltersByGoInput(t *testing.T) {
 // the Linux test-shard job of pr.yml.
 func TestNightlyRunsTheMacOSShards(t *testing.T) {
 	t.Parallel()
-	nightly := readWorkflow(t, "nightly.yml")
+	nightly := readWorkflow(t, nightlyWorkflow)
 	body := jobBody(nightly, "test-macos")
 	for _, want := range []string{"runs-on: macos-latest", "quality/test-group.sh", "fail-fast: false", "name: test-macos (${{ matrix.group }})"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("nightly.yml test-macos lacks %q", want)
 		}
 	}
-	want := shardList(readWorkflow(t, "pr.yml"), "test-shard")
+	want := shardList(readWorkflow(t, prWorkflow), "test-shard")
 	if got := shardList(nightly, "test-macos"); len(want) == 0 || !slices.Equal(got, want) {
 		t.Errorf("nightly.yml test-macos shards %v differ from pr.yml test-shard %v", got, want)
 	}
@@ -192,7 +194,7 @@ func TestCacheWarmsMacOSOnlyOnASchedule(t *testing.T) {
 // the stress of the tests changed since the previous tag on both systems.
 func TestTagBuildRunsTestsWhilePRTestsArePaused(t *testing.T) {
 	t.Parallel()
-	pr := readWorkflow(t, "pr.yml")
+	pr := readWorkflow(t, prWorkflow)
 	for _, job := range []string{"\n  test-shard:\n", "\n  test:\n", "\n  coverage:\n"} {
 		_, body, ok := strings.Cut(pr, job)
 		body, _, _ = strings.Cut(body, "\n\n  ")
@@ -215,7 +217,7 @@ func TestTagBuildRunsTestsWhilePRTestsArePaused(t *testing.T) {
 
 func TestNightlyWorkflowRunsTheLongJobs(t *testing.T) {
 	t.Parallel()
-	nightly := readWorkflow(t, "nightly.yml")
+	nightly := readWorkflow(t, nightlyWorkflow)
 	for _, want := range []string{"schedule:", "fuzz-long:", "mutation-full:", "repeat-tests:", "windows-build:", "-time 10m"} {
 		if !strings.Contains(nightly, want) {
 			t.Errorf("nightly.yml lacks %q", want)
@@ -261,7 +263,7 @@ func jobBody(workflow, job string) string {
 // coverage` (FUG-381). `task test` and `task test-pkg` stay profile-free.
 func TestCoverageJobMergesTheShardProfiles(t *testing.T) {
 	t.Parallel()
-	pr := readWorkflow(t, "pr.yml")
+	pr := readWorkflow(t, prWorkflow)
 	coverage := jobBody(pr, jobCoverage)
 	for _, want := range []string{"needs: [changes, test-shard]", "actions/download-artifact@", "pattern: cover-*", "needs.test-shard.result", `"$SHARDS" != "success"`, "Require every shard"} {
 		if !strings.Contains(coverage, want) {
@@ -287,7 +289,7 @@ func TestCoverageJobMergesTheShardProfiles(t *testing.T) {
 // The shards write the profiles the coverage job merges.
 func TestShardsWriteTheProfilesAndTasksKeepTheFloor(t *testing.T) {
 	t.Parallel()
-	pr := readWorkflow(t, "pr.yml")
+	pr := readWorkflow(t, prWorkflow)
 	shard := jobBody(pr, "test-shard")
 	for _, want := range []string{"COVERPROFILE: cover.out", "name: cover-${{ matrix.group }}", "path: cover.out", "quality/test-group.sh"} {
 		if !strings.Contains(shard, want) {
@@ -339,7 +341,7 @@ func TestCoverageTasksKeepTheFloor(t *testing.T) {
 // TestTagBuildRunsTestsWhilePRTestsArePaused).
 func TestPRWorkflowRunsNoMacOSRunner(t *testing.T) {
 	t.Parallel()
-	pr := readWorkflow(t, "pr.yml")
+	pr := readWorkflow(t, prWorkflow)
 	for _, banned := range []string{"runs-on: macos", "test-shard-macos", "stress-macos", "matrix.os"} {
 		if strings.Contains(pr, banned) {
 			t.Errorf("pr.yml contains %q: macOS runs nightly and on tags, never on a pull request", banned)
@@ -356,7 +358,7 @@ func TestPRWorkflowRunsNoMacOSRunner(t *testing.T) {
 // and arch always run.
 func TestPRGoJobsSkipWhenNoGoInputChanged(t *testing.T) {
 	t.Parallel()
-	pr := readWorkflow(t, "pr.yml")
+	pr := readWorkflow(t, prWorkflow)
 	for _, job := range []string{jobLint, jobVet, "test-shard", jobCoverage, "deadcode", "mod", "proto", jobFuzzShort} {
 		body := jobBody(pr, job)
 		if !strings.Contains(body, "needs: ") || !strings.Contains(body, "needs.changes.result != 'success'") || !strings.Contains(body, "!cancelled()") {
@@ -377,7 +379,7 @@ func TestPRGoJobsSkipWhenNoGoInputChanged(t *testing.T) {
 // nightly fuzzes every target for ten minutes.
 func TestPRFuzzsOnlyChangedPackages(t *testing.T) {
 	t.Parallel()
-	fuzz := jobBody(readWorkflow(t, "pr.yml"), jobFuzzShort)
+	fuzz := jobBody(readWorkflow(t, prWorkflow), jobFuzzShort)
 	for _, want := range []string{"needs.changes.outputs.fuzz_pkgs != ''", `task fuzz-short PKG="$FUZZ_PKGS"`} {
 		if !strings.Contains(fuzz, want) {
 			t.Errorf("the fuzz-short job lacks %q", want)
@@ -387,7 +389,7 @@ func TestPRFuzzsOnlyChangedPackages(t *testing.T) {
 	if !strings.Contains(task, "fuguegate fuzz -time 20s {{if .PKG}}{{.PKG}}{{else}}./...{{end}}") {
 		t.Error("`task fuzz-short` must fuzz the packages of PKG, and every package without it")
 	}
-	if !strings.Contains(readWorkflow(t, "nightly.yml"), "fuguegate fuzz -time 10m ./...") {
+	if !strings.Contains(readWorkflow(t, nightlyWorkflow), "fuguegate fuzz -time 10m ./...") {
 		t.Error("nightly.yml must fuzz every package")
 	}
 }
@@ -397,7 +399,7 @@ func TestPRFuzzsOnlyChangedPackages(t *testing.T) {
 // by a skipped test. Main, the release tag and the nightly run every test.
 func TestSelfTestsAreGatedByPathAndRunEverywhereElse(t *testing.T) {
 	t.Parallel()
-	pr := readWorkflow(t, "pr.yml")
+	pr := readWorkflow(t, prWorkflow)
 	for _, want := range []string{
 		"id: selftests",
 		"selftests: ${{ steps.selftests.outputs.run }}",
@@ -422,14 +424,14 @@ func TestSelfTestsAreGatedByPathAndRunEverywhereElse(t *testing.T) {
 	if !strings.Contains(readWorkflow(t, "build.yml"), "go tool task test") {
 		t.Error("build.yml does not run the whole suite")
 	}
-	if !strings.Contains(readWorkflow(t, "nightly.yml"), "go tool task nightly-test") {
+	if !strings.Contains(readWorkflow(t, nightlyWorkflow), "go tool task nightly-test") {
 		t.Error("nightly.yml does not run the whole suite")
 	}
 }
 
 func TestActionsArePinnedToCommits(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"pr.yml", "pr-meta.yml", mainWorkflow, "nightly.yml", cacheWorkflow, "build.yml", "release.yml"} {
+	for _, name := range []string{prWorkflow, "pr-meta.yml", mainWorkflow, nightlyWorkflow, cacheWorkflow, "build.yml", "release.yml"} {
 		if got := unpinnedActions(readWorkflow(t, name)); len(got) > 0 {
 			t.Errorf("%s uses actions not pinned to a commit SHA: %v", name, got)
 		}
