@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/syurodev/fugue/pkg/client"
 )
@@ -154,9 +155,19 @@ func TestTrustedDialMapsAHostDyingMidProbeToHostUnavailable(t *testing.T) {
 			socket := filepath.Join(dir, "socket")
 			listener, err := new(net.ListenConfig).Listen(t.Context(), "unix", socket)
 			mustClientTest(t, err)
-			t.Cleanup(func() { logClose(t, listener) })
 			testSetMode(t, socket, 0o600)
-			go dropProbes(listener, drain)
+			// pkg/ may not import internal/platform/supervise, so the accept loop
+			// runs from a timer; the cleanup closes the listener (which ends
+			// Accept) and waits for the loop to return.
+			done := make(chan struct{})
+			time.AfterFunc(0, func() {
+				defer close(done)
+				dropProbes(listener, drain)
+			})
+			t.Cleanup(func() {
+				logClose(t, listener)
+				<-done
+			})
 			_, err = client.DialTrusted(t.Context(), socket, appParams())
 			if !errors.Is(err, client.ErrHostUnavailable) || errors.Is(err, client.ErrHostNotRunning) {
 				t.Fatalf("host that drops the probe: %v, want ErrHostUnavailable", err)
