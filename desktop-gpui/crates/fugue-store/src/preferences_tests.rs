@@ -99,9 +99,17 @@ fn a_write_in_flight_over_a_reconnect_is_freed_by_its_own_answer(cx: &mut TestAp
     let (store, events, _sent) = watch(true, cx);
     apply(&store, loaded(1, r#"{"theme_mode":"light"}"#), cx);
     assert!(set(&store, ThemeMode::Dark, cx));
-    cx.update(|cx| store.update(cx, |s, cx| s.reconnected(cx)));
+    cx.update(|cx| store.update(cx, |s, cx| s.connected(cx)));
     cx.update(|cx| assert!(store.read(cx).state().is_saving(), "no second write on a document that may have moved"));
     apply(&store, PreferencesUpdate::Saved { result: Err(RpcFailure { code: "unavailable".into() }) }, cx);
     assert_eq!(events.borrow().as_slice(), [PreferencesEvent::Settled { ok: false }]);
     cx.update(|cx| assert!(store.read(cx).state().can_write()));
+}
+
+#[gpui::test]
+fn the_link_coming_up_reads_the_document_without_a_view_asking(cx: &mut TestAppContext) {
+    let (store, _, sent) = watch(true, cx);
+    let mut sent = sent.unwrap();
+    cx.update(|cx| store.update(cx, |s, cx| s.connected(cx)));
+    assert!(matches!(sent.try_recv(), Ok(Command::Preferences(PreferencesCommand::Load))));
 }
