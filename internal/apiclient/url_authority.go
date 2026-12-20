@@ -127,7 +127,7 @@ func hasLeadingTemplateSlashSlash(raw string) bool {
 }
 
 func leadingTemplateAuthorityStart(norm string, tmpl []bool) (int, bool) {
-	i := leadingTemplateEnd(tmpl)
+	i := leadingTemplateRunEnd(norm, tmpl)
 	if i == 0 || i+1 >= len(norm) {
 		return 0, false
 	}
@@ -278,8 +278,46 @@ func hasCurlStyleUserinfo(raw string) bool {
 	if hasUserinfoBeforeAt(curlAuthority(norm, tmpl), false) {
 		return true
 	}
+	if leadingTemplateSingleSlashCredential(norm, tmpl) {
+		return true
+	}
 	norm, _, tmpl = neutralizeTemplatesMask(trimmed, "")
-	return hasUserinfoBeforeAt(curlAuthority(norm, tmpl), true)
+	if hasUserinfoBeforeAt(curlAuthority(norm, tmpl), true) {
+		return true
+	}
+	// A template can also be a slash: "/{{B}}u:PW\\@h" is "//u:PW\\@h" when
+	// B="/", and curl keeps the backslash inside the authority. The "{{base}}/x"
+	// shape stays a path (see templateFollowedBySlash).
+	if templateFollowedBySlash(trimmed) {
+		return false
+	}
+	norm, _, tmpl = neutralizeTemplatesMask(trimmed, "/")
+	return hasUserinfoBeforeAt(curlAuthority(norm, tmpl), false)
+}
+
+// leadingTemplateSingleSlashCredential covers "{{t}}/u:PW@h", also with a
+// scheme-like literal prefix ("http{{s}}/u:PW@h"). The template may resolve to
+// "https:" (or ":"), so curl would see "https:/u:PW@h" and send "u:PW" as
+// credentials. It refuses only the password shape: the first path segment has
+// a ":" before its "@". "{{base}}/@me" and "{{base}}/a@b" stay accepted.
+//
+// Deliberately kept: "{{t}}/u%3APWXYZ@h" and "{{t}}/TOKEN@h" (no literal ":"),
+// to keep "{{base}}/@me" and "{{base}}/a@b" working; token-shaped values are
+// still caught by secrets.Find. Accepted over-refusal: "{{base}}/time:12@utc".
+// norm is the "a" expansion with its template mask.
+func leadingTemplateSingleSlashCredential(norm string, tmpl []bool) bool {
+	i := leadingTemplateRunEnd(norm, tmpl)
+	if i == 0 || i >= len(norm) || !isURLSlash(norm[i]) {
+		return false
+	}
+	if i+1 < len(norm) && isURLSlash(norm[i+1]) {
+		return false // "//" is handled by curlAuthority
+	}
+	seg := norm[i+1:]
+	if end := strings.IndexAny(seg, "/?#"); end >= 0 {
+		seg = seg[:end]
+	}
+	return hasUserinfoBeforeAt(seg, true)
 }
 
 // hasUserinfoBeforeAt is true when the authority has a non-empty userinfo
@@ -297,7 +335,7 @@ func curlAuthority(norm string, tmpl []bool) string {
 	rest := norm
 	if loc := urlSchemeRe.FindStringIndex(norm); loc != nil {
 		rest = skipSlashRun(norm[loc[1]:])
-	} else if i := leadingTemplateEnd(tmpl); i > 0 && i+1 < len(norm) && isURLSlash(norm[i]) && isURLSlash(norm[i+1]) {
+	} else if i := leadingTemplateRunEnd(norm, tmpl); i > 0 && i+1 < len(norm) && isURLSlash(norm[i]) && isURLSlash(norm[i+1]) {
 		// A single slash after a template is a path ("{{base}}/a@b").
 		rest = skipSlashRun(norm[i:])
 	} else if len(norm) >= 2 && isURLSlash(norm[0]) && isURLSlash(norm[1]) {
@@ -319,14 +357,27 @@ func skipSlashRun(s string) string {
 	return s[i:]
 }
 
-// leadingTemplateEnd is the length of the run of template bytes at the start
-// of norm.
-func leadingTemplateEnd(tmpl []bool) int {
+// leadingTemplateRunEnd is the index of the first slash or backslash when
+// everything before it is a scheme-like head built from templates and literal
+// scheme characters, and the head ends with a template: "{{t}}", "http{{s}}",
+// "ht{{a}}ps{{b}}". Such a template can resolve to ":" or "https:", which
+// makes the slashes after it an authority. It is 0 when norm has no such head.
+func leadingTemplateRunEnd(norm string, tmpl []bool) int {
 	i := 0
-	for i < len(tmpl) && tmpl[i] {
+	for i < len(norm) && !isURLSlash(norm[i]) {
+		if !tmpl[i] && !isASCIILetter(norm[i]) && (i == 0 || strings.IndexByte("0123456789+.-", norm[i]) < 0) {
+			return 0
+		}
 		i++
+	}
+	if i == 0 || i >= len(norm) || !tmpl[i-1] {
+		return 0
 	}
 	return i
 }
 
 const errURLUserinfoUnsupported = "URL userinfo in an unsupported form"
+
+func isASCIILetter(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}

@@ -344,6 +344,15 @@ func FuzzAPIE14ParseCurl(f *testing.F) {
 		`//u:p@h`,
 		`https:/u:p@h`,
 		`a:b@c`,
+		`{{t}}/u:PW@h`,
+		`{{t}}/{{u}}@h`,
+		`{{base}}/{{v}}/a@b`,
+		`http{{s}}/u:PWXYZ@h`,
+		`x{{t}}/u:PWXYZ@h`,
+		`curl https://h/AKIAIOSFODNN7EXAMPLE/%41KIAIOSFODNN7EXAMPLE`, // seed_fug399_escaped_path_name
+		`secret://00`, // seed_fug399_url_secret_in_name
+		`{{A}}:{{A}@h`,
+		`p{x}wQQ:p{x}wQQ@h`,
 		`curl -s=secretval -=foo https://example.com`,
 		`curl 'unterminated`,
 		"",
@@ -378,6 +387,11 @@ func assertFuzzCurlInvariants(t *testing.T, rawInput string, res *ParseCurlResul
 	if independentOracleHasUserinfo(ht.URL) {
 		t.Fatalf("independent oracle detected URL userinfo leaked into draft URL: %q", ht.URL)
 	}
+	// The Name is built from the cleaned URL alone (FUG-399 R3). This holds
+	// even when the URL itself contains the password text.
+	if want := deriveRequestName(ht.Method, ht.URL); res.Request.Name != want {
+		t.Fatalf("Name %q, want %q derived from the cleaned URL %q", res.Request.Name, want, ht.URL)
+	}
 	if res.Request.Auth != nil {
 		if err := validateAuthUsername(res.Request.Auth.Username); err != nil {
 			t.Fatalf("invalid Auth.Username %q: %v", res.Request.Auth.Username, err)
@@ -399,13 +413,21 @@ func assertFuzzCurlInvariants(t *testing.T, rawInput string, res *ParseCurlResul
 var oracleSchemeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*:[/\\]`)
 
 func oracleNormalizeVariants(rawURL string) []string {
+	vs, _ := oracleNormalizeVariantsColon(rawURL)
+	return vs
+}
+
+// oracleNormalizeVariantsColon also reports, per variant, whether it counts
+// as userinfo only in the password shape (a ":" before the "@"). The "" and
+// "https:" expansions can merge or invent slashes; "a" and "/" count on any
+// non-empty userinfo.
+func oracleNormalizeVariantsColon(rawURL string) (out []string, needColon []bool) {
 	cleaned := strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r
 	}, strings.TrimSpace(rawURL))
-	out := make([]string, 0, 3)
 	slashAfterTemplate := false
 	for _, m := range varRefValidRe.FindAllStringIndex(cleaned, -1) {
 		if m[1] < len(cleaned) && (cleaned[m[1]] == '/' || cleaned[m[1]] == '\\') {
@@ -418,9 +440,49 @@ func oracleNormalizeVariants(rawURL string) []string {
 		}
 		v := varRefValidRe.ReplaceAllString(cleaned, repl)
 		out = append(out, v)
+		needColon = append(needColon, repl == "")
 	}
-	return out
+	if headEnd, lastStart, ok := oracleLeadingTemplateHead(cleaned); ok {
+		// "{{t}}/u:PW@h" with t="https:" is "https:/u:PW@h" to curl (FUG-399).
+		// Only the head's last template becomes the scheme; the rest are "a".
+		scheme := "https:"
+		if lastStart > 0 {
+			scheme = ":" // "http{{s}}//..." with s=":"
+		}
+		v := varRefValidRe.ReplaceAllString(cleaned[:lastStart], "a") + scheme +
+			varRefValidRe.ReplaceAllString(cleaned[headEnd:], "a")
+		out = append(out, v)
+		needColon = append(needColon, true)
+	}
+	return out, needColon
 }
+
+// oracleLeadingTemplateHead: the input starts with a scheme-like head made of
+// templates and literal scheme characters that ends with a template, then a
+// "/" or "\\" (any count). headEnd is the index of that first slash, lastStart
+// the start of the head's last template.
+func oracleLeadingTemplateHead(cleaned string) (headEnd, lastStart int, ok bool) {
+	headEnd = strings.IndexAny(cleaned, `/\`)
+	if headEnd <= 0 {
+		return 0, 0, false
+	}
+	head := cleaned[:headEnd]
+	ms := varRefValidRe.FindAllStringIndex(head, -1)
+	if len(ms) == 0 || ms[len(ms)-1][1] != len(head) {
+		return 0, 0, false
+	}
+	if rest := varRefValidRe.ReplaceAllString(head, ""); !oracleSchemeCharsRe.MatchString(rest) {
+		return 0, 0, false
+	}
+	if c := head[0]; c != '{' && (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
+		return 0, 0, false
+	}
+	return headEnd, ms[len(ms)-1][0], true
+}
+
+var oracleShortSchemeRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]{0,9}$`)
+
+var oracleSchemeCharsRe = regexp.MustCompile(`^[A-Za-z0-9+.-]*$`)
 
 func oracleSlashLimit(variant int) int {
 	if variant <= 1 {
@@ -463,13 +525,45 @@ func oracleAuthority(v string, limit int) (auth, withScheme string, ok bool) {
 	}
 }
 
+// oracleTemplateOnlyUserinfo: "{{A}}{{A}}\\\\\\@0" expands to "aa\\\\\\@0" in the "a"
+// variant. The userinfo is then only a scheme-like head (templates plus literal
+// scheme characters, ending with a template) and backslashes. The product
+// reads such a head as a scheme prefix whose backslashes are slashes, and
+// curl finds no host, so nothing is sent. Narrow on purpose: after the control
+// bytes are stripped, the input is that head, then only backslashes up to the
+// first "@", and the "a" expansion's userinfo is exactly the head with each
+// template turned into "a", plus backslashes.
+func oracleTemplateOnlyUserinfo(rawURL, v, auth string, at int) bool {
+	clean, _ := stripControls(strings.TrimSpace(rawURL))
+	headEnd, _, ok := oracleLeadingTemplateHead(clean)
+	if !ok || !strings.HasPrefix(v, "a") && !strings.HasPrefix(v, clean[:1]) {
+		return false
+	}
+	k := strings.IndexByte(clean[headEnd:], '@')
+	if k <= 0 || strings.Trim(clean[headEnd:headEnd+k], `\`) != "" {
+		return false
+	}
+	// Real schemes are short: the literal characters of the head must have the
+	// scheme shape and at most 10 bytes, so a long literal (a key) stays flagged.
+	if lit := varRefValidRe.ReplaceAllString(clean[:headEnd], ""); lit != "" && !oracleShortSchemeRe.MatchString(lit) {
+		return false
+	}
+	want := varRefValidRe.ReplaceAllString(clean[:headEnd], "a")
+	return strings.Trim(auth[:at], `\`) == want
+}
+
 func independentOracleHasUserinfo(rawURL string) bool {
-	for vi, v := range oracleNormalizeVariants(rawURL) {
-		auth, withScheme, ok := oracleAuthority(v, oracleSlashLimit(vi))
-		if at := strings.LastIndexByte(auth, '@'); ok && at > 0 {
+	vs, needColon := oracleNormalizeVariantsColon(rawURL)
+	for vi, v := range vs {
+		limit := oracleSlashLimit(vi)
+		if needColon[vi] && vi >= 2 {
+			limit = 1 << 30 // the "https:" variant: its slashes are literal
+		}
+		auth, withScheme, ok := oracleAuthority(v, limit)
+		if at := strings.LastIndexByte(auth, '@'); ok && at > 0 && !oracleTemplateOnlyUserinfo(rawURL, v, auth, at) {
 			// The "" expansion can merge slashes around an empty template;
 			// it counts only when the userinfo has a ":" (password shape).
-			if vi != 1 || strings.ContainsRune(auth[:at], ':') {
+			if !needColon[vi] || strings.ContainsRune(auth[:at], ':') {
 				return true
 			}
 		}
@@ -513,9 +607,9 @@ func assertFuzzDraftNoUserinfoPass(t *testing.T, rawInput string, req *Request) 
 	}
 	ht, _ := httpTargetOf(req)
 	fields := collectDraftNonTemplateValues(req, &ht)
-	for _, urlTok := range []string{pickCurlURL(st), st.url} {
-		assertNoPassLeakForURL(t, urlTok, req, &ht, fields)
-	}
+	// Only the URL the importer picked becomes the request. Checking st.url
+	// as well reported false leaks when --url and a positional URL differ.
+	assertNoPassLeakForURL(t, pickCurlURL(st), req, &ht, fields, st)
 }
 
 func assertOracleAgreement(t *testing.T, urlTok string) {
@@ -527,27 +621,37 @@ func assertOracleAgreement(t *testing.T, urlTok string) {
 	}
 }
 
-// skipFuzzPassword: short, whole-template and brace-bearing passwords cannot
-// be substring-tested reliably.
-func skipFuzzPassword(pass string) bool {
-	return len(pass) < 4 || varRefExact.MatchString(pass) || strings.ContainsAny(pass, "{}")
+// skipFuzzPassword: short and whole-template passwords cannot be
+// substring-tested reliably. A password with braces is skipped only when it is
+// a torn piece of a template that really appears in the input ("{{A}" in
+// "{{A}}:{{A}@h"); literal braces such as "p{x}wQQ" or "{{A" stay checked.
+func skipFuzzPassword(pass, urlTok string) bool {
+	if len(pass) < 4 || varRefExact.MatchString(pass) {
+		return true
+	}
+	if !strings.ContainsAny(pass, "{}") {
+		return false
+	}
+	clean, _ := stripControls(urlTok)
+	for _, m := range varRefValidRe.FindAllString(clean, -1) {
+		if strings.Contains(m, pass) || strings.Contains(pass, m) {
+			return true
+		}
+	}
+	return false
 }
 
-func assertNoPassLeakForURL(t *testing.T, urlTok string, req *Request, ht *HTTPTarget, fields []string) {
+func assertNoPassLeakForURL(t *testing.T, urlTok string, req *Request, ht *HTTPTarget, fields []string, st *curlState) {
 	t.Helper()
 	if urlTok == "" {
 		return
 	}
 	assertOracleAgreement(t, urlTok)
 	user, pass, hasUser := independentOracleExtractUserPass(urlTok)
-	// A password with braces can be a torn template fragment ("{{A}") that
-	// is also a substring of the template-bearing username; skip it.
-	if !hasUser || skipFuzzPassword(pass) {
+	if !hasUser || skipFuzzPassword(pass, urlTok) {
 		return
 	}
-	if req.Auth != nil && !strings.Contains(user, pass) && strings.Contains(req.Auth.Username, pass) {
-		t.Fatalf("userinfo password %q leaked into Auth.Username %q", pass, req.Auth.Username)
-	}
+	assertNoPassInAuthUsername(t, req, st, user, pass)
 	// The Name is "<METHOD> <host><path>"; the method and the separating space
 	// are fixed text, so a password like " 000" must not match across them
 	// when the host is "000" (FUG-439). Everything after the prefix is checked.

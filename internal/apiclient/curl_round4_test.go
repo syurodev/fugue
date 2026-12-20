@@ -260,6 +260,8 @@ func TestAPIE14ParseCurlUnsplittableUserinfo(t *testing.T) {
 		"u:p\\" + pw + "@h/x",
 		"http:\\\\\\u:" + pw + "@h",
 		"{{A}}\\:u" + pw + "@HTTP://h/x",
+		"{{t}}/u:" + pw + "@h", // FUG-399: t may be "https:"
+		"{{t}}\\u:" + pw + "@h",
 	} {
 		_, err := ParseCurl("curl '" + raw + "'")
 		if errcode.CodeOf(err) != errcode.APIClientInvalid {

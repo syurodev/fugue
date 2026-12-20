@@ -358,6 +358,7 @@ func redactOutsideTemplates(r *Redactor, s string) string {
 
 func redactDraftRequest(r, urlRed *Redactor, req *Request) Request {
 	out := *req
+	// out.Name is rebuilt from the final URL below for HTTP targets.
 	out.Name = redactOutsideTemplates(urlRed, out.Name)
 	out.Description = redactOutsideTemplates(r, out.Description)
 	out.Auth = redactAuthOutsideTemplates(r, out.Auth)
@@ -365,6 +366,9 @@ func redactDraftRequest(r, urlRed *Redactor, req *Request) Request {
 	if ht, ok := out.Target.(*HTTPTarget); ok && ht != nil {
 		cp := *ht
 		cp.URL = redactOutsideTemplates(urlRed, cp.URL)
+		// The Name comes from the final URL only. A URL secret cut out of the
+		// URL must not survive as a fragment of the Name (FUG-399).
+		out.Name = deriveRequestName(cp.Method, cp.URL)
 		cp.Query = redactKVsOutsideTemplates(r, cp.Query)
 		cp.Headers = redactKVsOutsideTemplates(r, cp.Headers)
 		if cp.Body != nil {
