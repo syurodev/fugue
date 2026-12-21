@@ -19,6 +19,10 @@ type RowMeta struct {
 	FilesAdded, FilesModified                       int64
 	FilesDeleted, FilesRenamed                      int64
 	Background, Overlapped                          bool
+	// Origin is who wrote a user message (user, lead, fugue, vendor), WorkerID the agy worker that ran a tool,
+	// CurrentStep the 1-based step of a plan in progress (0 for none).
+	Origin, WorkerID string
+	CurrentStep      int64
 }
 
 // RowHook is the redacted name, event and result of one hook run.
@@ -32,8 +36,10 @@ type RowHook struct {
 type RowView struct {
 	Text, Title, Input, Link string
 	Files                    []FileSummary
-	Hook                     *RowHook
-	ExitCode                 *int
+	// Steps is the redacted step list of a plan.
+	Steps    []string
+	Hook     *RowHook
+	ExitCode *int
 	// Truncated and OmittedBytes carry the display cut the view already made of its text (FUG-410).
 	Truncated    bool
 	OmittedBytes int64
@@ -42,7 +48,9 @@ type RowView struct {
 // RowItem is one stored item at its latest revision. Streaming is true while the host holds a live delta
 // for it; the view then is the delta's, as a client draws it.
 type RowItem struct {
-	ID, TurnID           string
+	ID, TurnID string
+	// TurnOrigin is who started the item's turn (fugue or vendor).
+	TurnOrigin           string
 	Kind                 Kind
 	Sequence, Revision   uint64
 	CreatedAt, UpdatedAt time.Time

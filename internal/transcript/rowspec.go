@@ -50,6 +50,10 @@ type RowSpec struct {
 	DetailLoading, DetailFailed string
 	// Annotations is what the host read in the text of a user or assistant message; nil for other items.
 	Annotations *TextAnnotations
+	// OriginLabel is the header of a user message from the team lead or from the app; empty otherwise.
+	OriginLabel string
+	// Chips are the read-only tags of the row.
+	Chips []RowChip
 }
 
 // RowDetail holds the typed summary of the kinds that read as quiet rows; at most one field is set.
@@ -60,6 +64,8 @@ type RowDetail struct {
 	CodeChange *CodeChangeSummary
 	TurnDiff   *TurnDiffSummary
 	Reasoning  *ReasoningSummary
+	Plan       *PlanSummary
+	Notice     *NoticeSummary
 }
 
 type toolInput struct {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/transcript"
+	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
@@ -37,6 +38,8 @@ type (
 	TranscriptSubagentRun = transcript.SubagentRun
 	// TranscriptTurnDiff is a turn's file diff as a quiet row.
 	TranscriptTurnDiff = transcript.TurnDiffSummary
+	// TranscriptPlan is a plan as a row.
+	TranscriptPlan = transcript.PlanSummary
 	// TranscriptSubagents is the subagent runs of a session and their header summary.
 	TranscriptSubagents = transcript.SubagentsView
 )
@@ -105,6 +108,7 @@ func (t *Transcripts) TranscriptRows(ctx context.Context, p TranscriptRowsParams
 	// Only a window that reaches the session's tail has a running turn; an older page never does, so its
 	// newest turn keeps its footer.
 	options.Vendor, options.Running = session.Vendor, read.atTail && sessionWorking(session.State)
+	options.MultiAgentCommands = vendor.MultiAgentCommands(session.Vendor)
 	options.TextBudget = t.textBudget
 	// The host's zone is the one of its clock: the real clock reads the process's local zone, read once at host
 	// start, so a change of the OS time zone shows after the host restarts; a test clock names its own.
@@ -183,7 +187,7 @@ func rowItemOf(entry *TranscriptEntry) transcript.RowItem {
 	view := &entry.View
 	rowView := transcript.RowView{
 		Text: view.Text, Title: view.Title, Input: view.Input, Link: view.Link, Files: view.Files, ExitCode: view.ExitCode,
-		Truncated: view.Truncated, OmittedBytes: int64(view.OmittedBytes),
+		Truncated: view.Truncated, OmittedBytes: int64(view.OmittedBytes), Steps: view.Steps,
 	}
 	if view.Hook != nil {
 		rowView.Hook = &transcript.RowHook{
@@ -192,7 +196,7 @@ func rowItemOf(entry *TranscriptEntry) transcript.RowItem {
 		}
 	}
 	return transcript.RowItem{
-		ID: entry.ID, TurnID: entry.TurnID, Kind: entry.Kind, Sequence: entry.Sequence, Revision: entry.Revision,
+		ID: entry.ID, TurnID: entry.TurnID, TurnOrigin: entry.TurnOrigin, Kind: entry.Kind, Sequence: entry.Sequence, Revision: entry.Revision,
 		CreatedAt: transcript.ParseRowTime(entry.CreatedAt), UpdatedAt: transcript.ParseRowTime(entry.UpdatedAt),
 		Locked: entry.ContentLocked, Meta: rowMetaOf(&entry.Metadata), View: rowView,
 	}
@@ -205,7 +209,7 @@ func rowMetaOf(m *vendorstore.ItemMetadata) transcript.RowMeta {
 		ExitCode: m.ExitCode, DurationMillis: m.DurationMillis, LinesAdded: m.LinesAdded, LinesRemoved: m.LinesRemoved,
 		StepCount: m.StepCount, InputTokens: m.InputTokens, OutputTokens: m.OutputTokens,
 		FilesAdded: m.FilesAdded, FilesModified: m.FilesModified, FilesDeleted: m.FilesDeleted, FilesRenamed: m.FilesRenamed,
-		Background: m.Background, Overlapped: m.Overlapped,
+		Background: m.Background, Overlapped: m.Overlapped, Origin: m.Origin, WorkerID: m.WorkerID, CurrentStep: m.CurrentStep,
 	}
 }
 

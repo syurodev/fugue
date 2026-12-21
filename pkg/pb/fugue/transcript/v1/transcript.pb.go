@@ -2625,6 +2625,8 @@ type TranscriptRowSpec struct {
 	//	*TranscriptRowSpec_CodeChange
 	//	*TranscriptRowSpec_TurnDiff
 	//	*TranscriptRowSpec_Reasoning
+	//	*TranscriptRowSpec_Plan
+	//	*TranscriptRowSpec_Notice
 	Detail isTranscriptRowSpec_Detail `protobuf_oneof:"detail"`
 	// annotations is what the host read in the text of a user or assistant message (GPUI G.8, FUG-395); unset
 	// on every other item and on a message with nothing to say. They belong to the item revision they were
@@ -2635,8 +2637,14 @@ type TranscriptRowSpec struct {
 	// (TranscriptItemDetail is a call): set only when opens is true, so the client has them before it asks.
 	DetailLoadingLabel string `protobuf:"bytes,29,opt,name=detail_loading_label,json=detailLoadingLabel,proto3" json:"detail_loading_label,omitempty"`
 	DetailFailedLabel  string `protobuf:"bytes,30,opt,name=detail_failed_label,json=detailFailedLabel,proto3" json:"detail_failed_label,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// origin_label is the header of a user message that came from the team lead ("From lead") or from the app
+	// ("Fugue"); empty on every other item and on a message the user wrote (FUG-550).
+	OriginLabel string `protobuf:"bytes,33,opt,name=origin_label,json=originLabel,proto3" json:"origin_label,omitempty"`
+	// chips are the read-only tags of the row: an agy worker on a tool row, "Quota heavy" on a user message
+	// that starts an agy multi-agent command. Empty when none apply.
+	Chips         []*TranscriptRowChip `protobuf:"bytes,34,rep,name=chips,proto3" json:"chips,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TranscriptRowSpec) Reset() {
@@ -2877,6 +2885,24 @@ func (x *TranscriptRowSpec) GetReasoning() *TranscriptReasoningRow {
 	return nil
 }
 
+func (x *TranscriptRowSpec) GetPlan() *TranscriptPlanRow {
+	if x != nil {
+		if x, ok := x.Detail.(*TranscriptRowSpec_Plan); ok {
+			return x.Plan
+		}
+	}
+	return nil
+}
+
+func (x *TranscriptRowSpec) GetNotice() *TranscriptNoticeRow {
+	if x != nil {
+		if x, ok := x.Detail.(*TranscriptRowSpec_Notice); ok {
+			return x.Notice
+		}
+	}
+	return nil
+}
+
 func (x *TranscriptRowSpec) GetAnnotations() *TranscriptTextAnnotations {
 	if x != nil {
 		return x.Annotations
@@ -2896,6 +2922,20 @@ func (x *TranscriptRowSpec) GetDetailFailedLabel() string {
 		return x.DetailFailedLabel
 	}
 	return ""
+}
+
+func (x *TranscriptRowSpec) GetOriginLabel() string {
+	if x != nil {
+		return x.OriginLabel
+	}
+	return ""
+}
+
+func (x *TranscriptRowSpec) GetChips() []*TranscriptRowChip {
+	if x != nil {
+		return x.Chips
+	}
+	return nil
 }
 
 type isTranscriptRowSpec_Detail interface {
@@ -2926,6 +2966,16 @@ type TranscriptRowSpec_Reasoning struct {
 	Reasoning *TranscriptReasoningRow `protobuf:"bytes,27,opt,name=reasoning,proto3,oneof"`
 }
 
+type TranscriptRowSpec_Plan struct {
+	// plan is the steps of a plan row (FUG-550); notice is a plain host or vendor notice: not a hook, a
+	// compaction, a vendor exit or a published code change.
+	Plan *TranscriptPlanRow `protobuf:"bytes,31,opt,name=plan,proto3,oneof"`
+}
+
+type TranscriptRowSpec_Notice struct {
+	Notice *TranscriptNoticeRow `protobuf:"bytes,32,opt,name=notice,proto3,oneof"`
+}
+
 func (*TranscriptRowSpec_Hook) isTranscriptRowSpec_Detail() {}
 
 func (*TranscriptRowSpec_Compacted) isTranscriptRowSpec_Detail() {}
@@ -2937,6 +2987,328 @@ func (*TranscriptRowSpec_CodeChange) isTranscriptRowSpec_Detail() {}
 func (*TranscriptRowSpec_TurnDiff) isTranscriptRowSpec_Detail() {}
 
 func (*TranscriptRowSpec_Reasoning) isTranscriptRowSpec_Detail() {}
+
+func (*TranscriptRowSpec_Plan) isTranscriptRowSpec_Detail() {}
+
+func (*TranscriptRowSpec_Notice) isTranscriptRowSpec_Detail() {}
+
+// TranscriptRowChip is one small read-only tag on a row; the wording is the host's.
+type TranscriptRowChip struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// kind is worker or quota_heavy.
+	Kind  string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	// tooltip is the longer explanation a pointer or keyboard focus shows.
+	Tooltip       string `protobuf:"bytes,3,opt,name=tooltip,proto3" json:"tooltip,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TranscriptRowChip) Reset() {
+	*x = TranscriptRowChip{}
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TranscriptRowChip) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TranscriptRowChip) ProtoMessage() {}
+
+func (x *TranscriptRowChip) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TranscriptRowChip.ProtoReflect.Descriptor instead.
+func (*TranscriptRowChip) Descriptor() ([]byte, []int) {
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *TranscriptRowChip) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *TranscriptRowChip) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *TranscriptRowChip) GetTooltip() string {
+	if x != nil {
+		return x.Tooltip
+	}
+	return ""
+}
+
+// TranscriptPlanRow is a plan as a row: its steps in the vendor's order, at most 100. Step text is content: a
+// locked vault sends none (locked is set, steps is empty).
+type TranscriptPlanRow struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Title string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	Steps []*TranscriptPlanStep  `protobuf:"bytes,2,rep,name=steps,proto3" json:"steps,omitempty"`
+	// omitted is how many steps the 100-step cap left out; note says so, and both are empty when none were.
+	Omitted int64  `protobuf:"varint,3,opt,name=omitted,proto3" json:"omitted,omitempty"`
+	Note    string `protobuf:"bytes,4,opt,name=note,proto3" json:"note,omitempty"`
+	Locked  bool   `protobuf:"varint,5,opt,name=locked,proto3" json:"locked,omitempty"`
+	// locked_label is the pill of a locked row; empty when not locked.
+	LockedLabel   string `protobuf:"bytes,6,opt,name=locked_label,json=lockedLabel,proto3" json:"locked_label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TranscriptPlanRow) Reset() {
+	*x = TranscriptPlanRow{}
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TranscriptPlanRow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TranscriptPlanRow) ProtoMessage() {}
+
+func (x *TranscriptPlanRow) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TranscriptPlanRow.ProtoReflect.Descriptor instead.
+func (*TranscriptPlanRow) Descriptor() ([]byte, []int) {
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *TranscriptPlanRow) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *TranscriptPlanRow) GetSteps() []*TranscriptPlanStep {
+	if x != nil {
+		return x.Steps
+	}
+	return nil
+}
+
+func (x *TranscriptPlanRow) GetOmitted() int64 {
+	if x != nil {
+		return x.Omitted
+	}
+	return 0
+}
+
+func (x *TranscriptPlanRow) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+func (x *TranscriptPlanRow) GetLocked() bool {
+	if x != nil {
+		return x.Locked
+	}
+	return false
+}
+
+func (x *TranscriptPlanRow) GetLockedLabel() string {
+	if x != nil {
+		return x.LockedLabel
+	}
+	return ""
+}
+
+type TranscriptPlanStep struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Text  string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	// state is pending, in_progress or completed; state_label is its wording ("pending", "in progress", "done").
+	State         string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	StateLabel    string `protobuf:"bytes,3,opt,name=state_label,json=stateLabel,proto3" json:"state_label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TranscriptPlanStep) Reset() {
+	*x = TranscriptPlanStep{}
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TranscriptPlanStep) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TranscriptPlanStep) ProtoMessage() {}
+
+func (x *TranscriptPlanStep) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TranscriptPlanStep.ProtoReflect.Descriptor instead.
+func (*TranscriptPlanStep) Descriptor() ([]byte, []int) {
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *TranscriptPlanStep) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *TranscriptPlanStep) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *TranscriptPlanStep) GetStateLabel() string {
+	if x != nil {
+		return x.StateLabel
+	}
+	return ""
+}
+
+// TranscriptNoticeRow is a notice as a row. text is content: a locked vault sends none.
+type TranscriptNoticeRow struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// level is info, warning or danger.
+	Level string `protobuf:"bytes,1,opt,name=level,proto3" json:"level,omitempty"`
+	Text  string `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`
+	// count is how many times an unsupported event repeated, with count_label ("×3") its pill; 0 and empty when
+	// it did not repeat.
+	Count      int64  `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"`
+	CountLabel string `protobuf:"bytes,4,opt,name=count_label,json=countLabel,proto3" json:"count_label,omitempty"`
+	// stop is true when the row carries a Stop control; the client calls the session's Interrupt. stop_label is
+	// its wording.
+	Stop          bool   `protobuf:"varint,5,opt,name=stop,proto3" json:"stop,omitempty"`
+	StopLabel     string `protobuf:"bytes,6,opt,name=stop_label,json=stopLabel,proto3" json:"stop_label,omitempty"`
+	Locked        bool   `protobuf:"varint,7,opt,name=locked,proto3" json:"locked,omitempty"`
+	LockedLabel   string `protobuf:"bytes,8,opt,name=locked_label,json=lockedLabel,proto3" json:"locked_label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TranscriptNoticeRow) Reset() {
+	*x = TranscriptNoticeRow{}
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TranscriptNoticeRow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TranscriptNoticeRow) ProtoMessage() {}
+
+func (x *TranscriptNoticeRow) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TranscriptNoticeRow.ProtoReflect.Descriptor instead.
+func (*TranscriptNoticeRow) Descriptor() ([]byte, []int) {
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *TranscriptNoticeRow) GetLevel() string {
+	if x != nil {
+		return x.Level
+	}
+	return ""
+}
+
+func (x *TranscriptNoticeRow) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *TranscriptNoticeRow) GetCount() int64 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *TranscriptNoticeRow) GetCountLabel() string {
+	if x != nil {
+		return x.CountLabel
+	}
+	return ""
+}
+
+func (x *TranscriptNoticeRow) GetStop() bool {
+	if x != nil {
+		return x.Stop
+	}
+	return false
+}
+
+func (x *TranscriptNoticeRow) GetStopLabel() string {
+	if x != nil {
+		return x.StopLabel
+	}
+	return ""
+}
+
+func (x *TranscriptNoticeRow) GetLocked() bool {
+	if x != nil {
+		return x.Locked
+	}
+	return false
+}
+
+func (x *TranscriptNoticeRow) GetLockedLabel() string {
+	if x != nil {
+		return x.LockedLabel
+	}
+	return ""
+}
 
 // TranscriptTextAnnotations is the one policy of the host for the addresses in a message. A user's message
 // is plain text: only its @mentions are read. An assistant's is markdown, read for inline links, images,
@@ -2962,7 +3334,7 @@ type TranscriptTextAnnotations struct {
 
 func (x *TranscriptTextAnnotations) Reset() {
 	*x = TranscriptTextAnnotations{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[26]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2974,7 +3346,7 @@ func (x *TranscriptTextAnnotations) String() string {
 func (*TranscriptTextAnnotations) ProtoMessage() {}
 
 func (x *TranscriptTextAnnotations) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[26]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2987,7 +3359,7 @@ func (x *TranscriptTextAnnotations) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptTextAnnotations.ProtoReflect.Descriptor instead.
 func (*TranscriptTextAnnotations) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{26}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *TranscriptTextAnnotations) GetLinks() []*TranscriptLinkAnnotation {
@@ -3040,7 +3412,7 @@ type TranscriptLinkAnnotation struct {
 
 func (x *TranscriptLinkAnnotation) Reset() {
 	*x = TranscriptLinkAnnotation{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[27]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3052,7 +3424,7 @@ func (x *TranscriptLinkAnnotation) String() string {
 func (*TranscriptLinkAnnotation) ProtoMessage() {}
 
 func (x *TranscriptLinkAnnotation) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[27]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3065,7 +3437,7 @@ func (x *TranscriptLinkAnnotation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptLinkAnnotation.ProtoReflect.Descriptor instead.
 func (*TranscriptLinkAnnotation) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{27}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *TranscriptLinkAnnotation) GetUrl() string {
@@ -3129,7 +3501,7 @@ type TranscriptImageAnnotation struct {
 
 func (x *TranscriptImageAnnotation) Reset() {
 	*x = TranscriptImageAnnotation{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[28]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3141,7 +3513,7 @@ func (x *TranscriptImageAnnotation) String() string {
 func (*TranscriptImageAnnotation) ProtoMessage() {}
 
 func (x *TranscriptImageAnnotation) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[28]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3154,7 +3526,7 @@ func (x *TranscriptImageAnnotation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptImageAnnotation.ProtoReflect.Descriptor instead.
 func (*TranscriptImageAnnotation) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{28}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *TranscriptImageAnnotation) GetSrc() string {
@@ -3207,7 +3579,7 @@ type TranscriptFileRefAnnotation struct {
 
 func (x *TranscriptFileRefAnnotation) Reset() {
 	*x = TranscriptFileRefAnnotation{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[29]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3219,7 +3591,7 @@ func (x *TranscriptFileRefAnnotation) String() string {
 func (*TranscriptFileRefAnnotation) ProtoMessage() {}
 
 func (x *TranscriptFileRefAnnotation) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[29]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3232,7 +3604,7 @@ func (x *TranscriptFileRefAnnotation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptFileRefAnnotation.ProtoReflect.Descriptor instead.
 func (*TranscriptFileRefAnnotation) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{29}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *TranscriptFileRefAnnotation) GetKind() string {
@@ -3311,7 +3683,7 @@ type TranscriptHookRow struct {
 
 func (x *TranscriptHookRow) Reset() {
 	*x = TranscriptHookRow{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[30]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3323,7 +3695,7 @@ func (x *TranscriptHookRow) String() string {
 func (*TranscriptHookRow) ProtoMessage() {}
 
 func (x *TranscriptHookRow) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[30]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3336,7 +3708,7 @@ func (x *TranscriptHookRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptHookRow.ProtoReflect.Descriptor instead.
 func (*TranscriptHookRow) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{30}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *TranscriptHookRow) GetName() string {
@@ -3432,7 +3804,7 @@ type TranscriptCompactedRow struct {
 
 func (x *TranscriptCompactedRow) Reset() {
 	*x = TranscriptCompactedRow{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[31]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3444,7 +3816,7 @@ func (x *TranscriptCompactedRow) String() string {
 func (*TranscriptCompactedRow) ProtoMessage() {}
 
 func (x *TranscriptCompactedRow) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[31]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3457,7 +3829,7 @@ func (x *TranscriptCompactedRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptCompactedRow.ProtoReflect.Descriptor instead.
 func (*TranscriptCompactedRow) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{31}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *TranscriptCompactedRow) GetPhase() string {
@@ -3516,7 +3888,7 @@ type TranscriptVendorExitRow struct {
 
 func (x *TranscriptVendorExitRow) Reset() {
 	*x = TranscriptVendorExitRow{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[32]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3528,7 +3900,7 @@ func (x *TranscriptVendorExitRow) String() string {
 func (*TranscriptVendorExitRow) ProtoMessage() {}
 
 func (x *TranscriptVendorExitRow) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[32]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3541,7 +3913,7 @@ func (x *TranscriptVendorExitRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptVendorExitRow.ProtoReflect.Descriptor instead.
 func (*TranscriptVendorExitRow) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{32}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *TranscriptVendorExitRow) GetTitle() string {
@@ -3586,7 +3958,7 @@ type TranscriptCodeChangeRow struct {
 
 func (x *TranscriptCodeChangeRow) Reset() {
 	*x = TranscriptCodeChangeRow{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[33]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3598,7 +3970,7 @@ func (x *TranscriptCodeChangeRow) String() string {
 func (*TranscriptCodeChangeRow) ProtoMessage() {}
 
 func (x *TranscriptCodeChangeRow) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[33]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3611,7 +3983,7 @@ func (x *TranscriptCodeChangeRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptCodeChangeRow.ProtoReflect.Descriptor instead.
 func (*TranscriptCodeChangeRow) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{33}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *TranscriptCodeChangeRow) GetText() string {
@@ -3653,7 +4025,7 @@ type TranscriptTurnDiffRow struct {
 
 func (x *TranscriptTurnDiffRow) Reset() {
 	*x = TranscriptTurnDiffRow{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[34]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3665,7 +4037,7 @@ func (x *TranscriptTurnDiffRow) String() string {
 func (*TranscriptTurnDiffRow) ProtoMessage() {}
 
 func (x *TranscriptTurnDiffRow) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[34]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3678,7 +4050,7 @@ func (x *TranscriptTurnDiffRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptTurnDiffRow.ProtoReflect.Descriptor instead.
 func (*TranscriptTurnDiffRow) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{34}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *TranscriptTurnDiffRow) GetLabel() string {
@@ -3751,7 +4123,7 @@ type TranscriptReasoningRow struct {
 
 func (x *TranscriptReasoningRow) Reset() {
 	*x = TranscriptReasoningRow{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[35]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3763,7 +4135,7 @@ func (x *TranscriptReasoningRow) String() string {
 func (*TranscriptReasoningRow) ProtoMessage() {}
 
 func (x *TranscriptReasoningRow) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[35]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3776,7 +4148,7 @@ func (x *TranscriptReasoningRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptReasoningRow.ProtoReflect.Descriptor instead.
 func (*TranscriptReasoningRow) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{35}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *TranscriptReasoningRow) GetLabel() string {
@@ -3829,7 +4201,7 @@ type TranscriptRowRecord struct {
 
 func (x *TranscriptRowRecord) Reset() {
 	*x = TranscriptRowRecord{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[36]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3841,7 +4213,7 @@ func (x *TranscriptRowRecord) String() string {
 func (*TranscriptRowRecord) ProtoMessage() {}
 
 func (x *TranscriptRowRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[36]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3854,7 +4226,7 @@ func (x *TranscriptRowRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptRowRecord.ProtoReflect.Descriptor instead.
 func (*TranscriptRowRecord) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{36}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *TranscriptRowRecord) GetKey() string {
@@ -3932,7 +4304,7 @@ type TranscriptWorkGroup struct {
 
 func (x *TranscriptWorkGroup) Reset() {
 	*x = TranscriptWorkGroup{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[37]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3944,7 +4316,7 @@ func (x *TranscriptWorkGroup) String() string {
 func (*TranscriptWorkGroup) ProtoMessage() {}
 
 func (x *TranscriptWorkGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[37]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3957,7 +4329,7 @@ func (x *TranscriptWorkGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptWorkGroup.ProtoReflect.Descriptor instead.
 func (*TranscriptWorkGroup) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{37}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *TranscriptWorkGroup) GetItemIds() []string {
@@ -4024,17 +4396,22 @@ type TranscriptGroupEntry struct {
 	Summary bool                   `protobuf:"varint,2,opt,name=summary,proto3" json:"summary,omitempty"`
 	ItemId  string                 `protobuf:"bytes,3,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
 	// child_item_ids are the items nested under a subagent line.
-	ChildItemIds  []string `protobuf:"bytes,4,rep,name=child_item_ids,json=childItemIds,proto3" json:"child_item_ids,omitempty"`
-	Verb          string   `protobuf:"bytes,5,opt,name=verb,proto3" json:"verb,omitempty"`
-	Label         string   `protobuf:"bytes,6,opt,name=label,proto3" json:"label,omitempty"`
-	ItemIds       []string `protobuf:"bytes,7,rep,name=item_ids,json=itemIds,proto3" json:"item_ids,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ChildItemIds []string `protobuf:"bytes,4,rep,name=child_item_ids,json=childItemIds,proto3" json:"child_item_ids,omitempty"`
+	Verb         string   `protobuf:"bytes,5,opt,name=verb,proto3" json:"verb,omitempty"`
+	Label        string   `protobuf:"bytes,6,opt,name=label,proto3" json:"label,omitempty"`
+	ItemIds      []string `protobuf:"bytes,7,rep,name=item_ids,json=itemIds,proto3" json:"item_ids,omitempty"`
+	// nested_label ("3 nested actions") and nested_open_by_default describe the collapsible line of the items
+	// nested under a subagent entry (child_item_ids); empty when none are nested. The step badge of the
+	// subagent's spec (tally) already counts them. A running subagent's nested actions are open by default.
+	NestedLabel         string `protobuf:"bytes,8,opt,name=nested_label,json=nestedLabel,proto3" json:"nested_label,omitempty"`
+	NestedOpenByDefault bool   `protobuf:"varint,9,opt,name=nested_open_by_default,json=nestedOpenByDefault,proto3" json:"nested_open_by_default,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *TranscriptGroupEntry) Reset() {
 	*x = TranscriptGroupEntry{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[38]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4046,7 +4423,7 @@ func (x *TranscriptGroupEntry) String() string {
 func (*TranscriptGroupEntry) ProtoMessage() {}
 
 func (x *TranscriptGroupEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[38]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4059,7 +4436,7 @@ func (x *TranscriptGroupEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptGroupEntry.ProtoReflect.Descriptor instead.
 func (*TranscriptGroupEntry) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{38}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *TranscriptGroupEntry) GetKey() string {
@@ -4111,6 +4488,20 @@ func (x *TranscriptGroupEntry) GetItemIds() []string {
 	return nil
 }
 
+func (x *TranscriptGroupEntry) GetNestedLabel() string {
+	if x != nil {
+		return x.NestedLabel
+	}
+	return ""
+}
+
+func (x *TranscriptGroupEntry) GetNestedOpenByDefault() bool {
+	if x != nil {
+		return x.NestedOpenByDefault
+	}
+	return false
+}
+
 type TranscriptSubagentRun struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Id     string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -4137,7 +4528,7 @@ type TranscriptSubagentRun struct {
 
 func (x *TranscriptSubagentRun) Reset() {
 	*x = TranscriptSubagentRun{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[39]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4149,7 +4540,7 @@ func (x *TranscriptSubagentRun) String() string {
 func (*TranscriptSubagentRun) ProtoMessage() {}
 
 func (x *TranscriptSubagentRun) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[39]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4162,7 +4553,7 @@ func (x *TranscriptSubagentRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptSubagentRun.ProtoReflect.Descriptor instead.
 func (*TranscriptSubagentRun) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{39}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *TranscriptSubagentRun) GetId() string {
@@ -4292,7 +4683,7 @@ type TranscriptNowBar struct {
 
 func (x *TranscriptNowBar) Reset() {
 	*x = TranscriptNowBar{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[40]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4304,7 +4695,7 @@ func (x *TranscriptNowBar) String() string {
 func (*TranscriptNowBar) ProtoMessage() {}
 
 func (x *TranscriptNowBar) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[40]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4317,7 +4708,7 @@ func (x *TranscriptNowBar) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptNowBar.ProtoReflect.Descriptor instead.
 func (*TranscriptNowBar) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{40}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *TranscriptNowBar) GetMode() string {
@@ -4375,7 +4766,7 @@ type TranscriptSubagentAvatar struct {
 
 func (x *TranscriptSubagentAvatar) Reset() {
 	*x = TranscriptSubagentAvatar{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[41]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4387,7 +4778,7 @@ func (x *TranscriptSubagentAvatar) String() string {
 func (*TranscriptSubagentAvatar) ProtoMessage() {}
 
 func (x *TranscriptSubagentAvatar) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[41]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4400,7 +4791,7 @@ func (x *TranscriptSubagentAvatar) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptSubagentAvatar.ProtoReflect.Descriptor instead.
 func (*TranscriptSubagentAvatar) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{41}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *TranscriptSubagentAvatar) GetInitial() string {
@@ -4446,7 +4837,7 @@ type TranscriptItemDetailRequest struct {
 
 func (x *TranscriptItemDetailRequest) Reset() {
 	*x = TranscriptItemDetailRequest{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[42]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4458,7 +4849,7 @@ func (x *TranscriptItemDetailRequest) String() string {
 func (*TranscriptItemDetailRequest) ProtoMessage() {}
 
 func (x *TranscriptItemDetailRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[42]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4471,7 +4862,7 @@ func (x *TranscriptItemDetailRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptItemDetailRequest.ProtoReflect.Descriptor instead.
 func (*TranscriptItemDetailRequest) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{42}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *TranscriptItemDetailRequest) GetSessionId() string {
@@ -4535,7 +4926,7 @@ type TranscriptItemDetailResponse struct {
 
 func (x *TranscriptItemDetailResponse) Reset() {
 	*x = TranscriptItemDetailResponse{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[43]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4547,7 +4938,7 @@ func (x *TranscriptItemDetailResponse) String() string {
 func (*TranscriptItemDetailResponse) ProtoMessage() {}
 
 func (x *TranscriptItemDetailResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[43]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4560,7 +4951,7 @@ func (x *TranscriptItemDetailResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptItemDetailResponse.ProtoReflect.Descriptor instead.
 func (*TranscriptItemDetailResponse) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{43}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *TranscriptItemDetailResponse) GetItemId() string {
@@ -4799,7 +5190,7 @@ type TranscriptDetailLabels struct {
 
 func (x *TranscriptDetailLabels) Reset() {
 	*x = TranscriptDetailLabels{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[44]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4811,7 +5202,7 @@ func (x *TranscriptDetailLabels) String() string {
 func (*TranscriptDetailLabels) ProtoMessage() {}
 
 func (x *TranscriptDetailLabels) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[44]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4824,7 +5215,7 @@ func (x *TranscriptDetailLabels) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptDetailLabels.ProtoReflect.Descriptor instead.
 func (*TranscriptDetailLabels) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{44}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *TranscriptDetailLabels) GetCopy() string {
@@ -4861,7 +5252,7 @@ type TranscriptDetailCut struct {
 
 func (x *TranscriptDetailCut) Reset() {
 	*x = TranscriptDetailCut{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[45]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4873,7 +5264,7 @@ func (x *TranscriptDetailCut) String() string {
 func (*TranscriptDetailCut) ProtoMessage() {}
 
 func (x *TranscriptDetailCut) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[45]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4886,7 +5277,7 @@ func (x *TranscriptDetailCut) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptDetailCut.ProtoReflect.Descriptor instead.
 func (*TranscriptDetailCut) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{45}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *TranscriptDetailCut) GetOmittedBytes() uint64 {
@@ -4921,7 +5312,7 @@ type TranscriptDetailText struct {
 
 func (x *TranscriptDetailText) Reset() {
 	*x = TranscriptDetailText{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[46]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4933,7 +5324,7 @@ func (x *TranscriptDetailText) String() string {
 func (*TranscriptDetailText) ProtoMessage() {}
 
 func (x *TranscriptDetailText) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[46]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4946,7 +5337,7 @@ func (x *TranscriptDetailText) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptDetailText.ProtoReflect.Descriptor instead.
 func (*TranscriptDetailText) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{46}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *TranscriptDetailText) GetLabel() string {
@@ -4972,7 +5363,7 @@ type TranscriptDiffBody struct {
 
 func (x *TranscriptDiffBody) Reset() {
 	*x = TranscriptDiffBody{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[47]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4984,7 +5375,7 @@ func (x *TranscriptDiffBody) String() string {
 func (*TranscriptDiffBody) ProtoMessage() {}
 
 func (x *TranscriptDiffBody) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[47]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4997,7 +5388,7 @@ func (x *TranscriptDiffBody) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptDiffBody.ProtoReflect.Descriptor instead.
 func (*TranscriptDiffBody) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{47}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *TranscriptDiffBody) GetFiles() []*TranscriptDiffFile {
@@ -5021,7 +5412,7 @@ type TranscriptDiffFile struct {
 
 func (x *TranscriptDiffFile) Reset() {
 	*x = TranscriptDiffFile{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[48]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5033,7 +5424,7 @@ func (x *TranscriptDiffFile) String() string {
 func (*TranscriptDiffFile) ProtoMessage() {}
 
 func (x *TranscriptDiffFile) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[48]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5046,7 +5437,7 @@ func (x *TranscriptDiffFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptDiffFile.ProtoReflect.Descriptor instead.
 func (*TranscriptDiffFile) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{48}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *TranscriptDiffFile) GetPath() string {
@@ -5096,7 +5487,7 @@ type TranscriptDiffHunk struct {
 
 func (x *TranscriptDiffHunk) Reset() {
 	*x = TranscriptDiffHunk{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[49]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5108,7 +5499,7 @@ func (x *TranscriptDiffHunk) String() string {
 func (*TranscriptDiffHunk) ProtoMessage() {}
 
 func (x *TranscriptDiffHunk) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[49]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5121,7 +5512,7 @@ func (x *TranscriptDiffHunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptDiffHunk.ProtoReflect.Descriptor instead.
 func (*TranscriptDiffHunk) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{49}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *TranscriptDiffHunk) GetHeader() string {
@@ -5166,7 +5557,7 @@ type TranscriptDiffLine struct {
 
 func (x *TranscriptDiffLine) Reset() {
 	*x = TranscriptDiffLine{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[50]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5178,7 +5569,7 @@ func (x *TranscriptDiffLine) String() string {
 func (*TranscriptDiffLine) ProtoMessage() {}
 
 func (x *TranscriptDiffLine) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[50]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5191,7 +5582,7 @@ func (x *TranscriptDiffLine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptDiffLine.ProtoReflect.Descriptor instead.
 func (*TranscriptDiffLine) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{50}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *TranscriptDiffLine) GetKind() TranscriptDiffLineKind {
@@ -5238,7 +5629,7 @@ type TranscriptTerminalBody struct {
 
 func (x *TranscriptTerminalBody) Reset() {
 	*x = TranscriptTerminalBody{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[51]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5250,7 +5641,7 @@ func (x *TranscriptTerminalBody) String() string {
 func (*TranscriptTerminalBody) ProtoMessage() {}
 
 func (x *TranscriptTerminalBody) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[51]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5263,7 +5654,7 @@ func (x *TranscriptTerminalBody) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptTerminalBody.ProtoReflect.Descriptor instead.
 func (*TranscriptTerminalBody) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{51}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *TranscriptTerminalBody) GetCommand() string {
@@ -5311,7 +5702,7 @@ type TranscriptTerminalSpan struct {
 
 func (x *TranscriptTerminalSpan) Reset() {
 	*x = TranscriptTerminalSpan{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[52]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5323,7 +5714,7 @@ func (x *TranscriptTerminalSpan) String() string {
 func (*TranscriptTerminalSpan) ProtoMessage() {}
 
 func (x *TranscriptTerminalSpan) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[52]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5336,7 +5727,7 @@ func (x *TranscriptTerminalSpan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptTerminalSpan.ProtoReflect.Descriptor instead.
 func (*TranscriptTerminalSpan) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{52}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *TranscriptTerminalSpan) GetStart() uint32 {
@@ -5386,7 +5777,7 @@ type TranscriptEntriesBody struct {
 
 func (x *TranscriptEntriesBody) Reset() {
 	*x = TranscriptEntriesBody{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[53]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5398,7 +5789,7 @@ func (x *TranscriptEntriesBody) String() string {
 func (*TranscriptEntriesBody) ProtoMessage() {}
 
 func (x *TranscriptEntriesBody) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[53]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5411,7 +5802,7 @@ func (x *TranscriptEntriesBody) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptEntriesBody.ProtoReflect.Descriptor instead.
 func (*TranscriptEntriesBody) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{53}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *TranscriptEntriesBody) GetEntries() []*TranscriptDetailEntry {
@@ -5446,7 +5837,7 @@ type TranscriptDetailEntry struct {
 
 func (x *TranscriptDetailEntry) Reset() {
 	*x = TranscriptDetailEntry{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[54]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5458,7 +5849,7 @@ func (x *TranscriptDetailEntry) String() string {
 func (*TranscriptDetailEntry) ProtoMessage() {}
 
 func (x *TranscriptDetailEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[54]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5471,7 +5862,7 @@ func (x *TranscriptDetailEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptDetailEntry.ProtoReflect.Descriptor instead.
 func (*TranscriptDetailEntry) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{54}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *TranscriptDetailEntry) GetPath() string {
@@ -5499,7 +5890,7 @@ type TranscriptFetchedBody struct {
 
 func (x *TranscriptFetchedBody) Reset() {
 	*x = TranscriptFetchedBody{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[55]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5511,7 +5902,7 @@ func (x *TranscriptFetchedBody) String() string {
 func (*TranscriptFetchedBody) ProtoMessage() {}
 
 func (x *TranscriptFetchedBody) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[55]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5524,7 +5915,7 @@ func (x *TranscriptFetchedBody) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptFetchedBody.ProtoReflect.Descriptor instead.
 func (*TranscriptFetchedBody) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{55}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *TranscriptFetchedBody) GetUrl() string {
@@ -5571,7 +5962,7 @@ type TranscriptTableBody struct {
 
 func (x *TranscriptTableBody) Reset() {
 	*x = TranscriptTableBody{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[56]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5583,7 +5974,7 @@ func (x *TranscriptTableBody) String() string {
 func (*TranscriptTableBody) ProtoMessage() {}
 
 func (x *TranscriptTableBody) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[56]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5596,7 +5987,7 @@ func (x *TranscriptTableBody) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptTableBody.ProtoReflect.Descriptor instead.
 func (*TranscriptTableBody) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{56}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *TranscriptTableBody) GetColumns() []string {
@@ -5727,7 +6118,7 @@ type TranscriptTableRow struct {
 
 func (x *TranscriptTableRow) Reset() {
 	*x = TranscriptTableRow{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[57]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5739,7 +6130,7 @@ func (x *TranscriptTableRow) String() string {
 func (*TranscriptTableRow) ProtoMessage() {}
 
 func (x *TranscriptTableRow) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[57]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5752,7 +6143,7 @@ func (x *TranscriptTableRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptTableRow.ProtoReflect.Descriptor instead.
 func (*TranscriptTableRow) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{57}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *TranscriptTableRow) GetCells() []*TranscriptTableCell {
@@ -5773,7 +6164,7 @@ type TranscriptTableCell struct {
 
 func (x *TranscriptTableCell) Reset() {
 	*x = TranscriptTableCell{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[58]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5785,7 +6176,7 @@ func (x *TranscriptTableCell) String() string {
 func (*TranscriptTableCell) ProtoMessage() {}
 
 func (x *TranscriptTableCell) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[58]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5798,7 +6189,7 @@ func (x *TranscriptTableCell) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptTableCell.ProtoReflect.Descriptor instead.
 func (*TranscriptTableCell) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{58}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *TranscriptTableCell) GetKind() TranscriptTableCellKind {
@@ -5832,7 +6223,7 @@ type TranscriptJiraBody struct {
 
 func (x *TranscriptJiraBody) Reset() {
 	*x = TranscriptJiraBody{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[59]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5844,7 +6235,7 @@ func (x *TranscriptJiraBody) String() string {
 func (*TranscriptJiraBody) ProtoMessage() {}
 
 func (x *TranscriptJiraBody) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[59]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5857,7 +6248,7 @@ func (x *TranscriptJiraBody) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptJiraBody.ProtoReflect.Descriptor instead.
 func (*TranscriptJiraBody) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{59}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *TranscriptJiraBody) GetKey() string {
@@ -5913,7 +6304,7 @@ type TranscriptMcpErrorBody struct {
 
 func (x *TranscriptMcpErrorBody) Reset() {
 	*x = TranscriptMcpErrorBody{}
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[60]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5925,7 +6316,7 @@ func (x *TranscriptMcpErrorBody) String() string {
 func (*TranscriptMcpErrorBody) ProtoMessage() {}
 
 func (x *TranscriptMcpErrorBody) ProtoReflect() protoreflect.Message {
-	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[60]
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5938,7 +6329,7 @@ func (x *TranscriptMcpErrorBody) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscriptMcpErrorBody.ProtoReflect.Descriptor instead.
 func (*TranscriptMcpErrorBody) Descriptor() ([]byte, []int) {
-	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{60}
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *TranscriptMcpErrorBody) GetCode() string {
@@ -6234,7 +6625,8 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\ttime_full\x18\v \x01(\tR\btimeFull\x12\x1d\n" +
 	"\n" +
 	"copy_label\x18\f \x01(\tR\tcopyLabel\x12!\n" +
-	"\fcopied_label\x18\r \x01(\tR\vcopiedLabel\"\x88\t\n" +
+	"\fcopied_label\x18\r \x01(\tR\vcopiedLabel\"\xeb\n" +
+	"\n" +
 	"\x11TranscriptRowSpec\x12\x12\n" +
 	"\x04verb\x18\x01 \x01(\tR\x04verb\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
@@ -6266,11 +6658,42 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\vcode_change\x18\x19 \x01(\v2,.fugue.transcript.v1.TranscriptCodeChangeRowH\x00R\n" +
 	"codeChange\x12I\n" +
 	"\tturn_diff\x18\x1a \x01(\v2*.fugue.transcript.v1.TranscriptTurnDiffRowH\x00R\bturnDiff\x12K\n" +
-	"\treasoning\x18\x1b \x01(\v2+.fugue.transcript.v1.TranscriptReasoningRowH\x00R\treasoning\x12P\n" +
+	"\treasoning\x18\x1b \x01(\v2+.fugue.transcript.v1.TranscriptReasoningRowH\x00R\treasoning\x12<\n" +
+	"\x04plan\x18\x1f \x01(\v2&.fugue.transcript.v1.TranscriptPlanRowH\x00R\x04plan\x12B\n" +
+	"\x06notice\x18  \x01(\v2(.fugue.transcript.v1.TranscriptNoticeRowH\x00R\x06notice\x12P\n" +
 	"\vannotations\x18\x1c \x01(\v2..fugue.transcript.v1.TranscriptTextAnnotationsR\vannotations\x120\n" +
 	"\x14detail_loading_label\x18\x1d \x01(\tR\x12detailLoadingLabel\x12.\n" +
-	"\x13detail_failed_label\x18\x1e \x01(\tR\x11detailFailedLabelB\b\n" +
-	"\x06detail\"\x95\x02\n" +
+	"\x13detail_failed_label\x18\x1e \x01(\tR\x11detailFailedLabel\x12!\n" +
+	"\forigin_label\x18! \x01(\tR\voriginLabel\x12<\n" +
+	"\x05chips\x18\" \x03(\v2&.fugue.transcript.v1.TranscriptRowChipR\x05chipsB\b\n" +
+	"\x06detail\"W\n" +
+	"\x11TranscriptRowChip\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x18\n" +
+	"\atooltip\x18\x03 \x01(\tR\atooltip\"\xd1\x01\n" +
+	"\x11TranscriptPlanRow\x12\x14\n" +
+	"\x05title\x18\x01 \x01(\tR\x05title\x12=\n" +
+	"\x05steps\x18\x02 \x03(\v2'.fugue.transcript.v1.TranscriptPlanStepR\x05steps\x12\x18\n" +
+	"\aomitted\x18\x03 \x01(\x03R\aomitted\x12\x12\n" +
+	"\x04note\x18\x04 \x01(\tR\x04note\x12\x16\n" +
+	"\x06locked\x18\x05 \x01(\bR\x06locked\x12!\n" +
+	"\flocked_label\x18\x06 \x01(\tR\vlockedLabel\"_\n" +
+	"\x12TranscriptPlanStep\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12\x14\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1f\n" +
+	"\vstate_label\x18\x03 \x01(\tR\n" +
+	"stateLabel\"\xe4\x01\n" +
+	"\x13TranscriptNoticeRow\x12\x14\n" +
+	"\x05level\x18\x01 \x01(\tR\x05level\x12\x12\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\x12\x14\n" +
+	"\x05count\x18\x03 \x01(\x03R\x05count\x12\x1f\n" +
+	"\vcount_label\x18\x04 \x01(\tR\n" +
+	"countLabel\x12\x12\n" +
+	"\x04stop\x18\x05 \x01(\bR\x04stop\x12\x1d\n" +
+	"\n" +
+	"stop_label\x18\x06 \x01(\tR\tstopLabel\x12\x16\n" +
+	"\x06locked\x18\a \x01(\bR\x06locked\x12!\n" +
+	"\flocked_label\x18\b \x01(\tR\vlockedLabel\"\x95\x02\n" +
 	"\x19TranscriptTextAnnotations\x12C\n" +
 	"\x05links\x18\x01 \x03(\v2-.fugue.transcript.v1.TranscriptLinkAnnotationR\x05links\x12F\n" +
 	"\x06images\x18\x02 \x03(\v2..fugue.transcript.v1.TranscriptImageAnnotationR\x06images\x12M\n" +
@@ -6364,7 +6787,7 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x0fduration_millis\x18\x05 \x01(\x03R\x0edurationMillis\x12C\n" +
 	"\aentries\x18\x06 \x03(\v2).fugue.transcript.v1.TranscriptGroupEntryR\aentries\x12&\n" +
 	"\x0fopen_by_default\x18\a \x01(\bR\ropenByDefault\x12!\n" +
-	"\ffailed_label\x18\b \x01(\tR\vfailedLabel\"\xc6\x01\n" +
+	"\ffailed_label\x18\b \x01(\tR\vfailedLabel\"\x9e\x02\n" +
 	"\x14TranscriptGroupEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\bR\asummary\x12\x17\n" +
@@ -6372,7 +6795,9 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x0echild_item_ids\x18\x04 \x03(\tR\fchildItemIds\x12\x12\n" +
 	"\x04verb\x18\x05 \x01(\tR\x04verb\x12\x14\n" +
 	"\x05label\x18\x06 \x01(\tR\x05label\x12\x19\n" +
-	"\bitem_ids\x18\a \x03(\tR\aitemIds\"\xae\x04\n" +
+	"\bitem_ids\x18\a \x03(\tR\aitemIds\x12!\n" +
+	"\fnested_label\x18\b \x01(\tR\vnestedLabel\x123\n" +
+	"\x16nested_open_by_default\x18\t \x01(\bR\x13nestedOpenByDefault\"\xae\x04\n" +
 	"\x15TranscriptSubagentRun\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12\x14\n" +
@@ -6584,7 +7009,7 @@ func file_fugue_transcript_v1_transcript_proto_rawDescGZIP() []byte {
 }
 
 var file_fugue_transcript_v1_transcript_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_fugue_transcript_v1_transcript_proto_msgTypes = make([]protoimpl.MessageInfo, 61)
+var file_fugue_transcript_v1_transcript_proto_msgTypes = make([]protoimpl.MessageInfo, 65)
 var file_fugue_transcript_v1_transcript_proto_goTypes = []any{
 	(TranscriptKind)(0),                    // 0: fugue.transcript.v1.TranscriptKind
 	(TranscriptDiffLineKind)(0),            // 1: fugue.transcript.v1.TranscriptDiffLineKind
@@ -6615,41 +7040,45 @@ var file_fugue_transcript_v1_transcript_proto_goTypes = []any{
 	(*TranscriptRowItem)(nil),              // 26: fugue.transcript.v1.TranscriptRowItem
 	(*TranscriptMessageText)(nil),          // 27: fugue.transcript.v1.TranscriptMessageText
 	(*TranscriptRowSpec)(nil),              // 28: fugue.transcript.v1.TranscriptRowSpec
-	(*TranscriptTextAnnotations)(nil),      // 29: fugue.transcript.v1.TranscriptTextAnnotations
-	(*TranscriptLinkAnnotation)(nil),       // 30: fugue.transcript.v1.TranscriptLinkAnnotation
-	(*TranscriptImageAnnotation)(nil),      // 31: fugue.transcript.v1.TranscriptImageAnnotation
-	(*TranscriptFileRefAnnotation)(nil),    // 32: fugue.transcript.v1.TranscriptFileRefAnnotation
-	(*TranscriptHookRow)(nil),              // 33: fugue.transcript.v1.TranscriptHookRow
-	(*TranscriptCompactedRow)(nil),         // 34: fugue.transcript.v1.TranscriptCompactedRow
-	(*TranscriptVendorExitRow)(nil),        // 35: fugue.transcript.v1.TranscriptVendorExitRow
-	(*TranscriptCodeChangeRow)(nil),        // 36: fugue.transcript.v1.TranscriptCodeChangeRow
-	(*TranscriptTurnDiffRow)(nil),          // 37: fugue.transcript.v1.TranscriptTurnDiffRow
-	(*TranscriptReasoningRow)(nil),         // 38: fugue.transcript.v1.TranscriptReasoningRow
-	(*TranscriptRowRecord)(nil),            // 39: fugue.transcript.v1.TranscriptRowRecord
-	(*TranscriptWorkGroup)(nil),            // 40: fugue.transcript.v1.TranscriptWorkGroup
-	(*TranscriptGroupEntry)(nil),           // 41: fugue.transcript.v1.TranscriptGroupEntry
-	(*TranscriptSubagentRun)(nil),          // 42: fugue.transcript.v1.TranscriptSubagentRun
-	(*TranscriptNowBar)(nil),               // 43: fugue.transcript.v1.TranscriptNowBar
-	(*TranscriptSubagentAvatar)(nil),       // 44: fugue.transcript.v1.TranscriptSubagentAvatar
-	(*TranscriptItemDetailRequest)(nil),    // 45: fugue.transcript.v1.TranscriptItemDetailRequest
-	(*TranscriptItemDetailResponse)(nil),   // 46: fugue.transcript.v1.TranscriptItemDetailResponse
-	(*TranscriptDetailLabels)(nil),         // 47: fugue.transcript.v1.TranscriptDetailLabels
-	(*TranscriptDetailCut)(nil),            // 48: fugue.transcript.v1.TranscriptDetailCut
-	(*TranscriptDetailText)(nil),           // 49: fugue.transcript.v1.TranscriptDetailText
-	(*TranscriptDiffBody)(nil),             // 50: fugue.transcript.v1.TranscriptDiffBody
-	(*TranscriptDiffFile)(nil),             // 51: fugue.transcript.v1.TranscriptDiffFile
-	(*TranscriptDiffHunk)(nil),             // 52: fugue.transcript.v1.TranscriptDiffHunk
-	(*TranscriptDiffLine)(nil),             // 53: fugue.transcript.v1.TranscriptDiffLine
-	(*TranscriptTerminalBody)(nil),         // 54: fugue.transcript.v1.TranscriptTerminalBody
-	(*TranscriptTerminalSpan)(nil),         // 55: fugue.transcript.v1.TranscriptTerminalSpan
-	(*TranscriptEntriesBody)(nil),          // 56: fugue.transcript.v1.TranscriptEntriesBody
-	(*TranscriptDetailEntry)(nil),          // 57: fugue.transcript.v1.TranscriptDetailEntry
-	(*TranscriptFetchedBody)(nil),          // 58: fugue.transcript.v1.TranscriptFetchedBody
-	(*TranscriptTableBody)(nil),            // 59: fugue.transcript.v1.TranscriptTableBody
-	(*TranscriptTableRow)(nil),             // 60: fugue.transcript.v1.TranscriptTableRow
-	(*TranscriptTableCell)(nil),            // 61: fugue.transcript.v1.TranscriptTableCell
-	(*TranscriptJiraBody)(nil),             // 62: fugue.transcript.v1.TranscriptJiraBody
-	(*TranscriptMcpErrorBody)(nil),         // 63: fugue.transcript.v1.TranscriptMcpErrorBody
+	(*TranscriptRowChip)(nil),              // 29: fugue.transcript.v1.TranscriptRowChip
+	(*TranscriptPlanRow)(nil),              // 30: fugue.transcript.v1.TranscriptPlanRow
+	(*TranscriptPlanStep)(nil),             // 31: fugue.transcript.v1.TranscriptPlanStep
+	(*TranscriptNoticeRow)(nil),            // 32: fugue.transcript.v1.TranscriptNoticeRow
+	(*TranscriptTextAnnotations)(nil),      // 33: fugue.transcript.v1.TranscriptTextAnnotations
+	(*TranscriptLinkAnnotation)(nil),       // 34: fugue.transcript.v1.TranscriptLinkAnnotation
+	(*TranscriptImageAnnotation)(nil),      // 35: fugue.transcript.v1.TranscriptImageAnnotation
+	(*TranscriptFileRefAnnotation)(nil),    // 36: fugue.transcript.v1.TranscriptFileRefAnnotation
+	(*TranscriptHookRow)(nil),              // 37: fugue.transcript.v1.TranscriptHookRow
+	(*TranscriptCompactedRow)(nil),         // 38: fugue.transcript.v1.TranscriptCompactedRow
+	(*TranscriptVendorExitRow)(nil),        // 39: fugue.transcript.v1.TranscriptVendorExitRow
+	(*TranscriptCodeChangeRow)(nil),        // 40: fugue.transcript.v1.TranscriptCodeChangeRow
+	(*TranscriptTurnDiffRow)(nil),          // 41: fugue.transcript.v1.TranscriptTurnDiffRow
+	(*TranscriptReasoningRow)(nil),         // 42: fugue.transcript.v1.TranscriptReasoningRow
+	(*TranscriptRowRecord)(nil),            // 43: fugue.transcript.v1.TranscriptRowRecord
+	(*TranscriptWorkGroup)(nil),            // 44: fugue.transcript.v1.TranscriptWorkGroup
+	(*TranscriptGroupEntry)(nil),           // 45: fugue.transcript.v1.TranscriptGroupEntry
+	(*TranscriptSubagentRun)(nil),          // 46: fugue.transcript.v1.TranscriptSubagentRun
+	(*TranscriptNowBar)(nil),               // 47: fugue.transcript.v1.TranscriptNowBar
+	(*TranscriptSubagentAvatar)(nil),       // 48: fugue.transcript.v1.TranscriptSubagentAvatar
+	(*TranscriptItemDetailRequest)(nil),    // 49: fugue.transcript.v1.TranscriptItemDetailRequest
+	(*TranscriptItemDetailResponse)(nil),   // 50: fugue.transcript.v1.TranscriptItemDetailResponse
+	(*TranscriptDetailLabels)(nil),         // 51: fugue.transcript.v1.TranscriptDetailLabels
+	(*TranscriptDetailCut)(nil),            // 52: fugue.transcript.v1.TranscriptDetailCut
+	(*TranscriptDetailText)(nil),           // 53: fugue.transcript.v1.TranscriptDetailText
+	(*TranscriptDiffBody)(nil),             // 54: fugue.transcript.v1.TranscriptDiffBody
+	(*TranscriptDiffFile)(nil),             // 55: fugue.transcript.v1.TranscriptDiffFile
+	(*TranscriptDiffHunk)(nil),             // 56: fugue.transcript.v1.TranscriptDiffHunk
+	(*TranscriptDiffLine)(nil),             // 57: fugue.transcript.v1.TranscriptDiffLine
+	(*TranscriptTerminalBody)(nil),         // 58: fugue.transcript.v1.TranscriptTerminalBody
+	(*TranscriptTerminalSpan)(nil),         // 59: fugue.transcript.v1.TranscriptTerminalSpan
+	(*TranscriptEntriesBody)(nil),          // 60: fugue.transcript.v1.TranscriptEntriesBody
+	(*TranscriptDetailEntry)(nil),          // 61: fugue.transcript.v1.TranscriptDetailEntry
+	(*TranscriptFetchedBody)(nil),          // 62: fugue.transcript.v1.TranscriptFetchedBody
+	(*TranscriptTableBody)(nil),            // 63: fugue.transcript.v1.TranscriptTableBody
+	(*TranscriptTableRow)(nil),             // 64: fugue.transcript.v1.TranscriptTableRow
+	(*TranscriptTableCell)(nil),            // 65: fugue.transcript.v1.TranscriptTableCell
+	(*TranscriptJiraBody)(nil),             // 66: fugue.transcript.v1.TranscriptJiraBody
+	(*TranscriptMcpErrorBody)(nil),         // 67: fugue.transcript.v1.TranscriptMcpErrorBody
 }
 var file_fugue_transcript_v1_transcript_proto_depIdxs = []int32{
 	11, // 0: fugue.transcript.v1.TranscriptPageResponse.entries:type_name -> fugue.transcript.v1.TranscriptEntry
@@ -6671,67 +7100,71 @@ var file_fugue_transcript_v1_transcript_proto_depIdxs = []int32{
 	19, // 16: fugue.transcript.v1.TranscriptDeltaSnapshot.items:type_name -> fugue.transcript.v1.TranscriptDelta
 	9,  // 17: fugue.transcript.v1.TranscriptDelta.view:type_name -> fugue.transcript.v1.TranscriptView
 	0,  // 18: fugue.transcript.v1.TranscriptDelta.kind:type_name -> fugue.transcript.v1.TranscriptKind
-	39, // 19: fugue.transcript.v1.TranscriptRowsResponse.rows:type_name -> fugue.transcript.v1.TranscriptRowRecord
+	43, // 19: fugue.transcript.v1.TranscriptRowsResponse.rows:type_name -> fugue.transcript.v1.TranscriptRowRecord
 	26, // 20: fugue.transcript.v1.TranscriptRowsResponse.items:type_name -> fugue.transcript.v1.TranscriptRowItem
-	42, // 21: fugue.transcript.v1.TranscriptSubagentsResponse.runs:type_name -> fugue.transcript.v1.TranscriptSubagentRun
-	39, // 22: fugue.transcript.v1.TranscriptSubagentRowsResponse.rows:type_name -> fugue.transcript.v1.TranscriptRowRecord
+	46, // 21: fugue.transcript.v1.TranscriptSubagentsResponse.runs:type_name -> fugue.transcript.v1.TranscriptSubagentRun
+	43, // 22: fugue.transcript.v1.TranscriptSubagentRowsResponse.rows:type_name -> fugue.transcript.v1.TranscriptRowRecord
 	26, // 23: fugue.transcript.v1.TranscriptSubagentRowsResponse.items:type_name -> fugue.transcript.v1.TranscriptRowItem
 	28, // 24: fugue.transcript.v1.TranscriptRowItem.spec:type_name -> fugue.transcript.v1.TranscriptRowSpec
 	27, // 25: fugue.transcript.v1.TranscriptRowItem.message:type_name -> fugue.transcript.v1.TranscriptMessageText
-	33, // 26: fugue.transcript.v1.TranscriptRowSpec.hook:type_name -> fugue.transcript.v1.TranscriptHookRow
-	34, // 27: fugue.transcript.v1.TranscriptRowSpec.compacted:type_name -> fugue.transcript.v1.TranscriptCompactedRow
-	35, // 28: fugue.transcript.v1.TranscriptRowSpec.vendor_exit:type_name -> fugue.transcript.v1.TranscriptVendorExitRow
-	36, // 29: fugue.transcript.v1.TranscriptRowSpec.code_change:type_name -> fugue.transcript.v1.TranscriptCodeChangeRow
-	37, // 30: fugue.transcript.v1.TranscriptRowSpec.turn_diff:type_name -> fugue.transcript.v1.TranscriptTurnDiffRow
-	38, // 31: fugue.transcript.v1.TranscriptRowSpec.reasoning:type_name -> fugue.transcript.v1.TranscriptReasoningRow
-	29, // 32: fugue.transcript.v1.TranscriptRowSpec.annotations:type_name -> fugue.transcript.v1.TranscriptTextAnnotations
-	30, // 33: fugue.transcript.v1.TranscriptTextAnnotations.links:type_name -> fugue.transcript.v1.TranscriptLinkAnnotation
-	31, // 34: fugue.transcript.v1.TranscriptTextAnnotations.images:type_name -> fugue.transcript.v1.TranscriptImageAnnotation
-	32, // 35: fugue.transcript.v1.TranscriptTextAnnotations.file_refs:type_name -> fugue.transcript.v1.TranscriptFileRefAnnotation
-	8,  // 36: fugue.transcript.v1.TranscriptTurnDiffRow.files:type_name -> fugue.transcript.v1.TranscriptFileSummary
-	40, // 37: fugue.transcript.v1.TranscriptRowRecord.group:type_name -> fugue.transcript.v1.TranscriptWorkGroup
-	41, // 38: fugue.transcript.v1.TranscriptWorkGroup.entries:type_name -> fugue.transcript.v1.TranscriptGroupEntry
-	43, // 39: fugue.transcript.v1.TranscriptSubagentRun.now:type_name -> fugue.transcript.v1.TranscriptNowBar
-	44, // 40: fugue.transcript.v1.TranscriptSubagentRun.avatar:type_name -> fugue.transcript.v1.TranscriptSubagentAvatar
-	47, // 41: fugue.transcript.v1.TranscriptItemDetailResponse.labels:type_name -> fugue.transcript.v1.TranscriptDetailLabels
-	48, // 42: fugue.transcript.v1.TranscriptItemDetailResponse.cut:type_name -> fugue.transcript.v1.TranscriptDetailCut
-	49, // 43: fugue.transcript.v1.TranscriptItemDetailResponse.input:type_name -> fugue.transcript.v1.TranscriptDetailText
-	50, // 44: fugue.transcript.v1.TranscriptItemDetailResponse.diff:type_name -> fugue.transcript.v1.TranscriptDiffBody
-	54, // 45: fugue.transcript.v1.TranscriptItemDetailResponse.terminal:type_name -> fugue.transcript.v1.TranscriptTerminalBody
-	56, // 46: fugue.transcript.v1.TranscriptItemDetailResponse.entries:type_name -> fugue.transcript.v1.TranscriptEntriesBody
-	49, // 47: fugue.transcript.v1.TranscriptItemDetailResponse.report:type_name -> fugue.transcript.v1.TranscriptDetailText
-	58, // 48: fugue.transcript.v1.TranscriptItemDetailResponse.fetched:type_name -> fugue.transcript.v1.TranscriptFetchedBody
-	49, // 49: fugue.transcript.v1.TranscriptItemDetailResponse.json:type_name -> fugue.transcript.v1.TranscriptDetailText
-	59, // 50: fugue.transcript.v1.TranscriptItemDetailResponse.table:type_name -> fugue.transcript.v1.TranscriptTableBody
-	62, // 51: fugue.transcript.v1.TranscriptItemDetailResponse.jira:type_name -> fugue.transcript.v1.TranscriptJiraBody
-	63, // 52: fugue.transcript.v1.TranscriptItemDetailResponse.mcp_error:type_name -> fugue.transcript.v1.TranscriptMcpErrorBody
-	49, // 53: fugue.transcript.v1.TranscriptItemDetailResponse.text:type_name -> fugue.transcript.v1.TranscriptDetailText
-	51, // 54: fugue.transcript.v1.TranscriptDiffBody.files:type_name -> fugue.transcript.v1.TranscriptDiffFile
-	52, // 55: fugue.transcript.v1.TranscriptDiffFile.hunks:type_name -> fugue.transcript.v1.TranscriptDiffHunk
-	53, // 56: fugue.transcript.v1.TranscriptDiffHunk.lines:type_name -> fugue.transcript.v1.TranscriptDiffLine
-	1,  // 57: fugue.transcript.v1.TranscriptDiffLine.kind:type_name -> fugue.transcript.v1.TranscriptDiffLineKind
-	55, // 58: fugue.transcript.v1.TranscriptTerminalBody.spans:type_name -> fugue.transcript.v1.TranscriptTerminalSpan
-	57, // 59: fugue.transcript.v1.TranscriptEntriesBody.entries:type_name -> fugue.transcript.v1.TranscriptDetailEntry
-	60, // 60: fugue.transcript.v1.TranscriptTableBody.rows:type_name -> fugue.transcript.v1.TranscriptTableRow
-	61, // 61: fugue.transcript.v1.TranscriptTableRow.cells:type_name -> fugue.transcript.v1.TranscriptTableCell
-	2,  // 62: fugue.transcript.v1.TranscriptTableCell.kind:type_name -> fugue.transcript.v1.TranscriptTableCellKind
-	3,  // 63: fugue.transcript.v1.TranscriptService.TranscriptPage:input_type -> fugue.transcript.v1.TranscriptPageRequest
-	5,  // 64: fugue.transcript.v1.TranscriptService.TranscriptItem:input_type -> fugue.transcript.v1.TranscriptItemRequest
-	20, // 65: fugue.transcript.v1.TranscriptService.TranscriptRows:input_type -> fugue.transcript.v1.TranscriptRowsRequest
-	22, // 66: fugue.transcript.v1.TranscriptService.TranscriptSubagents:input_type -> fugue.transcript.v1.TranscriptSubagentsRequest
-	24, // 67: fugue.transcript.v1.TranscriptService.TranscriptSubagentRows:input_type -> fugue.transcript.v1.TranscriptSubagentRowsRequest
-	45, // 68: fugue.transcript.v1.TranscriptService.TranscriptItemDetail:input_type -> fugue.transcript.v1.TranscriptItemDetailRequest
-	4,  // 69: fugue.transcript.v1.TranscriptService.TranscriptPage:output_type -> fugue.transcript.v1.TranscriptPageResponse
-	6,  // 70: fugue.transcript.v1.TranscriptService.TranscriptItem:output_type -> fugue.transcript.v1.TranscriptItemResponse
-	21, // 71: fugue.transcript.v1.TranscriptService.TranscriptRows:output_type -> fugue.transcript.v1.TranscriptRowsResponse
-	23, // 72: fugue.transcript.v1.TranscriptService.TranscriptSubagents:output_type -> fugue.transcript.v1.TranscriptSubagentsResponse
-	25, // 73: fugue.transcript.v1.TranscriptService.TranscriptSubagentRows:output_type -> fugue.transcript.v1.TranscriptSubagentRowsResponse
-	46, // 74: fugue.transcript.v1.TranscriptService.TranscriptItemDetail:output_type -> fugue.transcript.v1.TranscriptItemDetailResponse
-	69, // [69:75] is the sub-list for method output_type
-	63, // [63:69] is the sub-list for method input_type
-	63, // [63:63] is the sub-list for extension type_name
-	63, // [63:63] is the sub-list for extension extendee
-	0,  // [0:63] is the sub-list for field type_name
+	37, // 26: fugue.transcript.v1.TranscriptRowSpec.hook:type_name -> fugue.transcript.v1.TranscriptHookRow
+	38, // 27: fugue.transcript.v1.TranscriptRowSpec.compacted:type_name -> fugue.transcript.v1.TranscriptCompactedRow
+	39, // 28: fugue.transcript.v1.TranscriptRowSpec.vendor_exit:type_name -> fugue.transcript.v1.TranscriptVendorExitRow
+	40, // 29: fugue.transcript.v1.TranscriptRowSpec.code_change:type_name -> fugue.transcript.v1.TranscriptCodeChangeRow
+	41, // 30: fugue.transcript.v1.TranscriptRowSpec.turn_diff:type_name -> fugue.transcript.v1.TranscriptTurnDiffRow
+	42, // 31: fugue.transcript.v1.TranscriptRowSpec.reasoning:type_name -> fugue.transcript.v1.TranscriptReasoningRow
+	30, // 32: fugue.transcript.v1.TranscriptRowSpec.plan:type_name -> fugue.transcript.v1.TranscriptPlanRow
+	32, // 33: fugue.transcript.v1.TranscriptRowSpec.notice:type_name -> fugue.transcript.v1.TranscriptNoticeRow
+	33, // 34: fugue.transcript.v1.TranscriptRowSpec.annotations:type_name -> fugue.transcript.v1.TranscriptTextAnnotations
+	29, // 35: fugue.transcript.v1.TranscriptRowSpec.chips:type_name -> fugue.transcript.v1.TranscriptRowChip
+	31, // 36: fugue.transcript.v1.TranscriptPlanRow.steps:type_name -> fugue.transcript.v1.TranscriptPlanStep
+	34, // 37: fugue.transcript.v1.TranscriptTextAnnotations.links:type_name -> fugue.transcript.v1.TranscriptLinkAnnotation
+	35, // 38: fugue.transcript.v1.TranscriptTextAnnotations.images:type_name -> fugue.transcript.v1.TranscriptImageAnnotation
+	36, // 39: fugue.transcript.v1.TranscriptTextAnnotations.file_refs:type_name -> fugue.transcript.v1.TranscriptFileRefAnnotation
+	8,  // 40: fugue.transcript.v1.TranscriptTurnDiffRow.files:type_name -> fugue.transcript.v1.TranscriptFileSummary
+	44, // 41: fugue.transcript.v1.TranscriptRowRecord.group:type_name -> fugue.transcript.v1.TranscriptWorkGroup
+	45, // 42: fugue.transcript.v1.TranscriptWorkGroup.entries:type_name -> fugue.transcript.v1.TranscriptGroupEntry
+	47, // 43: fugue.transcript.v1.TranscriptSubagentRun.now:type_name -> fugue.transcript.v1.TranscriptNowBar
+	48, // 44: fugue.transcript.v1.TranscriptSubagentRun.avatar:type_name -> fugue.transcript.v1.TranscriptSubagentAvatar
+	51, // 45: fugue.transcript.v1.TranscriptItemDetailResponse.labels:type_name -> fugue.transcript.v1.TranscriptDetailLabels
+	52, // 46: fugue.transcript.v1.TranscriptItemDetailResponse.cut:type_name -> fugue.transcript.v1.TranscriptDetailCut
+	53, // 47: fugue.transcript.v1.TranscriptItemDetailResponse.input:type_name -> fugue.transcript.v1.TranscriptDetailText
+	54, // 48: fugue.transcript.v1.TranscriptItemDetailResponse.diff:type_name -> fugue.transcript.v1.TranscriptDiffBody
+	58, // 49: fugue.transcript.v1.TranscriptItemDetailResponse.terminal:type_name -> fugue.transcript.v1.TranscriptTerminalBody
+	60, // 50: fugue.transcript.v1.TranscriptItemDetailResponse.entries:type_name -> fugue.transcript.v1.TranscriptEntriesBody
+	53, // 51: fugue.transcript.v1.TranscriptItemDetailResponse.report:type_name -> fugue.transcript.v1.TranscriptDetailText
+	62, // 52: fugue.transcript.v1.TranscriptItemDetailResponse.fetched:type_name -> fugue.transcript.v1.TranscriptFetchedBody
+	53, // 53: fugue.transcript.v1.TranscriptItemDetailResponse.json:type_name -> fugue.transcript.v1.TranscriptDetailText
+	63, // 54: fugue.transcript.v1.TranscriptItemDetailResponse.table:type_name -> fugue.transcript.v1.TranscriptTableBody
+	66, // 55: fugue.transcript.v1.TranscriptItemDetailResponse.jira:type_name -> fugue.transcript.v1.TranscriptJiraBody
+	67, // 56: fugue.transcript.v1.TranscriptItemDetailResponse.mcp_error:type_name -> fugue.transcript.v1.TranscriptMcpErrorBody
+	53, // 57: fugue.transcript.v1.TranscriptItemDetailResponse.text:type_name -> fugue.transcript.v1.TranscriptDetailText
+	55, // 58: fugue.transcript.v1.TranscriptDiffBody.files:type_name -> fugue.transcript.v1.TranscriptDiffFile
+	56, // 59: fugue.transcript.v1.TranscriptDiffFile.hunks:type_name -> fugue.transcript.v1.TranscriptDiffHunk
+	57, // 60: fugue.transcript.v1.TranscriptDiffHunk.lines:type_name -> fugue.transcript.v1.TranscriptDiffLine
+	1,  // 61: fugue.transcript.v1.TranscriptDiffLine.kind:type_name -> fugue.transcript.v1.TranscriptDiffLineKind
+	59, // 62: fugue.transcript.v1.TranscriptTerminalBody.spans:type_name -> fugue.transcript.v1.TranscriptTerminalSpan
+	61, // 63: fugue.transcript.v1.TranscriptEntriesBody.entries:type_name -> fugue.transcript.v1.TranscriptDetailEntry
+	64, // 64: fugue.transcript.v1.TranscriptTableBody.rows:type_name -> fugue.transcript.v1.TranscriptTableRow
+	65, // 65: fugue.transcript.v1.TranscriptTableRow.cells:type_name -> fugue.transcript.v1.TranscriptTableCell
+	2,  // 66: fugue.transcript.v1.TranscriptTableCell.kind:type_name -> fugue.transcript.v1.TranscriptTableCellKind
+	3,  // 67: fugue.transcript.v1.TranscriptService.TranscriptPage:input_type -> fugue.transcript.v1.TranscriptPageRequest
+	5,  // 68: fugue.transcript.v1.TranscriptService.TranscriptItem:input_type -> fugue.transcript.v1.TranscriptItemRequest
+	20, // 69: fugue.transcript.v1.TranscriptService.TranscriptRows:input_type -> fugue.transcript.v1.TranscriptRowsRequest
+	22, // 70: fugue.transcript.v1.TranscriptService.TranscriptSubagents:input_type -> fugue.transcript.v1.TranscriptSubagentsRequest
+	24, // 71: fugue.transcript.v1.TranscriptService.TranscriptSubagentRows:input_type -> fugue.transcript.v1.TranscriptSubagentRowsRequest
+	49, // 72: fugue.transcript.v1.TranscriptService.TranscriptItemDetail:input_type -> fugue.transcript.v1.TranscriptItemDetailRequest
+	4,  // 73: fugue.transcript.v1.TranscriptService.TranscriptPage:output_type -> fugue.transcript.v1.TranscriptPageResponse
+	6,  // 74: fugue.transcript.v1.TranscriptService.TranscriptItem:output_type -> fugue.transcript.v1.TranscriptItemResponse
+	21, // 75: fugue.transcript.v1.TranscriptService.TranscriptRows:output_type -> fugue.transcript.v1.TranscriptRowsResponse
+	23, // 76: fugue.transcript.v1.TranscriptService.TranscriptSubagents:output_type -> fugue.transcript.v1.TranscriptSubagentsResponse
+	25, // 77: fugue.transcript.v1.TranscriptService.TranscriptSubagentRows:output_type -> fugue.transcript.v1.TranscriptSubagentRowsResponse
+	50, // 78: fugue.transcript.v1.TranscriptService.TranscriptItemDetail:output_type -> fugue.transcript.v1.TranscriptItemDetailResponse
+	73, // [73:79] is the sub-list for method output_type
+	67, // [67:73] is the sub-list for method input_type
+	67, // [67:67] is the sub-list for extension type_name
+	67, // [67:67] is the sub-list for extension extendee
+	0,  // [0:67] is the sub-list for field type_name
 }
 
 func init() { file_fugue_transcript_v1_transcript_proto_init() }
@@ -6748,8 +7181,10 @@ func file_fugue_transcript_v1_transcript_proto_init() {
 		(*TranscriptRowSpec_CodeChange)(nil),
 		(*TranscriptRowSpec_TurnDiff)(nil),
 		(*TranscriptRowSpec_Reasoning)(nil),
+		(*TranscriptRowSpec_Plan)(nil),
+		(*TranscriptRowSpec_Notice)(nil),
 	}
-	file_fugue_transcript_v1_transcript_proto_msgTypes[43].OneofWrappers = []any{
+	file_fugue_transcript_v1_transcript_proto_msgTypes[47].OneofWrappers = []any{
 		(*TranscriptItemDetailResponse_Diff)(nil),
 		(*TranscriptItemDetailResponse_Terminal)(nil),
 		(*TranscriptItemDetailResponse_Entries)(nil),
@@ -6767,7 +7202,7 @@ func file_fugue_transcript_v1_transcript_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_transcript_v1_transcript_proto_rawDesc), len(file_fugue_transcript_v1_transcript_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   61,
+			NumMessages:   65,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

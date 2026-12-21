@@ -46,7 +46,7 @@ func SummarizeHook(item *RowItem) HookSummary {
 	}
 	outcome := hookOK
 	switch {
-	case item.Meta.Level == "error":
+	case item.Meta.Level == levelErrorWord:
 		outcome = hookFailed
 	case hook != nil && !hook.Answered:
 		outcome = hookUnknown
@@ -115,9 +115,9 @@ func compactionPhase(item *RowItem) string {
 		return ""
 	}
 	switch item.Meta.Code {
-	case "compacted":
+	case codeCompacted:
 		return compactionDone
-	case "compact_failed":
+	case codeCompactFailed:
 		return compactionFailed
 	case "status":
 		if strings.TrimSpace(item.View.Text) == "compacting" {
@@ -414,6 +414,9 @@ func subagentStatusLine(item *RowItem) (string, bool, bool) {
 // vendor process for the exit notice.
 func (s *RowSpec) fillDetail(item *RowItem, vendor string) {
 	switch string(item.Kind) {
+	case string(Plan):
+		summary := summarizePlan(item)
+		s.Detail.Plan = &summary
 	case string(Reasoning):
 		summary := summarizeReasoning(item)
 		s.Detail.Reasoning = &summary
@@ -435,13 +438,16 @@ func (s *RowSpec) fillNoticeDetail(item *RowItem, vendor string) {
 	case "vendor_exit":
 		summary := summarizeVendorExit(item, vendor)
 		s.Detail.VendorExit = &summary
-	case "code_change_published":
+	case codeChangeDone:
 		summary := summarizeCodeChange(item)
 		s.Detail.CodeChange = &summary
 	default:
 		if phase := compactionPhase(item); phase != "" {
 			summary := summarizeCompacted(item, phase)
 			s.Detail.Compacted = &summary
+			return
 		}
+		summary := summarizeNotice(item)
+		s.Detail.Notice = &summary
 	}
 }

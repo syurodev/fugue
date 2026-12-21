@@ -16,7 +16,8 @@ func referencedIDs(rows []transcript.Row) []string {
 		if rows[i].Group == nil {
 			continue
 		}
-		for _, entry := range rows[i].Group.Entries {
+		for j := range rows[i].Group.Entries {
+			entry := &rows[i].Group.Entries[j]
 			ids = append(ids, entry.ItemID)
 			ids = append(ids, entry.Children...)
 			ids = append(ids, entry.ItemIDs...)

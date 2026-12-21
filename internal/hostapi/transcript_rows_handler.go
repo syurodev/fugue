@@ -101,6 +101,7 @@ func protoRowRecord(row *app.TranscriptRow) *transcriptv1.TranscriptRowRecord {
 		group.Entries = append(group.Entries, &transcriptv1.TranscriptGroupEntry{
 			Key: entry.Key, Summary: entry.Summary, ItemId: entry.ItemID, ChildItemIds: entry.Children,
 			Verb: entry.Verb, Label: entry.Label, ItemIds: entry.ItemIDs,
+			NestedLabel: entry.NestedLabel, NestedOpenByDefault: entry.NestedOpenByDefault,
 		})
 	}
 	out.Group = group
@@ -115,6 +116,10 @@ func protoRowSpec(spec *app.TranscriptRowSpec) *transcriptv1.TranscriptRowSpec {
 		ResultDanger: spec.ResultDanger, Running: spec.Running, Opens: spec.Opens, StatusLine: spec.StatusLine,
 		Tally: spec.Tally, Hidden: spec.Hidden, Annotations: protoTextAnnotations(spec.Annotations),
 		DetailLoadingLabel: spec.DetailLoading, DetailFailedLabel: spec.DetailFailed,
+		OriginLabel: spec.OriginLabel,
+	}
+	for _, chip := range spec.Chips {
+		out.Chips = append(out.Chips, &transcriptv1.TranscriptRowChip{Kind: chip.Kind, Label: chip.Label, Tooltip: chip.Tooltip})
 	}
 	switch detail := &spec.Detail; {
 	case detail.Hook != nil:
@@ -139,11 +144,29 @@ func protoRowSpec(spec *app.TranscriptRowSpec) *transcriptv1.TranscriptRowSpec {
 		}}
 	case detail.TurnDiff != nil:
 		out.Detail = &transcriptv1.TranscriptRowSpec_TurnDiff{TurnDiff: protoTurnDiffRow(detail.TurnDiff)}
+	case detail.Plan != nil:
+		out.Detail = &transcriptv1.TranscriptRowSpec_Plan{Plan: protoPlanRow(detail.Plan)}
+	case detail.Notice != nil:
+		out.Detail = &transcriptv1.TranscriptRowSpec_Notice{Notice: &transcriptv1.TranscriptNoticeRow{
+			Level: detail.Notice.Level, Text: detail.Notice.Text, Count: detail.Notice.Count, CountLabel: detail.Notice.CountLabel,
+			Stop: detail.Notice.Stop, StopLabel: detail.Notice.StopLabel, Locked: detail.Notice.Locked,
+			LockedLabel: detail.Notice.LockedLabel,
+		}}
 	case detail.Reasoning != nil:
 		out.Detail = &transcriptv1.TranscriptRowSpec_Reasoning{Reasoning: &transcriptv1.TranscriptReasoningRow{
 			Label: detail.Reasoning.Label, Opens: detail.Reasoning.Opens, Redacted: detail.Reasoning.Redacted,
 			OpenByDefault: detail.Reasoning.OpenByDefault,
 		}}
+	}
+	return out
+}
+
+func protoPlanRow(plan *app.TranscriptPlan) *transcriptv1.TranscriptPlanRow {
+	out := &transcriptv1.TranscriptPlanRow{
+		Title: plan.Title, Omitted: plan.Omitted, Note: plan.Note, Locked: plan.Locked, LockedLabel: plan.LockedLabel,
+	}
+	for _, step := range plan.Steps {
+		out.Steps = append(out.Steps, &transcriptv1.TranscriptPlanStep{Text: step.Text, State: step.State, StateLabel: step.StateLabel})
 	}
 	return out
 }

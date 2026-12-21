@@ -17,7 +17,7 @@ func TestTheHostWordsEveryLabelOfAQuietRow(t *testing.T) {
 		name, text, code, want string
 	}{
 		{"running", compactingText, statusCode, "Compacting context\u2026"},
-		{"failed without a text", "", "compact_failed", didNotFinish},
+		{"failed without a text", "", codeCompactFailed, didNotFinish},
 		{"failed with its text", "Out of room", "compact_failed", "Out of room"},
 		{"done", doneHeadline, "compacted", doneHeadline},
 	} {
@@ -36,7 +36,7 @@ func TestTheHostWordsEveryLabelOfAQuietRow(t *testing.T) {
 
 	locked := notice("vendor_exit", "")
 	locked.Locked = true
-	if got := summarizeVendorExit(&locked, vendorClaude); got.LockedLabel != "locked" {
+	if got := summarizeVendorExit(&locked, vendorClaude); got.LockedLabel != labelLocked {
 		t.Errorf("a locked exit has the locked pill: %+v", got)
 	}
 	open := notice("vendor_exit", "")
