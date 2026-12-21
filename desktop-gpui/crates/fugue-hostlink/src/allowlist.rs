@@ -37,6 +37,7 @@ pub const GET_COMPOSER_STATE: &str = "/fugue.vendors.v1.ComposerService/GetCompo
 pub const LIST_WORKSPACES: &str = "/fugue.workspace.v1.WorkspaceService/ListWorkspaces";
 pub const TRANSCRIPT_ROWS: &str = "/fugue.transcript.v1.TranscriptService/TranscriptRows";
 pub const TRANSCRIPT_ITEM: &str = "/fugue.transcript.v1.TranscriptService/TranscriptItem";
+pub const TRANSCRIPT_ITEM_DETAIL: &str = "/fugue.transcript.v1.TranscriptService/TranscriptItemDetail";
 pub const LIST_ACCOUNTS: &str = "/fugue.accounts.v1.AccountService/ListAccounts";
 pub const CHECK_ACCOUNTS: &str = "/fugue.accounts.v1.AccountService/CheckAccounts";
 pub const START_LOGIN: &str = "/fugue.accounts.v1.AccountService/StartLogin";
@@ -128,9 +129,10 @@ pub const ROWS: &[Row] = &[
     row(CANCEL_SESSION_QUEUED, CallKind::Unary, 512),
     row(GET_DRAFT_COMPOSER, CallKind::Unary, 2048),
     row(GET_COMPOSER_STATE, CallKind::Unary, 512),
-    // The transcript (FUG-409). A rows request holds a session id and three sequences; an item request two ids.
+    // The transcript (FUG-409, FUG-553). A rows request holds a session id and three sequences; an item/detail request two ids.
     row(TRANSCRIPT_ROWS, CallKind::Unary, 512),
     row(TRANSCRIPT_ITEM, CallKind::Unary, 1024),
+    row(TRANSCRIPT_ITEM_DETAIL, CallKind::Unary, 4 * 1024),
     // Accounts (FUG-390). SubmitLoginCode carries a code of up to 1 KiB plus its ids and framing.
     row(LIST_ACCOUNTS, CallKind::Unary, 16),
     row(CHECK_ACCOUNTS, CallKind::Unary, 64),

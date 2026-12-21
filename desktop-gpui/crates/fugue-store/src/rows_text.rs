@@ -160,7 +160,7 @@ impl RowsState {
     }
 
     /// The vault locked or unlocked. An unlock lets every message be read again.
-    pub(super) fn set_locked(&mut self, locked: bool) {
+    pub(crate) fn set_locked(&mut self, locked: bool) {
         if self.locked && !locked {
             self.tried.clear();
             self.cooling.clear();
@@ -169,6 +169,7 @@ impl RowsState {
             // A locked vault holds no text here either: what was held goes, whichever window brought it.
             self.texts.clear();
             self.text_bytes = 0;
+            self.clear_details();
         }
         self.locked = locked;
     }

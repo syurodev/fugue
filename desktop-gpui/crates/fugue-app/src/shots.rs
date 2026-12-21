@@ -62,6 +62,7 @@ pub(crate) fn run(dir: PathBuf) {
         for shot in &SHOTS {
             capture(&mut cx, shot, &dir.join(format!("settings-{}-{suffix}.png", shot.name)));
         }
+        crate::shots_detail::run(&mut cx, &dir, suffix);
     }
 }
 

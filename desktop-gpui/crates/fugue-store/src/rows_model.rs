@@ -1,13 +1,4 @@
-//! The transcript's rows and every transition on them (FUG-409). It holds no GPUI and makes no call: each
-//! transition returns the reads the store must send and what changed, so every rule is a plain test.
-//!
-//! The host projects the rows; this state follows the contract above `TranscriptRowsRequest` in the proto and
-//! keeps what the host does not: which groups the user opened, the text of the messages (from the windows, deltas
-//! and events, and the reads of `rows_text.rs`) and the order of reads. One rows read is in flight at a time; a response whose `sequence`
-//! is below the last one applied is dropped. A durable event asks for the tail (and for the turn of a held item
-//! of an older turn); a delta changes the text of an item already held, and an item no list names yet asks for
-//! one tail read, whatever the number of its deltas. A window carries the text of its messages (FUG-410), so the
-//! only `TranscriptItem` reads are a "Show more" and the text the host left out of a window, near the rows in view.
+//! The transcript's rows and every transition on them (FUG-409). Pure state: returns reads to send and what changed.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -63,6 +54,7 @@ pub struct TextRec {
 pub enum Read {
     Rows { tag: u64, request: RowsRequest },
     Item { item_id: String },
+    Detail { item_id: String, full: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,6 +128,7 @@ pub struct RowsState {
     asked: HashSet<String>,
     open: HashMap<String, bool>,
     locked: bool,
+    pub(super) details: crate::detail_model::DetailCache,
 }
 
 impl RowsState {
@@ -253,6 +246,8 @@ impl RowsState {
             }
         }
         reads.extend(self.text_reads());
+        reads.extend(self.detail_retries());
+        reads.extend(self.default_open_detail_reads());
         reads
     }
 

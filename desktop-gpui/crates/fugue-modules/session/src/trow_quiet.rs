@@ -209,7 +209,11 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             }
             q.head = text_of(&h.detail);
             q.body = text_of(&h.output);
-            q.key = q.head.or(q.body).and(item_key("hook"));
+            q.key = q.head.or(q.body).or(spec.opens.then_some("1")).and(item_key("tool"));
+            if spec.opens && ctx.state.tool_is_open(&row.item_id) {
+                q.body = None;
+                q.under = Some(crate::trow_detail::render(&row.item_id, ctx, cx));
+            }
             q
         }
         Some(RowDetail::Compacted(c)) => {
@@ -222,16 +226,24 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             }
             q.tone = if c.phase == "failed" { Tone::Danger } else { Tone::Quiet };
             q.body = text_of(&c.body);
-            q.key = q.body.and(item_key("compacted"));
+            q.key = q.body.or(spec.opens.then_some("1")).and(item_key("tool"));
+            if spec.opens && ctx.state.tool_is_open(&row.item_id) {
+                q.body = None;
+                q.under = Some(crate::trow_detail::render(&row.item_id, ctx, cx));
+            }
             q
         }
         Some(RowDetail::VendorExit(e)) => {
             let mut q = Quiet::new(Lucide::CircleAlert, e.title.clone());
             q.tone = Tone::Warning;
             q.body = text_of(&e.tail);
-            q.key = q.body.and(item_key("exit"));
+            q.key = q.body.or(spec.opens.then_some("1")).and(item_key("tool"));
             if e.locked && !e.locked_label.is_empty() {
                 q.trail(e.locked_label.clone(), Tone::Quiet);
+            }
+            if spec.opens && ctx.state.tool_is_open(&row.item_id) {
+                q.body = None;
+                q.under = Some(crate::trow_detail::render(&row.item_id, ctx, cx));
             }
             q
         }

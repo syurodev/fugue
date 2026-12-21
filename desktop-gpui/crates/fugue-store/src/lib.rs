@@ -35,6 +35,7 @@ mod composer_words;
 mod composer_write;
 mod demo_rows;
 mod demo_stopped;
+mod detail_model;
 mod elapsed_ticker;
 mod env;
 mod failure;
@@ -66,6 +67,8 @@ mod session_tree_shown;
 mod settings_errors;
 #[cfg(feature = "shots")]
 mod shots;
+#[cfg(feature = "shots")]
+mod shots_detail;
 mod shown_union;
 mod store;
 mod store_apply;
@@ -95,6 +98,7 @@ pub use clock::{parse_rfc3339_ms, Clock};
 pub use composer::{ComposerEvent, ComposerStore};
 pub use composer_model::{Action as ComposerAction, ComposerState, Handoff as ComposerHandoff, Op as ComposerOp, Target as ComposerTarget};
 pub use composer_words::failure_text;
+pub use detail_model::{tool_default_open, tool_toggle_key, DetailCache, DetailState, MAX_DETAIL_BYTES, MAX_DETAIL_ENTRIES};
 pub use elapsed_ticker::ElapsedTicker;
 pub use env::{env_flag, full_load, perf_enabled, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_QUIET_HISTORY, LOAD_STREAMING_SESSION};
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
@@ -121,6 +125,8 @@ pub use session_tree_quick::{QuickEntry, QuickTarget};
 pub use session_tree_rows::{Nav, Row, RowKind};
 #[cfg(feature = "shots")]
 pub use shots::{settings_scene, SettingsScene};
+#[cfg(feature = "shots")]
+pub use shots_detail::{detail_transcript, DetailScene};
 pub use shown_union::WindowKey;
 pub use store::{SessionRowOpened, SessionStartedByDraft, SessionStore, SessionsGone};
 pub use transcript::Transcript;
@@ -142,8 +148,10 @@ pub use fugue_hostlink::{
         TranscriptRowRecord, TranscriptRowSpec, TranscriptTextAnnotations, TranscriptTurnDiffRow, TranscriptVendorExitRow,
         TranscriptWorkGroup,
     },
-    Account, FollowRefused, HostError, LinkError, LinkState, LoginCode, LoginProgress, NewSecret, NodeKind, QuotaWindow, RowState, Secret,
-    SecretScope, SecretText, SessionTree, TreeNode, TreeRow, VendorKind, Workspace,
+    Account, DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine as DetailDiffLine,
+    DiffLineKind, EntriesBody, FetchedBody, FollowRefused, HostError, ItemDetail, JiraBody, LinkError, LinkState, LoginCode, LoginProgress,
+    McpErrorBody, NewSecret, NodeKind, QuotaWindow, RowState, Secret, SecretScope, SecretText, SessionTree, TableBody, TableCell,
+    TableCellKind, TerminalBody, TerminalSpan, TreeNode, TreeRow, VendorKind, Workspace,
 };
 // The settings screen's values: the desktop preferences and a workspace's configuration (FUG-427).
 pub use fugue_hostlink::MAX_FOLLOWED;

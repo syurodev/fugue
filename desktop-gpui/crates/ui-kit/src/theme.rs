@@ -84,6 +84,9 @@ pub struct Tokens {
     pub diff_add_bg: Hsla,
     /// Border of a pill: none, the tint alone carries the shape.
     pub pill_border: Hsla,
+    /// Semantic ANSI terminal foreground palette (indices 1..=8: black/bright-black, red, green, yellow, blue,
+    /// magenta, cyan, white). Index 1 is tuned for >= 4.5:1 contrast on both Dark and Light surfaces.
+    pub ansi: [Hsla; 8],
 }
 
 /// A soft badge tone: 14% hue tint plus a readable foreground.
@@ -121,6 +124,14 @@ impl Tokens {
         }
     }
 
+    /// Foreground color for `TranscriptTerminalSpan.fg` (0 = default, 1..=8 = ANSI palette).
+    pub fn ansi_fg(&self, index: u32) -> Hsla {
+        match index {
+            1..=8 => self.ansi[(index - 1) as usize],
+            _ => self.fg,
+        }
+    }
+
     fn light() -> Self {
         let fg = hex(0x1c1d20);
         Self {
@@ -147,6 +158,16 @@ impl Tokens {
             tone_danger: Tone { bg: hex(0xb43d34).opacity(TONE_ALPHA), fg: hex(0x752822) },
             diff_add_bg: hex(0x227537).opacity(TONE_ALPHA),
             pill_border: Hsla::transparent_black(),
+            ansi: [
+                hex(0x52535a),
+                hex(0xb43d34),
+                hex(0x227537),
+                hex(0x8d5b29),
+                hex(0x2a5ae1),
+                hex(0x7d3ca8),
+                hex(0x0e707a),
+                hex(0x3a3b42),
+            ],
         }
     }
 
@@ -176,6 +197,16 @@ impl Tokens {
             tone_danger: Tone { bg: hex(0xe57e76).opacity(TONE_ALPHA), fg: hex(0xf4b8b3) },
             diff_add_bg: hex(0x47b161).opacity(TONE_ALPHA),
             pill_border: Hsla::transparent_black(),
+            ansi: [
+                hex(0x9a9aa2),
+                hex(0xe57e76),
+                hex(0x47b161),
+                hex(0xd88a3c),
+                hex(0x839ee9),
+                hex(0xc58be6),
+                hex(0x4fb3be),
+                hex(0xf0f0f2),
+            ],
         }
     }
 }

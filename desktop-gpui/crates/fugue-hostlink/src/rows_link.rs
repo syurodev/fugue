@@ -57,6 +57,10 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: RowsCommand) {
                 let result = client.transcript_item(&session_id, &item_id).await.map_err(RpcFailure::from);
                 RowsUpdate::Item { session_id, item_id, result }
             }
+            RowsCommand::Detail { session_id, item_id, full } => {
+                let result = client.transcript_item_detail(&session_id, &item_id, full).await.map(Box::new).map_err(RpcFailure::from);
+                RowsUpdate::Detail { session_id, item_id, full, result }
+            }
         };
         updates.send(Update::Rows(update));
     });
@@ -68,6 +72,7 @@ pub fn refuse(updates: &Updates, command: RowsCommand) {
     let update = match command {
         RowsCommand::Read { session_id, tag, .. } => RowsUpdate::Window { session_id, tag, result: Err(failure()) },
         RowsCommand::Item { session_id, item_id } => RowsUpdate::Item { session_id, item_id, result: Err(failure()) },
+        RowsCommand::Detail { session_id, item_id, full } => RowsUpdate::Detail { session_id, item_id, full, result: Err(failure()) },
     };
     updates.send(Update::Rows(update));
 }
@@ -86,6 +91,19 @@ impl HostClient {
         }
         let request = super::pb::transcript::TranscriptItemRequest { session_id: session_id.to_owned(), item_id: item_id.to_owned() };
         Ok(ItemText::from(self.unary(&super::methods::TRANSCRIPT_ITEM_RPC, &request).await?))
+    }
+
+    /// The typed detail of one opened row (FUG-553).
+    pub async fn transcript_item_detail(&self, session_id: &str, item_id: &str, full: bool) -> Result<super::detail::ItemDetail, LinkError> {
+        if session_id.len() > super::rows::MAX_ID_BYTES || item_id.len() > super::rows::MAX_ID_BYTES {
+            return Err(LinkError::Protocol("an id is too long"));
+        }
+        let request = super::pb::transcript::TranscriptItemDetailRequest {
+            session_id: session_id.to_owned(),
+            item_id: item_id.to_owned(),
+            full,
+        };
+        Ok(super::detail::ItemDetail::from(self.unary(&super::methods::TRANSCRIPT_ITEM_DETAIL_RPC, &request).await?))
     }
 }
 

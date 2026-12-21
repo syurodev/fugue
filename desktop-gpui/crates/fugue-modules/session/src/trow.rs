@@ -49,6 +49,43 @@ impl Ctx<'_> {
             this.update(cx, |t, _| t.show_more(&id)).ok();
         }
     }
+
+    /// A closure that copies arbitrary detail text and starts the 2-second "Copied" feedback.
+    pub fn copy_text(&self, key: &str, text: String) -> impl Fn(&mut App) + 'static {
+        let (this, key) = (self.this.clone(), key.to_owned());
+        move |cx: &mut App| {
+            this.update(cx, |t, cx| t.copy_text(&key, text.clone(), cx)).ok();
+        }
+    }
+
+    /// A closure that asks for `TranscriptItemDetail` with `full = true`.
+    pub fn request_full(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
+        let (this, id) = (self.this.clone(), item_id.to_owned());
+        move |cx: &mut App| {
+            this.update(cx, |t, _| t.request_detail(&id, true)).ok();
+        }
+    }
+
+    pub fn toggle_detail_wrap(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
+        let (this, id, ix) = (self.this.clone(), item_id.to_owned(), self.ix);
+        move |cx: &mut App| {
+            this.update(cx, |t, cx| t.toggle_detail_wrap(&id, ix, cx)).ok();
+        }
+    }
+
+    pub fn toggle_detail_table_raw(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
+        let (this, id, ix) = (self.this.clone(), item_id.to_owned(), self.ix);
+        move |cx: &mut App| {
+            this.update(cx, |t, cx| t.toggle_detail_table_raw(&id, ix, cx)).ok();
+        }
+    }
+
+    pub fn toggle_detail_mcp_details(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
+        let (this, id, ix) = (self.this.clone(), item_id.to_owned(), self.ix);
+        move |cx: &mut App| {
+            this.update(cx, |t, cx| t.toggle_detail_mcp_details(&id, ix, cx)).ok();
+        }
+    }
 }
 
 pub fn render(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> AnyElement {
