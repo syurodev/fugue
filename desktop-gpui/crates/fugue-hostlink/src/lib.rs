@@ -18,6 +18,8 @@ mod client;
 mod composer;
 mod composer_link;
 mod composer_session;
+mod detail;
+mod detail_map;
 mod discovery;
 mod effective_config;
 mod envelope;
@@ -65,6 +67,11 @@ pub use client::HostClient;
 pub use composer::{prompt_fits, Choice, Draft, Level, Mode, ModeChip, ModelGroup, ModelRow, StartSpec, MAX_PROMPT_BYTES};
 pub use composer_link::{refused as composer_refused, start_send_id, ComposerCommand, ComposerUpdate, Started, Write};
 pub use composer_session::{Enter, QueuedPrompt, SessionComposer, SessionInfo, StoppedNotice};
+pub use detail::{
+    DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine, DiffLineKind, EntriesBody,
+    FetchedBody, ItemDetail, JiraBody, McpErrorBody, TableBody, TableCell, TableCellKind, TerminalBody, TerminalSpan,
+    CODE_ITEM_NOT_FOUND, CODE_ITEM_NOT_OPENABLE,
+};
 pub use effective_config::{EffectiveConfig, EffectiveRow, Tier};
 pub use error::{HostError, LinkError, UntrustedReason};
 pub use follow::{FollowRefused, MAX_FOLLOWED};

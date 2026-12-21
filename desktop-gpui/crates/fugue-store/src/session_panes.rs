@@ -234,7 +234,7 @@ impl Panes {
     }
 
     pub(crate) fn rows(&self, update: RowsUpdate, cx: &mut Context<SessionStore>) {
-        let (RowsUpdate::Window { session_id, .. } | RowsUpdate::Item { session_id, .. }) = &update;
+        let (RowsUpdate::Window { session_id, .. } | RowsUpdate::Item { session_id, .. } | RowsUpdate::Detail { session_id, .. }) = &update;
         if let Some(pane) = self.get(session_id) {
             pane.transcript.update(cx, |t, cx| t.apply_rows(update, cx));
         }

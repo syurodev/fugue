@@ -208,12 +208,15 @@ pub enum RowsCommand {
     Read { session_id: String, tag: u64, request: RowsRequest },
     /// The text of one message item.
     Item { session_id: String, item_id: String },
+    /// The typed detail of one opened row (`TranscriptItemDetail`, FUG-553).
+    Detail { session_id: String, item_id: String, full: bool },
 }
 
 /// What the link tells the store about a read.
 pub enum RowsUpdate {
     Window { session_id: String, tag: u64, result: Result<Box<RowsWindow>, RpcFailure> },
     Item { session_id: String, item_id: String, result: Result<ItemText, RpcFailure> },
+    Detail { session_id: String, item_id: String, full: bool, result: Result<Box<super::detail::ItemDetail>, RpcFailure> },
 }
 
 #[cfg(test)]

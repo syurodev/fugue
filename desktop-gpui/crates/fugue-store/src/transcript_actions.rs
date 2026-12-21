@@ -52,7 +52,24 @@ impl Transcript {
         cx.notify();
     }
 
-    /// Whether the message shows "Copied" now.
+    /// Copies arbitrary detail text (diff, terminal, JSON, table CSV/JSON) and shows "Copied" for 2 seconds.
+    pub fn copy_text(&mut self, key: &str, text: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.actions.copied.mark(key);
+        let id = key.to_owned();
+        let timer = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(COPIED_MS as u64)).await;
+            this.update(cx, |t, cx| {
+                t.actions.finish(&id);
+                cx.notify();
+            })
+            .ok();
+        });
+        self.actions.timers.insert(key.to_owned(), timer);
+        cx.notify();
+    }
+
+    /// Whether the message or detail action shows "Copied" now.
     pub fn is_copied(&self, item_id: &str) -> bool {
         self.actions.copied.is_copied(item_id)
     }

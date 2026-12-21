@@ -54,6 +54,8 @@ pub fn icon_slot(icon: Lucide, running: bool, cx: &App) -> Div {
 /// and Enter or Space to press it then.
 pub fn pressable(el: Stateful<Div>, on_press: impl Fn(&mut App) + 'static, cx: &App) -> Stateful<Div> {
     let t = Tokens::of(cx);
+    let on_click = std::rc::Rc::new(on_press);
+    let on_key = std::rc::Rc::clone(&on_click);
     el.cursor_pointer()
         .rounded(px(RADIUS_SM))
         .border_1()
@@ -61,7 +63,17 @@ pub fn pressable(el: Stateful<Div>, on_press: impl Fn(&mut App) + 'static, cx: &
         .hover(|s| s.bg(t.fill_soft))
         .tab_index(0)
         .focus_visible(|s| s.bg(t.fill_soft).border_color(t.row_cursor()))
-        .on_click(move |_, _, cx| on_press(cx))
+        .on_click(move |_, _, cx| on_click(cx))
+        .on_key_down(move |event, _, cx| {
+            let ks = &event.keystroke;
+            if ks.modifiers.modified() {
+                return;
+            }
+            if matches!(ks.key.as_str(), "enter" | "space") {
+                cx.stop_propagation();
+                on_key(cx);
+            }
+        })
 }
 
 /// Digits of one width ("tnum"), so a clock or a ticking timer does not shift the text beside it.

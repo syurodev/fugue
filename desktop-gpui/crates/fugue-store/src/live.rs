@@ -42,6 +42,7 @@ impl LiveState {
             let command = match read {
                 Read::Rows { tag, request } => RowsCommand::Read { session_id: session_id.clone(), tag, request },
                 Read::Item { item_id } => RowsCommand::Item { session_id: session_id.clone(), item_id },
+                Read::Detail { item_id, full } => RowsCommand::Detail { session_id: session_id.clone(), item_id, full },
             };
             self.handle.send(Command::Rows(command));
         }
@@ -92,6 +93,37 @@ impl Transcript {
         live.send(reads);
     }
 
+    /// Asks the host for `TranscriptItemDetail` of an opened row (FUG-553).
+    pub fn request_detail(&mut self, item_id: &str, full: bool) {
+        let Some(live) = self.live.as_mut() else { return };
+        let reads = live.rows.request_detail(item_id, full);
+        live.send(reads);
+    }
+
+    /// Flips wrap mode for a detail block.
+    pub fn toggle_detail_wrap(&mut self, item_id: &str, ix: usize, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut() else { return };
+        live.rows.detail_cache_mut().toggle_wrap(item_id);
+        self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(ix..ix + 1, cx));
+        cx.notify();
+    }
+
+    /// Flips Table vs Raw mode for a table detail body.
+    pub fn toggle_detail_table_raw(&mut self, item_id: &str, ix: usize, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut() else { return };
+        live.rows.detail_cache_mut().toggle_table_raw(item_id);
+        self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(ix..ix + 1, cx));
+        cx.notify();
+    }
+
+    /// Flips MCP error details/raw disclosure.
+    pub fn toggle_detail_mcp_details(&mut self, item_id: &str, ix: usize, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut() else { return };
+        live.rows.detail_cache_mut().toggle_mcp_details(item_id);
+        self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(ix..ix + 1, cx));
+        cx.notify();
+    }
+
     /// Reads the newest window again after it failed.
     pub fn retry(&mut self, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };
@@ -105,6 +137,7 @@ impl Transcript {
         let step = match update {
             RowsUpdate::Window { session_id, tag, result } => live.rows.on_window(&session_id, tag, result),
             RowsUpdate::Item { session_id, item_id, result } => live.rows.on_item(&session_id, &item_id, result),
+            RowsUpdate::Detail { session_id, item_id, full, result } => live.rows.on_detail(&session_id, &item_id, full, result),
         };
         self.finish(step, cx);
     }
@@ -115,10 +148,15 @@ impl Transcript {
         self.finish(step, cx);
     }
 
-    /// Opens or closes a group or fold; the row at `ix` changes height.
+    /// Opens or closes a group, fold, thought, or tool row; the row at `ix` changes height.
     pub fn toggle_open(&mut self, key: &str, default: bool, ix: usize, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };
-        let reads = live.rows.toggle(key, default);
+        let mut reads = live.rows.toggle(key, default);
+        if let Some(item_id) = key.strip_prefix("tool:") {
+            if live.rows.tool_is_open(item_id) {
+                reads.extend(live.rows.request_detail(item_id, false));
+            }
+        }
         live.send(reads);
         self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(ix..ix + 1, cx));
         cx.notify();

@@ -2,14 +2,15 @@
 //! its subagent status line and tally, and the label of an action it waits for. Nothing here words or classifies.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, IntoElement, SharedString};
+use gpui::{div, px, AnyElement, App, ElementId, IntoElement, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_store::TranscriptRowSpec;
-use ui_kit::{icon_slot, pill, Tokens, LINE_QUIET, TEXT_SM};
+use fugue_store::{tool_default_open, tool_toggle_key, TranscriptRowSpec};
+use ui_kit::{icon_slot, pill, pressable, running_dot, tabular_figures, Tokens, LINE_QUIET, TEXT_SM};
 
 use crate::trow::Ctx;
+use crate::trow_detail;
 
 /// The glyph of a verb. The verb is the host's word; this only picks a picture for it.
 fn icon(verb: &str) -> Lucide {
@@ -38,6 +39,7 @@ fn right_cell(spec: &TranscriptRowSpec, cx: &App) -> Vec<AnyElement> {
         let counts = h_flex()
             .gap_1()
             .text_size(px(TEXT_SM))
+            .font_features(tabular_figures())
             .child(div().text_color(t.status_success).child(format!("+{}", spec.added)))
             .child(div().text_color(t.status_danger).child(format!("\u{2212}{}", spec.removed)));
         cells.push(counts.into_any_element());
@@ -72,25 +74,38 @@ pub fn line(item_id: &str, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
         object = object.font_family(cx.theme().mono_font_family.clone());
     }
     let label_color = if spec.running { t.fg } else { t.fg_muted };
-    Some(
-        h_flex()
-            .min_h(px(LINE_QUIET))
-            .px_1()
-            .gap_2()
-            .items_center()
-            .child(icon_slot(icon(&spec.verb), spec.running, cx))
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .text_size(px(TEXT_SM))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(label_color)
-                    .child(spec.label.clone()),
-            )
-            .child(object.child(spec.object.clone()))
-            .children(right_cell(spec, cx))
-            .into_any_element(),
-    )
+    let open = spec.opens && ctx.state.tool_is_open(item_id);
+    let lead = if spec.opens {
+        icon_slot(if open { Lucide::ChevronDown } else { Lucide::ChevronRight }, false, cx)
+    } else {
+        icon_slot(icon(&spec.verb), spec.running, cx)
+    };
+    let mut row = h_flex()
+        .min_h(px(LINE_QUIET))
+        .px_1()
+        .gap_2()
+        .items_center()
+        .child(lead)
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(px(TEXT_SM))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(label_color)
+                .child(spec.label.clone()),
+        );
+    if spec.opens && spec.running {
+        row = row.child(running_dot(cx));
+    }
+    row = row.child(object.child(spec.object.clone())).children(right_cell(spec, cx));
+    if !spec.opens {
+        return Some(row.into_any_element());
+    }
+    let key = tool_toggle_key(item_id);
+    let default_open = tool_default_open(item);
+    let header = pressable(row.id(ElementId::from(SharedString::from(key.clone()))), ctx.toggler(&key, default_open), cx);
+    let detail = open.then(|| trow_detail::render(item_id, ctx, cx));
+    Some(v_flex().w_full().min_w_0().child(header).children(detail).into_any_element())
 }
 
 /// A line and, under a subagent line, the items nested in it.
