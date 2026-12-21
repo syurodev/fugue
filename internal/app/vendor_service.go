@@ -342,7 +342,7 @@ func (s *VendorService) Close(ctx context.Context, principal string, cmd VendorS
 	ctx, cancel := context.WithTimeout(ctx, VendorCloseLimit)
 	defer cancel()
 	_, done, err := s.ops.run(ctx, cmd.CommandID, []string{"close", cmd.SessionID}, VendorCloseLimit, func(opCtx context.Context) (VendorSessionView, error) {
-		return VendorSessionView{}, publicVendorError(s.sessions.Close(opCtx, cmd.SessionID, vendor.CloseUserRequest))
+		return VendorSessionView{}, publicVendorError(s.sessions.CloseByUser(opCtx, cmd.SessionID, vendor.CloseUserRequest))
 	})
 	return done, err
 }

@@ -56,6 +56,8 @@ impl ComposerState {
             return None;
         }
         self.error = None;
+        self.banner_error = None;
+        self.pending_line = None;
         self.note = None;
         self.inflight.insert(key, Inflight { op, text: text.to_owned() });
         Some(())
@@ -146,6 +148,23 @@ impl ComposerState {
         self.session_write(Op::Interrupt, fresh, |command_id, session_id| ComposerCommand::Interrupt { command_id, session_id })
     }
 
+    /// The banner's Resume: the host resumes the stopped session on its stored handle. `None` unless the session is stopped and the
+    /// host says it is resumable, or while any write of this session is in flight, so a second click sends nothing.
+    pub fn resume(&mut self, fresh: &str) -> Option<ComposerCommand> {
+        if !self.can_resume() {
+            return None;
+        }
+        self.session_write(Op::Resume, fresh, |command_id, session_id| ComposerCommand::Resume { command_id, session_id })
+    }
+
+    /// The banner's Close: stops a detached session. Its transcript stays, so no confirm is asked.
+    pub fn close_session(&mut self, fresh: &str) -> Option<ComposerCommand> {
+        if !self.can_close() {
+            return None;
+        }
+        self.session_write(Op::Close, fresh, |command_id, session_id| ComposerCommand::Close { command_id, session_id })
+    }
+
     /// Cancel on the queued line.
     pub fn cancel_queued(&mut self, fresh: &str) -> Option<ComposerCommand> {
         if !self.queued() {
@@ -212,7 +231,12 @@ impl ComposerState {
 
     /// A failure to show. A send, steer or start the host answered (not a lost call) is over: its id is not reused.
     fn failed(&mut self, key: &str, op: Op, failure: &RpcFailure) {
-        self.error = Some((key.to_owned(), failure.code.clone()));
+        let shown = Some((key.to_owned(), failure.code.clone()));
+        if matches!(op, Op::Resume | Op::Close) {
+            self.banner_failed(key, &failure.code);
+            return;
+        }
+        self.error = shown;
         if matches!(op, Op::Send | Op::Steer | Op::Queue | Op::Start) && !is_transient(&failure.code) {
             self.retry = self.retry.take().filter(|r| r.key != key);
         }
@@ -232,8 +256,14 @@ impl ComposerState {
         let Some(held) = self.settle_write(session_id, op) else { return effect };
         match result {
             Ok(()) => {
+                if matches!(op, Op::Resume | Op::Close) {
+                    self.pending_line = None;
+                }
                 if self.error.as_ref().is_some_and(|(k, _)| k == session_id) {
                     self.error = None;
+                }
+                if op == Op::Resume {
+                    self.resume_accepted(session_id);
                 }
                 if matches!(op, Op::Send | Op::Steer | Op::Queue) {
                     self.forget(session_id, &held.text);
@@ -339,6 +369,8 @@ impl ComposerState {
     /// The connection was lost and came back: nothing sent before it will answer, so no write stays in flight.
     pub fn reconnected(&mut self) {
         self.inflight.clear();
+        self.resuming.clear();
+        self.pending_line = None;
         self.pending = 0;
         self.dirty = false;
         self.settling = false;

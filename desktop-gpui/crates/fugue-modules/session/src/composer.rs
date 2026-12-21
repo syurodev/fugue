@@ -16,7 +16,8 @@ use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{failure_text, ComposerAction, ComposerEvent, ComposerStore, ComposerTarget, Transcript};
 use ui_kit::{
-    button, icon_button, labeled_icon_button, lucide, textarea, ButtonKind, ControlSize, Tokens, GUTTER, ICON_SM, RADIUS_CARD, TEXT_SM,
+    button, icon_button, labeled_icon_button, lucide, textarea, ButtonKind, ControlSize, Tokens, COMPOSER_MAX_W, GUTTER, ICON_SM,
+    RADIUS_CARD, TEXT_SM,
 };
 
 const PLACEHOLDER: &str = "Message Fugue, / for commands";
@@ -37,6 +38,11 @@ impl Composer {
     /// The text field's focus handle, for a caller that moves the window's focus into the session.
     pub fn input_focus(&self, cx: &App) -> FocusHandle {
         self.input.focus_handle(cx)
+    }
+
+    /// The choice a new session starts with to be like the open one (the stopped banner's New session).
+    pub fn new_session_choice(&self, cx: &App) -> Option<fugue_store::DraftChoice> {
+        self.store.read(cx).state().same_again()
     }
 
     /// True while the input method holds an uncommitted composition in the field.
@@ -285,7 +291,13 @@ impl Render for Composer {
 /// The composer under the transcript, in the flow of the slot: it takes the height it needs (more lines, a reason, a held
 /// prompt) and the transcript above gives that height up, so nothing of the transcript lies under it (FUG-420).
 pub fn docked(composer: &Entity<Composer>) -> impl IntoElement {
-    div().flex_shrink_0().px(px(GUTTER)).pb(px(16.0)).flex().justify_center().child(div().w_full().max_w(px(780.0)).child(composer.clone()))
+    div()
+        .flex_shrink_0()
+        .px(px(GUTTER))
+        .pb(px(16.0))
+        .flex()
+        .justify_center()
+        .child(div().w_full().max_w(px(COMPOSER_MAX_W)).child(composer.clone()))
 }
 
 /// A new session: the title and the composer in the middle of the slot, where there is no transcript yet.
@@ -309,5 +321,5 @@ pub fn centered(
                 .child(div().text_size(px(ui_kit::TEXT_BODY * 1.6)).text_color(t.fg).child(title.into()))
                 .child(div().text_size(px(ui_kit::TEXT_BODY)).text_color(t.fg_muted).child(workspace.into())),
         )
-        .child(div().w_full().max_w(px(780.0)).child(composer.clone()))
+        .child(div().w_full().max_w(px(COMPOSER_MAX_W)).child(composer.clone()))
 }

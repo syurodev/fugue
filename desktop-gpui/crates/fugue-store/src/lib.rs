@@ -25,12 +25,16 @@ mod composer_hold_tests;
 mod composer_model;
 #[cfg(test)]
 mod composer_retry_tests;
+mod composer_stopped;
+#[cfg(test)]
+mod composer_stopped_tests;
 #[cfg(test)]
 mod composer_tests;
 mod composer_typed;
 mod composer_words;
 mod composer_write;
 mod demo_rows;
+mod demo_stopped;
 mod elapsed_ticker;
 mod env;
 mod failure;
@@ -154,5 +158,5 @@ pub use fugue_hostlink::{
 };
 // The composer's values: what the host offers for the draft and the session (FUG-413).
 pub use fugue_hostlink::{
-    Choice as DraftChoice, Draft as DraftView, Mode as ComposerMode, ModelGroup, ModelRow, SessionComposer, SessionInfo,
+    Choice as DraftChoice, Draft as DraftView, Mode as ComposerMode, ModelGroup, ModelRow, SessionComposer, SessionInfo, StoppedNotice,
 };

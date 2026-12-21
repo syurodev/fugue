@@ -25,6 +25,8 @@ pub const START_SESSION: &str = "/fugue.vendors.v1.VendorService/StartSession";
 pub const SEND: &str = "/fugue.vendors.v1.VendorService/Send";
 pub const STEER: &str = "/fugue.vendors.v1.VendorService/Steer";
 pub const INTERRUPT: &str = "/fugue.vendors.v1.VendorService/Interrupt";
+pub const RESUME_SESSION: &str = "/fugue.vendors.v1.VendorService/ResumeSession";
+pub const CLOSE_SESSION: &str = "/fugue.vendors.v1.VendorService/CloseSession";
 pub const SET_SESSION_MODE: &str = "/fugue.vendors.v1.VendorService/SetSessionMode";
 pub const SET_SESSION_MODEL: &str = "/fugue.vendors.v1.VendorService/SetSessionModel";
 pub const CANCEL_SESSION_QUEUED: &str = "/fugue.vendors.v1.VendorService/CancelSessionQueued";
@@ -117,6 +119,10 @@ pub const ROWS: &[Row] = &[
     row(QUEUE_PROMPT, CallKind::Unary, 257 * 1024),
     row(CANCEL_QUEUED_PROMPTS, CallKind::Unary, 512),
     row(INTERRUPT, CallKind::Unary, 512),
+    // The stopped-session banner (FUG-558). Both requests hold a command id and a session id only: the client sends
+    // nothing else, so the host binds the session to the root it was created in.
+    row(RESUME_SESSION, CallKind::Unary, 512),
+    row(CLOSE_SESSION, CallKind::Unary, 512),
     row(SET_SESSION_MODE, CallKind::Unary, 1024),
     row(SET_SESSION_MODEL, CallKind::Unary, 1024),
     row(CANCEL_SESSION_QUEUED, CallKind::Unary, 512),

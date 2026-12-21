@@ -12,6 +12,10 @@ use crate::widgets::{lucide, ICON_SM};
 pub const COLUMN: f32 = 680.0;
 /// The space kept at each side of the transcript and the composer.
 pub const GUTTER: f32 = 20.0;
+/// The widest the composer, and what sits directly above it (a stopped-session banner), may be.
+pub const COMPOSER_MAX_W: f32 = 780.0;
+/// The gap between a block above the composer and the composer.
+pub const COMPOSER_GAP: f32 = 8.0;
 /// The line height of message text.
 pub const LINE_BODY: f32 = 20.0;
 /// The line height of a caption under a message.

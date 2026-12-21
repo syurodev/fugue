@@ -251,6 +251,7 @@ impl Panes {
         let owner = match &update {
             ComposerUpdate::State { session_id, .. }
             | ComposerUpdate::Written { session_id, .. }
+            | ComposerUpdate::Line { session_id, .. }
             | ComposerUpdate::Note { session_id, .. } => session_id.clone(),
             ComposerUpdate::Draft { session_id: Some(session_id), .. } => session_id.clone(),
             ComposerUpdate::Draft { session_id: None, .. } | ComposerUpdate::Started { .. } => return Some(update),

@@ -216,6 +216,10 @@ func TestComposerStateNamesEnterAndCarriesTheSessionFacts(t *testing.T) {
 	if s := m.Session; s.GetState() != string(app.SessionStatusReady) || s.GetVendor() != vendorsv1.Vendor_VENDOR_CLAUDE {
 		t.Fatalf("session facts = %+v", s)
 	}
+	// The root name and effort ride with the facts; a live session is not closable.
+	if s := m.Session; s.GetRootName() != workspaceTestMainRoot || s.GetEffort() != cardHigh || s.GetClosable() {
+		t.Fatalf("session root, resume and close facts = %+v", s)
+	}
 }
 
 func TestComposerStateOfAClosedSession(t *testing.T) {
@@ -235,6 +239,9 @@ func TestComposerStateOfAClosedSession(t *testing.T) {
 	}
 	if !closed.Msg.Stopped || closed.Msg.Banner.GetTitle() != "Session closed" || closed.Msg.Banner.GetQuietHint() != app.StoppedQuietHint {
 		t.Fatalf("closed state = %+v", closed.Msg)
+	}
+	if s := closed.Msg.Session; s.GetClosable() || s.GetResumable() != closed.Msg.SendResumes {
+		t.Fatalf("a closed session is not closable and its resumable flag is the host's: %+v", s)
 	}
 	if blocked := closed.Msg.EnterAction == vendorsv1.ComposerAction_COMPOSER_ACTION_BLOCKED; blocked == closed.Msg.SendResumes || blocked != (closed.Msg.BlockedReason == closed.Msg.Banner.GetLockedText() && closed.Msg.BlockedReason != "") {
 		t.Fatalf("a stopped session blocks with the locked line exactly when Send cannot resume it: %+v", closed.Msg)

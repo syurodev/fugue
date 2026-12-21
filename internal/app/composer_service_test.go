@@ -358,3 +358,28 @@ func TestSendInlinesAttachmentsUnderTheHostSanitisedName(t *testing.T) {
 	_, err = userInput(&VendorInput{Attachments: []VendorAttachment{{Name: "n.txt", MediaType: "text/plain", Data: []byte("a\x00b")}}})
 	requireCode(t, err, errcode.InvalidArgument)
 }
+
+func TestComposerSessionCarriesWhatANewSessionAndResumeNeed(t *testing.T) {
+	t.Parallel()
+	v := stoppedView(func(v *VendorSessionView) {
+		v.RootName, v.Effort, v.Model, v.WorkspaceID = "src-root", "max-effort", "m1", "w1"
+	})
+	got := composerStateOf(v, nil, vendor.ModeCapability{})
+	got.fillEnter(v, false)
+	s := got.Session
+	if s.RootName != "src-root" || s.Effort != "max-effort" || s.Model != "m1" || s.WorkspaceID != "w1" || !s.Resumable {
+		t.Fatalf("session = %+v", s)
+	}
+}
+
+func TestComposerSessionIsClosableOnlyWhileDetached(t *testing.T) {
+	t.Parallel()
+	for state, want := range map[string]bool{"detached": true, cmpClosed: false, cmpReady: false} {
+		v := stoppedView(func(v *VendorSessionView) { v.State = state })
+		got := composerStateOf(v, nil, vendor.ModeCapability{})
+		got.fillEnter(v, false)
+		if got.Session.Closable != want {
+			t.Errorf("state %s: closable = %v, want %v", state, got.Session.Closable, want)
+		}
+	}
+}

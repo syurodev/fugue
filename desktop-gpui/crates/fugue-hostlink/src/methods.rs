@@ -6,12 +6,12 @@
 use std::marker::PhantomData;
 
 use super::allowlist::{
-    ANSWER, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, CONFIRM_WORKSPACE_CONFIG, DELETE_SECRET,
-    GET_COMPOSER_STATE, GET_DRAFT_COMPOSER, GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_WORKSPACE, HELLO, HOST_STATUS, INTERRUPT,
-    LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WINDOWS, LIST_WORKSPACES, PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW,
-    QUEUE_PROMPT, REJECT_WORKSPACE_CONFIG, SEND, SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, SUBMIT_LOGIN_CODE,
-    SUBSCRIBE, TRANSCRIPT_ITEM, TRANSCRIPT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP,
-    VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
+    ANSWER, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, CLOSE_SESSION, CONFIRM_WORKSPACE_CONFIG,
+    DELETE_SECRET, GET_COMPOSER_STATE, GET_DRAFT_COMPOSER, GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_WORKSPACE, HELLO, HOST_STATUS,
+    INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WINDOWS, LIST_WORKSPACES, PUT_PREFERENCES, PUT_SECRET,
+    PUT_WINDOW, QUEUE_PROMPT, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN,
+    START_SESSION, STEER, SUBMIT_LOGIN_CODE, SUBSCRIBE, TRANSCRIPT_ITEM, TRANSCRIPT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG,
+    VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::pb::accounts::{
     CancelLoginRequest, CancelLoginResponse, CheckAccountsRequest, CheckAccountsResponse, ListAccountsRequest, ListAccountsResponse,
@@ -32,11 +32,11 @@ use super::pb::vault::{
     UnlockWithRecoveryRequest, UnlockWithRecoveryResponse,
 };
 use super::pb::vendors::{
-    CancelQueuedPromptsRequest, CancelQueuedPromptsResponse, CancelSessionQueuedRequest, CancelSessionQueuedResponse,
-    GetComposerStateRequest, GetComposerStateResponse, GetDraftComposerRequest, GetDraftComposerResponse, InterruptRequest,
-    InterruptResponse, ListSessionTreeRequest, ListSessionTreeResponse, QueuePromptRequest, QueuePromptResponse, SendRequest, SendResponse,
-    SetSessionModeRequest, SetSessionModeResponse, SetSessionModelRequest, SetSessionModelResponse, StartSessionRequest,
-    StartSessionResponse, SteerRequest, SteerResponse,
+    CancelQueuedPromptsRequest, CancelQueuedPromptsResponse, CancelSessionQueuedRequest, CancelSessionQueuedResponse, CloseSessionRequest,
+    CloseSessionResponse, GetComposerStateRequest, GetComposerStateResponse, GetDraftComposerRequest, GetDraftComposerResponse,
+    InterruptRequest, InterruptResponse, ListSessionTreeRequest, ListSessionTreeResponse, QueuePromptRequest, QueuePromptResponse,
+    ResumeSessionRequest, ResumeSessionResponse, SendRequest, SendResponse, SetSessionModeRequest, SetSessionModeResponse,
+    SetSessionModelRequest, SetSessionModelResponse, StartSessionRequest, StartSessionResponse, SteerRequest, SteerResponse,
 };
 use super::pb::workspace::{
     ConfirmWorkspaceConfigRequest, ConfirmWorkspaceConfigResponse, GetEffectiveConfigRequest, GetEffectiveConfigResponse,
@@ -77,6 +77,8 @@ pub const START_SESSION_RPC: Unary<StartSessionRequest, StartSessionResponse> = 
 pub const SEND_RPC: Unary<SendRequest, SendResponse> = Unary::new(SEND);
 pub const STEER_RPC: Unary<SteerRequest, SteerResponse> = Unary::new(STEER);
 pub const INTERRUPT_RPC: Unary<InterruptRequest, InterruptResponse> = Unary::new(INTERRUPT);
+pub const RESUME_SESSION_RPC: Unary<ResumeSessionRequest, ResumeSessionResponse> = Unary::new(RESUME_SESSION);
+pub const CLOSE_SESSION_RPC: Unary<CloseSessionRequest, CloseSessionResponse> = Unary::new(CLOSE_SESSION);
 pub const SET_SESSION_MODE_RPC: Unary<SetSessionModeRequest, SetSessionModeResponse> = Unary::new(SET_SESSION_MODE);
 pub const SET_SESSION_MODEL_RPC: Unary<SetSessionModelRequest, SetSessionModelResponse> = Unary::new(SET_SESSION_MODEL);
 pub const QUEUE_PROMPT_RPC: Unary<QueuePromptRequest, QueuePromptResponse> = Unary::new(QUEUE_PROMPT);

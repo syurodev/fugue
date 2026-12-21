@@ -141,6 +141,22 @@ impl AppFrame {
         self.grid_changed(cx);
     }
 
+    /// The stopped banner's New session: a draft in the workspace of that session with its vendor, model, effort and root
+    /// picked. It opens as the sidebar's New session does (the active Session slot, or one beside it, or the draft that is
+    /// open already), and the choice is given to the draft either way.
+    pub(crate) fn new_session_like(&mut self, choice: fugue_store::DraftChoice, cx: &mut Context<Self>) {
+        if self.gated(cx) {
+            return;
+        }
+        let existing = self.draft_slot.filter(|slot| self.grid.focus(*slot));
+        let slot = existing.unwrap_or_else(|| self.grid.session_slot_for_draft());
+        if self.window_state.update(cx, |window, cx| window.open_draft_like(choice, cx)) {
+            self.draft_slot = Some(slot);
+        }
+        self.focus_request = true;
+        self.grid_changed(cx);
+    }
+
     /// A draft started its session: the slot that drew the draft shows it now, and the keyboard follows it into that
     /// slot's composer if the user is still there. If the draft's slot is gone (the user put another session in it
     /// before the host answered), the session opens beside the active slot without taking focus or replacing anything;

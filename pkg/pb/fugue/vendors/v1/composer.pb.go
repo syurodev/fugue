@@ -1671,7 +1671,16 @@ type ComposerSession struct {
 	ActivityThinkingTokensLabel string `protobuf:"bytes,10,opt,name=activity_thinking_tokens_label,json=activityThinkingTokensLabel,proto3" json:"activity_thinking_tokens_label,omitempty"`
 	// root_name names the workspace root the session runs in, never a path. A client passes it to
 	// ReadLocalImage and ReadLocalFile, which refuse an empty root in a workspace with several roots.
-	RootName      string `protobuf:"bytes,7,opt,name=root_name,json=rootName,proto3" json:"root_name,omitempty"`
+	RootName string `protobuf:"bytes,7,opt,name=root_name,json=rootName,proto3" json:"root_name,omitempty"`
+	// effort is the session's effort level; empty for the vendor's default.
+	Effort string `protobuf:"bytes,11,opt,name=effort,proto3" json:"effort,omitempty"`
+	// resumable is the host's reading of the stored resume id, the vendor's
+	// resume capability and the stop proof, as VendorSession.resumable says. A
+	// client shows its Resume button only for a stopped session with it set.
+	Resumable bool `protobuf:"varint,12,opt,name=resumable,proto3" json:"resumable,omitempty"`
+	// closable is set by the host when Close is offered: the session is stopped and not yet closed
+	// (detached). A client shows Close from this flag only, never from the state string.
+	Closable      bool `protobuf:"varint,13,opt,name=closable,proto3" json:"closable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1774,6 +1783,27 @@ func (x *ComposerSession) GetRootName() string {
 		return x.RootName
 	}
 	return ""
+}
+
+func (x *ComposerSession) GetEffort() string {
+	if x != nil {
+		return x.Effort
+	}
+	return ""
+}
+
+func (x *ComposerSession) GetResumable() bool {
+	if x != nil {
+		return x.Resumable
+	}
+	return false
+}
+
+func (x *ComposerSession) GetClosable() bool {
+	if x != nil {
+		return x.Closable
+	}
+	return false
 }
 
 type AttachmentCandidate struct {
@@ -2165,7 +2195,7 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	" \x01(\v2!.fugue.vendors.v1.ComposerSessionR\asession\x124\n" +
 	"\x05queue\x18\v \x03(\v2\x1e.fugue.vendors.v1.QueuedPromptR\x05queue\x12\x1b\n" +
 	"\tqueue_max\x18\f \x01(\x05R\bqueueMax\x12!\n" +
-	"\fqueue_notice\x18\r \x01(\tR\vqueueNotice\"\x9a\x03\n" +
+	"\fqueue_notice\x18\r \x01(\tR\vqueueNotice\"\xec\x03\n" +
 	"\x0fComposerSession\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1a\n" +
@@ -2177,7 +2207,10 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\x18activity_thinking_tokens\x18\t \x01(\x03R\x16activityThinkingTokens\x12C\n" +
 	"\x1eactivity_thinking_tokens_label\x18\n" +
 	" \x01(\tR\x1bactivityThinkingTokensLabel\x12\x1b\n" +
-	"\troot_name\x18\a \x01(\tR\brootName\"\\\n" +
+	"\troot_name\x18\a \x01(\tR\brootName\x12\x16\n" +
+	"\x06effort\x18\v \x01(\tR\x06effort\x12\x1c\n" +
+	"\tresumable\x18\f \x01(\bR\tresumable\x12\x1a\n" +
+	"\bclosable\x18\r \x01(\bR\bclosable\"\\\n" +
 	"\x13AttachmentCandidate\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +

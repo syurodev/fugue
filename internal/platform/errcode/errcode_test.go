@@ -136,3 +136,22 @@ func TestRegistryCoversEveryCode(t *testing.T) {
 		t.Fatalf("Registry and declared codes differ (-declared +registered):\n%s", diff)
 	}
 }
+
+func TestUserMessageOfFindsTheFirstMessageWrittenForTheUserThroughWraps(t *testing.T) {
+	t.Parallel()
+	user := errcode.NewUser(errcode.VendorSessionState, "Start a new session.")
+	for name, err := range map[string]error{
+		"plain":   user,
+		"wrapped": errcode.Wrap(errcode.VendorSessionState, "outer", user),
+		"fmt":     fmt.Errorf("op: %w", errcode.Wrap(errcode.VendorSessionState, "outer", user)),
+	} {
+		if got := errcode.UserMessageOf(err); got != "Start a new session." {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	for name, err := range map[string]error{"nil": nil, "new": errcode.New(errcode.VendorSessionState, "from /home/x")} {
+		if got := errcode.UserMessageOf(err); got != "" {
+			t.Errorf("%s: %q, want none", name, got)
+		}
+	}
+}

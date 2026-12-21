@@ -5,17 +5,18 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/transcript"
+	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
 // Refusal messages of a resume (vendor-runtime §10.1). They are fixed text:
 // nothing from the vendor or the filesystem is copied in.
 const (
-	msgResumeNotStopped  = "the session is still active; only a stopped session can be resumed"
-	msgResumeNoHandle    = "the vendor has not reported a session id for this session, so it cannot be resumed; start a new session"
-	msgResumeNoVendorCap = "this vendor cannot resume a session; start a new session"
-	msgResumeProofUnk    = "the previous process may still be running on this conversation; restart the Fugue host, then resume"
-	msgResumeCwdMissing  = "the working directory of this session no longer exists; restore it or start a new session"
+	msgResumeNotStopped  = "The session is still active; only a stopped session can be resumed."
+	msgResumeNoHandle    = "The vendor has not reported a session id for this session, so it cannot be resumed. Start a new session."
+	msgResumeNoVendorCap = "This vendor cannot resume a session. Start a new session."
+	msgResumeProofUnk    = "The previous process may still be running on this conversation. Restart the Fugue host, then resume."
+	msgResumeCwdMissing  = "The working directory of this session no longer exists. Restore it or start a new session."
 )
 
 // Resume block codes, in the order the host reports them when several
@@ -50,11 +51,11 @@ func resumeBlockError(code string) error {
 	case "":
 		return nil
 	case resumeBlockNoHandle:
-		return errcode.New(errcode.VendorSessionState, msgResumeNoHandle)
+		return errcode.NewUser(errcode.VendorSessionState, msgResumeNoHandle)
 	case resumeBlockVendorCannot:
-		return errcode.New(errcode.VendorSessionState, msgResumeNoVendorCap)
+		return errcode.NewUser(errcode.VendorSessionState, msgResumeNoVendorCap)
 	default:
-		return errcode.New(errcode.VendorSessionState, msgResumeProofUnk)
+		return errcode.NewUser(errcode.VendorSessionState, msgResumeProofUnk)
 	}
 }
 
@@ -80,7 +81,7 @@ func isStoppedState(state string) bool {
 // resumeRefusal adds the state check: only a stopped session resumes.
 func (m *VendorSessions) resumeRefusal(ctx context.Context, info *vendorstore.Session) error {
 	if !isStoppedState(info.State) {
-		return errcode.New(errcode.VendorSessionState, msgResumeNotStopped)
+		return errcode.NewUser(errcode.VendorSessionState, msgResumeNotStopped)
 	}
 	return resumeBlockError(m.resumeBlockCode(ctx, info))
 }
@@ -88,7 +89,7 @@ func (m *VendorSessions) resumeRefusal(ctx context.Context, info *vendorstore.Se
 // resumeCwdError turns a missing workspace root into the resume refusal.
 func resumeCwdError(err error) error {
 	if errcode.CodeOf(err) == errcode.WorkspaceRootMissing {
-		return errcode.New(errcode.VendorSessionState, msgResumeCwdMissing)
+		return errcode.NewUser(errcode.VendorSessionState, msgResumeCwdMissing)
 	}
 	return err
 }
@@ -118,4 +119,60 @@ func subagentTurnIDs(items []transcript.Item) []string {
 		turns = append(turns, items[i].TurnID)
 	}
 	return turns
+}
+
+// CloseByUser is the user's close: it stops a live session as Close does and
+// closes a stopped one that has no actor. The team paths keep calling Close,
+// which leaves a detached session detached (team wake resumes only those).
+//
+// A close racing a resume needs no lock: both write with the expected
+// sequence they read, so the loser fails with a sequence conflict and the row
+// is not changed by it.
+func (m *VendorSessions) CloseByUser(ctx context.Context, sessionID string, reason vendor.CloseReason) error {
+	if m.actor(sessionID) != nil {
+		return m.Close(ctx, sessionID, reason)
+	}
+	return m.closeStopped(ctx, sessionID, reason)
+}
+
+// closeStopped closes a session that has no live actor because its process is
+// already gone (detached after a host restart or an actor failure). The
+// transcript and the stored resume id stay, so a later Resume works. The stop
+// is recorded proved only when the recorded process is confirmed gone (reaped
+// now, or none recorded); otherwise it is recorded unknown, so startup reaps it
+// again and Resume is refused until then. A session that is not stopped has no
+// actor only by a race with its start, so it is reported as not found; a closed
+// one stays as it is.
+func (m *VendorSessions) closeStopped(ctx context.Context, sessionID string, reason vendor.CloseReason) error {
+	info, err := m.deps.Store.Snapshot(ctx, sessionID)
+	if err != nil {
+		return safeActorError(err)
+	}
+	switch info.State {
+	case vendorstore.StateClosed:
+		return nil
+	case vendorstore.StateDetached:
+	default:
+		return vendorstore.ErrSessionNotFound
+	}
+	// No actor owns the topic of a stopped session, so make sure it exists
+	// (registering is idempotent) before anything is written.
+	if err = m.deps.Transcripts.RegisterSession(sessionID); err != nil {
+		return safeActorError(err)
+	}
+	proof := vendorstore.StopUnknown
+	identity := vendorstore.ProcessIdentity{PID: info.ProcessPID, StartToken: info.ProcessStartToken, ScopeUnit: info.ProcessScopeUnit}
+	if reapOneLeftoverProcess(ctx, &identity, &HostDeps{Clock: m.deps.Clock}) {
+		proof = vendorstore.StopProved
+	}
+	next, err := m.deps.Store.Append(ctx, sessionID, info.LastSequence, &vendorstore.Event{
+		Type: vendorstore.VendorSessionClosed, State: vendorstore.StateClosed, CloseReason: string(reason), StopProof: proof,
+	})
+	if err != nil {
+		return safeActorError(err)
+	}
+	if err := m.deps.Transcripts.PublishCommittedEvent(context.WithoutCancel(ctx), sessionID, next); err != nil {
+		return safeActorError(err)
+	}
+	return nil
 }

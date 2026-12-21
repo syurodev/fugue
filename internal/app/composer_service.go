@@ -359,6 +359,12 @@ type ComposerSessionView struct {
 	ActivityThinkingTokens             int64
 	// RootName names the workspace root the session runs in, never a path.
 	RootName string
+	// Effort is the session's effort level, empty for the vendor's default.
+	Effort string
+	// Resumable is the host's reading of the stored resume id (see VendorSessionView).
+	Resumable bool
+	// Closable is set when Close is offered: the session is detached, so Close records it closed.
+	Closable bool
 }
 
 // ComposerState reads one session and applies the stopped-session rules. The
@@ -403,6 +409,8 @@ func (v *ComposerStateView) fillEnter(sess *VendorSessionView, steer bool) {
 		ActivityLabel: ActivityLabel(sess.Activity), ActivityThinkingTokens: sess.ActivityThinkingTokens,
 		ThinkingTokensLabel: ThinkingTokensLabel(sess.ActivityThinkingTokens),
 		RootName:            sess.RootName,
+		Effort:              sess.Effort, Resumable: sess.Resumable,
+		Closable: sess.State == string(vendor.StateDetached),
 	}
 	v.Enter = vendor.DecideEnter(&vendor.ComposerFacts{
 		State: sess.State, WaitingReason: sess.WaitingReason, Steer: steer,

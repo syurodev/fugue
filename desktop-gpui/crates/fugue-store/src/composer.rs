@@ -78,10 +78,20 @@ impl ComposerStore {
 
     /// The app wants this target shown. The view calls `sync` with its input's key and text.
     pub fn want(&mut self, target: Target, cx: &mut Context<Self>) {
+        self.state.want_target(&target);
         if self.wanted != target {
             self.wanted = target;
             cx.notify();
         }
+    }
+
+    /// The app wants a draft shown with this choice picked: a new session like another. A draft that is shown already takes
+    /// the choice at once; one that is not takes it when its view moves over.
+    pub fn want_seeded(&mut self, target: Target, choice: fugue_hostlink::Choice, cx: &mut Context<Self>) {
+        let commands = self.state.seed_for(&target, choice);
+        self.send_all(commands, cx);
+        self.want(target, cx);
+        cx.notify();
     }
 
     /// A view's input now holds `text` for `key`: the other views of this composer take it.
@@ -105,8 +115,27 @@ impl ComposerStore {
     pub fn sync(&mut self, key: Option<&str>, text: &str, cx: &mut Context<Self>) -> Option<String> {
         let (restored, commands) = self.state.show(self.wanted.clone(), key, text);
         self.send_all(commands, cx);
+        self.demo_stopped(cx);
         cx.notify();
         restored
+    }
+
+    /// The demo's stopped session (`FUGUE_DEMO_STOPPED`, see `demo_stopped.rs`): the composer of a shown session is answered as a
+    /// host would for a detached one, and `pending` presses Resume, which no host answers.
+    fn demo_stopped(&mut self, cx: &mut Context<Self>) {
+        if self.host.is_some() {
+            return;
+        }
+        let Target::Session(id) = self.state.target().clone() else { return };
+        let demo = crate::demo_stopped::demo();
+        if demo == crate::demo_stopped::Demo::Off || self.state.host().is_some() {
+            return;
+        }
+        let seq = self.state.host_seq + 1;
+        self.state.on_state(seq, &id, Ok(crate::demo_stopped::answer()));
+        if demo == crate::demo_stopped::Demo::Pending {
+            self.resume(cx);
+        }
     }
 
     fn send_all(&mut self, commands: Vec<ComposerCommand>, cx: &mut Context<Self>) {
@@ -148,6 +177,20 @@ impl ComposerStore {
 
     pub fn interrupt(&mut self, cx: &mut Context<Self>) {
         if let Some(command) = self.state.interrupt(&Self::fresh()) {
+            self.send(command, cx);
+        }
+    }
+
+    /// The banner's and the header's Resume.
+    pub fn resume(&mut self, cx: &mut Context<Self>) {
+        if let Some(command) = self.state.resume(&Self::fresh()) {
+            self.send(command, cx);
+        }
+    }
+
+    /// The banner's Close.
+    pub fn close_session(&mut self, cx: &mut Context<Self>) {
+        if let Some(command) = self.state.close_session(&Self::fresh()) {
             self.send(command, cx);
         }
     }
@@ -219,6 +262,12 @@ impl ComposerStore {
         cx.notify();
     }
 
+    /// The stopped banner's failure line.
+    pub fn dismiss_banner_error(&mut self, cx: &mut Context<Self>) {
+        self.state.dismiss_banner_error();
+        cx.notify();
+    }
+
     /// The `vendor-sessions` signal that also feeds the tree.
     pub fn signal(&mut self, cx: &mut Context<Self>) {
         let commands = self.state.signal();
@@ -281,6 +330,10 @@ impl ComposerStore {
                 Effect::default()
             }
             ComposerUpdate::Written { op, session_id, result } => self.state.on_written(op.into(), &session_id, result),
+            ComposerUpdate::Line { session_id, text } => {
+                self.state.on_line(&session_id, text);
+                Effect::default()
+            }
             ComposerUpdate::Note { session_id, text } => {
                 self.state.on_note(&session_id, text);
                 Effect::default()

@@ -322,6 +322,15 @@ message ComposerSession {
   // root_name names the workspace root the session runs in, never a path. A client passes it to
   // ReadLocalImage and ReadLocalFile, which refuse an empty root in a workspace with several roots.
   string root_name = 7;
+  // effort is the session's effort level; empty for the vendor's default.
+  string effort = 11;
+  // resumable is the host's reading of the stored resume id, the vendor's
+  // resume capability and the stop proof, as VendorSession.resumable says. A
+  // client shows its Resume button only for a stopped session with it set.
+  bool resumable = 12;
+  // closable is set by the host when Close is offered: the session is stopped and not yet closed
+  // (detached). A client shows Close from this flag only, never from the state string.
+  bool closable = 13;
 }
 
 message AttachmentCandidate {
