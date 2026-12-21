@@ -37,6 +37,8 @@ mod shots;
 mod shots_detail;
 #[cfg(feature = "shots")]
 mod shots_images;
+#[cfg(feature = "shots")]
+mod shots_plan;
 mod sidebar;
 mod slot;
 mod slot_content;

@@ -39,6 +39,8 @@ mod redacted;
 mod router;
 mod rows;
 mod rows_link;
+#[cfg(test)]
+mod rows_plan_tests;
 mod session_tree;
 mod session_tree_link;
 mod subscriptions;

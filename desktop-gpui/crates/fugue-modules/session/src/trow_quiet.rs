@@ -48,6 +48,8 @@ struct Quiet<'a> {
     under: Option<AnyElement>,
     /// The running turn's thinking tokens, beside the title of the thought being written (FUG-559).
     tokens: Option<String>,
+    /// Optional read-only row chips rendered before trailing pills (FUG-557).
+    chips: Option<AnyElement>,
 }
 
 impl<'a> Quiet<'a> {
@@ -66,6 +68,7 @@ impl<'a> Quiet<'a> {
             open_default: false,
             under: None,
             tokens: None,
+            chips: None,
         }
     }
 
@@ -117,6 +120,7 @@ fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
             .text_color(t.fg_subtle)
             .child(SharedString::from(q.detail)),
     );
+    line = line.children(q.chips.take());
     for (n, trail) in q.trailing.into_iter().enumerate() {
         let (bg, fg) = match trail.tone {
             Tone::Quiet => (t.tone_neutral.bg, t.tone_neutral.fg),
@@ -247,6 +251,7 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             }
             q
         }
+        Some(RowDetail::Plan(p)) => return Some(crate::trow_plan::card(p, &row.item_id, cx)),
         Some(RowDetail::CodeChange(c)) => return Some(code_change(c, ctx, cx)),
         Some(RowDetail::TurnDiff(d)) => {
             let mut q = Quiet::new(Lucide::FileDiff, d.label.clone());
@@ -262,6 +267,7 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             let mut q = Quiet::new(Lucide::Wrench, spec.label.clone());
             q.detail = spec.object.clone();
             q.running = spec.running;
+            q.chips = crate::trow_plan::chips(&spec.chips, &row.item_id, cx);
             if !spec.result.is_empty() {
                 q.trail(spec.result.clone(), if spec.result_danger { Tone::Danger } else { Tone::Quiet });
             }

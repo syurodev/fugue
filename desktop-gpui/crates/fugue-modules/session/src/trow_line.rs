@@ -32,7 +32,7 @@ fn icon(verb: &str) -> Lucide {
     }
 }
 
-fn right_cell(spec: &TranscriptRowSpec, cx: &App) -> Vec<AnyElement> {
+fn right_cell(spec: &TranscriptRowSpec, item_id: &str, cx: &App) -> Vec<AnyElement> {
     let t = Tokens::of(cx);
     let mut cells: Vec<AnyElement> = Vec::new();
     if spec.added > 0 || spec.removed > 0 {
@@ -43,6 +43,9 @@ fn right_cell(spec: &TranscriptRowSpec, cx: &App) -> Vec<AnyElement> {
             .child(div().text_color(t.status_success).child(format!("+{}", spec.added)))
             .child(div().text_color(t.status_danger).child(format!("\u{2212}{}", spec.removed)));
         cells.push(counts.into_any_element());
+    }
+    if let Some(chips) = crate::trow_plan::chips(&spec.chips, item_id, cx) {
+        cells.push(chips);
     }
     let text = |s: &str, color| div().flex_shrink_0().text_size(px(TEXT_SM)).text_color(color).child(SharedString::from(s.to_owned()));
     if spec.warning && !spec.action.is_empty() {
@@ -97,7 +100,7 @@ pub fn line(item_id: &str, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
     if spec.opens && spec.running {
         row = row.child(running_dot(cx));
     }
-    row = row.child(object.child(spec.object.clone())).children(right_cell(spec, cx));
+    row = row.child(object.child(spec.object.clone())).children(right_cell(spec, item_id, cx));
     if !spec.opens {
         return Some(row.into_any_element());
     }

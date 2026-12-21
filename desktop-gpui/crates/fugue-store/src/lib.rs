@@ -72,6 +72,8 @@ mod shots;
 mod shots_detail;
 #[cfg(feature = "shots")]
 mod shots_images;
+#[cfg(feature = "shots")]
+mod shots_plan;
 mod shown_union;
 mod store;
 mod store_apply;
@@ -133,6 +135,8 @@ pub use shots::{settings_scene, SettingsScene};
 pub use shots_detail::{detail_transcript, DetailScene};
 #[cfg(feature = "shots")]
 pub use shots_images::{images_transcript, ImagesScene};
+#[cfg(feature = "shots")]
+pub use shots_plan::{plan_transcript, PlanScene};
 pub use shown_union::WindowKey;
 pub use store::{SessionRowOpened, SessionStartedByDraft, SessionStore, SessionsGone};
 pub use transcript::Transcript;
@@ -151,8 +155,8 @@ pub use fugue_hostlink::{
     pb::transcript::{
         transcript_row_spec::Detail as RowDetail, TranscriptCodeChangeRow, TranscriptCompactedRow, TranscriptFileSummary,
         TranscriptGroupEntry, TranscriptHookRow, TranscriptImageAnnotation, TranscriptLinkAnnotation, TranscriptMessageText,
-        TranscriptReasoningRow, TranscriptRowRecord, TranscriptRowSpec, TranscriptTextAnnotations, TranscriptTurnDiffRow,
-        TranscriptVendorExitRow, TranscriptWorkGroup,
+        TranscriptPlanRow, TranscriptPlanStep, TranscriptReasoningRow, TranscriptRowChip, TranscriptRowRecord, TranscriptRowSpec,
+        TranscriptTextAnnotations, TranscriptTurnDiffRow, TranscriptVendorExitRow, TranscriptWorkGroup,
     },
     Account, DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine as DetailDiffLine,
     DiffLineKind, EntriesBody, FetchedBody, FollowRefused, HostError, ImagePayload, ItemDetail, JiraBody, LinkError, LinkState, LoginCode, LoginProgress,

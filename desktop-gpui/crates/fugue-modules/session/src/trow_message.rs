@@ -75,8 +75,17 @@ pub(crate) fn cut_note(shown: &Shown, row: &TranscriptRowRecord, ctx: &Ctx, cx: 
 
 pub fn user(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
     let shown = shown(row, ctx)?;
+    let item = ctx.state.item(&row.item_id)?;
     let t = Tokens::of(cx);
     let color = if shown.placeholder { t.fg_subtle } else { t.fg };
+    let origin = (!item.spec.origin_label.is_empty()).then(|| {
+        div()
+            .pb_1()
+            .text_size(gpui::px(TEXT_CAPTION))
+            .line_height(gpui::px(LINE_CAPTION))
+            .text_color(t.fg_muted)
+            .child(SharedString::from(item.spec.origin_label.clone()))
+    });
     let bubble = div()
         .max_w(relative(0.8))
         .px_3()
@@ -87,6 +96,7 @@ pub fn user(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement
         .line_height(gpui::px(LINE_BODY))
         .text_color(color)
         .child(shown.text.clone());
+    let chips = crate::trow_plan::chips(&item.spec.chips, &row.item_id, cx).map(|el| div().pt_1().child(el));
     let note = cut_note(&shown, row, ctx, cx);
     let actions = trow_actions::line(row, ctx, true, None, cx);
     Some(
@@ -97,7 +107,9 @@ pub fn user(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement
             .flex()
             .flex_col()
             .items_end()
+            .children(origin)
             .child(bubble)
+            .children(chips)
             .children(note)
             .children(actions)
             .into_any_element(),

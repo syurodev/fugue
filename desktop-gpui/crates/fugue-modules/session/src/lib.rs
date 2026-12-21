@@ -41,6 +41,7 @@ mod trow_images;
 mod trow_line;
 mod trow_live;
 mod trow_message;
+mod trow_plan;
 mod trow_quiet;
 mod trow_thought;
 mod trow_work;
