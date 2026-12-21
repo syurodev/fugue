@@ -149,7 +149,7 @@ func TestUserMessageOfFindsTheFirstMessageWrittenForTheUserThroughWraps(t *testi
 			t.Errorf("%s: %q", name, got)
 		}
 	}
-	for name, err := range map[string]error{"nil": nil, "new": errcode.New(errcode.VendorSessionState, "from /home/x")} {
+	for name, err := range map[string]error{"nil": nil, "new": errcode.New(errcode.VendorSessionState, "from /home/x"), "plain error": errDriver} {
 		if got := errcode.UserMessageOf(err); got != "" {
 			t.Errorf("%s: %q, want none", name, got)
 		}
