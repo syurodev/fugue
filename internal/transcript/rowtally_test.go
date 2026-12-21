@@ -7,13 +7,13 @@ func TestForegroundSubagentTallyReadsItsStepCountWithoutNestedItems(t *testing.T
 	run := subagentItem("sa-fg", 1, func(i *RowItem) {
 		i.Meta.Status, i.Meta.StepCount = statusRunning, 5
 	})
-	spec := Project([]RowItem{run}, ProjectOptions{Running: true}).Specs["sa-fg"]
+	spec := Project([]RowItem{run}, &ProjectOptions{Running: true}).Specs["sa-fg"]
 	if spec.Tally != 5 {
 		t.Fatalf("tally = %d, want the 5 steps the run reports", spec.Tally)
 	}
 	nested := childOf("sa-kid", ToolCall, 2, runTask, nil)
 	run.Meta.TaskID = runTask
-	if got := Project([]RowItem{run, nested}, ProjectOptions{Running: true}).Specs["sa-fg"].Tally; got != 5 {
+	if got := Project([]RowItem{run, nested}, &ProjectOptions{Running: true}).Specs["sa-fg"].Tally; got != 5 {
 		t.Fatalf("tally = %d, want the larger of the steps and the children", got)
 	}
 }

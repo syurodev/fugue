@@ -77,7 +77,7 @@ func TestTheResponseBudgetServesTheNewestTextFirst(t *testing.T) {
 		messageItem(b, AssistantMessage, strings.Repeat("b", 100), nil),
 		messageItem(b, UserMessage, strings.Repeat("c", 100), nil),
 	}
-	p := Project(items, ProjectOptions{TextBudget: 250})
+	p := Project(items, &ProjectOptions{TextBudget: 250})
 	oldest, mid, newest := p.Messages[items[0].ID], p.Messages[items[1].ID], p.Messages[items[2].ID]
 	if newest.Text == "" || mid.Text == "" {
 		t.Fatalf("the newest items fit: %+v %+v", mid, newest)
@@ -85,7 +85,7 @@ func TestTheResponseBudgetServesTheNewestTextFirst(t *testing.T) {
 	if oldest.Text != "" || !oldest.TextDeferred || oldest.Placeholder != noteLoading || oldest.Truncated {
 		t.Fatalf("the oldest is flagged and carries no text: %+v", oldest)
 	}
-	if got := Project(items, ProjectOptions{TextBudget: 300}).Messages[items[0].ID]; got.TextDeferred || got.Text == "" {
+	if got := Project(items, &ProjectOptions{TextBudget: 300}).Messages[items[0].ID]; got.TextDeferred || got.Text == "" {
 		t.Fatalf("a text that fits the budget exactly is carried: %+v", got)
 	}
 }
@@ -119,7 +119,7 @@ func TestADeferredTextKeepsTheWordingOfItsCut(t *testing.T) {
 	b := &rowBuilderT{}
 	old := messageItem(b, AssistantMessage, "old head", func(i *RowItem) { i.View.Truncated, i.View.OmittedBytes = true, 700 })
 	newest := messageItem(b, UserMessage, strings.Repeat("n", 50), nil)
-	m := Project([]RowItem{old, newest}, ProjectOptions{TextBudget: 50}).Messages[old.ID]
+	m := Project([]RowItem{old, newest}, &ProjectOptions{TextBudget: 50}).Messages[old.ID]
 	if !m.TextDeferred || m.Text != "" || !m.Truncated || m.OmittedBytes != 700 || m.Note != noteCut || m.ShowMoreLabel != labelShowMore {
 		t.Fatalf("a deferred text keeps the wording and the numbers of its cut: %+v", m)
 	}
@@ -142,7 +142,7 @@ func TestTheBudgetStopsAtTheFirstItemThatDoesNotFit(t *testing.T) {
 		messageItem(b, AssistantMessage, strings.Repeat("b", 100), nil),
 		messageItem(b, UserMessage, strings.Repeat("c", 10), nil),
 	}
-	p := Project(items, ProjectOptions{TextBudget: 50})
+	p := Project(items, &ProjectOptions{TextBudget: 50})
 	if p.Messages[items[2].ID].TextDeferred || !p.Messages[items[1].ID].TextDeferred || !p.Messages[items[0].ID].TextDeferred {
 		t.Fatalf("the small old item does not slip in behind the big one: %+v", p.Messages)
 	}

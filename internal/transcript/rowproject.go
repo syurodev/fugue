@@ -115,7 +115,7 @@ type ProjectOptions struct {
 
 // Project builds the rows of items, oldest first. The window should start at the start of a turn, so
 // that a group, a fold and a footer are never cut; the host aligns its windows that way.
-func Project(items []RowItem, options ProjectOptions) Projection {
+func Project(items []RowItem, options *ProjectOptions) Projection {
 	specs := make(map[string]RowSpec, len(items))
 	for i := range items {
 		item := &items[i]
@@ -130,13 +130,13 @@ func Project(items []RowItem, options ProjectOptions) Projection {
 		budget = MessageTextBudget
 	}
 	messages := messageTexts(items, specs, budget, options.Zone)
-	builder := newRowBuilder(items, specs, &options)
+	builder := newRowBuilder(items, specs, options)
 	if options.PartialTurn && len(options.Older) > 0 {
 		builder.headID = cutHead(options.Older, items, specs, options.KnownParents)
 	}
 	footers := map[string]string{}
 	if !options.NoFooters {
-		footers = turnFooters(items, options.Running, cutTurns(items, &options))
+		footers = turnFooters(items, options.Running, cutTurns(items, options))
 	}
 	builder.walk(footers)
 	projection := Projection{Rows: builder.rows, Specs: specs, Messages: messages, Order: make([]ItemRef, len(items))}

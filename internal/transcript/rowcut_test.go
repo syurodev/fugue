@@ -47,7 +47,7 @@ func TestCutHeadWalksBackThroughTheRunOfOneGroup(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			projection := Project(window, ProjectOptions{PartialTurn: true, Older: tt.older})
+			projection := Project(window, &ProjectOptions{PartialTurn: true, Older: tt.older})
 			want := "w-in"
 			if tt.want != "" {
 				want = tt.want
@@ -89,7 +89,7 @@ func TestCutHeadUsesTheBuildersSkipRules(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			projection := Project(window, ProjectOptions{PartialTurn: true, Older: tt.older, KnownParents: tt.known})
+			projection := Project(window, &ProjectOptions{PartialTurn: true, Older: tt.older, KnownParents: tt.known})
 			if got := projection.Rows[0].Key; got != "work:"+tt.want {
 				t.Fatalf("group key = %q, want work:%s", got, tt.want)
 			}
@@ -103,10 +103,10 @@ func TestOpenTailTurnHasNoFooter(t *testing.T) {
 		{ID: idWork2, TurnID: turnA, Kind: ToolCall, Sequence: 9, Meta: RowMeta{Tool: toolBash, Status: statusSucceeded}},
 		{ID: idReply, TurnID: turnA, Kind: AssistantMessage, Sequence: 10, Meta: RowMeta{Model: "m"}},
 	}
-	if got := Project(items, ProjectOptions{OpenTailTurn: true}).Rows[1].Footer; got != "" {
+	if got := Project(items, &ProjectOptions{OpenTailTurn: true}).Rows[1].Footer; got != "" {
 		t.Fatalf("a turn that goes on in the next page has no footer, got %q", got)
 	}
-	if got := Project(items, ProjectOptions{}).Rows[1].Footer; got == "" {
+	if got := Project(items, &ProjectOptions{}).Rows[1].Footer; got == "" {
 		t.Fatal("a finished turn keeps its footer")
 	}
 }
@@ -117,14 +117,14 @@ func TestProjectKeysACutGroupByItsTrueHeadAndLeavesTheFooterOut(t *testing.T) {
 		{ID: idWork2, TurnID: turnA, Kind: ToolCall, Sequence: 9, Meta: RowMeta{Tool: toolBash, Status: statusSucceeded}},
 		{ID: idReply, TurnID: turnA, Kind: AssistantMessage, Sequence: 10, Meta: RowMeta{Model: "m"}},
 	}
-	cut := Project(items, ProjectOptions{PartialTurn: true, Older: []RowItem{cutItem(idHeadW, ToolCall, &RowMeta{Tool: toolBash})}})
+	cut := Project(items, &ProjectOptions{PartialTurn: true, Older: []RowItem{cutItem(idHeadW, ToolCall, &RowMeta{Tool: toolBash})}})
 	if cut.Rows[0].Key != "work:"+idHeadW {
 		t.Fatalf("cut group key = %q, want work:%s", cut.Rows[0].Key, idHeadW)
 	}
 	if cut.Rows[1].Footer != "" {
 		t.Fatalf("a partial turn has no footer, got %q", cut.Rows[1].Footer)
 	}
-	whole := Project(items, ProjectOptions{})
+	whole := Project(items, &ProjectOptions{})
 	if whole.Rows[0].Key != "work:"+idWork2 || whole.Rows[1].Footer == "" {
 		t.Fatalf("a whole turn keeps its own keys and footer: %q %q", whole.Rows[0].Key, whole.Rows[1].Footer)
 	}
@@ -133,11 +133,11 @@ func TestProjectKeysACutGroupByItsTrueHeadAndLeavesTheFooterOut(t *testing.T) {
 func TestProjectSkipsChildrenOfKnownParentsOutsideTheWindow(t *testing.T) {
 	t.Parallel()
 	child := RowItem{ID: idWork1, TurnID: turnA, Kind: ToolCall, Meta: RowMeta{Tool: toolBash, TaskID: taskOne}}
-	alone := Project([]RowItem{child}, ProjectOptions{})
+	alone := Project([]RowItem{child}, &ProjectOptions{})
 	if len(alone.Rows) != 1 {
 		t.Fatalf("a child with no known parent is a row of its own, got %d rows", len(alone.Rows))
 	}
-	known := Project([]RowItem{child}, ProjectOptions{KnownParents: map[string]string{taskOne: "sa-out"}})
+	known := Project([]RowItem{child}, &ProjectOptions{KnownParents: map[string]string{taskOne: "sa-out"}})
 	if len(known.Rows) != 0 {
 		t.Fatalf("a child of a known parent outside the window is not a row, got %+v", known.Rows)
 	}

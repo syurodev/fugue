@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 	"time"
+	_ "time/tzdata"
 )
 
 func TestFormatDurationFixtureTable(t *testing.T) {
@@ -29,10 +30,12 @@ func TestFormatDurationFixtureTable(t *testing.T) {
 	}
 }
 
-func TestMessageTimeAndCopyLabels(t *testing.T) {
-	t.Parallel()
+const clockLabel = "14:32"
+
+type windowIDs struct{ user, assistant, locked, unknown, tool string }
+
+func labelledWindow() (p Projection, ids windowIDs) {
 	created := time.Date(2026, 12, 6, 7, 32, 0, 0, time.UTC)
-	zone := time.FixedZone("UTC+7", 7*3600)
 	b := &rowBuilderT{}
 	stamp := func(i *RowItem) { i.CreatedAt = created }
 	user := messageItem(b, UserMessage, "hi", stamp)
@@ -41,25 +44,44 @@ func TestMessageTimeAndCopyLabels(t *testing.T) {
 	unknown := messageItem(b, UserMessage, "no time", nil)
 	tool := b.bash("t1")
 	tool.CreatedAt = created
-	p := Project([]RowItem{user, assistant, locked, unknown, tool}, ProjectOptions{Zone: zone})
+	p = Project([]RowItem{user, assistant, locked, unknown, tool}, &ProjectOptions{Zone: time.FixedZone("UTC+7", 7*3600)})
+	return p, windowIDs{user.ID, assistant.ID, locked.ID, unknown.ID, tool.ID}
+}
 
-	for _, id := range []string{user.ID, assistant.ID} {
+func TestUserAndAssistantMessagesCarryTimeAndCopyLabels(t *testing.T) {
+	t.Parallel()
+	p, ids := labelledWindow()
+	for _, id := range []string{ids.user, ids.assistant} {
 		m := p.Messages[id]
-		if m.TimeLabel != "14:32" || m.TimeFull != "Dec 6, 2026, 14:32" || m.CopyLabel != "Copy markdown" || m.CopiedLabel != "Copied" {
-			t.Errorf("message %s: %+v", id, m)
+		if m.TimeLabel != clockLabel || m.TimeFull != "Dec 6, 2026, 14:32" {
+			t.Errorf("message %s time: %+v", id, m)
+		}
+		if m.CopyLabel != "Copy markdown" || m.CopiedLabel != "Copied" {
+			t.Errorf("message %s copy wording: %+v", id, m)
 		}
 	}
-	if m := p.Messages[locked.ID]; m.TimeLabel != "14:32" || m.CopyLabel != "" || m.CopiedLabel != "" {
-		t.Errorf("a locked message keeps its time and has nothing to copy: %+v", m)
-	}
-	if m := p.Messages[unknown.ID]; m.TimeLabel != "" || m.TimeFull != "" || m.CopyLabel == "" {
-		t.Errorf("an unknown time has no label: %+v", m)
-	}
-	if _, ok := p.Messages[tool.ID]; ok {
+	if _, ok := p.Messages[ids.tool]; ok {
 		t.Error("a tool call carries no message labels")
 	}
-	utc := Project([]RowItem{user}, ProjectOptions{})
-	if got := utc.Messages[user.ID].TimeLabel; got != "07:32" {
+}
+
+func TestLockedAndUnknownTimeMessagesKeepWhatTheyCan(t *testing.T) {
+	t.Parallel()
+	p, ids := labelledWindow()
+	if m := p.Messages[ids.locked]; m.TimeLabel != clockLabel || m.CopyLabel != "" || m.CopiedLabel != "" {
+		t.Errorf("a locked message keeps its time and has nothing to copy: %+v", m)
+	}
+	if m := p.Messages[ids.unknown]; m.TimeLabel != "" || m.TimeFull != "" || m.CopyLabel == "" {
+		t.Errorf("an unknown time has no label: %+v", m)
+	}
+}
+
+func TestANilZoneIsUTC(t *testing.T) {
+	t.Parallel()
+	user := messageItem(&rowBuilderT{}, UserMessage, "hi", func(i *RowItem) {
+		i.CreatedAt = time.Date(2026, 12, 6, 7, 32, 0, 0, time.UTC)
+	})
+	if got := Project([]RowItem{user}, &ProjectOptions{}).Messages[user.ID].TimeLabel; got != "07:32" {
 		t.Errorf("a nil zone is UTC: %q", got)
 	}
 }
@@ -70,10 +92,10 @@ func TestCompactedCarriesItsStartAndLastUpdate(t *testing.T) {
 	updated := started.Add(5 * time.Second)
 	b := &rowBuilderT{}
 	item := b.make("c", Notice, func(i *RowItem) {
-		i.Meta.Code, i.View.Text = "status", "compacting"
+		i.Meta.Code, i.View.Text = statusCode, compactingText
 		i.CreatedAt, i.UpdatedAt = started, updated
 	})
-	got := Project([]RowItem{item}, ProjectOptions{}).Specs[item.ID].Detail.Compacted
+	got := Project([]RowItem{item}, &ProjectOptions{}).Specs[item.ID].Detail.Compacted
 	if got == nil || got.Phase != compactionRunning {
 		t.Fatalf("a running compaction: %+v", got)
 	}
@@ -81,25 +103,25 @@ func TestCompactedCarriesItsStartAndLastUpdate(t *testing.T) {
 		t.Errorf("stamps = %d, %d", got.StartedUnixMillis, got.UpdatedUnixMillis)
 	}
 	item.CreatedAt, item.UpdatedAt = time.Time{}, time.Time{}
-	if got := Project([]RowItem{item}, ProjectOptions{}).Specs[item.ID].Detail.Compacted; got.StartedUnixMillis != 0 || got.UpdatedUnixMillis != 0 {
+	if got := Project([]RowItem{item}, &ProjectOptions{}).Specs[item.ID].Detail.Compacted; got.StartedUnixMillis != 0 || got.UpdatedUnixMillis != 0 {
 		t.Errorf("unknown stamps stay zero: %+v", got)
 	}
 }
 
-func TestCopyLabelsAreClearedWhenThereIsNothingToCopy(t *testing.T) {
+func TestCopyLabelsAreClearedWhenThereIsNothingToCopyNow(t *testing.T) {
 	t.Parallel()
 	b := &rowBuilderT{}
 	streaming := messageItem(b, AssistantMessage, "partial", func(i *RowItem) { i.Streaming = true })
 	empty := messageItem(b, AssistantMessage, "", nil)
 	deferred := messageItem(b, UserMessage, "text", nil)
-	p := Project([]RowItem{deferred, streaming, empty}, ProjectOptions{TextBudget: 1})
+	p := Project([]RowItem{deferred, streaming, empty}, &ProjectOptions{TextBudget: 1})
 	for name, id := range map[string]string{"streaming": streaming.ID, "empty": empty.ID} {
 		if m := p.Messages[id]; m.CopyLabel != "" || m.CopiedLabel != "" {
 			t.Errorf("%s keeps copy labels: %+v", name, m)
 		}
 	}
-	if m := p.Messages[deferred.ID]; !m.TextDeferred || m.CopyLabel != "" || m.CopiedLabel != "" {
-		t.Errorf("a deferred text keeps copy labels: %+v", m)
+	if m := p.Messages[deferred.ID]; !m.TextDeferred || m.CopyLabel == "" || m.CopiedLabel == "" {
+		t.Errorf("a deferred text keeps its copy labels, the client fetches the text later: %+v", m)
 	}
 }
 
@@ -107,7 +129,7 @@ func TestMessageTimeAcrossADaylightSavingChange(t *testing.T) {
 	t.Parallel()
 	zone, err := time.LoadLocation("America/New_York")
 	if err != nil {
-		t.Skipf("no tz data: %v", err)
+		t.Fatalf("load zone: %v", err)
 	}
 	for _, c := range []struct {
 		at          time.Time
@@ -128,10 +150,10 @@ func TestACompactionUpdateNeverPrecedesItsStart(t *testing.T) {
 	t.Parallel()
 	started := time.Date(2026, 12, 6, 7, 0, 0, 0, time.UTC)
 	item := (&rowBuilderT{}).make("c", Notice, func(i *RowItem) {
-		i.Meta.Code, i.View.Text = "status", "compacting"
+		i.Meta.Code, i.View.Text = statusCode, compactingText
 		i.CreatedAt, i.UpdatedAt = started, started.Add(-time.Minute)
 	})
-	got := Project([]RowItem{item}, ProjectOptions{}).Specs[item.ID].Detail.Compacted
+	got := Project([]RowItem{item}, &ProjectOptions{}).Specs[item.ID].Detail.Compacted
 	if got.UpdatedUnixMillis != got.StartedUnixMillis || got.StartedUnixMillis != started.UnixMilli() {
 		t.Errorf("stamps = %d, %d", got.StartedUnixMillis, got.UpdatedUnixMillis)
 	}

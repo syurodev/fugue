@@ -2340,7 +2340,7 @@ type TranscriptMessageText struct {
 	TimeLabel string `protobuf:"bytes,10,opt,name=time_label,json=timeLabel,proto3" json:"time_label,omitempty"`
 	TimeFull  string `protobuf:"bytes,11,opt,name=time_full,json=timeFull,proto3" json:"time_full,omitempty"`
 	// copy_label and copied_label are the wording of the copy-markdown action and its confirmation; empty
-	// when there is no text to copy (locked, streaming, empty or deferred).
+	// when there is no text to copy (locked, streaming or empty; a deferred text is fetched later and stays copyable).
 	CopyLabel     string `protobuf:"bytes,12,opt,name=copy_label,json=copyLabel,proto3" json:"copy_label,omitempty"`
 	CopiedLabel   string `protobuf:"bytes,13,opt,name=copied_label,json=copiedLabel,proto3" json:"copied_label,omitempty"`
 	unknownFields protoimpl.UnknownFields

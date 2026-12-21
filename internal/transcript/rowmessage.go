@@ -38,7 +38,7 @@ type MessageText struct {
 	// ("Dec 6, 2026, 14:32", 24-hour), both in the zone of the projection; empty when the item has no known time.
 	TimeLabel, TimeFull string
 	// CopyLabel and CopiedLabel are the wording of the copy-markdown action and of its confirmation; empty on a
-	// message with no text to copy: locked, streaming, empty or deferred.
+	// message with no text to copy: locked, streaming or empty (a deferred text is fetched later and stays copyable).
 	CopyLabel, CopiedLabel string
 }
 
@@ -116,7 +116,6 @@ func messageTexts(items []RowItem, specs map[string]RowSpec, budget int, zone *t
 		if spent || len(message.Text) > left {
 			spent = true
 			message.TextDeferred, message.Text = true, ""
-			message.CopyLabel, message.CopiedLabel = "", ""
 		}
 		left -= len(message.Text)
 		out[item.ID] = message

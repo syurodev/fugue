@@ -40,12 +40,23 @@ func TestProtoMessageTextMapsEveryField(t *testing.T) {
 	got := protoMessageText(&app.TranscriptMessageText{
 		Text: "t", Truncated: true, OmittedBytes: 9, TextDeferred: true, Locked: true, Streaming: true,
 		Note: "n", ShowMoreLabel: "s", Placeholder: "p",
-		TimeLabel: "14:32", TimeFull: "Dec 6, 2026, 14:32", CopyLabel: "Copy markdown", CopiedLabel: "Copied",
 	})
 	if got.Text != "t" || !got.Truncated || got.OmittedBytes != 9 || !got.TextDeferred || !got.Locked || !got.Streaming ||
-		got.Note != "n" || got.ShowMoreLabel != "s" || got.Placeholder != "p" ||
-		got.TimeLabel != "14:32" || got.TimeFull != "Dec 6, 2026, 14:32" || got.CopyLabel != "Copy markdown" || got.CopiedLabel != "Copied" {
+		got.Note != "n" || got.ShowMoreLabel != "s" || got.Placeholder != "p" {
 		t.Fatalf("message = %+v", got)
+	}
+}
+
+func TestProtoMessageTextMapsTheTimeAndCopyWording(t *testing.T) {
+	t.Parallel()
+	got := protoMessageText(&app.TranscriptMessageText{
+		TimeLabel: "14:32", TimeFull: "Dec 6, 2026, 14:32", CopyLabel: "Copy markdown", CopiedLabel: "Copied",
+	})
+	if got.GetTimeLabel() != "14:32" || got.GetTimeFull() != "Dec 6, 2026, 14:32" {
+		t.Fatalf("time = %q, %q", got.GetTimeLabel(), got.GetTimeFull())
+	}
+	if got.GetCopyLabel() != "Copy markdown" || got.GetCopiedLabel() != "Copied" {
+		t.Fatalf("copy = %q, %q", got.GetCopyLabel(), got.GetCopiedLabel())
 	}
 }
 

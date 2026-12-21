@@ -253,7 +253,7 @@ func TestALockedMessageKeepsItsTimeAndHasNothingToCopy(t *testing.T) {
 func TestAMessageWithoutAStoredTimeHasNoTimeLabel(t *testing.T) {
 	t.Parallel()
 	item := rowItemOf(&TranscriptEntry{ID: "x", Kind: transcript.UserMessage, View: TranscriptView{Text: "hi"}})
-	projection := transcript.Project([]transcript.RowItem{item}, transcript.ProjectOptions{})
+	projection := transcript.Project([]transcript.RowItem{item}, &transcript.ProjectOptions{})
 	if m := projection.Messages["x"]; m.TimeLabel != "" || m.TimeFull != "" || m.CopyLabel == "" {
 		t.Fatalf("an unknown time: %+v", m)
 	}

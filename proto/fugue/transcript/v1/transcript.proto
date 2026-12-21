@@ -370,7 +370,7 @@ message TranscriptMessageText {
   string time_label = 10;
   string time_full = 11;
   // copy_label and copied_label are the wording of the copy-markdown action and its confirmation; empty
-  // when there is no text to copy (locked, streaming, empty or deferred).
+  // when there is no text to copy (locked, streaming or empty; a deferred text is fetched later and stays copyable).
   string copy_label = 12;
   string copied_label = 13;
 }

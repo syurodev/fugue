@@ -363,7 +363,7 @@ func (v *SubagentsView) SubagentTranscript(runID string, zone *time.Location) (P
 		detached.Meta.TaskID = ""
 		body = append(body, detached)
 	}
-	inner := Project(body, ProjectOptions{Running: isActivePhase(run.Phase), NoFooters: true, Zone: zone})
+	inner := Project(body, &ProjectOptions{Running: isActivePhase(run.Phase), NoFooters: true, Zone: zone})
 	rows := []Row{}
 	if strings.TrimSpace(run.Prompt) != "" {
 		rows = append(rows, Row{Key: "prompt:" + run.ID, Type: RowPrompt, Text: run.Prompt})

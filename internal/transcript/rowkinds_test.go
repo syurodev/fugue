@@ -98,7 +98,7 @@ func TestHooksGroupAndFold(t *testing.T) {
 	if g := group(t, &p.Rows[1]); len(g.Entries) != 1 || g.Entries[0].Label != "Ran 4 hooks" || g.Running {
 		t.Fatalf("group %+v", g)
 	}
-	other := b.make("n", Notice, func(i *RowItem) { i.Meta.Code = "status" })
+	other := b.make("n", Notice, func(i *RowItem) { i.Meta.Code = statusCode })
 	if got := rowTypes(project(other).Rows); !slices.Equal(got, []string{RowOther}) {
 		t.Fatalf("a plain notice is its own row: %v", got)
 	}
@@ -126,7 +126,7 @@ func TestCompactedSummary(t *testing.T) {
 			CompactedSummary{Phase: phaseDone, Title: "Context compacted (467.3k tokens before)", Body: "body", Label: "Context compacted (467.3k tokens before)"},
 		},
 		{"keeps a small count as it is", notice("compacted", "Context compacted (950 tokens before)"), CompactedSummary{Phase: phaseDone, Title: "Context compacted (950 tokens before)", Label: "Context compacted (950 tokens before)"}},
-		{"a running compaction", notice("status", "compacting"), CompactedSummary{Phase: statusRunning, Title: "compacting", Label: "Compacting context\u2026"}},
+		{"a running compaction", notice(statusCode, compactingText), CompactedSummary{Phase: statusRunning, Title: compactingText, Label: "Compacting context\u2026"}},
 		{"a failed compaction", notice("compact_failed", "Compaction did not finish"), CompactedSummary{Phase: statusFailed, Title: "Compaction did not finish", Label: "Compaction did not finish"}},
 	}
 	for _, tt := range tests {
