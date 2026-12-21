@@ -294,15 +294,20 @@ func summarizeTurnDiff(item *RowItem) TurnDiffSummary {
 	return summary
 }
 
+// ReasoningRedacted is the ReasoningState of a thought the vendor hid: it carries no text anywhere.
+const ReasoningRedacted = "redacted"
+
 // ReasoningSummary is the quiet line of a thought.
 type ReasoningSummary struct {
 	Label    string
 	Opens    bool
 	Redacted bool
+	// OpenByDefault is true while the thought streams: a thought in progress is open, a finished one is closed.
+	OpenByDefault bool
 }
 
 func summarizeReasoning(item *RowItem) ReasoningSummary {
-	redacted := item.Meta.ReasoningState == "redacted"
+	redacted := item.Meta.ReasoningState == ReasoningRedacted
 	label := "Thought"
 	switch {
 	case item.Streaming:
@@ -313,14 +318,17 @@ func summarizeReasoning(item *RowItem) ReasoningSummary {
 	if redacted {
 		label += " (hidden by the vendor)"
 	}
-	return ReasoningSummary{Label: label, Opens: item.View.Text != "" && !redacted, Redacted: redacted}
+	return ReasoningSummary{
+		Label: label, Opens: item.View.Text != "" && !redacted, Redacted: redacted,
+		OpenByDefault: item.Streaming && !redacted,
+	}
 }
 
 // IsEmptyReasoning is a finished thought with nothing to show: Claude sends a signed block without text.
 // It draws nothing and breaks nothing.
 func IsEmptyReasoning(item *RowItem) bool {
 	return item.Kind == Reasoning && !item.Streaming && item.View.Text == "" &&
-		item.Meta.ReasoningState != "redacted" && item.Meta.DurationMillis <= 0
+		item.Meta.ReasoningState != ReasoningRedacted && item.Meta.DurationMillis <= 0
 }
 
 // isInvisible is an item that draws nothing: token usage, the quota windows of a rate-limit frame and the

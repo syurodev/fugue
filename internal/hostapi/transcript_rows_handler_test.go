@@ -151,8 +151,9 @@ func TestTranscriptRowSpecMappingCoversTheOtherDetails(t *testing.T) {
 		t.Fatalf("turn diff = %+v", got)
 	}
 	var reasoning app.TranscriptRowSpec
-	alloc(&reasoning.Detail.Reasoning).Label = "Thought for 6s"
-	if got := protoRowSpec(&reasoning).GetReasoning(); got.GetLabel() != "Thought for 6s" {
+	thought := alloc(&reasoning.Detail.Reasoning)
+	thought.Label, thought.OpenByDefault = "Thought for 6s", true
+	if got := protoRowSpec(&reasoning).GetReasoning(); got.GetLabel() != "Thought for 6s" || !got.GetOpenByDefault() {
 		t.Fatalf("reasoning = %+v", got)
 	}
 	if protoRowSpec(&app.TranscriptRowSpec{}).Detail != nil {

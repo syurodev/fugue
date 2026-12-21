@@ -141,6 +141,7 @@ func protoRowSpec(spec *app.TranscriptRowSpec) *transcriptv1.TranscriptRowSpec {
 	case detail.Reasoning != nil:
 		out.Detail = &transcriptv1.TranscriptRowSpec_Reasoning{Reasoning: &transcriptv1.TranscriptReasoningRow{
 			Label: detail.Reasoning.Label, Opens: detail.Reasoning.Opens, Redacted: detail.Reasoning.Redacted,
+			OpenByDefault: detail.Reasoning.OpenByDefault,
 		}}
 	}
 	return out

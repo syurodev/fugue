@@ -267,7 +267,7 @@ func itemStateFromStored(stored *vendorstore.StoredItem) TranscriptTopicItemEven
 // storedView renders one stored item's redacted display view from its
 // committed content payload.
 func (t *Transcripts) storedView(ctx context.Context, session string, stored *vendorstore.StoredItem) (TranscriptView, error) {
-	if stored.PayloadID == "" {
+	if stored.PayloadID == "" || hidesText(transcript.Kind(stored.Kind), &stored.Metadata) {
 		return TranscriptView{}, nil
 	}
 	data, err := t.deps.Store.OpenPayload(ctx, session, stored.PayloadID)
@@ -280,6 +280,12 @@ func (t *Transcripts) storedView(ctx context.Context, session string, stored *ve
 		return TranscriptView{}, err
 	}
 	return buildItemView(content, kind, t.redactor), nil
+}
+
+// hidesText is true for a thought the vendor redacted: its payload is a signature, never text, so no read of
+// the item returns a view or content for it (the rows path applies the same rule in the projection).
+func hidesText(kind transcript.Kind, meta *vendorstore.ItemMetadata) bool {
+	return kind == transcript.Reasoning && meta.ReasoningState == transcript.ReasoningRedacted
 }
 
 func viewFromTranscript(view transcript.View) TranscriptView {

@@ -263,7 +263,7 @@ func TestReasoningRow(t *testing.T) {
 	}{
 		{"a thought with a duration and text opens", func(i *RowItem) { i.Meta.DurationMillis, i.View.Text = 6000, "why" }, ReasoningSummary{Label: "Thought for 6s", Opens: true}},
 		{"no duration", func(i *RowItem) { i.View.Text = "why" }, ReasoningSummary{Label: "Thought", Opens: true}},
-		{nameStreaming, func(i *RowItem) { i.Streaming = true }, ReasoningSummary{Label: labelThinking}},
+		{nameStreaming, func(i *RowItem) { i.Streaming = true }, ReasoningSummary{Label: labelThinking, OpenByDefault: true}},
 		{"hidden by the vendor", func(i *RowItem) { i.Meta.ReasoningState = stateRedacted }, ReasoningSummary{Label: "Thought (hidden by the vendor)", Redacted: true}},
 	}
 	for _, tt := range tests {
