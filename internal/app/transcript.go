@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -93,7 +94,10 @@ type sessionTopics struct {
 	// pinned lists the ids in completed, oldest pin first, so the set stays at completedPinCap.
 	pinned []string
 	// arrival numbers each streaming item in the order its first view arrived; next is the counter.
-	arrival   map[string]uint64
+	arrival map[string]uint64
+	// arrivedAt is when each streaming item's first view arrived (host clock): the created time a live-only
+	// item shows its clock label from, before it is durable.
+	arrivedAt map[string]time.Time
 	next      uint64
 	coalescer *transcript.DeltaCoalescer
 }
@@ -106,7 +110,7 @@ const completedPinCap = 1024
 func newSessionTopics() *sessionTopics {
 	return &sessionTopics{
 		views: map[string]transcript.View{}, revisions: map[string]uint64{}, kinds: map[string]transcript.Kind{},
-		completed: map[string]uint64{}, arrival: map[string]uint64{},
+		completed: map[string]uint64{}, arrival: map[string]uint64{}, arrivedAt: map[string]time.Time{},
 	}
 }
 

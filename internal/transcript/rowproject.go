@@ -108,8 +108,8 @@ type ProjectOptions struct {
 	// TextBudget is the bytes of message text one projection may carry; 0 is MessageTextBudget.
 	TextBudget int32
 	// Zone is the time zone the clock labels of messages are worded in (the host's local zone); nil is UTC. The
-	// labels are fixed at projection time: a zone change shows from the next projection, and a client that
-	// holds an item revision keeps the label it was given, since an item's created time never moves.
+	// labels are fixed at projection time. The host reads its zone once at start, so a change of the OS time
+	// zone shows after a host restart; a client that holds an item revision keeps the label it was given.
 	Zone *time.Location
 }
 

@@ -1,6 +1,9 @@
 {
+  "note": "The GPUI client (Rust) copies this file as its table for the compaction elapsed-time format; keep both in step.",
   "rule": "under 1000ms: max(1, ms) + \"ms\"; else round to whole seconds ((ms + 500) / 1000); under 60s: \"<s>s\"; else \"<m>m <s>s\"",
   "cases": [
+    {"millis": -5000, "want": "1ms"},
+    {"millis": -1, "want": "1ms"},
     {"millis": 0, "want": "1ms"},
     {"millis": 1, "want": "1ms"},
     {"millis": 850, "want": "850ms"},

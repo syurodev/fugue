@@ -191,7 +191,7 @@ func summarizeCompacted(item *RowItem, phase string) CompactedSummary {
 		summary.StartedUnixMillis = item.CreatedAt.UnixMilli()
 	}
 	if !item.UpdatedAt.IsZero() {
-		summary.UpdatedUnixMillis = item.UpdatedAt.UnixMilli()
+		summary.UpdatedUnixMillis = max(item.UpdatedAt.UnixMilli(), summary.StartedUnixMillis)
 	}
 	return summary
 }

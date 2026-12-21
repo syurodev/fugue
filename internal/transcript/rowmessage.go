@@ -35,16 +35,16 @@ type MessageText struct {
 	// is not here (loading, or locked). Each is empty when it does not apply.
 	Note, ShowMoreLabel, Placeholder string
 	// TimeLabel is the clock time of the message ("14:32", 24-hour) and TimeFull its date and time for a tooltip
-	// ("Dec 6, 2026, 2:32 PM"), both in the zone of the projection; empty when the item has no known time.
+	// ("Dec 6, 2026, 14:32", 24-hour), both in the zone of the projection; empty when the item has no known time.
 	TimeLabel, TimeFull string
 	// CopyLabel and CopiedLabel are the wording of the copy-markdown action and of its confirmation; empty on a
-	// locked message, which has no text to copy.
+	// message with no text to copy: locked, streaming, empty or deferred.
 	CopyLabel, CopiedLabel string
 }
 
 const (
 	timeLabelLayout = "15:04"
-	timeFullLayout  = "Jan 2, 2006, 3:04 PM"
+	timeFullLayout  = "Jan 2, 2006, 15:04"
 )
 
 // messageTimes words the time of a message in zone (UTC when nil); both are empty for an unknown time.
@@ -90,6 +90,9 @@ func messageText(item *RowItem, zone *time.Location) MessageText {
 	if item.View.OmittedBytes > 0 {
 		message.OmittedBytes += uint64(item.View.OmittedBytes)
 	}
+	if item.Streaming || text == "" {
+		message.CopyLabel, message.CopiedLabel = "", ""
+	}
 	if cut > 0 || item.View.Truncated {
 		message.Truncated = true
 		message.Note, message.ShowMoreLabel = noteCut, labelShowMore
@@ -113,6 +116,7 @@ func messageTexts(items []RowItem, specs map[string]RowSpec, budget int, zone *t
 		if spent || len(message.Text) > left {
 			spent = true
 			message.TextDeferred, message.Text = true, ""
+			message.CopyLabel, message.CopiedLabel = "", ""
 		}
 		left -= len(message.Text)
 		out[item.ID] = message

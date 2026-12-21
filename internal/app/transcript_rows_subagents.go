@@ -67,7 +67,7 @@ func (t *Transcripts) TranscriptSubagentRowsFor(ctx context.Context, principal, 
 		}
 	}
 	view := transcript.ExtractSubagents(items, 0)
-	projection, ok := view.SubagentTranscript(run)
+	projection, ok := view.SubagentTranscript(run, t.deps.Clock.Now().Location())
 	if !ok {
 		return TranscriptRowsResult{}, errcode.New(errcode.TranscriptItemNotFound, "the subagent run does not exist in this session")
 	}

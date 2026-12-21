@@ -45,7 +45,7 @@ func TestSubagentTranscriptOrdersEveryItemItsRowsName(t *testing.T) {
 	t.Parallel()
 	run := subagentItem("sa-order", 1, func(i *RowItem) { i.Meta.TaskID = runTask })
 	view := ExtractSubagents([]RowItem{run, childOf("c-one", ToolCall, 2, runTask, nil), childOf("c-two", ToolCall, 3, runTask, nil)}, 0)
-	projection, ok := view.SubagentTranscript("sa-order")
+	projection, ok := view.SubagentTranscript("sa-order", nil)
 	if !ok {
 		t.Fatal("the run is in the view")
 	}

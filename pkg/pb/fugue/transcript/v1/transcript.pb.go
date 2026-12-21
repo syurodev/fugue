@@ -2335,12 +2335,12 @@ type TranscriptMessageText struct {
 	// dropped or deferred the text draws it while it reads again), the locked sentence when locked.
 	Placeholder string `protobuf:"bytes,9,opt,name=placeholder,proto3" json:"placeholder,omitempty"`
 	// time_label is the clock time of the message in the host's local zone at projection time, "14:32"
-	// (24-hour); time_full is its date and time for a tooltip, "Dec 6, 2026, 2:32 PM". Both are empty when the
+	// (24-hour); time_full is its date and time for a tooltip, "Dec 6, 2026, 14:32". Both are empty when the
 	// item has no known time. FUG-545.
 	TimeLabel string `protobuf:"bytes,10,opt,name=time_label,json=timeLabel,proto3" json:"time_label,omitempty"`
 	TimeFull  string `protobuf:"bytes,11,opt,name=time_full,json=timeFull,proto3" json:"time_full,omitempty"`
 	// copy_label and copied_label are the wording of the copy-markdown action and its confirmation; empty
-	// when locked, since there is no text to copy.
+	// when there is no text to copy (locked, streaming, empty or deferred).
 	CopyLabel     string `protobuf:"bytes,12,opt,name=copy_label,json=copyLabel,proto3" json:"copy_label,omitempty"`
 	CopiedLabel   string `protobuf:"bytes,13,opt,name=copied_label,json=copiedLabel,proto3" json:"copied_label,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -3289,7 +3289,7 @@ type TranscriptCompactedRow struct {
 	// failed, the title when it is done.
 	Label string `protobuf:"bytes,4,opt,name=label,proto3" json:"label,omitempty"`
 	// started_unix_millis is when the compaction began (the item's created time) and updated_unix_millis its
-	// last update; 0 when unknown. A client times a running compaction as max(now, updated) - started and
+	// last update, never before started; 0 when unknown. A client times a running compaction as max(now, updated) - started and
 	// words it like the host's duration rule (FUG-545).
 	StartedUnixMillis int64 `protobuf:"varint,5,opt,name=started_unix_millis,json=startedUnixMillis,proto3" json:"started_unix_millis,omitempty"`
 	UpdatedUnixMillis int64 `protobuf:"varint,6,opt,name=updated_unix_millis,json=updatedUnixMillis,proto3" json:"updated_unix_millis,omitempty"`

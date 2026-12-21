@@ -40,9 +40,11 @@ func TestProtoMessageTextMapsEveryField(t *testing.T) {
 	got := protoMessageText(&app.TranscriptMessageText{
 		Text: "t", Truncated: true, OmittedBytes: 9, TextDeferred: true, Locked: true, Streaming: true,
 		Note: "n", ShowMoreLabel: "s", Placeholder: "p",
+		TimeLabel: "14:32", TimeFull: "Dec 6, 2026, 14:32", CopyLabel: "Copy markdown", CopiedLabel: "Copied",
 	})
 	if got.Text != "t" || !got.Truncated || got.OmittedBytes != 9 || !got.TextDeferred || !got.Locked || !got.Streaming ||
-		got.Note != "n" || got.ShowMoreLabel != "s" || got.Placeholder != "p" {
+		got.Note != "n" || got.ShowMoreLabel != "s" || got.Placeholder != "p" ||
+		got.TimeLabel != "14:32" || got.TimeFull != "Dec 6, 2026, 14:32" || got.CopyLabel != "Copy markdown" || got.CopiedLabel != "Copied" {
 		t.Fatalf("message = %+v", got)
 	}
 }
@@ -73,5 +75,16 @@ func TestTranscriptRowLabelsAreMapped(t *testing.T) {
 	row := app.TranscriptRow{Group: &app.TranscriptRowGroup{FailedLabel: "2 failed"}}
 	if protoRowRecord(&row).GetGroup().GetFailedLabel() != "2 failed" {
 		t.Fatal("the failed pill did not reach the proto")
+	}
+}
+
+func TestProtoCompactedRowMapsItsStamps(t *testing.T) {
+	t.Parallel()
+	var spec app.TranscriptRowSpec
+	row := alloc(&spec.Detail.Compacted)
+	row.StartedUnixMillis, row.UpdatedUnixMillis = 1000, 5000
+	got := protoRowSpec(&spec).GetCompacted()
+	if got.GetStartedUnixMillis() != 1000 || got.GetUpdatedUnixMillis() != 5000 {
+		t.Fatalf("compacted = %+v", got)
 	}
 }
