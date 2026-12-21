@@ -84,9 +84,9 @@ fn item(
 }
 
 /// The header's four actions, then the slot's island around the header and `body`.
-pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, active: bool, body: AnyElement, frame: &WeakEntity<AppFrame>, cx: &App) -> Div {
+pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, frame: &WeakEntity<AppFrame>, cx: &App) -> Div {
     let t = Tokens::of(cx);
-    let (fg, subtle, border, ring) = (t.fg, t.fg_subtle, t.border_subtle, t.row_cursor());
+    let (fg, subtle, border) = (t.fg, t.fg_subtle, t.border_subtle);
     let key = id.get();
 
     let split =
@@ -174,5 +174,6 @@ pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, active: bool, body: 
                 .child(close),
         );
 
-    island(cx).flex_1().min_w_0().when(active, |el| el.border_color(ring)).child(head).child(body)
+    // The active slot draws no ring (owner, 2026-12-21): every island keeps the same quiet border.
+    island(cx).flex_1().min_w_0().child(head).child(body)
 }

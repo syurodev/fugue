@@ -87,9 +87,8 @@ impl AppFrame {
         let mut header = self.slot_header(slot, cx);
         header.drag = caps.draggable.then(|| SlotDrag { id, icon: header.icon, title: header.title.clone() });
         let body = self.slot_body(slot, cx);
-        let active = self.grid.active() == id;
         let handle = self.slot_focus.get(&id).map(|f| f.handle.clone());
-        let island = slot::slot(id, header, caps, active, body, &cx.entity().downgrade(), cx);
+        let island = slot::slot(id, header, caps, body, &cx.entity().downgrade(), cx);
         let highlight = self.drop_highlight(id, cx);
         let wrapped = div()
             .id(("slot", id.get() as usize))
