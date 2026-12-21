@@ -16,17 +16,17 @@ use crate::trow_actions;
 /// What a message shows now: its text (with the spec that lists its links when it is the text of the annotated
 /// revision), or the host's placeholder while the text is not here yet or the vault holds it back. Every word
 /// besides the text is the host's: the note under a cut text, the "Show more" label and the placeholder.
-struct Shown {
-    text: SharedString,
+pub(crate) struct Shown {
+    pub(crate) text: SharedString,
     spec: Option<Arc<TranscriptRowSpec>>,
-    placeholder: bool,
+    pub(crate) placeholder: bool,
     /// The note under a text that is cut.
     note: Option<SharedString>,
     /// The label of the control that reads the rest, when there is more to read.
     more: Option<SharedString>,
 }
 
-fn shown(row: &TranscriptRowRecord, ctx: &Ctx) -> Option<Shown> {
+pub(crate) fn shown(row: &TranscriptRowRecord, ctx: &Ctx) -> Option<Shown> {
     let item = ctx.state.item(&row.item_id)?;
     if item.spec.hidden {
         return None;
@@ -48,7 +48,7 @@ fn shown(row: &TranscriptRowRecord, ctx: &Ctx) -> Option<Shown> {
 }
 
 /// The note under a text the host or the client cut, and the control that reads the rest.
-fn cut_note(shown: &Shown, row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
+pub(crate) fn cut_note(shown: &Shown, row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
     if shown.note.is_none() && shown.more.is_none() {
         return None;
     }

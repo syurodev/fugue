@@ -4,6 +4,7 @@
 //! the host cut) and for the text a window left out (over its budget, or dropped here from far off the view), and
 //! then only for rows near the view.
 
+use fugue_hostlink::pb::transcript::transcript_row_spec::Detail;
 use fugue_hostlink::pb::transcript::{TranscriptMessageText, TranscriptRowItem};
 
 use super::*;
@@ -13,7 +14,29 @@ const TEXT_BUDGET: usize = 32 * 1024 * 1024;
 /// The deltas kept for items no list names yet.
 const MAX_STASH: usize = 64;
 
+/// The key of a thought's open state in `RowsState::open`.
+fn thought_key(item_id: &str) -> String {
+    format!("thought:{item_id}")
+}
+
+/// Whether the thought of `item_id` opens and shows its text now: what the user chose, else the host's
+/// `open_by_default` (true while it streams). A redacted thought or one with no text never opens.
+fn thought_open(items: &HashMap<String, ItemRec>, open: &HashMap<String, bool>, item_id: &str) -> bool {
+    let Some(Detail::Reasoning(r)) = items.get(item_id).and_then(|item| item.spec.detail.as_ref()) else { return false };
+    r.opens && !r.redacted && open.get(&thought_key(item_id)).copied().unwrap_or(r.open_by_default)
+}
+
 impl RowsState {
+    /// The key to toggle a thought with (`RowsState::toggle`).
+    pub fn thought_toggle_key(item_id: &str) -> String {
+        thought_key(item_id)
+    }
+
+    /// Whether the thought of this item is open.
+    pub fn thought_is_open(&self, item_id: &str) -> bool {
+        thought_open(&self.items, &self.open, item_id)
+    }
+
     pub(super) fn budget(&self) -> usize {
         if self.budget == 0 {
             TEXT_BUDGET
@@ -47,7 +70,15 @@ impl RowsState {
             out.push(Read::Item { item_id: id });
         }
         let near = self.near();
-        for row in self.rows[near].iter().rev().filter(|row| matches!(row.r#type.as_str(), "user" | "assistant")) {
+        let (items, open) = (&self.items, &self.open);
+        // A thought is read only while it is open, so a closed one costs no read: its text, when the window carried
+        // it, is already held, and opening it asks for the rest.
+        let wanted = |row: &&TranscriptRowRecord| match row.r#type.as_str() {
+            "user" | "assistant" => true,
+            "reasoning" => thought_open(items, open, &row.item_id),
+            _ => false,
+        };
+        for row in self.rows[near].iter().rev().filter(wanted) {
             if self.fetching.len() >= ITEM_READS {
                 break;
             }
@@ -177,7 +208,7 @@ impl RowsState {
     pub(super) fn entry_texts(&mut self, entries: Vec<Entry>) -> Vec<String> {
         let mut touched = Vec::new();
         for entry in entries {
-            let message = matches!(entry.kind, TranscriptKind::UserMessage | TranscriptKind::AssistantMessage);
+            let message = matches!(entry.kind, TranscriptKind::UserMessage | TranscriptKind::AssistantMessage | TranscriptKind::Reasoning);
             let (text, cut) = (&entry.view.text, entry.view.truncated);
             if message && !entry.content_locked && self.set_text(&entry.item_id, entry.revision, text, false, cut, false) {
                 touched.push(entry.item_id);
@@ -209,7 +240,10 @@ impl RowsState {
     }
 
     fn apply_delta(&mut self, delta: &Delta) -> bool {
-        let message = matches!(delta.kind, TranscriptKind::UserMessage | TranscriptKind::AssistantMessage | TranscriptKind::Unspecified);
+        let message = matches!(
+            delta.kind,
+            TranscriptKind::UserMessage | TranscriptKind::AssistantMessage | TranscriptKind::Reasoning | TranscriptKind::Unspecified
+        );
         message && self.set_text(&delta.item_id, delta.base_revision, &delta.text, true, delta.truncated, false)
     }
 

@@ -117,7 +117,8 @@ impl Transcript {
     /// Opens or closes a group or fold; the row at `ix` changes height.
     pub fn toggle_open(&mut self, key: &str, default: bool, ix: usize, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };
-        live.rows.toggle(key, default);
+        let reads = live.rows.toggle(key, default);
+        live.send(reads);
         self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(ix..ix + 1, cx));
         cx.notify();
     }

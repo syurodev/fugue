@@ -7,7 +7,7 @@ use gpui::{div, px, AnyElement, App, ElementId, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_store::{RowDetail, TranscriptRowRecord, TranscriptRowSpec};
+use fugue_store::{RowDetail, RowsState, TranscriptRowRecord, TranscriptRowSpec};
 use ui_kit::{icon_slot, lucide, pill, pressable, Tokens, ICON_SM, LINE_QUIET, RADIUS_SM, TEXT_CAPTION, TEXT_SM};
 
 use crate::trow::Ctx;
@@ -42,6 +42,10 @@ struct Quiet<'a> {
     head: Option<&'a str>,
     body: Option<&'a str>,
     key: Option<String>,
+    /// What `key` opens to when the user has not chosen (the host's `open_by_default`).
+    open_default: bool,
+    /// Drawn under the line instead of `head` and `body`: a thought's text, built only while it is open.
+    under: Option<AnyElement>,
 }
 
 impl<'a> Quiet<'a> {
@@ -57,6 +61,8 @@ impl<'a> Quiet<'a> {
             head: None,
             body: None,
             key: None,
+            open_default: false,
+            under: None,
         }
     }
 
@@ -74,9 +80,9 @@ fn text_of(s: &str) -> Option<&str> {
     Some(s).filter(|text| !text.trim().is_empty())
 }
 
-fn draw(q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
+fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
-    let open = q.key.as_ref().is_some_and(|k| ctx.state.is_open(k, false));
+    let open = q.key.as_ref().is_some_and(|k| ctx.state.is_open(k, q.open_default));
     let mut line = h_flex().min_h(px(LINE_QUIET)).px_1().gap_2().items_center().child(icon_slot(q.icon, q.running, cx));
     line = line.child(
         div()
@@ -111,7 +117,7 @@ fn draw(q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
         Some(key) => {
             let chevron = if open { Lucide::ChevronDown } else { Lucide::ChevronRight };
             let id = ElementId::from(SharedString::from(format!("quiet:{key}")));
-            pressable(line.child(lucide(chevron, ICON_SM, cx)).id(id), ctx.toggler(key, false), cx).into_any_element()
+            pressable(line.child(lucide(chevron, ICON_SM, cx)).id(id), ctx.toggler(key, q.open_default), cx).into_any_element()
         }
         None => line.into_any_element(),
     };
@@ -133,7 +139,15 @@ fn draw(q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
         Tone::Danger => Some(t.tone_danger.bg),
         Tone::Warning => Some(t.tone_warning.bg),
     };
-    v_flex().w_full().rounded(px(RADIUS_SM)).when_some(tint, |el, bg| el.bg(bg).px_1()).child(line).children(detail).into_any_element()
+    let under = q.under.take();
+    v_flex()
+        .w_full()
+        .rounded(px(RADIUS_SM))
+        .when_some(tint, |el, bg| el.bg(bg).px_1())
+        .child(line)
+        .children(detail)
+        .children(under)
+        .into_any_element()
 }
 
 fn spec_of<'a>(row: &TranscriptRowRecord, ctx: &'a Ctx) -> Option<&'a TranscriptRowSpec> {
@@ -142,13 +156,28 @@ fn spec_of<'a>(row: &TranscriptRowRecord, ctx: &'a Ctx) -> Option<&'a Transcript
 
 pub fn reasoning(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
     let spec = spec_of(row, ctx)?;
-    let label = match &spec.detail {
-        Some(RowDetail::Reasoning(r)) if !r.label.is_empty() => r.label.clone(),
+    let thought = match &spec.detail {
+        Some(RowDetail::Reasoning(r)) => Some(r),
+        _ => None,
+    };
+    let label = match thought {
+        Some(r) if !r.label.is_empty() => r.label.clone(),
         _ => spec.label.clone(),
     };
     let mut q = Quiet::new(Lucide::Brain, label);
     q.running = spec.running;
-    (!q.title.is_empty()).then(|| draw(q, ctx, cx))
+    if q.title.is_empty() {
+        return None;
+    }
+    // A redacted thought has no body and no chevron; the text of one that opens is drawn under the line while open.
+    if let Some(r) = thought.filter(|r| r.opens && !r.redacted) {
+        q.key = Some(RowsState::thought_toggle_key(&row.item_id));
+        q.open_default = r.open_by_default;
+        q.under = ctx.state.thought_is_open(&row.item_id).then(|| crate::trow_thought::body(row, ctx, cx)).flatten();
+    } else if !thought.is_some_and(|r| r.redacted) {
+        q.under = crate::trow_thought::locked(row, ctx, cx);
+    }
+    Some(draw(q, ctx, cx))
 }
 
 pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
