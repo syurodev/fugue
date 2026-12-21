@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func project(items ...RowItem) Projection { return Project(items, ProjectOptions{}) }
+func project(items ...RowItem) Projection { return Project(items, &ProjectOptions{}) }
 
 func entryKinds(p *Projection, g *Group) []string {
 	out := make([]string, len(g.Entries))
@@ -195,7 +195,7 @@ func TestSubagentChildrenNeverLeakIntoTheLeadRows(t *testing.T) {
 	}
 	foreground := parent
 	foreground.Meta.Background = false
-	if spec := Project([]RowItem{foreground, sameTurn}, ProjectOptions{}).Specs[idSubagent]; spec.Tally != 1 {
+	if spec := Project([]RowItem{foreground, sameTurn}, &ProjectOptions{}).Specs[idSubagent]; spec.Tally != 1 {
 		t.Fatalf("the nested step of a foreground run shows as the step badge: %+v", spec)
 	}
 }

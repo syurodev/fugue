@@ -8,7 +8,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/transcript"
 )
 
@@ -195,5 +197,102 @@ func TestAVaultThatLocksWhileTheLiveViewsAreReadSendsNoText(t *testing.T) {
 		if item.Spec.Annotations != nil || strings.Contains(item.Spec.Label+item.Spec.Object+item.Spec.Result, "secret") {
 			t.Fatalf("%s: content left after the lock: %+v", item.ID, item.Spec)
 		}
+	}
+}
+
+func TestTheWindowCarriesTheTimeAndCopyWordingOfEachMessage(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+	messageItems(t, f, "short text", "short text")
+	result, err := f.service.TranscriptRows(t.Context(), TranscriptRowsParams{Session: testSession})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"m0", "m1"} {
+		m := rowItem(t, &result, id).Message
+		if _, perr := time.Parse("15:04", m.TimeLabel); perr != nil || m.TimeFull == "" || m.CopyLabel != "Copy markdown" || m.CopiedLabel != "Copied" {
+			t.Fatalf("%s: %+v", id, m)
+		}
+	}
+}
+
+// inZone gives the service a clock whose zone is zone, as the host's clock is in its local zone.
+func inZone(f *transcriptFixture, zone *time.Location) {
+	f.service.deps.Clock = clock.NewFake(time.Date(2026, 11, 8, 12, 0, 0, 0, zone))
+}
+
+func TestTheLabelsUseTheZoneOfTheClock(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+	messageItems(t, f, "short text", "short text")
+	inZone(f, time.FixedZone("UTC+7", 7*3600))
+	result, err := f.service.TranscriptRows(t.Context(), TranscriptRowsParams{Session: testSession})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The store's fake clock stamps 2026-11-08T00:00:00Z.
+	if m := rowItem(t, &result, "m0").Message; m.TimeLabel != "07:00" || m.TimeFull != "Nov 8, 2026, 07:00" {
+		t.Fatalf("the label is in the clock's zone: %+v", m)
+	}
+}
+
+func TestALockedMessageKeepsItsTimeAndHasNothingToCopy(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+	messageItems(t, f, "short text")
+	f.vault.Lock()
+	result, err := f.service.TranscriptRows(t.Context(), TranscriptRowsParams{Session: testSession})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := rowItem(t, &result, "m0").Message; !m.Locked || m.TimeLabel == "" || m.CopyLabel != "" || m.CopiedLabel != "" {
+		t.Fatalf("a locked message: %+v", m)
+	}
+}
+
+func TestAMessageWithoutAStoredTimeHasNoTimeLabel(t *testing.T) {
+	t.Parallel()
+	item := rowItemOf(&TranscriptEntry{ID: "x", Kind: transcript.UserMessage, View: TranscriptView{Text: "hi"}})
+	projection := transcript.Project([]transcript.RowItem{item}, &transcript.ProjectOptions{})
+	if m := projection.Messages["x"]; m.TimeLabel != "" || m.TimeFull != "" || m.CopyLabel == "" {
+		t.Fatalf("an unknown time: %+v", m)
+	}
+}
+
+func TestALiveOnlyMessageIsStampedWhenItsFirstViewArrives(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+	recordTurns(t, f, []rowsTurn{{"a", 1}})
+	arrived := time.Date(2026, 11, 8, 9, 5, 0, 0, time.UTC)
+	f.service.deps.Clock = clock.NewFake(arrived)
+	sink := f.service.deltaSink(testSession)
+	sink.Publish(t.Context(), &transcript.Delta{ItemID: "live-msg", Kind: transcript.AssistantMessage, View: transcript.View{Text: "so far"}})
+	f.service.deps.Clock = clock.NewFake(arrived.Add(time.Hour))
+	sink.Publish(t.Context(), &transcript.Delta{ItemID: "live-msg", Kind: transcript.AssistantMessage, View: transcript.View{Text: "so far, more"}})
+	tail := readTail(t, f, 0)
+	m := rowItem(t, &tail, "live-msg").Message
+	if m == nil || m.TimeLabel != "09:05" || m.CopyLabel != "" {
+		t.Fatalf("the live message shows its first-arrival time and cannot be copied yet: %+v", m)
+	}
+}
+
+func TestSubagentRowsUseTheZoneOfTheClock(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+	recordItems(t, f, []transcript.Item{
+		userItem(rowsLead),
+		{
+			ID: rowsRun, Kind: transcript.Subagent, Metadata: transcript.SubagentMetadata{Status: rowsRunning, TaskID: rowsTask},
+			Content: transcript.SubagentContent{Name: rowsExplore, Description: rowsFind},
+		},
+		{ID: "sub-msg", Kind: transcript.AssistantMessage, Metadata: transcript.AssistantMessageMetadata{ModelID: "m", TaskID: rowsTask}, Content: transcript.AssistantMessageContent{Text: "inside"}},
+	})
+	inZone(f, time.FixedZone("UTC+7", 7*3600))
+	run, err := f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), testSession, rowsRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := rowItem(t, &run, "sub-msg").Message; m == nil || m.TimeLabel != "07:00" {
+		t.Fatalf("a subagent message is worded in the clock's zone: %+v", m)
 	}
 }

@@ -249,6 +249,7 @@ func (t *Transcripts) clearDeltaView(session, itemID string) {
 	delete(st.revisions, itemID)
 	delete(st.kinds, itemID)
 	delete(st.arrival, itemID)
+	delete(st.arrivedAt, itemID)
 	st.mu.Unlock()
 }
 

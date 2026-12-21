@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/syurodev/fugue/internal/transcript"
 	"github.com/syurodev/fugue/internal/vendorstore"
@@ -20,6 +21,8 @@ type liveView struct {
 	revision uint64
 	kind     transcript.Kind
 	arrival  uint64
+	// arrivedAt is when the first view of the item arrived.
+	arrivedAt time.Time
 }
 
 // rowItems builds the projection input of stored items, oldest first. A live view replaces a durable item's
@@ -105,7 +108,7 @@ func (t *Transcripts) liveViews(session string, locked bool) map[string]liveView
 		if st.revisions[id] < st.completed[id] {
 			continue // the item completed: its durable state supersedes this view
 		}
-		out[id] = liveView{view: view, revision: st.revisions[id], kind: st.kinds[id], arrival: st.arrival[id]}
+		out[id] = liveView{view: view, revision: st.revisions[id], kind: st.kinds[id], arrival: st.arrival[id], arrivedAt: st.arrivedAt[id]}
 	}
 	return out
 }
@@ -144,7 +147,7 @@ func (t *Transcripts) liveItems(ctx context.Context, session string, window []tr
 		}
 		view := live[id]
 		out = append(out, transcript.RowItem{
-			ID: id, TurnID: turn, Kind: view.kind, Revision: view.revision, Streaming: true,
+			ID: id, TurnID: turn, Kind: view.kind, Revision: view.revision, Streaming: true, CreatedAt: view.arrivedAt, UpdatedAt: view.arrivedAt,
 			View: transcript.RowView{
 				Text: view.view.Text, Files: view.view.Files,
 				Truncated: view.view.Truncated, OmittedBytes: int64(view.view.OmittedBytes),

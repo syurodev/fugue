@@ -1,6 +1,9 @@
 package transcript
 
-import "maps"
+import (
+	"maps"
+	"time"
+)
 
 // The transcript as rows (desktop-app §5.4): messages stand alone and the work items of one turn between
 // two messages fold into one "Worked for …" group. A thought between two work items belongs to that group;
@@ -104,11 +107,15 @@ type ProjectOptions struct {
 	OpenTailTurn bool
 	// TextBudget is the bytes of message text one projection may carry; 0 is MessageTextBudget.
 	TextBudget int32
+	// Zone is the time zone the clock labels of messages are worded in (the host's local zone); nil is UTC. The
+	// labels are fixed at projection time. The host reads its zone once at start, so a change of the OS time
+	// zone shows after a host restart; a client that holds an item revision keeps the label it was given.
+	Zone *time.Location
 }
 
 // Project builds the rows of items, oldest first. The window should start at the start of a turn, so
 // that a group, a fold and a footer are never cut; the host aligns its windows that way.
-func Project(items []RowItem, options ProjectOptions) Projection {
+func Project(items []RowItem, options *ProjectOptions) Projection {
 	specs := make(map[string]RowSpec, len(items))
 	for i := range items {
 		item := &items[i]
@@ -122,14 +129,14 @@ func Project(items []RowItem, options ProjectOptions) Projection {
 	if budget <= 0 {
 		budget = MessageTextBudget
 	}
-	messages := messageTexts(items, specs, budget)
-	builder := newRowBuilder(items, specs, &options)
+	messages := messageTexts(items, specs, budget, options.Zone)
+	builder := newRowBuilder(items, specs, options)
 	if options.PartialTurn && len(options.Older) > 0 {
 		builder.headID = cutHead(options.Older, items, specs, options.KnownParents)
 	}
 	footers := map[string]string{}
 	if !options.NoFooters {
-		footers = turnFooters(items, options.Running, cutTurns(items, &options))
+		footers = turnFooters(items, options.Running, cutTurns(items, options))
 	}
 	builder.walk(footers)
 	projection := Projection{Rows: builder.rows, Specs: specs, Messages: messages, Order: make([]ItemRef, len(items))}

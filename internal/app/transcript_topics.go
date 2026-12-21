@@ -314,6 +314,7 @@ func (t *Transcripts) deltaSink(session string) transcript.DeltaSink {
 		if _, seen := st.arrival[d.ItemID]; !seen {
 			st.next++
 			st.arrival[d.ItemID] = st.next
+			st.arrivedAt[d.ItemID] = t.deps.Clock.Now()
 		}
 		st.views[d.ItemID] = d.View
 		st.revisions[d.ItemID] = d.BaseRevision

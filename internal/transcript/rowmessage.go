@@ -6,6 +6,7 @@ package transcript
 
 import (
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -33,6 +34,29 @@ type MessageText struct {
 	// Note and ShowMoreLabel are the host's wording of a cut text; Placeholder is what a row says while its text
 	// is not here (loading, or locked). Each is empty when it does not apply.
 	Note, ShowMoreLabel, Placeholder string
+	// TimeLabel is the clock time of the message ("14:32", 24-hour) and TimeFull its date and time for a tooltip
+	// ("Dec 6, 2026, 14:32", 24-hour), both in the zone of the projection; empty when the item has no known time.
+	TimeLabel, TimeFull string
+	// CopyLabel and CopiedLabel are the wording of the copy-markdown action and of its confirmation; empty on a
+	// message with no text to copy: locked, streaming or empty (a deferred text is fetched later and stays copyable).
+	CopyLabel, CopiedLabel string
+}
+
+const (
+	timeLabelLayout = "15:04"
+	timeFullLayout  = "Jan 2, 2006, 15:04"
+)
+
+// messageTimes words the time of a message in zone (UTC when nil); both are empty for an unknown time.
+func messageTimes(created time.Time, zone *time.Location) (label, full string) {
+	if created.IsZero() {
+		return "", ""
+	}
+	if zone == nil {
+		zone = time.UTC
+	}
+	local := created.In(zone)
+	return local.Format(timeLabelLayout), local.Format(timeFullLayout)
 }
 
 // isMessage is true for the two kinds whose text a window carries.
@@ -52,15 +76,22 @@ func capMessageText(text string) (string, uint64) {
 
 // messageText is the text a window carries for one message, before the response budget. It never carries
 // text of a locked item.
-func messageText(item *RowItem) MessageText {
+func messageText(item *RowItem, zone *time.Location) MessageText {
+	label, full := messageTimes(item.CreatedAt, zone)
 	if item.Locked {
-		return MessageText{Locked: true, Placeholder: noteLocked}
+		return MessageText{Locked: true, Placeholder: noteLocked, TimeLabel: label, TimeFull: full}
 	}
 	text, cut := capMessageText(item.View.Text)
-	message := MessageText{Text: text, Streaming: item.Streaming, Placeholder: noteLoading}
+	message := MessageText{
+		Text: text, Streaming: item.Streaming, Placeholder: noteLoading,
+		TimeLabel: label, TimeFull: full, CopyLabel: labelCopyMarkdown, CopiedLabel: labelCopied,
+	}
 	message.OmittedBytes = cut
 	if item.View.OmittedBytes > 0 {
 		message.OmittedBytes += uint64(item.View.OmittedBytes)
+	}
+	if item.Streaming || text == "" {
+		message.CopyLabel, message.CopiedLabel = "", ""
 	}
 	if cut > 0 || item.View.Truncated {
 		message.Truncated = true
@@ -73,7 +104,7 @@ func messageText(item *RowItem) MessageText {
 // newest items are served first, and at the first item whose text no longer fits, that item and every older one
 // carry none and say so (so the oldest items lose their text, never a middle one). The cut wording stays on
 // them. The texts of those items still feed the annotations, which stay as small as the cap.
-func messageTexts(items []RowItem, specs map[string]RowSpec, budget int) map[string]MessageText {
+func messageTexts(items []RowItem, specs map[string]RowSpec, budget int, zone *time.Location) map[string]MessageText {
 	out := map[string]MessageText{}
 	left, spent := budget, false
 	for i := len(items) - 1; i >= 0; i-- {
@@ -81,7 +112,7 @@ func messageTexts(items []RowItem, specs map[string]RowSpec, budget int) map[str
 		if !isMessage(item.Kind) || specs[item.ID].Hidden {
 			continue
 		}
-		message := messageText(item)
+		message := messageText(item, zone)
 		if spent || len(message.Text) > left {
 			spent = true
 			message.TextDeferred, message.Text = true, ""

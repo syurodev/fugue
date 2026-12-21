@@ -2333,7 +2333,16 @@ type TranscriptMessageText struct {
 	ShowMoreLabel string `protobuf:"bytes,8,opt,name=show_more_label,json=showMoreLabel,proto3" json:"show_more_label,omitempty"`
 	// placeholder is what a row says while its text is not here: "loading" on every unlocked message (a client that
 	// dropped or deferred the text draws it while it reads again), the locked sentence when locked.
-	Placeholder   string `protobuf:"bytes,9,opt,name=placeholder,proto3" json:"placeholder,omitempty"`
+	Placeholder string `protobuf:"bytes,9,opt,name=placeholder,proto3" json:"placeholder,omitempty"`
+	// time_label is the clock time of the message in the host's local zone at projection time, "14:32"
+	// (24-hour); time_full is its date and time for a tooltip, "Dec 6, 2026, 14:32". Both are empty when the
+	// item has no known time. FUG-545.
+	TimeLabel string `protobuf:"bytes,10,opt,name=time_label,json=timeLabel,proto3" json:"time_label,omitempty"`
+	TimeFull  string `protobuf:"bytes,11,opt,name=time_full,json=timeFull,proto3" json:"time_full,omitempty"`
+	// copy_label and copied_label are the wording of the copy-markdown action and its confirmation; empty
+	// when there is no text to copy (locked, streaming or empty; a deferred text is fetched later and stays copyable).
+	CopyLabel     string `protobuf:"bytes,12,opt,name=copy_label,json=copyLabel,proto3" json:"copy_label,omitempty"`
+	CopiedLabel   string `protobuf:"bytes,13,opt,name=copied_label,json=copiedLabel,proto3" json:"copied_label,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2427,6 +2436,34 @@ func (x *TranscriptMessageText) GetShowMoreLabel() string {
 func (x *TranscriptMessageText) GetPlaceholder() string {
 	if x != nil {
 		return x.Placeholder
+	}
+	return ""
+}
+
+func (x *TranscriptMessageText) GetTimeLabel() string {
+	if x != nil {
+		return x.TimeLabel
+	}
+	return ""
+}
+
+func (x *TranscriptMessageText) GetTimeFull() string {
+	if x != nil {
+		return x.TimeFull
+	}
+	return ""
+}
+
+func (x *TranscriptMessageText) GetCopyLabel() string {
+	if x != nil {
+		return x.CopyLabel
+	}
+	return ""
+}
+
+func (x *TranscriptMessageText) GetCopiedLabel() string {
+	if x != nil {
+		return x.CopiedLabel
 	}
 	return ""
 }
@@ -3250,9 +3287,14 @@ type TranscriptCompactedRow struct {
 	Body string `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
 	// label is the wording of the line in every phase: the running text while it runs, the failure while it
 	// failed, the title when it is done.
-	Label         string `protobuf:"bytes,4,opt,name=label,proto3" json:"label,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Label string `protobuf:"bytes,4,opt,name=label,proto3" json:"label,omitempty"`
+	// started_unix_millis is when the compaction began (the item's created time) and updated_unix_millis its
+	// last update, never before started; 0 when unknown. A client times a running compaction as max(now, updated) - started and
+	// words it like the host's duration rule (FUG-545).
+	StartedUnixMillis int64 `protobuf:"varint,5,opt,name=started_unix_millis,json=startedUnixMillis,proto3" json:"started_unix_millis,omitempty"`
+	UpdatedUnixMillis int64 `protobuf:"varint,6,opt,name=updated_unix_millis,json=updatedUnixMillis,proto3" json:"updated_unix_millis,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *TranscriptCompactedRow) Reset() {
@@ -3311,6 +3353,20 @@ func (x *TranscriptCompactedRow) GetLabel() string {
 		return x.Label
 	}
 	return ""
+}
+
+func (x *TranscriptCompactedRow) GetStartedUnixMillis() int64 {
+	if x != nil {
+		return x.StartedUnixMillis
+	}
+	return 0
+}
+
+func (x *TranscriptCompactedRow) GetUpdatedUnixMillis() int64 {
+	if x != nil {
+		return x.UpdatedUnixMillis
+	}
+	return 0
 }
 
 type TranscriptVendorExitRow struct {
@@ -4438,7 +4494,7 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\brevision\x18\x02 \x01(\x04R\brevision\x12:\n" +
 	"\x04spec\x18\x03 \x01(\v2&.fugue.transcript.v1.TranscriptRowSpecR\x04spec\x12\x1a\n" +
 	"\bsequence\x18\x04 \x01(\x04R\bsequence\x12D\n" +
-	"\amessage\x18\x05 \x01(\v2*.fugue.transcript.v1.TranscriptMessageTextR\amessage\"\xa7\x02\n" +
+	"\amessage\x18\x05 \x01(\v2*.fugue.transcript.v1.TranscriptMessageTextR\amessage\"\xa5\x03\n" +
 	"\x15TranscriptMessageText\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1c\n" +
 	"\ttruncated\x18\x02 \x01(\bR\ttruncated\x12#\n" +
@@ -4448,7 +4504,14 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\tstreaming\x18\x06 \x01(\bR\tstreaming\x12\x12\n" +
 	"\x04note\x18\a \x01(\tR\x04note\x12&\n" +
 	"\x0fshow_more_label\x18\b \x01(\tR\rshowMoreLabel\x12 \n" +
-	"\vplaceholder\x18\t \x01(\tR\vplaceholder\"\xa6\b\n" +
+	"\vplaceholder\x18\t \x01(\tR\vplaceholder\x12\x1d\n" +
+	"\n" +
+	"time_label\x18\n" +
+	" \x01(\tR\ttimeLabel\x12\x1b\n" +
+	"\ttime_full\x18\v \x01(\tR\btimeFull\x12\x1d\n" +
+	"\n" +
+	"copy_label\x18\f \x01(\tR\tcopyLabel\x12!\n" +
+	"\fcopied_label\x18\r \x01(\tR\vcopiedLabel\"\xa6\b\n" +
 	"\x11TranscriptRowSpec\x12\x12\n" +
 	"\x04verb\x18\x01 \x01(\tR\x04verb\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
@@ -4524,12 +4587,14 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x06detail\x18\b \x01(\tR\x06detail\x12\x16\n" +
 	"\x06output\x18\t \x01(\tR\x06output\x12\x14\n" +
 	"\x05title\x18\n" +
-	" \x01(\tR\x05title\"n\n" +
+	" \x01(\tR\x05title\"\xce\x01\n" +
 	"\x16TranscriptCompactedRow\x12\x14\n" +
 	"\x05phase\x18\x01 \x01(\tR\x05phase\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
 	"\x04body\x18\x03 \x01(\tR\x04body\x12\x14\n" +
-	"\x05label\x18\x04 \x01(\tR\x05label\"~\n" +
+	"\x05label\x18\x04 \x01(\tR\x05label\x12.\n" +
+	"\x13started_unix_millis\x18\x05 \x01(\x03R\x11startedUnixMillis\x12.\n" +
+	"\x13updated_unix_millis\x18\x06 \x01(\x03R\x11updatedUnixMillis\"~\n" +
 	"\x17TranscriptVendorExitRow\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x12\n" +
 	"\x04tail\x18\x02 \x01(\tR\x04tail\x12\x16\n" +

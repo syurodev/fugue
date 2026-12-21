@@ -47,6 +47,19 @@ func TestProtoMessageTextMapsEveryField(t *testing.T) {
 	}
 }
 
+func TestProtoMessageTextMapsTheTimeAndCopyWording(t *testing.T) {
+	t.Parallel()
+	got := protoMessageText(&app.TranscriptMessageText{
+		TimeLabel: "14:32", TimeFull: "Dec 6, 2026, 14:32", CopyLabel: "Copy markdown", CopiedLabel: "Copied",
+	})
+	if got.GetTimeLabel() != "14:32" || got.GetTimeFull() != "Dec 6, 2026, 14:32" {
+		t.Fatalf("time = %q, %q", got.GetTimeLabel(), got.GetTimeFull())
+	}
+	if got.GetCopyLabel() != "Copy markdown" || got.GetCopiedLabel() != "Copied" {
+		t.Fatalf("copy = %q, %q", got.GetCopyLabel(), got.GetCopiedLabel())
+	}
+}
+
 func TestTranscriptRowLabelsAreMapped(t *testing.T) {
 	t.Parallel()
 	var hook app.TranscriptRowSpec
@@ -73,5 +86,16 @@ func TestTranscriptRowLabelsAreMapped(t *testing.T) {
 	row := app.TranscriptRow{Group: &app.TranscriptRowGroup{FailedLabel: "2 failed"}}
 	if protoRowRecord(&row).GetGroup().GetFailedLabel() != "2 failed" {
 		t.Fatal("the failed pill did not reach the proto")
+	}
+}
+
+func TestProtoCompactedRowMapsItsStamps(t *testing.T) {
+	t.Parallel()
+	var spec app.TranscriptRowSpec
+	row := alloc(&spec.Detail.Compacted)
+	row.StartedUnixMillis, row.UpdatedUnixMillis = 1000, 5000
+	got := protoRowSpec(&spec).GetCompacted()
+	if got.GetStartedUnixMillis() != 1000 || got.GetUpdatedUnixMillis() != 5000 {
+		t.Fatalf("compacted = %+v", got)
 	}
 }

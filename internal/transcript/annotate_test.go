@@ -172,7 +172,7 @@ func TestProjectAnnotatesMessagesOnly(t *testing.T) {
 		{ID: "t", TurnID: turnA, Kind: ToolCall, Sequence: 2, View: RowView{Text: "https://example.com/tool"}},
 		{ID: "a", TurnID: turnA, Kind: AssistantMessage, Sequence: 3, View: RowView{Text: "done: `a/b.go`"}},
 	}
-	specs := Project(items, ProjectOptions{}).Specs
+	specs := Project(items, &ProjectOptions{}).Specs
 	if got := specs["u"].Annotations; got == nil || len(got.Links) != 0 || len(got.FileRefs) != 1 {
 		t.Fatalf("user annotations = %+v", got)
 	}

@@ -93,7 +93,7 @@ func TestFooterFallsBackToAModelAnotherItemReports(t *testing.T) {
 func TestFooterRidesItsAssistantRowOnly(t *testing.T) {
 	t.Parallel()
 	f := newFooterFixture(t)
-	p := Project([]RowItem{f.a1, f.a2}, ProjectOptions{})
+	p := Project([]RowItem{f.a1, f.a2}, &ProjectOptions{})
 	if p.Rows[0].Footer != "" || p.Rows[1].Footer != "m1 · 11s" {
 		t.Fatalf("rows %+v", p.Rows)
 	}

@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -342,7 +343,7 @@ func ariaLabel(v *SubagentsView) string {
 // SubagentTranscript is the Transcript view of one run, through the lead's own projection: the prompt as a
 // user message, a model line, the children grouped as the lead's are, the final report when it adds
 // something, and the live dots while the run works. ok is false when the run is not in the view.
-func (v *SubagentsView) SubagentTranscript(runID string) (Projection, bool) {
+func (v *SubagentsView) SubagentTranscript(runID string, zone *time.Location) (Projection, bool) {
 	var run *SubagentRun
 	for i := range v.Runs {
 		if v.Runs[i].ID == runID {
@@ -362,7 +363,7 @@ func (v *SubagentsView) SubagentTranscript(runID string) (Projection, bool) {
 		detached.Meta.TaskID = ""
 		body = append(body, detached)
 	}
-	inner := Project(body, ProjectOptions{Running: isActivePhase(run.Phase), NoFooters: true})
+	inner := Project(body, &ProjectOptions{Running: isActivePhase(run.Phase), NoFooters: true, Zone: zone})
 	rows := []Row{}
 	if strings.TrimSpace(run.Prompt) != "" {
 		rows = append(rows, Row{Key: "prompt:" + run.ID, Type: RowPrompt, Text: run.Prompt})

@@ -7,13 +7,13 @@ func TestForegroundSubagentTallyReadsItsStepCountWithoutNestedItems(t *testing.T
 	run := subagentItem("sa-fg", 1, func(i *RowItem) {
 		i.Meta.Status, i.Meta.StepCount = statusRunning, 5
 	})
-	spec := Project([]RowItem{run}, ProjectOptions{Running: true}).Specs["sa-fg"]
+	spec := Project([]RowItem{run}, &ProjectOptions{Running: true}).Specs["sa-fg"]
 	if spec.Tally != 5 {
 		t.Fatalf("tally = %d, want the 5 steps the run reports", spec.Tally)
 	}
 	nested := childOf("sa-kid", ToolCall, 2, runTask, nil)
 	run.Meta.TaskID = runTask
-	if got := Project([]RowItem{run, nested}, ProjectOptions{Running: true}).Specs["sa-fg"].Tally; got != 5 {
+	if got := Project([]RowItem{run, nested}, &ProjectOptions{Running: true}).Specs["sa-fg"].Tally; got != 5 {
 		t.Fatalf("tally = %d, want the larger of the steps and the children", got)
 	}
 }
@@ -45,7 +45,7 @@ func TestSubagentTranscriptOrdersEveryItemItsRowsName(t *testing.T) {
 	t.Parallel()
 	run := subagentItem("sa-order", 1, func(i *RowItem) { i.Meta.TaskID = runTask })
 	view := ExtractSubagents([]RowItem{run, childOf("c-one", ToolCall, 2, runTask, nil), childOf("c-two", ToolCall, 3, runTask, nil)}, 0)
-	projection, ok := view.SubagentTranscript("sa-order")
+	projection, ok := view.SubagentTranscript("sa-order", nil)
 	if !ok {
 		t.Fatal("the run is in the view")
 	}
