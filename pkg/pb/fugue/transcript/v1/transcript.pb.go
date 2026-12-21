@@ -2232,8 +2232,8 @@ type TranscriptRowItem struct {
 	Spec     *TranscriptRowSpec     `protobuf:"bytes,3,opt,name=spec,proto3" json:"spec,omitempty"`
 	// sequence is the item's place in the session: the value a client sends as from_sequence.
 	Sequence uint64 `protobuf:"varint,4,opt,name=sequence,proto3" json:"sequence,omitempty"`
-	// message is the text of a user or assistant message and the wording around it (FUG-410); unset on every
-	// other item and on a hidden one. It belongs to the item revision above.
+	// message is the text of a user message, an assistant message or a thought and the wording around it
+	// (FUG-410, FUG-546); unset on every other item and on a hidden one. It belongs to the item revision above.
 	Message       *TranscriptMessageText `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2335,7 +2335,7 @@ type TranscriptMessageText struct {
 	// note is the wording under a cut text; show_more_label is the control that reads the rest.
 	Note          string `protobuf:"bytes,7,opt,name=note,proto3" json:"note,omitempty"`
 	ShowMoreLabel string `protobuf:"bytes,8,opt,name=show_more_label,json=showMoreLabel,proto3" json:"show_more_label,omitempty"`
-	// placeholder is what a row says while its text is not here: "loading" on every unlocked message (a client that
+	// placeholder is what a row says while its text is not here: "loading" on every unlocked message or thought with text (a client that
 	// dropped or deferred the text draws it while it reads again), the locked sentence when locked.
 	Placeholder string `protobuf:"bytes,9,opt,name=placeholder,proto3" json:"placeholder,omitempty"`
 	// time_label is the clock time of the message in the host's local zone at projection time, "14:32"

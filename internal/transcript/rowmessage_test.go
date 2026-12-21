@@ -53,8 +53,11 @@ func TestOnlyVisibleMessagesAndThoughtsCarryText(t *testing.T) {
 	tool := b.bash("t1")
 	thought := b.thought("thinking", nil)
 	p := project(tool, thought, messageItem(b, UserMessage, "hi", nil))
-	if len(p.Messages) != 2 || p.Messages[tool.ID].Text != "" {
+	if len(p.Messages) != 2 {
 		t.Fatalf("messages and thoughts carry text, a tool does not: %v", p.Messages)
+	}
+	if _, ok := p.Messages[tool.ID]; ok {
+		t.Fatal("a tool has no text entry")
 	}
 }
 
@@ -203,15 +206,33 @@ func TestAThoughtCarriesTextWithoutTimeOrCopyLabels(t *testing.T) {
 
 func TestARedactedThoughtHasNoTextAndDoesNotOpen(t *testing.T) {
 	t.Parallel()
-	b := &rowBuilderT{}
-	thought := thoughtItem(b, "", func(i *RowItem) { i.Meta.ReasoningState = "redacted" })
-	p := project(thought)
-	m := p.Messages[thought.ID]
-	if m.Text != "" || m.TextDeferred || m.Placeholder != "" {
-		t.Fatalf("a redacted thought carries no text: %+v", m)
+	for _, streaming := range []bool{false, true} {
+		b := &rowBuilderT{}
+		thought := thoughtItem(b, "c2lnbmF0dXJlLXBheWxvYWQtYmFzZTY0PT0=", func(i *RowItem) {
+			i.Meta.ReasoningState, i.Streaming = ReasoningRedacted, streaming
+		})
+		p := project(thought)
+		m := p.Messages[thought.ID]
+		if m.Text != "" || m.TextDeferred || m.Placeholder != "" || m.Streaming {
+			t.Fatalf("streaming=%v: a redacted thought carries no text: %+v", streaming, m)
+		}
+		if r := p.Specs[thought.ID].Detail.Reasoning; r == nil || r.Opens || !r.Redacted || r.OpenByDefault {
+			t.Fatalf("streaming=%v: a redacted thought does not open: %+v", streaming, r)
+		}
 	}
-	if r := p.Specs[thought.ID].Detail.Reasoning; r == nil || r.Opens || !r.Redacted || r.OpenByDefault {
-		t.Fatalf("a redacted thought does not open: %+v", r)
+}
+
+func TestARedactedThoughtCostsNoBudget(t *testing.T) {
+	t.Parallel()
+	b := &rowBuilderT{}
+	redacted := thoughtItem(b, strings.Repeat("s", 500), func(i *RowItem) { i.Meta.ReasoningState = ReasoningRedacted })
+	after := messageItem(b, AssistantMessage, strings.Repeat("m", 100), nil)
+	p := Project([]RowItem{redacted, after}, &ProjectOptions{TextBudget: 120})
+	if m := p.Messages[after.ID]; m.TextDeferred || len(m.Text) != 100 {
+		t.Fatalf("a message after a redacted thought still fits: %+v", m)
+	}
+	if m := p.Messages[redacted.ID]; m.Text != "" || m.TextDeferred {
+		t.Fatalf("the redacted thought: %+v", m)
 	}
 }
 

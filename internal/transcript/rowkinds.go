@@ -294,8 +294,8 @@ func summarizeTurnDiff(item *RowItem) TurnDiffSummary {
 	return summary
 }
 
-// reasoningRedacted is the ReasoningState of a thought the vendor hid.
-const reasoningRedacted = "redacted"
+// ReasoningRedacted is the ReasoningState of a thought the vendor hid: it carries no text anywhere.
+const ReasoningRedacted = "redacted"
 
 // ReasoningSummary is the quiet line of a thought.
 type ReasoningSummary struct {
@@ -307,7 +307,7 @@ type ReasoningSummary struct {
 }
 
 func summarizeReasoning(item *RowItem) ReasoningSummary {
-	redacted := item.Meta.ReasoningState == reasoningRedacted
+	redacted := item.Meta.ReasoningState == ReasoningRedacted
 	label := "Thought"
 	switch {
 	case item.Streaming:
@@ -328,7 +328,7 @@ func summarizeReasoning(item *RowItem) ReasoningSummary {
 // It draws nothing and breaks nothing.
 func IsEmptyReasoning(item *RowItem) bool {
 	return item.Kind == Reasoning && !item.Streaming && item.View.Text == "" &&
-		item.Meta.ReasoningState != "redacted" && item.Meta.DurationMillis <= 0
+		item.Meta.ReasoningState != ReasoningRedacted && item.Meta.DurationMillis <= 0
 }
 
 // isInvisible is an item that draws nothing: token usage, the quota windows of a rate-limit frame and the

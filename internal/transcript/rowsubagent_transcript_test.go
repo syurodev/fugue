@@ -188,3 +188,17 @@ func TestSubagentTranscriptCarriesTheTextOfItsMessages(t *testing.T) {
 		t.Fatalf("a message of a run carries its text: %+v", projection.Messages)
 	}
 }
+
+func TestSubagentTranscriptCarriesTheTextOfItsThoughts(t *testing.T) {
+	t.Parallel()
+	parent := subagentItem("run", 1, func(i *RowItem) { i.Meta.TaskID, i.Meta.Status, i.View.Input = runTask, statusSucceeded, "p" })
+	thought := RowItem{ID: "thought", Kind: Reasoning, Sequence: 2, Revision: 1, Meta: RowMeta{TaskID: runTask, DurationMillis: 1000}, View: RowView{Text: "the child ponders"}}
+	view := ExtractSubagents([]RowItem{parent, thought}, 0)
+	projection, ok := view.SubagentTranscript("run", nil)
+	if !ok {
+		t.Fatal("the run is missing")
+	}
+	if got := projection.Messages[thought.ID]; got.Text != "the child ponders" || got.CopyLabel != "" || got.TimeLabel != "" {
+		t.Fatalf("a thought of a run carries its text: %+v", projection.Messages)
+	}
+}

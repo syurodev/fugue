@@ -331,8 +331,8 @@ message TranscriptRowItem {
   TranscriptRowSpec spec = 3;
   // sequence is the item's place in the session: the value a client sends as from_sequence.
   uint64 sequence = 4;
-  // message is the text of a user or assistant message and the wording around it (FUG-410); unset on every
-  // other item and on a hidden one. It belongs to the item revision above.
+  // message is the text of a user message, an assistant message or a thought and the wording around it
+  // (FUG-410, FUG-546); unset on every other item and on a hidden one. It belongs to the item revision above.
   TranscriptMessageText message = 5;
 }
 // TranscriptMessageText is the bounded text of one message as the window carries it, so a client draws a
@@ -365,7 +365,7 @@ message TranscriptMessageText {
   // note is the wording under a cut text; show_more_label is the control that reads the rest.
   string note = 7;
   string show_more_label = 8;
-  // placeholder is what a row says while its text is not here: "loading" on every unlocked message (a client that
+  // placeholder is what a row says while its text is not here: "loading" on every unlocked message or thought with text (a client that
   // dropped or deferred the text draws it while it reads again), the locked sentence when locked.
   string placeholder = 9;
   // time_label is the clock time of the message in the host's local zone at projection time, "14:32"

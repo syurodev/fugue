@@ -74,7 +74,8 @@ type Projection struct {
 	// Order lists every item of the window, hidden ones included, oldest first; Specs is keyed by their ids.
 	Order []ItemRef
 	Specs map[string]RowSpec
-	// Messages is the text of every visible user and assistant message of the window, keyed by item id.
+	// Messages is the text of every visible user message, assistant message and thought of the window, keyed by
+	// item id.
 	Messages map[string]MessageText
 }
 

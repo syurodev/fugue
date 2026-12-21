@@ -1,7 +1,8 @@
 package transcript
 
-// The text of user and assistant messages inside the row projection (FUG-410): a window carries the bounded
-// text of each message next to its annotations, so a client draws a message without reading it. Owner:
+// The text of user and assistant messages and of thoughts inside the row projection (FUG-410, FUG-546): a
+// window carries the bounded text of each of them next to its annotations, so a client draws a row without
+// reading the item. Owner:
 // transcript domain. Allowed callers: the projection and application tests.
 
 import (
@@ -69,7 +70,7 @@ func hasRowText(kind Kind) bool { return isMessage(kind) || kind == Reasoning }
 // wording, which belong to user and assistant messages only. A redacted thought carries no text and no
 // placeholder; a locked one carries the placeholder and no text, like a message.
 func reasoningText(item *RowItem, zone *time.Location) MessageText {
-	if item.Meta.ReasoningState == reasoningRedacted && !item.Locked {
+	if item.Meta.ReasoningState == ReasoningRedacted && !item.Locked {
 		return MessageText{}
 	}
 	text := messageText(item, zone)
@@ -115,8 +116,9 @@ func messageText(item *RowItem, zone *time.Location) MessageText {
 	return message
 }
 
-// messageTexts builds the text of every visible message of a window and applies the response budget: the
-// newest items are served first, and at the first item whose text no longer fits, that item and every older one
+// messageTexts builds the text of every visible message and thought of a window and applies the response
+// budget. Messages are served first and thoughts get what is left; inside each class the newest items are
+// served first, and at the first item whose text no longer fits, that item and every older one of the class
 // carry none and say so (so the oldest items lose their text, never a middle one). The cut wording stays on
 // them. The texts of those items still feed the annotations, which stay as small as the cap.
 func messageTexts(items []RowItem, specs map[string]RowSpec, budget int, zone *time.Location) map[string]MessageText {

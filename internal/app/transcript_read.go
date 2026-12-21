@@ -143,7 +143,7 @@ func (t *Transcripts) TranscriptItem(ctx context.Context, session, id string) (T
 		return TranscriptDetail{}, entryErr
 	}
 	detail := TranscriptDetail{TranscriptEntry: entry}
-	if locked || stored.PayloadID == "" {
+	if locked || stored.PayloadID == "" || hidesText(entry.Kind, &stored.Metadata) {
 		return detail, nil
 	}
 	data, err := t.deps.Store.OpenPayload(ctx, session, stored.PayloadID)
