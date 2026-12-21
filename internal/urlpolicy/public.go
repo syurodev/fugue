@@ -51,11 +51,19 @@ func validPort(port string) bool {
 // hasUnsafeURLChar finds whitespace, control characters and the bidi overrides and isolates.
 func hasUnsafeURLChar(raw string) bool {
 	for _, r := range raw {
-		if r <= 0x20 || r >= 0x7f && r <= 0x9f || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 {
+		if r <= 0x20 || r >= 0x7f && r <= 0x9f || isBidiControl(r) {
 			return true
 		}
 	}
 	return false
+}
+
+func isBidiControl(r rune) bool { return r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069 }
+
+// IsInvisibleRune is true for the characters that change how text reads without showing: the bidi overrides
+// and isolates, the left-to-right and right-to-left marks, and the zero-width characters.
+func IsInvisibleRune(r rune) bool {
+	return isBidiControl(r) || r == 0x200b || r == 0x200c || r == 0x200d || r == 0x200e || r == 0x200f || r == 0x2060 || r == 0xfeff
 }
 
 func blockedHost(host string) bool {
@@ -94,6 +102,12 @@ func onlyChars(text, allowed string) bool {
 	return true
 }
 
+// IsBlockedAddress is true when addr may not be connected to: a zoned, unspecified, loopback, private,
+// link-local, CGNAT, multicast or reserved address, an IPv4-mapped one of those, or a NAT64, 6to4 or
+// IPv4-compatible IPv6 address that carries one. A fetcher calls it on the final address of a connection,
+// after DNS, because the host name alone says nothing about where it points.
+func IsBlockedAddress(addr netip.Addr) bool { return blockedAddr(addr) }
+
 func blockedAddr(addr netip.Addr) bool {
 	if addr.Zone() != "" {
 		return true
@@ -102,7 +116,7 @@ func blockedAddr(addr netip.Addr) bool {
 	if addr.Is4() {
 		return blockedIPv4(addr)
 	}
-	if addr.IsMulticast() || addr.IsPrivate() || addr.IsLinkLocalUnicast() {
+	if addr.IsMulticast() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || inAnyPrefix(addr, blockedIPv6Prefixes()) {
 		return true
 	}
 	b := addr.As16()
@@ -133,15 +147,35 @@ func allZero(bytes []byte) bool {
 	return true
 }
 
-// blockedIPv4 refuses the unspecified, private, loopback, CGNAT, link-local and multicast ranges.
-func blockedIPv4(addr netip.Addr) bool {
-	for _, cidr := range [...]string{
-		"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
-		"172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/3",
-	} {
-		if netip.MustParsePrefix(cidr).Contains(addr) {
+// The ranges that are never a public host: for IPv4 the unspecified, private, loopback, CGNAT, link-local,
+// multicast and reserved ones, the benchmarking range, the IETF protocol block and the documentation and
+// 6to4-relay blocks; for IPv6 Teredo, documentation, the old site-local range, the discard prefix and the
+// local-use NAT64 prefix (the well-known NAT64 prefix is read through its embedded IPv4 address).
+func blockedIPv4Prefixes() []netip.Prefix {
+	return []netip.Prefix{
+		netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
+		netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("172.16.0.0/12"),
+		netip.MustParsePrefix("192.168.0.0/16"), netip.MustParsePrefix("224.0.0.0/3"),
+		netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"),
+		netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("192.88.99.0/24"),
+	}
+}
+
+func blockedIPv6Prefixes() []netip.Prefix {
+	return []netip.Prefix{
+		netip.MustParsePrefix("2001::/32"), netip.MustParsePrefix("2001:db8::/32"), netip.MustParsePrefix("fec0::/10"),
+		netip.MustParsePrefix("100::/64"), netip.MustParsePrefix("64:ff9b:1::/48"),
+	}
+}
+
+func inAnyPrefix(addr netip.Addr, prefixes []netip.Prefix) bool {
+	for _, prefix := range prefixes {
+		if prefix.Contains(addr) {
 			return true
 		}
 	}
 	return false
 }
+
+// blockedIPv4 refuses the ranges listed above.
+func blockedIPv4(addr netip.Addr) bool { return inAnyPrefix(addr, blockedIPv4Prefixes()) }

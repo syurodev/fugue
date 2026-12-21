@@ -115,6 +115,7 @@ func (t *Transcripts) TranscriptRows(ctx context.Context, p TranscriptRowsParams
 	options.Zone = t.deps.Clock.Now().Location()
 	projection := transcript.Project(items, &options)
 	result := rowsResult(&projection)
+	t.recordImages(p.Session, &result)
 	result.HasMore, result.PartialTurn = read.hasMore, read.partial
 	if n := len(read.items); n > 0 {
 		result.StartSequence, result.EndSequence = seqOf(read.items[0].Sequence), seqOf(read.items[n-1].Sequence)

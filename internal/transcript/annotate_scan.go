@@ -112,7 +112,7 @@ func (s *scanner) bracket(line string, base, i, depth int, image bool) int {
 		return i + 1
 	}
 	if image {
-		s.addImage(target)
+		s.addImage(target, line[i+1:closing])
 		return after
 	}
 	s.addLink(target)

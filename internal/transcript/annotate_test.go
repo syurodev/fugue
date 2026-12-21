@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/syurodev/fugue/internal/urlpolicy"
 )
@@ -56,13 +57,15 @@ func TestAnnotateTextImages(t *testing.T) {
 	text := "![a](https://example.com/a.png) ![b](https://127.0.0.1/b.png) ![c](http://example.com/c.png) " +
 		"![d](./out/d.png) ![e](file:///tmp/e%20f.png) ![g](data:image/png;base64,AAAA) ![dup](https://example.com/a.png)"
 	got := AnnotateText(text, false)
+	const tip = "This image could not be shown"
+	const loadTip = "This image is fetched from example.com through Fugue; that site learns your IP address and when you looked."
 	want := []ImageAnnotation{
-		{Src: "https://example.com/a.png", Kind: kindRemote, Allowed: true},
-		{Src: "https://127.0.0.1/b.png", Kind: kindRemote},
-		{Src: "http://example.com/c.png", Kind: kindBlocked},
-		{Src: "./out/d.png", Kind: kindLocal, LocalPath: "./out/d.png"},
-		{Src: "file:///tmp/e%20f.png", Kind: kindLocal, LocalPath: "/tmp/e f.png"},
-		{Src: "data:image/png;base64,AAAA", Kind: kindBlocked},
+		{Src: "https://example.com/a.png", Kind: kindRemote, Allowed: true, FallbackLabel: "[image: a]", FallbackTooltip: tip, LoadLabel: "Load image from example.com", LoadTooltip: loadTip},
+		{Src: "https://127.0.0.1/b.png", Kind: kindRemote, FallbackLabel: "[image: b]", FallbackTooltip: tip},
+		{Src: "http://example.com/c.png", Kind: kindBlocked, FallbackLabel: "[image: c]", FallbackTooltip: tip},
+		{Src: "./out/d.png", Kind: kindLocal, LocalPath: "./out/d.png", FallbackLabel: "[image: d · out/d.png]", FallbackTooltip: tip},
+		{Src: "file:///tmp/e%20f.png", Kind: kindLocal, LocalPath: "/tmp/e f.png", FallbackLabel: "[image: e · …/tmp/e f.png]", FallbackTooltip: tip},
+		{Src: "data:image/png;base64,AAAA", Kind: kindBlocked, FallbackLabel: "[image: g]", FallbackTooltip: tip},
 	}
 	if fmt.Sprint(got.Images) != fmt.Sprint(want) {
 		t.Fatalf("images = %+v, want %+v", got.Images, want)
@@ -196,10 +199,59 @@ func FuzzAnnotateText(f *testing.F) {
 		if len(got.Links) > maxLinkAnnotations || len(got.Images) > maxImageAnnotations || len(got.FileRefs) > maxFileRefAnnotations {
 			t.Fatalf("a cap was exceeded: %+v", got)
 		}
+		assertImageWordingUTF8(t, got.Images)
 		for _, ref := range got.FileRefs {
 			if ref.Start < 0 || ref.End > len(text) || ref.Start > ref.End {
 				t.Fatalf("range %d..%d is outside the %d-byte text", ref.Start, ref.End, len(text))
 			}
 		}
 	})
+}
+
+func TestImageFallbackLabel(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct{ alt, kind, path, want string }{
+		"no alt":        {"", kindRemote, "", "[image: no description]"},
+		"local short":   {"shot", kindLocal, "a.png", "[image: shot · a.png]"},
+		"local deep":    {"shot", kindLocal, "a/b/c/d.png", "[image: shot · …/c/d.png]"},
+		"local rooted":  {"", kindLocal, "/x.png", "[image: no description · …/x.png]"},
+		"windows slash": {"w", kindLocal, `C:\a\b\c.png`, "[image: w · …/b/c.png]"},
+		"long tail":     {"l", kindLocal, "dir/" + strings.Repeat("x", 60), "[image: l · dir/" + strings.Repeat("x", 43) + "…]"},
+		"alt folded":    {"two\nlines\t here", kindBlocked, "", "[image: two lines here]"},
+		"alt bidi":      {"a\u202eb\u200bc\u2066d", kindRemote, "", "[image: abcd]"},
+		"alt cut":       {strings.Repeat("é", 100), kindRemote, "", "[image: " + strings.Repeat("é", 60) + "…]"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if got := imageFallbackLabel(c.alt, c.kind, c.path); got != c.want {
+				t.Fatalf("label = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestImageLoadWordingNamesTheHostOnly(t *testing.T) {
+	t.Parallel()
+	got := AnnotateText("![x](https://Img.Example.com:8443/p/a.png?token=SECRET#f) ![y](https://127.0.0.1/a.png) ![z](./a.png)", false)
+	if len(got.Images) != 3 {
+		t.Fatalf("images = %+v", got.Images)
+	}
+	if first := got.Images[0]; first.LoadLabel != "Load image from img.example.com" || strings.Contains(first.LoadLabel+first.LoadTooltip, "SECRET") || !strings.Contains(first.LoadTooltip, "img.example.com") {
+		t.Fatalf("first = %+v", first)
+	}
+	for _, other := range got.Images[1:] {
+		if other.LoadLabel != "" || other.LoadTooltip != "" {
+			t.Fatalf("a refused or local image has no load wording: %+v", other)
+		}
+	}
+}
+
+func assertImageWordingUTF8(t *testing.T, images []ImageAnnotation) {
+	t.Helper()
+	for _, image := range images {
+		if !utf8.ValidString(image.FallbackLabel) || !utf8.ValidString(image.LoadLabel) || !utf8.ValidString(image.LoadTooltip) {
+			t.Fatalf("an image label is not UTF-8: %+v", image)
+		}
+	}
 }

@@ -48,6 +48,10 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `image.not_found` | The image file does not exist. |
 | `image.too_large` | The image file exceeds 10 MiB or its dimensions exceed the limit. |
 | `image.unsupported_type` | The file is not a PNG, JPEG, GIF or WebP image. |
+| `image.remote_not_in_session` | The address is not a remote image that a message of the session shows (as annotated: remote and allowed), so the host did not fetch it. |
+| `image.remote_blocked` | The host refused to fetch a remote image: the address is not a public https one, or the host name, a redirect or the connection led to a private, loopback, link-local, CGNAT or multicast address, or there were more than 3 redirects. |
+| `image.remote_failed` | The remote image could not be fetched: no connection, a timeout (10 seconds), a redirect without a target or a non-success status. |
+| `image.remote_rate_limited` | Too many remote images were fetched for the session in a short time. |
 | `vendor.unsupported` | The vendor or operation is not supported in this phase. |
 | `vendor.session_not_found` | The vendor session does not exist or is not live. |
 | `vendor.session_state` | The vendor session state does not allow the operation (busy, closed or not resumable). |

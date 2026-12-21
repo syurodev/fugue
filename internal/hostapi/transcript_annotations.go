@@ -22,6 +22,8 @@ func protoTextAnnotations(in *app.TranscriptTextAnnotations) *transcriptv1.Trans
 		image := &in.Images[i]
 		out.Images = append(out.Images, &transcriptv1.TranscriptImageAnnotation{
 			Src: image.Src, Kind: image.Kind, Allowed: image.Allowed, LocalPath: image.LocalPath,
+			FallbackLabel: image.FallbackLabel, FallbackTooltip: image.FallbackTooltip,
+			LoadLabel: image.LoadLabel, LoadTooltip: image.LoadTooltip,
 		})
 	}
 	for i := range in.FileRefs {

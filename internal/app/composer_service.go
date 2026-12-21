@@ -357,6 +357,8 @@ type ComposerSessionView struct {
 	// turn line; ActivityThinkingTokens is the count behind the second.
 	ActivityLabel, ThinkingTokensLabel string
 	ActivityThinkingTokens             int64
+	// RootName names the workspace root the session runs in, never a path.
+	RootName string
 }
 
 // ComposerState reads one session and applies the stopped-session rules. The
@@ -400,6 +402,7 @@ func (v *ComposerStateView) fillEnter(sess *VendorSessionView, steer bool) {
 		Vendor: sess.Vendor, State: sess.State, Activity: sess.Activity, Model: sess.Model, WorkspaceID: sess.WorkspaceID, PermissionMode: sess.PermissionMode,
 		ActivityLabel: ActivityLabel(sess.Activity), ActivityThinkingTokens: sess.ActivityThinkingTokens,
 		ThinkingTokensLabel: ThinkingTokensLabel(sess.ActivityThinkingTokens),
+		RootName:            sess.RootName,
 	}
 	v.Enter = vendor.DecideEnter(&vendor.ComposerFacts{
 		State: sess.State, WaitingReason: sess.WaitingReason, Steer: steer,

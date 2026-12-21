@@ -527,6 +527,16 @@ message TranscriptImageAnnotation {
   bool allowed = 3;
   // local_path is the path to ask ReadLocalImage for when kind is local; empty when none could be read.
   string local_path = 4;
+  // fallback_label is the host's line for an image the client cannot draw, such as
+  // "[image: alt · …/short/path]" (the path only for a local image). fallback_tooltip is its tooltip.
+  // The client writes no words of its own.
+  string fallback_label = 5;
+  string fallback_tooltip = 6;
+  // load_label and load_tooltip word the click that loads a remote image, for example "Load image from
+  // example.com" (the host only, never the whole address) and what loading tells that host. They are set only
+  // for an image that is remote and allowed. A client never fetches a remote image before that click.
+  string load_label = 7;
+  string load_tooltip = 8;
 }
 // TranscriptFileRefAnnotation names a file in the text, listed in order of start. start and end are the byte
 // range of text in the message: the content of an inline code span, or an "@mention" including the "@". A
@@ -893,6 +903,25 @@ message TranscriptMcpErrorBody {
   string raw_label = 9;
 }
 
+// ReadRemoteImageRequest names the image as the host annotated it. The host accepts only a source that a message
+// of the session shows as a remote, allowed image (TranscriptImageAnnotation) and decides again for itself: the
+// verdict is derived on the host from the stored text, never taken from the client.
+message ReadRemoteImageRequest {
+  string session_id = 1;
+  // src is the image source exactly as TranscriptImageAnnotation.src lists it.
+  string src = 2;
+}
+// ReadRemoteImageResponse is a raster image of at most 10 MiB, 16384 px per side and 50 megapixels: PNG, JPEG,
+// GIF or WebP, with the type read from the bytes. Refusals carry the codes image.remote_not_in_session,
+// image.remote_blocked, image.remote_failed, image.remote_rate_limited, image.too_large,
+// image.unsupported_type and vendor.vault_locked.
+message ReadRemoteImageResponse {
+  bytes data = 1;
+  string media_type = 2;
+  int32 width = 3;
+  int32 height = 4;
+}
+
 service TranscriptService {
   rpc TranscriptPage(TranscriptPageRequest) returns (TranscriptPageResponse);
   rpc TranscriptItem(TranscriptItemRequest) returns (TranscriptItemResponse);
@@ -903,4 +932,7 @@ service TranscriptService {
   // TranscriptItemDetail is the typed body of an opened row (FUG-547). Typed errors: transcript.item_not_found,
   // transcript.item_not_openable (the row's opens is false), transcript.session_not_found.
   rpc TranscriptItemDetail(TranscriptItemDetailRequest) returns (TranscriptItemDetailResponse);
+  // ReadRemoteImage fetches one remote https image the session's transcript shows, through the host, so the
+  // client needs no HTTP stack. It is the remote twin of WorkspaceService.ReadLocalImage.
+  rpc ReadRemoteImage(ReadRemoteImageRequest) returns (ReadRemoteImageResponse);
 }
