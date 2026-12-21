@@ -1121,6 +1121,12 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
     burst shows at once). Rows present at open and rows an older page brings in front never move. gpui 0.3 has `App::reduce_motion`
     and the entry reads it, but no platform backend sets it, so the app sets it itself from `FUGUE_REDUCE_MOTION=1`; it
     does not read the desktop's own setting yet.
+- Accepted limits (FUG-559):
+  - The live line sits outside the scroller. Its height (about 34 px) appears and disappears with the turn, which grows or
+    shrinks the viewport and can nudge a view that follows the tail. This is accepted, because it never moves a reader who has
+    scrolled up.
+  - On open, if the last user message is taller than the view, the view lands on the top of that message and shows only its
+    start and not the reply. This is accepted and is the same as Electron.
 - Markdown (FUG-559, `alerts.rs`, `md_alert.rs`): `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]` are callouts
   with an icon and a tone (note: info, tip: success, important: neutral, warning, caution: danger) and no coloured edge. The title
   is the marker's own word ("Note"), so it is the text's and not a client word. A `$$` block shows as its source in a code block with no language header; an alert marker counts only on the first line of a quote;
