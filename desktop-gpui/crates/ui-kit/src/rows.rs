@@ -2,7 +2,7 @@
 //! between rows, and the icon slot every quiet line starts with so that their leading edges align.
 
 use gpui::prelude::*;
-use gpui::{div, px, transparent_black, App, Div, Stateful};
+use gpui::{div, px, transparent_black, App, Div, FontFeatures, Stateful};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::theme::{Tokens, RADIUS_SM};
@@ -22,6 +22,9 @@ pub const LINE_QUIET: f32 = 26.0;
 pub const GAP_MESSAGE: f32 = 16.0;
 pub const GAP_QUIET: f32 = 6.0;
 pub const GAP_THOUGHT: f32 = 4.0;
+/// The opacity of the icon of a message's action line at rest (FUG-551). It is 70% because the icon is a graphic and
+/// needs 3:1: `fg_muted` at 70% is 3.6:1 on the Light surface and 4.5:1 on the Dark one. Text is never dimmed.
+pub const ACTION_REST_OPACITY: f32 = 0.7;
 /// The diameter of the dot that marks a step in progress.
 const DOT: f32 = 6.0;
 
@@ -53,4 +56,16 @@ pub fn pressable(el: Stateful<Div>, on_press: impl Fn(&mut App) + 'static, cx: &
         .tab_index(0)
         .focus_visible(|s| s.bg(t.fill_soft).border_color(t.row_cursor()))
         .on_click(move |_, _, cx| on_press(cx))
+}
+
+/// Digits of one width ("tnum"), so a clock or a ticking timer does not shift the text beside it.
+pub fn tabular_figures() -> FontFeatures {
+    FontFeatures(std::sync::Arc::new(vec![("tnum".to_owned(), 1)]))
+}
+
+/// A small caption that is `fg_subtle` at rest and `fg_muted` while the message `group` is hovered (FUG-551). It is
+/// not actionable, so it is not a Tab stop.
+pub fn hover_caption(el: Stateful<Div>, group: impl Into<gpui::SharedString>, cx: &App) -> Stateful<Div> {
+    let t = Tokens::of(cx);
+    el.text_color(t.fg_subtle).group_hover(group, |s| s.text_color(t.fg_muted))
 }

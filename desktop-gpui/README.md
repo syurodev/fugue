@@ -285,8 +285,8 @@ the hostlink. Where each old file went:
 | --- | --- |
 | `ui-kit` | `theme.rs` (tokens and `apply`), `fonts.rs` (split out of the old `theme.rs`), `widgets.rs` (plus `island`, from the old `main.rs`, and `pill`, from the old `sidebar.rs`) |
 | `fugue-hostlink` | `build.rs`, `src/{lib,allowlist,client,discovery,envelope,error,methods,model,pb,router,subscriptions,topics,transport,trust,wire,worker}.rs` (the old `src/hostlink/`) |
-| `fugue-store` | `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`, the demo's items), `live.rs` (FUG-409: sends the reads, keeps the scroller in step), `rows_model.rs` and `rows_apply.rs` (FUG-409: the row projection's contract, no GPUI), `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `session_tree_model.rs` and `session_tree_rows.rs` (FUG-406; they replaced `sessions.rs` and `age.rs`), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
-| `fugue-modules/session` | `composer.rs`, `links.rs`, `row*.rs` (the demo's flat items), `trow*.rs` (FUG-409: the host's rows), `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_tree_view.rs` and `tree_row.rs` (FUG-406; they replaced `session_list.rs`) |
+| `fugue-store` | `env.rs` (`env_flag` and `perf_enabled`, from the old `main.rs` and `perf.rs`), `items.rs` (old `transcript/model.rs`, the demo's items), `live.rs` (FUG-409: sends the reads, keeps the scroller in step), `rows_model.rs` and `rows_apply.rs` (FUG-409: the row projection's contract, no GPUI), `generator.rs`, `stream.rs`, `transcript.rs` (the model half of the old `transcript/view.rs`), `message_actions.rs` (FUG-551: the rules of the action line and the compaction timer, no GPUI), `transcript_actions.rs` (FUG-551: the copy and its 2 s task), `elapsed_ticker.rs` (FUG-551: the once-a-second clock of one timer), `demo_rows.rs` (FUG-551: the host-shaped demo, `FUGUE_DEMO_ROWS=1`), `session_tree_model.rs` and `session_tree_rows.rs` (FUG-406; they replaced `sessions.rs` and `age.rs`), `store.rs` (old `host_ui.rs` and the state of `AppFrame`) |
+| `fugue-modules/session` | `composer.rs`, `links.rs`, `row*.rs` (the demo's flat items), `trow*.rs` (FUG-409: the host's rows; `trow_actions.rs` and `trow_elapsed.rs` are FUG-551: the action line and the timer label), `transcript_view.rs` (the render half of the old `transcript/view.rs` and the banner and message of `live.rs`), `session_tree_view.rs` and `tree_row.rs` (FUG-406; they replaced `session_list.rs`) |
 | `fugue-app` | `main.rs` (window, theme toggle, env), `frame.rs` (`AppFrame`, from the old `main.rs`), `title_bar.rs`, `rail.rs`, `sidebar.rs` (the chrome half of the old file), `slot.rs`, `link_view.rs`, `perf.rs`, `sample_data.rs` (plus the demo session list) |
 
 ## Controls (FUG-401)
@@ -1022,6 +1022,16 @@ are gone, and so is the `ListSessions` allowlist row: nothing calls it).
 ![a step in progress, light](shots/transcript-rows-running-light.png)
 ![a reply being written, dark](shots/transcript-rows-streaming-dark.png)
 ![a reply being written, light](shots/transcript-rows-streaming-light.png)
+![action line at rest and a running compaction with its timer, dark](shots/message-actions-dark.png)
+![action line at rest and a running compaction with its timer, light](shots/message-actions-light.png)
+![the message hovered, dark](shots/message-actions-hover-dark.png)
+![the message hovered, light](shots/message-actions-hover-light.png)
+![Copied, dark](shots/message-actions-copied-dark.png)
+![Copied, light](shots/message-actions-copied-light.png)
+![the copy button focused from the keyboard, dark](shots/message-actions-focus-dark.png)
+![the copy button focused from the keyboard, light](shots/message-actions-focus-light.png)
+![the time's tooltip, dark](shots/message-actions-tooltip-dark.png)
+![the time's tooltip, light](shots/message-actions-tooltip-light.png)
 ![a long message the host cut, with Show more and a group with a failed call, dark](shots/rows-text-dark.png)
 ![a long message the host cut, with Show more and a group with a failed call, light](shots/rows-text-light.png)
 
@@ -1072,12 +1082,23 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
   with Enter or Space. A client writes no wording in `trow*.rs`: the compaction line, the hook title, the pills
   (locked, partial, overlapped, Open, "N failed") and the notes (a cut message, a partial file list, a locked or
   loading message) are the host's.
+- Action line (FUG-551, `trow_actions.rs`, rules in `fugue-store/src/message_actions.rs`): under every user message
+  (right-aligned) and every assistant message that has stopped streaming (left-aligned, the footer shares the line).
+  The host's `time_label` is a caption (not a Tab stop) whose tooltip is `time_full`, then an icon-only copy button (compact control, 30 px, the one Tab stop of the line, Enter or Space) named by `copy_label`. It shows
+  only when the host sent a copy label and the client holds the text (a deferred text that has arrived counts), and it
+  copies the markdown shown, the whole text once "Show more" read it. After a copy the icon is a check and
+  `copied_label` shows for 2 seconds in a live region (a second copy replaces the task and restarts them); the task
+  removes its own entry when it fires and ends with the session. The click reads the text from the store when it happens. The line is always one compact control tall, so rows do not jump; the time is `fg_subtle`
+  and the icon 70% at rest, both full on hover of the message or while focused (text is never dimmed: 5.9:1 at rest,
+  7.7:1 hover on Light). A running compaction shows `max(now, updated) - started` after the host's label, in tabular
+  digits, worded by the Go `FormatDuration` rule (`format_duration`, tested against
+  `internal/transcript/testdata/format_duration.json`); the label is its own small view with its own ticker, so a tick repaints that label only; it ticks only while drawn and stops after one hour, keeping the last value.
+  `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1` draws a host-shaped demo (labels, a footer, one running compaction) for screenshots.
 - Links and images follow the host's annotations only; see "Link policy".
 - Scrolling stays the Kit `MessageScroller`: the scroller is spliced, prepended or appended by what each answer
   changed, and only the rows that name a changed item are measured again.
 - Differences from Electron: no image is drawn (no HTTP client, no `ReadLocalImage`), no subagent slot (1.8), no item
-  detail drawer, no approval or question actions, no per-message actions, a compaction's elapsed time is not shown,
-  a reasoning row does not open to its text.
+  detail drawer, no approval or question actions, a reasoning row does not open to its text.
 
 ## Composer (FUG-413)
 

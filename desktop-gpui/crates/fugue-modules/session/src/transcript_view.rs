@@ -168,7 +168,7 @@ impl Render for TranscriptView {
             // A live session draws the host's rows; the synthetic demo draws its flat items.
             let live = this
                 .read_with(cx, |t, cx| {
-                    t.rows().map(|state| state.rows().get(ix).map(|row| trow::render(row, &Ctx { state, this: &this, ix }, cx)))
+                    t.rows().map(|state| state.rows().get(ix).map(|row| trow::render(row, &Ctx { state, this: &this, ix, model: t }, cx)))
                 })
                 .ok()
                 .flatten();

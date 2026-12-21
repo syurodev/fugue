@@ -11,6 +11,7 @@ use fugue_store::{TranscriptRowRecord, TranscriptRowSpec};
 use ui_kit::{pressable, Tokens, LINE_BODY, LINE_CAPTION, RADIUS_MD, TEXT_BODY, TEXT_CAPTION};
 
 use crate::trow::Ctx;
+use crate::trow_actions;
 
 /// What a message shows now: its text (with the spec that lists its links when it is the text of the annotated
 /// revision), or the host's placeholder while the text is not here yet or the vault holds it back. Every word
@@ -87,7 +88,20 @@ pub fn user(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement
         .text_color(color)
         .child(shown.text.clone());
     let note = cut_note(&shown, row, ctx, cx);
-    Some(div().w_full().flex().flex_col().items_end().child(bubble).children(note).into_any_element())
+    let actions = trow_actions::line(row, ctx, true, None, cx);
+    Some(
+        div()
+            .id(SharedString::from(format!("message:{}", row.item_id)))
+            .group(trow_actions::group_name(&row.item_id))
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_end()
+            .child(bubble)
+            .children(note)
+            .children(actions)
+            .into_any_element(),
+    )
 }
 
 pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
@@ -100,14 +114,26 @@ pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
             .into_any_element()
     };
     let body = div().w_full().min_w_0().text_size(gpui::px(TEXT_BODY)).line_height(gpui::px(LINE_BODY)).text_color(t.fg).child(content);
-    let footer = (!row.footer.is_empty()).then(|| {
+    let footer_text = |t: &Tokens| {
+        div().text_size(gpui::px(TEXT_CAPTION)).line_height(gpui::px(LINE_CAPTION)).text_color(t.fg_subtle).child(row.footer.clone())
+    };
+    let footer = (!row.footer.is_empty()).then(|| footer_text(t).into_any_element());
+    // The footer shares the action line when there is one, so the reply has a single line under it.
+    let (actions, footer) = match trow_actions::line(row, ctx, false, footer, cx) {
+        Some(line) => (Some(line), None),
+        None => (None, (!row.footer.is_empty()).then(|| div().w_full().pt_1().child(footer_text(t)).into_any_element())),
+    };
+    Some(
         div()
+            .id(SharedString::from(format!("message:{}", row.item_id)))
+            .group(trow_actions::group_name(&row.item_id))
             .w_full()
-            .pt_1()
-            .text_size(gpui::px(TEXT_CAPTION))
-            .line_height(gpui::px(LINE_CAPTION))
-            .text_color(t.fg_subtle)
-            .child(row.footer.clone())
-    });
-    Some(div().w_full().flex().flex_col().child(body).children(cut_note(&shown, row, ctx, cx)).children(footer).into_any_element())
+            .flex()
+            .flex_col()
+            .child(body)
+            .children(cut_note(&shown, row, ctx, cx))
+            .children(actions)
+            .children(footer)
+            .into_any_element(),
+    )
 }

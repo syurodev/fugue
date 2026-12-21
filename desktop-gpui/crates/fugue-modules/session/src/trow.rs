@@ -15,6 +15,8 @@ pub struct Ctx<'a> {
     pub state: &'a RowsState,
     pub this: &'a WeakEntity<Transcript>,
     pub ix: usize,
+    /// The model that holds the "Copied" states (FUG-551).
+    pub model: &'a Transcript,
 }
 
 impl Ctx<'_> {
@@ -24,6 +26,18 @@ impl Ctx<'_> {
         move |cx: &mut App| {
             this.update(cx, |t, cx| t.toggle_open(&key, default, ix, cx)).ok();
         }
+    }
+
+    /// A closure that copies the message's markdown as the store holds it at the click, and starts "Copied".
+    pub fn copy(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
+        let (this, id) = (self.this.clone(), item_id.to_owned());
+        move |cx: &mut App| {
+            this.update(cx, |t, cx| t.copy_message(&id, cx)).ok();
+        }
+    }
+
+    pub fn is_copied(&self, item_id: &str) -> bool {
+        self.model.is_copied(item_id)
     }
 
     /// A closure that asks for the whole text of the message of `item_id` (its "Show more").

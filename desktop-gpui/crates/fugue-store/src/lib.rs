@@ -30,6 +30,8 @@ mod composer_tests;
 mod composer_typed;
 mod composer_words;
 mod composer_write;
+mod demo_rows;
+mod elapsed_ticker;
 mod env;
 mod failure;
 mod failure_codes;
@@ -41,6 +43,7 @@ mod layout;
 mod layout_doc;
 mod layout_sync;
 mod live;
+mod message_actions;
 mod preferences;
 mod preferences_model;
 mod requester;
@@ -62,6 +65,7 @@ mod store;
 mod store_apply;
 mod stream;
 mod transcript;
+mod transcript_actions;
 mod vault;
 mod vault_errors;
 mod vault_model;
@@ -85,6 +89,7 @@ pub use clock::{parse_rfc3339_ms, Clock};
 pub use composer::{ComposerEvent, ComposerStore};
 pub use composer_model::{Action as ComposerAction, ComposerState, Handoff as ComposerHandoff, Op as ComposerOp, Target as ComposerTarget};
 pub use composer_words::failure_text;
+pub use elapsed_ticker::ElapsedTicker;
 pub use env::{env_flag, full_load, perf_enabled, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_QUIET_HISTORY, LOAD_STREAMING_SESSION};
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
 pub use grid_model::GridModel;
@@ -96,6 +101,9 @@ pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
 pub use layout::{LayoutEvent, LayoutStore, MAIN_WINDOW_ID, WINDOW_IDS};
 pub use layout_doc::{is_session_id, Restored as RestoredLayout, MAX_SESSION_ID_BYTES};
 pub use live::NEAR_TOP_ROWS;
+pub use message_actions::{
+    copy_source, elapsed_label, elapsed_ms, format_duration, has_actions, keeps_ticking, Copied, COPIED_MS, MAX_TICK_MS, TICK_MS,
+};
 pub use preferences::{PreferencesEvent, PreferencesStore};
 pub use preferences_model::PreferencesState;
 pub use rows_model::{Change, ItemRec, Phase as TranscriptPhase, Read as RowsRead, RowsState, Splice, TextRec};
@@ -122,8 +130,9 @@ pub use workspace_config_model::{
 pub use fugue_hostlink::{
     pb::transcript::{
         transcript_row_spec::Detail as RowDetail, TranscriptCodeChangeRow, TranscriptCompactedRow, TranscriptFileSummary,
-        TranscriptGroupEntry, TranscriptHookRow, TranscriptLinkAnnotation, TranscriptReasoningRow, TranscriptRowRecord, TranscriptRowSpec,
-        TranscriptTextAnnotations, TranscriptTurnDiffRow, TranscriptVendorExitRow, TranscriptWorkGroup,
+        TranscriptGroupEntry, TranscriptHookRow, TranscriptLinkAnnotation, TranscriptMessageText, TranscriptReasoningRow,
+        TranscriptRowRecord, TranscriptRowSpec, TranscriptTextAnnotations, TranscriptTurnDiffRow, TranscriptVendorExitRow,
+        TranscriptWorkGroup,
     },
     Account, FollowRefused, HostError, LinkError, LinkState, LoginCode, LoginProgress, NewSecret, NodeKind, QuotaWindow, RowState, Secret,
     SecretScope, SecretText, SessionTree, TreeNode, TreeRow, VendorKind, Workspace,
