@@ -331,6 +331,14 @@ message ComposerSession {
   // closable is set by the host when Close is offered: the session is stopped and not yet closed
   // (detached). A client shows Close from this flag only, never from the state string.
   bool closable = 13;
+  // background_task_control is set by the host when the vendor can stop and background a task and the session
+  // is live (not stopped). A client shows Stop or Background on a running tool or subagent row only from this
+  // flag and the row's can_stop or can_background, never from the vendor name (FUG-548).
+  bool background_task_control = 14;
+  // task_background_label and task_stop_label are the host's wording of the two buttons ("Background",
+  // "Stop"); empty while background_task_control is false.
+  string task_background_label = 15;
+  string task_stop_label = 16;
 }
 
 message AttachmentCandidate {

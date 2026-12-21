@@ -288,7 +288,7 @@ func TestSubagentRowsUseTheZoneOfTheClock(t *testing.T) {
 		{ID: "sub-msg", Kind: transcript.AssistantMessage, Metadata: transcript.AssistantMessageMetadata{ModelID: "m", TaskID: rowsTask}, Content: transcript.AssistantMessageContent{Text: "inside"}},
 	})
 	inZone(f, time.FixedZone("UTC+7", 7*3600))
-	run, err := f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), testSession, rowsRun)
+	run, err := f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), &TranscriptSubagentRowsParams{Session: testSession, Run: rowsRun})
 	if err != nil {
 		t.Fatal(err)
 	}

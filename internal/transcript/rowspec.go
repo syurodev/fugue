@@ -54,6 +54,10 @@ type RowSpec struct {
 	OriginLabel string
 	// Chips are the read-only tags of the row.
 	Chips []RowChip
+	// TaskID, CanStop and CanBackground are the control facts of a running tool or subagent (FUG-548); see
+	// applyTaskControl. They are zero on every other row.
+	TaskID                 string
+	CanStop, CanBackground bool
 }
 
 // RowDetail holds the typed summary of the kinds that read as quiet rows; at most one field is set.
@@ -250,6 +254,7 @@ func InspectRow(item *RowItem) RowSpec {
 		spec.StatusLine, spec.Result, spec.ResultDanger = line, line, danger
 	}
 	spec.Opens = hasDetails(item, &spec)
+	applyTaskControl(item, &spec)
 	return spec
 }
 

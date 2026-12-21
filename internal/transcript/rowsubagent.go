@@ -15,9 +15,11 @@ import (
 type SubagentRun struct {
 	ID, TaskID, Title, Prompt, Output, Phase string
 	StatusLine                               string
-	Danger, Background                       bool
-	StepCount, DurationMillis                int64
-	ActiveTool                               string
+	// PhaseLabel is the host's name of Phase for the status badge.
+	PhaseLabel                string
+	Danger, Background        bool
+	StepCount, DurationMillis int64
+	ActiveTool                string
 	// RunningSteps are the steps in progress right now, oldest first; empty for a run that is not active.
 	RunningSteps []string
 	ChildIDs     []string
@@ -35,6 +37,8 @@ type NowBar struct {
 	Object string
 	// More counts the other steps in progress besides the one shown.
 	More int64
+	// MoreLabel is "+N running" for More; empty when none.
+	MoreLabel string
 	// Tooltip is the verb and the whole command, then "+N running".
 	Tooltip string
 }
@@ -113,8 +117,9 @@ func nowBar(phase string, steps []*RowItem, specs map[string]RowSpec) *NowBar {
 	}
 	more := int64(len(steps) - 1)
 	bar := &NowBar{Mode: "step", Warning: spec.Warning, Label: spec.Label, Object: object, More: more, Tooltip: base}
+	bar.MoreLabel = moreRunningLabel(more)
 	if more > 0 {
-		bar.Tooltip += "\n+" + itoa(more) + " running"
+		bar.Tooltip += "\n" + bar.MoreLabel
 	}
 	return bar
 }
@@ -175,7 +180,7 @@ func (v *SubagentsView) run(item *RowItem, specs map[string]RowSpec) SubagentRun
 	var work int64
 	var steps []*RowItem
 	run := SubagentRun{
-		ID: item.ID, TaskID: item.Meta.TaskID, Prompt: item.View.Input, Output: item.View.Text, Phase: phase,
+		ID: item.ID, PhaseLabel: PhaseLabel(phase), TaskID: item.Meta.TaskID, Prompt: item.View.Input, Output: item.View.Text, Phase: phase,
 		DurationMillis: item.Meta.DurationMillis, ActiveTool: item.Meta.Tool, Background: item.Meta.Background,
 		Title: first(spec.Query, item.View.Title, item.Meta.Tool, "Subagent"),
 	}
@@ -199,7 +204,7 @@ func (v *SubagentsView) run(item *RowItem, specs map[string]RowSpec) SubagentRun
 	case hasLine:
 		run.StatusLine = line
 	case run.StepCount <= 0:
-		run.StatusLine = "Running"
+		run.StatusLine = textRunning
 	default:
 		run.StatusLine = "Running · " + plural(run.StepCount, "step", "steps")
 	}
@@ -340,10 +345,19 @@ func ariaLabel(v *SubagentsView) string {
 	return itoa(v.Total) + " " + noun(v.Total) + tail + ". Open subagents"
 }
 
+// SubagentPage says which part of a run's transcript a page holds. The zero value is the whole run.
+type SubagentPage struct {
+	// Older is set on a page older than the newest: it ends before the report and the live dots.
+	Older bool
+	// More is set when older children were left out: the page starts after the prompt and the model line.
+	More bool
+}
+
 // SubagentTranscript is the Transcript view of one run, through the lead's own projection: the prompt as a
 // user message, a model line, the children grouped as the lead's are, the final report when it adds
-// something, and the live dots while the run works. ok is false when the run is not in the view.
-func (v *SubagentsView) SubagentTranscript(runID string, zone *time.Location) (Projection, bool) {
+// something, and the live dots while the run works. The prompt and the model line belong to the oldest page
+// and the report and the live dots to the newest (page). ok is false when the run is not in the view.
+func (v *SubagentsView) SubagentTranscript(runID string, zone *time.Location, page SubagentPage) (Projection, bool) {
 	var run *SubagentRun
 	for i := range v.Runs {
 		if v.Runs[i].ID == runID {
@@ -354,23 +368,9 @@ func (v *SubagentsView) SubagentTranscript(runID string, zone *time.Location) (P
 		return Projection{}, false
 	}
 	children := v.childrenByRun[runID]
-	var body []RowItem
-	for _, child := range children {
-		if child.Kind == AssistantMessage && strings.TrimSpace(child.View.Text) == "" {
-			continue
-		}
-		detached := *child
-		detached.Meta.TaskID = ""
-		body = append(body, detached)
-	}
+	body := subagentBody(children)
 	inner := Project(body, &ProjectOptions{Running: isActivePhase(run.Phase), NoFooters: true, Zone: zone})
-	rows := []Row{}
-	if strings.TrimSpace(run.Prompt) != "" {
-		rows = append(rows, Row{Key: "prompt:" + run.ID, Type: RowPrompt, Text: run.Prompt})
-	}
-	if model := subagentModel(children); model != "" {
-		rows = append(rows, Row{Key: "model:" + run.ID, Type: RowModel, Label: model})
-	}
+	rows := headRows(run, children, page)
 	for _, row := range inner.Rows {
 		if row.Group != nil {
 			row.Group.decorate()
@@ -381,8 +381,40 @@ func (v *SubagentsView) SubagentTranscript(runID string, zone *time.Location) (P
 	for i := range body {
 		texts[body[i].ID] = body[i].View.Text
 	}
-	rows = append(rows, tailRows(run, inner.Rows, texts)...)
+	if !page.Older {
+		rows = append(rows, tailRows(run, inner.Rows, texts)...)
+	}
 	return Projection{Rows: rows, Specs: inner.Specs, Order: inner.Order, Messages: inner.Messages}, true
+}
+
+// headRows are the prompt and the model line that open a run's transcript; only the oldest page has them.
+func headRows(run *SubagentRun, children []*RowItem, page SubagentPage) []Row {
+	rows := []Row{}
+	if page.More {
+		return rows
+	}
+	if strings.TrimSpace(run.Prompt) != "" {
+		rows = append(rows, Row{Key: "prompt:" + run.ID, Type: RowPrompt, Text: run.Prompt})
+	}
+	if model := subagentModel(children); model != "" {
+		rows = append(rows, Row{Key: "model:" + run.ID, Type: RowModel, Label: model})
+	}
+	return rows
+}
+
+// subagentBody is the children a run's transcript shows: messages with no text are left out, and each child is
+// detached from the task so it projects as a row of its own.
+func subagentBody(children []*RowItem) []RowItem {
+	body := make([]RowItem, 0, len(children))
+	for _, child := range children {
+		if child.Kind == AssistantMessage && strings.TrimSpace(child.View.Text) == "" {
+			continue
+		}
+		detached := *child
+		detached.Meta.TaskID = ""
+		body = append(body, detached)
+	}
+	return body
 }
 
 // decorate gives a group of a subagent transcript its open state: a group opens by itself only when it has a

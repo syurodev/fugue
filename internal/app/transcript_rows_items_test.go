@@ -58,7 +58,7 @@ func TestEveryRowAndEntryHasItsItemInTheLeadAndTheSubagentTranscript(t *testing.
 	})
 	lead := readTail(t, f, 0)
 	assertEveryReferencedItemHasAnItem(t, "lead rows", lead.Rows, lead.Items)
-	run, err := f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), testSession, rowsRun)
+	run, err := f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), &TranscriptSubagentRowsParams{Session: testSession, Run: rowsRun})
 	if err != nil {
 		t.Fatal(err)
 	}

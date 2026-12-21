@@ -9,6 +9,9 @@ import (
 	transcriptv1 "github.com/syurodev/fugue/pkg/pb/fugue/transcript/v1"
 )
 
+// transcriptRowsLimitCap bounds the items one rows page asks for, on the lead's rows and on a run's alike.
+const transcriptRowsLimitCap = 500
+
 func (h *transcriptHandler) TranscriptRows(ctx context.Context, req *connect.Request[transcriptv1.TranscriptRowsRequest]) (*connect.Response[transcriptv1.TranscriptRowsResponse], error) {
 	svc, principal, err := h.auth(ctx)
 	if err != nil {
@@ -16,7 +19,7 @@ func (h *transcriptHandler) TranscriptRows(ctx context.Context, req *connect.Req
 	}
 	ctx, cancel := context.WithTimeout(ctx, transcriptUnaryLimit)
 	defer cancel()
-	limit := min(req.Msg.Limit, 500)
+	limit := min(req.Msg.Limit, transcriptRowsLimitCap)
 	result, err := svc.TranscriptRowsFor(ctx, principal, app.TranscriptRowsParams{
 		Session: req.Msg.SessionId, Before: req.Msg.BeforeSequence, Limit: int(limit), From: req.Msg.FromSequence,
 		TurnOfSequence: req.Msg.TurnOfSequence,
@@ -41,6 +44,7 @@ func (h *transcriptHandler) TranscriptSubagents(ctx context.Context, req *connec
 	out := &transcriptv1.TranscriptSubagentsResponse{
 		Total: view.Total, ActiveCount: view.ActiveCount, FailedCount: view.Failed, Headline: view.Headline,
 		Tooltip: view.Tooltip, AriaLabel: view.AriaLabel, Overflow: view.Overflow, OverflowLabel: view.OverflowLabel,
+		Wording: protoSubagentWording(),
 	}
 	for i := range view.Runs {
 		out.Runs = append(out.Runs, protoSubagentRun(&view.Runs[i]))
@@ -55,7 +59,11 @@ func (h *transcriptHandler) TranscriptSubagentRows(ctx context.Context, req *con
 	}
 	ctx, cancel := context.WithTimeout(ctx, transcriptUnaryLimit)
 	defer cancel()
-	result, err := svc.TranscriptSubagentRowsFor(ctx, principal, req.Msg.SessionId, req.Msg.SubagentItemId)
+	// The cap matches TranscriptRows; 0 stays the host default, the whole run up to its own cap.
+	result, err := svc.TranscriptSubagentRowsFor(ctx, principal, &app.TranscriptSubagentRowsParams{
+		Session: req.Msg.SessionId, Run: req.Msg.SubagentItemId, Before: req.Msg.BeforeSequence,
+		Limit: int(min(req.Msg.Limit, transcriptRowsLimitCap)),
+	})
 	if err != nil {
 		return nil, toConnectError(ctx, h.backend, err)
 	}
@@ -64,7 +72,23 @@ func (h *transcriptHandler) TranscriptSubagentRows(ctx context.Context, req *con
 
 func protoSubagentRows(result *app.TranscriptRowsResult) *transcriptv1.TranscriptSubagentRowsResponse {
 	rows := protoTranscriptRows(result)
-	return &transcriptv1.TranscriptSubagentRowsResponse{Rows: rows.Rows, Items: rows.Items}
+	return &transcriptv1.TranscriptSubagentRowsResponse{
+		Rows: rows.Rows, Items: rows.Items, HasMore: result.HasMore, NextBeforeSequence: result.NextBefore,
+		Wording: protoSubagentWording(),
+	}
+}
+
+// protoSubagentWording is the host's fixed wording of the Subagents slot.
+func protoSubagentWording() *transcriptv1.TranscriptSubagentWording {
+	w := app.SubagentWording()
+	return &transcriptv1.TranscriptSubagentWording{
+		Title: w.Title, BackLabel: w.BackLabel, EmptyTitle: w.EmptyTitle, EmptyDescription: w.EmptyDescription,
+		PromptLabel: w.PromptLabel, ModelPrefix: w.ModelPrefix, FinalReportLabel: w.FinalReportLabel,
+		EmptyRunningTitle: w.EmptyRunningTitle, EmptyRunningDescription: w.EmptyRunningDescription,
+		EmptyIdleTitle: w.EmptyIdleTitle, EmptyIdleDescription: w.EmptyIdleDescription,
+		RunningLabel: w.RunningLabel, BackgroundLabel: w.BackgroundLabel, StopLabel: w.StopLabel,
+		JumpToLatestLabel: w.JumpToLatestLabel,
+	}
 }
 
 func protoTranscriptRows(result *app.TranscriptRowsResult) *transcriptv1.TranscriptRowsResponse {
@@ -116,7 +140,7 @@ func protoRowSpec(spec *app.TranscriptRowSpec) *transcriptv1.TranscriptRowSpec {
 		ResultDanger: spec.ResultDanger, Running: spec.Running, Opens: spec.Opens, StatusLine: spec.StatusLine,
 		Tally: spec.Tally, Hidden: spec.Hidden, Annotations: protoTextAnnotations(spec.Annotations),
 		DetailLoadingLabel: spec.DetailLoading, DetailFailedLabel: spec.DetailFailed,
-		OriginLabel: spec.OriginLabel,
+		OriginLabel: spec.OriginLabel, TaskId: spec.TaskID, CanStop: spec.CanStop, CanBackground: spec.CanBackground,
 	}
 	for _, chip := range spec.Chips {
 		out.Chips = append(out.Chips, &transcriptv1.TranscriptRowChip{Kind: chip.Kind, Label: chip.Label, Tooltip: chip.Tooltip})
@@ -175,7 +199,7 @@ func protoSubagentRun(run *app.TranscriptSubagentRun) *transcriptv1.TranscriptSu
 	out := &transcriptv1.TranscriptSubagentRun{
 		Id: run.ID, TaskId: run.TaskID, Title: run.Title, Prompt: run.Prompt, Output: run.Output, Phase: run.Phase,
 		StatusLine: run.StatusLine, Danger: run.Danger, StepCount: run.StepCount, DurationMillis: run.DurationMillis,
-		ActiveTool: run.ActiveTool, Background: run.Background, RunningStepIds: run.RunningSteps, ChildItemIds: run.ChildIDs,
+		PhaseLabel: run.PhaseLabel, ActiveTool: run.ActiveTool, Background: run.Background, RunningStepIds: run.RunningSteps, ChildItemIds: run.ChildIDs,
 		Avatar: &transcriptv1.TranscriptSubagentAvatar{
 			Initial: run.Avatar.Initial, Tint: safeInt32(run.Avatar.Tint), Status: run.Avatar.Status,
 		},
@@ -183,7 +207,7 @@ func protoSubagentRun(run *app.TranscriptSubagentRun) *transcriptv1.TranscriptSu
 	if run.Now != nil {
 		out.Now = &transcriptv1.TranscriptNowBar{
 			Mode: run.Now.Mode, Warning: run.Now.Warning, Label: run.Now.Label, Object: run.Now.Object,
-			More: run.Now.More, Tooltip: run.Now.Tooltip,
+			More: run.Now.More, MoreLabel: run.Now.MoreLabel, Tooltip: run.Now.Tooltip,
 		}
 	}
 	return out

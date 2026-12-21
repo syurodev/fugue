@@ -31,7 +31,7 @@ const (
 		LEFT JOIN vendor_turns t ON t.session_id=i.session_id AND t.turn_id=i.turn_id `
 	parentCandidatesQuery = listedFrom + `WHERE i.session_id=? AND i.item_id=j.value
 		UNION ` + listedFrom + `WHERE i.session_id=? AND i.kind='subagent' AND ` + taskExpr + `=j.value`
-	nestedUnderQuery = listedFrom + `WHERE i.session_id=? AND ` + taskExpr + `=j.value ORDER BY i.sequence DESC LIMIT ?`
+	nestedUnderQuery = listedFrom + `WHERE i.session_id=? AND ` + taskExpr + `=j.value AND i.item_id<>? AND (?<=0 OR i.sequence<?) ORDER BY i.sequence DESC LIMIT ?`
 	// The two arms of SubagentRelated: the Subagent items and the items nested under a task id.
 	subagentItemsQuery = `SELECT ` + qualifiedItemColumns + ` FROM (SELECT * FROM vendor_transcript_items i
 		WHERE i.session_id=? AND i.kind='subagent' ORDER BY i.sequence DESC LIMIT ?) AS i
@@ -125,9 +125,10 @@ func (s *Store) SubagentRelated(ctx context.Context, session string, limit int) 
 }
 
 // SubagentRun returns one Subagent item and the newest limit items nested under its id or task id, metadata
-// only, oldest first. found is false when the session has no such run; truncated is true when older nested
+// only, oldest first. A before above zero keeps only the nested items with a lower sequence (an older page);
+// the Subagent item itself comes back on every page. found is false when the session has no such run; truncated is true when older nested
 // items were left out. Only the run's direct children are read: the run's transcript shows no deeper ones.
-func (s *Store) SubagentRun(ctx context.Context, session, run string, limit int) (items []StoredItem, found, truncated bool, err error) {
+func (s *Store) SubagentRun(ctx context.Context, session, run string, before int64, limit int) (items []StoredItem, found, truncated bool, err error) {
 	if limit < 1 || limit > maxSubagentRelated {
 		return nil, false, false, errcode.New(errcode.InvalidArgument, "invalid page limit")
 	}
@@ -148,7 +149,7 @@ func (s *Store) SubagentRun(ctx context.Context, session, run string, limit int)
 		return nil, false, false, err
 	}
 	// One more than the limit tells whether anything older was left out.
-	children, err := s.queryItems(ctx, nestedUnderQuery, list, session, limit+1)
+	children, err := s.queryItems(ctx, nestedUnderQuery, list, session, run, before, before, limit+1)
 	if err != nil {
 		return nil, false, false, err
 	}

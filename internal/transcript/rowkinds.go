@@ -379,7 +379,7 @@ func SubagentPhase(item *RowItem) string {
 func subagentHeadline(phase string) string {
 	switch phase {
 	case PhaseBackground:
-		return "In background"
+		return textInBackground
 	case PhaseFinished:
 		return "Finished"
 	case PhaseFailed:
