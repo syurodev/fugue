@@ -395,8 +395,8 @@ func resultText(item *RowItem) (string, bool) {
 	}
 	failedExit := meta.ExitCode != nil && *meta.ExitCode != 0
 	switch {
-	case meta.Status == "denied":
-		return "denied", false
+	case meta.Status == statusDenied:
+		return statusDenied, false
 	case meta.Status == statusFailed && failedExit:
 		return "exit " + itoa(int64(*meta.ExitCode)), true
 	case meta.Status == statusFailed:
@@ -418,7 +418,8 @@ func hasDetails(item *RowItem, spec *RowSpec) bool {
 	if spec.Verb == VerbSubagent {
 		return item.View.Text != ""
 	}
-	return item.View.Text != "" || item.View.Input != "" || spec.Command != ""
+	// A view cut so short that it holds no text (a diff of thousands of lines) still has a body to open.
+	return item.View.Text != "" || item.View.Input != "" || spec.Command != "" || item.View.Truncated
 }
 
 // SummaryLabel is the line of a fold of four or more neighbours of one verb.

@@ -633,6 +633,191 @@ message TranscriptSubagentAvatar {
   string status = 3;
 }
 
+// TranscriptItemDetail (FUG-547) is what an opened row shows, decided by the host so a client only draws: a typed
+// body, the host's wording and the cut of a long text. It is a separate RPC from TranscriptItem, which stays the
+// raw redacted content of one item; this one is the projection of that content, built with the same lock and
+// redaction rules. It answers "Show full output" of a cut tool output, compaction summary, vendor-exit tail
+// and hook output from the same source as the first open.
+message TranscriptItemDetailRequest {
+  string session_id = 1;
+  string item_id = 2;
+  // full asks for the whole text up to 1 MiB; without it a long text is cut to a preview (400 lines or 32 KiB).
+  bool full = 3;
+}
+message TranscriptItemDetailResponse {
+  string item_id = 1;
+  uint64 revision = 2;
+  // content_locked is true while the vault is locked or unknown: no body goes out and locked_note says why.
+  bool content_locked = 3;
+  string locked_note = 4;
+  // title is the heading of the card: "shell", "result", "output", or the tool for a structured result.
+  string title = 5;
+  // reason is the first line of the output of a failed item, for the danger line above the body; empty otherwise.
+  string reason = 6;
+  TranscriptDetailLabels labels = 7;
+  // cut is set when a text was shortened; the client writes none of its words.
+  TranscriptDetailCut cut = 8;
+  // input is the input block of a tool without a verb of its own, shown above its result.
+  TranscriptDetailText input = 9;
+  // body is exactly one of these. Priority: the verb of the tool first (edited, created: diff; ran: terminal;
+  // searched, listed: entries; subagent: report; fetched: fetched), then for any other tool the Jira card, the
+  // MCP error, the data table, the JSON tree and last plain text. Items that are not tools (a thought, a hook, a
+  // compaction summary, a vendor-exit tail, a message) have a text or terminal body.
+  oneof body {
+    TranscriptDiffBody diff = 10;
+    TranscriptTerminalBody terminal = 11;
+    TranscriptEntriesBody entries = 12;
+    TranscriptDetailText report = 13;
+    TranscriptFetchedBody fetched = 14;
+    TranscriptDetailText json = 15;
+    TranscriptTableBody table = 16;
+    TranscriptJiraBody jira = 17;
+    TranscriptMcpErrorBody mcp_error = 18;
+    TranscriptDetailText text = 19;
+  }
+}
+// TranscriptDetailLabels is the wording of the controls of a body.
+message TranscriptDetailLabels {
+  string copy = 1;
+  string copied = 2;
+  string wrap = 3;
+}
+// TranscriptDetailCut describes a shortened text. note reads "Showing the first part (1,024 bytes cut)." and
+// show_full_label is "Show full output" when asking again with full would show more; empty when it would not.
+message TranscriptDetailCut {
+  uint64 omitted_bytes = 1;
+  string note = 2;
+  string show_full_label = 3;
+}
+// TranscriptDetailText is a block of plain text. label is the block's header ("input", "result", "output").
+message TranscriptDetailText {
+  string label = 1;
+  string text = 2;
+}
+message TranscriptDiffBody {
+  repeated TranscriptDiffFile files = 1;
+}
+message TranscriptDiffFile {
+  string path = 1;
+  // old_path is set only when the file was renamed.
+  string old_path = 2;
+  uint32 added = 3;
+  uint32 removed = 4;
+  repeated TranscriptDiffHunk hunks = 5;
+}
+message TranscriptDiffHunk {
+  string header = 1;
+  uint32 old_start = 2;
+  uint32 new_start = 3;
+  repeated TranscriptDiffLine lines = 4;
+}
+enum TranscriptDiffLineKind {
+  TRANSCRIPT_DIFF_LINE_KIND_UNSPECIFIED = 0;
+  TRANSCRIPT_DIFF_LINE_KIND_CONTEXT = 1;
+  TRANSCRIPT_DIFF_LINE_KIND_ADD = 2;
+  TRANSCRIPT_DIFF_LINE_KIND_DEL = 3;
+}
+message TranscriptDiffLine {
+  TranscriptDiffLineKind kind = 1;
+  // text has no leading +, - or space.
+  string text = 2;
+  // old_line and new_line are 1-based; 0 is none (an added line has no old_line).
+  uint32 old_line = 3;
+  uint32 new_line = 4;
+}
+// TranscriptTerminalBody is a command and its output. output has every escape sequence removed (copy it as it
+// is); spans colour it without the client parsing ANSI.
+message TranscriptTerminalBody {
+  // command is empty for output that was not a command (a hook, a vendor-exit tail).
+  string command = 1;
+  string output = 2;
+  repeated TranscriptTerminalSpan spans = 3;
+}
+// TranscriptTerminalSpan styles output[start:end] (byte offsets, on character boundaries). Text outside every
+// span has the default style. fg is 0 for the default colour, else 1 to 8: black, red, green, yellow, blue,
+// magenta, cyan, white (bright colours map to the same hue).
+message TranscriptTerminalSpan {
+  uint32 start = 1;
+  uint32 end = 2;
+  uint32 fg = 3;
+  bool bold = 4;
+  bool dim = 5;
+}
+message TranscriptEntriesBody {
+  repeated TranscriptDetailEntry entries = 1;
+  // total is how many entries the output held; the list keeps the first 200 and note says so when it is cut.
+  uint32 total = 2;
+  string note = 3;
+}
+message TranscriptDetailEntry {
+  string path = 1;
+  // line is 1-based; 0 is none.
+  uint64 line = 2;
+}
+message TranscriptFetchedBody {
+  // url is data only: the host never fetches it, and a client opens it only by its own https check at a click.
+  string url = 1;
+  string output = 2;
+}
+message TranscriptTableBody {
+  repeated string columns = 1;
+  repeated TranscriptTableRow rows = 2;
+  // total_rows is the row count of the payload; rows holds at most 100 of them and note says so when it is cut.
+  uint32 total_rows = 3;
+  string note = 4;
+  // csv_text and json_text are what Copy CSV and Copy JSON put on the clipboard (the rows shown).
+  string csv_text = 5;
+  string json_text = 6;
+  string copy_csv_label = 7;
+  string copied_csv_label = 8;
+  string copy_json_label = 9;
+  string copied_json_label = 10;
+  // raw is the payload as the tool wrote it (cut like any text), for the Raw view; the labels name the two views.
+  string raw = 11;
+  string table_label = 12;
+  string raw_label = 13;
+  string empty_note = 14;
+}
+message TranscriptTableRow {
+  repeated TranscriptTableCell cells = 1;
+}
+enum TranscriptTableCellKind {
+  TRANSCRIPT_TABLE_CELL_KIND_UNSPECIFIED = 0;
+  TRANSCRIPT_TABLE_CELL_KIND_NULL = 1;
+  TRANSCRIPT_TABLE_CELL_KIND_BOOL = 2;
+  TRANSCRIPT_TABLE_CELL_KIND_NUMBER = 3;
+  TRANSCRIPT_TABLE_CELL_KIND_STRING = 4;
+  // JSON is an object or an array, as compact JSON text.
+  TRANSCRIPT_TABLE_CELL_KIND_JSON = 5;
+}
+message TranscriptTableCell {
+  TranscriptTableCellKind kind = 1;
+  // text is the cell as displayed; "NULL" for a null.
+  string text = 2;
+}
+// TranscriptJiraBody is the card of a finished Jira issue read. Every field is data, never markup.
+message TranscriptJiraBody {
+  string key = 1;
+  string title = 2;
+  string status_name = 3;
+  // status_category is todo, in_progress or done.
+  string status_category = 4;
+  // read_at_unix_millis is when the result arrived, 0 when unknown; the client words "read 3m ago" from it.
+  int64 read_at_unix_millis = 5;
+}
+message TranscriptMcpErrorBody {
+  string code = 1;
+  string message = 2;
+  // details is the structured details as text, empty when there are none.
+  string details = 3;
+  string raw = 4;
+  string error_label = 5;
+  string show_details_label = 6;
+  string hide_details_label = 7;
+  string details_label = 8;
+  string raw_label = 9;
+}
+
 service TranscriptService {
   rpc TranscriptPage(TranscriptPageRequest) returns (TranscriptPageResponse);
   rpc TranscriptItem(TranscriptItemRequest) returns (TranscriptItemResponse);
@@ -640,4 +825,7 @@ service TranscriptService {
   rpc TranscriptSubagents(TranscriptSubagentsRequest) returns (TranscriptSubagentsResponse);
   // TranscriptSubagentRows is the Transcript view of one run, with the same rows and items as TranscriptRows.
   rpc TranscriptSubagentRows(TranscriptSubagentRowsRequest) returns (TranscriptSubagentRowsResponse);
+  // TranscriptItemDetail is the typed body of an opened row (FUG-547). Typed errors: transcript.item_not_found,
+  // transcript.item_not_openable (the row's opens is false), transcript.session_not_found.
+  rpc TranscriptItemDetail(TranscriptItemDetailRequest) returns (TranscriptItemDetailResponse);
 }

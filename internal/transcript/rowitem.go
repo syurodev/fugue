@@ -103,6 +103,7 @@ const (
 	statusPending   = "pending"
 	statusWaiting   = "waiting"
 	statusFailed    = "failed"
+	statusDenied    = "denied"
 	statusSucceeded = "succeeded"
 	codeHook        = "hook"
 	labelThinking   = "Thinking…"

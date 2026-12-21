@@ -55,7 +55,7 @@ func connectCode(c errcode.Code) connect.Code {
 		errcode.APIClientDuplicateID, errcode.ArgoCDNameTaken:
 		return connect.CodeAlreadyExists
 	case errcode.FailedPrecondition, errcode.UnsupportedVersion, errcode.InteractionAlreadyAnswered, errcode.InteractionStaleIncarnation, errcode.WorkspaceConfigChanged, errcode.WorkspaceFileChanged, errcode.WorkspaceConfigUnconfirmed,
-		errcode.VendorUnsupported, errcode.VendorModeUnsupported, errcode.VendorSessionState, errcode.VendorTurnNotActive, errcode.VendorVaultLocked, errcode.VaultNotConfigured, errcode.AppStateRevisionConflict, errcode.TasksTeamEnded, errcode.TasksTaskNotUnknown, errcode.TasksTaskNotDone, errcode.TasksTaskNotRunning, errcode.TasksTaskNotRestartable, errcode.TasksRevisionConflict, errcode.TasksProposalNotPending, errcode.TasksProposalChoiceNotOffered,
+		errcode.VendorUnsupported, errcode.VendorModeUnsupported, errcode.VendorSessionState, errcode.VendorTurnNotActive, errcode.VendorVaultLocked, errcode.TranscriptItemNotOpenable, errcode.VaultNotConfigured, errcode.AppStateRevisionConflict, errcode.TasksTeamEnded, errcode.TasksTaskNotUnknown, errcode.TasksTaskNotDone, errcode.TasksTaskNotRunning, errcode.TasksTaskNotRestartable, errcode.TasksRevisionConflict, errcode.TasksProposalNotPending, errcode.TasksProposalChoiceNotOffered,
 		errcode.MemoryRevisionConflict, errcode.MemoryImportStale,
 		errcode.WorkitemsRevisionConflict, errcode.WorkitemsRootNotInWorkspace, errcode.LangConsentRequired,
 		errcode.SSHHostKeyUnknown, errcode.SSHHostKeyChanged, errcode.SSHHostKeyRevoked, errcode.SSHKeyUnlockRequired, errcode.SSHPasswordRequired, errcode.DatabasePasswordRequired,
