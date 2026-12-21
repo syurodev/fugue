@@ -348,11 +348,13 @@ crates, and the steps go in this order. Names below are the Accounts ones.
    line each in `worker.rs` (`follow_topics` after connect, `dispatch` in the command loop). A call that fails is
    reduced to a code (`RpcFailure`); the host's message is never kept.
 2. **The allowlist row.** Every RPC the module calls needs a path constant, a typed descriptor in `methods.rs` and
-   one row in `ROWS` in `allowlist.rs`: `row(PATH, CallKind::Unary, bytes)`, one per line. The row must exist in
-   `desktop/src/shared/allowlist.ts` with the same kind and, by convention, the same cap; the Go structure test
-   (`desktop_gpui_allowlist_test.go`) checks path and kind, and a Rust unit test in `allowlist.rs` pins the caps
-   (`the_accounts_caps_are_pinned`: add yours). A write RPC gets its own row. Never list a method the
-   Electron allowlist does not have.
+   one row in `ROWS` in `allowlist.rs` (a slice, so a new row changes nothing else): `row(PATH, CallKind::Unary, bytes)`,
+   one per line. The row must name a method the `.proto` files declare, with the kind the proto gives it (unary or
+   server stream): the Go structure test (`internal/arch/gpui_allowlist_test.go`) checks path and kind against `proto/`
+   and nothing else, so the cap is yours to choose. Keep it tight (the most the request can carry, plus framing); the
+   host's own read cap is the upper bound, never a default. A Rust unit test in `allowlist_tests.rs` pins the caps
+   (`the_accounts_caps_are_pinned`: add yours). A write RPC gets its own row. Do not list a method the module does not call.
+   The module's proto must also be compiled: add it to `PROTOS` in `build.rs` and a module to `pb.rs` if it is not there.
 3. **The topic.** `topics.rs` already names the host's topics. The module follows one by adding a `Handler` in its
    `follow_topics`; a snapshot carries the whole state, so a dropped message only needs the topic read again.
 4. **The store, in `fugue-store`.** `AccountsState` (`accounts_model.rs`) holds the state and every transition on it as
@@ -769,7 +771,7 @@ at 32 MiB, and the send and header wait of a stream is timed out at 30 s.
 RPCs used and the allowlist (`allowlist.rs`; anything else, or a request over its method's size cap, is
 refused in the transport before a request is built). Each row keeps its kind and request cap; a typed
 descriptor in `methods.rs` carries the path to a call, so no path string lives outside the hostlink. A module
-adds its rows and descriptors, and `internal/arch` checks every row against the Electron allowlist (same kind):
+adds its rows and descriptors, and `internal/arch` checks every row against the `proto/` files (same kind):
 
 | Path | Kind |
 | --- | --- |

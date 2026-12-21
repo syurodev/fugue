@@ -39,3 +39,39 @@ pub mod secrets {
 pub mod interaction {
     include!(concat!(env!("OUT_DIR"), "/fugue.interaction.v1.rs"));
 }
+pub mod tasks {
+    // Nested one level deeper, like `accounts`, so its `super::super::workitems::v1` import resolves to the shim below.
+    mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/fugue.tasks.v1.rs"));
+    }
+    pub use v1::*;
+}
+pub mod workitems {
+    include!(concat!(env!("OUT_DIR"), "/fugue.workitems.v1.rs"));
+
+    /// The tasks file names two enums of this one as `super::super::workitems::v1::...`, as prost lays packages out.
+    pub mod v1 {
+        pub use super::{WorkItemKind, WorkItemStatusCategory};
+    }
+}
+pub mod memory {
+    include!(concat!(env!("OUT_DIR"), "/fugue.memory.v1.rs"));
+}
+pub mod uiactions {
+    include!(concat!(env!("OUT_DIR"), "/fugue.uiactions.v1.rs"));
+}
+pub mod lang {
+    include!(concat!(env!("OUT_DIR"), "/fugue.lang.v1.rs"));
+}
+pub mod ssh {
+    include!(concat!(env!("OUT_DIR"), "/fugue.ssh.v1.rs"));
+}
+pub mod apiclient {
+    include!(concat!(env!("OUT_DIR"), "/fugue.apiclient.v1.rs"));
+}
+pub mod database {
+    include!(concat!(env!("OUT_DIR"), "/fugue.database.v1.rs"));
+}
+pub mod argocd {
+    include!(concat!(env!("OUT_DIR"), "/fugue.argocd.v1.rs"));
+}

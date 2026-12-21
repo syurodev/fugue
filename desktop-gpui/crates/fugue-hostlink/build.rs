@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-const PROTOS: [&str; 11] = [
+const PROTOS: [&str; 22] = [
     "fugue/appstate/v1/appstate.proto",
     "fugue/accounts/v1/accounts.proto",
     "fugue/host/v1/error_detail.proto",
@@ -15,6 +15,17 @@ const PROTOS: [&str; 11] = [
     "fugue/vendors/v1/vendors.proto",
     "fugue/transcript/v1/transcript.proto",
     "fugue/workspace/v1/workspace.proto",
+    "fugue/tasks/v1/tasks.proto",
+    "fugue/workitems/v1/workitems.proto",
+    "fugue/memory/v1/memory.proto",
+    "fugue/uiactions/v1/uiactions.proto",
+    "fugue/lang/v1/lang.proto",
+    "fugue/ssh/v1/ssh.proto",
+    "fugue/apiclient/v1/apiclient.proto",
+    "fugue/database/v1/database.proto",
+    "fugue/argocd/v1/argocd.proto",
+    "fugue/tasks/v1/proposal.proto",
+    "fugue/database/v1/query.proto",
 ];
 
 fn main() {
