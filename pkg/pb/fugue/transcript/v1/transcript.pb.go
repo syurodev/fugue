@@ -2311,6 +2311,10 @@ func (x *TranscriptRowItem) GetMessage() *TranscriptMessageText {
 // describe the cut the text would have).
 // The annotations of the item's spec are read from this text, never from more.
 //
+// A reasoning item carries it too: the same cap, deferral, locked placeholder and streaming flag, and its
+// transcript-delta:<id> deltas apply like a message's. Messages take the response budget first and thoughts
+// what is left. A thought has no time and no copy labels, and a redacted one carries no text.
+//
 // A client keeps one rule for the live stream: while streaming is set the text is the host's latest delta
 // view, and a delta of the same revision that the client already holds is newer than it.
 type TranscriptMessageText struct {
@@ -3605,10 +3609,13 @@ func (x *TranscriptTurnDiffRow) GetFilesNote() string {
 }
 
 type TranscriptReasoningRow struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Label         string                 `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
-	Opens         bool                   `protobuf:"varint,2,opt,name=opens,proto3" json:"opens,omitempty"`
-	Redacted      bool                   `protobuf:"varint,3,opt,name=redacted,proto3" json:"redacted,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Label string                 `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
+	// opens is true only with non-empty, non-redacted text.
+	Opens    bool `protobuf:"varint,2,opt,name=opens,proto3" json:"opens,omitempty"`
+	Redacted bool `protobuf:"varint,3,opt,name=redacted,proto3" json:"redacted,omitempty"`
+	// open_by_default is true while the thought streams: a thought in progress is open, a finished one closed.
+	OpenByDefault bool `protobuf:"varint,4,opt,name=open_by_default,json=openByDefault,proto3" json:"open_by_default,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3660,6 +3667,13 @@ func (x *TranscriptReasoningRow) GetOpens() bool {
 func (x *TranscriptReasoningRow) GetRedacted() bool {
 	if x != nil {
 		return x.Redacted
+	}
+	return false
+}
+
+func (x *TranscriptReasoningRow) GetOpenByDefault() bool {
+	if x != nil {
+		return x.OpenByDefault
 	}
 	return false
 }
@@ -4616,11 +4630,12 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\rpartial_label\x18\x06 \x01(\tR\fpartialLabel\x12)\n" +
 	"\x10overlapped_label\x18\a \x01(\tR\x0foverlappedLabel\x12\x1d\n" +
 	"\n" +
-	"files_note\x18\b \x01(\tR\tfilesNote\"`\n" +
+	"files_note\x18\b \x01(\tR\tfilesNote\"\x88\x01\n" +
 	"\x16TranscriptReasoningRow\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x14\n" +
 	"\x05opens\x18\x02 \x01(\bR\x05opens\x12\x1a\n" +
-	"\bredacted\x18\x03 \x01(\bR\bredacted\"\xee\x01\n" +
+	"\bredacted\x18\x03 \x01(\bR\bredacted\x12&\n" +
+	"\x0fopen_by_default\x18\x04 \x01(\bR\ropenByDefault\"\xee\x01\n" +
 	"\x13TranscriptRowRecord\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x17\n" +

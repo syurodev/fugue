@@ -47,14 +47,14 @@ func TestTheDisplayCutOfTheViewIsCarried(t *testing.T) {
 	}
 }
 
-func TestOnlyVisibleMessagesCarryText(t *testing.T) {
+func TestOnlyVisibleMessagesAndThoughtsCarryText(t *testing.T) {
 	t.Parallel()
 	b := &rowBuilderT{}
 	tool := b.bash("t1")
 	thought := b.thought("thinking", nil)
 	p := project(tool, thought, messageItem(b, UserMessage, "hi", nil))
-	if len(p.Messages) != 1 {
-		t.Fatalf("only the message carries text: %v", p.Messages)
+	if len(p.Messages) != 2 || p.Messages[tool.ID].Text != "" {
+		t.Fatalf("messages and thoughts carry text, a tool does not: %v", p.Messages)
 	}
 }
 
@@ -172,5 +172,86 @@ func TestALinkTheCutBrokeIsNotAnnotated(t *testing.T) {
 	}
 	if a := p.Specs[cut.ID].Annotations; a == nil || !a.Truncated {
 		t.Fatalf("a cut text says its annotations are cut: %+v", a)
+	}
+}
+
+func thoughtItem(b *rowBuilderT, text string, edit func(*RowItem)) RowItem {
+	return messageItem(b, Reasoning, text, func(i *RowItem) {
+		i.Meta.DurationMillis = 2000
+		if edit != nil {
+			edit(i)
+		}
+	})
+}
+
+func TestAThoughtCarriesTextWithoutTimeOrCopyLabels(t *testing.T) {
+	t.Parallel()
+	b := &rowBuilderT{}
+	thought := thoughtItem(b, "thinking it over", func(i *RowItem) { i.CreatedAt = i.CreatedAt.Add(1) })
+	m := project(thought).Messages[thought.ID]
+	if m.Text != "thinking it over" || m.Locked || m.TextDeferred {
+		t.Fatalf("a thought carries its text: %+v", m)
+	}
+	if m.TimeLabel != "" || m.TimeFull != "" || m.CopyLabel != "" || m.CopiedLabel != "" {
+		t.Fatalf("a thought has no time and no copy labels: %+v", m)
+	}
+	long := thoughtItem(b, strings.Repeat("a", MessageTextCap+10), nil)
+	if got := project(long).Messages[long.ID]; len(got.Text) != MessageTextCap || !got.Truncated || got.ShowMoreLabel != labelShowMore {
+		t.Fatalf("a long thought is cut at the cap: %d %+v", len(got.Text), got.Truncated)
+	}
+}
+
+func TestARedactedThoughtHasNoTextAndDoesNotOpen(t *testing.T) {
+	t.Parallel()
+	b := &rowBuilderT{}
+	thought := thoughtItem(b, "", func(i *RowItem) { i.Meta.ReasoningState = "redacted" })
+	p := project(thought)
+	m := p.Messages[thought.ID]
+	if m.Text != "" || m.TextDeferred || m.Placeholder != "" {
+		t.Fatalf("a redacted thought carries no text: %+v", m)
+	}
+	if r := p.Specs[thought.ID].Detail.Reasoning; r == nil || r.Opens || !r.Redacted || r.OpenByDefault {
+		t.Fatalf("a redacted thought does not open: %+v", r)
+	}
+}
+
+func TestALockedThoughtCarriesNoText(t *testing.T) {
+	t.Parallel()
+	b := &rowBuilderT{}
+	thought := thoughtItem(b, "secret", func(i *RowItem) { i.Locked = true })
+	m := project(thought).Messages[thought.ID]
+	if m.Text != "" || !m.Locked || m.Placeholder != noteLocked || m.TimeLabel != "" || m.CopyLabel != "" {
+		t.Fatalf("a locked thought carries no text: %+v", m)
+	}
+}
+
+func TestAStreamingThoughtOpensByDefaultAndAFinishedOneDoesNot(t *testing.T) {
+	t.Parallel()
+	b := &rowBuilderT{}
+	live := thoughtItem(b, "so far", func(i *RowItem) { i.Streaming = true })
+	done := thoughtItem(b, "all of it", nil)
+	p := project(live, done)
+	if r := p.Specs[live.ID].Detail.Reasoning; !r.OpenByDefault || !r.Opens {
+		t.Fatalf("streaming: %+v", r)
+	}
+	if m := p.Messages[live.ID]; !m.Streaming || m.Text != "so far" {
+		t.Fatalf("streaming text: %+v", m)
+	}
+	if r := p.Specs[done.ID].Detail.Reasoning; r.OpenByDefault || !r.Opens {
+		t.Fatalf("finished: %+v", r)
+	}
+}
+
+func TestMessagesTakeTheBudgetBeforeThoughts(t *testing.T) {
+	t.Parallel()
+	b := &rowBuilderT{}
+	oldMessage := messageItem(b, AssistantMessage, strings.Repeat("m", 100), nil)
+	newThought := thoughtItem(b, strings.Repeat("t", 100), nil)
+	p := Project([]RowItem{oldMessage, newThought}, &ProjectOptions{TextBudget: 120})
+	if m := p.Messages[oldMessage.ID]; m.TextDeferred || len(m.Text) != 100 {
+		t.Fatalf("the older message still gets its text: %+v", m)
+	}
+	if m := p.Messages[newThought.ID]; !m.TextDeferred || m.Text != "" {
+		t.Fatalf("the newer thought is deferred: %+v", m)
 	}
 }

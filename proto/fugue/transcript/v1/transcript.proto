@@ -342,6 +342,10 @@ message TranscriptRowItem {
 // describe the cut the text would have).
 // The annotations of the item's spec are read from this text, never from more.
 //
+// A reasoning item carries it too: the same cap, deferral, locked placeholder and streaming flag, and its
+// transcript-delta:<id> deltas apply like a message's. Messages take the response budget first and thoughts
+// what is left. A thought has no time and no copy labels, and a redacted one carries no text.
+//
 // A client keeps one rule for the live stream: while streaming is set the text is the host's latest delta
 // view, and a delta of the same revision that the client already holds is newer than it.
 message TranscriptMessageText {
@@ -545,8 +549,11 @@ message TranscriptTurnDiffRow {
 }
 message TranscriptReasoningRow {
   string label = 1;
+  // opens is true only with non-empty, non-redacted text.
   bool opens = 2;
   bool redacted = 3;
+  // open_by_default is true while the thought streams: a thought in progress is open, a finished one closed.
+  bool open_by_default = 4;
 }
 // TranscriptRowRecord is one top-level row.
 message TranscriptRowRecord {

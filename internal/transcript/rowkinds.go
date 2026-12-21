@@ -294,15 +294,20 @@ func summarizeTurnDiff(item *RowItem) TurnDiffSummary {
 	return summary
 }
 
+// reasoningRedacted is the ReasoningState of a thought the vendor hid.
+const reasoningRedacted = "redacted"
+
 // ReasoningSummary is the quiet line of a thought.
 type ReasoningSummary struct {
 	Label    string
 	Opens    bool
 	Redacted bool
+	// OpenByDefault is true while the thought streams: a thought in progress is open, a finished one is closed.
+	OpenByDefault bool
 }
 
 func summarizeReasoning(item *RowItem) ReasoningSummary {
-	redacted := item.Meta.ReasoningState == "redacted"
+	redacted := item.Meta.ReasoningState == reasoningRedacted
 	label := "Thought"
 	switch {
 	case item.Streaming:
@@ -313,7 +318,10 @@ func summarizeReasoning(item *RowItem) ReasoningSummary {
 	if redacted {
 		label += " (hidden by the vendor)"
 	}
-	return ReasoningSummary{Label: label, Opens: item.View.Text != "" && !redacted, Redacted: redacted}
+	return ReasoningSummary{
+		Label: label, Opens: item.View.Text != "" && !redacted, Redacted: redacted,
+		OpenByDefault: item.Streaming && !redacted,
+	}
 }
 
 // IsEmptyReasoning is a finished thought with nothing to show: Claude sends a signed block without text.

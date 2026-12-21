@@ -62,6 +62,21 @@ func messageTimes(created time.Time, zone *time.Location) (label, full string) {
 // isMessage is true for the two kinds whose text a window carries.
 func isMessage(kind Kind) bool { return kind == UserMessage || kind == AssistantMessage }
 
+// hasRowText is true for every kind whose text a window carries: the two message kinds and a thought.
+func hasRowText(kind Kind) bool { return isMessage(kind) || kind == Reasoning }
+
+// reasoningText is the text a window carries for a thought: the message text without the time and the copy
+// wording, which belong to user and assistant messages only. A redacted thought carries no text and no
+// placeholder; a locked one carries the placeholder and no text, like a message.
+func reasoningText(item *RowItem, zone *time.Location) MessageText {
+	if item.Meta.ReasoningState == reasoningRedacted && !item.Locked {
+		return MessageText{}
+	}
+	text := messageText(item, zone)
+	text.TimeLabel, text.TimeFull, text.CopyLabel, text.CopiedLabel = "", "", "", ""
+	return text
+}
+
 // capMessageText cuts text to MessageTextCap at a character boundary.
 func capMessageText(text string) (string, uint64) {
 	if len(text) <= MessageTextCap {
@@ -106,13 +121,30 @@ func messageText(item *RowItem, zone *time.Location) MessageText {
 // them. The texts of those items still feed the annotations, which stay as small as the cap.
 func messageTexts(items []RowItem, specs map[string]RowSpec, budget int, zone *time.Location) map[string]MessageText {
 	out := map[string]MessageText{}
+	// Messages take the budget first and thoughts only what is left, so a thought never starves a message of
+	// the same window; inside each class the newest item is served first.
+	left := textClass(items, specs, budget, zone, false, out)
+	textClass(items, specs, left, zone, true, out)
+	return out
+}
+
+// textClass serves the texts of the messages (thoughts false) or of the thoughts (thoughts true) newest first
+// into out, defers what the budget cannot hold, and returns the budget left.
+func textClass(items []RowItem, specs map[string]RowSpec, budget int, zone *time.Location, thoughts bool, out map[string]MessageText) int {
 	left, spent := budget, false
 	for i := len(items) - 1; i >= 0; i-- {
 		item := &items[i]
-		if !isMessage(item.Kind) || specs[item.ID].Hidden {
+		if !hasRowText(item.Kind) || (item.Kind == Reasoning) != thoughts || specs[item.ID].Hidden {
 			continue
 		}
 		message := messageText(item, zone)
+		if thoughts {
+			message = reasoningText(item, zone)
+			if message.Text == "" { // redacted or locked: nothing to budget
+				out[item.ID] = message
+				continue
+			}
+		}
 		if spent || len(message.Text) > left {
 			spent = true
 			message.TextDeferred, message.Text = true, ""
@@ -120,7 +152,7 @@ func messageTexts(items []RowItem, specs map[string]RowSpec, budget int, zone *t
 		left -= len(message.Text)
 		out[item.ID] = message
 	}
-	return out
+	return left
 }
 
 // trimPartialTail drops the last word of a cut text, which may be the start of a link the cut broke.
