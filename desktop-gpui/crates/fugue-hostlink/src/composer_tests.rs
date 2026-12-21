@@ -100,6 +100,9 @@ fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
             model: "m".into(),
             workspace_id: "w1".into(),
             permission_mode: "plan".into(),
+            activity_label: "Requesting…".into(),
+            activity_thinking_tokens: 1234,
+            activity_thinking_tokens_label: "1,234 thinking tokens".into(),
         }),
         queue: vec![pb::QueuedPrompt { id: "q1".into(), preview: "next thing".into(), attachment_count: 0 }],
         queue_max: 10,
@@ -113,6 +116,10 @@ fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
         (Some(VendorKind::Agy), "running", "requesting")
     );
     assert_eq!((state.session.workspace_id.as_str(), state.session.permission_mode.as_str()), ("w1", "plan"));
+    assert_eq!(
+        (state.session.activity_label.as_str(), state.session.thinking_tokens_label.as_str()),
+        ("Requesting…", "1,234 thinking tokens")
+    );
     assert_eq!(state.queue, [QueuedPrompt { id: "q1".into(), preview: "next thing".into() }]);
     assert_eq!(state.queue_max, 10);
     assert_eq!(state.queue_notice, "1 queued message was not sent: the turn failed.");

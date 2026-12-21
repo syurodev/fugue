@@ -10,8 +10,10 @@ use fugue_hostlink::{Handle, RowsWindow};
 use gpui::Context;
 
 use crate::clock::Clock;
+use crate::env::env_flag;
 use crate::generator::Generator;
 use crate::live::LiveState;
+use crate::live_turn::LiveTurn;
 use crate::rows_model::RowsState;
 use crate::transcript::Transcript;
 
@@ -93,7 +95,7 @@ fn window(now_ms: i64) -> RowsWindow {
             "a1",
             3,
             words(
-                "It redraws only while a **running compaction** is in view.\n\n- The elapsed time is `max(now, updated) - started`.\n- A finished row never ticks.",
+                "It redraws only while a **running compaction** is in view.\n\n- The elapsed time is `max(now, updated) - started`.\n- A finished row never ticks.\n\n> [!NOTE]\n> The timer lives in the label, so a tick repaints one line.\n\n> [!WARNING]\n> A row that is not drawn keeps no timer, so its elapsed time is read again when it comes back.\n\n$$\nelapsed = max(now, updated) - started\n$$",
                 "14:33",
                 true,
             ),
@@ -104,7 +106,8 @@ fn window(now_ms: i64) -> RowsWindow {
         message("a2", 7, words("Compacting now.", "14:35", true)),
         compaction,
     ];
-    let rows = vec![
+    let mut items = items;
+    let mut rows = vec![
         row("u1", "user", ""),
         row("t1", "reasoning", ""),
         row("a1", "assistant", "Sonnet 5.5 \u{00b7} 3.1s"),
@@ -114,6 +117,11 @@ fn window(now_ms: i64) -> RowsWindow {
         row("a2", "assistant", ""),
         row("c1", "other", ""),
     ];
+    // The streaming thought at the tail, for the live thinking tokens beside its title (FUG-559).
+    if env_flag("FUGUE_DEMO_THOUGHT_TAIL", false) {
+        items.truncate(6);
+        rows.truncate(6);
+    }
     RowsWindow {
         rows,
         items,
@@ -132,6 +140,7 @@ impl Transcript {
         let live = LiveState::new(Handle::closed(), RowsState::default());
         let mut this = Self::build(Vec::new(), Generator::for_key(session_id), Some(live), cx);
         this.seed(session_id, window(Clock::system().now_ms), cx);
+        this.turn = Some(LiveTurn { label: "Requesting\u{2026}".into(), tokens: "1,234 thinking tokens".into() });
         this
     }
 }

@@ -2,7 +2,9 @@
 //! width. The client draws what the host decided and never classifies: a row, a group and a fold arrive as such.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, WeakEntity};
+use std::time::Duration;
+
+use gpui::{div, px, Animation, AnimationExt as _, AnyElement, App, SharedString, WeakEntity};
 
 use fugue_store::{RowsState, Transcript, TranscriptRowRecord};
 use ui_kit::{COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT};
@@ -58,5 +60,16 @@ pub fn render(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> AnyElement {
         _ => (trow_quiet::other(row, ctx, cx), GAP_QUIET),
     };
     let Some(body) = body else { return div().into_any_element() };
-    div().w_full().pt(px(top)).flex().justify_center().child(div().w_full().max_w(px(COLUMN)).child(body)).into_any_element()
+    let drawn = div().w_full().pt(px(top)).flex().justify_center().child(div().w_full().max_w(px(COLUMN)).child(body));
+    // A row that arrived live a moment ago fades in; with reduced motion, or once the fade is over, it is drawn as is.
+    match ctx.model.row_fade(&row.key, cx.reduce_motion()) {
+        Some(fade) => {
+            // The same length on every frame: the animation keeps its start, so the wait and the rise are measured from it.
+            let animation = Animation::new(Duration::from_millis(fade.total_ms()));
+            drawn
+                .with_animation(SharedString::from(format!("enter:{}", row.key)), animation, move |el, t| el.opacity(fade.opacity(t)))
+                .into_any_element()
+        }
+        None => drawn.into_any_element(),
+    }
 }

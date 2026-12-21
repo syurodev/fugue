@@ -1659,8 +1659,18 @@ type ComposerSession struct {
 	// permission_mode is the mode the vendor reported as in effect, in its own
 	// name; empty until it reports one. The chip's menu checks the option with it.
 	PermissionMode string `protobuf:"bytes,6,opt,name=permission_mode,json=permissionMode,proto3" json:"permission_mode,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// activity_label is the host's wording of activity for the line at the tail
+	// of a running turn: "Queued…", "Requesting…" or a vendor status such as
+	// "Compacting…". Empty when no turn runs. Clients draw it as is.
+	ActivityLabel string `protobuf:"bytes,8,opt,name=activity_label,json=activityLabel,proto3" json:"activity_label,omitempty"`
+	// activity_thinking_tokens is the thinking-token count of the running turn;
+	// 0 when no turn runs or the vendor reports none.
+	ActivityThinkingTokens int64 `protobuf:"varint,9,opt,name=activity_thinking_tokens,json=activityThinkingTokens,proto3" json:"activity_thinking_tokens,omitempty"`
+	// activity_thinking_tokens_label is the host's wording of the count, such as
+	// "1,234 thinking tokens"; empty while the count is 0.
+	ActivityThinkingTokensLabel string `protobuf:"bytes,10,opt,name=activity_thinking_tokens_label,json=activityThinkingTokensLabel,proto3" json:"activity_thinking_tokens_label,omitempty"`
+	unknownFields               protoimpl.UnknownFields
+	sizeCache                   protoimpl.SizeCache
 }
 
 func (x *ComposerSession) Reset() {
@@ -1731,6 +1741,27 @@ func (x *ComposerSession) GetWorkspaceId() string {
 func (x *ComposerSession) GetPermissionMode() string {
 	if x != nil {
 		return x.PermissionMode
+	}
+	return ""
+}
+
+func (x *ComposerSession) GetActivityLabel() string {
+	if x != nil {
+		return x.ActivityLabel
+	}
+	return ""
+}
+
+func (x *ComposerSession) GetActivityThinkingTokens() int64 {
+	if x != nil {
+		return x.ActivityThinkingTokens
+	}
+	return 0
+}
+
+func (x *ComposerSession) GetActivityThinkingTokensLabel() string {
+	if x != nil {
+		return x.ActivityThinkingTokensLabel
 	}
 	return ""
 }
@@ -2124,14 +2155,18 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	" \x01(\v2!.fugue.vendors.v1.ComposerSessionR\asession\x124\n" +
 	"\x05queue\x18\v \x03(\v2\x1e.fugue.vendors.v1.QueuedPromptR\x05queue\x12\x1b\n" +
 	"\tqueue_max\x18\f \x01(\x05R\bqueueMax\x12!\n" +
-	"\fqueue_notice\x18\r \x01(\tR\vqueueNotice\"\xd7\x01\n" +
+	"\fqueue_notice\x18\r \x01(\tR\vqueueNotice\"\xfd\x02\n" +
 	"\x0fComposerSession\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1a\n" +
 	"\bactivity\x18\x03 \x01(\tR\bactivity\x12\x14\n" +
 	"\x05model\x18\x04 \x01(\tR\x05model\x12!\n" +
 	"\fworkspace_id\x18\x05 \x01(\tR\vworkspaceId\x12'\n" +
-	"\x0fpermission_mode\x18\x06 \x01(\tR\x0epermissionMode\"\\\n" +
+	"\x0fpermission_mode\x18\x06 \x01(\tR\x0epermissionMode\x12%\n" +
+	"\x0eactivity_label\x18\b \x01(\tR\ractivityLabel\x128\n" +
+	"\x18activity_thinking_tokens\x18\t \x01(\x03R\x16activityThinkingTokens\x12C\n" +
+	"\x1eactivity_thinking_tokens_label\x18\n" +
+	" \x01(\tR\x1bactivityThinkingTokensLabel\"\\\n" +
 	"\x13AttachmentCandidate\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +

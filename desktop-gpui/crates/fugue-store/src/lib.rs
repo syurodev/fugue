@@ -43,10 +43,12 @@ mod layout;
 mod layout_doc;
 mod layout_sync;
 mod live;
+mod live_turn;
 mod message_actions;
 mod preferences;
 mod preferences_model;
 mod requester;
+mod row_motion;
 mod rows_apply;
 mod rows_model;
 mod session_follow;
@@ -101,11 +103,13 @@ pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
 pub use layout::{LayoutEvent, LayoutStore, MAIN_WINDOW_ID, WINDOW_IDS};
 pub use layout_doc::{is_session_id, Restored as RestoredLayout, MAX_SESSION_ID_BYTES};
 pub use live::NEAR_TOP_ROWS;
+pub use live_turn::{place as place_live_turn, LiveTurn, Placement as LivePlacement};
 pub use message_actions::{
     copy_source, elapsed_label, elapsed_ms, format_duration, has_actions, keeps_ticking, Copied, COPIED_MS, MAX_TICK_MS, TICK_MS,
 };
 pub use preferences::{PreferencesEvent, PreferencesStore};
 pub use preferences_model::PreferencesState;
+pub use row_motion::{last_user_row, Anchor, Fade, RowEnter, Target as AnchorTarget};
 pub use rows_model::{Change, ItemRec, Phase as TranscriptPhase, Read as RowsRead, RowsState, Splice, TextRec};
 pub use session_panes::SessionPane;
 pub use session_tree_model::{Read, Signal, TreeState, WorkspaceTree, SETTLE};

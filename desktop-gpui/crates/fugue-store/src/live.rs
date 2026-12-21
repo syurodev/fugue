@@ -4,6 +4,7 @@
 use fugue_hostlink::{Command, Handle, Live, RowsCommand, RowsUpdate};
 use gpui::Context;
 
+use crate::row_motion::{Target as AnchorTarget, Top, View};
 use crate::rows_model::{Change, Phase, Read, RowsState, Step};
 use crate::transcript::Transcript;
 
@@ -136,9 +137,6 @@ impl Transcript {
         self.scroller.update(cx, |scroller, cx| {
             if change.reset {
                 scroller.reset(len, cx);
-                if ready && len > 0 {
-                    scroller.scroll_to_end(cx);
-                }
                 return;
             }
             if change.prepended > 0 {
@@ -152,6 +150,7 @@ impl Transcript {
                 }
             }
         });
+        self.move_view(&change, ready, cx);
         if change.touched.is_empty() {
             return;
         }
@@ -165,5 +164,40 @@ impl Transcript {
                 scroller.remeasure_items(ix..ix + 1, cx);
             }
         });
+    }
+
+    /// Tells the fade-in which rows are new, and moves the view where `Anchor` says (FUG-559).
+    fn move_view(&mut self, change: &Change, ready: bool, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_ref() else { return };
+        let rows = live.rows.rows();
+        let keys = |range: std::ops::Range<usize>| rows.get(range).unwrap_or_default().iter().map(|row| row.key.as_str());
+        if change.reset {
+            self.enter.baseline(keys(0..rows.len()));
+            self.anchor.reset();
+        }
+        self.enter.quiet(keys(0..change.prepended));
+        if let Some(s) = &change.splice {
+            self.enter.arrive(keys(s.at..s.at + s.inserted), crate::transcript::now_ms());
+        }
+        let state = self.scroller.read(cx);
+        let top = state.logical_scroll_top();
+        let view =
+            View { top: Top { item_ix: top.item_ix, offset: f32::from(top.offset_in_item) }, following_tail: state.is_following_tail() };
+        let target = self.anchor.on_rows(rows, ready, view);
+        let parked = self.scroller.update(cx, |scroller, cx| match target {
+            AnchorTarget::Row(ix) => {
+                scroller.scroll_to_item(ix, cx);
+                let top = scroller.logical_scroll_top();
+                Some(Top { item_ix: top.item_ix, offset: f32::from(top.offset_in_item) })
+            }
+            AnchorTarget::End => {
+                scroller.scroll_to_end(cx);
+                None
+            }
+            AnchorTarget::Stay => None,
+        });
+        if let Some(top) = parked {
+            self.anchor.parked(top);
+        }
     }
 }

@@ -12,6 +12,8 @@ use crate::env::{env_flag, full_load, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_Q
 use crate::generator::Generator;
 use crate::items::Item;
 use crate::live::LiveState;
+use crate::live_turn::{place, LiveTurn, Placement};
+use crate::row_motion::{Anchor, Fade, RowEnter};
 use crate::stream::{Growing, StreamConfig};
 use crate::transcript_actions::ActionState;
 
@@ -32,6 +34,11 @@ pub struct Transcript {
     pub(crate) timers: Vec<Task<()>>,
     /// "Copied" states and their timers (FUG-551).
     pub(crate) actions: ActionState,
+    /// Where the view lands when a session opens or a message is sent, and which rows fade in (FUG-559).
+    pub(crate) anchor: Anchor,
+    pub(crate) enter: RowEnter,
+    /// What the host says about the running turn, for the live line.
+    pub(crate) turn: Option<LiveTurn>,
 }
 
 impl Transcript {
@@ -82,6 +89,9 @@ impl Transcript {
             live,
             timers: Vec::new(),
             actions: ActionState::default(),
+            anchor: Anchor::default(),
+            enter: RowEnter::default(),
+            turn: None,
         }
     }
 
@@ -140,4 +150,30 @@ impl Transcript {
     pub fn locked(&self) -> bool {
         self.live.as_ref().is_some_and(|live| live.rows.locked())
     }
+
+    /// The host's words about the running turn changed (`None`: no turn runs). Only a change redraws.
+    pub fn set_live_turn(&mut self, turn: Option<LiveTurn>, cx: &mut Context<Self>) {
+        if self.turn != turn {
+            self.turn = turn;
+            cx.notify();
+        }
+    }
+
+    /// Where the live turn shows: a line at the tail, and the tokens beside the last row when it is a thought.
+    pub fn live_placement(&self) -> Placement {
+        let last_is_thought = self.rows().and_then(|state| state.rows().last()).is_some_and(|row| row.r#type == "reasoning");
+        place(self.turn.as_ref(), last_is_thought)
+    }
+
+    /// The fade of the row `key` now, if it arrived live a moment ago. `reduced_motion` is the system's setting.
+    pub fn row_fade(&self, key: &str, reduced_motion: bool) -> Option<Fade> {
+        self.enter.fade(key, now_ms(), reduced_motion)
+    }
+}
+
+/// Milliseconds on a monotonic clock since the first call; only differences of it are used, so a change of the wall
+/// clock cannot stretch or cut a fade.
+pub(crate) fn now_ms() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    u64::try_from(START.get_or_init(std::time::Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
 }

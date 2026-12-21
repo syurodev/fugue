@@ -14,6 +14,7 @@ use gpui::{Context, Entity};
 
 use crate::composer::ComposerStore;
 use crate::composer_model::{Handoff, Target};
+use crate::live_turn::LiveTurn;
 use crate::store::SessionStore;
 use crate::transcript::Transcript;
 
@@ -255,7 +256,13 @@ impl Panes {
             ComposerUpdate::Draft { session_id: None, .. } | ComposerUpdate::Started { .. } => return Some(update),
         };
         if let Some(pane) = self.get(&owner) {
+            let is_state = matches!(update, ComposerUpdate::State { .. });
             pane.composer.update(cx, |c, cx| c.apply(update, cx));
+            if is_state {
+                // The host's words about the running turn travel with the session's facts (FUG-559).
+                let turn = pane.composer.read(cx).state().info().and_then(LiveTurn::of);
+                pane.transcript.update(cx, |t, cx| t.set_live_turn(turn, cx));
+            }
         } else if let Some(at) = self.retiring.iter().position(|(id, _)| *id == owner) {
             let composer = self.retiring[at].1.clone();
             if let ComposerUpdate::Written { result: Ok(()), .. } = &update {

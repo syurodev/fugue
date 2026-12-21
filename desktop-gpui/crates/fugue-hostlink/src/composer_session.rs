@@ -49,6 +49,10 @@ pub struct SessionInfo {
     pub model: String,
     pub workspace_id: String,
     pub permission_mode: String,
+    /// The host's wording of `activity` for the live line ("Requesting…"); empty when no turn runs.
+    pub activity_label: String,
+    /// The host's wording of the running turn's thinking tokens ("1,234 thinking tokens"); empty while there are none.
+    pub thinking_tokens_label: String,
 }
 
 impl From<pb::ComposerSession> for SessionInfo {
@@ -64,6 +68,8 @@ impl From<pb::ComposerSession> for SessionInfo {
             model: s.model,
             workspace_id: s.workspace_id,
             permission_mode: s.permission_mode,
+            activity_label: s.activity_label,
+            thinking_tokens_label: s.activity_thinking_tokens_label,
         }
     }
 }

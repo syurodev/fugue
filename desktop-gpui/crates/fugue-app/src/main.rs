@@ -140,6 +140,8 @@ fn main() {
         gpui_component::init(cx);
         ui_kit::load_fonts(cx);
         theme::install(cx);
+        // gpui 0.3 has the flag but no backend sets it; until the desktop's own setting is read, this is the switch (FUG-559).
+        cx.set_reduce_motion(env_flag("FUGUE_REDUCE_MOTION", false));
 
         cx.bind_keys([KeyBinding::new(shortcuts::THEME.keys, ToggleTheme, None)]);
         // A session-only override; `theme.rs` says when it ends.
