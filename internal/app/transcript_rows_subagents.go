@@ -10,6 +10,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/transcript"
+	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
 // subagentItems reads the Subagent items of the session and the items nested under them, oldest first.
@@ -37,45 +38,86 @@ func (t *Transcripts) TranscriptSubagentsFor(ctx context.Context, principal, ses
 	return transcript.ExtractSubagents(items, fallback), nil
 }
 
-// TranscriptSubagentRowsFor reads the Transcript view of one subagent run. It reads that run and the items
-// nested under it only, not every run of the session.
-func (t *Transcripts) TranscriptSubagentRowsFor(ctx context.Context, principal, session, run string) (TranscriptRowsResult, error) {
+// TranscriptSubagentRowsParams are the subagent rows request's domain fields.
+type TranscriptSubagentRowsParams struct {
+	Session, Run string
+	// Before pages older children: 0 is the newest page, else the NextBefore of the page before.
+	Before int64
+	// Limit counts the run's children a page holds; 0 is rowsWindowCap, and a larger value is cut to it.
+	Limit int
+}
+
+// TranscriptSubagentRowsFor reads one page of the Transcript view of a subagent run. It reads that run and
+// the items nested under it only, not every run of the session. The prompt and the model line come with the
+// oldest page, the report and the live dots with the newest.
+func (t *Transcripts) TranscriptSubagentRowsFor(ctx context.Context, principal string, p *TranscriptSubagentRowsParams) (TranscriptRowsResult, error) {
 	if !IsLocalPrincipal(principal) {
 		return TranscriptRowsResult{}, errcode.New(errcode.PermissionDenied, "only local principals may read transcripts")
 	}
-	if _, err := t.deps.Store.Snapshot(ctx, session); err != nil {
+	if p.Before < 0 || p.Limit < 0 {
+		return TranscriptRowsResult{}, errcode.New(errcode.InvalidArgument, "transcript rows cursor and limit must not be negative")
+	}
+	if _, err := t.deps.Store.Snapshot(ctx, p.Session); err != nil {
 		return TranscriptRowsResult{}, transcriptSessionError(err)
 	}
-	stored, found, truncated, err := t.deps.Store.SubagentRun(ctx, session, run, rowsWindowCap)
-	if err != nil {
-		return TranscriptRowsResult{}, fmt.Errorf("read the subagent run: %w", err)
+	limit := rowsWindowCap
+	if p.Limit > 0 {
+		limit = min(p.Limit, rowsWindowCap)
 	}
-	if !found {
-		return TranscriptRowsResult{}, errcode.New(errcode.TranscriptItemNotFound, "the subagent run does not exist in this session")
-	}
-	items, err := t.rowItems(ctx, session, stored)
+	stored, items, truncated, err := t.readSubagentRun(ctx, p, limit)
 	if err != nil {
 		return TranscriptRowsResult{}, err
+	}
+	view := transcript.ExtractSubagents(items, 0)
+	page := transcript.SubagentPage{Older: p.Before > 0, More: truncated}
+	projection, ok := view.SubagentTranscript(p.Run, t.deps.Clock.Now().Location(), page)
+	if !ok {
+		return TranscriptRowsResult{}, errcode.New(errcode.TranscriptItemNotFound, "the subagent run does not exist in this session")
+	}
+	result := rowsResult(&projection)
+	t.recordImages(p.Session, &result)
+	// Older nested items were left out: the page is the newest limit of them below the cursor.
+	result.HasMore = truncated
+	if truncated {
+		result.NextBefore = oldestChildSequence(stored, p.Run)
+	}
+	return result, nil
+}
+
+// readSubagentRun reads one page of a run from the store as row items. The items carry no content when the
+// vault is locked, or locks while they are read.
+func (t *Transcripts) readSubagentRun(ctx context.Context, p *TranscriptSubagentRowsParams, limit int) (stored []vendorstore.StoredItem, items []transcript.RowItem, truncated bool, err error) {
+	stored, found, truncated, err := t.deps.Store.SubagentRun(ctx, p.Session, p.Run, p.Before, limit)
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("read the subagent run: %w", err)
+	}
+	if !found {
+		return nil, nil, false, errcode.New(errcode.TranscriptItemNotFound, "the subagent run does not exist in this session")
+	}
+	if items, err = t.rowItems(ctx, p.Session, stored); err != nil {
+		return nil, nil, false, err
 	}
 	if t.afterLiveItems != nil {
 		t.afterLiveItems()
 	}
 	if !t.unlocked() {
 		// The vault locked while the run was read: it is rebuilt from metadata, with no content.
-		if items, err = t.rowItemsAt(ctx, session, stored, true); err != nil {
-			return TranscriptRowsResult{}, err
+		if items, err = t.rowItemsAt(ctx, p.Session, stored, true); err != nil {
+			return nil, nil, false, err
 		}
 	}
-	view := transcript.ExtractSubagents(items, 0)
-	projection, ok := view.SubagentTranscript(run, t.deps.Clock.Now().Location())
-	if !ok {
-		return TranscriptRowsResult{}, errcode.New(errcode.TranscriptItemNotFound, "the subagent run does not exist in this session")
+	return stored, items, truncated, nil
+}
+
+// oldestChildSequence is the lowest sequence among the run's nested items: the cursor of the next older page.
+func oldestChildSequence(stored []vendorstore.StoredItem, run string) int64 {
+	var oldest int64
+	for i := range stored {
+		if stored[i].ID != run && (oldest == 0 || stored[i].Sequence < oldest) {
+			oldest = stored[i].Sequence
+		}
 	}
-	result := rowsResult(&projection)
-	t.recordImages(session, &result)
-	// Older nested items were left out: the run's transcript is the newest rowsWindowCap of them.
-	result.HasMore = truncated
-	return result, nil
+	return oldest
 }
 
 // knownParents maps the ids and task ids of the subagent items that parent the window's nested items to the

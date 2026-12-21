@@ -311,16 +311,57 @@ message TranscriptSubagentsResponse {
   // overflow counts the runs past the first three avatars; overflow_label is "+N", or "99+".
   int64 overflow = 8;
   string overflow_label = 9;
+  // wording is the host's fixed text of the Subagents slot (FUG-548); a client draws it as given.
+  TranscriptSubagentWording wording = 10;
 }
 message TranscriptSubagentRowsRequest {
   string session_id = 1;
   string subagent_item_id = 2;
+  // before_sequence pages older children of the run: 0 is the newest page, else the value of
+  // next_before_sequence.
+  int64 before_sequence = 3;
+  // limit counts the run's children a page holds; 0 is the host default, and the host cuts a larger value
+  // to its cap.
+  uint32 limit = 4;
 }
-// TranscriptSubagentRowsResponse carries the rows and item presentations of one run's transcript, shaped as
-// in TranscriptRowsResponse; it has no paging, as a run is read whole.
+// TranscriptSubagentRowsResponse carries the rows and item presentations of one page of a run's transcript,
+// shaped as in TranscriptRowsResponse. The prompt and model rows come with the oldest page (has_more false) and
+// the report, empty and live rows with the newest (before_sequence 0). A request with before_sequence 0 and
+// limit 0 reads the newest page of the host default size.
 message TranscriptSubagentRowsResponse {
   repeated TranscriptRowRecord rows = 1;
   repeated TranscriptRowItem items = 2;
+  // has_more is true when older children of the run were left out of this page.
+  bool has_more = 3;
+  // next_before_sequence is the cursor of the next older page; 0 when has_more is false.
+  int64 next_before_sequence = 4;
+  // wording is the same text as TranscriptSubagentsResponse.wording, so a run opened on its own needs no
+  // second call.
+  TranscriptSubagentWording wording = 5;
+}
+// TranscriptSubagentWording is every fixed text of the Subagents slot and of a run's Transcript view, written
+// by the host (ADR 0004 decision 3). GPUI has no Events view, so there is no wording for one.
+message TranscriptSubagentWording {
+  string title = 1;
+  string back_label = 2;
+  // empty_title and empty_description fill the list of a session that has no subagent.
+  string empty_title = 3;
+  string empty_description = 4;
+  string prompt_label = 5;
+  // model_prefix heads the model line: "Model" before the row's label.
+  string model_prefix = 6;
+  string final_report_label = 7;
+  // empty_running_* is the empty row of an active run with no step yet; empty_idle_* that of a run that
+  // ended with none.
+  string empty_running_title = 8;
+  string empty_running_description = 9;
+  string empty_idle_title = 10;
+  string empty_idle_description = 11;
+  // running_label and background_label name the spinner of an active run.
+  string running_label = 12;
+  string background_label = 13;
+  string stop_label = 14;
+  string jump_to_latest_label = 15;
 }
 
 // TranscriptRowItem is the presentation of one item at one revision. A client whose copy of the item is
@@ -438,6 +479,15 @@ message TranscriptRowSpec {
   // chips are the read-only tags of the row: an agy worker on a tool row, "Quota heavy" on a user message
   // that starts an agy multi-agent command. Empty when none apply.
   repeated TranscriptRowChip chips = 34;
+  // task_id, can_stop and can_background are the control facts of a running tool or subagent (FUG-548); empty
+  // or false on every other row. task_id is the vendor task the row belongs to. can_stop is set when the row
+  // has a task_id to stop; can_background when the row may be sent to the background (not a subagent already
+  // there). Neither is set on a row that waits for the user. A client shows Stop or Background only when the
+  // session's ComposerSession.background_task_control is also set, and answers with StopSessionTask (task_id)
+  // or BackgroundSessionTask (item_id).
+  string task_id = 35;
+  bool can_stop = 36;
+  bool can_background = 37;
 }
 // TranscriptRowChip is one small read-only tag on a row; the wording is the host's.
 message TranscriptRowChip {
@@ -686,6 +736,9 @@ message TranscriptSubagentRun {
   // now is set only on an active run.
   TranscriptNowBar now = 15;
   TranscriptSubagentAvatar avatar = 16;
+  // phase_label is the host's name of phase for the status badge: Running, In background, Finished, Failed,
+  // Stopped or Ended.
+  string phase_label = 17;
 }
 message TranscriptNowBar {
   // mode is "step" while a step is in progress and "idle" when none is.
@@ -695,6 +748,8 @@ message TranscriptNowBar {
   string object = 4;
   int64 more = 5;
   string tooltip = 6;
+  // more_label is "+N running" for more; empty when none.
+  string more_label = 7;
 }
 message TranscriptSubagentAvatar {
   string initial = 1;

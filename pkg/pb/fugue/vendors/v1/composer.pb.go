@@ -1680,9 +1680,17 @@ type ComposerSession struct {
 	Resumable bool `protobuf:"varint,12,opt,name=resumable,proto3" json:"resumable,omitempty"`
 	// closable is set by the host when Close is offered: the session is stopped and not yet closed
 	// (detached). A client shows Close from this flag only, never from the state string.
-	Closable      bool `protobuf:"varint,13,opt,name=closable,proto3" json:"closable,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Closable bool `protobuf:"varint,13,opt,name=closable,proto3" json:"closable,omitempty"`
+	// background_task_control is set by the host when the vendor can stop and background a task and the session
+	// is live (not stopped). A client shows Stop or Background on a running tool or subagent row only from this
+	// flag and the row's can_stop or can_background, never from the vendor name (FUG-548).
+	BackgroundTaskControl bool `protobuf:"varint,14,opt,name=background_task_control,json=backgroundTaskControl,proto3" json:"background_task_control,omitempty"`
+	// task_background_label and task_stop_label are the host's wording of the two buttons ("Background",
+	// "Stop"); empty while background_task_control is false.
+	TaskBackgroundLabel string `protobuf:"bytes,15,opt,name=task_background_label,json=taskBackgroundLabel,proto3" json:"task_background_label,omitempty"`
+	TaskStopLabel       string `protobuf:"bytes,16,opt,name=task_stop_label,json=taskStopLabel,proto3" json:"task_stop_label,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ComposerSession) Reset() {
@@ -1804,6 +1812,27 @@ func (x *ComposerSession) GetClosable() bool {
 		return x.Closable
 	}
 	return false
+}
+
+func (x *ComposerSession) GetBackgroundTaskControl() bool {
+	if x != nil {
+		return x.BackgroundTaskControl
+	}
+	return false
+}
+
+func (x *ComposerSession) GetTaskBackgroundLabel() string {
+	if x != nil {
+		return x.TaskBackgroundLabel
+	}
+	return ""
+}
+
+func (x *ComposerSession) GetTaskStopLabel() string {
+	if x != nil {
+		return x.TaskStopLabel
+	}
+	return ""
 }
 
 type AttachmentCandidate struct {
@@ -2195,7 +2224,7 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	" \x01(\v2!.fugue.vendors.v1.ComposerSessionR\asession\x124\n" +
 	"\x05queue\x18\v \x03(\v2\x1e.fugue.vendors.v1.QueuedPromptR\x05queue\x12\x1b\n" +
 	"\tqueue_max\x18\f \x01(\x05R\bqueueMax\x12!\n" +
-	"\fqueue_notice\x18\r \x01(\tR\vqueueNotice\"\xec\x03\n" +
+	"\fqueue_notice\x18\r \x01(\tR\vqueueNotice\"\x80\x05\n" +
 	"\x0fComposerSession\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1a\n" +
@@ -2210,7 +2239,10 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\troot_name\x18\a \x01(\tR\brootName\x12\x16\n" +
 	"\x06effort\x18\v \x01(\tR\x06effort\x12\x1c\n" +
 	"\tresumable\x18\f \x01(\bR\tresumable\x12\x1a\n" +
-	"\bclosable\x18\r \x01(\bR\bclosable\"\\\n" +
+	"\bclosable\x18\r \x01(\bR\bclosable\x126\n" +
+	"\x17background_task_control\x18\x0e \x01(\bR\x15backgroundTaskControl\x122\n" +
+	"\x15task_background_label\x18\x0f \x01(\tR\x13taskBackgroundLabel\x12&\n" +
+	"\x0ftask_stop_label\x18\x10 \x01(\tR\rtaskStopLabel\"\\\n" +
 	"\x13AttachmentCandidate\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +

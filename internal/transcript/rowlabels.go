@@ -68,7 +68,7 @@ func runningLabel(verb string) string {
 	case VerbListed:
 		return "Listing"
 	case VerbRan:
-		return "Running"
+		return textRunning
 	case VerbFetched:
 		return "Fetching"
 	case VerbWeb:

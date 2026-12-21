@@ -202,8 +202,8 @@ func TestNowBar(t *testing.T) {
 		{"idle foreground", PhaseRunning, nil, &NowBar{Mode: "idle", Label: labelThinking, Tooltip: labelThinking}},
 		{"idle background", PhaseBackground, nil, &NowBar{Mode: "idle", Label: "Waiting for the next step", Tooltip: "Waiting for the next step"}},
 		{"one step", PhaseRunning, []*RowItem{&one}, &NowBar{Mode: modeStep, Label: labelRunning, Object: cmdGoTest, Tooltip: "Running go test ./..."}},
-		{"the newest of two", PhaseRunning, []*RowItem{&one, &two}, &NowBar{Mode: modeStep, Label: labelRunning, Object: "ls", More: 1, Tooltip: "Running ls\n+1 running"}},
-		{"a step that waits outranks the others", PhaseBackground, []*RowItem{&waiting, &two}, &NowBar{Mode: modeStep, Warning: true, Label: "Waiting for approval", Object: "rm -rf x", More: 1, Tooltip: "Waiting for approval rm -rf x\n+1 running"}},
+		{"the newest of two", PhaseRunning, []*RowItem{&one, &two}, &NowBar{Mode: modeStep, Label: labelRunning, Object: "ls", More: 1, MoreLabel: "+1 running", Tooltip: "Running ls\n+1 running"}},
+		{"a step that waits outranks the others", PhaseBackground, []*RowItem{&waiting, &two}, &NowBar{Mode: modeStep, Warning: true, Label: "Waiting for approval", Object: "rm -rf x", More: 1, MoreLabel: "+1 running", Tooltip: "Waiting for approval rm -rf x\n+1 running"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

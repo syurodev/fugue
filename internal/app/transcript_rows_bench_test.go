@@ -186,7 +186,7 @@ func BenchmarkTranscriptSubagentRun(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		if _, err := r.service.TranscriptSubagentRowsFor(b.Context(), string(KindApp), benchSession, "t10-40"); err != nil {
+		if _, err := r.service.TranscriptSubagentRowsFor(b.Context(), string(KindApp), &TranscriptSubagentRowsParams{Session: benchSession, Run: "t10-40"}); err != nil {
 			b.Fatal(err)
 		}
 	}

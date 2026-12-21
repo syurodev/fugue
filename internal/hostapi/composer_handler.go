@@ -163,6 +163,8 @@ func (h *composerHandler) GetComposerState(ctx context.Context, req *connect.Req
 		ActivityThinkingTokensLabel: v.Session.ThinkingTokensLabel,
 		RootName:                    v.Session.RootName,
 		Effort:                      v.Session.Effort, Resumable: v.Session.Resumable, Closable: v.Session.Closable,
+		BackgroundTaskControl: v.Session.BackgroundTaskControl, TaskBackgroundLabel: v.Session.TaskBackgroundLabel,
+		TaskStopLabel: v.Session.TaskStopLabel,
 	}
 	for i := range v.Queue {
 		out.Queue = append(out.Queue, protoQueuedPrompt(&v.Queue[i]))

@@ -259,7 +259,7 @@ func TestSubagentRunReadsOnlyItsOwnItemsAndFindsOlderRuns(t *testing.T) {
 		subagentRunItem("run-a", "task-a"), nestedTool("a-step", "task-a"),
 		subagentRunItem("run-b", "task-b"), nestedTool("b-step", "task-b"),
 	})
-	run, err := f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), testSession, "run-a")
+	run, err := f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), &TranscriptSubagentRowsParams{Session: testSession, Run: "run-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestSubagentRunReadsOnlyItsOwnItemsAndFindsOlderRuns(t *testing.T) {
 	if !slices.Contains(ids, "a-step") || slices.Contains(ids, "b-step") {
 		t.Fatalf("the run's transcript holds its own steps only: %v", ids)
 	}
-	if _, err = f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), testSession, "a-step"); err == nil {
+	if _, err = f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), &TranscriptSubagentRowsParams{Session: testSession, Run: "a-step"}); err == nil {
 		t.Fatal("an item that is not a run is not found")
 	}
 	view, err := f.service.TranscriptSubagentsFor(t.Context(), string(KindApp), testSession, 0)
@@ -328,7 +328,7 @@ func TestSubagentRunWithMoreChildrenThanTheCapIsBounded(t *testing.T) {
 		items = append(items, nestedTool("step-"+strconv.Itoa(i), "task-big"))
 	}
 	appendTurnItems(t, f, costTurnOld, true, items)
-	run, err := f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), testSession, "big-run")
+	run, err := f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), &TranscriptSubagentRowsParams{Session: testSession, Run: "big-run"})
 	if err != nil {
 		t.Fatal(err)
 	}

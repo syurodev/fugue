@@ -165,7 +165,7 @@ func TestSubagentTranscriptCarriesTheZone(t *testing.T) {
 	parent := subagentItem("run", 1, func(i *RowItem) { i.Meta.TaskID, i.Meta.Status = runTask, statusRunning })
 	child := sub("c1", AssistantMessage, 1, func(i *RowItem) { i.View.Text, i.CreatedAt = "hi", created })
 	view := ExtractSubagents([]RowItem{parent, child}, 0)
-	projection, ok := view.SubagentTranscript("run", time.FixedZone("UTC+7", 7*3600))
+	projection, ok := view.SubagentTranscript("run", time.FixedZone("UTC+7", 7*3600), SubagentPage{})
 	if !ok || projection.Messages["c1"].TimeLabel != "14:32" {
 		t.Fatalf("subagent message labels: %+v", projection.Messages["c1"])
 	}

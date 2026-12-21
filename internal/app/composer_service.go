@@ -365,7 +365,17 @@ type ComposerSessionView struct {
 	Resumable bool
 	// Closable is set when Close is offered: the session is detached, so Close records it closed.
 	Closable bool
+	// BackgroundTaskControl is set when the vendor can stop and background a task and the session is live; the
+	// two labels are the host's wording of those buttons and stay empty otherwise (FUG-548).
+	BackgroundTaskControl              bool
+	TaskBackgroundLabel, TaskStopLabel string
 }
+
+// Wording of the task control buttons of a running tool or subagent row.
+const (
+	taskBackgroundLabel = "Background"
+	taskStopLabel       = "Stop"
+)
 
 // ComposerState reads one session and applies the stopped-session rules. The
 // exit code is the client's reading of the transcript's vendor_exit notice.
@@ -391,6 +401,7 @@ func (s *VendorService) ComposerState(ctx context.Context, principal, sessionID 
 	out.Queue = s.sessions.prompts.List(sessionID)
 	out.QueueNotice = s.sessions.prompts.Notice(sessionID)
 	out.fillEnter(&v, s.steerCapable(v.Vendor))
+	out.fillTaskControl(s.taskControlCapable(v.Vendor))
 	return out, nil
 }
 
@@ -399,6 +410,23 @@ func (s *VendorService) ComposerState(ctx context.Context, principal, sessionID 
 func (s *VendorService) steerCapable(vendorName string) bool {
 	adapter, err := s.adapterFor(vendorName)
 	return err == nil && capabilityOf(adapter).Steer
+}
+
+// taskControlCapable reads the vendor's capability.background_task_control; a vendor with no adapter cannot
+// control a task.
+func (s *VendorService) taskControlCapable(vendorName string) bool {
+	adapter, err := s.adapterFor(vendorName)
+	return err == nil && capabilityOf(adapter).BackgroundTaskControl
+}
+
+// fillTaskControl offers Stop and Background only on a session that is live: a stopped one has no task left to
+// control, whatever the vendor can do.
+func (v *ComposerStateView) fillTaskControl(capable bool) {
+	if !capable || v.Stopped {
+		return
+	}
+	v.Session.BackgroundTaskControl = true
+	v.Session.TaskBackgroundLabel, v.Session.TaskStopLabel = taskBackgroundLabel, taskStopLabel
 }
 
 // fillEnter sets what Enter does, the session facts and the queue's limit.

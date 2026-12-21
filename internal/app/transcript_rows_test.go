@@ -201,14 +201,14 @@ func TestTranscriptSubagentsReadTheRunsAndTheirTranscript(t *testing.T) {
 	if view.Total != 1 || view.ActiveCount != 1 || view.Runs[0].Title != "Find auth handlers" || view.Runs[0].StatusLine != "Running ls" {
 		t.Fatalf("subagents %+v", view)
 	}
-	rows, err := f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), testSession, rowsRun)
+	rows, err := f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), &TranscriptSubagentRowsParams{Session: testSession, Run: rowsRun})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"prompt:run", "work:step", "live:run"}; !slices.Equal(rowKeys(rows.Rows), want) {
 		t.Fatalf("run transcript rows %v, want %v", rowKeys(rows.Rows), want)
 	}
-	if _, err = f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), testSession, rowsLead); errcode.CodeOf(err) != errcode.TranscriptItemNotFound {
+	if _, err = f.service.TranscriptSubagentRowsFor(t.Context(), string(KindApp), &TranscriptSubagentRowsParams{Session: testSession, Run: rowsLead}); errcode.CodeOf(err) != errcode.TranscriptItemNotFound {
 		t.Fatalf("a run that is not a subagent: %v", err)
 	}
 	if _, err = f.service.TranscriptSubagentsFor(t.Context(), adapterSession, testSession, 0); errcode.CodeOf(err) != errcode.PermissionDenied {

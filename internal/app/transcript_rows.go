@@ -40,6 +40,8 @@ type (
 	TranscriptTurnDiff = transcript.TurnDiffSummary
 	// TranscriptPlan is a plan as a row.
 	TranscriptPlan = transcript.PlanSummary
+	// TranscriptSubagentWording is the host's fixed wording of the Subagents slot.
+	TranscriptSubagentWording = transcript.SubagentWording
 	// TranscriptSubagents is the subagent runs of a session and their header summary.
 	TranscriptSubagents = transcript.SubagentsView
 )
@@ -54,6 +56,9 @@ const (
 	// It counts only those items, not the session, so a long session does not lose its older runs to it.
 	subagentRelatedCap = 20000
 )
+
+// SubagentWording is the host's fixed wording of the Subagents slot and of a run's transcript.
+func SubagentWording() TranscriptSubagentWording { return transcript.DefaultSubagentWording() }
 
 // TranscriptRowsParams are the rows request's domain fields.
 type TranscriptRowsParams struct {

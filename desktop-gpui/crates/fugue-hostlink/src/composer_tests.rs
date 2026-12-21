@@ -107,6 +107,7 @@ fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
             effort: "high".into(),
             resumable: true,
             closable: true,
+            ..Default::default()
         }),
         queue: vec![pb::QueuedPrompt { id: "q1".into(), preview: "next thing".into(), attachment_count: 0 }],
         queue_max: 10,
