@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -15,12 +16,13 @@ import (
 )
 
 const (
-	detailBash  = "detail-bash"
-	detailLong  = "detail-long"
-	detailEdit  = "detail-edit"
-	detailTable = "detail-table"
-	detailRun   = "detail-run"
-	detailFile  = "src/main.go"
+	detailBash   = "detail-bash"
+	detailLong   = "detail-long"
+	detailEdit   = "detail-edit"
+	detailTable  = "detail-table"
+	detailRun    = "detail-run"
+	detailFile   = "src/main.go"
+	detailModify = "modify"
 )
 
 func detailTool(id, tool, status, input, output string) transcript.Item {
@@ -46,7 +48,7 @@ func detailFixture(t *testing.T) *transcriptFixture {
 		userItem(rowsLead),
 		detailTool(detailBash, rowsTool, rowsSucceeded, rowsCommand, "\x1b[32mok\x1b[0m\tdone"),
 		{
-			ID: detailEdit, Kind: transcript.FileChange, Metadata: transcript.FileChangeMetadata{Change: "modify", Added: 1, Removed: 1},
+			ID: detailEdit, Kind: transcript.FileChange, Metadata: transcript.FileChangeMetadata{Change: detailModify, Added: 1, Removed: 1},
 			Content: transcript.FileChangeContent{Path: detailFile, Diff: "@@ -1 +1 @@\n-a\n+b\n"},
 		},
 		detailTool(detailTable, "mcp__db__query", rowsSucceeded, "", `[{"n":1},{"n":2}]`),
@@ -184,40 +186,78 @@ func TestTranscriptItemDetailLockedVaultHasNoBody(t *testing.T) {
 	}
 }
 
-func TestTranscriptItemDetailMasksSecretsInEveryField(t *testing.T) {
+// detailTexts is every text of a detail, exported fields only.
+func detailTexts(d *transcript.Detail) []string {
+	var found []string
+	walkTexts(reflect.ValueOf(d), func(text string) { found = append(found, text) })
+	return found
+}
+
+func walkTexts(v reflect.Value, fn func(string)) {
+	kind := v.Kind()
+	switch {
+	case kind == reflect.String:
+		fn(v.String())
+	case (kind == reflect.Pointer || kind == reflect.Interface) && !v.IsNil():
+		walkTexts(v.Elem(), fn)
+	case kind == reflect.Slice || kind == reflect.Array:
+		for i := range v.Len() {
+			walkTexts(v.Index(i), fn)
+		}
+	case kind == reflect.Struct:
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() {
+				walkTexts(v.Field(i), fn)
+			}
+		}
+	}
+}
+
+func TestTranscriptItemDetailMasksSecretsInEveryBody(t *testing.T) {
 	t.Parallel()
 	f := newTranscriptFixture(t, func(context.Context) ([]secrets.KnownValue, error) {
 		return []secrets.KnownValue{{Value: redact.NewSecret(knownAPIToken), Kind: secrets.KindCredential}}, nil
 	})
 	f.awaitKnownValues()
 	token := githubToken()
-	recordItems(t, f, []transcript.Item{
-		userItem(rowsLead),
-		detailTool(detailBash, rowsTool, "failed", `{"command":"curl -H '`+knownAPIToken+`'"}`, "denied for "+knownAPIToken+" and "+token),
-		detailTool(detailTable, "mcp__db__query", rowsSucceeded, `{"auth":"`+token+`"}`, `[{"key":"`+knownAPIToken+`"}]`),
-	})
-	for _, id := range []string{detailBash, detailTable} {
-		result := readDetail(t, f, id, true)
-		encoded := encodeDetailForTest(&result.Detail)
-		if strings.Contains(encoded, knownAPIToken) || strings.Contains(encoded, token) {
-			t.Fatalf("%s leaks a secret: %s", id, encoded)
+	known := knownAPIToken
+	quoted := strings.ReplaceAll(known, "-", `\u002d`) // the same value as a JSON text may write it
+	// A secret on each side of the cuts: it starts just before the 32 KiB byte cut, and just before the line cut.
+	byteCut := strings.Repeat("x", transcript.PreviewBytes-6) + " " + token + "\n"
+	lineCut := strings.Repeat("row\n", transcript.PreviewLines-1) + token + "\n"
+	jira := `{"key":"FUG-7","fields":{"summary":"` + known + `","status":{"name":"` + token + `","statusCategory":{"key":"done"}}}}`
+	items := map[string]transcript.Item{
+		"detail-sec-bash":  detailTool("detail-sec-bash", rowsTool, "failed", `{"command":"curl -H '`+known+`'"}`, "denied for "+known+" and "+token),
+		"detail-sec-table": detailTool("detail-sec-table", "mcp__db__query", rowsSucceeded, `{"auth":"`+token+`"}`, `[{"key":"`+known+`","`+token+`":"`+quoted+`"}]`),
+		"detail-sec-json":  detailTool("detail-sec-json", "mcp__db__call", rowsSucceeded, `{"k":"`+known+`"}`, `{"k":"`+known+`","v":["`+token+`"]}`),
+		"detail-sec-error": detailTool("detail-sec-error", "mcp__db__call", "failed", "", `{"error":{"message":"`+known+`","code":"`+token+`","details":{"k":"`+known+`"}}}`),
+		"detail-sec-jira":  detailTool("detail-sec-jira", "mcp__atlassian__getJiraIssue", rowsSucceeded, `{"issueIdOrKey":"FUG-7"}`, jira),
+		"detail-sec-fetch": detailTool("detail-sec-fetch", "WebFetch", rowsSucceeded, `{"url":"https://example.com/?k=`+known+`"}`, "body "+known),
+		"detail-sec-grep":  detailTool("detail-sec-grep", "Grep", rowsSucceeded, `{"pattern":"`+known+`"}`, token+"/a.go:3:x\n"),
+		"detail-sec-read":  detailTool("detail-sec-read", "Read", rowsSucceeded, `{"file_path":"`+known+`"}`, "text "+known),
+		"detail-sec-bytes": detailTool("detail-sec-bytes", "Read", rowsSucceeded, "", byteCut),
+		"detail-sec-lines": detailTool("detail-sec-lines", "Read", rowsSucceeded, "", lineCut),
+		"detail-sec-edit": {
+			ID: "detail-sec-edit", Kind: transcript.FileChange, Metadata: transcript.FileChangeMetadata{Change: detailModify, Added: 1},
+			Content: transcript.FileChangeContent{Path: known + ".go", Diff: "@@ -1 +1 @@\n-a\n+" + token + "\n"},
+		},
+	}
+	batch := make([]transcript.Item, 1, 1+len(items))
+	batch[0] = userItem(rowsLead)
+	for _, item := range items {
+		batch = append(batch, item)
+	}
+	recordItems(t, f, batch)
+	for id := range items {
+		for _, full := range []bool{false, true} {
+			result := readDetail(t, f, id, full)
+			for _, text := range detailTexts(&result.Detail) {
+				if strings.Contains(text, known) || strings.Contains(text, token) || strings.Contains(text, token[:len(token)-4]) {
+					t.Fatalf("%s (full=%v) leaks a secret: %q", id, full, text)
+				}
+			}
 		}
 	}
-}
-
-func encodeDetailForTest(d *transcript.Detail) string {
-	var out strings.Builder
-	out.WriteString(d.Title + "|" + d.Reason + "|")
-	if d.Input != nil {
-		out.WriteString(d.Input.Text + "|")
-	}
-	if d.Terminal != nil {
-		out.WriteString(d.Terminal.Command + "|" + d.Terminal.Output + "|")
-	}
-	if d.Table != nil {
-		out.WriteString(d.Table.CSV + "|" + d.Table.JSON + "|" + d.Table.Raw + "|")
-	}
-	return out.String()
 }
 
 func TestTranscriptItemDetailRedactedThoughtHasNoDetail(t *testing.T) {

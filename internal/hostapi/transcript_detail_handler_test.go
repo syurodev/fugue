@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/syurodev/fugue/internal/app"
+	"github.com/syurodev/fugue/internal/platform/errcode"
 	transcriptv1 "github.com/syurodev/fugue/pkg/pb/fugue/transcript/v1"
 )
 
@@ -73,7 +74,7 @@ func protoDigestRest(out *transcriptv1.TranscriptItemDetailResponse) string {
 	case out.GetJson() != nil:
 		return "json " + out.GetJson().Text
 	case out.GetJira() != nil:
-		return fmt.Sprintf("jira %s %s %d", out.GetJira().Key, out.GetJira().StatusCategory, out.GetJira().ReadAtUnixMillis)
+		return fmt.Sprintf("jira %s %s %s", out.GetJira().Key, out.GetJira().StatusCategory, out.GetJira().ReadLabel)
 	case out.GetMcpError() != nil:
 		return fmt.Sprintf("error %s %s %s", out.GetMcpError().Code, out.GetMcpError().Message, out.GetMcpError().ErrorLabel)
 	case out.GetText() != nil:
@@ -100,7 +101,7 @@ func TestProtoItemDetailMapsEveryBody(t *testing.T) {
 		{"fetched", app.TranscriptDetailBody{Fetched: &app.TranscriptFetchedBody{URL: "https://e.com", Output: "o"}}, "fetched https://e.com o"},
 		{"json tree", app.TranscriptDetailBody{JSON: &app.TranscriptDetailText{Text: "{}"}}, "json {}"},
 		{"table", tableDetail(), `table rows=1 TRANSCRIPT_TABLE_CELL_KIND_NULL "a,b\n1," "[]" Copy CSV`},
-		{"jira", app.TranscriptDetailBody{Jira: &app.TranscriptJiraBody{JiraCard: app.TranscriptJiraCard{Key: "FUG-1", StatusCategory: "done"}, ReadAtUnixMillis: 5}}, "jira FUG-1 done 5"},
+		{"jira", app.TranscriptDetailBody{Jira: &app.TranscriptJiraBody{JiraCard: app.TranscriptJiraCard{Key: "FUG-1", StatusCategory: "done"}, ReadLabel: "Read 5 min ago"}}, "jira FUG-1 done Read 5 min ago"},
 		{"mcp error", app.TranscriptDetailBody{McpError: &app.TranscriptMcpErrorBody{McpError: app.TranscriptMcpError{Code: "7", Message: "m"}, ErrorLabel: "Error"}}, "error 7 m Error"},
 		{"text with input, cut and reason", app.TranscriptDetailBody{
 			Text: &app.TranscriptDetailText{Text: "t"}, Input: &app.TranscriptDetailText{Label: "input", Text: "i"},
@@ -131,4 +132,26 @@ func tableDetail() app.TranscriptDetailBody {
 		Rows: [][]app.TranscriptTableCell{{{Kind: app.TranscriptCellNumber, Text: "1"}, {Kind: app.TranscriptCellNull, Text: "NULL"}}},
 	}
 	return app.TranscriptDetailBody{Table: &app.TranscriptTableBody{Table: table, CSV: "a,b\n1,", JSON: "[]", CopyCSV: "Copy CSV"}}
+}
+
+// A text the host cut or cleaned is valid UTF-8, so the response always encodes.
+func TestProtoItemDetailEncodesEveryBodyOfAHostileText(t *testing.T) {
+	t.Parallel()
+	hostile := "a\x1b\u00e9b"
+	for _, tc := range []app.TranscriptDetailBody{
+		{Text: &app.TranscriptDetailText{Text: hostile}},
+		{Terminal: &app.TranscriptTerminalBody{Command: hostile, Output: hostile}},
+	} {
+		out := protoItemDetail(&app.TranscriptItemDetailResult{ID: "i", Detail: tc})
+		if _, err := proto.Marshal(out); err != nil {
+			t.Fatalf("the response does not encode: %v", err)
+		}
+	}
+}
+
+func TestNotOpenableIsAFailedPrecondition(t *testing.T) {
+	t.Parallel()
+	if got := connectCode(errcode.TranscriptItemNotOpenable); got != connect.CodeFailedPrecondition {
+		t.Fatalf("code = %v", got)
+	}
 }

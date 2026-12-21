@@ -14,9 +14,9 @@ import (
 
 // The caps of a detail (FUG-547). The renderer folds a block taller than LongBlockLines lines behind its own
 // control, so the host sends ten blocks' worth: a preview is the first 400 lines or 32 KiB of a text, whichever
-// ends first, and a full read is the first 1 MiB (the same bound as the stored content). A response then stays
-// far under the 32 MiB message cap of the link: a table of 100 rows adds its CSV and JSON copies, each at most
-// the size of the text it came from.
+// ends first, and a full read is the first 1 MiB (the same bound as the stored content). Structured readers
+// have their own bounds (detailguard.go) and the whole response has a backstop of MaxResponseBytes, far under
+// the 32 MiB message cap of the link.
 const (
 	LongBlockLines = 40
 	PreviewLines   = 10 * LongBlockLines
@@ -34,6 +34,11 @@ const (
 	labelShowFull     = "Show full output"
 	labelInput        = "input"
 	labelOutput       = "output"
+	labelRowOne       = "1 row"
+	notePrefixTooBig  = "This result is too large to show as a structured view. "
+	commandPrefix     = "$ "
+	labelLoading      = "Loading\u2026"
+	labelLoadFailed   = "Could not load it."
 	labelResult       = "result"
 	titleShell        = "shell"
 	labelCopyCSV      = "Copy CSV"
@@ -70,8 +75,8 @@ type DiffBody struct{ Files []DiffFile }
 
 // TerminalBody is a command and its output with the escape sequences removed.
 type TerminalBody struct {
-	Command, Output string
-	Spans           []TerminalSpan
+	Command, Output, CommandPrefix string
+	Spans                          []TerminalSpan
 }
 
 // DetailEntry is one file reference of a listing or a search; Line is 0 for none.
@@ -93,14 +98,15 @@ type FetchedBody struct{ URL, Output string }
 // TableBody is a data table with its copies and wording.
 type TableBody struct {
 	Table
-	CSV, JSON, Raw, Note, EmptyNote                                string
-	CopyCSV, CopiedCSV, CopyJSON, CopiedJSON, TableLabel, RawLabel string
+	CSV, JSON, Raw, Note, EmptyNote, RowsLabel, ColumnsNote, CopyNote string
+	CopyCSV, CopiedCSV, CopyJSON, CopiedJSON, TableLabel, RawLabel    string
 }
 
-// JiraBody is the card of a Jira issue read. ReadAtUnixMillis is when the result arrived, 0 when unknown.
+// JiraBody is the card of a Jira issue read. ReadLabel words when the result arrived ("Read 3 min ago"), made
+// when the detail is; it is empty when the time is unknown.
 type JiraBody struct {
 	JiraCard
-	ReadAtUnixMillis int64
+	ReadLabel string
 }
 
 // McpErrorBody is an error card with its wording.
@@ -153,6 +159,13 @@ type DetailSource struct {
 	Text, Input string
 	// Full asks for the text up to FullBytes instead of the preview.
 	Full bool
+	// Now is the time of the response, for the wording of when a result arrived.
+	Now time.Time
+	// Redactor, when set, runs once more over every display string after the cut (defence in depth: a value a
+	// parser decoded, such as a JSON-escaped secret, is masked even when the stored text hid it).
+	Redactor Redactor
+	// Budget replaces MaxResponseBytes when above zero.
+	Budget int
 }
 
 type detailBuilder struct {
@@ -163,6 +176,7 @@ type detailBuilder struct {
 	// preview still reads a table or a JSON whose end lies past the preview.
 	text, input, work string
 	omitted           uint64
+	tooBig            bool
 	d                 Detail
 }
 
@@ -170,7 +184,13 @@ type detailBuilder struct {
 // RowSpec.Opens, because the row spec is computed here by the same rules from the same item.
 func BuildDetail(src *DetailSource) (Detail, bool) {
 	b := &detailBuilder{src: src, item: *src.Item}
-	b.text, b.input = cleanDetailText(src.Text), cleanDetailText(src.Input)
+	// A tool name and a title come from a vendor and need not be UTF-8.
+	b.item.Meta.Tool, b.item.View.Title = cleanDetailText(b.item.Meta.Tool), cleanDetailText(b.item.View.Title)
+	b.text = cleanDetailText(src.Text)
+	// The input is cut before anything reads it, so a huge one costs no more than the cap.
+	var cutInput int
+	b.input, cutInput = cutText(cleanDetailText(src.Input), FullBytes, 0)
+	b.omitted += uint64(max(cutInput, 0))
 	b.item.View.Text = b.text
 	b.spec = InspectRow(&b.item)
 	b.spec.fillDetail(&b.item, src.Vendor)
@@ -180,11 +200,20 @@ func BuildDetail(src *DetailSource) (Detail, bool) {
 	b.work, _ = cutText(b.text, FullBytes, 0)
 	b.d.Labels = DetailLabels{Copy: labelCopy, Copied: labelCopiedText, Wrap: labelWrap}
 	if b.item.Meta.Status == statusFailed {
-		b.d.Reason = firstReasonLine(b.text)
+		b.d.Reason = reasonLine(b.text)
 	}
 	b.build()
-	if b.omitted > 0 {
-		b.d.Cut = &DetailCut{OmittedBytes: b.omitted, Note: "Showing the first part (" + formatCount(int(min(b.omitted, 1<<31))) + " bytes cut)."}
+	if b.d.Size() > cmpOr(src.Budget, MaxResponseBytes) {
+		b.degrade()
+	}
+	b.d.Title = cleanDetailText(b.d.Title)
+	redactDetail(&b.d, src.Redactor)
+	if b.omitted > 0 || b.tooBig {
+		note := "Showing the first part (" + formatCount(int(min(b.omitted, 1<<31))) + " bytes cut)."
+		if b.tooBig {
+			note = notePrefixTooBig + note
+		}
+		b.d.Cut = &DetailCut{OmittedBytes: b.omitted, Note: note}
 		if !src.Full {
 			b.d.Cut.ShowFullLabel = labelShowFull
 		}
@@ -200,15 +229,20 @@ func cleanDetailText(text string) string {
 	return strings.ToValidUTF8(text, "\uFFFD")
 }
 
-// firstReasonLine is the first non-empty line of the output without escape sequences.
-func firstReasonLine(text string) string {
-	plain, _ := StripANSI(text)
-	for line := range strings.SplitSeq(plain, "\n") {
-		if trimmed := strings.TrimSpace(line); trimmed != "" {
-			return trimmed
-		}
+// cmpOr is value, or fallback when value is not above zero.
+func cmpOr(value, fallback int) int {
+	if value > 0 {
+		return value
 	}
-	return ""
+	return fallback
+}
+
+// degrade is the backstop: a response over the budget becomes a cut text body, with the structured body gone.
+func (b *detailBuilder) degrade() {
+	b.d = Detail{Title: b.d.Title, Reason: b.d.Reason, Labels: b.d.Labels}
+	shown, omitted := cutText(b.text, PreviewBytes, PreviewLines)
+	b.omitted, b.tooBig = uint64(max(omitted, 0)), true
+	b.d.Text = &DetailText{Label: labelOutput, Text: shown}
 }
 
 // cutText returns the first part of text within maxBytes and, when maxLines is above zero, maxLines lines, and
@@ -255,12 +289,4 @@ func (b *detailBuilder) lineCap() int {
 		return 0
 	}
 	return PreviewLines
-}
-
-// readAtMillis is the clock time of an item's last update, 0 when unknown.
-func readAtMillis(item *RowItem) int64 {
-	if item.UpdatedAt.IsZero() || item.UpdatedAt.Before(time.UnixMilli(0)) {
-		return 0
-	}
-	return item.UpdatedAt.UnixMilli()
 }

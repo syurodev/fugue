@@ -3,6 +3,7 @@ package transcript
 import (
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Terminal output (FUG-547): the escape sequences of a command's output become plain text plus the styled
@@ -91,8 +92,9 @@ func skipEscape(input string, i int) (next int, params string, final byte) {
 	case '\n':
 		return i + 1, "", 0
 	}
-	// A two-byte escape (ESC c, ESC 7).
-	return i + 2, "", 0
+	// A two-byte escape (ESC c, ESC 7): the second is a whole character, so a multi-byte one is never split.
+	_, width := utf8.DecodeRuneInString(input[i+1:])
+	return i + 1 + width, "", 0
 }
 
 // skipCSI reads "ESC [ parameters intermediates final". A sequence cut short by a newline or the end is dropped.

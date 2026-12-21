@@ -122,7 +122,7 @@ func TestDetailRegistryPriority(t *testing.T) {
 		{"a failed status beats table", tMCP, statusFailed, tNone, tableOut, kindMcpError},
 		{"table beats json", tMCP, statusSucceeded, tNone, tableOut, kindTable},
 		{"json beats text", tMCP, statusSucceeded, tNone, jsonA1, kindJSON},
-		{"text last", tMCP, statusSucceeded, tNone, "words", "text"},
+		{"text last", tMCP, statusSucceeded, tNone, "words", kindText},
 		{"a verb comes before the registry", tBash, statusSucceeded, cmdEcho, tableOut, "terminal"},
 		{"an empty result shows the input", tMCP, statusSucceeded, `{"q":1}`, tNone, kindJSON},
 	}
@@ -267,11 +267,23 @@ func TestDetailOfAFinishedToolHasNoReason(t *testing.T) {
 	}
 }
 
-func TestDetailJiraCarriesWhenTheResultArrived(t *testing.T) {
+func TestDetailJiraWordsWhenTheResultArrived(t *testing.T) {
 	t.Parallel()
-	item := detailTool(tJiraTool, statusSucceeded, func(i *RowItem) { i.UpdatedAt = time.UnixMilli(1_700_000_000_123) })
-	if got := openDetail(t, &item, jiraIssueOut, tNone, false).Jira.ReadAtUnixMillis; got != 1_700_000_000_123 {
-		t.Fatalf("read at = %d", got)
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	cases := map[time.Duration]string{
+		10 * time.Second: "Read just now", 3 * time.Minute: "Read 3 min ago", 2 * time.Hour: "Read 2 h ago", 49 * time.Hour: "Read 2 d ago",
+	}
+	for age, want := range cases {
+		item := detailTool(tJiraTool, statusSucceeded, func(i *RowItem) { i.UpdatedAt = now.Add(-age) })
+		item.View.Text = jiraIssueOut
+		detail, ok := BuildDetail(&DetailSource{Item: &item, Text: jiraIssueOut, Now: now})
+		if !ok || detail.Jira.ReadLabel != want {
+			t.Fatalf("age %v: label %q, want %q", age, detail.Jira.ReadLabel, want)
+		}
+	}
+	item := detailTool(tJiraTool, statusSucceeded, nil)
+	if got := openDetail(t, &item, jiraIssueOut, tNone, false).Jira.ReadLabel; got != tNone {
+		t.Fatalf("an unknown time has no label: %q", got)
 	}
 }
 

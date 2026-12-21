@@ -2630,9 +2630,13 @@ type TranscriptRowSpec struct {
 	// on every other item and on a message with nothing to say. They belong to the item revision they were
 	// computed at: a client uses them only with the text of that same revision, and a newer revision brings
 	// its own. They are computed from the text the window already holds and stay as bounded as the item.
-	Annotations   *TranscriptTextAnnotations `protobuf:"bytes,28,opt,name=annotations,proto3" json:"annotations,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Annotations *TranscriptTextAnnotations `protobuf:"bytes,28,opt,name=annotations,proto3" json:"annotations,omitempty"`
+	// detail_loading_label and detail_failed_label are the host's wording of the two states of opening the row
+	// (TranscriptItemDetail is a call): set only when opens is true, so the client has them before it asks.
+	DetailLoadingLabel string `protobuf:"bytes,29,opt,name=detail_loading_label,json=detailLoadingLabel,proto3" json:"detail_loading_label,omitempty"`
+	DetailFailedLabel  string `protobuf:"bytes,30,opt,name=detail_failed_label,json=detailFailedLabel,proto3" json:"detail_failed_label,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *TranscriptRowSpec) Reset() {
@@ -2878,6 +2882,20 @@ func (x *TranscriptRowSpec) GetAnnotations() *TranscriptTextAnnotations {
 		return x.Annotations
 	}
 	return nil
+}
+
+func (x *TranscriptRowSpec) GetDetailLoadingLabel() string {
+	if x != nil {
+		return x.DetailLoadingLabel
+	}
+	return ""
+}
+
+func (x *TranscriptRowSpec) GetDetailFailedLabel() string {
+	if x != nil {
+		return x.DetailFailedLabel
+	}
+	return ""
 }
 
 type isTranscriptRowSpec_Detail interface {
@@ -4411,6 +4429,11 @@ func (x *TranscriptSubagentAvatar) GetStatus() string {
 // raw redacted content of one item; this one is the projection of that content, built with the same lock and
 // redaction rules. It answers "Show full output" of a cut tool output, compaction summary, vendor-exit tail
 // and hook output from the same source as the first open.
+//
+// An item the host holds only as a live delta (streaming, not stored yet) answers transcript.item_not_found or
+// transcript.item_not_openable; a client treats either as "not stored yet" and asks again after the next
+// revision. Every text in a response is valid UTF-8 and the whole response stays under 8 MiB; a result too large
+// for a structured view is degraded to a cut text body with a note.
 type TranscriptItemDetailRequest struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -5204,9 +5227,11 @@ func (x *TranscriptDiffLine) GetNewLine() uint32 {
 type TranscriptTerminalBody struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// command is empty for output that was not a command (a hook, a vendor-exit tail).
-	Command       string                    `protobuf:"bytes,1,opt,name=command,proto3" json:"command,omitempty"`
-	Output        string                    `protobuf:"bytes,2,opt,name=output,proto3" json:"output,omitempty"`
-	Spans         []*TranscriptTerminalSpan `protobuf:"bytes,3,rep,name=spans,proto3" json:"spans,omitempty"`
+	Command string                    `protobuf:"bytes,1,opt,name=command,proto3" json:"command,omitempty"`
+	Output  string                    `protobuf:"bytes,2,opt,name=output,proto3" json:"output,omitempty"`
+	Spans   []*TranscriptTerminalSpan `protobuf:"bytes,3,rep,name=spans,proto3" json:"spans,omitempty"`
+	// command_prefix is drawn before the command ("$ "); empty when there is no command.
+	CommandPrefix string `protobuf:"bytes,4,opt,name=command_prefix,json=commandPrefix,proto3" json:"command_prefix,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5262,9 +5287,17 @@ func (x *TranscriptTerminalBody) GetSpans() []*TranscriptTerminalSpan {
 	return nil
 }
 
+func (x *TranscriptTerminalBody) GetCommandPrefix() string {
+	if x != nil {
+		return x.CommandPrefix
+	}
+	return ""
+}
+
 // TranscriptTerminalSpan styles output[start:end] (byte offsets, on character boundaries). Text outside every
 // span has the default style. fg is 0 for the default colour, else 1 to 8: black, red, green, yellow, blue,
-// magenta, cyan, white (bright colours map to the same hue).
+// magenta, cyan, white. Bright colours (90 to 97) map to the same index as their normal hue, and bright black
+// (90) is index 1: black on a dark surface is unreadable, so a client must draw index 1 legibly on dark.
 type TranscriptTerminalSpan struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Start         uint32                 `protobuf:"varint,1,opt,name=start,proto3" json:"start,omitempty"`
@@ -5523,10 +5556,15 @@ type TranscriptTableBody struct {
 	CopyJsonLabel   string `protobuf:"bytes,9,opt,name=copy_json_label,json=copyJsonLabel,proto3" json:"copy_json_label,omitempty"`
 	CopiedJsonLabel string `protobuf:"bytes,10,opt,name=copied_json_label,json=copiedJsonLabel,proto3" json:"copied_json_label,omitempty"`
 	// raw is the payload as the tool wrote it (cut like any text), for the Raw view; the labels name the two views.
-	Raw           string `protobuf:"bytes,11,opt,name=raw,proto3" json:"raw,omitempty"`
-	TableLabel    string `protobuf:"bytes,12,opt,name=table_label,json=tableLabel,proto3" json:"table_label,omitempty"`
-	RawLabel      string `protobuf:"bytes,13,opt,name=raw_label,json=rawLabel,proto3" json:"raw_label,omitempty"`
-	EmptyNote     string `protobuf:"bytes,14,opt,name=empty_note,json=emptyNote,proto3" json:"empty_note,omitempty"`
+	Raw        string `protobuf:"bytes,11,opt,name=raw,proto3" json:"raw,omitempty"`
+	TableLabel string `protobuf:"bytes,12,opt,name=table_label,json=tableLabel,proto3" json:"table_label,omitempty"`
+	RawLabel   string `protobuf:"bytes,13,opt,name=raw_label,json=rawLabel,proto3" json:"raw_label,omitempty"`
+	EmptyNote  string `protobuf:"bytes,14,opt,name=empty_note,json=emptyNote,proto3" json:"empty_note,omitempty"`
+	// rows_label is "2 rows" or "100 of 250 rows". columns_note says when columns were left out (at most 200 are
+	// kept); copy_note says when a copy is too large and its text is empty (each copy is at most 1 MiB).
+	RowsLabel     string `protobuf:"bytes,15,opt,name=rows_label,json=rowsLabel,proto3" json:"rows_label,omitempty"`
+	ColumnsNote   string `protobuf:"bytes,16,opt,name=columns_note,json=columnsNote,proto3" json:"columns_note,omitempty"`
+	CopyNote      string `protobuf:"bytes,17,opt,name=copy_note,json=copyNote,proto3" json:"copy_note,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5659,6 +5697,27 @@ func (x *TranscriptTableBody) GetEmptyNote() string {
 	return ""
 }
 
+func (x *TranscriptTableBody) GetRowsLabel() string {
+	if x != nil {
+		return x.RowsLabel
+	}
+	return ""
+}
+
+func (x *TranscriptTableBody) GetColumnsNote() string {
+	if x != nil {
+		return x.ColumnsNote
+	}
+	return ""
+}
+
+func (x *TranscriptTableBody) GetCopyNote() string {
+	if x != nil {
+		return x.CopyNote
+	}
+	return ""
+}
+
 type TranscriptTableRow struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Cells         []*TranscriptTableCell `protobuf:"bytes,1,rep,name=cells,proto3" json:"cells,omitempty"`
@@ -5764,10 +5823,11 @@ type TranscriptJiraBody struct {
 	StatusName string                 `protobuf:"bytes,3,opt,name=status_name,json=statusName,proto3" json:"status_name,omitempty"`
 	// status_category is todo, in_progress or done.
 	StatusCategory string `protobuf:"bytes,4,opt,name=status_category,json=statusCategory,proto3" json:"status_category,omitempty"`
-	// read_at_unix_millis is when the result arrived, 0 when unknown; the client words "read 3m ago" from it.
-	ReadAtUnixMillis int64 `protobuf:"varint,5,opt,name=read_at_unix_millis,json=readAtUnixMillis,proto3" json:"read_at_unix_millis,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// read_label is the host's wording of when the result arrived, such as "Read 3 min ago", computed when the
+	// response is made; empty when the time is unknown.
+	ReadLabel     string `protobuf:"bytes,5,opt,name=read_label,json=readLabel,proto3" json:"read_label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TranscriptJiraBody) Reset() {
@@ -5828,11 +5888,11 @@ func (x *TranscriptJiraBody) GetStatusCategory() string {
 	return ""
 }
 
-func (x *TranscriptJiraBody) GetReadAtUnixMillis() int64 {
+func (x *TranscriptJiraBody) GetReadLabel() string {
 	if x != nil {
-		return x.ReadAtUnixMillis
+		return x.ReadLabel
 	}
-	return 0
+	return ""
 }
 
 type TranscriptMcpErrorBody struct {
@@ -6174,7 +6234,7 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\ttime_full\x18\v \x01(\tR\btimeFull\x12\x1d\n" +
 	"\n" +
 	"copy_label\x18\f \x01(\tR\tcopyLabel\x12!\n" +
-	"\fcopied_label\x18\r \x01(\tR\vcopiedLabel\"\xa6\b\n" +
+	"\fcopied_label\x18\r \x01(\tR\vcopiedLabel\"\x88\t\n" +
 	"\x11TranscriptRowSpec\x12\x12\n" +
 	"\x04verb\x18\x01 \x01(\tR\x04verb\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
@@ -6207,7 +6267,9 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"codeChange\x12I\n" +
 	"\tturn_diff\x18\x1a \x01(\v2*.fugue.transcript.v1.TranscriptTurnDiffRowH\x00R\bturnDiff\x12K\n" +
 	"\treasoning\x18\x1b \x01(\v2+.fugue.transcript.v1.TranscriptReasoningRowH\x00R\treasoning\x12P\n" +
-	"\vannotations\x18\x1c \x01(\v2..fugue.transcript.v1.TranscriptTextAnnotationsR\vannotationsB\b\n" +
+	"\vannotations\x18\x1c \x01(\v2..fugue.transcript.v1.TranscriptTextAnnotationsR\vannotations\x120\n" +
+	"\x14detail_loading_label\x18\x1d \x01(\tR\x12detailLoadingLabel\x12.\n" +
+	"\x13detail_failed_label\x18\x1e \x01(\tR\x11detailFailedLabelB\b\n" +
 	"\x06detail\"\x95\x02\n" +
 	"\x19TranscriptTextAnnotations\x12C\n" +
 	"\x05links\x18\x01 \x03(\v2-.fugue.transcript.v1.TranscriptLinkAnnotationR\x05links\x12F\n" +
@@ -6401,11 +6463,12 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\x0e2+.fugue.transcript.v1.TranscriptDiffLineKindR\x04kind\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x19\n" +
 	"\bold_line\x18\x03 \x01(\rR\aoldLine\x12\x19\n" +
-	"\bnew_line\x18\x04 \x01(\rR\anewLine\"\x8d\x01\n" +
+	"\bnew_line\x18\x04 \x01(\rR\anewLine\"\xb4\x01\n" +
 	"\x16TranscriptTerminalBody\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\tR\acommand\x12\x16\n" +
 	"\x06output\x18\x02 \x01(\tR\x06output\x12A\n" +
-	"\x05spans\x18\x03 \x03(\v2+.fugue.transcript.v1.TranscriptTerminalSpanR\x05spans\"v\n" +
+	"\x05spans\x18\x03 \x03(\v2+.fugue.transcript.v1.TranscriptTerminalSpanR\x05spans\x12%\n" +
+	"\x0ecommand_prefix\x18\x04 \x01(\tR\rcommandPrefix\"v\n" +
 	"\x16TranscriptTerminalSpan\x12\x14\n" +
 	"\x05start\x18\x01 \x01(\rR\x05start\x12\x10\n" +
 	"\x03end\x18\x02 \x01(\rR\x03end\x12\x0e\n" +
@@ -6421,7 +6484,7 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x04line\x18\x02 \x01(\x04R\x04line\"A\n" +
 	"\x15TranscriptFetchedBody\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x16\n" +
-	"\x06output\x18\x02 \x01(\tR\x06output\"\xea\x03\n" +
+	"\x06output\x18\x02 \x01(\tR\x06output\"\xc9\x04\n" +
 	"\x13TranscriptTableBody\x12\x18\n" +
 	"\acolumns\x18\x01 \x03(\tR\acolumns\x12;\n" +
 	"\x04rows\x18\x02 \x03(\v2'.fugue.transcript.v1.TranscriptTableRowR\x04rows\x12\x1d\n" +
@@ -6440,19 +6503,24 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"tableLabel\x12\x1b\n" +
 	"\traw_label\x18\r \x01(\tR\brawLabel\x12\x1d\n" +
 	"\n" +
-	"empty_note\x18\x0e \x01(\tR\temptyNote\"T\n" +
+	"empty_note\x18\x0e \x01(\tR\temptyNote\x12\x1d\n" +
+	"\n" +
+	"rows_label\x18\x0f \x01(\tR\trowsLabel\x12!\n" +
+	"\fcolumns_note\x18\x10 \x01(\tR\vcolumnsNote\x12\x1b\n" +
+	"\tcopy_note\x18\x11 \x01(\tR\bcopyNote\"T\n" +
 	"\x12TranscriptTableRow\x12>\n" +
 	"\x05cells\x18\x01 \x03(\v2(.fugue.transcript.v1.TranscriptTableCellR\x05cells\"k\n" +
 	"\x13TranscriptTableCell\x12@\n" +
 	"\x04kind\x18\x01 \x01(\x0e2,.fugue.transcript.v1.TranscriptTableCellKindR\x04kind\x12\x12\n" +
-	"\x04text\x18\x02 \x01(\tR\x04text\"\xb5\x01\n" +
+	"\x04text\x18\x02 \x01(\tR\x04text\"\xa5\x01\n" +
 	"\x12TranscriptJiraBody\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1f\n" +
 	"\vstatus_name\x18\x03 \x01(\tR\n" +
 	"statusName\x12'\n" +
-	"\x0fstatus_category\x18\x04 \x01(\tR\x0estatusCategory\x12-\n" +
-	"\x13read_at_unix_millis\x18\x05 \x01(\x03R\x10readAtUnixMillis\"\xb1\x02\n" +
+	"\x0fstatus_category\x18\x04 \x01(\tR\x0estatusCategory\x12\x1d\n" +
+	"\n" +
+	"read_label\x18\x05 \x01(\tR\treadLabel\"\xb1\x02\n" +
 	"\x16TranscriptMcpErrorBody\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x18\n" +

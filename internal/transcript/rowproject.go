@@ -122,6 +122,9 @@ func Project(items []RowItem, options *ProjectOptions) Projection {
 		item := &items[i]
 		spec := InspectRow(item)
 		spec.fillDetail(item, options.Vendor)
+		if spec.Opens {
+			spec.DetailLoading, spec.DetailFailed = labelLoading, labelLoadFailed
+		}
 		spec.Hidden = IsEmptyReasoning(item) || isInvisible(item)
 		spec.Annotations = messageAnnotations(item)
 		specs[item.ID] = spec

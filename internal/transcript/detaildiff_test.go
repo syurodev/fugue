@@ -113,6 +113,31 @@ func TestParseUnifiedDiffSurvivesAHostileHeader(t *testing.T) {
 	}
 }
 
+// A hunk whose header counts fewer lines than it has keeps all of them, until a real header.
+func TestDiffKeepsLinesPastAnUnderCountingHeader(t *testing.T) {
+	t.Parallel()
+	files := ParseUnifiedDiff("--- a/x\n+++ b/x\n@@ -1,1 +1,1 @@\n-a\n+b\n+c\n d\n-e\n@@ -9 +9 @@\n-z\n+y\n", "f")
+	if len(files) != 1 || len(files[0].Hunks) != 2 || len(files[0].Hunks[0].Lines) != 5 || len(files[0].Hunks[1].Lines) != 2 {
+		t.Fatalf("files = %+v", files)
+	}
+	if files[0].Added != 3 || files[0].Removed != 3 {
+		t.Fatalf("added %d removed %d", files[0].Added, files[0].Removed)
+	}
+}
+
+// A path with spaces in a "diff --git" line is no rename; the path comes from the "---" and "+++" lines.
+func TestDiffPathsWithSpacesAreNoRename(t *testing.T) {
+	t.Parallel()
+	files := ParseUnifiedDiff("diff --git a/my dir/a b.go b/my dir/a b.go\n--- a/my dir/a b.go\n+++ b/my dir/a b.go\n@@ -1 +1 @@\n-a\n+b\n", "f")
+	if len(files) != 1 || files[0].Path != "my dir/a b.go" || files[0].OldPath != "" {
+		t.Fatalf("files = %+v", files)
+	}
+	renamed := ParseUnifiedDiff("diff --git a/o.go b/n.go\nrename from o.go\nrename to n.go\n--- a/o.go\n+++ b/n.go\n@@ -1 +1 @@\n-a\n+b\n", "f")
+	if len(renamed) != 1 || renamed[0].Path != "n.go" || renamed[0].OldPath != "o.go" {
+		t.Fatalf("renamed = %+v", renamed)
+	}
+}
+
 func FuzzParseUnifiedDiff(f *testing.F) {
 	for _, seed := range []string{
 		"", gitDiff, diffOut, "--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+x", "@@ -1 +1 @@\n-a\n+b\n\\ No newline", "+a\n-b\n c\n",

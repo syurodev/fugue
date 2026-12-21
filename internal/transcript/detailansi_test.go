@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestStripANSIKeepsColourAndBold(t *testing.T) {
@@ -54,6 +55,13 @@ func TestStripANSIDropsEverythingElse(t *testing.T) {
 	}
 }
 
+func TestStripANSISkipsAWholeCharacterAfterEscape(t *testing.T) {
+	t.Parallel()
+	if got, _ := StripANSI("a\x1b\u00e9b"); got != "ab" || !utf8.ValidString(got) {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestStripANSIBoundsTheSpans(t *testing.T) {
 	t.Parallel()
 	_, spans := StripANSI(strings.Repeat("\x1b[31mx\x1b[0m", maxTerminalSpans+50))
@@ -63,11 +71,14 @@ func TestStripANSIBoundsTheSpans(t *testing.T) {
 }
 
 func FuzzStripANSI(f *testing.F) {
-	for _, seed := range []string{"", "plain", "\x1b[1;31mred\x1b[0m\n", "\x1b]0;t\x07x", "\x1b[38;5;1m", "\x1b[", "\x1b\x1b[m", "a\r\nb\x1b[2K"} {
+	for _, seed := range []string{"", "plain", "\x1b[1;31mred\x1b[0m\n", "\x1b]0;t\x07x", "\x1b[38;5;1m", "\x1b[", "\x1b\x1b[m", "a\r\nb\x1b[2K", "a\x1b\u00e9b", "\x1b\U0001F600"} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, in string) {
 		text, spans := StripANSI(in)
+		if utf8.ValidString(in) && !utf8.ValidString(text) {
+			t.Fatalf("the text of %q is not UTF-8: %q", in, text)
+		}
 		if strings.IndexByte(text, escByte) >= 0 && strings.IndexByte(in, escByte) < 0 {
 			t.Fatal("an escape appeared from nowhere")
 		}

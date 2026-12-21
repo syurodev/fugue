@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // The bodies of a detail and the order that picks one (FUG-547). A tool with a verb of its own reads by that
@@ -13,16 +14,18 @@ import (
 var entryLine = regexp.MustCompile(`^(.+?):(\d+)(?::|$)`)
 
 func (b *detailBuilder) build() {
-	switch b.item.Kind {
-	case Notice:
+	switch {
+	case b.item.Kind == Notice:
 		b.notice()
-	case ToolCall, FileChange, Subagent, Command:
+	case isToolKind(b.item.Kind):
 		b.tool()
-	case UserMessage, AssistantMessage, Reasoning, Approval, Plan, TeamProposal, TaskLink, Usage, Quota, TurnDiff:
-		b.plain()
 	default:
 		b.plain()
 	}
+}
+
+func isToolKind(kind Kind) bool {
+	return kind == ToolCall || kind == FileChange || kind == Subagent || kind == Command
 }
 
 // plain is every item that is its text: a thought, a message, a decided approval, a proposal.
@@ -56,9 +59,15 @@ func (b *detailBuilder) notice() {
 }
 
 func (b *detailBuilder) tool() {
-	if !b.byVerb() {
-		b.inputOnly()
+	if b.byVerb() {
+		return
 	}
+	// A body that could not read its shape falls back to the output text, then to the input.
+	if b.text != "" {
+		b.setText(b.text)
+		return
+	}
+	b.inputOnly()
 }
 
 // byVerb is the body of a tool with a verb of its own; false when the verb has nothing to show and the input
@@ -130,14 +139,15 @@ func (b *detailBuilder) terminal() bool {
 func (b *detailBuilder) setTerminal(command, output string) {
 	shown := b.preview(output)
 	plain, spans := StripANSI(shown)
-	b.d.Terminal = &TerminalBody{Command: b.previewQuiet(command), Output: plain, Spans: spans}
+	if !utf8.ValidString(plain) {
+		plain, spans = cleanDetailText(plain), nil
+	}
+	body := &TerminalBody{Command: b.preview(command), Output: plain, Spans: spans}
+	if command != "" {
+		body.CommandPrefix = commandPrefix
+	}
+	b.d.Terminal = body
 	b.d.Title = first(b.d.Title, titleShell)
-}
-
-// previewQuiet cuts a short field (a command) to the cap without counting what it left out.
-func (b *detailBuilder) previewQuiet(text string) string {
-	shown, _ := cutText(text, b.byteCap(), 0)
-	return shown
 }
 
 func (b *detailBuilder) entries() bool {
@@ -192,7 +202,7 @@ func (b *detailBuilder) registry() bool {
 	card, isJira := JiraCardOf(tool, b.item.Meta.Status, b.input, b.work)
 	switch {
 	case isJira:
-		b.d.Jira = &JiraBody{JiraCard: card, ReadAtUnixMillis: readAtMillis(&b.item)}
+		b.d.Jira = &JiraBody{JiraCard: card, ReadLabel: readLabel(b.item.UpdatedAt, b.src.Now)}
 		return true
 	case b.mcpError(tool):
 		return true
@@ -210,6 +220,7 @@ func (b *detailBuilder) mcpError(tool string) bool {
 	if !ok {
 		return false
 	}
+	failure.Message, failure.Details = b.preview(failure.Message), b.preview(failure.Details)
 	b.d.Title = toolTitle(tool, toolMCPErrorTitle)
 	b.d.McpError = &McpErrorBody{
 		McpError: failure, Raw: b.preview(first(b.work, failure.Message)),
@@ -224,16 +235,47 @@ func (b *detailBuilder) table(tool string) bool {
 		return false
 	}
 	body := &TableBody{
-		Table: table, CSV: table.CSV(), JSON: table.JSON(), Raw: b.preview(b.work), EmptyNote: noteNoRows,
+		Table: table, Raw: b.preview(b.work), EmptyNote: noteNoRows, RowsLabel: rowsLabel(&table),
 		CopyCSV: labelCopyCSV, CopiedCSV: labelCopiedCSV, CopyJSON: labelCopyJSON, CopiedJSON: labelCopiedJSON,
 		TableLabel: labelTable, RawLabel: labelRaw,
 	}
 	if table.Truncated {
 		body.Note = "Showing first " + formatCount(len(table.Rows)) + " of " + formatCount(table.TotalRows) + " rows."
 	}
+	if table.TotalColumns > len(table.Columns) {
+		body.ColumnsNote = "Showing the first " + formatCount(len(table.Columns)) + " of " + formatCount(table.TotalColumns) + " columns."
+	}
+	var csvOK, jsonOK bool
+	body.CSV, csvOK = table.CSV(MaxCopyBytes)
+	body.JSON, jsonOK = table.JSON(MaxCopyBytes)
+	body.CopyNote = copyNote(csvOK, jsonOK)
 	b.d.Title = toolTitle(tool, toolTableTitle)
 	b.d.Table = body
 	return true
+}
+
+// rowsLabel is "2 rows", or "100 of 250 rows" when the table is cut.
+func rowsLabel(table *Table) string {
+	switch {
+	case table.Truncated:
+		return formatCount(len(table.Rows)) + " of " + formatCount(table.TotalRows) + " rows"
+	case table.TotalRows == 1:
+		return labelRowOne
+	}
+	return formatCount(table.TotalRows) + " rows"
+}
+
+// copyNote says which copies were too large to build; empty when both were built.
+func copyNote(csvOK, jsonOK bool) string {
+	switch {
+	case !csvOK && !jsonOK:
+		return "The CSV and JSON copies are too large."
+	case !csvOK:
+		return "The CSV copy is too large."
+	case !jsonOK:
+		return "The JSON copy is too large."
+	}
+	return ""
 }
 
 func (b *detailBuilder) jsonTree() bool {
@@ -252,7 +294,7 @@ func (b *detailBuilder) addInput() {
 		return
 	}
 	text, _ := inputText(b.input)
-	b.d.Input = &DetailText{Label: labelInput, Text: b.previewQuiet(text)}
+	b.d.Input = &DetailText{Label: labelInput, Text: b.preview(text)}
 }
 
 // inputOnly is the body of an item that has nothing else to show: its input, as JSON when it is JSON. A

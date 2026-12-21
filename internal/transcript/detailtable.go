@@ -36,10 +36,12 @@ type TableCell struct {
 
 // Table is a normalised dataset: columns and at most MaxTableRows rows.
 type Table struct {
-	Columns   []string
-	Rows      [][]TableCell
-	TotalRows int
-	Truncated bool
+	Columns []string
+	Rows    [][]TableCell
+	// TotalColumns and TotalRows count the payload; Columns keeps at most MaxTableColumns and Rows at most the
+	// row cap, and Truncated says rows were left out.
+	TotalColumns, TotalRows int
+	Truncated               bool
 }
 
 // jsonObject is an object with its keys in the order the text gave them; a repeated key keeps its first
@@ -85,7 +87,7 @@ func jsonKind(raw json.RawMessage) byte {
 // array of objects with the same keys. maxRows caps the rows kept; TotalRows counts them all.
 func ParseTabular(text string, maxRows int) (Table, bool) {
 	trimmed := strings.TrimSpace(text)
-	if trimmed == "" {
+	if trimmed == "" || !jsonDepthWithin(trimmed, MaxNesting) {
 		return Table{}, false
 	}
 	raw := json.RawMessage(trimmed)
@@ -120,8 +122,8 @@ func tableFromObjects(items []json.RawMessage, maxRows int) (Table, bool) {
 	}
 	table := newTable(first.keys, len(items), maxRows)
 	for i := range kept {
-		row := make([]TableCell, len(first.keys))
-		for c, column := range first.keys {
+		row := make([]TableCell, len(table.Columns))
+		for c, column := range table.Columns {
 			row[c] = cellOf(kept[i].values[column])
 		}
 		table.Rows = append(table.Rows, row)
@@ -150,25 +152,29 @@ func uniformObjects(items []json.RawMessage, first *jsonObject, maxRows int) ([]
 }
 
 func newTable(columns []string, total, maxRows int) Table {
-	return Table{Columns: columns, TotalRows: total, Truncated: total > max(maxRows, 0)}
+	return Table{
+		Columns: columns[:min(len(columns), MaxTableColumns)], TotalColumns: len(columns),
+		TotalRows: total, Truncated: total > max(maxRows, 0),
+	}
 }
 
 func tableFromExplicit(obj *jsonObject, maxRows int) (Table, bool) {
-	columns, ok := explicitColumns(obj.values["columns"])
+	columns, totalColumns, ok := explicitColumns(obj.values["columns"])
 	if !ok {
 		return Table{}, false
 	}
 	var rows []json.RawMessage
-	if json.Unmarshal(obj.values["rows"], &rows) != nil {
+	if jsonKind(obj.values["rows"]) != '[' || json.Unmarshal(obj.values["rows"], &rows) != nil {
 		return Table{}, false
 	}
 	table := newTable(columns, len(rows), maxRows)
+	table.TotalColumns = totalColumns
 	arrays := kindsAll(rows, '[')
 	if len(rows) > 0 && !arrays && !kindsAll(rows, '{') {
 		return Table{}, false
 	}
 	for i := 0; i < len(rows) && i < maxRows; i++ {
-		row, ok := explicitRow(rows[i], columns, arrays)
+		row, ok := explicitRow(rows[i], table.Columns, arrays)
 		if !ok {
 			return Table{}, false
 		}
@@ -177,19 +183,25 @@ func tableFromExplicit(obj *jsonObject, maxRows int) (Table, bool) {
 	return table, true
 }
 
-// explicitColumns reads the "columns" array: at least one name, every one a string.
-func explicitColumns(raw json.RawMessage) ([]string, bool) {
-	var names []json.RawMessage
-	if json.Unmarshal(raw, &names) != nil || len(names) == 0 || !kindsAll(names, '"') {
-		return nil, false
+// explicitColumns reads the "columns" array: at least one name, every one a string. It keeps the first
+// MaxTableColumns names and only counts the rest, so a huge list costs no more than its text; total is the count.
+func explicitColumns(raw json.RawMessage) (columns []string, total int, ok bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if token, err := dec.Token(); err != nil || token != json.Delim('[') {
+		return nil, 0, false
 	}
-	columns := make([]string, len(names))
-	for i, name := range names {
-		if json.Unmarshal(name, &columns[i]) != nil {
-			return nil, false
+	for dec.More() {
+		token, err := dec.Token()
+		name, isString := token.(string)
+		if err != nil || !isString {
+			return nil, 0, false
 		}
+		if total < MaxTableColumns {
+			columns = append(columns, name)
+		}
+		total++
 	}
-	return columns, true
+	return columns, total, total > 0
 }
 
 // explicitRow normalises one row, an array by position or an object by column name, to the columns.
@@ -255,19 +267,23 @@ func cellOf(raw json.RawMessage) TableCell {
 	return TableCell{Kind: CellNumber, Text: string(bytes.TrimSpace(raw)), raw: bytes.TrimSpace(raw)}
 }
 
-// CSV is the table as RFC 4180 text, the header first. A null is an empty field.
-func (t *Table) CSV() string {
+// CSV is the table as RFC 4180 text, the header first. A null is an empty field. It is false when the text would
+// pass limit bytes.
+func (t *Table) CSV(limit int) (string, bool) {
 	var out strings.Builder
 	writeCSVRow(&out, t.Columns)
 	cells := make([]string, len(t.Columns))
 	for _, row := range t.Rows {
+		if out.Len() > limit {
+			return "", false
+		}
 		out.WriteByte('\n')
 		for i := range cells {
 			cells[i] = csvText(row[i])
 		}
 		writeCSVRow(&out, cells)
 	}
-	return out.String()
+	return out.String(), out.Len() <= limit
 }
 
 func csvText(cell TableCell) string {
@@ -292,11 +308,15 @@ func writeCSVRow(out *strings.Builder, fields []string) {
 	}
 }
 
-// JSON is the rows as an indented array of records, each keyed by column.
-func (t *Table) JSON() string {
-	var compact bytes.Buffer
+// JSON is the rows as an indented array of records, each keyed by column. It is false when the text would pass
+// limit bytes.
+func (t *Table) JSON(limit int) (string, bool) {
+	var compact strings.Builder
 	compact.WriteByte('[')
 	for r, row := range t.Rows {
+		if compact.Len() > limit {
+			return "", false
+		}
 		if r > 0 {
 			compact.WriteByte(',')
 		}
@@ -312,22 +332,18 @@ func (t *Table) JSON() string {
 		compact.WriteByte('}')
 	}
 	compact.WriteByte(']')
-	var out bytes.Buffer
-	if json.Indent(&out, compact.Bytes(), "", "  ") != nil {
-		return compact.String()
+	if compact.Len() > limit {
+		return "", false
 	}
-	return out.String()
+	return indentJSON(compact.String(), limit)
 }
 
-// PrettyJSON is text re-indented when it is one JSON value; false when it is not JSON.
+// PrettyJSON is text re-indented when it is one JSON value that nests at most MaxNesting deep and indents to at
+// most MaxIndentBytes; false otherwise, and the text then reads as plain text.
 func PrettyJSON(text string) (string, bool) {
 	trimmed := strings.TrimSpace(text)
-	if trimmed == "" || !json.Valid([]byte(trimmed)) {
+	if trimmed == "" || !jsonDepthWithin(trimmed, MaxNesting) || !json.Valid([]byte(trimmed)) {
 		return "", false
 	}
-	var out bytes.Buffer
-	if json.Indent(&out, []byte(trimmed), "", "  ") != nil {
-		return "", false
-	}
-	return out.String(), true
+	return indentJSON(trimmed, MaxIndentBytes)
 }

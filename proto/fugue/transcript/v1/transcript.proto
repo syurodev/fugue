@@ -424,6 +424,10 @@ message TranscriptRowSpec {
   // computed at: a client uses them only with the text of that same revision, and a newer revision brings
   // its own. They are computed from the text the window already holds and stay as bounded as the item.
   TranscriptTextAnnotations annotations = 28;
+  // detail_loading_label and detail_failed_label are the host's wording of the two states of opening the row
+  // (TranscriptItemDetail is a call): set only when opens is true, so the client has them before it asks.
+  string detail_loading_label = 29;
+  string detail_failed_label = 30;
 }
 // TranscriptTextAnnotations is the one policy of the host for the addresses in a message. A user's message
 // is plain text: only its @mentions are read. An assistant's is markdown, read for inline links, images,
@@ -638,6 +642,11 @@ message TranscriptSubagentAvatar {
 // raw redacted content of one item; this one is the projection of that content, built with the same lock and
 // redaction rules. It answers "Show full output" of a cut tool output, compaction summary, vendor-exit tail
 // and hook output from the same source as the first open.
+//
+// An item the host holds only as a live delta (streaming, not stored yet) answers transcript.item_not_found or
+// transcript.item_not_openable; a client treats either as "not stored yet" and asks again after the next
+// revision. Every text in a response is valid UTF-8 and the whole response stays under 8 MiB; a result too large
+// for a structured view is degraded to a cut text body with a note.
 message TranscriptItemDetailRequest {
   string session_id = 1;
   string item_id = 2;
@@ -732,10 +741,13 @@ message TranscriptTerminalBody {
   string command = 1;
   string output = 2;
   repeated TranscriptTerminalSpan spans = 3;
+  // command_prefix is drawn before the command ("$ "); empty when there is no command.
+  string command_prefix = 4;
 }
 // TranscriptTerminalSpan styles output[start:end] (byte offsets, on character boundaries). Text outside every
 // span has the default style. fg is 0 for the default colour, else 1 to 8: black, red, green, yellow, blue,
-// magenta, cyan, white (bright colours map to the same hue).
+// magenta, cyan, white. Bright colours (90 to 97) map to the same index as their normal hue, and bright black
+// (90) is index 1: black on a dark surface is unreadable, so a client must draw index 1 legibly on dark.
 message TranscriptTerminalSpan {
   uint32 start = 1;
   uint32 end = 2;
@@ -777,6 +789,11 @@ message TranscriptTableBody {
   string table_label = 12;
   string raw_label = 13;
   string empty_note = 14;
+  // rows_label is "2 rows" or "100 of 250 rows". columns_note says when columns were left out (at most 200 are
+  // kept); copy_note says when a copy is too large and its text is empty (each copy is at most 1 MiB).
+  string rows_label = 15;
+  string columns_note = 16;
+  string copy_note = 17;
 }
 message TranscriptTableRow {
   repeated TranscriptTableCell cells = 1;
@@ -802,8 +819,9 @@ message TranscriptJiraBody {
   string status_name = 3;
   // status_category is todo, in_progress or done.
   string status_category = 4;
-  // read_at_unix_millis is when the result arrived, 0 when unknown; the client words "read 3m ago" from it.
-  int64 read_at_unix_millis = 5;
+  // read_label is the host's wording of when the result arrived, such as "Read 3 min ago", computed when the
+  // response is made; empty when the time is unknown.
+  string read_label = 5;
 }
 message TranscriptMcpErrorBody {
   string code = 1;

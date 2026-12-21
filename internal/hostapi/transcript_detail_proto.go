@@ -42,7 +42,7 @@ func protoDiffLineKind(kind app.TranscriptDiffLineKind) transcriptv1.TranscriptD
 }
 
 func protoTerminalBody(body *app.TranscriptTerminalBody) *transcriptv1.TranscriptTerminalBody {
-	out := &transcriptv1.TranscriptTerminalBody{Command: body.Command, Output: body.Output}
+	out := &transcriptv1.TranscriptTerminalBody{Command: body.Command, Output: body.Output, CommandPrefix: body.CommandPrefix}
 	for _, span := range body.Spans {
 		out.Spans = append(out.Spans, &transcriptv1.TranscriptTerminalSpan{
 			Start: safeUint32(span.Start), End: safeUint32(span.End), Fg: safeUint32(span.FG), Bold: span.Bold, Dim: span.Dim,
@@ -64,6 +64,7 @@ func protoTableBody(body *app.TranscriptTableBody) *transcriptv1.TranscriptTable
 		Columns: body.Columns, TotalRows: safeUint32(body.TotalRows), Note: body.Note, CsvText: body.CSV, JsonText: body.JSON,
 		CopyCsvLabel: body.CopyCSV, CopiedCsvLabel: body.CopiedCSV, CopyJsonLabel: body.CopyJSON, CopiedJsonLabel: body.CopiedJSON,
 		Raw: body.Raw, TableLabel: body.TableLabel, RawLabel: body.RawLabel, EmptyNote: body.EmptyNote,
+		RowsLabel: body.RowsLabel, ColumnsNote: body.ColumnsNote, CopyNote: body.CopyNote,
 	}
 	for _, row := range body.Rows {
 		wire := &transcriptv1.TranscriptTableRow{}

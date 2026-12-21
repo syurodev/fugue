@@ -24,6 +24,8 @@ const (
 	kindJSON     = "json"
 	kindMcpError = "mcp_error"
 	kindTable    = "table"
+	kindText     = "text"
+	textOut      = "out"
 	jsonA1       = `{"a":1}`
 	textHello    = "hello"
 	textBoom     = "boom"

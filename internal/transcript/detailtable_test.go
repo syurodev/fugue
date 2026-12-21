@@ -62,12 +62,13 @@ func TestTableCellsAndCopies(t *testing.T) {
 		}
 	}
 	wantCSV := "id,name,note,ok,tags,q\n1,\"a,b\",,true,\"[\"\"x\"\",\"\"y\"\"]\",\"say \"\"hi\"\"\""
-	if csv := table.CSV(); csv != wantCSV {
+	if csv, ok := table.CSV(MaxCopyBytes); !ok || csv != wantCSV {
 		t.Fatalf("csv = %q, want %q", csv, wantCSV)
 	}
 	var records []map[string]any
-	if err := json.Unmarshal([]byte(table.JSON()), &records); err != nil || len(records) != 1 || records[0]["note"] != nil || records[0]["name"] != "a,b" {
-		t.Fatalf("json copy = %q (%v)", table.JSON(), err)
+	copied, _ := table.JSON(MaxCopyBytes)
+	if err := json.Unmarshal([]byte(copied), &records); err != nil || len(records) != 1 || records[0]["note"] != nil || records[0]["name"] != "a,b" {
+		t.Fatalf("json copy = %q (%v)", copied, err)
 	}
 }
 
@@ -103,24 +104,14 @@ func FuzzParseTabular(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, text string) {
+		if len(text) > 1<<16 {
+			return
+		}
 		table, ok := ParseTabular(text, 3)
 		if !ok {
 			return
 		}
-		if len(table.Rows) > 3 || table.TotalRows < len(table.Rows) || len(table.Columns) == 0 {
-			t.Fatalf("table = %+v", table)
-		}
-		for _, row := range table.Rows {
-			if len(row) != len(table.Columns) {
-				t.Fatalf("a row of %d cells for %d columns", len(row), len(table.Columns))
-			}
-		}
-		if !json.Valid([]byte(table.JSON())) {
-			t.Fatalf("the JSON copy is not JSON: %q", table.JSON())
-		}
-		if strings.Count(table.CSV(), "\n") < len(table.Rows) {
-			t.Fatalf("the CSV lost rows: %q", table.CSV())
-		}
+		checkTableShape(t, &table)
 	})
 }
 
@@ -167,6 +158,35 @@ func TestPrettyJSON(t *testing.T) {
 		if _, ok := PrettyJSON(text); ok {
 			t.Errorf("%q is not JSON", text)
 		}
+	}
+}
+
+// checkTableShape holds what every parsed table keeps: the bounds, whole rows, and copies under their budget.
+func checkTableShape(t *testing.T, table *Table) {
+	t.Helper()
+	if len(table.Columns) > MaxTableColumns || len(table.Rows)*len(table.Columns) > MaxTableCells {
+		t.Fatalf("a table past its bounds: %d columns, %d rows", len(table.Columns), len(table.Rows))
+	}
+	if len(table.Rows) > 3 || table.TotalRows < len(table.Rows) || len(table.Columns) == 0 {
+		t.Fatalf("table = %+v", table)
+	}
+	for _, row := range table.Rows {
+		if len(row) != len(table.Columns) {
+			t.Fatalf("a row of %d cells for %d columns", len(row), len(table.Columns))
+		}
+	}
+	checkTableCopies(t, table)
+}
+
+func checkTableCopies(t *testing.T, table *Table) {
+	t.Helper()
+	copied, jsonOK := table.JSON(MaxCopyBytes)
+	if jsonOK && !json.Valid([]byte(copied)) || len(copied) > MaxCopyBytes {
+		t.Fatalf("the JSON copy is not JSON or too large: %q", copied)
+	}
+	sheet, csvOK := table.CSV(MaxCopyBytes)
+	if csvOK && strings.Count(sheet, "\n") < len(table.Rows) || len(sheet) > MaxCopyBytes {
+		t.Fatalf("the CSV lost rows or is too large: %q", sheet)
 	}
 }
 

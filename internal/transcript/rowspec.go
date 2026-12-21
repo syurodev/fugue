@@ -45,6 +45,9 @@ type RowSpec struct {
 	Tally                                       int64
 	Hidden                                      bool
 	Detail                                      RowDetail
+	// DetailLoading and DetailFailed are the wording of the two states of opening the row (TranscriptItemDetail
+	// is a call); set only when the row opens.
+	DetailLoading, DetailFailed string
 	// Annotations is what the host read in the text of a user or assistant message; nil for other items.
 	Annotations *TextAnnotations
 }

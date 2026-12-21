@@ -69,7 +69,7 @@ func setDetailBody(out *transcriptv1.TranscriptItemDetailResponse, detail *app.T
 	case detail.Jira != nil:
 		out.Body = &transcriptv1.TranscriptItemDetailResponse_Jira{Jira: &transcriptv1.TranscriptJiraBody{
 			Key: detail.Jira.Key, Title: detail.Jira.Title, StatusName: detail.Jira.StatusName,
-			StatusCategory: detail.Jira.StatusCategory, ReadAtUnixMillis: detail.Jira.ReadAtUnixMillis,
+			StatusCategory: detail.Jira.StatusCategory, ReadLabel: detail.Jira.ReadLabel,
 		}}
 	case detail.McpError != nil:
 		out.Body = &transcriptv1.TranscriptItemDetailResponse_McpError{McpError: protoMcpErrorBody(detail.McpError)}

@@ -99,7 +99,7 @@ func compactJSON(value any) string {
 // plainObject is the JSON object the text is, or nil. Numbers keep their text.
 func plainObject(text string) map[string]any {
 	trimmed := strings.TrimSpace(text)
-	if trimmed == "" || trimmed[0] != '{' {
+	if trimmed == "" || trimmed[0] != '{' || !jsonDepthWithin(trimmed, MaxNesting) {
 		return nil
 	}
 	dec := json.NewDecoder(strings.NewReader(trimmed))
@@ -182,11 +182,11 @@ func detailsText(value any) string {
 	case string:
 		return typed
 	}
-	encoded, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		return ""
+	compact := compactJSON(value)
+	if indented, ok := indentJSON(compact, MaxIndentBytes); ok {
+		return indented
 	}
-	return string(encoded)
+	return compact
 }
 
 func formatCount(value int) string {

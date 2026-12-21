@@ -42,10 +42,7 @@ type DiffFile struct {
 	Hunks          []DiffHunk
 }
 
-var (
-	hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
-	gitHeader  = regexp.MustCompile(`^diff --git (?:a/)?(.+?) (?:b/)?(.+)$`)
-)
+var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
 type diffReader struct {
 	files []DiffFile
@@ -54,13 +51,15 @@ type diffReader struct {
 	// oldLeft and newLeft are the lines the open hunk still owes, by its header's counts.
 	oldLeft, newLeft int
 	oldLine, newLine int
-	pendingOld       string
+	// pendingOld is the path of a "---" line and renameFrom the one of a "rename from" line, until "+++" names the file.
+	pendingOld, renameFrom string
+	expectPlus             bool
 	// loose is true while the open hunk has no header: every changed line is read, with no numbers.
 	loose bool
 }
 
-func (r *diffReader) startFile(path, oldPath string) {
-	r.files = append(r.files, DiffFile{Path: path, OldPath: oldPath})
+func (r *diffReader) startFile() {
+	r.files = append(r.files, DiffFile{})
 	r.file = &r.files[len(r.files)-1]
 	r.hunk, r.oldLeft, r.newLeft, r.loose = nil, 0, 0, false
 }
@@ -69,8 +68,13 @@ func (r *diffReader) startFile(path, oldPath string) {
 // own. It returns no file when the text holds no hunk and no changed line.
 func ParseUnifiedDiff(text, fallbackPath string) []DiffFile {
 	r := &diffReader{}
-	for _, raw := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
-		r.line(strings.TrimSuffix(raw, "\r"))
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	for i, raw := range lines {
+		next := ""
+		if i+1 < len(lines) {
+			next = lines[i+1]
+		}
+		r.line(strings.TrimSuffix(raw, "\r"), next)
 	}
 	var out []DiffFile
 	for i := range r.files {
@@ -84,7 +88,7 @@ func ParseUnifiedDiff(text, fallbackPath string) []DiffFile {
 	return out
 }
 
-func (r *diffReader) line(raw string) {
+func (r *diffReader) line(raw, next string) {
 	if (r.oldLeft > 0 || r.newLeft > 0) && r.content(raw) {
 		return
 	}
@@ -92,7 +96,7 @@ func (r *diffReader) line(raw string) {
 		r.openHunk(raw, m)
 		return
 	}
-	if r.header(raw) {
+	if r.header(raw, next) {
 		return
 	}
 	r.loosely(raw)
@@ -150,6 +154,8 @@ func (r *diffReader) contentLine(raw string) {
 		r.oldLeft--
 		r.newLeft--
 	}
+	// A hunk that outruns its header's counts goes on, until a real header, as a header the count got wrong.
+	r.loose = r.loose || (r.oldLeft <= 0 && r.newLeft <= 0)
 	if r.hunk.Header == "" && r.hunk.OldStart == 0 {
 		// A headerless hunk has no numbers.
 		line.OldLine, line.NewLine = 0, 0
@@ -159,7 +165,7 @@ func (r *diffReader) contentLine(raw string) {
 
 func (r *diffReader) ensureHunk() {
 	if r.file == nil {
-		r.startFile("", "")
+		r.startFile()
 	}
 	if r.hunk == nil {
 		r.file.Hunks = append(r.file.Hunks, DiffHunk{})
@@ -171,10 +177,7 @@ func (r *diffReader) ensureHunk() {
 
 func (r *diffReader) openHunk(raw string, m []string) {
 	if r.file == nil {
-		r.startFile("", "")
-	}
-	if r.pendingOld != "" && r.file.OldPath == "" && r.pendingOld != r.file.Path {
-		r.file.OldPath = r.pendingOld
+		r.startFile()
 	}
 	oldStart, newStart := atoiClamp(m[1]), atoiClamp(m[3])
 	r.oldLeft, r.newLeft, r.loose = countOf(m[2]), countOf(m[4]), false
@@ -183,43 +186,52 @@ func (r *diffReader) openHunk(raw string, m []string) {
 	r.hunk = &r.file.Hunks[len(r.file.Hunks)-1]
 }
 
-// header reads the file headers (diff --git, ---, +++, index, rename): they name the file and carry no line.
-func (r *diffReader) header(raw string) bool {
+// header reads the file headers (diff --git, ---, +++, index, rename): they name the file and carry no line. A
+// "---" line is a header only when a "+++" line follows it, so a removed line that starts with "--" is not.
+func (r *diffReader) header(raw, next string) bool {
 	switch {
 	case strings.HasPrefix(raw, "diff --git "):
-		path, oldPath := "", ""
-		if m := gitHeader.FindStringSubmatch(raw); m != nil {
-			path = m[2]
-			if m[1] != m[2] {
-				oldPath = m[1]
-			}
-		}
-		r.pendingOld = ""
-		r.startFile(path, oldPath)
+		r.pendingOld, r.renameFrom = "", ""
+		r.startFile()
 		return true
-	case strings.HasPrefix(raw, "--- "):
-		r.pendingOld = diffPathOf(raw[4:])
+	case strings.HasPrefix(raw, "--- ") && strings.HasPrefix(next, "+++ "):
+		r.pendingOld, r.expectPlus = diffPathOf(raw[4:]), true
 		if r.file != nil && len(r.file.Hunks) > 0 {
 			// A new file's "---" after hunks: a diff without "diff --git" lines.
-			r.startFile("", "")
+			r.startFile()
 		}
 		return true
-	case strings.HasPrefix(raw, "+++ "):
-		path := diffPathOf(raw[4:])
-		if r.file == nil || len(r.file.Hunks) > 0 {
-			r.startFile("", "")
-		}
-		if path != "" {
-			r.file.Path = path
-		} else {
-			r.file.Path = r.pendingOld
-		}
+	case r.expectPlus && strings.HasPrefix(raw, "+++ "):
+		r.expectPlus = false
+		r.namePath(diffPathOf(raw[4:]))
+		return true
+	case strings.HasPrefix(raw, "rename from "):
+		r.renameFrom = strings.TrimPrefix(raw, "rename from ")
 		return true
 	case strings.HasPrefix(raw, "index "), strings.HasPrefix(raw, "new file mode"), strings.HasPrefix(raw, "deleted file mode"),
-		strings.HasPrefix(raw, "similarity index"), strings.HasPrefix(raw, "rename from "), strings.HasPrefix(raw, "rename to "):
+		strings.HasPrefix(raw, "similarity index"), strings.HasPrefix(raw, "rename to "), strings.HasPrefix(raw, "old mode"), strings.HasPrefix(raw, "new mode"):
 		return true
 	}
 	return false
+}
+
+// namePath sets the path of the file the "+++" line names. The old path is set only from a "rename from" line
+// or from a "---" path that differs from it, never from the spaces of a "diff --git" line.
+func (r *diffReader) namePath(path string) {
+	if r.file == nil || len(r.file.Hunks) > 0 {
+		r.startFile()
+	}
+	r.file.Path = path
+	if path == "" {
+		r.file.Path = r.pendingOld
+	}
+	switch {
+	case r.renameFrom != "":
+		r.file.OldPath = r.renameFrom
+	case r.pendingOld != "" && path != "" && r.pendingOld != path:
+		r.file.OldPath = r.pendingOld
+	}
+	r.pendingOld, r.renameFrom = "", ""
 }
 
 // diffPathOf is the path of a ---/+++ line: the tab-separated timestamp and the a/ or b/ prefix are removed,

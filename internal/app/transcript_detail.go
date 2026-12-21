@@ -72,7 +72,9 @@ func (t *Transcripts) TranscriptItemDetail(ctx context.Context, session, id stri
 	entry.View = buildItemView(content, entry.Kind, t.redactor)
 	item := rowItemOf(&entry)
 	text, input := detailFields(redactContent(content, t.redactor))
-	detail, ok := transcript.BuildDetail(&transcript.DetailSource{Item: &item, Vendor: snapshot.Vendor, Text: text, Input: input, Full: full})
+	detail, ok := transcript.BuildDetail(&transcript.DetailSource{
+		Item: &item, Vendor: snapshot.Vendor, Text: text, Input: input, Full: full, Now: t.deps.Clock.Now(), Redactor: t.redactor,
+	})
 	if !ok {
 		return TranscriptItemDetailResult{}, notOpenable()
 	}
