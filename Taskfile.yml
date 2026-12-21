@@ -169,9 +169,10 @@ tasks:
     cmds:
       - go build -o bin/fugue ./cmd/fugue
       - task: gpui:build
-      # CARGO_TARGET_DIR, when set, moves the binary out of ./target.
-      - cmd: '"${CARGO_TARGET_DIR:-target}/release/fugue-desktop-gpui" {{.CLI_ARGS}}'
-        dir: desktop-gpui
+      # go-task ignores `dir` on a single command, so the cd is explicit. A
+      # relative CARGO_TARGET_DIR is relative to desktop-gpui/, as for the
+      # cargo build of gpui:build; set, it moves the binary out of ./target.
+      - cd desktop-gpui && exec "${CARGO_TARGET_DIR:-target}/release/fugue-desktop-gpui" {{.CLI_ARGS}}
 
   run:electron:
     desc: FROZEN (FUG-407) fallback per ADR 0004, behaviour reference only. Build the host into bin/ and start the Electron desktop app, which starts that host (set SYNX_FUGUE_DATA_DIR to an absolute path for a scratch data directory; run desktop:install first)
