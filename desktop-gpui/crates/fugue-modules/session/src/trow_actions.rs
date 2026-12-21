@@ -6,12 +6,13 @@
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, ElementId, SharedString};
 use gpui_component::h_flex;
+use gpui_component::live_region::LiveRegion;
 use gpui_component::tooltip::Tooltip;
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{copy_source, has_actions, TranscriptMessageText, TranscriptRowRecord};
 use ui_kit::{
-    focusable_caption, icon_button, tabular_figures, ButtonKind, ControlSize, Tokens, ACTION_REST_OPACITY, LINE_CAPTION, TEXT_CAPTION,
+    hover_caption, icon_button, tabular_figures, ButtonKind, ControlSize, Tokens, ACTION_REST_OPACITY, LINE_CAPTION, TEXT_CAPTION,
 };
 
 use crate::trow::Ctx;
@@ -26,8 +27,7 @@ fn time(row: &TranscriptRowRecord, words: &TranscriptMessageText, group: &Shared
         return None;
     }
     let id = ElementId::from(SharedString::from(format!("time:{}", row.item_id)));
-    let full = SharedString::from(if words.time_full.is_empty() { words.time_label.clone() } else { words.time_full.clone() });
-    let tip = full.clone();
+    let tip = SharedString::from(if words.time_full.is_empty() { words.time_label.clone() } else { words.time_full.clone() });
     let caption = div()
         .id(id)
         .flex_shrink_0()
@@ -35,16 +35,14 @@ fn time(row: &TranscriptRowRecord, words: &TranscriptMessageText, group: &Shared
         .text_size(px(TEXT_CAPTION))
         .line_height(px(LINE_CAPTION))
         .font_features(tabular_figures())
-        .aria_label(full)
         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .child(words.time_label.clone());
-    Some(focusable_caption(caption, group.clone(), cx).into_any_element())
+    Some(hover_caption(caption, group.clone(), cx).into_any_element())
 }
 
 fn copy_button(
     row: &TranscriptRowRecord,
     words: &TranscriptMessageText,
-    text: &str,
     copied: bool,
     group: &SharedString,
     ctx: &Ctx,
@@ -53,7 +51,7 @@ fn copy_button(
     let (icon, label) = if copied { (Lucide::Check, &words.copied_label) } else { (Lucide::Copy, &words.copy_label) };
     // A host that sent no confirmation wording still gets the copy label as the accessible name.
     let name = if label.is_empty() { words.copy_label.clone() } else { label.clone() };
-    let press = ctx.copy(&row.item_id, text.to_owned());
+    let press = ctx.copy(&row.item_id);
     let id = ElementId::from(SharedString::from(format!("copy:{}", row.item_id)));
     icon_button(id, ButtonKind::Ghost, icon, name, ControlSize::Compact, cx, move |_, _, cx| press(cx))
         .opacity(if copied { 1.0 } else { ACTION_REST_OPACITY })
@@ -71,14 +69,14 @@ pub fn line(row: &TranscriptRowRecord, ctx: &Ctx, end: bool, after: Option<AnyEl
     let held = ctx.state.text(&row.item_id).map(|t| &*t.body);
     let copied = ctx.is_copied(&row.item_id);
     let t = Tokens::of(cx);
-    let button = copy_source(words, held).map(|text| copy_button(row, words, text, copied, &group, ctx, cx));
+    let button = copy_source(words, held).map(|_| copy_button(row, words, copied, &group, ctx, cx));
+    // A live region, so a screen reader announces "Copied" without moving the focus.
     let confirmation = (copied && !words.copied_label.is_empty()).then(|| {
-        div()
+        LiveRegion::new(SharedString::from(format!("copied:{}", row.item_id)), words.copied_label.clone())
             .flex_shrink_0()
             .text_size(px(TEXT_CAPTION))
             .line_height(px(LINE_CAPTION))
             .text_color(t.fg_muted)
-            .child(words.copied_label.clone())
             .into_any_element()
     });
     Some(

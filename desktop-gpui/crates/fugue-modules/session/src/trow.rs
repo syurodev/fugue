@@ -4,8 +4,6 @@
 use gpui::prelude::*;
 use gpui::{div, px, AnyElement, App, WeakEntity};
 
-use std::cell::Cell;
-
 use fugue_store::{RowsState, Transcript, TranscriptRowRecord};
 use ui_kit::{COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT};
 
@@ -19,8 +17,6 @@ pub struct Ctx<'a> {
     pub ix: usize,
     /// The model that holds the "Copied" states (FUG-551).
     pub model: &'a Transcript,
-    /// Set by a row that shows a running compaction's timer, so the view ticks once a second while one is in view.
-    pub timer_seen: &'a Cell<bool>,
 }
 
 impl Ctx<'_> {
@@ -32,11 +28,11 @@ impl Ctx<'_> {
         }
     }
 
-    /// A closure that copies `text` (the markdown shown) and starts the "Copied" state of the message.
-    pub fn copy(&self, item_id: &str, text: String) -> impl Fn(&mut App) + 'static {
+    /// A closure that copies the message's markdown as the store holds it at the click, and starts "Copied".
+    pub fn copy(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
         let (this, id) = (self.this.clone(), item_id.to_owned());
         move |cx: &mut App| {
-            this.update(cx, |t, cx| t.copy_message(&id, text.clone(), cx)).ok();
+            this.update(cx, |t, cx| t.copy_message(&id, cx)).ok();
         }
     }
 

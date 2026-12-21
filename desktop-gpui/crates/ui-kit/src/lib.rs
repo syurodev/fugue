@@ -23,8 +23,8 @@ pub use controls::{
 pub use fonts::load_fonts;
 pub use h_scroll::{h_scroll, HScroll};
 pub use rows::{
-    focusable_caption, icon_slot, pressable, running_dot, tabular_figures, ACTION_REST_OPACITY, COLUMN, GAP_MESSAGE, GAP_QUIET,
-    GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET,
+    hover_caption, icon_slot, pressable, running_dot, tabular_figures, ACTION_REST_OPACITY, COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT,
+    GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET,
 };
 pub use scroll::scroll_y;
 pub use section::{EmptyState, SectionCard, SettingRow};

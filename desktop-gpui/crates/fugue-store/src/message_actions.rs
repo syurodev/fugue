@@ -2,8 +2,6 @@
 //! a message shows a line, whether it can be copied and what is copied, how long "Copied" stays, and how a
 //! compaction's elapsed time is worded. The model half (the clipboard write and the timers) is in `transcript_actions.rs`.
 
-use std::collections::HashMap;
-
 use fugue_hostlink::pb::transcript::TranscriptMessageText;
 
 /// How long the host's `copied_label` replaces the copy action after a copy.
@@ -29,6 +27,11 @@ pub fn elapsed_ms(now_ms: i64, started_ms: i64, updated_ms: i64) -> Option<i64> 
     (started_ms > 0).then(|| (now_ms.max(updated_ms) - started_ms).max(0))
 }
 
+/// Whether the timer still ticks: the start is known and the row has run for less than `MAX_TICK_MS`.
+pub fn keeps_ticking(now_ms: i64, started_ms: i64, updated_ms: i64) -> bool {
+    elapsed_ms(now_ms, started_ms, updated_ms).is_some_and(|e| e < MAX_TICK_MS)
+}
+
 /// The timer a running compaction shows after the host's label.
 pub fn elapsed_label(now_ms: i64, started_ms: i64, updated_ms: i64) -> Option<String> {
     elapsed_ms(now_ms, started_ms, updated_ms).map(format_duration)
@@ -49,33 +52,36 @@ pub fn copy_source<'a>(words: &TranscriptMessageText, held: Option<&'a str>) -> 
     held.filter(|text| !text.is_empty())
 }
 
-/// The messages whose text was copied lately and the instant each stops showing "Copied".
+/// The most a running compaction's timer ticks for: past an hour the row is probably stale, so the last value stays.
+pub const MAX_TICK_MS: i64 = 60 * 60 * 1000;
+
+/// The messages that show "Copied" now. A message leaves the set when its own 2 second task fires (`finish`), so no
+/// wall clock is compared.
 #[derive(Debug, Default)]
 pub struct Copied {
-    until: HashMap<String, i64>,
+    ids: std::collections::HashSet<String>,
 }
 
 impl Copied {
-    /// A copy at `now_ms`; a second copy of the same message restarts the 2 seconds.
-    pub fn mark(&mut self, item_id: &str, now_ms: i64) {
-        self.until.insert(item_id.to_owned(), now_ms + COPIED_MS);
+    pub fn mark(&mut self, item_id: &str) {
+        self.ids.insert(item_id.to_owned());
     }
 
-    pub fn is_copied(&self, item_id: &str, now_ms: i64) -> bool {
-        self.until.get(item_id).is_some_and(|until| now_ms < *until)
+    pub fn is_copied(&self, item_id: &str) -> bool {
+        self.ids.contains(item_id)
     }
 
-    /// Forgets the copies that are over.
-    pub fn expire(&mut self, now_ms: i64) {
-        self.until.retain(|_, until| now_ms < *until);
+    /// The 2 seconds of this message are over.
+    pub fn finish(&mut self, item_id: &str) {
+        self.ids.remove(item_id);
     }
 
     pub fn clear(&mut self) {
-        self.until.clear();
+        self.ids.clear();
     }
 
     pub fn is_empty(&self) -> bool {
-        self.until.is_empty()
+        self.ids.is_empty()
     }
 }
 
@@ -110,6 +116,15 @@ mod tests {
     }
 
     #[test]
+    fn the_timer_stops_ticking_after_an_hour_and_never_ticks_without_a_start() {
+        assert!(keeps_ticking(10_000, 4_000, 0));
+        assert!(keeps_ticking(MAX_TICK_MS + 3_999, 4_000, 0));
+        assert!(!keeps_ticking(MAX_TICK_MS + 4_000, 4_000, 0));
+        assert!(!keeps_ticking(10_000, 0, 0));
+        assert!(!keeps_ticking(10_000, 4_000, MAX_TICK_MS + 4_000), "a late update counts as elapsed time");
+    }
+
+    #[test]
     fn a_line_shows_unless_the_message_streams_or_has_neither_a_time_nor_a_copy_label() {
         assert!(has_actions(&words("14:32", "")));
         assert!(has_actions(&words("", "Copy markdown")));
@@ -137,16 +152,15 @@ mod tests {
     }
 
     #[test]
-    fn copied_lasts_two_seconds_and_a_second_copy_restarts_them() {
+    fn copied_ends_when_its_own_task_finishes_and_only_that_message_leaves() {
         let mut c = Copied::default();
-        c.mark("a", 1_000);
-        assert!(c.is_copied("a", 1_000) && c.is_copied("a", 2_999));
-        assert!(!c.is_copied("a", 3_000) && !c.is_copied("b", 1_000));
-        c.mark("a", 2_500);
-        assert!(c.is_copied("a", 4_499) && !c.is_copied("a", 4_500));
-        c.expire(4_500);
-        assert!(c.is_empty());
-        c.mark("a", 0);
+        c.mark("a");
+        c.mark("b");
+        c.mark("a"); // a second copy of the same message is still one entry; its task is replaced by the caller
+        assert!(c.is_copied("a") && c.is_copied("b") && !c.is_copied("z"));
+        c.finish("a");
+        assert!(!c.is_copied("a") && c.is_copied("b"));
+        c.finish("a");
         c.clear();
         assert!(c.is_empty());
     }

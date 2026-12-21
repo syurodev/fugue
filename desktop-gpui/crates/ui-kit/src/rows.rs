@@ -63,15 +63,9 @@ pub fn tabular_figures() -> FontFeatures {
     FontFeatures(std::sync::Arc::new(vec![("tnum".to_owned(), 1)]))
 }
 
-/// A small caption that takes the keyboard focus (Tab) and shows the ring of `pressable` when it has it. It is
-/// `fg_subtle` at rest and `fg_muted` while the message `group` is hovered or it is focused (FUG-551).
-pub fn focusable_caption(el: Stateful<Div>, group: impl Into<gpui::SharedString>, cx: &App) -> Stateful<Div> {
+/// A small caption that is `fg_subtle` at rest and `fg_muted` while the message `group` is hovered (FUG-551). It is
+/// not actionable, so it is not a Tab stop.
+pub fn hover_caption(el: Stateful<Div>, group: impl Into<gpui::SharedString>, cx: &App) -> Stateful<Div> {
     let t = Tokens::of(cx);
-    el.tab_index(0)
-        .rounded(px(RADIUS_SM))
-        .border_1()
-        .border_color(transparent_black())
-        .text_color(t.fg_subtle)
-        .group_hover(group, |s| s.text_color(t.fg_muted))
-        .focus_visible(|s| s.text_color(t.fg_muted).border_color(t.row_cursor()))
+    el.text_color(t.fg_subtle).group_hover(group, |s| s.text_color(t.fg_muted))
 }

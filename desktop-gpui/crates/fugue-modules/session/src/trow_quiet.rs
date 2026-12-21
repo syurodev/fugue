@@ -7,10 +7,11 @@ use gpui::{div, px, AnyElement, App, ElementId, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_store::{elapsed_label, Clock, RowDetail, TranscriptRowRecord, TranscriptRowSpec};
-use ui_kit::{icon_slot, lucide, pill, pressable, tabular_figures, Tokens, ICON_SM, LINE_QUIET, RADIUS_SM, TEXT_CAPTION, TEXT_SM};
+use fugue_store::{RowDetail, TranscriptRowRecord, TranscriptRowSpec};
+use ui_kit::{icon_slot, lucide, pill, pressable, Tokens, ICON_SM, LINE_QUIET, RADIUS_SM, TEXT_CAPTION, TEXT_SM};
 
 use crate::trow::Ctx;
+use crate::trow_elapsed::ElapsedLabel;
 
 /// How a quiet row reads: neutral, or in the danger or warning tone of a failure or a wait.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -37,7 +38,7 @@ struct Quiet<'a> {
     tone: Tone,
     running: bool,
     /// A running compaction's elapsed time, after its title.
-    elapsed: Option<String>,
+    elapsed: Option<ElapsedLabel>,
     head: Option<&'a str>,
     body: Option<&'a str>,
     key: Option<String>,
@@ -85,14 +86,7 @@ fn draw(q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
             .text_color(t.fg_muted)
             .child(SharedString::from(q.title)),
     );
-    line = line.children(q.elapsed.map(|elapsed| {
-        div()
-            .flex_shrink_0()
-            .text_size(px(TEXT_SM))
-            .font_features(tabular_figures())
-            .text_color(t.fg_muted)
-            .child(SharedString::from(elapsed))
-    }));
+    line = line.children(q.elapsed);
     line = line.child(
         div()
             .min_w_0()
@@ -179,11 +173,7 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             let mut q = Quiet::new(icon, first_text([c.label.as_str(), c.title.as_str(), spec.label.as_str()]));
             q.running = c.phase == "running";
             if q.running {
-                // The timer is drawn again once a second by the view, and only while a row that sets this flag is in view.
-                q.elapsed = elapsed_label(Clock::system().now_ms, c.started_unix_millis, c.updated_unix_millis);
-                if q.elapsed.is_some() {
-                    ctx.timer_seen.set(true);
-                }
+                q.elapsed = ElapsedLabel::new(&row.item_id, c.started_unix_millis, c.updated_unix_millis);
             }
             q.tone = if c.phase == "failed" { Tone::Danger } else { Tone::Quiet };
             q.body = text_of(&c.body);
