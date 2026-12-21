@@ -155,3 +155,44 @@ func TestNotOpenableIsAFailedPrecondition(t *testing.T) {
 		t.Fatalf("code = %v", got)
 	}
 }
+
+// Detail.Size is the upper bound the 8 MiB backstop is checked against: it never falls under the encoded size,
+// including on the shapes whose wire overhead dwarfs their text (a diff of empty lines, a table of empty cells).
+func TestDetailSizeBoundsTheEncodedResponse(t *testing.T) {
+	t.Parallel()
+	const maxInt32 = 1<<31 - 1
+	lines := make([]app.TranscriptDiffLine, 500_000)
+	for i := range lines {
+		lines[i] = app.TranscriptDiffLine{Kind: app.TranscriptDiffAdd, OldLine: maxInt32, NewLine: maxInt32}
+	}
+	row := make([]app.TranscriptTableCell, 200)
+	for i := range row {
+		row[i] = app.TranscriptTableCell{Kind: app.TranscriptCellString}
+	}
+	rows := make([][]app.TranscriptTableCell, 100)
+	for i := range rows {
+		rows[i] = row
+	}
+	spans := make([]app.TranscriptTerminalSpan, 20_000)
+	for i := range spans {
+		spans[i] = app.TranscriptTerminalSpan{Start: maxInt32, End: maxInt32, FG: 8, Bold: true, Dim: true}
+	}
+	entries := make([]app.TranscriptDetailEntry, 200)
+	for i := range entries {
+		entries[i] = app.TranscriptDetailEntry{Line: maxInt32}
+	}
+	cases := map[string]app.TranscriptDetailBody{
+		"diff of empty lines":  {Diff: &app.TranscriptDiffBody{Files: []app.TranscriptDiffFile{{Hunks: []app.TranscriptDiffHunk{{Lines: lines}}}}}},
+		"table of empty cells": {Table: &app.TranscriptTableBody{Table: app.TranscriptTable{Columns: make([]string, 200), Rows: rows, TotalRows: 1 << 30}}},
+		"terminal spans":       {Terminal: &app.TranscriptTerminalBody{Spans: spans}},
+		"entries":              {Entries: &app.TranscriptEntriesBody{Entries: entries, Total: maxInt32}},
+	}
+	for name, detail := range cases {
+		out := protoItemDetail(&app.TranscriptItemDetailResult{ID: "i", Revision: maxInt32, Detail: detail})
+		encoded, size := proto.Size(out), detail.Size()
+		t.Logf("%s: encoded %d, Size() %d", name, encoded, size)
+		if size < encoded {
+			t.Errorf("%s: Size() = %d is under the encoded size %d", name, size, encoded)
+		}
+	}
+}

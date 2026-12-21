@@ -267,6 +267,21 @@ func cellOf(raw json.RawMessage) TableCell {
 	return TableCell{Kind: CellNumber, Text: string(bytes.TrimSpace(raw)), raw: bytes.TrimSpace(raw)}
 }
 
+// redact masks the protected values of the decoded names and cells (a JSON string's escapes hide a value from the
+// redactor that read the stored text). A cell that changes becomes a string, and its JSON copy follows.
+func (t *Table) redact(f func(string) string) {
+	for _, row := range t.Rows {
+		for c := range row {
+			if masked := f(row[c].Text); masked != row[c].Text {
+				row[c] = TableCell{Kind: CellString, Text: masked, raw: json.RawMessage(quoteJSON(masked))}
+			}
+		}
+	}
+	for i := range t.Columns {
+		t.Columns[i] = f(t.Columns[i])
+	}
+}
+
 // CSV is the table as RFC 4180 text, the header first. A null is an empty field. It is false when the text would
 // pass limit bytes.
 func (t *Table) CSV(limit int) (string, bool) {

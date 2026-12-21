@@ -165,7 +165,7 @@ func TestResponseBackstopDegradesToACutText(t *testing.T) {
 	item := detailTool(tMCP, statusSucceeded, nil)
 	item.View.Text = tableOut
 	detail, ok := BuildDetail(&DetailSource{Item: &item, Text: strings.Repeat(tableOut+"\n", 200), Budget: 100})
-	if !ok || detail.Text == nil || detail.Table != nil || detail.Cut == nil || !strings.HasPrefix(detail.Cut.Note, notePrefixTooBig) {
+	if !ok || detail.Text == nil || detail.Table != nil || detail.Cut == nil || !strings.HasPrefix(detail.Cut.Note, strings.TrimSpace(notePrefixTooBig)) {
 		t.Fatalf("detail = %s, cut %+v", digest(&detail), detail.Cut)
 	}
 }
@@ -227,7 +227,7 @@ func (secretRedactor) Redact(text string) string {
 	return strings.NewReplacer("SECRET-TOKEN", "[masked]", `p@ss"word`, "[masked]").Replace(text)
 }
 
-func TestRedactorRunsOverEveryBodyAfterTheCut(t *testing.T) {
+func TestRedactorRunsOnDecodedFields(t *testing.T) {
 	t.Parallel()
 	const secret = "SECRET-TOKEN"
 	escaped := `p@ss\"word` // how a JSON text writes the second value
@@ -236,31 +236,92 @@ func TestRedactorRunsOverEveryBodyAfterTheCut(t *testing.T) {
 		tool, status string
 		text, input  string
 	}{
-		{"diff", tEdit, statusSucceeded, "@@ -1 +1 @@\n-a\n+" + secret + "\n", `{"file_path":"` + secret + `"}`},
-		{"entries", tGrep, statusSucceeded, secret + "/a.go:3:x\n", tNone},
-		{"fetched", tFetch, statusSucceeded, secret, `{"url":"https://e.com/?k=` + secret + `"}`},
-		{"jira", tJiraTool, statusSucceeded, strings.Replace(jiraIssueOut, "Open the row", secret, 1), tNone},
+		{"jira", tJiraTool, statusSucceeded, strings.Replace(jiraIssueOut, "Open the row", `p@ss\"word`, 1), tNone},
 		{"mcp error", tMCP, statusFailed, `{"error":{"message":"` + escaped + `","code":"` + secret + `","details":{"k":"` + escaped + `"}}}`, tNone},
-		{"json", tMCP, statusSucceeded, `{"k":"` + escaped + `"}`, `{"q":"` + secret + `"}`},
 		{"table", tMCP, statusSucceeded, `[{"` + secret + `":"` + escaped + `"}]`, tNone},
-		{"text", tRead, statusSucceeded, secret, `{"q":"` + secret + `"}`},
-		{"terminal", tBash, statusFailed, "\x1b[31m" + escaped + "\x1b[0m " + secret, `{"command":"echo ` + secret + `"}`},
+		{"terminal", tBash, statusFailed, "\x1b[31mSECRET-\x1b[0mTOKEN", `{"command":"echo p@ss\"word"}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			// The caller redacts the stored text before it reaches the builder, so its plain values are masked
+			// already; what is left is what only decoding shows.
+			text, input := strings.ReplaceAll(tc.text, secret, "[masked]"), strings.ReplaceAll(tc.input, secret, "[masked]")
 			item := detailTool(tc.tool, tc.status, nil)
-			item.View.Text, item.View.Input = tc.text, tc.input
-			detail, ok := BuildDetail(&DetailSource{Item: &item, Text: tc.text, Input: tc.input, Full: true, Redactor: secretRedactor{}})
+			item.View.Text, item.View.Input = text, input
+			detail, ok := BuildDetail(&DetailSource{Item: &item, Text: text, Input: input, Full: true, Redactor: secretRedactor{}})
 			if !ok {
 				t.Fatalf("the item does not open")
 			}
-			for _, text := range allStrings(&detail) {
-				if strings.Contains(text, secret) || strings.Contains(text, `p@ss"word`) {
-					t.Fatalf("a secret reached the detail: %q in %s", text, digest(&detail))
-				}
-			}
+			assertNoSecret(t, &detail)
 		})
+	}
+}
+
+func assertNoSecret(t *testing.T, detail *Detail) {
+	t.Helper()
+	for _, text := range allStrings(detail) {
+		if strings.Contains(text, "SECRET-TOKEN") || strings.Contains(text, `p@ss"word`) {
+			t.Fatalf("a secret reached the detail: %q in %s", text, digest(detail))
+		}
+	}
+	if table := detail.Table; table != nil {
+		for _, copied := range []string{table.CSV, table.JSON} {
+			if strings.Contains(copied, "SECRET-TOKEN") || strings.Contains(copied, `p@ss`) {
+				t.Fatalf("a copy leaks: %q", copied)
+			}
+		}
+	}
+}
+
+// A known value that the stored text writes with JSON escapes is masked after decoding, before the cut can
+// split it: S3cr3t-Value&<x>-12345 straddling the 32 KiB cut of an error message.
+func TestEscapedSecretStraddlingTheCutIsMasked(t *testing.T) {
+	t.Parallel()
+	const stored = `S3cr3t-Value\u0026\u003cx\u003e-12345`
+	for _, pad := range []int{PreviewBytes - 14, PreviewBytes - 3, PreviewBytes - 30} {
+		text := `{"error":{"message":"` + strings.Repeat("m", pad) + stored + `","details":"` + strings.Repeat("d", pad) + stored + `"}}`
+		item := detailTool(tMCP, statusFailed, nil)
+		detail, ok := BuildDetail(&DetailSource{Item: &item, Text: text, Redactor: knownRedactor{}})
+		if !ok {
+			t.Fatal("the item does not open")
+		}
+		for _, field := range []string{detail.McpError.Message, detail.McpError.Details} {
+			if strings.Contains(field, "S3cr3t") {
+				t.Fatalf("pad %d: the secret leaks: ...%q", pad, field[max(len(field)-30, 0):])
+			}
+		}
+	}
+}
+
+type knownRedactor struct{}
+
+func (knownRedactor) Redact(text string) string {
+	return strings.ReplaceAll(text, "S3cr3t-Value&<x>-12345", "[masked]")
+}
+
+// countingRedactor counts its calls and the bytes it reads.
+type countingRedactor struct{ calls, bytes *int }
+
+func (r countingRedactor) Redact(text string) string {
+	*r.calls++
+	*r.bytes += len(text)
+	return text
+}
+
+// A full read of a hostile diff (about half a million lines) does not run the redactor over every line.
+func TestFullHostileDiffIsNotRedactedLineByLine(t *testing.T) {
+	t.Parallel()
+	text := "@@ -1,2 +1,2 @@\n" + strings.Repeat("+\n", FullBytes/2-8)
+	item := detailTool(tEdit, statusSucceeded, nil)
+	calls, read := 0, 0
+	var detail Detail
+	bytes := allocated(func() {
+		detail = openDetailWith(t, &item, &DetailSource{Text: text, Full: true, Redactor: countingRedactor{&calls, &read}})
+	})
+	t.Logf("hostile diff: %d bytes in, %d redact calls, %.1f MiB allocated, size %d", len(text), calls, float64(bytes)/(1<<20), detail.Size())
+	if calls > 20 || bytes > allocBound || detail.Size() > MaxResponseBytes {
+		t.Fatalf("%d redact calls, %d MiB allocated, size %d", calls, bytes>>20, detail.Size())
 	}
 }
 

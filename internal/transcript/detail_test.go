@@ -13,7 +13,15 @@ func openDetail(t *testing.T, item *RowItem, text, input string, full bool) Deta
 	if input != "" && item.View.Input == "" {
 		item.View.Input = input
 	}
-	detail, ok := BuildDetail(&DetailSource{Item: item, Text: text, Input: input, Full: full})
+	return openDetailWith(t, item, &DetailSource{Text: text, Input: input, Full: full})
+}
+
+// openDetailWith is openDetail with the rest of the source given.
+func openDetailWith(t *testing.T, item *RowItem, src *DetailSource) Detail {
+	t.Helper()
+	item.View.Text = src.Text
+	src.Item = item
+	detail, ok := BuildDetail(src)
 	if !ok {
 		t.Fatalf("the item does not open: %+v", item)
 	}

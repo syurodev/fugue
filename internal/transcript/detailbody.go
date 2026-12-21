@@ -110,6 +110,10 @@ func (b *detailBuilder) diff() bool {
 		return false
 	}
 	shown, omitted := cutText(b.work, b.byteCap(), b.lineCap())
+	if strings.Count(shown, "\n") > MaxDiffLines {
+		b.tooBig = true // a diff of this many lines is read as text, and costs no more than its text
+		return false
+	}
 	files := ParseUnifiedDiff(shown, first(b.spec.Path, b.item.View.Title))
 	if len(files) == 0 {
 		return false
@@ -142,7 +146,7 @@ func (b *detailBuilder) setTerminal(command, output string) {
 	if !utf8.ValidString(plain) {
 		plain, spans = cleanDetailText(plain), nil
 	}
-	body := &TerminalBody{Command: b.preview(command), Output: plain, Spans: spans}
+	body := &TerminalBody{Command: b.preview(b.redact(command)), Output: plain, Spans: spans}
 	if command != "" {
 		body.CommandPrefix = commandPrefix
 	}
@@ -202,6 +206,7 @@ func (b *detailBuilder) registry() bool {
 	card, isJira := JiraCardOf(tool, b.item.Meta.Status, b.input, b.work)
 	switch {
 	case isJira:
+		card.Key, card.Title, card.StatusName = b.redact(card.Key), b.redact(card.Title), b.redact(card.StatusName)
 		b.d.Jira = &JiraBody{JiraCard: card, ReadLabel: readLabel(b.item.UpdatedAt, b.src.Now)}
 		return true
 	case b.mcpError(tool):
@@ -215,12 +220,22 @@ func (b *detailBuilder) registry() bool {
 	return true
 }
 
+// redact masks the protected values of a text the host decoded (a JSON string, whose escapes the stored text
+// still has), before any cut can split a value.
+func (b *detailBuilder) redact(text string) string {
+	if b.src.Redactor == nil || text == "" {
+		return text
+	}
+	return b.src.Redactor.Redact(text)
+}
+
 func (b *detailBuilder) mcpError(tool string) bool {
 	failure, ok := ParseMcpError(tool, b.item.Meta.Status, b.work)
 	if !ok {
 		return false
 	}
-	failure.Message, failure.Details = b.preview(failure.Message), b.preview(failure.Details)
+	failure.Code = b.redact(failure.Code)
+	failure.Message, failure.Details = b.preview(b.redact(failure.Message)), b.preview(b.redact(failure.Details))
 	b.d.Title = toolTitle(tool, toolMCPErrorTitle)
 	b.d.McpError = &McpErrorBody{
 		McpError: failure, Raw: b.preview(first(b.work, failure.Message)),
@@ -234,6 +249,7 @@ func (b *detailBuilder) table(tool string) bool {
 	if !ok {
 		return false
 	}
+	table.redact(b.redact)
 	body := &TableBody{
 		Table: table, Raw: b.preview(b.work), EmptyNote: noteNoRows, RowsLabel: rowsLabel(&table),
 		CopyCSV: labelCopyCSV, CopiedCSV: labelCopiedCSV, CopyJSON: labelCopyJSON, CopiedJSON: labelCopiedJSON,

@@ -161,8 +161,9 @@ type DetailSource struct {
 	Full bool
 	// Now is the time of the response, for the wording of when a result arrived.
 	Now time.Time
-	// Redactor, when set, runs once more over every display string after the cut (defence in depth: a value a
-	// parser decoded, such as a JSON-escaped secret, is masked even when the stored text hid it).
+	// Redactor, when set, masks the strings the host decodes or normalises (a JSON-escaped secret is plain only
+	// after decoding): at decode time, before any cut, and once more on those fields after it. Text that is a
+	// raw piece of Text or Input is not run again: the caller redacts it before it is cut.
 	Redactor Redactor
 	// Budget replaces MaxResponseBytes when above zero.
 	Budget int
@@ -209,12 +210,15 @@ func BuildDetail(src *DetailSource) (Detail, bool) {
 	b.d.Title = cleanDetailText(b.d.Title)
 	redactDetail(&b.d, src.Redactor)
 	if b.omitted > 0 || b.tooBig {
-		note := "Showing the first part (" + formatCount(int(min(b.omitted, 1<<31))) + " bytes cut)."
+		note := ""
+		if b.omitted > 0 {
+			note = "Showing the first part (" + formatCount(int(min(b.omitted, 1<<31))) + " bytes cut)."
+		}
 		if b.tooBig {
-			note = notePrefixTooBig + note
+			note = strings.TrimSpace(notePrefixTooBig + note)
 		}
 		b.d.Cut = &DetailCut{OmittedBytes: b.omitted, Note: note}
-		if !src.Full {
+		if !src.Full && b.omitted > 0 {
 			b.d.Cut.ShowFullLabel = labelShowFull
 		}
 	}

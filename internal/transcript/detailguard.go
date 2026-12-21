@@ -22,6 +22,8 @@ const (
 	MaxNesting = 64
 	// MaxResponseBytes is the backstop of one detail, far under the 32 MiB message cap of the link.
 	MaxResponseBytes = 8 << 20
+	// MaxDiffLines bounds the lines of a diff read as structure; a longer one reads as text.
+	MaxDiffLines = 100_000
 	// MaxReasonRunes bounds the danger line of a failed item.
 	MaxReasonRunes = 512
 )
@@ -170,23 +172,78 @@ func readLabel(updated, now time.Time) string {
 	return "Read " + itoa(int64(age/(24*time.Hour))) + " d ago"
 }
 
-// Size is the bytes of text the detail carries, which is what its response costs.
+// Wire overhead of one message of each repeated kind, above its text: the tags, the length prefixes (up to five
+// bytes each) and the numbers (up to ten). They are upper bounds, so Size never falls under proto.Size.
+const (
+	overheadLine  = 40
+	overheadHunk  = 80
+	overheadFile  = 80
+	overheadCell  = 24
+	overheadRow   = 8
+	overheadEntry = 32
+	overheadSpan  = 48
+	overheadFixed = 1024 // the labels, the cut, the input block and every fixed field
+)
+
+// Size is an upper bound of the encoded response: the bytes of text the detail carries plus the wire overhead of
+// each line, hunk, file, cell, row, entry and span. The backstop of MaxResponseBytes is checked against it, and a
+// test holds it above proto.Size on the worst cases.
 func (d *Detail) Size() int {
-	size := len(d.Title) + len(d.Reason) + len(d.LockedNote)
+	size := overheadFixed + len(d.Title) + len(d.Reason) + len(d.LockedNote)
 	forEachString(d, func(text string) string {
-		size += len(text)
+		size += len(text) + 8
 		return text
 	})
+	if d.Diff != nil {
+		for i := range d.Diff.Files {
+			size += overheadFile
+			for h := range d.Diff.Files[i].Hunks {
+				size += overheadHunk + overheadLine*len(d.Diff.Files[i].Hunks[h].Lines)
+			}
+		}
+	}
+	if d.Terminal != nil {
+		size += overheadSpan * len(d.Terminal.Spans)
+	}
+	if d.Entries != nil {
+		size += overheadEntry * len(d.Entries.Entries)
+	}
+	if d.Table != nil {
+		size += overheadRow*len(d.Table.Rows) + overheadCell*len(d.Table.Columns)
+		for _, row := range d.Table.Rows {
+			size += overheadCell * len(row)
+		}
+	}
 	return size
 }
 
-// redactDetail runs the redactor over every display string of the detail, after the cut.
+// redactDetail is the backstop after the cut. The texts that are raw pieces of text the host already redacted
+// (diff lines, entries, plain text, the raw view) are not run again; the fields that were decoded or normalised
+// were redacted at decode time, before any cut, and run once more here: the title and reason, the terminal (its
+// escape sequences were removed, which could join a split secret), the card, the error and the column names.
 func redactDetail(d *Detail, redactor Redactor) {
 	if redactor == nil {
 		return
 	}
 	d.Title, d.Reason = redactor.Redact(d.Title), redactor.Redact(d.Reason)
-	forEachString(d, redactor.Redact)
+	if t := d.Terminal; t != nil {
+		t.Command = redactor.Redact(t.Command)
+		if out := redactor.Redact(t.Output); out != t.Output {
+			t.Output, t.Spans = out, nil
+		}
+	}
+	if table := d.Table; table != nil {
+		for i := range table.Columns {
+			table.Columns[i] = redactor.Redact(table.Columns[i])
+		}
+	}
+	if jira := d.Jira; jira != nil {
+		jira.Key, jira.Title, jira.StatusName = redactor.Redact(jira.Key), redactor.Redact(jira.Title), redactor.Redact(jira.StatusName)
+	}
+	if failure := d.McpError; failure != nil {
+		failure.Code, failure.Message = redactor.Redact(failure.Code), redactor.Redact(failure.Message)
+		failure.Details = redactor.Redact(failure.Details)
+	}
 }
 
 // forEachString replaces each text of the bodies and the input block by what f returns. Terminal spans are
