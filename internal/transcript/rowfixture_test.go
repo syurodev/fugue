@@ -78,7 +78,6 @@ const (
 	toolTask       = "Task"
 	toolRead       = "Read"
 	toolGrep       = "Grep"
-	statusDenied   = "denied"
 	outcomeUnknown = "unknown"
 	outcomeTimeout = "timeout"
 	outcomeOK      = "ok"

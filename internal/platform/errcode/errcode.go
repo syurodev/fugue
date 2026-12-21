@@ -67,6 +67,7 @@ const (
 	VendorModeUnsupported            Code = "vendor.mode_unsupported"
 	TranscriptSessionNotFound        Code = "transcript.session_not_found"
 	TranscriptItemNotFound           Code = "transcript.item_not_found"
+	TranscriptItemNotOpenable        Code = "transcript.item_not_openable"
 	VaultInvalidPassphrase           Code = "vault.invalid_passphrase"
 	VaultRateLimited                 Code = "vault.rate_limited"
 	VaultNotConfigured               Code = "vault.not_configured"
@@ -356,6 +357,7 @@ func serviceRegistry() []Entry {
 	return []Entry{
 		{TranscriptSessionNotFound, true, "the transcript session does not exist"},
 		{TranscriptItemNotFound, true, "the transcript item does not exist in this session"},
+		{TranscriptItemNotOpenable, true, "the transcript item has no detail to open: its row does not open"},
 		{VaultInvalidPassphrase, true, "the vault passphrase or recovery key is invalid"},
 		{VaultRateLimited, true, "too many failed vault unlock attempts; wait before retrying"},
 		{VaultNotConfigured, true, "the vault is not configured yet"},

@@ -63,6 +63,7 @@ Changing this file needs a review of what clients can rely on; hiding a code nee
 | `vendor.mode_unsupported` | The vendor cannot change the permission mode of a running session. |
 | `transcript.session_not_found` | The transcript session does not exist. |
 | `transcript.item_not_found` | The transcript item does not exist in this session. |
+| `transcript.item_not_openable` | The transcript item has no detail to open: its row does not open. |
 | `vault.invalid_passphrase` | The vault passphrase or recovery key is invalid. |
 | `vault.rate_limited` | Too many failed vault unlock attempts; wait before retrying. |
 | `vault.not_configured` | The vault is not configured yet. |
