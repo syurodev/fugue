@@ -11,6 +11,7 @@ use super::accounts::RpcFailure;
 use super::client::HostClient;
 use super::composer::{Choice, Draft, StartSpec};
 use super::composer_session::SessionComposer;
+use super::error::LinkError;
 use super::worker::Updates;
 use super::Update;
 
@@ -68,6 +69,16 @@ pub enum ComposerCommand {
         command_id: String,
         session_id: String,
     },
+    /// Resumes a stopped session (the banner's Resume).
+    Resume {
+        command_id: String,
+        session_id: String,
+    },
+    /// Closes a stopped session (the banner's Close).
+    Close {
+        command_id: String,
+        session_id: String,
+    },
     SetMode {
         command_id: String,
         session_id: String,
@@ -116,6 +127,11 @@ impl std::fmt::Debug for ComposerCommand {
             Self::CancelQueued { command_id, session_id } => {
                 f.debug_struct("CancelQueued").field("command_id", command_id).field("session_id", session_id).finish()
             }
+            Self::Resume { command_id, session_id } | Self::Close { command_id, session_id } => f
+                .debug_struct(if matches!(self, Self::Resume { .. }) { "Resume" } else { "Close" })
+                .field("command_id", command_id)
+                .field("session_id", session_id)
+                .finish(),
             Self::SetMode { command_id, session_id, mode } => {
                 f.debug_struct("SetMode").field("command_id", command_id).field("session_id", session_id).field("mode", mode).finish()
             }
@@ -145,6 +161,8 @@ pub enum Write {
     CancelPrompts,
     Interrupt,
     CancelQueued,
+    Resume,
+    Close,
     SetMode,
     SetModel,
 }
@@ -186,6 +204,11 @@ pub enum ComposerUpdate {
         session_id: String,
         result: Result<(), RpcFailure>,
     },
+    /// The host's sentence for the refusal of a resume or close that follows (`ComposerUpdate::Written`), for the same session.
+    Line {
+        session_id: String,
+        text: String,
+    },
     /// The host's own line about a write that dropped nothing (a cancel of a prompt already sent).
     Note {
         session_id: String,
@@ -209,6 +232,16 @@ fn next_seq() -> u64 {
 
 fn reply(updates: &Updates, update: ComposerUpdate) {
     updates.send(Update::Composer(update));
+}
+
+/// The host's own sentence for a refused resume or close, sent just before the write's answer so the store has it when the
+/// failure is applied. Nothing is sent when the host gave none (the client then words the code).
+pub(crate) fn refusal_line<T>(updates: &Updates, session_id: &str, result: &Result<T, LinkError>) {
+    if let Err(LinkError::Refused(host)) = result {
+        if let Some(text) = host.user_message() {
+            reply(updates, ComposerUpdate::Line { session_id: session_id.to_owned(), text: text.to_owned() });
+        }
+    }
 }
 
 /// Runs a command on its own task and reports its answer.
@@ -269,6 +302,16 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
                 let result = client.cancel_queued(&command_id, &session_id).await.map_err(failed);
                 reply(&updates, ComposerUpdate::Written { op: Write::CancelQueued, session_id, result });
             }
+            ComposerCommand::Resume { command_id, session_id } => {
+                let result = client.resume_session(&command_id, &session_id).await;
+                refusal_line(&updates, &session_id, &result);
+                reply(&updates, ComposerUpdate::Written { op: Write::Resume, session_id, result: result.map_err(failed) });
+            }
+            ComposerCommand::Close { command_id, session_id } => {
+                let result = client.close_session(&command_id, &session_id).await;
+                refusal_line(&updates, &session_id, &result);
+                reply(&updates, ComposerUpdate::Written { op: Write::Close, session_id, result: result.map_err(failed) });
+            }
             ComposerCommand::SetMode { command_id, session_id, mode } => {
                 let result = client.set_mode(&command_id, &session_id, &mode).await.map_err(failed);
                 reply(&updates, ComposerUpdate::Written { op: Write::SetMode, session_id, result });
@@ -307,6 +350,8 @@ pub fn refused(command: &ComposerCommand) -> Vec<ComposerUpdate> {
         ComposerCommand::CancelPrompts { session_id, .. } => vec![write(Write::CancelPrompts, session_id)],
         ComposerCommand::Interrupt { session_id, .. } => vec![write(Write::Interrupt, session_id)],
         ComposerCommand::CancelQueued { session_id, .. } => vec![write(Write::CancelQueued, session_id)],
+        ComposerCommand::Resume { session_id, .. } => vec![write(Write::Resume, session_id)],
+        ComposerCommand::Close { session_id, .. } => vec![write(Write::Close, session_id)],
         ComposerCommand::SetMode { session_id, .. } => vec![write(Write::SetMode, session_id)],
         ComposerCommand::SetModel { session_id, .. } => vec![write(Write::SetModel, session_id)],
     }
@@ -320,48 +365,5 @@ pub fn refuse(updates: &Updates, command: ComposerCommand) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_read_takes_a_higher_number_than_the_one_before() {
-        let (a, b, c) = (next_seq(), next_seq(), next_seq());
-        assert!(a < b && b < c);
-    }
-
-    #[test]
-    fn a_command_prints_no_prompt() {
-        let send = ComposerCommand::Send { command_id: "c".into(), session_id: "s".into(), text: "private words".into() };
-        let start =
-            ComposerCommand::Start { command_id: "c".into(), spec: StartSpec::default(), text: "private words".into(), requester: 0 };
-        for text in [format!("{send:?}"), format!("{start:?}")] {
-            assert!(!text.contains("private") && text.contains("text_bytes: 13"), "{text}");
-        }
-    }
-
-    #[tokio::test]
-    async fn with_no_connection_every_command_is_answered_so_the_ui_never_waits() {
-        let (tx, mut rx) = tokio::sync::mpsc::channel(16);
-        let updates = Updates::new(tx);
-        refuse(&updates, ComposerCommand::Start { command_id: "c".into(), spec: StartSpec::default(), text: "t".into(), requester: 0 });
-        refuse(&updates, ComposerCommand::Send { command_id: "c".into(), session_id: "s".into(), text: "t".into() });
-        refuse(&updates, ComposerCommand::ReadSession { session_id: "s".into() });
-        let mut kinds = Vec::new();
-        while let Ok(Update::Composer(update)) = rx.try_recv() {
-            kinds.push(match update {
-                ComposerUpdate::Started { result, .. } => {
-                    assert!(result.is_err());
-                    "started"
-                }
-                ComposerUpdate::Written { result, .. } => {
-                    assert_eq!(result.err().map(|f| f.code), Some("unavailable".to_owned()));
-                    "written"
-                }
-                ComposerUpdate::State { .. } => "state",
-                ComposerUpdate::Draft { .. } => "draft",
-                ComposerUpdate::Note { .. } => "note",
-            });
-        }
-        assert_eq!(kinds, ["started", "written", "state"]);
-    }
-}
+#[path = "composer_link_tests.rs"]
+mod tests;

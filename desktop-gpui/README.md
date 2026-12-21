@@ -1190,10 +1190,36 @@ The composer sends what the user typed and draws what the host says; the rules s
   and Cancel never drop a pending repeat. The accepted text clears the input only if the input still holds it, and
   the new session opens only if the draft is still showing. The error has a close button. Text typed for one session or draft is
   kept when another is opened and comes back with it. IME composing is untouched: the Kit input is the same.
+- Stopped session (FUG-558): a session whose process is gone (`stopped`) shows a calm info-tone banner between the transcript
+  and the composer, with the host's own words (`StoppedBanner`: title, reason, next; the host's `resuming_hint` replaces
+  `reason` while a resume runs, so the banner keeps its height). It shows only when the host says `needs_banner` (a quiet stop has none: Send resumes it).
+  Resume (primary) calls `ResumeSession` with the session id only, so the host keeps the session bound to its root; it is
+  offered when `session.resumable` is set and is also a button in the slot header. New session (secondary) opens the
+  sidebar's draft in that session's workspace with its vendor, model, effort and root picked (`DraftChoice`, read again
+  by the host). Close (secondary, offered when the host sets `closable`, which it does for a detached session) calls `CloseSession`:
+  the host records the session as closed by `user_request` (a detached session has no live process, so it is closed in the
+  store) and keeps its transcript and stored resume id, so Resume still works after it and there is no confirm. One write runs per session: while Resume or Close
+  waits for the host every button is disabled and Resume shows its busy state; Resume stays pending after the host accepts it
+  until a state read shows the session no longer stopped (at most two answers, so it is never locked for good). A failure shows in
+  a danger banner under the info banner, with a Dismiss, also when the stop is quiet and Resume came from the slot header. It shows
+  the host's own sentence when the host sent one (`ErrorDetail.user_message`, the fixed refusals of a stopped session such as
+  "This vendor cannot resume a session. Start a new session."), else a fixed sentence chosen from the host's error code. Buttons are `Compact` (30 px) and keep the
+  Kit's focus ring and tab order. The banner takes its height from the transcript above, so the composer does not move.
+  Contrast: message text 13.7:1 (Light) and 13.5:1 (Dark), the title 5.6:1 and 6.6:1 (info tone over its 14 % wash),
+  Resume's label 17.0:1 in both (measured from the shots). Demo: `FUGUE_DEMO=1 FUGUE_DEMO_STOPPED=1` answers every composer as a detached,
+  resumable session; `FUGUE_DEMO_STOPPED=pending` also presses Resume, which no host answers. Code: `composer_session.rs`
+  (hostlink values), `composer_stopped.rs` and `composer_write.rs` (rules, tested in `composer_stopped_tests.rs`),
+  `fugue-modules/session/src/stopped_banner.rs` (drawing), `demo_stopped.rs` (demo).
+![stopped session at rest, dark](shots/stopped-banner-dark.png)
+![stopped session at rest, light](shots/stopped-banner-light.png)
+![keyboard focus on Resume, dark](shots/stopped-banner-focus-dark.png)
+![keyboard focus on Resume, light](shots/stopped-banner-focus-light.png)
+![Resume pending, dark](shots/stopped-banner-pending-dark.png)
+![Resume pending, light](shots/stopped-banner-pending-light.png)
 - Allowlist (`allowlist_tests.rs`, pinned): `Send` and `Steer` 257 KiB (a prompt is at most 256 KiB, checked before a
   request is built, never cut; ids and framing are the rest; the host's own cap is 25 MiB because of attachments, which
   this client does not send), `StartSession` 2 KiB, `SetSessionMode` and `SetSessionModel` 1 KiB, `Interrupt`,
-  `CancelSessionQueued` and `GetComposerState` 512 B, `GetDraftComposer` 2 KiB, `ListSessions` 16 B.
+  `CancelSessionQueued`, `GetComposerState`, `ResumeSession` and `CloseSession` 512 B, `GetDraftComposer` 2 KiB, `ListSessions` 16 B.
 - A prompt is never logged: `SendRequest`, `SteerRequest` and the link's command type print its size only.
 - Code: `fugue-hostlink/src/composer*.rs` (values, calls, link), `fugue-store/src/composer_model.rs` and
   `composer_write.rs` (state, no GPUI, tested in `composer_tests.rs`), `composer.rs` (GPUI store),

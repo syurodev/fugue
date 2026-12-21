@@ -4,7 +4,7 @@
 //! status is never communicated by colour alone (Apple HIG).
 
 use gpui::prelude::*;
-use gpui::{div, px, App, ClickEvent, ElementId, FontWeight, SharedString, Window};
+use gpui::{div, px, AnyElement, App, ClickEvent, ElementId, FontWeight, SharedString, Window};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
@@ -60,11 +60,12 @@ pub struct Banner {
     title: Option<SharedString>,
     message: SharedString,
     action: Option<BannerAction>,
+    trailing: Option<AnyElement>,
 }
 
 impl Banner {
     pub fn new(tone: BannerTone, message: impl Into<SharedString>) -> Self {
-        Self { tone, icon: None, title: None, message: message.into(), action: None }
+        Self { tone, icon: None, title: None, message: message.into(), action: None, trailing: None }
     }
 
     pub fn icon(mut self, icon: Lucide) -> Self {
@@ -84,6 +85,13 @@ impl Banner {
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.action = Some(BannerAction { id: id.into(), label: label.into(), on_click: Box::new(on_click) });
+        self
+    }
+
+    /// Several actions at once (a row of Kit-helper buttons): the banner stays one calm block and the buttons wrap under the
+    /// text when the slot is narrow. When `action` is set as well, both are drawn, `action` first.
+    pub fn trailing(mut self, actions: impl IntoElement) -> Self {
+        self.trailing = Some(actions.into_any_element());
         self
     }
 }
@@ -136,6 +144,10 @@ impl RenderOnce for Banner {
             row = row.child(div().flex_shrink_0().self_center().child(btn));
         }
 
+        if let Some(trailing) = self.trailing {
+            row = row.child(div().flex_shrink_0().self_center().child(trailing));
+        }
+
         row
     }
 }
@@ -165,6 +177,12 @@ mod tests {
         assert_eq!(banner.title.as_deref(), Some("Storage"));
         assert_eq!(banner.message.as_ref(), "Disk space low");
         assert!(matches!(banner.icon, Some(Lucide::HardDrive)));
-        assert!(banner.action.is_none());
+        assert!(banner.action.is_none() && banner.trailing.is_none());
+    }
+
+    #[test]
+    fn trailing_actions_are_kept_next_to_the_single_action() {
+        let banner = Banner::new(BannerTone::Info, "Stopped").action("one", "Retry", |_, _, _| {}).trailing(div());
+        assert!(banner.action.is_some() && banner.trailing.is_some());
     }
 }

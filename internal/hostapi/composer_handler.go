@@ -162,6 +162,7 @@ func (h *composerHandler) GetComposerState(ctx context.Context, req *connect.Req
 		ActivityLabel: v.Session.ActivityLabel, ActivityThinkingTokens: v.Session.ActivityThinkingTokens,
 		ActivityThinkingTokensLabel: v.Session.ThinkingTokensLabel,
 		RootName:                    v.Session.RootName,
+		Effort:                      v.Session.Effort, Resumable: v.Session.Resumable, Closable: v.Session.Closable,
 	}
 	for i := range v.Queue {
 		out.Queue = append(out.Queue, protoQueuedPrompt(&v.Queue[i]))

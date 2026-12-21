@@ -3,6 +3,8 @@ package hostapi
 import (
 	"context"
 	"errors"
+	"unicode"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -104,7 +106,7 @@ func toConnectError(ctx context.Context, backend app.Backend, err error) error {
 		return connect.NewError(connect.CodeInternal, clientMessage(genericInternalMessage))
 	}
 	cerr := connect.NewError(connectCode(code), clientMessage(msg))
-	detail := &hostv1.ErrorDetail{Code: string(code)}
+	detail := &hostv1.ErrorDetail{Code: string(code), UserMessage: boundedUserMessage(errcode.UserMessageOf(err))}
 	if code == errcode.UnsupportedVersion && backend != nil {
 		if st, serr := backend.Status(ctx); serr == nil {
 			detail.SupportedApiVersions = st.SupportedAPIVersions
@@ -405,3 +407,20 @@ func kindFromProto(k hostv1.ClientKind) (app.ClientKind, error) {
 
 // compile-time check that the handler satisfies the generated interface.
 var _ hostv1connect.HostServiceHandler = (*serviceHandler)(nil)
+
+// maxUserMessageBytes bounds the sentence a refusal carries for the user.
+const maxUserMessageBytes = 256
+
+// boundedUserMessage keeps a user message only when it is short, valid text with no control
+// characters; anything else is dropped and the client words the code itself.
+func boundedUserMessage(msg string) string {
+	if len(msg) > maxUserMessageBytes || !utf8.ValidString(msg) {
+		return ""
+	}
+	for _, r := range msg {
+		if unicode.IsControl(r) {
+			return ""
+		}
+	}
+	return msg
+}

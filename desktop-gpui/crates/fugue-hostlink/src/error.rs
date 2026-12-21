@@ -65,6 +65,9 @@ pub enum LinkError {
     Discovery(&'static str),
 }
 
+/// The longest user message the client keeps; the host sends at most as many bytes.
+pub const MAX_USER_MESSAGE_BYTES: usize = 256;
+
 /// A Connect error as the host sent it, reduced to what a client may act on: the Connect status code, and the
 /// host's `ErrorDetail` (the public error code and a few numbers). The host's message text is dropped on
 /// purpose: it is not for display, and it is never logged.
@@ -80,6 +83,13 @@ impl HostError {
     /// The host's public error code, for example `vault.locked`.
     pub fn public_code(&self) -> Option<&str> {
         self.detail.as_ref().map(|d| d.code.as_str()).filter(|c| !c.is_empty())
+    }
+
+    /// The sentence the host wrote for the user (a stopped session that cannot resume), when it sent one: plain text of at
+    /// most `MAX_USER_MESSAGE_BYTES` with no control character, else `None` and the client words the code itself.
+    pub fn user_message(&self) -> Option<&str> {
+        let text = self.detail.as_ref().map(|d| d.user_message.as_str())?;
+        (!text.is_empty() && text.len() <= MAX_USER_MESSAGE_BYTES && !text.chars().any(char::is_control)).then_some(text)
     }
 
     /// The retry delay the host asked for, 0 when it gave none.

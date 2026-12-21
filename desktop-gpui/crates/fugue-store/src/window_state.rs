@@ -117,6 +117,19 @@ impl WindowState {
         true
     }
 
+    /// A new session like another (the stopped banner's New session): the draft of that session's workspace, with its vendor,
+    /// model, effort and root picked. False when the choice names no workspace.
+    pub fn open_draft_like(&mut self, choice: fugue_hostlink::Choice, cx: &mut Context<Self>) -> bool {
+        let workspace = choice.workspace_id.clone();
+        if workspace.is_empty() {
+            return false;
+        }
+        self.draft = Some(workspace.clone());
+        self.draft_composer.update(cx, |c, cx| c.want_seeded(Target::Draft(workspace), choice, cx));
+        cx.notify();
+        true
+    }
+
     /// The draft is not shown any more (its slot took a session or was closed).
     pub fn close_draft(&mut self, cx: &mut Context<Self>) {
         if self.draft.take().is_some() {

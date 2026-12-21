@@ -51,8 +51,13 @@ type ErrorDetail struct {
 	// user's acknowledgment, from "write", "ddl", "unknown", "no_where" and "untrusted" (database.mdx
 	// §6). Fixed words; no SQL, names or values.
 	WarningReasons []string `protobuf:"bytes,9,rep,name=warning_reasons,json=warningReasons,proto3" json:"warning_reasons,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// user_message is present only when the refusal carries a fixed sentence the host wrote for the user
+	// (a stopped session that cannot resume or close: "the vendor has not reported a session id ... start a
+	// new session"). It is plain text, never vendor, filesystem or request text, and at most 256 bytes. A
+	// client shows it as it is and falls back to its own words for the code when it is empty.
+	UserMessage   string `protobuf:"bytes,10,opt,name=user_message,json=userMessage,proto3" json:"user_message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ErrorDetail) Reset() {
@@ -148,11 +153,18 @@ func (x *ErrorDetail) GetWarningReasons() []string {
 	return nil
 }
 
+func (x *ErrorDetail) GetUserMessage() string {
+	if x != nil {
+		return x.UserMessage
+	}
+	return ""
+}
+
 var File_fugue_host_v1_error_detail_proto protoreflect.FileDescriptor
 
 const file_fugue_host_v1_error_detail_proto_rawDesc = "" +
 	"\n" +
-	" fugue/host/v1/error_detail.proto\x12\rfugue.host.v1\"\x84\x03\n" +
+	" fugue/host/v1/error_detail.proto\x12\rfugue.host.v1\"\xa7\x03\n" +
 	"\vErrorDetail\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x124\n" +
 	"\x16supported_api_versions\x18\x02 \x03(\tR\x14supportedApiVersions\x12.\n" +
@@ -162,7 +174,9 @@ const file_fugue_host_v1_error_detail_proto_rawDesc = "" +
 	"\rsession_limit\x18\x06 \x01(\x03R\fsessionLimit\x12.\n" +
 	"\x13session_limit_scope\x18\a \x01(\tR\x11sessionLimitScope\x12'\n" +
 	"\x0fcurrent_version\x18\b \x01(\tR\x0ecurrentVersion\x12'\n" +
-	"\x0fwarning_reasons\x18\t \x03(\tR\x0ewarningReasonsB\xb2\x01\n" +
+	"\x0fwarning_reasons\x18\t \x03(\tR\x0ewarningReasons\x12!\n" +
+	"\fuser_message\x18\n" +
+	" \x01(\tR\vuserMessageB\xb2\x01\n" +
 	"\x11com.fugue.host.v1B\x10ErrorDetailProtoP\x01Z5github.com/syurodev/fugue/pkg/pb/fugue/host/v1;hostv1\xa2\x02\x03FHX\xaa\x02\rFugue.Host.V1\xca\x02\rFugue\\Host\\V1\xe2\x02\x19Fugue\\Host\\V1\\GPBMetadata\xea\x02\x0fFugue::Host::V1b\x06proto3"
 
 var (

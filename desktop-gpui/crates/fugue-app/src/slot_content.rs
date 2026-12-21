@@ -2,7 +2,7 @@
 //! view, the Empty slot's buttons, or the link-state screen while the host is not reachable).
 
 use fugue_module_accounts::refresh_action;
-use fugue_module_session::{centered, docked};
+use fugue_module_session::{centered, docked, header_resume, stopped_banner};
 use fugue_store::{Slot, SlotId, SlotKind};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, IntoElement, SharedString};
@@ -40,7 +40,11 @@ impl AppFrame {
                     return SlotHeader { subtitle: name.into(), ..plain("New session") };
                 }
                 match self.grid.session_in(slot.id).and_then(|id| store.tree().session_label(id)) {
-                    Some((title, workspace)) => SlotHeader { subtitle: workspace.into(), ..plain(&title) },
+                    Some((title, workspace)) => SlotHeader {
+                        subtitle: workspace.into(),
+                        extra: self.slot_views(slot.id).and_then(|views| header_resume(&views.composer, cx)),
+                        ..plain(&title)
+                    },
                     None => plain("Session"),
                 }
             }
@@ -113,6 +117,18 @@ impl AppFrame {
                 .into_any_element();
         };
         let (transcript, composer) = (views.transcript.clone(), views.composer.clone());
+        // The banner sits between the transcript and the composer, in the flow: the transcript gives up its height and the
+        // composer does not move.
+        let new_like = cx.listener({
+            let composer = composer.clone();
+            move |this, _, _, cx| {
+                let choice = composer.read(cx).new_session_choice(cx);
+                if let Some(choice) = choice {
+                    this.new_session_like(choice, cx);
+                }
+            }
+        });
+        let banner = stopped_banner(&composer, new_like, cx);
         div()
             .flex()
             .flex_col()
@@ -120,6 +136,7 @@ impl AppFrame {
             .min_h_0()
             .children(self.follow_refused_banner(slot, cx))
             .child(div().flex_1().min_h_0().child(transcript))
+            .children(banner)
             .child(docked(&composer))
             .into_any_element()
     }

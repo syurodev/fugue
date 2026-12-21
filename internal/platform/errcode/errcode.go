@@ -432,6 +432,7 @@ type Error struct {
 	code    Code
 	message string
 	cause   error
+	user    bool // the message is a fixed sentence written for the user (NewUser)
 }
 
 // New returns an Error with no underlying cause.

@@ -10,8 +10,8 @@ use super::client::HostClient;
 use super::composer_session::SessionComposer;
 use super::error::LinkError;
 use super::methods::{
-    CANCEL_QUEUED_PROMPTS_RPC, CANCEL_SESSION_QUEUED_RPC, GET_COMPOSER_STATE_RPC, GET_DRAFT_COMPOSER_RPC, INTERRUPT_RPC, QUEUE_PROMPT_RPC,
-    SEND_RPC, SET_SESSION_MODEL_RPC, SET_SESSION_MODE_RPC, START_SESSION_RPC, STEER_RPC,
+    CANCEL_QUEUED_PROMPTS_RPC, CANCEL_SESSION_QUEUED_RPC, CLOSE_SESSION_RPC, GET_COMPOSER_STATE_RPC, GET_DRAFT_COMPOSER_RPC, INTERRUPT_RPC,
+    QUEUE_PROMPT_RPC, RESUME_SESSION_RPC, SEND_RPC, SET_SESSION_MODEL_RPC, SET_SESSION_MODE_RPC, START_SESSION_RPC, STEER_RPC,
 };
 use super::pb::vendors as pb;
 use super::session_tree::VendorKind;
@@ -315,6 +315,25 @@ impl HostClient {
     pub async fn interrupt(&self, command_id: &str, session_id: &str) -> Result<(), LinkError> {
         let request = pb::InterruptRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned() };
         self.unary(&INTERRUPT_RPC, &request).await.map(drop)
+    }
+
+    /// Resumes a stopped session on its stored handle. Only the ids go: the host binds the session to the workspace and
+    /// root it was created in.
+    pub async fn resume_session(&self, command_id: &str, session_id: &str) -> Result<(), LinkError> {
+        let request = pb::ResumeSessionRequest {
+            command_id: command_id.to_owned(),
+            session_id: session_id.to_owned(),
+            workspace_id: String::new(),
+            root_name: String::new(),
+            profile: None,
+        };
+        self.unary(&RESUME_SESSION_RPC, &request).await.map(drop)
+    }
+
+    /// Closes a session. Its transcript stays: the session is only stopped, and is listed as closed.
+    pub async fn close_session(&self, command_id: &str, session_id: &str) -> Result<(), LinkError> {
+        let request = pb::CloseSessionRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned() };
+        self.unary(&CLOSE_SESSION_RPC, &request).await.map(drop)
     }
 
     pub async fn cancel_queued(&self, command_id: &str, session_id: &str) -> Result<(), LinkError> {

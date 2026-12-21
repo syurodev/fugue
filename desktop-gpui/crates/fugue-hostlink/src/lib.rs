@@ -64,7 +64,7 @@ pub use approvals_link::{refused as approvals_refused, ApprovalsCommand, Approva
 pub use client::HostClient;
 pub use composer::{prompt_fits, Choice, Draft, Level, Mode, ModeChip, ModelGroup, ModelRow, StartSpec, MAX_PROMPT_BYTES};
 pub use composer_link::{refused as composer_refused, start_send_id, ComposerCommand, ComposerUpdate, Started, Write};
-pub use composer_session::{Enter, QueuedPrompt, SessionComposer, SessionInfo};
+pub use composer_session::{Enter, QueuedPrompt, SessionComposer, SessionInfo, StoppedNotice};
 pub use effective_config::{EffectiveConfig, EffectiveRow, Tier};
 pub use error::{HostError, LinkError, UntrustedReason};
 pub use follow::{FollowRefused, MAX_FOLLOWED};

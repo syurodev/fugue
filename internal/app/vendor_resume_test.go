@@ -202,7 +202,7 @@ func TestResumeRefusalsKeepTheSessionAndSpawnNothing(t *testing.T) {
 			},
 			want: "cannot resume a session",
 		},
-		{name: "stop proof unknown", state: vendorstore.StateClosed, proof: vendorstore.StopUnknown, handle: testResumeHandleUUID, want: "restart the Fugue host"},
+		{name: "stop proof unknown", state: vendorstore.StateClosed, proof: vendorstore.StopUnknown, handle: testResumeHandleUUID, want: "Restart the Fugue host"},
 		{name: "session still active", state: vendorstore.StateReady, handle: testResumeHandleUUID, want: "still active"},
 		{
 			name: "vault locked", state: vendorstore.StateClosed, proof: vendorstore.StopProved, handle: testResumeHandleUUID,
@@ -366,8 +366,8 @@ func TestServiceResumeRefusalsAreTypedWithAnActionableMessage(t *testing.T) {
 	f.seedClosed(t, "refuse-no-id", string(vendor.CloseUserRequest), vendorstore.StopProved, "")
 	f.seedClosed(t, "refuse-unknown", string(vendor.CloseUserRequest), vendorstore.StopUnknown, seedResumeHandle)
 	for _, test := range []struct{ id, want string }{
-		{"refuse-no-id", "start a new session"},
-		{"refuse-unknown", "restart the Fugue host"},
+		{"refuse-no-id", "Start a new session"},
+		{"refuse-unknown", "Restart the Fugue host"},
 	} {
 		_, err := f.svc.Resume(t.Context(), testAppPrincipal, &ResumeVendorSession{CommandID: "r-" + test.id, SessionID: test.id})
 		requireCode(t, err, errcode.VendorSessionState)
@@ -428,5 +428,111 @@ func requireResumeRefused(t *testing.T, adapter func(chan *vendor.StartSpec) ven
 	}
 	if len(f.started) != 0 {
 		t.Fatal("refused resume spawned a process")
+	}
+}
+
+func TestCloseDetachedSessionRecordsUserRequestAndKeepsItResumable(t *testing.T) {
+	t.Parallel()
+	f := newResumeFixture(t, withTestAdapter(newActorTestSession()))
+	f.seed(t, vendorstore.StateDetached, "", "", testResumeHandleUUID)
+	if err := f.manager.CloseByUser(t.Context(), resumeClosedID, vendor.CloseUserRequest); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	snap, err := f.store.Snapshot(t.Context(), resumeClosedID)
+	if err != nil || snap.State != vendorstore.StateClosed || snap.CloseReason != string(vendor.CloseUserRequest) || snap.ResumeHandle != testResumeHandleUUID {
+		t.Fatalf("closed session = %+v, %v; want closed by user_request with its handle kept", snap, err)
+	}
+	if err := f.manager.CloseByUser(t.Context(), resumeClosedID, vendor.CloseUserRequest); err != nil {
+		t.Fatalf("a second Close of a closed session: %v", err)
+	}
+	if err := f.resume(t.Context()); err != nil {
+		t.Fatalf("Resume after Close: %v", err)
+	}
+	if spec := <-f.started; spec.ResumeSessionID != testResumeHandleUUID {
+		t.Fatalf("resume id = %q, want the stored id", spec.ResumeSessionID)
+	}
+	mustCloseActorSessions(t, f.manager)
+}
+
+func TestCloseAfterHostRestartDetachesThenClosesTheSession(t *testing.T) {
+	t.Parallel()
+	f := newResumeFixture(t, withTestAdapter(newActorTestSession()))
+	f.seed(t, vendorstore.StateReady, "", "", testResumeHandleUUID)
+	if _, err := f.store.Recover(t.Context()); err != nil {
+		t.Fatalf("Recover: %v", err)
+	}
+	if snap, err := f.store.Snapshot(t.Context(), resumeClosedID); err != nil || snap.State != vendorstore.StateDetached {
+		t.Fatalf("after the restart = %+v, %v; want detached", snap, err)
+	}
+	if err := f.manager.CloseByUser(t.Context(), resumeClosedID, vendor.CloseUserRequest); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if snap, err := f.store.Snapshot(t.Context(), resumeClosedID); err != nil || snap.State != vendorstore.StateClosed || snap.CloseReason != string(vendor.CloseUserRequest) {
+		t.Fatalf("closed session = %+v, %v", snap, err)
+	}
+}
+
+func TestCloseOfASessionThatIsNeitherLiveNorStoppedIsNotFound(t *testing.T) {
+	t.Parallel()
+	f := newResumeFixture(t, withTestAdapter(newActorTestSession()))
+	f.seed(t, vendorstore.StateReady, "", "", testResumeHandleUUID)
+	if err := f.manager.CloseByUser(t.Context(), resumeClosedID, vendor.CloseUserRequest); !errors.Is(err, vendorstore.ErrSessionNotFound) {
+		t.Fatalf("Close = %v, want not found", err)
+	}
+}
+
+func TestTheTeamCloseLeavesADetachedSessionDetached(t *testing.T) {
+	t.Parallel()
+	f := newResumeFixture(t, withTestAdapter(newActorTestSession()))
+	f.seed(t, vendorstore.StateDetached, "", "", testResumeHandleUUID)
+	if err := f.manager.Close(t.Context(), resumeClosedID, vendor.CloseHostStop); !errors.Is(err, vendorstore.ErrSessionNotFound) {
+		t.Fatalf("team Close of a detached session = %v, want not found", err)
+	}
+	if snap, err := f.store.Snapshot(t.Context(), resumeClosedID); err != nil || snap.State != vendorstore.StateDetached {
+		t.Fatalf("session = %+v, %v; want still detached (team wake resumes only those)", snap, err)
+	}
+}
+
+func TestClosingADetachedSessionWhoseProcessCannotBeConfirmedGoneRecordsAnUnknownStop(t *testing.T) {
+	t.Parallel()
+	f := newResumeFixture(t, withTestAdapter(newActorTestSession()))
+	// PID 999999 with a scope unit no host made: the reap cannot confirm the tree gone.
+	err := f.store.CreateSession(t.Context(), &vendorstore.Session{
+		ID: resumeClosedID, Vendor: testVendorName, AccountID: testAccountID, Role: testActorRole,
+		State: vendorstore.StateDetached, ResumeHandle: testResumeHandleUUID,
+		ProcessPID: 999999, ProcessStartToken: "1796877318.451407", ProcessScopeUnit: "fugue-vendor-unreapable.scope",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.manager.CloseByUser(t.Context(), resumeClosedID, vendor.CloseUserRequest); err != nil {
+		t.Fatalf("CloseByUser: %v", err)
+	}
+	snap, err := f.store.Snapshot(t.Context(), resumeClosedID)
+	if err != nil || snap.State != vendorstore.StateClosed || snap.StopProof != vendorstore.StopUnknown {
+		t.Fatalf("closed session = %+v, %v; want closed with an unknown stop", snap, err)
+	}
+	if err := f.resume(t.Context()); err == nil || !strings.Contains(err.Error(), "Restart the Fugue host") {
+		t.Fatalf("Resume = %v, want the stop-unproved refusal", err)
+	}
+}
+
+func TestACloseThatLostTheRaceToAWriteFailsCleanlyAndChangesNothing(t *testing.T) {
+	t.Parallel()
+	f := newResumeFixture(t, withTestAdapter(newActorTestSession()))
+	f.seed(t, vendorstore.StateDetached, "", "", testResumeHandleUUID)
+	before, err := f.store.Snapshot(t.Context(), resumeClosedID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Append(t.Context(), resumeClosedID, before.LastSequence, &vendorstore.Event{Type: vendorstore.VendorSessionStateChanged, State: vendorstore.StateDetached}); err != nil {
+		t.Fatal(err)
+	}
+	stale := &vendorstore.Event{Type: vendorstore.VendorSessionClosed, StopProof: vendorstore.StopProved, CloseReason: string(vendor.CloseUserRequest)}
+	if _, err := f.store.Append(t.Context(), resumeClosedID, before.LastSequence, stale); !errors.Is(err, vendorstore.ErrSequenceConflict) {
+		t.Fatalf("close at a stale sequence = %v, want a sequence conflict", err)
+	}
+	if snap, err := f.store.Snapshot(t.Context(), resumeClosedID); err != nil || snap.State != vendorstore.StateDetached {
+		t.Fatalf("session = %+v, %v; the losing close must change nothing", snap, err)
 	}
 }

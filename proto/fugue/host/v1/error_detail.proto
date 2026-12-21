@@ -31,4 +31,9 @@ message ErrorDetail {
   // user's acknowledgment, from "write", "ddl", "unknown", "no_where" and "untrusted" (database.mdx
   // §6). Fixed words; no SQL, names or values.
   repeated string warning_reasons = 9;
+  // user_message is present only when the refusal carries a fixed sentence the host wrote for the user
+  // (a stopped session that cannot resume or close: "the vendor has not reported a session id ... start a
+  // new session"). It is plain text, never vendor, filesystem or request text, and at most 256 bytes. A
+  // client shows it as it is and falls back to its own words for the code when it is empty.
+  string user_message = 10;
 }

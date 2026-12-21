@@ -60,6 +60,9 @@ pub enum Op {
     Interrupt,
     CancelQueued,
     CancelPrompts,
+    /// The stopped banner's Resume and Close.
+    Resume,
+    Close,
     SetMode,
     SetModel,
 }
@@ -73,6 +76,8 @@ impl From<Write> for Op {
             Write::CancelPrompts => Self::CancelPrompts,
             Write::Interrupt => Self::Interrupt,
             Write::CancelQueued => Self::CancelQueued,
+            Write::Resume => Self::Resume,
+            Write::Close => Self::Close,
             Write::SetMode => Self::SetMode,
             Write::SetModel => Self::SetModel,
         }
@@ -95,6 +100,15 @@ pub struct ComposerState {
     pub(crate) models_seq: u64,
     pub(crate) inflight: HashMap<String, Inflight>,
     pub(crate) error: Option<(String, String)>,
+    /// The failure of the stopped banner's Resume or Close, with its session: shown in the banner, not above the input.
+    pub(crate) banner_error: Option<(String, String, Option<String>)>,
+    /// The host's sentence for the refusal of a resume or close, kept until that write's failure is applied.
+    pub(crate) pending_line: Option<(String, String)>,
+    /// Sessions whose Resume the host accepted: Resume stays pending, and every write refused, until a state read shows the
+    /// session no longer stopped (the count is how many answers are still waited for, the first may predate the accept).
+    pub(crate) resuming: HashMap<String, u8>,
+    /// A choice for a draft that is not shown yet: given to it once its target is shown, dropped if another target is.
+    pub(crate) pending_seed: Option<(Target, Choice)>,
     /// The host's line for the last cancel of a prompt, with the session it belongs to.
     pub(crate) note: Option<(String, String)>,
     pub(crate) retry: Option<Retry>,
@@ -135,11 +149,12 @@ impl ComposerState {
 
     /// True while a write of the shown target is in flight: every button is disabled and the text is kept.
     pub fn busy(&self) -> bool {
-        self.key().is_some_and(|k| self.inflight.contains_key(&k))
+        self.key().is_some_and(|k| self.inflight.contains_key(&k) || self.resuming.contains_key(&k))
     }
 
     pub fn busy_with(&self, op: Op) -> bool {
-        self.key().and_then(|k| self.inflight.get(&k)).is_some_and(|f| f.op == op)
+        self.key()
+            .is_some_and(|k| self.inflight.get(&k).is_some_and(|f| f.op == op) || (op == Op::Resume && self.resuming.contains_key(&k)))
     }
 
     /// The failure to show for the shown target: the host's code, which `failure_text` words.
@@ -148,6 +163,7 @@ impl ComposerState {
         self.error.as_ref().filter(|(k, _)| *k == key).map(|(_, code)| code.as_str())
     }
 
+    /// Closes the composer's own failure line; the stopped banner's failure stays (`dismiss_banner_error`).
     pub fn dismiss_error(&mut self) {
         self.error = None;
     }
@@ -239,6 +255,7 @@ impl ComposerState {
                 }
                 Target::None => {}
             }
+            commands.extend(self.take_pending_seed());
         }
         (restored, commands)
     }
@@ -293,6 +310,7 @@ impl ComposerState {
         if seq <= self.host_seq {
             return;
         }
+        self.note_resume_answer(session_id, result.as_ref().ok());
         self.host_seq = seq;
         match result {
             Ok(host) => {

@@ -20,6 +20,10 @@ pub(crate) fn info(state: &str, activity: &str) -> SessionInfo {
         model: "sonnet".into(),
         workspace_id: "w1".into(),
         permission_mode: "default".into(),
+        root_name: "app".into(),
+        effort: "high".into(),
+        resumable: true,
+        closable: false,
         ..Default::default()
     }
 }

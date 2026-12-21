@@ -53,6 +53,14 @@ pub struct SessionInfo {
     pub activity_label: String,
     /// The host's wording of the running turn's thinking tokens ("1,234 thinking tokens"); empty while there are none.
     pub thinking_tokens_label: String,
+    /// The root the session runs in, by name, never a path.
+    pub root_name: String,
+    /// The session's effort level; empty for the vendor's default.
+    pub effort: String,
+    /// The host's reading of the stored resume id: the Resume button shows only when it is set.
+    pub resumable: bool,
+    /// The host offers Close: the session is stopped and not closed yet.
+    pub closable: bool,
 }
 
 impl From<pb::ComposerSession> for SessionInfo {
@@ -70,8 +78,26 @@ impl From<pb::ComposerSession> for SessionInfo {
             permission_mode: s.permission_mode,
             activity_label: s.activity_label,
             thinking_tokens_label: s.activity_thinking_tokens_label,
+            root_name: s.root_name,
+            effort: s.effort,
+            resumable: s.resumable,
+            closable: s.closable,
         }
     }
+}
+
+/// The host's banner of a stopped session: its words, and whether a quiet stop needs none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StoppedNotice {
+    pub title: String,
+    /// Why the session stopped.
+    pub reason: String,
+    /// What to do about it.
+    pub next: String,
+    /// False for a quiet stop, which Send resumes without a word.
+    pub needs_banner: bool,
+    /// The line shown in place of `next` while a resume runs.
+    pub resuming_hint: String,
 }
 
 /// What the composer of an open session may do, from `GetComposerState`.
@@ -83,6 +109,8 @@ pub struct SessionComposer {
     pub send_resumes: bool,
     /// The line above a composer that cannot send; empty when it can.
     pub locked_text: String,
+    /// The banner of a stopped session; `None` when the session runs.
+    pub notice: Option<StoppedNotice>,
     pub modes: Vec<Mode>,
     pub mode_chip: ModeChip,
     pub enter: Enter,
@@ -102,7 +130,14 @@ impl From<pb::GetComposerStateResponse> for SessionComposer {
         Self {
             stopped: r.stopped,
             send_resumes: r.send_resumes,
-            locked_text: r.banner.map(|b| b.locked_text).unwrap_or_default(),
+            locked_text: r.banner.as_ref().map(|b| b.locked_text.clone()).unwrap_or_default(),
+            notice: r.banner.map(|b| StoppedNotice {
+                title: b.title,
+                reason: b.reason,
+                next: b.next,
+                needs_banner: b.needs_banner,
+                resuming_hint: b.resuming_hint,
+            }),
             modes: r.permission_options.into_iter().map(Into::into).collect(),
             mode_chip: r.permission_chip.into(),
             enter,

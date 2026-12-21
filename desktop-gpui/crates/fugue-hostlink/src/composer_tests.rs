@@ -103,6 +103,10 @@ fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
             activity_label: "Requesting…".into(),
             activity_thinking_tokens: 1234,
             activity_thinking_tokens_label: "1,234 thinking tokens".into(),
+            root_name: "app".into(),
+            effort: "high".into(),
+            resumable: true,
+            closable: true,
         }),
         queue: vec![pb::QueuedPrompt { id: "q1".into(), preview: "next thing".into(), attachment_count: 0 }],
         queue_max: 10,
@@ -120,6 +124,8 @@ fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
         (state.session.activity_label.as_str(), state.session.thinking_tokens_label.as_str()),
         ("Requesting…", "1,234 thinking tokens")
     );
+    assert_eq!((state.session.root_name.as_str(), state.session.effort.as_str(), state.session.resumable), ("app", "high", true));
+    assert!(state.session.closable);
     assert_eq!(state.queue, [QueuedPrompt { id: "q1".into(), preview: "next thing".into() }]);
     assert_eq!(state.queue_max, 10);
     assert_eq!(state.queue_notice, "1 queued message was not sent: the turn failed.");
@@ -161,4 +167,66 @@ fn a_start_without_a_known_vendor_is_refused_not_guessed() {
 #[test]
 fn the_first_send_of_a_start_has_an_id_of_its_own_derived_from_the_start() {
     assert_eq!(crate::start_send_id("abc"), "abc.send");
+}
+
+#[test]
+fn a_stopped_banner_keeps_the_hosts_words_and_whether_it_shows() {
+    let state: SessionComposer = pb::GetComposerStateResponse {
+        stopped: true,
+        send_resumes: true,
+        banner: Some(pb::StoppedBanner {
+            title: "Session detached".into(),
+            reason: "The host restarted while this session ran.".into(),
+            next: "Send or Resume continues the same conversation.".into(),
+            needs_banner: true,
+            resuming_hint: "Resuming this session…".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+    .into();
+    assert!(state.notice.is_some(), "a stopped session carries its banner");
+    let notice = state.notice.unwrap_or_default();
+    assert!(notice.needs_banner);
+    assert_eq!((notice.title.as_str(), notice.resuming_hint.as_str()), ("Session detached", "Resuming this session…"));
+    assert!(SessionComposer::from(pb::GetComposerStateResponse::default()).notice.is_none());
+}
+
+#[test]
+fn a_refusal_keeps_the_hosts_sentence_only_when_it_is_short_plain_text() {
+    use crate::error::{HostError, MAX_USER_MESSAGE_BYTES};
+    use crate::pb::host::ErrorDetail;
+    let refusal = |text: &str| HostError {
+        code: "failed_precondition".into(),
+        detail: Some(ErrorDetail { code: "vendor.session_state".into(), user_message: text.into(), ..Default::default() }),
+    };
+    assert_eq!(
+        refusal("This vendor cannot resume a session. Start a new session.").user_message(),
+        Some("This vendor cannot resume a session. Start a new session.")
+    );
+    assert_eq!(refusal("").user_message(), None);
+    assert_eq!(refusal(&"x".repeat(MAX_USER_MESSAGE_BYTES + 1)).user_message(), None, "too long");
+    assert_eq!(refusal("red \u{1b}[31m text").user_message(), None, "a control character");
+    assert_eq!(HostError { code: "internal".into(), detail: None }.user_message(), None);
+}
+
+#[tokio::test]
+async fn a_refused_resume_sends_the_hosts_sentence_before_its_answer_and_nothing_when_it_sent_none() {
+    use crate::composer_link::{refusal_line, ComposerUpdate};
+    use crate::error::{HostError, LinkError};
+    use crate::pb::host::ErrorDetail;
+    use crate::worker::Updates;
+    use crate::Update;
+    let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+    let updates = Updates::new(tx);
+    let detail = |text: &str| ErrorDetail { code: "vendor.session_state".into(), user_message: text.into(), ..Default::default() };
+    let refused = |text: &str| -> Result<(), LinkError> {
+        Err(LinkError::Refused(Box::new(HostError { code: "failed_precondition".into(), detail: Some(detail(text)) })))
+    };
+    refusal_line(&updates, "s1", &refused("Restart the Fugue host, then resume."));
+    refusal_line(&updates, "s1", &refused(""));
+    refusal_line(&updates, "s1", &Ok(()));
+    let Ok(Update::Composer(ComposerUpdate::Line { session_id, text })) = rx.try_recv() else { panic!("a line is sent") };
+    assert_eq!((session_id.as_str(), text.as_str()), ("s1", "Restart the Fugue host, then resume."));
+    assert!(rx.try_recv().is_err(), "no line for a refusal without one, or for success");
 }

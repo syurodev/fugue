@@ -60,6 +60,10 @@ fn the_composer_caps_are_pinned_and_a_max_prompt_fits_its_row() {
     assert_eq!(cap(START_SESSION), Some(2048));
     assert_eq!(cap(INTERRUPT), Some(512));
     assert_eq!(cap(CANCEL_SESSION_QUEUED), Some(512));
+    assert_eq!(cap(RESUME_SESSION), Some(512));
+    assert_eq!(cap(CLOSE_SESSION), Some(512));
+    assert!(check(RESUME_SESSION, CallKind::Unary, 4096).is_err());
+    assert!(check(CLOSE_SESSION, CallKind::Unary, 4096).is_err());
     assert_eq!(cap(SET_SESSION_MODE), Some(1024));
     assert_eq!(cap(SET_SESSION_MODEL), Some(1024));
     assert_eq!(cap(GET_DRAFT_COMPOSER), Some(2048));
