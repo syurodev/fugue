@@ -5,6 +5,7 @@
 //! Owner: the session module (FUG-389).
 //! Callers: `fugue-app`.
 
+mod alerts;
 mod approval_card;
 mod approval_preview;
 mod composer;
@@ -17,6 +18,7 @@ mod inbox_question;
 mod inbox_secret;
 mod inbox_slot;
 mod links;
+mod md_alert;
 mod md_blocks;
 mod row;
 mod row_diff;
@@ -31,6 +33,7 @@ mod trow;
 mod trow_actions;
 mod trow_elapsed;
 mod trow_line;
+mod trow_live;
 mod trow_message;
 mod trow_quiet;
 mod trow_thought;

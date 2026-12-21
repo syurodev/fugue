@@ -159,6 +159,8 @@ func (h *composerHandler) GetComposerState(ctx context.Context, req *connect.Req
 	out.Session = &vendorsv1.ComposerSession{
 		Vendor: protoVendor(v.Session.Vendor), State: v.Session.State, Activity: v.Session.Activity,
 		Model: v.Session.Model, WorkspaceId: v.Session.WorkspaceID, PermissionMode: v.Session.PermissionMode,
+		ActivityLabel: v.Session.ActivityLabel, ActivityThinkingTokens: v.Session.ActivityThinkingTokens,
+		ActivityThinkingTokensLabel: v.Session.ThinkingTokensLabel,
 	}
 	for i := range v.Queue {
 		out.Queue = append(out.Queue, protoQueuedPrompt(&v.Queue[i]))

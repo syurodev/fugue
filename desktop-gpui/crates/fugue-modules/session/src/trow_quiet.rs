@@ -46,6 +46,8 @@ struct Quiet<'a> {
     open_default: bool,
     /// Drawn under the line instead of `head` and `body`: a thought's text, built only while it is open.
     under: Option<AnyElement>,
+    /// The running turn's thinking tokens, beside the title of the thought being written (FUG-559).
+    tokens: Option<String>,
 }
 
 impl<'a> Quiet<'a> {
@@ -63,6 +65,7 @@ impl<'a> Quiet<'a> {
             key: None,
             open_default: false,
             under: None,
+            tokens: None,
         }
     }
 
@@ -102,6 +105,7 @@ fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
         line = line.child(running_dot(cx));
     }
     line = line.children(q.elapsed);
+    line = line.children(q.tokens.as_deref().map(|text| crate::trow_live::tokens(text, cx)));
     line = line.child(
         div()
             .min_w_0()
@@ -176,6 +180,10 @@ pub fn reasoning(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
     q.running = spec.running;
     if q.title.is_empty() {
         return None;
+    }
+    // The last row of the transcript carries the live thinking tokens while it is a thought and a turn runs.
+    if ctx.ix + 1 == ctx.state.rows().len() {
+        q.tokens = ctx.model.live_placement().on_last_row;
     }
     // A redacted thought has no body and no chevron; the text of one that opens is drawn under the line while open.
     if let Some(r) = thought.filter(|r| r.opens && !r.redacted) {

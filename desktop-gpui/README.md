@@ -1103,6 +1103,32 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
   A locked thought shows the host's placeholder. Deltas and entries of a thought set its text like a message's, and
   deferred text is read only while the thought is open, so closed thoughts cost no reads. `FUGUE_DEMO_ROWS=1` has a
   finished, a streaming and a redacted thought.
+![live line with thinking tokens and alert callouts, dark](shots/live-turn-alerts-dark.png)
+![live line with thinking tokens and alert callouts, light](shots/live-turn-alerts-light.png)
+![thinking tokens beside the thought at the tail, dark](shots/live-turn-thought-dark.png)
+![thinking tokens beside the thought at the tail, light](shots/live-turn-thought-light.png)
+
+- Live turn, anchoring and row entry (FUG-559; rules in `fugue-store/src/live_turn.rs` and `row_motion.rs`, drawn by `trow_live.rs`):
+  - Live line: while a turn runs, a line under the last row (outside the scroller, so it never moves the view) shows the host's
+    `ComposerSession.activity_label` ("Requesting…", "Queued…", a vendor status) and `activity_thinking_tokens_label`
+    ("1,234 thinking tokens"). Both are new additive host fields (7 to 9 of `ComposerSession`, worded in Go
+    `internal/app/live_turn_words.go`); the client words nothing and the line is gone as soon as the host's state stops being
+    working. When the last row is a thought, the tokens sit beside that thought's title (tabular digits) and the line keeps only
+    the label. Text is `fg_muted`, 8.0:1 on Dark and 7.7:1 on Light, the dot is static.
+  - Anchoring: opening a session lands on the newest user message (the end when there is none), as Electron does; a message
+    sent later becomes the anchor and the reply grows under it (`MessageScroller::scroll_to_item`, which the list clamps at its
+    end). A reader who has scrolled up (`is_scrolled_up`) is never moved, and that message is not anchored later either.
+  - Row entry: a row that arrives live fades in over 160 ms, 60 ms after the one before it, at most six waiting (the rest of a
+    burst shows at once). Rows present at open and rows an older page brings in front never move. gpui 0.3 has `App::reduce_motion`
+    and the entry reads it, but no platform backend sets it, so the app sets it itself from `FUGUE_REDUCE_MOTION=1`; it
+    does not read the desktop's own setting yet.
+- Markdown (FUG-559, `alerts.rs`, `md_alert.rs`): `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` and `[!CAUTION]` are callouts
+  with an icon and a tone (note: info, tip: success, important: neutral, warning, caution: danger) and no coloured edge. The title
+  is the marker's own word ("Note"), so it is the text's and not a client word. A `$$` block shows as its source in a code block;
+  mermaid is a fence and already does. Gaps against Electron's `MarkdownView.tsx`, not done: inline `$x$` math stays text; no mermaid
+  preview and no rendered KaTeX; no local image (see above); no file-reference cards, link badges or mention chips; no `markdown`
+  fence preview; task-list boxes follow the Kit; a lazy quote continuation ends an alert; footnotes and link references do not
+  cross a fence or an alert (they are parsed apart).
 - Links and images follow the host's annotations only; see "Link policy".
 - Scrolling stays the Kit `MessageScroller`: the scroller is spliced, prepended or appended by what each answer
   changed, and only the rows that name a changed item are measured again.

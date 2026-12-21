@@ -146,6 +146,7 @@ impl Render for TranscriptView {
         let model = self.transcript.read(cx);
         let (message, locked, scroll_state) = (model.message(), model.locked(), model.scroller().clone());
         let session = model.open_session().map(str::to_owned);
+        let live_turn = model.live_placement().line;
         let retry = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Failed && s.rows().is_empty());
         // Where the reader is comes from the scroller, not from the rows it paints: a row painted near the top says
         // nothing about a view at rest.
@@ -161,6 +162,7 @@ impl Render for TranscriptView {
         // Until the first layout has been measured, the window less the chrome around the transcript stands in for it.
         let measured = self.pane_h.get();
         let pane_h = if measured > 0.0 { measured } else { (f32::from(window.viewport_size().height) - CHROME_ESTIMATE).max(0.0) };
+        let live_line = live_turn.map(|turn| crate::trow_live::line(&turn, cx));
         let tail = approvals_tail(session.as_deref(), &self.approvals, &view, pane_h, cx);
         let reserve = LIST_BOTTOM_PAD;
         let this = self.transcript.downgrade();
@@ -216,6 +218,7 @@ impl Render for TranscriptView {
             .flex_col()
             .when(locked, |el| el.child(locked_banner(cx)))
             .child(gpui::div().flex_1().min_h_0().child(body))
+            .children(live_line)
             .children(tail)
             .child(measure)
     }

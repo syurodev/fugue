@@ -353,6 +353,10 @@ type ComposerStateView struct {
 // ComposerSessionView is the open session's facts for the composer.
 type ComposerSessionView struct {
 	Vendor, State, Activity, Model, WorkspaceID, PermissionMode string
+	// ActivityLabel and ThinkingTokensLabel are the host's wording of the live
+	// turn line; ActivityThinkingTokens is the count behind the second.
+	ActivityLabel, ThinkingTokensLabel string
+	ActivityThinkingTokens             int64
 }
 
 // ComposerState reads one session and applies the stopped-session rules. The
@@ -394,6 +398,8 @@ func (v *ComposerStateView) fillEnter(sess *VendorSessionView, steer bool) {
 	v.QueueMax = vendor.MaxQueuedPrompts
 	v.Session = ComposerSessionView{
 		Vendor: sess.Vendor, State: sess.State, Activity: sess.Activity, Model: sess.Model, WorkspaceID: sess.WorkspaceID, PermissionMode: sess.PermissionMode,
+		ActivityLabel: ActivityLabel(sess.Activity), ActivityThinkingTokens: sess.ActivityThinkingTokens,
+		ThinkingTokensLabel: ThinkingTokensLabel(sess.ActivityThinkingTokens),
 	}
 	v.Enter = vendor.DecideEnter(&vendor.ComposerFacts{
 		State: sess.State, WaitingReason: sess.WaitingReason, Steer: steer,
