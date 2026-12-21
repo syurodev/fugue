@@ -303,6 +303,26 @@ mod tests {
     }
 
     #[test]
+    fn a_window_keeps_the_time_and_copy_labels_and_the_compaction_times() {
+        use crate::pb::transcript::{transcript_row_spec::Detail, TranscriptCompactedRow, TranscriptRowSpec};
+        let message = TranscriptMessageText {
+            time_label: "14:32".into(),
+            time_full: "Dec 6, 2026, 14:32".into(),
+            copy_label: "Copy markdown".into(),
+            copied_label: "Copied".into(),
+            ..Default::default()
+        };
+        let compacted =
+            TranscriptCompactedRow { phase: "running".into(), started_unix_millis: 7, updated_unix_millis: 9, ..Default::default() };
+        let mut r = response(0, 2);
+        r.items[0].message = Some(message.clone());
+        r.items[1].spec = Some(TranscriptRowSpec { detail: Some(Detail::Compacted(compacted.clone())), ..Default::default() });
+        let window = RowsWindow::try_from(r).unwrap();
+        assert_eq!(window.items[0].message, Some(message));
+        assert_eq!(window.items[1].spec.as_ref().and_then(|s| s.detail.clone()), Some(Detail::Compacted(compacted)));
+    }
+
+    #[test]
     fn the_whole_text_of_an_item_comes_from_its_content_and_is_cut_at_the_cap() {
         let item = |content: &[u8], locked: bool| TranscriptItemResponse {
             item: Some(TranscriptDetail {

@@ -8,11 +8,12 @@ use gpui::prelude::*;
 use gpui::{px, Context, Entity, Task};
 use gpui_component::message_scroller::MessageScrollerState;
 
-use crate::env::{full_load, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_QUIET_HISTORY, LOAD_STREAMING_SESSION};
+use crate::env::{env_flag, full_load, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_QUIET_HISTORY, LOAD_STREAMING_SESSION};
 use crate::generator::Generator;
 use crate::items::Item;
 use crate::live::LiveState;
 use crate::stream::{Growing, StreamConfig};
+use crate::transcript_actions::ActionState;
 
 /// A rough row height, so the scrollbar is sized for the whole history before rows are measured.
 const ESTIMATED_ROW: f32 = 96.0;
@@ -29,11 +30,16 @@ pub struct Transcript {
     pub(crate) live: Option<LiveState>,
     /// Dropping a task cancels it, so the timers stop with the view (and therefore with the window).
     pub(crate) timers: Vec<Task<()>>,
+    /// "Copied" states and their timers (FUG-551).
+    pub(crate) actions: ActionState,
 }
 
 impl Transcript {
     /// The FUG-380 synthetic transcript (`FUGUE_DEMO=1`).
     pub fn demo(cx: &mut Context<Self>) -> Self {
+        if env_flag("FUGUE_DEMO_ROWS", false) {
+            return Self::demo_host_rows("demo", cx);
+        }
         let mut generator = Generator::new();
         let items = generator.history(HISTORY);
         let mut this = Self::build(items, generator, None, cx);
@@ -44,6 +50,9 @@ impl Transcript {
     /// The synthetic transcript of one demo session: the same generator, seeded by the session's id, so two sessions
     /// shown side by side read differently. Demo only.
     pub fn demo_for(session_id: &str, cx: &mut Context<Self>) -> Self {
+        if env_flag("FUGUE_DEMO_ROWS", false) {
+            return Self::demo_host_rows(session_id, cx);
+        }
         let mut generator = Generator::for_key(session_id);
         // The ES-E01 full-load state (`FUGUE_LOAD=full`): one session streams 10,000 items, the others hold a short
         // quiet history, and one of them ends in a large diff.
@@ -72,6 +81,7 @@ impl Transcript {
             expanded: HashSet::new(),
             live,
             timers: Vec::new(),
+            actions: ActionState::default(),
         }
     }
 

@@ -19,6 +19,10 @@ pub struct LiveState {
 }
 
 impl LiveState {
+    pub(crate) fn new(handle: Handle, rows: RowsState) -> Self {
+        Self { handle, rows }
+    }
+
     /// What replaces the list while there is nothing to list.
     pub fn message(&self) -> Option<&'static str> {
         let empty = self.rows.rows().is_empty();
@@ -48,6 +52,16 @@ impl Transcript {
         Self::build(Vec::new(), crate::generator::Generator::new(), Some(LiveState { handle, rows: RowsState::default() }), cx)
     }
 
+    /// Applies a first window made here, as if the host had answered the read of the newest rows (the demo).
+    pub(crate) fn seed(&mut self, session_id: &str, window: fugue_hostlink::RowsWindow, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut() else { return };
+        let first = live.rows.select(Some(session_id.to_owned()));
+        let tag = first.reads.iter().find_map(|read| if let Read::Rows { tag, .. } = read { Some(*tag) } else { None });
+        let Some(tag) = tag else { return };
+        let step = live.rows.on_window(session_id, tag, Ok(Box::new(window)));
+        self.finish(step, cx);
+    }
+
     /// The rows the host projected, for the view.
     pub fn rows(&self) -> Option<&RowsState> {
         self.live.as_ref().map(|live| &live.rows)
@@ -58,6 +72,7 @@ impl Transcript {
     pub fn select(&mut self, session_id: Option<String>, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut().filter(|live| live.rows.session() != session_id.as_deref()) else { return };
         let step = live.rows.select(session_id);
+        self.actions.clear();
         self.finish(step, cx);
     }
 

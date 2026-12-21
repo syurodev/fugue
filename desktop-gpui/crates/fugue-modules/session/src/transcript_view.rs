@@ -1,13 +1,14 @@
 //! The transcript view: draws a `Transcript` model (the host's rows, or the demo's items) by handing each visible row to the Kit
 //! `MessageScroller`, which does the virtualisation, tail following and the jump-to-latest button.
 
-use fugue_store::{ApprovalsStore, Transcript, TranscriptPhase};
+use fugue_store::{ApprovalsStore, Transcript, TranscriptPhase, TICK_MS};
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 use ui_kit::{button, lucide, scroll_y, ButtonKind, ControlSize, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY, TEXT_SM};
 
 use gpui::prelude::*;
-use gpui::{div, px, Context, Div, Entity, IntoElement, Render, Window};
+use gpui::{div, px, Context, Div, Entity, IntoElement, Render, Task, Window};
 use gpui_component::h_flex;
 use gpui_component::message_scroller::MessageScroller;
 use gpui_kit_assets::IconName as Lucide;
@@ -49,13 +50,46 @@ pub struct TranscriptView {
     seen: Option<(usize, usize)>,
     /// The height of the pane the transcript fills, as laid out (FUG-420): the approvals are capped to a share of it.
     pane_h: Rc<Cell<f32>>,
+    /// Set by a row that draws a running compaction's timer (FUG-551); the ticker reads and clears it each second.
+    timer_seen: Rc<Cell<bool>>,
+    /// True from the moment a ticker is asked for until it stops, so one runs at a time.
+    ticking: Rc<Cell<bool>>,
+    /// The once-a-second redraw while a running compaction is in view. Dropping it (the view closes) ends it.
+    ticker: Option<Task<()>>,
 }
 
 impl TranscriptView {
     pub fn new(transcript: Entity<Transcript>, approvals: Entity<ApprovalsStore>, cx: &mut Context<Self>) -> Self {
         cx.observe(&transcript, |_, _, cx| cx.notify()).detach();
         cx.observe(&approvals, |_, _, cx| cx.notify()).detach();
-        Self { transcript, approvals, seen: None, pane_h: Rc::new(Cell::new(0.0)) }
+        Self {
+            transcript,
+            approvals,
+            seen: None,
+            pane_h: Rc::new(Cell::new(0.0)),
+            timer_seen: Rc::new(Cell::new(false)),
+            ticking: Rc::new(Cell::new(false)),
+            ticker: None,
+        }
+    }
+
+    /// Redraws once a second while a row that shows a running compaction's timer is still in view. Each drawn row sets
+    /// `timer_seen`; a second with none ends the ticker (there is no ticking for a finished row or one scrolled away),
+    /// and drawing such a row again starts it.
+    fn start_ticker(&mut self, cx: &mut Context<Self>) {
+        let (seen, ticking) = (self.timer_seen.clone(), self.ticking.clone());
+        self.ticker = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(TICK_MS)).await;
+            let visible = seen.replace(false);
+            if visible {
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            } else {
+                ticking.set(false);
+                break;
+            }
+        }));
     }
 }
 
@@ -164,14 +198,26 @@ impl Render for TranscriptView {
         let tail = approvals_tail(session.as_deref(), &self.approvals, &view, pane_h, cx);
         let reserve = LIST_BOTTOM_PAD;
         let this = self.transcript.downgrade();
+        let (timer_seen, ticking, ticker_view) = (self.timer_seen.clone(), self.ticking.clone(), view.clone());
         let scroller = MessageScroller::new("transcript", scroll_state, move |ix, _, cx| {
             // A live session draws the host's rows; the synthetic demo draws its flat items.
             let live = this
                 .read_with(cx, |t, cx| {
-                    t.rows().map(|state| state.rows().get(ix).map(|row| trow::render(row, &Ctx { state, this: &this, ix }, cx)))
+                    t.rows().map(|state| {
+                        state
+                            .rows()
+                            .get(ix)
+                            .map(|row| trow::render(row, &Ctx { state, this: &this, ix, model: t, timer_seen: &timer_seen }, cx))
+                    })
                 })
                 .ok()
                 .flatten();
+            if timer_seen.get() && !ticking.replace(true) {
+                let view = ticker_view.clone();
+                cx.defer(move |cx| {
+                    view.update(cx, |v, cx| v.start_ticker(cx)).ok();
+                });
+            }
             if let Some(drawn) = live {
                 return drawn.unwrap_or_else(|| gpui::div().into_any_element());
             }

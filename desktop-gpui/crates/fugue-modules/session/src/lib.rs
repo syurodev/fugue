@@ -28,6 +28,7 @@ mod session_tree_view;
 mod transcript_view;
 mod tree_row;
 mod trow;
+mod trow_actions;
 mod trow_line;
 mod trow_message;
 mod trow_quiet;

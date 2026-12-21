@@ -1,0 +1,97 @@
+//! The action line under a message (FUG-551): the host's time with its full date in a tooltip, and an icon-only copy
+//! button that turns into a check and the host's "Copied" for two seconds. Every word is the host's. The line is
+//! always as tall as one compact control, so a row never changes height on hover. Its time is quiet at rest and its
+//! icon dimmed; both go to full on hover of the message (group `group`) and while the keyboard focus is on them.
+
+use gpui::prelude::*;
+use gpui::{div, px, AnyElement, App, ElementId, SharedString};
+use gpui_component::h_flex;
+use gpui_component::tooltip::Tooltip;
+use gpui_kit_assets::IconName as Lucide;
+
+use fugue_store::{copy_source, has_actions, TranscriptMessageText, TranscriptRowRecord};
+use ui_kit::{
+    focusable_caption, icon_button, tabular_figures, ButtonKind, ControlSize, Tokens, ACTION_REST_OPACITY, LINE_CAPTION, TEXT_CAPTION,
+};
+
+use crate::trow::Ctx;
+
+/// The name of the hover group of one message row: the whole message answers to the pointer, not only the line.
+pub fn group_name(item_id: &str) -> SharedString {
+    SharedString::from(format!("message:{item_id}"))
+}
+
+fn time(row: &TranscriptRowRecord, words: &TranscriptMessageText, group: &SharedString, cx: &App) -> Option<AnyElement> {
+    if words.time_label.is_empty() {
+        return None;
+    }
+    let id = ElementId::from(SharedString::from(format!("time:{}", row.item_id)));
+    let full = SharedString::from(if words.time_full.is_empty() { words.time_label.clone() } else { words.time_full.clone() });
+    let tip = full.clone();
+    let caption = div()
+        .id(id)
+        .flex_shrink_0()
+        .px_1()
+        .text_size(px(TEXT_CAPTION))
+        .line_height(px(LINE_CAPTION))
+        .font_features(tabular_figures())
+        .aria_label(full)
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .child(words.time_label.clone());
+    Some(focusable_caption(caption, group.clone(), cx).into_any_element())
+}
+
+fn copy_button(
+    row: &TranscriptRowRecord,
+    words: &TranscriptMessageText,
+    text: &str,
+    copied: bool,
+    group: &SharedString,
+    ctx: &Ctx,
+    cx: &App,
+) -> AnyElement {
+    let (icon, label) = if copied { (Lucide::Check, &words.copied_label) } else { (Lucide::Copy, &words.copy_label) };
+    // A host that sent no confirmation wording still gets the copy label as the accessible name.
+    let name = if label.is_empty() { words.copy_label.clone() } else { label.clone() };
+    let press = ctx.copy(&row.item_id, text.to_owned());
+    let id = ElementId::from(SharedString::from(format!("copy:{}", row.item_id)));
+    icon_button(id, ButtonKind::Ghost, icon, name, ControlSize::Compact, cx, move |_, _, cx| press(cx))
+        .opacity(if copied { 1.0 } else { ACTION_REST_OPACITY })
+        .group_hover(group.clone(), |s| s.opacity(1.0))
+        .focus_visible(|s| s.opacity(1.0))
+        .into_any_element()
+}
+
+/// The line under message `row`, or `None` while it streams or when the host sent neither a time nor a copy label.
+/// `end` right-aligns it under a user's bubble; `after` is what follows it on the line (the footer of a reply).
+pub fn line(row: &TranscriptRowRecord, ctx: &Ctx, end: bool, after: Option<AnyElement>, cx: &App) -> Option<AnyElement> {
+    let item = ctx.state.item(&row.item_id)?;
+    let words = item.message.as_deref().filter(|w| has_actions(w))?;
+    let group = group_name(&row.item_id);
+    let held = ctx.state.text(&row.item_id).map(|t| &*t.body);
+    let copied = ctx.is_copied(&row.item_id);
+    let t = Tokens::of(cx);
+    let button = copy_source(words, held).map(|text| copy_button(row, words, text, copied, &group, ctx, cx));
+    let confirmation = (copied && !words.copied_label.is_empty()).then(|| {
+        div()
+            .flex_shrink_0()
+            .text_size(px(TEXT_CAPTION))
+            .line_height(px(LINE_CAPTION))
+            .text_color(t.fg_muted)
+            .child(words.copied_label.clone())
+            .into_any_element()
+    });
+    Some(
+        h_flex()
+            .w_full()
+            .min_h(px(ControlSize::Compact.height()))
+            .gap_1()
+            .items_center()
+            .when(end, |el| el.justify_end())
+            .children(time(row, words, &group, cx))
+            .children(button)
+            .children(confirmation)
+            .children(after.map(|el| div().pl_2().min_w_0().child(el)))
+            .into_any_element(),
+    )
+}
