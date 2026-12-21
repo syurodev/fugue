@@ -60,6 +60,30 @@ pub const VALIDATE_CONFIG: &str = "/fugue.workspace.v1.WorkspaceService/Validate
 pub const UPDATE_WORKSPACE_CONFIG: &str = "/fugue.workspace.v1.WorkspaceService/UpdateWorkspaceConfig";
 pub const CONFIRM_WORKSPACE_CONFIG: &str = "/fugue.workspace.v1.WorkspaceService/ConfirmWorkspaceConfig";
 pub const REJECT_WORKSPACE_CONFIG: &str = "/fugue.workspace.v1.WorkspaceService/RejectWorkspaceConfig";
+pub const LIST_WORKSPACE_DIR: &str = "/fugue.workspace.v1.WorkspaceService/ListWorkspaceDir";
+pub const FIND_WORKSPACE_FILES: &str = "/fugue.workspace.v1.WorkspaceService/FindWorkspaceFiles";
+pub const READ_LOCAL_FILE: &str = "/fugue.workspace.v1.WorkspaceService/ReadLocalFile";
+pub const READ_WORKSPACE_FILE: &str = "/fugue.workspace.v1.WorkspaceService/ReadWorkspaceFile";
+pub const WRITE_WORKSPACE_FILE: &str = "/fugue.workspace.v1.WorkspaceService/WriteWorkspaceFile";
+pub const SET_OPEN_FILES: &str = "/fugue.workspace.v1.WorkspaceService/SetOpenFiles";
+pub const READ_TURN_BASELINE: &str = "/fugue.workspace.v1.WorkspaceService/ReadTurnBaseline";
+pub const PAGE_CHANNEL: &str = "/fugue.tasks.v1.TaskService/PageChannel";
+pub const LIST_TEAMS: &str = "/fugue.tasks.v1.TaskService/ListTeams";
+pub const GET_TEAM: &str = "/fugue.tasks.v1.TaskService/GetTeam";
+pub const GET_PROPOSAL_DRAFT: &str = "/fugue.tasks.v1.TaskService/GetProposalDraft";
+pub const LIST_WORK_ITEMS: &str = "/fugue.workitems.v1.WorkItemService/ListWorkItems";
+pub const GET_WORK_ITEM: &str = "/fugue.workitems.v1.WorkItemService/GetWorkItem";
+pub const LIST_ENTRIES: &str = "/fugue.memory.v1.MemoryService/ListEntries";
+pub const SEARCH_ENTRIES: &str = "/fugue.memory.v1.MemoryService/SearchEntries";
+pub const GET_ENTRY: &str = "/fugue.memory.v1.MemoryService/GetEntry";
+pub const GET_ENTRY_HISTORY: &str = "/fugue.memory.v1.MemoryService/GetEntryHistory";
+pub const EXPORT_MEMORY: &str = "/fugue.memory.v1.MemoryService/ExportMemory";
+pub const PREVIEW_IMPORT: &str = "/fugue.memory.v1.MemoryService/PreviewImport";
+pub const MUTE_UI_SESSION: &str = "/fugue.uiactions.v1.UiActionsService/MuteUISession";
+pub const LIST_LANGUAGE_SERVERS: &str = "/fugue.lang.v1.LangService/ListLanguageServers";
+pub const SET_LANGUAGE_CONSENT: &str = "/fugue.lang.v1.LangService/SetLanguageConsent";
+pub const SYNC_DOCUMENT: &str = "/fugue.lang.v1.LangService/SyncDocument";
+pub const GO_TO_DEFINITION: &str = "/fugue.lang.v1.LangService/GoToDefinition";
 
 /// A method the app may call: its exact path, how it is called and the request size it may carry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,8 +101,8 @@ const fn row(path: &'static str, kind: CallKind, max_request_bytes: usize) -> Ro
 /// has no row in the Electron table; here it is the client's own first call and has no row either.
 pub(crate) const HANDSHAKE: Row = row(HELLO, CallKind::Unary, 1024);
 
-/// No cap is above the Electron one (several are below it: see the vault rows). A write RPC has a row of its own, listed under the module that sends it.
-pub const ROWS: [Row; 42] = [
+/// The table is a slice, so a module ticket adds its rows without touching a count. No cap is above the Electron one (several are below it: see the vault rows). A write RPC has a row of its own, listed under the module that sends it.
+pub const ROWS: &[Row] = &[
     row(HOST_STATUS, CallKind::Unary, 16),
     row(SUBSCRIBE, CallKind::ServerStream, 1024),
     // The session tree (FUG-406). The request holds two lists of up to 256 ids, a 256 byte query and a few scalars.
@@ -140,6 +164,40 @@ pub const ROWS: [Row; 42] = [
     row(UPDATE_WORKSPACE_CONFIG, CallKind::Unary, 256 * 1024),
     row(CONFIRM_WORKSPACE_CONFIG, CallKind::Unary, 1024),
     row(REJECT_WORKSPACE_CONFIG, CallKind::Unary, 1024),
+    // The file rail, Quick open, file references and the lite editor (FUG-447). A request that carries ids and one path (at most 4096
+    // bytes) or a query (256 bytes) has 8 KiB, tighter than Electron's 256 KiB for the same calls. WriteWorkspaceFile carries one saved
+    // buffer (1 MiB) and uses Electron's cap for it; SetOpenFiles carries at most 256 OpenFile entries of ids and paths and no content
+    // (the cap stays Electron's). CreateWorkspaceFile and ReadLocalImage are not listed.
+    row(LIST_WORKSPACE_DIR, CallKind::Unary, 8 * 1024),
+    row(FIND_WORKSPACE_FILES, CallKind::Unary, 8 * 1024),
+    row(READ_LOCAL_FILE, CallKind::Unary, 8 * 1024),
+    row(READ_WORKSPACE_FILE, CallKind::Unary, 8 * 1024),
+    row(READ_TURN_BASELINE, CallKind::Unary, 8 * 1024),
+    row(WRITE_WORKSPACE_FILE, CallKind::Unary, 1024 * 1024 + 64 * 1024),
+    row(SET_OPEN_FILES, CallKind::Unary, 1024 * 1024 + 64 * 1024),
+    // Phase 3 reads (FUG-447), listed ahead of their modules: only the read methods of TaskService, WorkItemService and MemoryService.
+    // The mutating ones come with the module ticket that calls them. A request that carries ids, a cursor or a filter has 8 KiB;
+    // GetProposalDraft carries the owner's edits of a proposal and SearchEntries a query (16 KiB each); PreviewImport carries a whole
+    // export file (32 MiB) plus framing, so it keeps the host's cap.
+    row(PAGE_CHANNEL, CallKind::Unary, 8 * 1024),
+    row(LIST_TEAMS, CallKind::Unary, 8 * 1024),
+    row(GET_TEAM, CallKind::Unary, 8 * 1024),
+    row(GET_PROPOSAL_DRAFT, CallKind::Unary, 16 * 1024),
+    row(LIST_WORK_ITEMS, CallKind::Unary, 8 * 1024),
+    row(GET_WORK_ITEM, CallKind::Unary, 8 * 1024),
+    row(LIST_ENTRIES, CallKind::Unary, 8 * 1024),
+    row(SEARCH_ENTRIES, CallKind::Unary, 16 * 1024),
+    row(GET_ENTRY, CallKind::Unary, 8 * 1024),
+    row(GET_ENTRY_HISTORY, CallKind::Unary, 8 * 1024),
+    row(EXPORT_MEMORY, CallKind::Unary, 8 * 1024),
+    row(PREVIEW_IMPORT, CallKind::Unary, 32 * 1024 * 1024 + 64 * 1024),
+    // UI actions and language servers (FUG-447). MuteUISession carries two short strings. SyncDocument carries one unsaved buffer (1 MiB)
+    // plus framing; the other language calls carry ids, a consent value or a path and a position, so they are small.
+    row(MUTE_UI_SESSION, CallKind::Unary, 4 * 1024),
+    row(LIST_LANGUAGE_SERVERS, CallKind::Unary, 4 * 1024),
+    row(SET_LANGUAGE_CONSENT, CallKind::Unary, 4 * 1024),
+    row(GO_TO_DEFINITION, CallKind::Unary, 8 * 1024),
+    row(SYNC_DOCUMENT, CallKind::Unary, 1024 * 1024 + 64 * 1024),
 ];
 
 /// Passes only an exact path with the call kind it is listed under and a request within its cap. Runs
@@ -154,174 +212,5 @@ pub fn check(path: &str, kind: CallKind, request_bytes: usize) -> Result<(), Lin
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_path_passes_only_under_its_own_kind() {
-        assert!(check(HELLO, CallKind::Unary, 0).is_ok());
-        assert!(check(SUBSCRIBE, CallKind::ServerStream, 0).is_ok());
-        assert!(matches!(check(SUBSCRIBE, CallKind::Unary, 0), Err(LinkError::NotAllowed(_))));
-        assert!(matches!(check(HELLO, CallKind::ServerStream, 0), Err(LinkError::NotAllowed(_))));
-    }
-
-    #[test]
-    fn an_unlisted_or_inexact_path_is_refused() {
-        for path in ["/fugue.host.v1.HostService/Shutdown", "/fugue.host.v1.HostService/Hello/", "fugue.host.v1.HostService/Hello", ""] {
-            assert!(matches!(check(path, CallKind::Unary, 0), Err(LinkError::NotAllowed(_))), "{path}");
-        }
-    }
-
-    #[test]
-    fn a_request_over_its_methods_cap_is_refused_and_one_at_the_cap_passes() {
-        for row in ROWS.iter().chain([&HANDSHAKE]) {
-            assert!(check(row.path, row.kind, row.max_request_bytes).is_ok(), "{}", row.path);
-            assert!(matches!(check(row.path, row.kind, row.max_request_bytes + 1), Err(LinkError::RequestTooLarge(_))), "{}", row.path);
-        }
-    }
-
-    #[test]
-    fn the_caps_are_per_method() {
-        assert!(check(HOST_STATUS, CallKind::Unary, 17).is_err());
-        assert!(check(LIST_SESSION_TREE, CallKind::Unary, 17).is_ok());
-    }
-
-    #[test]
-    fn the_accounts_caps_are_pinned() {
-        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
-        assert_eq!(cap(LIST_ACCOUNTS), Some(16));
-        assert_eq!(cap(CHECK_ACCOUNTS), Some(64));
-        assert_eq!(cap(START_LOGIN), Some(32));
-        assert_eq!(cap(CANCEL_LOGIN), Some(32));
-        assert_eq!(cap(SUBMIT_LOGIN_CODE), Some(2048));
-    }
-
-    #[test]
-    fn the_transcript_caps_are_pinned() {
-        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
-        assert_eq!(cap(TRANSCRIPT_ROWS), Some(512));
-        assert_eq!(cap(TRANSCRIPT_ITEM), Some(1024));
-        // A 256 byte session id and three 10 digit sequences fit; the flat page read is gone.
-        assert!(check(TRANSCRIPT_ROWS, CallKind::Unary, 256 + 3 * 12 + 16).is_ok());
-        assert!(check(TRANSCRIPT_ROWS, CallKind::Unary, 513).is_err());
-        assert!(check("/fugue.transcript.v1.TranscriptService/TranscriptPage", CallKind::Unary, 0).is_err());
-    }
-
-    #[test]
-    fn the_composer_caps_are_pinned_and_a_max_prompt_fits_its_row() {
-        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
-        assert_eq!(cap(SEND), Some(257 * 1024));
-        assert_eq!(cap(STEER), Some(257 * 1024));
-        assert_eq!(cap(START_SESSION), Some(2048));
-        assert_eq!(cap(INTERRUPT), Some(512));
-        assert_eq!(cap(CANCEL_SESSION_QUEUED), Some(512));
-        assert_eq!(cap(SET_SESSION_MODE), Some(1024));
-        assert_eq!(cap(SET_SESSION_MODEL), Some(1024));
-        assert_eq!(cap(GET_DRAFT_COMPOSER), Some(2048));
-        assert_eq!(cap(GET_COMPOSER_STATE), Some(512));
-        // A 256 KiB prompt, a 36 byte command id, a 256 byte session id and framing fit; a megabyte does not.
-        assert!(check(SEND, CallKind::Unary, 256 * 1024 + 36 + 256 + 64).is_ok());
-        assert!(check(STEER, CallKind::Unary, 1024 * 1024).is_err());
-        assert!(check(INTERRUPT, CallKind::Unary, 4096).is_err());
-        // The host's own limit (25 MiB of attachments) is far above: this client never gets near it.
-        assert!(cap(SEND).is_some_and(|c| c < 25 * 1024 * 1024));
-    }
-
-    #[test]
-    fn the_session_tree_cap_is_pinned() {
-        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
-        assert_eq!(cap(LIST_SESSION_TREE), Some(64 * 1024));
-        // Two lists of 256 ids of 64 bytes plus a 256 byte query fit well under 64 KiB.
-        assert!(check(LIST_SESSION_TREE, CallKind::Unary, 2 * 256 * 70 + 256 + 64).is_ok());
-        assert!(check(LIST_SESSION_TREE, CallKind::Unary, 64 * 1024 + 1).is_err());
-    }
-
-    #[test]
-    fn the_vault_caps_are_pinned_and_stay_under_electrons() {
-        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
-        assert_eq!(cap(VAULT_GET_STATUS), Some(16));
-        assert_eq!(cap(VAULT_SETUP), Some(64 * 1024));
-        assert_eq!(cap(VAULT_UNLOCK), Some(64 * 1024));
-        assert_eq!(cap(VAULT_UNLOCK_WITH_RECOVERY), Some(64 * 1024));
-        assert_eq!(cap(VAULT_LOCK), Some(16));
-        assert_eq!(cap(LIST_SECRETS), Some(256));
-        assert_eq!(cap(PUT_SECRET), Some(72 * 1024));
-        assert_eq!(cap(DELETE_SECRET), Some(256));
-        // Electron: VAULT_REQUEST_MAX_BYTES = 64 KiB, SECRET_REQUEST_MAX_BYTES = 128 KiB.
-        for path in [VAULT_GET_STATUS, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY, VAULT_LOCK] {
-            assert!(cap(path).is_some_and(|c| c <= 64 * 1024), "{path}");
-        }
-        for path in [LIST_SECRETS, PUT_SECRET, DELETE_SECRET] {
-            assert!(cap(path).is_some_and(|c| c <= 128 * 1024), "{path}");
-        }
-    }
-
-    #[test]
-    fn a_max_size_secret_fits_its_row_and_one_byte_over_the_row_does_not() {
-        // 64 KiB value + 256 name + 256 description + scope id, command id and framing.
-        assert!(check(PUT_SECRET, CallKind::Unary, 64 * 1024 + 256 + 256 + 200).is_ok());
-        assert!(check(PUT_SECRET, CallKind::Unary, 72 * 1024 + 1).is_err());
-        assert!(check(VAULT_UNLOCK, CallKind::Unary, 64 * 1024 + 1).is_err());
-    }
-
-    #[test]
-    fn the_approvals_caps_are_pinned() {
-        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
-        assert_eq!(cap(LIST_PENDING), Some(16));
-        // The host's `InteractionRequestMaxBytes`: a 64 KiB secret value beside four 16 KiB answers.
-        assert_eq!(cap(ANSWER), Some(128 * 1024));
-        assert!(check(ANSWER, CallKind::Unary, 64 * 1024 + 4 * 16 * 1024).is_ok());
-        assert!(check(ANSWER, CallKind::Unary, 128 * 1024 + 1).is_err());
-        assert!(check(ANSWER, CallKind::Unary, 4096).is_ok());
-        assert!(check(LIST_PENDING, CallKind::Unary, 17).is_err());
-    }
-
-    #[test]
-    fn the_settings_caps_are_pinned_and_only_their_methods_are_listed() {
-        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
-        assert_eq!(cap(GET_PREFERENCES), Some(16));
-        assert_eq!(cap(PUT_PREFERENCES), Some(65 * 1024));
-        assert_eq!(cap(UPDATE_WORKSPACE_CONFIG), Some(256 * 1024));
-        assert_eq!(cap(VALIDATE_CONFIG), Some(256 * 1024));
-        assert_eq!(cap(CONFIRM_WORKSPACE_CONFIG), Some(1024));
-        assert_eq!(cap(REJECT_WORKSPACE_CONFIG), Some(1024));
-        // A 64 KiB document and a command id fit; the same call over the row does not.
-        assert!(check(PUT_PREFERENCES, CallKind::Unary, 64 * 1024 + 36 + 64).is_ok());
-        assert!(check(PUT_PREFERENCES, CallKind::Unary, 65 * 1024 + 1).is_err());
-        for path in [
-            "/fugue.appstate.v1.AppStateService/DeleteWindow",
-            "/fugue.workspace.v1.WorkspaceService/AddRoot",
-            "/fugue.workspace.v1.WorkspaceService/RemoveRoot",
-            "/fugue.workspace.v1.WorkspaceService/UpdateRoot",
-            "/fugue.workspace.v1.WorkspaceService/DeleteWorkspace",
-            "/fugue.workspace.v1.WorkspaceService/CreateWorkspace",
-            "/fugue.workspace.v1.WorkspaceService/PatchWorkspaceConfig",
-            "/fugue.workspace.v1.WorkspaceService/WriteWorkspaceFile",
-        ] {
-            assert!(matches!(check(path, CallKind::Unary, 0), Err(LinkError::NotAllowed(_))), "{path}");
-        }
-    }
-
-    #[test]
-    fn the_window_layout_caps_are_pinned_and_delete_stays_refused() {
-        let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
-        assert_eq!(cap(LIST_WINDOWS), Some(16));
-        assert_eq!(cap(PUT_WINDOW), Some(2304));
-        // A largest layout (2 KiB), two 36 byte ids, a revision and framing fit; the same call over the row does not.
-        assert!(check(PUT_WINDOW, CallKind::Unary, 2048 + 36 + 36 + 16 + 64).is_ok());
-        assert!(check(PUT_WINDOW, CallKind::Unary, 2304 + 1).is_err());
-        assert!(check(LIST_WINDOWS, CallKind::Unary, 17).is_err());
-        // Far under the host's own 96 KiB request cap for the service.
-        assert!(cap(PUT_WINDOW).is_some_and(|c| c < 96 * 1024));
-        assert!(matches!(check("/fugue.appstate.v1.AppStateService/DeleteWindow", CallKind::Unary, 0), Err(LinkError::NotAllowed(_))));
-        assert!(matches!(check("/fugue.appstate.v1.AppStateService/GetWindow", CallKind::Unary, 0), Err(LinkError::NotAllowed(_))));
-    }
-
-    #[test]
-    fn no_path_is_listed_twice() {
-        let mut paths: Vec<_> = ROWS.iter().map(|r| r.path).collect();
-        paths.sort_unstable();
-        paths.dedup();
-        assert_eq!(paths.len(), ROWS.len());
-    }
-}
+#[path = "allowlist_tests.rs"]
+mod tests;
