@@ -252,3 +252,7 @@ fn the_text_held_is_bounded_and_the_ones_far_from_the_view_go_first_and_are_read
 #[cfg(test)]
 #[path = "rows_window_text_tests.rs"]
 mod window_tests;
+
+#[cfg(test)]
+#[path = "rows_thought_tests.rs"]
+mod thought_tests;

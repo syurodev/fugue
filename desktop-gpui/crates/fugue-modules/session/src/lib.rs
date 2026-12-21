@@ -33,6 +33,7 @@ mod trow_elapsed;
 mod trow_line;
 mod trow_message;
 mod trow_quiet;
+mod trow_thought;
 mod trow_work;
 
 pub use composer::{centered, docked, Composer};

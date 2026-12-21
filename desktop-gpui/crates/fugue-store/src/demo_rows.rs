@@ -3,7 +3,8 @@
 //! photographed without a host. The words are made up here, standing in for the host's.
 
 use fugue_hostlink::pb::transcript::{
-    transcript_row_spec::Detail, TranscriptCompactedRow, TranscriptMessageText, TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec,
+    transcript_row_spec::Detail, TranscriptCompactedRow, TranscriptMessageText, TranscriptReasoningRow, TranscriptRowItem,
+    TranscriptRowRecord, TranscriptRowSpec,
 };
 use fugue_hostlink::{Handle, RowsWindow};
 use gpui::Context;
@@ -39,6 +40,24 @@ fn row(id: &str, kind: &str, footer: &str) -> TranscriptRowRecord {
     TranscriptRowRecord { key: id.into(), r#type: kind.into(), item_id: id.into(), footer: footer.into(), ..Default::default() }
 }
 
+/// A thought row: its label, and the text it opens to (none for a redacted one).
+fn thought(id: &str, sequence: u64, label: &str, text: &str, redacted: bool, streaming: bool) -> TranscriptRowItem {
+    let opens = !redacted && !text.is_empty();
+    let detail = TranscriptReasoningRow { label: label.into(), opens, redacted, open_by_default: streaming };
+    TranscriptRowItem {
+        item_id: id.into(),
+        revision: 1,
+        sequence,
+        spec: Some(TranscriptRowSpec {
+            label: label.into(),
+            running: streaming,
+            detail: Some(Detail::Reasoning(detail)),
+            ..Default::default()
+        }),
+        message: opens.then(|| TranscriptMessageText { text: text.into(), streaming, ..Default::default() }),
+    }
+}
+
 /// A user message, a reply with its footer, a second exchange and a compaction that started 42 seconds ago.
 fn window(now_ms: i64) -> RowsWindow {
     let compacted = TranscriptCompactedRow {
@@ -51,7 +70,7 @@ fn window(now_ms: i64) -> RowsWindow {
     let compaction = TranscriptRowItem {
         item_id: "c1".into(),
         revision: 1,
-        sequence: 5,
+        sequence: 8,
         spec: Some(TranscriptRowSpec {
             label: "Compacting conversation...".into(),
             running: true,
@@ -62,23 +81,36 @@ fn window(now_ms: i64) -> RowsWindow {
     };
     let items = vec![
         message("u1", 1, words("Why does the transcript redraw once a second while a compaction runs?", "14:32", true)),
+        thought(
+            "t1",
+            2,
+            "Thought for 4s",
+            "The redraw is not a timer on the whole list.\n\nOnly a row with a running compaction needs the clock, so:\n  1. find the running rows in view\n  2. tick only while one is shown\n  3. stop when it finishes",
+            false,
+            false,
+        ),
         message(
             "a1",
-            2,
+            3,
             words(
                 "It redraws only while a **running compaction** is in view.\n\n- The elapsed time is `max(now, updated) - started`.\n- A finished row never ticks.",
                 "14:33",
                 true,
             ),
         ),
-        message("u2", 3, words("Compact the conversation, please.", "14:35", true)),
-        message("a2", 4, words("Compacting now.", "14:35", true)),
+        message("u2", 4, words("Compact the conversation, please.", "14:35", true)),
+        thought("t2", 5, "Reasoning hidden", "", true, false),
+        thought("t3", 6, "Thinking", "Compaction keeps the last turns whole and folds the older ones into a summary,\nso I will start it now", false, true),
+        message("a2", 7, words("Compacting now.", "14:35", true)),
         compaction,
     ];
     let rows = vec![
         row("u1", "user", ""),
+        row("t1", "reasoning", ""),
         row("a1", "assistant", "Sonnet 5.5 \u{00b7} 3.1s"),
         row("u2", "user", ""),
+        row("t2", "reasoning", ""),
+        row("t3", "reasoning", ""),
         row("a2", "assistant", ""),
         row("c1", "other", ""),
     ];
@@ -87,9 +119,9 @@ fn window(now_ms: i64) -> RowsWindow {
         items,
         has_more: false,
         next_before_sequence: 0,
-        sequence: 5,
+        sequence: 8,
         start_sequence: 1,
-        end_sequence: 5,
+        end_sequence: 8,
         partial_turn: false,
     }
 }

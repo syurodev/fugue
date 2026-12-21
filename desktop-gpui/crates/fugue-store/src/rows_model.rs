@@ -172,9 +172,10 @@ impl RowsState {
         self.open.get(key).copied().unwrap_or(default)
     }
 
-    pub fn toggle(&mut self, key: &str, default: bool) {
-        let now = !self.is_open(key, default);
-        self.open.insert(key.to_owned(), now);
+    /// Flips a group, fold or thought; opening a thought may need a read, so the reads are returned.
+    pub fn toggle(&mut self, key: &str, default: bool) -> Vec<Read> {
+        self.flip(key, default);
+        self.pump()
     }
 
     /// Shows another session (or none): everything is dropped and the newest window is asked for.
