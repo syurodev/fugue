@@ -146,7 +146,6 @@ fn the_settings_caps_are_pinned_and_only_their_methods_are_listed() {
         "/fugue.workspace.v1.WorkspaceService/CreateWorkspace",
         "/fugue.workspace.v1.WorkspaceService/PatchWorkspaceConfig",
         "/fugue.workspace.v1.WorkspaceService/CreateWorkspaceFile",
-        "/fugue.workspace.v1.WorkspaceService/ReadLocalImage",
     ] {
         assert!(matches!(check(path, CallKind::Unary, 0), Err(LinkError::NotAllowed(_))), "{path}");
     }
@@ -179,7 +178,9 @@ fn no_path_is_listed_twice() {
 fn the_phase_3_workspace_file_caps_are_pinned() {
     let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
     // The requests that carry ids and a path (a path is at most 4096 bytes) or a 256 byte query have a small cap of their own.
-    for path in [LIST_WORKSPACE_DIR, FIND_WORKSPACE_FILES, READ_LOCAL_FILE, READ_WORKSPACE_FILE, READ_TURN_BASELINE] {
+    for path in
+        [LIST_WORKSPACE_DIR, FIND_WORKSPACE_FILES, READ_LOCAL_FILE, READ_LOCAL_IMAGE, READ_REMOTE_IMAGE, READ_WORKSPACE_FILE, READ_TURN_BASELINE]
+    {
         assert_eq!(cap(path), Some(8 * 1024), "{path}");
     }
     // Electron: WORKSPACE_FILE_REQUEST_MAX_BYTES, one saved buffer of 1 MiB plus framing.
@@ -188,11 +189,11 @@ fn the_phase_3_workspace_file_caps_are_pinned() {
     assert!(check(WRITE_WORKSPACE_FILE, CallKind::Unary, 1024 * 1024 + 4096).is_ok());
     assert!(check(WRITE_WORKSPACE_FILE, CallKind::Unary, 1024 * 1024 + 64 * 1024 + 1).is_err());
     assert!(check(READ_LOCAL_FILE, CallKind::Unary, 8 * 1024 + 1).is_err());
+    assert!(check(READ_LOCAL_IMAGE, CallKind::Unary, 8 * 1024 + 1).is_err());
+    assert!(check(READ_REMOTE_IMAGE, CallKind::Unary, 8 * 1024 + 1).is_err());
     assert!(check(READ_WORKSPACE_FILE, CallKind::Unary, 8 * 1024 + 1).is_err());
-    // Not listed: the file-creating call and the image read.
-    for path in ["/fugue.workspace.v1.WorkspaceService/CreateWorkspaceFile", "/fugue.workspace.v1.WorkspaceService/ReadLocalImage"] {
-        assert!(matches!(check(path, CallKind::Unary, 0), Err(LinkError::NotAllowed(_))), "{path}");
-    }
+    // Not listed: the file-creating call.
+    assert!(matches!(check("/fugue.workspace.v1.WorkspaceService/CreateWorkspaceFile", CallKind::Unary, 0), Err(LinkError::NotAllowed(_))));
 }
 
 #[test]

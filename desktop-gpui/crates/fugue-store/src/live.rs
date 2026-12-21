@@ -43,6 +43,10 @@ impl LiveState {
                 Read::Rows { tag, request } => RowsCommand::Read { session_id: session_id.clone(), tag, request },
                 Read::Item { item_id } => RowsCommand::Item { session_id: session_id.clone(), item_id },
                 Read::Detail { item_id, full } => RowsCommand::Detail { session_id: session_id.clone(), item_id, full },
+                Read::LocalImage { workspace_id, root_name, path } => {
+                    RowsCommand::LocalImage { session_id: session_id.clone(), workspace_id, root_name, path }
+                }
+                Read::RemoteImage { src } => RowsCommand::RemoteImage { session_id: session_id.clone(), src },
             };
             self.handle.send(Command::Rows(command));
         }
@@ -124,6 +128,36 @@ impl Transcript {
         cx.notify();
     }
 
+    /// Sets the workspace/root scope for local image reads (FUG-554).
+    pub fn set_image_scope(&mut self, workspace_id: String, root_name: String) {
+        if let Some(live) = self.live.as_mut() {
+            live.rows.set_image_scope(workspace_id, root_name);
+        }
+    }
+
+    /// Auto-loads a local workspace image if not already cached or in flight.
+    pub fn request_local_image(&mut self, item_id: &str, path: &str) {
+        let Some(live) = self.live.as_mut() else { return };
+        let reads = live.rows.request_local_image(item_id, path);
+        live.send(reads);
+    }
+
+    /// Loads a remote allowed image. Must be called ONLY from an explicit user click (FUG-549).
+    pub fn request_remote_image(&mut self, item_id: &str, src: &str, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut() else { return };
+        let reads = live.rows.request_remote_image(item_id, src);
+        live.send(reads);
+        cx.notify();
+    }
+
+    /// Clears all cached images (used when the vault locks).
+    pub fn clear_images(&mut self, cx: &mut Context<Self>) {
+        if let Some(live) = self.live.as_mut() {
+            live.rows.clear_images();
+            cx.notify();
+        }
+    }
+
     /// Reads the newest window again after it failed.
     pub fn retry(&mut self, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };
@@ -138,6 +172,10 @@ impl Transcript {
             RowsUpdate::Window { session_id, tag, result } => live.rows.on_window(&session_id, tag, result),
             RowsUpdate::Item { session_id, item_id, result } => live.rows.on_item(&session_id, &item_id, result),
             RowsUpdate::Detail { session_id, item_id, full, result } => live.rows.on_detail(&session_id, &item_id, full, result),
+            RowsUpdate::LocalImage { session_id, workspace_id, root_name, path, result } => {
+                live.rows.on_local_image(&session_id, &workspace_id, &root_name, &path, result)
+            }
+            RowsUpdate::RemoteImage { session_id, src, result } => live.rows.on_remote_image(&session_id, &src, result),
         };
         self.finish(step, cx);
     }

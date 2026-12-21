@@ -38,6 +38,7 @@ pub const LIST_WORKSPACES: &str = "/fugue.workspace.v1.WorkspaceService/ListWork
 pub const TRANSCRIPT_ROWS: &str = "/fugue.transcript.v1.TranscriptService/TranscriptRows";
 pub const TRANSCRIPT_ITEM: &str = "/fugue.transcript.v1.TranscriptService/TranscriptItem";
 pub const TRANSCRIPT_ITEM_DETAIL: &str = "/fugue.transcript.v1.TranscriptService/TranscriptItemDetail";
+pub const READ_REMOTE_IMAGE: &str = "/fugue.transcript.v1.TranscriptService/ReadRemoteImage";
 pub const LIST_ACCOUNTS: &str = "/fugue.accounts.v1.AccountService/ListAccounts";
 pub const CHECK_ACCOUNTS: &str = "/fugue.accounts.v1.AccountService/CheckAccounts";
 pub const START_LOGIN: &str = "/fugue.accounts.v1.AccountService/StartLogin";
@@ -66,6 +67,7 @@ pub const REJECT_WORKSPACE_CONFIG: &str = "/fugue.workspace.v1.WorkspaceService/
 pub const LIST_WORKSPACE_DIR: &str = "/fugue.workspace.v1.WorkspaceService/ListWorkspaceDir";
 pub const FIND_WORKSPACE_FILES: &str = "/fugue.workspace.v1.WorkspaceService/FindWorkspaceFiles";
 pub const READ_LOCAL_FILE: &str = "/fugue.workspace.v1.WorkspaceService/ReadLocalFile";
+pub const READ_LOCAL_IMAGE: &str = "/fugue.workspace.v1.WorkspaceService/ReadLocalImage";
 pub const READ_WORKSPACE_FILE: &str = "/fugue.workspace.v1.WorkspaceService/ReadWorkspaceFile";
 pub const WRITE_WORKSPACE_FILE: &str = "/fugue.workspace.v1.WorkspaceService/WriteWorkspaceFile";
 pub const SET_OPEN_FILES: &str = "/fugue.workspace.v1.WorkspaceService/SetOpenFiles";
@@ -133,6 +135,7 @@ pub const ROWS: &[Row] = &[
     row(TRANSCRIPT_ROWS, CallKind::Unary, 512),
     row(TRANSCRIPT_ITEM, CallKind::Unary, 1024),
     row(TRANSCRIPT_ITEM_DETAIL, CallKind::Unary, 4 * 1024),
+    row(READ_REMOTE_IMAGE, CallKind::Unary, 8 * 1024),
     // Accounts (FUG-390). SubmitLoginCode carries a code of up to 1 KiB plus its ids and framing.
     row(LIST_ACCOUNTS, CallKind::Unary, 16),
     row(CHECK_ACCOUNTS, CallKind::Unary, 64),
@@ -175,10 +178,11 @@ pub const ROWS: &[Row] = &[
     // The file rail, Quick open, file references and the lite editor (FUG-447). A request that carries ids and one path (at most 4096
     // bytes) or a query (256 bytes) has 8 KiB, tighter than Electron's 256 KiB for the same calls. WriteWorkspaceFile carries one saved
     // buffer (1 MiB) and uses Electron's cap for it; SetOpenFiles carries at most 256 OpenFile entries of ids and paths and no content
-    // (the cap stays Electron's). CreateWorkspaceFile and ReadLocalImage are not listed.
+    // (the cap stays Electron's). CreateWorkspaceFile is not listed.
     row(LIST_WORKSPACE_DIR, CallKind::Unary, 8 * 1024),
     row(FIND_WORKSPACE_FILES, CallKind::Unary, 8 * 1024),
     row(READ_LOCAL_FILE, CallKind::Unary, 8 * 1024),
+    row(READ_LOCAL_IMAGE, CallKind::Unary, 8 * 1024),
     row(READ_WORKSPACE_FILE, CallKind::Unary, 8 * 1024),
     row(READ_TURN_BASELINE, CallKind::Unary, 8 * 1024),
     row(WRITE_WORKSPACE_FILE, CallKind::Unary, 1024 * 1024 + 64 * 1024),

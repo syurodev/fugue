@@ -20,6 +20,7 @@ use crate::alerts::{self, Block};
 use crate::fences::{split, Part};
 use crate::links;
 use crate::md_alert;
+use crate::trow_images::{self, ImageContext, ImageOrProse};
 use fugue_store::TranscriptRowSpec;
 use ui_kit::h_scroll;
 
@@ -32,6 +33,7 @@ enum View {
     Prose(SharedString),
     Code(SharedString),
     Alert { kind: alerts::Kind, title: SharedString, body: SharedString },
+    Image { alt: SharedString, src: SharedString },
 }
 
 /// The parts of one text; `None` when the text is plain prose, with no fence, alert or display math.
@@ -47,10 +49,16 @@ fn views(source: &str) -> Vec<View> {
     for part in split(source) {
         match part {
             Part::Code(text) => out.push(View::Code(owned(text))),
-            Part::Prose(text) => out.extend(alerts::split(text).into_iter().map(|block| match block {
-                Block::Prose(text) => View::Prose(owned(&text)),
-                Block::Math(text) => View::Code(owned(&text)),
-                Block::Alert { kind, title, body } => View::Alert { kind, title: owned(&title), body: owned(&body) },
+            Part::Prose(text) => out.extend(alerts::split(text).into_iter().flat_map(|block| match block {
+                Block::Prose(text) => trow_images::split_images(&text)
+                    .into_iter()
+                    .map(|piece| match piece {
+                        ImageOrProse::Prose(p) => View::Prose(owned(p)),
+                        ImageOrProse::Image { alt, src } => View::Image { alt: owned(alt), src: owned(src) },
+                    })
+                    .collect::<Vec<_>>(),
+                Block::Math(text) => vec![View::Code(owned(&text))],
+                Block::Alert { kind, title, body } => vec![View::Alert { kind, title: owned(&title), body: owned(&body) }],
             })),
         }
     }
@@ -73,14 +81,39 @@ pub struct MdBlocks {
     id: ElementId,
     source: SharedString,
     spec: Option<Arc<TranscriptRowSpec>>,
+    images: Option<ImageContext>,
 }
 
 pub fn markdown(id: impl Into<ElementId>, source: SharedString, spec: Option<Arc<TranscriptRowSpec>>) -> MdBlocks {
-    MdBlocks { id: id.into(), source, spec }
+    MdBlocks { id: id.into(), source, spec, images: None }
+}
+
+impl MdBlocks {
+    /// Attaches live transcript image state so annotated local images auto-load and remote allowed
+    /// images render as click-to-load placeholders (FUG-554).
+    pub fn with_images(mut self, images: ImageContext) -> Self {
+        self.images = Some(images);
+        self
+    }
 }
 
 impl RenderOnce for MdBlocks {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        if let (Some(spec), Some(img_ctx)) = (self.spec.as_deref(), self.images.as_ref()) {
+            let paths = trow_images::idle_local_paths(spec, &img_ctx.local);
+            if !paths.is_empty() {
+                let (transcript, item_id) = (img_ctx.transcript.clone(), img_ctx.item_id.to_string());
+                window.defer(cx, move |_, cx| {
+                    transcript
+                        .update(cx, |tr, _| {
+                            for path in paths {
+                                tr.request_local_image(&item_id, &path);
+                            }
+                        })
+                        .ok();
+                });
+            }
+        }
         let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
         state.update(cx, |split, _| split.refresh(&self.source));
         let Some(parts) = state.read(cx).parts.clone() else {
@@ -95,6 +128,10 @@ impl RenderOnce for MdBlocks {
                 }
                 View::Prose(text) => links::markdown(id, text, self.spec.clone()).into_any_element(),
                 View::Alert { kind, title, body } => md_alert::callout(id, kind, title, body, self.spec.clone(), cx),
+                View::Image { alt, src } => {
+                    let img_id = ElementId::from(SharedString::from(format!("{id}:img:{ix}")));
+                    trow_images::render_image(img_id, alt, src, self.spec.as_deref(), self.images.as_ref(), cx)
+                }
             };
             // Part 0 sits at the path a whole-text view has; the others are told apart by their position.
             if ix == 0 {

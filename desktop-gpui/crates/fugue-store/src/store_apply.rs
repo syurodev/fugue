@@ -147,6 +147,9 @@ impl SessionStore {
             Update::Accounts(update) => self.accounts.update(cx, |a, cx| a.apply(update, cx)),
             Update::Vault(update) => {
                 self.vault.update(cx, |v, cx| v.apply(update, cx));
+                if self.vault.read(cx).state().phase == crate::VaultPhase::Locked {
+                    self.panes.vault_locked(cx);
+                }
                 // The vault opening is what lets the first session open.
                 self.select_first_if_none(cx);
             }

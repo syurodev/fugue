@@ -25,6 +25,7 @@ mod effective_config;
 mod envelope;
 mod error;
 mod follow;
+mod image;
 mod layout;
 mod layout_link;
 mod lease;
@@ -75,6 +76,7 @@ pub use detail::{
 pub use effective_config::{EffectiveConfig, EffectiveRow, Tier};
 pub use error::{HostError, LinkError, UntrustedReason};
 pub use follow::{FollowRefused, MAX_FOLLOWED};
+pub use image::{ImagePayload, MAX_IMAGE_BYTES, MAX_IMAGE_PATH_BYTES, MAX_IMAGE_SIDE, MAX_IMAGE_SRC_BYTES};
 pub use layout::{
     SavedLayout, CODE_CONFLICT as LAYOUT_CONFLICT, CODE_TOO_LARGE as LAYOUT_TOO_LARGE, MAX_LAYOUT_READ_BYTES, MAX_LAYOUT_WRITE_BYTES,
 };
