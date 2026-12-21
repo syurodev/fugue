@@ -201,8 +201,8 @@ fn the_phase_3_service_caps_are_pinned() {
     }
     // The owner's edits of a proposal ride in the request.
     assert_eq!(cap(GET_PROPOSAL_DRAFT), Some(16 * 1024));
-    // A search query rides in the request: the host's cap.
-    assert_eq!(cap(SEARCH_ENTRIES), Some(256 * 1024));
+    // A search query rides in the request.
+    assert_eq!(cap(SEARCH_ENTRIES), Some(16 * 1024));
     // PreviewImport carries a whole export file (32 MiB) plus framing; no other memory call may.
     assert_eq!(cap(PREVIEW_IMPORT), Some(32 * 1024 * 1024 + 64 * 1024));
     assert!(check(PREVIEW_IMPORT, CallKind::Unary, 32 * 1024 * 1024).is_ok());

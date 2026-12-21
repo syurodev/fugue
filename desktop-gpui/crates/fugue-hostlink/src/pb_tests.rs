@@ -47,6 +47,16 @@ fn a_message_that_carries_a_secret_or_content_has_no_debug() {
     no_debug!(workitems::WorkItemNote);
     no_debug!(workitems::WorkItemStep);
     no_debug!(lang::SyncDocumentRequest);
+    no_debug!(apiclient::ParseCurlRequest);
+    no_debug!(apiclient::ExportCurlResponse);
+    no_debug!(apiclient::ApiVariable);
+    no_debug!(apiclient::ApiStartedEvent);
+    no_debug!(workitems::UpdateNoteRequest);
+    no_debug!(workitems::CreateLocalWorkItemRequest);
+    no_debug!(memory::MemorySearchResult);
+    no_debug!(memory::SearchEntriesRequest);
+    no_debug!(tasks::ChannelLine);
+    no_debug!(tasks::PostChannelMessageRequest);
 }
 
 #[test]
@@ -58,4 +68,18 @@ fn a_container_of_such_a_message_has_no_debug_either_and_a_plain_message_keeps_i
     has_debug!(ssh::ProvideSecretResponse);
     has_debug!(lang::ListLanguageServersRequest);
     has_debug!(uiactions::MuteUiSessionRequest);
+}
+
+#[test]
+fn the_older_redactions_still_hide_their_secret() {
+    const SECRET: &str = "s3cr3t-value";
+    let shown = [
+        format!("{:?}", vault::SetupRequest { passphrase: SECRET.into() }),
+        format!("{:?}", secrets::PutSecretRequest { value: SECRET.into(), ..Default::default() }),
+        format!("{:?}", interaction::AnswerRequest { text: Some(SECRET.into()), ..Default::default() }),
+        format!("{:?}", accounts::SubmitLoginCodeRequest { code: SECRET.into(), ..Default::default() }),
+    ];
+    for text in shown {
+        assert!(!text.contains(SECRET), "{text}");
+    }
 }

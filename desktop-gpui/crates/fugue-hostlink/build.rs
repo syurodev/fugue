@@ -51,16 +51,26 @@ const SENSITIVE: &[&str] = &[
     ".fugue.apiclient.v1.RegisterSaveGrantResponse",
     ".fugue.apiclient.v1.ApiReceivedEvent",
     ".fugue.apiclient.v1.ApiHistoryEntry",
+    ".fugue.apiclient.v1.ApiVariable",
+    ".fugue.apiclient.v1.ParseCurlRequest",
+    ".fugue.apiclient.v1.ExportCurlResponse",
+    ".fugue.apiclient.v1.ApiStartedEvent",
     ".fugue.memory.v1.WriteEntryRequest",
     ".fugue.memory.v1.MemoryEntry",
     ".fugue.memory.v1.MemoryHistoryEntry",
     ".fugue.memory.v1.ExportMemoryResponse",
     ".fugue.memory.v1.PreviewImportRequest",
     ".fugue.memory.v1.MemoryImportPreviewItem",
+    ".fugue.memory.v1.MemorySearchResult",
+    ".fugue.memory.v1.SearchEntriesRequest",
     ".fugue.workitems.v1.WorkItemStep",
     ".fugue.workitems.v1.WorkItemStepInput",
     ".fugue.workitems.v1.WorkItemNote",
     ".fugue.workitems.v1.SessionPlanStep",
+    ".fugue.workitems.v1.UpdateNoteRequest",
+    ".fugue.workitems.v1.CreateLocalWorkItemRequest",
+    ".fugue.tasks.v1.ChannelLine",
+    ".fugue.tasks.v1.PostChannelMessageRequest",
     ".fugue.lang.v1.SyncDocumentRequest",
 ];
 
@@ -87,6 +97,9 @@ fn with_containers(fds: &prost_types::FileDescriptorSet) -> BTreeSet<String> {
         if SENSITIVE_FILES.contains(&file.name()) {
             set.extend(all[before..].iter().map(|(name, _)| name.clone()));
         }
+    }
+    for name in SENSITIVE_FILES {
+        assert!(fds.file.iter().any(|f| f.name() == *name), "SENSITIVE_FILES names a file that was not compiled: {name}");
     }
     set.extend(SENSITIVE.iter().map(|name| (*name).to_owned()));
     for name in SENSITIVE {

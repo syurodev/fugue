@@ -177,8 +177,8 @@ pub const ROWS: &[Row] = &[
     row(SET_OPEN_FILES, CallKind::Unary, 1024 * 1024 + 64 * 1024),
     // Phase 3 reads (FUG-447), listed ahead of their modules: only the read methods of TaskService, WorkItemService and MemoryService.
     // The mutating ones come with the module ticket that calls them. A request that carries ids, a cursor or a filter has 8 KiB;
-    // GetProposalDraft carries the owner's edits of a proposal (16 KiB, the host's cap for the service); SearchEntries carries a
-    // query and PreviewImport a whole export file (32 MiB) plus framing, so those keep the host's cap.
+    // GetProposalDraft carries the owner's edits of a proposal and SearchEntries a query (16 KiB each); PreviewImport carries a whole
+    // export file (32 MiB) plus framing, so it keeps the host's cap.
     row(PAGE_CHANNEL, CallKind::Unary, 8 * 1024),
     row(LIST_TEAMS, CallKind::Unary, 8 * 1024),
     row(GET_TEAM, CallKind::Unary, 8 * 1024),
@@ -186,7 +186,7 @@ pub const ROWS: &[Row] = &[
     row(LIST_WORK_ITEMS, CallKind::Unary, 8 * 1024),
     row(GET_WORK_ITEM, CallKind::Unary, 8 * 1024),
     row(LIST_ENTRIES, CallKind::Unary, 8 * 1024),
-    row(SEARCH_ENTRIES, CallKind::Unary, 256 * 1024),
+    row(SEARCH_ENTRIES, CallKind::Unary, 16 * 1024),
     row(GET_ENTRY, CallKind::Unary, 8 * 1024),
     row(GET_ENTRY_HISTORY, CallKind::Unary, 8 * 1024),
     row(EXPORT_MEMORY, CallKind::Unary, 8 * 1024),
