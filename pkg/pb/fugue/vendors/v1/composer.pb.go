@@ -1662,13 +1662,13 @@ type ComposerSession struct {
 	// activity_label is the host's wording of activity for the line at the tail
 	// of a running turn: "Queued…", "Requesting…" or a vendor status such as
 	// "Compacting…". Empty when no turn runs. Clients draw it as is.
-	ActivityLabel string `protobuf:"bytes,7,opt,name=activity_label,json=activityLabel,proto3" json:"activity_label,omitempty"`
+	ActivityLabel string `protobuf:"bytes,8,opt,name=activity_label,json=activityLabel,proto3" json:"activity_label,omitempty"`
 	// activity_thinking_tokens is the thinking-token count of the running turn;
 	// 0 when no turn runs or the vendor reports none.
-	ActivityThinkingTokens int64 `protobuf:"varint,8,opt,name=activity_thinking_tokens,json=activityThinkingTokens,proto3" json:"activity_thinking_tokens,omitempty"`
+	ActivityThinkingTokens int64 `protobuf:"varint,9,opt,name=activity_thinking_tokens,json=activityThinkingTokens,proto3" json:"activity_thinking_tokens,omitempty"`
 	// activity_thinking_tokens_label is the host's wording of the count, such as
 	// "1,234 thinking tokens"; empty while the count is 0.
-	ActivityThinkingTokensLabel string `protobuf:"bytes,9,opt,name=activity_thinking_tokens_label,json=activityThinkingTokensLabel,proto3" json:"activity_thinking_tokens_label,omitempty"`
+	ActivityThinkingTokensLabel string `protobuf:"bytes,10,opt,name=activity_thinking_tokens_label,json=activityThinkingTokensLabel,proto3" json:"activity_thinking_tokens_label,omitempty"`
 	unknownFields               protoimpl.UnknownFields
 	sizeCache                   protoimpl.SizeCache
 }
@@ -2163,9 +2163,10 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\x05model\x18\x04 \x01(\tR\x05model\x12!\n" +
 	"\fworkspace_id\x18\x05 \x01(\tR\vworkspaceId\x12'\n" +
 	"\x0fpermission_mode\x18\x06 \x01(\tR\x0epermissionMode\x12%\n" +
-	"\x0eactivity_label\x18\a \x01(\tR\ractivityLabel\x128\n" +
-	"\x18activity_thinking_tokens\x18\b \x01(\x03R\x16activityThinkingTokens\x12C\n" +
-	"\x1eactivity_thinking_tokens_label\x18\t \x01(\tR\x1bactivityThinkingTokensLabel\"\\\n" +
+	"\x0eactivity_label\x18\b \x01(\tR\ractivityLabel\x128\n" +
+	"\x18activity_thinking_tokens\x18\t \x01(\x03R\x16activityThinkingTokens\x12C\n" +
+	"\x1eactivity_thinking_tokens_label\x18\n" +
+	" \x01(\tR\x1bactivityThinkingTokensLabel\"\\\n" +
 	"\x13AttachmentCandidate\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +

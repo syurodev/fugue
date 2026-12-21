@@ -64,12 +64,10 @@ pub fn render(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> AnyElement {
     // A row that arrived live a moment ago fades in; with reduced motion, or once the fade is over, it is drawn as is.
     match ctx.model.row_fade(&row.key, cx.reduce_motion()) {
         Some(fade) => {
-            let animation = Animation::new(Duration::from_millis(fade.remaining_ms()));
-            let span = fade.remaining_ms() as f32;
+            // The same length on every frame: the animation keeps its start, so the wait and the rise are measured from it.
+            let animation = Animation::new(Duration::from_millis(fade.total_ms()));
             drawn
-                .with_animation(SharedString::from(format!("enter:{}", row.key)), animation, move |el, t| {
-                    el.opacity(fade.opacity_after(t * span))
-                })
+                .with_animation(SharedString::from(format!("enter:{}", row.key)), animation, move |el, t| el.opacity(fade.opacity(t)))
                 .into_any_element()
         }
         None => drawn.into_any_element(),

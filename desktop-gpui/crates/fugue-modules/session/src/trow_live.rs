@@ -26,7 +26,10 @@ pub fn line(turn: &LiveTurn, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let label = (!turn.label.is_empty()).then(|| {
         div()
-            .flex_shrink_0()
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
             .text_size(px(TEXT_SM))
             .font_weight(gpui::FontWeight::MEDIUM)
             .text_color(t.fg_muted)

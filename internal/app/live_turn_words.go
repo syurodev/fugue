@@ -7,16 +7,24 @@ import (
 	"unicode/utf8"
 )
 
+// maxActivityLabel is the most characters a label holds, its ellipsis included.
+const maxActivityLabel = 64
+
 // ActivityLabel words the activity of a running turn for the line at the tail
 // of the transcript: "queued" reads "Queued…", "requesting" "Requesting…" and
-// a vendor status such as "tool_use" "Tool use…". Empty for no activity.
+// a vendor status such as "tool_use" "Tool use…". Empty for no activity; a long
+// status is cut so the whole label, ellipsis included, is at most 64 characters.
 func ActivityLabel(activity string) string {
 	name := strings.ReplaceAll(strings.TrimSpace(activity), "_", " ")
 	if name == "" {
 		return ""
 	}
 	first, size := utf8.DecodeRuneInString(name)
-	return string(unicode.ToUpper(first)) + name[size:] + "…"
+	label := []rune(string(unicode.ToUpper(first)) + name[size:])
+	if len(label) >= maxActivityLabel {
+		label = label[:maxActivityLabel-1]
+	}
+	return string(label) + "…"
 }
 
 // ThinkingTokensLabel words a thinking-token count: "1 thinking token",

@@ -67,9 +67,16 @@ fn quoted(line: &str) -> Option<&str> {
     Some(rest.strip_prefix(' ').unwrap_or(rest))
 }
 
-/// A math fence made of the source between two `$$`.
+/// A math fence made of the source between two `$$`: no info string (so no language header is drawn), and a fence longer
+/// than any run of backticks in the source, so the source cannot close it.
 fn math(source: &str) -> Block {
-    Block::Math(format!("```tex\n{}\n```\n", source.trim_matches('\n')))
+    let (mut longest, mut run) = (0, 0);
+    for c in source.chars() {
+        run = if c == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    let fence = "`".repeat((longest + 1).max(3));
+    Block::Math(format!("{fence}\n{}\n{fence}\n", source.trim_matches('\n')))
 }
 
 /// `$$ x $$` on one line: its source.
@@ -90,9 +97,12 @@ pub fn split(prose: &str) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut text = String::new();
     let mut lines = prose.split_inclusive('\n').peekable();
+    // The marker counts only on the first line of a quote, as in GitHub.
+    let mut in_quote = false;
     while let Some(line) = lines.next() {
         let bare = line.trim_end_matches(['\n', '\r']);
-        if let Some((kind, title)) = marker(bare) {
+        let first_of_quote = !std::mem::replace(&mut in_quote, quoted(bare).is_some());
+        if let Some((kind, title)) = marker(bare).filter(|_| first_of_quote) {
             push_prose(&mut blocks, &mut text);
             let mut body = String::new();
             while let Some(next) = lines.next_if(|l| quoted(l.trim_end_matches(['\n', '\r'])).is_some()) {
@@ -100,6 +110,7 @@ pub fn split(prose: &str) -> Vec<Block> {
                 body.push('\n');
             }
             blocks.push(Block::Alert { kind, title, body });
+            in_quote = false;
         } else if let Some(source) = one_line_math(bare) {
             push_prose(&mut blocks, &mut text);
             blocks.push(math(source));
@@ -179,11 +190,22 @@ mod tests {
 
     #[test]
     fn display_math_shows_as_its_source_in_a_code_block() {
-        assert_eq!(split("$$\nx^2 + y^2\n$$\n"), vec![Block::Math("```tex\nx^2 + y^2\n```\n".into())]);
+        assert_eq!(split("$$\nx^2 + y^2\n$$\n"), vec![Block::Math("```\nx^2 + y^2\n```\n".into())]);
         assert_eq!(
             split("a\n$$ e = mc^2 $$\nb\n"),
-            vec![Block::Prose("a\n".into()), Block::Math("```tex\ne = mc^2\n```\n".into()), Block::Prose("b\n".into()),]
+            vec![Block::Prose("a\n".into()), Block::Math("```\ne = mc^2\n```\n".into()), Block::Prose("b\n".into()),]
         );
+    }
+
+    #[test]
+    fn a_math_fence_is_longer_than_any_backtick_run_in_its_source() {
+        assert_eq!(split("$$\na ```` b\n$$\n"), vec![Block::Math("`````\na ```` b\n`````\n".into())]);
+    }
+
+    #[test]
+    fn a_marker_in_the_middle_of_a_quote_is_not_an_alert() {
+        let text = "> intro\n> [!NOTE]\n> x\n";
+        assert_eq!(split(text), vec![Block::Prose(text.into())]);
     }
 
     #[test]

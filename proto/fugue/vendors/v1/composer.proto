@@ -312,13 +312,13 @@ message ComposerSession {
   // activity_label is the host's wording of activity for the line at the tail
   // of a running turn: "Queued…", "Requesting…" or a vendor status such as
   // "Compacting…". Empty when no turn runs. Clients draw it as is.
-  string activity_label = 7;
+  string activity_label = 8;
   // activity_thinking_tokens is the thinking-token count of the running turn;
   // 0 when no turn runs or the vendor reports none.
-  int64 activity_thinking_tokens = 8;
+  int64 activity_thinking_tokens = 9;
   // activity_thinking_tokens_label is the host's wording of the count, such as
   // "1,234 thinking tokens"; empty while the count is 0.
-  string activity_thinking_tokens_label = 9;
+  string activity_thinking_tokens_label = 10;
 }
 
 message AttachmentCandidate {

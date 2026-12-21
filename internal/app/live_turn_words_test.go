@@ -1,6 +1,10 @@
 package app
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
 
 func TestActivityLabelWordsTheLiveTurn(t *testing.T) {
 	t.Parallel()
@@ -15,6 +19,18 @@ func TestActivityLabelWordsTheLiveTurn(t *testing.T) {
 		if got := ActivityLabel(activity); got != want {
 			t.Errorf("ActivityLabel(%q) = %q, want %q", activity, got, want)
 		}
+	}
+}
+
+func TestActivityLabelIsCappedAt64Characters(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("é", 200)
+	got := ActivityLabel(long)
+	if n := utf8.RuneCountInString(got); n != 64 || !strings.HasSuffix(got, "…") {
+		t.Errorf("ActivityLabel(long) has %d characters and ends %q, want 64 ending with an ellipsis", n, got[len(got)-3:])
+	}
+	if got := ActivityLabel(strings.Repeat("a", 62)); utf8.RuneCountInString(got) != 63 {
+		t.Errorf("a 62 character status must keep all its characters, got %d", utf8.RuneCountInString(got))
 	}
 }
 

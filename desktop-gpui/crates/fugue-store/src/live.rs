@@ -4,7 +4,7 @@
 use fugue_hostlink::{Command, Handle, Live, RowsCommand, RowsUpdate};
 use gpui::Context;
 
-use crate::row_motion::Target as AnchorTarget;
+use crate::row_motion::{Target as AnchorTarget, Top, View};
 use crate::rows_model::{Change, Phase, Read, RowsState, Step};
 use crate::transcript::Transcript;
 
@@ -179,14 +179,25 @@ impl Transcript {
         if let Some(s) = &change.splice {
             self.enter.arrive(keys(s.at..s.at + s.inserted), crate::transcript::now_ms());
         }
-        let scrolled_up = self.scroller.read(cx).is_scrolled_up();
-        let target = self.anchor.on_rows(rows, ready, scrolled_up);
-        self.scroller.update(cx, |scroller, cx| match target {
+        let state = self.scroller.read(cx);
+        let top = state.logical_scroll_top();
+        let view =
+            View { top: Top { item_ix: top.item_ix, offset: f32::from(top.offset_in_item) }, following_tail: state.is_following_tail() };
+        let target = self.anchor.on_rows(rows, ready, view);
+        let parked = self.scroller.update(cx, |scroller, cx| match target {
             AnchorTarget::Row(ix) => {
                 scroller.scroll_to_item(ix, cx);
+                let top = scroller.logical_scroll_top();
+                Some(Top { item_ix: top.item_ix, offset: f32::from(top.offset_in_item) })
             }
-            AnchorTarget::End => scroller.scroll_to_end(cx),
-            AnchorTarget::Stay => {}
+            AnchorTarget::End => {
+                scroller.scroll_to_end(cx);
+                None
+            }
+            AnchorTarget::Stay => None,
         });
+        if let Some(top) = parked {
+            self.anchor.parked(top);
+        }
     }
 }

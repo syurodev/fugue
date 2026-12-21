@@ -171,7 +171,9 @@ impl Transcript {
     }
 }
 
-/// Milliseconds on the system clock; only differences of it are used.
+/// Milliseconds on a monotonic clock since the first call; only differences of it are used, so a change of the wall
+/// clock cannot stretch or cut a fade.
 pub(crate) fn now_ms() -> u64 {
-    u64::try_from(crate::clock::Clock::system().now_ms).unwrap_or(0)
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    u64::try_from(START.get_or_init(std::time::Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
 }

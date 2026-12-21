@@ -27,10 +27,27 @@ pub fn last_user_row(rows: &[TranscriptRowRecord]) -> Option<usize> {
     rows.iter().rposition(|row| row.r#type == USER)
 }
 
+/// Where the view's top is: the row and how far into it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Top {
+    pub item_ix: usize,
+    pub offset: f32,
+}
+
+/// What the view reports.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    pub top: Top,
+    pub following_tail: bool,
+}
+
 #[derive(Default)]
 pub struct Anchor {
     opened: bool,
-    newest_user: Option<String>,
+    /// The user messages already met: a message is new only when its id was never in the list before.
+    seen: HashSet<String>,
+    /// Where the app itself left the view after it moved it to an anchor.
+    parked: Option<Top>,
 }
 
 impl Anchor {
@@ -39,30 +56,35 @@ impl Anchor {
         *self = Self::default();
     }
 
-    /// The target after the rows changed. `ready` is the first window being held, `scrolled_up` whether the reader has
-    /// left the tail. The first call with rows picks the last user message (or the end); a later user message is the new
-    /// anchor unless the reader scrolled up, and a change that adds none moves nothing.
-    pub fn on_rows(&mut self, rows: &[TranscriptRowRecord], ready: bool, scrolled_up: bool) -> Target {
+    /// The view was moved to an anchor and now stands at `top`: staying there is not the reader scrolling up.
+    pub fn parked(&mut self, top: Top) {
+        self.parked = Some(top);
+    }
+
+    /// The reader has left the tail on their own: the view is not following it and is not where the app parked it.
+    fn scrolled_up(&self, view: View) -> bool {
+        let at_park = self.parked.is_some_and(|p| p.item_ix == view.top.item_ix && (p.offset - view.top.offset).abs() < 1.0);
+        !view.following_tail && !at_park
+    }
+
+    /// The target after the rows changed. `ready` is the first window being held. The first call with rows picks the last
+    /// user message (or the end); a user message not met before is the new anchor unless the reader scrolled up, and a
+    /// change that adds none moves nothing (a window that was trimmed or replaced never goes back to an older message).
+    pub fn on_rows(&mut self, rows: &[TranscriptRowRecord], ready: bool, view: View) -> Target {
         if !ready || rows.is_empty() {
             return Target::Stay;
         }
         let last = last_user_row(rows);
-        let newest = last.map(|ix| rows[ix].item_id.clone());
+        let fresh = last.filter(|&ix| !self.seen.contains(&rows[ix].item_id));
+        self.seen.extend(rows.iter().filter(|r| r.r#type == USER).map(|r| r.item_id.clone()));
         if !self.opened {
             self.opened = true;
-            self.newest_user = newest;
             return last.map_or(Target::End, Target::Row);
         }
-        match (last, newest) {
-            (Some(ix), Some(id)) if self.newest_user.as_ref() != Some(&id) => {
-                self.newest_user = Some(id);
-                if scrolled_up {
-                    Target::Stay
-                } else {
-                    Target::Row(ix)
-                }
-            }
-            _ => Target::Stay,
+        match fresh {
+            Some(_) if self.scrolled_up(view) => Target::Stay,
+            Some(ix) => Target::Row(ix),
+            None => Target::Stay,
         }
     }
 }
@@ -85,14 +107,14 @@ pub struct Fade {
 }
 
 impl Fade {
-    /// How long the fade has left, delay included.
-    pub fn remaining_ms(self) -> u64 {
-        (self.delay_ms + ENTER_MS).saturating_sub(self.age_ms)
+    /// The length of the animation that carries the fade: the wait, then the rise. It is the same on every frame of a row.
+    pub fn total_ms(self) -> u64 {
+        self.delay_ms + ENTER_MS
     }
 
-    /// The row's opacity `elapsed_ms` after the fade was read: 0 while it waits, then up to 1.
-    pub fn opacity_after(self, elapsed_ms: f32) -> f32 {
-        ((self.age_ms as f32 + elapsed_ms - self.delay_ms as f32) / ENTER_MS as f32).clamp(0.0, 1.0)
+    /// The row's opacity `t` (0 to 1) of the way through `total_ms`: 0 while it waits, then up to 1.
+    pub fn opacity(self, t: f32) -> f32 {
+        ((t * self.total_ms() as f32 - self.delay_ms as f32) / ENTER_MS as f32).clamp(0.0, 1.0)
     }
 }
 
@@ -145,16 +167,15 @@ impl RowEnter {
         let age_ms = now_ms.saturating_sub(at);
         (age_ms < delay + ENTER_MS && age_ms <= WINDOW_MS).then_some(Fade { delay_ms: delay, age_ms })
     }
-
-    /// Whether any fade still runs at `now_ms` (the view asks for frames only then).
-    pub fn animating(&self, now_ms: u64) -> bool {
-        self.arrivals.values().any(|&(at, delay)| now_ms.saturating_sub(at) < delay + ENTER_MS)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const AT_TAIL: View = View { top: Top { item_ix: 0, offset: 0.0 }, following_tail: true };
+    /// Not following the tail and standing somewhere nobody parked.
+    const UP: View = View { top: Top { item_ix: 1, offset: 0.0 }, following_tail: false };
 
     fn row(kind: &str, item: &str) -> TranscriptRowRecord {
         TranscriptRowRecord { key: format!("k:{item}"), r#type: kind.into(), item_id: item.into(), ..Default::default() }
@@ -163,42 +184,72 @@ mod tests {
     #[test]
     fn opening_lands_on_the_last_user_message() {
         let rows = [row("user", "u1"), row("assistant", "a1"), row("user", "u2"), row("assistant", "a2")];
-        assert_eq!(Anchor::default().on_rows(&rows, true, false), Target::Row(2));
+        assert_eq!(Anchor::default().on_rows(&rows, true, AT_TAIL), Target::Row(2));
     }
 
     #[test]
     fn opening_without_a_user_message_goes_to_the_end() {
-        assert_eq!(Anchor::default().on_rows(&[row("assistant", "a1")], true, false), Target::End);
+        assert_eq!(Anchor::default().on_rows(&[row("assistant", "a1")], true, AT_TAIL), Target::End);
     }
 
     #[test]
     fn nothing_moves_before_the_first_window_is_held() {
         let mut anchor = Anchor::default();
-        assert_eq!(anchor.on_rows(&[], true, false), Target::Stay);
-        assert_eq!(anchor.on_rows(&[row("user", "u1")], false, false), Target::Stay);
-        assert_eq!(anchor.on_rows(&[row("user", "u1")], true, false), Target::Row(0));
+        assert_eq!(anchor.on_rows(&[], true, AT_TAIL), Target::Stay);
+        assert_eq!(anchor.on_rows(&[row("user", "u1")], false, AT_TAIL), Target::Stay);
+        assert_eq!(anchor.on_rows(&[row("user", "u1")], true, AT_TAIL), Target::Row(0));
     }
 
     #[test]
     fn a_sent_message_becomes_the_anchor_once() {
         let mut anchor = Anchor::default();
         let mut rows = vec![row("user", "u1"), row("assistant", "a1")];
-        anchor.on_rows(&rows, true, false);
+        anchor.on_rows(&rows, true, AT_TAIL);
         rows.push(row("user", "u2"));
-        assert_eq!(anchor.on_rows(&rows, true, false), Target::Row(2));
+        assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::Row(2));
         rows.push(row("assistant", "a2"));
-        assert_eq!(anchor.on_rows(&rows, true, false), Target::Stay);
+        assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::Stay);
     }
 
     #[test]
     fn a_reader_who_scrolled_up_is_never_moved() {
         let mut anchor = Anchor::default();
         let mut rows = vec![row("user", "u1"), row("assistant", "a1")];
-        anchor.on_rows(&rows, true, true);
+        anchor.on_rows(&rows, true, UP);
         rows.push(row("user", "u2"));
-        assert_eq!(anchor.on_rows(&rows, true, true), Target::Stay);
+        assert_eq!(anchor.on_rows(&rows, true, UP), Target::Stay);
         // The message was noticed: scrolling back down later does not bring it back as an anchor.
-        assert_eq!(anchor.on_rows(&rows, true, false), Target::Stay);
+        assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::Stay);
+    }
+
+    #[test]
+    fn a_second_message_is_anchored_while_the_view_stays_parked_at_the_first() {
+        let mut anchor = Anchor::default();
+        let mut rows = vec![row("user", "u1"), row("assistant", "a1")];
+        anchor.on_rows(&rows, true, AT_TAIL);
+        rows.push(row("user", "u2"));
+        assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::Row(2));
+        // The app parked the view there, so it no longer follows the tail but nobody scrolled.
+        let parked = Top { item_ix: 2, offset: 0.0 };
+        anchor.parked(parked);
+        rows.extend([row("assistant", "a2"), row("user", "u3")]);
+        let view = View { top: parked, following_tail: false };
+        assert_eq!(anchor.on_rows(&rows, true, view), Target::Row(4));
+        // Once the reader scrolls away from the parked place, nothing moves them.
+        anchor.parked(parked);
+        rows.push(row("user", "u4"));
+        let away = View { top: Top { item_ix: 0, offset: 30.0 }, following_tail: false };
+        assert_eq!(anchor.on_rows(&rows, true, away), Target::Stay);
+    }
+
+    #[test]
+    fn a_trimmed_or_replaced_window_never_goes_back_to_an_older_message() {
+        let mut anchor = Anchor::default();
+        let rows = vec![row("user", "u1"), row("assistant", "a1"), row("user", "u2")];
+        anchor.on_rows(&rows, true, AT_TAIL);
+        // The newest user row is gone for a moment (a window replaced by a shorter one): the older one is not new.
+        assert_eq!(anchor.on_rows(&rows[..2], true, AT_TAIL), Target::Stay);
+        assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::Stay);
     }
 
     #[test]
@@ -222,18 +273,18 @@ mod tests {
         assert_eq!(enter.fade("n2", 1000, false), Some(Fade { delay_ms: STAGGER_MS, age_ms: 0 }));
         assert_eq!(enter.fade("n1", 1000 + ENTER_MS, false), None);
         assert!(enter.fade("n2", 1000 + ENTER_MS, false).is_some());
-        assert!(enter.animating(1000 + ENTER_MS));
-        assert!(!enter.animating(1000 + ENTER_MS + STAGGER_MS));
     }
 
     #[test]
-    fn a_fade_waits_then_rises_to_full() {
-        let fade = Fade { delay_ms: 60, age_ms: 10 };
-        assert_eq!(fade.remaining_ms(), 60 + ENTER_MS - 10);
-        assert_eq!(fade.opacity_after(0.0), 0.0);
-        assert_eq!(fade.opacity_after(50.0), 0.0);
-        assert!((fade.opacity_after(50.0 + ENTER_MS as f32 / 2.0) - 0.5).abs() < 1e-6);
-        assert_eq!(fade.opacity_after(fade.remaining_ms() as f32), 1.0);
+    fn a_fade_waits_then_rises_to_full_over_a_constant_length() {
+        let early = Fade { delay_ms: 60, age_ms: 0 };
+        let late = Fade { delay_ms: 60, age_ms: 100 };
+        assert_eq!(early.total_ms(), late.total_ms());
+        assert_eq!(early.opacity(0.0), 0.0);
+        let waited = 60.0 / early.total_ms() as f32;
+        assert_eq!(early.opacity(waited), 0.0);
+        assert!((early.opacity(waited + 0.5 * ENTER_MS as f32 / early.total_ms() as f32) - 0.5).abs() < 1e-5);
+        assert_eq!(early.opacity(1.0), 1.0);
     }
 
     #[test]

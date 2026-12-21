@@ -6,6 +6,16 @@ use fugue_hostlink::SessionInfo;
 
 use crate::composer_model::is_working;
 
+/// The longest label the line draws, in characters; the host caps it too, so this only guards a host that does not.
+const LABEL_MAX: usize = 64;
+
+fn capped(label: &str) -> String {
+    if label.chars().count() <= LABEL_MAX {
+        return label.to_owned();
+    }
+    label.chars().take(LABEL_MAX - 1).chain(std::iter::once('\u{2026}')).collect()
+}
+
 /// What the host says about the running turn.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LiveTurn {
@@ -21,7 +31,7 @@ impl LiveTurn {
         if !is_working(&info.state) {
             return None;
         }
-        let turn = Self { label: info.activity_label.clone(), tokens: info.thinking_tokens_label.clone() };
+        let turn = Self { label: capped(&info.activity_label), tokens: info.thinking_tokens_label.clone() };
         (!turn.label.is_empty() || !turn.tokens.is_empty()).then_some(turn)
     }
 }
@@ -63,6 +73,16 @@ mod tests {
         assert_eq!(LiveTurn::of(&info("ready", "Requesting…", "3 thinking tokens")), None);
         assert_eq!(LiveTurn::of(&info("running", "", "")), None);
         assert_eq!(place(None, true), Placement::default());
+    }
+
+    #[test]
+    fn a_long_label_is_cut_to_64_characters_with_an_ellipsis() {
+        let long = "x".repeat(200);
+        let turn = LiveTurn::of(&info("running", &long, "")).unwrap();
+        assert_eq!(turn.label.chars().count(), 64);
+        assert!(turn.label.ends_with('\u{2026}'));
+        let exact = "y".repeat(64);
+        assert_eq!(LiveTurn::of(&info("running", &exact, "")).unwrap().label, exact);
     }
 
     #[test]
