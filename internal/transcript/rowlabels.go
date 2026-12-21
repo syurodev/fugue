@@ -90,6 +90,8 @@ const (
 	noteFilesShort     = "The list is shorter than the count: the snapshot left files out."
 	noteCut            = "Only the first part of this message is shown."
 	labelShowMore      = "Show more"
+	labelCopyMarkdown  = "Copy markdown"
+	labelCopied        = "Copied"
 	noteLocked         = "Locked. Unlock the vault to read this message."
 	noteLoading        = "Loading\u2026"
 )

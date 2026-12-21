@@ -1,6 +1,9 @@
 package transcript
 
-import "maps"
+import (
+	"maps"
+	"time"
+)
 
 // The transcript as rows (desktop-app §5.4): messages stand alone and the work items of one turn between
 // two messages fold into one "Worked for …" group. A thought between two work items belongs to that group;
@@ -104,6 +107,10 @@ type ProjectOptions struct {
 	OpenTailTurn bool
 	// TextBudget is the bytes of message text one projection may carry; 0 is MessageTextBudget.
 	TextBudget int32
+	// Zone is the time zone the clock labels of messages are worded in (the host's local zone); nil is UTC. The
+	// labels are fixed at projection time: a zone change shows from the next projection, and a client that
+	// holds an item revision keeps the label it was given, since an item's created time never moves.
+	Zone *time.Location
 }
 
 // Project builds the rows of items, oldest first. The window should start at the start of a turn, so
@@ -122,7 +129,7 @@ func Project(items []RowItem, options ProjectOptions) Projection {
 	if budget <= 0 {
 		budget = MessageTextBudget
 	}
-	messages := messageTexts(items, specs, budget)
+	messages := messageTexts(items, specs, budget, options.Zone)
 	builder := newRowBuilder(items, specs, &options)
 	if options.PartialTurn && len(options.Older) > 0 {
 		builder.headID = cutHead(options.Older, items, specs, options.KnownParents)

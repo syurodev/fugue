@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/syurodev/fugue/internal/transcript"
 )
@@ -194,6 +195,22 @@ func TestAVaultThatLocksWhileTheLiveViewsAreReadSendsNoText(t *testing.T) {
 		}
 		if item.Spec.Annotations != nil || strings.Contains(item.Spec.Label+item.Spec.Object+item.Spec.Result, "secret") {
 			t.Fatalf("%s: content left after the lock: %+v", item.ID, item.Spec)
+		}
+	}
+}
+
+func TestTheWindowCarriesTheTimeAndCopyWordingOfEachMessage(t *testing.T) {
+	t.Parallel()
+	f := newTranscriptFixture(t, nil)
+	messageItems(t, f, "short text", "short text")
+	result, err := f.service.TranscriptRows(t.Context(), TranscriptRowsParams{Session: testSession})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"m0", "m1"} {
+		m := rowItem(t, &result, id).Message
+		if _, perr := time.Parse("15:04", m.TimeLabel); perr != nil || m.TimeFull == "" || m.CopyLabel != "Copy markdown" || m.CopiedLabel != "Copied" {
+			t.Fatalf("%s: %+v", id, m)
 		}
 	}
 }

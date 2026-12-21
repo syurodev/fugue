@@ -364,6 +364,15 @@ message TranscriptMessageText {
   // placeholder is what a row says while its text is not here: "loading" on every unlocked message (a client that
   // dropped or deferred the text draws it while it reads again), the locked sentence when locked.
   string placeholder = 9;
+  // time_label is the clock time of the message in the host's local zone at projection time, "14:32"
+  // (24-hour); time_full is its date and time for a tooltip, "Dec 6, 2026, 2:32 PM". Both are empty when the
+  // item has no known time. FUG-545.
+  string time_label = 10;
+  string time_full = 11;
+  // copy_label and copied_label are the wording of the copy-markdown action and its confirmation; empty
+  // when locked, since there is no text to copy.
+  string copy_label = 12;
+  string copied_label = 13;
 }
 // TranscriptRowSpec is how one item reads as a row, computed from the item alone.
 message TranscriptRowSpec {
@@ -500,6 +509,11 @@ message TranscriptCompactedRow {
   // label is the wording of the line in every phase: the running text while it runs, the failure while it
   // failed, the title when it is done.
   string label = 4;
+  // started_unix_millis is when the compaction began (the item's created time) and updated_unix_millis its
+  // last update; 0 when unknown. A client times a running compaction as max(now, updated) - started and
+  // words it like the host's duration rule (FUG-545).
+  int64 started_unix_millis = 5;
+  int64 updated_unix_millis = 6;
 }
 message TranscriptVendorExitRow {
   string title = 1;

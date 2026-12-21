@@ -125,6 +125,7 @@ func protoRowSpec(spec *app.TranscriptRowSpec) *transcriptv1.TranscriptRowSpec {
 	case detail.Compacted != nil:
 		out.Detail = &transcriptv1.TranscriptRowSpec_Compacted{Compacted: &transcriptv1.TranscriptCompactedRow{
 			Phase: detail.Compacted.Phase, Title: detail.Compacted.Title, Body: detail.Compacted.Body, Label: detail.Compacted.Label,
+			StartedUnixMillis: detail.Compacted.StartedUnixMillis, UpdatedUnixMillis: detail.Compacted.UpdatedUnixMillis,
 		}}
 	case detail.VendorExit != nil:
 		out.Detail = &transcriptv1.TranscriptRowSpec_VendorExit{VendorExit: &transcriptv1.TranscriptVendorExitRow{
@@ -185,5 +186,6 @@ func protoMessageText(in *app.TranscriptMessageText) *transcriptv1.TranscriptMes
 	return &transcriptv1.TranscriptMessageText{
 		Text: in.Text, Truncated: in.Truncated, OmittedBytes: in.OmittedBytes, TextDeferred: in.TextDeferred,
 		Locked: in.Locked, Streaming: in.Streaming, Note: in.Note, ShowMoreLabel: in.ShowMoreLabel, Placeholder: in.Placeholder,
+		TimeLabel: in.TimeLabel, TimeFull: in.TimeFull, CopyLabel: in.CopyLabel, CopiedLabel: in.CopiedLabel,
 	}
 }

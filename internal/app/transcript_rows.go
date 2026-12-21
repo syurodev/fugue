@@ -106,6 +106,8 @@ func (t *Transcripts) TranscriptRows(ctx context.Context, p TranscriptRowsParams
 	// newest turn keeps its footer.
 	options.Vendor, options.Running = session.Vendor, read.atTail && sessionWorking(session.State)
 	options.TextBudget = t.textBudget
+	// The host's zone is the one of its clock: the real clock reads local time, a test clock names its own.
+	options.Zone = t.deps.Clock.Now().Location()
 	projection := transcript.Project(items, options)
 	result := rowsResult(&projection)
 	result.HasMore, result.PartialTurn = read.hasMore, read.partial

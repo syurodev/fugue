@@ -1,0 +1,18 @@
+{
+  "rule": "under 1000ms: max(1, ms) + \"ms\"; else round to whole seconds ((ms + 500) / 1000); under 60s: \"<s>s\"; else \"<m>m <s>s\"",
+  "cases": [
+    {"millis": 0, "want": "1ms"},
+    {"millis": 1, "want": "1ms"},
+    {"millis": 850, "want": "850ms"},
+    {"millis": 999, "want": "999ms"},
+    {"millis": 1000, "want": "1s"},
+    {"millis": 1499, "want": "1s"},
+    {"millis": 1500, "want": "2s"},
+    {"millis": 12000, "want": "12s"},
+    {"millis": 59499, "want": "59s"},
+    {"millis": 59500, "want": "1m 0s"},
+    {"millis": 60000, "want": "1m 0s"},
+    {"millis": 125000, "want": "2m 5s"},
+    {"millis": 3600000, "want": "60m 0s"}
+  ]
+}

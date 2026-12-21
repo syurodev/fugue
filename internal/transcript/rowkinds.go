@@ -129,11 +129,14 @@ func compactionPhase(item *RowItem) string {
 
 // CompactedSummary is a context compaction as a quiet row. The body is the CLI's own summary of the
 // earlier conversation: untrusted vendor text, drawn as plain text. The time a running compaction has
-// taken depends on the client's clock and stays with the client.
+// taken depends on the client's clock and stays with the client, which ticks it from the two stamps.
 type CompactedSummary struct {
 	Phase, Title, Body string
 	// Label is the wording of the line in its phase.
 	Label string
+	// StartedUnixMillis is when the compaction began (the item's created time) and UpdatedUnixMillis its last
+	// update; zero when unknown. A client times a running compaction as max(now, updated) - started.
+	StartedUnixMillis, UpdatedUnixMillis int64
 }
 
 // compactedLabel words the line of a compaction: the running text while it runs, the CLI's own headline when
@@ -183,7 +186,14 @@ func summarizeCompacted(item *RowItem, phase string) CompactedSummary {
 	if !found {
 		body = ""
 	}
-	return CompactedSummary{Phase: phase, Title: title, Body: strings.TrimSpace(body), Label: compactedLabel(phase, title, head)}
+	summary := CompactedSummary{Phase: phase, Title: title, Body: strings.TrimSpace(body), Label: compactedLabel(phase, title, head)}
+	if !item.CreatedAt.IsZero() {
+		summary.StartedUnixMillis = item.CreatedAt.UnixMilli()
+	}
+	if !item.UpdatedAt.IsZero() {
+		summary.UpdatedUnixMillis = item.UpdatedAt.UnixMilli()
+	}
+	return summary
 }
 
 // VendorExitSummary is a vendor process that ended by itself.
