@@ -9,7 +9,8 @@ func project(items ...RowItem) Projection { return Project(items, &ProjectOption
 
 func entryKinds(p *Projection, g *Group) []string {
 	out := make([]string, len(g.Entries))
-	for i, entry := range g.Entries {
+	for i := range g.Entries {
+		entry := &g.Entries[i]
 		out[i] = "summary"
 		if !entry.Summary {
 			out[i] = string(findKind(p, entry.ItemID))

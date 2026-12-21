@@ -7,6 +7,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
+const hookEventStop = "Stop"
+
 type hookOver struct {
 	level, event, outcome, text, name string
 	exit                              int
@@ -48,7 +50,7 @@ func TestHookSummary(t *testing.T) {
 			Name: hookName, Title: hookName, Event: "PreToolUse", Outcome: statusFailed, ExitCode: "2", Mark: "✗", MarkLabel: statusFailed,
 			Failure: "exit 2", Detail: "PreToolUse · error · exit 2", Output: "boom",
 		}},
-		{"a failed hook falls back to its outcome", hookOver{level: levelError, event: "Stop", outcome: outcomeTimeout}, HookSummary{
+		{"a failed hook falls back to its outcome", hookOver{level: levelError, event: hookEventStop, outcome: outcomeTimeout}, HookSummary{
 			Name: hookName, Title: hookName, Event: "Stop", Outcome: statusFailed, ExitCode: "0", Mark: "✗", MarkLabel: statusFailed,
 			Failure: outcomeTimeout, Detail: "Stop · timeout · exit 0", Output: hookOutput,
 		}},
@@ -183,7 +185,7 @@ func TestVendorExitSummary(t *testing.T) {
 			"never reads a code out of the stderr tail", exit("The vendor process exited by itself with exit code.\n\nThe vendor process exited by itself with exit code 9.", nil, false), vendorClaude,
 			VendorExitSummary{Title: titleExited, Tail: "The vendor process exited by itself with exit code 9."},
 		},
-		{"says nothing of the code or tail while locked", exit("", code(1), true), vendorClaude, VendorExitSummary{Title: titleExited, Locked: true, LockedLabel: "locked"}},
+		{"says nothing of the code or tail while locked", exit("", code(1), true), vendorClaude, VendorExitSummary{Title: titleExited, Locked: true, LockedLabel: labelLocked}},
 		{"no tail without a blank line", exit(sentence, code(1), false), vendorClaude, VendorExitSummary{Title: titleExited1}},
 		{"an unknown vendor reads generically", exit("", nil, false), "", VendorExitSummary{Title: "The vendor exited"}},
 		{"agy is Antigravity", exit("", nil, false), "agy", VendorExitSummary{Title: "Antigravity exited"}},

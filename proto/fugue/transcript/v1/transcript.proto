@@ -418,6 +418,10 @@ message TranscriptRowSpec {
     TranscriptCodeChangeRow code_change = 25;
     TranscriptTurnDiffRow turn_diff = 26;
     TranscriptReasoningRow reasoning = 27;
+    // plan is the steps of a plan row (FUG-550); notice is a plain host or vendor notice: not a hook, a
+    // compaction, a vendor exit or a published code change.
+    TranscriptPlanRow plan = 31;
+    TranscriptNoticeRow notice = 32;
   }
   // annotations is what the host read in the text of a user or assistant message (GPUI G.8, FUG-395); unset
   // on every other item and on a message with nothing to say. They belong to the item revision they were
@@ -428,6 +432,54 @@ message TranscriptRowSpec {
   // (TranscriptItemDetail is a call): set only when opens is true, so the client has them before it asks.
   string detail_loading_label = 29;
   string detail_failed_label = 30;
+  // origin_label is the header of a user message that came from the team lead ("From lead") or from the app
+  // ("Fugue"); empty on every other item and on a message the user wrote (FUG-550).
+  string origin_label = 33;
+  // chips are the read-only tags of the row: an agy worker on a tool row, "Quota heavy" on a user message
+  // that starts an agy multi-agent command. Empty when none apply.
+  repeated TranscriptRowChip chips = 34;
+}
+// TranscriptRowChip is one small read-only tag on a row; the wording is the host's.
+message TranscriptRowChip {
+  // kind is worker or quota_heavy.
+  string kind = 1;
+  string label = 2;
+  // tooltip is the longer explanation a pointer or keyboard focus shows.
+  string tooltip = 3;
+}
+// TranscriptPlanRow is a plan as a row: its steps in the vendor's order, at most 100. Step text is content: a
+// locked vault sends none (locked is set, steps is empty).
+message TranscriptPlanRow {
+  string title = 1;
+  repeated TranscriptPlanStep steps = 2;
+  // omitted is how many steps the 100-step cap left out; note says so, and both are empty when none were.
+  int64 omitted = 3;
+  string note = 4;
+  bool locked = 5;
+  // locked_label is the pill of a locked row; empty when not locked.
+  string locked_label = 6;
+}
+message TranscriptPlanStep {
+  string text = 1;
+  // state is pending, in_progress or completed; state_label is its wording ("pending", "in progress", "done").
+  string state = 2;
+  string state_label = 3;
+}
+// TranscriptNoticeRow is a notice as a row. text is content: a locked vault sends none.
+message TranscriptNoticeRow {
+  // level is info, warning or danger.
+  string level = 1;
+  string text = 2;
+  // count is how many times an unsupported event repeated, with count_label ("×3") its pill; 0 and empty when
+  // it did not repeat.
+  int64 count = 3;
+  string count_label = 4;
+  // stop is true when the row carries a Stop control; the client calls the session's Interrupt. stop_label is
+  // its wording.
+  bool stop = 5;
+  string stop_label = 6;
+  bool locked = 7;
+  string locked_label = 8;
 }
 // TranscriptTextAnnotations is the one policy of the host for the addresses in a message. A user's message
 // is plain text: only its @mentions are read. An assistant's is markdown, read for inline links, images,
@@ -599,6 +651,11 @@ message TranscriptGroupEntry {
   string verb = 5;
   string label = 6;
   repeated string item_ids = 7;
+  // nested_label ("3 nested actions") and nested_open_by_default describe the collapsible line of the items
+  // nested under a subagent entry (child_item_ids); empty when none are nested. The step badge of the
+  // subagent's spec (tally) already counts them. A running subagent's nested actions are open by default.
+  string nested_label = 8;
+  bool nested_open_by_default = 9;
 }
 message TranscriptSubagentRun {
   string id = 1;

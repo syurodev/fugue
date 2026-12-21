@@ -23,9 +23,19 @@ func (b *rowBuilder) finishGroup(group *Group, specs map[string]RowSpec) {
 	if group.Running {
 		group.Header = currentStep(members, specs)
 	}
-	for _, entry := range group.Entries {
+	b.finishEntries(group, specs)
+}
+
+// finishEntries gives the subagent lines of a group their nested line and their step badge.
+func (b *rowBuilder) finishEntries(group *Group, specs map[string]RowSpec) {
+	for i := range group.Entries {
+		entry := &group.Entries[i]
 		if entry.Summary {
 			continue
+		}
+		if len(entry.Children) > 0 {
+			// Nested actions of a running subagent are open: the run is the thing being watched.
+			entry.NestedLabel, entry.NestedOpenByDefault = nestedLabel(len(entry.Children)), openNested(b.byID[entry.ItemID])
 		}
 		spec := specs[entry.ItemID]
 		if spec.Verb != VerbSubagent || spec.StatusLine != "" {

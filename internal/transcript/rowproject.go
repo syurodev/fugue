@@ -66,6 +66,10 @@ type GroupEntry struct {
 	Verb     string
 	Label    string
 	ItemIDs  []string
+	// NestedLabel ("3 nested actions") and NestedOpenByDefault describe the collapsible line of the items
+	// nested under a subagent; empty when none are nested. The step badge (spec Tally) already counts them.
+	NestedLabel         string
+	NestedOpenByDefault bool
 }
 
 // Projection is the rows of a window of items and the presentation of every item in it.
@@ -89,6 +93,9 @@ type ItemRef struct {
 type ProjectOptions struct {
 	// Vendor names the session's vendor, for the exit notice.
 	Vendor string
+	// MultiAgentCommands names the commands of the vendor that start several model runs; the host reads them
+	// from the vendor catalogue.
+	MultiAgentCommands []string
 	// Running is true while the session works: its newest turn has no footer yet.
 	Running bool
 	// NoFooters leaves the completed-turn footers out, as a subagent transcript does.
@@ -125,6 +132,7 @@ func Project(items []RowItem, options *ProjectOptions) Projection {
 		if spec.Opens {
 			spec.DetailLoading, spec.DetailFailed = labelLoading, labelLoadFailed
 		}
+		spec.OriginLabel, spec.Chips = originLabel(item), rowChips(item, options)
 		spec.Hidden = IsEmptyReasoning(item) || isInvisible(item)
 		spec.Annotations = messageAnnotations(item)
 		specs[item.ID] = spec
