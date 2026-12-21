@@ -75,3 +75,7 @@ pub mod database {
 pub mod argocd {
     include!(concat!(env!("OUT_DIR"), "/fugue.argocd.v1.rs"));
 }
+
+#[cfg(test)]
+#[path = "pb_tests.rs"]
+mod tests;

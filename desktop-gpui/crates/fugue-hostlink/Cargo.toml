@@ -27,6 +27,7 @@ zeroize.workspace = true
 
 [build-dependencies]
 prost-build.workspace = true
+prost-types.workspace = true
 protox.workspace = true
 
 [dev-dependencies]

@@ -353,7 +353,8 @@ crates, and the steps go in this order. Names below are the Accounts ones.
    server stream): the Go structure test (`internal/arch/gpui_allowlist_test.go`) checks path and kind against `proto/`
    and nothing else, so the cap is yours to choose. Keep it tight (the most the request can carry, plus framing); the
    host's own read cap is the upper bound, never a default. A Rust unit test in `allowlist_tests.rs` pins the caps
-   (`the_accounts_caps_are_pinned`: add yours). A write RPC gets its own row. Do not list a method the module does not call.
+   (`the_accounts_caps_are_pinned`: add yours). A write RPC gets its own row. Do not list a method the module does not call. The phase 3 wiring (FUG-447) lists the read rows of
+   tasks, workitems and memory ahead of their modules; a module ticket adds its mutating rows.
    The module's proto must also be compiled: add it to `PROTOS` in `build.rs` and a module to `pb.rs` if it is not there.
 3. **The topic.** `topics.rs` already names the host's topics. The module follows one by adding a `Handler` in its
    `follow_topics`; a snapshot carries the whole state, so a dropped message only needs the topic read again.
@@ -771,17 +772,9 @@ at 32 MiB, and the send and header wait of a stream is timed out at 30 s.
 RPCs used and the allowlist (`allowlist.rs`; anything else, or a request over its method's size cap, is
 refused in the transport before a request is built). Each row keeps its kind and request cap; a typed
 descriptor in `methods.rs` carries the path to a call, so no path string lives outside the hostlink. A module
-adds its rows and descriptors, and `internal/arch` checks every row against the `proto/` files (same kind):
+adds its rows and descriptors, and `internal/arch` checks every row against the `proto/` files (same kind).
 
-| Path | Kind |
-| --- | --- |
-| `/fugue.host.v1.HostService/Hello` | unary |
-| `/fugue.host.v1.HostService/HostStatus` | unary |
-| `/fugue.host.v1.HostService/Subscribe` | server stream |
-| `/fugue.vendors.v1.VendorService/ListSessions` | unary |
-| `/fugue.workspace.v1.WorkspaceService/ListWorkspaces` | unary |
-| `/fugue.transcript.v1.TranscriptService/TranscriptRows` | unary |
-| `/fugue.transcript.v1.TranscriptService/TranscriptItem` | unary |
+`ROWS` in `allowlist.rs` is the source of truth for the rows, their kinds and their caps; this README does not repeat them.
 
 Host error messages are never logged. Nothing in the client logs data from the host; `FUGUE_PERF=1` prints only
 counts and times.
@@ -814,7 +807,7 @@ that lock structure". They cover the security rules only:
 - `envelope.rs`: an oversize length prefix refused from the header alone, an envelope split across chunks, two in
   one chunk, the flags.
 - `wire.rs`: end-stream with an error, the `unsupported_version` detail, an end-stream that is not JSON.
-- `allowlist.rs`: a path listed under the other call kind is refused, an inexact path is refused, a request over
+- `allowlist_tests.rs`: a path listed under the other call kind is refused, an inexact path is refused, a request over
   its method's cap is refused and one at the cap passes.
 - `router.rs`: the cursor per topic, a lower event never moves it back, a resync clears only its topic, the backoff.
 - `subscriptions/tests.rs` (a scripted host, paused time): resume after the last sequence, resume on a new
@@ -917,7 +910,7 @@ with two quota groups, one of them full (so the host pauses the account).
 ![sign-in running, dark](shots/accounts-signin-dark.png)
 ![the masked code field, dark](shots/accounts-code-dark.png)
 
-- Allowlist rows (each with its own row in `allowlist.rs`, same kind and caps as Electron): reads `ListAccounts` (16)
+- Allowlist rows (each with its own row in `allowlist.rs`, same kind as in `proto/`): reads `ListAccounts` (16)
   and `CheckAccounts` (64, it only probes the CLIs); writes `StartLogin` and `CancelLogin` (32) and `SubmitLoginCode`
   (1 KiB code plus ids and framing, 2048).
 - A login code is typed into a masked Kit input and handed to the store on Submit as a `LoginCode`: no `Debug` text,
@@ -938,7 +931,7 @@ the vault slot.
 ![unlock, dark](shots/vault-unlock-dark.png)
 ![unlock, light](shots/vault-unlock-light.png)
 
-- Allowlist rows, none above Electron's service-wide cap (vault 64 KiB, secrets 128 KiB), pinned in `allowlist.rs`:
+- Allowlist rows, none above Electron's service-wide cap (vault 64 KiB, secrets 128 KiB), pinned in `allowlist_tests.rs`:
   `GetStatus` and `Lock` 16, `Setup`, `Unlock` and `UnlockWithRecovery` 64 KiB (they carry a secret, so they get the
   host's own read cap), `ListSecrets` and `DeleteSecret` 256, `PutSecret` 72 KiB (a 64 KiB value plus name,
   description and ids). The Go structure test checks path and kind. A request over its cap is worded "Too long", not as
@@ -989,7 +982,7 @@ host's, and the host reads its own clock for the age, so the tree is read again 
 the topic signals. It replaced the flat list built from `ListSessions` (`sessions.rs`, `age.rs`, `session_list.rs`
 are gone, and so is the `ListSessions` allowlist row: nothing calls it).
 
-- Allowlist: `ListSessionTree`, unary, 64 KiB (pinned in `allowlist.rs`; the request is two lists of up to 256 ids, a
+- Allowlist: `ListSessionTree`, unary, 64 KiB (pinned in `allowlist_tests.rs`; the request is two lists of up to 256 ids, a
   256 byte query and a few scalars, so 64 KiB is far above it). `internal/arch` checks the row names a real proto method
   of that kind.
 - Topics: `vendor-sessions` (an activity tick too: it is what changes "N in background"), `interaction` and
@@ -1037,7 +1030,7 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
 (`map.rs`) and the flat-list merge are gone; the synthetic demo (`FUGUE_DEMO=1`) keeps its own items and rows
 (`items.rs`, `row*.rs`).
 
-- Allowlist: `TranscriptRows` and `TranscriptItem`, unary, 512 B and 1 KiB (pinned in `allowlist.rs`);
+- Allowlist: `TranscriptRows` and `TranscriptItem`, unary, 512 B and 1 KiB (pinned in `allowlist_tests.rs`);
   `TranscriptPage` is no longer listed. A rows answer is read under caps (6,000 rows, 12,000 items, 256 byte ids) in
   `fugue-hostlink/src/rows.rs`; a faulty answer is a protocol error.
 - Message text (FUG-410): the item presentation of a user or assistant message carries its text
@@ -1136,7 +1129,7 @@ The composer sends what the user typed and draws what the host says; the rules s
   and Cancel never drop a pending repeat. The accepted text clears the input only if the input still holds it, and
   the new session opens only if the draft is still showing. The error has a close button. Text typed for one session or draft is
   kept when another is opened and comes back with it. IME composing is untouched: the Kit input is the same.
-- Allowlist (`allowlist.rs`, pinned): `Send` and `Steer` 257 KiB (a prompt is at most 256 KiB, checked before a
+- Allowlist (`allowlist_tests.rs`, pinned): `Send` and `Steer` 257 KiB (a prompt is at most 256 KiB, checked before a
   request is built, never cut; ids and framing are the rest; the host's own cap is 25 MiB because of attachments, which
   this client does not send), `StartSession` 2 KiB, `SetSessionMode` and `SetSessionModel` 1 KiB, `Interrupt`,
   `CancelSessionQueued` and `GetComposerState` 512 B, `GetDraftComposer` 2 KiB, `ListSessions` 16 B.

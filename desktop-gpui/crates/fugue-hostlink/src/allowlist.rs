@@ -68,38 +68,17 @@ pub const WRITE_WORKSPACE_FILE: &str = "/fugue.workspace.v1.WorkspaceService/Wri
 pub const SET_OPEN_FILES: &str = "/fugue.workspace.v1.WorkspaceService/SetOpenFiles";
 pub const READ_TURN_BASELINE: &str = "/fugue.workspace.v1.WorkspaceService/ReadTurnBaseline";
 pub const PAGE_CHANNEL: &str = "/fugue.tasks.v1.TaskService/PageChannel";
-pub const POST_CHANNEL_MESSAGE: &str = "/fugue.tasks.v1.TaskService/PostChannelMessage";
-pub const PRUNE_WORKTREES: &str = "/fugue.tasks.v1.TaskService/PruneWorktrees";
 pub const LIST_TEAMS: &str = "/fugue.tasks.v1.TaskService/ListTeams";
 pub const GET_TEAM: &str = "/fugue.tasks.v1.TaskService/GetTeam";
 pub const GET_PROPOSAL_DRAFT: &str = "/fugue.tasks.v1.TaskService/GetProposalDraft";
-pub const BUILD_PROPOSAL_ANSWER: &str = "/fugue.tasks.v1.TaskService/BuildProposalAnswer";
-pub const RECOVER_TASK: &str = "/fugue.tasks.v1.TaskService/RecoverTask";
-pub const FOLLOW_UP_TASK: &str = "/fugue.tasks.v1.TaskService/FollowUpTask";
-pub const STOP_TASK: &str = "/fugue.tasks.v1.TaskService/StopTask";
-pub const RESTART_TASK: &str = "/fugue.tasks.v1.TaskService/RestartTask";
 pub const LIST_WORK_ITEMS: &str = "/fugue.workitems.v1.WorkItemService/ListWorkItems";
 pub const GET_WORK_ITEM: &str = "/fugue.workitems.v1.WorkItemService/GetWorkItem";
-pub const CREATE_LOCAL_WORK_ITEM: &str = "/fugue.workitems.v1.WorkItemService/CreateLocalWorkItem";
-pub const LINK_WORK_ITEM: &str = "/fugue.workitems.v1.WorkItemService/LinkWorkItem";
-pub const DISMISS_LINK: &str = "/fugue.workitems.v1.WorkItemService/DismissLink";
-pub const SET_WORK_ITEM_ROOTS: &str = "/fugue.workitems.v1.WorkItemService/SetWorkItemRoots";
-pub const UPDATE_STEPS: &str = "/fugue.workitems.v1.WorkItemService/UpdateSteps";
-pub const UPDATE_NOTE: &str = "/fugue.workitems.v1.WorkItemService/UpdateNote";
-pub const SET_LOCAL_STATUS: &str = "/fugue.workitems.v1.WorkItemService/SetLocalStatus";
-pub const ARCHIVE_WORK_ITEM: &str = "/fugue.workitems.v1.WorkItemService/ArchiveWorkItem";
-pub const RESTORE_WORK_ITEM: &str = "/fugue.workitems.v1.WorkItemService/RestoreWorkItem";
-pub const REFRESH_WORK_ITEMS: &str = "/fugue.workitems.v1.WorkItemService/RefreshWorkItems";
 pub const LIST_ENTRIES: &str = "/fugue.memory.v1.MemoryService/ListEntries";
 pub const SEARCH_ENTRIES: &str = "/fugue.memory.v1.MemoryService/SearchEntries";
 pub const GET_ENTRY: &str = "/fugue.memory.v1.MemoryService/GetEntry";
 pub const GET_ENTRY_HISTORY: &str = "/fugue.memory.v1.MemoryService/GetEntryHistory";
-pub const WRITE_ENTRY: &str = "/fugue.memory.v1.MemoryService/WriteEntry";
-pub const VERIFY_ENTRY: &str = "/fugue.memory.v1.MemoryService/VerifyEntry";
-pub const RESTORE_ENTRY: &str = "/fugue.memory.v1.MemoryService/RestoreEntry";
 pub const EXPORT_MEMORY: &str = "/fugue.memory.v1.MemoryService/ExportMemory";
 pub const PREVIEW_IMPORT: &str = "/fugue.memory.v1.MemoryService/PreviewImport";
-pub const APPLY_IMPORT: &str = "/fugue.memory.v1.MemoryService/ApplyImport";
 pub const MUTE_UI_SESSION: &str = "/fugue.uiactions.v1.UiActionsService/MuteUISession";
 pub const LIST_LANGUAGE_SERVERS: &str = "/fugue.lang.v1.LangService/ListLanguageServers";
 pub const SET_LANGUAGE_CONSENT: &str = "/fugue.lang.v1.LangService/SetLanguageConsent";
@@ -186,52 +165,34 @@ pub const ROWS: &[Row] = &[
     row(CONFIRM_WORKSPACE_CONFIG, CallKind::Unary, 1024),
     row(REJECT_WORKSPACE_CONFIG, CallKind::Unary, 1024),
     // The file rail, Quick open, file references and the lite editor (FUG-447). A request that carries ids and one path (at most 4096
-    // bytes) or a query (256 bytes) has 8 KiB, tighter than Electron's 256 KiB for the same calls; ReadWorkspaceFile keeps 256 KiB.
-    // WriteWorkspaceFile and SetOpenFiles carry one saved buffer (1 MiB) and use Electron's cap for it. CreateWorkspaceFile and ReadLocalImage are not listed.
+    // bytes) or a query (256 bytes) has 8 KiB, tighter than Electron's 256 KiB for the same calls. WriteWorkspaceFile carries one saved
+    // buffer (1 MiB) and uses Electron's cap for it; SetOpenFiles carries at most 256 OpenFile entries of ids and paths and no content
+    // (the cap stays Electron's). CreateWorkspaceFile and ReadLocalImage are not listed.
     row(LIST_WORKSPACE_DIR, CallKind::Unary, 8 * 1024),
     row(FIND_WORKSPACE_FILES, CallKind::Unary, 8 * 1024),
     row(READ_LOCAL_FILE, CallKind::Unary, 8 * 1024),
+    row(READ_WORKSPACE_FILE, CallKind::Unary, 8 * 1024),
     row(READ_TURN_BASELINE, CallKind::Unary, 8 * 1024),
-    row(READ_WORKSPACE_FILE, CallKind::Unary, 256 * 1024),
     row(WRITE_WORKSPACE_FILE, CallKind::Unary, 1024 * 1024 + 64 * 1024),
     row(SET_OPEN_FILES, CallKind::Unary, 1024 * 1024 + 64 * 1024),
-    // Tasks (FUG-447): the host reads at most 16 KiB for TaskService (`TasksRequestMaxBytes`); every method of the service is listed.
-    row(PAGE_CHANNEL, CallKind::Unary, 16 * 1024),
-    row(POST_CHANNEL_MESSAGE, CallKind::Unary, 16 * 1024),
-    row(PRUNE_WORKTREES, CallKind::Unary, 16 * 1024),
-    row(LIST_TEAMS, CallKind::Unary, 16 * 1024),
-    row(GET_TEAM, CallKind::Unary, 16 * 1024),
+    // Phase 3 reads (FUG-447), listed ahead of their modules: only the read methods of TaskService, WorkItemService and MemoryService.
+    // The mutating ones come with the module ticket that calls them. A request that carries ids, a cursor or a filter has 8 KiB;
+    // GetProposalDraft carries the owner's edits of a proposal (16 KiB, the host's cap for the service); SearchEntries carries a
+    // query and PreviewImport a whole export file (32 MiB) plus framing, so those keep the host's cap.
+    row(PAGE_CHANNEL, CallKind::Unary, 8 * 1024),
+    row(LIST_TEAMS, CallKind::Unary, 8 * 1024),
+    row(GET_TEAM, CallKind::Unary, 8 * 1024),
     row(GET_PROPOSAL_DRAFT, CallKind::Unary, 16 * 1024),
-    row(BUILD_PROPOSAL_ANSWER, CallKind::Unary, 16 * 1024),
-    row(RECOVER_TASK, CallKind::Unary, 16 * 1024),
-    row(FOLLOW_UP_TASK, CallKind::Unary, 16 * 1024),
-    row(STOP_TASK, CallKind::Unary, 16 * 1024),
-    row(RESTART_TASK, CallKind::Unary, 16 * 1024),
-    // Work items and memory (FUG-447): the host reads at most 256 KiB (`MemoryRequestMaxBytes`); PreviewImport carries a whole export file (32 MiB) plus framing.
-    row(LIST_WORK_ITEMS, CallKind::Unary, 256 * 1024),
-    row(GET_WORK_ITEM, CallKind::Unary, 256 * 1024),
-    row(CREATE_LOCAL_WORK_ITEM, CallKind::Unary, 256 * 1024),
-    row(LINK_WORK_ITEM, CallKind::Unary, 256 * 1024),
-    row(DISMISS_LINK, CallKind::Unary, 256 * 1024),
-    row(SET_WORK_ITEM_ROOTS, CallKind::Unary, 256 * 1024),
-    row(UPDATE_STEPS, CallKind::Unary, 256 * 1024),
-    row(UPDATE_NOTE, CallKind::Unary, 256 * 1024),
-    row(SET_LOCAL_STATUS, CallKind::Unary, 256 * 1024),
-    row(ARCHIVE_WORK_ITEM, CallKind::Unary, 256 * 1024),
-    row(RESTORE_WORK_ITEM, CallKind::Unary, 256 * 1024),
-    row(REFRESH_WORK_ITEMS, CallKind::Unary, 256 * 1024),
-    row(LIST_ENTRIES, CallKind::Unary, 256 * 1024),
+    row(LIST_WORK_ITEMS, CallKind::Unary, 8 * 1024),
+    row(GET_WORK_ITEM, CallKind::Unary, 8 * 1024),
+    row(LIST_ENTRIES, CallKind::Unary, 8 * 1024),
     row(SEARCH_ENTRIES, CallKind::Unary, 256 * 1024),
-    row(GET_ENTRY, CallKind::Unary, 256 * 1024),
-    row(GET_ENTRY_HISTORY, CallKind::Unary, 256 * 1024),
-    row(WRITE_ENTRY, CallKind::Unary, 256 * 1024),
-    row(VERIFY_ENTRY, CallKind::Unary, 256 * 1024),
-    row(RESTORE_ENTRY, CallKind::Unary, 256 * 1024),
-    row(EXPORT_MEMORY, CallKind::Unary, 256 * 1024),
-    row(APPLY_IMPORT, CallKind::Unary, 256 * 1024),
+    row(GET_ENTRY, CallKind::Unary, 8 * 1024),
+    row(GET_ENTRY_HISTORY, CallKind::Unary, 8 * 1024),
+    row(EXPORT_MEMORY, CallKind::Unary, 8 * 1024),
     row(PREVIEW_IMPORT, CallKind::Unary, 32 * 1024 * 1024 + 64 * 1024),
-    // UI actions and language servers (FUG-447). MuteUISession carries two short strings. SyncDocument carries one unsaved buffer (1 MiB) plus
-    // framing; the other language calls carry ids, a consent value or a path and a position, so they are small.
+    // UI actions and language servers (FUG-447). MuteUISession carries two short strings. SyncDocument carries one unsaved buffer (1 MiB)
+    // plus framing; the other language calls carry ids, a consent value or a path and a position, so they are small.
     row(MUTE_UI_SESSION, CallKind::Unary, 4 * 1024),
     row(LIST_LANGUAGE_SERVERS, CallKind::Unary, 4 * 1024),
     row(SET_LANGUAGE_CONSENT, CallKind::Unary, 4 * 1024),

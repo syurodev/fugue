@@ -175,16 +175,16 @@ fn no_path_is_listed_twice() {
 fn the_phase_3_workspace_file_caps_are_pinned() {
     let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
     // The requests that carry ids and a path (a path is at most 4096 bytes) or a 256 byte query have a small cap of their own.
-    for path in [LIST_WORKSPACE_DIR, FIND_WORKSPACE_FILES, READ_LOCAL_FILE, READ_TURN_BASELINE] {
+    for path in [LIST_WORKSPACE_DIR, FIND_WORKSPACE_FILES, READ_LOCAL_FILE, READ_WORKSPACE_FILE, READ_TURN_BASELINE] {
         assert_eq!(cap(path), Some(8 * 1024), "{path}");
     }
-    assert_eq!(cap(READ_WORKSPACE_FILE), Some(256 * 1024));
     // Electron: WORKSPACE_FILE_REQUEST_MAX_BYTES, one saved buffer of 1 MiB plus framing.
     assert_eq!(cap(WRITE_WORKSPACE_FILE), Some(1024 * 1024 + 64 * 1024));
     assert_eq!(cap(SET_OPEN_FILES), Some(1024 * 1024 + 64 * 1024));
     assert!(check(WRITE_WORKSPACE_FILE, CallKind::Unary, 1024 * 1024 + 4096).is_ok());
     assert!(check(WRITE_WORKSPACE_FILE, CallKind::Unary, 1024 * 1024 + 64 * 1024 + 1).is_err());
     assert!(check(READ_LOCAL_FILE, CallKind::Unary, 8 * 1024 + 1).is_err());
+    assert!(check(READ_WORKSPACE_FILE, CallKind::Unary, 8 * 1024 + 1).is_err());
     // Not listed: the file-creating call and the image read.
     for path in ["/fugue.workspace.v1.WorkspaceService/CreateWorkspaceFile", "/fugue.workspace.v1.WorkspaceService/ReadLocalImage"] {
         assert!(matches!(check(path, CallKind::Unary, 0), Err(LinkError::NotAllowed(_))), "{path}");
@@ -194,51 +194,20 @@ fn the_phase_3_workspace_file_caps_are_pinned() {
 #[test]
 fn the_phase_3_service_caps_are_pinned() {
     let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
-    for path in [
-        PAGE_CHANNEL,
-        POST_CHANNEL_MESSAGE,
-        PRUNE_WORKTREES,
-        LIST_TEAMS,
-        GET_TEAM,
-        GET_PROPOSAL_DRAFT,
-        BUILD_PROPOSAL_ANSWER,
-        RECOVER_TASK,
-        FOLLOW_UP_TASK,
-        STOP_TASK,
-        RESTART_TASK,
-    ] {
-        assert_eq!(cap(path), Some(16 * 1024), "{path}");
+    for path in
+        [PAGE_CHANNEL, LIST_TEAMS, GET_TEAM, LIST_WORK_ITEMS, GET_WORK_ITEM, LIST_ENTRIES, GET_ENTRY, GET_ENTRY_HISTORY, EXPORT_MEMORY]
+    {
+        assert_eq!(cap(path), Some(8 * 1024), "{path}");
     }
-    for path in [
-        LIST_WORK_ITEMS,
-        GET_WORK_ITEM,
-        CREATE_LOCAL_WORK_ITEM,
-        LINK_WORK_ITEM,
-        DISMISS_LINK,
-        SET_WORK_ITEM_ROOTS,
-        UPDATE_STEPS,
-        UPDATE_NOTE,
-        SET_LOCAL_STATUS,
-        ARCHIVE_WORK_ITEM,
-        RESTORE_WORK_ITEM,
-        REFRESH_WORK_ITEMS,
-        LIST_ENTRIES,
-        SEARCH_ENTRIES,
-        GET_ENTRY,
-        GET_ENTRY_HISTORY,
-        WRITE_ENTRY,
-        VERIFY_ENTRY,
-        RESTORE_ENTRY,
-        EXPORT_MEMORY,
-        APPLY_IMPORT,
-    ] {
-        assert_eq!(cap(path), Some(256 * 1024), "{path}");
-    }
+    // The owner's edits of a proposal ride in the request.
+    assert_eq!(cap(GET_PROPOSAL_DRAFT), Some(16 * 1024));
+    // A search query rides in the request: the host's cap.
+    assert_eq!(cap(SEARCH_ENTRIES), Some(256 * 1024));
     // PreviewImport carries a whole export file (32 MiB) plus framing; no other memory call may.
     assert_eq!(cap(PREVIEW_IMPORT), Some(32 * 1024 * 1024 + 64 * 1024));
     assert!(check(PREVIEW_IMPORT, CallKind::Unary, 32 * 1024 * 1024).is_ok());
-    assert!(check(WRITE_ENTRY, CallKind::Unary, 256 * 1024 + 1).is_err());
-    assert!(check(STOP_TASK, CallKind::Unary, 16 * 1024 + 1).is_err());
+    assert!(check(GET_ENTRY, CallKind::Unary, 8 * 1024 + 1).is_err());
+    assert!(check(GET_PROPOSAL_DRAFT, CallKind::Unary, 16 * 1024 + 1).is_err());
     assert_eq!(cap(MUTE_UI_SESSION), Some(4 * 1024));
     assert_eq!(cap(LIST_LANGUAGE_SERVERS), Some(4 * 1024));
     assert_eq!(cap(SET_LANGUAGE_CONSENT), Some(4 * 1024));
@@ -246,4 +215,39 @@ fn the_phase_3_service_caps_are_pinned() {
     // SyncDocument carries one unsaved buffer (1 MiB) plus framing.
     assert_eq!(cap(SYNC_DOCUMENT), Some(1024 * 1024 + 64 * 1024));
     assert!(check(SYNC_DOCUMENT, CallKind::Unary, 1024 * 1024 + 64 * 1024 + 1).is_err());
+}
+
+#[test]
+fn the_mutating_rows_of_phase_3_services_and_the_other_modules_are_absent() {
+    // They come back with the module ticket that calls them.
+    for path in [
+        "/fugue.tasks.v1.TaskService/PruneWorktrees",
+        "/fugue.tasks.v1.TaskService/PostChannelMessage",
+        "/fugue.tasks.v1.TaskService/BuildProposalAnswer",
+        "/fugue.tasks.v1.TaskService/RecoverTask",
+        "/fugue.tasks.v1.TaskService/FollowUpTask",
+        "/fugue.tasks.v1.TaskService/StopTask",
+        "/fugue.tasks.v1.TaskService/RestartTask",
+        "/fugue.workitems.v1.WorkItemService/CreateLocalWorkItem",
+        "/fugue.workitems.v1.WorkItemService/LinkWorkItem",
+        "/fugue.workitems.v1.WorkItemService/DismissLink",
+        "/fugue.workitems.v1.WorkItemService/SetWorkItemRoots",
+        "/fugue.workitems.v1.WorkItemService/UpdateSteps",
+        "/fugue.workitems.v1.WorkItemService/UpdateNote",
+        "/fugue.workitems.v1.WorkItemService/SetLocalStatus",
+        "/fugue.workitems.v1.WorkItemService/ArchiveWorkItem",
+        "/fugue.workitems.v1.WorkItemService/RestoreWorkItem",
+        "/fugue.workitems.v1.WorkItemService/RefreshWorkItems",
+        "/fugue.memory.v1.MemoryService/WriteEntry",
+        "/fugue.memory.v1.MemoryService/VerifyEntry",
+        "/fugue.memory.v1.MemoryService/RestoreEntry",
+        "/fugue.memory.v1.MemoryService/ApplyImport",
+        // One method each of the modules whose protos are compiled but whose rows come with their own tickets.
+        "/fugue.ssh.v1.SshConfigService/List",
+        "/fugue.apiclient.v1.ApiClientService/ListCollections",
+        "/fugue.database.v1.DatabaseService/ListConnections",
+        "/fugue.argocd.v1.ArgoCdService/ListProfiles",
+    ] {
+        assert!(matches!(check(path, CallKind::Unary, 0), Err(LinkError::NotAllowed(_))), "{path}");
+    }
 }
