@@ -26,7 +26,31 @@ fn thought_open(items: &HashMap<String, ItemRec>, open: &HashMap<String, bool>, 
     r.opens && !r.redacted && open.get(&thought_key(item_id)).copied().unwrap_or(r.open_by_default)
 }
 
+/// Whether the item is a thought the host redacted: it has no text to hold or draw.
+fn thought_redacted(items: &HashMap<String, ItemRec>, item_id: &str) -> bool {
+    matches!(items.get(item_id).and_then(|item| item.spec.detail.as_ref()), Some(Detail::Reasoning(r)) if r.redacted)
+}
+
+fn thought_redacted_spec(spec: &TranscriptRowSpec) -> bool {
+    matches!(&spec.detail, Some(Detail::Reasoning(r)) if r.redacted)
+}
+
 impl RowsState {
+    /// Whether the item is a thought of a known spec that is closed: its text changes no height.
+    fn closed_thought(&self, item_id: &str) -> bool {
+        matches!(self.items.get(item_id).and_then(|item| item.spec.detail.as_ref()), Some(Detail::Reasoning(_)))
+            && !self.thought_is_open(item_id)
+    }
+
+    /// Flips the open state of a key; opening a thought asks again for a text whose read failed.
+    pub(super) fn flip(&mut self, key: &str, default: bool) {
+        let now = !self.is_open(key, default);
+        self.open.insert(key.to_owned(), now);
+        if let Some(id) = key.strip_prefix("thought:").filter(|_| now) {
+            self.cooling.remove(id);
+        }
+    }
+
     /// The key to toggle a thought with (`RowsState::toggle`).
     pub fn thought_toggle_key(item_id: &str) -> String {
         thought_key(item_id)
@@ -210,7 +234,11 @@ impl RowsState {
         for entry in entries {
             let message = matches!(entry.kind, TranscriptKind::UserMessage | TranscriptKind::AssistantMessage | TranscriptKind::Reasoning);
             let (text, cut) = (&entry.view.text, entry.view.truncated);
-            if message && !entry.content_locked && self.set_text(&entry.item_id, entry.revision, text, false, cut, false) {
+            if message
+                && !entry.content_locked
+                && !thought_redacted(&self.items, &entry.item_id)
+                && self.set_text(&entry.item_id, entry.revision, text, false, cut, false)
+            {
                 touched.push(entry.item_id);
             }
         }
@@ -232,7 +260,8 @@ impl RowsState {
                 }
                 continue;
             }
-            if self.apply_delta(&delta) {
+            // The text of a closed thought is kept, but its row cannot change height, so nothing is touched.
+            if self.apply_delta(&delta) && !self.closed_thought(&delta.item_id) {
                 touched.push(delta.item_id);
             }
         }
@@ -244,7 +273,9 @@ impl RowsState {
             delta.kind,
             TranscriptKind::UserMessage | TranscriptKind::AssistantMessage | TranscriptKind::Reasoning | TranscriptKind::Unspecified
         );
-        message && self.set_text(&delta.item_id, delta.base_revision, &delta.text, true, delta.truncated, false)
+        message
+            && !thought_redacted(&self.items, &delta.item_id)
+            && self.set_text(&delta.item_id, delta.base_revision, &delta.text, true, delta.truncated, false)
     }
 
     /// Applies the deltas that waited for an item a window has now named.
@@ -283,6 +314,11 @@ impl RowsState {
                 text_changed = self.window_text(&item.item_id, item.revision, m, &body);
             }
             let rec = ItemRec { sequence: item.sequence, revision: item.revision, spec: Arc::new(spec), message: message.map(Arc::new) };
+            if thought_redacted_spec(&rec.spec) {
+                // A redacted thought holds no text: what a delta or an entry brought before the spec says so goes.
+                text_changed |= self.texts.contains_key(&item.item_id);
+                self.drop_text(&item.item_id);
+            }
             let unchanged = self.items.get(&item.item_id).is_some_and(|held| {
                 held.revision == rec.revision && held.sequence == rec.sequence && held.spec == rec.spec && held.message == rec.message
             });

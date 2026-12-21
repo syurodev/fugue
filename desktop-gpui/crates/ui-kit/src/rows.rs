@@ -16,6 +16,8 @@ pub const GUTTER: f32 = 20.0;
 pub const LINE_BODY: f32 = 20.0;
 /// The line height of a caption under a message.
 pub const LINE_CAPTION: f32 = 16.0;
+/// The line height of small (12 px) text: a thought's body.
+pub const LINE_SM: f32 = 18.0;
 /// The height of one quiet line (a step, a group header, a thought).
 pub const LINE_QUIET: f32 = 26.0;
 /// The space above a message row, above a quiet row, and above a thought that follows work.

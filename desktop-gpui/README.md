@@ -1095,11 +1095,11 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
   `internal/transcript/testdata/format_duration.json`); the label is its own small view with its own ticker, so a tick repaints that label only; it ticks only while drawn and stops after one hour, keeping the last value.
   `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1` draws a host-shaped demo (labels, a footer, one running compaction) for screenshots.
 - Reasoning rows (FUG-552, `trow_thought.rs`, rules in `fugue-store/src/rows_text.rs`): a thought that `opens` has the
-  same disclosure as the folds (chevron right when closed, down when open, the whole line is the hit target and a Tab
+  same disclosure as the folds and group headers (the chevron takes the leading icon slot, right when closed, down when open, the whole line is the hit target and a Tab
   stop with the kit ring, Enter or Space toggles). Its text is drawn plain with line breaks and spaces kept (not
   Markdown) in the small secondary type, with the host's note and "Show more" when it is cut. It is open by the host's
   `open_by_default` (true while it streams) until the user toggles it; that choice is kept per item and dropped with the
-  session, so a thought that finishes closes unless the user opened it. A redacted thought has a label only, no chevron.
+  session, so a thought that finishes closes unless the user opened it. While one streams it shows open, so the first click closes it (a click toggles what the user sees). A redacted thought has a label only, no chevron.
   A locked thought shows the host's placeholder. Deltas and entries of a thought set its text like a message's, and
   deferred text is read only while the thought is open, so closed thoughts cost no reads. `FUGUE_DEMO_ROWS=1` has a
   finished, a streaming and a redacted thought.

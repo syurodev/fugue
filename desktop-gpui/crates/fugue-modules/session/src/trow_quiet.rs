@@ -8,7 +8,7 @@ use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{RowDetail, RowsState, TranscriptRowRecord, TranscriptRowSpec};
-use ui_kit::{icon_slot, lucide, pill, pressable, Tokens, ICON_SM, LINE_QUIET, RADIUS_SM, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{icon_slot, pill, pressable, running_dot, Tokens, LINE_CAPTION, LINE_QUIET, RADIUS_SM, TEXT_CAPTION, TEXT_SM};
 
 use crate::trow::Ctx;
 use crate::trow_elapsed::ElapsedLabel;
@@ -83,7 +83,13 @@ fn text_of(s: &str) -> Option<&str> {
 fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let open = q.key.as_ref().is_some_and(|k| ctx.state.is_open(k, q.open_default));
-    let mut line = h_flex().min_h(px(LINE_QUIET)).px_1().gap_2().items_center().child(icon_slot(q.icon, q.running, cx));
+    // An openable line carries its chevron in the icon slot, as a group header does; a running one adds the dot after
+    // the title. A line that cannot open keeps its own icon (or the dot while it runs).
+    let lead = match q.key {
+        Some(_) => icon_slot(if open { Lucide::ChevronDown } else { Lucide::ChevronRight }, false, cx),
+        None => icon_slot(q.icon, q.running, cx),
+    };
+    let mut line = h_flex().min_h(px(LINE_QUIET)).px_1().gap_2().items_center().child(lead);
     line = line.child(
         div()
             .flex_shrink_0()
@@ -92,6 +98,9 @@ fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
             .text_color(t.fg_muted)
             .child(SharedString::from(q.title)),
     );
+    if q.key.is_some() && q.running {
+        line = line.child(running_dot(cx));
+    }
     line = line.children(q.elapsed);
     line = line.child(
         div()
@@ -115,9 +124,8 @@ fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
     }
     let line = match &q.key {
         Some(key) => {
-            let chevron = if open { Lucide::ChevronDown } else { Lucide::ChevronRight };
             let id = ElementId::from(SharedString::from(format!("quiet:{key}")));
-            pressable(line.child(lucide(chevron, ICON_SM, cx)).id(id), ctx.toggler(key, q.open_default), cx).into_any_element()
+            pressable(line.id(id), ctx.toggler(key, q.open_default), cx).into_any_element()
         }
         None => line.into_any_element(),
     };
@@ -128,7 +136,7 @@ fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
         div()
             .font_family(cx.theme().mono_font_family.clone())
             .text_size(px(TEXT_SM))
-            .line_height(px(16.0))
+            .line_height(px(LINE_CAPTION))
             .text_color(t.fg_muted)
             .child(SharedString::from(text.to_owned()))
     });

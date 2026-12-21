@@ -88,7 +88,14 @@ fn the_user_choice_outlives_the_host_default_and_ends_with_the_session() {
         Ok(window(vec![msg("t", "reasoning")], vec![with_thought("t", 2, thought(true, false, false), None)], 2, 2, 8)),
     );
     assert!(s.thought_is_open("t"));
-    s.select(Some("other".into()));
+    // The same item in another session's window, closed by the host: the old choice does not come along.
+    let first = s.select(Some("other".into()));
+    let rows = vec![msg("t", "reasoning")];
+    s.on_window(
+        "other",
+        tag(&first.reads),
+        Ok(window(rows, vec![with_thought("t", 2, thought(true, false, false), Some(message("done")))], 2, 2, 8)),
+    );
     assert!(!s.thought_is_open("t"), "the state is dropped on a session switch");
 }
 
@@ -111,4 +118,57 @@ fn a_reasoning_delta_changes_its_text_and_a_reasoning_entry_sets_it() {
     };
     assert_eq!(s.entry_texts(vec![entry]), vec!["t".to_owned()]);
     assert_eq!(s.text("t").map(|t| t.body.to_string()), Some("durable".into()));
+}
+
+#[test]
+fn a_delta_of_a_closed_thought_is_held_but_touches_nothing_and_an_open_one_touches_its_row() {
+    let (mut s, _) = session(thought(true, false, false), Some(message("so far")));
+    let d =
+        |text: &str| Delta { item_id: "t".into(), base_revision: 1, kind: TranscriptKind::Reasoning, text: text.into(), truncated: false };
+    let step = s.on_live("s", Live::Deltas { items: vec![d("so far, more")], content_locked: false });
+    assert!(step.change.touched.is_empty());
+    assert_eq!(s.text("t").map(|t| t.body.to_string()), Some("so far, more".into()));
+    s.toggle(&RowsState::thought_toggle_key("t"), false);
+    let step = s.on_live("s", Live::Deltas { items: vec![d("so far, more still")], content_locked: false });
+    assert_eq!(step.change.touched, vec!["t".to_owned()]);
+}
+
+#[test]
+fn a_redacted_thought_holds_no_text_whether_it_arrives_before_or_after_the_spec() {
+    let (mut s, _) = session(thought(true, false, true), Some(message("so far")));
+    assert!(s.text("t").is_some());
+    // The spec turns redacted: what was held goes.
+    let tail = s.on_live("s", Live::State);
+    let redacted = with_thought("t", 2, thought(false, true, false), None);
+    let step = s.on_window(
+        "s",
+        tag(&tail.reads),
+        Ok(window(vec![msg("t", "reasoning")], vec![TranscriptRowItem { revision: 2, ..redacted }], 2, 2, 8)),
+    );
+    assert!(s.text("t").is_none());
+    assert_eq!(step.change.touched, vec!["t".to_owned()]);
+    // A delta or an entry that comes after is not held.
+    let d = Delta { item_id: "t".into(), base_revision: 2, kind: TranscriptKind::Reasoning, text: "secret".into(), truncated: false };
+    s.on_live("s", Live::Deltas { items: vec![d], content_locked: false });
+    let entry = Entry {
+        item_id: "t".into(),
+        kind: TranscriptKind::Reasoning,
+        sequence: 2,
+        revision: 3,
+        metadata: Default::default(),
+        view: fugue_hostlink::pb::transcript::TranscriptView { text: "secret".into(), ..Default::default() },
+        content_locked: false,
+    };
+    assert!(s.entry_texts(vec![entry]).is_empty());
+    assert!(s.text("t").is_none());
+}
+
+#[test]
+fn opening_a_thought_asks_again_after_a_failed_read() {
+    let (mut s, _) = session(thought(true, false, false), Some(deferred()));
+    let key = RowsState::thought_toggle_key("t");
+    assert_eq!(item_reads(&s.toggle(&key, false)), vec!["t"]);
+    s.on_item("s", "t", Err(failure()));
+    assert!(item_reads(&s.toggle(&key, false)).is_empty(), "closing asks for nothing");
+    assert_eq!(item_reads(&s.toggle(&key, false)), vec!["t"], "reopening retries");
 }
