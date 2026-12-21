@@ -1,6 +1,7 @@
 package urlpolicy
 
 import (
+	"net/netip"
 	"strconv"
 	"strings"
 	"testing"
@@ -172,3 +173,27 @@ func TestIsPublicHTTPSURL(t *testing.T) {
 
 // wantTrue reads the "true" of a case table.
 func wantTrue(text string) bool { return text == strconv.FormatBool(true) }
+
+func TestIsBlockedAddressReservedRanges(t *testing.T) {
+	t.Parallel()
+	blocked := []string{
+		"198.18.0.1", "198.19.255.254", "192.0.0.8", "192.0.2.7", "198.51.100.9", "203.0.113.200", "192.88.99.1",
+		"2001::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "2001:db8::1", "fec0::1", "100::1", "64:ff9b:1::1", "64:ff9b:1:ffff::1",
+		"::ffff:198.18.0.1", "64:ff9b::c000:201",
+	}
+	for _, text := range blocked {
+		if !IsBlockedAddress(netip.MustParseAddr(text)) {
+			t.Errorf("IsBlockedAddress(%s) = false, want true", text)
+		}
+	}
+	for _, text := range []string{"8.8.8.8", "198.17.255.255", "198.20.0.0", "192.0.3.1", "93.184.216.34", "2606:2800:220:1::1", "2001:4860:4860::8888", "100:0:0:1::1"} {
+		if IsBlockedAddress(netip.MustParseAddr(text)) {
+			t.Errorf("IsBlockedAddress(%s) = true, want false", text)
+		}
+	}
+	for _, raw := range []string{"https://198.18.0.1/a.png", "https://203.0.113.5/a.png", "https://[2001:db8::1]/a.png"} {
+		if IsPublicHTTPSURL(raw) {
+			t.Errorf("IsPublicHTTPSURL(%q) = true, want false", raw)
+		}
+	}
+}

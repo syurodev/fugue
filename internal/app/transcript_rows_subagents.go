@@ -72,6 +72,7 @@ func (t *Transcripts) TranscriptSubagentRowsFor(ctx context.Context, principal, 
 		return TranscriptRowsResult{}, errcode.New(errcode.TranscriptItemNotFound, "the subagent run does not exist in this session")
 	}
 	result := rowsResult(&projection)
+	t.recordImages(session, &result)
 	// Older nested items were left out: the run's transcript is the newest rowsWindowCap of them.
 	result.HasMore = truncated
 	return result, nil

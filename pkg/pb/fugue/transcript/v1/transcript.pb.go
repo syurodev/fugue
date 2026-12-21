@@ -3494,7 +3494,17 @@ type TranscriptImageAnnotation struct {
 	// keeps its own size and type limits.
 	Allowed bool `protobuf:"varint,3,opt,name=allowed,proto3" json:"allowed,omitempty"`
 	// local_path is the path to ask ReadLocalImage for when kind is local; empty when none could be read.
-	LocalPath     string `protobuf:"bytes,4,opt,name=local_path,json=localPath,proto3" json:"local_path,omitempty"`
+	LocalPath string `protobuf:"bytes,4,opt,name=local_path,json=localPath,proto3" json:"local_path,omitempty"`
+	// fallback_label is the host's line for an image the client cannot draw, such as
+	// "[image: alt · …/short/path]" (the path only for a local image). fallback_tooltip is its tooltip.
+	// The client writes no words of its own.
+	FallbackLabel   string `protobuf:"bytes,5,opt,name=fallback_label,json=fallbackLabel,proto3" json:"fallback_label,omitempty"`
+	FallbackTooltip string `protobuf:"bytes,6,opt,name=fallback_tooltip,json=fallbackTooltip,proto3" json:"fallback_tooltip,omitempty"`
+	// load_label and load_tooltip word the click that loads a remote image, for example "Load image from
+	// example.com" (the host only, never the whole address) and what loading tells that host. They are set only
+	// for an image that is remote and allowed. A client never fetches a remote image before that click.
+	LoadLabel     string `protobuf:"bytes,7,opt,name=load_label,json=loadLabel,proto3" json:"load_label,omitempty"`
+	LoadTooltip   string `protobuf:"bytes,8,opt,name=load_tooltip,json=loadTooltip,proto3" json:"load_tooltip,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3553,6 +3563,34 @@ func (x *TranscriptImageAnnotation) GetAllowed() bool {
 func (x *TranscriptImageAnnotation) GetLocalPath() string {
 	if x != nil {
 		return x.LocalPath
+	}
+	return ""
+}
+
+func (x *TranscriptImageAnnotation) GetFallbackLabel() string {
+	if x != nil {
+		return x.FallbackLabel
+	}
+	return ""
+}
+
+func (x *TranscriptImageAnnotation) GetFallbackTooltip() string {
+	if x != nil {
+		return x.FallbackTooltip
+	}
+	return ""
+}
+
+func (x *TranscriptImageAnnotation) GetLoadLabel() string {
+	if x != nil {
+		return x.LoadLabel
+	}
+	return ""
+}
+
+func (x *TranscriptImageAnnotation) GetLoadTooltip() string {
+	if x != nil {
+		return x.LoadTooltip
 	}
 	return ""
 }
@@ -6395,6 +6433,134 @@ func (x *TranscriptMcpErrorBody) GetRawLabel() string {
 	return ""
 }
 
+// ReadRemoteImageRequest names the image as the host annotated it. The host accepts only a source that a message
+// of the session shows as a remote, allowed image (TranscriptImageAnnotation) and decides again for itself: the
+// verdict is derived on the host from the stored text, never taken from the client.
+type ReadRemoteImageRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	SessionId string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// src is the image source exactly as TranscriptImageAnnotation.src lists it.
+	Src           string `protobuf:"bytes,2,opt,name=src,proto3" json:"src,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadRemoteImageRequest) Reset() {
+	*x = ReadRemoteImageRequest{}
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[65]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadRemoteImageRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadRemoteImageRequest) ProtoMessage() {}
+
+func (x *ReadRemoteImageRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[65]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadRemoteImageRequest.ProtoReflect.Descriptor instead.
+func (*ReadRemoteImageRequest) Descriptor() ([]byte, []int) {
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{65}
+}
+
+func (x *ReadRemoteImageRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ReadRemoteImageRequest) GetSrc() string {
+	if x != nil {
+		return x.Src
+	}
+	return ""
+}
+
+// ReadRemoteImageResponse is a raster image of at most 10 MiB, 16384 px per side and 50 megapixels: PNG, JPEG,
+// GIF or WebP, with the type read from the bytes. Refusals carry the codes image.remote_not_in_session,
+// image.remote_blocked, image.remote_failed, image.remote_rate_limited, image.too_large,
+// image.unsupported_type and vendor.vault_locked.
+type ReadRemoteImageResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	MediaType     string                 `protobuf:"bytes,2,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"`
+	Width         int32                  `protobuf:"varint,3,opt,name=width,proto3" json:"width,omitempty"`
+	Height        int32                  `protobuf:"varint,4,opt,name=height,proto3" json:"height,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadRemoteImageResponse) Reset() {
+	*x = ReadRemoteImageResponse{}
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[66]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadRemoteImageResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadRemoteImageResponse) ProtoMessage() {}
+
+func (x *ReadRemoteImageResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_fugue_transcript_v1_transcript_proto_msgTypes[66]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadRemoteImageResponse.ProtoReflect.Descriptor instead.
+func (*ReadRemoteImageResponse) Descriptor() ([]byte, []int) {
+	return file_fugue_transcript_v1_transcript_proto_rawDescGZIP(), []int{66}
+}
+
+func (x *ReadRemoteImageResponse) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *ReadRemoteImageResponse) GetMediaType() string {
+	if x != nil {
+		return x.MediaType
+	}
+	return ""
+}
+
+func (x *ReadRemoteImageResponse) GetWidth() int32 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *ReadRemoteImageResponse) GetHeight() int32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
 var File_fugue_transcript_v1_transcript_proto protoreflect.FileDescriptor
 
 const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
@@ -6707,13 +6873,18 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\n" +
 	"badge_kind\x18\x05 \x01(\tR\tbadgeKind\x12\x1f\n" +
 	"\vbadge_label\x18\x06 \x01(\tR\n" +
-	"badgeLabel\"z\n" +
+	"badgeLabel\"\x8e\x02\n" +
 	"\x19TranscriptImageAnnotation\x12\x10\n" +
 	"\x03src\x18\x01 \x01(\tR\x03src\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x18\n" +
 	"\aallowed\x18\x03 \x01(\bR\aallowed\x12\x1d\n" +
 	"\n" +
-	"local_path\x18\x04 \x01(\tR\tlocalPath\"\xc8\x01\n" +
+	"local_path\x18\x04 \x01(\tR\tlocalPath\x12%\n" +
+	"\x0efallback_label\x18\x05 \x01(\tR\rfallbackLabel\x12)\n" +
+	"\x10fallback_tooltip\x18\x06 \x01(\tR\x0ffallbackTooltip\x12\x1d\n" +
+	"\n" +
+	"load_label\x18\a \x01(\tR\tloadLabel\x12!\n" +
+	"\fload_tooltip\x18\b \x01(\tR\vloadTooltip\"\xc8\x01\n" +
 	"\x1bTranscriptFileRefAnnotation\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05start\x18\x02 \x01(\rR\x05start\x12\x10\n" +
@@ -6956,7 +7127,17 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x12show_details_label\x18\x06 \x01(\tR\x10showDetailsLabel\x12,\n" +
 	"\x12hide_details_label\x18\a \x01(\tR\x10hideDetailsLabel\x12#\n" +
 	"\rdetails_label\x18\b \x01(\tR\fdetailsLabel\x12\x1b\n" +
-	"\traw_label\x18\t \x01(\tR\brawLabel*\xff\x03\n" +
+	"\traw_label\x18\t \x01(\tR\brawLabel\"I\n" +
+	"\x16ReadRemoteImageRequest\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x10\n" +
+	"\x03src\x18\x02 \x01(\tR\x03src\"z\n" +
+	"\x17ReadRemoteImageResponse\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1d\n" +
+	"\n" +
+	"media_type\x18\x02 \x01(\tR\tmediaType\x12\x14\n" +
+	"\x05width\x18\x03 \x01(\x05R\x05width\x12\x16\n" +
+	"\x06height\x18\x04 \x01(\x05R\x06height*\xff\x03\n" +
 	"\x0eTranscriptKind\x12\x1f\n" +
 	"\x1bTRANSCRIPT_KIND_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cTRANSCRIPT_KIND_USER_MESSAGE\x10\x01\x12%\n" +
@@ -6986,14 +7167,15 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x1fTRANSCRIPT_TABLE_CELL_KIND_BOOL\x10\x02\x12%\n" +
 	"!TRANSCRIPT_TABLE_CELL_KIND_NUMBER\x10\x03\x12%\n" +
 	"!TRANSCRIPT_TABLE_CELL_KIND_STRING\x10\x04\x12#\n" +
-	"\x1fTRANSCRIPT_TABLE_CELL_KIND_JSON\x10\x052\xcf\x05\n" +
+	"\x1fTRANSCRIPT_TABLE_CELL_KIND_JSON\x10\x052\xbd\x06\n" +
 	"\x11TranscriptService\x12i\n" +
 	"\x0eTranscriptPage\x12*.fugue.transcript.v1.TranscriptPageRequest\x1a+.fugue.transcript.v1.TranscriptPageResponse\x12i\n" +
 	"\x0eTranscriptItem\x12*.fugue.transcript.v1.TranscriptItemRequest\x1a+.fugue.transcript.v1.TranscriptItemResponse\x12i\n" +
 	"\x0eTranscriptRows\x12*.fugue.transcript.v1.TranscriptRowsRequest\x1a+.fugue.transcript.v1.TranscriptRowsResponse\x12x\n" +
 	"\x13TranscriptSubagents\x12/.fugue.transcript.v1.TranscriptSubagentsRequest\x1a0.fugue.transcript.v1.TranscriptSubagentsResponse\x12\x81\x01\n" +
 	"\x16TranscriptSubagentRows\x122.fugue.transcript.v1.TranscriptSubagentRowsRequest\x1a3.fugue.transcript.v1.TranscriptSubagentRowsResponse\x12{\n" +
-	"\x14TranscriptItemDetail\x120.fugue.transcript.v1.TranscriptItemDetailRequest\x1a1.fugue.transcript.v1.TranscriptItemDetailResponseB\xdb\x01\n" +
+	"\x14TranscriptItemDetail\x120.fugue.transcript.v1.TranscriptItemDetailRequest\x1a1.fugue.transcript.v1.TranscriptItemDetailResponse\x12l\n" +
+	"\x0fReadRemoteImage\x12+.fugue.transcript.v1.ReadRemoteImageRequest\x1a,.fugue.transcript.v1.ReadRemoteImageResponseB\xdb\x01\n" +
 	"\x17com.fugue.transcript.v1B\x0fTranscriptProtoP\x01ZAgithub.com/syurodev/fugue/pkg/pb/fugue/transcript/v1;transcriptv1\xa2\x02\x03FTX\xaa\x02\x13Fugue.Transcript.V1\xca\x02\x13Fugue\\Transcript\\V1\xe2\x02\x1fFugue\\Transcript\\V1\\GPBMetadata\xea\x02\x15Fugue::Transcript::V1b\x06proto3"
 
 var (
@@ -7009,7 +7191,7 @@ func file_fugue_transcript_v1_transcript_proto_rawDescGZIP() []byte {
 }
 
 var file_fugue_transcript_v1_transcript_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_fugue_transcript_v1_transcript_proto_msgTypes = make([]protoimpl.MessageInfo, 65)
+var file_fugue_transcript_v1_transcript_proto_msgTypes = make([]protoimpl.MessageInfo, 67)
 var file_fugue_transcript_v1_transcript_proto_goTypes = []any{
 	(TranscriptKind)(0),                    // 0: fugue.transcript.v1.TranscriptKind
 	(TranscriptDiffLineKind)(0),            // 1: fugue.transcript.v1.TranscriptDiffLineKind
@@ -7079,6 +7261,8 @@ var file_fugue_transcript_v1_transcript_proto_goTypes = []any{
 	(*TranscriptTableCell)(nil),            // 65: fugue.transcript.v1.TranscriptTableCell
 	(*TranscriptJiraBody)(nil),             // 66: fugue.transcript.v1.TranscriptJiraBody
 	(*TranscriptMcpErrorBody)(nil),         // 67: fugue.transcript.v1.TranscriptMcpErrorBody
+	(*ReadRemoteImageRequest)(nil),         // 68: fugue.transcript.v1.ReadRemoteImageRequest
+	(*ReadRemoteImageResponse)(nil),        // 69: fugue.transcript.v1.ReadRemoteImageResponse
 }
 var file_fugue_transcript_v1_transcript_proto_depIdxs = []int32{
 	11, // 0: fugue.transcript.v1.TranscriptPageResponse.entries:type_name -> fugue.transcript.v1.TranscriptEntry
@@ -7154,14 +7338,16 @@ var file_fugue_transcript_v1_transcript_proto_depIdxs = []int32{
 	22, // 70: fugue.transcript.v1.TranscriptService.TranscriptSubagents:input_type -> fugue.transcript.v1.TranscriptSubagentsRequest
 	24, // 71: fugue.transcript.v1.TranscriptService.TranscriptSubagentRows:input_type -> fugue.transcript.v1.TranscriptSubagentRowsRequest
 	49, // 72: fugue.transcript.v1.TranscriptService.TranscriptItemDetail:input_type -> fugue.transcript.v1.TranscriptItemDetailRequest
-	4,  // 73: fugue.transcript.v1.TranscriptService.TranscriptPage:output_type -> fugue.transcript.v1.TranscriptPageResponse
-	6,  // 74: fugue.transcript.v1.TranscriptService.TranscriptItem:output_type -> fugue.transcript.v1.TranscriptItemResponse
-	21, // 75: fugue.transcript.v1.TranscriptService.TranscriptRows:output_type -> fugue.transcript.v1.TranscriptRowsResponse
-	23, // 76: fugue.transcript.v1.TranscriptService.TranscriptSubagents:output_type -> fugue.transcript.v1.TranscriptSubagentsResponse
-	25, // 77: fugue.transcript.v1.TranscriptService.TranscriptSubagentRows:output_type -> fugue.transcript.v1.TranscriptSubagentRowsResponse
-	50, // 78: fugue.transcript.v1.TranscriptService.TranscriptItemDetail:output_type -> fugue.transcript.v1.TranscriptItemDetailResponse
-	73, // [73:79] is the sub-list for method output_type
-	67, // [67:73] is the sub-list for method input_type
+	68, // 73: fugue.transcript.v1.TranscriptService.ReadRemoteImage:input_type -> fugue.transcript.v1.ReadRemoteImageRequest
+	4,  // 74: fugue.transcript.v1.TranscriptService.TranscriptPage:output_type -> fugue.transcript.v1.TranscriptPageResponse
+	6,  // 75: fugue.transcript.v1.TranscriptService.TranscriptItem:output_type -> fugue.transcript.v1.TranscriptItemResponse
+	21, // 76: fugue.transcript.v1.TranscriptService.TranscriptRows:output_type -> fugue.transcript.v1.TranscriptRowsResponse
+	23, // 77: fugue.transcript.v1.TranscriptService.TranscriptSubagents:output_type -> fugue.transcript.v1.TranscriptSubagentsResponse
+	25, // 78: fugue.transcript.v1.TranscriptService.TranscriptSubagentRows:output_type -> fugue.transcript.v1.TranscriptSubagentRowsResponse
+	50, // 79: fugue.transcript.v1.TranscriptService.TranscriptItemDetail:output_type -> fugue.transcript.v1.TranscriptItemDetailResponse
+	69, // 80: fugue.transcript.v1.TranscriptService.ReadRemoteImage:output_type -> fugue.transcript.v1.ReadRemoteImageResponse
+	74, // [74:81] is the sub-list for method output_type
+	67, // [67:74] is the sub-list for method input_type
 	67, // [67:67] is the sub-list for extension type_name
 	67, // [67:67] is the sub-list for extension extendee
 	0,  // [0:67] is the sub-list for field type_name
@@ -7202,7 +7388,7 @@ func file_fugue_transcript_v1_transcript_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_fugue_transcript_v1_transcript_proto_rawDesc), len(file_fugue_transcript_v1_transcript_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   65,
+			NumMessages:   67,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

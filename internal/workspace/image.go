@@ -1,20 +1,15 @@
 package workspace
 
 import (
-	"bytes"
 	"context"
-	"image"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
-	// The decoders register their formats for image.DecodeConfig, which reads
-	// only the header, so a small file that expands huge is never decoded.
-	_ "image/gif"
-	_ "image/jpeg"
-	_ "image/png"
+	"github.com/syurodev/fugue/internal/imagehdr"
 )
 
 // The read-only local image read of host-api v0.26 §5.4 (FUG-156). The path
@@ -26,14 +21,14 @@ const (
 	// ImageMaxBytes is the largest image file ReadLocalImage returns (10 MiB).
 	ImageMaxBytes = 10 << 20
 	// ImageMaxSide is the largest accepted width or height, in pixels.
-	ImageMaxSide = 16384
+	ImageMaxSide = imagehdr.MaxSide
 	// ImageMaxPixels is the largest accepted width times height (50 megapixels).
-	ImageMaxPixels = 50_000_000
+	ImageMaxPixels = imagehdr.MaxPixels
 
-	mediaPNG  = "image/png"
-	mediaJPEG = "image/jpeg"
-	mediaGIF  = "image/gif"
-	mediaWebP = "image/webp"
+	mediaPNG  = imagehdr.MediaPNG
+	mediaJPEG = imagehdr.MediaJPEG
+	mediaGIF  = imagehdr.MediaGIF
+	mediaWebP = imagehdr.MediaWebP
 )
 
 // Image is one confined ReadLocalImage result. Data is the file's bytes; the
@@ -70,7 +65,7 @@ func (s *Service) ReadLocalImage(ctx context.Context, workspaceID, rootName, pat
 	if err != nil {
 		return nil, err
 	}
-	return decodeImageHeader(raw)
+	return inspectImage(raw)
 }
 
 func (s *Service) imageZoneOf(ctx context.Context, workspaceID, rootName, path string) (imageZone, error) {
@@ -220,90 +215,14 @@ func (s *Service) checkOpenedImage(info os.FileInfo, temp bool) error {
 	return nil
 }
 
-// decodeImageHeader sniffs the type from magic bytes (never the extension),
-// reads the dimensions from the header and enforces the dimension caps.
-func decodeImageHeader(raw []byte) (*Image, error) {
-	media := sniffImageType(raw)
-	if media == "" {
+// inspectImage judges the bytes of an opened image with the shared header rules.
+func inspectImage(raw []byte) (*Image, error) {
+	info, err := imagehdr.Inspect(raw)
+	switch {
+	case errors.Is(err, imagehdr.ErrTooLarge):
+		return nil, NewError(ErrImageTooLarge, "the image dimensions exceed the limit")
+	case err != nil:
 		return nil, NewError(ErrImageUnsupported, "only PNG, JPEG, GIF and WebP images are supported")
 	}
-	var w, h int
-	if media == mediaWebP {
-		var ok bool
-		if w, h, ok = webpSize(raw); !ok {
-			return nil, NewError(ErrImageUnsupported, "the WebP header is not readable")
-		}
-	} else {
-		cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
-		if err != nil {
-			return nil, NewError(ErrImageUnsupported, "the image header is not readable")
-		}
-		w, h = cfg.Width, cfg.Height
-	}
-	if w <= 0 || h <= 0 {
-		return nil, NewError(ErrImageUnsupported, "the image has no dimensions")
-	}
-	if w > ImageMaxSide || h > ImageMaxSide || int64(w)*int64(h) > ImageMaxPixels {
-		return nil, NewError(ErrImageTooLarge, "the image dimensions exceed the limit")
-	}
-	return &Image{Data: raw, MediaType: media, Width: w, Height: h}, nil
-}
-
-func sniffImageType(b []byte) string {
-	switch {
-	case bytes.HasPrefix(b, []byte("\x89PNG\r\n\x1a\n")):
-		return mediaPNG
-	case bytes.HasPrefix(b, []byte{0xFF, 0xD8, 0xFF}):
-		return mediaJPEG
-	case bytes.HasPrefix(b, []byte("GIF87a")), bytes.HasPrefix(b, []byte("GIF89a")):
-		return mediaGIF
-	case len(b) >= 12 && bytes.Equal(b[0:4], []byte("RIFF")) && bytes.Equal(b[8:12], []byte("WEBP")):
-		return mediaWebP
-	default:
-		return ""
-	}
-}
-
-// webpSize reads the canvas size from the first chunk: VP8 (lossy), VP8L
-// (lossless) or VP8X (extended). It needs only the header bytes.
-func webpSize(b []byte) (width, height int, ok bool) {
-	if len(b) < 20 {
-		return 0, 0, false
-	}
-	data := b[20:]
-	switch string(b[12:16]) {
-	case "VP8 ":
-		return webpLossySize(data)
-	case "VP8L":
-		return webpLosslessSize(data)
-	case "VP8X":
-		return webpExtendedSize(data)
-	default:
-		return 0, 0, false
-	}
-}
-
-// webpLossySize reads the 14-bit sizes after the frame tag and start code.
-func webpLossySize(d []byte) (width, height int, ok bool) {
-	if len(d) < 10 || d[3] != 0x9d || d[4] != 0x01 || d[5] != 0x2a {
-		return 0, 0, false
-	}
-	return int(d[6]) | int(d[7]&0x3f)<<8, int(d[8]) | int(d[9]&0x3f)<<8, true
-}
-
-// webpLosslessSize reads the two 14-bit "size minus one" fields after the signature byte.
-func webpLosslessSize(d []byte) (width, height int, ok bool) {
-	if len(d) < 5 || d[0] != 0x2f {
-		return 0, 0, false
-	}
-	bits := uint32(d[1]) | uint32(d[2])<<8 | uint32(d[3])<<16 | uint32(d[4])<<24
-	return int(bits&0x3fff) + 1, int(bits>>14&0x3fff) + 1, true
-}
-
-// webpExtendedSize reads the two 24-bit "canvas size minus one" fields after the flags.
-func webpExtendedSize(d []byte) (width, height int, ok bool) {
-	if len(d) < 10 {
-		return 0, 0, false
-	}
-	return (int(d[4]) | int(d[5])<<8 | int(d[6])<<16) + 1, (int(d[7]) | int(d[8])<<8 | int(d[9])<<16) + 1, true
+	return &Image{Data: raw, MediaType: info.MediaType, Width: info.Width, Height: info.Height}, nil
 }

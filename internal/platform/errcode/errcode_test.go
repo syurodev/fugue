@@ -115,7 +115,7 @@ func declaredCodes(f *ast.File) []string {
 func TestRegistryCoversEveryCode(t *testing.T) {
 	t.Parallel()
 	declared := make([]string, 0, 192)
-	for _, name := range []string{"errcode.go", "errcode_proposal.go"} {
+	for _, name := range []string{"errcode.go", "errcode_proposal.go", "errcode_image.go"} {
 		f, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
 		if err != nil {
 			t.Fatal(err)

@@ -1669,8 +1669,11 @@ type ComposerSession struct {
 	// activity_thinking_tokens_label is the host's wording of the count, such as
 	// "1,234 thinking tokens"; empty while the count is 0.
 	ActivityThinkingTokensLabel string `protobuf:"bytes,10,opt,name=activity_thinking_tokens_label,json=activityThinkingTokensLabel,proto3" json:"activity_thinking_tokens_label,omitempty"`
-	unknownFields               protoimpl.UnknownFields
-	sizeCache                   protoimpl.SizeCache
+	// root_name names the workspace root the session runs in, never a path. A client passes it to
+	// ReadLocalImage and ReadLocalFile, which refuse an empty root in a workspace with several roots.
+	RootName      string `protobuf:"bytes,7,opt,name=root_name,json=rootName,proto3" json:"root_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ComposerSession) Reset() {
@@ -1762,6 +1765,13 @@ func (x *ComposerSession) GetActivityThinkingTokens() int64 {
 func (x *ComposerSession) GetActivityThinkingTokensLabel() string {
 	if x != nil {
 		return x.ActivityThinkingTokensLabel
+	}
+	return ""
+}
+
+func (x *ComposerSession) GetRootName() string {
+	if x != nil {
+		return x.RootName
 	}
 	return ""
 }
@@ -2155,7 +2165,7 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	" \x01(\v2!.fugue.vendors.v1.ComposerSessionR\asession\x124\n" +
 	"\x05queue\x18\v \x03(\v2\x1e.fugue.vendors.v1.QueuedPromptR\x05queue\x12\x1b\n" +
 	"\tqueue_max\x18\f \x01(\x05R\bqueueMax\x12!\n" +
-	"\fqueue_notice\x18\r \x01(\tR\vqueueNotice\"\xfd\x02\n" +
+	"\fqueue_notice\x18\r \x01(\tR\vqueueNotice\"\x9a\x03\n" +
 	"\x0fComposerSession\x120\n" +
 	"\x06vendor\x18\x01 \x01(\x0e2\x18.fugue.vendors.v1.VendorR\x06vendor\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1a\n" +
@@ -2166,7 +2176,8 @@ const file_fugue_vendors_v1_composer_proto_rawDesc = "" +
 	"\x0eactivity_label\x18\b \x01(\tR\ractivityLabel\x128\n" +
 	"\x18activity_thinking_tokens\x18\t \x01(\x03R\x16activityThinkingTokens\x12C\n" +
 	"\x1eactivity_thinking_tokens_label\x18\n" +
-	" \x01(\tR\x1bactivityThinkingTokensLabel\"\\\n" +
+	" \x01(\tR\x1bactivityThinkingTokensLabel\x12\x1b\n" +
+	"\troot_name\x18\a \x01(\tR\brootName\"\\\n" +
 	"\x13AttachmentCandidate\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +

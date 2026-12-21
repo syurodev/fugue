@@ -14,6 +14,9 @@ import (
 
 const transcriptUnaryLimit = 5 * time.Second
 
+// transcriptRemoteImageLimit covers the scan of the stored transcript and a fetch of 10 seconds.
+const transcriptRemoteImageLimit = 20 * time.Second
+
 type transcriptHandler struct{ backend app.Backend }
 
 type transcriptProvider interface {
@@ -194,6 +197,25 @@ func safeInt32(value int) int32 {
 		return -int32(^uint32(0)>>1) - 1
 	}
 	return int32(value)
+}
+
+func (h *transcriptHandler) ReadRemoteImage(ctx context.Context, req *connect.Request[transcriptv1.ReadRemoteImageRequest]) (*connect.Response[transcriptv1.ReadRemoteImageResponse], error) {
+	svc, principal, err := h.auth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req.Msg == nil {
+		return nil, toConnectError(ctx, h.backend, errcode.New(errcode.InvalidArgument, "request is required"))
+	}
+	ctx, cancel := context.WithTimeout(ctx, transcriptRemoteImageLimit)
+	defer cancel()
+	img, err := svc.ReadRemoteImageFor(ctx, principal, req.Msg.SessionId, req.Msg.Src)
+	if err != nil {
+		return nil, toConnectError(ctx, h.backend, err)
+	}
+	return connect.NewResponse(&transcriptv1.ReadRemoteImageResponse{
+		Data: img.Data, MediaType: img.MediaType, Width: img.Width, Height: img.Height,
+	}), nil
 }
 
 var _ transcriptv1connect.TranscriptServiceHandler = (*transcriptHandler)(nil)

@@ -55,6 +55,11 @@ type ImageAnnotation struct {
 	Kind      string
 	Allowed   bool
 	LocalPath string
+	// FallbackLabel and FallbackTooltip are the host's wording for an image the client cannot draw.
+	FallbackLabel, FallbackTooltip string
+	// LoadLabel and LoadTooltip are the wording of the click that loads a remote image; empty unless it is
+	// remote and allowed.
+	LoadLabel, LoadTooltip string
 }
 
 // FileRefAnnotation is a file named in the text. Start and End are the byte range of the span (the
@@ -161,7 +166,7 @@ func (s *scanner) addLink(target string) {
 	s.out.Links = append(s.out.Links, link)
 }
 
-func (s *scanner) addImage(src string) {
+func (s *scanner) addImage(src, alt string) {
 	src = strings.TrimSpace(src)
 	if src == "" || s.seenImages[src] {
 		return
@@ -172,7 +177,16 @@ func (s *scanner) addImage(src string) {
 	}
 	s.seenImages[src] = true
 	class := urlpolicy.ClassifyImageSrc(src)
-	s.out.Images = append(s.out.Images, ImageAnnotation{Src: src, Kind: string(class.Kind), Allowed: class.Allowed, LocalPath: class.LocalPath})
+	path := class.LocalPath
+	if path == "" {
+		path = src
+	}
+	loadLabel, loadTooltip := imageLoadWording(&class, src)
+	s.out.Images = append(s.out.Images, ImageAnnotation{
+		Src: src, Kind: string(class.Kind), Allowed: class.Allowed, LocalPath: class.LocalPath,
+		FallbackLabel: imageFallbackLabel(alt, string(class.Kind), path), FallbackTooltip: imageFallbackTooltip,
+		LoadLabel: loadLabel, LoadTooltip: loadTooltip,
+	})
 }
 
 func (s *scanner) addFileRef(kind string, start, end int, text string, ref FileRef) {

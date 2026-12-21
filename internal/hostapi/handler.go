@@ -46,7 +46,7 @@ func connectCode(c errcode.Code) connect.Code {
 		errcode.APIClientInvalid, errcode.APIClientUnsupportedProtocol, errcode.APIClientContainsSecret, errcode.APIClientMissingVariable, errcode.APIClientAliasBomb, errcode.APIClientUnknownField, errcode.APIClientSavePathInvalid,
 		errcode.ArgoCDInvalidProfile:
 		return connect.CodeInvalidArgument
-	case errcode.NotFound, errcode.InteractionNotFound, errcode.WorkspaceNotFound, errcode.WorkspaceRootMissing, errcode.WorkspaceFileNotFound, errcode.ImageNotFound, errcode.VendorSessionNotFound, errcode.TranscriptSessionNotFound, errcode.TranscriptItemNotFound,
+	case errcode.NotFound, errcode.InteractionNotFound, errcode.WorkspaceNotFound, errcode.WorkspaceRootMissing, errcode.WorkspaceFileNotFound, errcode.ImageNotFound, errcode.ImageRemoteNotInSession, errcode.VendorSessionNotFound, errcode.TranscriptSessionNotFound, errcode.TranscriptItemNotFound,
 		errcode.TasksTeamNotFound, errcode.TasksTaskNotFound, errcode.StoreRecordNotFound,
 		errcode.WorkitemsNotFound, errcode.LangNoServer, errcode.SSHNotFound, errcode.SSHKeyFileNotFound, errcode.DatabaseNotFound, errcode.DatabaseSessionNotFound, errcode.DatabaseCursorExpired,
 		errcode.APIClientNotFound, errcode.APIClientSecretNotFound, errcode.ArgoCDNotFound:
@@ -64,15 +64,15 @@ func connectCode(c errcode.Code) connect.Code {
 		errcode.APIClientSecretBindingUnapproved, errcode.APIClientTooManyRedirects, errcode.APIClientDecompressionBomb,
 		errcode.ArgoCDAuthRequired, errcode.ArgoCDModeUnsupported, errcode.ArgoCDClientError:
 		return connect.CodeFailedPrecondition
-	case errcode.FrameTooLarge, errcode.InteractionTextTooLarge, errcode.WorkspaceConfigTooLarge, errcode.WorkspaceFileTooLarge, errcode.ImageTooLarge, errcode.VendorCapacity, errcode.VaultRateLimited,
+	case errcode.FrameTooLarge, errcode.InteractionTextTooLarge, errcode.WorkspaceConfigTooLarge, errcode.WorkspaceFileTooLarge, errcode.ImageTooLarge, errcode.ImageRemoteRateLimited, errcode.VendorCapacity, errcode.VaultRateLimited,
 		errcode.AppStateTooLarge, errcode.AppStateTooManyWindows, errcode.TasksSendRateLimited, errcode.TasksPostTooLarge, errcode.TasksProposalTooLarge, errcode.SecretsValueTooLarge, errcode.SecretsLimitExceeded,
 		errcode.MemoryTooLarge, errcode.MemoryRateLimited, errcode.MemoryLimitReached, errcode.SSHForwardLimit, errcode.DatabaseSessionLimit, errcode.DatabaseSQLTooLarge, errcode.DatabaseExportTooLarge, errcode.DatabaseAgentRateLimited,
 		errcode.APIClientLimitExceeded, errcode.ArgoCDRateLimited:
 		return connect.CodeResourceExhausted
-	case errcode.PermissionDenied, errcode.WorkspacePathDenied, errcode.WorkspacePathOutsideRoot, errcode.ImagePathNotAllowed, errcode.WorkspaceFileReadOnly, errcode.WorkspaceOwnershipInvalid, errcode.VaultInvalidPassphrase, errcode.SSHAuthFailed, errcode.DatabaseAuthFailed, errcode.DatabaseExportGrantInvalid, errcode.DatabaseAgentDenied, errcode.APIClientEgressBlocked, errcode.APIClientSaveGrantInvalid,
+	case errcode.PermissionDenied, errcode.WorkspacePathDenied, errcode.WorkspacePathOutsideRoot, errcode.ImagePathNotAllowed, errcode.ImageRemoteBlocked, errcode.WorkspaceFileReadOnly, errcode.WorkspaceOwnershipInvalid, errcode.VaultInvalidPassphrase, errcode.SSHAuthFailed, errcode.DatabaseAuthFailed, errcode.DatabaseExportGrantInvalid, errcode.DatabaseAgentDenied, errcode.APIClientEgressBlocked, errcode.APIClientSaveGrantInvalid,
 		errcode.ArgoCDAuthFailed, errcode.ArgoCDRedirectBlocked:
 		return connect.CodePermissionDenied
-	case errcode.Unavailable, errcode.LangServerFailed, errcode.SSHConnectFailed,
+	case errcode.Unavailable, errcode.ImageRemoteFailed, errcode.LangServerFailed, errcode.SSHConnectFailed,
 		errcode.DatabaseTLSFailed, errcode.DatabaseTunnelFailed, errcode.DatabaseUnreachable,
 		errcode.APIClientDNSFailed, errcode.APIClientConnectFailed, errcode.APIClientTLSFailed,
 		errcode.ArgoCDTLSFailed, errcode.ArgoCDConnectFailed, errcode.ArgoCDRequestFailed, errcode.ArgoCDServerError:

@@ -319,6 +319,9 @@ message ComposerSession {
   // activity_thinking_tokens_label is the host's wording of the count, such as
   // "1,234 thinking tokens"; empty while the count is 0.
   string activity_thinking_tokens_label = 10;
+  // root_name names the workspace root the session runs in, never a path. A client passes it to
+  // ReadLocalImage and ReadLocalFile, which refuse an empty root in a workspace with several roots.
+  string root_name = 7;
 }
 
 message AttachmentCandidate {

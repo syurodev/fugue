@@ -20,6 +20,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/remoteimage"
 	"github.com/syurodev/fugue/internal/transcript"
 	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendorstore"
@@ -138,9 +139,12 @@ func (st *sessionTopics) pin(itemID string, revision uint64) {
 // Transcripts is the vendor transcript read model. Its context is captured in
 // the constructor closures and never stored.
 type Transcripts struct {
-	deps               TranscriptDeps
-	redactor           *SecretRedactor
-	views              *viewCache
+	deps     TranscriptDeps
+	redactor *SecretRedactor
+	views    *viewCache
+	// images fetches the remote images of a session's messages (FUG-549).
+	images             *remoteimage.Fetcher
+	imageVerdicts      *imageVerdicts
 	spawn              func(name string, fn func(context.Context) error) *supervise.Task
 	coalescer          func(session string) *transcript.DeltaCoalescer
 	beforeSessionEntry func()
@@ -178,7 +182,7 @@ func NewTranscripts(ctx context.Context, deps TranscriptDeps) (*Transcripts, err
 		return nil, errcode.New(errcode.InvalidArgument, "store, hub and clock are required")
 	}
 	base, cancel := context.WithCancel(ctx)
-	t := &Transcripts{deps: deps, sessions: map[string]*sessionTopics{}, cancel: cancel, views: newViewCache()}
+	t := &Transcripts{deps: deps, images: remoteimage.New(&remoteimage.Options{Clock: deps.Clock}), imageVerdicts: newImageVerdicts(deps.Clock), sessions: map[string]*sessionTopics{}, cancel: cancel, views: newViewCache()}
 	t.redactor = NewSecretRedactor(base, deps.Vault, deps.KnownValues)
 	t.spawn = func(name string, fn func(context.Context) error) *supervise.Task {
 		task := supervise.Go(base, name, fn)
@@ -329,6 +333,7 @@ func (t *Transcripts) UnregisterSession(session string) {
 	delete(t.sessions, session)
 	t.mu.Unlock()
 	t.views.dropSession(session)
+	t.imageVerdicts.drop(session)
 	t.deps.Hub.Unregister(TopicTranscript + session)
 	t.deps.Hub.Unregister(TopicTranscriptDelta + session)
 	if st == nil {

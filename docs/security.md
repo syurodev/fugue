@@ -72,3 +72,38 @@ stage A. Related limits of the same mechanism:
   zeroes it when the screen is dismissed or replaced (`replaceRecoveryKey`). The text shown on
   screen cannot be zeroed: `RecoveryKeyPanel` decodes the bytes into a JavaScript string and
   renders it as a DOM text node, and both stay in the renderer until garbage collection.
+
+## 5. Remote images in the transcript (FUG-549)
+
+A message can show an image from an https address. The GPUI client has no HTTP stack; it asks the host
+(`TranscriptService.ReadRemoteImage`), so one policy covers every client. The address is data from a
+message, never a claim to trust: the host fetches it only if it classifies as a remote, allowed image
+(`internal/urlpolicy`) and a message of that session's stored transcript shows it that way. A locked vault
+refuses the read. `internal/remoteimage` then fetches with these limits:
+
+- https only, to a public host (reserved, documentation, benchmarking, Teredo and local-use ranges are
+  refused as well). The address is checked again on the final IP address of every connection,
+  after DNS, through a dial `Control` hook (loopback, private, link-local, CGNAT, multicast, unspecified,
+  IPv4-mapped IPv6 and NAT64 of those, and `0.0.0.0/8`). A name that resolves to a private address is
+  refused, whatever it looked like.
+- Every redirect is checked again, as an address and at the dial, and at most 3 are followed. No proxy from
+  the environment, no cookies, no credentials, and no `Referer` or `Origin` on a redirect hop; one fixed `User-Agent` with
+  nothing of the user.
+- 10 seconds in total, a 10 MiB body, 4 fetches at once in the host, and 60 network fetches per session per
+  minute (a cached image costs none), one fetch shared by callers that ask for the same address, and a
+  failed address remembered for a minute. A fetch that finds no free slot within 2 seconds is turned away.
+- The type comes from the bytes: PNG, JPEG, GIF or WebP only, never SVG and never `Content-Type`. The size
+  (16384 px per side, 50 megapixels) is read from the header; the pixels are never decoded.
+- A byte-bounded in-memory cache (64 images or 32 MiB, 10 minutes) serves a repeated read. Nothing is
+  written to disk, and no address or image bytes reach a log or an error message.
+
+The host checks each read against the images the session's messages show: the rows projection records
+the remote, allowed addresses it annotates (at most 512 per session, dropped when the session closes), and
+only a miss scans the newest 2000 stored messages. A miss is remembered for a minute.
+
+Remote images are click-to-load. The client never fetches a remote image until the user clicks it; the host
+words the click (`load_label` names the host only, `load_tooltip` says the image is fetched from that host
+and that it learns the IP address and the time). Accepted residual risk: an address chosen by the agent or by
+a document can tell its host that this user opened the image, from which IP address and when, and it can
+carry data in its path or query. The click, the host-only label, the public-host and https rules and the
+absence of cookies, referrers and credentials limit this; they do not remove it.
