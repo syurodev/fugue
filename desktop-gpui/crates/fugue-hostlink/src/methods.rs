@@ -9,7 +9,8 @@ use super::allowlist::{
     ANSWER, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, CLOSE_SESSION, CONFIRM_WORKSPACE_CONFIG,
     DELETE_SECRET, GET_COMPOSER_STATE, GET_DRAFT_COMPOSER, GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_WORKSPACE, HELLO, HOST_STATUS,
     INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WINDOWS, LIST_WORKSPACES, PUT_PREFERENCES, PUT_SECRET,
-    PUT_WINDOW, QUEUE_PROMPT, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN,
+    PUT_WINDOW, QUEUE_PROMPT, READ_LOCAL_IMAGE, READ_REMOTE_IMAGE, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SET_SESSION_MODE,
+    SET_SESSION_MODEL, START_LOGIN,
     START_SESSION, STEER, SUBMIT_LOGIN_CODE, SUBSCRIBE, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG,
     VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
 };
@@ -27,8 +28,8 @@ use super::pb::secrets::{
     DeleteSecretRequest, DeleteSecretResponse, ListSecretsRequest, ListSecretsResponse, PutSecretRequest, PutSecretResponse,
 };
 use super::pb::transcript::{
-    TranscriptItemDetailRequest, TranscriptItemDetailResponse, TranscriptItemRequest, TranscriptItemResponse, TranscriptRowsRequest,
-    TranscriptRowsResponse,
+    ReadRemoteImageRequest, ReadRemoteImageResponse, TranscriptItemDetailRequest, TranscriptItemDetailResponse, TranscriptItemRequest,
+    TranscriptItemResponse, TranscriptRowsRequest, TranscriptRowsResponse,
 };
 use super::pb::vault::{
     GetStatusRequest, GetStatusResponse, LockRequest, LockResponse, SetupRequest, SetupResponse, UnlockRequest, UnlockResponse,
@@ -43,9 +44,9 @@ use super::pb::vendors::{
 };
 use super::pb::workspace::{
     ConfirmWorkspaceConfigRequest, ConfirmWorkspaceConfigResponse, GetEffectiveConfigRequest, GetEffectiveConfigResponse,
-    GetWorkspaceRequest, GetWorkspaceResponse, ListWorkspacesRequest, ListWorkspacesResponse, RejectWorkspaceConfigRequest,
-    RejectWorkspaceConfigResponse, UpdateWorkspaceConfigRequest, UpdateWorkspaceConfigResponse, ValidateConfigRequest,
-    ValidateConfigResponse,
+    GetWorkspaceRequest, GetWorkspaceResponse, ListWorkspacesRequest, ListWorkspacesResponse, ReadLocalImageRequest,
+    ReadLocalImageResponse, RejectWorkspaceConfigRequest, RejectWorkspaceConfigResponse, UpdateWorkspaceConfigRequest,
+    UpdateWorkspaceConfigResponse, ValidateConfigRequest, ValidateConfigResponse,
 };
 
 /// A unary method.
@@ -94,6 +95,8 @@ pub const TRANSCRIPT_ROWS_RPC: Unary<TranscriptRowsRequest, TranscriptRowsRespon
 pub const TRANSCRIPT_ITEM_RPC: Unary<TranscriptItemRequest, TranscriptItemResponse> = Unary::new(TRANSCRIPT_ITEM);
 pub const TRANSCRIPT_ITEM_DETAIL_RPC: Unary<TranscriptItemDetailRequest, TranscriptItemDetailResponse> =
     Unary::new(TRANSCRIPT_ITEM_DETAIL);
+pub const READ_LOCAL_IMAGE_RPC: Unary<ReadLocalImageRequest, ReadLocalImageResponse> = Unary::new(READ_LOCAL_IMAGE);
+pub const READ_REMOTE_IMAGE_RPC: Unary<ReadRemoteImageRequest, ReadRemoteImageResponse> = Unary::new(READ_REMOTE_IMAGE);
 pub const LIST_ACCOUNTS_RPC: Unary<ListAccountsRequest, ListAccountsResponse> = Unary::new(LIST_ACCOUNTS);
 pub const CHECK_ACCOUNTS_RPC: Unary<CheckAccountsRequest, CheckAccountsResponse> = Unary::new(CHECK_ACCOUNTS);
 pub const START_LOGIN_RPC: Unary<StartLoginRequest, StartLoginResponse> = Unary::new(START_LOGIN);
@@ -157,6 +160,8 @@ mod tests {
             TRANSCRIPT_ROWS_RPC.path,
             TRANSCRIPT_ITEM_RPC.path,
             TRANSCRIPT_ITEM_DETAIL_RPC.path,
+            READ_LOCAL_IMAGE_RPC.path,
+            READ_REMOTE_IMAGE_RPC.path,
             LIST_ACCOUNTS_RPC.path,
             CHECK_ACCOUNTS_RPC.path,
             START_LOGIN_RPC.path,

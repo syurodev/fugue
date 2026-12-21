@@ -210,6 +210,10 @@ pub enum RowsCommand {
     Item { session_id: String, item_id: String },
     /// The typed detail of one opened row (`TranscriptItemDetail`, FUG-553).
     Detail { session_id: String, item_id: String, full: bool },
+    /// A local image inside a workspace root (`ReadLocalImage`, FUG-554).
+    LocalImage { session_id: String, workspace_id: String, root_name: String, path: String },
+    /// A remote https image explicitly clicked by the user (`ReadRemoteImage`, FUG-554).
+    RemoteImage { session_id: String, src: String },
 }
 
 /// What the link tells the store about a read.
@@ -217,6 +221,14 @@ pub enum RowsUpdate {
     Window { session_id: String, tag: u64, result: Result<Box<RowsWindow>, RpcFailure> },
     Item { session_id: String, item_id: String, result: Result<ItemText, RpcFailure> },
     Detail { session_id: String, item_id: String, full: bool, result: Result<Box<super::detail::ItemDetail>, RpcFailure> },
+    LocalImage {
+        session_id: String,
+        workspace_id: String,
+        root_name: String,
+        path: String,
+        result: Result<super::image::ImagePayload, RpcFailure>,
+    },
+    RemoteImage { session_id: String, src: String, result: Result<super::image::ImagePayload, RpcFailure> },
 }
 
 #[cfg(test)]

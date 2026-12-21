@@ -234,7 +234,11 @@ impl Panes {
     }
 
     pub(crate) fn rows(&self, update: RowsUpdate, cx: &mut Context<SessionStore>) {
-        let (RowsUpdate::Window { session_id, .. } | RowsUpdate::Item { session_id, .. } | RowsUpdate::Detail { session_id, .. }) = &update;
+        let (RowsUpdate::Window { session_id, .. }
+        | RowsUpdate::Item { session_id, .. }
+        | RowsUpdate::Detail { session_id, .. }
+        | RowsUpdate::LocalImage { session_id, .. }
+        | RowsUpdate::RemoteImage { session_id, .. }) = &update;
         if let Some(pane) = self.get(session_id) {
             pane.transcript.update(cx, |t, cx| t.apply_rows(update, cx));
         }
@@ -261,8 +265,14 @@ impl Panes {
             pane.composer.update(cx, |c, cx| c.apply(update, cx));
             if is_state {
                 // The host's words about the running turn travel with the session's facts (FUG-559).
-                let turn = pane.composer.read(cx).state().info().and_then(LiveTurn::of);
-                pane.transcript.update(cx, |t, cx| t.set_live_turn(turn, cx));
+                let info = pane.composer.read(cx).state().info().cloned();
+                let turn = info.as_ref().and_then(LiveTurn::of);
+                pane.transcript.update(cx, |t, cx| {
+                    if let Some(info) = info {
+                        t.set_image_scope(info.workspace_id, info.root_name);
+                    }
+                    t.set_live_turn(turn, cx);
+                });
             }
         } else if let Some(at) = self.retiring.iter().position(|(id, _)| *id == owner) {
             let composer = self.retiring[at].1.clone();
@@ -308,6 +318,13 @@ impl Panes {
     pub(crate) fn signal(&self, cx: &mut Context<SessionStore>) {
         for (_, pane) in self.distinct_panes() {
             pane.composer.update(cx, |c, cx| c.signal(cx));
+        }
+    }
+
+    /// The vault locked: wipe cached images from every open transcript.
+    pub(crate) fn vault_locked(&self, cx: &mut Context<SessionStore>) {
+        for (_, pane) in self.distinct_panes() {
+            pane.transcript.update(cx, |t, cx| t.clear_images(cx));
         }
     }
 

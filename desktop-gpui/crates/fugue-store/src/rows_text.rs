@@ -170,6 +170,7 @@ impl RowsState {
             self.texts.clear();
             self.text_bytes = 0;
             self.clear_details();
+            self.clear_images();
         }
         self.locked = locked;
     }

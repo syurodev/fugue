@@ -43,6 +43,7 @@ mod failure_codes;
 mod generator;
 mod grid_model;
 mod grid_types;
+mod image_cache;
 mod items;
 mod layout;
 mod layout_doc;
@@ -69,6 +70,8 @@ mod settings_errors;
 mod shots;
 #[cfg(feature = "shots")]
 mod shots_detail;
+#[cfg(feature = "shots")]
+mod shots_images;
 mod shown_union;
 mod store;
 mod store_apply;
@@ -107,6 +110,7 @@ pub use grid_types::{
     Cell as GridCell, Column as GridColumn, Direction, DropZone, Opened, Placed, Preset, SessionOpening, Slot, SlotId, SlotKind, Split,
     MAX_COLUMNS, MAX_ROWS, MIN_SHARE,
 };
+pub use image_cache::{raster_format, ImageCache, ImageKey, ImageState, MAX_IMAGE_CACHE_BYTES, MAX_IMAGE_ENTRIES};
 pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
 pub use layout::{LayoutEvent, LayoutStore, MAIN_WINDOW_ID, WINDOW_IDS};
 pub use layout_doc::{is_session_id, Restored as RestoredLayout, MAX_SESSION_ID_BYTES};
@@ -127,6 +131,8 @@ pub use session_tree_rows::{Nav, Row, RowKind};
 pub use shots::{settings_scene, SettingsScene};
 #[cfg(feature = "shots")]
 pub use shots_detail::{detail_transcript, DetailScene};
+#[cfg(feature = "shots")]
+pub use shots_images::{images_transcript, ImagesScene};
 pub use shown_union::WindowKey;
 pub use store::{SessionRowOpened, SessionStartedByDraft, SessionStore, SessionsGone};
 pub use transcript::Transcript;
@@ -144,12 +150,12 @@ pub use workspace_config_model::{
 pub use fugue_hostlink::{
     pb::transcript::{
         transcript_row_spec::Detail as RowDetail, TranscriptCodeChangeRow, TranscriptCompactedRow, TranscriptFileSummary,
-        TranscriptGroupEntry, TranscriptHookRow, TranscriptLinkAnnotation, TranscriptMessageText, TranscriptReasoningRow,
-        TranscriptRowRecord, TranscriptRowSpec, TranscriptTextAnnotations, TranscriptTurnDiffRow, TranscriptVendorExitRow,
-        TranscriptWorkGroup,
+        TranscriptGroupEntry, TranscriptHookRow, TranscriptImageAnnotation, TranscriptLinkAnnotation, TranscriptMessageText,
+        TranscriptReasoningRow, TranscriptRowRecord, TranscriptRowSpec, TranscriptTextAnnotations, TranscriptTurnDiffRow,
+        TranscriptVendorExitRow, TranscriptWorkGroup,
     },
     Account, DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine as DetailDiffLine,
-    DiffLineKind, EntriesBody, FetchedBody, FollowRefused, HostError, ItemDetail, JiraBody, LinkError, LinkState, LoginCode, LoginProgress,
+    DiffLineKind, EntriesBody, FetchedBody, FollowRefused, HostError, ImagePayload, ItemDetail, JiraBody, LinkError, LinkState, LoginCode, LoginProgress,
     McpErrorBody, NewSecret, NodeKind, QuotaWindow, RowState, Secret, SecretScope, SecretText, SessionTree, TableBody, TableCell,
     TableCellKind, TerminalBody, TerminalSpan, TreeNode, TreeRow, VendorKind, Workspace,
 };

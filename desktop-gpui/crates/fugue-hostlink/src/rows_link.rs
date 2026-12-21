@@ -61,6 +61,14 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: RowsCommand) {
                 let result = client.transcript_item_detail(&session_id, &item_id, full).await.map(Box::new).map_err(RpcFailure::from);
                 RowsUpdate::Detail { session_id, item_id, full, result }
             }
+            RowsCommand::LocalImage { session_id, workspace_id, root_name, path } => {
+                let result = client.read_local_image(&workspace_id, &root_name, &path).await.map_err(RpcFailure::from);
+                RowsUpdate::LocalImage { session_id, workspace_id, root_name, path, result }
+            }
+            RowsCommand::RemoteImage { session_id, src } => {
+                let result = client.read_remote_image(&session_id, &src).await.map_err(RpcFailure::from);
+                RowsUpdate::RemoteImage { session_id, src, result }
+            }
         };
         updates.send(Update::Rows(update));
     });
@@ -73,6 +81,10 @@ pub fn refuse(updates: &Updates, command: RowsCommand) {
         RowsCommand::Read { session_id, tag, .. } => RowsUpdate::Window { session_id, tag, result: Err(failure()) },
         RowsCommand::Item { session_id, item_id } => RowsUpdate::Item { session_id, item_id, result: Err(failure()) },
         RowsCommand::Detail { session_id, item_id, full } => RowsUpdate::Detail { session_id, item_id, full, result: Err(failure()) },
+        RowsCommand::LocalImage { session_id, workspace_id, root_name, path } => {
+            RowsUpdate::LocalImage { session_id, workspace_id, root_name, path, result: Err(failure()) }
+        }
+        RowsCommand::RemoteImage { session_id, src } => RowsUpdate::RemoteImage { session_id, src, result: Err(failure()) },
     };
     updates.send(Update::Rows(update));
 }

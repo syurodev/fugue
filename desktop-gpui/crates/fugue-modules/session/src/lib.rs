@@ -37,6 +37,7 @@ mod trow_detail_blocks;
 mod trow_detail_diff;
 mod trow_detail_table;
 mod trow_elapsed;
+mod trow_images;
 mod trow_line;
 mod trow_live;
 mod trow_message;

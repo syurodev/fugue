@@ -110,8 +110,29 @@ pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
     let content = if shown.placeholder {
         div().child(shown.text.clone()).text_color(t.fg_subtle).into_any_element()
     } else {
-        crate::md_blocks::markdown(SharedString::from(format!("assistant:{}", row.item_id)), shown.text.clone(), shown.spec.clone())
-            .into_any_element()
+        let mut md =
+            crate::md_blocks::markdown(SharedString::from(format!("assistant:{}", row.item_id)), shown.text.clone(), shown.spec.clone());
+        if let Some(notes) = shown.spec.as_ref().and_then(|s| s.annotations.as_ref()) {
+            let local = notes
+                .images
+                .iter()
+                .filter(|n| n.kind == "local" && !n.local_path.is_empty())
+                .map(|n| (n.local_path.clone(), ctx.state.image_state_local(&n.local_path)))
+                .collect();
+            let remote = notes
+                .images
+                .iter()
+                .filter(|n| n.kind == "remote" && n.allowed)
+                .map(|n| (n.src.clone(), ctx.state.image_state_remote(&n.src)))
+                .collect();
+            md = md.with_images(crate::trow_images::ImageContext {
+                item_id: SharedString::from(row.item_id.clone()),
+                transcript: ctx.this.clone(),
+                local,
+                remote,
+            });
+        }
+        md.into_any_element()
     };
     let body = div().w_full().min_w_0().text_size(gpui::px(TEXT_BODY)).line_height(gpui::px(LINE_BODY)).text_color(t.fg).child(content);
     let footer_text = |t: &Tokens| {
