@@ -2,7 +2,7 @@
 //! entries, and the folds of four or more neighbours. Open by the host's `open_by_default` until the user chooses.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Div, ElementId, SharedString, Stateful};
+use gpui::{div, AnyElement, App, Div, ElementId, SharedString, Stateful};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
@@ -11,6 +11,7 @@ use ui_kit::{icon_slot, pill, pressable, running_dot, Tokens, LINE_QUIET, TEXT_S
 
 use crate::trow::Ctx;
 use crate::trow_line::{line, line_with_children};
+use ui_kit::px;
 
 /// A header that opens and closes what is under it: the chevron sits in the icon slot, every line's own place.
 fn trigger(

@@ -94,6 +94,7 @@ mod window_pool;
 mod window_state;
 mod workspace_config;
 mod workspace_config_model;
+mod zoomed;
 
 pub use accounts::{AccountsEvent, AccountsStore};
 pub use accounts_model::{
@@ -183,8 +184,9 @@ pub use fugue_hostlink::{
 // The settings screen's values: the desktop preferences and a workspace's configuration (FUG-427).
 pub use fugue_hostlink::MAX_FOLLOWED;
 pub use fugue_hostlink::{
-    ConfigError, ConfigIssue, EffectiveConfig, EffectiveRow, PendingPolicy, PolicyChange, Preferences, PreferencesGuard, RawToml,
-    ThemeMode, Tier, WorkspaceDetail, WorkspaceSummary, MAX_CONFIG_BYTES, MAX_SAVE_BYTES,
+    normalize_ui_scale, zoom_in, zoom_out, ConfigError, ConfigIssue, EffectiveConfig, EffectiveRow, PendingPolicy, PolicyChange,
+    Preferences, PreferencesGuard, RawToml, ThemeMode, Tier, WorkspaceDetail, WorkspaceSummary, DEFAULT_UI_SCALE, MAX_CONFIG_BYTES,
+    MAX_SAVE_BYTES, UI_SCALES,
 };
 // The approvals' values: the host's card, drawn as it is (FUG-416).
 pub use fugue_hostlink::{

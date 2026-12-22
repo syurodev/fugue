@@ -3,7 +3,7 @@
 //! a cut text and its "Show more" are the message path's own.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, SharedString};
+use gpui::{div, AnyElement, App, SharedString};
 use gpui_component::v_flex;
 
 use fugue_store::TranscriptRowRecord;
@@ -11,6 +11,7 @@ use ui_kit::{Tokens, LINE_SM, TEXT_SM};
 
 use crate::trow::Ctx;
 use crate::trow_message::{cut_note, shown};
+use ui_kit::px;
 
 /// The thought's text, or the host's placeholder while it is not held yet. `None` when the item is hidden.
 pub fn body(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement> {

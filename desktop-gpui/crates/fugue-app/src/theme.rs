@@ -127,6 +127,10 @@ pub(crate) fn follow<T: 'static>(
     vec![
         window.observe_window_appearance(|window, cx| os_changed(window.appearance().into(), cx)),
         cx.observe(preferences, |_, preferences, cx| {
+            // The stored text size, or the one just chosen; unknown leaves the size on screen.
+            if let Some(scale) = preferences.read(cx).state().ui_scale() {
+                ui_kit::set_scale(scale, cx);
+            }
             let Some(stored) = stored_of(preferences.read(cx).state()) else { return };
             with_state(cx.window_appearance().into(), cx, |state| state.stored_changed(stored));
         }),

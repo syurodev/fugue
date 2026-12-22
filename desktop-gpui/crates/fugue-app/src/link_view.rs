@@ -3,7 +3,7 @@
 //! `transcript_view.rs` in the session module), because the host still answers.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Context, FontWeight, IntoElement};
+use gpui::{div, AnyElement, App, Context, FontWeight, IntoElement};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{button, ButtonKind, ControlSize};
@@ -14,6 +14,7 @@ use ui_kit::{lucide, Tokens, ICON_SM, TEXT_SM};
 use crate::frame::AppFrame;
 use crate::host_screens::{self, Icon};
 use crate::host_start::StartState;
+use ui_kit::{centered_scroll, px};
 
 struct Screen {
     icon: Lucide,
@@ -124,7 +125,7 @@ impl AppFrame {
                     ),
                 )
             });
-        Some(div().size_full().flex().items_center().justify_center().p_6().child(body).into_any_element())
+        Some(centered_scroll("link-state", div().p_6().child(body)))
     }
 
     /// The same state in one line, for a slot that is not the one showing the screen.

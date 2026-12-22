@@ -4,7 +4,7 @@
 //! icon dimmed; both go to full on hover of the message (group `group`) and while the keyboard focus is on them.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, ElementId, SharedString};
+use gpui::{div, AnyElement, App, ElementId, SharedString};
 use gpui_component::h_flex;
 use gpui_component::live_region::LiveRegion;
 use gpui_component::tooltip::Tooltip;
@@ -16,6 +16,7 @@ use ui_kit::{
 };
 
 use crate::trow::Ctx;
+use ui_kit::px;
 
 /// The name of the hover group of one message row: the whole message answers to the pointer, not only the line.
 pub fn group_name(item_id: &str) -> SharedString {

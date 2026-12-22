@@ -129,14 +129,14 @@ fn the_approvals_caps_are_pinned() {
 fn the_settings_caps_are_pinned_and_only_their_methods_are_listed() {
     let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
     assert_eq!(cap(GET_PREFERENCES), Some(16));
-    assert_eq!(cap(PUT_PREFERENCES), Some(65 * 1024));
+    assert_eq!(cap(PUT_PREFERENCES), Some(17 * 1024));
     assert_eq!(cap(UPDATE_WORKSPACE_CONFIG), Some(256 * 1024));
     assert_eq!(cap(VALIDATE_CONFIG), Some(256 * 1024));
     assert_eq!(cap(CONFIRM_WORKSPACE_CONFIG), Some(1024));
     assert_eq!(cap(REJECT_WORKSPACE_CONFIG), Some(1024));
-    // A 64 KiB document and a command id fit; the same call over the row does not.
-    assert!(check(PUT_PREFERENCES, CallKind::Unary, 64 * 1024 + 36 + 64).is_ok());
-    assert!(check(PUT_PREFERENCES, CallKind::Unary, 65 * 1024 + 1).is_err());
+    // A 16 KiB document and a command id fit; the same call over the row does not.
+    assert!(check(PUT_PREFERENCES, CallKind::Unary, 16 * 1024 + 36 + 64).is_ok());
+    assert!(check(PUT_PREFERENCES, CallKind::Unary, 17 * 1024 + 1).is_err());
     for path in [
         "/fugue.appstate.v1.AppStateService/DeleteWindow",
         "/fugue.workspace.v1.WorkspaceService/AddRoot",

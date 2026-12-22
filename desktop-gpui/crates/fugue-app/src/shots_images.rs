@@ -5,8 +5,9 @@ use std::path::Path;
 
 use fugue_module_session::TranscriptView;
 use fugue_store::{images_transcript, ImagesScene, SessionStore};
-use gpui::{px, size, AppContext as _, VisualTestAppContext};
+use gpui::{size, AppContext as _, VisualTestAppContext};
 use gpui_component::Root;
+use ui_kit::px;
 
 struct ImageShot {
     name: &'static str,

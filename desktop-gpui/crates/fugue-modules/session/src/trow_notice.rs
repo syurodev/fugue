@@ -6,7 +6,7 @@
 //! and an optional `Stop` action calling session `Interrupt` (e.g. `answer_unacknowledged`).
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, ElementId, SharedString};
+use gpui::{div, AnyElement, App, ElementId, SharedString};
 use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
 
@@ -15,6 +15,7 @@ use ui_kit::{lucide, pill, pill_with_icon, Tokens, Tone, ICON_SM, LINE_SM, RADIU
 
 use crate::trow::Ctx;
 use crate::trow_tasks::action_button;
+use ui_kit::px;
 
 /// Visual classification of a notice row's `level` string.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

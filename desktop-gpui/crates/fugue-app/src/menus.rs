@@ -19,6 +19,7 @@ mod macos {
     use super::APP_NAME;
     use crate::main_windows::NewWindow;
     use crate::settings_window::OpenSettings;
+    use crate::zoom::{ActualSize, ZoomIn, ZoomOut};
 
     actions!(fugue, [Hide, HideOthers, ShowAll, Quit, ToggleSidebar, MinimizeWindow, ZoomWindow, CloseWindow]);
 
@@ -90,7 +91,13 @@ mod macos {
                 MenuItem::os_action("Paste", input::Paste, OsAction::Paste),
                 MenuItem::os_action("Select All", input::SelectAll, OsAction::SelectAll),
             ]),
-            Menu::new("View").items([MenuItem::action("Toggle Sidebar", ToggleSidebar)]),
+            Menu::new("View").items([
+                MenuItem::action("Toggle Sidebar", ToggleSidebar),
+                MenuItem::separator(),
+                MenuItem::action("Actual Size", ActualSize),
+                MenuItem::action("Zoom In", ZoomIn),
+                MenuItem::action("Zoom Out", ZoomOut),
+            ]),
             Menu::new("Window").items([
                 MenuItem::action("Minimize", MinimizeWindow),
                 MenuItem::action("Zoom", ZoomWindow),

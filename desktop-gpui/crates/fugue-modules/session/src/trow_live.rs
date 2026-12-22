@@ -3,11 +3,12 @@
 //! tabular digits so it does not shiver as it grows. A static dot marks the step as running (no motion to switch off).
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, SharedString};
+use gpui::{div, AnyElement, App, SharedString};
 use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::LiveTurn;
+use ui_kit::px;
 use ui_kit::{icon_slot, tabular_figures, Tokens, COLUMN, GUTTER, LINE_QUIET, TEXT_SM};
 
 /// The thinking tokens beside a thought's title: secondary text in tabular digits.

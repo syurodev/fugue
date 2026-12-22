@@ -4,9 +4,10 @@
 //! (island surface, soft tones, the two-tier app background) live in [`Tokens`], a global the
 //! frame modules read through [`Tokens::of`].
 
-use gpui::{px, rgb, App, Global, Hsla};
+use gpui::{rgb, App, Global, Hsla};
 use gpui_component::scroll::ScrollbarMode;
 use gpui_component::{Theme, ThemeMode};
+use crate::px;
 
 /// Alpha of a soft tone's tint (`--tone-bg` in tokens.css).
 const TONE_ALPHA: f32 = 0.14;
@@ -221,7 +222,8 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
     Theme::update(cx, |theme| {
         theme.font_family = "Inter".into();
         theme.mono_font_family = "JetBrains Mono".into();
-        theme.font_size = px(13.0);
+        theme.font_size = px(TEXT_BODY);
+        theme.mono_font_size = px(TEXT_BODY);
         // A box cut at its height must show it: the bar stays visible at rest (see `scroll_y`).
         theme.scrollbar_mode = ScrollbarMode::Always;
         theme.radius = px(RADIUS_CONTROL);

@@ -90,6 +90,7 @@ pub use model::{Delta, Entry, LinkState, Live, Workspace};
 pub use preferences::{
     Guard as PreferencesGuard, Preferences, ThemeMode, CODE_CONFLICT as PREFERENCES_CONFLICT,
     CODE_HIGHER_SCHEMA as PREFERENCES_HIGHER_SCHEMA, CODE_UNREADABLE as PREFERENCES_UNREADABLE, MAX_PREFERENCES_BYTES,
+    normalize_ui_scale, zoom_in, zoom_out, PreferenceChange, DEFAULT_UI_SCALE, UI_SCALES,
 };
 pub use preferences_link::{PreferencesCommand, PreferencesUpdate};
 pub use probe::{data_dir, Prober, ENV_DATA_DIR};

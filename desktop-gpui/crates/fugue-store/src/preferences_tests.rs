@@ -3,7 +3,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use fugue_hostlink::{Command, Preferences, PreferencesCommand, PreferencesUpdate, RpcFailure, ThemeMode, PREFERENCES_CONFLICT};
+use fugue_hostlink::{
+    Command, PreferenceChange, Preferences, PreferencesCommand, PreferencesUpdate, RpcFailure, ThemeMode, PREFERENCES_CONFLICT,
+};
 use gpui::{AppContext as _, TestAppContext};
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -58,7 +60,7 @@ fn a_write_that_left_the_app_waits_for_its_answer_and_reports_it(cx: &mut TestAp
     // The write names the revision of the document the choice was made on.
     assert!(matches!(
         sent.try_recv(),
-        Ok(Command::Preferences(PreferencesCommand::SetTheme { base, mode: ThemeMode::Dark, .. })) if base.revision == 4
+        Ok(Command::Preferences(PreferencesCommand::Set { base, change: PreferenceChange::Theme(ThemeMode::Dark), .. })) if base.revision == 4
     ));
     assert!(!set(&store, ThemeMode::System, cx), "one write at a time");
     apply(&store, PreferencesUpdate::Saved { result: Ok(5) }, cx);
@@ -112,4 +114,56 @@ fn the_link_coming_up_reads_the_document_without_a_view_asking(cx: &mut TestAppC
     let mut sent = sent.unwrap();
     cx.update(|cx| store.update(cx, |s, cx| s.connected(cx)));
     assert!(matches!(sent.try_recv(), Ok(Command::Preferences(PreferencesCommand::Load))));
+}
+
+fn zoom(store: &gpui::Entity<PreferencesStore>, scale: f32, cx: &mut TestAppContext) {
+    cx.update(|cx| store.update(cx, |s, cx| s.set_ui_scale(scale, cx)));
+}
+
+fn shown_scale(store: &gpui::Entity<PreferencesStore>, cx: &mut TestAppContext) -> Option<f32> {
+    cx.update(|cx| store.read(cx).state().ui_scale())
+}
+
+#[gpui::test]
+fn zooming_shows_at_once_and_the_latest_size_is_written_after_the_write_in_flight(cx: &mut TestAppContext) {
+    let (store, _, sent) = watch(true, cx);
+    let mut sent = sent.unwrap();
+    apply(&store, loaded(1, r#"{"ui_scale":1.0}"#), cx);
+    zoom(&store, 1.1, cx);
+    zoom(&store, 1.25, cx);
+    assert_eq!(shown_scale(&store, cx), Some(1.25));
+    let first = sent.try_recv();
+    assert!(matches!(first, Ok(Command::Preferences(PreferencesCommand::Set { change: PreferenceChange::UiScale(s), .. })) if s == 1.1));
+    assert!(sent.try_recv().is_err(), "one write at a time");
+    apply(&store, PreferencesUpdate::Saved { result: Ok(5) }, cx);
+    let second = sent.try_recv();
+    assert!(matches!(second, Ok(Command::Preferences(PreferencesCommand::Set { base, change: PreferenceChange::UiScale(s), .. }))
+        if s == 1.25 && base.revision == 5 && base.ui_scale == 1.1));
+    assert_eq!(shown_scale(&store, cx), Some(1.25));
+}
+
+#[gpui::test]
+fn a_size_chosen_before_the_first_read_is_written_when_it_arrives(cx: &mut TestAppContext) {
+    let (store, _, sent) = watch(true, cx);
+    let mut sent = sent.unwrap();
+    assert_eq!(shown_scale(&store, cx), None);
+    zoom(&store, 1.5, cx);
+    assert!(sent.try_recv().is_err());
+    apply(&store, loaded(1, r#"{"ui_scale":0.9}"#), cx);
+    assert_eq!(shown_scale(&store, cx), Some(1.5));
+    assert!(matches!(sent.try_recv(), Ok(Command::Preferences(PreferencesCommand::Set { .. }))));
+}
+
+#[gpui::test]
+fn a_read_only_or_hostless_document_still_zooms_and_is_not_written(cx: &mut TestAppContext) {
+    let (store, _, sent) = watch(true, cx);
+    let mut sent = sent.unwrap();
+    apply(&store, loaded(1, r#"{"schema_version":2,"ui_scale":2.0}"#), cx);
+    assert_eq!(shown_scale(&store, cx), None, "a newer document is not believed");
+    zoom(&store, 1.5, cx);
+    assert!(shown_scale(&store, cx) == Some(1.5) && sent.try_recv().is_err());
+    let (demo, _, _) = watch(false, cx);
+    zoom(&demo, 0.8, cx);
+    assert_eq!(shown_scale(&demo, cx), Some(0.8));
+    cx.update(|cx| assert!(demo.read(cx).state().failure.is_none()));
 }

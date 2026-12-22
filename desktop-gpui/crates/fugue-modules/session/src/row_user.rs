@@ -1,8 +1,9 @@
 //! A user message: a right-aligned soft bubble, as in the Electron transcript.
 
 use gpui::prelude::*;
-use gpui::{div, px, relative, App, IntoElement, SharedString};
+use gpui::{div, relative, App, IntoElement, SharedString};
 
+use ui_kit::px;
 use ui_kit::{Tokens, RADIUS_MD};
 
 pub fn render(text: &SharedString, cx: &App) -> impl IntoElement {

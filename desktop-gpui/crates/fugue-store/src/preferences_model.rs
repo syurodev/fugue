@@ -3,7 +3,7 @@
 //! plain test. The client shows what the host stored and never guesses: a document it cannot be sure of is
 //! read-only, a failed read blocks writes, and a write always names the revision it was made on.
 
-use fugue_hostlink::{Preferences, PreferencesGuard as Guard, RpcFailure, ThemeMode, PREFERENCES_CONFLICT};
+use fugue_hostlink::{PreferenceChange, Preferences, PreferencesGuard as Guard, RpcFailure, ThemeMode, PREFERENCES_CONFLICT};
 
 use crate::settings_errors::preferences_words;
 
@@ -13,8 +13,11 @@ pub struct PreferencesState {
     pub loaded: Option<Preferences>,
     /// Set while the last read failed. Writes are blocked until a read succeeds.
     pub load_error: Option<String>,
-    /// The theme being stored, with the document it was chosen on.
-    saving: Option<(Preferences, ThemeMode)>,
+    /// The edit being stored, with the document it was chosen on.
+    saving: Option<(Preferences, PreferenceChange)>,
+    /// A text size the user chose that the host does not hold yet. It is on screen already: zooming never waits
+    /// for a write, and works when the document cannot be written.
+    wanted_scale: Option<f32>,
     pub failure: Option<String>,
     load_seq: u64,
 }
@@ -26,6 +29,12 @@ impl PreferencesState {
 
     pub fn theme_mode(&self) -> Option<ThemeMode> {
         self.loaded.as_ref().map(|p| p.theme_mode)
+    }
+
+    /// The text size to draw: the user's latest choice, else the stored one. `None` while neither is known (unread,
+    /// or a document this client cannot trust), which leaves the size on screen alone.
+    pub fn ui_scale(&self) -> Option<f32> {
+        self.wanted_scale.or_else(|| self.loaded.as_ref().filter(|p| p.guard == Guard::Writable).map(|p| p.ui_scale))
     }
 
     /// The stored document is from a newer client: shown as defaults, left unchanged.
@@ -65,9 +74,35 @@ impl PreferencesState {
         if !self.can_write() || self.theme_mode() == Some(mode) {
             return None;
         }
+        self.claim(PreferenceChange::Theme(mode))
+    }
+
+    pub fn want_scale(&mut self, scale: f32) {
+        self.wanted_scale = Some(scale);
+    }
+
+    /// Claims the write slot for the chosen text size, if the host does not hold it and a write is allowed. A choice
+    /// made while another write is in flight stays here and is claimed once that write is back.
+    pub fn begin_scale_save(&mut self) -> Option<(Preferences, PreferenceChange)> {
+        let wanted = self.wanted_scale?;
+        if !self.can_write() {
+            return None;
+        }
+        if self.loaded.as_ref().is_some_and(|p| p.ui_scale == wanted) {
+            self.wanted_scale = None;
+            return None;
+        }
+        let change = PreferenceChange::UiScale(wanted);
+        self.claim(change).map(|base| (base, change))
+    }
+
+    fn claim(&mut self, change: PreferenceChange) -> Option<Preferences> {
         let base = self.loaded.clone()?;
-        self.saving = Some((base.clone(), mode));
-        self.failure = None;
+        self.saving = Some((base.clone(), change));
+        // A text size is written in the background: it must not take away what a theme write said.
+        if matches!(change, PreferenceChange::Theme(_)) {
+            self.failure = None;
+        }
         Some(base)
     }
 
@@ -79,12 +114,15 @@ impl PreferencesState {
     /// The answer to the write. On success the document on show is the stored one at its new revision; on a
     /// conflict the sentence says to choose again, and the caller reads the current document. Returns success.
     pub fn finish_save(&mut self, result: Result<u64, RpcFailure>) -> bool {
-        let Some((base, mode)) = self.saving.take() else {
+        let Some((base, change)) = self.saving.take() else {
             return false;
         };
         match result {
             Ok(revision) => {
-                self.loaded = base.saved(mode, revision).or(Some(base));
+                self.loaded = base.saved(change, revision).or(Some(base));
+                if self.loaded.as_ref().is_some_and(|p| Some(p.ui_scale) == self.wanted_scale) {
+                    self.wanted_scale = None;
+                }
                 true
             }
             Err(failure) => {

@@ -79,6 +79,7 @@ impl Transcript {
     pub(crate) fn build(items: Vec<Item>, generator: Generator, live: Option<LiveState>, cx: &mut Context<Self>) -> Self {
         let scroller = cx.new(|cx| MessageScrollerState::new(items.len(), cx).with_uniform_item_height(px(ESTIMATED_ROW)));
         cx.observe(&scroller, |_, _, cx| cx.notify()).detach();
+        crate::zoomed::remeasure_on_zoom(&scroller, cx);
         Self {
             items,
             scroller,

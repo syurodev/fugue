@@ -6,10 +6,11 @@
 //! command is drawn as typed.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Div, Entity, FontFeatures, IntoElement, SharedString};
+use gpui::{div, AnyElement, App, Div, Entity, FontFeatures, IntoElement, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 
 use fugue_store::{ApprovalEntry, ApprovalsStore};
+use ui_kit::px;
 use ui_kit::{button, scroll_y, ButtonKind, ControlSize, Tokens, RADIUS_ROW, TEXT_SM};
 
 /// The warning under a preview whose input held characters the host escaped. The host sets the flag; this is its sentence.

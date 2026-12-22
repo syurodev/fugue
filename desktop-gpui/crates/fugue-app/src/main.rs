@@ -49,6 +49,7 @@ mod slot;
 mod slot_content;
 mod theme;
 mod title_bar;
+mod zoom;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -176,6 +177,7 @@ fn main() {
         if let Some(starter) = &starter {
             starter.update(cx, |starter, cx| starter.begin_start(cx));
         }
+        zoom::install(&store, cx);
         // Before the menu bar, so its New Window item shows the key.
         main_windows::install(launched, store, starter, demo, cx);
         menus::install(cx);

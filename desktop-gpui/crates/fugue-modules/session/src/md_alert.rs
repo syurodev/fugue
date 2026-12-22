@@ -5,13 +5,14 @@
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, ElementId, SharedString};
+use gpui::{div, AnyElement, App, ElementId, SharedString};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::alerts::Kind;
 use crate::links;
 use fugue_store::TranscriptRowSpec;
+use ui_kit::px;
 use ui_kit::{lucide, Tokens, ICON_SM, RADIUS_SM, TEXT_SM};
 
 fn icon(kind: Kind) -> Lucide {

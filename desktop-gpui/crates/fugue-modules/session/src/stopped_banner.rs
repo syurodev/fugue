@@ -4,12 +4,13 @@
 //! the one write at a time) live in `fugue-store`; this file draws them.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, ClickEvent, Entity, SharedString, Window};
+use gpui::{div, AnyElement, App, ClickEvent, Entity, SharedString, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use ui_kit::{button, Banner, BannerTone, ButtonKind, ControlSize, COMPOSER_GAP, COMPOSER_MAX_W, GUTTER};
 
 use crate::composer::Composer;
 use fugue_store::{failure_text, ComposerOp, ComposerStore, StoppedNotice};
+use ui_kit::px;
 
 /// The banner of the open session, or `None` when there is nothing to draw: the session runs, or its stop is quiet (Send resumes
 /// it) and nothing failed. A failed Resume or Close is drawn even for a quiet stop (the header's Resume starts one), as a slim

@@ -3,13 +3,14 @@
 
 use fugue_store::ThemeMode;
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, ElementId};
+use gpui::{div, AnyElement, Context, ElementId};
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{Banner, BannerTone, SectionCard, SegmentedTabs, SettingRow, TabItem, Tokens, TEXT_SM};
 
 use crate::rules::{appearance_enabled, higher_schema_notice};
 use crate::view::SettingsView;
+use ui_kit::px;
 
 const MODES: [(ThemeMode, &str, &str, Lucide); 3] = [
     (ThemeMode::System, "settings-appearance-system", "System", Lucide::Monitor),

@@ -13,13 +13,14 @@
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{div, img, px, AnyElement, App, ElementId, ImageSource, ObjectFit, SharedString, WeakEntity};
+use gpui::{div, img, AnyElement, App, ElementId, ImageSource, ObjectFit, SharedString, WeakEntity};
 use gpui_component::h_flex;
 use gpui_component::tooltip::Tooltip;
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{ImageState, Transcript, TranscriptImageAnnotation, TranscriptRowSpec};
 use ui_kit::{lucide, pressable, Tokens, COLUMN, CONTROL_H, ICON_SM, LINE_CAPTION, RADIUS_MD, TEXT_CAPTION, TEXT_SM};
+use ui_kit::px;
 
 /// A piece of prose separated at markdown image syntax `![alt](src)`.
 #[derive(Debug, PartialEq, Eq)]

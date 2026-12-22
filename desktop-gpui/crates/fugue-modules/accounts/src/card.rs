@@ -4,7 +4,7 @@
 
 use fugue_store::{Account, Clock, LoginEntry};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Context, FontWeight, SharedString, Window};
+use gpui::{div, AnyElement, App, Context, FontWeight, SharedString, Window};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{button, panel_card, pill, pill_with_icon, ButtonKind, ControlSize, Tokens};
@@ -13,6 +13,7 @@ use crate::chip::{account_login_chip, checked_label, extra_accounts_note, tone, 
 use crate::login_text::{should_show_login_section, sign_in_button_label};
 use crate::vendor::vendor_display_name;
 use crate::view::AccountsView;
+use ui_kit::px;
 
 fn chip_view(chip: &LoginChip, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);

@@ -7,11 +7,12 @@ use std::time::Duration;
 
 use fugue_store::{AccountsEvent, AccountsStore, Clock};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Task, Window};
+use gpui::{div, AnyElement, App, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Task, Window};
 use gpui_component::input::InputState;
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{button, icon_button, lucide, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_CARD};
+use ui_kit::{centered_scroll, px};
 
 /// Relative times ("2m ago", "Paused · 1h35m") are worded again this often while the pane is open.
 const TICK: Duration = Duration::from_secs(30);
@@ -121,9 +122,8 @@ impl AccountsView {
             .loading(refreshing)
             .on_click(cx.listener(|this, _, _, cx| this.store.update(cx, |s, cx| s.refresh_all(cx))));
         v_flex()
-            .flex_1()
+            .w_full()
             .items_center()
-            .justify_center()
             .gap_3()
             .p_6()
             .child(div().size(px(36.0)).rounded_full().bg(soft).flex().items_center().justify_center().child(lucide(
@@ -159,7 +159,10 @@ impl Render for AccountsView {
         let loading = store.is_loading();
         let banner = self.banner(state.list_error.as_deref(), cx);
         if !state.has_snapshot && state.order.is_empty() {
-            return v_flex().size_full().gap_3().p_4().children(banner).child(self.empty(state.refreshing, loading, cx)).into_any_element();
+            // The error banner stays at the top; only the empty state under it is centred and scrolls.
+            let empty = centered_scroll("accounts-empty", self.empty(state.refreshing, loading, cx));
+            let under = div().flex_1().min_h_0().child(empty);
+            return v_flex().size_full().gap_3().p_4().children(banner).child(under).into_any_element();
         }
         let list_error = state.list_error.is_some();
         let cards: Vec<AnyElement> = state

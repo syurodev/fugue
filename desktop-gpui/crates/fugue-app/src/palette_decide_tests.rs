@@ -52,10 +52,11 @@ fn a_session_or_workspace_pick_is_refused_once_the_vault_locks() {
 }
 
 #[test]
-fn a_command_pick_after_the_lock_runs_only_the_theme_toggle() {
+fn a_command_pick_after_the_lock_runs_only_the_appearance_commands() {
     for spec in &crate::palette_commands::COMMANDS {
         let after = allowed(&Pick::Command(spec.id), &locked());
-        assert_eq!(!is_nothing(after), spec.id == "toggle-theme", "{} after the lock", spec.id);
+        let appearance = ["toggle-theme", "zoom-in", "zoom-out", "actual-size"].contains(&spec.id);
+        assert_eq!(!is_nothing(after), appearance, "{} after the lock", spec.id);
     }
 }
 

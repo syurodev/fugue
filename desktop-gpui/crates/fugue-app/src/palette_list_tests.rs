@@ -56,7 +56,7 @@ fn titles(listing: &Listing) -> Vec<&str> {
 #[test]
 fn an_empty_command_query_lists_everything_in_registry_order() {
     let listing = command_listing(&open(), "");
-    assert_eq!(listing.rows.len(), 13);
+    assert_eq!(listing.rows.len(), 16);
     assert_eq!(listing.rows[0].title, "New session");
     assert_eq!(listing.notice, None);
 }
@@ -85,9 +85,9 @@ fn a_greyed_command_carries_its_reason_and_its_shortcut_hint() {
 }
 
 #[test]
-fn locked_commands_list_only_the_theme_toggle_and_say_why() {
+fn locked_commands_list_only_the_appearance_commands_and_say_why() {
     let listing = command_listing(&Facts { gated: true, ..open() }, "");
-    assert_eq!(titles(&listing), ["Toggle light/dark theme"]);
+    assert_eq!(titles(&listing), ["Toggle light/dark theme", "Zoom in", "Zoom out", "Actual size"]);
     assert_eq!(listing.notice, Some(LOCKED_COMMANDS_NOTICE));
     assert!(command_listing(&Facts { gated: true, ..open() }, "inbox").rows.is_empty(), "a gated command is not found by search either");
 }

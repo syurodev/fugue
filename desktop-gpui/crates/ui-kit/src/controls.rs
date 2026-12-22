@@ -6,7 +6,7 @@
 //! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-app`.
 
 use gpui::prelude::*;
-use gpui::{div, px, App, ClickEvent, ElementId, SharedString, Window};
+use gpui::{div, App, ClickEvent, ElementId, SharedString, Window};
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputState, Textarea, TextareaState};
@@ -16,6 +16,7 @@ use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
+use crate::px;
 use crate::theme::{Tokens, RADIUS_CONTROL};
 use crate::widgets::{lucide, ICON_MD, ICON_SM};
 use gpui::Entity;
@@ -137,11 +138,12 @@ pub fn icon_button(
 }
 
 /// The Kit's ghost button with a muted foreground. The Kit's ghost variant has no slot for that colour, so this is a
-/// custom variant that repeats the ghost's washes for hover, press and an open menu.
+/// custom variant: hover repeats the ghost's wash, while press and an open menu are a little stronger than the
+/// ghost's (`secondary_active`, not `button_active`).
 fn muted_ghost(button: Button, cx: &App) -> Button {
     let theme = cx.theme();
     let hover = if theme.mode.is_dark() { theme.accent.opacity(0.5) } else { theme.accent };
-    // `active` is both the press and an open menu's trigger, as `secondary_active` is for the ghost.
+    // `active` is both the press and an open menu's trigger.
     let style = ButtonCustomVariant::new(cx).foreground(Tokens::of(cx).icon_muted).hover(hover).active(theme.secondary_active);
     button.custom(style)
 }

@@ -4,7 +4,7 @@
 
 use fugue_store::{PreferencesStore, SessionStore, WorkspaceConfigStore};
 use gpui::prelude::*;
-use gpui::{div, px, Context, ElementId, Entity, EventEmitter, Render, Subscription, Window};
+use gpui::{div, Context, ElementId, Entity, EventEmitter, Render, Subscription, Window};
 use gpui_component::input::{InputEvent, TextareaState};
 use gpui_component::select::{SelectEvent, SelectState};
 use gpui_component::v_flex;
@@ -15,6 +15,7 @@ use crate::host::{BackgroundState, HostInfo};
 use crate::pane::{remember, remembered, Pane};
 use crate::rules::Fingerprint;
 use crate::workspaces::{ConfigTab, WorkspaceChoice, WorkspaceSelect};
+use ui_kit::px;
 
 /// What the window around the view needs to hear.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,7 +144,9 @@ impl Render for SettingsView {
             .child(div().w_full().h(px(1.0)).flex_shrink_0().bg(border))
             .child(
                 div().flex_1().min_h_0().child(
+                    // Fills the area under the tabs and scrolls there, however tall the window and the text are.
                     scroll_y("settings-body", window.viewport_size().height)
+                        .size_full()
                         .child(v_flex().w_full().max_w(px(640.0)).mx_auto().p_5().child(body)),
                 ),
             )

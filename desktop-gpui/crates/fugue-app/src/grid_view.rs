@@ -8,8 +8,7 @@ use std::rc::Rc;
 use fugue_store::{Slot, SlotId};
 use gpui::prelude::*;
 use gpui::{
-    canvas, div, px, AnyElement, Bounds, Context, DragMoveEvent, Empty, IntoElement, MouseDownEvent, Pixels, Point, Render, Stateful,
-    Window,
+    canvas, div, AnyElement, Bounds, Context, DragMoveEvent, Empty, IntoElement, MouseDownEvent, Pixels, Point, Render, Stateful, Window,
 };
 use gpui_component::{h_flex, v_flex};
 use ui_kit::Tokens;
@@ -17,6 +16,7 @@ use ui_kit::Tokens;
 use crate::frame::AppFrame;
 use crate::grid_drag::SlotDrag;
 use crate::slot::{self, SlotCaps};
+use ui_kit::px;
 
 /// The space between slots, and the width of a gutter.
 const GAP: f32 = 4.0;
@@ -154,11 +154,13 @@ impl AppFrame {
                 None => return,
             },
         };
-        let gaps = GAP * (weights.len().saturating_sub(1)) as f32;
+        // The bounds and the pointer are screen pixels, so the gap is taken at its drawn size.
+        let gap = f32::from(px(GAP));
+        let gaps = gap * (weights.len().saturating_sub(1)) as f32;
         let unit = (extent - gaps).max(1.0) / weights.iter().sum::<f32>().max(f32::EPSILON);
         // The boundary sits at: the weights before it, `along` gaps and half of its own gap.
         let before: f32 = weights.iter().take(along).sum();
-        let want = (origin - GAP / 2.0 - along as f32 * GAP) / unit - before;
+        let want = (origin - gap / 2.0 - along as f32 * gap) / unit - before;
         let changed = match gutter.row {
             None => self.grid.resize_columns(along, want),
             Some(_) => self.grid.resize_rows(gutter.column, along, want),

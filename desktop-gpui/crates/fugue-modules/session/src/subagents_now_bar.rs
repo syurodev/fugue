@@ -3,12 +3,13 @@
 
 use fugue_store::SubagentNowBar;
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, SharedString};
+use gpui::{div, AnyElement, App, SharedString};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use ui_kit::{lucide, pill, running_dot, Tokens, ICON_SM, RADIUS_CARD, TEXT_SM};
+use ui_kit::px;
 
 /// Renders the current step and optional `+N running` pill of an active run.
 pub fn now_bar(model: &SubagentNowBar, cx: &App) -> AnyElement {

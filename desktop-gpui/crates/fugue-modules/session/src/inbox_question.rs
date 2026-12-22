@@ -7,13 +7,14 @@
 
 use fugue_store::{answer_failure_text, too_long, ApprovalEntry, QuestionDraft, QuestionForm, Requirement};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Context, IntoElement, SharedString, Window};
+use gpui::{div, AnyElement, App, Context, IntoElement, SharedString, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{button, lucide, pressable, text_input, ButtonKind, ControlSize, Tokens, GAP_TIGHT, ICON_SM, TEXT_BODY, TEXT_SM};
 
 use crate::approval_card;
 use crate::inbox_slot::InboxSlotView;
+use ui_kit::px;
 
 impl InboxSlotView {
     pub(crate) fn question_card(&self, entry: &ApprovalEntry, cx: &Context<Self>) -> AnyElement {

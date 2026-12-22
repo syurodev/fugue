@@ -5,8 +5,9 @@ use std::path::Path;
 
 use fugue_module_session::TranscriptView;
 use fugue_store::{detail_transcript, DetailScene, SessionStore};
-use gpui::{px, size, AppContext as _, VisualTestAppContext};
+use gpui::{size, AppContext as _, VisualTestAppContext};
 use gpui_component::Root;
+use ui_kit::px;
 
 struct DetailShot {
     name: &'static str,

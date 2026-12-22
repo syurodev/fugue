@@ -5,7 +5,7 @@
 //! Owner: the Kit layer. Callers: `fugue-module-session`.
 
 use gpui::prelude::*;
-use gpui::{div, Div, ElementId, Pixels, Stateful};
+use gpui::{div, AnyElement, Div, ElementId, Pixels, Stateful};
 use gpui_component::scroll::{Scrollable, ScrollableElement as _};
 
 /// A column that grows with its content up to `max_h`, then scrolls with a scrollbar. `id` must be unique among the areas
@@ -14,4 +14,13 @@ pub fn scroll_y(id: impl Into<ElementId>, max_h: Pixels) -> Scrollable<Stateful<
     let id: ElementId = id.into();
     let bar = ElementId::from((id.clone(), "scrollbar"));
     div().id(id).h_auto().max_h(max_h).overflow_y_scrollbar().id(bar)
+}
+
+/// `child` in the middle of the area it fills. When it is taller than the area (a short slot, a large text size) it
+/// starts at the top and scrolls: centring with `justify_center` would cut it at both ends, out of reach.
+pub fn centered_scroll(id: impl Into<ElementId>, child: impl IntoElement) -> AnyElement {
+    let id: ElementId = id.into();
+    let bar = ElementId::from((id.clone(), "scrollbar"));
+    let area = div().id(id).size_full().flex().flex_col().overflow_y_scrollbar().id(bar);
+    area.child(div().w_full().flex_shrink_0().my_auto().flex().flex_col().items_center().child(child)).into_any_element()
 }

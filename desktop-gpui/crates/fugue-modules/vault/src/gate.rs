@@ -5,13 +5,14 @@
 
 use fugue_store::{Gate, VaultEvent, VaultOp, VaultStore};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window};
+use gpui::{div, AnyElement, App, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{lucide, panel_card, Tokens};
 
 use crate::fields::{clear, masked_input, muted_line};
+use ui_kit::{centered_scroll, px};
 
 pub struct VaultGateView {
     pub(crate) store: Entity<VaultStore>,
@@ -145,15 +146,7 @@ impl Render for VaultGateView {
             Gate::KeyUnavailable => self.key_unavailable_card(cx),
             Gate::Failure => self.failure_card(cx),
         };
-        div()
-            .id("vault-gate")
-            .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            .overflow_y_scroll()
-            .p_6()
-            .child(div().w_full().max_w(px(420.0)).child(panel_card(cx).gap_4().child(body)))
-            .into_any_element()
+        let card = div().w_full().max_w(px(420.0)).child(panel_card(cx).gap_4().child(body));
+        centered_scroll("vault-gate", div().w_full().flex().justify_center().p_6().child(card))
     }
 }

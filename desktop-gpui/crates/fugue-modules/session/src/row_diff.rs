@@ -3,11 +3,12 @@
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{div, px, App, Hsla, IntoElement};
+use gpui::{div, App, Hsla, IntoElement};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 
 use fugue_store::{Diff, DiffOp};
+use ui_kit::px;
 use ui_kit::{h_scroll, Tokens, H_SCROLL_BAR_H, RADIUS_MD};
 
 pub fn render(id: u64, diff: &Arc<Diff>, cx: &App) -> impl IntoElement {

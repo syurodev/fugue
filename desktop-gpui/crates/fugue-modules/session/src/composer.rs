@@ -9,12 +9,13 @@
 //! (IBus, Fcitx5) compose into it; see the IME notes in the README.
 
 use gpui::prelude::*;
-use gpui::{div, px, App, Context, Entity, FocusHandle, Focusable as _, IntoElement, Render, SharedString, Subscription, Window};
+use gpui::{div, App, Context, Entity, FocusHandle, Focusable as _, IntoElement, Render, SharedString, Subscription, Window};
 use gpui_component::input::{InputEvent, TextareaState};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{failure_text, ComposerAction, ComposerEvent, ComposerStore, ComposerTarget, Transcript};
+use ui_kit::px;
 use ui_kit::{
     button, icon_button, labeled_icon_button, lucide, textarea, ButtonKind, ControlSize, Tokens, COMPOSER_MAX_W, GUTTER, ICON_SM,
     RADIUS_CARD, TEXT_SM,
@@ -308,10 +309,9 @@ pub fn centered(
     cx: &App,
 ) -> impl IntoElement {
     let t = Tokens::of(cx);
-    v_flex()
-        .size_full()
+    let column = v_flex()
+        .w_full()
         .items_center()
-        .justify_center()
         .gap_4()
         .px(px(GUTTER))
         .child(
@@ -321,5 +321,6 @@ pub fn centered(
                 .child(div().text_size(px(ui_kit::TEXT_BODY * 1.6)).text_color(t.fg).child(title.into()))
                 .child(div().text_size(px(ui_kit::TEXT_BODY)).text_color(t.fg_muted).child(workspace.into())),
         )
-        .child(div().w_full().max_w(px(COMPOSER_MAX_W)).child(composer.clone()))
+        .child(div().w_full().max_w(px(COMPOSER_MAX_W)).child(composer.clone()));
+    ui_kit::centered_scroll(("draft", composer.entity_id()), column)
 }

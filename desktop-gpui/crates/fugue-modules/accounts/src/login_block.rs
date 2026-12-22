@@ -8,7 +8,7 @@
 
 use fugue_store::{LoginCode, LoginEntry, LOGIN_STATE_NEEDS_TERMINAL};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, Entity, SharedString, Window};
+use gpui::{div, AnyElement, Context, Entity, SharedString, Window};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
@@ -21,6 +21,7 @@ use crate::vendor::{
     login_code_guidance, login_code_sent_label, login_link_label, login_scope_note, terminal_login_command, vendor_accepts_code,
 };
 use crate::view::AccountsView;
+use ui_kit::px;
 
 impl AccountsView {
     /// The masked code field of a vendor, made the first time its login block is drawn.

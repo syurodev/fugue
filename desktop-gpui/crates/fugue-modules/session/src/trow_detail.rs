@@ -4,7 +4,7 @@
 //! hardcoding any English UI strings where the host provides them.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, SharedString};
+use gpui::{div, AnyElement, App, SharedString};
 use gpui_component::{h_flex, v_flex};
 
 use fugue_store::{DetailBody, DetailCut, DetailState, ItemDetail};
@@ -12,6 +12,7 @@ use ui_kit::{pressable, Tokens, RADIUS_SM, TEXT_CAPTION, TEXT_SM};
 
 use crate::trow::Ctx;
 use crate::{trow_detail_blocks, trow_detail_diff, trow_detail_table};
+use ui_kit::px;
 
 /// Renders the inline detail card under an open row.
 pub fn render(item_id: &str, ctx: &Ctx, cx: &App) -> AnyElement {

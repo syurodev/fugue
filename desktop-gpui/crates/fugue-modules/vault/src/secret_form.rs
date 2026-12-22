@@ -7,13 +7,14 @@
 
 use fugue_store::{NewSecret, Secret, SecretScope, VaultOp};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, Entity, FontWeight, SharedString, Window};
+use gpui::{div, AnyElement, Context, Entity, FontWeight, SharedString, Window};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use ui_kit::{button, text_input, ButtonKind, ControlSize, Tokens};
 
 use crate::fields::{clear, error_line, is_blank, labelled, masked_input, muted_line, plain_input, secret_of, text_of};
 use crate::slot::{scope_label, VaultSlotView};
+use ui_kit::px;
 
 /// The open form: a new secret, or the replacement value of `existing`.
 pub(crate) struct SecretForm {

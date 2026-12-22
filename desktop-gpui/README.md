@@ -91,7 +91,7 @@ It opens and closes with no animation (see Motion).
 - Commands are one registry (`palette_commands.rs`: id, icon, title, group, search words, shortcut hint, predicate, action).
   Every action calls the handler a header button, the rail, the Arrange layout menu or a key already uses: New session,
   Split right, Close slot, Maximize/Restore slot, Layout 1-up / 2-up / 2x2, Hide/Show sidebar, Open Inbox / Accounts /
-  Vault / Settings, Toggle theme. A command the grid or the host refuses is listed greyed with its reason.
+  Vault / Settings, Toggle theme, Zoom in, Zoom out, Actual size. A command the grid or the host refuses is listed greyed with its reason.
 - Quick Open lists the workspaces first, then the sessions the sidebar's tree holds (`TreeState::quick_entries`). Enter on a
   session is the sidebar's plain click; `Cmd/Ctrl+Enter` is its `Cmd/Ctrl+click` (beside the active slot), through the same
   `session_row_opened`. A workspace is unfolded in the sidebar (which opens if it was hidden), scrolled to and given the cursor.
@@ -105,7 +105,7 @@ It opens and closes with no animation (see Motion).
 - Vault Gate: the list is derived from the frame's own `gated` predicate and rebuilt only when its key (mode, query, facts,
   the tree's revision) changes, so streaming rows rebuild nothing. While gated, Cmd/Ctrl+P opens the Command Palette instead of
   Quick Open (which never reads the tree, so no title, workspace name or status can reach the overlay); the Command
-  Palette lists only the commands that work behind the gate (Toggle theme), because every other handler refuses there.
+  Palette lists only the commands that work behind the gate (Toggle theme and the three zoom commands), because every other handler refuses there.
   What a pick may do is decided from the facts at the moment of the pick (`palette_decide.rs`, tested), so a vault that
   locks while the overlay is open turns a pending pick into nothing. A picked session takes the keyboard in its slot.
 
@@ -370,6 +370,24 @@ textarea(&Entity<TextareaState>, ControlSize) -> Textarea          // text size 
 icon_button(id, ButtonKind, Lucide, label, ControlSize, &App, on_click) -> Button   // square, tooltip is its name
 // ButtonKind: Primary | Secondary | Ghost | Danger
 ```
+
+## Text size (FUG-572)
+
+`Ctrl/Cmd` with `+` (or `=`), `-` and `0` zoom in, zoom out and go back to 100 percent; the macOS View menu and the
+Command Palette have the same three. The steps are 80, 90, 100, 110, 125, 150, 175 and 200 percent. The size is stored as
+`ui_scale` in the desktop preferences (Electron's stored steps are a subset) and applies to every window, at launch and on
+change. It applies at once; the write follows, and a document this client may not write still zooms for the session.
+
+One mechanism scales everything. A size is written in design pixels and drawn through `ui_kit::px`, which multiplies by the
+scale in force; `theme.font_size` is scaled with it, so the rem helpers (`p_2`, `gap_1`) and the Kit's components follow.
+`ui_kit::screen_px` is for window geometry, which does not zoom. Measured values (bounds, pointer positions) are screen
+pixels already: never pass one to `ui_kit::px`. `task arch` refuses gpui's `px` in the modules and the app.
+
+A view whose content may not fit a short slot uses `centered_scroll` (or scrolls): `justify_center` cuts both ends. Lists
+that keep measured row heights must measure again when the theme's size changes.
+
+Not scaled: 1 px hairlines written with the gpui helpers, the Kit's scrollbar and its window control buttons, and the
+minimum size of a main window (960 x 600 screen pixels: zoomed, it would be wider than many screens).
 
 ## Screenshots (FUG-428)
 

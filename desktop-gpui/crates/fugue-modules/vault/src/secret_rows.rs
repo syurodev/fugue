@@ -4,13 +4,14 @@
 
 use fugue_store::{Secret, SecretScope, VaultOp};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, SharedString};
+use gpui::{div, AnyElement, Context, SharedString};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use ui_kit::{button, pill, ButtonKind, ControlSize, Tokens};
 
 use crate::fields::{error_line, muted_line};
 use crate::groups::format_updated;
 use crate::slot::VaultSlotView;
+use ui_kit::px;
 
 impl VaultSlotView {
     pub(crate) fn secret_row(&mut self, secret: &Secret, mutable: bool, cx: &mut Context<Self>) -> AnyElement {

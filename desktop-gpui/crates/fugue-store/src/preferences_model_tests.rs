@@ -102,3 +102,16 @@ fn an_answer_with_no_write_in_flight_changes_nothing() {
     assert!(!state.finish_save(Ok(9)));
     assert_eq!(state.loaded.as_ref().map(|p| p.revision), Some(4));
 }
+
+#[test]
+fn a_background_scale_write_keeps_the_failure_of_a_theme_write() {
+    let mut state = loaded(r#"{"theme_mode":"light"}"#);
+    state.begin_save(ThemeMode::Dark).unwrap();
+    state.fail_to_send();
+    let failure = state.failure.clone();
+    state.want_scale(1.25);
+    state.begin_scale_save().unwrap();
+    assert_eq!(state.failure, failure);
+    assert!(state.finish_save(Ok(5)));
+    assert_eq!(state.failure, failure);
+}

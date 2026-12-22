@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use fugue_store::{SubagentRun, SubagentsPhase, SubagentsStore, Transcript};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Context, ElementId, Entity, FontWeight, IntoElement, Render, SharedString, Window};
+use gpui::{div, AnyElement, App, Context, ElementId, Entity, FontWeight, IntoElement, Render, SharedString, Window};
 use gpui_component::message_scroller::MessageScroller;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
@@ -19,6 +19,7 @@ use ui_kit::{
 use crate::subagents_now_bar::now_bar;
 use crate::trow::{Ctx, OpenInboxFn, ToggleFn};
 use crate::trow_subagent;
+use ui_kit::px;
 
 const LIST_ROW_MIN_H: f32 = 48.0;
 const HEADER_GAP: f32 = 8.0;

@@ -5,14 +5,16 @@
 
 use fugue_store::{Secret, SecretScope, VaultEvent, VaultOp, VaultPhase, VaultStore};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window};
+use gpui::{div, AnyElement, App, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::scroll_y;
 use ui_kit::{button, labeled_icon_button, lucide, panel_card, pill, ButtonKind, ControlSize, Tokens, ICON_MD, ICON_SM, RADIUS_CARD};
 
 use crate::fields::{error_line, muted_line};
 use crate::groups::group_secrets;
 use crate::secret_form::SecretForm;
+use ui_kit::px;
 
 pub struct VaultSlotView {
     pub(crate) store: Entity<VaultStore>,
@@ -90,14 +92,18 @@ impl VaultSlotView {
         });
         panel_card(cx)
             .child(
+                // In a narrow slot, or at a large text size, the text wraps and the state goes under it.
                 h_flex()
                     .w_full()
+                    .min_w_0()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
                     .gap_2()
                     .child(
-                        h_flex().gap_3().items_center().child(lucide(Lucide::KeyRound, ICON_MD, cx)).child(
+                        h_flex().min_w_0().gap_3().items_center().child(lucide(Lucide::KeyRound, ICON_MD, cx).flex_shrink_0()).child(
                             v_flex()
+                                .min_w_0()
                                 .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(t.fg).child("Host vault"))
                                 .child(muted_line("Secrets stay encrypted in the local host", cx)),
                         ),
@@ -193,6 +199,8 @@ impl VaultSlotView {
                     .child(
                         h_flex()
                             .w_full()
+                            .flex_wrap()
+                            .gap_2()
                             .items_center()
                             .justify_between()
                             .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child("Stored secrets"))
@@ -213,10 +221,9 @@ impl Render for VaultSlotView {
         let status = self.status_card(cx);
         let banners = self.banners(cx);
         let secrets = self.secrets_card(window, cx);
-        v_flex()
-            .id("vault-slot")
+        // With a bar: at a large text size "Add secret" is below the fold, and nothing else would say so.
+        scroll_y("vault-slot", window.viewport_size().height)
             .size_full()
-            .overflow_y_scroll()
             .child(v_flex().w_full().max_w(px(720.0)).gap_3().px_4().pt_2().pb_4().child(status).children(banners).child(secrets))
     }
 }

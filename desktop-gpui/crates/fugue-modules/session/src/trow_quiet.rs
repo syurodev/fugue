@@ -3,7 +3,7 @@
 //! vendor text (a compaction's summary, a stderr tail, a hook's output) is plain text, never Markdown.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, ElementId, SharedString};
+use gpui::{div, AnyElement, App, ElementId, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
@@ -12,6 +12,7 @@ use ui_kit::{icon_slot, pill, pressable, running_dot, Tokens, LINE_CAPTION, LINE
 
 use crate::trow::Ctx;
 use crate::trow_elapsed::ElapsedLabel;
+use ui_kit::px;
 
 /// How a quiet row reads: neutral, or in the danger or warning tone of a failure or a wait.
 #[derive(Clone, Copy, PartialEq, Eq)]

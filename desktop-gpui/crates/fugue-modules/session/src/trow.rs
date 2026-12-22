@@ -5,7 +5,8 @@ use gpui::prelude::*;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{div, px, AnyElement, App, SharedString, WeakEntity};
+use gpui::{div, AnyElement, App, SharedString, WeakEntity};
+use ui_kit::px;
 
 use fugue_store::{RowsState, Transcript, TranscriptRowRecord};
 use ui_kit::{fade_in, COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT};

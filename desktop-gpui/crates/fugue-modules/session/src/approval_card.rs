@@ -6,7 +6,7 @@
 //! never decoded. Buttons act on click only: no shortcut answers a card, and the composer's Enter never reaches one.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, ClickEvent, Entity, IntoElement, SharedString, Window};
+use gpui::{div, AnyElement, App, ClickEvent, Entity, IntoElement, SharedString, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
@@ -14,6 +14,7 @@ use fugue_store::{answer_failure_text, ApprovalEntry, ApprovalsStore, CardAction
 use ui_kit::{button, lucide, pill, scroll_y, ButtonKind, ControlSize, Tokens, Tone, ICON_MD, RADIUS_CARD, TEXT_BODY, TEXT_SM};
 
 use crate::approval_preview;
+use ui_kit::px;
 
 pub(crate) fn tone_of(tone: RiskTone, t: &Tokens) -> (Tone, gpui::Hsla) {
     match tone {

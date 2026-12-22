@@ -10,8 +10,9 @@ use std::sync::Arc;
 
 use fugue_module_settings::{BackgroundFailed, BackgroundMode, HostInfo, Pane, SettingsView};
 use fugue_store::{settings_scene, SessionStore, SettingsScene};
-use gpui::{px, size, AppContext as _, VisualTestAppContext};
+use gpui::{size, AppContext as _, VisualTestAppContext};
 use gpui_component::{Root, ThemeMode};
+use ui_kit::px;
 
 /// Where the sample host says its data lives: made up, never a real path.
 const SAMPLE_DATA_DIR: &str = "/Users/example/Library/Application Support/Fugue";

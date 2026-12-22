@@ -3,11 +3,12 @@
 
 use fugue_store::{EffectiveRow, Tier};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Context};
+use gpui::{div, AnyElement, App, Context};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use ui_kit::{pill, scroll_y, Banner, BannerTone, Tokens, RADIUS_ROW, TEXT_SM};
 
 use crate::view::SettingsView;
+use ui_kit::px;
 
 /// The most rows drawn at once: the list is not virtualised, so it is capped.
 const MAX_SHOWN: usize = 400;

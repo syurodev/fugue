@@ -3,7 +3,7 @@
 //! header buttons, the rail, the Arrange layout menu or a key already use. A command invents no behaviour.
 //!
 //! Vault Gate: while the app is gated (a real host whose vault is not known to be unlocked) the frame draws only the
-//! gate and every handler below but the theme toggle refuses, so the palette lists only commands that work then. A
+//! gate and every handler below but the theme toggle and the text size refuses, so the palette lists only commands that work then. A
 //! command the gate hides is `Hidden`: it is never listed, and `runnable` (which wants `Ready`) never returns it, so a
 //! stale row cannot run it either.
 
@@ -13,6 +13,7 @@ use gpui_kit_assets::IconName as Lucide;
 
 use crate::frame::AppFrame;
 use crate::shortcuts;
+use crate::zoom::Zoom;
 
 /// What the palette needs to know to decide which commands can run; read once per draw so the list and the reasons agree.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,8 +54,8 @@ pub(crate) struct CommandSpec {
     pub(crate) run: fn(&mut AppFrame, &mut Context<AppFrame>),
 }
 
-/// True when the vault gate is not up. Every command but the theme toggle (which belongs to the app, not to the
-/// vault's data) needs this.
+/// True when the vault gate is not up. Every command but the theme toggle and the text size (which belong to the app,
+/// not to the vault's data) needs this.
 fn outside_gate(facts: &Facts) -> bool {
     !facts.gated
 }
@@ -79,7 +80,7 @@ fn active(frame: &AppFrame) -> fugue_store::SlotId {
     frame.grid.active()
 }
 
-pub(crate) static COMMANDS: [CommandSpec; 13] = [
+pub(crate) static COMMANDS: [CommandSpec; 16] = [
     CommandSpec {
         id: "new-session",
         icon: Lucide::Plus,
@@ -209,6 +210,36 @@ pub(crate) static COMMANDS: [CommandSpec; 13] = [
         shortcut: Some(shortcuts::THEME.hint),
         enabled: |_| Availability::Ready,
         run: |_, cx| crate::theme::toggle(cx),
+    },
+    CommandSpec {
+        id: "zoom-in",
+        icon: Lucide::ZoomIn,
+        title: |_| "Zoom in",
+        group: "View",
+        keywords: "zoom text size font scale bigger smaller",
+        shortcut: Some(shortcuts::ZOOM_IN.hint),
+        enabled: |_| Availability::Ready,
+        run: |frame, cx| crate::zoom::apply(Zoom::In, &frame.store, cx),
+    },
+    CommandSpec {
+        id: "zoom-out",
+        icon: Lucide::ZoomOut,
+        title: |_| "Zoom out",
+        group: "View",
+        keywords: "zoom text size font scale bigger smaller",
+        shortcut: Some(shortcuts::ZOOM_OUT.hint),
+        enabled: |_| Availability::Ready,
+        run: |frame, cx| crate::zoom::apply(Zoom::Out, &frame.store, cx),
+    },
+    CommandSpec {
+        id: "actual-size",
+        icon: Lucide::Search,
+        title: |_| "Actual size",
+        group: "View",
+        keywords: "zoom text size font scale bigger smaller",
+        shortcut: Some(shortcuts::ACTUAL_SIZE.hint),
+        enabled: |_| Availability::Ready,
+        run: |frame, cx| crate::zoom::apply(Zoom::Reset, &frame.store, cx),
     },
 ];
 

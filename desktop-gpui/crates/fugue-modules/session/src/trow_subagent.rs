@@ -4,13 +4,14 @@
 
 use fugue_store::{SubagentWording, TranscriptRowRecord};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, FontWeight, SharedString};
+use gpui::{div, AnyElement, App, FontWeight, SharedString};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
 use ui_kit::{running_dot, EmptyState, Tokens, COLUMN, GAP_MESSAGE, GAP_QUIET, RADIUS_CARD, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
 
 use crate::trow::{self, Ctx};
+use ui_kit::px;
 
 fn column(body: AnyElement, top: f32) -> AnyElement {
     div().w_full().pt(px(top)).flex().justify_center().child(div().w_full().max_w(px(COLUMN)).child(body)).into_any_element()

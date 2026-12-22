@@ -1,12 +1,13 @@
 //! Small shared builders, so the frame modules read like the Electron components they mirror.
 
 use gpui::prelude::*;
-use gpui::{div, px, relative, App, ClickEvent, Div, ElementId, Hsla, SharedString, Window};
+use gpui::{div, relative, App, ClickEvent, Div, ElementId, Hsla, SharedString, Window};
 use gpui_component::progress::Progress;
 use gpui_component::tag::Tag;
 use gpui_component::{h_flex, v_flex, Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
+use crate::px;
 use crate::theme::{Tokens, RADIUS_CARD, RADIUS_ISLAND};
 
 /// `--icon-sm`, `--icon-md` from tokens.css.

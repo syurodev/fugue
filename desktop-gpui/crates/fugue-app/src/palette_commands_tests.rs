@@ -39,12 +39,14 @@ fn an_unlocked_app_lists_every_command_in_registry_order() {
 }
 
 #[test]
-fn behind_the_vault_gate_only_the_theme_toggle_is_listed() {
+fn behind_the_vault_gate_only_the_appearance_commands_are_listed() {
+    // The theme and the text size touch nothing the vault guards, and reading the gate may need them.
+    let appearance = ["toggle-theme", "zoom-in", "zoom-out", "actual-size"];
     let locked = Facts { gated: true, ..open() };
-    assert_eq!(ids(&locked), ["toggle-theme"]);
+    assert_eq!(ids(&locked), appearance);
     for spec in &COMMANDS {
         let ok = runnable(spec.id, &locked).is_some();
-        assert_eq!(ok, spec.id == "toggle-theme", "{} while locked", spec.id);
+        assert_eq!(ok, appearance.contains(&spec.id), "{} while locked", spec.id);
     }
 }
 

@@ -7,7 +7,7 @@ use std::rc::Rc;
 use ui_kit::{button, lucide, scroll_y, ButtonKind, ControlSize, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY, TEXT_SM};
 
 use gpui::prelude::*;
-use gpui::{div, px, Context, Div, Entity, IntoElement, Render, Window};
+use gpui::{div, Context, Div, Entity, IntoElement, Render, Window};
 use gpui_component::h_flex;
 use gpui_component::message_scroller::MessageScroller;
 use gpui_kit_assets::IconName as Lucide;
@@ -15,6 +15,7 @@ use gpui_kit_assets::IconName as Lucide;
 use crate::approval_card;
 use crate::row;
 use crate::trow::{self, Ctx};
+use ui_kit::{px, screen_px};
 
 /// Room kept under the last row, between it and the composer that stands below the transcript.
 const LIST_BOTTOM_PAD: f32 = 12.0;
@@ -108,9 +109,10 @@ fn approvals_tail(
     }
     entries.sort_by_key(|e| e.request.is_read_only());
     // The floor never exceeds the pane itself.
-    let max_h = px((pane_h * CARDS_MAX_SHARE).max(REGION_MIN_H.min(pane_h)));
+    // `pane_h` was measured: it is screen pixels already, so only the design sizes around it are scaled.
+    let max_h = screen_px((pane_h * CARDS_MAX_SHARE).max(f32::from(px(REGION_MIN_H)).min(pane_h)));
     // A card is never taller than the region, so its action row is in view from the top; the region scrolls between cards.
-    let card_max = (max_h - px(CARDS_TOP_PAD)).max(px(CARD_MIN_H));
+    let card_max = (max_h - px(CARDS_TOP_PAD)).max(px(CARD_MIN_H).min(max_h));
     // Keyed by the first request: once it is answered the region starts again at the top, on the next card.
     let region_id = format!("approvals-tail-{}", entries[0].request.request_id);
     let below = entries.len() - 1;
@@ -161,7 +163,7 @@ impl Render for TranscriptView {
         let view = cx.entity().downgrade();
         // Until the first layout has been measured, the window less the chrome around the transcript stands in for it.
         let measured = self.pane_h.get();
-        let pane_h = if measured > 0.0 { measured } else { (f32::from(window.viewport_size().height) - CHROME_ESTIMATE).max(0.0) };
+        let pane_h = if measured > 0.0 { measured } else { f32::from(window.viewport_size().height - px(CHROME_ESTIMATE)).max(0.0) };
         let live_line = live_turn.map(|turn| crate::trow_live::line(&turn, cx));
         let tail = approvals_tail(session.as_deref(), &self.approvals, &view, pane_h, cx);
         let reserve = LIST_BOTTOM_PAD;
