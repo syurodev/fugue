@@ -2,8 +2,8 @@
 //! Compiled only with `--features shots`.
 
 use fugue_hostlink::pb::transcript::{
-    transcript_row_spec::Detail as RowDetail, TranscriptGroupEntry, TranscriptMessageText, TranscriptPlanRow,
-    TranscriptPlanStep, TranscriptRowChip, TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec, TranscriptWorkGroup,
+    transcript_row_spec::Detail as RowDetail, TranscriptGroupEntry, TranscriptMessageText, TranscriptPlanRow, TranscriptPlanStep,
+    TranscriptRowChip, TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec, TranscriptWorkGroup,
 };
 use fugue_hostlink::{Handle, RowsWindow};
 use gpui::{App, AppContext as _, Entity};

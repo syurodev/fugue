@@ -74,8 +74,8 @@ pub use composer_link::{refused as composer_refused, start_send_id, ComposerComm
 pub use composer_session::{Enter, QueuedPrompt, SessionComposer, SessionInfo, StoppedNotice};
 pub use detail::{
     DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine, DiffLineKind, EntriesBody,
-    FetchedBody, ItemDetail, JiraBody, McpErrorBody, TableBody, TableCell, TableCellKind, TerminalBody, TerminalSpan,
-    CODE_ITEM_NOT_FOUND, CODE_ITEM_NOT_OPENABLE,
+    FetchedBody, ItemDetail, JiraBody, McpErrorBody, TableBody, TableCell, TableCellKind, TerminalBody, TerminalSpan, CODE_ITEM_NOT_FOUND,
+    CODE_ITEM_NOT_OPENABLE,
 };
 pub use effective_config::{EffectiveConfig, EffectiveRow, Tier};
 pub use error::{HostError, LinkError, UntrustedReason};
@@ -88,9 +88,9 @@ pub use layout_link::{LayoutCommand, LayoutUpdate};
 pub use lease::{retry_delay, BackgroundLease};
 pub use model::{Delta, Entry, LinkState, Live, Workspace};
 pub use preferences::{
-    Guard as PreferencesGuard, Preferences, ThemeMode, CODE_CONFLICT as PREFERENCES_CONFLICT,
-    CODE_HIGHER_SCHEMA as PREFERENCES_HIGHER_SCHEMA, CODE_UNREADABLE as PREFERENCES_UNREADABLE, MAX_PREFERENCES_BYTES,
-    normalize_ui_scale, zoom_in, zoom_out, PreferenceChange, DEFAULT_UI_SCALE, UI_SCALES,
+    normalize_ui_scale, zoom_in, zoom_out, Guard as PreferencesGuard, PreferenceChange, Preferences, ThemeMode,
+    CODE_CONFLICT as PREFERENCES_CONFLICT, CODE_HIGHER_SCHEMA as PREFERENCES_HIGHER_SCHEMA, CODE_UNREADABLE as PREFERENCES_UNREADABLE,
+    DEFAULT_UI_SCALE, MAX_PREFERENCES_BYTES, UI_SCALES,
 };
 pub use preferences_link::{PreferencesCommand, PreferencesUpdate};
 pub use probe::{data_dir, Prober, ENV_DATA_DIR};

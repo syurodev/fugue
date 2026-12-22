@@ -9,7 +9,10 @@ use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{JiraBody, McpErrorBody, TableBody, TableCellKind};
-use ui_kit::{h_scroll, lucide, pill, pressable, scroll_y, tabular_figures, Tokens, H_SCROLL_BAR_H, ICON_SM, LINE_CAPTION, RADIUS_MD, RADIUS_SM, SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{
+    h_scroll, lucide, pill, pressable, scroll_y, tabular_figures, Tokens, H_SCROLL_BAR_H, ICON_SM, LINE_CAPTION, RADIUS_MD, RADIUS_SM,
+    SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM,
+};
 
 use crate::trow::Ctx;
 use ui_kit::px;
@@ -70,11 +73,7 @@ pub fn table(item_id: &str, body: &TableBody, ctx: &Ctx, cx: &App) -> AnyElement
         header = header.child(pressable(btn, ctx.copy_text(&key, body.json_text.clone()), cx));
     }
 
-    let content = if raw_mode {
-        raw_table_view(item_id, &body.raw, cx)
-    } else {
-        grid_table_view(item_id, body, cx)
-    };
+    let content = if raw_mode { raw_table_view(item_id, &body.raw, cx) } else { grid_table_view(item_id, body, cx) };
 
     let mut card = v_flex()
         .w_full()
@@ -89,7 +88,8 @@ pub fn table(item_id: &str, body: &TableBody, ctx: &Ctx, cx: &App) -> AnyElement
 
     for note in [&body.columns_note, &body.note, &body.copy_note] {
         if !note.is_empty() {
-            card = card.child(div().px_3().pb_2().text_size(px(TEXT_CAPTION)).text_color(t.fg_subtle).child(SharedString::from(note.clone())));
+            card =
+                card.child(div().px_3().pb_2().text_size(px(TEXT_CAPTION)).text_color(t.fg_subtle).child(SharedString::from(note.clone())));
         }
     }
     card.into_any_element()
@@ -98,7 +98,15 @@ pub fn table(item_id: &str, body: &TableBody, ctx: &Ctx, cx: &App) -> AnyElement
 fn raw_table_view(item_id: &str, raw: &str, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let mono = cx.theme().mono_font_family.clone();
-    let inner = div().px_3().py_2().font_family(mono).text_size(px(TEXT_SM)).line_height(px(LINE_CAPTION)).text_color(t.fg).whitespace_nowrap().child(SharedString::from(raw.to_owned()));
+    let inner = div()
+        .px_3()
+        .py_2()
+        .font_family(mono)
+        .text_size(px(TEXT_SM))
+        .line_height(px(LINE_CAPTION))
+        .text_color(t.fg)
+        .whitespace_nowrap()
+        .child(SharedString::from(raw.to_owned()));
     h_scroll(
         SharedString::from(format!("table-raw-x:{item_id}")),
         scroll_y(SharedString::from(format!("table-raw-y:{item_id}")), px(SCROLL_MAX_TEXT))
@@ -110,13 +118,30 @@ fn raw_table_view(item_id: &str, raw: &str, cx: &App) -> AnyElement {
 fn grid_table_view(item_id: &str, body: &TableBody, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     if body.rows.is_empty() && !body.empty_note.is_empty() {
-        return div().px_3().py_2().text_size(px(TEXT_SM)).text_color(t.fg_subtle).child(SharedString::from(body.empty_note.clone())).into_any_element();
+        return div()
+            .px_3()
+            .py_2()
+            .text_size(px(TEXT_SM))
+            .text_color(t.fg_subtle)
+            .child(SharedString::from(body.empty_note.clone()))
+            .into_any_element();
     }
     let mono = cx.theme().mono_font_family.clone();
     let mut grid = v_flex().min_w_full().pb(px(H_SCROLL_BAR_H));
     if !body.columns.is_empty() {
         let head_cells = body.columns.iter().map(|col| {
-            div().w(px(140.0)).flex_shrink_0().px_2().py_1().text_size(px(TEXT_CAPTION)).font_weight(FontWeight::MEDIUM).text_color(t.fg_muted).overflow_hidden().whitespace_nowrap().text_ellipsis().child(SharedString::from(col.clone()))
+            div()
+                .w(px(140.0))
+                .flex_shrink_0()
+                .px_2()
+                .py_1()
+                .text_size(px(TEXT_CAPTION))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.fg_muted)
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(SharedString::from(col.clone()))
         });
         grid = grid.child(h_flex().min_w_full().bg(t.fill_soft).border_b_1().border_color(t.border_subtle).children(head_cells));
     }
@@ -126,7 +151,17 @@ fn grid_table_view(item_id: &str, body: &TableBody, cx: &App) -> AnyElement {
                 TableCellKind::Null => t.fg_subtle,
                 _ => t.fg,
             };
-            let mut el = div().w(px(140.0)).flex_shrink_0().px_2().py_1().font_family(mono.clone()).text_size(px(TEXT_SM)).text_color(color).overflow_hidden().whitespace_nowrap().text_ellipsis();
+            let mut el = div()
+                .w(px(140.0))
+                .flex_shrink_0()
+                .px_2()
+                .py_1()
+                .font_family(mono.clone())
+                .text_size(px(TEXT_SM))
+                .text_color(color)
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis();
             if cell.kind == TableCellKind::Number {
                 el = el.font_features(tabular_figures());
             }
@@ -152,13 +187,28 @@ pub fn jira(body: &JiraBody, cx: &App) -> AnyElement {
     let mut top = h_flex().gap_2().items_center().flex_wrap();
     if !body.key.is_empty() {
         top = top.child(
-            div().font_family(cx.theme().mono_font_family.clone()).text_size(px(TEXT_SM)).font_weight(FontWeight::MEDIUM).text_color(t.fg).child(SharedString::from(body.key.clone())),
+            div()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_size(px(TEXT_SM))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.fg)
+                .child(SharedString::from(body.key.clone())),
         );
     }
     if !body.status_name.is_empty() {
         top = top.child(pill(body.status_name.clone(), bg, fg, cx));
     }
-    let mut card = v_flex().w_full().min_w_0().px_3().py_2().gap_1().rounded(px(RADIUS_MD)).border_1().border_color(t.border_subtle).bg(t.surface_base).child(top);
+    let mut card = v_flex()
+        .w_full()
+        .min_w_0()
+        .px_3()
+        .py_2()
+        .gap_1()
+        .rounded(px(RADIUS_MD))
+        .border_1()
+        .border_color(t.border_subtle)
+        .bg(t.surface_base)
+        .child(top);
     if !body.title.is_empty() {
         card = card.child(div().text_size(px(TEXT_SM)).text_color(t.fg).child(SharedString::from(body.title.clone())));
     }
@@ -180,10 +230,22 @@ pub fn mcp_error(item_id: &str, body: &McpErrorBody, ctx: &Ctx, cx: &App) -> Any
         head = head.child(pill(body.error_label.clone(), t.tone_danger.bg, t.tone_danger.fg, cx));
     }
     if !body.code.is_empty() {
-        head = head.child(div().font_family(mono.clone()).text_size(px(TEXT_SM)).text_color(t.status_danger).child(SharedString::from(body.code.clone())));
+        head = head.child(
+            div().font_family(mono.clone()).text_size(px(TEXT_SM)).text_color(t.status_danger).child(SharedString::from(body.code.clone())),
+        );
     }
 
-    let mut card = v_flex().w_full().min_w_0().px_3().py_2().gap_2().rounded(px(RADIUS_MD)).border_1().border_color(t.border_subtle).bg(t.tone_danger.bg).child(head);
+    let mut card = v_flex()
+        .w_full()
+        .min_w_0()
+        .px_3()
+        .py_2()
+        .gap_2()
+        .rounded(px(RADIUS_MD))
+        .border_1()
+        .border_color(t.border_subtle)
+        .bg(t.tone_danger.bg)
+        .child(head);
     if !body.message.is_empty() {
         card = card.child(div().text_size(px(TEXT_SM)).text_color(t.fg).child(SharedString::from(body.message.clone())));
     }
@@ -228,7 +290,15 @@ pub fn mcp_error(item_id: &str, body: &McpErrorBody, ctx: &Ctx, cx: &App) -> Any
                     .rounded(px(RADIUS_SM))
                     .bg(t.surface_base)
                     .when(!label.is_empty(), |el| {
-                        el.child(div().px_2().pt_2().text_size(px(TEXT_CAPTION)).font_weight(FontWeight::MEDIUM).text_color(t.fg_muted).child(SharedString::from(label.clone())))
+                        el.child(
+                            div()
+                                .px_2()
+                                .pt_2()
+                                .text_size(px(TEXT_CAPTION))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.fg_muted)
+                                .child(SharedString::from(label.clone())),
+                        )
                     })
                     .child(scrolled);
                 card = card.child(section);

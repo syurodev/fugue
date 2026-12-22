@@ -8,7 +8,9 @@ use gpui::{div, AnyElement, App, FontWeight, Hsla, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 
 use fugue_store::{DetailLabels, DiffBody, DiffFile, DiffLineKind};
-use ui_kit::{h_scroll, scroll_y, tabular_figures, Tokens, H_SCROLL_BAR_H, LINE_CAPTION, RADIUS_MD, SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{
+    h_scroll, scroll_y, tabular_figures, Tokens, H_SCROLL_BAR_H, LINE_CAPTION, RADIUS_MD, SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM,
+};
 
 use crate::trow::Ctx;
 use crate::trow_detail_blocks::block_header;
@@ -53,11 +55,25 @@ fn render_file(key: &str, file: &DiffFile, labels: &DetailLabels, ctx: &Ctx, cx:
         }
     };
 
-    let mut lines = v_flex().min_w_full().flex_none().pt_1().pb(px(H_SCROLL_BAR_H)).font_family(mono).text_size(px(TEXT_SM)).line_height(px(LINE_CAPTION));
+    let mut lines = v_flex()
+        .min_w_full()
+        .flex_none()
+        .pt_1()
+        .pb(px(H_SCROLL_BAR_H))
+        .font_family(mono)
+        .text_size(px(TEXT_SM))
+        .line_height(px(LINE_CAPTION));
     for hunk in &file.hunks {
         if !hunk.header.is_empty() {
             lines = lines.child(
-                div().min_w_full().px_3().bg(t.fill_soft).text_color(t.fg_subtle).font_weight(FontWeight::MEDIUM).whitespace_nowrap().child(SharedString::from(hunk.header.clone())),
+                div()
+                    .min_w_full()
+                    .px_3()
+                    .bg(t.fill_soft)
+                    .text_color(t.fg_subtle)
+                    .font_weight(FontWeight::MEDIUM)
+                    .whitespace_nowrap()
+                    .child(SharedString::from(hunk.header.clone())),
             );
         }
         for line in &hunk.lines {
@@ -71,8 +87,24 @@ fn render_file(key: &str, file: &DiffFile, labels: &DetailLabels, ctx: &Ctx, cx:
                     .gap_2()
                     .text_color(fg)
                     .when_some(bg, |el, bg| el.bg(bg))
-                    .child(div().w(px(32.0)).flex_shrink_0().text_right().text_color(t.fg_subtle).font_features(tabular_figures()).child(SharedString::from(old_no)))
-                    .child(div().w(px(32.0)).flex_shrink_0().text_right().text_color(t.fg_subtle).font_features(tabular_figures()).child(SharedString::from(new_no)))
+                    .child(
+                        div()
+                            .w(px(32.0))
+                            .flex_shrink_0()
+                            .text_right()
+                            .text_color(t.fg_subtle)
+                            .font_features(tabular_figures())
+                            .child(SharedString::from(old_no)),
+                    )
+                    .child(
+                        div()
+                            .w(px(32.0))
+                            .flex_shrink_0()
+                            .text_right()
+                            .text_color(t.fg_subtle)
+                            .font_features(tabular_figures())
+                            .child(SharedString::from(new_no)),
+                    )
                     .child(div().w(px(12.0)).flex_shrink_0().child(sign))
                     .child(div().flex_none().whitespace_nowrap().child(SharedString::from(line.text.clone()))),
             );

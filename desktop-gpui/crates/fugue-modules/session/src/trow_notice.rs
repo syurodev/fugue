@@ -65,12 +65,7 @@ pub fn banner(notice: &TranscriptNoticeRow, item_id: &str, ctx: &Ctx, cx: &App) 
         content = content.child(pill_with_icon(label, Lucide::Lock, t.tone_neutral.bg, t.tone_neutral.fg, cx));
     } else if !notice.text.is_empty() {
         content = content.child(
-            div()
-                .min_w_0()
-                .text_size(px(TEXT_SM))
-                .line_height(px(LINE_SM))
-                .text_color(t.fg)
-                .child(SharedString::from(notice.text.clone())),
+            div().min_w_0().text_size(px(TEXT_SM)).line_height(px(LINE_SM)).text_color(t.fg).child(SharedString::from(notice.text.clone())),
         );
     }
     if !notice.locked && !notice.count_label.is_empty() {

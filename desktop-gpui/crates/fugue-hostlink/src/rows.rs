@@ -218,9 +218,22 @@ pub enum RowsCommand {
 
 /// What the link tells the store about a read.
 pub enum RowsUpdate {
-    Window { session_id: String, tag: u64, result: Result<Box<RowsWindow>, RpcFailure> },
-    Item { session_id: String, item_id: String, result: Result<ItemText, RpcFailure> },
-    Detail { session_id: String, item_id: String, full: bool, result: Result<Box<super::detail::ItemDetail>, RpcFailure> },
+    Window {
+        session_id: String,
+        tag: u64,
+        result: Result<Box<RowsWindow>, RpcFailure>,
+    },
+    Item {
+        session_id: String,
+        item_id: String,
+        result: Result<ItemText, RpcFailure>,
+    },
+    Detail {
+        session_id: String,
+        item_id: String,
+        full: bool,
+        result: Result<Box<super::detail::ItemDetail>, RpcFailure>,
+    },
     LocalImage {
         session_id: String,
         workspace_id: String,
@@ -228,7 +241,11 @@ pub enum RowsUpdate {
         path: String,
         result: Result<super::image::ImagePayload, RpcFailure>,
     },
-    RemoteImage { session_id: String, src: String, result: Result<super::image::ImagePayload, RpcFailure> },
+    RemoteImage {
+        session_id: String,
+        src: String,
+        result: Result<super::image::ImagePayload, RpcFailure>,
+    },
 }
 
 #[cfg(test)]

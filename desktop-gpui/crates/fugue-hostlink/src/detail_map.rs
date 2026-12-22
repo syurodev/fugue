@@ -38,10 +38,7 @@ fn body_approx_bytes(body: &DetailBody) -> usize {
             .map(|f| {
                 f.path.len()
                     + f.old_path.len()
-                    + f.hunks
-                        .iter()
-                        .map(|h| h.header.len() + h.lines.iter().map(|l| l.text.len() + 16).sum::<usize>())
-                        .sum::<usize>()
+                    + f.hunks.iter().map(|h| h.header.len() + h.lines.iter().map(|l| l.text.len() + 16).sum::<usize>()).sum::<usize>()
             })
             .sum(),
         DetailBody::Terminal(t) => t.command_prefix.len() + t.command.len() + t.output.len() + t.spans.len() * 16,
@@ -121,7 +118,13 @@ fn map_diff(d: TranscriptDiffBody) -> DiffBody {
 }
 
 fn map_diff_file(f: TranscriptDiffFile) -> DiffFile {
-    DiffFile { path: f.path, old_path: f.old_path, added: f.added, removed: f.removed, hunks: f.hunks.into_iter().map(map_diff_hunk).collect() }
+    DiffFile {
+        path: f.path,
+        old_path: f.old_path,
+        added: f.added,
+        removed: f.removed,
+        hunks: f.hunks.into_iter().map(map_diff_hunk).collect(),
+    }
 }
 
 fn map_diff_hunk(h: TranscriptDiffHunk) -> DiffHunk {

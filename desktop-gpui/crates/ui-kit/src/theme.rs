@@ -4,10 +4,10 @@
 //! (island surface, soft tones, the two-tier app background) live in [`Tokens`], a global the
 //! frame modules read through [`Tokens::of`].
 
+use crate::px;
 use gpui::{rgb, App, Global, Hsla};
 use gpui_component::scroll::ScrollbarMode;
 use gpui_component::{Theme, ThemeMode};
-use crate::px;
 
 /// Alpha of a soft tone's tint (`--tone-bg` in tokens.css).
 const TONE_ALPHA: f32 = 0.14;
@@ -159,16 +159,7 @@ impl Tokens {
             tone_danger: Tone { bg: hex(0xb43d34).opacity(TONE_ALPHA), fg: hex(0x752822) },
             diff_add_bg: hex(0x227537).opacity(TONE_ALPHA),
             pill_border: Hsla::transparent_black(),
-            ansi: [
-                hex(0x52535a),
-                hex(0xb43d34),
-                hex(0x227537),
-                hex(0x8d5b29),
-                hex(0x2a5ae1),
-                hex(0x7d3ca8),
-                hex(0x0e707a),
-                hex(0x3a3b42),
-            ],
+            ansi: [hex(0x52535a), hex(0xb43d34), hex(0x227537), hex(0x8d5b29), hex(0x2a5ae1), hex(0x7d3ca8), hex(0x0e707a), hex(0x3a3b42)],
         }
     }
 
@@ -198,16 +189,7 @@ impl Tokens {
             tone_danger: Tone { bg: hex(0xe57e76).opacity(TONE_ALPHA), fg: hex(0xf4b8b3) },
             diff_add_bg: hex(0x47b161).opacity(TONE_ALPHA),
             pill_border: Hsla::transparent_black(),
-            ansi: [
-                hex(0x9a9aa2),
-                hex(0xe57e76),
-                hex(0x47b161),
-                hex(0xd88a3c),
-                hex(0x839ee9),
-                hex(0xc58be6),
-                hex(0x4fb3be),
-                hex(0xf0f0f2),
-            ],
+            ansi: [hex(0x9a9aa2), hex(0xe57e76), hex(0x47b161), hex(0xd88a3c), hex(0x839ee9), hex(0xc58be6), hex(0x4fb3be), hex(0xf0f0f2)],
         }
     }
 }

@@ -75,11 +75,7 @@ pub fn render(row: &TranscriptRowRecord, wording: &SubagentWording, ctx: &Ctx, c
             column(text_card(&wording.final_report_label, &row.text, false, cx), GAP_MESSAGE)
         }
         "live" => {
-            let label = if row.active && !wording.running_label.is_empty() {
-                Some(wording.running_label.clone())
-            } else {
-                None
-            };
+            let label = if row.active && !wording.running_label.is_empty() { Some(wording.running_label.clone()) } else { None };
             let line = h_flex()
                 .gap_2()
                 .items_center()

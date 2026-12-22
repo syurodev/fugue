@@ -278,13 +278,7 @@ pub enum SubagentsCommand {
 /// Answers sent back from the link thread.
 pub enum SubagentsUpdate {
     List { session_id: String, tag: u64, result: Result<Box<SubagentList>, RpcFailure> },
-    Rows {
-        session_id: String,
-        subagent_item_id: String,
-        before_sequence: u64,
-        tag: u64,
-        result: Result<Box<SubagentRowsPage>, RpcFailure>,
-    },
+    Rows { session_id: String, subagent_item_id: String, before_sequence: u64, tag: u64, result: Result<Box<SubagentRowsPage>, RpcFailure> },
 }
 
 #[cfg(test)]

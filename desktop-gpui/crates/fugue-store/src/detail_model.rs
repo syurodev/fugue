@@ -276,13 +276,8 @@ impl RowsState {
             return Vec::new();
         }
         let mut out = Vec::new();
-        let wanted: Vec<String> = self
-            .rows()
-            .iter()
-            .flat_map(crate::rows_apply::names)
-            .filter(|id| self.tool_is_open(id))
-            .map(str::to_owned)
-            .collect();
+        let wanted: Vec<String> =
+            self.rows().iter().flat_map(crate::rows_apply::names).filter(|id| self.tool_is_open(id)).map(str::to_owned).collect();
         for id in wanted {
             if self.details.request(&id, false, self.locked()) {
                 out.push(Read::Detail { item_id: id, full: false });

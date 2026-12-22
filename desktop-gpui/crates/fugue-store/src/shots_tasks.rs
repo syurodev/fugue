@@ -240,7 +240,16 @@ fn notice_banners_window() -> RowsWindow {
         ),
     ];
     let (rows, items) = entries.into_iter().unzip();
-    RowsWindow { rows, items, has_more: false, next_before_sequence: 0, sequence: 4, start_sequence: 1, end_sequence: 4, partial_turn: false }
+    RowsWindow {
+        rows,
+        items,
+        has_more: false,
+        next_before_sequence: 0,
+        sequence: 4,
+        start_sequence: 1,
+        end_sequence: 4,
+        partial_turn: false,
+    }
 }
 
 /// Builds a live `Transcript` showing one FUG-556 scene.
@@ -254,10 +263,7 @@ pub fn tasks_transcript(scene: TasksScene, cx: &mut App) -> Entity<Transcript> {
     entity.update(cx, |t, cx| {
         t.seed(SESSION_ID, window, cx);
         if scene == TasksScene::TaskControlsRunning {
-            t.set_task_controls(
-                TaskControls { enabled: true, background_label: "Background".into(), stop_label: "Stop".into() },
-                cx,
-            );
+            t.set_task_controls(TaskControls { enabled: true, background_label: "Background".into(), stop_label: "Stop".into() }, cx);
         }
     });
     entity

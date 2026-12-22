@@ -140,9 +140,12 @@ impl std::fmt::Debug for ComposerCommand {
                 .field("session_id", session_id)
                 .field("tool_use_id", tool_use_id)
                 .finish(),
-            Self::StopTask { command_id, session_id, task_id } => {
-                f.debug_struct("StopTask").field("command_id", command_id).field("session_id", session_id).field("task_id", task_id).finish()
-            }
+            Self::StopTask { command_id, session_id, task_id } => f
+                .debug_struct("StopTask")
+                .field("command_id", command_id)
+                .field("session_id", session_id)
+                .field("task_id", task_id)
+                .finish(),
             Self::CancelQueued { command_id, session_id } => {
                 f.debug_struct("CancelQueued").field("command_id", command_id).field("session_id", session_id).finish()
             }

@@ -8,8 +8,8 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use ui_kit::{lucide, pill, running_dot, Tokens, ICON_SM, RADIUS_CARD, TEXT_SM};
 use ui_kit::px;
+use ui_kit::{lucide, pill, running_dot, Tokens, ICON_SM, RADIUS_CARD, TEXT_SM};
 
 /// Renders the current step and optional `+N running` pill of an active run.
 pub fn now_bar(model: &SubagentNowBar, cx: &App) -> AnyElement {
@@ -34,8 +34,8 @@ pub fn now_bar(model: &SubagentNowBar, cx: &App) -> AnyElement {
             .text_color(t.fg)
             .child(SharedString::from(model.object.clone()))
     });
-    let more = (model.more > 0 && !model.more_label.is_empty())
-        .then(|| pill(model.more_label.clone(), t.tone_neutral.bg, t.tone_neutral.fg, cx));
+    let more =
+        (model.more > 0 && !model.more_label.is_empty()).then(|| pill(model.more_label.clone(), t.tone_neutral.bg, t.tone_neutral.fg, cx));
     let tip = (!model.tooltip.is_empty()).then(|| SharedString::from(model.tooltip.clone()));
 
     let bar = h_flex()

@@ -81,20 +81,14 @@ pub fn line(item_id: &str, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
     } else {
         icon_slot(icon(&spec.verb), spec.running, cx)
     };
-    let mut row = h_flex()
-        .min_h(px(LINE_QUIET))
-        .px_1()
-        .gap_2()
-        .items_center()
-        .child(lead)
-        .child(
-            div()
-                .flex_shrink_0()
-                .text_size(px(TEXT_SM))
-                .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(label_color)
-                .child(spec.label.clone()),
-        );
+    let mut row = h_flex().min_h(px(LINE_QUIET)).px_1().gap_2().items_center().child(lead).child(
+        div()
+            .flex_shrink_0()
+            .text_size(px(TEXT_SM))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .text_color(label_color)
+            .child(spec.label.clone()),
+    );
     if spec.opens && spec.running {
         row = row.child(running_dot(cx));
     }
@@ -102,13 +96,16 @@ pub fn line(item_id: &str, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
     let controls = crate::trow_tasks::row_controls(spec, item_id, ctx, cx);
     if !spec.opens {
         if let Some(controls) = controls {
-            return Some(h_flex().w_full().min_w_0().gap_2().items_center().child(row.flex_1().min_w_0()).child(controls).into_any_element());
+            return Some(
+                h_flex().w_full().min_w_0().gap_2().items_center().child(row.flex_1().min_w_0()).child(controls).into_any_element(),
+            );
         }
         return Some(row.into_any_element());
     }
     let key = tool_toggle_key(item_id);
     let default_open = tool_default_open(item);
-    let trigger = pressable(row.id(ElementId::from(SharedString::from(key.clone()))).flex_1().min_w_0(), ctx.toggler(&key, default_open), cx);
+    let trigger =
+        pressable(row.id(ElementId::from(SharedString::from(key.clone()))).flex_1().min_w_0(), ctx.toggler(&key, default_open), cx);
     let header = match controls {
         Some(controls) => h_flex().w_full().min_w_0().gap_2().items_center().child(trigger).child(controls).into_any_element(),
         None => trigger.into_any_element(),
