@@ -34,6 +34,7 @@ type Transport interface {
 
 // Conn is a single opened exchange connection.
 type Conn interface {
+	// Send takes ownership of msg.Body and closes it on every path, possibly after returning.
 	Send(ctx context.Context, msg *OutboundMessage) (SentMeta, error)
 	Receive(ctx context.Context, emit func(ExchangeEvent) error) (CloseSummary, error)
 	Timings() PhaseTimings

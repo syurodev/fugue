@@ -382,10 +382,12 @@ func (s *Service) runExchangeLifecycle(ctx context.Context, in *SendInput, calle
 	}
 	defer closeQuietly(conn)
 
+	body := prep.bodyRC
+	prep.bodyRC = nil // Send owns it from here; the upload may outlive this exchange's headers.
 	meta, err := conn.Send(ctx, &OutboundMessage{
 		Action: plan.display.Method, TargetURL: redact.NewSecret(prep.targetURL),
 		Metadata: prep.headers, AuthHeaderName: prep.authHeaderName,
-		ContentType: prep.contentType, Body: prep.bodyRC, BodySize: prep.bodySize, BodyFactory: prep.bodyFactory,
+		ContentType: prep.contentType, Body: body, BodySize: prep.bodySize, BodyFactory: prep.bodyFactory,
 		BodyHasSecretOrUnknown: prep.bodyHasSecretOrUnknown,
 	})
 	if err != nil {
