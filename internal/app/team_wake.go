@@ -2,7 +2,8 @@ package app
 
 // F11.3b wake and mailbox delivery (§6.1, Q-121–Q-124). The pump is
 // event-driven: an enqueue, a finished turn, a vault unlock or the 30 s
-// digest window each wake it. Delivery claims pending rows into one batch and
+// digest window each wake it, and mail a pass had to hold is looked at again
+// every 30 s. Delivery claims pending rows into one batch and
 // sends ONE Fugue-origin turn that starts with the batch marker; the rows
 // become `delivered` only when the send was recorded. A crash leaves the
 // claim `delivering`, and recovery resolves it against the session
@@ -27,9 +28,12 @@ import (
 
 // digestWait is the §6.1 batching window of a lead or manager digest.
 // resumeBackoff bounds how often a failed detached resume is retried.
+// heldRetryInterval is how long held mail waits when no trigger reaches it,
+// such as a refused send or the end of a resume backoff.
 const (
-	digestWait    = 30 * time.Second
-	resumeBackoff = 5 * time.Minute
+	digestWait        = 30 * time.Second
+	resumeBackoff     = 5 * time.Minute
+	heldRetryInterval = 30 * time.Second
 )
 
 // mailboxScanCap bounds the transcript scan of a recovery: beyond it the
@@ -128,6 +132,7 @@ func (w *teamWake) loop(ctx context.Context) error {
 	// stays in the channel and causes exactly one more pump afterwards, so a
 	// recovery can never race a send that is still in flight.
 	recovered := false
+	passStart := w.deps.Clock.Now()
 	w.pass(ctx, &recovered)
 	var (
 		timer   clock.Timer
@@ -144,7 +149,7 @@ func (w *teamWake) loop(ctx context.Context) error {
 			timer = nil
 			timerCh = nil
 		}
-		deadline, ok := w.earliestDigestDeadline(ctx)
+		deadline, ok := w.nextPassAt(ctx, passStart)
 		if !ok {
 			return
 		}
@@ -159,29 +164,34 @@ func (w *teamWake) loop(ctx context.Context) error {
 		case <-w.wake:
 		case <-timerCh:
 		}
+		passStart = w.deps.Clock.Now()
 		w.pass(ctx, &recovered)
 		rearm()
 	}
 }
 
-// earliestDigestDeadline returns the moment the oldest waiting digest window
-// ends (§6.1: at most 30 s), if any recipient waits on one.
-func (w *teamWake) earliestDigestDeadline(ctx context.Context) (time.Time, bool) {
+// nextPassAt returns when the loop runs again without a trigger, if any mail
+// waits. A digest window still open when the last pass began wakes at its end
+// (§6.1: at most 30 s). All other mail was held by that pass, so it waits
+// heldRetryInterval: a moment already passed must never be armed again, or
+// the loop spins for as long as the recipient stays held (FUG-585).
+func (w *teamWake) nextPassAt(ctx context.Context, passStart time.Time) (time.Time, bool) {
 	recipients, err := w.deps.Store.PendingMailbox(ctx)
 	if err != nil {
 		return time.Time{}, false
 	}
-	deadline, ok := time.Time{}, false
+	retry := w.deps.Clock.Now().Add(heldRetryInterval)
+	next := time.Time{}
 	for _, r := range recipients {
-		if r.HasImmediate {
-			continue
-		}
 		at := time.UnixMilli(r.EarliestPending).Add(digestWait)
-		if !ok || at.Before(deadline) {
-			deadline, ok = at, true
+		if r.HasImmediate || !at.After(passStart) {
+			at = retry
+		}
+		if next.IsZero() || at.Before(next) {
+			next = at
 		}
 	}
-	return deadline, ok
+	return next, !next.IsZero()
 }
 
 // Pump delivers what is deliverable now: an immediate kind at once, a lead or
