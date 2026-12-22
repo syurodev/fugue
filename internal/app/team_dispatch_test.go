@@ -45,6 +45,10 @@ type fakeTaskSessions struct {
 	holdSend    <-chan struct{}
 	sendStarted chan struct{}
 	release     <-chan struct{}
+	// deferSend keeps each SendAsync outcome in deferred, so a test reports it
+	// later the way the pacer does.
+	deferSend bool
+	deferred  []func(error)
 }
 
 // fakeResume is one recorded wake resume of a detached session (Q-123).
@@ -110,6 +114,13 @@ func (f *fakeTaskSessions) Send(_ context.Context, sessionID string, input vendo
 
 func (f *fakeTaskSessions) SendAsync(ctx context.Context, sessionID string, input vendor.Input, onDone func(error)) error {
 	err := f.Send(ctx, sessionID, input)
+	f.mu.Lock()
+	if f.deferSend {
+		f.deferred = append(f.deferred, onDone)
+		f.mu.Unlock()
+		return nil
+	}
+	f.mu.Unlock()
 	if onDone != nil {
 		onDone(err)
 	}

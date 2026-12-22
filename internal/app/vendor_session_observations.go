@@ -355,8 +355,10 @@ func (a *vendorSessionActor) transition(ctx context.Context, fact vendor.Fact) e
 		return err
 	}
 	a.state = next
-	// A process that just turned ready may take its mailbox turn (F11.3b).
-	if fact.Kind == vendor.FactReady {
+	// A session that just turned ready may take its mailbox turn (F11.3b). The
+	// unlock notifies the wake before the actors leave waiting(vault_locked),
+	// so their own transition has to notify as well.
+	if fact.Kind == vendor.FactReady || fact.Kind == vendor.FactUnlocked {
 		a.manager.notifyWake(a.info.ID)
 	}
 	return nil

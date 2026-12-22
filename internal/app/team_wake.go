@@ -2,7 +2,8 @@ package app
 
 // F11.3b wake and mailbox delivery (§6.1, Q-121–Q-124). The pump is
 // event-driven: an enqueue, a finished turn, a vault unlock or the 30 s
-// digest window each wake it. Delivery claims pending rows into one batch and
+// digest window each wake it, and mail a pass had to hold is looked at again
+// every 30 s. Delivery claims pending rows into one batch and
 // sends ONE Fugue-origin turn that starts with the batch marker; the rows
 // become `delivered` only when the send was recorded. A crash leaves the
 // claim `delivering`, and recovery resolves it against the session
@@ -116,7 +117,7 @@ func (w *teamWake) Notify() {
 
 // Start runs the pump through spawn, the host's task owner, so the host's close
 // waits for a pass in flight. A failed pass is logged by its code only and
-// retried by the next trigger.
+// retried by the next trigger, or after heldRetryInterval while mail waits.
 func (w *teamWake) Start(spawn func(string, func(context.Context) error) *supervise.Task) *supervise.Task {
 	return spawn("team-wake", w.loop)
 }
@@ -128,6 +129,7 @@ func (w *teamWake) loop(ctx context.Context) error {
 	// stays in the channel and causes exactly one more pump afterwards, so a
 	// recovery can never race a send that is still in flight.
 	recovered := false
+	passStart := w.deps.Clock.Now()
 	w.pass(ctx, &recovered)
 	var (
 		timer   clock.Timer
@@ -144,7 +146,7 @@ func (w *teamWake) loop(ctx context.Context) error {
 			timer = nil
 			timerCh = nil
 		}
-		deadline, ok := w.earliestDigestDeadline(ctx)
+		deadline, ok := w.nextPassAt(ctx, passStart)
 		if !ok {
 			return
 		}
@@ -159,35 +161,17 @@ func (w *teamWake) loop(ctx context.Context) error {
 		case <-w.wake:
 		case <-timerCh:
 		}
+		passStart = w.deps.Clock.Now()
 		w.pass(ctx, &recovered)
 		rearm()
 	}
 }
 
-// earliestDigestDeadline returns the moment the oldest waiting digest window
-// ends (§6.1: at most 30 s), if any recipient waits on one.
-func (w *teamWake) earliestDigestDeadline(ctx context.Context) (time.Time, bool) {
-	recipients, err := w.deps.Store.PendingMailbox(ctx)
-	if err != nil {
-		return time.Time{}, false
-	}
-	deadline, ok := time.Time{}, false
-	for _, r := range recipients {
-		if r.HasImmediate {
-			continue
-		}
-		at := time.UnixMilli(r.EarliestPending).Add(digestWait)
-		if !ok || at.Before(deadline) {
-			deadline, ok = at, true
-		}
-	}
-	return deadline, ok
-}
-
 // Pump delivers what is deliverable now: an immediate kind at once, a lead or
 // manager digest after its 30 s window or when the whole dependency group is
 // done (Q-121, Q-123). Busy, closed, detached and vault-locked sessions hold
-// their mail.
+// their mail. A recipient that fails does not stop the ones after it; the
+// failures are returned joined.
 func (w *teamWake) Pump(ctx context.Context) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -199,15 +183,17 @@ func (w *teamWake) Pump(ctx context.Context) error {
 	if err != nil {
 		return boundaryError("list the pending mailbox", err)
 	}
+	var failed []error
 	for _, r := range recipients {
 		if err := ctx.Err(); err != nil {
 			return errcode.Wrap(errcode.Canceled, "the wake pass was interrupted", err)
 		}
 		if err := w.deliverRecipient(ctx, r); err != nil {
-			return err
+			w.log().WarnContext(ctx, "delivering to a mailbox recipient failed", "team_id", r.TeamID, "task_id", r.RecipientTaskID, "error_code", string(errcode.CodeOf(err)))
+			failed = append(failed, err)
 		}
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
 // deliverRecipient delivers one recipient's mail when its session can take a
@@ -301,7 +287,7 @@ func (w *teamWake) recipientSessionID(ctx context.Context, teamID string, task *
 
 // resumeDetached attaches a fresh process to a detached recipient session
 // (Q-123). A locked vault holds the mail; a failed resume marks the recipient
-// held (fail-closed) and backs off until the next trigger.
+// held (fail-closed) and is tried again only after a growing backoff.
 func (w *teamWake) resumeDetached(ctx context.Context, r vendorstore.MailboxRecipient, session *vendorstore.Session) {
 	if until, ok := w.resumeRetryAt[session.ID]; ok && w.deps.Clock.Now().Before(until) {
 		return
