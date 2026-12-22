@@ -312,29 +312,12 @@ func (s *TasksService) loadProposalContent(ctx context.Context, view *TeamView, 
 }
 
 func overlayDecidedRoles(ctx context.Context, store *vendorstore.Store, teamID string, roles map[string]teams.ProposedRole) bool {
-	events, err := store.TeamEventsSince(ctx, teamID, 0, teamEventScanLimit)
-	if err != nil {
-		return false
-	}
-	var startedSeq int64
-	for i := range events {
-		if events[i].EventType == vendorstore.EventTeamStarted {
-			startedSeq = events[i].Sequence
-		}
-	}
-	if startedSeq == 0 {
-		return false
-	}
-	raw, err := store.OpenTeamEventPayload(ctx, teamID, startedSeq)
+	decided, _, err := rolesInForce(ctx, store, teamID)
 	if err != nil {
 		return errors.Is(err, vault.ErrLocked)
 	}
-	var decision teamDecisionPayload
-	if !json.Valid(raw) || json.Unmarshal(raw, &decision) != nil {
-		return false
-	}
-	for i := range decision.Roles {
-		dr := decision.Roles[i]
+	for i := range decided {
+		dr := decided[i]
 		role := roles[dr.Name]
 		role.Name = dr.Name
 		role.Vendor = teams.Vendor(dr.Vendor)

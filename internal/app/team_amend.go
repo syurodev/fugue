@@ -1,9 +1,10 @@
 package app
 
 // F11.2b amend path: fugue_team_amend changes an active team (§5.4).
-// Amendments within the decided roles and agent count apply at once through
-// TeamAmended and re-sealed specs; a new role or more agents creates a small
-// inbox card and waits for the user, while the team keeps running unchanged.
+// Task budget edits apply at once through TeamAmended and re-sealed specs.
+// A role change, a new role, more agents, a team budget, a follow-up limit or
+// a work item creates a small inbox card and waits for the user, while the
+// team keeps running unchanged.
 // The lead's notice is the tool result only: no transcript item and no wake
 // (Q-99). Retry of a failed task is not here — it is F11.3 (Q-100).
 
@@ -40,10 +41,9 @@ type teamAmendPayload struct {
 	WorkItems []string `json:"work_items,omitempty"`
 }
 
-// AmendArgs is the fugue_team_amend input after decoding. Roles and
-// task_budgets amend within the decided roles and agent count and apply at
-// once; add_roles, add_tasks and team budget changes need the user (OR-E16)
-// and go to a card.
+// AmendArgs is the fugue_team_amend input after decoding. task_budgets alone
+// apply at once; role changes, add_roles, add_tasks and team budget changes
+// need the user (OR-E16) and go to a card.
 type AmendArgs struct {
 	TeamID      string                 `json:"team_id"`
 	Roles       []teams.RoleEdit       `json:"roles,omitempty"`
@@ -67,6 +67,7 @@ const teamAmendInputSchema = `{
     "team_id": {"type": "string", "minLength": 1},
     "roles": {
       "type": "array", "maxItems": 24,
+      "description": "Changes to roles the team already has, one entry per role. They wait for the user's approval and reach only sessions started afterwards.",
       "items": {
         "type": "object",
         "properties": {
@@ -74,7 +75,8 @@ const teamAmendInputSchema = `{
           "vendor": {"type": "string", "enum": ["claude", "codex", "agy"]},
           "model": {"type": "string", "maxLength": 128},
           "effort": {"type": "string", "enum": ["low", "medium", "high", "xhigh", "max"]},
-          "permission": {"type": "string", "enum": ["read", "write"]}
+          "clear_effort": {"type": "boolean", "description": "Back to the vendor default effort (Auto); not together with effort."},
+          "permission": {"type": "string", "enum": ["read", "write"], "description": "A role keeps its permission; a different one is refused."}
         },
         "required": ["name"]
       }
@@ -163,16 +165,17 @@ const teamAmendInputSchema = `{
 }`
 
 // teamAmendTool builds the fugue_team_amend Fugue tool (§5.4). The call
-// itself is read-risk and never asks: amendments within the decided roles
-// apply at once, and anything beyond them creates the card, which is the ask.
+// itself is read-risk and never asks: a task budget edit applies at once, and
+// anything else creates the card, which is the ask.
 func teamAmendTool(svc *TeamProposalService) *FugueTool {
 	return &FugueTool{
 		Name:        teamAmendToolName,
 		PreApproved: true,
-		Description: "Amend a team you lead while it runs: change a role's vendor, model or " +
-			"effort, or a task's budget, and the change applies at once. Adding a role or more " +
-			"agents than the approved plan goes to the user as a small approval card, and the " +
-			"team keeps running unchanged until they decide.",
+		Description: "Amend a team you lead while it runs. A task's budget changes at once. " +
+			"Changing a role's vendor, model or effort, adding a role or agents, or changing " +
+			"the team budget, follow-up limits or work items waits for the user on a small " +
+			"approval card, and the team keeps running unchanged until they decide. An " +
+			"approved role change reaches only sessions started afterwards.",
 		InputSchema: json.RawMessage(teamAmendInputSchema),
 		Descriptor:  interaction.Descriptor{Risk: interaction.RiskRead, Confirm: interaction.ConfirmNever},
 		Available: func(ctx context.Context, info vendorstore.Session) bool {
@@ -237,10 +240,25 @@ func (s *TeamProposalService) Amend(ctx context.Context, sessionID string, args 
 	if err != nil {
 		return "", err
 	}
-	if isDirectAmend(args) {
-		return s.applyDirectAmend(ctx, &rec, args, decided)
+	return s.routeAmend(ctx, sessionID, &rec, args, decided)
+}
+
+// routeAmend applies a task budget edit at once and sends everything else to
+// the user: no role change applies without a card.
+func (s *TeamProposalService) routeAmend(ctx context.Context, sessionID string, rec *vendorstore.TeamRecord,
+	args *AmendArgs, decided []decidedRole,
+) (string, error) {
+	changes, err := roleChanges(args.Roles, decided)
+	if err != nil {
+		return "", err
 	}
-	return s.requestAmendCard(ctx, sessionID, &rec, args)
+	if len(changes) > 0 || needsCard(args) {
+		return s.requestAmendCard(ctx, sessionID, rec, args, changes)
+	}
+	if len(args.TaskBudgets) == 0 {
+		return "the amendment changes nothing; the team keeps running unchanged", nil
+	}
+	return s.applyDirectAmend(ctx, rec, args, decided)
 }
 
 func validateAmendRequest(args *AmendArgs) error {
@@ -250,14 +268,23 @@ func validateAmendRequest(args *AmendArgs) error {
 	if len(args.AddTasks) > teamAmendTaskLimit {
 		return errcode.New(errcode.InvalidArgument, "an amendment carries at most 64 tasks")
 	}
+	for i := range args.AddTasks {
+		// A task profile would change a role's vendor, model or effort without
+		// the card naming it; the tool schema has no such field.
+		if args.AddTasks[i].Profile != nil {
+			return errcode.New(errcode.InvalidArgument, "an added task carries no profile; change the role instead")
+		}
+	}
 	if err := teams.ValidateTeamBudget(args.Budget); err != nil {
 		return errcode.Wrap(errcode.InvalidArgument, "the amendment budget is invalid", err)
 	}
 	return validateFollowUpLimitEdits(args.FollowUpLimits)
 }
 
-func isDirectAmend(args *AmendArgs) bool {
-	return len(args.AddRoles) == 0 && len(args.AddTasks) == 0 && args.Budget == nil && len(args.FollowUpLimits) == 0 && len(args.WorkItems) == 0
+// needsCard reports whether anything besides role changes and task budgets
+// waits for the user.
+func needsCard(args *AmendArgs) bool {
+	return len(args.AddRoles) > 0 || len(args.AddTasks) > 0 || args.Budget != nil || len(args.FollowUpLimits) > 0 || len(args.WorkItems) > 0
 }
 
 // validateAmendAnswer pre-validates one amend card answer before the card
@@ -287,7 +314,7 @@ func (s *TeamProposalService) validateAmendAnswer(ctx context.Context, ticket *i
 	if rec.SessionID != ticket.Binding.SessionID || rec.State != vendorstore.TeamStateActive {
 		return errcode.New(errcode.FailedPrecondition, "the amendment is no longer pending")
 	}
-	return s.validateAmendAdditions(ctx, &rec, pending.args)
+	return s.checkPendingAmend(ctx, &rec, pending)
 }
 
 // applyAmendAnswer applies one amend card answer. An approved amend really
@@ -312,14 +339,15 @@ func (s *TeamProposalService) applyAmendAnswer(ctx context.Context, ticket *inte
 		s.pendingAmends.clear(teamID)
 		return nil
 	}
-	return s.approveAmendment(ctx, ticket.Binding.SessionID, teamID, pending.args)
+	return s.approveAmendment(ctx, ticket.Binding.SessionID, teamID, pending)
 }
 
 // approveAmendment applies a user-approved amend under the session's keyed
 // lock: the additions re-validate against the current team, and the added
 // roles, role and budget edits and added tasks all land in the one AmendTeam
 // transaction. A session that has ended never applies it (fail closed).
-func (s *TeamProposalService) approveAmendment(ctx context.Context, sessionID, teamID string, args *AmendArgs) error {
+func (s *TeamProposalService) approveAmendment(ctx context.Context, sessionID, teamID string, pending *pendingAmend) error {
+	args := pending.args
 	if _, _, err := s.resolveTeamsSession(ctx, sessionID); err != nil {
 		return err
 	}
@@ -330,7 +358,7 @@ func (s *TeamProposalService) approveAmendment(ctx context.Context, sessionID, t
 	if rec.SessionID != sessionID || rec.State != vendorstore.TeamStateActive {
 		return errcode.New(errcode.FailedPrecondition, "the amendment is no longer pending")
 	}
-	if validErr := s.validateAmendAdditions(ctx, &rec, args); validErr != nil {
+	if validErr := s.checkPendingAmend(ctx, &rec, pending); validErr != nil {
 		return validErr
 	}
 	added := make([]vendorstore.NewTaskInput, 0, len(args.AddTasks))

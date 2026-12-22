@@ -15,13 +15,13 @@ import (
 // roles recorded by the sealed TeamStarted payload, which already hold the
 // edited model of an approve-with-edits decision (OR-E13).
 func decidedRoleFor(ctx context.Context, store *vendorstore.Store, teamID, roleName string) (decidedRole, bool, error) {
-	decision, found, err := readTeamDecision(ctx, store, teamID)
-	if err != nil || !found {
+	roles, started, err := rolesInForce(ctx, store, teamID)
+	if err != nil || !started {
 		return decidedRole{}, false, err
 	}
-	for i := range decision.Roles {
-		if decision.Roles[i].Name == roleName {
-			return decision.Roles[i], true, nil
+	for i := range roles {
+		if roles[i].Name == roleName {
+			return roles[i], true, nil
 		}
 	}
 	return decidedRole{}, false, nil

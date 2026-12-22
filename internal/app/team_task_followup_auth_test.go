@@ -95,7 +95,7 @@ func TestFollowUpLimitRisesOnlyThroughAnApprovedAmend(t *testing.T) {
 	if got := svc.followUpChainLimit(t.Context(), &rec, tasks, taskA); got != defaultFollowUpChainLimit {
 		t.Fatalf("default limit = %d, want %d", got, defaultFollowUpChainLimit)
 	}
-	text := f.amendThroughTool(t, map[string]any{amendArgTeamID: teamID, "follow_up_limits": []map[string]any{{"task_id": taskA, "limit": 6}}})
+	text := f.amendThroughTool(t, map[string]any{amendArgTeamID: teamID, "follow_up_limits": []map[string]any{{amendArgBudgetTask: taskA, "limit": 6}}})
 	if !containsWaitText(text) {
 		t.Fatalf("amend result = %q, want it to wait for the user", text)
 	}

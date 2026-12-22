@@ -1,8 +1,8 @@
 package app
 
-// F11.2b amend evidence: direct amendments apply at once, a new role or more
-// agents waits for the user, and an approved amend really creates its queued
-// tasks without starting anything.
+// F11.2b amend evidence: a role change, a new role or more agents waits for
+// the user, and an approved amend really creates its queued tasks without
+// starting anything.
 
 import (
 	"encoding/json"
@@ -67,29 +67,37 @@ func (f *teamProposalFixture) amendThroughTool(t *testing.T, args map[string]any
 }
 
 // TestAmendNeedsTheUserForANewRoleOrMoreAgents pins OR-E16's amend half: an
-// amendment within the decided roles and agent count applies at once through
-// TeamAmended, while a new role or more agents creates a card and leaves the
-// team running unchanged.
+// approved role change lands through TeamAmended, while a new role or more
+// agents creates a card and leaves the team running unchanged.
 func TestAmendNeedsTheUserForANewRoleOrMoreAgents(t *testing.T) {
 	t.Parallel()
 	f := newTeamProposalFixture(t, "")
 	teamID := proposeApprovedTeam(t, f, "amend-direct-approve")
-	amendDirectProfile(t, f, teamID)
+	amendRoleProfile(t, f, teamID)
 	requestCardAmend(t, f, teamID)
 }
 
-// amendDirectProfile applies a profile change inside the decided roles and
-// asserts it landed at once: the team is still active with three tasks and
-// the sealed spec of a member task carries the amended model.
-func amendDirectProfile(t *testing.T, f *teamProposalFixture, teamID string) {
+// approveAmendCard approves the pending amend card.
+func (f *teamProposalFixture) approveAmendCard(t *testing.T, commandID string) {
+	t.Helper()
+	if err := f.answerCard(t, commandID, teamAmendToolName, teamAmendQuestionID, decisionApprove, ""); err != nil {
+		t.Fatalf("approve the amend: %v", err)
+	}
+}
+
+// amendRoleProfile changes a decided role's model and asserts it lands on the
+// user's approval: the team is still active with three tasks and the sealed
+// spec of a member task carries the amended model.
+func amendRoleProfile(t *testing.T, f *teamProposalFixture, teamID string) {
 	t.Helper()
 	text := f.amendThroughTool(t, map[string]any{
 		amendArgTeamID: teamID,
 		amendArgRoles:  []map[string]any{{amendArgRoleName: teamTestRole, amendArgModel: teamTestAmendModel}},
 	})
 	if text == "" {
-		t.Fatal("the direct amend returned no result text")
+		t.Fatal("the role amend returned no result text")
 	}
+	f.approveAmendCard(t, "amend-role-approve")
 	assertActiveTeamTasks(t, f, teamID, 3)
 	raw, specErr := f.hp.vendorStore.OpenTaskSpec(t.Context(), teamID, durableTaskID(teamID, teamTestTaskA))
 	if specErr != nil {

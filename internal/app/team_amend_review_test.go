@@ -51,10 +51,12 @@ func TestSecondAmendKeepsTheFirstAmendsVendor(t *testing.T) {
 		amendArgTeamID: teamID,
 		amendArgRoles:  []map[string]any{{amendArgRoleName: teamTestRole, amendArgVendor: string(teams.VendorCodex)}},
 	})
+	f.approveAmendCard(t, "amend-first")
 	f.amendThroughTool(t, map[string]any{
 		amendArgTeamID: teamID,
 		amendArgRoles:  []map[string]any{{amendArgRoleName: teamTestRole, amendArgModel: teamTestAmendModel}},
 	})
+	f.approveAmendCard(t, "amend-second")
 	roles, err := f.rt.teamProposals.decidedRoles(t.Context(), teamID)
 	if err != nil {
 		t.Fatalf("decidedRoles: %v", err)
@@ -78,7 +80,7 @@ func TestMixedCardAmendAppliesEveryPartAndRecordsTheAddedRole(t *testing.T) {
 	teamID := proposeApprovedTeam(t, f, "amend-mixed")
 	args := amendCardArgs(teamID)
 	args[amendArgRoles] = []map[string]any{{amendArgRoleName: teamTestRole, amendArgModel: teamTestAmendModel}}
-	args[amendArgTaskBudgets] = []map[string]any{{"task_id": durableTaskID(teamID, teamTestTaskA), "budget": map[string]any{"max_turns": 7}}}
+	args[amendArgTaskBudgets] = []map[string]any{{amendArgBudgetTask: durableTaskID(teamID, teamTestTaskA), "budget": map[string]any{"max_turns": 7}}}
 	f.amendThroughTool(t, args)
 	if answerErr := f.answerCard(t, "amend-mixed-approve", teamAmendToolName, teamAmendQuestionID, decisionApprove, ""); answerErr != nil {
 		t.Fatalf("approve the mixed amend: %v", answerErr)
@@ -118,7 +120,7 @@ func TestApprovedAmendAfterSessionEndFailsClosed(t *testing.T) {
 	if err := json.Unmarshal(raw, &args); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if err := f.rt.teamProposals.approveAmendment(t.Context(), f.session.ID, teamID, &args); errcode.CodeOf(err) != errcode.PermissionDenied {
+	if err := f.rt.teamProposals.approveAmendment(t.Context(), f.session.ID, teamID, &pendingAmend{args: &args}); errcode.CodeOf(err) != errcode.PermissionDenied {
 		t.Fatalf("approve after session end = %v, want permission denied", err)
 	}
 	assertActiveTeamTasks(t, f, teamID, 3)
@@ -152,7 +154,7 @@ func TestEditCannotChangeAKeptTasksRow(t *testing.T) {
 
 // A role amendment reaches new sessions only: the record of a running one,
 // which the user may have switched, stays and is what resumes (FUG-577,
-// vendor-runtime §7.2). The lead's amend never confirms with the user.
+// vendor-runtime §7.2).
 func TestAmendingARoleLeavesExistingSessionsAlone(t *testing.T) {
 	t.Parallel()
 	f := newActiveTeamFixture(t, nil)
@@ -174,6 +176,7 @@ func TestAmendingARoleLeavesExistingSessionsAlone(t *testing.T) {
 			amendArgRoleName: teamTestRole, amendArgModel: teamTestAmendModel, "effort": string(teams.EffortLow),
 		}},
 	})
+	f.approveAmendCard(t, "amend-sessions")
 	info, err = f.hp.vendorStore.Snapshot(ctx, sessionID)
 	if err != nil || info.Model != model || info.Effort != effort {
 		t.Fatalf("record = (%q, %q, %v), want the user's choice", info.Model, info.Effort, err)

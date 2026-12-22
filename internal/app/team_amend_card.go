@@ -1,14 +1,13 @@
 package app
 
-// The amend card path of fugue_team_amend: a new role or more agents than
-// the approved plan creates a small inbox card and waits for the user
+// The amend card path of fugue_team_amend: a role change, a new role or more
+// agents than the approved plan creates a small inbox card and waits for the user
 // (OR-E16), with the same fail-closed rules as the proposal card. An
 // approved amend really creates its queued tasks; the team keeps running
 // unchanged meanwhile.
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -34,6 +33,8 @@ type pendingAmend struct {
 	amendID     string
 	operationID string
 	args        *AmendArgs
+	// roles are the role changes the card lists; approval applies only these.
+	roles []roleChange
 }
 
 func (a *amendCards) put(teamID string, pa *pendingAmend) {
@@ -72,11 +73,13 @@ func (a *amendCards) cancelForSession(sessionID string, owner *interaction.Owner
 	}
 }
 
-// requestAmendCard creates the amend card for additions that need the user
-// (OR-E16): a new role or more agents than the approved plan. The team keeps
+// requestAmendCard creates the amend card for changes that need the user
+// (OR-E16): role changes, a new role or more agents than the approved plan. The team keeps
 // running unchanged meanwhile, and a new amend for the same team supersedes
 // the pending card first (Q-103).
-func (s *TeamProposalService) requestAmendCard(ctx context.Context, sessionID string, rec *vendorstore.TeamRecord, args *AmendArgs) (string, error) {
+func (s *TeamProposalService) requestAmendCard(ctx context.Context, sessionID string, rec *vendorstore.TeamRecord,
+	args *AmendArgs, changes []roleChange,
+) (string, error) {
 	if err := s.validateAmendAdditions(ctx, rec, args); err != nil {
 		return "", err
 	}
@@ -87,6 +90,10 @@ func (s *TeamProposalService) requestAmendCard(ctx context.Context, sessionID st
 	}
 	if _, planErr := s.planProfileEdits(ctx, rec, args, decided); planErr != nil {
 		return "", planErr
+	}
+	body, err := amendCardBody(args, changes)
+	if err != nil {
+		return "", err
 	}
 	amendID, err := s.ids.NewID()
 	if err != nil {
@@ -104,11 +111,11 @@ func (s *TeamProposalService) requestAmendCard(ctx context.Context, sessionID st
 	spec := &interaction.Spec{
 		OperationID: operation, Kind: interaction.KindQuestion,
 		Summary: truncateCardText("Team amendment", interaction.MaxSummaryBytes),
-		Body:    truncateCardText(strings.Join(amendCardLines(args), "\n"), interaction.MaxPromptBytes),
+		Body:    body,
 		Questions: []interaction.Question{{
 			ID: teamAmendQuestionID, Question: "Should the team take this amendment?", Header: "team amendment",
 			Options: []interaction.Option{
-				{ID: decisionApprove, Label: cardOptionApproveLabel, Description: "The amendment applies; added tasks are queued and nothing starts"},
+				{ID: decisionApprove, Label: cardOptionApproveLabel, Description: "The listed changes apply; added tasks are queued and nothing starts"},
 				{ID: decisionReject, Label: cardOptionRejectLabel, Description: "The team keeps running unchanged"},
 			},
 		}},
@@ -121,41 +128,8 @@ func (s *TeamProposalService) requestAmendCard(ctx context.Context, sessionID st
 	if _, err := s.interactions.Ensure(spec); err != nil {
 		return "", err
 	}
-	s.pendingAmends.put(rec.TeamID, &pendingAmend{sessionID: sessionID, amendID: amendID, operationID: operation, args: args})
+	s.pendingAmends.put(rec.TeamID, &pendingAmend{sessionID: sessionID, amendID: amendID, operationID: operation, args: args, roles: changes})
 	return "the amendment waits for the user in the approval inbox; the team keeps running unchanged", nil
-}
-
-// amendCardLines renders the amend card body: identifiers and counts only.
-// Goals, contexts and scopes stay in the sealed specs (§13).
-func amendCardLines(args *AmendArgs) []string {
-	lines := make([]string, 0, 1+len(args.AddRoles)+len(args.AddTasks)+1)
-	lines = append(lines, "amendment")
-	for i := range args.AddRoles {
-		r := &args.AddRoles[i]
-		line := "+ role " + r.Name + " (" + string(r.Vendor)
-		if r.Model != "" {
-			line += " " + r.Model
-		}
-		line += " " + string(r.Permission) + ")"
-		lines = append(lines, line)
-	}
-	for i := range args.AddTasks {
-		t := &args.AddTasks[i]
-		line := "+ task " + t.ID + " (role " + t.Role
-		if t.ParentTaskID != "" {
-			line += ", under " + t.ParentTaskID
-		}
-		line += ")"
-		lines = append(lines, line)
-	}
-	lines = append(lines, "agents: +"+strconv.Itoa(len(args.AddTasks)))
-	if line := formatTeamBudgetLine(args.Budget); line != "" {
-		lines = append(lines, line)
-	}
-	for i := range args.FollowUpLimits {
-		lines = append(lines, "follow-up limit of the chain of task "+args.FollowUpLimits[i].TaskID+": "+strconv.Itoa(args.FollowUpLimits[i].Limit))
-	}
-	return lines
 }
 
 // validateAmendAdditions validates the additions of an amend against the
