@@ -279,6 +279,13 @@ The Kit's own components (dialog, tooltip, notification, tabs, switch, checkbox,
 themselves and honour the flag; do not wrap them again. Its popover and popup menu (the composer pickers, the slot and
 layout menus) have no motion, and none is added: they are used often. Inline banners and the approval card appear at once.
 
+![a row mid-fade, dark](shots/motion-row-fade-dark.png)
+![a row mid-fade, light](shots/motion-row-fade-light.png)
+![the same rows with reduced motion, dark](shots/motion-row-reduced-dark.png)
+![the same rows with reduced motion, light](shots/motion-row-reduced-light.png)
+
+The Command Palette and Quick Open as they appear at once: `shots/motion-palette-*`, `shots/motion-quickopen-*`.
+
 ## Layout of the code
 
 A Cargo workspace (FUG-389, phase 0c of the GPUI migration). Every crate is under `crates/`; the binary keeps
