@@ -44,6 +44,11 @@ func loopback() netip.Addr { return netip.MustParseAddr("127.0.0.1") }
 
 func onlyLoopback(addr netip.Addr) bool { return addr.IsLoopback() }
 
+// rigTimeout is far past any fetch on a loaded runner: only TestFetchTimesOut is about the deadline. Every
+// other test reads up to MaxBytes over TLS under -race, which takes seconds of wall time on a busy machine,
+// and a short deadline there answers "took too long" before the answer under test.
+const rigTimeout = time.Minute
+
 // rig is a TLS server on loopback, reached as https://example.com:PORT. A fetcher built from newFetcher may dial
 // loopback (the test's AllowAddr); the production policy is exercised with allow == nil.
 type rig struct {
@@ -79,7 +84,7 @@ func (r *rig) fetcher(allow func(netip.Addr) bool, extra fakeResolver) *Fetcher 
 	for name, addr := range extra {
 		resolver[name] = addr
 	}
-	return New(&Options{Clock: r.clock, Resolver: resolver, AllowAddr: allow, RootCAs: pool, Timeout: 2 * time.Second})
+	return New(&Options{Clock: r.clock, Resolver: resolver, AllowAddr: allow, RootCAs: pool, Timeout: rigTimeout})
 }
 
 func pngBytes(t *testing.T, w, h int) []byte {
@@ -289,7 +294,12 @@ func TestFetchRefusesBadBodies(t *testing.T) {
 		handler http.HandlerFunc
 		want    errcode.Code
 	}{
-		"oversize with a length": {serve(make([]byte, MaxBytes+1)), errcode.ImageTooLarge},
+		// Without the header the server would send this chunked, and the declared-size check would never run.
+		// The body is never written: the refusal comes from the header alone.
+		"oversize with a length": {func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", strconv.Itoa(MaxBytes+1))
+			w.WriteHeader(http.StatusOK)
+		}, errcode.ImageTooLarge},
 		"oversize chunked": {func(w http.ResponseWriter, _ *http.Request) {
 			if flusher, ok := w.(http.Flusher); ok {
 				flusher.Flush()
