@@ -13,7 +13,7 @@ General principles:
 3. **Tighten only, never loosen.** Thresholds and baselines move only toward stricter. Loosening
    anything requires the user's decision (see [§10](#10-changing-a-gate)).
 4. **Local matches CI.** `task check` runs exactly the PR CI gates, except long jobs that run
-   nightly only.
+   nightly only. Its `gpui:check` part needs a Rust toolchain and the libraries of §9.
 
 ## 1. Formatting
 
@@ -79,7 +79,7 @@ Ordinary Go tests that read the package graph with `go list -deps -json` and the
 | --- | --- |
 | `TestLayerGraph` | Every `internal/*` package has a row in the layer table (ADR F0.2); a reverse import or an undeclared new package fails |
 | `TestCoreNeverImportsDesktop` | `desktop/` holds no Go file and no Go module, so the core module can never import it and it reaches the core only through the Host API (ES-01, ADR 0003) |
-| `TestGPUIWorkspaceStructure` | The GPUI client (`desktop-gpui/`, ADR 0004) is a Cargo workspace read as text and TOML, never built: the crate graph follows the crate table (kit, hostlink, store, modules/*, app; path and workspace renames resolved); every crate sits under `crates/` and the root manifest has no package or dependencies; `fugue-hostlink` has no GPUI crate; RPC paths appear only in the hostlink; every row of the hostlink allowlist (`allowlist.rs`) names a method declared in `proto/` with the matching unary or server-stream kind (FUG-407); no `.rs` file over 400 lines; each crate doc names `Purpose:`, `Owner:` and `Callers:`; no colour value outside `fugue-kit`; no animation built outside `ui-kit`, so every one honours reduced motion (FUG-571); every to-do marker names a `FUG-<n>`; the workspace lints are set, every crate opts in, and a lint exception is a reasoned attribute on an item (FUG-389) |
+| `TestGPUIWorkspaceStructure` | The GPUI client (`desktop-gpui/`, ADR 0004) is a Cargo workspace read as text and TOML, never built (the `gpui` job builds it, §9): the crate graph follows the crate table (kit, hostlink, store, modules/*, app; path and workspace renames resolved); every crate sits under `crates/` and the root manifest has no package or dependencies; `fugue-hostlink` has no GPUI crate; RPC paths appear only in the hostlink; every row of the hostlink allowlist (`allowlist.rs`) names a method declared in `proto/` with the matching unary or server-stream kind (FUG-407); no `.rs` file over 400 lines; every `.rs` file under `crates/` is a cargo target (automatic or declared, `build.rs` included) or is reached from one by a `mod` declaration, so no file sits outside the compiler (FUG-583); each crate doc names `Purpose:`, `Owner:` and `Callers:`; no colour value outside `fugue-kit`; no animation built outside `ui-kit`, so every one honours reduced motion (FUG-571); every to-do marker names a `FUG-<n>`; the workspace lints are set, every crate opts in, and a lint exception is a reasoned attribute on an item (FUG-389) |
 | `TestGPUIScaledSizes` | The views of the GPUI client (`fugue-modules/*`, `fugue-app`) never use gpui's `px` (path, import or glob, at any visibility): a size is `ui_kit::px` (design pixels that follow the text size). `ui_kit::screen_px` is for screen pixels (window geometry, measured values); where it is used is not checked (FUG-572) |
 | `TestTableOwnership` | `CREATE TABLE` appears only in `internal/storage` migrations; each table has exactly one owning package; only the owner has SQL touching that table; `database/sql` is imported only by an allowlist |
 | `TestPackageDocs` | Every package has a `doc.go` whose package comment states purpose, owner and allowed callers |
@@ -206,7 +206,7 @@ behavior is unchanged either way.
 **PR (must pass to merge):** `fmt`, `lint`, `vet` (including `fuguevet`), `arch`, `test` (Linux runs the
 shards; the `test (macos-latest)` check passes without a macOS run on a PR, see Scope), `coverage`, `deadcode`, `mod` (tidy, verify, govulncheck, licenses), `proto`
 (`buf lint`, `buf breaking` against `main`, generate without diff), `fuzz-short`,
-`mutation-changed` (paused since 2026-11-05: the job reports success without running, see §11), `gate-guard`.
+`mutation-changed` (paused since 2026-11-05: the job reports success without running, see §11), `gpui` (§9, Rust), `gate-guard`.
 
 **Scope (2026-11-08).** `pr.yml` runs the code gates on pushes only (`opened`, `synchronize`,
 `reopened`); `gate-guard` and `commit-lint` live in `pr-meta.yml`, which also reacts to labels
@@ -271,6 +271,27 @@ and title edits, so applying a label reruns only those two. A `changes` job
   and `proto/buf.gen.yaml` no longer generates `desktop/src/gen`. The tree stays as a behaviour
   reference until the cutover parity audit. `desktop/` still holds no Go
   (`TestCoreNeverImportsDesktop`). The `e2e` shard in `pr.yml` drives the Go host and stays;
+
+**Rust gates of `desktop-gpui/` (FUG-583).** The `gpui` job runs `task gpui:fmt`
+(`cargo fmt --check`), `task gpui:clippy` (`cargo clippy --locked --workspace --all-targets --
+-D warnings`) and `task gpui:test` (`cargo test --locked --workspace`); `task gpui:check` runs the
+three locally, and `task check` includes it. The toolchain is pinned in
+`desktop-gpui/rust-toolchain.toml`; a runner installs the system libraries GPUI links
+(fontconfig, FreeType, Wayland, XCB, xkbcommon development packages). Linux only, no display.
+
+- **On a pull request** (`pr.yml`) the job runs when `fuguegate changes` prints `rust=true`: a change
+  under `desktop-gpui/`, `proto/` (the hostlink build script compiles it) or
+  `desktop/src/kit/fonts/` (embedded), Markdown excepted; the transcript fixture a Rust test embeds
+  (`internal/transcript/testdata/format_duration.json`); or the job's definition (`Taskfile.yml`,
+  `pr.yml`, `gpui.yml`). It also runs when the `changes` job fails. Otherwise it is skipped, which
+  satisfies the required check.
+- **Outside pull requests** (`gpui.yml`) the same steps run on a push to `main` that changes one of
+  those inputs, on every `v*` tag and daily.
+- **Caching.** The job builds without debug info or incremental data and caches the cargo registry
+  and `desktop-gpui/target`, keyed on the toolchain file, `Cargo.lock` and the manifests. A run on
+  `main` saves the cache that pull requests start from.
+- Feature `shots` is not built: its capture code exists on macOS only, which has no pull request
+  job.
 
 **Beta pre-release (retired 2026-12-18, FUG-407):** `beta.yml` is deleted. It built and published
 only the Electron packages (`.deb`, `.dmg`, `.zip`); a beta workflow for the GPUI client is a later
@@ -358,6 +379,7 @@ Gate-defining files: `.golangci.yml`, `tools/fuguevet/**`, `internal/arch/**`, `
 | 2026-12-18 | FUG-407: the frozen Electron client leaves CI, codegen and the structure tests. Deleted: `desktop.yml` (jobs `desktop (ubuntu-latest)`, `desktop (macos-latest)`, `e2e (ubuntu-latest)`, `audit (ubuntu-latest)` and the weekly `bun audit` schedule), `beta.yml` (Electron `.deb`, `.dmg`, `.zip` pre-release), `internal/arch` `TestSSHE17DesktopDependencyAudit` and the GPUI allowlist rule that read `desktop/src/shared/allowlist.ts` (`internal/arch/desktop_gpui_allowlist_test.go`), `quality/` `TestBetaWorkflow*`, `TestDesktopWorkflow*` and `TestDesktopPackageSettingsCloseTheSupplyChain`, `proto/buf.gen.local.yaml`, the `desktop` output of `fuguegate changes`, the `desktop/` self-test path inputs of `pr.yml` and the `audit-desktop` task. `proto/buf.gen.yaml` and `task generate` drop the TypeScript plugin and `task proto` no longer checks `desktop/src/gen` (the files stay, frozen). `desktop/` joins the no-Go trees of `fuguegate changes`. New: the GPUI allowlist rule `gpui_allowlist_test.go` (every row names a method declared in `proto/` with the matching unary or server-stream kind). `desktop:*` tasks stay, marked frozen. No Go-host or GPUI gate was loosened; `TestCoreNeverImportsDesktop` stays | The owner froze and dropped the Electron client (FUG-384 decision update, 2026-12-18); the target is the GPUI client. Electron jobs cost CI time and tied the GPUI allowlist and `proto` gate to a frozen tree. Guards: `TestGPUIWorkspaceStructure` (allowlist rule and fixture `gpui-allowlist-bad`), `TestChangeScope`, `TestProtoGateNeedsNoNetwork`, `TestActionsArePinnedToCommits` | owner (FUG-384; `gate-change-approved` on this PR) |
 | 2026-12-18 | FUG-411: `main.yml` and `cache.yml` run on a push to `main` only when a Go input changed (an `on.push.paths` list that mirrors `fuguegate changes`: everything except `desktop-gpui/`, `desktop/`, Markdown and `docs/adr/`, with Go sources, SQL, patches, protos, module files, `testdata/` and the docs a Go test reads added back); `cache.yml` keeps its nightly schedule and `workflow_dispatch`, and `main.yml` gains `workflow_dispatch`. The `test-macos` job of `main.yml` becomes a matrix of the `test-shard` groups (`rest-1`, `rest-2`, `e2e`, `app-1`..`app-3`) running `quality/test-group.sh` under `-race -shuffle=on`; the `-timeout 30m` override of 2026-12-14 is gone because each `internal/app` shard fits the Taskfile's 20 m | `main` took 23-25 min (43 min after a cancelled rerun) as one `go tool task test` job where `internal/app` alone took 900-1150 s, and `main` plus `cache` also ran for merges that touch only Rust or docs. Same shards as Linux, so every test function still runs once per merge; no threshold moved. Also: the `stress` job moves from `pr.yml` to `main.yml` (ubuntu-latest, same command, in parallel with the macOS shards; a `changes` job reads the pushed range with `fuguegate changes`), so stress runs on merge into `main`, never on a PR; it was never a required check. Guard: `TestPRStressRerunsChangedTestPackages` (now reads `main.yml`), `TestPRWorkflowsSplitByTrigger` (no stress job in `pr.yml`; shard list equals `pr.yml`'s, paths filter present in both workflows) | owner (chat, 2026-12-18; `gate-change-approved` on this PR) |
 | 2026-12-18 | FUG-412: the `test-macos` job leaves `main.yml`, so a merge into `main` runs only `changes` and the ubuntu `stress`; `nightly.yml` gains `test-macos` (the six `test-shard` groups through `quality/test-group.sh`, `fail-fast: false`, 90 min) and its `repeat-tests` drops the macOS leg (ubuntu keeps the twenty repetitions); `cache.yml` warms macOS only on `schedule` and `workflow_dispatch` (the matrix has ubuntu alone on a push). `build.yml` keeps its macOS test and stress on tags | The first sharded `main` run left two macOS shards without a runner and they were cancelled after 15 min ("Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times"). The owner tests on an M3 Pro Mac, so macOS on every merge is not needed; once a night and on tags still catches a macOS-only failure. The old macOS `repeat-tests` (twenty full runs, one job) could not fit its 360 min with `internal/app` at 15-19 min a run, and a second nightly macOS pass would run the suite twice. Guards: `TestMainWorkflowHasNoMacOSAndFiltersByGoInput`, `TestNightlyRunsTheMacOSShards` (shards equal `pr.yml`'s), `TestCacheWarmsMacOSOnlyOnASchedule` | owner (chat, 2026-12-18; `gate-change-approved` on this PR) |
+| 2026-12-22 | FUG-583: the `gpui` job (`pr.yml`, and `gpui.yml` on main, tags and daily) runs `cargo fmt --check`, clippy with warnings as errors and the Rust tests of `desktop-gpui/`; `fuguegate changes` prints `rust`; `TestGPUIWorkspaceStructure` gains the rule that every `.rs` file is a declared module or a target; `task check` includes `gpui:check`; the heavy-task test covers `gpui:clippy` and `gpui:test`. No threshold moved and no existing gate was loosened | Nothing compiled or linted the default desktop client in CI, and a source file no module declared passed every check. Guards: `TestGPUIJobRunsTheRustGates`, `TestChangeScopeMarksRustInputs`, `TestGPUIModuleRuleIsExact`. The owner must add `gpui` to the required checks of the `main` ruleset (`docs/github-setup.md`) | user (label `gate-change-approved` on the PR) |
 
 ### Known flaky tests
 

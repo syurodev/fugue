@@ -24,6 +24,9 @@ import (
 type changeScope struct {
 	code     bool
 	platform bool
+	// rust is set when an input of the desktop-gpui/ build or its tests
+	// changed, for the gpui job (FUG-583).
+	rust bool
 	// testPkgs are the core packages whose test files changed, as go package
 	// patterns, for the PR stress job (quality-gates §6).
 	testPkgs []string
@@ -40,12 +43,15 @@ type changeScope struct {
 const (
 	allPackages = "./..."
 	goExt       = ".go"
+	// taskfile and prCI are gate definitions several path lists name.
+	taskfile = "Taskfile.yml"
+	prCI     = ".github/workflows/pr.yml"
 )
 
 // everything is the fail-safe scope: when the change set cannot be read, every
 // job runs.
 func everything() changeScope {
-	return changeScope{code: true, platform: true, fuzzPkgs: []string{allPackages}}
+	return changeScope{code: true, platform: true, rust: true, fuzzPkgs: []string{allPackages}}
 }
 
 // platformTrees are the trees whose code is platform-specific even where a
@@ -67,8 +73,8 @@ func platformTrees() []string {
 // macOS core job, so editing it needs no macOS run.
 func platformFiles() []string {
 	return []string{
-		"go.mod", "go.sum", "Taskfile.yml",
-		".github/workflows/pr.yml", ".github/workflows/build.yml",
+		"go.mod", "go.sum", taskfile,
+		prCI, ".github/workflows/build.yml",
 		".github/workflows/main.yml", ".github/workflows/nightly.yml",
 		".github/workflows/cache.yml", ".github/workflows/release.yml",
 	}
@@ -139,6 +145,33 @@ func isNoGoPath(file string) bool {
 		}
 	}
 	return strings.HasSuffix(file, ".md") || strings.HasPrefix(file, "docs/adr/")
+}
+
+// rustTrees are the trees the desktop-gpui/ build and its tests read: the
+// workspace, the protos its build script compiles and the fonts it embeds.
+func rustTrees() []string {
+	return []string{"desktop-gpui/", "proto/", "desktop/src/kit/fonts/"}
+}
+
+// rustFiles are the single files that decide what the gpui job does: the fixture
+// a Rust test embeds, and the job's own definition (gpui.yml repeats the list).
+func rustFiles() []string {
+	return []string{
+		"internal/transcript/testdata/format_duration.json",
+		taskfile, prCI, ".github/workflows/gpui.yml",
+	}
+}
+
+// isRustInput reports whether a change to file can change the result of the
+// gpui job. Markdown cannot: no Rust source embeds it.
+func isRustInput(file string) bool {
+	if slices.Contains(rustFiles(), file) {
+		return true
+	}
+	if strings.HasSuffix(file, ".md") {
+		return false
+	}
+	return slices.ContainsFunc(rustTrees(), func(tree string) bool { return strings.HasPrefix(file, tree) })
 }
 
 // isPlatformPath reports whether a changed path is platform-specific by its
@@ -215,6 +248,7 @@ func classifyChanges(dir string, changed []string) changeScope {
 
 // add folds one changed file into the scope.
 func (s *changeScope) add(dir, file string) {
+	s.rust = s.rust || isRustInput(file)
 	if isNoGoPath(file) {
 		return
 	}
@@ -393,6 +427,9 @@ func runChanges(ctx context.Context, args []string, stdout io.Writer) error {
 		return err
 	}
 	if err := say(stdout, "platform=%t", scope.platform); err != nil {
+		return err
+	}
+	if err := say(stdout, "rust=%t", scope.rust); err != nil {
 		return err
 	}
 	if err := say(stdout, "test_pkgs=%s", strings.Join(scope.testPkgs, " ")); err != nil {

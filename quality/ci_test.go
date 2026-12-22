@@ -27,6 +27,10 @@ const (
 	jobArch      = "arch"
 	jobCoverage  = "coverage"
 	jobFuzzShort = "fuzz-short"
+	jobGPUI      = "gpui"
+
+	needsChanges = "needs: changes"
+	onSchedule   = "schedule:"
 )
 
 var (
@@ -60,7 +64,7 @@ func readWorkflow(t *testing.T, name string) string {
 // they are the jobs of pr.yml, and their test-shaped members are also the
 // heavy tasks of section 6.
 func prGateTasks() []string {
-	return []string{"fmt", jobLint, jobVet, jobArch, "test", jobCoverage, "deadcode", "mod", "proto", jobFuzzShort, "mutation-changed", "gate-guard", "commit-lint"}
+	return []string{"fmt", jobLint, jobVet, jobArch, "test", jobCoverage, "deadcode", "mod", "proto", jobFuzzShort, jobGPUI, "mutation-changed", "gate-guard", "commit-lint"}
 }
 
 // quality-gates section 9 lists the jobs a PR must pass; each is a job in pr.yml
@@ -112,7 +116,7 @@ func TestPRWorkflowsSplitByTrigger(t *testing.T) {
 			t.Errorf("pr-meta.yml does not react to %q", want)
 		}
 	}
-	for _, want := range []string{changesCmd, "needs: changes", "needs: [changes, test-shard]"} {
+	for _, want := range []string{changesCmd, needsChanges, "needs: [changes, test-shard]"} {
 		if !strings.Contains(pr, want) {
 			t.Errorf("pr.yml lacks %q", want)
 		}
@@ -218,7 +222,7 @@ func TestTagBuildRunsTestsWhilePRTestsArePaused(t *testing.T) {
 func TestNightlyWorkflowRunsTheLongJobs(t *testing.T) {
 	t.Parallel()
 	nightly := readWorkflow(t, nightlyWorkflow)
-	for _, want := range []string{"schedule:", "fuzz-long:", "mutation-full:", "repeat-tests:", "windows-build:", "-time 10m"} {
+	for _, want := range []string{onSchedule, "fuzz-long:", "mutation-full:", "repeat-tests:", "windows-build:", "-time 10m"} {
 		if !strings.Contains(nightly, want) {
 			t.Errorf("nightly.yml lacks %q", want)
 		}
@@ -230,7 +234,7 @@ func TestNightlyWorkflowRunsTheLongJobs(t *testing.T) {
 func TestCacheWorkflowWarmsTheDefaultBranch(t *testing.T) {
 	t.Parallel()
 	cache := readWorkflow(t, cacheWorkflow)
-	for _, want := range []string{"push:", "branches: [main]", "schedule:", osUbuntu, osMacOS, "go tool task warm"} {
+	for _, want := range []string{"push:", "branches: [main]", onSchedule, osUbuntu, osMacOS, "go tool task warm"} {
 		if !strings.Contains(cache, want) {
 			t.Errorf("cache.yml lacks %q", want)
 		}
@@ -375,6 +379,31 @@ func TestPRGoJobsSkipWhenNoGoInputChanged(t *testing.T) {
 	}
 }
 
+// FUG-583: the Rust gates run on a PR when a Rust input changed (fail safe when
+// the changes job fails), and again on main, on tags and daily, as the same tasks.
+func TestGPUIJobRunsTheRustGates(t *testing.T) {
+	t.Parallel()
+	pr := jobBody(readWorkflow(t, prWorkflow), jobGPUI)
+	for _, want := range []string{needsChanges, "!cancelled()", "needs.changes.result != 'success'", "needs.changes.outputs.rust == 'true'", "runs-on: ubuntu-latest"} {
+		if !strings.Contains(pr, want) {
+			t.Errorf("pr.yml job gpui lacks %q", want)
+		}
+	}
+	other := readWorkflow(t, "gpui.yml")
+	for _, want := range []string{"branches: [main]", `tags: ["v*"]`, onSchedule, `"desktop-gpui/**"`, `"proto/**"`} {
+		if !strings.Contains(other, want) {
+			t.Errorf("gpui.yml lacks %q", want)
+		}
+	}
+	for _, body := range []string{pr, jobBody(other, jobGPUI)} {
+		for _, task := range []string{"gpui:fmt", "gpui:clippy", "gpui:test"} {
+			if !strings.Contains(body, "go tool task "+task+"\n") && !strings.HasSuffix(body, "go tool task "+task) {
+				t.Errorf("a gpui job does not run task %s", task)
+			}
+		}
+	}
+}
+
 // A PR fuzzes only the changed packages that declare a fuzz target; the
 // nightly fuzzes every target for ten minutes.
 func TestPRFuzzsOnlyChangedPackages(t *testing.T) {
@@ -431,7 +460,7 @@ func TestSelfTestsAreGatedByPathAndRunEverywhereElse(t *testing.T) {
 
 func TestActionsArePinnedToCommits(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{prWorkflow, "pr-meta.yml", mainWorkflow, nightlyWorkflow, cacheWorkflow, "build.yml", "release.yml"} {
+	for _, name := range []string{prWorkflow, "gpui.yml", "pr-meta.yml", mainWorkflow, nightlyWorkflow, cacheWorkflow, "build.yml", "release.yml"} {
 		if got := unpinnedActions(readWorkflow(t, name)); len(got) > 0 {
 			t.Errorf("%s uses actions not pinned to a commit SHA: %v", name, got)
 		}

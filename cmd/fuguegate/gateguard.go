@@ -19,7 +19,7 @@ const approvalLabel = "gate-change-approved"
 func gateFiles() []string {
 	return []string{
 		".golangci.yml", "tools/fuguevet/**", "internal/arch/**", "quality/**",
-		"docs/quality-gates.md", "docs/dependencies.md", ".github/workflows/**", "Taskfile.yml",
+		"docs/quality-gates.md", "docs/dependencies.md", ".github/workflows/**", taskfile,
 	}
 }
 

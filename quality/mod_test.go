@@ -152,6 +152,22 @@ func TestLicenseGate(t *testing.T) {
 	}
 }
 
+// checkTask is the task `task check` runs for a PR gate, or "" when it runs none.
+func checkTask(step string) string {
+	switch {
+	case step == jobArch: // arch runs inside test.
+		return ""
+	case step == "gate-guard", step == "commit-lint": // CI-only jobs.
+		return ""
+	case strings.HasPrefix(step, "mutation"): // Nightly or paused, never part of check.
+		return ""
+	case step == jobGPUI:
+		return "gpui:check"
+	default:
+		return step
+	}
+}
+
 // The tests above run the commands in isolation; this one keeps them tied to
 // what `task check` really executes.
 func TestTaskfileRunsEveryGate(t *testing.T) {
@@ -183,17 +199,9 @@ func TestTaskfileRunsEveryGate(t *testing.T) {
 	_, afterCheck, _ := strings.Cut(string(task), "  check:")
 	check, _, _ := strings.Cut(afterCheck, "  fix:")
 	for _, step := range prGateTasks() {
-		switch {
-		case step == jobArch:
-			// arch runs inside test.
-		case step == "gate-guard", step == "commit-lint":
-			// CI-only jobs.
-		case strings.HasPrefix(step, "mutation"):
-			// Mutation tasks are nightly or paused, never part of check.
-		default:
-			if !strings.Contains(check, "- task: "+step+"\n") {
-				t.Errorf("`task check` does not run %s", step)
-			}
+		want := checkTask(step)
+		if want != "" && !strings.Contains(check, "- task: "+want+"\n") {
+			t.Errorf("`task check` does not run %s", want)
 		}
 	}
 	// Paused by the owner (quality-gates §11): the task stays runnable by hand,
