@@ -134,7 +134,7 @@ fn the_settings_caps_are_pinned_and_only_their_methods_are_listed() {
     assert_eq!(cap(VALIDATE_CONFIG), Some(256 * 1024));
     assert_eq!(cap(CONFIRM_WORKSPACE_CONFIG), Some(1024));
     assert_eq!(cap(REJECT_WORKSPACE_CONFIG), Some(1024));
-    // A 64 KiB document and a command id fit; the same call over the row does not.
+    // A 16 KiB document and a command id fit; the same call over the row does not.
     assert!(check(PUT_PREFERENCES, CallKind::Unary, 16 * 1024 + 36 + 64).is_ok());
     assert!(check(PUT_PREFERENCES, CallKind::Unary, 17 * 1024 + 1).is_err());
     for path in [

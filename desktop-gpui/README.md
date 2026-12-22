@@ -387,7 +387,7 @@ A view whose content may not fit a short slot uses `centered_scroll` (or scrolls
 that keep measured row heights must measure again when the theme's size changes.
 
 Not scaled: 1 px hairlines written with the gpui helpers, the Kit's scrollbar and its window control buttons, and the
-minimum size of a window that is already open (it is set when the window opens).
+minimum size of a main window (960 x 600 screen pixels: zoomed, it would be wider than many screens).
 
 ## Screenshots (FUG-428)
 

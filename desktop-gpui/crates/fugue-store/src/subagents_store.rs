@@ -22,6 +22,7 @@ impl SubagentsStore {
     pub fn live(host: Handle, session_id: String, cx: &mut Context<Self>) -> Self {
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx).with_uniform_item_height(px(ESTIMATED_ROW)));
         cx.observe(&scroller, |_, _, cx| cx.notify()).detach();
+        crate::zoomed::remeasure_on_zoom(&scroller, cx);
         let mut state = SubagentsState::default();
         let reads = state.select_session(Some(session_id));
         let this = Self { host: Some(host), state, scroller };
@@ -32,6 +33,7 @@ impl SubagentsStore {
     pub fn demo(session_id: String, cx: &mut Context<Self>) -> Self {
         let scroller = cx.new(|cx| MessageScrollerState::new(0, cx).with_uniform_item_height(px(ESTIMATED_ROW)));
         cx.observe(&scroller, |_, _, cx| cx.notify()).detach();
+        crate::zoomed::remeasure_on_zoom(&scroller, cx);
         let mut state = SubagentsState::default();
         state.seed(&session_id, SubagentList::default(), false, TaskControls::default());
         Self { host: None, state, scroller }

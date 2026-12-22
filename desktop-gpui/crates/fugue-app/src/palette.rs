@@ -71,8 +71,10 @@ pub(crate) fn frame_actions(root: gpui::Div, cx: &mut Context<AppFrame>) -> gpui
         .on_action(cx.listener(|this, _: &OpenQuickOpen, window, cx| this.open_palette(Mode::QuickOpen, window, cx)))
 }
 
+/// `TOP`, unless the sheet at its tallest would then run past the window's bottom: it moves up as far as it has to.
 fn sheet_top(window_height: Pixels) -> Pixels {
-    px(TOP).min(window_height * 0.08)
+    let room = window_height - px(LIST_MAX_H) - px(CHROME_H);
+    px(TOP).min(room.max(window_height * 0.08))
 }
 
 /// Opens the overlay in `mode`, unless a dialog is already up.

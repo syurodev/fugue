@@ -15,38 +15,9 @@ import (
 var (
 	// gpui's px by its path, called or passed as a function.
 	gpuiRawPxPath = regexp.MustCompile(`\bgpui::px\b`)
-	// A `use` of gpui's px, flat or grouped, or a glob that brings it in.
-	gpuiRawPxImport = regexp.MustCompile(`^(pub\s+)?use\s+gpui::(px\b|\*|\{(.*[,{\s])?(px\b|\*))`)
+	// A `use` of gpui's px, flat or grouped, or a glob that brings it in, at any visibility.
+	gpuiRawPxImport = regexp.MustCompile(`^` + gpuiVisibility + `use\s+(::)?gpui::(px\b|\*|\{(.*[,{\s])?(px\b|\*))`)
 )
-
-// gpuiPxLines returns the 1-based lines of src that take gpui's px. A `use` statement is read whole, from its
-// first line to its `;`; its line is the first one.
-func gpuiPxLines(src string) []int {
-	var out []int
-	var stmt strings.Builder
-	start := 0
-	for i, raw := range strings.Split(src, "\n") {
-		line := gpuiCodeOnly(raw)
-		trimmed := strings.TrimSpace(line)
-		if stmt.Len() == 0 && gpuiIsUse(trimmed) {
-			start = i + 1
-		}
-		if stmt.Len() == 0 && start != i+1 {
-			if gpuiRawPxPath.MatchString(line) {
-				out = append(out, i+1)
-			}
-			continue
-		}
-		stmt.WriteString(" " + trimmed)
-		if strings.HasSuffix(trimmed, ";") {
-			if gpuiRawPxImport.MatchString(strings.TrimSpace(stmt.String())) {
-				out = append(out, start)
-			}
-			stmt.Reset()
-		}
-	}
-	return out
-}
 
 // gpuiScaledSizeViolations is rule 10: the crates that draw views (the modules and the app) never use gpui's px.
 func gpuiScaledSizeViolations(r repo) ([]string, error) {
@@ -63,7 +34,7 @@ func gpuiScaledSizeViolations(r repo) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, line := range gpuiPxLines(src) {
+		for _, line := range gpuiFlaggedLines(src, gpuiRawPxPath, gpuiRawPxImport) {
 			out = append(out, f+":"+strconv.Itoa(line)+": gpui's px does not follow the text size; use ui_kit::px (ui_kit::screen_px for window geometry)")
 		}
 	}
@@ -82,5 +53,8 @@ func TestGPUIScaledSizes(t *testing.T) {
 		module + "2" + message,
 		module + "9" + message,
 		module + "10" + message,
+		module + "14" + message,
+		module + "15" + message,
+		module + "16" + message,
 	}})
 }

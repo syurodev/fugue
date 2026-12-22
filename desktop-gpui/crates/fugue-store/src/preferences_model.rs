@@ -99,7 +99,10 @@ impl PreferencesState {
     fn claim(&mut self, change: PreferenceChange) -> Option<Preferences> {
         let base = self.loaded.clone()?;
         self.saving = Some((base.clone(), change));
-        self.failure = None;
+        // A text size is written in the background: it must not take away what a theme write said.
+        if matches!(change, PreferenceChange::Theme(_)) {
+            self.failure = None;
+        }
         Some(base)
     }
 

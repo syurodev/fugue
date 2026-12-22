@@ -8,6 +8,7 @@ use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, Entity, FontWeight, IntoElement, Render, SharedString, Subscription, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::scroll_y;
 use ui_kit::{button, labeled_icon_button, lucide, panel_card, pill, ButtonKind, ControlSize, Tokens, ICON_MD, ICON_SM, RADIUS_CARD};
 
 use crate::fields::{error_line, muted_line};
@@ -220,10 +221,9 @@ impl Render for VaultSlotView {
         let status = self.status_card(cx);
         let banners = self.banners(cx);
         let secrets = self.secrets_card(window, cx);
-        v_flex()
-            .id("vault-slot")
+        // With a bar: at a large text size "Add secret" is below the fold, and nothing else would say so.
+        scroll_y("vault-slot", window.viewport_size().height)
             .size_full()
-            .overflow_y_scroll()
             .child(v_flex().w_full().max_w(px(720.0)).gap_3().px_4().pt_2().pb_4().child(status).children(banners).child(secrets))
     }
 }

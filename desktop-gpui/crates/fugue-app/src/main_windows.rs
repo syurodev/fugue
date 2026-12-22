@@ -20,7 +20,7 @@ use gpui_component::{Root, TitleBar};
 use crate::frame::{AppFrame, FrameInit};
 use crate::host_start::HostStart;
 use crate::{menus, settings_window};
-use ui_kit::{px, screen_px};
+use ui_kit::screen_px;
 
 actions!(fugue, [NewWindow]);
 
@@ -114,16 +114,14 @@ fn open(pool_id: &'static str, cx: &mut App) {
     };
     // The first window is centred; the others sit below and to the right of the active one.
     let shift = cx.active_window().and_then(|active| active.update(cx, |_, window, _| window.bounds().origin).ok());
-    let opening = size(screen_px(1520.0), screen_px(980.0));
-    let mut bounds = Bounds::centered(None, opening, cx);
-    // The smallest window grows with the text size, but never past the size a window opens at.
-    let min_size = size(px(960.0).min(opening.width), px(600.0).min(opening.height));
+    let mut bounds = Bounds::centered(None, size(screen_px(1520.0), screen_px(980.0)), cx);
     if let (false, Some(origin)) = (is_main_window(pool_id), shift) {
         bounds.origin = point(origin.x + screen_px(CASCADE), origin.y + screen_px(CASCADE));
     }
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_min_size: Some(min_size),
+        // Not zoomed: at a large text size that minimum would be wider than many screens. The content scrolls instead.
+        window_min_size: Some(size(screen_px(960.0), screen_px(600.0))),
         window_decorations: Some(WindowDecorations::Client),
         // Centre the 12px macOS traffic lights inside the 36px title bar (TitleBar adds a 1px bottom border, leaving 35px).
         titlebar: Some(TitlebarOptions {

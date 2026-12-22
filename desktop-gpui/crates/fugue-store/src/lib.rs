@@ -94,6 +94,7 @@ mod window_pool;
 mod window_state;
 mod workspace_config;
 mod workspace_config_model;
+mod zoomed;
 
 pub use accounts::{AccountsEvent, AccountsStore};
 pub use accounts_model::{

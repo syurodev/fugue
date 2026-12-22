@@ -159,8 +159,10 @@ impl Render for AccountsView {
         let loading = store.is_loading();
         let banner = self.banner(state.list_error.as_deref(), cx);
         if !state.has_snapshot && state.order.is_empty() {
-            let column = v_flex().w_full().gap_3().p_4().children(banner).child(self.empty(state.refreshing, loading, cx));
-            return centered_scroll("accounts-empty", column);
+            // The error banner stays at the top; only the empty state under it is centred and scrolls.
+            let empty = centered_scroll("accounts-empty", self.empty(state.refreshing, loading, cx));
+            let under = div().flex_1().min_h_0().child(empty);
+            return v_flex().size_full().gap_3().p_4().children(banner).child(under).into_any_element();
         }
         let list_error = state.list_error.is_some();
         let cards: Vec<AnyElement> = state

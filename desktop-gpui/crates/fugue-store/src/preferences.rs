@@ -1,5 +1,5 @@
-//! The desktop-preferences store: a GPUI model over `PreferencesState` that sends the user's choice of theme to
-//! the link and folds the answers back in. The read starts when the link is Connected (the theme
+//! The desktop-preferences store: a GPUI model over `PreferencesState` that sends the user's choice of theme and text
+//! size to the link and folds the answers back in. The read starts when the link is Connected (the theme
 //! applies at launch) and again each time it comes back; a view can ask for one (`load`).
 
 use fugue_hostlink::{Command, Handle, PreferenceChange, Preferences, PreferencesCommand, PreferencesUpdate, ThemeMode};

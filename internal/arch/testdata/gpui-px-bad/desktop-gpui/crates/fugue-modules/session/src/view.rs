@@ -11,3 +11,6 @@ fn draw() {
     let fine = scaled(13.0); // gpui::px in a comment is not code
     let text = "gpui::px";
 }
+pub(crate) use gpui::px;
+pub(super) use gpui::{px, Pixels};
+use ::gpui::px;

@@ -15,6 +15,7 @@ use gpui::{div, list, App, ClickEvent, Context, Entity, FocusHandle, KeyDownEven
 use gpui_component::v_flex;
 
 use crate::tree_row::{row_element, RowLook};
+use gpui_component::Theme;
 use ui_kit::px;
 
 /// Extra pixels rendered above and below the viewport so fast scrolling does not pop in rows.
@@ -68,6 +69,16 @@ impl SessionTreeView {
         })
         .detach();
         cx.observe(&window, |_, _, cx| cx.notify()).detach();
+        // Row heights are measured once; a new text size measures them again.
+        let mut text_size = cx.try_global::<Theme>().map(|theme| theme.font_size);
+        cx.observe_global::<Theme>(move |this, cx| {
+            let now = cx.try_global::<Theme>().map(|theme| theme.font_size);
+            if std::mem::replace(&mut text_size, now) != now {
+                this.list.remeasure();
+                cx.notify();
+            }
+        })
+        .detach();
         let mut view = Self {
             store,
             window,
