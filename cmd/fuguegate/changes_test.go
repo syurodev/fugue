@@ -246,6 +246,71 @@ func TestChangesPrintsTheChangedTestFunctionsForStress(t *testing.T) {
 	}
 }
 
+// gitRepo makes a repository holding files in one commit and returns its
+// directory and a git command runner for it.
+func gitRepo(t *testing.T, files ...string) (string, func(args ...string)) {
+	t.Helper()
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		if _, err := capture(t.Context(), dir, "git", append([]string{"-c", "user.name=diff-test", "-c", "user.email=diff@example.com"}, args...)...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q")
+	for _, f := range files {
+		p := filepath.Join(dir, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(f+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("add", ".")
+	git("commit", "-q", "-m", "one")
+	return dir, git
+}
+
+// Renaming a gate file away is a change to it.
+func TestGateGuardSeesAGateFileRenamedAway(t *testing.T) {
+	t.Parallel()
+	for _, gate := range []string{"desktop-gpui/rustfmt.toml", "quality/ci_test.go"} {
+		dir, git := gitRepo(t, gate)
+		git("mv", gate, "moved.txt")
+		git("commit", "-q", "-m", "two")
+		_, err := execute(t, "gateguard", "-dir", dir, "-base", "HEAD~1", "-head", "HEAD")
+		if !errors.Is(err, ErrGateGuard) || !strings.Contains(err.Error(), gate) {
+			t.Errorf("%s renamed away: err = %v, want the gate guard to name it", gate, err)
+		}
+	}
+}
+
+// git quotes a non-ASCII name unless told not to; a quoted path would match no
+// pattern and skip its job.
+func TestDiffsReadNonASCIINames(t *testing.T) {
+	t.Parallel()
+	dir, git := gitRepo(t, "README.md")
+	for _, f := range []string{"desktop-gpui/café.rs", "internal/arch/café_test.go"} {
+		p := filepath.Join(dir, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("add", ".")
+	git("commit", "-q", "-m", "two")
+	out, err := execute(t, "changes", "-dir", dir, "-base", "HEAD~1", "-head", "HEAD")
+	if err != nil || !strings.Contains(out, "rust=true") {
+		t.Errorf("a Rust file with a non-ASCII name must run gpui: %v\n%s", err, out)
+	}
+	if _, err := execute(t, "gateguard", "-dir", dir, "-base", "HEAD~1", "-head", "HEAD"); !errors.Is(err, ErrGateGuard) {
+		t.Errorf("a gate file with a non-ASCII name: err = %v, want ErrGateGuard", err)
+	}
+}
+
 // A rename is a delete plus an add: the diff must list both paths, or a file
 // renamed out of a Go-relevant tree would hide its old location.
 func TestChangesDiffListsBothSidesOfARename(t *testing.T) {

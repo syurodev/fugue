@@ -75,7 +75,7 @@ func gpuiWord(src string) (string, string) {
 		}
 		if word == "r" && hashes == 1 {
 			n := gpuiWordLen(rest[1:])
-			return rest[1 : 1+n], rest[1+n:]
+			return "r#" + rest[1:1+n], rest[1+n:]
 		}
 	case "b", "c":
 		if strings.HasPrefix(rest, `"`) || strings.HasPrefix(rest, "'") {
@@ -145,7 +145,7 @@ type gpuiModScanner struct {
 }
 
 func (s *gpuiModScanner) at(i int) string {
-	if i < len(s.tokens) {
+	if i >= 0 && i < len(s.tokens) {
 		return s.tokens[i]
 	}
 	return ""
@@ -342,5 +342,18 @@ func TestGPUIModuleRuleIsExact(t *testing.T) {
 	}
 	if want := gpuiModuleWant(); len(got) != len(want) {
 		t.Errorf("rule 10 reported %d files, want %d:\n%s", len(got), len(want), strings.Join(got, "\n"))
+	}
+}
+
+// TestGPUIModDeclsAtTheEdges pins two inputs the fixtures cannot hold: a file
+// that begins with the word path, and the raw identifier r#mod, which is no
+// keyword.
+func TestGPUIModDeclsAtTheEdges(t *testing.T) {
+	t.Parallel()
+	if got := gpuiModDecls("path mod a;"); len(got) != 1 || got[0].name != "a" {
+		t.Errorf("a file starting with path: %+v, want the module a", got)
+	}
+	if got := gpuiModDecls("r#mod a; mod r#type;"); len(got) != 1 || got[0].name != "type" {
+		t.Errorf("raw identifiers: %+v, want only the module type", got)
 	}
 }

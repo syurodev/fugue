@@ -412,6 +412,17 @@ func runPattern(names []string) string {
 	return "^(" + strings.Join(names, "|") + ")$"
 }
 
+// changedPaths lists the files of a revision range as they are named in the
+// tree. -z keeps git from quoting a name (a quoted path matches no pattern) and
+// --no-renames lists both sides of a rename, so a file moved away still counts.
+func changedPaths(ctx context.Context, dir, revisions string) ([]string, error) {
+	stdout, stderr, err := runCommand(ctx, dir, "git", "diff", "--name-only", "--no-renames", "-z", revisions)
+	if err != nil {
+		return nil, fmt.Errorf("%w: git diff %s: %w\n%s", ErrCommand, revisions, err, stderr)
+	}
+	return strings.Split(strings.TrimSuffix(stdout, "\x00"), "\x00"), nil
+}
+
 // runChanges prints the change scope as GitHub Actions step outputs. It never
 // fails on a diff it cannot compute: it prints the fail-safe scope instead,
 // so a broken diff can only make CI run more, never less.
@@ -429,8 +440,8 @@ func runChanges(ctx context.Context, args []string, stdout io.Writer) error {
 	case *files != "":
 		scope = classifyChanges(*dir, strings.Split(*files, ","))
 	case *base != "":
-		if out, err := capture(ctx, *dir, "git", "diff", "--name-only", "--no-renames", *base+"..."+*head); err == nil {
-			scope = classifyChanges(*dir, strings.Split(strings.TrimSpace(out), "\n"))
+		if changed, err := changedPaths(ctx, *dir, *base+"..."+*head); err == nil {
+			scope = classifyChanges(*dir, changed)
 		}
 	default:
 		return fmt.Errorf("%w: changes needs -files or -base", ErrUsage)

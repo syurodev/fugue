@@ -312,7 +312,8 @@ tasks:
       - |
         files=""
         if base="$(git merge-base origin/main HEAD)"; then
-          files="$({ git diff --name-only --no-renames "$base"; git ls-files --others --exclude-standard; } | tr '\n' ',')"
+          # -z: git quotes a non-ASCII name otherwise, and a quoted path matches nothing.
+          files="$({ git diff -z --name-only --no-renames "$base"; git ls-files -z --others --exclude-standard; } | tr '\0' ',')"
         fi
         scope=""
         if [ -n "$files" ]; then

@@ -76,11 +76,10 @@ func runGateGuard(ctx context.Context, args []string, stdout io.Writer) error {
 		if *base == "" {
 			return fmt.Errorf("%w: gateguard needs -files or -base", ErrUsage)
 		}
-		out, err := capture(ctx, *dir, "git", "diff", "--name-only", *base+"..."+*head)
-		if err != nil {
+		var err error
+		if changed, err = changedPaths(ctx, *dir, *base+"..."+*head); err != nil {
 			return err
 		}
-		changed = strings.Split(strings.TrimSpace(out), "\n")
 	}
 	if err := checkGate(changed, strings.Split(*labels, ","), *labeler, *approver); err != nil {
 		return err
