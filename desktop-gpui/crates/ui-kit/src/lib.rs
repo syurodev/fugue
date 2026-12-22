@@ -19,7 +19,7 @@ mod widgets;
 pub use banner::{Banner, BannerTone};
 pub use controls::{
     button, checkbox, icon_button, labeled_icon_button, search_input, select, switch, text_input, textarea, ButtonKind, ControlSize,
-    GhostGlyph, CONTROL_H, CONTROL_H_COMPACT,
+    CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use fonts::load_fonts;
 pub use h_scroll::{h_scroll, HScroll};
@@ -35,4 +35,4 @@ pub use theme::{
     apply, Level, Tokens, Tone, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND, RADIUS_MD, RADIUS_ROW, RADIUS_SM,
     ROW_H, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION, TEXT_SM,
 };
-pub use widgets::{gauge, island, lucide, no_click, panel_card, pill, pill_with_icon, ICON_MD, ICON_SM};
+pub use widgets::{button_glyph, gauge, island, lucide, no_click, panel_card, pill, pill_with_icon, ICON_MD, ICON_SM};

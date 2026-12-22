@@ -9,11 +9,9 @@ use gpui::{div, px, Anchor, App, ElementId, FontWeight, IntoElement, SharedStrin
 use gpui_component::popover::{Popover, PopoverState};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::Disableable as _;
-use gpui_component::{h_flex, v_flex, Size};
+use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{
-    labeled_icon_button, lucide, ButtonKind, ControlSize, GhostGlyph, Tokens, ICON_SM, RADIUS_ROW, ROW_H, TEXT_BODY, TEXT_CAPTION,
-};
+use ui_kit::{button, button_glyph, lucide, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_ROW, ROW_H, TEXT_BODY, TEXT_CAPTION};
 
 /// How tall a menu grows before it scrolls.
 const MENU_MAX_H: f32 = 340.0;
@@ -54,8 +52,10 @@ pub struct Chip<'a> {
 /// A ghost button with its icon, label and a chevron: the trigger of a menu. Same height as the input beside it.
 fn chip_button(chip: &Chip, cx: &App) -> gpui_component::button::Button {
     let tip: SharedString = chip.tip.into();
-    labeled_icon_button(chip.id, chip.label.to_owned(), ButtonKind::Ghost, chip.icon, ControlSize::Default, cx)
-        .child(GhostGlyph::new(Lucide::ChevronDown, Size::Size(px(ICON_SM))))
+    let glyph = |name| button_glyph(name, ICON_SM, chip.enabled, cx);
+    button(chip.id, chip.label.to_owned(), ButtonKind::Ghost, ControlSize::Default)
+        .icon(glyph(chip.icon))
+        .child(glyph(Lucide::ChevronDown))
         .tooltip(tip)
 }
 

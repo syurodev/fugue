@@ -7,13 +7,13 @@
 
 use gpui::prelude::*;
 use gpui::{div, px, App, ClickEvent, ElementId, SharedString, Window};
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_component::searchable_list::{SearchableListDelegate, SearchableListItem};
 use gpui_component::select::{Select, SelectState};
 use gpui_component::switch::Switch;
-use gpui_component::{Icon, Sizable as _, Size};
+use gpui_component::{ActiveTheme as _, Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::theme::{Tokens, RADIUS_CONTROL};
@@ -88,74 +88,62 @@ fn kind(button: Button, kind: ButtonKind) -> Button {
 /// is a child that carries the scale's text size. Add `.icon(..)` and `.on_click(..)`.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, k: ButtonKind, size: ControlSize) -> Button {
     let label: SharedString = label.into();
-    shell(id, label.clone(), k, size).child(div().text_size(px(size.text_size())).child(label))
+    kind(Button::new(id), k)
+        .h(px(size.height()))
+        .px(px(size.padding_x()))
+        .rounded(px(RADIUS_CONTROL))
+        .accessibility_label(label.clone())
+        .child(div().text_size(px(size.text_size())).child(label))
 }
 
-/// A text button before its content: the kind, the scale's box and the accessible name.
-fn shell(id: impl Into<ElementId>, name: SharedString, k: ButtonKind, size: ControlSize) -> Button {
-    kind(Button::new(id), k).h(px(size.height())).px(px(size.padding_x())).rounded(px(RADIUS_CONTROL)).accessibility_label(name)
-}
-
-/// The icon of a ghost button: muted while the button is usable, and the button's own colour otherwise. An icon
-/// with a colour of its own (`lucide`) ignores the Kit's disabled style, so a disabled button would look usable.
-#[derive(IntoElement)]
-pub struct GhostGlyph {
-    name: Lucide,
-    size: Size,
-}
-
-impl GhostGlyph {
-    pub fn new(name: Lucide, size: Size) -> Self {
-        Self { name, size }
-    }
-}
-
-impl RenderOnce for GhostGlyph {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let t = Tokens::of(cx);
-        let inherited = window.text_style().color;
-        // A usable ghost button writes in `fg`; any other colour is a state of the Kit's (disabled) and is kept.
-        let color = if inherited == t.fg { t.icon_muted } else { inherited };
-        Icon::new(self.name).with_size(self.size).text_color(color)
-    }
-}
-
-/// A button with a small leading icon and its label ("Stop", "Steer"): the icon follows the kind's text colour.
+/// A button with a small leading icon and its label ("Stop", "Steer"): the icon follows the kind's text colour, and
+/// is muted on a ghost button. That muted colour is the icon's own, so a ghost button that can be disabled has to
+/// set `button_glyph` as its icon instead (see the composer chips).
 pub fn labeled_icon_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     k: ButtonKind,
     name: Lucide,
     size: ControlSize,
-    _cx: &App,
+    cx: &App,
 ) -> Button {
-    if k != ButtonKind::Ghost {
-        return button(id, label, k, size).icon(Icon::new(name).with_size(Size::Size(px(ICON_SM))));
-    }
-    // `.icon(..)` takes only an `Icon`, so the glyph goes in as the first child, at the size the Kit gives an icon.
-    let label: SharedString = label.into();
-    shell(id, label.clone(), k, size).child(GhostGlyph::new(name, Size::Medium)).child(div().text_size(px(size.text_size())).child(label))
+    let glyph: Icon = if k == ButtonKind::Ghost { lucide(name, ICON_SM, cx) } else { Icon::new(name).with_size(Size::Size(px(ICON_SM))) };
+    button(id, label, k, size).icon(glyph)
 }
 
-/// A square icon-only button of the control height.
+/// A square icon-only button of the control height. The icon has no colour of its own, so it follows the button:
+/// dimmed while disabled, and replaced by the spinner while loading.
 pub fn icon_button(
     id: impl Into<ElementId>,
     k: ButtonKind,
     name: Lucide,
     label: impl Into<SharedString>,
     size: ControlSize,
-    _cx: &App,
+    cx: &App,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
     let side = px(size.height());
     let label: SharedString = label.into();
-    let button = kind(Button::new(id), k);
-    let button = if k == ButtonKind::Ghost {
-        button.p_0().child(GhostGlyph::new(name, Size::Medium))
-    } else {
-        button.icon(Icon::new(name).with_size(Size::Size(px(ICON_MD))))
-    };
-    button.w(side).h(side).rounded(px(RADIUS_CONTROL)).accessibility_label(label.clone()).tooltip(label).on_click(on_click)
+    let button = Button::new(id);
+    let button = if k == ButtonKind::Ghost { muted_ghost(button, cx) } else { kind(button, k) };
+    button
+        .icon(Icon::new(name).with_size(Size::Size(px(size.icon()))))
+        .w(side)
+        .h(side)
+        .rounded(px(RADIUS_CONTROL))
+        .accessibility_label(label.clone())
+        .tooltip(label)
+        .on_click(on_click)
+}
+
+/// The Kit's ghost button with a muted foreground. The Kit's ghost variant has no slot for that colour, so this is a
+/// custom variant that repeats the ghost's washes for hover, press and an open menu.
+fn muted_ghost(button: Button, cx: &App) -> Button {
+    let theme = cx.theme();
+    let hover = if theme.mode.is_dark() { theme.accent.opacity(0.5) } else { theme.accent };
+    // `active` is both the press and an open menu's trigger, as `secondary_active` is for the ghost.
+    let style = ButtonCustomVariant::new(cx).foreground(Tokens::of(cx).icon_muted).hover(hover).active(theme.secondary_active);
+    button.custom(style)
 }
 
 /// A check box with a label, in the scale's text size. `on_change` gets the new state.
