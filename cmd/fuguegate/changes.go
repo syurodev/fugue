@@ -147,31 +147,43 @@ func isNoGoPath(file string) bool {
 	return strings.HasSuffix(file, ".md") || strings.HasPrefix(file, "docs/adr/")
 }
 
-// rustTrees are the trees the desktop-gpui/ build and its tests read: the
-// workspace, the protos its build script compiles and the fonts it embeds.
-func rustTrees() []string {
-	return []string{"desktop-gpui/", "proto/", "desktop/src/kit/fonts/"}
-}
-
-// rustFiles are the single files that decide what the gpui job does: the fixture
-// a Rust test embeds, and the job's own definition (gpui.yml repeats the list).
-func rustFiles() []string {
+// rustPathFilter lists, in the path-filter syntax of GitHub Actions, what the
+// desktop-gpui/ build, its tests and the gpui job read: the workspace (without
+// its Markdown and screenshots), the protos its build script compiles, the
+// fonts it embeds, the fixture a Rust test embeds, a cargo configuration cargo
+// would pick up and the job's own definition. A later pattern overrides an
+// earlier one. gpui.yml repeats the list as its push filter.
+func rustPathFilter() []string {
 	return []string{
+		"desktop-gpui/**", "!desktop-gpui/**/*.md", "!desktop-gpui/shots/**",
+		"proto/**/*.proto",
+		"desktop/src/kit/fonts/**",
 		"internal/transcript/testdata/format_duration.json",
+		".cargo/**",
 		taskfile, prCI, ".github/workflows/gpui.yml",
 	}
 }
 
+// pathPattern compiles one path-filter pattern: ** spans directories, * does not.
+func pathPattern(glob string) *regexp.Regexp {
+	expr := regexp.QuoteMeta(glob)
+	expr = strings.ReplaceAll(expr, `\*\*/`, `(?:.*/)?`)
+	expr = strings.ReplaceAll(expr, `\*\*`, `.*`)
+	expr = strings.ReplaceAll(expr, `\*`, `[^/]*`)
+	return regexp.MustCompile("^" + expr + "$")
+}
+
 // isRustInput reports whether a change to file can change the result of the
-// gpui job. Markdown cannot: no Rust source embeds it.
+// gpui job: the last pattern of rustPathFilter that matches it decides.
 func isRustInput(file string) bool {
-	if slices.Contains(rustFiles(), file) {
-		return true
+	input := false
+	for _, pattern := range rustPathFilter() {
+		glob, excluded := strings.CutPrefix(pattern, "!")
+		if pathPattern(glob).MatchString(file) {
+			input = !excluded
+		}
 	}
-	if strings.HasSuffix(file, ".md") {
-		return false
-	}
-	return slices.ContainsFunc(rustTrees(), func(tree string) bool { return strings.HasPrefix(file, tree) })
+	return input
 }
 
 // isPlatformPath reports whether a changed path is platform-specific by its

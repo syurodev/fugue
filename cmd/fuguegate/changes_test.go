@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -116,6 +117,10 @@ func TestChangeScopeMarksRustInputs(t *testing.T) {
 	dir := scopeFixture(t)
 	for file, want := range map[string]bool{
 		gpuiMain:                                            true,
+		"desktop-gpui/shots/grid.png":                       false,
+		"desktop-gpui/crates/ui-kit/README.md":              false,
+		"proto/buf.yaml":                                    false,
+		".cargo/config.toml":                                true,
 		"desktop-gpui/rust-toolchain.toml":                  true,
 		"desktop-gpui/README.md":                            false,
 		"proto/fugue/host/v1/host.proto":                    true,
@@ -134,6 +139,28 @@ func TestChangeScopeMarksRustInputs(t *testing.T) {
 	}
 	if !everything().rust {
 		t.Error("an unreadable diff must run the gpui job")
+	}
+}
+
+// The push filter of gpui.yml is the list the pull request scope evaluates, so
+// main and pull requests run the gpui job for the same changes.
+func TestGPUIWorkflowPathsMatchTheRustPathFilter(t *testing.T) {
+	t.Parallel()
+	data, err := fs.ReadFile(os.DirFS("../.."), ".github/workflows/gpui.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, _ := strings.Cut(string(data), "    paths:\n")
+	var got []string
+	for line := range strings.Lines(list) {
+		item, ok := strings.CutPrefix(strings.TrimSpace(line), "- ")
+		if !ok || strings.HasPrefix(item, "cron:") {
+			break
+		}
+		got = append(got, strings.Trim(item, `"`))
+	}
+	if diff := cmp.Diff(rustPathFilter(), got); diff != "" {
+		t.Errorf("gpui.yml paths differ from rustPathFilter (-want +got):\n%s", diff)
 	}
 }
 

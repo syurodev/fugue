@@ -106,8 +106,13 @@ func TestCommitLintChecksTheTitle(t *testing.T) {
 
 func TestGateGuard(t *testing.T) {
 	t.Parallel()
-	gate := []string{taskfile, "internal/arch/size_test.go", "quality/ratchet.json", prCI, "tools/fuguevet/main.go", ".golangci.yml", "docs/quality-gates.md", "docs/dependencies.md"}
-	plain := []string{"README.md", "internal/kernel/state.go", "docs/roadmap.md", "cmd/fuguegate/main.go", "docs/adr/0001-package-layout.md"}
+	gate := []string{
+		taskfile, "internal/arch/size_test.go", "quality/ratchet.json", prCI, "tools/fuguevet/main.go", ".golangci.yml", "docs/quality-gates.md", "docs/dependencies.md",
+		"desktop-gpui/rustfmt.toml", "desktop-gpui/clippy.toml", "desktop-gpui/rust-toolchain.toml",
+		"desktop-gpui/crates/ui-kit/rustfmt.toml", "desktop-gpui/crates/ui-kit/.clippy.toml",
+		"desktop-gpui/.cargo/config.toml", "desktop-gpui/crates/ui-kit/.cargo/config", ".cargo/config.toml",
+	}
+	plain := []string{"README.md", "internal/kernel/state.go", "docs/roadmap.md", "cmd/fuguegate/main.go", "docs/adr/0001-package-layout.md", "desktop-gpui/Cargo.toml", "rustfmt.toml", "desktop-gpui/crates/ui-kit/src/config.toml"}
 	for _, f := range gate {
 		if !isGateFile(f) {
 			t.Errorf("%s must be a gate file", f)

@@ -162,7 +162,7 @@ func checkTask(step string) string {
 	case strings.HasPrefix(step, "mutation"): // Nightly or paused, never part of check.
 		return ""
 	case step == jobGPUI:
-		return "gpui:check"
+		return "gpui:check-changed"
 	default:
 		return step
 	}

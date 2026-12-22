@@ -55,7 +55,7 @@ tasks:
       - task: mod
       - task: proto
       - task: fuzz-short
-      - task: gpui:check
+      - task: gpui:check-changed
       # mutation-changed is paused (quality-gates §11); run it by hand with `task mutation-changed`.
 
   fix:
@@ -304,6 +304,25 @@ tasks:
       - task: gpui:clippy
       - task: gpui:test
 
+  gpui:check-changed:
+    desc: gpui:check when the changes against origin/main, committed or not, touch a Rust input (what `check` runs)
+    # The same decision as CI (fuguegate changes). A diff it cannot list, or an
+    # empty one, runs the checks.
+    cmds:
+      - |
+        files=""
+        if base="$(git merge-base origin/main HEAD)"; then
+          files="$({ git diff --name-only --no-renames "$base"; git ls-files --others --exclude-standard; } | tr '\n' ',')"
+        fi
+        scope=""
+        if [ -n "$files" ]; then
+          scope="$(go run ./cmd/fuguegate changes -files "$files")" || scope=""
+        fi
+        case "$scope" in
+          *rust=false*) echo "gpui:check skipped: no Rust input changed against origin/main" ;;
+          *) go tool task gpui:check ;;
+        esac
+
   # The cd sits inside sh -c because HEAVY_LOCK runs from the repository root, and
   # rustup reads desktop-gpui/rust-toolchain.toml from the working directory. The
   # PKG_CONFIG line is the one of gpui:build.
@@ -315,12 +334,12 @@ tasks:
   gpui:clippy:
     desc: cargo clippy on every target of the desktop-gpui/ workspace, warnings are errors
     cmds:
-      - "{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} sh -c '{{.GPUI_PKG_CONFIG}} cd desktop-gpui && cargo clippy {{.CARGO_JOBS}} --locked --workspace --all-targets -- -D warnings'"
+      - "{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} sh -c '{{.GPUI_PKG_CONFIG}} cd desktop-gpui && cargo clippy {{.CARGO_JOBS}} --locked --workspace --all-targets --features fugue-store/shots -- -D warnings'"
 
   gpui:test:
     desc: cargo test on the desktop-gpui/ workspace (no display needed)
     cmds:
-      - "{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} sh -c '{{.GPUI_PKG_CONFIG}} cd desktop-gpui && cargo test {{.CARGO_JOBS}} --locked --workspace'"
+      - "{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} sh -c '{{.GPUI_PKG_CONFIG}} cd desktop-gpui && cargo test {{.CARGO_JOBS}} --locked --workspace --no-fail-fast'"
 
   run:gpui:
     desc: Alias of run (the GPUI client is the default desktop build)

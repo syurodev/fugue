@@ -390,7 +390,7 @@ func TestGPUIJobRunsTheRustGates(t *testing.T) {
 		}
 	}
 	other := readWorkflow(t, "gpui.yml")
-	for _, want := range []string{"branches: [main]", `tags: ["v*"]`, onSchedule, `"desktop-gpui/**"`, `"proto/**"`} {
+	for _, want := range []string{"branches: [main]", `tags: ["v*"]`, onSchedule, `"desktop-gpui/**"`, `"proto/**/*.proto"`} {
 		if !strings.Contains(other, want) {
 			t.Errorf("gpui.yml lacks %q", want)
 		}
@@ -400,6 +400,57 @@ func TestGPUIJobRunsTheRustGates(t *testing.T) {
 			if !strings.Contains(body, "go tool task "+task+"\n") && !strings.HasSuffix(body, "go tool task "+task) {
 				t.Errorf("a gpui job does not run task %s", task)
 			}
+		}
+	}
+}
+
+// The flags are the gate: without them clippy warnings pass, a stale Cargo.lock
+// is rewritten and targets or crates are left out.
+func TestGPUITasksKeepTheGateFlags(t *testing.T) {
+	t.Parallel()
+	task := readRepoFile(t, "Taskfile.yml")
+	for _, want := range []string{
+		"cargo fmt --check'",
+		"cargo clippy {{.CARGO_JOBS}} --locked --workspace --all-targets --features fugue-store/shots -- -D warnings'",
+		"cargo test {{.CARGO_JOBS}} --locked --workspace --no-fail-fast'",
+		`go run ./cmd/fuguegate changes -files "$files"`,
+		"*) go tool task gpui:check ;;",
+	} {
+		if !strings.Contains(task, want) {
+			t.Errorf("Taskfile.yml lacks %q", want)
+		}
+	}
+}
+
+// gpuiCache is the `path:` block of the cache step of a gpui job.
+func gpuiCache(job string) string {
+	_, block, _ := strings.Cut(job, "          path: |\n")
+	block, _, _ = strings.Cut(block, "          key: ")
+	return block
+}
+
+// Only main saves the cargo cache: a pull request restores it, so it never fills
+// the repository's cache quota, and both name the same paths (the cache version
+// depends on them). The format check runs before the slow steps.
+func TestGPUIJobsRestoreAndSaveTheSameCache(t *testing.T) {
+	t.Parallel()
+	pr := jobBody(readWorkflow(t, prWorkflow), jobGPUI)
+	main := jobBody(readWorkflow(t, "gpui.yml"), jobGPUI)
+	if !strings.Contains(pr, "actions/cache/restore@") || strings.Contains(pr, "actions/cache@") {
+		t.Error("pr.yml job gpui must only restore the cache")
+	}
+	if !strings.Contains(main, "actions/cache@") || strings.Contains(main, "restore-keys") {
+		t.Error("gpui.yml must save the cache, starting from an exact key only")
+	}
+	if gpuiCache(pr) == "" || gpuiCache(pr) != gpuiCache(main) {
+		t.Errorf("the cache paths differ:\n%s\n%s", gpuiCache(pr), gpuiCache(main))
+	}
+	for _, body := range []string{pr, main} {
+		if !strings.Contains(body, "persist-credentials: false") {
+			t.Error("a gpui job keeps the checkout credentials")
+		}
+		if fmtAt := strings.Index(body, "task gpui:fmt"); fmtAt < 0 || fmtAt > strings.Index(body, "apt-get") || fmtAt > strings.Index(body, "actions/cache") {
+			t.Error("a gpui job must check the format before the libraries and the cache")
 		}
 	}
 }

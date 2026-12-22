@@ -6,43 +6,109 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // Rule 10 (FUG-583): cargo, clippy and rustfmt never read a .rs file that no
 // module declares, so it would pass every check while it does nothing. Every
 // .rs file under the crates is a cargo target or is reached from one by `mod`.
 
-// gpuiRustToken splits Rust into comments, the start of a block comment or a
-// raw string, strings, char literals, words and single characters. A lifetime
-// falls through to the last two.
-var gpuiRustToken = regexp.MustCompile(`//[^\n]*|/\*|[bc]?r#*"|[bc]?"(?s:\\.|[^"\\])*"|b?'(?:\\[^'\n]+|[^\\'\n])'|r#\w+|\w+|\S`)
-
-// gpuiRawStart matches the token that opens a raw string.
-var gpuiRawStart = regexp.MustCompile(`^[bc]?r#*"$`)
-
-// gpuiRustTokens returns the tokens of src without comments and char literals.
-// A string is one token that starts with a quote.
+// gpuiRustTokens splits Rust into words and single characters, without
+// comments, char literals and lifetimes. A string is one token that starts with
+// a quote. It reads the bytes once: a regexp tokenizer took most of this test's
+// time under -race.
 func gpuiRustTokens(src string) []string {
 	var out []string
-	for {
-		m := gpuiRustToken.FindStringIndex(src)
-		if m == nil {
-			return out
-		}
-		token := src[m[0]:m[1]]
-		src = src[m[1]:]
-		switch {
-		case strings.HasPrefix(token, "//"), strings.HasSuffix(token, "'"):
-		case token == "/*":
-			src = gpuiAfterBlockComment(src)
-		case gpuiRawStart.MatchString(token):
-			var body string
-			body, src, _ = strings.Cut(src, `"`+strings.Repeat("#", strings.Count(token, "#")))
-			out = append(out, `"`+body+`"`)
-		default:
+	for len(src) > 0 {
+		token, rest := gpuiRustToken(src)
+		if token != "" {
 			out = append(out, token)
 		}
+		src = rest
 	}
+	return out
+}
+
+// gpuiRustToken reads what starts src: the token it is, "" for what is no
+// token, and the source after it.
+func gpuiRustToken(src string) (string, string) {
+	switch c := src[0]; {
+	case strings.HasPrefix(src, "//"):
+		_, rest, _ := strings.Cut(src, "\n")
+		return "", rest
+	case strings.HasPrefix(src, "/*"):
+		return "", gpuiAfterBlockComment(src[2:])
+	case c == '"':
+		return gpuiString(src)
+	case c == '\'':
+		return "", gpuiAfterQuote(src)
+	case gpuiWordByte(c):
+		return gpuiWord(src)
+	case c == ' ', c == '\n', c == '\t', c == '\r':
+		return "", src[1:]
+	}
+	return src[:1], src[1:]
+}
+
+func gpuiWordByte(c byte) bool {
+	return c == '_' || c >= 0x80 || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
+}
+
+func gpuiWordLen(src string) int {
+	n := 0
+	for n < len(src) && gpuiWordByte(src[n]) {
+		n++
+	}
+	return n
+}
+
+// gpuiWord reads a word, or what a word prefixes: a raw string, a byte or C
+// string (the prefix is dropped) or a raw identifier.
+func gpuiWord(src string) (string, string) {
+	word, rest := src[:gpuiWordLen(src)], src[gpuiWordLen(src):]
+	switch word {
+	case "r", "br", "cr":
+		hashes := len(rest) - len(strings.TrimLeft(rest, "#"))
+		if after := rest[hashes:]; strings.HasPrefix(after, `"`) {
+			body, tail, _ := strings.Cut(after[1:], `"`+rest[:hashes])
+			return `"` + body + `"`, tail
+		}
+		if word == "r" && hashes == 1 {
+			n := gpuiWordLen(rest[1:])
+			return rest[1 : 1+n], rest[1+n:]
+		}
+	case "b", "c":
+		if strings.HasPrefix(rest, `"`) || strings.HasPrefix(rest, "'") {
+			return "", rest
+		}
+	}
+	return word, rest
+}
+
+// gpuiString reads the string literal src starts with; a backslash escapes the
+// byte after it.
+func gpuiString(src string) (string, string) {
+	for i := 1; i < len(src); i++ {
+		switch src[i] {
+		case '\\':
+			i++
+		case '"':
+			return src[:i+1], src[i+1:]
+		}
+	}
+	return src, ""
+}
+
+// gpuiAfterQuote skips a char literal, or only the quote of a lifetime.
+func gpuiAfterQuote(src string) string {
+	if strings.HasPrefix(src, `'\`) && len(src) > 3 {
+		_, rest, _ := strings.Cut(src[3:], "'")
+		return rest
+	}
+	if _, size := utf8.DecodeRuneInString(src[1:]); strings.HasPrefix(src[1+size:], "'") {
+		return src[2+size:]
+	}
+	return src[1:]
 }
 
 // gpuiAfterBlockComment is what follows the block comment src is inside of;
@@ -205,6 +271,34 @@ func gpuiTargetRoots(r repo, files []string) ([]gpuiSource, error) {
 	return out, nil
 }
 
+// gpuiReached follows the declarations from the target roots in queue.
+func gpuiReached(r repo, files []string, queue []gpuiSource) (map[string]bool, error) {
+	exists := make(map[string]bool, len(files))
+	for _, f := range files {
+		exists[f] = true
+	}
+	reached := map[string]bool{}
+	for len(queue) > 0 {
+		from := queue[0]
+		queue = queue[1:]
+		if reached[from.file] || !exists[from.file] {
+			continue
+		}
+		reached[from.file] = true
+		src, err := r.read(from.file)
+		if err != nil {
+			return nil, err
+		}
+		if !strings.Contains(src, "mod") {
+			continue // Nothing to declare: most files, and lexing is the cost.
+		}
+		for _, decl := range gpuiModDecls(src) {
+			queue = append(queue, gpuiModFiles(from, decl)...)
+		}
+	}
+	return reached, nil
+}
+
 // gpuiModuleViolations is rule 10.
 func gpuiModuleViolations(r repo) ([]string, error) {
 	files, err := gpuiRustFiles(r)
@@ -215,21 +309,9 @@ func gpuiModuleViolations(r repo) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	reached := map[string]bool{}
-	for len(queue) > 0 {
-		from := queue[0]
-		queue = queue[1:]
-		if reached[from.file] || !slices.Contains(files, from.file) {
-			continue
-		}
-		reached[from.file] = true
-		src, err := r.read(from.file)
-		if err != nil {
-			return nil, err
-		}
-		for _, decl := range gpuiModDecls(src) {
-			queue = append(queue, gpuiModFiles(from, decl)...)
-		}
+	reached, err := gpuiReached(r, files, queue)
+	if err != nil {
+		return nil, err
 	}
 	var out []string
 	for _, f := range files {

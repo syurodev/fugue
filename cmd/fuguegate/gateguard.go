@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"slices"
 	"strings"
 )
@@ -23,17 +24,37 @@ func gateFiles() []string {
 	}
 }
 
-func isGateFile(path string) bool {
+// isRustGateConfig reports whether file configures the gpui gates: rustfmt,
+// clippy, rustup and cargo read these from desktop-gpui/ at any depth, and
+// cargo also reads a configuration at the repository root.
+func isRustGateConfig(file string) bool {
+	rest, inTree := strings.CutPrefix(file, "desktop-gpui/")
+	if !inTree {
+		rest = file
+	}
+	if rest == ".cargo/config.toml" || rest == ".cargo/config" {
+		return true
+	}
+	if !inTree {
+		return false
+	}
+	if strings.HasSuffix(rest, "/.cargo/config.toml") || strings.HasSuffix(rest, "/.cargo/config") {
+		return true
+	}
+	return slices.Contains([]string{"rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml", "rust-toolchain.toml", "rust-toolchain"}, path.Base(rest))
+}
+
+func isGateFile(file string) bool {
 	for _, g := range gateFiles() {
 		if tree, ok := strings.CutSuffix(g, "/**"); ok {
-			if strings.HasPrefix(path, tree+"/") {
+			if strings.HasPrefix(file, tree+"/") {
 				return true
 			}
-		} else if path == g {
+		} else if file == g {
 			return true
 		}
 	}
-	return false
+	return isRustGateConfig(file)
 }
 
 func runGateGuard(ctx context.Context, args []string, stdout io.Writer) error {
