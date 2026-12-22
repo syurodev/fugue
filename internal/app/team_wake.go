@@ -28,12 +28,9 @@ import (
 
 // digestWait is the §6.1 batching window of a lead or manager digest.
 // resumeBackoff bounds how often a failed detached resume is retried.
-// heldRetryInterval is how long held mail waits when no trigger reaches it,
-// such as a refused send or the end of a resume backoff.
 const (
-	digestWait        = 30 * time.Second
-	resumeBackoff     = 5 * time.Minute
-	heldRetryInterval = 30 * time.Second
+	digestWait    = 30 * time.Second
+	resumeBackoff = 5 * time.Minute
 )
 
 // mailboxScanCap bounds the transcript scan of a recovery: beyond it the
@@ -120,7 +117,7 @@ func (w *teamWake) Notify() {
 
 // Start runs the pump through spawn, the host's task owner, so the host's close
 // waits for a pass in flight. A failed pass is logged by its code only and
-// retried by the next trigger.
+// retried by the next trigger, or after heldRetryInterval while mail waits.
 func (w *teamWake) Start(spawn func(string, func(context.Context) error) *supervise.Task) *supervise.Task {
 	return spawn("team-wake", w.loop)
 }
@@ -170,34 +167,11 @@ func (w *teamWake) loop(ctx context.Context) error {
 	}
 }
 
-// nextPassAt returns when the loop runs again without a trigger, if any mail
-// waits. A digest window still open when the last pass began wakes at its end
-// (§6.1: at most 30 s). All other mail was held by that pass, so it waits
-// heldRetryInterval: a moment already passed must never be armed again, or
-// the loop spins for as long as the recipient stays held (FUG-585).
-func (w *teamWake) nextPassAt(ctx context.Context, passStart time.Time) (time.Time, bool) {
-	recipients, err := w.deps.Store.PendingMailbox(ctx)
-	if err != nil {
-		return time.Time{}, false
-	}
-	retry := w.deps.Clock.Now().Add(heldRetryInterval)
-	next := time.Time{}
-	for _, r := range recipients {
-		at := time.UnixMilli(r.EarliestPending).Add(digestWait)
-		if r.HasImmediate || !at.After(passStart) {
-			at = retry
-		}
-		if next.IsZero() || at.Before(next) {
-			next = at
-		}
-	}
-	return next, !next.IsZero()
-}
-
 // Pump delivers what is deliverable now: an immediate kind at once, a lead or
 // manager digest after its 30 s window or when the whole dependency group is
 // done (Q-121, Q-123). Busy, closed, detached and vault-locked sessions hold
-// their mail.
+// their mail. A recipient that fails does not stop the ones after it; the
+// failures are returned joined.
 func (w *teamWake) Pump(ctx context.Context) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -209,15 +183,17 @@ func (w *teamWake) Pump(ctx context.Context) error {
 	if err != nil {
 		return boundaryError("list the pending mailbox", err)
 	}
+	var failed []error
 	for _, r := range recipients {
 		if err := ctx.Err(); err != nil {
 			return errcode.Wrap(errcode.Canceled, "the wake pass was interrupted", err)
 		}
 		if err := w.deliverRecipient(ctx, r); err != nil {
-			return err
+			w.log().WarnContext(ctx, "delivering to a mailbox recipient failed", "team_id", r.TeamID, "task_id", r.RecipientTaskID, "error_code", string(errcode.CodeOf(err)))
+			failed = append(failed, err)
 		}
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
 // deliverRecipient delivers one recipient's mail when its session can take a
@@ -311,7 +287,7 @@ func (w *teamWake) recipientSessionID(ctx context.Context, teamID string, task *
 
 // resumeDetached attaches a fresh process to a detached recipient session
 // (Q-123). A locked vault holds the mail; a failed resume marks the recipient
-// held (fail-closed) and backs off until the next trigger.
+// held (fail-closed) and is tried again only after a growing backoff.
 func (w *teamWake) resumeDetached(ctx context.Context, r vendorstore.MailboxRecipient, session *vendorstore.Session) {
 	if until, ok := w.resumeRetryAt[session.ID]; ok && w.deps.Clock.Now().Before(until) {
 		return
