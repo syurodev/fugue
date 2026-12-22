@@ -36,10 +36,25 @@ func awaitPending(ctx context.Context, t *testing.T, clk *clock.Fake, n int) {
 	}
 }
 
+// advancePending waits for the timer of length d, then lets it run out. It names
+// the step's own timer: any other pending one would meet a count.
 func advancePending(ctx context.Context, t *testing.T, clk *clock.Fake, d time.Duration) {
 	t.Helper()
-	awaitPending(ctx, t, clk, 1)
+	if err := clk.BlockUntilArmed(ctx, d); err != nil {
+		t.Fatal(err)
+	}
 	clk.Advance(d)
+}
+
+// manualProbe is a probe whose sweeps run only when the test advances the
+// returned clock, so that the clock of a spawn holds that spawn's timers alone.
+func manualProbe(t *testing.T) (*SystemdProbe, *clock.Fake) {
+	t.Helper()
+	sweeps := clock.NewFake(testEpoch())
+	probe := NewSystemdProbe()
+	probe.monitor.clock = sweeps
+	t.Cleanup(probe.Close)
+	return probe, sweeps
 }
 
 func TestStopOrderImmediateInterrupt(t *testing.T) {
@@ -460,13 +475,14 @@ func TestStopReturnsWhenEscapedGrandchildHoldsPipes(t *testing.T) {
 	ctx := t.Context()
 	clk := clock.NewFake(testEpoch())
 	exe := fakeVendorExe(t)
+	probe, _ := manualProbe(t)
 	stepCh := make(chan string, 10)
 
 	proc, err := Spawn(ctx, &Options{
-		Argv:           []string{exe, fakeVendorFlag, fakeVendorModeSetsidGrandchild},
+		Argv:           []string{exe, fakeVendorFlag, fakeVendorModeEscaped},
 		Clock:          clk,
 		SystemdRunPath: nonexistentSystemdRun,
-		Probe:          NewSystemdProbe(),
+		Probe:          probe,
 		OnEscalation: func(step string) {
 			stepCh <- step
 		},
@@ -475,14 +491,7 @@ func TestStopReturnsWhenEscapedGrandchildHoldsPipes(t *testing.T) {
 		t.Fatalf("Spawn: %v", err)
 	}
 
-	grandchild := readPidLine(t, proc.Stdout(), "GRANDCHILD ")
-	// Disable descendant tracking to simulate a process that escaped between
-	// two snapshots while holding the pipes open.
-	if proc.tracker != nil {
-		proc.tracker.mu.Lock()
-		proc.tracker.disabled = true
-		proc.tracker.mu.Unlock()
-	}
+	grandchild := escapeGrandchild(t, proc)
 	t.Cleanup(func() {
 		if kerr := syscall.Kill(grandchild, syscall.SIGKILL); kerr != nil && !errors.Is(kerr, syscall.ESRCH) {
 			t.Errorf("kill grandchild %d: %v", grandchild, kerr)
@@ -525,13 +534,14 @@ func TestStopClosesStdoutWhenConsumerBetweenReads(t *testing.T) {
 	ctx := t.Context()
 	clk := clock.NewFake(testEpoch())
 	exe := fakeVendorExe(t)
+	probe, _ := manualProbe(t)
 	stepCh := make(chan string, 10)
 
 	proc, err := Spawn(ctx, &Options{
-		Argv:           []string{exe, fakeVendorFlag, "setsid-grandchild-stdout-only"},
+		Argv:           []string{exe, fakeVendorFlag, fakeVendorModeEscaped, escapedStdoutOnly},
 		Clock:          clk,
 		SystemdRunPath: nonexistentSystemdRun,
-		Probe:          NewSystemdProbe(),
+		Probe:          probe,
 		OnEscalation: func(step string) {
 			stepCh <- step
 		},
@@ -540,12 +550,7 @@ func TestStopClosesStdoutWhenConsumerBetweenReads(t *testing.T) {
 		t.Fatalf("Spawn: %v", err)
 	}
 
-	grandchild := readPidLine(t, proc.Stdout(), "GRANDCHILD ")
-	if proc.tracker != nil {
-		proc.tracker.mu.Lock()
-		proc.tracker.disabled = true
-		proc.tracker.mu.Unlock()
-	}
+	grandchild := escapeGrandchild(t, proc)
 	t.Cleanup(func() {
 		if kerr := syscall.Kill(grandchild, syscall.SIGKILL); kerr != nil && !errors.Is(kerr, syscall.ESRCH) {
 			t.Errorf("kill grandchild %d: %v", grandchild, kerr)
@@ -584,6 +589,17 @@ func TestStopClosesStdoutWhenConsumerBetweenReads(t *testing.T) {
 	if _, err := proc.Stdout().ReadLine(); err == nil {
 		t.Fatal("expected consumer ReadLine after Stop to fail")
 	}
+}
+
+// escapeGrandchild makes the fake vendor start a process that is re-parented
+// before any read of the table could see it under a tracked parent: the fake
+// clock runs no sweep, and the intermediate is gone when this returns.
+func escapeGrandchild(t *testing.T, proc *Process) int {
+	t.Helper()
+	if err := proc.WriteLine([]byte("fork")); err != nil {
+		t.Fatal(err)
+	}
+	return readPidLine(t, proc.Stdout(), "GRANDCHILD ")
 }
 
 func readPidLine(t *testing.T, lr *LineReader, prefix string) int {

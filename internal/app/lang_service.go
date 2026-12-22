@@ -8,6 +8,7 @@ import (
 	"github.com/syurodev/fugue/internal/lang"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/process"
 	"github.com/syurodev/fugue/internal/workspace"
 )
 
@@ -59,14 +60,16 @@ type LangService struct {
 	mgr *lang.Manager
 }
 
-func newLangService(deps *HostDeps, domain *workspace.Service, goTask func(name string, fn func(context.Context) error) *supervise.Task) (*LangService, error) {
+func newLangService(deps *HostDeps, domain *workspace.Service, goTask func(name string, fn func(context.Context) error) *supervise.Task,
+	probe *process.SystemdProbe,
+) (*LangService, error) {
 	procClock := deps.TestLangProcessClock
 	if procClock == nil {
 		procClock = deps.Clock
 	}
 	mgr, err := lang.New(&lang.Config{
 		Workspaces: langWorkspaces{domain: domain}, Clock: deps.Clock, ProcessClock: procClock, Go: goTask,
-		Env: deps.VendorHostEnv, XDGRuntimeDir: rawXDGRuntimeDir(deps.VendorHostEnv), Servers: deps.TestLanguageServers,
+		Env: deps.VendorHostEnv, XDGRuntimeDir: rawXDGRuntimeDir(deps.VendorHostEnv), Probe: probe, Servers: deps.TestLanguageServers,
 	})
 	if err != nil {
 		return nil, errcode.Wrap(errcode.Internal, "create the language server manager", err)

@@ -204,6 +204,8 @@ func (m *Manager) start(ctx context.Context, inst *instance) (*process.Process, 
 			return inst.cl.shutdown(c)
 		},
 		SessionID: inst.id, XDGRuntimeDir: m.xdgDir, Probe: m.probe, Logger: m.log,
+		// The peer check does not consult language servers.
+		StopOnly: true,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("lang: spawn: %w", err)

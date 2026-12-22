@@ -3,7 +3,8 @@
 // On Linux, sessions run inside a user systemd scope (`systemd-run --user --scope`,
 // cgroup v2) and Stop returns StopProofProved only when the cgroup is verified
 // empty. On macOS and when a user systemd scope is unavailable or unverified,
-// processes run in a process group with periodic descendant PID tracking and
+// processes run in a process group with periodic descendant PID tracking (one
+// sweep shared through SystemdProbe, which the host closes at shutdown) and
 // Stop returns StopProofUnknown with a fixed Reason code. Windows returns a
 // fail-closed stub.
 //

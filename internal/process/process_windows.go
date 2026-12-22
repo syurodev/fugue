@@ -9,6 +9,9 @@ import (
 // SystemdProbe is a fail-closed stub on non-Unix platforms.
 type SystemdProbe struct{}
 
+// Close resets the stub: no sweep runs on non-Unix platforms.
+func (sp *SystemdProbe) Close() { *sp = SystemdProbe{} }
+
 // NewSystemdProbe returns a no-op probe stub on non-Unix platforms.
 func NewSystemdProbe() *SystemdProbe {
 	return &SystemdProbe{}

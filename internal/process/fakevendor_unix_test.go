@@ -3,8 +3,11 @@
 package process
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -17,6 +20,11 @@ import (
 const (
 	fakeVendorModeHoldPipes        = "hold-pipes"
 	fakeVendorModeSetsidGrandchild = "setsid-grandchild"
+	fakeVendorModeLateDaemon       = "late-daemon"
+	fakeVendorModeEscaped          = "escaped-grandchild"
+	// escapedStdoutOnly leaves the escaped process stdout only, so that stderr
+	// reaches EOF when the leader dies.
+	escapedStdoutOnly = "stdout-only"
 )
 
 func isFakeSystemdRunInvocation() bool {
@@ -27,12 +35,17 @@ func unixModes() map[string]func() {
 	if !isFakeSystemdRunInvocation() {
 		maybeWriteStandaloneFakeProcStat()
 	}
-	return map[string]func(){
-		fakeVendorModeSetsidGrandchild:  runSetsidGrandchild,
-		"setsid-grandchild-stdout-only": runSetsidGrandchildStdoutOnly,
-		"fake-systemd-run":              runFakeSystemdRun,
-		fakeVendorModeHoldPipes:         runHoldPipes,
+	modes := map[string]func(){
+		fakeVendorModeSetsidGrandchild: runSetsidGrandchild,
+		fakeVendorModeEscaped:          runEscaped,
+		"escaped-intermediate":         runEscapedIntermediate,
+		"fake-systemd-run":             runFakeSystemdRun,
+		fakeVendorModeHoldPipes:        runHoldPipes,
+		fakeVendorModeLateDaemon:       runLateDaemon,
+		"late-intermediate":            runLateIntermediate,
 	}
+	maps.Copy(modes, platformModes())
+	return modes
 }
 
 // blockForever parks the fake vendor until a signal with a default action
@@ -69,16 +82,32 @@ func runSetsidGrandchild() {
 	blockForever()
 }
 
-// runSetsidGrandchildStdoutOnly starts a grandchild in its own session that
-// inherits only stdout, pointing stderr to /dev/null. When the leader dies
-// on SIGINT, stderr reaches EOF at once, isolating stdout as the sole pipe
-// held open by an escaped process.
-func runSetsidGrandchildStdoutOnly() {
+// runEscaped waits for a line on stdin, then starts a grandchild in its own
+// session through an intermediate that exits at once. READY follows the
+// intermediate's reap.
+func runEscaped() {
+	if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
+		os.Exit(1)
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		os.Exit(1)
 	}
-	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	intermediate := &exec.Cmd{
+		Path:   exe,
+		Args:   append([]string{exe, fakeVendorFlag, "escaped-intermediate"}, os.Args[3:]...),
+		Stdout: os.Stdout,
+		Stderr: os.Stderr,
+	}
+	if intermediate.Run() != nil {
+		os.Exit(1)
+	}
+	writeQuietly(os.Stdout, "READY\n")
+	blockForever()
+}
+
+func runEscapedIntermediate() {
+	exe, err := os.Executable()
 	if err != nil {
 		os.Exit(1)
 	}
@@ -86,16 +115,66 @@ func runSetsidGrandchildStdoutOnly() {
 		Path:        exe,
 		Args:        []string{exe, fakeVendorFlag, fakeVendorModeHoldPipes},
 		Stdout:      os.Stdout,
-		Stderr:      devNull,
+		Stderr:      os.Stderr,
 		SysProcAttr: &syscall.SysProcAttr{Setsid: true},
 	}
-	startErr := grandchild.Start()
-	closeQuietly(devNull)
-	if startErr != nil {
+	if os.Args[len(os.Args)-1] == escapedStdoutOnly {
+		grandchild.Stderr = nil
+	}
+	if grandchild.Start() != nil {
 		os.Exit(1)
 	}
 	writeQuietly(os.Stdout, fmt.Sprintf("GRANDCHILD %d\n", grandchild.Process.Pid))
+}
+
+// runLateDaemon waits for a line on stdin before it forks, so the fork happens
+// after the spawn has returned. It then starts an intermediate that starts a
+// daemon in its own session, reports both, says when the intermediate has been
+// reaped (the daemon is re-parented by then) and exits on stdin EOF.
+func runLateDaemon() {
 	writeQuietly(os.Stdout, "READY\n")
+	in := bufio.NewReader(os.Stdin)
+	if _, err := in.ReadString('\n'); err != nil {
+		os.Exit(1)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		os.Exit(1)
+	}
+	intermediate := &exec.Cmd{Path: exe, Args: []string{exe, fakeVendorFlag, "late-intermediate"}}
+	out, err := intermediate.StdoutPipe()
+	if err != nil || intermediate.Start() != nil {
+		os.Exit(1)
+	}
+	daemon, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil {
+		os.Exit(1)
+	}
+	writeQuietly(os.Stdout, fmt.Sprintf("INTERMEDIATE %d\n", intermediate.Process.Pid))
+	writeQuietly(os.Stdout, daemon)
+	// The test kills the intermediate, so Wait reports that signal.
+	if err := intermediate.Wait(); err != nil {
+		writeQuietly(os.Stdout, "REAPED\n")
+	}
+	if _, err := io.Copy(io.Discard, in); err != nil {
+		os.Exit(1)
+	}
+}
+
+func runLateIntermediate() {
+	exe, err := os.Executable()
+	if err != nil {
+		os.Exit(1)
+	}
+	daemon := &exec.Cmd{
+		Path:        exe,
+		Args:        []string{exe, fakeVendorFlag, fakeVendorModeHoldPipes},
+		SysProcAttr: &syscall.SysProcAttr{Setsid: true},
+	}
+	if daemon.Start() != nil {
+		os.Exit(1)
+	}
+	writeQuietly(os.Stdout, fmt.Sprintf("DAEMON %d\n", daemon.Process.Pid))
 	blockForever()
 }
 

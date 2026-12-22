@@ -24,10 +24,13 @@ func testEpoch() time.Time {
 	return time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC)
 }
 
-func waitAndAdvance(t *testing.T, clk *clock.Fake, minPending int, d time.Duration) {
+// waitAndAdvance waits for the timer of length d, then lets it run out. A count
+// of pending timers would also be met by the short timers a spawn arms for
+// itself, and the advance would then precede the timer under test.
+func waitAndAdvance(t *testing.T, clk *clock.Fake, d time.Duration) {
 	t.Helper()
-	if err := clk.BlockUntilPending(t.Context(), minPending); err != nil {
-		t.Fatalf("fewer than %d timers armed on the fake clock: %v", minPending, err)
+	if err := clk.BlockUntilArmed(t.Context(), d); err != nil {
+		t.Fatal(err)
 	}
 	clk.Advance(d)
 }
@@ -285,14 +288,14 @@ func TestSessionInterruptEscalatesToStopWhenCLIHangs(t *testing.T) {
 		return nil
 	})
 
-	// Advance clock past 10s interrupt wait on Session.Interrupt (minPending: tracker + interrupt timer)
-	waitAndAdvance(t, clk, 2, 10*time.Second)
+	// Advance clock past 10s interrupt wait on Session.Interrupt
+	waitAndAdvance(t, clk, 10*time.Second)
 
 	// Stop escalation steps in F9.2 stop order
 	if step := <-stepCh; step != controlInterrupt {
 		t.Fatalf("expected interrupt step, got %q", step)
 	}
-	waitAndAdvance(t, clk, 1, 10*time.Second)
+	waitAndAdvance(t, clk, 10*time.Second)
 
 	if step := <-stepCh; step != stepSigint {
 		t.Fatalf("expected sigint step, got %q", step)
@@ -338,14 +341,14 @@ func TestSessionHandshakeTimeoutStopsProcess(t *testing.T) {
 		return nil
 	})
 
-	// Advance clock past 30s handshake timeout (minPending: tracker + handshake timer)
-	waitAndAdvance(t, clk, 2, 30*time.Second)
+	// Advance clock past 30s handshake timeout
+	waitAndAdvance(t, clk, 30*time.Second)
 
 	// Allow stop escalation
 	if step := <-stepCh; step != controlInterrupt {
 		t.Fatalf("expected interrupt step, got %q", step)
 	}
-	waitAndAdvance(t, clk, 1, 10*time.Second)
+	waitAndAdvance(t, clk, 10*time.Second)
 
 	if step := <-stepCh; step != stepSigint {
 		t.Fatalf("expected sigint step, got %q", step)

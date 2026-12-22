@@ -123,6 +123,7 @@ func runRealSystemdFallbackBranch(
 ) {
 	t.Helper()
 	clk := clock.NewFake(testEpoch())
+	sweeps := driveSweeps(t, probe)
 	proc, err := Spawn(ctx, &Options{
 		Argv:          []string{exe, fakeVendorFlag, fakeVendorModeSetsidGrandchild},
 		Clock:         clk,
@@ -146,8 +147,8 @@ func runRealSystemdFallbackBranch(
 		t.Fatalf("expected empty ScopeUnit on fallback, got %q", proc.Identity().ScopeUnit)
 	}
 
-	advancePending(ctx, t, clk, trackerInterval)
-	awaitPending(ctx, t, clk, 1)
+	advancePending(ctx, t, sweeps, trackerInterval)
+	awaitPending(ctx, t, sweeps, 1)
 	stopDone := make(chan struct{})
 	var proof StopProof
 	var stopErr error
@@ -171,4 +172,14 @@ func runRealSystemdFallbackBranch(
 	if kerr := syscall.Kill(grandchild, 0); !errors.Is(kerr, syscall.ESRCH) {
 		t.Fatalf("expected setsid grandchild %d to be gone (ESRCH), got %v", grandchild, kerr)
 	}
+}
+
+// driveSweeps puts the sweeps of a probe on a clock of their own. The probe was
+// only used for the capability check so far, which starts no sweep.
+func driveSweeps(t *testing.T, probe *SystemdProbe) *clock.Fake {
+	t.Helper()
+	sweeps := clock.NewFake(testEpoch())
+	probe.monitor.clock = sweeps
+	t.Cleanup(probe.Close)
+	return sweeps
 }

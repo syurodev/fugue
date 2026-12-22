@@ -15,6 +15,7 @@ import (
 	"github.com/syurodev/fugue/internal/interaction"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/process"
 	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendoradapter/claude"
@@ -36,11 +37,14 @@ type HostProcess struct {
 	tasksMu     sync.Mutex
 	tasks       []*supervise.Task
 	storeClosed atomic.Bool
-	closeOnce   sync.Once
-	closeErr    error
-	vault       *vault.Service
-	vendorStore *vendorstore.Store
-	vaultRef    atomic.Pointer[vault.Service]
+	// processProbe is shared by every spawn of this host, so they share the
+	// containment probe and one descendant sweep.
+	processProbe *process.SystemdProbe
+	closeOnce    sync.Once
+	closeErr     error
+	vault        *vault.Service
+	vendorStore  *vendorstore.Store
+	vaultRef     atomic.Pointer[vault.Service]
 	// vendorAdapter is the composed vendor adapter; composition-root state the
 	// lifecycle tests inspect. nil for hosts without a vendor runtime.
 	vendorAdapter *claude.Adapter
@@ -87,7 +91,8 @@ func StartHost(ctx context.Context, deps *HostDeps) (*HostProcess, error) {
 		return task
 	}
 	hp.rt.workspaces.StartFileWatch(hp.rt.goTask)
-	langs, langErr := newLangService(deps, hp.rt.workspaces.domain, hp.rt.goTask)
+	hp.processProbe = process.NewSystemdProbe()
+	langs, langErr := newLangService(deps, hp.rt.workspaces.domain, hp.rt.goTask, hp.processProbe)
 	if langErr != nil {
 		cancel()
 		return nil, errors.Join(langErr, store.Close())
@@ -313,7 +318,9 @@ func (hp *HostProcess) stopWriters(fromDrain bool) error {
 		// result keeps to the transport and the stores.
 		waitErr = nil
 	}
-	return errors.Join(err, waitErr, hp.waitVendorTasks())
+	err = errors.Join(err, waitErr, hp.waitVendorTasks())
+	hp.processProbe.Close()
+	return err
 }
 
 // waitTasks waits for every supervised task, re-checking for tasks spawned

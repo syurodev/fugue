@@ -47,7 +47,7 @@ func (p *Process) TreeEmpty() (bool, error) {
 }
 
 func (d *descendantTracker) empty() (bool, error) {
-	ticket, _ := d.beginScan(false)
+	ticket := d.beginScan()
 	entries, err := d.source.scan()
 	if err != nil {
 		return false, fmt.Errorf("%w: scan the process table: %w", ErrIdentityMismatch, err)
@@ -75,7 +75,7 @@ func (d *descendantTracker) empty() (bool, error) {
 // the start token it has now. A recorded pid whose token changed was reused
 // by an unrelated process and is not owned.
 func (d *descendantTracker) owns(pid int) (bool, error) {
-	ticket, _ := d.beginScan(false)
+	ticket := d.beginScan()
 	entries, err := d.source.scan()
 	if err != nil {
 		return false, fmt.Errorf("%w: scan the process table: %w", ErrIdentityMismatch, err)

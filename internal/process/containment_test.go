@@ -503,6 +503,7 @@ func TestStopCleansAllDescendantsIncludingSetsidGrandchild(t *testing.T) {
 	clk := clock.NewFake(testEpoch())
 	exe := fakeVendorExe(t)
 	stepCh := make(chan string, 10)
+	probe, sweeps := manualProbe(t)
 
 	// Force the uncontained descendant tracker path on both Linux (/proc) and
 	// macOS (sysctl kern.proc.all) by disabling systemd-run lookup.
@@ -510,7 +511,7 @@ func TestStopCleansAllDescendantsIncludingSetsidGrandchild(t *testing.T) {
 		Argv:           []string{exe, fakeVendorFlag, fakeVendorModeSetsidGrandchild},
 		Clock:          clk,
 		SystemdRunPath: nonexistentSystemdRun,
-		Probe:          NewSystemdProbe(),
+		Probe:          probe,
 		OnEscalation: func(step string) {
 			stepCh <- step
 		},
@@ -528,10 +529,9 @@ func TestStopCleansAllDescendantsIncludingSetsidGrandchild(t *testing.T) {
 	waitReady(t, proc.Stdout())
 	drainStdout(ctx, proc.Stdout())
 
-	// Advance the clock by one trackerInterval so the periodic snapshot samples
+	// Run one sweep so that it samples
 	// the setsid grandchild while the leader is still alive.
-	advancePending(t.Context(), t, clk, trackerInterval)
-	awaitPending(t.Context(), t, clk, 1)
+	sweepOnce(t, sweeps)
 
 	stopDone := make(chan struct{})
 	var proof StopProof

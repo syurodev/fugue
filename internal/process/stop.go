@@ -63,13 +63,16 @@ func (p *Process) Stop(ctx context.Context) (StopProof, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.tracker != nil {
-		p.tracker.close()
 		p.tracker.snapshot()
 	}
 
 	reason, err := p.escalate(ctx)
 	if p.settlePipes() && reason != ReasonKillFailed && reason != ReasonGroupNotEmpty {
 		reason = ReasonPipeHeldOpen
+	}
+	// A tree with survivors stays swept until it is seen empty.
+	if p.tracker != nil {
+		p.tracker.release()
 	}
 	return p.buildStopProof(reason), err
 }

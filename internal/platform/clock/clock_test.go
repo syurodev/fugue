@@ -242,3 +242,25 @@ func TestFakeBlockUntilDueWithin(t *testing.T) {
 		t.Fatal("a fired timer still counted as due")
 	}
 }
+
+func TestBlockUntilArmedWaitsForThatTimer(t *testing.T) {
+	t.Parallel()
+	f := clock.NewFake(time.Unix(0, 0))
+	f.NewTimer(time.Second)
+	f.NewTimer(time.Minute)
+	done, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := f.BlockUntilArmed(done, 10*time.Second); !errors.Is(err, context.Canceled) {
+		t.Fatalf("with only other timers pending = %v", err)
+	}
+	long := f.NewTimer(10 * time.Second)
+	// The length it was armed with names it, however much of it has passed.
+	f.Advance(2 * time.Second)
+	if err := f.BlockUntilArmed(t.Context(), 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	long.Stop()
+	if err := f.BlockUntilArmed(done, 10*time.Second); !errors.Is(err, context.Canceled) {
+		t.Fatalf("after the timer was stopped = %v", err)
+	}
+}
