@@ -80,6 +80,7 @@ A maximized grid cannot drag. Escape cancels (`CancelSlotDrag`). The view side i
 
 One overlay with two modes, drawn by the Kit's `Command` inside its `Dialog` (a scrim behind it, centred near the top of
 the window; Escape or a click outside closes it and the focus returns to where it was; Escape first clears a typed query).
+It opens and closes with no animation (see Motion).
 
 - `Cmd+K` (`Ctrl+K`) opens the **Command Palette**; `Cmd+P` (`Ctrl+P`) opens **Quick Open**. With the palette open the same
   two keys switch its mode. They work with the focus anywhere in the main window, the composer included (the Kit's inputs
@@ -231,6 +232,9 @@ The app starts and watches its own host, as the Electron app does (`desktop/src/
 | `gpui-component` (GPUI Kit, longbridge/gpui-kit) | 1.0.0 | Apache-2.0 |
 | `gpui-kit-assets` (Kit icon set, Lucide) | 1.0.0 | Apache-2.0, icons ISC |
 | `gpui_platform` (window-system backend: Wayland, X11) | 0.3.0 | Apache-2.0 |
+| `gpui-base` (the Kit's base layer: the reduced-motion preference) | 1.0.0 | Apache-2.0 |
+| `ashpd` (XDG portal, Linux only) | 0.13.13 | MIT |
+| `futures-util` (the portal's change stream, Linux only) | 0.3.34 | MIT OR Apache-2.0 |
 
 `gpui` and `gpui-component` are the two crates the spike is about. `gpui_platform` is required to start a
 GPUI `Application` (the Kit umbrella crate `gpui-kit` normally hides it). `gpui-kit-assets` supplies the
@@ -241,6 +245,47 @@ else in `Cargo.lock` is transitive.
 The lock includes weak-copyleft MPL-2.0 packages (`cbindgen`, `dwrote`, `option-ext`) and no GPL-only packages.
 It has 765 packages. Eight of them are tree-sitter crates: they are MIT, they compile C through `cc`, and
 `tree-sitter-json` comes in through the Kit's `tree-sitter` feature (the five grammars above are ours).
+
+## Motion
+
+**Reduced motion** is `App::reduce_motion`, one flag for all windows; changing it redraws them. In order:
+
+1. `FUGUE_REDUCE_MOTION` (`1/true/yes/on` or `0/false/no/off`): wins over the desktop in both directions, for the whole run.
+   Any other value is ignored after one warning.
+2. The desktop's setting, at launch and while running:
+   - Linux: reduced when the XDG portal says `org.freedesktop.appearance` `reduced-motion` = 1, **or** when
+     `org.gnome.desktop.interface` `enable-animations` is false. The second is needed because GNOME 50's portal does not
+     turn that switch into `reduced-motion`. Both are followed through the portal's change signal.
+   - macOS: `NSWorkspace.accessibilityDisplayShouldReduceMotion`, read at launch and again whenever a Fugue window becomes
+     active. The system's change notification has no safe binding (the workspace forbids `unsafe`), so a change made while
+     Fugue stays frontmost applies at the next activation. Not compiled or run for macOS yet.
+3. Otherwise motion is on: no portal, no key, or a value of another type changes nothing, and nothing waits for the portal.
+
+The Kit does the portal's `reduced-motion` and the macOS read itself (`gpui_base`); `fugue-app/src/reduce_motion.rs` adds
+the override, the activation re-read and the GNOME switch.
+
+**Where motion is allowed.** Fugue draws one animation, the fade of a transcript row that arrives live. New motion:
+
+- is built only in `crates/ui-kit` (`internal/arch` fails an animation or a frame request anywhere else); its helpers
+  live in `ui-kit/src/motion.rs`, and every
+  helper draws the final state with no frames under reduced motion;
+- takes its durations and easings from the Kit's `theme().motion_tokens()` (`duration_fast` 120 ms, `duration_normal`
+  180 ms, `duration_slow` 280 ms, `easing_enter`, `easing_exit`, `easing_move`); Fugue defines no second set. The row fade's
+  timing is a rule of `fugue-store/src/row_motion.rs` (160 ms, linear, 60 ms apart);
+- is brief, cancellable, never the only carrier of meaning, and only where it helps on something not used constantly;
+- is never added to virtual-list rows' layout, the data grid, the log view, streaming text, keyboard-driven slot
+  focus, split or maximize, or the opening of the Command Palette and Quick Open.
+
+The Kit's own components (dialog, tooltip, notification, tabs, switch, checkbox, the Select dropdown, spinners) animate by
+themselves and honour the flag; do not wrap them again. Its popover and popup menu (the composer pickers, the slot and
+layout menus) have no motion, and none is added: they are used often. Inline banners and the approval card appear at once.
+
+![a row mid-fade, dark](shots/motion-row-fade-dark.png)
+![a row mid-fade, light](shots/motion-row-fade-light.png)
+![the same rows with reduced motion, dark](shots/motion-row-reduced-dark.png)
+![the same rows with reduced motion, light](shots/motion-row-reduced-light.png)
+
+The Command Palette and Quick Open as they appear at once: `shots/motion-palette-*`, `shots/motion-quickopen-*`.
 
 ## Layout of the code
 
@@ -1118,9 +1163,8 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
     sent later becomes the anchor and the reply grows under it (`MessageScroller::scroll_to_item`, which the list clamps at its
     end). A reader who has scrolled up is never moved, and that message is not anchored later either. "Scrolled up" means the view is not following the tail and is not where the app parked it (`Anchor` remembers the offset it parked at), so a second message sent while the view still stands at the first anchor is anchored too. A message counts as new once, by its id.
   - Row entry: a row that arrives live fades in over 160 ms (a constant-length animation: the wait, then the rise), 60 ms after the one before it, at most six waiting, timed on a monotonic clock (the rest of a
-    burst shows at once). Rows present at open and rows an older page brings in front never move. gpui 0.3 has `App::reduce_motion`
-    and the entry reads it, but no platform backend sets it, so the app sets it itself from `FUGUE_REDUCE_MOTION=1`; it
-    does not read the desktop's own setting yet.
+    burst shows at once). Rows present at open and rows an older page brings in front never move. Under reduced motion no row
+    fades (see Motion).
 - Accepted limits (FUG-559):
   - The live line sits outside the scroller. Its height (about 34 px) appears and disappears with the turn, which grows or
     shrinks the viewport and can nudge a view that follows the tail. This is accepted, because it never moves a reader who has

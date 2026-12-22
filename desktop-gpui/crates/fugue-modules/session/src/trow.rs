@@ -5,10 +5,10 @@ use gpui::prelude::*;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{div, px, Animation, AnimationExt as _, AnyElement, App, SharedString, WeakEntity};
+use gpui::{div, px, AnyElement, App, SharedString, WeakEntity};
 
 use fugue_store::{RowsState, Transcript, TranscriptRowRecord};
-use ui_kit::{COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT};
+use ui_kit::{fade_in, COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT};
 
 use crate::{trow_message, trow_quiet, trow_work};
 
@@ -142,12 +142,10 @@ pub fn render(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> AnyElement {
     let drawn = div().w_full().pt(px(top)).flex().justify_center().child(div().w_full().max_w(px(COLUMN)).child(body));
     // A row that arrived live a moment ago fades in; with reduced motion, or once the fade is over, it is drawn as is.
     match ctx.model.row_fade(&row.key, cx.reduce_motion()) {
+        // The same length on every frame: the animation keeps its start, so the wait and the rise are measured from it.
         Some(fade) => {
-            // The same length on every frame: the animation keeps its start, so the wait and the rise are measured from it.
-            let animation = Animation::new(Duration::from_millis(fade.total_ms()));
-            drawn
-                .with_animation(SharedString::from(format!("enter:{}", row.key)), animation, move |el, t| el.opacity(fade.opacity(t)))
-                .into_any_element()
+            let id = SharedString::from(format!("enter:{}", row.key));
+            fade_in(drawn, id, Duration::from_millis(fade.total_ms()), move |t| fade.opacity(t))
         }
         None => drawn.into_any_element(),
     }

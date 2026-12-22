@@ -68,7 +68,7 @@ var (
 	// the radius tokens instead. Matched on a line with its string literals and trailing comment removed.
 	gpuiControlCall = regexp.MustCompile(`\b(Input|Textarea|Button|Select)::new\s*\(|\.input_h\s*\(|\.(large|small|xsmall)\s*\(\s*\)|\.with_size\s*\(|\.rounded\(\s*px\(\s*\d`)
 	// A `use` of the Kit's raw control types or of `Sizable`, flat or grouped, with or without `as`; a glob import too.
-	gpuiControlImport = regexp.MustCompile(`^(pub\s+)?use\s+gpui_component\b.*(\b(Input|Textarea|Button|Select|Sizable)\b|::\*)`)
+	gpuiControlImport = regexp.MustCompile(`^` + gpuiVisibility + `use\s+gpui_component\b.*(\b(Input|Textarea|Button|Select|Sizable)\b|::\*)`)
 	gpuiStringLit     = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 	gpuiTodoWord      = regexp.MustCompile(`\bTODO\b`)
 	gpuiTodoIssue     = regexp.MustCompile(`\bTODO\b.*\bFUG-\d+\b`)
@@ -482,13 +482,24 @@ func gpuiControlViolations(r repo) ([]string, error) {
 	return out, nil
 }
 
+// gpuiVisibility is what may stand before `use`: nothing, pub, or pub(crate), pub(super), pub(in path).
+const gpuiVisibility = `(pub(\s*\([^)]*\))?\s+)?`
+
+var gpuiUseStart = regexp.MustCompile(`^` + gpuiVisibility + `use\s`)
+
 func gpuiIsUse(trimmed string) bool {
-	return strings.HasPrefix(trimmed, "use ") || strings.HasPrefix(trimmed, "pub use ")
+	return gpuiUseStart.MatchString(trimmed)
 }
 
-// gpuiControlLines returns the 1-based lines of src that break rule 9. A `use` statement is read whole, from
-// its first line to its `;`, so a grouped import over several lines is caught; its line is the first one.
+// gpuiControlLines returns the 1-based lines of src that break rule 9.
 func gpuiControlLines(src string) []int {
+	return gpuiFlaggedLines(src, gpuiControlCall, gpuiControlImport)
+}
+
+// gpuiFlaggedLines returns the 1-based lines of src that call matches, or that start a `use` statement
+// imports matches. A `use` statement is read whole, from its first line to its `;`, so a grouped import over
+// several lines is caught; its line is the first one.
+func gpuiFlaggedLines(src string, call, imports *regexp.Regexp) []int {
 	var out []int
 	var stmt strings.Builder
 	start := 0
@@ -499,14 +510,14 @@ func gpuiControlLines(src string) []int {
 			start = i + 1
 		}
 		if stmt.Len() == 0 && start != i+1 {
-			if gpuiControlCall.MatchString(line) {
+			if call.MatchString(line) {
 				out = append(out, i+1)
 			}
 			continue
 		}
 		stmt.WriteString(" " + trimmed)
 		if strings.HasSuffix(trimmed, ";") {
-			if gpuiControlImport.MatchString(strings.TrimSpace(stmt.String())) {
+			if imports.MatchString(strings.TrimSpace(stmt.String())) {
 				out = append(out, start)
 			}
 			stmt.Reset()
@@ -696,6 +707,7 @@ func gpuiSourceRules() []gpuiRule {
 			main + "11:", main + "12:", main + "13:", main + "14:", main + "15:", main + "16:", main + "17:", main + "18:",
 		}},
 		{"controls through the kit helpers", gpuiControlViolations, "gpui-controls-bad", gpuiControlWant(mod)},
+		{"animations only in the kit", gpuiMotionViolations, "gpui-motion-bad", gpuiMotionWant(mod)},
 		{"todos name an issue", gpuiTodoViolations, "gpui-todo-bad", []string{
 			main + "2: a TODO without a FUG-<n> issue id",
 			main + "4: a TODO without a FUG-<n> issue id",

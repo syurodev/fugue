@@ -112,7 +112,9 @@ pub use composer_model::{Action as ComposerAction, ComposerState, Handoff as Com
 pub use composer_words::failure_text;
 pub use detail_model::{tool_default_open, tool_toggle_key, DetailCache, DetailState, MAX_DETAIL_BYTES, MAX_DETAIL_ENTRIES};
 pub use elapsed_ticker::ElapsedTicker;
-pub use env::{env_flag, full_load, perf_enabled, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_QUIET_HISTORY, LOAD_STREAMING_SESSION};
+pub use env::{
+    env_flag, env_switch, full_load, perf_enabled, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_QUIET_HISTORY, LOAD_STREAMING_SESSION,
+};
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
 pub use grid_model::GridModel;
 pub use grid_types::{
@@ -173,10 +175,10 @@ pub use fugue_hostlink::{
         TranscriptRowSpec, TranscriptTextAnnotations, TranscriptTurnDiffRow, TranscriptVendorExitRow, TranscriptWorkGroup,
     },
     Account, DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine as DetailDiffLine,
-    DiffLineKind, EntriesBody, FetchedBody, FollowRefused, HostError, ImagePayload, ItemDetail, JiraBody, LinkError, LinkState, LoginCode, LoginProgress,
-    McpErrorBody, NewSecret, NodeKind, QuotaWindow, RowState, Secret, SecretScope, SecretText, SessionTree, SubagentAvatar, SubagentList,
-    SubagentNowBar, SubagentRowsPage, SubagentRun, SubagentWording, TableBody, TableCell, TableCellKind, TerminalBody, TerminalSpan,
-    TreeNode, TreeRow, VendorKind, Workspace,
+    DiffLineKind, EntriesBody, FetchedBody, FollowRefused, HostError, ImagePayload, ItemDetail, JiraBody, LinkError, LinkState, LoginCode,
+    LoginProgress, McpErrorBody, NewSecret, NodeKind, QuotaWindow, RowState, Secret, SecretScope, SecretText, SessionTree, SubagentAvatar,
+    SubagentList, SubagentNowBar, SubagentRowsPage, SubagentRun, SubagentWording, TableBody, TableCell, TableCellKind, TerminalBody,
+    TerminalSpan, TreeNode, TreeRow, VendorKind, Workspace,
 };
 // The settings screen's values: the desktop preferences and a workspace's configuration (FUG-427).
 pub use fugue_hostlink::MAX_FOLLOWED;

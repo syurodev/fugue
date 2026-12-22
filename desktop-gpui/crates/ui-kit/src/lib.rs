@@ -8,6 +8,7 @@ mod banner;
 mod controls;
 mod fonts;
 mod h_scroll;
+mod motion;
 mod rows;
 mod scroll;
 mod section;
@@ -22,6 +23,7 @@ pub use controls::{
 };
 pub use fonts::load_fonts;
 pub use h_scroll::{h_scroll, HScroll};
+pub use motion::fade_in;
 pub use rows::{
     hover_caption, icon_slot, pressable, running_dot, tabular_figures, ACTION_REST_OPACITY, COLUMN, COMPOSER_GAP, COMPOSER_MAX_W,
     GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET, LINE_SM,

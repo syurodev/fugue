@@ -79,7 +79,8 @@ pub(crate) fn open(frame: WeakEntity<AppFrame>, mode: Mode, window: &mut Window,
             .p_0()
             .border_color(t.border_subtle)
             .shadow(vec![lift])
-            .entrance(DialogEntrance::Fade)
+            // Opened by a chord many times a day: it appears and leaves at once (FUG-571).
+            .entrance(DialogEntrance::None)
             .child(view.clone())
     });
 }
