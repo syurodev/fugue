@@ -3,8 +3,10 @@ package claude
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"slices"
 
+	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/vendor"
 )
 
@@ -47,10 +49,13 @@ func (s *Session) SetEffort(ctx context.Context, effort string) (string, error) 
 		return "", err
 	}
 	if applyErr := s.applyEffort(ctx, effort); applyErr != nil {
+		s.restoreEffort(ctx)
 		return "", applyErr
 	}
 	after, err := s.appliedEffort(ctx)
 	if err != nil {
+		// The vendor may run on a level Fugue will not record.
+		s.restoreEffort(ctx)
 		return "", err
 	}
 	switch {
@@ -63,10 +68,17 @@ func (s *Session) SetEffort(ctx context.Context, effort string) (string, error) 
 		return after, nil
 	}
 	// The flag layer may still hold the refused value: send the old one again.
-	if err := s.applyEffort(ctx, s.currentEffort()); err != nil {
-		return "", err
-	}
+	s.restoreEffort(ctx)
 	return "", vendor.ErrEffortSwitchUnsupported
+}
+
+// restoreEffort sends the recorded level again, best effort: the caller's
+// context may already be over, and its error is the one reported.
+func (s *Session) restoreEffort(ctx context.Context) {
+	if err := s.applyEffort(context.WithoutCancel(ctx), s.currentEffort()); err != nil {
+		slog.WarnContext(ctx, "claude: restoring the previous effort failed",
+			"session_id", s.sessionID, "code", errcode.CodeOf(err))
+	}
 }
 
 func (s *Session) currentEffort() string {

@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -304,5 +305,43 @@ func TestResumeSendsTheRecordedModelAndEffort(t *testing.T) {
 				t.Fatalf("resume spec = (%q, %q), want (%q, %q)", got.Model, got.Effort, effortWideModel, effort)
 			}
 		})
+	}
+}
+
+func TestSwitchingBackToTheDefaultModelSurvivesResume(t *testing.T) {
+	t.Parallel()
+	svc, ad, _ := newEffortHarness(t, effortCapability(vendor.EffortSwitchImmediate))
+	for i, model := range []string{effortWideModel, ""} {
+		if _, err := svc.SetModel(t.Context(), testAppPrincipal, &SetVendorSessionModel{CommandID: fmt.Sprintf("m%d", i), SessionID: effortSessionID, Model: model}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stopResumable(t, svc)
+	// The client's profile is ignored: the record says "default".
+	if err := svc.sessions.Resume(t.Context(), effortSessionID, &vendor.StartSpec{SessionID: effortSessionID, Model: effortSmallModel}); err != nil {
+		t.Fatal(err)
+	}
+	if got := ad.lastSpec().Model; got != "" {
+		t.Fatalf("resumed model = %q, want the default", got)
+	}
+}
+
+// A model change must not undo an effort the user switched meanwhile.
+func TestEffortResetSkipsALevelThatMoved(t *testing.T) {
+	t.Parallel()
+	svc, ad, _ := newEffortHarness(t, effortCapability(vendor.EffortSwitchImmediate))
+	done, err := svc.sessions.resetEffort(t.Context(), effortSessionID, effortLevelMax)
+	if err != nil || done || len(ad.session.sent()) != 0 {
+		t.Fatalf("reset = (%v, %v), calls %q; want nothing", done, err, ad.session.sent())
+	}
+}
+
+func TestStoppedSessionShowsAReadOnlyEffortChip(t *testing.T) {
+	t.Parallel()
+	svc, _, _ := newEffortHarness(t, effortCapability(vendor.EffortSwitchImmediate))
+	stopResumable(t, svc)
+	state, err := svc.ComposerState(t.Context(), testAppPrincipal, effortSessionID, nil)
+	if err != nil || state.EffortChip == nil || !state.EffortChip.ReadOnly {
+		t.Fatalf("chip = (%+v, %v), want read-only", state.EffortChip, err)
 	}
 }

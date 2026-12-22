@@ -100,6 +100,14 @@ func adoptReportedMode(info *vendorstore.Session, s vendor.Session) {
 	}
 }
 
+// adoptDroppedEffort records Auto when the resumed session could not take the
+// recorded effort.
+func adoptDroppedEffort(info *vendorstore.Session, s vendor.Session) {
+	if d, ok := s.(vendor.EffortDropper); ok && d.EffortDropped() {
+		info.Effort = ""
+	}
+}
+
 // restorableMode returns the stored mode only when it is on the vendor's
 // allowlist: a policy the user set outside Fugue is reported but never sent
 // back to the vendor.

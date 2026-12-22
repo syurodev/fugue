@@ -84,7 +84,10 @@ type TeamProposalService struct {
 	// items applies the deferred TH-12 links after a decision and resolves
 	// the chip data; nil in tests that build the service directly skips
 	// linking (the decision still lands).
-	items        *teamWorkItemLinks
+	items *teamWorkItemLinks
+	// profiles records an amended role profile on existing sessions; nil in
+	// tests that build the service directly.
+	profiles     sessionProfileWriter
 	rebuildMu    sync.Mutex
 	clk          clock.Clock
 	onTimerArmed func()
@@ -222,12 +225,6 @@ func (s *TeamProposalService) SetTeamChannels(t *teamChannelTopics) {
 // registerChannelTopic publishes the team:<id> topic of a new proposal
 // (F11.10b): the topic exists from the proposal onward, so a subscriber never
 // needs to know when the team appeared.
-func (s *TeamProposalService) registerChannelTopic(teamID string) {
-	if s.teamChannels != nil {
-		s.teamChannels.RegisterTeam(teamID)
-	}
-}
-
 func newTeamProposalService(store *vendorstore.Store, recorder approvalRecorder,
 	workspaces *workspace.Service, interactions *InteractionService, usage usageHistory,
 	gen ids.Generator, sessionLive func(sessionID string) bool,

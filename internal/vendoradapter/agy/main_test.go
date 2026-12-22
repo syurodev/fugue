@@ -284,7 +284,7 @@ func serveFakeACPLoop(home string) {
 func fakeRPCLogPath(home string) string {
 	for _, dir := range []string{
 		fakeRecordRPCsConfigDir, fakePermissionConfigDir, fakeOtherRequestsConfigDir,
-		fakeModeRefuseConfigDir, fakeEffortConfigDir, fakeEffortStuckConfigDir,
+		fakeModeRefuseConfigDir, fakeEffortConfigDir, fakeEffortStuckConfigDir, fakeEffortNarrowConfigDir,
 	} {
 		if path, ok := strings.CutPrefix(home, dir+":"); ok {
 			return path

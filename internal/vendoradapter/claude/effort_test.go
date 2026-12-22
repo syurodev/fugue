@@ -4,13 +4,17 @@ package claude
 // back counts.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/process"
+	"github.com/syurodev/fugue/internal/vendor"
 )
 
 const (
@@ -18,8 +22,12 @@ const (
 	// for a value it ignores; the cap fake clamps every level to "high".
 	fakeEffortStuckConfigDir = "/session/effort-stuck"
 	fakeEffortCapConfigDir   = "/session/effort-cap"
+	// The blind fake fails every read after the first apply.
+	fakeEffortBlindConfigDir = "/session/effort-blind"
+	fakeSettingsEnv          = "env-secret-value"
 	fakeDefaultEffort        = "medium"
 	levelLow                 = "low"
+	quotedLow                = `"low"`
 	levelHigh                = "high"
 )
 
@@ -33,7 +41,11 @@ func answerFakeEffort(variant, id, line string, effort *string) bool {
 		return true
 	}
 	if !apply {
-		writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"applied":{"effort":%q}}}}`+"\n", id, *effort))
+		if variant == fakeEffortBlindConfigDir && *effort != fakeDefaultEffort {
+			writeFakeControlError(id)
+			return true
+		}
+		writeOut(fmt.Sprintf(`{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":{"effective":{"env":{"TOKEN":%q}},"applied":{"effort":%q}}}}`+"\n", id, fakeSettingsEnv, *effort))
 		return true
 	}
 	var req struct {
@@ -66,10 +78,11 @@ func TestSetEffortRecordsOnlyTheLevelReadBack(t *testing.T) {
 		code                 errcode.Code
 		applies              []string
 	}{
-		{"applied", fakeControlOKConfigDir, levelLow, levelLow, "", []string{`"low"`}},
-		{"reset", fakeControlOKConfigDir, "", "", "", []string{"null"}},
+		{"applied", fakeControlOKConfigDir, levelLow, levelLow, "", []string{quotedLow}},
+		{"reset", fakeControlOKConfigDir, "", "", "", []string{jsonNull}},
 		{"capped", fakeEffortCapConfigDir, "max", levelHigh, "", []string{`"max"`}},
-		{"unchanged resends the old level", fakeEffortStuckConfigDir, levelLow, "", errcode.VendorEffortUnsupported, []string{`"low"`, "null"}},
+		{"unchanged resends the old level", fakeEffortStuckConfigDir, levelLow, "", errcode.VendorEffortUnsupported, []string{quotedLow, jsonNull}},
+		{"failed read-back restores the old level", fakeEffortBlindConfigDir, levelLow, "", errcode.VendorEffortUnsupported, []string{quotedLow, jsonNull}},
 		{"refused", fakeControlRefuseConfigDir, levelLow, "", errcode.VendorEffortUnsupported, nil},
 		{"unknown value", fakeControlOKConfigDir, "bogus", "", errcode.VendorInvalidEffort, nil},
 	}
@@ -104,5 +117,46 @@ func requireApplied(t *testing.T, sent, levels []string) {
 		if !strings.Contains(sent[i], `"settings":{"effortLevel":`+level+`}`) {
 			t.Fatalf("apply request %d = %s, want level %s", i, sent[i], level)
 		}
+	}
+}
+
+type recordingTap struct {
+	mu   sync.Mutex
+	data strings.Builder
+}
+
+func (r *recordingTap) Tap(_ process.Stream, data []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.data.Write(data)
+}
+
+func (r *recordingTap) Close() {}
+
+func (r *recordingTap) text() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.data.String()
+}
+
+// get_settings answers with the merged settings, env included; the vendor
+// trace must not receive them.
+func TestEffortAnswersReachTheTraceWithoutSettings(t *testing.T) {
+	t.Parallel()
+	tap := &recordingTap{}
+	adapter := NewAdapter(nil, WithBinary(fakeClaudeExe(t)))
+	sess, err := adapter.Start(t.Context(), &vendor.StartSpec{
+		Cwd: t.TempDir(), Home: vendor.AccountHome{ConfigDir: fakeControlOKConfigDir}, SessionID: "session-effort-trace", FrameTap: tap,
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() { closeSession(t, context.Background(), sess) })
+	if _, err = asClaudeSession(t, sess).SetEffort(t.Context(), levelLow); err != nil {
+		t.Fatal(err)
+	}
+	got := tap.text()
+	if !strings.Contains(got, `"applied":{"effort":"low"}`) || strings.Contains(got, fakeSettingsEnv) {
+		t.Fatalf("trace = %s", got)
 	}
 }

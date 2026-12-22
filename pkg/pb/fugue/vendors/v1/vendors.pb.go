@@ -1861,6 +1861,8 @@ func (x *CloseSessionResponse) GetStatus() OperationStatus {
 	return OperationStatus_OPERATION_STATUS_UNSPECIFIED
 }
 
+// ResumeSessionRequest resumes a stopped session. profile.model and
+// profile.effort are ignored: the session's recorded values are used.
 type ResumeSessionRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CommandId     string                 `protobuf:"bytes,1,opt,name=command_id,json=commandId,proto3" json:"command_id,omitempty"`

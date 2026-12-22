@@ -21,10 +21,12 @@ const (
 	fakeEffortConfigDir = "/session/effort"
 	// The stuck fake answers success but keeps "high".
 	fakeEffortStuckConfigDir = "/session/effort-stuck"
-	levelLow                 = "low"
-	levelTop                 = "xhigh"
-	testLevelMedium          = "medium"
-	levelOpening             = "high"
+	// The narrow fake's model has no xhigh.
+	fakeEffortNarrowConfigDir = "/session/effort-narrow"
+	levelLow                  = "low"
+	levelTop                  = "xhigh"
+	testLevelMedium           = "medium"
+	levelOpening              = "high"
 )
 
 func fakeThoughtLevel(current string) string {
@@ -40,6 +42,8 @@ func answerFakeSetConfigOption(home string, msg *wireMessage) {
 	switch {
 	case p.ConfigID != configThoughtLevel:
 		writeOut(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"configOptions":[]}}`+"\n", id))
+	case p.Value == levelTop && strings.HasPrefix(home, fakeEffortNarrowConfigDir+":"):
+		writeOut(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"vendor-says-secret-detail"}}`+"\n", id))
 	case p.Value == "max":
 		writeOut(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"vendor-says-secret-detail"}}`+"\n", id))
 	default:
@@ -121,10 +125,45 @@ func TestSetEffortRefusals(t *testing.T) {
 	// A loaded session never learned the opening value, so Auto is refused.
 	loaded, log := startEffortSession(t, fakeEffortConfigDir, "0190c2a4-0000-7000-8000-000000000001")
 	_, err = loaded.SetEffort(t.Context(), "")
-	if errcode.CodeOf(err) != errcode.VendorEffortUnsupported {
+	if errcode.CodeOf(err) != errcode.VendorEffortUnsupported || loaded.AutoEffortAvailable() || !sess.AutoEffortAvailable() {
 		t.Fatalf("auto on a loaded session: %v", err)
 	}
 	if sent, readErr := os.ReadFile(filepath.Clean(log)); readErr != nil || strings.Contains(string(sent), configThoughtLevel) {
 		t.Fatalf("auto reached the vendor: %v", readErr)
+	}
+}
+
+func startWithXHigh(t *testing.T, resumeID string) (vendor.Session, error) {
+	t.Helper()
+	adapter := newTestAdapter(t, clock.NewFake(testEpoch()))
+	sess, err := adapter.Start(t.Context(), &vendor.StartSpec{
+		SessionID: "fugue-sess-narrow", Cwd: t.TempDir(), ResumeSessionID: resumeID, Effort: levelTop,
+		Home:    vendor.AccountHome{ConfigDir: fakeEffortNarrowConfigDir + ":" + filepath.Join(t.TempDir(), "rpc.jsonl")},
+		HostEnv: adapter.HostEnv,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("start: %w", err)
+	}
+	t.Cleanup(func() {
+		if _, closeErr := sess.Close(t.Context(), vendor.CloseUserRequest); closeErr != nil {
+			t.Errorf("Close: %v", closeErr)
+		}
+	})
+	return sess, nil
+}
+
+func TestAnEffortTheModelLacks(t *testing.T) {
+	t.Parallel()
+	_, err := startWithXHigh(t, "")
+	if errcode.CodeOf(err) != errcode.VendorInvalidProfile || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("new session: %v, want an invalid profile", err)
+	}
+	sess, err := startWithXHigh(t, "0190c2a4-0000-7000-8000-000000000002")
+	if err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	dropper, ok := sess.(vendor.EffortDropper)
+	if !ok || !dropper.EffortDropped() {
+		t.Fatal("the resume did not report the dropped effort")
 	}
 }

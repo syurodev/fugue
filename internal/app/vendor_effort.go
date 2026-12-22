@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/vendor"
@@ -49,7 +50,7 @@ func (s *VendorService) SetEffort(ctx context.Context, principal string, cmd *Se
 		return VendorSessionView{}, vendor.ErrEffortSwitchUnsupported
 	}
 	canonical := []string{"set_effort", cmd.SessionID, cmd.Effort}
-	return s.runForView(ctx, cmd.CommandID, canonical, VendorUnaryLimit, func(opCtx context.Context) (VendorSessionView, error) {
+	return s.runForView(ctx, cmd.CommandID, canonical, VendorSwitchLimit, func(opCtx context.Context) (VendorSessionView, error) {
 		if err := s.requireUnlocked(); err != nil {
 			return VendorSessionView{}, err
 		}
@@ -75,6 +76,28 @@ func (m *VendorSessions) SetEffort(ctx context.Context, sessionID, effort string
 	})
 }
 
+// autoEffortAvailable is false only when a live session says it cannot go
+// back to the vendor's default.
+func (m *VendorSessions) autoEffortAvailable(sessionID string) bool {
+	if actor := m.actor(sessionID); actor != nil {
+		if lister, ok := actor.session.(vendor.EffortLister); ok {
+			return lister.AutoEffortAvailable()
+		}
+	}
+	return true
+}
+
+// resetEffort goes back to Auto only while judged is still the recorded level,
+// so it never overwrites a switch made meanwhile. It reports whether it did.
+func (m *VendorSessions) resetEffort(ctx context.Context, sessionID, judged string) (bool, error) {
+	var done bool
+	err := m.call(ctx, sessionID, &actorCommand{
+		kind:    commandControl,
+		control: &actorControl{op: controlOpSetEffort, onlyFrom: &judged, resetOut: &done},
+	})
+	return done, err
+}
+
 // availableEfforts returns the levels a live session reports, nil otherwise.
 func (m *VendorSessions) availableEfforts(sessionID string) []string {
 	actor := m.actor(sessionID)
@@ -83,6 +106,20 @@ func (m *VendorSessions) availableEfforts(sessionID string) []string {
 	}
 	if lister, ok := actor.session.(vendor.EffortLister); ok {
 		return lister.AvailableEfforts()
+	}
+	return nil
+}
+
+// runConditionalEffort skips a conditional change whose premise moved.
+func (a *vendorSessionActor) runConditionalEffort(ctx context.Context, c *actorControl) error {
+	if c.onlyFrom != nil && a.info.Effort != *c.onlyFrom {
+		return nil
+	}
+	if err := a.runSetEffort(ctx, c.effort); err != nil {
+		return err
+	}
+	if c.resetOut != nil {
+		*c.resetOut = true
 	}
 	return nil
 }
@@ -120,9 +157,16 @@ func (a *vendorSessionActor) runSetEffort(ctx context.Context, effort string) er
 // modelSource reads a vendor account's model listing for the effort levels.
 type modelSource func(ctx context.Context, vendorName, accountID string) (VendorModelsView, bool)
 
-// listedModels reads the listing for principal, waiting when none is cached.
+// modelListingWait bounds how long a switch waits for a listing that is not
+// cached; without it the vendor judges the level itself.
+const modelListingWait = time.Second
+
+// listedModels reads the listing for principal, waiting shortly when none is
+// cached.
 func (s *VendorService) listedModels(principal string) modelSource {
 	return func(ctx context.Context, vendorName, accountID string) (VendorModelsView, bool) {
+		ctx, cancel := s.ops.boundedBy(ctx, modelListingWait)
+		defer cancel()
 		view, err := s.ListModels(ctx, principal, vendorName, accountID, false)
 		return view, err == nil
 	}
@@ -189,10 +233,13 @@ func (s *VendorService) resetEffortForModel(ctx context.Context, principal, sess
 	if note == "" {
 		return
 	}
-	if err := s.sessions.SetEffort(ctx, sessionID, ""); err != nil {
+	reset, err := s.sessions.resetEffort(ctx, sessionID, info.Effort)
+	if err != nil {
 		s.log().WarnContext(ctx, "resetting the effort after a model change failed",
 			logFieldSessionID, sessionID, "code", errcode.CodeOf(err))
 		return
 	}
-	s.sessions.activity.SetEffortNote(sessionID, note)
+	if reset {
+		s.sessions.activity.SetEffortNote(sessionID, note)
+	}
 }

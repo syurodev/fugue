@@ -2,12 +2,15 @@ package vendorstore
 
 import (
 	"errors"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
+	"github.com/syurodev/fugue/internal/storage"
 )
 
 // Every creation, projected state change and recovery detach lands in the
@@ -222,5 +225,36 @@ func TestLastTurnOutcomeReadsTheNewestTurn(t *testing.T) {
 	}
 	if got, err := store.LastTurnOutcome(ctx, "t2"); err != nil || got != OutcomeUnknown {
 		t.Fatalf("after recovery: outcome = %q, %v; want unknown", got, err)
+	}
+}
+
+// Journal rows written before the effort column replay the session's level,
+// not Auto (FUG-577).
+func TestEffortColumnMigrationBackfillsTheJournal(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "old.db"))
+	requireNoError(t, err)
+	t.Cleanup(func() { requireNoError(t, db.Close()) })
+	clk := clock.NewFake(time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC))
+	migrations, err := storage.Migrations()
+	requireNoError(t, err)
+	at := slices.IndexFunc(migrations, func(m storage.Migration) bool { return m.Version == 42 })
+	if at < 1 {
+		t.Fatal("effort migration missing")
+	}
+	requireNoError(t, storage.RunMigrations(ctx, db, clk, migrations[:at]))
+	for _, query := range []string{
+		`INSERT INTO vendor_sessions(session_id,vendor,account_id,role,state,created_at,updated_at,effort) VALUES ('s','claude','a','solo','ready','t','t','high')`,
+		`INSERT INTO vendor_session_changes(session_id,kind,state,waiting_reason,recorded_at) VALUES ('s','created','ready','','t')`,
+	} {
+		_, err = db.ExecContext(ctx, query)
+		requireNoError(t, err)
+	}
+	requireNoError(t, storage.Migrate(ctx, db, clk))
+	var effort string
+	requireNoError(t, db.QueryRowContext(ctx, `SELECT effort FROM vendor_session_changes WHERE session_id='s'`).Scan(&effort))
+	if effort != "high" {
+		t.Fatalf("backfilled effort = %q, want high", effort)
 	}
 }

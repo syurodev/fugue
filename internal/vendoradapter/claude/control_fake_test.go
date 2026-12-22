@@ -34,7 +34,7 @@ const (
 func fakeControlVariant() (string, bool) {
 	for _, dir := range []string{
 		fakeControlOKConfigDir, fakeControlRefuseConfigDir, fakeControlEmptyUsageConfigDir,
-		fakeEffortStuckConfigDir, fakeEffortCapConfigDir,
+		fakeEffortStuckConfigDir, fakeEffortCapConfigDir, fakeEffortBlindConfigDir,
 	} {
 		if envHasPrefix("CLAUDE_CONFIG_DIR=" + dir) {
 			return dir, true

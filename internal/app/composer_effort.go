@@ -25,7 +25,7 @@ func (s *VendorService) fillSessionEffort(ctx context.Context, out *ComposerStat
 	if err != nil {
 		return publicVendorError(err)
 	}
-	menu := vendor.EffortMenu(s.offeredEfforts(ctx, &info, caps, s.cachedModels))
+	menu := vendor.EffortMenu(s.offeredEfforts(ctx, &info, caps, s.cachedModels), s.sessions.autoEffortAvailable(sessionID))
 	if menu == nil {
 		return nil
 	}
@@ -35,7 +35,7 @@ func (s *VendorService) fillSessionEffort(ctx context.Context, out *ComposerStat
 		turnActive = true
 	case vendor.StateStarting, vendor.StateReady, vendor.StateDetached, vendor.StateClosed:
 	}
-	chip := vendor.NewEffortChip(info.Effort, caps.EffortSwitch, turnActive)
+	chip := vendor.NewEffortChip(info.Effort, caps.EffortSwitch, turnActive, out.Stopped)
 	out.EffortOptions, out.EffortChip = effortOptionViews(menu), &chip
 	out.EffortResetNote = s.sessions.activity.EffortNote(sessionID)
 	return nil

@@ -257,6 +257,8 @@ message CloseSessionResponse {
   OperationStatus status = 1;
 }
 
+// ResumeSessionRequest resumes a stopped session. profile.model and
+// profile.effort are ignored: the session's recorded values are used.
 message ResumeSessionRequest {
   string command_id = 1;
   string session_id = 2;

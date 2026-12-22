@@ -388,39 +388,24 @@ func (s *Session) openACPSession(
 	})
 }
 
-func (s *Session) applyProfileConfigOptions(
+func (s *Session) callHandshakeRPC(
 	ctx context.Context,
 	timer clock.Timer,
 	readerErrCh <-chan error,
-	acpSessionID string,
-	spec *vendor.StartSpec,
-) error {
-	if spec.Model != "" {
-		if _, err := s.callHandshakeRPC(ctx, timer, readerErrCh, MethodSessionSetConfigOption, SessionSetConfigOptionParams{
-			SessionID: acpSessionID,
-			ConfigID:  "model",
-			Value:     spec.Model,
-		}); err != nil {
-			return err
-		}
+	method string,
+	params any,
+) (Frame, error) {
+	frame, err := s.exchangeHandshake(ctx, timer, readerErrCh, method, params)
+	if err == nil && frame.Error != nil {
+		s.cleanupStartup(ctx)
+		return Frame{}, errcode.Wrap(errcode.Internal, "agy handshake rpc failed", frame.Error)
 	}
-	if spec.ResumeSessionID == "" {
-		// The value a new session opens with is what "Auto" goes back to.
-		s.rememberDefaultEffort()
-	}
-	if spec.Effort != "" {
-		if _, err := s.callHandshakeRPC(ctx, timer, readerErrCh, MethodSessionSetConfigOption, SessionSetConfigOptionParams{
-			SessionID: acpSessionID,
-			ConfigID:  "thought_level",
-			Value:     spec.Effort,
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
+	return frame, err
 }
 
-func (s *Session) callHandshakeRPC(
+// exchangeHandshake sends one handshake request and returns its answer, an
+// error answer included; only a broken exchange stops the process.
+func (s *Session) exchangeHandshake(
 	ctx context.Context,
 	timer clock.Timer,
 	readerErrCh <-chan error,
@@ -444,10 +429,6 @@ func (s *Session) callHandshakeRPC(
 
 	select {
 	case frame := <-ch:
-		if frame.Error != nil {
-			s.cleanupStartup(ctx)
-			return Frame{}, errcode.Wrap(errcode.Internal, "agy handshake rpc failed", frame.Error)
-		}
 		return frame, nil
 	case <-timer.C():
 		s.cleanupStartup(ctx)

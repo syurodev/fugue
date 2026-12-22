@@ -276,12 +276,25 @@ func projectSessionProcess(ctx context.Context, tx *txStatements, session string
 
 func (s *Store) projectSessionState(ctx context.Context, tx *txStatements, session string, e *Event, now string) error {
 	if e.State == "" {
+		if recordsProfile(e) {
+			return s.recordProfileChange(ctx, tx, session, now)
+		}
 		return nil
 	}
 	if _, err := tx.ExecContext(ctx, updateSessionStateQuery, e.State, e.WaitingReason, e.StopProof, e.State, session); err != nil {
 		return fmt.Errorf("%w: project session: %w", ErrUnavailable, err)
 	}
 	return recordChange(ctx, tx, session, ChangeStateChanged, e.State, e.WaitingReason, now, s.changeRetention)
+}
+
+// recordProfileChange journals a profile record under the session's unchanged
+// state, so clients following the list refresh.
+func (s *Store) recordProfileChange(ctx context.Context, tx *txStatements, session, now string) error {
+	var state, waiting string
+	if err := tx.QueryRowContext(ctx, "SELECT state,waiting_reason FROM vendor_sessions WHERE session_id=?", session).Scan(&state, &waiting); err != nil {
+		return fmt.Errorf("%w: read session state: %w", ErrUnavailable, err)
+	}
+	return recordChange(ctx, tx, session, ChangeStateChanged, state, waiting, now, s.changeRetention)
 }
 
 // validateTitle refuses a title that is not one plain line within the cap the

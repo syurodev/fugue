@@ -383,7 +383,7 @@ func (a *vendorSessionActor) resumeSession(ctx context.Context) error {
 	if err := a.append(ctx, &vendorstore.Event{
 		Type: vendorstore.VendorSessionStateChanged, State: vendorstore.StateStarting,
 		ProcessPID: a.info.ProcessPID, ProcessStartToken: a.info.ProcessStartToken,
-		ProcessScopeUnit: a.info.ProcessScopeUnit, PermissionMode: a.info.PermissionMode,
+		ProcessScopeUnit: a.info.ProcessScopeUnit, PermissionMode: a.info.PermissionMode, Effort: &a.info.Effort,
 	}); err != nil {
 		return err
 	}

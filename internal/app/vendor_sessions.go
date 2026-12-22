@@ -300,6 +300,7 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 		return err
 	}
 	adoptReportedMode(&info, started)
+	adoptDroppedEffort(&info, started)
 	actor, err := m.installStartedActor(ctx, &info, started, observations, pending, tap, spec.Cwd, subagentTurnIDs(resumeSpec.Subagents)...)
 	if err != nil {
 		return err
@@ -316,10 +317,7 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 func (m *VendorSessions) resumeSpecFor(info *vendorstore.Session, spec *vendor.StartSpec) vendor.StartSpec {
 	out := *spec
 	out.ResumeSessionID = info.ResumeHandle
-	out.Effort = info.Effort
-	if info.Model != "" {
-		out.Model = info.Model
-	}
+	out.Effort, out.Model = info.Effort, info.Model
 	out.HasTitle = info.TitlePayloadID != ""
 	if out.PermissionMode == "" {
 		out.PermissionMode = m.restorableMode(info.Vendor, info.PermissionMode)

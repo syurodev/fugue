@@ -23,6 +23,10 @@ const (
 	VendorCloseLimit     = 30 * time.Second
 	VendorInterruptLimit = 12 * time.Second
 	VendorUnaryLimit     = 5 * time.Second
+	// VendorSwitchLimit covers a model or effort switch: several vendor
+	// requests, each with its own 5 s bound, so the command does not report
+	// failure for a change that then applies.
+	VendorSwitchLimit = 30 * time.Second
 	// VendorRequestMaxBytes bounds one vendor RPC request on the wire.
 	VendorRequestMaxBytes = 1 << 20
 	// VendorInputMaxBytes bounds a Send or Steer request: every attachment of

@@ -29,6 +29,7 @@ func (s *TeamProposalService) applyDirectAmend(ctx context.Context, rec *vendors
 	}); err != nil {
 		return "", boundaryError("apply the amendment", err)
 	}
+	s.recordAmendedProfiles(ctx, rec.TeamID, edits.profiles)
 	return "the amendment is applied; the team keeps running with the changed profiles", nil
 }
 
@@ -38,6 +39,8 @@ type profileEdits struct {
 	eventID string
 	payload []byte
 	reseals []vendorstore.ResealedTaskSpec
+	// profiles are the model and effort changes for existing sessions.
+	profiles map[string]profileChange
 }
 
 // planProfileEdits validates the role and budget edits of an amendment
@@ -84,7 +87,7 @@ func (s *TeamProposalService) planProfileEdits(ctx context.Context, rec *vendors
 	if err != nil {
 		return nil, errcode.Wrap(errcode.Internal, "generate the amend event ID", err)
 	}
-	return &profileEdits{eventID: eventID, payload: payload, reseals: reseals}, nil
+	return &profileEdits{eventID: eventID, payload: payload, reseals: reseals, profiles: profileChanges(args.Roles, resolved)}, nil
 }
 
 // followUpLimitsOf names the follow-up limits of an amendment by chain root.

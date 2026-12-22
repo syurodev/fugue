@@ -354,7 +354,9 @@ exists on `main` (`V-05`).
   `TestSetEffortRefusesAVendorThatCannotSwitch`, `TestVendorControlsUnsupportedOnCodexAndAGY`. The Codex
   `next_turn` path is not implemented: Codex passes no effort yet and refuses.
 - `VR-E23`: `TestSetEffortSendsOnceAndRecordsIt`, `TestResumeSendsTheRecordedModelAndEffort`,
-  `TestResumeTaskSessionCarriesProfileOverride`, `TestModelSwitchIsRecordedAndResetsAnEffortTheModelLacks`,
+  `TestResumeTaskSessionSendsItsRecordNotTheRole`, `TestModelSwitchIsRecordedAndResetsAnEffortTheModelLacks`,
+  `TestSwitchingBackToTheDefaultModelSurvivesResume`, `TestAmendedRoleProfileAndALaterSwitchWinInOrder`,
+  `TestEffortColumnMigrationBackfillsTheJournal`,
   `TestComposerStateOffersTheModelsEffortsAndSaysWhenTheyApply`; `buf breaking` through `task proto`. The
   real-CLI check on Claude and agy is pending.
 

@@ -373,7 +373,7 @@ func (a *Adapter) spawnSessionProcess(
 		Probe:         probe,
 		OnEscalation:  a.OnEscalation,
 		Logger:        spec.Logger,
-		FrameTap:      spec.FrameTap,
+		FrameTap:      withoutSettings(spec.FrameTap),
 	}
 
 	proc, err := process.Spawn(ctx, opts)

@@ -336,3 +336,9 @@ func channelContentText(row *vendorstore.TeamChannelMessage, src *vendorstore.Re
 	}
 	return channelPayloadContent(row, raw)
 }
+
+func (s *TeamProposalService) registerChannelTopic(teamID string) {
+	if s.teamChannels != nil {
+		s.teamChannels.RegisterTeam(teamID)
+	}
+}

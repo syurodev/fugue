@@ -40,6 +40,38 @@ func (s *Session) rememberDefaultEffort() {
 	s.defaultEffort, _ = thoughtLevel(s.configOptions)
 }
 
+// adoptConfigOptions keeps the options a set_config_option answer reports:
+// they follow the model the session now runs.
+func (s *Session) adoptConfigOptions(frame *Frame) {
+	var result struct {
+		ConfigOptions []ConfigOption `json:"configOptions"`
+	}
+	if json.Unmarshal(frame.Result, &result) != nil {
+		return
+	}
+	if _, offered := thoughtLevel(result.ConfigOptions); offered == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.configOptions = result.ConfigOptions
+}
+
+// EffortDropped reports a resume that could not restore the recorded effort.
+func (s *Session) EffortDropped() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.effortDropped
+}
+
+// AutoEffortAvailable is false for a loaded session, whose opening value is
+// unknown.
+func (s *Session) AutoEffortAvailable() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.defaultEffort != ""
+}
+
 // AvailableEfforts returns the levels this session's thought_level offers.
 func (s *Session) AvailableEfforts() []string {
 	s.mu.Lock()

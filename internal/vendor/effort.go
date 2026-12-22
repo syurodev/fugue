@@ -37,4 +37,13 @@ type EffortSwitcher interface {
 // session offers; nil means the session does not say.
 type EffortLister interface {
 	AvailableEfforts() []string
+	// AutoEffortAvailable is false when the session cannot go back to the
+	// vendor's default.
+	AutoEffortAvailable() bool
+}
+
+// EffortDropper is implemented by sessions that can resume without the
+// recorded effort when the vendor no longer offers it.
+type EffortDropper interface {
+	EffortDropped() bool
 }

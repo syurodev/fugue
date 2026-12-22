@@ -237,7 +237,7 @@ func TestCheckAttachmentsSaysTryAgainWhenTheVendorCannotBeProbed(t *testing.T) {
 }
 
 func stoppedView(over func(*VendorSessionView)) *VendorSessionView {
-	v := &VendorSessionView{ID: "s1", Vendor: VendorClaude, State: cmpClosed, CloseReason: "user_request", Resumable: true}
+	v := &VendorSessionView{ID: "s1", Vendor: VendorClaude, State: cmpClosed, CloseReason: closeUser, Resumable: true}
 	if over != nil {
 		over(v)
 	}
