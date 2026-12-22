@@ -65,6 +65,16 @@ pub enum ComposerCommand {
         command_id: String,
         session_id: String,
     },
+    BackgroundTask {
+        command_id: String,
+        session_id: String,
+        tool_use_id: String,
+    },
+    StopTask {
+        command_id: String,
+        session_id: String,
+        task_id: String,
+    },
     CancelQueued {
         command_id: String,
         session_id: String,
@@ -124,6 +134,15 @@ impl std::fmt::Debug for ComposerCommand {
             Self::Interrupt { command_id, session_id } => {
                 f.debug_struct("Interrupt").field("command_id", command_id).field("session_id", session_id).finish()
             }
+            Self::BackgroundTask { command_id, session_id, tool_use_id } => f
+                .debug_struct("BackgroundTask")
+                .field("command_id", command_id)
+                .field("session_id", session_id)
+                .field("tool_use_id", tool_use_id)
+                .finish(),
+            Self::StopTask { command_id, session_id, task_id } => {
+                f.debug_struct("StopTask").field("command_id", command_id).field("session_id", session_id).field("task_id", task_id).finish()
+            }
             Self::CancelQueued { command_id, session_id } => {
                 f.debug_struct("CancelQueued").field("command_id", command_id).field("session_id", session_id).finish()
             }
@@ -160,6 +179,8 @@ pub enum Write {
     QueuePrompt,
     CancelPrompts,
     Interrupt,
+    BackgroundTask,
+    StopTask,
     CancelQueued,
     Resume,
     Close,
@@ -298,6 +319,14 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
                 let result = client.interrupt(&command_id, &session_id).await.map_err(failed);
                 reply(&updates, ComposerUpdate::Written { op: Write::Interrupt, session_id, result });
             }
+            ComposerCommand::BackgroundTask { command_id, session_id, tool_use_id } => {
+                let result = client.background_session_task(&command_id, &session_id, &tool_use_id).await.map(drop).map_err(failed);
+                reply(&updates, ComposerUpdate::Written { op: Write::BackgroundTask, session_id, result });
+            }
+            ComposerCommand::StopTask { command_id, session_id, task_id } => {
+                let result = client.stop_session_task(&command_id, &session_id, &task_id).await.map_err(failed);
+                reply(&updates, ComposerUpdate::Written { op: Write::StopTask, session_id, result });
+            }
             ComposerCommand::CancelQueued { command_id, session_id } => {
                 let result = client.cancel_queued(&command_id, &session_id).await.map_err(failed);
                 reply(&updates, ComposerUpdate::Written { op: Write::CancelQueued, session_id, result });
@@ -349,6 +378,8 @@ pub fn refused(command: &ComposerCommand) -> Vec<ComposerUpdate> {
         ComposerCommand::QueuePrompt { session_id, .. } => vec![write(Write::QueuePrompt, session_id)],
         ComposerCommand::CancelPrompts { session_id, .. } => vec![write(Write::CancelPrompts, session_id)],
         ComposerCommand::Interrupt { session_id, .. } => vec![write(Write::Interrupt, session_id)],
+        ComposerCommand::BackgroundTask { session_id, .. } => vec![write(Write::BackgroundTask, session_id)],
+        ComposerCommand::StopTask { session_id, .. } => vec![write(Write::StopTask, session_id)],
         ComposerCommand::CancelQueued { session_id, .. } => vec![write(Write::CancelQueued, session_id)],
         ComposerCommand::Resume { session_id, .. } => vec![write(Write::Resume, session_id)],
         ComposerCommand::Close { session_id, .. } => vec![write(Write::Close, session_id)],

@@ -32,6 +32,8 @@ pub const SET_SESSION_MODEL: &str = "/fugue.vendors.v1.VendorService/SetSessionM
 pub const CANCEL_SESSION_QUEUED: &str = "/fugue.vendors.v1.VendorService/CancelSessionQueued";
 pub const QUEUE_PROMPT: &str = "/fugue.vendors.v1.VendorService/QueuePrompt";
 pub const CANCEL_QUEUED_PROMPTS: &str = "/fugue.vendors.v1.VendorService/CancelQueuedPrompts";
+pub const BACKGROUND_SESSION_TASK: &str = "/fugue.vendors.v1.VendorService/BackgroundSessionTask";
+pub const STOP_SESSION_TASK: &str = "/fugue.vendors.v1.VendorService/StopSessionTask";
 pub const GET_DRAFT_COMPOSER: &str = "/fugue.vendors.v1.ComposerService/GetDraftComposer";
 pub const GET_COMPOSER_STATE: &str = "/fugue.vendors.v1.ComposerService/GetComposerState";
 pub const LIST_WORKSPACES: &str = "/fugue.workspace.v1.WorkspaceService/ListWorkspaces";
@@ -122,6 +124,8 @@ pub const ROWS: &[Row] = &[
     row(QUEUE_PROMPT, CallKind::Unary, 257 * 1024),
     row(CANCEL_QUEUED_PROMPTS, CallKind::Unary, 512),
     row(INTERRUPT, CallKind::Unary, 512),
+    row(BACKGROUND_SESSION_TASK, CallKind::Unary, 1024),
+    row(STOP_SESSION_TASK, CallKind::Unary, 1024),
     // The stopped-session banner (FUG-558). Both requests hold a command id and a session id only: the client sends
     // nothing else, so the host binds the session to the root it was created in.
     row(RESUME_SESSION, CallKind::Unary, 512),

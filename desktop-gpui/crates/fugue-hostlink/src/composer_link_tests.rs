@@ -24,6 +24,8 @@ async fn with_no_connection_every_command_is_answered_so_the_ui_never_waits() {
     refuse(&updates, ComposerCommand::Start { command_id: "c".into(), spec: StartSpec::default(), text: "t".into(), requester: 0 });
     refuse(&updates, ComposerCommand::Send { command_id: "c".into(), session_id: "s".into(), text: "t".into() });
     refuse(&updates, ComposerCommand::ReadSession { session_id: "s".into() });
+    refuse(&updates, ComposerCommand::BackgroundTask { command_id: "c".into(), session_id: "s".into(), tool_use_id: "i1".into() });
+    refuse(&updates, ComposerCommand::StopTask { command_id: "c".into(), session_id: "s".into(), task_id: "t1".into() });
     let mut kinds = Vec::new();
     while let Ok(Update::Composer(update)) = rx.try_recv() {
         kinds.push(match update {
@@ -31,14 +33,18 @@ async fn with_no_connection_every_command_is_answered_so_the_ui_never_waits() {
                 assert!(result.is_err());
                 "started"
             }
-            ComposerUpdate::Written { result, .. } => {
+            ComposerUpdate::Written { op, result, .. } => {
                 assert_eq!(result.err().map(|f| f.code), Some("unavailable".to_owned()));
-                "written"
+                match op {
+                    Write::BackgroundTask => "background",
+                    Write::StopTask => "stop",
+                    _ => "written",
+                }
             }
             ComposerUpdate::State { .. } => "state",
             ComposerUpdate::Draft { .. } => "draft",
             ComposerUpdate::Note { .. } | ComposerUpdate::Line { .. } => "note",
         });
     }
-    assert_eq!(kinds, ["started", "written", "state"]);
+    assert_eq!(kinds, ["started", "written", "state", "background", "stop"]);
 }

@@ -107,7 +107,9 @@ fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
             effort: "high".into(),
             resumable: true,
             closable: true,
-            ..Default::default()
+            background_task_control: true,
+            task_background_label: "Background".into(),
+            task_stop_label: "Stop".into(),
         }),
         queue: vec![pb::QueuedPrompt { id: "q1".into(), preview: "next thing".into(), attachment_count: 0 }],
         queue_max: 10,
@@ -127,6 +129,9 @@ fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
     );
     assert_eq!((state.session.root_name.as_str(), state.session.effort.as_str(), state.session.resumable), ("app", "high", true));
     assert!(state.session.closable);
+    assert!(state.session.background_task_control);
+    assert_eq!(state.session.task_background_label, "Background");
+    assert_eq!(state.session.task_stop_label, "Stop");
     assert_eq!(state.queue, [QueuedPrompt { id: "q1".into(), preview: "next thing".into() }]);
     assert_eq!(state.queue_max, 10);
     assert_eq!(state.queue_notice, "1 queued message was not sent: the turn failed.");
@@ -230,4 +235,17 @@ async fn a_refused_resume_sends_the_hosts_sentence_before_its_answer_and_nothing
     let Ok(Update::Composer(ComposerUpdate::Line { session_id, text })) = rx.try_recv() else { panic!("a line is sent") };
     assert_eq!((session_id.as_str(), text.as_str()), ("s1", "Restart the Fugue host, then resume."));
     assert!(rx.try_recv().is_err(), "no line for a refusal without one, or for success");
+}
+
+#[test]
+fn task_control_requests_fit_the_allowlist_and_refuse_oversized_bodies() {
+    use crate::allowlist::{check, CallKind, BACKGROUND_SESSION_TASK, STOP_SESSION_TASK};
+    let bg = pb::BackgroundSessionTaskRequest { command_id: "c1".into(), session_id: "s1".into(), tool_use_id: "tool-1".into() };
+    let stop = pb::StopSessionTaskRequest { command_id: "c2".into(), session_id: "s1".into(), task_id: "task-1".into() };
+    assert!(check(BACKGROUND_SESSION_TASK, CallKind::Unary, bg.encode_to_vec().len()).is_ok());
+    assert!(check(STOP_SESSION_TASK, CallKind::Unary, stop.encode_to_vec().len()).is_ok());
+    assert!(check(BACKGROUND_SESSION_TASK, CallKind::Unary, 1025).is_err());
+    assert!(check(STOP_SESSION_TASK, CallKind::Unary, 1025).is_err());
+    assert!(check(BACKGROUND_SESSION_TASK, CallKind::ServerStream, 0).is_err());
+    assert!(check(STOP_SESSION_TASK, CallKind::ServerStream, 0).is_err());
 }

@@ -6,12 +6,13 @@
 use std::marker::PhantomData;
 
 use super::allowlist::{
-    ANSWER, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, CLOSE_SESSION, CONFIRM_WORKSPACE_CONFIG,
+    ANSWER, BACKGROUND_SESSION_TASK, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, CLOSE_SESSION,
+    CONFIRM_WORKSPACE_CONFIG,
     DELETE_SECRET, GET_COMPOSER_STATE, GET_DRAFT_COMPOSER, GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_WORKSPACE, HELLO, HOST_STATUS,
     INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WINDOWS, LIST_WORKSPACES, PUT_PREFERENCES, PUT_SECRET,
     PUT_WINDOW, QUEUE_PROMPT, READ_LOCAL_IMAGE, READ_REMOTE_IMAGE, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SET_SESSION_MODE,
     SET_SESSION_MODEL, START_LOGIN,
-    START_SESSION, STEER, SUBMIT_LOGIN_CODE, SUBSCRIBE, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG,
+    START_SESSION, STEER, STOP_SESSION_TASK, SUBMIT_LOGIN_CODE, SUBSCRIBE, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG,
     VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::pb::accounts::{
@@ -36,11 +37,13 @@ use super::pb::vault::{
     UnlockWithRecoveryRequest, UnlockWithRecoveryResponse,
 };
 use super::pb::vendors::{
-    CancelQueuedPromptsRequest, CancelQueuedPromptsResponse, CancelSessionQueuedRequest, CancelSessionQueuedResponse, CloseSessionRequest,
-    CloseSessionResponse, GetComposerStateRequest, GetComposerStateResponse, GetDraftComposerRequest, GetDraftComposerResponse,
-    InterruptRequest, InterruptResponse, ListSessionTreeRequest, ListSessionTreeResponse, QueuePromptRequest, QueuePromptResponse,
-    ResumeSessionRequest, ResumeSessionResponse, SendRequest, SendResponse, SetSessionModeRequest, SetSessionModeResponse,
-    SetSessionModelRequest, SetSessionModelResponse, StartSessionRequest, StartSessionResponse, SteerRequest, SteerResponse,
+    BackgroundSessionTaskRequest, BackgroundSessionTaskResponse, CancelQueuedPromptsRequest, CancelQueuedPromptsResponse,
+    CancelSessionQueuedRequest, CancelSessionQueuedResponse, CloseSessionRequest, CloseSessionResponse, GetComposerStateRequest,
+    GetComposerStateResponse, GetDraftComposerRequest, GetDraftComposerResponse, InterruptRequest, InterruptResponse,
+    ListSessionTreeRequest, ListSessionTreeResponse, QueuePromptRequest, QueuePromptResponse, ResumeSessionRequest,
+    ResumeSessionResponse, SendRequest, SendResponse, SetSessionModeRequest, SetSessionModeResponse, SetSessionModelRequest,
+    SetSessionModelResponse, StartSessionRequest, StartSessionResponse, SteerRequest, SteerResponse, StopSessionTaskRequest,
+    StopSessionTaskResponse,
 };
 use super::pb::workspace::{
     ConfirmWorkspaceConfigRequest, ConfirmWorkspaceConfigResponse, GetEffectiveConfigRequest, GetEffectiveConfigResponse,
@@ -81,6 +84,9 @@ pub const START_SESSION_RPC: Unary<StartSessionRequest, StartSessionResponse> = 
 pub const SEND_RPC: Unary<SendRequest, SendResponse> = Unary::new(SEND);
 pub const STEER_RPC: Unary<SteerRequest, SteerResponse> = Unary::new(STEER);
 pub const INTERRUPT_RPC: Unary<InterruptRequest, InterruptResponse> = Unary::new(INTERRUPT);
+pub const BACKGROUND_SESSION_TASK_RPC: Unary<BackgroundSessionTaskRequest, BackgroundSessionTaskResponse> =
+    Unary::new(BACKGROUND_SESSION_TASK);
+pub const STOP_SESSION_TASK_RPC: Unary<StopSessionTaskRequest, StopSessionTaskResponse> = Unary::new(STOP_SESSION_TASK);
 pub const RESUME_SESSION_RPC: Unary<ResumeSessionRequest, ResumeSessionResponse> = Unary::new(RESUME_SESSION);
 pub const CLOSE_SESSION_RPC: Unary<CloseSessionRequest, CloseSessionResponse> = Unary::new(CLOSE_SESSION);
 pub const SET_SESSION_MODE_RPC: Unary<SetSessionModeRequest, SetSessionModeResponse> = Unary::new(SET_SESSION_MODE);
@@ -150,6 +156,8 @@ mod tests {
             SEND_RPC.path,
             STEER_RPC.path,
             INTERRUPT_RPC.path,
+            BACKGROUND_SESSION_TASK_RPC.path,
+            STOP_SESSION_TASK_RPC.path,
             SET_SESSION_MODE_RPC.path,
             SET_SESSION_MODEL_RPC.path,
             CANCEL_SESSION_QUEUED_RPC.path,

@@ -2,6 +2,7 @@
 //! width. The client draws what the host decided and never classifies: a row, a group and a fold arrive as such.
 
 use gpui::prelude::*;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{div, px, Animation, AnimationExt as _, AnyElement, App, SharedString, WeakEntity};
@@ -11,6 +12,9 @@ use ui_kit::{COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT};
 
 use crate::{trow_message, trow_quiet, trow_work};
 
+/// Callback that opens the Inbox slot focused on a request/item id.
+pub type OpenInboxFn = Rc<dyn Fn(String, &mut App)>;
+
 /// What a row's renderer needs: the state that holds the host's rows, items and texts, the model to ask for a toggle,
 /// and the row's place in the list (the scroller measures it again when it opens).
 pub struct Ctx<'a> {
@@ -19,6 +23,8 @@ pub struct Ctx<'a> {
     pub ix: usize,
     /// The model that holds the "Copied" states (FUG-551).
     pub model: &'a Transcript,
+    /// Opens the Inbox slot when a waiting row's action button is clicked (FUG-556).
+    pub open_inbox: OpenInboxFn,
 }
 
 impl Ctx<'_> {
@@ -84,6 +90,32 @@ impl Ctx<'_> {
         let (this, id, ix) = (self.this.clone(), item_id.to_owned(), self.ix);
         move |cx: &mut App| {
             this.update(cx, |t, cx| t.toggle_detail_mcp_details(&id, ix, cx)).ok();
+        }
+    }
+
+    pub fn open_inbox(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
+        let (cb, id) = (Rc::clone(&self.open_inbox), item_id.to_owned());
+        move |cx: &mut App| cb(id.clone(), cx)
+    }
+
+    pub fn background_task(&self, item_id: &str) -> impl Fn(&mut App) + 'static {
+        let (this, id) = (self.this.clone(), item_id.to_owned());
+        move |cx: &mut App| {
+            this.update(cx, |t, cx| t.background_task(&id, cx)).ok();
+        }
+    }
+
+    pub fn stop_task(&self, task_id: &str) -> impl Fn(&mut App) + 'static {
+        let (this, id) = (self.this.clone(), task_id.to_owned());
+        move |cx: &mut App| {
+            this.update(cx, |t, cx| t.stop_task(&id, cx)).ok();
+        }
+    }
+
+    pub fn interrupt_session(&self) -> impl Fn(&mut App) + 'static {
+        let this = self.this.clone();
+        move |cx: &mut App| {
+            this.update(cx, |t, cx| t.interrupt_session(cx)).ok();
         }
     }
 }

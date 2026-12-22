@@ -136,6 +136,7 @@ pub struct RowsState {
     locked: bool,
     pub(super) details: crate::detail_model::DetailCache,
     pub(super) images: crate::image_cache::ImageCache,
+    pub(super) task_controls: crate::task_controls::TaskControlsState,
 }
 
 impl RowsState {
@@ -153,6 +154,10 @@ impl RowsState {
 
     pub fn item(&self, id: &str) -> Option<&ItemRec> {
         self.items.get(id)
+    }
+
+    pub(super) fn has_stoppable_task(&self, task_id: &str) -> bool {
+        self.items.values().any(|item| item.spec.can_stop && item.spec.task_id == task_id)
     }
 
     pub fn text(&self, id: &str) -> Option<&TextRec> {

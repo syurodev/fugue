@@ -262,6 +262,16 @@ impl Panes {
         };
         if let Some(pane) = self.get(&owner) {
             let is_state = matches!(update, ComposerUpdate::State { .. });
+            let written_op = match &update {
+                ComposerUpdate::Written { op, .. } => Some(*op),
+                _ => None,
+            };
+            if let Some(op) = written_op {
+                pane.transcript.update(cx, |t, cx| t.on_task_control_written(op, cx));
+                if matches!(op, fugue_hostlink::Write::BackgroundTask | fugue_hostlink::Write::StopTask) {
+                    return None;
+                }
+            }
             pane.composer.update(cx, |c, cx| c.apply(update, cx));
             if is_state {
                 // The host's words about the running turn travel with the session's facts (FUG-559).
@@ -270,6 +280,14 @@ impl Panes {
                 pane.transcript.update(cx, |t, cx| {
                     if let Some(info) = info {
                         t.set_image_scope(info.workspace_id, info.root_name);
+                        t.set_task_controls(
+                            crate::task_controls::TaskControls {
+                                enabled: info.background_task_control,
+                                background_label: info.task_background_label,
+                                stop_label: info.task_stop_label,
+                            },
+                            cx,
+                        );
                     }
                     t.set_live_turn(turn, cx);
                 });

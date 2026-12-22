@@ -166,11 +166,17 @@ impl Render for TranscriptView {
         let tail = approvals_tail(session.as_deref(), &self.approvals, &view, pane_h, cx);
         let reserve = LIST_BOTTOM_PAD;
         let this = self.transcript.downgrade();
+        let inbox_view = view.clone();
+        let open_inbox: trow::OpenInboxFn = Rc::new(move |id, cx| {
+            inbox_view.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenInbox(id))).ok();
+        });
         let scroller = MessageScroller::new("transcript", scroll_state, move |ix, _, cx| {
             // A live session draws the host's rows; the synthetic demo draws its flat items.
             let live = this
                 .read_with(cx, |t, cx| {
-                    t.rows().map(|state| state.rows().get(ix).map(|row| trow::render(row, &Ctx { state, this: &this, ix, model: t }, cx)))
+                    t.rows().map(|state| {
+                        state.rows().get(ix).map(|row| trow::render(row, &Ctx { state, this: &this, ix, model: t, open_inbox: Rc::clone(&open_inbox) }, cx))
+                    })
                 })
                 .ok()
                 .flatten();

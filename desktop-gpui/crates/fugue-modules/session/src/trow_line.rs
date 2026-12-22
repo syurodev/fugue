@@ -48,9 +48,6 @@ fn right_cell(spec: &TranscriptRowSpec, item_id: &str, cx: &App) -> Vec<AnyEleme
         cells.push(chips);
     }
     let text = |s: &str, color| div().flex_shrink_0().text_size(px(TEXT_SM)).text_color(color).child(SharedString::from(s.to_owned()));
-    if spec.warning && !spec.action.is_empty() {
-        cells.push(pill(spec.action.clone(), t.tone_warning.bg, t.tone_warning.fg, cx).into_any_element());
-    }
     if !spec.status_line.is_empty() {
         cells.push(text(&spec.status_line, t.fg_muted).into_any_element());
     } else if !spec.result.is_empty() {
@@ -101,12 +98,20 @@ pub fn line(item_id: &str, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
         row = row.child(running_dot(cx));
     }
     row = row.child(object.child(spec.object.clone())).children(right_cell(spec, item_id, cx));
+    let controls = crate::trow_tasks::row_controls(spec, item_id, ctx, cx);
     if !spec.opens {
+        if let Some(controls) = controls {
+            return Some(h_flex().w_full().min_w_0().gap_2().items_center().child(row.flex_1().min_w_0()).child(controls).into_any_element());
+        }
         return Some(row.into_any_element());
     }
     let key = tool_toggle_key(item_id);
     let default_open = tool_default_open(item);
-    let header = pressable(row.id(ElementId::from(SharedString::from(key.clone()))), ctx.toggler(&key, default_open), cx);
+    let trigger = pressable(row.id(ElementId::from(SharedString::from(key.clone()))).flex_1().min_w_0(), ctx.toggler(&key, default_open), cx);
+    let header = match controls {
+        Some(controls) => h_flex().w_full().min_w_0().gap_2().items_center().child(trigger).child(controls).into_any_element(),
+        None => trigger.into_any_element(),
+    };
     let detail = open.then(|| trow_detail::render(item_id, ctx, cx));
     Some(v_flex().w_full().min_w_0().child(header).children(detail).into_any_element())
 }
