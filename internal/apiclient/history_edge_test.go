@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -133,12 +134,7 @@ func testHistoryLargeRequestAndOverflow(t *testing.T) {
 	f := newHistoryFixture(t)
 	reqBody := strings.Repeat("R", MaxHistoryRequestBodyBytes+4096)
 	respBody := strings.Repeat("B", MaxHistoryBodyBytes)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		if _, werr := w.Write([]byte(respBody)); werr != nil {
-			t.Errorf("write large resp: %v", werr)
-		}
-	}))
+	srv := newUploadReadingServer(t, len(reqBody), respBody)
 	defer srv.Close()
 
 	f.files.data[".fugue/api/environments/dev.yaml"] = "schema: 1\nname: dev\nenv_label: dev\n"
@@ -181,6 +177,22 @@ func testHistoryLargeRequestAndOverflow(t *testing.T) {
 	if _, err := gunzipIfCompressed(oversized); errcode.CodeOf(err) != errcode.APIClientLimitExceeded {
 		t.Fatalf("gunzipIfCompressed overflow code = %v, want limit_exceeded", errcode.CodeOf(err))
 	}
+}
+
+// newUploadReadingServer answers respBody after it has read the whole upload. An upload over the 256 KiB
+// net/http reads for a handler that ignores it would make the server close with bytes unread, and the TCP reset
+// drops whatever of the response the client has not read yet.
+func newUploadReadingServer(t *testing.T, uploadLen int, respBody string) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n, err := io.Copy(io.Discard, r.Body); err != nil || n != int64(uploadLen) {
+			t.Errorf("read upload: %d bytes, %v; want %d", n, err, uploadLen)
+		}
+		w.WriteHeader(http.StatusOK)
+		if _, werr := w.Write([]byte(respBody)); werr != nil {
+			t.Errorf("write large resp: %v", werr)
+		}
+	}))
 }
 
 func testHistoryTimeoutPreExchangeAndLockedSend(t *testing.T) {
