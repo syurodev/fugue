@@ -417,7 +417,8 @@ crates, and the steps go in this order. Names below are the Accounts ones.
    missing is added in `ui-kit/src/theme.rs`, never written in the module.
 6. **The rail entry.** Add the crate to the workspace `members` and `[workspace.dependencies]`, and to `fugue-app`'s
    dependencies. In `fugue-app`: a variant of `Module` in `frame.rs`, an arm in `slot_body` and `panes`, an entry in
-   `target()` in `rail.rs`, and call the view's `opened` when the rail opens it. The module's own header buttons go in
+   `target()` in `rail.rs` (an item of `ITEMS` with no entry there is not drawn), and call the view's `opened` when the
+   rail opens it. The module's own header buttons go in
    `PaneView::extra`.
 7. **The structure rules** (all enforced by `task arch`): the crate graph above (a module never depends on another module or
    on the hostlink); no RPC path outside the hostlink; `.rs` files of 400 lines or fewer (put long tests in a
@@ -716,6 +717,22 @@ installed or running on this machine.
   emit are not enabled.
 - JetBrains Mono ligatures turn `!=` into a single glyph; Electron's code font setting was not checked.
 - No keyboard focus ring on the composer (the Kit textarea draws none when `appearance(false)`).
+
+## Disabled icons, attention in Quick Open, whole rows (FUG-573)
+
+- A disabled ghost button now looks disabled: its icon is a `GhostGlyph`, muted while usable and the Kit's disabled
+  colour otherwise. A button icon built with `lucide` has a colour of its own, so a button that can be disabled must not
+  use it. The rail draws only the items that open a module.
+- In Quick Open "needs you" and "failed" carry the sidebar's status dot and a medium weight besides their colour.
+- `fg_subtle` is at least 4.5:1 on canvas, surface and the selected wash in both themes (lowest 4.56:1).
+- The palette list is a whole number of rows tall.
+
+![frame, dark](shots/review-frame-dark.png)
+![frame, light](shots/review-frame-light.png)
+![Quick Open, dark](shots/review-quickopen-dark.png)
+![Quick Open, light](shots/review-quickopen-light.png)
+![Command Palette, dark](shots/review-palette-dark.png)
+![Command Palette, light](shots/review-palette-light.png)
 
 ## Design review fixes (apple-design pass on the screenshots)
 

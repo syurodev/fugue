@@ -16,7 +16,7 @@ use gpui_component::switch::Switch;
 use gpui_component::{Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
-use crate::theme::RADIUS_CONTROL;
+use crate::theme::{Tokens, RADIUS_CONTROL};
 use crate::widgets::{lucide, ICON_MD, ICON_SM};
 use gpui::Entity;
 
@@ -88,12 +88,36 @@ fn kind(button: Button, kind: ButtonKind) -> Button {
 /// is a child that carries the scale's text size. Add `.icon(..)` and `.on_click(..)`.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, k: ButtonKind, size: ControlSize) -> Button {
     let label: SharedString = label.into();
-    kind(Button::new(id), k)
-        .h(px(size.height()))
-        .px(px(size.padding_x()))
-        .rounded(px(RADIUS_CONTROL))
-        .accessibility_label(label.clone())
-        .child(div().text_size(px(size.text_size())).child(label))
+    shell(id, label.clone(), k, size).child(div().text_size(px(size.text_size())).child(label))
+}
+
+/// A text button before its content: the kind, the scale's box and the accessible name.
+fn shell(id: impl Into<ElementId>, name: SharedString, k: ButtonKind, size: ControlSize) -> Button {
+    kind(Button::new(id), k).h(px(size.height())).px(px(size.padding_x())).rounded(px(RADIUS_CONTROL)).accessibility_label(name)
+}
+
+/// The icon of a ghost button: muted while the button is usable, and the button's own colour otherwise. An icon
+/// with a colour of its own (`lucide`) ignores the Kit's disabled style, so a disabled button would look usable.
+#[derive(IntoElement)]
+pub struct GhostGlyph {
+    name: Lucide,
+    size: Size,
+}
+
+impl GhostGlyph {
+    pub fn new(name: Lucide, size: Size) -> Self {
+        Self { name, size }
+    }
+}
+
+impl RenderOnce for GhostGlyph {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let t = Tokens::of(cx);
+        let inherited = window.text_style().color;
+        // A usable ghost button writes in `fg`; any other colour is a state of the Kit's (disabled) and is kept.
+        let color = if inherited == t.fg { t.icon_muted } else { inherited };
+        Icon::new(self.name).with_size(self.size).text_color(color)
+    }
 }
 
 /// A button with a small leading icon and its label ("Stop", "Steer"): the icon follows the kind's text colour.
@@ -103,10 +127,14 @@ pub fn labeled_icon_button(
     k: ButtonKind,
     name: Lucide,
     size: ControlSize,
-    cx: &App,
+    _cx: &App,
 ) -> Button {
-    let glyph: Icon = if k == ButtonKind::Ghost { lucide(name, ICON_SM, cx) } else { Icon::new(name).with_size(Size::Size(px(ICON_SM))) };
-    button(id, label, k, size).icon(glyph)
+    if k != ButtonKind::Ghost {
+        return button(id, label, k, size).icon(Icon::new(name).with_size(Size::Size(px(ICON_SM))));
+    }
+    // `.icon(..)` takes only an `Icon`, so the glyph goes in as the first child, at the size the Kit gives an icon.
+    let label: SharedString = label.into();
+    shell(id, label.clone(), k, size).child(GhostGlyph::new(name, Size::Medium)).child(div().text_size(px(size.text_size())).child(label))
 }
 
 /// A square icon-only button of the control height.
@@ -116,21 +144,18 @@ pub fn icon_button(
     name: Lucide,
     label: impl Into<SharedString>,
     size: ControlSize,
-    cx: &App,
+    _cx: &App,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
     let side = px(size.height());
     let label: SharedString = label.into();
-    let glyph: Icon =
-        if k == ButtonKind::Ghost { lucide(name, size.icon(), cx) } else { Icon::new(name).with_size(Size::Size(px(size.icon()))) };
-    kind(Button::new(id), k)
-        .icon(glyph)
-        .w(side)
-        .h(side)
-        .rounded(px(RADIUS_CONTROL))
-        .accessibility_label(label.clone())
-        .tooltip(label)
-        .on_click(on_click)
+    let button = kind(Button::new(id), k);
+    let button = if k == ButtonKind::Ghost {
+        button.p_0().child(GhostGlyph::new(name, Size::Medium))
+    } else {
+        button.icon(Icon::new(name).with_size(Size::Size(px(ICON_MD))))
+    };
+    button.w(side).h(side).rounded(px(RADIUS_CONTROL)).accessibility_label(label.clone()).tooltip(label).on_click(on_click)
 }
 
 /// A check box with a label, in the scale's text size. `on_change` gets the new state.

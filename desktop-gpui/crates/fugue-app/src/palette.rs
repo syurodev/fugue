@@ -23,7 +23,7 @@ use gpui_component::command::{Command, CommandItem, CommandState};
 use gpui_component::dialog::DialogEntrance;
 use gpui_component::{h_flex, v_flex, Disableable as _, Sizable as _, Size, WindowExt as _};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{lucide, Tokens, ICON_SM, RADIUS_CARD, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{lucide, status_dot, Tokens, ICON_SM, LINE_BODY, RADIUS_CARD, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
 
 use crate::frame::AppFrame;
 use crate::palette_decide::{opening, ListKey, Opening};
@@ -38,6 +38,17 @@ const WIDTH: f32 = 640.0;
 /// From the window's top edge: the upper third, where Spotlight sits.
 const TOP: f32 = 96.0;
 const LIST_MAX_H: f32 = 360.0;
+/// The height of a row's content, fixed so that the list's height can be a whole number of rows.
+const ROW_LINE: f32 = LINE_BODY;
+/// What the Kit adds around it, in rems: `py_1p5` on a row, `p_1` on the list.
+const ROW_PAD_REMS: f32 = 0.75;
+const LIST_PAD_REMS: f32 = 0.5;
+
+/// The tallest list under `LIST_MAX_H` that ends between two rows, not through one.
+fn whole_rows_h(rem: f32) -> f32 {
+    let (row, pad) = (ROW_LINE + rem * ROW_PAD_REMS, rem * LIST_PAD_REMS);
+    ((LIST_MAX_H - pad) / row).floor() * row + pad
+}
 
 pub(crate) fn install(cx: &mut App) {
     let (commands, quick, beside) = (shortcuts::COMMAND_PALETTE.keys, shortcuts::QUICK_OPEN.keys, shortcuts::OPEN_BESIDE.keys);
@@ -166,7 +177,8 @@ impl PaletteView {
 }
 
 impl Render for PaletteView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let list_h = whole_rows_h(window.rem_size().into());
         let listing = self.listing(cx);
         let mode = self.mode;
         let me = cx.entity().downgrade();
@@ -193,7 +205,7 @@ impl Render for PaletteView {
             .filterable(false)
             .bordered(false)
             .with_size(Size::Large)
-            .max_h(px(LIST_MAX_H))
+            .max_h(px(list_h))
             // The Kit paints the whole command in a square `popover` background when it has no border of its own; round it
             // to the surface so that background does not show outside the surface's corners.
             .rounded(px(RADIUS_CARD - 1.0))
@@ -268,9 +280,14 @@ fn row_view(row: &Row, cx: &App) -> AnyElement {
         Some(RowState::Failed) => danger,
         _ => subtle,
     };
+    // What waits on the user also gets the sidebar's dot and a heavier word: the colour alone is close to the
+    // ordinary status text.
+    let attention = matches!(row.state, Some(RowState::NeedsApproval | RowState::Failed));
     h_flex()
         .w_full()
         .min_w_0()
+        .h(px(ROW_LINE))
+        .line_height(px(ROW_LINE))
         .gap_2()
         .items_center()
         .child(lucide(icon, ICON_SM, cx).flex_shrink_0())
@@ -285,7 +302,7 @@ fn row_view(row: &Row, cx: &App) -> AnyElement {
             match_style,
         )))
         .when(!status.is_empty(), |el| {
-            el.child(
+            el.when(attention, |el| el.child(status_dot(status_color))).child(
                 div()
                     .flex_shrink_0()
                     .max_w(px(WIDTH * 0.3))
@@ -293,6 +310,7 @@ fn row_view(row: &Row, cx: &App) -> AnyElement {
                     .mr_1()
                     .text_size(px(TEXT_SM))
                     .text_color(status_color)
+                    .when(attention, |el| el.font_weight(FontWeight::MEDIUM))
                     .child(SharedString::from(status)),
             )
         })
