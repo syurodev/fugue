@@ -16,7 +16,7 @@ import (
 // rereadInterval is how often what earlier sweeps settled is read again. An
 // incremental sweep never reads a settled process twice, so this bounds how long
 // any mistake about one can last.
-const rereadInterval = time.Second
+const rereadInterval = 2 * time.Second
 
 // sweepResult is what one periodic read of the process table learned. A nil
 // listed means entries is the whole table; otherwise entries holds only the
