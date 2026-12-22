@@ -171,6 +171,7 @@ impl RowsState {
             self.text_bytes = 0;
             self.clear_details();
             self.clear_images();
+            self.task_controls.clear_inflight();
         }
         self.locked = locked;
     }

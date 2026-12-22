@@ -65,3 +65,34 @@ fn a_window_keeps_plan_rows_origin_labels_and_chips() {
     assert_eq!(user_spec.chips, vec![quota_chip]);
     assert_eq!(window.items[3].spec.as_ref().unwrap().chips, vec![worker_chip]);
 }
+
+#[test]
+fn a_window_keeps_task_controls_and_notice_fields() {
+    use crate::pb::transcript::TranscriptNoticeRow;
+    let notice = TranscriptNoticeRow {
+        level: "warning".into(),
+        text: "Waiting for acknowledgement".into(),
+        count: 3,
+        count_label: "\u{00d7}3".into(),
+        stop: true,
+        stop_label: "Stop".into(),
+        locked: false,
+        locked_label: String::new(),
+    };
+    let mut r = empty_response(2);
+    r.items[0].spec = Some(TranscriptRowSpec {
+        task_id: "task-7".into(),
+        can_stop: true,
+        can_background: true,
+        running: true,
+        ..Default::default()
+    });
+    r.items[1].spec = Some(TranscriptRowSpec { detail: Some(Detail::Notice(notice.clone())), ..Default::default() });
+
+    let encoded = r.encode_to_vec();
+    let decoded = TranscriptRowsResponse::decode(encoded.as_slice()).unwrap();
+    let window = RowsWindow::try_from(decoded).unwrap();
+    let tool = window.items[0].spec.as_ref().unwrap();
+    assert_eq!((tool.task_id.as_str(), tool.can_stop, tool.can_background), ("task-7", true, true));
+    assert_eq!(window.items[1].spec.as_ref().and_then(|s| s.detail.clone()), Some(Detail::Notice(notice)));
+}

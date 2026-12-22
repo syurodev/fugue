@@ -252,6 +252,7 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             q
         }
         Some(RowDetail::Plan(p)) => return Some(crate::trow_plan::card(p, &row.item_id, cx)),
+        Some(RowDetail::Notice(n)) => return Some(crate::trow_notice::banner(n, &row.item_id, ctx, cx)),
         Some(RowDetail::CodeChange(c)) => return Some(code_change(c, ctx, cx)),
         Some(RowDetail::TurnDiff(d)) => {
             let mut q = Quiet::new(Lucide::FileDiff, d.label.clone());
@@ -273,6 +274,9 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             }
             if q.title.is_empty() && q.detail.is_empty() {
                 return None;
+            }
+            if let Some(controls) = crate::trow_tasks::row_controls(spec, &row.item_id, ctx, cx) {
+                return Some(h_flex().w_full().min_w_0().gap_2().items_center().child(div().flex_1().min_w_0().child(draw(q, ctx, cx))).child(controls).into_any_element());
             }
             q
         }

@@ -10,8 +10,9 @@ use super::client::HostClient;
 use super::composer_session::SessionComposer;
 use super::error::LinkError;
 use super::methods::{
-    CANCEL_QUEUED_PROMPTS_RPC, CANCEL_SESSION_QUEUED_RPC, CLOSE_SESSION_RPC, GET_COMPOSER_STATE_RPC, GET_DRAFT_COMPOSER_RPC, INTERRUPT_RPC,
-    QUEUE_PROMPT_RPC, RESUME_SESSION_RPC, SEND_RPC, SET_SESSION_MODEL_RPC, SET_SESSION_MODE_RPC, START_SESSION_RPC, STEER_RPC,
+    BACKGROUND_SESSION_TASK_RPC, CANCEL_QUEUED_PROMPTS_RPC, CANCEL_SESSION_QUEUED_RPC, CLOSE_SESSION_RPC, GET_COMPOSER_STATE_RPC,
+    GET_DRAFT_COMPOSER_RPC, INTERRUPT_RPC, QUEUE_PROMPT_RPC, RESUME_SESSION_RPC, SEND_RPC, SET_SESSION_MODEL_RPC,
+    SET_SESSION_MODE_RPC, START_SESSION_RPC, STEER_RPC, STOP_SESSION_TASK_RPC,
 };
 use super::pb::vendors as pb;
 use super::session_tree::VendorKind;
@@ -315,6 +316,24 @@ impl HostClient {
     pub async fn interrupt(&self, command_id: &str, session_id: &str) -> Result<(), LinkError> {
         let request = pb::InterruptRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned() };
         self.unary(&INTERRUPT_RPC, &request).await.map(drop)
+    }
+
+    pub async fn background_session_task(&self, command_id: &str, session_id: &str, tool_use_id: &str) -> Result<bool, LinkError> {
+        let request = pb::BackgroundSessionTaskRequest {
+            command_id: command_id.to_owned(),
+            session_id: session_id.to_owned(),
+            tool_use_id: tool_use_id.to_owned(),
+        };
+        self.unary(&BACKGROUND_SESSION_TASK_RPC, &request).await.map(|r| r.background)
+    }
+
+    pub async fn stop_session_task(&self, command_id: &str, session_id: &str, task_id: &str) -> Result<(), LinkError> {
+        let request = pb::StopSessionTaskRequest {
+            command_id: command_id.to_owned(),
+            session_id: session_id.to_owned(),
+            task_id: task_id.to_owned(),
+        };
+        self.unary(&STOP_SESSION_TASK_RPC, &request).await.map(drop)
     }
 
     /// Resumes a stopped session on its stored handle. Only the ids go: the host binds the session to the workspace and

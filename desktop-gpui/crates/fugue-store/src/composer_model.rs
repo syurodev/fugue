@@ -58,6 +58,8 @@ pub enum Op {
     Queue,
     Start,
     Interrupt,
+    BackgroundTask,
+    StopTask,
     CancelQueued,
     CancelPrompts,
     /// The stopped banner's Resume and Close.
@@ -75,6 +77,8 @@ impl From<Write> for Op {
             Write::QueuePrompt => Self::Queue,
             Write::CancelPrompts => Self::CancelPrompts,
             Write::Interrupt => Self::Interrupt,
+            Write::BackgroundTask => Self::BackgroundTask,
+            Write::StopTask => Self::StopTask,
             Write::CancelQueued => Self::CancelQueued,
             Write::Resume => Self::Resume,
             Write::Close => Self::Close,

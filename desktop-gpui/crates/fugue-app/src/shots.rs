@@ -65,6 +65,7 @@ pub(crate) fn run(dir: PathBuf) {
         crate::shots_detail::run(&mut cx, &dir, suffix);
         crate::shots_images::run(&mut cx, &dir, suffix);
         crate::shots_plan::run(&mut cx, &dir, suffix);
+        crate::shots_tasks::run(&mut cx, &dir, suffix);
     }
 }
 

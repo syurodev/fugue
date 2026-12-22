@@ -61,6 +61,12 @@ pub struct SessionInfo {
     pub resumable: bool,
     /// The host offers Close: the session is stopped and not closed yet.
     pub closable: bool,
+    /// The vendor can stop and background a task and the session is live (FUG-548).
+    pub background_task_control: bool,
+    /// Host wording for the Background button; empty while `background_task_control` is false.
+    pub task_background_label: String,
+    /// Host wording for the Stop button; empty while `background_task_control` is false.
+    pub task_stop_label: String,
 }
 
 impl From<pb::ComposerSession> for SessionInfo {
@@ -82,6 +88,9 @@ impl From<pb::ComposerSession> for SessionInfo {
             effort: s.effort,
             resumable: s.resumable,
             closable: s.closable,
+            background_task_control: s.background_task_control,
+            task_background_label: s.task_background_label,
+            task_stop_label: s.task_stop_label,
         }
     }
 }

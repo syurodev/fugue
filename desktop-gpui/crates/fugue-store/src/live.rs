@@ -154,7 +154,53 @@ impl Transcript {
     pub fn clear_images(&mut self, cx: &mut Context<Self>) {
         if let Some(live) = self.live.as_mut() {
             live.rows.clear_images();
+            live.rows.clear_task_controls_inflight();
             cx.notify();
+        }
+    }
+
+    /// Updates task control capability and button wording from `ComposerSession` (FUG-556).
+    pub fn set_task_controls(&mut self, config: crate::task_controls::TaskControls, cx: &mut Context<Self>) {
+        if let Some(live) = self.live.as_mut() {
+            if live.rows.set_task_controls(config) {
+                cx.notify();
+            }
+        }
+    }
+
+    /// Sends a `BackgroundSessionTask` RPC if allowed by vault lock, capability, row flag, and dedup.
+    pub fn background_task(&mut self, item_id: &str, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut() else { return };
+        if let Some(cmd) = live.rows.request_background_task(item_id, uuid::Uuid::new_v4().to_string()) {
+            live.handle.send(Command::Composer(cmd));
+            cx.notify();
+        }
+    }
+
+    /// Sends a `StopSessionTask` RPC if allowed by vault lock, capability, row flag, `task_id`, and dedup.
+    pub fn stop_task(&mut self, task_id: &str, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut() else { return };
+        if let Some(cmd) = live.rows.request_stop_task(task_id, uuid::Uuid::new_v4().to_string()) {
+            live.handle.send(Command::Composer(cmd));
+            cx.notify();
+        }
+    }
+
+    /// Sends a session `Interrupt` RPC for a stoppable notice row if allowed by vault lock and dedup.
+    pub fn interrupt_session(&mut self, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut() else { return };
+        if let Some(cmd) = live.rows.request_interrupt_session(uuid::Uuid::new_v4().to_string()) {
+            live.handle.send(Command::Composer(cmd));
+            cx.notify();
+        }
+    }
+
+    /// Clears the matching in-flight task control marker when `ComposerUpdate::Written` arrives.
+    pub fn on_task_control_written(&mut self, op: fugue_hostlink::Write, cx: &mut Context<Self>) {
+        if let Some(live) = self.live.as_mut() {
+            if live.rows.on_task_control_written(op) {
+                cx.notify();
+            }
         }
     }
 

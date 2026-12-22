@@ -74,10 +74,13 @@ mod shots_detail;
 mod shots_images;
 #[cfg(feature = "shots")]
 mod shots_plan;
+#[cfg(feature = "shots")]
+mod shots_tasks;
 mod shown_union;
 mod store;
 mod store_apply;
 mod stream;
+mod task_controls;
 mod transcript;
 mod transcript_actions;
 mod vault;
@@ -137,8 +140,11 @@ pub use shots_detail::{detail_transcript, DetailScene};
 pub use shots_images::{images_transcript, ImagesScene};
 #[cfg(feature = "shots")]
 pub use shots_plan::{plan_transcript, PlanScene};
+#[cfg(feature = "shots")]
+pub use shots_tasks::{tasks_transcript, TasksScene};
 pub use shown_union::WindowKey;
 pub use store::{SessionRowOpened, SessionStartedByDraft, SessionStore, SessionsGone};
+pub use task_controls::TaskControls;
 pub use transcript::Transcript;
 pub use vault::{VaultEvent, VaultStore};
 pub use vault_model::{Failed, Gate, Op as VaultOp, Phase as VaultPhase, VaultState};
@@ -155,8 +161,8 @@ pub use fugue_hostlink::{
     pb::transcript::{
         transcript_row_spec::Detail as RowDetail, TranscriptCodeChangeRow, TranscriptCompactedRow, TranscriptFileSummary,
         TranscriptGroupEntry, TranscriptHookRow, TranscriptImageAnnotation, TranscriptLinkAnnotation, TranscriptMessageText,
-        TranscriptPlanRow, TranscriptPlanStep, TranscriptReasoningRow, TranscriptRowChip, TranscriptRowRecord, TranscriptRowSpec,
-        TranscriptTextAnnotations, TranscriptTurnDiffRow, TranscriptVendorExitRow, TranscriptWorkGroup,
+        TranscriptNoticeRow, TranscriptPlanRow, TranscriptPlanStep, TranscriptReasoningRow, TranscriptRowChip, TranscriptRowRecord,
+        TranscriptRowSpec, TranscriptTextAnnotations, TranscriptTurnDiffRow, TranscriptVendorExitRow, TranscriptWorkGroup,
     },
     Account, DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine as DetailDiffLine,
     DiffLineKind, EntriesBody, FetchedBody, FollowRefused, HostError, ImagePayload, ItemDetail, JiraBody, LinkError, LinkState, LoginCode, LoginProgress,
