@@ -50,42 +50,26 @@ fn loaded(item_id: &str, detail: &ItemDetail, ctx: &Ctx, cx: &App) -> AnyElement
 
     let mut out = v_flex().w_full().min_w_0().gap_2();
     if !detail.reason.is_empty() {
-        out = out.child(
-            div().text_size(px(TEXT_SM)).text_color(t.status_danger).child(SharedString::from(detail.reason.clone())),
-        );
+        out = out.child(div().text_size(px(TEXT_SM)).text_color(t.status_danger).child(SharedString::from(detail.reason.clone())));
     }
     if let Some(input) = &detail.input {
         if !input.text.is_empty() {
-            out = out.child(trow_detail_blocks::text_block(
-                &format!("{item_id}:input"),
-                &input.label,
-                &input.text,
-                &detail.labels,
-                ctx,
-                cx,
-            ));
+            out =
+                out.child(trow_detail_blocks::text_block(&format!("{item_id}:input"), &input.label, &input.text, &detail.labels, ctx, cx));
         }
     }
     if let Some(body) = &detail.body {
         let el = match body {
             DetailBody::Diff(diff) => trow_detail_diff::render(item_id, diff, &detail.labels, ctx, cx),
-            DetailBody::Terminal(term) => {
-                trow_detail_blocks::terminal(item_id, &detail.title, term, &detail.labels, ctx, cx)
-            }
+            DetailBody::Terminal(term) => trow_detail_blocks::terminal(item_id, &detail.title, term, &detail.labels, ctx, cx),
             DetailBody::Entries(entries) => trow_detail_blocks::entries(entries, cx),
-            DetailBody::Report(text) => {
-                trow_detail_blocks::text_block(item_id, &text.label, &text.text, &detail.labels, ctx, cx)
-            }
+            DetailBody::Report(text) => trow_detail_blocks::text_block(item_id, &text.label, &text.text, &detail.labels, ctx, cx),
             DetailBody::Fetched(fetched) => trow_detail_blocks::fetched(item_id, fetched, &detail.labels, ctx, cx),
-            DetailBody::Json(text) => {
-                trow_detail_blocks::text_block(item_id, &text.label, &text.text, &detail.labels, ctx, cx)
-            }
+            DetailBody::Json(text) => trow_detail_blocks::text_block(item_id, &text.label, &text.text, &detail.labels, ctx, cx),
             DetailBody::Table(table) => trow_detail_table::table(item_id, table, ctx, cx),
             DetailBody::Jira(jira) => trow_detail_table::jira(jira, cx),
             DetailBody::McpError(err) => trow_detail_table::mcp_error(item_id, err, ctx, cx),
-            DetailBody::Text(text) => {
-                trow_detail_blocks::text_block(item_id, &text.label, &text.text, &detail.labels, ctx, cx)
-            }
+            DetailBody::Text(text) => trow_detail_blocks::text_block(item_id, &text.label, &text.text, &detail.labels, ctx, cx),
         };
         out = out.child(el);
     }

@@ -7,14 +7,12 @@ use std::marker::PhantomData;
 
 use super::allowlist::{
     ANSWER, BACKGROUND_SESSION_TASK, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, CLOSE_SESSION,
-    CONFIRM_WORKSPACE_CONFIG,
-    DELETE_SECRET, GET_COMPOSER_STATE, GET_DRAFT_COMPOSER, GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_WORKSPACE, HELLO, HOST_STATUS,
-    INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WINDOWS, LIST_WORKSPACES, PUT_PREFERENCES, PUT_SECRET,
-    PUT_WINDOW, QUEUE_PROMPT, READ_LOCAL_IMAGE, READ_REMOTE_IMAGE, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SET_SESSION_MODE,
-    SET_SESSION_MODEL, START_LOGIN,
-    START_SESSION, STEER, STOP_SESSION_TASK, SUBMIT_LOGIN_CODE, SUBSCRIBE, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS,
-    TRANSCRIPT_SUBAGENTS, TRANSCRIPT_SUBAGENT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG,
-    VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
+    CONFIRM_WORKSPACE_CONFIG, DELETE_SECRET, GET_COMPOSER_STATE, GET_DRAFT_COMPOSER, GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_WORKSPACE,
+    HELLO, HOST_STATUS, INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WINDOWS, LIST_WORKSPACES,
+    PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW, QUEUE_PROMPT, READ_LOCAL_IMAGE, READ_REMOTE_IMAGE, REJECT_WORKSPACE_CONFIG, RESUME_SESSION,
+    SEND, SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, STOP_SESSION_TASK, SUBMIT_LOGIN_CODE, SUBSCRIBE,
+    TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS, TRANSCRIPT_SUBAGENTS, TRANSCRIPT_SUBAGENT_ROWS, UPDATE_WORKSPACE_CONFIG,
+    VALIDATE_CONFIG, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::pb::accounts::{
     CancelLoginRequest, CancelLoginResponse, CheckAccountsRequest, CheckAccountsResponse, ListAccountsRequest, ListAccountsResponse,
@@ -42,10 +40,9 @@ use super::pb::vendors::{
     BackgroundSessionTaskRequest, BackgroundSessionTaskResponse, CancelQueuedPromptsRequest, CancelQueuedPromptsResponse,
     CancelSessionQueuedRequest, CancelSessionQueuedResponse, CloseSessionRequest, CloseSessionResponse, GetComposerStateRequest,
     GetComposerStateResponse, GetDraftComposerRequest, GetDraftComposerResponse, InterruptRequest, InterruptResponse,
-    ListSessionTreeRequest, ListSessionTreeResponse, QueuePromptRequest, QueuePromptResponse, ResumeSessionRequest,
-    ResumeSessionResponse, SendRequest, SendResponse, SetSessionModeRequest, SetSessionModeResponse, SetSessionModelRequest,
-    SetSessionModelResponse, StartSessionRequest, StartSessionResponse, SteerRequest, SteerResponse, StopSessionTaskRequest,
-    StopSessionTaskResponse,
+    ListSessionTreeRequest, ListSessionTreeResponse, QueuePromptRequest, QueuePromptResponse, ResumeSessionRequest, ResumeSessionResponse,
+    SendRequest, SendResponse, SetSessionModeRequest, SetSessionModeResponse, SetSessionModelRequest, SetSessionModelResponse,
+    StartSessionRequest, StartSessionResponse, SteerRequest, SteerResponse, StopSessionTaskRequest, StopSessionTaskResponse,
 };
 use super::pb::workspace::{
     ConfirmWorkspaceConfigRequest, ConfirmWorkspaceConfigResponse, GetEffectiveConfigRequest, GetEffectiveConfigResponse,
@@ -101,8 +98,7 @@ pub const GET_COMPOSER_STATE_RPC: Unary<GetComposerStateRequest, GetComposerStat
 pub const LIST_WORKSPACES_RPC: Unary<ListWorkspacesRequest, ListWorkspacesResponse> = Unary::new(LIST_WORKSPACES);
 pub const TRANSCRIPT_ROWS_RPC: Unary<TranscriptRowsRequest, TranscriptRowsResponse> = Unary::new(TRANSCRIPT_ROWS);
 pub const TRANSCRIPT_ITEM_RPC: Unary<TranscriptItemRequest, TranscriptItemResponse> = Unary::new(TRANSCRIPT_ITEM);
-pub const TRANSCRIPT_ITEM_DETAIL_RPC: Unary<TranscriptItemDetailRequest, TranscriptItemDetailResponse> =
-    Unary::new(TRANSCRIPT_ITEM_DETAIL);
+pub const TRANSCRIPT_ITEM_DETAIL_RPC: Unary<TranscriptItemDetailRequest, TranscriptItemDetailResponse> = Unary::new(TRANSCRIPT_ITEM_DETAIL);
 pub const TRANSCRIPT_SUBAGENTS_RPC: Unary<TranscriptSubagentsRequest, TranscriptSubagentsResponse> = Unary::new(TRANSCRIPT_SUBAGENTS);
 pub const TRANSCRIPT_SUBAGENT_ROWS_RPC: Unary<TranscriptSubagentRowsRequest, TranscriptSubagentRowsResponse> =
     Unary::new(TRANSCRIPT_SUBAGENT_ROWS);

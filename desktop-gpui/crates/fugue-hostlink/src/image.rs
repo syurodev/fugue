@@ -60,11 +60,8 @@ impl HostClient {
         if workspace_id.len() > MAX_ID_BYTES || root_name.len() > MAX_ID_BYTES || path.len() > MAX_IMAGE_PATH_BYTES {
             return Err(LinkError::Protocol("a local image request field is too long"));
         }
-        let request = ReadLocalImageRequest {
-            workspace_id: workspace_id.to_owned(),
-            root_name: root_name.to_owned(),
-            path: path.to_owned(),
-        };
+        let request =
+            ReadLocalImageRequest { workspace_id: workspace_id.to_owned(), root_name: root_name.to_owned(), path: path.to_owned() };
         ImagePayload::try_from(self.unary(&super::methods::READ_LOCAL_IMAGE_RPC, &request).await?)
     }
 
@@ -90,7 +87,10 @@ mod tests {
     fn local_and_remote_image_payloads_decode_and_enforce_caps() {
         let local = ReadLocalImageResponse { data: vec![1, 2, 3], media_type: "image/png".into(), width: 10, height: 20 };
         let parsed = ImagePayload::try_from(local).unwrap();
-        assert_eq!((parsed.data.as_slice(), parsed.media_type.as_str(), parsed.width, parsed.height), (&[1, 2, 3][..], "image/png", 10, 20));
+        assert_eq!(
+            (parsed.data.as_slice(), parsed.media_type.as_str(), parsed.width, parsed.height),
+            (&[1, 2, 3][..], "image/png", 10, 20)
+        );
 
         let remote = ReadRemoteImageResponse { data: vec![4, 5], media_type: "image/webp".into(), width: 64, height: 32 };
         let parsed_r = ImagePayload::try_from(remote).unwrap();

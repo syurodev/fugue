@@ -178,9 +178,15 @@ fn no_path_is_listed_twice() {
 fn the_phase_3_workspace_file_caps_are_pinned() {
     let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
     // The requests that carry ids and a path (a path is at most 4096 bytes) or a 256 byte query have a small cap of their own.
-    for path in
-        [LIST_WORKSPACE_DIR, FIND_WORKSPACE_FILES, READ_LOCAL_FILE, READ_LOCAL_IMAGE, READ_REMOTE_IMAGE, READ_WORKSPACE_FILE, READ_TURN_BASELINE]
-    {
+    for path in [
+        LIST_WORKSPACE_DIR,
+        FIND_WORKSPACE_FILES,
+        READ_LOCAL_FILE,
+        READ_LOCAL_IMAGE,
+        READ_REMOTE_IMAGE,
+        READ_WORKSPACE_FILE,
+        READ_TURN_BASELINE,
+    ] {
         assert_eq!(cap(path), Some(8 * 1024), "{path}");
     }
     // Electron: WORKSPACE_FILE_REQUEST_MAX_BYTES, one saved buffer of 1 MiB plus framing.

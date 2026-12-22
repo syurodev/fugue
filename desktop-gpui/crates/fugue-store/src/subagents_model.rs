@@ -1,9 +1,7 @@
 //! Pure state model for the Subagents slot (FUG-555): run ordering, paging, live refresh,
 //! host wording, vault lock gating, and stop guards. Tested without a GPUI window.
 
-use fugue_hostlink::{
-    ComposerCommand, RpcFailure, SubagentList, SubagentRowsPage, SubagentRun, SubagentWording, Write,
-};
+use fugue_hostlink::{ComposerCommand, RpcFailure, SubagentList, SubagentRowsPage, SubagentRun, SubagentWording, Write};
 
 use crate::rows_model::{Change, RowsState};
 use crate::task_controls::TaskControls;

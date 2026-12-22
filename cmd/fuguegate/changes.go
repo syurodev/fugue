@@ -24,6 +24,9 @@ import (
 type changeScope struct {
 	code     bool
 	platform bool
+	// rust is set when an input of the desktop-gpui/ build or its tests
+	// changed, for the gpui job (FUG-583).
+	rust bool
 	// testPkgs are the core packages whose test files changed, as go package
 	// patterns, for the PR stress job (quality-gates §6).
 	testPkgs []string
@@ -40,12 +43,15 @@ type changeScope struct {
 const (
 	allPackages = "./..."
 	goExt       = ".go"
+	// taskfile and prCI are gate definitions several path lists name.
+	taskfile = "Taskfile.yml"
+	prCI     = ".github/workflows/pr.yml"
 )
 
 // everything is the fail-safe scope: when the change set cannot be read, every
 // job runs.
 func everything() changeScope {
-	return changeScope{code: true, platform: true, fuzzPkgs: []string{allPackages}}
+	return changeScope{code: true, platform: true, rust: true, fuzzPkgs: []string{allPackages}}
 }
 
 // platformTrees are the trees whose code is platform-specific even where a
@@ -67,8 +73,8 @@ func platformTrees() []string {
 // macOS core job, so editing it needs no macOS run.
 func platformFiles() []string {
 	return []string{
-		"go.mod", "go.sum", "Taskfile.yml",
-		".github/workflows/pr.yml", ".github/workflows/build.yml",
+		"go.mod", "go.sum", taskfile,
+		prCI, ".github/workflows/build.yml",
 		".github/workflows/main.yml", ".github/workflows/nightly.yml",
 		".github/workflows/cache.yml", ".github/workflows/release.yml",
 	}
@@ -139,6 +145,45 @@ func isNoGoPath(file string) bool {
 		}
 	}
 	return strings.HasSuffix(file, ".md") || strings.HasPrefix(file, "docs/adr/")
+}
+
+// rustPathFilter lists, in the path-filter syntax of GitHub Actions, what the
+// desktop-gpui/ build, its tests and the gpui job read: the workspace (without
+// its Markdown and screenshots), the protos its build script compiles, the
+// fonts it embeds, the fixture a Rust test embeds, a cargo configuration cargo
+// would pick up and the job's own definition. A later pattern overrides an
+// earlier one. gpui.yml repeats the list as its push filter.
+func rustPathFilter() []string {
+	return []string{
+		"desktop-gpui/**", "!desktop-gpui/**/*.md", "!desktop-gpui/shots/**",
+		"proto/**/*.proto",
+		"desktop/src/kit/fonts/**",
+		"internal/transcript/testdata/format_duration.json",
+		".cargo/**",
+		taskfile, prCI, ".github/workflows/gpui.yml",
+	}
+}
+
+// pathPattern compiles one path-filter pattern: ** spans directories, * does not.
+func pathPattern(glob string) *regexp.Regexp {
+	expr := regexp.QuoteMeta(glob)
+	expr = strings.ReplaceAll(expr, `\*\*/`, `(?:.*/)?`)
+	expr = strings.ReplaceAll(expr, `\*\*`, `.*`)
+	expr = strings.ReplaceAll(expr, `\*`, `[^/]*`)
+	return regexp.MustCompile("^" + expr + "$")
+}
+
+// isRustInput reports whether a change to file can change the result of the
+// gpui job: the last pattern of rustPathFilter that matches it decides.
+func isRustInput(file string) bool {
+	input := false
+	for _, pattern := range rustPathFilter() {
+		glob, excluded := strings.CutPrefix(pattern, "!")
+		if pathPattern(glob).MatchString(file) {
+			input = !excluded
+		}
+	}
+	return input
 }
 
 // isPlatformPath reports whether a changed path is platform-specific by its
@@ -215,6 +260,7 @@ func classifyChanges(dir string, changed []string) changeScope {
 
 // add folds one changed file into the scope.
 func (s *changeScope) add(dir, file string) {
+	s.rust = s.rust || isRustInput(file)
 	if isNoGoPath(file) {
 		return
 	}
@@ -366,6 +412,17 @@ func runPattern(names []string) string {
 	return "^(" + strings.Join(names, "|") + ")$"
 }
 
+// changedPaths lists the files of a revision range as they are named in the
+// tree. -z keeps git from quoting a name (a quoted path matches no pattern) and
+// --no-renames lists both sides of a rename, so a file moved away still counts.
+func changedPaths(ctx context.Context, dir, revisions string) ([]string, error) {
+	stdout, stderr, err := runCommand(ctx, dir, "git", "diff", "--name-only", "--no-renames", "-z", revisions)
+	if err != nil {
+		return nil, fmt.Errorf("%w: git diff %s: %w\n%s", ErrCommand, revisions, err, stderr)
+	}
+	return strings.Split(strings.TrimSuffix(stdout, "\x00"), "\x00"), nil
+}
+
 // runChanges prints the change scope as GitHub Actions step outputs. It never
 // fails on a diff it cannot compute: it prints the fail-safe scope instead,
 // so a broken diff can only make CI run more, never less.
@@ -383,8 +440,8 @@ func runChanges(ctx context.Context, args []string, stdout io.Writer) error {
 	case *files != "":
 		scope = classifyChanges(*dir, strings.Split(*files, ","))
 	case *base != "":
-		if out, err := capture(ctx, *dir, "git", "diff", "--name-only", "--no-renames", *base+"..."+*head); err == nil {
-			scope = classifyChanges(*dir, strings.Split(strings.TrimSpace(out), "\n"))
+		if changed, err := changedPaths(ctx, *dir, *base+"..."+*head); err == nil {
+			scope = classifyChanges(*dir, changed)
 		}
 	default:
 		return fmt.Errorf("%w: changes needs -files or -base", ErrUsage)
@@ -393,6 +450,9 @@ func runChanges(ctx context.Context, args []string, stdout io.Writer) error {
 		return err
 	}
 	if err := say(stdout, "platform=%t", scope.platform); err != nil {
+		return err
+	}
+	if err := say(stdout, "rust=%t", scope.rust); err != nil {
 		return err
 	}
 	if err := say(stdout, "test_pkgs=%s", strings.Join(scope.testPkgs, " ")); err != nil {

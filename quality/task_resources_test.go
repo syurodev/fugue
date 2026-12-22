@@ -82,7 +82,7 @@ func taskProbe(t *testing.T, probe string) string {
 // HEAVY_LOCK; docs/quality-gates.md section 6. The mutation tasks are covered
 // by the prefix rule below, so only the base name is listed.
 func heavyTasks() []string {
-	return []string{"test", "test-pkg", jobCoverage, jobFuzzShort, "mutation", "probes", jobLint, jobVet}
+	return []string{"test", "test-pkg", "gpui:clippy", "gpui:test", jobCoverage, jobFuzzShort, "mutation", "probes", jobLint, jobVet}
 }
 
 // isHeavyTask reports whether a task must carry both wrappers.
@@ -96,7 +96,7 @@ const (
 )
 
 var (
-	taskHeader  = regexp.MustCompile(`^  ([a-z][a-z0-9-]*):`)
+	taskHeader  = regexp.MustCompile(`^  ([a-z][a-z0-9:-]*):(?:\s|$)`)
 	commandItem = regexp.MustCompile(`^      - (.+)$`)
 )
 

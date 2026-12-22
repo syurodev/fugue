@@ -4,4 +4,5 @@
 //! Owner: the hostlink.
 //! Callers: fugue-store.
 
+mod allowlist;
 mod rpc;

@@ -1,9 +1,7 @@
 //! Unit tests for `DetailCache` and `RowsState` detail handling (FUG-553).
 
 use fugue_hostlink::pb::transcript::{TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec};
-use fugue_hostlink::{
-    DetailBody, DetailText, ItemDetail, Live, RowsWindow, RpcFailure, CODE_ITEM_NOT_FOUND, CODE_ITEM_NOT_OPENABLE,
-};
+use fugue_hostlink::{DetailBody, DetailText, ItemDetail, Live, RowsWindow, RpcFailure, CODE_ITEM_NOT_FOUND, CODE_ITEM_NOT_OPENABLE};
 
 use super::*;
 

@@ -5,7 +5,10 @@ use gpui::{div, AnyElement, App, FontWeight, SharedString, StyledText, TextRun};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 
 use fugue_store::{DetailLabels, EntriesBody, FetchedBody, TerminalBody, TerminalSpan};
-use ui_kit::{h_scroll, pressable, scroll_y, tabular_figures, Tokens, H_SCROLL_BAR_H, LINE_CAPTION, RADIUS_MD, RADIUS_SM, SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{
+    h_scroll, pressable, scroll_y, tabular_figures, Tokens, H_SCROLL_BAR_H, LINE_CAPTION, RADIUS_MD, RADIUS_SM, SCROLL_MAX_TEXT,
+    TEXT_CAPTION, TEXT_SM,
+};
 
 use crate::trow::Ctx;
 use ui_kit::px;
@@ -21,25 +24,18 @@ pub fn block_header(
     cx: &App,
 ) -> AnyElement {
     let t = Tokens::of(cx);
-    let mut header = h_flex()
-        .h(px(28.0))
-        .px_3()
-        .gap_2()
-        .items_center()
-        .border_b_1()
-        .border_color(t.border_subtle)
-        .child(
-            div()
-                .min_w_0()
-                .flex_1()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_size(px(TEXT_CAPTION))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(t.fg_muted)
-                .child(SharedString::from(label.to_owned())),
-        );
+    let mut header = h_flex().h(px(28.0)).px_3().gap_2().items_center().border_b_1().border_color(t.border_subtle).child(
+        div()
+            .min_w_0()
+            .flex_1()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .text_size(px(TEXT_CAPTION))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(t.fg_muted)
+            .child(SharedString::from(label.to_owned())),
+    );
 
     if show_wrap && !labels.wrap.is_empty() {
         let wrapped = ctx.state.detail_cache().is_wrapped(item_id);
@@ -116,11 +112,16 @@ pub fn terminal(item_id: &str, title: &str, body: &TerminalBody, labels: &Detail
     let copy = (!body.output.is_empty()).then_some(body.output.as_str());
     let header = block_header(item_id, title, copy, labels, true, ctx, cx);
 
-    let mut content = v_flex().w_full().min_w_0().px_3().py_2().gap_2().font_family(mono).text_size(px(TEXT_SM)).line_height(px(LINE_CAPTION));
+    let mut content =
+        v_flex().w_full().min_w_0().px_3().py_2().gap_2().font_family(mono).text_size(px(TEXT_SM)).line_height(px(LINE_CAPTION));
     if !body.command.is_empty() {
         let cmd = format!("{}{}", body.command_prefix, body.command);
         content = content.child(
-            div().font_weight(FontWeight::MEDIUM).text_color(t.fg).when(!wrapped, |el| el.whitespace_nowrap()).child(SharedString::from(cmd)),
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.fg)
+                .when(!wrapped, |el| el.whitespace_nowrap())
+                .child(SharedString::from(cmd)),
         );
     }
     if !body.output.is_empty() {
@@ -201,7 +202,8 @@ pub fn entries(body: &EntriesBody, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let mono = cx.theme().mono_font_family.clone();
     let items = body.entries.iter().take(200).map(|entry| {
-        let mut row = h_flex().gap_1().px_2().py_0p5().rounded(px(RADIUS_SM)).bg(t.fill_soft).font_family(mono.clone()).text_size(px(TEXT_SM));
+        let mut row =
+            h_flex().gap_1().px_2().py_0p5().rounded(px(RADIUS_SM)).bg(t.fill_soft).font_family(mono.clone()).text_size(px(TEXT_SM));
         row = row.child(div().text_color(t.fg).child(SharedString::from(entry.path.clone())));
         if entry.line > 0 {
             row = row.child(
@@ -227,7 +229,11 @@ pub fn fetched(item_id: &str, body: &FetchedBody, labels: &DetailLabels, ctx: &C
         if crate::links::is_public_https(&body.url) {
             let link = body.url.clone();
             let id = SharedString::from(format!("fetched-url:{item_id}"));
-            out = out.child(pressable(div().id(id).child(url_text.text_color(t.status_info)), move |cx| crate::links::open_public(&link, cx), cx));
+            out = out.child(pressable(
+                div().id(id).child(url_text.text_color(t.status_info)),
+                move |cx| crate::links::open_public(&link, cx),
+                cx,
+            ));
         } else {
             out = out.child(url_text);
         }

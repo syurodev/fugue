@@ -101,65 +101,8 @@ pub enum ComposerCommand {
     },
 }
 
-/// The name and ids of a command and the size of its text: never the prompt itself.
-impl std::fmt::Debug for ComposerCommand {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::ReadSession { session_id } => f.debug_struct("ReadSession").field("session_id", session_id).finish(),
-            Self::ReadDraft { workspace_id, .. } => f.debug_struct("ReadDraft").field("workspace_id", workspace_id).finish_non_exhaustive(),
-            Self::Start { command_id, spec, text, .. } => f
-                .debug_struct("Start")
-                .field("command_id", command_id)
-                .field("workspace_id", &spec.workspace_id)
-                .field("text_bytes", &text.len())
-                .finish_non_exhaustive(),
-            Self::Send { command_id, session_id, text }
-            | Self::Steer { command_id, session_id, text }
-            | Self::QueuePrompt { command_id, session_id, text } => f
-                .debug_struct(match self {
-                    Self::Send { .. } => "Send",
-                    Self::Steer { .. } => "Steer",
-                    _ => "QueuePrompt",
-                })
-                .field("command_id", command_id)
-                .field("session_id", session_id)
-                .field("text_bytes", &text.len())
-                .finish_non_exhaustive(),
-            Self::CancelPrompts { command_id, session_id, prompt_id } => f
-                .debug_struct("CancelPrompts")
-                .field("command_id", command_id)
-                .field("session_id", session_id)
-                .field("prompt_id", prompt_id)
-                .finish(),
-            Self::Interrupt { command_id, session_id } => {
-                f.debug_struct("Interrupt").field("command_id", command_id).field("session_id", session_id).finish()
-            }
-            Self::BackgroundTask { command_id, session_id, tool_use_id } => f
-                .debug_struct("BackgroundTask")
-                .field("command_id", command_id)
-                .field("session_id", session_id)
-                .field("tool_use_id", tool_use_id)
-                .finish(),
-            Self::StopTask { command_id, session_id, task_id } => {
-                f.debug_struct("StopTask").field("command_id", command_id).field("session_id", session_id).field("task_id", task_id).finish()
-            }
-            Self::CancelQueued { command_id, session_id } => {
-                f.debug_struct("CancelQueued").field("command_id", command_id).field("session_id", session_id).finish()
-            }
-            Self::Resume { command_id, session_id } | Self::Close { command_id, session_id } => f
-                .debug_struct(if matches!(self, Self::Resume { .. }) { "Resume" } else { "Close" })
-                .field("command_id", command_id)
-                .field("session_id", session_id)
-                .finish(),
-            Self::SetMode { command_id, session_id, mode } => {
-                f.debug_struct("SetMode").field("command_id", command_id).field("session_id", session_id).field("mode", mode).finish()
-            }
-            Self::SetModel { command_id, session_id, model } => {
-                f.debug_struct("SetModel").field("command_id", command_id).field("session_id", session_id).field("model", model).finish()
-            }
-        }
-    }
-}
+#[path = "composer_link_debug.rs"]
+mod debug;
 
 impl ComposerCommand {
     /// The command with `token` as the composer that asked: only a draft read and a start carry it, and the answer echoes it.

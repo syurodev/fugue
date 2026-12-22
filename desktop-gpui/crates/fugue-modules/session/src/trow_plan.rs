@@ -11,11 +11,11 @@ use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{TranscriptPlanRow, TranscriptPlanStep, TranscriptRowChip};
-use ui_kit::{
-    lucide, pill, pill_with_icon, running_dot, scroll_y, Tokens, ICON_SM, LINE_CAPTION, LINE_SM, RADIUS_MD, SCROLL_MAX_TEXT,
-    TEXT_CAPTION, TEXT_SM,
-};
 use ui_kit::px;
+use ui_kit::{
+    lucide, pill, pill_with_icon, running_dot, scroll_y, Tokens, ICON_SM, LINE_CAPTION, LINE_SM, RADIUS_MD, SCROLL_MAX_TEXT, TEXT_CAPTION,
+    TEXT_SM,
+};
 
 /// Visual classification of a plan step's `state` string.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,23 +85,11 @@ fn plan_step(step: &TranscriptPlanStep, item_id: &str, ix: usize, cx: &App) -> A
 pub fn card(plan: &TranscriptPlanRow, item_id: &str, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let title = if plan.title.is_empty() { "Plan" } else { plan.title.as_str() };
-    let header_left = h_flex()
-        .min_w_0()
-        .flex_1()
-        .gap_2()
-        .items_center()
-        .child(lucide(Lucide::ListTodo, ICON_SM, cx))
-        .child(
-            div()
-                .min_w_0()
-                .text_size(px(TEXT_SM))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(t.fg)
-                .child(SharedString::from(title.to_owned())),
-        );
-    let locked_pill = (plan.locked && !plan.locked_label.is_empty()).then(|| {
-        pill_with_icon(plan.locked_label.clone(), Lucide::Lock, t.tone_neutral.bg, t.tone_neutral.fg, cx)
-    });
+    let header_left = h_flex().min_w_0().flex_1().gap_2().items_center().child(lucide(Lucide::ListTodo, ICON_SM, cx)).child(
+        div().min_w_0().text_size(px(TEXT_SM)).font_weight(FontWeight::MEDIUM).text_color(t.fg).child(SharedString::from(title.to_owned())),
+    );
+    let locked_pill = (plan.locked && !plan.locked_label.is_empty())
+        .then(|| pill_with_icon(plan.locked_label.clone(), Lucide::Lock, t.tone_neutral.bg, t.tone_neutral.fg, cx));
     let header = h_flex().w_full().gap_2().items_center().justify_between().child(header_left).children(locked_pill);
 
     let steps = (!plan.locked && !plan.steps.is_empty()).then(|| {
@@ -138,9 +126,7 @@ pub fn card(plan: &TranscriptPlanRow, item_id: &str, cx: &App) -> AnyElement {
 fn one_chip(chip: &TranscriptRowChip, id_prefix: &str, ix: usize, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let tag = match chip.kind.as_str() {
-        "quota_heavy" => {
-            pill_with_icon(chip.label.clone(), Lucide::TriangleAlert, t.tone_warning.bg, t.tone_warning.fg, cx)
-        }
+        "quota_heavy" => pill_with_icon(chip.label.clone(), Lucide::TriangleAlert, t.tone_warning.bg, t.tone_warning.fg, cx),
         _ => pill(chip.label.clone(), t.tone_neutral.bg, t.tone_neutral.fg, cx),
     };
     let tip = (!chip.tooltip.is_empty()).then(|| SharedString::from(chip.tooltip.clone()));

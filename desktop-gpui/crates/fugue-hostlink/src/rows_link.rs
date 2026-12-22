@@ -106,15 +106,17 @@ impl HostClient {
     }
 
     /// The typed detail of one opened row (FUG-553).
-    pub async fn transcript_item_detail(&self, session_id: &str, item_id: &str, full: bool) -> Result<super::detail::ItemDetail, LinkError> {
+    pub async fn transcript_item_detail(
+        &self,
+        session_id: &str,
+        item_id: &str,
+        full: bool,
+    ) -> Result<super::detail::ItemDetail, LinkError> {
         if session_id.len() > super::rows::MAX_ID_BYTES || item_id.len() > super::rows::MAX_ID_BYTES {
             return Err(LinkError::Protocol("an id is too long"));
         }
-        let request = super::pb::transcript::TranscriptItemDetailRequest {
-            session_id: session_id.to_owned(),
-            item_id: item_id.to_owned(),
-            full,
-        };
+        let request =
+            super::pb::transcript::TranscriptItemDetailRequest { session_id: session_id.to_owned(), item_id: item_id.to_owned(), full };
         Ok(super::detail::ItemDetail::from(self.unary(&super::methods::TRANSCRIPT_ITEM_DETAIL_RPC, &request).await?))
     }
 }

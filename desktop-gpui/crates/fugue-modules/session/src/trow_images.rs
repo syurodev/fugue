@@ -19,8 +19,8 @@ use gpui_component::tooltip::Tooltip;
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{ImageState, Transcript, TranscriptImageAnnotation, TranscriptRowSpec};
-use ui_kit::{lucide, pressable, Tokens, COLUMN, CONTROL_H, ICON_SM, LINE_CAPTION, RADIUS_MD, TEXT_CAPTION, TEXT_SM};
 use ui_kit::px;
+use ui_kit::{lucide, pressable, Tokens, COLUMN, CONTROL_H, ICON_SM, LINE_CAPTION, RADIUS_MD, TEXT_CAPTION, TEXT_SM};
 
 /// A piece of prose separated at markdown image syntax `![alt](src)`.
 #[derive(Debug, PartialEq, Eq)]
@@ -176,14 +176,8 @@ fn loaded_image(image: Arc<gpui::Image>, width: u32, height: u32, cx: &App) -> A
         let display_h = display_w * (height as f32 / width as f32);
         el = el.w(px(display_w)).h(px(display_h));
     }
-    let frame = div()
-        .max_w(px(COLUMN))
-        .rounded(px(RADIUS_MD))
-        .border_1()
-        .border_color(t.border_subtle)
-        .overflow_hidden()
-        .bg(t.fill_soft)
-        .child(el);
+    let frame =
+        div().max_w(px(COLUMN)).rounded(px(RADIUS_MD)).border_1().border_color(t.border_subtle).overflow_hidden().bg(t.fill_soft).child(el);
     div().flex().child(frame).into_any_element()
 }
 

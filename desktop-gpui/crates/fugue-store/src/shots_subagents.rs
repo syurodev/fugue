@@ -4,9 +4,7 @@
 use fugue_hostlink::pb::transcript::{
     TranscriptGroupEntry, TranscriptMessageText, TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec, TranscriptWorkGroup,
 };
-use fugue_hostlink::{
-    RowsWindow, SubagentAvatar, SubagentList, SubagentNowBar, SubagentRowsPage, SubagentRun, SubagentWording,
-};
+use fugue_hostlink::{RowsWindow, SubagentAvatar, SubagentList, SubagentNowBar, SubagentRowsPage, SubagentRun, SubagentWording};
 use gpui::{AppContext as _, Entity};
 
 use crate::subagents_store::SubagentsStore;
@@ -270,21 +268,37 @@ pub fn subagents_fold_transcript(cx: &mut gpui::App) -> Entity<Transcript> {
                 item_id: "nested-1".into(),
                 revision: 1,
                 sequence: 2,
-                spec: Some(TranscriptRowSpec { verb: "read".into(), label: "Read".into(), object: "allowlist.rs".into(), ..Default::default() }),
+                spec: Some(TranscriptRowSpec {
+                    verb: "read".into(),
+                    label: "Read".into(),
+                    object: "allowlist.rs".into(),
+                    ..Default::default()
+                }),
                 ..Default::default()
             },
             TranscriptRowItem {
                 item_id: "nested-2".into(),
                 revision: 1,
                 sequence: 3,
-                spec: Some(TranscriptRowSpec { verb: "searched".into(), label: "Searched".into(), object: "TranscriptSubagent".into(), ..Default::default() }),
+                spec: Some(TranscriptRowSpec {
+                    verb: "searched".into(),
+                    label: "Searched".into(),
+                    object: "TranscriptSubagent".into(),
+                    ..Default::default()
+                }),
                 ..Default::default()
             },
             TranscriptRowItem {
                 item_id: "nested-3".into(),
                 revision: 1,
                 sequence: 4,
-                spec: Some(TranscriptRowSpec { verb: "ran".into(), label: "Ran".into(), object: "task arch".into(), result: "ok".into(), ..Default::default() }),
+                spec: Some(TranscriptRowSpec {
+                    verb: "ran".into(),
+                    label: "Ran".into(),
+                    object: "task arch".into(),
+                    result: "ok".into(),
+                    ..Default::default()
+                }),
                 ..Default::default()
             },
         ],

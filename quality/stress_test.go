@@ -24,7 +24,7 @@ func TestPRStressRerunsChangedTestPackages(t *testing.T) {
 	pr := readWorkflow(t, mainWorkflow)
 	task := readRepoFile(t, "Taskfile.yml")
 	for _, want := range []string{
-		"\n  stress:\n", "needs: changes", "needs.changes.outputs.test_pkgs",
+		"\n  stress:\n", needsChanges, "needs.changes.outputs.test_pkgs",
 		"needs.changes.outputs.test_run", osUbuntu, "task test-pkg PKG=\"$PACKAGES\" RUN=\"$TESTS\" COUNT=1", "seq 1 10",
 	} {
 		if !strings.Contains(pr, want) {

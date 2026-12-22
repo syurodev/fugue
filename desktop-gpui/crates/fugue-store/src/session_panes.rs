@@ -53,33 +53,9 @@ pub(crate) struct Panes {
 /// The most composers that wait for an answer after their pane was dropped.
 const MAX_RETIRING: usize = 12;
 
-/// The most entries `kept` and `handoffs` hold: the oldest goes first, so a session that is never shown again does
-/// not hold its text for the life of the window.
-const MAX_KEPT: usize = 32;
-
-fn put<T>(list: &mut Vec<(String, T)>, id: &str, value: T) {
-    take(list, id);
-    list.push((id.to_owned(), value));
-    if list.len() > MAX_KEPT {
-        list.remove(0);
-    }
-}
-
-fn take<T>(list: &mut Vec<(String, T)>, id: &str) -> Option<T> {
-    let at = list.iter().position(|(key, _)| key == id)?;
-    Some(list.remove(at).1)
-}
-
-/// The ids without empty ones and without repeats, in the order given.
-fn distinct(ids: &[String]) -> Vec<String> {
-    let mut set: Vec<String> = Vec::with_capacity(ids.len());
-    for id in ids {
-        if !id.is_empty() && !set.contains(id) {
-            set.push(id.clone());
-        }
-    }
-    set
-}
+#[path = "session_panes_lists.rs"]
+mod lists;
+use lists::{distinct, put, take, MAX_KEPT};
 
 impl Panes {
     pub(crate) fn live(host: Handle) -> Self {
@@ -358,7 +334,9 @@ impl Panes {
     /// The vault locked or unlocked: wipe cached images/subagents on lock, clear lock flag on unlock.
     pub(crate) fn set_vault_locked(&self, locked: bool, cx: &mut Context<SessionStore>) {
         for (_, pane) in self.distinct_panes() {
-            if locked { pane.transcript.update(cx, |t, cx| t.clear_images(cx)); }
+            if locked {
+                pane.transcript.update(cx, |t, cx| t.clear_images(cx));
+            }
             pane.subagents.update(cx, |s, cx| s.set_vault_locked(locked, cx));
         }
     }

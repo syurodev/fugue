@@ -25,6 +25,10 @@ vars:
   # heavy tasks' own commands, never on `check`, whose composed tasks would
   # nest the same flock and deadlock. quality/ pins that too.
   HEAVY_LOCK: '{{if env "CI"}}{{else if or (eq OS "darwin") (eq OS "linux")}}go run ./cmd/fuguegate exclusive --{{end}}'
+  # Local cargo builds use four jobs; a runner keeps cargo's default.
+  CARGO_JOBS: '{{if env "CI"}}{{else}}-j 4{{end}}'
+  # Linuxbrew's pkg-config cannot see the system libraries gpui links (see gpui:build).
+  GPUI_PKG_CONFIG: 'if [ -z "$PKG_CONFIG" ] && [ -x /usr/bin/pkg-config ]; then export PKG_CONFIG=/usr/bin/pkg-config; fi;'
   # Exact pin. Keep in sync with .github/workflows once CI exists (F0.6); quality/lint_test.go
   # reads this value so the tests run the same linter version as `task lint`.
   GOLANGCI_LINT_VERSION: v2.15.0
@@ -51,6 +55,7 @@ tasks:
       - task: mod
       - task: proto
       - task: fuzz-short
+      - task: gpui:check-changed
       # mutation-changed is paused (quality-gates §11); run it by hand with `task mutation-changed`.
 
   fix:
@@ -291,6 +296,51 @@ tasks:
           export PKG_CONFIG=/usr/bin/pkg-config
         fi
         cargo build --release
+
+  gpui:check:
+    desc: The three Rust gates of desktop-gpui/ (format, clippy, tests), as the gpui CI job runs them
+    cmds:
+      - task: gpui:fmt
+      - task: gpui:clippy
+      - task: gpui:test
+
+  gpui:check-changed:
+    desc: gpui:check when the changes against origin/main, committed or not, touch a Rust input (what `check` runs)
+    # The same decision as CI (fuguegate changes). A diff it cannot list, or an
+    # empty one, runs the checks.
+    cmds:
+      - |
+        files=""
+        if base="$(git merge-base origin/main HEAD)"; then
+          # -z: git quotes a non-ASCII name otherwise, and a quoted path matches nothing.
+          files="$({ git diff -z --name-only --no-renames "$base"; git ls-files -z --others --exclude-standard; } | tr '\0' ',')"
+        fi
+        scope=""
+        if [ -n "$files" ]; then
+          scope="$(go run ./cmd/fuguegate changes -files "$files")" || scope=""
+        fi
+        case "$scope" in
+          *rust=false*) echo "gpui:check skipped: no Rust input changed against origin/main" ;;
+          *) go tool task gpui:check ;;
+        esac
+
+  # The cd sits inside sh -c because HEAVY_LOCK runs from the repository root, and
+  # rustup reads desktop-gpui/rust-toolchain.toml from the working directory. The
+  # PKG_CONFIG line is the one of gpui:build.
+  gpui:fmt:
+    desc: Fail when cargo fmt would change any file of desktop-gpui/
+    cmds:
+      - sh -c 'cd desktop-gpui && cargo fmt --check'
+
+  gpui:clippy:
+    desc: cargo clippy on every target of the desktop-gpui/ workspace, warnings are errors
+    cmds:
+      - "{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} sh -c '{{.GPUI_PKG_CONFIG}} cd desktop-gpui && cargo clippy {{.CARGO_JOBS}} --locked --workspace --all-targets --features fugue-store/shots -- -D warnings'"
+
+  gpui:test:
+    desc: cargo test on the desktop-gpui/ workspace (no display needed)
+    cmds:
+      - "{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} sh -c '{{.GPUI_PKG_CONFIG}} cd desktop-gpui && cargo test {{.CARGO_JOBS}} --locked --workspace --no-fail-fast'"
 
   run:gpui:
     desc: Alias of run (the GPUI client is the default desktop build)

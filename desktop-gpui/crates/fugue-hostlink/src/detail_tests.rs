@@ -88,8 +88,11 @@ fn maps_terminal_entries_report_fetched_json_and_text() {
     let rep = ItemDetail::from(base(Some(PbBody::Report(TranscriptDetailText { label: "result".into(), text: "done".into() }))));
     assert!(matches!(rep.body, Some(DetailBody::Report(DetailText { ref label, ref text })) if label == "result" && text == "done"));
 
-    let fet = ItemDetail::from(base(Some(PbBody::Fetched(TranscriptFetchedBody { url: "https://example.com".into(), output: "ok".into() }))));
-    assert!(matches!(fet.body, Some(DetailBody::Fetched(FetchedBody { ref url, ref output })) if url == "https://example.com" && output == "ok"));
+    let fet =
+        ItemDetail::from(base(Some(PbBody::Fetched(TranscriptFetchedBody { url: "https://example.com".into(), output: "ok".into() }))));
+    assert!(
+        matches!(fet.body, Some(DetailBody::Fetched(FetchedBody { ref url, ref output })) if url == "https://example.com" && output == "ok")
+    );
 
     let js = ItemDetail::from(base(Some(PbBody::Json(TranscriptDetailText { label: "json".into(), text: "{}".into() }))));
     assert!(matches!(js.body, Some(DetailBody::Json(DetailText { ref label, ref text })) if label == "json" && text == "{}"));

@@ -45,9 +45,15 @@ impl SubagentsSlotView {
     fn phase_icon(phase: &str, cx: &App) -> AnyElement {
         let t = Tokens::of(cx);
         match phase {
-            "running" | "background" => div().flex_shrink_0().w(px(ICON_SM)).flex().justify_center().child(running_dot(cx)).into_any_element(),
-            "finished" => div().flex_shrink_0().child(lucide(Lucide::CircleCheck, ICON_SM, cx).text_color(t.status_success)).into_any_element(),
-            "failed" => div().flex_shrink_0().child(lucide(Lucide::CircleAlert, ICON_SM, cx).text_color(t.status_danger)).into_any_element(),
+            "running" | "background" => {
+                div().flex_shrink_0().w(px(ICON_SM)).flex().justify_center().child(running_dot(cx)).into_any_element()
+            }
+            "finished" => {
+                div().flex_shrink_0().child(lucide(Lucide::CircleCheck, ICON_SM, cx).text_color(t.status_success)).into_any_element()
+            }
+            "failed" => {
+                div().flex_shrink_0().child(lucide(Lucide::CircleAlert, ICON_SM, cx).text_color(t.status_danger)).into_any_element()
+            }
             _ => div().flex_shrink_0().text_color(t.icon_muted).child(lucide(Lucide::CircleMinus, ICON_SM, cx)).into_any_element(),
         }
     }
@@ -72,10 +78,7 @@ impl SubagentsSlotView {
             .items_center()
             .justify_center()
             .px(px(GUTTER))
-            .child(
-                EmptyState::new(Lucide::Lock, "Vault is locked")
-                    .description("Unlock the vault to view subagent runs and transcripts."),
-            )
+            .child(EmptyState::new(Lucide::Lock, "Vault is locked").description("Unlock the vault to view subagent runs and transcripts."))
             .into_any_element()
     }
 
@@ -84,13 +87,7 @@ impl SubagentsSlotView {
         let wording = state.wording();
         match state.list_phase() {
             SubagentsPhase::Loading if state.list().runs.is_empty() => {
-                return div()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(running_dot(cx))
-                    .into_any_element();
+                return div().size_full().flex().items_center().justify_center().child(running_dot(cx)).into_any_element();
             }
             SubagentsPhase::Failed if state.list().runs.is_empty() => {
                 let retry_store = self.store.clone();
@@ -220,42 +217,35 @@ impl SubagentsSlotView {
             .on_click(move |_, _, cx| stop_store.update(cx, |s, cx| s.stop_selected(cx)))
         });
 
-        let header = div()
-            .flex_shrink_0()
-            .w_full()
-            .px(px(GUTTER))
-            .pt_3()
-            .flex()
-            .justify_center()
-            .child(
-                h_flex()
-                    .w_full()
-                    .max_w(px(COLUMN))
-                    .pb_2()
-                    .gap(px(HEADER_GAP))
-                    .items_center()
-                    .justify_between()
-                    .border_b_1()
-                    .border_color(t.border_subtle)
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap_1()
-                            .items_center()
-                            .child(back_btn)
-                            .child(div().flex_shrink_0().text_color(t.fg_subtle).text_size(px(TEXT_SM)).child("/"))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(TEXT_SM))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(t.fg)
-                                    .child(SharedString::from(run.title.clone())),
-                            ),
-                    )
-                    .child(h_flex().flex_shrink_0().gap_2().items_center().children(Self::phase_badge(run, cx)).children(stop_btn)),
-            );
+        let header = div().flex_shrink_0().w_full().px(px(GUTTER)).pt_3().flex().justify_center().child(
+            h_flex()
+                .w_full()
+                .max_w(px(COLUMN))
+                .pb_2()
+                .gap(px(HEADER_GAP))
+                .items_center()
+                .justify_between()
+                .border_b_1()
+                .border_color(t.border_subtle)
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        .items_center()
+                        .child(back_btn)
+                        .child(div().flex_shrink_0().text_color(t.fg_subtle).text_size(px(TEXT_SM)).child("/"))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(TEXT_SM))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.fg)
+                                .child(SharedString::from(run.title.clone())),
+                        ),
+                )
+                .child(h_flex().flex_shrink_0().gap_2().items_center().children(Self::phase_badge(run, cx)).children(stop_btn)),
+        );
 
         let now = run.now.as_ref().filter(|_| run.is_active() && !state.locked()).map(|model| {
             div()
@@ -270,16 +260,10 @@ impl SubagentsSlotView {
 
         let load_more = has_more.then(|| {
             let more_store = self.store.clone();
-            div()
-                .flex_shrink_0()
-                .w_full()
-                .pt_2()
-                .flex()
-                .justify_center()
-                .child(
-                    button("subagent-load-earlier", "Load earlier", ButtonKind::Ghost, ControlSize::Compact)
-                        .on_click(move |_, _, cx| more_store.update(cx, |s, cx| s.load_older(cx))),
-                )
+            div().flex_shrink_0().w_full().pt_2().flex().justify_center().child(
+                button("subagent-load-earlier", "Load earlier", ButtonKind::Ghost, ControlSize::Compact)
+                    .on_click(move |_, _, cx| more_store.update(cx, |s, cx| s.load_older(cx))),
+            )
         });
 
         let sub_weak = self.store.downgrade();

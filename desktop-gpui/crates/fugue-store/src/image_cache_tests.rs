@@ -3,8 +3,7 @@
 use super::*;
 use crate::rows_model::RowsState;
 use fugue_hostlink::pb::transcript::{
-    TranscriptImageAnnotation, TranscriptMessageText, TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec,
-    TranscriptTextAnnotations,
+    TranscriptImageAnnotation, TranscriptMessageText, TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec, TranscriptTextAnnotations,
 };
 use fugue_hostlink::RowsWindow;
 
@@ -140,13 +139,9 @@ fn unsupported_media_types_including_svg_are_refused() {
 #[test]
 fn errors_map_to_failed_without_raw_codes() {
     let mut cache = ImageCache::default();
-    for code in [
-        "image.remote_rate_limited",
-        "image.remote_not_in_session",
-        "image.remote_blocked",
-        "image.too_large",
-        "image.unsupported_type",
-    ] {
+    for code in
+        ["image.remote_rate_limited", "image.remote_not_in_session", "image.remote_blocked", "image.too_large", "image.unsupported_type"]
+    {
         let src = format!("https://example.com/{code}.png");
         let k = cache.request_remote("s-1", "i-1", &src, false).unwrap();
         let (_, vault_locked) = cache.on_result(&k, Err(fail(code)));

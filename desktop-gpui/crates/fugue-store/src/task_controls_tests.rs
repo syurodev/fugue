@@ -9,11 +9,7 @@ use crate::task_controls::TaskControls;
 fn seed_state(session_id: &str, can_background: bool, can_stop: bool, task_id: &str) -> RowsState {
     let mut state = RowsState::default();
     let step = state.select(Some(session_id.into()));
-    let tag = step
-        .reads
-        .iter()
-        .find_map(|r| if let Read::Rows { tag, .. } = r { Some(*tag) } else { None })
-        .unwrap_or(0);
+    let tag = step.reads.iter().find_map(|r| if let Read::Rows { tag, .. } = r { Some(*tag) } else { None }).unwrap_or(0);
     assert!(tag > 0);
     let window = RowsWindow {
         rows: vec![TranscriptRowRecord { key: "tool-1".into(), r#type: "work".into(), item_id: "tool-1".into(), ..Default::default() }],

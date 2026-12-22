@@ -2,8 +2,7 @@
 //! Compiled only with `--features shots`.
 
 use fugue_hostlink::pb::transcript::{
-    TranscriptImageAnnotation, TranscriptMessageText, TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec,
-    TranscriptTextAnnotations,
+    TranscriptImageAnnotation, TranscriptMessageText, TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec, TranscriptTextAnnotations,
 };
 use fugue_hostlink::{Handle, ImagePayload, RowsUpdate, RowsWindow};
 use gpui::{App, AppContext as _, Entity};
@@ -147,9 +146,7 @@ fn scene_item(scene: ImagesScene) -> (String, TranscriptRowSpec) {
             },
         ),
         ImagesScene::BlockedFailed => (
-            format!(
-                "Blocked internal image:\n\n![internal]({BLOCKED_SRC})\n\nFailed remote image:\n\n![missing]({FAILED_SRC})"
-            ),
+            format!("Blocked internal image:\n\n![internal]({BLOCKED_SRC})\n\nFailed remote image:\n\n![missing]({FAILED_SRC})"),
             TranscriptRowSpec {
                 annotations: Some(TranscriptTextAnnotations {
                     images: vec![

@@ -4,12 +4,12 @@
 use fugue_store::{SubagentRun, SubagentsStore};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Entity, FontWeight, SharedString};
-use gpui_component::tooltip::Tooltip;
 use gpui_component::h_flex;
+use gpui_component::tooltip::Tooltip;
 use gpui_kit_assets::IconName as Lucide;
 
-use ui_kit::{lucide, pressable, Tokens, RADIUS_SM, TEXT_CAPTION};
 use ui_kit::px;
+use ui_kit::{lucide, pressable, Tokens, RADIUS_SM, TEXT_CAPTION};
 
 const AVATAR_SIZE: f32 = 22.0;
 const AVATAR_OVERLAP: f32 = -6.0;
@@ -56,26 +56,14 @@ fn avatar_circle(run: &SubagentRun, index: usize, t: &Tokens, cx: &App) -> AnyEl
         .child(div().size_full().rounded_full().bg(bg).flex().items_center().justify_center().child(face))
         .when_some(dot_color, |el, color| {
             el.child(
-                div()
-                    .absolute()
-                    .right_0()
-                    .bottom_0()
-                    .size(px(DOT_SIZE))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(t.surface_base)
-                    .bg(color),
+                div().absolute().right_0().bottom_0().size(px(DOT_SIZE)).rounded_full().border_1().border_color(t.surface_base).bg(color),
             )
         })
         .into_any_element()
 }
 
 /// Renders the compact avatar-group trigger for the composer header when the session has subagents.
-pub fn subagents_header_button(
-    subagents: &Entity<SubagentsStore>,
-    on_open: impl Fn(&mut App) + 'static,
-    cx: &App,
-) -> Option<AnyElement> {
+pub fn subagents_header_button(subagents: &Entity<SubagentsStore>, on_open: impl Fn(&mut App) + 'static, cx: &App) -> Option<AnyElement> {
     let store = subagents.read(cx);
     let list = store.state().list();
     if list.total <= 0 {
@@ -83,12 +71,7 @@ pub fn subagents_header_button(
     }
     let t = Tokens::of(cx);
     let ordered = store.state().ordered_runs();
-    let shown: Vec<AnyElement> = ordered
-        .iter()
-        .take(MAX_AVATARS)
-        .enumerate()
-        .map(|(ix, run)| avatar_circle(run, ix, t, cx))
-        .collect();
+    let shown: Vec<AnyElement> = ordered.iter().take(MAX_AVATARS).enumerate().map(|(ix, run)| avatar_circle(run, ix, t, cx)).collect();
     let overflow = if list.overflow > 0 && !list.overflow_label.is_empty() {
         Some(
             div()
@@ -112,16 +95,9 @@ pub fn subagents_header_button(
     } else {
         None
     };
-    let label = if !list.aria_label.is_empty() {
-        SharedString::from(list.aria_label.clone())
-    } else {
-        SharedString::from(list.headline.clone())
-    };
-    let tip = if !list.tooltip.is_empty() {
-        SharedString::from(list.tooltip.clone())
-    } else {
-        label.clone()
-    };
+    let label =
+        if !list.aria_label.is_empty() { SharedString::from(list.aria_label.clone()) } else { SharedString::from(list.headline.clone()) };
+    let tip = if !list.tooltip.is_empty() { SharedString::from(list.tooltip.clone()) } else { label.clone() };
     let trigger = h_flex()
         .id("composer-subagents-button")
         .min_h(px(28.0))

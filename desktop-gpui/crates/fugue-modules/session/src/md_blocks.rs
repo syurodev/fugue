@@ -50,16 +50,18 @@ fn views(source: &str) -> Vec<View> {
     for part in split(source) {
         match part {
             Part::Code(text) => out.push(View::Code(owned(text))),
-            Part::Prose(text) => out.extend(alerts::split(text).into_iter().flat_map(|block| match block {
-                Block::Prose(text) => trow_images::split_images(&text)
-                    .into_iter()
-                    .map(|piece| match piece {
-                        ImageOrProse::Prose(p) => View::Prose(owned(p)),
-                        ImageOrProse::Image { alt, src } => View::Image { alt: owned(alt), src: owned(src) },
-                    })
-                    .collect::<Vec<_>>(),
-                Block::Math(text) => vec![View::Code(owned(&text))],
-                Block::Alert { kind, title, body } => vec![View::Alert { kind, title: owned(&title), body: owned(&body) }],
+            Part::Prose(text) => out.extend(alerts::split(text).into_iter().flat_map(|block| {
+                match block {
+                    Block::Prose(text) => trow_images::split_images(&text)
+                        .into_iter()
+                        .map(|piece| match piece {
+                            ImageOrProse::Prose(p) => View::Prose(owned(p)),
+                            ImageOrProse::Image { alt, src } => View::Image { alt: owned(alt), src: owned(src) },
+                        })
+                        .collect::<Vec<_>>(),
+                    Block::Math(text) => vec![View::Code(owned(&text))],
+                    Block::Alert { kind, title, body } => vec![View::Alert { kind, title: owned(&title), body: owned(&body) }],
+                }
             })),
         }
     }

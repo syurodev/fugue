@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"slices"
 	"strings"
 )
@@ -19,21 +20,43 @@ const approvalLabel = "gate-change-approved"
 func gateFiles() []string {
 	return []string{
 		".golangci.yml", "tools/fuguevet/**", "internal/arch/**", "quality/**",
-		"docs/quality-gates.md", "docs/dependencies.md", ".github/workflows/**", "Taskfile.yml",
+		"docs/quality-gates.md", "docs/dependencies.md", ".github/workflows/**", taskfile,
+		"desktop-gpui/rustfmt.toml", "desktop-gpui/clippy.toml", "desktop-gpui/rust-toolchain.toml",
+		"desktop-gpui/.cargo/config.toml", ".cargo/config.toml",
 	}
 }
 
-func isGateFile(path string) bool {
+// isRustGateConfig reports whether file configures the gpui gates: rustfmt,
+// clippy, rustup and cargo read these from desktop-gpui/ at any depth, and
+// cargo also reads a configuration at the repository root.
+func isRustGateConfig(file string) bool {
+	rest, inTree := strings.CutPrefix(file, "desktop-gpui/")
+	if !inTree {
+		rest = file
+	}
+	if rest == ".cargo/config.toml" || rest == ".cargo/config" {
+		return true
+	}
+	if !inTree {
+		return false
+	}
+	if strings.HasSuffix(rest, "/.cargo/config.toml") || strings.HasSuffix(rest, "/.cargo/config") {
+		return true
+	}
+	return slices.Contains([]string{"rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml", "rust-toolchain.toml", "rust-toolchain"}, path.Base(rest))
+}
+
+func isGateFile(file string) bool {
 	for _, g := range gateFiles() {
 		if tree, ok := strings.CutSuffix(g, "/**"); ok {
-			if strings.HasPrefix(path, tree+"/") {
+			if strings.HasPrefix(file, tree+"/") {
 				return true
 			}
-		} else if path == g {
+		} else if file == g {
 			return true
 		}
 	}
-	return false
+	return isRustGateConfig(file)
 }
 
 func runGateGuard(ctx context.Context, args []string, stdout io.Writer) error {
@@ -53,11 +76,10 @@ func runGateGuard(ctx context.Context, args []string, stdout io.Writer) error {
 		if *base == "" {
 			return fmt.Errorf("%w: gateguard needs -files or -base", ErrUsage)
 		}
-		out, err := capture(ctx, *dir, "git", "diff", "--name-only", *base+"..."+*head)
-		if err != nil {
+		var err error
+		if changed, err = changedPaths(ctx, *dir, *base+"..."+*head); err != nil {
 			return err
 		}
-		changed = strings.Split(strings.TrimSpace(out), "\n")
 	}
 	if err := checkGate(changed, strings.Split(*labels, ","), *labeler, *approver); err != nil {
 		return err

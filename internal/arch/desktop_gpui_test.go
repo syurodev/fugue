@@ -708,6 +708,7 @@ func gpuiSourceRules() []gpuiRule {
 		}},
 		{"controls through the kit helpers", gpuiControlViolations, "gpui-controls-bad", gpuiControlWant(mod)},
 		{"animations only in the kit", gpuiMotionViolations, "gpui-motion-bad", gpuiMotionWant(mod)},
+		{"every file is a declared module", gpuiModuleViolations, "gpui-modules-bad", gpuiModuleWant()},
 		{"todos name an issue", gpuiTodoViolations, "gpui-todo-bad", []string{
 			main + "2: a TODO without a FUG-<n> issue id",
 			main + "4: a TODO without a FUG-<n> issue id",

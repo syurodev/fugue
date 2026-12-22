@@ -277,7 +277,16 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
                 return None;
             }
             if let Some(controls) = crate::trow_tasks::row_controls(spec, &row.item_id, ctx, cx) {
-                return Some(h_flex().w_full().min_w_0().gap_2().items_center().child(div().flex_1().min_w_0().child(draw(q, ctx, cx))).child(controls).into_any_element());
+                return Some(
+                    h_flex()
+                        .w_full()
+                        .min_w_0()
+                        .gap_2()
+                        .items_center()
+                        .child(div().flex_1().min_w_0().child(draw(q, ctx, cx)))
+                        .child(controls)
+                        .into_any_element(),
+                );
             }
             q
         }

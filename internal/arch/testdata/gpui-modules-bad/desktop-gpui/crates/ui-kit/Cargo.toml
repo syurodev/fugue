@@ -1,0 +1,7 @@
+[package]
+name = "ui-kit"
+build = "script/make.rs"
+
+[[bin]]
+name = "tool"
+path = "tools/tool.rs"

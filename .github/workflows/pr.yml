@@ -35,6 +35,7 @@ jobs:
       test_run: ${{ steps.scope.outputs.test_run }}
       fuzz_pkgs: ${{ steps.scope.outputs.fuzz_pkgs }}
       selftests: ${{ steps.selftests.outputs.run }}
+      rust: ${{ steps.scope.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -358,6 +359,46 @@ jobs:
           retention-days: 30
           overwrite: true
           if-no-files-found: error
+
+  # The Rust gates of desktop-gpui/ (FUG-583): format, clippy and tests of the
+  # whole workspace, only when fuguegate changes sees a Rust input. Linux only.
+  # gpui.yml runs the same steps on main, on version tags and daily.
+  gpui:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.rust == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # No debug info and no incremental data: less to link and a smaller cache.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Install the pinned Rust toolchain
+        working-directory: desktop-gpui
+        run: rustup toolchain install
+      - run: go tool task gpui:fmt
+      - name: Install the system libraries GPUI links
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfontconfig-dev libfreetype-dev libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+      # Restore only: the runs of gpui.yml on main save the cache.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            desktop-gpui/target
+          key: gpui-${{ runner.os }}-${{ hashFiles('desktop-gpui/rust-toolchain.toml') }}-${{ hashFiles('desktop-gpui/Cargo.lock', 'desktop-gpui/**/Cargo.toml') }}
+          restore-keys: gpui-${{ runner.os }}-${{ hashFiles('desktop-gpui/rust-toolchain.toml') }}-
+      - run: go tool task gpui:clippy
+      - run: go tool task gpui:test
 
   # Paused by the owner on 2026-11-05 (quality-gates §11). The job stays so the
   # required status check still reports; nightly mutation-full keeps running.
