@@ -3,15 +3,18 @@
 //! All surfaces, borders, and text colours come strictly from [`Tokens`].
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, FontWeight, SharedString, Window};
+use gpui::{div, AnyElement, App, FontWeight, SharedString, Window};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
+use crate::px;
 use crate::theme::{Tokens, GAP_TIGHT, RADIUS_CARD, TEXT_BODY, TEXT_SM};
 use crate::widgets::{lucide, ICON_MD};
 
 /// Size of the icon container inside [`EmptyState`].
 const EMPTY_ICON_BOX: f32 = 40.0;
+/// The narrowest a setting's label and helper get before its control wraps under them.
+const TEXT_MIN_W: f32 = 200.0;
 /// Maximum readable width of the description inside [`EmptyState`].
 const EMPTY_DESC_MAX_W: f32 = 360.0;
 
@@ -56,7 +59,8 @@ impl RenderOnce for SettingRow {
             text = text.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(description));
         }
 
-        let mut left = h_flex().flex_1().min_w_0().items_center().gap_3();
+        // The text keeps a readable width; a control that no longer fits beside it goes under it.
+        let mut left = h_flex().flex_1().min_w(px(TEXT_MIN_W)).items_center().gap_3();
         if let Some(icon) = self.icon {
             left = left.child(lucide(icon, ICON_MD, cx).flex_shrink_0());
         }

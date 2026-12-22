@@ -8,11 +8,12 @@
 
 use fugue_store::{ApprovalEntry, QuestionDraft, QuestionForm, Secret, SecretMode, SecretScope};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, IntoElement, SharedString};
+use gpui::{div, AnyElement, Context, IntoElement, SharedString};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use ui_kit::{button, checkbox, text_input, ButtonKind, ControlSize, Tokens, SCROLL_MAX_LIST, TEXT_SM};
 
 use crate::inbox_slot::InboxSlotView;
+use ui_kit::px;
 
 impl InboxSlotView {
     /// The saved secrets this card may use: global ones, and those of the workspace the host named for it.

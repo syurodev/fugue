@@ -4,7 +4,7 @@
 
 use fugue_store::{Direction, GridModel, SlotId, SlotKind, Split};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Context, Div, FontWeight, SharedString, WeakEntity};
+use gpui::{div, AnyElement, App, Context, Div, FontWeight, SharedString, WeakEntity};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::{h_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
@@ -13,6 +13,7 @@ use ui_kit::{icon_button, island, lucide, ButtonKind, ControlSize, Tokens, ICON_
 
 use crate::frame::AppFrame;
 use crate::grid_drag::{SlotDrag, SlotGhost};
+use ui_kit::px;
 
 /// How much faster the workspace name shrinks than the session title when a slot is narrow (the title keeps its room).
 const SUBTITLE_SHRINK: f32 = 8.0;

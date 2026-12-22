@@ -8,6 +8,7 @@
 //!
 //! Owner: the Kit layer. Callers: `fugue-module-session`.
 
+use crate::px;
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Axis, ElementId, IntoElement, ScrollHandle, Window};
 use gpui_component::scroll::{ScrollableMask, Scrollbar};
@@ -40,13 +41,13 @@ impl RenderOnce for HScroll {
                     return;
                 }
                 let delta = event.delta.pixel_delta(window.line_height());
-                if delta.x != gpui::px(0.0) || delta.y == gpui::px(0.0) {
+                if delta.x != px(0.0) || delta.y == px(0.0) {
                     return;
                 }
                 let step = delta.y;
-                let max = (shift_handle.max_offset().x).max(gpui::px(0.0));
+                let max = (shift_handle.max_offset().x).max(px(0.0));
                 let mut offset = shift_handle.offset();
-                let next = (offset.x + step).clamp(-max, gpui::px(0.0));
+                let next = (offset.x + step).clamp(-max, px(0.0));
                 if next != offset.x {
                     offset.x = next;
                     shift_handle.set_offset(offset);

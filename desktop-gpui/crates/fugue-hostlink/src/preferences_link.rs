@@ -6,18 +6,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::accounts::RpcFailure;
 use super::client::HostClient;
-use super::preferences::{put_failure, Preferences, ThemeMode};
+use super::preferences::{put_failure, PreferenceChange, Preferences};
 use super::worker::Updates;
 use super::Update;
 
 pub enum PreferencesCommand {
     Load,
-    /// Change the theme of `base`, the document the user was looking at: the write names its revision, so a
+    /// Change one key of `base`, the document the user was looking at: the write names its revision, so a
     /// document that moved on is a conflict and not an overwrite. `command_id` is new for each attempt.
-    SetTheme {
+    Set {
         command_id: String,
         base: Preferences,
-        mode: ThemeMode,
+        change: PreferenceChange,
     },
 }
 
@@ -41,8 +41,8 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: PreferencesComm
     tokio::spawn(async move {
         let update = match command {
             PreferencesCommand::Load => PreferencesUpdate::Loaded { seq, result: client.preferences().await.map_err(RpcFailure::from) },
-            PreferencesCommand::SetTheme { command_id, base, mode } => {
-                let result = match base.with_theme(mode) {
+            PreferencesCommand::Set { command_id, base, change } => {
+                let result = match base.with_change(change) {
                     Ok(document) => client.put_preferences(&command_id, base.revision, document).await.map_err(put_failure),
                     Err(refused) => Err(refused),
                 };
@@ -58,7 +58,7 @@ pub fn refuse(updates: &Updates, command: PreferencesCommand) {
     let failure = || RpcFailure { code: "unavailable".into() };
     let update = match command {
         PreferencesCommand::Load => PreferencesUpdate::Loaded { seq: next_seq(), result: Err(failure()) },
-        PreferencesCommand::SetTheme { .. } => PreferencesUpdate::Saved { result: Err(failure()) },
+        PreferencesCommand::Set { .. } => PreferencesUpdate::Saved { result: Err(failure()) },
     };
     updates.send(Update::Preferences(update));
 }

@@ -3,12 +3,13 @@
 
 use fugue_store::{SubagentRun, SubagentsStore};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Entity, FontWeight, SharedString};
+use gpui::{div, AnyElement, App, Entity, FontWeight, SharedString};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
 
 use ui_kit::{lucide, pressable, Tokens, RADIUS_SM, TEXT_CAPTION};
+use ui_kit::px;
 
 const AVATAR_SIZE: f32 = 22.0;
 const AVATAR_OVERLAP: f32 = -6.0;

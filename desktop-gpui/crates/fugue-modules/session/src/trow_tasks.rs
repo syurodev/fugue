@@ -4,13 +4,14 @@
 //! Controls sit outside the collapsible trigger so clicking them never toggles the row.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, ElementId, FontWeight, SharedString};
+use gpui::{div, AnyElement, App, ElementId, FontWeight, SharedString};
 use gpui_component::h_flex;
 
 use fugue_store::TranscriptRowSpec;
 use ui_kit::{pressable, Tokens, RADIUS_SM, TEXT_CAPTION};
 
 use crate::trow::Ctx;
+use ui_kit::px;
 
 /// Minimum height for inline compact action buttons (Apple HIG >= 20pt hit target).
 const ACTION_MIN_H: f32 = 22.0;

@@ -1,8 +1,9 @@
 //! The fallback row: one muted line for an item the mapping has no richer row for.
 
 use gpui::prelude::*;
-use gpui::{div, px, App, IntoElement, SharedString};
+use gpui::{div, App, IntoElement, SharedString};
 
+use ui_kit::px;
 use ui_kit::Tokens;
 
 pub fn render(text: &SharedString, cx: &App) -> impl IntoElement {

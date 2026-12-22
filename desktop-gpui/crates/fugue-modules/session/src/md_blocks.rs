@@ -23,6 +23,7 @@ use crate::md_alert;
 use crate::trow_images::{self, ImageContext, ImageOrProse};
 use fugue_store::TranscriptRowSpec;
 use ui_kit::h_scroll;
+use ui_kit::px;
 
 /// Gap between a block and the prose next to it, the same as between paragraphs.
 const PART_GAP: f32 = 12.0;
@@ -140,6 +141,6 @@ impl RenderOnce for MdBlocks {
                 div().id(("part", ix)).w_full().child(view).into_any_element()
             }
         });
-        div().w_full().min_w_0().flex().flex_col().gap(gpui::px(PART_GAP)).children(views).into_any_element()
+        div().w_full().min_w_0().flex().flex_col().gap(px(PART_GAP)).children(views).into_any_element()
     }
 }

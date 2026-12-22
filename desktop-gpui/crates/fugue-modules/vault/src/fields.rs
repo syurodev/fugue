@@ -3,9 +3,10 @@
 
 use fugue_store::SecretText;
 use gpui::prelude::*;
-use gpui::{div, px, App, Context, Div, Entity, FontWeight, SharedString, Window};
+use gpui::{div, App, Context, Div, Entity, FontWeight, SharedString, Window};
 use gpui_component::input::InputState;
 use gpui_component::v_flex;
+use ui_kit::px;
 use ui_kit::Tokens;
 
 pub fn masked_input<V: 'static>(placeholder: &'static str, window: &mut Window, cx: &mut Context<V>) -> Entity<InputState> {

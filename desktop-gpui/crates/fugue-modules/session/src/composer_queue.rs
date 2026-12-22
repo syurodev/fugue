@@ -5,9 +5,10 @@
 
 use fugue_store::ComposerStore;
 use gpui::prelude::*;
-use gpui::{div, px, App, Entity, IntoElement};
+use gpui::{div, App, Entity, IntoElement};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::px;
 use ui_kit::{button, icon_button, lucide, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_ROW, TEXT_SM};
 
 /// The list and the host's notice, or nothing while the host holds no prompt and has nothing to say.

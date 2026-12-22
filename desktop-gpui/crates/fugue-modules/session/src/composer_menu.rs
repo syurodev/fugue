@@ -5,12 +5,13 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{div, px, Anchor, App, ElementId, FontWeight, IntoElement, SharedString, Window};
+use gpui::{div, Anchor, App, ElementId, FontWeight, IntoElement, SharedString, Window};
 use gpui_component::popover::{Popover, PopoverState};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::Disableable as _;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::px;
 use ui_kit::{button, button_glyph, lucide, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_ROW, ROW_H, TEXT_BODY, TEXT_CAPTION};
 
 /// How tall a menu grows before it scrolls.

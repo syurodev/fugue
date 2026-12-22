@@ -10,13 +10,14 @@ use std::collections::HashMap;
 
 use fugue_store::{ltr, ApprovalEntry, ApprovalsStore, CardKind, SessionStore, VaultStore};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Context, Entity, IntoElement, Render, SharedString, Window};
+use gpui::{div, AnyElement, App, Context, Entity, IntoElement, Render, SharedString, Window};
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{scroll_y, EmptyState, Tokens, COLUMN, GUTTER, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_SM};
 
 use crate::approval_card;
 use crate::inbox_inputs::CardInputs;
+use ui_kit::{centered_scroll, px};
 
 pub struct InboxSlotView {
     pub(crate) approvals: Entity<ApprovalsStore>,
@@ -112,15 +113,9 @@ impl Render for InboxSlotView {
         let mut entries: Vec<&ApprovalEntry> = self.approvals.read(cx).state().all().collect();
         if entries.is_empty() {
             // The shared empty state wraps its text inside the slot, so a narrow column does not clip it.
-            return v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .child(
-                    EmptyState::new(Lucide::Inbox, "No pending approvals")
-                        .description("Approval requests and agent questions from sessions will appear here."),
-                )
-                .into_any_element();
+            let empty = EmptyState::new(Lucide::Inbox, "No pending approvals")
+                .description("Approval requests and agent questions from sessions will appear here.");
+            return centered_scroll("inbox-empty", empty);
         }
         // The request the Inbox was opened on comes first; every other keeps the host's order.
         if let Some(focus) = &self.focus {

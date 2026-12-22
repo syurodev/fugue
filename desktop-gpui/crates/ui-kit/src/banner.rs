@@ -4,12 +4,13 @@
 //! status is never communicated by colour alone (Apple HIG).
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, ClickEvent, ElementId, FontWeight, SharedString, Window};
+use gpui::{div, AnyElement, App, ClickEvent, ElementId, FontWeight, SharedString, Window};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::controls::CONTROL_H_COMPACT;
+use crate::px;
 use crate::theme::{Tokens, Tone, GAP_TIGHT, RADIUS_CONTROL, RADIUS_ROW, TEXT_BODY, TEXT_SM};
 use crate::widgets::{lucide, ICON_MD};
 

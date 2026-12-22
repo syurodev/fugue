@@ -16,8 +16,8 @@ use std::rc::Rc;
 use fugue_store::RowState;
 use gpui::prelude::*;
 use gpui::{
-    actions, div, point, px, AnyElement, App, BoxShadow, Context, Entity, FontWeight, HighlightStyle, KeyBinding, SharedString, StyledText,
-    Subscription, WeakEntity, Window,
+    actions, div, point, AnyElement, App, BoxShadow, Context, Entity, FontWeight, HighlightStyle, KeyBinding, Pixels, SharedString,
+    StyledText, Subscription, WeakEntity, Window,
 };
 use gpui_component::command::{Command, CommandItem, CommandState};
 use gpui_component::dialog::DialogEntrance;
@@ -29,6 +29,7 @@ use crate::frame::AppFrame;
 use crate::palette_decide::{opening, ListKey, Opening};
 use crate::palette_list::{capped, command_listing, quick_listing, Listing, Mode, Pick, Row};
 use crate::shortcuts;
+use ui_kit::{px, screen_px};
 
 actions!(fugue, [OpenCommandPalette, OpenQuickOpen]);
 actions!(fugue_palette, [SwitchToCommands, SwitchToQuickOpen, OpenBeside]);
@@ -44,11 +45,13 @@ const ROW_LINE: f32 = LINE_BODY;
 const ROW_PAD_REMS: f32 = 0.75;
 const LIST_PAD_REMS: f32 = 0.5;
 
-/// The tallest list under `LIST_MAX_H` that ends between two rows, not through one.
-fn whole_rows_h(rem: f32) -> f32 {
-    let (row, pad) = (ROW_LINE + rem * ROW_PAD_REMS, rem * LIST_PAD_REMS);
-    ((LIST_MAX_H - pad) / row).floor() * row + pad
+/// The tallest list under `max` that ends between two rows, not through one. All in screen pixels; at least one row.
+fn whole_rows_h(rem: f32, line: f32, max: f32) -> f32 {
+    let (row, pad) = (line + rem * ROW_PAD_REMS, rem * LIST_PAD_REMS);
+    ((max - pad) / row).floor().max(1.0) * row + pad
 }
+/// The query field, the footer and the gap under the sheet, which the list leaves room for.
+const CHROME_H: f32 = 140.0;
 
 pub(crate) fn install(cx: &mut App) {
     let (commands, quick, beside) = (shortcuts::COMMAND_PALETTE.keys, shortcuts::QUICK_OPEN.keys, shortcuts::OPEN_BESIDE.keys);
@@ -68,6 +71,10 @@ pub(crate) fn frame_actions(root: gpui::Div, cx: &mut Context<AppFrame>) -> gpui
         .on_action(cx.listener(|this, _: &OpenQuickOpen, window, cx| this.open_palette(Mode::QuickOpen, window, cx)))
 }
 
+fn sheet_top(window_height: Pixels) -> Pixels {
+    px(TOP).min(window_height * 0.08)
+}
+
 /// Opens the overlay in `mode`, unless a dialog is already up.
 pub(crate) fn open(frame: WeakEntity<AppFrame>, mode: Mode, window: &mut Window, cx: &mut App) {
     if window.has_active_dialog(cx) {
@@ -83,10 +90,12 @@ pub(crate) fn open(frame: WeakEntity<AppFrame>, mode: Mode, window: &mut Window,
         let t = Tokens::of(cx);
         // A hairline in both appearances and a soft drop shadow (0 8 30): the sheet floats over the scrim.
         let lift = BoxShadow { color: t.shadow, offset: point(px(0.), px(8.)), blur_radius: px(30.), spread_radius: px(0.), inset: false };
+        // At a large text size the sheet is held inside the window: narrower, and higher up.
+        let view_size = window.viewport_size();
         dialog
             .close_button(false)
-            .margin_top(px(TOP))
-            .w(px(WIDTH))
+            .margin_top(sheet_top(view_size.height))
+            .w(px(WIDTH).min(view_size.width - px(32.)))
             .p_0()
             .border_color(t.border_subtle)
             .shadow(vec![lift])
@@ -178,7 +187,10 @@ impl PaletteView {
 
 impl Render for PaletteView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let list_h = whole_rows_h(window.rem_size().into());
+        // The list gives way first: the input above it and the footer below stay on screen.
+        let height = window.viewport_size().height;
+        let cap = px(LIST_MAX_H).min(height - sheet_top(height) - px(CHROME_H));
+        let list_h = whole_rows_h(window.rem_size().into(), f32::from(px(ROW_LINE)), cap.into());
         let listing = self.listing(cx);
         let mode = self.mode;
         let me = cx.entity().downgrade();
@@ -205,7 +217,7 @@ impl Render for PaletteView {
             .filterable(false)
             .bordered(false)
             .with_size(Size::Large)
-            .max_h(px(list_h))
+            .max_h(screen_px(list_h))
             // The Kit paints the whole command in a square `popover` background when it has no border of its own; round it
             // to the surface so that background does not show outside the surface's corners.
             .rounded(px(RADIUS_CARD - 1.0))

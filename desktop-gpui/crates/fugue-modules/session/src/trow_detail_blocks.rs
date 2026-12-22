@@ -1,13 +1,14 @@
 //! Text, terminal (with safe ANSI span colouring), entries, and fetched URL blocks for tool details (FUG-553).
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, FontWeight, SharedString, StyledText, TextRun};
+use gpui::{div, AnyElement, App, FontWeight, SharedString, StyledText, TextRun};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 
 use fugue_store::{DetailLabels, EntriesBody, FetchedBody, TerminalBody, TerminalSpan};
 use ui_kit::{h_scroll, pressable, scroll_y, tabular_figures, Tokens, H_SCROLL_BAR_H, LINE_CAPTION, RADIUS_MD, RADIUS_SM, SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM};
 
 use crate::trow::Ctx;
+use ui_kit::px;
 
 /// Shared small card header with label, optional wrap toggle, and optional copy button.
 pub fn block_header(

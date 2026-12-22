@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use gpui::{AnyView, App, ClickEvent, ImageSource, MouseButton, SharedString, SharedUri, Window};
-use gpui_component::text::TextView;
+use gpui_component::text::{TextView, TextViewStyle};
 use gpui_component::tooltip::Tooltip;
 
 use fugue_store::TranscriptRowSpec;
@@ -72,6 +72,8 @@ pub fn markdown(id: impl Into<gpui::ElementId>, source: SharedString, spec: Opti
     let (for_draw, for_click) = (spec.clone(), spec);
     let allowed = |spec: &Option<Arc<TranscriptRowSpec>>, url: &str| spec.as_deref().is_some_and(|s| is_openable(s, url));
     TextView::markdown(id, source)
+        // The Kit's heading base is a fixed 14 px; everything else in its Markdown follows the theme's size.
+        .style(TextViewStyle { heading_base_font_size: ui_kit::px(14.0), ..TextViewStyle::default() })
         .link(move |link, _| allowed(&for_draw, &link.url).then(|| link.clone()))
         .on_link_click(move |url, event, _, cx| {
             if allowed(&for_click, url) {

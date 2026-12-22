@@ -3,8 +3,8 @@
 //! `preferencesActions.ts`.
 //!
 //! The host keeps the document as opaque bytes: the versioned JSON envelope the Gio and Electron clients also
-//! write. This client edits only `theme_mode`. Every other key, `ui_scale` included, is written back exactly as
-//! it was read, so a client that knows more keys loses nothing. A document this client cannot be sure of
+//! write. This client edits only `theme_mode` and `ui_scale`, one per write. Every other key is written back
+//! exactly as it was read, so a client that knows more keys loses nothing. A document this client cannot be sure of
 //! (newer schema, unreadable, too large) is read-only: the write is refused here, before any call.
 
 use serde_json::{Map, Value};
@@ -18,8 +18,8 @@ use super::redacted::redacted_debug;
 
 /// The schema this client reads and writes. A document with a higher one is left alone.
 pub const SCHEMA_VERSION: u64 = 1;
-/// A larger document is not read: it is not one a client wrote.
-pub const MAX_PREFERENCES_BYTES: usize = 64 * 1024;
+/// The host's cap on the document (`internal/appstate`, host-api §5.2). A larger one is neither read nor written.
+pub const MAX_PREFERENCES_BYTES: usize = 16 * 1024;
 
 /// The host refused the write because the stored revision moved on (`appstate.revision_conflict`).
 pub const CODE_CONFLICT: &str = "preferences.conflict";
@@ -46,6 +46,38 @@ impl std::fmt::Debug for pb::PutPreferencesRequest {
 
 const KEY_SCHEMA: &str = "schema_version";
 const KEY_THEME: &str = "theme_mode";
+const KEY_UI_SCALE: &str = "ui_scale";
+
+/// The text sizes Zoom In and Zoom Out step through. Electron's stored steps (`UI_SCALES`: 90, 100, 110, 125) are
+/// all here; the rest reach 200 percent.
+pub const UI_SCALES: [f32; 8] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
+pub const DEFAULT_UI_SCALE: f32 = 1.0;
+
+/// The nearest supported step, as Electron's `normalizeUiScale` does. A value that is no size at all is 100 percent.
+pub fn normalize_ui_scale(value: f64) -> f32 {
+    if !value.is_finite() || value <= 0.0 {
+        return DEFAULT_UI_SCALE;
+    }
+    let distance = |step: f32| (f64::from(step) - value).abs();
+    UI_SCALES.into_iter().fold(DEFAULT_UI_SCALE, |best, step| if distance(step) < distance(best) { step } else { best })
+}
+
+/// The next step above `scale`, or the largest.
+pub fn zoom_in(scale: f32) -> f32 {
+    UI_SCALES.into_iter().find(|step| *step > scale + 0.001).unwrap_or(UI_SCALES[UI_SCALES.len() - 1])
+}
+
+/// The next step below `scale`, or the smallest.
+pub fn zoom_out(scale: f32) -> f32 {
+    UI_SCALES.into_iter().rev().find(|step| *step < scale - 0.001).unwrap_or(UI_SCALES[0])
+}
+
+/// One edit of the document.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PreferenceChange {
+    Theme(ThemeMode),
+    UiScale(f32),
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThemeMode {
@@ -87,17 +119,19 @@ pub struct Preferences {
     /// The compare-and-swap token of the next write; 0 when nothing was ever stored.
     pub revision: u64,
     pub theme_mode: ThemeMode,
+    /// Snapped to a supported step.
+    pub ui_scale: f32,
     pub guard: Guard,
     /// Every key as read, so a write keeps the ones this client does not edit. Empty unless `Writable`.
     document: Map<String, Value>,
 }
 
 // The document may hold keys a newer client wrote; none of them is printed.
-redacted_debug!(Preferences, "Preferences", revision, theme_mode, guard);
+redacted_debug!(Preferences, "Preferences", revision, theme_mode, ui_scale, guard);
 
 impl Preferences {
     pub fn decode(revision: u64, bytes: &[u8]) -> Self {
-        let with = |guard| Self { revision, theme_mode: ThemeMode::System, guard, document: Map::new() };
+        let with = |guard| Self { revision, theme_mode: ThemeMode::System, ui_scale: DEFAULT_UI_SCALE, guard, document: Map::new() };
         if bytes.len() > MAX_PREFERENCES_BYTES {
             return with(Guard::Unreadable);
         }
@@ -118,12 +152,13 @@ impl Preferences {
             return with(Guard::HigherSchema);
         }
         let theme_mode = document.get(KEY_THEME).and_then(Value::as_str).and_then(ThemeMode::parse).unwrap_or_default();
-        Self { revision, theme_mode, guard: Guard::Writable, document }
+        let ui_scale = document.get(KEY_UI_SCALE).and_then(Value::as_f64).map_or(DEFAULT_UI_SCALE, normalize_ui_scale);
+        Self { revision, theme_mode, ui_scale, guard: Guard::Writable, document }
     }
 
-    /// The document to store when the theme changes: what was read with `theme_mode` replaced and the schema
-    /// stamped. Refused, with the code, unless the document is `Writable`.
-    pub fn with_theme(&self, mode: ThemeMode) -> Result<Vec<u8>, RpcFailure> {
+    /// The document to store for one edit: what was read with that key replaced and the schema stamped. Refused,
+    /// with the code, unless the document is `Writable`.
+    pub fn with_change(&self, change: PreferenceChange) -> Result<Vec<u8>, RpcFailure> {
         match self.guard {
             Guard::Writable => {}
             Guard::HigherSchema => return Err(RpcFailure { code: CODE_HIGHER_SCHEMA.into() }),
@@ -131,7 +166,13 @@ impl Preferences {
         }
         let mut document = self.document.clone();
         document.insert(KEY_SCHEMA.into(), Value::from(SCHEMA_VERSION));
-        document.insert(KEY_THEME.into(), Value::from(mode.as_str()));
+        match change {
+            PreferenceChange::Theme(mode) => document.insert(KEY_THEME.into(), Value::from(mode.as_str())),
+            // The step as two decimals: `1.1f32` widened to f64 would be stored as 1.100000023841858.
+            PreferenceChange::UiScale(scale) => {
+                document.insert(KEY_UI_SCALE.into(), Value::from((f64::from(normalize_ui_scale(f64::from(scale))) * 100.0).round() / 100.0))
+            }
+        };
         let bytes = serde_json::to_vec(&document).map_err(|_| RpcFailure { code: CODE_UNREADABLE.into() })?;
         if bytes.len() > MAX_PREFERENCES_BYTES {
             return Err(RpcFailure { code: CODE_UNREADABLE.into() });
@@ -139,10 +180,10 @@ impl Preferences {
         Ok(bytes)
     }
 
-    /// The document as it stands once `with_theme(mode)` was stored at `revision`, so the next write names the
+    /// The document as it stands once `with_change(change)` was stored at `revision`, so the next write names the
     /// revision the host now holds without waiting for a read.
-    pub fn saved(&self, mode: ThemeMode, revision: u64) -> Option<Self> {
-        self.with_theme(mode).ok().map(|bytes| Self::decode(revision, &bytes))
+    pub fn saved(&self, change: PreferenceChange, revision: u64) -> Option<Self> {
+        self.with_change(change).ok().map(|bytes| Self::decode(revision, &bytes))
     }
 }
 

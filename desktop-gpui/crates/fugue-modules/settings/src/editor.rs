@@ -5,7 +5,7 @@
 //! draft is kept, and only Reload discards a draft. Nothing here asks with a dialog.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, Window};
+use gpui::{div, AnyElement, Context, Window};
 use gpui_component::input::{InputEvent, TextareaState};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
@@ -14,6 +14,7 @@ use ui_kit::{labeled_icon_button, textarea, Banner, BannerTone, ButtonKind, Cont
 use crate::rules::{editor_actions, editor_sync, EditorFacts, EditorSync, Fingerprint};
 use crate::view::SettingsView;
 use fugue_store::WorkspaceConfigOp;
+use ui_kit::px;
 
 /// The editor's visible rows; longer text scrolls inside it.
 pub(crate) const EDITOR_ROWS: usize = 14;

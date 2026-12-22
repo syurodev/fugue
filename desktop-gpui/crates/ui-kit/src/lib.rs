@@ -10,6 +10,7 @@ mod fonts;
 mod h_scroll;
 mod motion;
 mod rows;
+mod scale;
 mod scroll;
 mod section;
 mod tabs;
@@ -28,7 +29,8 @@ pub use rows::{
     hover_caption, icon_slot, pressable, running_dot, status_dot, tabular_figures, ACTION_REST_OPACITY, COLUMN, COMPOSER_GAP,
     COMPOSER_MAX_W, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET, LINE_SM,
 };
-pub use scroll::scroll_y;
+pub use scale::{px, scale, screen_px, set_scale};
+pub use scroll::{centered_scroll, scroll_y};
 pub use section::{EmptyState, SectionCard, SettingRow};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
 pub use theme::{

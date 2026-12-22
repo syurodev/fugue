@@ -5,10 +5,11 @@
 
 use fugue_store::{Row, RowKind, RowState, TreeRow, VendorKind};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, ClickEvent, FontWeight, MouseButton, MouseDownEvent, SharedString, Window};
+use gpui::{div, AnyElement, App, ClickEvent, FontWeight, MouseButton, MouseDownEvent, SharedString, Window};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
+use ui_kit::px;
 use ui_kit::{lucide, pill, status_dot, Tokens, ICON_SM, RADIUS_ROW, ROW_H, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
 
 /// A click on the row.

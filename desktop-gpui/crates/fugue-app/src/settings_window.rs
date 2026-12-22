@@ -16,10 +16,11 @@ use fugue_native::{background_marker_enabled, default_data_dir, set_background_e
 use fugue_store::SessionStore;
 use gpui::prelude::*;
 use gpui::{
-    actions, div, px, size, AnyWindowHandle, App, Bounds, Entity, Global, KeyBinding, SharedString, Subscription, WeakEntity, Window,
-    WindowBounds, WindowOptions,
+    actions, div, size, AnyWindowHandle, App, Bounds, Entity, Global, KeyBinding, Pixels, SharedString, Size, Subscription, WeakEntity,
+    Window, WindowBounds, WindowOptions,
 };
 use gpui_component::{Root, TitleBar};
+use ui_kit::px;
 use ui_kit::Tokens;
 
 actions!(fugue, [OpenSettings]);
@@ -141,12 +142,15 @@ fn host_info() -> HostInfo {
 }
 
 fn open_window(store: Entity<SessionStore>, cx: &mut App) {
-    let bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
+    // Larger with the text size, but never larger than the screen.
+    let screen = cx.primary_display().map(|display| display.bounds().size);
+    let fit = |wanted: Size<Pixels>| screen.map_or(wanted, |screen| size(wanted.width.min(screen.width), wanted.height.min(screen.height)));
+    let bounds = Bounds::centered(None, fit(size(px(WIDTH), px(HEIGHT))), cx);
     // macOS draws the title bar itself; elsewhere the Kit's client-side one is used.
     let base = if cfg!(target_os = "macos") { WindowOptions::default() } else { TitleBar::window_options() };
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_min_size: Some(size(px(MIN_WIDTH), px(MIN_HEIGHT))),
+        window_min_size: Some(fit(size(px(MIN_WIDTH), px(MIN_HEIGHT)))),
         ..base
     };
     with_host(cx, |host| host.opening = true);

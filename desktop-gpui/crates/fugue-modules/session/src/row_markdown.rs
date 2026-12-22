@@ -2,8 +2,9 @@
 //! the parse in element state keyed by item id, and highlights fences with tree-sitter.
 
 use gpui::prelude::*;
-use gpui::{div, px, App, ElementId, IntoElement, SharedString};
+use gpui::{div, App, ElementId, IntoElement, SharedString};
 
+use ui_kit::px;
 use ui_kit::Tokens;
 
 pub fn render(id: impl Into<ElementId>, source: &SharedString, cx: &App) -> impl IntoElement {

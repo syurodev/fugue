@@ -3,7 +3,7 @@
 
 use fugue_store::WorkspaceSummary;
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, SharedString, Window};
+use gpui::{div, AnyElement, Context, SharedString, Window};
 use gpui_component::searchable_list::SearchableListItem;
 use gpui_component::select::SelectState;
 use gpui_component::v_flex;
@@ -11,6 +11,7 @@ use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{panel_card, select, Banner, BannerTone, ControlSize, EmptyState, SegmentedTabs, SettingRow, TabItem, Tokens, TEXT_SM};
 
 use crate::view::SettingsView;
+use ui_kit::px;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConfigTab {

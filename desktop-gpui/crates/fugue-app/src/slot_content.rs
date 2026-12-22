@@ -12,6 +12,7 @@ use ui_kit::{labeled_icon_button, Banner, BannerTone, ButtonKind, ControlSize, E
 
 use crate::frame::AppFrame;
 use crate::slot::{kind_icon, SlotHeader};
+use ui_kit::{centered_scroll, px};
 
 /// The kinds an Empty slot offers, in the order of the rail.
 const OFFERS: [(SlotKind, &str); 4] =
@@ -154,11 +155,11 @@ impl AppFrame {
         let composer_header = subagents_btn.map(|btn| {
             div()
                 .flex_shrink_0()
-                .px(gpui::px(ui_kit::GUTTER))
+                .px(px(ui_kit::GUTTER))
                 .pb_1()
                 .flex()
                 .justify_center()
-                .child(div().w_full().max_w(gpui::px(ui_kit::COMPOSER_MAX_W)).child(btn))
+                .child(div().w_full().max_w(px(ui_kit::COMPOSER_MAX_W)).child(btn))
         });
         div()
             .flex()
@@ -233,13 +234,7 @@ impl AppFrame {
             }
         });
         let choices = h_flex().flex_wrap().justify_center().gap_2().children(offers);
-        div()
-            .flex()
-            .flex_1()
-            .min_h_0()
-            .items_center()
-            .justify_center()
-            .child(EmptyState::new(Lucide::LayoutGrid, "Open a module").description("Choose what this slot shows.").action(choices))
-            .into_any_element()
+        let empty = EmptyState::new(Lucide::LayoutGrid, "Open a module").description("Choose what this slot shows.").action(choices);
+        div().flex_1().min_h_0().child(centered_scroll(("empty-slot", id.get() as usize), empty)).into_any_element()
     }
 }

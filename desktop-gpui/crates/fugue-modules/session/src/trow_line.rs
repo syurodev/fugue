@@ -2,7 +2,7 @@
 //! its subagent status line and tally, and the label of an action it waits for. Nothing here words or classifies.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, ElementId, IntoElement, SharedString};
+use gpui::{div, AnyElement, App, ElementId, IntoElement, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
@@ -11,6 +11,7 @@ use ui_kit::{icon_slot, pill, pressable, running_dot, tabular_figures, Tokens, L
 
 use crate::trow::Ctx;
 use crate::trow_detail;
+use ui_kit::px;
 
 /// The glyph of a verb. The verb is the host's word; this only picks a picture for it.
 fn icon(verb: &str) -> Lucide {

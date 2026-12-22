@@ -12,6 +12,7 @@ use ui_kit::{pressable, Tokens, LINE_BODY, LINE_CAPTION, RADIUS_MD, TEXT_BODY, T
 
 use crate::trow::Ctx;
 use crate::trow_actions;
+use ui_kit::px;
 
 /// What a message shows now: its text (with the spec that lists its links when it is the text of the annotated
 /// revision), or the host's placeholder while the text is not here yet or the vault holds it back. Every word
@@ -64,8 +65,8 @@ pub(crate) fn cut_note(shown: &Shown, row: &TranscriptRowRecord, ctx: &Ctx, cx: 
             .flex()
             .gap_2()
             .items_center()
-            .text_size(gpui::px(TEXT_CAPTION))
-            .line_height(gpui::px(LINE_CAPTION))
+            .text_size(px(TEXT_CAPTION))
+            .line_height(px(LINE_CAPTION))
             .text_color(t.fg_subtle)
             .children(shown.note.clone())
             .children(more)
@@ -81,8 +82,8 @@ pub fn user(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement
     let origin = (!item.spec.origin_label.is_empty()).then(|| {
         div()
             .pb_1()
-            .text_size(gpui::px(TEXT_CAPTION))
-            .line_height(gpui::px(LINE_CAPTION))
+            .text_size(px(TEXT_CAPTION))
+            .line_height(px(LINE_CAPTION))
             .text_color(t.fg_muted)
             .child(SharedString::from(item.spec.origin_label.clone()))
     });
@@ -90,10 +91,10 @@ pub fn user(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement
         .max_w(relative(0.8))
         .px_3()
         .py_2()
-        .rounded(gpui::px(RADIUS_MD))
+        .rounded(px(RADIUS_MD))
         .bg(t.fill_soft)
-        .text_size(gpui::px(TEXT_BODY))
-        .line_height(gpui::px(LINE_BODY))
+        .text_size(px(TEXT_BODY))
+        .line_height(px(LINE_BODY))
         .text_color(color)
         .child(shown.text.clone());
     let chips = crate::trow_plan::chips(&item.spec.chips, &row.item_id, cx).map(|el| div().pt_1().child(el));
@@ -146,10 +147,9 @@ pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
         }
         md.into_any_element()
     };
-    let body = div().w_full().min_w_0().text_size(gpui::px(TEXT_BODY)).line_height(gpui::px(LINE_BODY)).text_color(t.fg).child(content);
-    let footer_text = |t: &Tokens| {
-        div().text_size(gpui::px(TEXT_CAPTION)).line_height(gpui::px(LINE_CAPTION)).text_color(t.fg_subtle).child(row.footer.clone())
-    };
+    let body = div().w_full().min_w_0().text_size(px(TEXT_BODY)).line_height(px(LINE_BODY)).text_color(t.fg).child(content);
+    let footer_text =
+        |t: &Tokens| div().text_size(px(TEXT_CAPTION)).line_height(px(LINE_CAPTION)).text_color(t.fg_subtle).child(row.footer.clone());
     let footer = (!row.footer.is_empty()).then(|| footer_text(t).into_any_element());
     // The footer shares the action line when there is one, so the reply has a single line under it.
     let (actions, footer) = match trow_actions::line(row, ctx, false, footer, cx) {

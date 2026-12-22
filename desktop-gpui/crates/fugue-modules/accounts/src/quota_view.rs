@@ -4,7 +4,7 @@
 
 use fugue_store::{Account, Clock, QuotaWindow};
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, Context, ElementId, FontWeight, SharedString, Window};
+use gpui::{div, AnyElement, App, Context, ElementId, FontWeight, SharedString, Window};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
@@ -14,6 +14,7 @@ use crate::chip::empty_quota_message;
 use crate::quota::{clamp_unit, format_window_right_text, format_window_tooltip, group_windows, quota_row_label, window_bar_tone, BarTone};
 use crate::vendor::vendor_display_name;
 use crate::view::AccountsView;
+use ui_kit::px;
 
 /// A bar is green below 70%, orange below 85%, red from there; a window the host warns about or rejects
 /// is never shown softer than that (ui-kit §6.5).

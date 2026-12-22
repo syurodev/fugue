@@ -2,9 +2,10 @@
 //! between rows, and the icon slot every quiet line starts with so that their leading edges align.
 
 use gpui::prelude::*;
-use gpui::{div, px, transparent_black, App, Div, FontFeatures, Hsla, Stateful};
+use gpui::{div, transparent_black, App, Div, FontFeatures, Hsla, Stateful};
 use gpui_kit_assets::IconName as Lucide;
 
+use crate::px;
 use crate::theme::{Tokens, RADIUS_SM};
 use crate::widgets::{lucide, ICON_SM};
 

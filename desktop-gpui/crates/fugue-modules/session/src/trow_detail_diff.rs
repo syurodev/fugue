@@ -4,7 +4,7 @@
 //! bounded vertical height, and a Copy button that copies diff lines without line numbers.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, FontWeight, Hsla, SharedString};
+use gpui::{div, AnyElement, App, FontWeight, Hsla, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 
 use fugue_store::{DetailLabels, DiffBody, DiffFile, DiffLineKind};
@@ -12,6 +12,7 @@ use ui_kit::{h_scroll, scroll_y, tabular_figures, Tokens, H_SCROLL_BAR_H, LINE_C
 
 use crate::trow::Ctx;
 use crate::trow_detail_blocks::block_header;
+use ui_kit::px;
 
 pub fn render(item_id: &str, diff: &DiffBody, labels: &DetailLabels, ctx: &Ctx, cx: &App) -> AnyElement {
     let mut out = v_flex().w_full().min_w_0().gap_2();

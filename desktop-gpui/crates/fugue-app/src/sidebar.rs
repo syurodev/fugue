@@ -3,14 +3,17 @@
 //! `SidebarShell`.
 
 use gpui::prelude::*;
-use gpui::{div, px, Context, FontWeight, IntoElement, Window};
+use gpui::{div, Context, FontWeight, IntoElement, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{button, icon_button, island, lucide, no_click, search_input, ButtonKind, ControlSize, Tokens, ICON_SM};
 
 use crate::frame::AppFrame;
+use ui_kit::px;
 
 pub const SIDEBAR_WIDTH: f32 = 260.0;
+/// The most of the window the sidebar takes: at a large text size the slots keep the larger share.
+const SIDEBAR_SHARE: f32 = 0.3;
 
 impl AppFrame {
     /// The sidebar's filter is the app's (the host filters the one tree every window draws): a window whose input does not show
@@ -24,7 +27,7 @@ impl AppFrame {
         }
     }
 
-    pub fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn render_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Tokens::of(cx);
         let (fg, border) = (t.fg, t.border_subtle);
 
@@ -58,6 +61,11 @@ impl AppFrame {
             )
             .child(search_input(&self.filter, ControlSize::Compact, cx));
 
-        island(cx).w(px(SIDEBAR_WIDTH)).flex_shrink_0().child(header).child(toolbar).child(self.tree.clone())
+        island(cx)
+            .w(px(SIDEBAR_WIDTH).min(window.viewport_size().width * SIDEBAR_SHARE))
+            .flex_shrink_0()
+            .child(header)
+            .child(toolbar)
+            .child(self.tree.clone())
     }
 }

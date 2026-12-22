@@ -11,10 +11,11 @@ use std::ops::Range;
 
 use fugue_store::{Nav, Row, SessionStore, WindowState};
 use gpui::prelude::*;
-use gpui::{div, list, px, App, ClickEvent, Context, Entity, FocusHandle, KeyDownEvent, ListAlignment, ListState, MouseDownEvent, Window};
+use gpui::{div, list, App, ClickEvent, Context, Entity, FocusHandle, KeyDownEvent, ListAlignment, ListState, MouseDownEvent, Window};
 use gpui_component::v_flex;
 
 use crate::tree_row::{row_element, RowLook};
+use ui_kit::px;
 
 /// Extra pixels rendered above and below the viewport so fast scrolling does not pop in rows.
 const LIST_OVERDRAW: f32 = 100.0;

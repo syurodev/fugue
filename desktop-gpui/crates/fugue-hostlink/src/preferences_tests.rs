@@ -5,7 +5,7 @@ use crate::pb::host::ErrorDetail;
 use crate::HostError;
 
 fn written(prefs: &Preferences, mode: ThemeMode) -> Value {
-    serde_json::from_slice(&prefs.with_theme(mode).unwrap()).unwrap()
+    serde_json::from_slice(&prefs.with_change(PreferenceChange::Theme(mode)).unwrap()).unwrap()
 }
 
 #[test]
@@ -46,7 +46,7 @@ fn a_missing_schema_is_stamped_and_an_unknown_theme_reads_as_system() {
 fn a_newer_schema_is_shown_as_defaults_and_never_written() {
     let prefs = Preferences::decode(4, br#"{"schema_version":2,"theme_mode":"dark","ui_scale":1.1}"#);
     assert_eq!((prefs.guard, prefs.theme_mode, prefs.revision), (Guard::HigherSchema, ThemeMode::System, 4));
-    assert_eq!(prefs.with_theme(ThemeMode::Light), Err(RpcFailure { code: CODE_HIGHER_SCHEMA.into() }));
+    assert_eq!(prefs.with_change(PreferenceChange::Theme(ThemeMode::Light)), Err(RpcFailure { code: CODE_HIGHER_SCHEMA.into() }));
 }
 
 #[test]
@@ -64,7 +64,7 @@ fn a_document_that_cannot_be_trusted_is_read_only() {
     ] {
         let prefs = Preferences::decode(3, bytes);
         assert_eq!(prefs.guard, Guard::Unreadable, "{}", String::from_utf8_lossy(&bytes[..bytes.len().min(30)]));
-        assert_eq!(prefs.with_theme(ThemeMode::Dark), Err(RpcFailure { code: CODE_UNREADABLE.into() }));
+        assert_eq!(prefs.with_change(PreferenceChange::Theme(ThemeMode::Dark)), Err(RpcFailure { code: CODE_UNREADABLE.into() }));
     }
 }
 
@@ -74,7 +74,7 @@ fn a_write_that_would_pass_the_size_cap_is_refused() {
     let stored = format!(r#"{{"schema_version":1,"pad":"{filler}"}}"#);
     let prefs = Preferences::decode(1, stored.as_bytes());
     assert_eq!(prefs.guard, Guard::Writable);
-    assert!(prefs.with_theme(ThemeMode::Light).is_err());
+    assert!(prefs.with_change(PreferenceChange::Theme(ThemeMode::Light)).is_err());
 }
 
 #[test]
@@ -107,10 +107,10 @@ fn every_theme_name_round_trips() {
 #[test]
 fn a_stored_document_is_the_one_read_with_the_new_theme_and_revision() {
     let prefs = Preferences::decode(3, br#"{"schema_version":1,"theme_mode":"light","ui_scale":1.1}"#);
-    let saved = prefs.saved(ThemeMode::Dark, 4).unwrap();
+    let saved = prefs.saved(PreferenceChange::Theme(ThemeMode::Dark), 4).unwrap();
     assert_eq!((saved.revision, saved.theme_mode, saved.guard), (4, ThemeMode::Dark, Guard::Writable));
     assert_eq!(written(&saved, ThemeMode::Dark)["ui_scale"], serde_json::json!(1.1));
-    assert!(Preferences::decode(3, b"[]").saved(ThemeMode::Dark, 4).is_none());
+    assert!(Preferences::decode(3, b"[]").saved(PreferenceChange::Theme(ThemeMode::Dark), 4).is_none());
 }
 
 #[test]
@@ -124,4 +124,40 @@ fn the_preferences_messages_print_their_size_and_no_document() {
         assert!(!text.contains("hunter2") && !text.contains("future"), "{text}");
         assert!(text.contains(&doc.len().to_string()), "{text}");
     }
+}
+
+#[test]
+fn a_stored_scale_is_snapped_to_a_step_and_a_value_that_is_no_size_is_the_default() {
+    for (stored, shown) in
+        [("1.25", 1.25), ("1.07", 1.1), ("0.1", 0.8), ("9", 2.0), ("0", 1.0), ("-2", 1.0), (r#""big""#, 1.0), ("null", 1.0)]
+    {
+        let prefs = Preferences::decode(1, format!(r#"{{"ui_scale":{stored}}}"#).as_bytes());
+        assert_eq!(prefs.ui_scale, shown, "{stored}");
+    }
+    assert_eq!(Preferences::decode(1, b"{}").ui_scale, 1.0);
+    assert_eq!(normalize_ui_scale(f64::NAN), 1.0);
+}
+
+#[test]
+fn zooming_walks_the_steps_and_stops_at_both_ends() {
+    let mut scale = DEFAULT_UI_SCALE;
+    let up: Vec<f32> = std::iter::from_fn(|| {
+        scale = zoom_in(scale);
+        Some(scale)
+    })
+    .take(6)
+    .collect();
+    assert_eq!(up, [1.1, 1.25, 1.5, 1.75, 2.0, 2.0]);
+    assert_eq!((zoom_out(1.0), zoom_out(0.9), zoom_out(0.8)), (0.9, 0.8, 0.8));
+}
+
+#[test]
+fn a_scale_write_keeps_the_theme_and_unknown_keys_and_stores_the_short_number() {
+    let prefs = Preferences::decode(7, br#"{"schema_version":1,"theme_mode":"dark","future_key":[1]}"#);
+    let bytes = prefs.with_change(PreferenceChange::UiScale(1.1)).unwrap();
+    assert!(String::from_utf8_lossy(&bytes).contains(r#""ui_scale":1.1"#) && !String::from_utf8_lossy(&bytes).contains("1.10000"));
+    let saved = prefs.saved(PreferenceChange::UiScale(1.1), 8).unwrap();
+    assert_eq!((saved.revision, saved.theme_mode, saved.ui_scale), (8, ThemeMode::Dark, 1.1));
+    let doc: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["future_key"], serde_json::json!([1]));
 }

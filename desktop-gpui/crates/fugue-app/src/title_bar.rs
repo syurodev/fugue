@@ -3,7 +3,7 @@
 
 use fugue_store::Preset;
 use gpui::prelude::*;
-use gpui::{div, px, Context, IntoElement};
+use gpui::{div, Context, IntoElement};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::{h_flex, Disableable as _, TitleBar};
 use gpui_kit_assets::IconName as Lucide;
@@ -12,6 +12,7 @@ use ui_kit::{icon_button, no_click, ButtonKind, ControlSize, Tokens, ICON_SM};
 
 use crate::frame::AppFrame;
 use crate::rail::RAIL_WIDTH;
+use ui_kit::px;
 
 /// `h-9` in the Electron title bar; the Kit default is 34px.
 const TITLE_BAR_HEIGHT: f32 = 36.0;

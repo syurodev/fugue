@@ -6,8 +6,9 @@ use std::path::Path;
 use fugue_module_session::{subagents_header_button, SubagentsSlotView, TranscriptView};
 use fugue_store::{subagents_fold_transcript, subagents_store_scene, SessionStore, SubagentsScene};
 use gpui::prelude::*;
-use gpui::{div, px, size, VisualTestAppContext};
+use gpui::{div, size, VisualTestAppContext};
 use gpui_component::{v_flex, Root};
+use ui_kit::px;
 use ui_kit::Tokens;
 
 pub(crate) fn run(cx: &mut VisualTestAppContext, dir: &Path, suffix: &str) {

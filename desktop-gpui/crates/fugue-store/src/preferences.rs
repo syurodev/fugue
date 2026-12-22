@@ -2,7 +2,7 @@
 //! the link and folds the answers back in. The read starts when the link is Connected (the theme
 //! applies at launch) and again each time it comes back; a view can ask for one (`load`).
 
-use fugue_hostlink::{Command, Handle, PreferencesCommand, PreferencesUpdate, ThemeMode};
+use fugue_hostlink::{Command, Handle, PreferenceChange, Preferences, PreferencesCommand, PreferencesUpdate, ThemeMode};
 use gpui::{Context, EventEmitter};
 
 use crate::preferences_model::PreferencesState;
@@ -47,12 +47,34 @@ impl PreferencesStore {
         let Some(base) = self.state.begin_save(mode) else {
             return false;
         };
+        let sent = self.write(base, PreferenceChange::Theme(mode));
+        cx.notify();
+        sent
+    }
+
+    /// Takes the text size the user chose. It applies at once; the write follows when the document allows one.
+    pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        self.state.want_scale(scale);
+        self.flush_scale();
+        cx.notify();
+    }
+
+    fn flush_scale(&mut self) {
+        // With no host there is nothing to write: the choice lasts as long as the app.
+        if self.host.is_none() {
+            return;
+        }
+        if let Some((base, change)) = self.state.begin_scale_save() {
+            self.write(base, change);
+        }
+    }
+
+    fn write(&mut self, base: Preferences, change: PreferenceChange) -> bool {
         let command_id = uuid::Uuid::new_v4().to_string();
-        let sent = self.send(PreferencesCommand::SetTheme { command_id, base, mode });
+        let sent = self.send(PreferencesCommand::Set { command_id, base, change });
         if !sent {
             self.state.fail_to_send();
         }
-        cx.notify();
         sent
     }
 
@@ -72,11 +94,16 @@ impl PreferencesStore {
     pub fn apply(&mut self, update: PreferencesUpdate, cx: &mut Context<Self>) {
         match update {
             PreferencesUpdate::Loaded { seq, result } => {
-                self.state.apply_loaded(seq, result);
+                if self.state.apply_loaded(seq, result) {
+                    self.flush_scale();
+                }
             }
             PreferencesUpdate::Saved { result } => {
                 let conflict = PreferencesState::is_conflict(&result);
                 let ok = self.state.finish_save(result);
+                if ok {
+                    self.flush_scale();
+                }
                 // The stored document is read back: after a conflict it is the one that won, after a success it
                 // confirms what was stored.
                 if ok || conflict {

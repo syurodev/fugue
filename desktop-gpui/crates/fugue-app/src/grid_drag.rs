@@ -4,12 +4,13 @@
 
 use fugue_store::{DropZone, SlotId};
 use gpui::prelude::*;
-use gpui::{div, px, relative, Bounds, Context, CursorStyle, Div, FontWeight, Pixels, Point, Render, SharedString, Window};
+use gpui::{div, relative, Bounds, Context, CursorStyle, Div, FontWeight, Pixels, Point, Render, SharedString, Window};
 use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{lucide, Tokens, CONTROL_H_COMPACT, ICON_SM, RADIUS_CONTROL, RADIUS_ISLAND, TEXT_SM};
 
 use crate::frame::AppFrame;
+use ui_kit::px;
 
 /// How far the highlight is padded inside its slot's island, so its ring stays clear of the island's rounded border.
 const INSET: f32 = 4.0;
@@ -65,8 +66,8 @@ impl Render for SlotGhost {
         // right or bottom edge it moves to the left of or above the pointer instead, so it stays inside the window.
         // GPUI puts this view at (pointer - grab), hence the offsets from `grab`.
         let (pointer, view) = (window.mouse_position(), window.viewport_size());
-        let flip_x = f32::from(pointer.x) + CHIP_OFFSET + CHIP_MAX_W > f32::from(view.width);
-        let flip_y = f32::from(pointer.y) + CHIP_OFFSET + CONTROL_H_COMPACT > f32::from(view.height);
+        let flip_x = pointer.x + px(CHIP_OFFSET + CHIP_MAX_W) > view.width;
+        let flip_y = pointer.y + px(CHIP_OFFSET + CONTROL_H_COMPACT) > view.height;
         let left = if flip_x { self.grab.x - px(CHIP_OFFSET + CHIP_MAX_W) } else { self.grab.x + px(CHIP_OFFSET) };
         let top = if flip_y { self.grab.y - px(CHIP_OFFSET + CONTROL_H_COMPACT) } else { self.grab.y + px(CHIP_OFFSET) };
         div()

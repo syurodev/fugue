@@ -4,9 +4,10 @@
 //! viewport does not tick (a row in the list's overdraw band is drawn and does; that is a few rows).
 
 use gpui::prelude::*;
-use gpui::{div, px, App, Context, ElementId, Entity, SharedString, Window};
+use gpui::{div, App, Context, ElementId, Entity, SharedString, Window};
 
 use fugue_store::ElapsedTicker;
+use ui_kit::px;
 use ui_kit::{tabular_figures, Tokens, TEXT_SM};
 
 struct ElapsedView {

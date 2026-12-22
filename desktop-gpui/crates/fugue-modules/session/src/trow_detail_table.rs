@@ -4,7 +4,7 @@
 //! their copy payload is empty and show `copy_note`.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, FontWeight, SharedString};
+use gpui::{div, AnyElement, App, FontWeight, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
@@ -12,6 +12,7 @@ use fugue_store::{JiraBody, McpErrorBody, TableBody, TableCellKind};
 use ui_kit::{h_scroll, lucide, pill, pressable, scroll_y, tabular_figures, Tokens, H_SCROLL_BAR_H, ICON_SM, LINE_CAPTION, RADIUS_MD, RADIUS_SM, SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM};
 
 use crate::trow::Ctx;
+use ui_kit::px;
 
 /// Data table with Table/Raw toggle, Copy CSV/JSON, horizontal scroll, and tabular numbers.
 pub fn table(item_id: &str, body: &TableBody, ctx: &Ctx, cx: &App) -> AnyElement {

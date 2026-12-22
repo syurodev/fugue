@@ -15,7 +15,7 @@ use fugue_store::{
     SlotKind, WindowState,
 };
 use gpui::prelude::*;
-use gpui::{px, App, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window};
+use gpui::{App, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{h_flex, v_flex, window_border};
 use ui_kit::Tokens;
@@ -27,6 +27,7 @@ use crate::grid_view::GridBounds;
 use crate::host_start::HostStart;
 use crate::perf::{self, Perf};
 use crate::session_views::SessionViews;
+use ui_kit::px;
 
 /// Where `open_with` puts a module.
 enum Place {
@@ -322,7 +323,7 @@ impl Render for AppFrame {
                 .flex_1()
                 .min_w_0()
                 .gap_1()
-                .when(self.sidebar_open, |el| el.child(self.render_sidebar(cx)))
+                .when(self.sidebar_open, |el| el.child(self.render_sidebar(window, cx)))
                 .child(self.render_grid(window, cx)),
         );
 

@@ -1,10 +1,11 @@
 //! One transcript row: picks the renderer for the item's kind and applies the shared column width.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App};
+use gpui::{div, AnyElement, App};
 
 use crate::{row_diff, row_markdown, row_plain, row_tool, row_user};
 use fugue_store::{Item, Kind};
+use ui_kit::px;
 
 /// The transcript column stays readable on a wide window instead of stretching edge to edge.
 const COLUMN_MAX: f32 = 820.0;

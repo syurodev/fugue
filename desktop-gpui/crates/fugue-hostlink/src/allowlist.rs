@@ -167,10 +167,10 @@ pub const ROWS: &[Row] = &[
     // host's own `InteractionRequestMaxBytes` (128 KiB, `internal/app/interaction.go`).
     row(LIST_PENDING, CallKind::Unary, 16),
     row(ANSWER, CallKind::Unary, 128 * 1024),
-    // Desktop preferences (FUG-427). The document is at most 64 KiB (`MAX_PREFERENCES_BYTES`, checked before the request is built)
+    // Desktop preferences (FUG-427). The document is at most 16 KiB (`MAX_PREFERENCES_BYTES`, checked before the request is built)
     // plus a command id and framing. Only the preferences calls and the two window calls of AppStateService are listed (see below).
     row(GET_PREFERENCES, CallKind::Unary, 16),
-    row(PUT_PREFERENCES, CallKind::Unary, 65 * 1024),
+    row(PUT_PREFERENCES, CallKind::Unary, 17 * 1024),
     // The window's slot layout (FUG-436). ListWindows' request is empty; its answer (every saved window, at most 16 documents of up to
     // 64 KiB) is read by the transport. PutWindow carries one layout document of at most `MAX_LAYOUT_WRITE_BYTES` (2 KiB, checked
     // before the request is built) plus a window id, a command id, a revision and framing: 2 KiB + 256. DeleteWindow has no row.

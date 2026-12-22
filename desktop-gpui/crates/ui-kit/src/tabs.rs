@@ -5,12 +5,13 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{div, px, App, ElementId, FontWeight, SharedString, Window};
+use gpui::{div, App, ElementId, FontWeight, SharedString, Window};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{h_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::controls::CONTROL_H_COMPACT;
+use crate::px;
 use crate::theme::{Tokens, RADIUS_CONTROL, RADIUS_MD, TEXT_BODY, TEXT_SM};
 use crate::widgets::ICON_SM;
 

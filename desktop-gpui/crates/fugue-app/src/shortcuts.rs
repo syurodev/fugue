@@ -28,6 +28,12 @@ pub(crate) const NEW_WINDOW: Chord = chord(Chord { keys: "cmd-n", hint: "\u{2318
 pub(crate) const SETTINGS: Chord = chord(Chord { keys: "cmd-,", hint: "\u{2318}," }, Chord { keys: "ctrl-,", hint: "Ctrl+," });
 pub(crate) const THEME: Chord =
     chord(Chord { keys: "cmd-shift-l", hint: "\u{21e7}\u{2318}L" }, Chord { keys: "ctrl-shift-l", hint: "Ctrl+Shift+L" });
+/// Text size (FUG-572). `+` is typed as `=` with Shift on most layouts, so every spelling of it zooms in.
+pub(crate) const ZOOM_IN: Chord = chord(Chord { keys: "cmd-=", hint: "\u{2318}+" }, Chord { keys: "ctrl-=", hint: "Ctrl++" });
+pub(crate) const ZOOM_IN_ALSO: [&str; 3] =
+    if cfg!(target_os = "macos") { ["cmd-+", "cmd-shift-=", "cmd-shift-+"] } else { ["ctrl-+", "ctrl-shift-=", "ctrl-shift-+"] };
+pub(crate) const ZOOM_OUT: Chord = chord(Chord { keys: "cmd--", hint: "\u{2318}\u{2212}" }, Chord { keys: "ctrl--", hint: "Ctrl+-" });
+pub(crate) const ACTUAL_SIZE: Chord = chord(Chord { keys: "cmd-0", hint: "\u{2318}0" }, Chord { keys: "ctrl-0", hint: "Ctrl+0" });
 /// The View menu's Toggle Sidebar; there is no key for it outside macOS (empty there).
 pub(crate) const SIDEBAR: Chord = chord(Chord { keys: "cmd-b", hint: "\u{2318}B" }, Chord { keys: "", hint: "" });
 /// `SIDEBAR`'s hint, `None` where it has no key.

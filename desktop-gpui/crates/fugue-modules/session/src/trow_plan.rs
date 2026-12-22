@@ -5,7 +5,7 @@
 //! Every label and tooltip comes verbatim from the host and is rendered as plain text (never Markdown).
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, App, ElementId, FontWeight, SharedString};
+use gpui::{div, AnyElement, App, ElementId, FontWeight, SharedString};
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
@@ -15,6 +15,7 @@ use ui_kit::{
     lucide, pill, pill_with_icon, running_dot, scroll_y, Tokens, ICON_SM, LINE_CAPTION, LINE_SM, RADIUS_MD, SCROLL_MAX_TEXT,
     TEXT_CAPTION, TEXT_SM,
 };
+use ui_kit::px;
 
 /// Visual classification of a plan step's `state` string.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

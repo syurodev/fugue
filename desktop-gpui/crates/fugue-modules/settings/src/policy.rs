@@ -3,7 +3,7 @@
 //! `can_confirm`; a change that was not shown whole can only be rejected, and the card says so.
 
 use gpui::prelude::*;
-use gpui::{div, px, AnyElement, Context, FontWeight};
+use gpui::{div, AnyElement, Context, FontWeight};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{labeled_icon_button, scroll_y, ButtonKind, ControlSize, SectionCard, Tokens, RADIUS_ROW, SCROLL_MAX_LIST, TEXT_SM};
@@ -11,6 +11,7 @@ use ui_kit::{labeled_icon_button, scroll_y, ButtonKind, ControlSize, SectionCard
 use crate::rules::policy_actions;
 use crate::view::SettingsView;
 use fugue_store::{PolicyChange, WorkspaceConfigOp};
+use ui_kit::px;
 
 const LABEL_W: f32 = 44.0;
 

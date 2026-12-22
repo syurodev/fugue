@@ -1,7 +1,7 @@
 //! Narrow left icon rail. Mirrors `desktop/src/renderer/frame/LeftRail.tsx`.
 
 use gpui::prelude::*;
-use gpui::{div, px, Context, IntoElement, SharedString};
+use gpui::{div, Context, IntoElement, SharedString};
 use gpui_component::{v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
@@ -10,6 +10,7 @@ use ui_kit::{icon_button, ButtonKind, ControlSize, Tokens, RADIUS_CONTROL};
 use fugue_store::SlotKind;
 
 use crate::frame::AppFrame;
+use ui_kit::px;
 
 /// Wide enough for a compact icon button with a few pixels either side.
 pub const RAIL_WIDTH: f32 = 40.0;
