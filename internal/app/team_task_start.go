@@ -147,11 +147,11 @@ func (d *teamDispatcher) sendTaskIntro(ctx context.Context, teamID string, task 
 // prepareLaunch reads the sealed spec, the decided profile and the repository
 // of the task. A non-empty code means the task cannot start and must fail.
 func (d *teamDispatcher) prepareLaunch(ctx context.Context, rec *vendorstore.TeamRecord, task *vendorstore.TaskRecord, tasks []vendorstore.TaskRecord) (*taskLaunch, string, error) {
-	spec, role, code, err := resolveTaskProfile(ctx, d.deps.Store, rec.TeamID, task.TaskID, task.CatalogRole)
+	spec, role, plan, code, err := resolveTaskLaunch(ctx, d.deps.Store, rec.TeamID, task.TaskID, task.CatalogRole)
 	if err != nil || code != "" {
 		return nil, code, err
 	}
-	launch := &taskLaunch{spec: spec}
+	launch := &taskLaunch{spec: spec, plan: plan}
 	d.initRetryContext(ctx, rec.TeamID, task, tasks, launch)
 	lead, err := d.deps.Store.Snapshot(ctx, rec.SessionID)
 	if err != nil {
@@ -204,30 +204,46 @@ func (d *teamDispatcher) initRetryContext(ctx context.Context, teamID string, ta
 // resolveTaskProfile decodes a task's sealed spec, looks up its decided catalog
 // role, and applies any task-level profile overlay (OR-E13).
 func resolveTaskProfile(ctx context.Context, store *vendorstore.Store, teamID, taskID, catalogRole string) (teams.ProtectedTaskContent, decidedRole, string, error) {
-	// One read: the spec and the role it overlays come from the same snapshot.
+	spec, role, _, code, err := resolveTaskLaunch(ctx, store, teamID, taskID, catalogRole)
+	return spec, role, code, err
+}
+
+// resolveTaskLaunch is resolveTaskProfile with the decided base and context
+// files, all from one read of the decided plan. Only a task of the root
+// repository has them.
+func resolveTaskLaunch(ctx context.Context, store *vendorstore.Store, teamID, taskID, catalogRole string) (
+	spec teams.ProtectedTaskContent, role decidedRole, plan teamBasePlan, code string, err error,
+) {
+	// The spec and the role it overlays come from the same snapshot.
 	raw, events, err := store.OpenDecidedPlan(ctx, teamID, taskID)
 	if err != nil {
-		return teams.ProtectedTaskContent{}, decidedRole{}, "", boundaryError("open the task spec", err)
+		return spec, role, plan, "", boundaryError("open the task spec", err)
 	}
 	if !json.Valid(raw) {
-		return teams.ProtectedTaskContent{}, decidedRole{}, failSpecUnreadable, nil
+		return spec, role, plan, failSpecUnreadable, nil
 	}
-	var spec teams.ProtectedTaskContent
 	if decodeErr := json.Unmarshal(raw, &spec); decodeErr != nil {
-		return teams.ProtectedTaskContent{}, decidedRole{}, "", errcode.Wrap(errcode.Internal, "decode the task spec", decodeErr)
+		return spec, role, plan, "", errcode.Wrap(errcode.Internal, "decode the task spec", decodeErr)
 	}
 	roles, _, err := foldRoles(events)
 	if err != nil {
-		return teams.ProtectedTaskContent{}, decidedRole{}, "", err
+		return spec, role, plan, "", err
+	}
+	decision, _, err := decisionOf(events)
+	if err != nil {
+		return spec, role, plan, "", err
 	}
 	role, found := roleNamed(roles, catalogRole)
 	if !found {
-		return teams.ProtectedTaskContent{}, decidedRole{}, failProfile, nil
+		return spec, role, plan, failProfile, nil
 	}
 	if spec.Profile != nil {
 		overlayProfile(&role, spec.Profile)
 	}
-	return spec, role, "", nil
+	if spec.Repo == "" {
+		plan = basePlanOf(&decision)
+	}
+	return spec, role, plan, "", nil
 }
 
 // overlayProfile applies a task's profile override over its decided role.

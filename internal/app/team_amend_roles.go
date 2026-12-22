@@ -97,13 +97,22 @@ func (s *TeamProposalService) checkPendingAmend(ctx context.Context, rec *vendor
 	return decided, s.validateAmendAdditions(ctx, rec, pending.args, decided)
 }
 
+// maxCardSpaceRun bounds the spaces in a row a card line may hold: a longer
+// run pushes what follows it out of sight.
+const maxCardSpaceRun = 8
+
 // amendCardBody renders the card body. It is never cut: an amendment that does
 // not fit is refused, so no line can be pushed out of sight. Every value comes
 // from untrusted lead input, so a line that is not plain printable text (a
-// line break, a control or a bidirectional character) refuses it too.
+// line break, a control or a bidirectional character, or a long run of spaces)
+// refuses it too.
 func amendCardBody(args *AmendArgs, changes []roleChange) (string, error) {
 	lines := amendCardLines(args, changes)
+	padding := strings.Repeat(" ", maxCardSpaceRun+1)
 	for _, line := range lines {
+		if strings.Contains(line, padding) {
+			return "", errcode.New(errcode.InvalidArgument, "an amendment value holds a long run of spaces an approval card cannot show")
+		}
 		if !utf8.ValidString(line) || strings.ContainsFunc(line, func(r rune) bool { return !unicode.IsPrint(r) }) {
 			return "", errcode.New(errcode.InvalidArgument, "an amendment value contains characters an approval card cannot show")
 		}
@@ -111,8 +120,13 @@ func amendCardBody(args *AmendArgs, changes []roleChange) (string, error) {
 	body := strings.Join(lines, "\n")
 	// The inbox escapes hidden characters and cuts what outgrows its limit, so
 	// the body must pass that unchanged.
-	if shown, hidden, rtl, cut := escapeText(body, interaction.MaxPromptBytes, true); hidden || rtl || cut || shown != body {
-		return "", errcode.New(errcode.InvalidArgument, "the amendment does not fit one approval card as written; split it")
+	shown, hidden, rtl, cut := escapeText(body, interaction.MaxPromptBytes, true)
+	if cut {
+		return "", errcode.New(errcode.InvalidArgument, "the amendment does not fit one approval card; split it, and send the next part "+
+			"only after the user has decided on this one, because a second card replaces the first")
+	}
+	if hidden || rtl || shown != body {
+		return "", errcode.New(errcode.InvalidArgument, "an amendment value contains characters an approval card cannot show")
 	}
 	return body, nil
 }

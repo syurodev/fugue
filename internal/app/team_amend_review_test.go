@@ -80,7 +80,7 @@ func TestMixedCardAmendAppliesEveryPartAndRecordsTheAddedRole(t *testing.T) {
 	teamID := proposeApprovedTeam(t, f, "amend-mixed")
 	args := amendCardArgs(teamID)
 	args[amendArgRoles] = []map[string]any{{amendArgRoleName: teamTestRole, amendArgModel: teamTestAmendModel}}
-	args[amendArgTaskBudgets] = []map[string]any{{amendArgBudgetTask: durableTaskID(teamID, teamTestTaskA), "budget": map[string]any{"max_turns": 7}}}
+	args[amendArgTaskBudgets] = []map[string]any{{amendArgBudgetTask: durableTaskID(teamID, teamTestTaskA), amendArgBudget: map[string]any{"max_turns": 7}}}
 	f.amendThroughTool(t, args)
 	if answerErr := f.answerCard(t, "amend-mixed-approve", teamAmendToolName, teamAmendQuestionID, decisionApprove, ""); answerErr != nil {
 		t.Fatalf("approve the mixed amend: %v", answerErr)

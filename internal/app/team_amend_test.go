@@ -19,6 +19,7 @@ const (
 	amendArgTeamID     = "team_id"
 	amendArgRoles      = "roles"
 	amendArgRole       = "role"
+	amendArgBudget     = "budget"
 	amendArgRoleName   = "name"
 	amendArgVendor     = "vendor"
 	amendArgPermission = "permission"

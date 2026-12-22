@@ -364,18 +364,17 @@ func resolveSealedTeamBudget(ctx context.Context, store *vendorstore.Store, fn f
 	if store == nil {
 		return maxAgents, durationSec
 	}
-	events, err := store.TeamEventsSince(ctx, rec.TeamID, 0, 500)
+	// Every approved budget, however long the team's log has grown.
+	_, events, err := store.OpenDecidedPlan(ctx, rec.TeamID, "")
 	if err != nil {
 		return maxAgents, durationSec
 	}
 	for i := range events {
-		if ev := &events[i]; ev.EventType == vendorstore.EventTeamStarted || ev.EventType == vendorstore.EventTeamAmended {
-			var holder struct {
-				Budget *teams.TeamBudget `json:"budget"`
-			}
-			if raw, openErr := store.OpenTeamEventPayload(ctx, rec.TeamID, ev.Sequence); openErr == nil && json.Unmarshal(raw, &holder) == nil && holder.Budget != nil {
-				maxAgents, durationSec = cmp.Or(holder.Budget.MaxAgents, maxAgents), cmp.Or(int(holder.Budget.MaxDurationSeconds), durationSec)
-			}
+		var holder struct {
+			Budget *teams.TeamBudget `json:"budget"`
+		}
+		if json.Unmarshal(events[i].Payload, &holder) == nil && holder.Budget != nil {
+			maxAgents, durationSec = cmp.Or(holder.Budget.MaxAgents, maxAgents), cmp.Or(int(holder.Budget.MaxDurationSeconds), durationSec)
 		}
 	}
 	return maxAgents, durationSec

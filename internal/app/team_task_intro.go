@@ -35,26 +35,29 @@ func roleNamed(roles []decidedRole, name string) (decidedRole, bool) {
 // readTeamDecision reads the sealed payload of the team's TeamStarted event.
 // found is false while the team has none or its payload is not JSON.
 func readTeamDecision(ctx context.Context, store *vendorstore.Store, teamID string) (teamDecisionPayload, bool, error) {
-	events, err := store.TeamEventsSince(ctx, teamID, 0, teamEventScanLimit)
-	if err != nil {
-		return teamDecisionPayload{}, false, boundaryError("read the team events", err)
-	}
-	var startedSeq int64
-	for i := range events {
-		if events[i].EventType == vendorstore.EventTeamStarted {
-			startedSeq = events[i].Sequence
-		}
-	}
-	if startedSeq == 0 {
-		return teamDecisionPayload{}, false, nil
-	}
-	raw, err := store.OpenTeamEventPayload(ctx, teamID, startedSeq)
+	_, events, err := store.OpenDecidedPlan(ctx, teamID, "")
 	if err != nil {
 		return teamDecisionPayload{}, false, boundaryError("open the decision payload", err)
 	}
+	return decisionOf(events)
+}
+
+// decisionOf is the TeamStarted payload of a decided plan already read.
+func decisionOf(events []vendorstore.TeamDecisionEvent) (teamDecisionPayload, bool, error) {
+	for i := range events {
+		if events[i].Type == vendorstore.EventTeamStarted {
+			return decodeDecision(events[i].Payload)
+		}
+	}
+	return teamDecisionPayload{}, false, nil
+}
+
+// decodeDecision decodes a TeamStarted payload; one that is not JSON records
+// no decision.
+func decodeDecision(raw []byte) (teamDecisionPayload, bool, error) {
 	var decision teamDecisionPayload
 	if !json.Valid(raw) {
-		return teamDecisionPayload{}, false, nil
+		return decision, false, nil
 	}
 	if err := json.Unmarshal(raw, &decision); err != nil {
 		return teamDecisionPayload{}, false, errcode.Wrap(errcode.Internal, "decode the decision payload", err)
@@ -62,8 +65,7 @@ func readTeamDecision(ctx context.Context, store *vendorstore.Store, teamID stri
 	return decision, true, nil
 }
 
-// teamEventScanLimit bounds the events read to find the decision; a team's
-// log holds the proposal, its tasks and a handful of decisions.
+// teamEventScanLimit bounds one page of a team's event metadata.
 const teamEventScanLimit = 1000
 
 // proposalBrief reads the team brief of the sealed proposal (§6.5). A brief

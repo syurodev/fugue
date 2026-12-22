@@ -238,13 +238,9 @@ func foldRoles(events []vendorstore.TeamDecisionEvent) (roles []decidedRole, sta
 	for i := range events {
 		raw := events[i].Payload
 		if events[i].Type == vendorstore.EventTeamStarted {
-			// A payload that is not JSON records no decision.
-			if !json.Valid(raw) {
-				return nil, false, nil
-			}
-			var decision teamDecisionPayload
-			if unmarshalErr := json.Unmarshal(raw, &decision); unmarshalErr != nil {
-				return nil, false, errcode.New(errcode.FailedPrecondition, "the decided plan is not readable")
+			decision, found, decodeErr := decodeDecision(raw)
+			if decodeErr != nil || !found {
+				return nil, false, decodeErr
 			}
 			roles, started = decision.Roles, true
 			continue
@@ -259,7 +255,8 @@ func foldRoles(events []vendorstore.TeamDecisionEvent) (roles []decidedRole, sta
 }
 
 // mergeRoleEdits applies amended role profiles over the baseline by name: a
-// known role is replaced, a role an approved amend added is appended.
+// known role is replaced, a role an approved amend added is appended. The
+// cross-review flag cannot be edited, so a replaced role keeps the decided one.
 func mergeRoleEdits(base, edits []decidedRole) []decidedRole {
 	out := slices.Clone(base)
 	for i := range edits {
@@ -268,7 +265,9 @@ func mergeRoleEdits(base, edits []decidedRole) []decidedRole {
 			out = append(out, edits[i])
 			continue
 		}
-		out[at] = edits[i]
+		role := edits[i]
+		role.CrossReview = out[at].CrossReview
+		out[at] = role
 	}
 	return out
 }

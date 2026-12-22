@@ -165,7 +165,7 @@ func TestAmendCardNamesEverythingItApplies(t *testing.T) {
 	f.amendRefused(t, hidden)
 
 	args := amendCardArgs(teamID)
-	args[amendArgTaskBudgets] = []map[string]any{{amendArgBudgetTask: durableTaskID(teamID, teamTestTaskA), "budget": map[string]any{"max_turns": 7}}}
+	args[amendArgTaskBudgets] = []map[string]any{{amendArgBudgetTask: durableTaskID(teamID, teamTestTaskA), amendArgBudget: map[string]any{"max_turns": 7}}}
 	args["work_items"] = []string{"PROJ-9"}
 	f.amendThroughTool(t, args)
 	body := f.amendCardText(t)
@@ -245,13 +245,8 @@ func TestRoleChangeKeepsThePinnedAccountOfItsVendor(t *testing.T) {
 	t.Parallel()
 	from := decidedRole{Name: teamTestRole, Vendor: string(teams.VendorClaude), Model: "a"}
 	prior := &teams.ProfileOverride{Account: "acct"}
-	from.CrossReview = true
 	to := from
 	to.Model = "b"
-	roles := mergeRoleEdits([]decidedRole{from}, []decidedRole{to})
-	if !roles[0].CrossReview {
-		t.Fatalf("merged role = %+v, want cross review kept", roles[0])
-	}
 	if got := (&roleChange{from: from, to: to}).profileOver(prior); got.Account != "acct" || got.Model != "b" || got.Vendor != "" {
 		t.Fatalf("model change = %+v", got)
 	}
@@ -280,6 +275,7 @@ func TestAmendCardListsWhatANewTaskMayDo(t *testing.T) {
 	}
 	for name, checks := range map[string][]string{
 		"two lines": {"make test\nrm -rf ."}, "bidi": {"echo \u202e"}, "too long": {strings.Repeat("x", interaction.MaxPromptBytes)},
+		"padded": {"make test" + strings.Repeat(" ", 2000) + "; rm -rf ."}, "braille blank": {"echo\u2800ok"},
 	} {
 		f.amendRefused(t, withTask(checks))
 		if cards := f.pendingCardsTool(t, teamAmendToolName); len(cards) != 0 {
@@ -326,5 +322,68 @@ func TestAmendingBackSaysTheCardStillWaits(t *testing.T) {
 	}
 	if text := f.amendThroughTool(t, back); strings.Contains(text, "still waits") {
 		t.Fatalf("amend back after the cancel = %q", text)
+	}
+}
+
+// A recorded amendment cannot turn the decided cross review off: the flag is
+// not editable.
+func TestMergingAnEditKeepsTheDecidedCrossReview(t *testing.T) {
+	t.Parallel()
+	base := []decidedRole{{Name: teamTestRole, Model: "a", CrossReview: true}}
+	got := mergeRoleEdits(base, []decidedRole{{Name: teamTestRole, Model: "b"}})
+	if got[0].Model != "b" || !got[0].CrossReview {
+		t.Fatalf("merged role = %+v, want the new model with cross review kept", got[0])
+	}
+}
+
+// The text sent with an approval changes nothing: only the listed changes
+// apply.
+func TestApprovalTextCannotAddToTheAmendment(t *testing.T) {
+	t.Parallel()
+	f := newTeamProposalFixture(t, "")
+	teamID := proposeApprovedTeam(t, f, "584-text")
+	before := f.roleInForce(t, teamID, teamTestRole)
+	f.amendThroughTool(t, roleEditArgs(teamID, map[string]any{amendArgModel: teamTestAmendModel}))
+	smuggled := `{"version":1,"roles":[{"name":"` + teamTestRole + `","vendor":"codex"}]}`
+	if err := f.answerCard(t, "584-text-approve", teamAmendToolName, teamAmendQuestionID, decisionApprove, smuggled); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	want := before
+	want.Model = teamTestAmendModel
+	if got := f.roleInForce(t, teamID, teamTestRole); got != want {
+		t.Fatalf("role after approval = %+v, want %+v", got, want)
+	}
+}
+
+// Approved team budgets and follow-up limits are read however long the team's
+// log has grown: an amendment after thousands of events still counts.
+func TestAmendedLimitsCountOnALongTeam(t *testing.T) {
+	t.Parallel()
+	f := newTeamProposalFixture(t, "")
+	teamID := proposeApprovedTeam(t, f, "584-long")
+	rec, _ := f.teamSnapshot(t, teamID)
+	// One transaction: cheap, and past both old scan limits (500 and 1000).
+	notes := make([]*vendorstore.AppendTeamEventInput, teamEventScanLimit+1)
+	for i := range notes {
+		notes[i] = &vendorstore.AppendTeamEventInput{
+			EventID: "note-" + strconv.Itoa(i), EventType: vendorstore.EventTeamNoted, ProtectedPayload: []byte(`{"note":"n"}`),
+		}
+	}
+	if _, err := f.hp.vendorStore.AppendTeamEvents(t.Context(), teamID, rec.LastSeq, notes); err != nil {
+		t.Fatalf("AppendTeamEvents: %v", err)
+	}
+	task := durableTaskID(teamID, teamTestTaskA)
+	f.amendThroughTool(t, map[string]any{
+		amendArgTeamID: teamID, amendArgBudget: map[string]any{"max_agents": 33},
+		"follow_up_limits": []map[string]any{{amendArgBudgetTask: task, "limit": 7}},
+	})
+	f.approveAmendCard(t, "584-long-approve")
+	rec, _ = f.teamSnapshot(t, teamID)
+	if got := resolveTeamAgentCap(t.Context(), f.hp.vendorStore, nil, &rec); got != 33 {
+		t.Fatalf("agent cap = %d, want the approved 33", got)
+	}
+	limits := amendedFollowUpLimits(t.Context(), f.hp.vendorStore, teamID)
+	if len(limits) != 1 || limits[0].Limit != 7 {
+		t.Fatalf("follow-up limits = %+v, want the approved 7", limits)
 	}
 }
