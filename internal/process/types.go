@@ -66,6 +66,9 @@ type Options struct {
 	ProcRoot string
 	// Probe caches the Linux systemd-run and cgroup v2 capability check across spawns.
 	Probe *SystemdProbe
+	// StopOnly marks a tree the peer check never consults, such as a language
+	// server: it is tracked so that Stop reaches its descendants.
+	StopOnly bool
 	// StderrLines exposes stderr as a LineReader via Process.Stderr() instead of
 	// draining it into StderrRing.
 	StderrLines bool

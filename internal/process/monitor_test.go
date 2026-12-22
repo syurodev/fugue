@@ -3,11 +3,13 @@
 package process
 
 import (
-	"errors"
+	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -17,6 +19,8 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
+	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/testutil"
 )
 
 // noGroup is a leader pid above pid_max, so no process group answers for it.
@@ -46,7 +50,7 @@ func (c *countingTable) startToken(pid int) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.alive[pid] {
-		return "", ErrIdentityMismatch
+		return "", errProcNotLive
 	}
 	return strconv.Itoa(pid), nil
 }
@@ -62,12 +66,12 @@ func TestTrackedTreesShareOneSweep(t *testing.T) {
 	for _, sessions := range []int{1, 8} {
 		clk := clock.NewFake(testEpoch())
 		table := &countingTable{alive: map[int]bool{}}
-		var monitor descendantMonitor
+		monitor := descendantMonitor{clock: clk}
 		trees := make([]*descendantTracker, sessions)
 		for i := range trees {
 			pid := noGroup + i
 			table.alive[pid] = true
-			trees[i] = newDescendantTracker(pid, strconv.Itoa(pid), table, clk)
+			trees[i] = newDescendantTracker(pid, strconv.Itoa(pid), table)
 			trees[i].start(t.Context(), &monitor)
 		}
 		before := table.scans.Load()
@@ -96,10 +100,11 @@ func TestMonitorStartsNoSweepAfterClose(t *testing.T) {
 	clk := clock.NewFake(testEpoch())
 	table := &countingTable{alive: map[int]bool{noGroup: true}}
 	probe := NewSystemdProbe()
-	first := newDescendantTracker(noGroup, strconv.Itoa(noGroup), table, clk)
+	probe.monitor.clock = clk
+	first := newDescendantTracker(noGroup, strconv.Itoa(noGroup), table)
 	first.start(t.Context(), &probe.monitor)
 	probe.Close()
-	second := newDescendantTracker(noGroup, strconv.Itoa(noGroup), table, clk)
+	second := newDescendantTracker(noGroup, strconv.Itoa(noGroup), table)
 	second.start(t.Context(), &probe.monitor)
 	if probeSweeping(probe) || clk.Pending() != 0 {
 		t.Fatalf("sweeping = %v with %d timers after Close", probeSweeping(probe), clk.Pending())
@@ -112,8 +117,7 @@ func TestMonitorStartsNoSweepAfterClose(t *testing.T) {
 func TestStopEndsTheSweep(t *testing.T) {
 	t.Parallel()
 	clk := clock.NewFake(testEpoch())
-	probe := NewSystemdProbe()
-	t.Cleanup(probe.Close)
+	probe, _ := manualProbe(t)
 	proc, err := Spawn(t.Context(), &Options{
 		Argv:           []string{fakeVendorExe(t), fakeVendorFlag, fakeVendorModeNormal},
 		Clock:          clk,
@@ -243,7 +247,7 @@ func TestProcfsSweepSkipsTheListingWithoutAFork(t *testing.T) {
 }
 
 // A process table that cannot be read must never look like an empty tree.
-func TestUnreadableStatFailsTheScan(t *testing.T) {
+func TestUnreadableStatKeepsTheTree(t *testing.T) {
 	t.Parallel()
 	root := fakeProcRoot(t)
 	// Reading a directory fails with EISDIR, which is not the answer of a
@@ -251,7 +255,8 @@ func TestUnreadableStatFailsTheScan(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "10", "stat"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	tracker := newDescendantTracker(10, "boot:1010", newProcfsScanner(root), clock.NewFake(testEpoch()))
+	tracker := newDescendantTracker(noGroup, "boot:1", newProcfsScanner(root))
+	tracker.tracked[10] = "boot:1010"
 	if empty, err := tracker.empty(); err == nil || empty {
 		t.Fatalf("empty() = %v, %v; want an error", empty, err)
 	}
@@ -262,8 +267,173 @@ func TestUnreadableStatFailsTheScan(t *testing.T) {
 	if err := tracker.signalTracked(syscall.SIGKILL); err != nil {
 		t.Fatalf("signalTracked = %v", err)
 	}
-	if _, err := tracker.source.scan(); !errors.Is(err, syscall.EISDIR) {
-		t.Fatalf("scan = %v, want the read error", err)
+	// A read that does not list the record does not drop it either, and it
+	// keeps the tree from ending.
+	tracker.applySweep(tracker.beginScan(), sweepResult{byPID: map[int]procEntry{}})
+	tracker.leaderExited.Store(true)
+	if tracker.ended() {
+		t.Fatal("a tree with an unreadable record counts as ended")
+	}
+}
+
+// pausedScan runs during between the listing of an on-demand scan and the merge
+// of its result.
+type pausedScan struct {
+	*procfsScanner
+	during func()
+}
+
+func (p *pausedScan) scan() ([]procEntry, error) {
+	entries, err := p.procfsScanner.scan()
+	if during := p.during; during != nil {
+		p.during = nil
+		during()
+	}
+	return entries, err
+}
+
+func removeProc(t *testing.T, root string, pid int) {
+	t.Helper()
+	if err := os.RemoveAll(filepath.Join(root, strconv.Itoa(pid))); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The on-demand scan takes the newer ticket but listed the table before the
+// sweep did. It must not drop what the sweep found: a sweep reads a settled
+// process only once.
+func TestStaleScanDoesNotDropWhatTheSweepFound(t *testing.T) {
+	t.Parallel()
+	root := fakeProcRoot(t)
+	writeStat(t, root, 10, 1)
+	writeStat(t, root, 11, 10)
+	source := &pausedScan{procfsScanner: newProcfsScanner(root)}
+	tracker := newDescendantTracker(10, "boot:1010", source)
+	w := source.newSweeper()
+	sweep := func(ticket uint64) {
+		res, err := w.sweep(false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tracker.applySweep(ticket, res)
+	}
+	sweep(tracker.beginScan())
+	ticket := tracker.beginScan()
+	source.during = func() {
+		writeStat(t, root, 12, 11)
+		sweep(ticket)
+	}
+	if _, err := tracker.owns(10); err != nil {
+		t.Fatal(err)
+	}
+	removeProc(t, root, 11)
+	writeStat(t, root, 12, 1)
+	sweep(tracker.beginScan())
+	if owned, err := tracker.owns(12); err != nil || !owned {
+		t.Fatalf("owns(re-parented daemon) = %v, %v; want true", owned, err)
+	}
+}
+
+// The interval reread recovers a record that was lost for any reason, for trees
+// the peer check consults.
+func TestSettledProcessesAreRereadOnAnInterval(t *testing.T) {
+	t.Parallel()
+	for _, stopOnly := range []bool{false, true} {
+		root := fakeProcRoot(t)
+		writeStat(t, root, 10, 1)
+		writeStat(t, root, 11, 10)
+		clk := clock.NewFake(testEpoch())
+		monitor := descendantMonitor{clock: clk}
+		t.Cleanup(monitor.close)
+		tracker := newDescendantTracker(10, "boot:1010", newProcfsScanner(root))
+		tracker.stopOnly = stopOnly
+		tracker.start(t.Context(), &monitor)
+		has := func(pid int) bool {
+			tracker.mu.Lock()
+			defer tracker.mu.Unlock()
+			_, ok := tracker.tracked[pid]
+			return ok
+		}
+		sweepOnce(t, clk)
+		tracker.mu.Lock()
+		delete(tracker.tracked, 11)
+		tracker.mu.Unlock()
+		for range rereadInterval/trackerInterval - 1 {
+			sweepOnce(t, clk)
+		}
+		if has(11) {
+			t.Fatalf("stopOnly=%v: a settled process was read again before the interval", stopOnly)
+		}
+		// New processes are swept at the full rate either way.
+		writeStat(t, root, 12, 10)
+		sweepOnce(t, clk)
+		if !has(12) {
+			t.Errorf("stopOnly=%v: a new child was not found by the next sweep", stopOnly)
+		}
+		if has(11) == stopOnly {
+			t.Errorf("stopOnly=%v: record recovered = %v after the interval", stopOnly, has(11))
+		}
+	}
+}
+
+// stuckTable answers on-demand questions at once and never finishes its second
+// read of the whole table until released.
+type stuckTable struct {
+	countingTable
+	stuck, release chan struct{}
+}
+
+func (s *stuckTable) scan() ([]procEntry, error) {
+	entries, err := s.countingTable.scan()
+	if s.scans.Load() == 2 {
+		close(s.stuck)
+		<-s.release
+	}
+	return entries, err
+}
+
+// Stop releases its tree; a sweep that takes long must not hold it up.
+func TestReleaseDoesNotWaitForASweep(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFake(testEpoch())
+	table := &stuckTable{countingTable: countingTable{alive: map[int]bool{noGroup: true}}, stuck: make(chan struct{}), release: make(chan struct{})}
+	monitor := descendantMonitor{clock: clk}
+	tree := newDescendantTracker(noGroup, strconv.Itoa(noGroup), table)
+	tree.start(t.Context(), &monitor)
+	advancePending(t.Context(), t, clk, trackerInterval)
+	testutil.Await(t, table.stuck)
+
+	table.exit(noGroup)
+	tree.leaderExited.Store(true)
+	released := make(chan struct{})
+	supervise.Go(t.Context(), "test.release", func(context.Context) error {
+		defer close(released)
+		tree.release()
+		return nil
+	})
+	t.Cleanup(func() {
+		close(table.release)
+		<-released
+		monitor.close()
+	})
+	testutil.Await(t, released)
+}
+
+func TestSweepFailureIsLoggedOncePerStreak(t *testing.T) {
+	t.Parallel()
+	var logs testutil.SyncBuffer
+	loop := newMonitorLoop(clock.NewFake(testEpoch()), slog.New(slog.NewTextHandler(&logs, nil)))
+	broken := newDescendantTracker(noGroup, "1", fakeProcTable{err: os.ErrPermission})
+	healthy := newDescendantTracker(noGroup, "1", fakeProcTable{})
+	sweep := func(tree *descendantTracker) {
+		delete(loop.sweepers, "fake")
+		loop.sweepTable(t.Context(), "fake", []*descendantTracker{tree}, false)
+	}
+	for _, tree := range []*descendantTracker{broken, broken, broken, healthy, broken, broken} {
+		sweep(tree)
+	}
+	if n := strings.Count(logs.String(), "process table sweep failed"); n != 2 {
+		t.Fatalf("%d warnings for two runs of failures:\n%s", n, logs.String())
 	}
 }
 
@@ -277,8 +447,8 @@ func (l leaderTable) startToken(int) (string, error) { return l.leader, nil }
 func TestPartialSweepIgnoresChildrenOfAReusedLeader(t *testing.T) {
 	t.Parallel()
 	for start, want := range map[string]bool{"leader": true, "someone-else": false} {
-		tracker := newDescendantTracker(noGroup, "leader", leaderTable{leader: start}, clock.NewFake(testEpoch()))
-		ticket, _ := tracker.beginScan(true)
+		tracker := newDescendantTracker(noGroup, "leader", leaderTable{leader: start})
+		ticket := tracker.beginScan()
 		tracker.applySweep(ticket, sweepResult{
 			entries: []procEntry{{pid: 500, ppid: noGroup, pgid: 500, startToken: "child"}},
 			listed:  map[int]bool{500: true, noGroup: true},

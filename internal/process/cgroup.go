@@ -258,7 +258,7 @@ func attachLinuxContainment(
 	procRoot string,
 	unitName string,
 	usedSystemd bool,
-	monitor *descendantMonitor,
+	opts *Options,
 ) error {
 	var verifiedScope *cgroupScope
 	if usedSystemd {
@@ -288,8 +288,9 @@ func attachLinuxContainment(
 		return nil
 	}
 
-	tracker := newDescendantTracker(p.PID(), token, scanner, p.clock)
-	tracker.start(ctx, monitor)
+	tracker := newDescendantTracker(p.PID(), token, scanner)
+	tracker.stopOnly = opts != nil && opts.StopOnly
+	tracker.start(ctx, monitorFor(opts))
 	p.tracker = tracker
 	return nil
 }

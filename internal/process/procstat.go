@@ -75,14 +75,27 @@ func splitStatPidAndTail(line string) (int, []string, error) {
 	// rest[0] is state (field 3), rest[1] is ppid (field 4), rest[2] is pgrp (field 5),
 	// rest[19] is starttime (field 22).
 	const minRestFields = 20
-	if len(rest) < minRestFields || !isLiveProcState(rest[0]) {
-		return 0, nil, fmt.Errorf("%w: stat line not live or incomplete", ErrIdentityMismatch)
+	if len(rest) < minRestFields {
+		return 0, nil, fmt.Errorf("%w: incomplete stat line", ErrIdentityMismatch)
+	}
+	if !isLiveProc(rest[0], rest[17]) {
+		return 0, nil, fmt.Errorf("%w: %w", ErrIdentityMismatch, errProcNotLive)
 	}
 	return pid, rest, nil
 }
 
-func isLiveProcState(state string) bool {
-	return len(state) == 1 && state != "Z" && state != "X" && state != "x"
+// isLiveProc takes the state (field 3) and num_threads (field 20). The state is
+// that of the main thread only: a process whose main thread alone has exited
+// reads Z while its other threads run and fork.
+func isLiveProc(state, threads string) bool {
+	switch state {
+	case "Z":
+		n, err := strconv.Atoi(threads)
+		return err == nil && n > 1
+	case "X", "x":
+		return false
+	}
+	return len(state) == 1
 }
 
 func parseStatTailFields(pid int, rest []string) (procStatFields, error) {

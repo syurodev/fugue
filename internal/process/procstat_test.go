@@ -90,3 +90,14 @@ func FuzzParseProcStat(f *testing.F) {
 		}
 	})
 }
+
+// The state field is the main thread's: a process whose main thread alone has
+// exited reads Z and still runs.
+func TestParseProcStatKeepsAZombieMainThreadWithLiveThreads(t *testing.T) {
+	t.Parallel()
+	line := "42 (threads) Z 1 42 42 0 -1 0 0 0 0 0 0 0 0 0 20 0 2 0 12345 0 0"
+	entry, err := parseProcStat(line, testBootID)
+	if err != nil || entry.pid != 42 || entry.ppid != 1 {
+		t.Fatalf("parseProcStat = %+v, %v; want a live process", entry, err)
+	}
+}

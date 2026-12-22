@@ -4,19 +4,19 @@ package process
 
 import (
 	"context"
-	"errors"
+	"log/slog"
+	"slices"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/supervise"
 )
 
-// sweepGapLimit is the longest pause between two sweeps after which what an
-// earlier one settled is read again: a host that was suspended may have missed
-// any number of forks.
-const sweepGapLimit = time.Second
+// rereadInterval is how often what earlier sweeps settled is read again. An
+// incremental sweep never reads a settled process twice, so this bounds how long
+// any mistake about one can last.
+const rereadInterval = time.Second
 
 // sweepResult is what one periodic read of the process table learned. A nil
 // listed means entries is the whole table; otherwise entries holds only the
@@ -36,12 +36,12 @@ type sweeper interface {
 	sweep(reread bool) (sweepResult, error)
 }
 
-// incrementalTable is a process table with a cheaper periodic read than scan.
-type incrementalTable interface {
+// periodicTable is a process table with a cheaper periodic read than scan.
+type periodicTable interface {
 	newSweeper() sweeper
 }
 
-// wholeSweeper reads the whole table, which on macOS is one sysctl call.
+// wholeSweeper reads the whole table, for a source without its own sweeper.
 type wholeSweeper struct{ source procTableSource }
 
 func (w wholeSweeper) sweep(bool) (sweepResult, error) {
@@ -55,16 +55,22 @@ func (w wholeSweeper) sweep(bool) (sweepResult, error) {
 // empty, which may be long after its session ended: the peer check still has to
 // recognise a survivor. The zero value is ready for use.
 type descendantMonitor struct {
+	// clock times the sweeps, and nil means the wall clock. It is never the
+	// clock of a spawn: a stop times its steps on that one, and the sweep is
+	// shared by spawns that need not agree on it.
+	clock   clock.Clock
 	mu      sync.Mutex
 	members map[*descendantTracker]struct{}
 	// joined names the tables that gained a member since the last sweep. What
 	// was settled before a tree was tracked says nothing about that tree.
 	joined map[string]bool
 	task   *supervise.Task
-	closed bool
+	// retired are loops told to stop that may still be finishing a sweep.
+	retired []*supervise.Task
+	closed  bool
 }
 
-func (m *descendantMonitor) add(ctx context.Context, clk clock.Clock, d *descendantTracker) {
+func (m *descendantMonitor) add(ctx context.Context, d *descendantTracker) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
@@ -79,6 +85,10 @@ func (m *descendantMonitor) add(ctx context.Context, clk clock.Clock, d *descend
 	if m.task != nil {
 		return
 	}
+	clk := m.clock
+	if clk == nil {
+		clk = clock.Real{}
+	}
 	// The command that spawned the process ends long before its tree does.
 	m.task = supervise.Go(context.WithoutCancel(ctx), "process.descendant_monitor", func(ctx context.Context) error {
 		m.run(ctx, clk)
@@ -86,57 +96,83 @@ func (m *descendantMonitor) add(ctx context.Context, clk clock.Clock, d *descend
 	})
 }
 
-// release drops d if its tree is verified empty, and ends the loop with its
-// last member instead of leaving it to the next tick.
+// release drops d if its tree is verified empty, and tells the loop to stop
+// with its last member instead of leaving it to the next tick. It does not wait
+// for the loop: it runs inside Stop, which must not depend on how long a sweep
+// takes.
 func (m *descendantMonitor) release(d *descendantTracker) {
 	if !d.ended() {
 		return
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	delete(m.members, d)
-	task := m.idleTaskLocked()
-	m.mu.Unlock()
-	stopAndWait(task)
+	m.stopIfIdleLocked()
 }
 
-// close ends the loop and refuses new members. On-demand scans still work.
+// close ends the loop, waits for every loop this monitor ran and refuses new
+// members. On-demand scans still work.
 func (m *descendantMonitor) close() {
 	m.mu.Lock()
 	m.closed = true
 	clear(m.members)
-	task := m.idleTaskLocked()
+	m.stopIfIdleLocked()
+	retired := m.retired
+	m.retired = nil
 	m.mu.Unlock()
-	stopAndWait(task)
+	for _, task := range retired {
+		<-task.Done()
+	}
 }
 
-// idleTaskLocked takes the loop's task if nothing is left to track.
-func (m *descendantMonitor) idleTaskLocked() *supervise.Task {
+// stopIfIdleLocked retires the loop if nothing is left to track, and reports
+// whether nothing is.
+func (m *descendantMonitor) stopIfIdleLocked() bool {
 	if len(m.members) > 0 {
-		return nil
+		return false
 	}
-	task := m.task
+	if m.task == nil {
+		return true
+	}
+	m.retired = append(slices.DeleteFunc(m.retired, finished), m.task)
+	m.task.Stop()
 	m.task = nil
-	return task
+	return true
 }
 
-func stopAndWait(task *supervise.Task) {
-	if task == nil {
-		return
+func finished(task *supervise.Task) bool {
+	select {
+	case <-task.Done():
+		return true
+	default:
+		return false
 	}
-	task.Stop()
-	<-task.Done()
 }
 
 // monitorLoop is the state one run of the loop owns, so a loop that is still
 // finishing shares nothing with its successor.
 type monitorLoop struct {
 	clock    clock.Clock
+	logger   *slog.Logger
 	sweepers map[string]sweeper
-	last     time.Time
+	// reread is when each table was last read whole.
+	reread map[string]time.Time
+	// failing names the tables whose failure has been logged.
+	failing map[string]bool
+}
+
+func newMonitorLoop(clk clock.Clock, logger *slog.Logger) *monitorLoop {
+	return &monitorLoop{
+		clock:    clk,
+		logger:   logger,
+		sweepers: make(map[string]sweeper),
+		reread:   make(map[string]time.Time),
+		failing:  make(map[string]bool),
+	}
 }
 
 func (m *descendantMonitor) run(ctx context.Context, clk clock.Clock) {
-	loop := &monitorLoop{clock: clk, sweepers: make(map[string]sweeper), last: clk.Now()}
+	loop := newMonitorLoop(clk, slog.Default())
 	for {
 		timer := clk.NewTimer(trackerInterval)
 		select {
@@ -155,12 +191,8 @@ func (m *descendantMonitor) run(ctx context.Context, clk clock.Clock) {
 // drops those whose tree is gone. It reports whether the loop should go on.
 func (m *descendantMonitor) tick(ctx context.Context, loop *monitorLoop) bool {
 	members, joined := m.takeMembers()
-	now := loop.clock.Now()
-	stale := now.Sub(loop.last) > sweepGapLimit
-	loop.last = now
-
 	for table, trees := range members {
-		loop.sweepTable(table, trees, stale || joined[table])
+		loop.sweepTable(ctx, table, trees, joined[table])
 	}
 	var ended []*descendantTracker
 	for _, trees := range members {
@@ -180,7 +212,7 @@ func (m *descendantMonitor) tick(ctx context.Context, loop *monitorLoop) bool {
 	for _, d := range ended {
 		delete(m.members, d)
 	}
-	return m.idleTaskLocked() == nil
+	return !m.stopIfIdleLocked()
 }
 
 func (m *descendantMonitor) takeMembers() (map[string][]*descendantTracker, map[string]bool) {
@@ -195,30 +227,41 @@ func (m *descendantMonitor) takeMembers() (map[string][]*descendantTracker, map[
 	return members, joined
 }
 
-func (l *monitorLoop) sweepTable(table string, trees []*descendantTracker, reread bool) {
+// sweepTable reads one table for its trees. A table that only trees the peer
+// check ignores share is not reread on the interval: their Stop reads the whole
+// table itself, and new processes are still swept at the same rate.
+func (l *monitorLoop) sweepTable(ctx context.Context, table string, trees []*descendantTracker, joined bool) {
 	w, ok := l.sweepers[table]
 	if !ok {
-		if source, incremental := trees[0].source.(incrementalTable); incremental {
+		if source, periodic := trees[0].source.(periodicTable); periodic {
 			w = source.newSweeper()
 		} else {
 			w = wholeSweeper{source: trees[0].source}
 		}
 		l.sweepers[table] = w
 	}
+	now := l.clock.Now()
+	guarded := slices.ContainsFunc(trees, func(d *descendantTracker) bool { return !d.stopOnly })
+	reread := joined || guarded && now.Sub(l.reread[table]) >= rereadInterval
 	// Tickets are taken before the read, so a result that is older than an
 	// on-demand scan never prunes what that scan found.
 	tickets := make(map[*descendantTracker]uint64, len(trees))
 	for _, d := range trees {
-		if ticket, ok := d.beginScan(true); ok {
-			tickets[d] = ticket
-		}
-	}
-	if len(tickets) == 0 {
-		return
+		tickets[d] = d.beginScan()
 	}
 	res, err := w.sweep(reread)
 	if err != nil {
+		// Once for a run of failures, not ten times a second.
+		if !l.failing[table] {
+			l.logger.WarnContext(ctx, "process table sweep failed", "table", table, "error", err)
+		}
+		l.failing[table] = true
+		delete(l.reread, table)
 		return
+	}
+	delete(l.failing, table)
+	if reread {
+		l.reread[table] = now
 	}
 	for d, ticket := range tickets {
 		d.applySweep(ticket, res)
@@ -235,16 +278,9 @@ func (d *descendantTracker) ended() bool {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for pid, want := range d.tracked {
+	for pid, token := range d.tracked {
 		// The leader was reaped; whatever holds its pid now is not it.
-		if pid == d.leaderPID {
-			continue
-		}
-		got, err := d.source.startToken(pid)
-		if err == nil && got == want {
-			return false
-		}
-		if errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) || errors.Is(err, syscall.ENOMEM) {
+		if pid != d.leaderPID && d.stillRuns(pid, token) {
 			return false
 		}
 	}

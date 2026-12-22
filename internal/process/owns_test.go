@@ -9,7 +9,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/supervise"
 )
 
@@ -50,7 +49,13 @@ func (g *gatedProcTable) scan() ([]procEntry, error) {
 
 func (*gatedProcTable) tableID() string { return "gated" }
 
-func (*gatedProcTable) startToken(int) (string, error) { return "", ErrIdentityMismatch }
+// startToken answers for the newest table: both processes are running.
+func (*gatedProcTable) startToken(pid int) (string, error) {
+	if pid == 101 {
+		return outOfOrderChild, nil
+	}
+	return outOfOrderLeader, nil
+}
 
 type fakeProcTable struct {
 	entries []procEntry
@@ -61,7 +66,14 @@ func (fakeProcTable) tableID() string { return "fake" }
 
 func (f fakeProcTable) scan() ([]procEntry, error) { return f.entries, f.err }
 
-func (fakeProcTable) startToken(int) (string, error) { return "", ErrIdentityMismatch }
+func (f fakeProcTable) startToken(pid int) (string, error) {
+	for _, e := range f.entries {
+		if e.pid == pid {
+			return e.startToken, nil
+		}
+	}
+	return "", errProcNotLive
+}
 
 // testScopeOwnership checks the cgroup path of OwnsPID: membership is what
 // cgroup.procs of the session's scope lists, and a scope that cannot be read
@@ -102,7 +114,7 @@ func testTrackerOwnership(t *testing.T) {
 		{pid: 300, ppid: 50, pgid: 300, startToken: "reused"},
 		{pid: 301, ppid: 300, pgid: 301, startToken: "child-of-reused"},
 	}}
-	tracker := newDescendantTracker(100, "leader", table, clock.NewFake(testEpoch()))
+	tracker := newDescendantTracker(100, "leader", table)
 	// 300 was a descendant once; the pid now belongs to another process, so
 	// neither 300 nor its child 301 may be treated as vendor-owned.
 	tracker.tracked[300] = "exited-descendant"
@@ -116,7 +128,7 @@ func testTrackerOwnership(t *testing.T) {
 	if owned, err := proc.OwnsPID(999); err == nil || owned {
 		t.Errorf("OwnsPID of a pid outside the table = %v, %v; want an error", owned, err)
 	}
-	blind := &Process{tracker: newDescendantTracker(100, "leader", fakeProcTable{err: os.ErrPermission}, clock.NewFake(testEpoch()))}
+	blind := &Process{tracker: newDescendantTracker(100, "leader", fakeProcTable{err: os.ErrPermission})}
 	if owned, err := blind.OwnsPID(101); err == nil || owned {
 		t.Errorf("OwnsPID with an unreadable process table = %v, %v; want an error", owned, err)
 	}
@@ -130,7 +142,7 @@ func assertReusedLeaderOwnsNothing(t *testing.T) {
 	tracker := newDescendantTracker(100, "leader", fakeProcTable{entries: []procEntry{
 		{pid: 100, ppid: 50, pgid: 100, startToken: "other"},
 		{pid: 103, ppid: 100, pgid: 100, startToken: "other-child"},
-	}}, clock.NewFake(testEpoch()))
+	}})
 	proc := &Process{tracker: tracker}
 	for _, pid := range []int{100, 103} {
 		if got, err := proc.OwnsPID(pid); err != nil || got {
@@ -155,7 +167,7 @@ func TestOwnsPIDKeepsReparentedChildAcrossOutOfOrderScans(t *testing.T) {
 		scan1Entered: make(chan struct{}),
 		releaseScan1: make(chan struct{}),
 	}
-	tracker := newDescendantTracker(100, outOfOrderLeader, table, clock.NewFake(testEpoch()))
+	tracker := newDescendantTracker(100, outOfOrderLeader, table)
 	proc := &Process{tracker: tracker}
 
 	scan1Done := make(chan struct{})
@@ -240,7 +252,7 @@ func assertScopedTreeEmpty(t *testing.T) {
 func assertTrackerTreeEmpty(t *testing.T) {
 	t.Helper()
 	aliveTable := fakeProcTable{entries: []procEntry{{pid: 100, ppid: 50, pgid: 100, startToken: outOfOrderLeader}}}
-	trackerAlive := newDescendantTracker(100, outOfOrderLeader, aliveTable, clock.NewFake(testEpoch()))
+	trackerAlive := newDescendantTracker(100, outOfOrderLeader, aliveTable)
 	if empty, err := (&Process{tracker: trackerAlive}).TreeEmpty(); err != nil || empty {
 		t.Fatalf("tracker TreeEmpty(leader alive) = %v, %v; want false, nil", empty, err)
 	}

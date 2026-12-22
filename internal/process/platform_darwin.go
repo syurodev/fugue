@@ -4,6 +4,7 @@ package process
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -45,7 +46,7 @@ func attachPlatformContainment(
 ) error {
 	if opts != nil && (opts.CgroupRoot != "" || opts.ProcRoot != "") {
 		cgroupRoot, procRoot, _ := resolveContainmentPaths(opts)
-		return attachLinuxContainment(ctx, p, cgroupRoot, procRoot, unitName, usedSystemd, monitorFor(opts))
+		return attachLinuxContainment(ctx, p, cgroupRoot, procRoot, unitName, usedSystemd, opts)
 	}
 	scanner := sysctlScanner{}
 	token, tokErr := scanner.startToken(p.PID())
@@ -57,7 +58,8 @@ func attachPlatformContainment(
 		StartToken: token,
 		ScopeUnit:  "",
 	}
-	tracker := newDescendantTracker(p.PID(), token, scanner, p.clock)
+	tracker := newDescendantTracker(p.PID(), token, scanner)
+	tracker.stopOnly = opts != nil && opts.StopOnly
 	tracker.start(ctx, monitorFor(opts))
 	p.tracker = tracker
 	return nil
@@ -109,30 +111,98 @@ func (sysctlScanner) startToken(pid int) (string, error) {
 	}
 	kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil {
+		// x/sys reports the empty answer for a pid nothing has as EIO.
+		if errors.Is(err, unix.EIO) {
+			err = errProcNotLive
+		}
 		return "", fmt.Errorf("%w: sysctl kern.proc.pid %d: %w", ErrIdentityMismatch, pid, err)
 	}
 	entry, ok := kinfoToEntry(kp)
 	if !ok || entry.pid != pid {
-		return "", fmt.Errorf("%w: pid %d not active", ErrIdentityMismatch, pid)
+		return "", fmt.Errorf("%w: pid %d: %w", ErrIdentityMismatch, pid, errProcNotLive)
 	}
 	return entry.startToken, nil
 }
 
-func kinfoToEntry(kp *unix.KinfoProc) (procEntry, bool) {
+// kinfoStart is the start time of a process, the integers its token spells.
+type kinfoStart struct {
+	sec  int64
+	usec int32
+}
+
+func (s kinfoStart) token() string {
+	return strconv.FormatInt(s.sec, 10) + "." + strconv.FormatInt(int64(s.usec), 10)
+}
+
+// liveKinfo returns the pid and start time of a process that can be signaled.
+// P_stat is the state of the process, not of its main thread: XNU makes a
+// process a zombie only when its last thread exits, so a process whose main
+// thread alone has exited still reads as live here.
+func liveKinfo(kp *unix.KinfoProc) (int, kinfoStart, bool) {
 	pid := int(kp.Proc.P_pid)
 	if pid <= 1 || !kinfoCanBeSignaled(kp) {
+		return 0, kinfoStart{}, false
+	}
+	start := kinfoStart{sec: kp.Proc.P_starttime.Sec, usec: kp.Proc.P_starttime.Usec}
+	if start.sec <= 0 && start.usec <= 0 {
+		return 0, kinfoStart{}, false
+	}
+	return pid, start, true
+}
+
+func kinfoEntry(kp *unix.KinfoProc, pid int, token string) procEntry {
+	return procEntry{pid: pid, ppid: int(kp.Eproc.Ppid), pgid: int(kp.Eproc.Pgid), startToken: token}
+}
+
+func kinfoToEntry(kp *unix.KinfoProc) (procEntry, bool) {
+	pid, start, ok := liveKinfo(kp)
+	if !ok {
 		return procEntry{}, false
 	}
-	sec := kp.Proc.P_starttime.Sec
-	usec := int64(kp.Proc.P_starttime.Usec)
-	if sec <= 0 && usec <= 0 {
-		return procEntry{}, false
+	return kinfoEntry(kp, pid, start.token()), true
+}
+
+func (sysctlScanner) newSweeper() sweeper {
+	return &sysctlSweeper{byPID: map[int]procEntry{}, known: map[int]kinfoStart{}, spare: map[int]kinfoStart{}}
+}
+
+// sysctlSweeper is the periodic read on macOS. It keeps its maps between reads
+// and spells a start token only for a process it has not seen, because it runs
+// ten times a second. The buffer of the sysctl call itself belongs to x/sys and
+// is allocated by every call. A result is valid until the next sweep.
+type sysctlSweeper struct {
+	byPID map[int]procEntry
+	// known holds the start time of each entry of byPID, and spare is the map
+	// the next read fills.
+	known, spare map[int]kinfoStart
+}
+
+func (w *sysctlSweeper) sweep(bool) (sweepResult, error) {
+	kprocs, err := unix.SysctlKinfoProcSlice("kern.proc.all")
+	if err != nil {
+		return sweepResult{}, fmt.Errorf("sysctl kern.proc.all: %w", err)
 	}
-	token := strconv.FormatInt(sec, 10) + "." + strconv.FormatInt(usec, 10)
-	return procEntry{
-		pid:        pid,
-		ppid:       int(kp.Eproc.Ppid),
-		pgid:       int(kp.Eproc.Pgid),
-		startToken: token,
-	}, true
+	next := w.spare
+	clear(next)
+	for i := range kprocs {
+		pid, start, ok := liveKinfo(&kprocs[i])
+		if !ok {
+			continue
+		}
+		var token string
+		if was, seen := w.known[pid]; seen && was == start {
+			token = w.byPID[pid].startToken
+		} else {
+			token = start.token()
+		}
+		next[pid] = start
+		w.byPID[pid] = kinfoEntry(&kprocs[i], pid, token)
+	}
+	for pid := range w.byPID {
+		if _, live := next[pid]; !live {
+			delete(w.byPID, pid)
+		}
+	}
+	w.known, w.spare = next, w.known
+	return sweepResult{byPID: w.byPID}, nil
 }

@@ -194,14 +194,13 @@ func TestSessionInterruptEscalatesWhenWriteIsWedged(t *testing.T) {
 
 	turn := waitForRunningTurn(t, claudeSess)
 
-	initialPending := clk.Pending()
 	intErrCh := make(chan error, 1)
 	_ = supervise.Go(ctx, "test.interrupt_wedged", func(taskCtx context.Context) error {
 		intErrCh <- sess.Interrupt(ctx, turn)
 		return nil
 	})
 
-	waitAndAdvance(t, clk, initialPending+1, 10*time.Second)
+	waitAndAdvance(t, clk, 10*time.Second)
 
 	intErr := driveUntilErr(t, clk, intErrCh)
 	if errcode.CodeOf(intErr) != errcode.DeadlineExceeded {

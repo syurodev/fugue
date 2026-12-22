@@ -17,13 +17,11 @@ import (
 // later and re-parented before an on-demand scan could act as a local client.
 func TestDaemonForkedAfterStartStaysOwned(t *testing.T) {
 	t.Parallel()
-	clk := clock.NewFake(testEpoch())
-	probe := NewSystemdProbe()
-	t.Cleanup(probe.Close)
+	probe, sweeps := manualProbe(t)
 	spawnCtx, commandReturned := context.WithCancel(t.Context())
 	proc, err := Spawn(spawnCtx, &Options{
 		Argv:           []string{fakeVendorExe(t), fakeVendorFlag, fakeVendorModeLateDaemon},
-		Clock:          clk,
+		Clock:          clock.NewFake(testEpoch()),
 		SystemdRunPath: nonexistentSystemdRun,
 		Probe:          probe,
 	})
@@ -41,7 +39,7 @@ func TestDaemonForkedAfterStartStaysOwned(t *testing.T) {
 	daemon := readPidLine(t, proc.Stdout(), "DAEMON ")
 	t.Cleanup(func() { killQuietly(t, daemon) })
 
-	sweepOnce(t, clk)
+	sweepOnce(t, sweeps)
 	killQuietly(t, intermediate)
 	if line, err := proc.Stdout().ReadLine(); err != nil || string(line) != "REAPED" {
 		t.Fatalf("intermediate not reaped: %q, %v", line, err)
@@ -59,7 +57,7 @@ func TestDaemonForkedAfterStartStaysOwned(t *testing.T) {
 	if err := proc.Wait(); err != nil {
 		t.Fatalf("Wait: %v", err)
 	}
-	sweepOnce(t, clk)
+	sweepOnce(t, sweeps)
 	if empty, err := proc.TreeEmpty(); err != nil || empty {
 		t.Fatalf("TreeEmpty with a live daemon = %v, %v; want false", empty, err)
 	}
@@ -67,9 +65,9 @@ func TestDaemonForkedAfterStartStaysOwned(t *testing.T) {
 	// The last survivor exits and the next sweep is the last one.
 	killQuietly(t, daemon)
 	waitPidGone(t.Context(), t, daemon)
-	clk.Advance(trackerInterval)
+	sweeps.Advance(trackerInterval)
 	testutil.Spin(t, "the sweep loop to end", func() bool { return !probeSweeping(probe) })
-	if n := clk.Pending(); n != 0 {
+	if n := sweeps.Pending(); n != 0 {
 		t.Fatalf("%d timers still armed after the tree emptied", n)
 	}
 }

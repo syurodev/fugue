@@ -27,6 +27,10 @@ var (
 	// ErrStdinClosed indicates a write was attempted after CloseStdin or process termination.
 	ErrStdinClosed = errcode.New(errcode.FailedPrecondition, "process stdin is closed")
 
+	// errProcNotLive marks the answer "no live process has this pid", as opposed
+	// to a process table that could not be read.
+	errProcNotLive = errcode.New(errcode.NotFound, "process is not live")
+
 	// ErrInvalidFrame indicates that a line contains an interior newline.
 	ErrInvalidFrame = errcode.New(errcode.InvalidArgument, "process: line contains interior newline")
 )

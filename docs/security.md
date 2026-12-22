@@ -50,8 +50,16 @@ spawn until it is verified empty (leader reaped, process group empty, no tracked
 the host stops, not merely until the command or the session that spawned it ends (FUG-588). On
 Linux the sweep lists `/proc` and reads only the processes it has not settled yet, and skips the
 listing while the kernel's fork count in `/proc/stat` is unchanged; on macOS it is one
-`kern.proc.all` call. The peer check, stop and the empty check read the whole table themselves.
-A table that cannot be read denies the peer and keeps the tree.
+`kern.proc.all` call. Every second the settled processes are read again, except for a table that
+holds only trees the peer check never consults (language servers, tracked so that Stop reaches
+their descendants). The peer check, stop and the empty check read the whole table themselves. A
+record is dropped only when its process, asked again, is gone or its pid belongs to another. A
+table that cannot be read denies the peer and keeps the tree.
+
+A process counts as live while any of its threads runs. Linux shows the main thread's state, so a
+process whose main thread alone exited reads as a zombie and is kept by its thread count. XNU
+makes a process a zombie only when its last thread exits, so macOS needs no such rule (read from
+XNU's behaviour, not tested on a Mac).
 
 **Residual risk.** Where membership comes from the process table (macOS, and Linux without a
 systemd user scope), a vendor descendant that leaves the session's process group and loses

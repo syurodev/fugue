@@ -92,7 +92,7 @@ func reapByStartToken(ctx context.Context, id Identity, clk clock.Clock, source 
 			fmt.Errorf("%w: pid %d start_token mismatch", ErrIdentityMismatch, id.PID)
 	}
 
-	tracker := newDescendantTracker(id.PID, id.StartToken, source, clk)
+	tracker := newDescendantTracker(id.PID, id.StartToken, source)
 	tracker.snapshot()
 
 	if err := killReapedTree(id.PID, tracker); err != nil {

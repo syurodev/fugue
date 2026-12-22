@@ -76,14 +76,33 @@ func (f *Fake) BlockUntilPending(ctx context.Context, n int) error {
 // pending timers it ignores timers that other parts of the system keep for far
 // ahead (a daily task), so it names the timer a test waits for by when it fires.
 func (f *Fake) BlockUntilDueWithin(ctx context.Context, d time.Duration) error {
+	err := f.blockUntilTimer(ctx, func(t *fakeTimer) bool { return !t.deadline.After(f.now.Add(d)) })
+	if err != nil {
+		return fmt.Errorf("wait for a timer due within %v: %w", d, err)
+	}
+	return nil
+}
+
+// BlockUntilArmed returns once a timer is waiting that was armed to run for
+// exactly d, or with the context's error when ctx ends first. It names the timer
+// a test waits for by its own length, so shorter and longer timers that happen
+// to be pending, which a count would include, do not satisfy it.
+func (f *Fake) BlockUntilArmed(ctx context.Context, d time.Duration) error {
+	err := f.blockUntilTimer(ctx, func(t *fakeTimer) bool { return t.span == d })
+	if err != nil {
+		return fmt.Errorf("wait for a %v timer: %w", d, err)
+	}
+	return nil
+}
+
+// blockUntilTimer waits for a pending timer that match accepts. match runs under
+// the clock's lock.
+func (f *Fake) blockUntilTimer(ctx context.Context, match func(*fakeTimer) bool) error {
 	for {
 		f.mu.Lock()
-		limit := f.now.Add(d)
-		for _, t := range f.timers {
-			if !t.deadline.After(limit) {
-				f.mu.Unlock()
-				return nil
-			}
+		if slices.ContainsFunc(f.timers, match) {
+			f.mu.Unlock()
+			return nil
 		}
 		if f.armed == nil {
 			f.armed = make(chan struct{})
@@ -93,7 +112,7 @@ func (f *Fake) BlockUntilDueWithin(ctx context.Context, d time.Duration) error {
 		select {
 		case <-wake:
 		case <-ctx.Done():
-			return fmt.Errorf("wait for a timer due within %v: %w", d, context.Cause(ctx))
+			return fmt.Errorf("context ended: %w", context.Cause(ctx))
 		}
 	}
 }
@@ -138,6 +157,7 @@ func (f *Fake) arm(t *fakeTimer, d time.Duration) {
 	f.seq++
 	t.order = f.seq
 	t.deadline = f.now.Add(d)
+	t.span = d
 	t.armed = true
 	f.timers = append(f.timers, t)
 	if f.armed != nil {
@@ -150,6 +170,7 @@ type fakeTimer struct {
 	clock    *Fake
 	ch       chan time.Time
 	deadline time.Time
+	span     time.Duration
 	order    uint64
 	armed    bool
 }
