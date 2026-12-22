@@ -300,6 +300,7 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 		return err
 	}
 	adoptReportedMode(&info, started)
+	adoptDroppedEffort(&info, started)
 	actor, err := m.installStartedActor(ctx, &info, started, observations, pending, tap, spec.Cwd, subagentTurnIDs(resumeSpec.Subagents)...)
 	if err != nil {
 		return err
@@ -310,11 +311,13 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 	return actor.call(ctx, &actorCommand{kind: commandReady})
 }
 
-// resumeSpecFor builds the spec of a resume: the stored handle, and the stored
-// permission mode when the vendor's allowlist still has it.
+// resumeSpecFor builds the spec of a resume: the stored handle, the recorded
+// effort (Auto included) and model, and the stored permission mode when the
+// vendor's allowlist still has it (vendor-runtime §7.2, §10.1).
 func (m *VendorSessions) resumeSpecFor(info *vendorstore.Session, spec *vendor.StartSpec) vendor.StartSpec {
 	out := *spec
 	out.ResumeSessionID = info.ResumeHandle
+	out.Effort, out.Model = info.Effort, info.Model
 	out.HasTitle = info.TitlePayloadID != ""
 	if out.PermissionMode == "" {
 		out.PermissionMode = m.restorableMode(info.Vendor, info.PermissionMode)

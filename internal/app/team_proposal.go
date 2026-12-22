@@ -219,15 +219,6 @@ func (s *TeamProposalService) SetTeamChannels(t *teamChannelTopics) {
 	s.teamChannels = t
 }
 
-// registerChannelTopic publishes the team:<id> topic of a new proposal
-// (F11.10b): the topic exists from the proposal onward, so a subscriber never
-// needs to know when the team appeared.
-func (s *TeamProposalService) registerChannelTopic(teamID string) {
-	if s.teamChannels != nil {
-		s.teamChannels.RegisterTeam(teamID)
-	}
-}
-
 func newTeamProposalService(store *vendorstore.Store, recorder approvalRecorder,
 	workspaces *workspace.Service, interactions *InteractionService, usage usageHistory,
 	gen ids.Generator, sessionLive func(sessionID string) bool,

@@ -143,13 +143,14 @@ func (s *VendorService) SetModel(ctx context.Context, principal string, cmd *Set
 		return VendorSessionView{}, err
 	}
 	canonical := []string{"set_model", cmd.SessionID, cmd.Model}
-	return s.runForView(ctx, cmd.CommandID, canonical, VendorUnaryLimit, func(opCtx context.Context) (VendorSessionView, error) {
+	return s.runForView(ctx, cmd.CommandID, canonical, VendorSwitchLimit, func(opCtx context.Context) (VendorSessionView, error) {
 		if err := s.requireUnlocked(); err != nil {
 			return VendorSessionView{}, err
 		}
 		if err := s.sessions.SetModel(opCtx, cmd.SessionID, cmd.Model); err != nil {
 			return VendorSessionView{}, publicVendorError(err)
 		}
+		s.resetEffortForModel(opCtx, principal, cmd.SessionID, cmd.Model)
 		return s.view(opCtx, cmd.SessionID)
 	})
 }

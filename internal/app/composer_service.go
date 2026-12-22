@@ -30,6 +30,8 @@ type (
 	AttachmentVerdict = vendor.AttachmentVerdict
 	// PermissionChip is what the permission chip shows.
 	PermissionChip = vendor.PermissionChip
+	// EffortChip is what the effort chip shows.
+	EffortChip = vendor.EffortChip
 	// AttachmentKind is how an adapter carries an attachment.
 	AttachmentKind = vendor.AttachmentKind
 	// EnterDecision is what Enter does in a session's composer.
@@ -166,7 +168,7 @@ func (v *DraftComposerView) fillEffort(inputs []vendor.MenuVendorInput) {
 	if !v.EffortSupported {
 		return
 	}
-	offered := vendor.EffortsForModel(vendor.CapabilityEfforts(true), cur.Listing, v.Choice.Model)
+	offered := vendor.EffortsForModel(vendor.CapabilityEfforts(true, cur.EffortLevels), cur.Listing, v.Choice.Model)
 	for _, l := range vendor.EffortLevels() {
 		if l.ID == "" || slices.Contains(offered, l.ID) {
 			v.EffortOptions = append(v.EffortOptions, EffortOptionView{ID: l.ID, Label: l.Label})
@@ -247,6 +249,7 @@ func (s *VendorService) menuInput(ctx context.Context, principal, name string) v
 		return in
 	}
 	in.Outcome, in.Login, in.HasEffort = probes[0].Outcome, probes[0].Login, probes[0].Capability.Effort
+	in.EffortLevels = probes[0].Capability.EffortLevels
 	in.Modes, in.ModeSwitch = probes[0].Capability.Mode.Info, probes[0].Capability.Mode.Switch
 	if in.Outcome == CheckNotInstalled {
 		return in
@@ -339,6 +342,12 @@ type ComposerStateView struct {
 	MultiAgent        []string
 	PermissionOptions []vendor.ModeInfo
 	PermissionChip    vendor.PermissionChip
+	// EffortOptions and EffortChip are empty and nil when the vendor or the
+	// session's model has no effort; EffortResetNote says a model change put
+	// the effort back to Auto.
+	EffortOptions   []EffortOptionView
+	EffortChip      *vendor.EffortChip
+	EffortResetNote string
 	// Enter is what Enter does and why it is blocked (FUG-414).
 	Enter vendor.EnterDecision
 	// Session carries the facts the composer reads about the open session.
@@ -392,41 +401,24 @@ func (s *VendorService) ComposerState(ctx context.Context, principal, sessionID 
 	if err != nil {
 		return ComposerStateView{}, err
 	}
-	// A vendor whose probe did not succeed has no modes to offer.
-	var modes vendor.ModeCapability
+	// A vendor whose probe did not succeed has no modes or effort to offer.
+	var (
+		modes vendor.ModeCapability
+		caps  vendor.Capability
+	)
 	if probes, probeErr := s.Probe(ctx, principal, []string{v.Vendor}); probeErr == nil && len(probes) == 1 {
-		modes = probes[0].Capability.Mode
+		caps = probes[0].Capability
+		modes = caps.Mode
 	}
 	out := composerStateOf(&v, exitCode, modes)
 	out.Queue = s.sessions.prompts.List(sessionID)
 	out.QueueNotice = s.sessions.prompts.Notice(sessionID)
 	out.fillEnter(&v, s.steerCapable(v.Vendor))
 	out.fillTaskControl(s.taskControlCapable(v.Vendor))
-	return out, nil
-}
-
-// steerCapable reads the vendor's capability.steer; a vendor with no adapter
-// cannot steer.
-func (s *VendorService) steerCapable(vendorName string) bool {
-	adapter, err := s.adapterFor(vendorName)
-	return err == nil && capabilityOf(adapter).Steer
-}
-
-// taskControlCapable reads the vendor's capability.background_task_control; a vendor with no adapter cannot
-// control a task.
-func (s *VendorService) taskControlCapable(vendorName string) bool {
-	adapter, err := s.adapterFor(vendorName)
-	return err == nil && capabilityOf(adapter).BackgroundTaskControl
-}
-
-// fillTaskControl offers Stop and Background only on a session that is live: a stopped one has no task left to
-// control, whatever the vendor can do.
-func (v *ComposerStateView) fillTaskControl(capable bool) {
-	if !capable || v.Stopped {
-		return
+	if err := s.fillSessionEffort(ctx, &out, sessionID, &caps); err != nil {
+		return ComposerStateView{}, err
 	}
-	v.Session.BackgroundTaskControl = true
-	v.Session.TaskBackgroundLabel, v.Session.TaskStopLabel = taskBackgroundLabel, taskStopLabel
+	return out, nil
 }
 
 // fillEnter sets what Enter does, the session facts and the queue's limit.

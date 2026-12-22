@@ -149,3 +149,37 @@ func TestEditCannotChangeAKeptTasksRow(t *testing.T) {
 		t.Fatalf("team state after the refused edit = %s, want proposed", rec.State)
 	}
 }
+
+// A role amendment reaches new sessions only: the record of a running one,
+// which the user may have switched, stays and is what resumes (FUG-577,
+// vendor-runtime §7.2). The lead's amend never confirms with the user.
+func TestAmendingARoleLeavesExistingSessionsAlone(t *testing.T) {
+	t.Parallel()
+	f := newActiveTeamFixture(t, nil)
+	ctx := t.Context()
+	const sessionID = "sess-mem"
+	model, effort := "picked-by-user", string(teams.EffortHigh)
+	info, err := f.hp.vendorStore.Snapshot(ctx, sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.hp.vendorStore.Append(ctx, sessionID, info.LastSequence, &vendorstore.Event{
+		Type: vendorstore.VendorSessionStateChanged, State: vendorstore.StateReady, Model: &model, Effort: &effort,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.amendThroughTool(t, map[string]any{
+		amendArgTeamID: f.teamID,
+		amendArgRoles: []map[string]any{{
+			amendArgRoleName: teamTestRole, amendArgModel: teamTestAmendModel, "effort": string(teams.EffortLow),
+		}},
+	})
+	info, err = f.hp.vendorStore.Snapshot(ctx, sessionID)
+	if err != nil || info.Model != model || info.Effort != effort {
+		t.Fatalf("record = (%q, %q, %v), want the user's choice", info.Model, info.Effort, err)
+	}
+	gotModel, gotEffort, err := f.svc.resumeProfile(ctx, &info)
+	if err != nil || gotModel != model || gotEffort != effort {
+		t.Fatalf("resume profile = (%q, %q, %v), want the user's choice", gotModel, gotEffort, err)
+	}
+}

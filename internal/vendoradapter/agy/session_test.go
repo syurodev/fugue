@@ -431,7 +431,7 @@ func nonEmptyLines(raw string) []string {
 
 func TestAgySessionArgvDenylistNeverAppears(t *testing.T) {
 	t.Parallel()
-	argv, err := BuildArgv(testAgyBin, &vendor.StartSpec{Model: testAgyModel, Effort: "medium"})
+	argv, err := BuildArgv(testAgyBin, &vendor.StartSpec{Model: testAgyModel, Effort: testLevelMedium})
 	if err != nil {
 		t.Fatal(err)
 	}

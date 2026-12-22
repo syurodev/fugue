@@ -2,6 +2,7 @@ package hostapi
 
 import (
 	"context"
+	"fmt"
 
 	"connectrpc.com/connect"
 
@@ -33,12 +34,47 @@ func callVendorTyped[Req, Res any](h *vendorHandler, ctx context.Context, req *c
 }
 
 func (h *vendorHandler) SetSessionModel(ctx context.Context, req *connect.Request[vendorsv1.SetSessionModelRequest]) (*connect.Response[vendorsv1.SetSessionModelResponse], error) {
-	return callVendorTyped(h, ctx, req, func(svc *app.VendorService, principal string, m *vendorsv1.SetSessionModelRequest) (*vendorsv1.SetSessionModelResponse, error) {
-		view, err := svc.SetModel(ctx, principal, &app.SetVendorSessionModel{CommandID: m.CommandId, SessionID: m.SessionId, Model: m.Model})
+	return callVendorSwitch(h, ctx, req, setSessionModel, modelSwitched)
+}
+
+func (h *vendorHandler) SetSessionEffort(ctx context.Context, req *connect.Request[vendorsv1.SetSessionEffortRequest]) (*connect.Response[vendorsv1.SetSessionEffortResponse], error) {
+	return callVendorSwitch(h, ctx, req, setSessionEffort, effortSwitched)
+}
+
+func setSessionModel(ctx context.Context, svc *app.VendorService, principal string, m *vendorsv1.SetSessionModelRequest) (app.VendorSessionView, error) {
+	view, err := svc.SetModel(ctx, principal, &app.SetVendorSessionModel{CommandID: m.CommandId, SessionID: m.SessionId, Model: m.Model})
+	if err != nil {
+		return view, fmt.Errorf("switch the model: %w", err)
+	}
+	return view, nil
+}
+
+func setSessionEffort(ctx context.Context, svc *app.VendorService, principal string, m *vendorsv1.SetSessionEffortRequest) (app.VendorSessionView, error) {
+	view, err := svc.SetEffort(ctx, principal, &app.SetVendorSessionEffort{CommandID: m.CommandId, SessionID: m.SessionId, Effort: m.Effort})
+	if err != nil {
+		return view, fmt.Errorf("switch the effort: %w", err)
+	}
+	return view, nil
+}
+
+func modelSwitched(s *vendorsv1.VendorSession) *vendorsv1.SetSessionModelResponse {
+	return &vendorsv1.SetSessionModelResponse{Session: s}
+}
+
+func effortSwitched(s *vendorsv1.VendorSession) *vendorsv1.SetSessionEffortResponse {
+	return &vendorsv1.SetSessionEffortResponse{Session: s}
+}
+
+// callVendorSwitch runs a switch on a running session and answers with it.
+func callVendorSwitch[Req, Res any](h *vendorHandler, ctx context.Context, req *connect.Request[Req],
+	run func(context.Context, *app.VendorService, string, *Req) (app.VendorSessionView, error), wrap func(*vendorsv1.VendorSession) *Res,
+) (*connect.Response[Res], error) {
+	return callVendorTyped(h, ctx, req, func(svc *app.VendorService, principal string, m *Req) (*Res, error) {
+		view, err := run(ctx, svc, principal, m)
 		if err != nil {
 			return nil, toConnectError(ctx, h.backend, err)
 		}
-		return &vendorsv1.SetSessionModelResponse{Session: protoVendorSession(&view)}, nil
+		return wrap(protoVendorSession(&view)), nil
 	})
 }
 

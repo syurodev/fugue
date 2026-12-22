@@ -167,8 +167,12 @@ func Capability() vendor.Capability {
 		DirectQuota:         true,
 		ModelList:           true,
 		Effort:              true,
-		ImageInput:          true,
-		FileInput:           true,
-		Mode:                modeCapability(),
+		EffortSwitch:        vendor.EffortSwitchImmediate,
+		// Every agy model takes these; some also offer xhigh, which only a
+		// live session's thought_level options can tell.
+		EffortLevels: []string{"low", "medium", "high"},
+		ImageInput:   true,
+		FileInput:    true,
+		Mode:         modeCapability(),
 	}
 }

@@ -342,7 +342,7 @@ func TestListShowsCloseReasonAndResumableAndResumeContinuesTheSession(t *testing
 		block     string
 	}{
 		{"closed-ok", string(vendor.CloseVendorExit), true, ""},
-		{"closed-no-id", "user_request", false, resumeBlockNoHandle},
+		{"closed-no-id", closeUser, false, resumeBlockNoHandle},
 		{"closed-unknown", "host_stop", false, resumeBlockStopUnproved},
 	} {
 		got := f.listed(t, want.id)

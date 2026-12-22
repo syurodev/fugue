@@ -7,6 +7,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/process"
 	"github.com/syurodev/fugue/internal/vendor"
+	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
 type vaultInterruptResult struct {
@@ -33,6 +34,7 @@ const (
 	controlOpStopTask
 	controlOpBackgroundTask
 	controlOpCancelQueued
+	controlOpSetEffort
 )
 
 type actorControl struct {
@@ -43,6 +45,11 @@ type actorControl struct {
 	callbackURL string
 	taskID      string
 	toolUseID   string
+	effort      string
+	// onlyFrom makes an effort change conditional on the recorded level, and
+	// resetOut says whether it ran.
+	onlyFrom *string
+	resetOut *bool
 
 	usageOut   *vendor.ContextUsage
 	serversOut *[]vendor.MCPServerStatus
@@ -101,6 +108,7 @@ func (a *vendorSessionActor) handleControl(ctx context.Context, c *actorControl)
 		},
 		controlOpBackgroundTask: a.runBackgroundTask,
 		controlOpCancelQueued:   a.runCancelQueued,
+		controlOpSetEffort:      a.runConditionalEffort,
 	}
 	fn, ok := handlers[c.op]
 	if !ok {
@@ -164,8 +172,14 @@ func (a *vendorSessionActor) runSetModel(ctx context.Context, model string) erro
 	if err := switcher.SetModel(ctx, model); err != nil {
 		return a.mapControlError(ctx, "vendor model switch failed", err)
 	}
-	a.info.Model = model
 	a.manager.activity.SetModel(a.info.ID, model)
+	state, waiting := stateToStore(a.state)
+	if err := a.append(ctx, &vendorstore.Event{
+		Type: vendorstore.VendorSessionStateChanged, State: state, WaitingReason: waiting, Model: &model,
+	}); err != nil {
+		return err
+	}
+	a.info.Model = model
 	return nil
 }
 

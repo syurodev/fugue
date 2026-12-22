@@ -2,6 +2,7 @@ package vendor
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -327,7 +328,7 @@ func TestDraftSendGuard(t *testing.T) {
 
 func TestEffortsForModel(t *testing.T) {
 	t.Parallel()
-	base := CapabilityEfforts(true)
+	base := CapabilityEfforts(true, nil)
 	entry := func(id string, efforts []string, known, isDefault bool) Model {
 		return Model{ID: id, Label: id, IsDefault: isDefault, Efforts: efforts, EffortsKnown: known}
 	}
@@ -383,5 +384,14 @@ func TestMenuGroupSaysCouldNotCheckAndStaysUsable(t *testing.T) {
 		if g.Reason != "Could not check" || len(g.Rows) == 0 || !g.Rows[0].Default {
 			t.Errorf("%s: group = %+v", outcome, g)
 		}
+	}
+}
+
+// The composer offers only what the vendor accepts at start (FUG-577).
+func TestCapabilityEffortsFollowTheVendorsAcceptedLevels(t *testing.T) {
+	t.Parallel()
+	accepted := []string{"low", "medium", "high"}
+	if got := CapabilityEfforts(true, accepted); !slices.Equal(got, accepted) {
+		t.Fatalf("efforts = %q, want %q", got, accepted)
 	}
 }

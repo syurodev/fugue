@@ -152,11 +152,14 @@ func EffortLevels() []EffortLevel {
 	}
 }
 
-// CapabilityEfforts is every effort level when the vendor has
-// effort, none otherwise.
-func CapabilityEfforts(hasEffort bool) []string {
+// CapabilityEfforts is the levels a vendor with effort accepts at start: its
+// capability's own list, else every level. A vendor without effort has none.
+func CapabilityEfforts(hasEffort bool, accepted []string) []string {
 	if !hasEffort {
 		return nil
+	}
+	if len(accepted) > 0 {
+		return slices.Clone(accepted)
 	}
 	return []string{effortLow, effortMedium, effortHigh, effortXHigh, effortMax}
 }
@@ -252,11 +255,13 @@ type MenuVendorInput struct {
 	Login      string
 	// HasEffort, Modes and ModeSwitch are the probed capability's effort flag
 	// and permission mode contract.
-	HasEffort  bool
-	Modes      []ModeInfo
-	ModeSwitch ModeSwitch
-	Listing    *Listing
-	Loading    bool
+	HasEffort bool
+	// EffortLevels is the capability's accepted levels; empty means all.
+	EffortLevels []string
+	Modes        []ModeInfo
+	ModeSwitch   ModeSwitch
+	Listing      *Listing
+	Loading      bool
 }
 
 const (

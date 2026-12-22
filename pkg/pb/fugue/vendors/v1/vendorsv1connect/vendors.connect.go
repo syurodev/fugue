@@ -69,6 +69,9 @@ const (
 	// VendorServiceSetSessionModelProcedure is the fully-qualified name of the VendorService's
 	// SetSessionModel RPC.
 	VendorServiceSetSessionModelProcedure = "/fugue.vendors.v1.VendorService/SetSessionModel"
+	// VendorServiceSetSessionEffortProcedure is the fully-qualified name of the VendorService's
+	// SetSessionEffort RPC.
+	VendorServiceSetSessionEffortProcedure = "/fugue.vendors.v1.VendorService/SetSessionEffort"
 	// VendorServiceGetContextUsageProcedure is the fully-qualified name of the VendorService's
 	// GetContextUsage RPC.
 	VendorServiceGetContextUsageProcedure = "/fugue.vendors.v1.VendorService/GetContextUsage"
@@ -119,6 +122,7 @@ type VendorServiceClient interface {
 	ListVendorModels(context.Context, *connect.Request[v1.ListVendorModelsRequest]) (*connect.Response[v1.ListVendorModelsResponse], error)
 	SetSessionMode(context.Context, *connect.Request[v1.SetSessionModeRequest]) (*connect.Response[v1.SetSessionModeResponse], error)
 	SetSessionModel(context.Context, *connect.Request[v1.SetSessionModelRequest]) (*connect.Response[v1.SetSessionModelResponse], error)
+	SetSessionEffort(context.Context, *connect.Request[v1.SetSessionEffortRequest]) (*connect.Response[v1.SetSessionEffortResponse], error)
 	GetContextUsage(context.Context, *connect.Request[v1.GetContextUsageRequest]) (*connect.Response[v1.GetContextUsageResponse], error)
 	GetSessionMcpStatus(context.Context, *connect.Request[v1.GetSessionMcpStatusRequest]) (*connect.Response[v1.GetSessionMcpStatusResponse], error)
 	ReconnectSessionMcp(context.Context, *connect.Request[v1.ReconnectSessionMcpRequest]) (*connect.Response[v1.ReconnectSessionMcpResponse], error)
@@ -226,6 +230,12 @@ func NewVendorServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(vendorServiceMethods.ByName("SetSessionModel")),
 			connect.WithClientOptions(opts...),
 		),
+		setSessionEffort: connect.NewClient[v1.SetSessionEffortRequest, v1.SetSessionEffortResponse](
+			httpClient,
+			baseURL+VendorServiceSetSessionEffortProcedure,
+			connect.WithSchema(vendorServiceMethods.ByName("SetSessionEffort")),
+			connect.WithClientOptions(opts...),
+		),
 		getContextUsage: connect.NewClient[v1.GetContextUsageRequest, v1.GetContextUsageResponse](
 			httpClient,
 			baseURL+VendorServiceGetContextUsageProcedure,
@@ -310,6 +320,7 @@ type vendorServiceClient struct {
 	listVendorModels              *connect.Client[v1.ListVendorModelsRequest, v1.ListVendorModelsResponse]
 	setSessionMode                *connect.Client[v1.SetSessionModeRequest, v1.SetSessionModeResponse]
 	setSessionModel               *connect.Client[v1.SetSessionModelRequest, v1.SetSessionModelResponse]
+	setSessionEffort              *connect.Client[v1.SetSessionEffortRequest, v1.SetSessionEffortResponse]
 	getContextUsage               *connect.Client[v1.GetContextUsageRequest, v1.GetContextUsageResponse]
 	getSessionMcpStatus           *connect.Client[v1.GetSessionMcpStatusRequest, v1.GetSessionMcpStatusResponse]
 	reconnectSessionMcp           *connect.Client[v1.ReconnectSessionMcpRequest, v1.ReconnectSessionMcpResponse]
@@ -388,6 +399,11 @@ func (c *vendorServiceClient) SetSessionModel(ctx context.Context, req *connect.
 	return c.setSessionModel.CallUnary(ctx, req)
 }
 
+// SetSessionEffort calls fugue.vendors.v1.VendorService.SetSessionEffort.
+func (c *vendorServiceClient) SetSessionEffort(ctx context.Context, req *connect.Request[v1.SetSessionEffortRequest]) (*connect.Response[v1.SetSessionEffortResponse], error) {
+	return c.setSessionEffort.CallUnary(ctx, req)
+}
+
 // GetContextUsage calls fugue.vendors.v1.VendorService.GetContextUsage.
 func (c *vendorServiceClient) GetContextUsage(ctx context.Context, req *connect.Request[v1.GetContextUsageRequest]) (*connect.Response[v1.GetContextUsageResponse], error) {
 	return c.getContextUsage.CallUnary(ctx, req)
@@ -458,6 +474,7 @@ type VendorServiceHandler interface {
 	ListVendorModels(context.Context, *connect.Request[v1.ListVendorModelsRequest]) (*connect.Response[v1.ListVendorModelsResponse], error)
 	SetSessionMode(context.Context, *connect.Request[v1.SetSessionModeRequest]) (*connect.Response[v1.SetSessionModeResponse], error)
 	SetSessionModel(context.Context, *connect.Request[v1.SetSessionModelRequest]) (*connect.Response[v1.SetSessionModelResponse], error)
+	SetSessionEffort(context.Context, *connect.Request[v1.SetSessionEffortRequest]) (*connect.Response[v1.SetSessionEffortResponse], error)
 	GetContextUsage(context.Context, *connect.Request[v1.GetContextUsageRequest]) (*connect.Response[v1.GetContextUsageResponse], error)
 	GetSessionMcpStatus(context.Context, *connect.Request[v1.GetSessionMcpStatusRequest]) (*connect.Response[v1.GetSessionMcpStatusResponse], error)
 	ReconnectSessionMcp(context.Context, *connect.Request[v1.ReconnectSessionMcpRequest]) (*connect.Response[v1.ReconnectSessionMcpResponse], error)
@@ -561,6 +578,12 @@ func NewVendorServiceHandler(svc VendorServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(vendorServiceMethods.ByName("SetSessionModel")),
 		connect.WithHandlerOptions(opts...),
 	)
+	vendorServiceSetSessionEffortHandler := connect.NewUnaryHandler(
+		VendorServiceSetSessionEffortProcedure,
+		svc.SetSessionEffort,
+		connect.WithSchema(vendorServiceMethods.ByName("SetSessionEffort")),
+		connect.WithHandlerOptions(opts...),
+	)
 	vendorServiceGetContextUsageHandler := connect.NewUnaryHandler(
 		VendorServiceGetContextUsageProcedure,
 		svc.GetContextUsage,
@@ -655,6 +678,8 @@ func NewVendorServiceHandler(svc VendorServiceHandler, opts ...connect.HandlerOp
 			vendorServiceSetSessionModeHandler.ServeHTTP(w, r)
 		case VendorServiceSetSessionModelProcedure:
 			vendorServiceSetSessionModelHandler.ServeHTTP(w, r)
+		case VendorServiceSetSessionEffortProcedure:
+			vendorServiceSetSessionEffortHandler.ServeHTTP(w, r)
 		case VendorServiceGetContextUsageProcedure:
 			vendorServiceGetContextUsageHandler.ServeHTTP(w, r)
 		case VendorServiceGetSessionMcpStatusProcedure:
@@ -736,6 +761,10 @@ func (UnimplementedVendorServiceHandler) SetSessionMode(context.Context, *connec
 
 func (UnimplementedVendorServiceHandler) SetSessionModel(context.Context, *connect.Request[v1.SetSessionModelRequest]) (*connect.Response[v1.SetSessionModelResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.SetSessionModel is not implemented"))
+}
+
+func (UnimplementedVendorServiceHandler) SetSessionEffort(context.Context, *connect.Request[v1.SetSessionEffortRequest]) (*connect.Response[v1.SetSessionEffortResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.vendors.v1.VendorService.SetSessionEffort is not implemented"))
 }
 
 func (UnimplementedVendorServiceHandler) GetContextUsage(context.Context, *connect.Request[v1.GetContextUsageRequest]) (*connect.Response[v1.GetContextUsageResponse], error) {

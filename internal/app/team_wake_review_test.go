@@ -24,9 +24,15 @@ func newTestVendorService(t *testing.T, f *teamProposalFixture, prefix string) (
 	return svc, manager, started
 }
 
-// TestResumeTaskSessionCarriesProfileOverride pins OR-E13 on wake resume:
-// a detached task session restores its decided role plus task ProfileOverride.
-func TestResumeTaskSessionCarriesProfileOverride(t *testing.T) {
+const (
+	overrideModel        = "claude-opus-4-6"
+	recordedSessionModel = "claude-sonnet-4-6"
+)
+
+// TestResumeTaskSessionSendsItsRecordNotTheRole pins wake resume of a task
+// session: the session record, written with the role plus ProfileOverride at
+// start and by later switches, wins over the role (VR-E23).
+func TestResumeTaskSessionSendsItsRecordNotTheRole(t *testing.T) {
 	t.Parallel()
 	f := newTeamProposalFixture(t, "")
 	ctx := t.Context()
@@ -37,7 +43,7 @@ func TestResumeTaskSessionCarriesProfileOverride(t *testing.T) {
 	taskSpec, err := json.Marshal(teams.ProtectedTaskContent{
 		Goal: "Implement with override.",
 		Profile: &teams.ProfileOverride{
-			Model:  "claude-opus-4-6",
+			Model:  overrideModel,
 			Effort: teams.EffortHigh,
 		},
 	})
@@ -76,6 +82,7 @@ func TestResumeTaskSessionCarriesProfileOverride(t *testing.T) {
 		ID: "sess-task-prof", Vendor: VendorClaude, AccountID: vendorDefaultAccount, Role: vendorSessionRole,
 		State: vendorstore.StateDetached, ResumeHandle: "h-task",
 		WorkspaceID: f.wsID, WorkspaceRoot: teamTestRootName, TeamID: "team-prof", TaskID: "task-prof",
+		Model: recordedSessionModel, Effort: effortLevelMax,
 	}); err != nil {
 		t.Fatalf("CreateSession task: %v", err)
 	}
@@ -83,13 +90,13 @@ func TestResumeTaskSessionCarriesProfileOverride(t *testing.T) {
 		t.Fatalf("resumeTaskSession(task): %v", err)
 	}
 	spec := <-started
-	if spec.Model != "claude-opus-4-6" || spec.Effort != "high" {
-		t.Fatalf("task StartSpec = (%q, %q), want (claude-opus-4-6, high)", spec.Model, spec.Effort)
+	if spec.Model != recordedSessionModel || spec.Effort != effortLevelMax {
+		t.Fatalf("task StartSpec = (%q, %q), want (%s, max)", spec.Model, spec.Effort, recordedSessionModel)
 	}
 }
 
 // TestResumeNonTaskSessionRestoresLastModel pins that a non-task proposing
-// session restores its last recorded model when resumed by the wake.
+// session restores the model of its record when resumed by the wake.
 func TestResumeNonTaskSessionRestoresLastModel(t *testing.T) {
 	t.Parallel()
 	f := newTeamProposalFixture(t, "")
@@ -101,19 +108,9 @@ func TestResumeNonTaskSessionRestoresLastModel(t *testing.T) {
 	if err := store.CreateSession(ctx, &vendorstore.Session{
 		ID: "sess-lead-prof", Vendor: VendorClaude, AccountID: vendorDefaultAccount, Role: vendorSessionRole,
 		State: vendorstore.StateDetached, ResumeHandle: "h-lead",
-		WorkspaceID: f.wsID, WorkspaceRoot: teamTestRootName,
+		WorkspaceID: f.wsID, WorkspaceRoot: teamTestRootName, Model: teamTestModelEdited,
 	}); err != nil {
 		t.Fatalf("CreateSession lead: %v", err)
-	}
-	if _, err := store.AppendBatch(ctx, "sess-lead-prof", 1, []*vendorstore.Event{
-		{Type: vendorstore.VendorTurnStarted, TurnID: wakeTestTurnID, TurnOrigin: vendorstore.TurnOriginFugue, State: vendorstore.StateReady},
-		{Type: vendorstore.TranscriptItemRecorded, Item: &vendorstore.Item{
-			ID: "item-m1", TurnID: wakeTestTurnID, Kind: vendorstore.KindAssistantMessage,
-			Metadata: vendorstore.ItemMetadata{Model: teamTestModelEdited}, Content: []byte(`{"Text":"hi"}`),
-		}},
-		{Type: vendorstore.VendorSessionStateChanged, State: vendorstore.StateDetached},
-	}); err != nil {
-		t.Fatalf("AppendBatch: %v", err)
 	}
 	if err := svc.resumeTaskSession(ctx, "sess-lead-prof", t.TempDir()); err != nil {
 		t.Fatalf("resumeTaskSession(lead): %v", err)

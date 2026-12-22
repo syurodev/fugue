@@ -71,9 +71,11 @@ func TestWakeCwdFailureHoldsRecipientAndContinuesPump(t *testing.T) {
 	}
 }
 
-// TestTaskResumeProfileMatchesPrepareLaunch verifies carry-over (2):
-// taskResumeProfile and prepareLaunch share resolveTaskProfile.
-func TestTaskResumeProfileMatchesPrepareLaunch(t *testing.T) {
+const recordedModel = "claude-opus-4-1-recorded"
+
+// TestResumeProfileOfATaskSessionIsItsRecord verifies carry-over (2):
+// the role decision is checked, the record is what resumes.
+func TestResumeProfileOfATaskSessionIsItsRecord(t *testing.T) {
 	t.Parallel()
 	f := newActiveTeamFixture(t, nil)
 	ctx := t.Context()
@@ -102,12 +104,12 @@ func TestTaskResumeProfileMatchesPrepareLaunch(t *testing.T) {
 	}); appErr != nil {
 		t.Fatal(appErr)
 	}
-	model, effort, err := f.svc.taskResumeProfile(ctx, "prof-team", "prof-task")
-	if err != nil {
-		t.Fatalf("taskResumeProfile: %v", err)
-	}
-	if model != "claude-sonnet-4-5" || effort != carryoverHigh {
-		t.Fatalf("taskResumeProfile = (%q, %q), want (claude-sonnet-4-5, high)", model, effort)
+	// The session record wins over the role: it holds what the user last chose
+	// for this session, Auto included (VR-E23).
+	record := &vendorstore.Session{TeamID: "prof-team", TaskID: "prof-task", Model: recordedModel}
+	model, effort, err := f.svc.resumeProfile(ctx, record)
+	if err != nil || model != recordedModel || effort != "" {
+		t.Fatalf("resumeProfile = (%q, %q, %v), want the session record", model, effort, err)
 	}
 }
 

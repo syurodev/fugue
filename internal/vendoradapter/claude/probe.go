@@ -166,6 +166,7 @@ func Capability() vendor.Capability {
 		ModelList:             true,
 		Mode:                  modeCapability(),
 		LiveModelSwitch:       true,
+		EffortSwitch:          vendor.EffortSwitchImmediate,
 		ContextUsage:          true,
 		LiveMCPControl:        true,
 		BackgroundTaskControl: true,

@@ -280,6 +280,22 @@ message GetComposerStateResponse {
   // prompt text. It stays until the user queues again or dismisses it with
   // CancelQueuedPrompts (any cancel clears it).
   string queue_notice = 13;
+  // effort_options is the effort menu, Auto first, cut to the session's model;
+  // both are absent when the vendor or the model has no effort.
+  repeated EffortOption effort_options = 14;
+  EffortChip effort_chip = 15;
+  // effort_reset_note says a model change put the effort back to Auto.
+  string effort_reset_note = 16;
+}
+
+// EffortChip is what the effort chip shows.
+message EffortChip {
+  string label = 1;
+  // pending marks a level the vendor has not taken yet.
+  bool pending = 2;
+  // read_only is set when the vendor cannot change effort mid-session.
+  bool read_only = 3;
+  string tooltip = 4;
 }
 
 // ComposerAction is what Enter does with the typed text.

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log/slog"
+	"slices"
 
 	"github.com/syurodev/fugue/internal/gitops"
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -105,9 +106,9 @@ func (s *VendorService) SetOnSessionResumed(fn func(context.Context, string) err
 }
 
 // resumeTaskSession attaches a fresh process to a detached session through
-// its stored handle (Q-123). Task sessions restore the decided role profile
-// and task override from the sealed spec (OR-E13); non-task sessions (such as
-// the proposing lead) restore their last recorded model if any.
+// its stored handle (Q-123). The session record wins: it holds the model and
+// effort the session last ran with (vendor-runtime §7.2). A task session still
+// needs a readable role decision (OR-E13).
 func (s *VendorService) resumeTaskSession(ctx context.Context, sessionID, cwd string) error {
 	info, err := s.store.Snapshot(ctx, sessionID)
 	if err != nil {
@@ -148,51 +149,39 @@ func (s *VendorService) notifySessionResumed(ctx context.Context, sessionID stri
 	}
 }
 
+// resumeProfile is the model and effort a resume restores: the session
+// record, empty meaning the vendor's default.
 func (s *VendorService) resumeProfile(ctx context.Context, info *vendorstore.Session) (model, effort string, err error) {
 	if info.TeamID != "" && info.TaskID != "" {
-		return s.taskResumeProfile(ctx, info.TeamID, info.TaskID)
-	}
-	if info.Model != "" || info.Effort != "" {
-		return info.Model, info.Effort, nil
-	}
-	items, err := s.store.Transcript(ctx, info.ID, 0, 100)
-	if err != nil {
-		return "", "", safeActorError(err)
-	}
-	for i := len(items) - 1; i >= 0; i-- {
-		if items[i].Metadata.Model != "" {
-			return items[i].Metadata.Model, "", nil
+		if err := s.checkTaskRole(ctx, info.TeamID, info.TaskID); err != nil {
+			return "", "", err
 		}
 	}
-	return "", "", nil
+	return info.Model, info.Effort, nil
 }
 
-func (s *VendorService) taskResumeProfile(ctx context.Context, teamID, taskID string) (model, effort string, err error) {
+// checkTaskRole refuses a task session whose role decision cannot be read
+// (OR-E13).
+func (s *VendorService) checkTaskRole(ctx context.Context, teamID, taskID string) error {
 	_, tasks, err := s.store.TeamSnapshot(ctx, teamID)
 	if err != nil {
-		return "", "", boundaryError("read the task team", err)
+		return boundaryError("read the task team", err)
 	}
-	var task *vendorstore.TaskRecord
-	for i := range tasks {
-		if tasks[i].TaskID == taskID {
-			task = &tasks[i]
-			break
-		}
+	i := slices.IndexFunc(tasks, func(t vendorstore.TaskRecord) bool { return t.TaskID == taskID })
+	if i < 0 {
+		return errcode.New(errcode.FailedPrecondition, "team task not found")
 	}
-	if task == nil {
-		return "", "", errcode.New(errcode.FailedPrecondition, "team task not found")
-	}
-	_, role, failCode, err := resolveTaskProfile(ctx, s.store, teamID, taskID, task.CatalogRole)
+	_, _, failCode, err := resolveTaskProfile(ctx, s.store, teamID, taskID, tasks[i].CatalogRole)
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	switch failCode {
 	case failSpecUnreadable:
-		return "", "", errcode.New(errcode.FailedPrecondition, "the task spec is not readable")
+		return errcode.New(errcode.FailedPrecondition, "the task spec is not readable")
 	case failProfile:
-		return "", "", errcode.New(errcode.FailedPrecondition, "task role decision not found")
+		return errcode.New(errcode.FailedPrecondition, "task role decision not found")
 	}
-	return role.Model, role.Effort, nil
+	return nil
 }
 
 // startTaskSession spawns the session of a team task. It is a host-internal

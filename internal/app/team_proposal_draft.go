@@ -286,7 +286,7 @@ func applyVendorAnswers(facts *teams.DraftFacts, inputs []vendor.MenuVendorInput
 			}
 		}
 		if in.ProbeKnown && in.Outcome == CheckOK {
-			bases[in.Vendor], listings[in.Vendor] = vendor.CapabilityEfforts(in.HasEffort), in.Listing
+			bases[in.Vendor], listings[in.Vendor] = vendor.CapabilityEfforts(in.HasEffort, in.EffortLevels), in.Listing
 		}
 	}
 	facts.EffortIDs = func(name, model string) ([]string, bool) {
