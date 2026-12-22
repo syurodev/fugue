@@ -177,6 +177,7 @@ func (c *httpConn) newPinnedTransport(pin *PinnedTarget) *http.Transport {
 func (c *httpConn) Send(ctx context.Context, msg *OutboundMessage) (SentMeta, error) {
 	reqURL, err := url.Parse(msg.TargetURL.Reveal())
 	if err != nil {
+		closeQuietly(msg.Body)
 		return SentMeta{}, errcode.New(errcode.APIClientInvalid, "URL is not valid")
 	}
 	headers := make(http.Header)
@@ -188,16 +189,14 @@ func (c *httpConn) Send(ctx context.Context, msg *OutboundMessage) (SentMeta, er
 	if msg.ContentType != "" && headers.Get("Content-Type") == "" {
 		headers.Set("Content-Type", msg.ContentType)
 	}
-	if msg.Body != nil {
-		defer closeQuietly(msg.Body)
-	}
 	return c.executeWithRedirects(ctx, msg, reqURL, headers)
 }
 
 type hopState struct {
-	method                 string
-	url                    *url.URL
-	headers                http.Header
+	method  string
+	url     *url.URL
+	headers http.Header
+	// body is nil once a hop has given it to net/http, which closes it when the upload ends.
 	body                   io.ReadCloser
 	bodySize               int64
 	origBodySize           int64
@@ -207,14 +206,12 @@ type hopState struct {
 	pin                    *PinnedTarget
 	jar                    http.CookieJar
 	sent                   int64
-	extraBodies            []io.ReadCloser
 }
 
-func (s *hopState) closeExtraBodies() {
-	for _, rc := range s.extraBodies {
-		closeQuietly(rc)
-	}
-	s.extraBodies = nil
+// closeUnsentBody closes a body that no round trip took over.
+func (s *hopState) closeUnsentBody() {
+	closeQuietly(s.body)
+	s.body = nil
 }
 
 func (c *httpConn) executeWithRedirects(ctx context.Context, msg *OutboundMessage, curURL *url.URL, headers http.Header) (SentMeta, error) {
@@ -231,7 +228,7 @@ func (c *httpConn) executeWithRedirects(ctx context.Context, msg *OutboundMessag
 		pin:                    c.currentPin,
 		jar:                    c.transport.cookies.jar(c.in.WorkspaceID, c.in.EnvironmentName),
 	}
-	defer st.closeExtraBodies()
+	defer st.closeUnsentBody()
 	for hop := 0; hop <= MaxRedirects; hop++ {
 		meta, done, err := c.runRedirectStep(ctx, st, hop)
 		if err != nil || done {
@@ -245,7 +242,9 @@ func (c *httpConn) runRedirectStep(ctx context.Context, st *hopState, hop int) (
 	if err := c.checkHopURL(st.url); err != nil {
 		return SentMeta{}, false, err
 	}
-	resp, err := c.doOneHop(ctx, st.method, st.url, st.headers, st.body, st.bodySize, st.pin, st.jar)
+	body := st.body
+	st.body = nil
+	resp, err := c.doOneHop(ctx, st.method, st.url, st.headers, body, st.bodySize, st.pin, st.jar)
 	if err != nil {
 		return SentMeta{}, false, err
 	}
@@ -296,7 +295,6 @@ func prepareRedirectBody(ctx context.Context, status int, st *hopState) (io.Read
 	if err != nil {
 		return nil, 0, errcode.Wrap(errcode.CodeOf(err), "reopen body for redirect", err)
 	}
-	st.extraBodies = append(st.extraBodies, rc)
 	return rc, size, nil
 }
 
@@ -310,6 +308,8 @@ func (c *httpConn) checkHopURL(u *url.URL) error {
 	return nil
 }
 
+// doOneHop owns body: the round tripper closes it, possibly after returning the response,
+// because a server may answer while the upload is still being read.
 func (c *httpConn) doOneHop(ctx context.Context, method string, u *url.URL, headers http.Header, body io.ReadCloser, bodySize int64, pin *PinnedTarget, jar http.CookieJar) (*http.Response, error) {
 	traceCtx := httptrace.WithClientTrace(ctx, c.newTrace())
 	var r io.Reader
@@ -318,6 +318,7 @@ func (c *httpConn) doOneHop(ctx context.Context, method string, u *url.URL, head
 	}
 	req, err := http.NewRequestWithContext(traceCtx, method, u.String(), r)
 	if err != nil {
+		closeQuietly(body)
 		return nil, errcode.New(errcode.APIClientInvalid, "failed to construct HTTP request")
 	}
 	for k, vals := range headers {
