@@ -72,7 +72,8 @@ fn kind_name(kind: SlotKind) -> &'static str {
         SlotKind::Inbox => "inbox",
         SlotKind::Accounts => "accounts",
         SlotKind::Vault => "vault",
-        SlotKind::Empty => "empty",
+        // Subagents slot is intentionally NOT persisted in the layout (matches Electron, FUG-555).
+        SlotKind::Subagents | SlotKind::Empty => "empty",
     }
 }
 

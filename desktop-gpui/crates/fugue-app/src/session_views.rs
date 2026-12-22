@@ -2,7 +2,7 @@
 //! holds, built when the pane appears and dropped with it, plus the one composer view of the new-session draft. The
 //! store owns the panes; this is only what draws them.
 
-use fugue_module_session::{Composer, TranscriptEvent, TranscriptView};
+use fugue_module_session::{Composer, SubagentsSlotView, TranscriptEvent, TranscriptView};
 use gpui::prelude::*;
 use gpui::{App, Context, Entity, EntityId, Subscription, Window};
 
@@ -14,6 +14,7 @@ pub(crate) struct SessionViews {
     pane: EntityId,
     pub(crate) transcript: Entity<TranscriptView>,
     pub(crate) composer: Entity<Composer>,
+    pub(crate) subagents: Entity<SubagentsSlotView>,
     _inbox: Subscription,
 }
 
@@ -60,8 +61,19 @@ impl AppFrame {
                 this.open_inbox(Some(request_id.clone()), cx);
             });
             let pane_id = pane.transcript.entity_id();
-            let composer = cx.new(|cx| Composer::new(pane.composer.clone(), Some(pane.transcript), window, cx));
-            self.session_views.insert(id, SessionViews { pane: pane_id, transcript, composer, _inbox: inbox });
+            let composer = cx.new(|cx| Composer::new(pane.composer.clone(), Some(pane.transcript.clone()), window, cx));
+            let frame_weak = cx.entity().downgrade();
+            let subagents = cx.new(|cx| {
+                SubagentsSlotView::new(
+                    pane.subagents.clone(),
+                    pane.transcript.clone(),
+                    move |request_id, cx| {
+                        frame_weak.update(cx, |this, cx| this.open_inbox(Some(request_id), cx)).ok();
+                    },
+                    cx,
+                )
+            });
+            self.session_views.insert(id, SessionViews { pane: pane_id, transcript, composer, subagents, _inbox: inbox });
         }
     }
 }

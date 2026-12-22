@@ -12,7 +12,8 @@ use super::allowlist::{
     INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WINDOWS, LIST_WORKSPACES, PUT_PREFERENCES, PUT_SECRET,
     PUT_WINDOW, QUEUE_PROMPT, READ_LOCAL_IMAGE, READ_REMOTE_IMAGE, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SET_SESSION_MODE,
     SET_SESSION_MODEL, START_LOGIN,
-    START_SESSION, STEER, STOP_SESSION_TASK, SUBMIT_LOGIN_CODE, SUBSCRIBE, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG,
+    START_SESSION, STEER, STOP_SESSION_TASK, SUBMIT_LOGIN_CODE, SUBSCRIBE, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS,
+    TRANSCRIPT_SUBAGENTS, TRANSCRIPT_SUBAGENT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG,
     VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::pb::accounts::{
@@ -30,7 +31,8 @@ use super::pb::secrets::{
 };
 use super::pb::transcript::{
     ReadRemoteImageRequest, ReadRemoteImageResponse, TranscriptItemDetailRequest, TranscriptItemDetailResponse, TranscriptItemRequest,
-    TranscriptItemResponse, TranscriptRowsRequest, TranscriptRowsResponse,
+    TranscriptItemResponse, TranscriptRowsRequest, TranscriptRowsResponse, TranscriptSubagentRowsRequest, TranscriptSubagentRowsResponse,
+    TranscriptSubagentsRequest, TranscriptSubagentsResponse,
 };
 use super::pb::vault::{
     GetStatusRequest, GetStatusResponse, LockRequest, LockResponse, SetupRequest, SetupResponse, UnlockRequest, UnlockResponse,
@@ -101,6 +103,9 @@ pub const TRANSCRIPT_ROWS_RPC: Unary<TranscriptRowsRequest, TranscriptRowsRespon
 pub const TRANSCRIPT_ITEM_RPC: Unary<TranscriptItemRequest, TranscriptItemResponse> = Unary::new(TRANSCRIPT_ITEM);
 pub const TRANSCRIPT_ITEM_DETAIL_RPC: Unary<TranscriptItemDetailRequest, TranscriptItemDetailResponse> =
     Unary::new(TRANSCRIPT_ITEM_DETAIL);
+pub const TRANSCRIPT_SUBAGENTS_RPC: Unary<TranscriptSubagentsRequest, TranscriptSubagentsResponse> = Unary::new(TRANSCRIPT_SUBAGENTS);
+pub const TRANSCRIPT_SUBAGENT_ROWS_RPC: Unary<TranscriptSubagentRowsRequest, TranscriptSubagentRowsResponse> =
+    Unary::new(TRANSCRIPT_SUBAGENT_ROWS);
 pub const READ_LOCAL_IMAGE_RPC: Unary<ReadLocalImageRequest, ReadLocalImageResponse> = Unary::new(READ_LOCAL_IMAGE);
 pub const READ_REMOTE_IMAGE_RPC: Unary<ReadRemoteImageRequest, ReadRemoteImageResponse> = Unary::new(READ_REMOTE_IMAGE);
 pub const LIST_ACCOUNTS_RPC: Unary<ListAccountsRequest, ListAccountsResponse> = Unary::new(LIST_ACCOUNTS);
@@ -168,6 +173,8 @@ mod tests {
             TRANSCRIPT_ROWS_RPC.path,
             TRANSCRIPT_ITEM_RPC.path,
             TRANSCRIPT_ITEM_DETAIL_RPC.path,
+            TRANSCRIPT_SUBAGENTS_RPC.path,
+            TRANSCRIPT_SUBAGENT_ROWS_RPC.path,
             READ_LOCAL_IMAGE_RPC.path,
             READ_REMOTE_IMAGE_RPC.path,
             LIST_ACCOUNTS_RPC.path,

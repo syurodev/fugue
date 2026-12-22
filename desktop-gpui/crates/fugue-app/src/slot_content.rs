@@ -2,7 +2,7 @@
 //! view, the Empty slot's buttons, or the link-state screen while the host is not reachable).
 
 use fugue_module_accounts::refresh_action;
-use fugue_module_session::{centered, docked, header_resume, stopped_banner};
+use fugue_module_session::{centered, docked, header_resume, stopped_banner, subagents_header_button};
 use fugue_store::{Slot, SlotId, SlotKind};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, IntoElement, SharedString};
@@ -33,6 +33,16 @@ impl AppFrame {
             }
             SlotKind::Inbox => plain("Inbox & Approvals"),
             SlotKind::Vault => plain("Vault & Secrets"),
+            SlotKind::Subagents => {
+                let Some(sid) = self.subagents_session.as_deref() else { return plain("Subagents") };
+                let title = store
+                    .pane(sid)
+                    .map(|p| p.subagents.read(cx).state().wording().title.clone())
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| "Subagents".to_owned());
+                let subtitle = store.tree().session_label(sid).map(|(t, _)| t).unwrap_or_default();
+                SlotHeader { subtitle: subtitle.into(), ..plain(&title) }
+            }
             SlotKind::Empty => plain("Empty slot"),
             SlotKind::Session => {
                 if let Some(workspace) = self.window_state.read(cx).draft().filter(|_| self.draft_slot == Some(slot.id)) {
@@ -82,6 +92,7 @@ impl AppFrame {
             SlotKind::Accounts => div().flex_1().min_h_0().child(self.accounts.clone()).into_any_element(),
             SlotKind::Vault => div().flex_1().min_h_0().child(self.vault_slot.clone()).into_any_element(),
             SlotKind::Inbox => div().flex_1().min_h_0().child(self.inbox.clone()).into_any_element(),
+            SlotKind::Subagents => self.subagents_body(),
             SlotKind::Session | SlotKind::Empty => self.session_body(slot.id, cx),
         }
     }
@@ -129,6 +140,26 @@ impl AppFrame {
             }
         });
         let banner = stopped_banner(&composer, new_like, cx);
+        let subagents_btn = self.grid.session_in(slot).map(str::to_owned).and_then(|sid| {
+            let pane_sub = self.store.read(cx).pane(&sid)?.subagents.clone();
+            let frame_weak = cx.entity().downgrade();
+            subagents_header_button(
+                &pane_sub,
+                move |cx| {
+                    frame_weak.update(cx, |this, cx| this.open_subagents(sid.clone(), cx)).ok();
+                },
+                cx,
+            )
+        });
+        let composer_header = subagents_btn.map(|btn| {
+            div()
+                .flex_shrink_0()
+                .px(gpui::px(ui_kit::GUTTER))
+                .pb_1()
+                .flex()
+                .justify_center()
+                .child(div().w_full().max_w(gpui::px(ui_kit::COMPOSER_MAX_W)).child(btn))
+        });
         div()
             .flex()
             .flex_col()
@@ -137,7 +168,32 @@ impl AppFrame {
             .children(self.follow_refused_banner(slot, cx))
             .child(div().flex_1().min_h_0().child(transcript))
             .children(banner)
+            .children(composer_header)
             .child(docked(&composer))
+            .into_any_element()
+    }
+
+    fn subagents_body(&self) -> AnyElement {
+        let Some(sid) = self.subagents_session.as_deref() else {
+            return div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .items_center()
+                .justify_center()
+                .child(EmptyState::new(kind_icon(SlotKind::Subagents), "Subagents"))
+                .into_any_element();
+        };
+        if let Some(views) = self.session_views.get(sid) {
+            return div().flex_1().min_h_0().child(views.subagents.clone()).into_any_element();
+        }
+        div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .items_center()
+            .justify_center()
+            .child(EmptyState::new(kind_icon(SlotKind::Subagents), "Subagents"))
             .into_any_element()
     }
 

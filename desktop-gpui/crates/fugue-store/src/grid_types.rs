@@ -30,6 +30,8 @@ pub enum SlotKind {
     Inbox,
     Accounts,
     Vault,
+    /// Non-persisted master-detail slot showing a session's subagent runs (FUG-555).
+    Subagents,
     Empty,
 }
 

@@ -68,7 +68,7 @@ pub fn group(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             if entry.summary {
                 Some(fold(&row.key, entry, ctx, cx))
             } else {
-                line_with_children(&entry.item_id, &entry.child_item_ids, ctx, cx)
+                line_with_children(&entry.item_id, &entry.child_item_ids, &entry.nested_label, entry.nested_open_by_default, ctx, cx)
             }
         });
         v_flex().ml_3().pl_2().border_l_1().border_color(t.border_subtle).children(lines)
