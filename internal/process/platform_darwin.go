@@ -45,7 +45,7 @@ func attachPlatformContainment(
 ) error {
 	if opts != nil && (opts.CgroupRoot != "" || opts.ProcRoot != "") {
 		cgroupRoot, procRoot, _ := resolveContainmentPaths(opts)
-		return attachLinuxContainment(ctx, p, cgroupRoot, procRoot, unitName, usedSystemd)
+		return attachLinuxContainment(ctx, p, cgroupRoot, procRoot, unitName, usedSystemd, monitorFor(opts))
 	}
 	scanner := sysctlScanner{}
 	token, tokErr := scanner.startToken(p.PID())
@@ -58,7 +58,7 @@ func attachPlatformContainment(
 		ScopeUnit:  "",
 	}
 	tracker := newDescendantTracker(p.PID(), token, scanner, p.clock)
-	tracker.start(ctx)
+	tracker.start(ctx, monitorFor(opts))
 	p.tracker = tracker
 	return nil
 }
@@ -85,6 +85,8 @@ func reapPlatform(ctx context.Context, id Identity, clk clock.Clock, cgroupRoot,
 // sysctlScanner implements procTableSource on macOS using sysctl kern.proc.all
 // without cgo.
 type sysctlScanner struct{}
+
+func (sysctlScanner) tableID() string { return "sysctl" }
 
 func (sysctlScanner) scan() ([]procEntry, error) {
 	kprocs, err := unix.SysctlKinfoProcSlice("kern.proc.all")

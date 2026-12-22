@@ -285,7 +285,8 @@ func startWaitTask(ctx context.Context, p *Process) {
 	p.waitTask = supervise.Go(ctx, "process.wait", func(ctx context.Context) error {
 		p.waitErr = p.cmd.Wait()
 		if p.tracker != nil {
-			p.tracker.close()
+			p.tracker.leaderExited.Store(true)
+			p.tracker.release()
 		}
 		if p.logger != nil {
 			p.logExit(ctx)
@@ -422,8 +423,5 @@ func (p *Process) CloseStdin() error {
 // Wait waits for the process to exit and returns its exit error, if any.
 func (p *Process) Wait() error {
 	<-p.exitCh
-	if p.tracker != nil {
-		p.tracker.close()
-	}
 	return p.waitErr
 }

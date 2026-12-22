@@ -3,8 +3,10 @@
 package process
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -17,6 +19,7 @@ import (
 const (
 	fakeVendorModeHoldPipes        = "hold-pipes"
 	fakeVendorModeSetsidGrandchild = "setsid-grandchild"
+	fakeVendorModeLateDaemon       = "late-daemon"
 )
 
 func isFakeSystemdRunInvocation() bool {
@@ -32,6 +35,8 @@ func unixModes() map[string]func() {
 		"setsid-grandchild-stdout-only": runSetsidGrandchildStdoutOnly,
 		"fake-systemd-run":              runFakeSystemdRun,
 		fakeVendorModeHoldPipes:         runHoldPipes,
+		fakeVendorModeLateDaemon:        runLateDaemon,
+		"late-intermediate":             runLateIntermediate,
 	}
 }
 
@@ -96,6 +101,57 @@ func runSetsidGrandchildStdoutOnly() {
 	}
 	writeQuietly(os.Stdout, fmt.Sprintf("GRANDCHILD %d\n", grandchild.Process.Pid))
 	writeQuietly(os.Stdout, "READY\n")
+	blockForever()
+}
+
+// runLateDaemon waits for a line on stdin before it forks, so the fork happens
+// after the spawn has returned. It then starts an intermediate that starts a
+// daemon in its own session, reports both, says when the intermediate has been
+// reaped (the daemon is re-parented by then) and exits on stdin EOF.
+func runLateDaemon() {
+	writeQuietly(os.Stdout, "READY\n")
+	in := bufio.NewReader(os.Stdin)
+	if _, err := in.ReadString('\n'); err != nil {
+		os.Exit(1)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		os.Exit(1)
+	}
+	intermediate := &exec.Cmd{Path: exe, Args: []string{exe, fakeVendorFlag, "late-intermediate"}}
+	out, err := intermediate.StdoutPipe()
+	if err != nil || intermediate.Start() != nil {
+		os.Exit(1)
+	}
+	daemon, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil {
+		os.Exit(1)
+	}
+	writeQuietly(os.Stdout, fmt.Sprintf("INTERMEDIATE %d\n", intermediate.Process.Pid))
+	writeQuietly(os.Stdout, daemon)
+	// The test kills the intermediate, so Wait reports that signal.
+	if err := intermediate.Wait(); err != nil {
+		writeQuietly(os.Stdout, "REAPED\n")
+	}
+	if _, err := io.Copy(io.Discard, in); err != nil {
+		os.Exit(1)
+	}
+}
+
+func runLateIntermediate() {
+	exe, err := os.Executable()
+	if err != nil {
+		os.Exit(1)
+	}
+	daemon := &exec.Cmd{
+		Path:        exe,
+		Args:        []string{exe, fakeVendorFlag, fakeVendorModeHoldPipes},
+		SysProcAttr: &syscall.SysProcAttr{Setsid: true},
+	}
+	if daemon.Start() != nil {
+		os.Exit(1)
+	}
+	writeQuietly(os.Stdout, fmt.Sprintf("DAEMON %d\n", daemon.Process.Pid))
 	blockForever()
 }
 

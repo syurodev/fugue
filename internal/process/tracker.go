@@ -6,17 +6,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
-	"github.com/syurodev/fugue/internal/platform/supervise"
 )
 
 // trackerInterval is how often the descendant tracker snapshots the OS process
 // table. 100 ms catches short-lived forks and setsid helpers in normal CLI
-// tool loops while keeping sysctl / /proc scan overhead under 1% of a core.
+// tool loops; the sweep is shared by all trees so that its cost stays under 1%
+// of a core (see descendantMonitor).
 //
 // Limitation: a child that calls setsid() and whose parent exits inside a single
 // 100 ms window between two snapshots can escape tracking. Because user-space
@@ -28,6 +30,8 @@ const trackerInterval = 100 * time.Millisecond
 // Two implementations exist: procfsScanner on Linux (/proc/<pid>/stat) and
 // sysctlScanner on macOS (sysctl kern.proc.all).
 type procTableSource interface {
+	// tableID names the table read, so trackers of one table share a sweep.
+	tableID() string
 	scan() ([]procEntry, error)
 	startToken(pid int) (string, error)
 }
@@ -45,9 +49,9 @@ type descendantTracker struct {
 	tracked    map[int]string // pid -> startToken when first observed
 	scanSeq    uint64
 	lastMerged uint64
-	task       *supervise.Task
-	stop       context.CancelFunc
-	closeOnce  sync.Once
+	monitor    *descendantMonitor
+
+	leaderExited atomic.Bool
 }
 
 func newDescendantTracker(leaderPID int, leaderToken string, source procTableSource, clk clock.Clock) *descendantTracker {
@@ -63,39 +67,18 @@ func newDescendantTracker(leaderPID int, leaderToken string, source procTableSou
 	}
 }
 
-func (d *descendantTracker) start(ctx context.Context) {
+// start records the tree as it is and hands it to the shared monitor.
+func (d *descendantTracker) start(ctx context.Context, monitor *descendantMonitor) {
+	d.monitor = monitor
 	d.snapshot()
-	loopCtx, cancel := context.WithCancel(ctx)
-	d.stop = cancel
-	d.task = supervise.Go(loopCtx, "process.descendant_tracker", func(ctx context.Context) error {
-		return d.runLoop(ctx)
-	})
+	monitor.add(ctx, d.clock, d)
 }
 
-func (d *descendantTracker) runLoop(ctx context.Context) error {
-	for {
-		timer := d.clock.NewTimer(trackerInterval)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return nil
-		case <-timer.C():
-			d.snapshot()
-		}
+// release stops the periodic sweeps for this tree if it is verified empty.
+func (d *descendantTracker) release() {
+	if d.monitor != nil {
+		d.monitor.release(d)
 	}
-}
-
-func (d *descendantTracker) close() {
-	d.closeOnce.Do(func() {
-		if d.stop != nil {
-			d.stop()
-		}
-		if d.task != nil {
-			if err := d.task.Wait(); err != nil {
-				return
-			}
-		}
-	})
 }
 
 // snapshot scans the OS process table once and records any newly discovered
@@ -111,11 +94,16 @@ func (d *descendantTracker) beginScan(respectDisabled bool) (uint64, bool) {
 }
 
 func (d *descendantTracker) mergeScanLocked(ticket uint64, entries []procEntry) {
+	d.mergeIndexLocked(ticket, indexProcEntries(entries))
+}
+
+// mergeIndexLocked merges a whole table that is already indexed by pid.
+func (d *descendantTracker) mergeIndexLocked(ticket uint64, byPID map[int]procEntry) {
 	prune := ticket > d.lastMerged
 	if prune {
 		d.lastMerged = ticket
 	}
-	mergeDescendants(d.tracked, d.leaderPID, entries, prune)
+	mergeDescendants(d.tracked, d.leaderPID, byPID, prune)
 }
 
 func (d *descendantTracker) snapshot() {
@@ -132,8 +120,46 @@ func (d *descendantTracker) snapshot() {
 	d.mergeScanLocked(ticket, entries)
 }
 
-func mergeDescendants(tracked map[int]string, leaderPID int, entries []procEntry, prune bool) {
-	byPID := indexProcEntries(entries)
+// applySweep records what a periodic sweep found. A partial one holds only the
+// processes read this time, so presence in the listing is what keeps a record.
+func (d *descendantTracker) applySweep(ticket uint64, res sweepResult) {
+	if res.unchanged {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if res.listed == nil {
+		d.mergeIndexLocked(ticket, res.byPID)
+		return
+	}
+	if ticket > d.lastMerged {
+		d.lastMerged = ticket
+		for pid := range d.tracked {
+			if pid != d.leaderPID && !res.listed[pid] {
+				delete(d.tracked, pid)
+			}
+		}
+	}
+	mergeDescendants(d.tracked, d.leaderPID, indexProcEntries(d.withLeader(res.entries)), false)
+}
+
+// withLeader adds the leader's current token to a partial read that names the
+// leader as a parent or a group, so a reused leader pid is noticed.
+func (d *descendantTracker) withLeader(entries []procEntry) []procEntry {
+	for _, e := range entries {
+		if e.ppid != d.leaderPID && e.pgid != d.leaderPID {
+			continue
+		}
+		token, err := d.source.startToken(d.leaderPID)
+		if err != nil {
+			return entries
+		}
+		return append(slices.Clip(entries), procEntry{pid: d.leaderPID, startToken: token})
+	}
+	return entries
+}
+
+func mergeDescendants(tracked map[int]string, leaderPID int, byPID map[int]procEntry, prune bool) {
 	if prune {
 		pruneStaleTracked(tracked, leaderPID, byPID)
 	}
@@ -208,14 +234,14 @@ func shouldTrackEntry(tracked map[int]string, leaderPID int, leaderReused bool, 
 // leaderPID, which Stop signals via os.Process/group) whose current startToken
 // still matches the recorded token. A PID whose startToken differs is never
 // returned (protecting against PID reuse).
-func (d *descendantTracker) liveTrackedPIDs() []int {
+func (d *descendantTracker) liveTrackedPIDs() (live []int, readable bool) {
 	ticket, ok := d.beginScan(true)
 	if !ok {
-		return nil
+		return nil, true
 	}
 	entries, err := d.source.scan()
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -226,7 +252,6 @@ func (d *descendantTracker) liveTrackedPIDs() []int {
 		current[e.pid] = e.startToken
 	}
 
-	var live []int
 	for pid, wantToken := range d.tracked {
 		if pid == d.leaderPID || pid <= 1 || wantToken == "" {
 			continue
@@ -235,13 +260,16 @@ func (d *descendantTracker) liveTrackedPIDs() []int {
 			live = append(live, pid)
 		}
 	}
-	return live
+	return live, true
 }
 
 // signalTracked sends sig to every verified live tracked descendant PID.
 func (d *descendantTracker) signalTracked(sig syscall.Signal) error {
+	// An unreadable table gives nothing to signal and does not end the
+	// escalation: hasLiveDescendants reports survivors until it reads again.
+	live, _ := d.liveTrackedPIDs()
 	var errs []error
-	for _, pid := range d.liveTrackedPIDs() {
+	for _, pid := range live {
 		if err := d.killVerifiedPID(pid, sig); err != nil {
 			errs = append(errs, err)
 		}
@@ -269,5 +297,7 @@ func (d *descendantTracker) isActivePID(pid int) bool {
 }
 
 func (d *descendantTracker) hasLiveDescendants() bool {
-	return len(d.liveTrackedPIDs()) > 0
+	live, readable := d.liveTrackedPIDs()
+	// An unreadable table counts as survivors, so escalation goes on.
+	return !readable || len(live) > 0
 }

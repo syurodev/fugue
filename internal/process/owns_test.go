@@ -48,12 +48,16 @@ func (g *gatedProcTable) scan() ([]procEntry, error) {
 	}
 }
 
+func (*gatedProcTable) tableID() string { return "gated" }
+
 func (*gatedProcTable) startToken(int) (string, error) { return "", ErrIdentityMismatch }
 
 type fakeProcTable struct {
 	entries []procEntry
 	err     error
 }
+
+func (fakeProcTable) tableID() string { return "fake" }
 
 func (f fakeProcTable) scan() ([]procEntry, error) { return f.entries, f.err }
 

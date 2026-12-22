@@ -42,6 +42,15 @@ func advancePending(ctx context.Context, t *testing.T, clk *clock.Fake, d time.D
 	clk.Advance(d)
 }
 
+// advanceStopStep advances past a stop step of a tree without a scope. Two
+// timers must be armed first: the step's deadline and the shared sweep, which
+// stays armed while the tree lives.
+func advanceStopStep(ctx context.Context, t *testing.T, clk *clock.Fake, d time.Duration) {
+	t.Helper()
+	awaitPending(ctx, t, clk, 2)
+	clk.Advance(d)
+}
+
 func TestStopOrderImmediateInterrupt(t *testing.T) {
 	t.Parallel()
 
@@ -120,7 +129,7 @@ func TestStopOrderEscalatesToSigint(t *testing.T) {
 	if step := <-stepCh; step != escalationInterrupt {
 		t.Fatalf("expected interrupt step, got %q", step)
 	}
-	advancePending(t.Context(), t, clk, 10*time.Second)
+	advanceStopStep(t.Context(), t, clk, 10*time.Second)
 
 	if step := <-stepCh; step != escalationSigint {
 		t.Fatalf("expected sigint step, got %q", step)
@@ -173,12 +182,12 @@ func TestStopOrderEscalatesToSigterm(t *testing.T) {
 	if step := <-stepCh; step != escalationInterrupt {
 		t.Fatalf("expected interrupt step, got %q", step)
 	}
-	advancePending(t.Context(), t, clk, 10*time.Second)
+	advanceStopStep(t.Context(), t, clk, 10*time.Second)
 
 	if step := <-stepCh; step != escalationSigint {
 		t.Fatalf("expected sigint step, got %q", step)
 	}
-	advancePending(t.Context(), t, clk, 5*time.Second)
+	advanceStopStep(t.Context(), t, clk, 5*time.Second)
 
 	if step := <-stepCh; step != escalationSigterm {
 		t.Fatalf("expected sigterm step, got %q", step)
@@ -231,17 +240,17 @@ func TestStopOrderEscalatesToSigkill(t *testing.T) {
 	if step := <-stepCh; step != escalationInterrupt {
 		t.Fatalf("expected interrupt step, got %q", step)
 	}
-	advancePending(t.Context(), t, clk, 10*time.Second)
+	advanceStopStep(t.Context(), t, clk, 10*time.Second)
 
 	if step := <-stepCh; step != escalationSigint {
 		t.Fatalf("expected sigint step, got %q", step)
 	}
-	advancePending(t.Context(), t, clk, 5*time.Second)
+	advanceStopStep(t.Context(), t, clk, 5*time.Second)
 
 	if step := <-stepCh; step != escalationSigterm {
 		t.Fatalf("expected sigterm step, got %q", step)
 	}
-	advancePending(t.Context(), t, clk, 5*time.Second)
+	advanceStopStep(t.Context(), t, clk, 5*time.Second)
 
 	if step := <-stepCh; step != escalationSigkill {
 		t.Fatalf("expected sigkill step, got %q", step)
@@ -295,10 +304,10 @@ func TestStopKillsGroupMembersAfterLeaderExits(t *testing.T) {
 
 	expectEscalationStep(t, stepCh, escalationSigint)
 	<-proc.exitCh
-	advancePending(t.Context(), t, clk, 5*time.Second)
+	advanceStopStep(t.Context(), t, clk, 5*time.Second)
 
 	expectEscalationStep(t, stepCh, escalationSigterm)
-	advancePending(t.Context(), t, clk, 5*time.Second)
+	advanceStopStep(t.Context(), t, clk, 5*time.Second)
 
 	expectEscalationStep(t, stepCh, escalationSigkill)
 	// The killed child is reparented and reaped by init; wait for that real
@@ -422,7 +431,7 @@ func TestStopInterruptErrorReturnedSeparately(t *testing.T) {
 	// The vendor ignores the failed interrupt; let the 10 s wait run out so
 	// SIGINT stops it.
 	expectEscalationStep(t, stepCh, escalationInterrupt)
-	advancePending(t.Context(), t, clk, 10*time.Second)
+	advanceStopStep(t.Context(), t, clk, 10*time.Second)
 	<-stopDone
 
 	if err == nil {

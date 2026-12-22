@@ -171,7 +171,7 @@ func composeVendorSessions(ctx, base context.Context, hp *HostProcess, vs *vendo
 	if err := transcripts.RegisterStoredSessions(ctx); err != nil {
 		return nil, err
 	}
-	adapter, adapters := buildVendorAdapters(deps)
+	adapter, adapters := buildVendorAdapters(deps, hp.processProbe)
 	accounts := vendor.NewAccounts(deps.Clock, []vendor.AccountVendor{
 		{Name: VendorClaude, DirectQuota: true}, {Name: VendorCodex, DirectQuota: true}, {Name: VendorAGY, DirectQuota: true},
 	})
@@ -344,11 +344,10 @@ func wireTeamServices(
 	sessions.SetRelay(hp.rt.sessionTools)
 }
 
-func buildVendorAdapters(deps *HostDeps) (*claude.Adapter, map[string]vendor.Adapter) {
-	// One systemd probe per owner (the vendor runtime), never per spawn:
-	// the probe caches its capability check, so every session of this host
-	// reuses the answer (F9.2b review note).
-	systemdProbe := process.NewSystemdProbe()
+// buildVendorAdapters takes the host's one process probe, never one per spawn:
+// it caches the capability check (F9.2b review note) and runs the descendant
+// sweep every session shares.
+func buildVendorAdapters(deps *HostDeps, systemdProbe *process.SystemdProbe) (*claude.Adapter, map[string]vendor.Adapter) {
 	xdgDir := rawXDGRuntimeDir(deps.VendorHostEnv)
 
 	claudeOpts := []claude.Option{

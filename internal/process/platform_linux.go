@@ -20,7 +20,7 @@ func attachPlatformContainment(
 	usedSystemd bool,
 ) error {
 	cgroupRoot, procRoot, _ := resolveContainmentPaths(opts)
-	return attachLinuxContainment(ctx, p, cgroupRoot, procRoot, unitName, usedSystemd)
+	return attachLinuxContainment(ctx, p, cgroupRoot, procRoot, unitName, usedSystemd, monitorFor(opts))
 }
 
 func reapPlatform(ctx context.Context, id Identity, clk clock.Clock, cgroupRoot, procRoot string) (StopProof, error) {

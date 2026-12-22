@@ -258,6 +258,7 @@ func attachLinuxContainment(
 	procRoot string,
 	unitName string,
 	usedSystemd bool,
+	monitor *descendantMonitor,
 ) error {
 	var verifiedScope *cgroupScope
 	if usedSystemd {
@@ -288,7 +289,7 @@ func attachLinuxContainment(
 	}
 
 	tracker := newDescendantTracker(p.PID(), token, scanner, p.clock)
-	tracker.start(ctx)
+	tracker.start(ctx, monitor)
 	p.tracker = tracker
 	return nil
 }
@@ -391,6 +392,23 @@ func buildSystemdRunArgs(systemdBin, unitName, memoryMax string, cpuWeight int, 
 type SystemdProbe struct {
 	mu    sync.Mutex
 	cache map[string]bool
+	// monitor sweeps the process table for every spawn that has no scope. It
+	// lives here because this is the one value a host shares between spawns.
+	monitor descendantMonitor
+}
+
+// Close ends the shared descendant sweep. The host calls it at shutdown.
+func (sp *SystemdProbe) Close() {
+	sp.monitor.close()
+}
+
+// monitorFor returns the shared monitor of a spawn, or one of its own for a
+// caller without a probe.
+func monitorFor(opts *Options) *descendantMonitor {
+	if opts != nil && opts.Probe != nil {
+		return &opts.Probe.monitor
+	}
+	return &descendantMonitor{}
 }
 
 // NewSystemdProbe returns an empty probe cache for Linux systemd user scope checks.

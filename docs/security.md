@@ -44,15 +44,27 @@ macOS) and refuses `Hello` when that process belongs to a live vendor session:
 The check fails closed: an unknown peer PID, an unreadable scope or process table, and a PID
 missing from the table all deny the local principal. The `session` principal is not affected.
 
+**The descendant sweep.** Without a scope one loop, shared by every tracked tree of the host,
+reads the process table every 100 ms. It runs only while a tree is tracked. A tree is tracked from
+spawn until it is verified empty (leader reaped, process group empty, no tracked process alive) or
+the host stops, not merely until the command or the session that spawned it ends (FUG-588). On
+Linux the sweep lists `/proc` and reads only the processes it has not settled yet, and skips the
+listing while the kernel's fork count in `/proc/stat` is unchanged; on macOS it is one
+`kern.proc.all` call. The peer check, stop and the empty check read the whole table themselves.
+A table that cannot be read denies the peer and keeps the tree.
+
 **Residual risk.** Where membership comes from the process table (macOS, and Linux without a
 systemd user scope), a vendor descendant that leaves the session's process group and loses
-its parent (for example a double fork with `setsid`) between two tracker scans (100 ms) is
+its parent (for example a double fork with `setsid`) between two sweeps (100 ms) is
 re-parented to the init process before the host has seen it under a tracked parent. The host
-no longer recognizes it as a vendor process and it can become a local principal. Linux with a
+no longer recognizes it as a vendor process and it can become a local principal. The window is
+longer when a sweep itself is delayed (a loaded or suspended machine). Linux with a
 scope has no such gap. Closing it on macOS needs kernel-level containment and is out of
 stage A. Related limits of the same mechanism:
 
 - The check runs at `Hello`. A local client that was accepted keeps its principal.
+- A process that stays in a tree (a daemon a tool started) keeps the sweep running for the
+  host's lifetime.
 - Ended or failed sessions stay retained in the peer check until their stop proof proves the
   tree empty or a later check observes no live members (when stop failed or proof is unknown
   without a verifiable empty tree, they stay retained for the host's lifetime).
