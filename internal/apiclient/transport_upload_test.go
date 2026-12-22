@@ -32,6 +32,7 @@ type trackedBody struct {
 	io.ReadCloser
 	gate    <-chan struct{}
 	reads   atomic.Int32
+	read    atomic.Int64
 	closes  atomic.Int32
 	reading chan struct{}
 	closed  chan struct{}
@@ -54,14 +55,25 @@ func (b *trackedBody) Read(p []byte) (int, error) {
 			}
 		}
 	}
-	return b.ReadCloser.Read(p) //nolint:wrapcheck // io.EOF must reach the transport unwrapped.
+	n, err := b.ReadCloser.Read(p)
+	b.read.Add(int64(n))
+	if errors.Is(err, io.EOF) {
+		return n, io.EOF
+	}
+	if err != nil {
+		return n, fmt.Errorf("read tracked body: %w", err)
+	}
+	return n, nil
 }
 
 func (b *trackedBody) Close() error {
 	if b.closes.Add(1) == 1 {
 		close(b.closed)
 	}
-	return b.ReadCloser.Close() //nolint:wrapcheck // a test double passes the error through.
+	if err := b.ReadCloser.Close(); err != nil {
+		return fmt.Errorf("close tracked body: %w", err)
+	}
+	return nil
 }
 
 // trackedFiles wraps every body file it opens; those from gateFrom on are gated.
@@ -243,7 +255,7 @@ func TestUploadBodyClosedOnceWhenSendFails(t *testing.T) {
 			return nil
 		})
 		t.Cleanup(func() { testutil.Await(t, task.Done()) })
-		testutil.Poll(t, "body file opened", func() bool { return len(files.opened()) == 1 })
+		testutil.Spin(t, "body file opened", func() bool { return len(files.opened()) == 1 })
 		testutil.Await(t, files.opened()[0].reading)
 		cancel()
 		close(files.gate) // net/http waits for the write in progress before it returns

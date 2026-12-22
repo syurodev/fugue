@@ -44,6 +44,10 @@ func (c *httpConn) Receive(ctx context.Context, emit func(ExchangeEvent) error) 
 		return CloseSummary{}, err
 	}
 	total, truncated, savedPath, err := c.streamResponseBody(ctx, lastMethod, resp, emit)
+	// A cancel closes the sockets, which can look like a failed or a complete response.
+	if cerr := ctx.Err(); cerr != nil {
+		return CloseSummary{}, c.classifyTransportErr(ctx, cerr)
+	}
 	if err != nil {
 		return CloseSummary{}, err
 	}
@@ -295,6 +299,10 @@ func (c *httpConn) handleChunkReadErr(ctx context.Context, rerr error) (bool, er
 		return false, nil
 	}
 	if errors.Is(rerr, io.EOF) {
+		// Fail here too, so that a canceled exchange never commits a saved file.
+		if cerr := ctx.Err(); cerr != nil {
+			return false, c.classifyTransportErr(ctx, cerr)
+		}
 		return true, nil
 	}
 	code := errcode.CodeOf(rerr)
