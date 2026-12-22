@@ -304,9 +304,10 @@ func TestFetchRefusesBadBodies(t *testing.T) {
 			if flusher, ok := w.(http.Flusher); ok {
 				flusher.Flush()
 			}
+			// Exactly one byte over the cap: the boundary of the read-side size check.
 			chunk := make([]byte, 1<<20)
-			for range 11 {
-				if _, err := w.Write(chunk); err != nil {
+			for left := MaxBytes + 1; left > 0; left -= len(chunk) {
+				if _, err := w.Write(chunk[:min(left, len(chunk))]); err != nil {
 					return
 				}
 			}
