@@ -156,6 +156,13 @@ func (h *composerHandler) GetComposerState(ctx context.Context, req *connect.Req
 	}
 	out.PermissionOptions, out.PermissionChip = protoPermissions(v.PermissionOptions, &v.PermissionChip)
 	out.EnterAction, out.BlockedReason = protoEnterAction(v.Enter)
+	for i := range v.EffortOptions {
+		out.EffortOptions = append(out.EffortOptions, &vendorsv1.EffortOption{Id: v.EffortOptions[i].ID, Label: v.EffortOptions[i].Label})
+	}
+	if c := v.EffortChip; c != nil {
+		out.EffortChip = &vendorsv1.EffortChip{Label: c.Label, Pending: c.Pending, ReadOnly: c.ReadOnly, Tooltip: c.Tooltip}
+	}
+	out.EffortResetNote = v.EffortResetNote
 	out.Session = &vendorsv1.ComposerSession{
 		Vendor: protoVendor(v.Session.Vendor), State: v.Session.State, Activity: v.Session.Activity,
 		Model: v.Session.Model, WorkspaceId: v.Session.WorkspaceID, PermissionMode: v.Session.PermissionMode,

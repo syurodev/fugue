@@ -68,6 +68,7 @@ func (h *vendorHandler) ProbeVendors(ctx context.Context, req *connect.Request[v
 				ImageInput: c.ImageInput, FileInput: c.FileInput,
 				PermissionModes: c.Mode.Modes, PermissionModeSwitch: protoModeSwitch(string(c.Mode.Switch)),
 				PermissionModeOptions: protoModeOptions(c.Mode.Info),
+				EffortSwitch:          protoEffortSwitch(c.EffortSwitch),
 				LiveModelSwitch:       c.LiveModelSwitch,
 				ContextUsage:          c.ContextUsage,
 				LiveMcpControl:        c.LiveMCPControl,
@@ -220,6 +221,17 @@ func protoModeOptions(info []app.VendorModeInfo) []*vendorsv1.PermissionModeOpti
 		out = append(out, &vendorsv1.PermissionModeOption{Id: info[i].ID, Label: info[i].Label, AutoApproves: info[i].AutoApproves})
 	}
 	return out
+}
+
+func protoEffortSwitch(kind app.VendorEffortSwitch) vendorsv1.EffortSwitch {
+	switch kind {
+	case app.VendorEffortSwitchImmediate:
+		return vendorsv1.EffortSwitch_EFFORT_SWITCH_IMMEDIATE
+	case app.VendorEffortSwitchNextTurn:
+		return vendorsv1.EffortSwitch_EFFORT_SWITCH_NEXT_TURN
+	default:
+		return vendorsv1.EffortSwitch_EFFORT_SWITCH_UNSPECIFIED
+	}
 }
 
 func protoModeSwitch(kind string) vendorsv1.PermissionModeSwitch {

@@ -265,16 +265,7 @@ func spawnSetsidChild(pidFile string) {
 func serveFakeACPLoop(home string) {
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 64<<10), 2<<20)
-	var rpcLogPath string
-	if path, ok := strings.CutPrefix(home, fakeRecordRPCsConfigDir+":"); ok {
-		rpcLogPath = path
-	} else if path, ok := strings.CutPrefix(home, fakePermissionConfigDir+":"); ok {
-		rpcLogPath = path
-	} else if path, ok := strings.CutPrefix(home, fakeOtherRequestsConfigDir+":"); ok {
-		rpcLogPath = path
-	} else if path, ok := strings.CutPrefix(home, fakeModeRefuseConfigDir+":"); ok {
-		rpcLogPath = path
-	}
+	rpcLogPath := fakeRPCLogPath(home)
 	var activePromptID string
 	for scanner.Scan() {
 		line := scanner.Bytes()
@@ -287,6 +278,19 @@ func serveFakeACPLoop(home string) {
 		}
 		activePromptID = handleFakeACPMessage(home, &msg, activePromptID)
 	}
+}
+
+// fakeRPCLogPath is where a recording fake writes the requests it reads.
+func fakeRPCLogPath(home string) string {
+	for _, dir := range []string{
+		fakeRecordRPCsConfigDir, fakePermissionConfigDir, fakeOtherRequestsConfigDir,
+		fakeModeRefuseConfigDir, fakeEffortConfigDir, fakeEffortStuckConfigDir,
+	} {
+		if path, ok := strings.CutPrefix(home, dir+":"); ok {
+			return path
+		}
+	}
+	return ""
 }
 
 func appendRPCLog(path string, line []byte) {
@@ -310,7 +314,7 @@ func handleFakeACPMessage(home string, msg *wireMessage, activePromptID string) 
 	case MethodSessionNew, MethodSessionLoad:
 		writeFakeSessionOpen(msg.Method, msg.Params, id)
 	case MethodSessionSetConfigOption:
-		writeOut(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"configOptions":[]}}`+"\n", id))
+		answerFakeSetConfigOption(home, msg)
 	case MethodSessionSetMode:
 		answerFakeSetMode(home, msg)
 	case MethodSessionPrompt:
@@ -345,7 +349,7 @@ func writeFakeSessionOpen(method string, params json.RawMessage, id string) {
 		}
 		writeOut(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"` + sid + `","update":{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"prior turn"}}}}` + "\n")
 	}
-	writeOut(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"sessionId":%q,"models":{"availableModels":[{"modelId":"gemini-3.8-flash","name":"Gemini 3.8 Flash"}],"currentModelId":"gemini-3.8-flash"},"modes":%s,"configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"gemini-3.8-flash","options":[{"value":"gemini-3.8-flash","name":"Gemini 3.8 Flash"}]}],"_meta":{"antigravity":{"tier":{"id":"free"}}}}}`, id, sid, fakeSessionModes()) + "\n")
+	writeOut(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"result":{"sessionId":%q,"models":{"availableModels":[{"modelId":"gemini-3.8-flash","name":"Gemini 3.8 Flash"}],"currentModelId":"gemini-3.8-flash"},"modes":%s,"configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"gemini-3.8-flash","options":[{"value":"gemini-3.8-flash","name":"Gemini 3.8 Flash"}]},%s],"_meta":{"antigravity":{"tier":{"id":"free"}}}}}`, id, sid, fakeSessionModes(), fakeThoughtLevel("high")) + "\n")
 }
 
 func handleFakePrompt(home, id string) string {

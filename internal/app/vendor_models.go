@@ -136,6 +136,19 @@ func (s *VendorService) homeFor(vendorName, accountID string) (vendor.AccountHom
 	return home, nil
 }
 
+// peek returns the cached view without waiting, starting a listing when there
+// is none or it is stale.
+func (c *vendorModelsCache) peek(ctx context.Context, vendorName, accountID string, ad vendor.Adapter, home vendor.AccountHome) (VendorModelsView, bool) {
+	key := vendorModelKey{vendor: vendorName, account: accountID}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, has := c.entries[key]
+	if c.flights[key] == nil && (!has || c.clock.Now().Sub(entry.fetchedAt) >= VendorModelsTTL) {
+		c.startLocked(ctx, key, ad, home)
+	}
+	return entry.view, has
+}
+
 // view answers from the cache or runs (or joins) the listing.
 func (c *vendorModelsCache) view(ctx context.Context, vendorName, accountID string, ad vendor.Adapter, home vendor.AccountHome, refresh bool) (VendorModelsView, error) {
 	key := vendorModelKey{vendor: vendorName, account: accountID}

@@ -57,6 +57,11 @@ type Capability struct {
 	// Mode lists the permission modes the host may set and whether a running
 	// session can change them (vendor-runtime §7).
 	Mode ModeCapability
+	// EffortSwitch says when a running session takes a new effort; empty when
+	// it cannot. EffortLevels are the levels every model of the vendor accepts
+	// at start; empty means all of Fugue's levels.
+	EffortSwitch EffortSwitch
+	EffortLevels []string
 	// LiveModelSwitch: the vendor supports switching models on a running session.
 	LiveModelSwitch bool
 	// ContextUsage: the vendor reports a /context token breakdown for a running session.

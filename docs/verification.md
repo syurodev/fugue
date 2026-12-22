@@ -346,6 +346,18 @@ exists on `main` (`V-05`).
   `TestProtoVendorSessionCarriesCloseReasonAndResumable`; desktop `stoppedSession.test.ts` and Playwright `failure-ux.spec.ts`
   (goldens `stopped-session-closed-*`).
 
+## FUG-577 effort of a running session evidence
+
+- `VR-E22` (`vendor-runtime §7.2`, v0.32), fake CLIs: `TestSetEffortRecordsOnlyTheLevelReadBack` (claude),
+  `TestSetEffortReadsTheAnsweredValueAndAutoRestoresTheOpeningOne`, `TestSetEffortRefusals` (agy),
+  `TestSetEffortSendsOnceAndRecordsIt`, `TestSetEffortRefusalsNeverReachTheVendor`,
+  `TestSetEffortRefusesAVendorThatCannotSwitch`, `TestVendorControlsUnsupportedOnCodexAndAGY`. The Codex
+  `next_turn` path is not implemented: Codex passes no effort yet and refuses.
+- `VR-E23`: `TestSetEffortSendsOnceAndRecordsIt`, `TestResumeSendsTheRecordedModelAndEffort`,
+  `TestResumeTaskSessionCarriesProfileOverride`, `TestModelSwitchIsRecordedAndResetsAnEffortTheModelLacks`,
+  `TestComposerStateOffersTheModelsEffortsAndSaysWhenTheyApply`; `buf breaking` through `task proto`. The
+  real-CLI check on Claude and agy is pending.
+
 ## FUG-171 follow-up of a done team task evidence
 
 - `OR-E23` (`orchestration §5.5, §6.6, §11` v0.6): resume `TestFollowUpResumesTheSameAgentInItsWorktreeOnANewBranch`,

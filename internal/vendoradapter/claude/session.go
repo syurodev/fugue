@@ -46,6 +46,10 @@ const (
 
 // Session runs one supervised Claude Code CLI process.
 type Session struct {
+	// effort is the level in effect as Fugue set it, empty for the default;
+	// guarded by mu.
+	effort string
+
 	sessionID    string
 	logger       *slog.Logger
 	proc         *process.Process

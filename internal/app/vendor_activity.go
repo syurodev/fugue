@@ -38,10 +38,12 @@ type activityBoard struct {
 	mu       sync.Mutex
 	sessions map[string]*activityEntry
 	models   map[string]string
+	// notes holds the line about an effort a model change reset.
+	notes map[string]string
 }
 
 func newActivityBoard(clk clock.Clock, spawn func(string, func(context.Context) error) *supervise.Task) *activityBoard {
-	return &activityBoard{clk: clk, spawn: spawn, sessions: map[string]*activityEntry{}, models: map[string]string{}}
+	return &activityBoard{clk: clk, spawn: spawn, sessions: map[string]*activityEntry{}, models: map[string]string{}, notes: map[string]string{}}
 }
 
 // Get returns the session's current activity; the zero value when none.
@@ -124,6 +126,7 @@ func (b *activityBoard) Forget(sessionID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.models, sessionID)
+	delete(b.notes, sessionID)
 	if e := b.sessions[sessionID]; e != nil && !e.waiting && e.current == (vendor.Activity{}) {
 		delete(b.sessions, sessionID)
 	}
@@ -140,6 +143,18 @@ func (b *activityBoard) GetModel(sessionID string) (string, bool) {
 	defer b.mu.Unlock()
 	m, ok := b.models[sessionID]
 	return m, ok
+}
+
+func (b *activityBoard) SetEffortNote(sessionID, note string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.notes[sessionID] = note
+}
+
+func (b *activityBoard) EffortNote(sessionID string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.notes[sessionID]
 }
 
 func (b *activityBoard) emit(sessionID string, activity vendor.Activity) {

@@ -38,6 +38,19 @@ func TestVendorControlsUnsupportedOnCodexAndAGY(t *testing.T) {
 	}))
 	assertConnectCode(t, err, connect.CodeFailedPrecondition, errcode.VendorUnsupported)
 
+	// Codex passes no effort yet, so it cannot switch one (FUG-577).
+	_, err = v.vendors.SetSessionEffort(t.Context(), connect.NewRequest(&vendorsv1.SetSessionEffortRequest{
+		CommandId: "ctrl-codex-effort", SessionId: codexID, Effort: "low",
+	}))
+	assertConnectCode(t, err, connect.CodeFailedPrecondition, errcode.VendorEffortUnsupported)
+	_, err = v.vendors.SetSessionEffort(t.Context(), connect.NewRequest(&vendorsv1.SetSessionEffortRequest{
+		CommandId: "ctrl-codex-bogus", SessionId: codexID, Effort: "bogus",
+	}))
+	assertConnectCode(t, err, connect.CodeInvalidArgument, errcode.VendorInvalidEffort)
+	if cap.GetEffortSwitch() != vendorsv1.EffortSwitch_EFFORT_SWITCH_IMMEDIATE {
+		t.Fatalf("claude effort switch = %v", cap.GetEffortSwitch())
+	}
+
 	_, err = v.vendors.GetContextUsage(t.Context(), connect.NewRequest(&vendorsv1.GetContextUsageRequest{SessionId: codexID}))
 	assertConnectCode(t, err, connect.CodeFailedPrecondition, errcode.VendorUnsupported)
 

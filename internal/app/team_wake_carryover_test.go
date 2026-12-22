@@ -71,6 +71,8 @@ func TestWakeCwdFailureHoldsRecipientAndContinuesPump(t *testing.T) {
 	}
 }
 
+const recordedModel = "claude-opus-4-1-recorded"
+
 // TestTaskResumeProfileMatchesPrepareLaunch verifies carry-over (2):
 // taskResumeProfile and prepareLaunch share resolveTaskProfile.
 func TestTaskResumeProfileMatchesPrepareLaunch(t *testing.T) {
@@ -108,6 +110,13 @@ func TestTaskResumeProfileMatchesPrepareLaunch(t *testing.T) {
 	}
 	if model != "claude-sonnet-4-5" || effort != carryoverHigh {
 		t.Fatalf("taskResumeProfile = (%q, %q), want (claude-sonnet-4-5, high)", model, effort)
+	}
+	// The session record wins over the role: it holds what the user last chose
+	// for this session, Auto included (VR-E23).
+	record := &vendorstore.Session{TeamID: "prof-team", TaskID: "prof-task", Model: recordedModel}
+	model, effort, err = f.svc.resumeProfile(ctx, record)
+	if err != nil || model != recordedModel || effort != "" {
+		t.Fatalf("resumeProfile = (%q, %q, %v), want the session record", model, effort, err)
 	}
 }
 

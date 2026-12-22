@@ -300,6 +300,7 @@ func newSession(spec *vendor.StartSpec, clk clock.Clock, idGen ids.Generator) (*
 	sess := &Session{
 		sessionID:      spec.SessionID,
 		logger:         spec.Logger,
+		effort:         spec.Effort,
 		clock:          clk,
 		idGen:          idGen,
 		obsCh:          make(chan Observation, observationBufferSize),

@@ -67,6 +67,9 @@ type Event struct {
 	WaitingReason     string
 	// PermissionMode records the mode the vendor confirmed; empty leaves it.
 	PermissionMode string
+	// Model and Effort record a change on a running session; nil leaves the
+	// stored value, and a pointer to "" records the vendor's default.
+	Model, Effort *string
 	// Title is the session title the vendor reported; empty leaves it. A
 	// non-empty title is sealed as its own payload and replaces the stored one;
 	// it is never written to the event row, the journal or a log.

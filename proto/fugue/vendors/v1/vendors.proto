@@ -40,6 +40,17 @@ message Capability {
   bool context_usage = 17;
   bool live_mcp_control = 18;
   bool background_task_control = 19;
+  // effort_switch says when a running session takes a new effort; unspecified
+  // means it cannot.
+  EffortSwitch effort_switch = 20;
+}
+
+// EffortSwitch says when a vendor applies an effort change on a running
+// session: never, on the vendor's answer, or on its next turn.
+enum EffortSwitch {
+  EFFORT_SWITCH_UNSPECIFIED = 0;
+  EFFORT_SWITCH_IMMEDIATE = 1;
+  EFFORT_SWITCH_NEXT_TURN = 2;
 }
 
 // PermissionModeOption is one allowlisted mode for display. auto_approves marks
@@ -165,6 +176,10 @@ message VendorSession {
   // have finished. Clients use it only to decide whether to warn about a stop
   // (vendor-runtime §10.1); the turn stays unknown and never runs again.
   bool last_turn_unknown = 28;
+  // pending_effort is set only by a next_turn vendor while a level waits for
+  // the next turn; present and empty means Auto is waiting. No vendor declares
+  // next_turn yet, so the host never sets it.
+  optional string pending_effort = 29;
 }
 
 message ProbeVendorsRequest {
@@ -484,6 +499,7 @@ service VendorService {
   rpc ListVendorModels(ListVendorModelsRequest) returns (ListVendorModelsResponse);
   rpc SetSessionMode(SetSessionModeRequest) returns (SetSessionModeResponse);
   rpc SetSessionModel(SetSessionModelRequest) returns (SetSessionModelResponse);
+  rpc SetSessionEffort(SetSessionEffortRequest) returns (SetSessionEffortResponse);
   rpc GetContextUsage(GetContextUsageRequest) returns (GetContextUsageResponse);
   rpc GetSessionMcpStatus(GetSessionMcpStatusRequest) returns (GetSessionMcpStatusResponse);
   rpc ReconnectSessionMcp(ReconnectSessionMcpRequest) returns (ReconnectSessionMcpResponse);
@@ -500,6 +516,20 @@ service VendorService {
   rpc QueuePrompt(QueuePromptRequest) returns (QueuePromptResponse);
   // CancelQueuedPrompts drops one held prompt, or every one of the session.
   rpc CancelQueuedPrompts(CancelQueuedPromptsRequest) returns (CancelQueuedPromptsResponse);
+}
+
+// SetSessionEffortRequest changes the reasoning effort of a running session
+// without restarting it. Only a local principal may call it. effort is empty
+// for the vendor's default (Auto), or one of low, medium, high, xhigh, max
+// that the session's model offers.
+message SetSessionEffortRequest {
+  string command_id = 1;
+  string session_id = 2;
+  string effort = 3;
+}
+
+message SetSessionEffortResponse {
+  VendorSession session = 1;
 }
 
 // SetSessionModelRequest switches the model of a running session. Only a

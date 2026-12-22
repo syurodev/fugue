@@ -105,9 +105,9 @@ func (s *VendorService) SetOnSessionResumed(fn func(context.Context, string) err
 }
 
 // resumeTaskSession attaches a fresh process to a detached session through
-// its stored handle (Q-123). Task sessions restore the decided role profile
-// and task override from the sealed spec (OR-E13); non-task sessions (such as
-// the proposing lead) restore their last recorded model if any.
+// its stored handle (Q-123). The session record wins: it holds the model and
+// effort the session last ran with (vendor-runtime §7.2). A task session still
+// needs a readable role decision (OR-E13).
 func (s *VendorService) resumeTaskSession(ctx context.Context, sessionID, cwd string) error {
 	info, err := s.store.Snapshot(ctx, sessionID)
 	if err != nil {
@@ -150,7 +150,10 @@ func (s *VendorService) notifySessionResumed(ctx context.Context, sessionID stri
 
 func (s *VendorService) resumeProfile(ctx context.Context, info *vendorstore.Session) (model, effort string, err error) {
 	if info.TeamID != "" && info.TaskID != "" {
-		return s.taskResumeProfile(ctx, info.TeamID, info.TaskID)
+		if _, _, roleErr := s.taskResumeProfile(ctx, info.TeamID, info.TaskID); roleErr != nil {
+			return "", "", roleErr
+		}
+		return info.Model, info.Effort, nil
 	}
 	if info.Model != "" || info.Effort != "" {
 		return info.Model, info.Effort, nil

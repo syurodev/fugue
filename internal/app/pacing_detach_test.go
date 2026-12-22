@@ -200,7 +200,8 @@ func startPDSession(t *testing.T, m *VendorSessions, id, vendorName string, role
 		Role: string(role), WorkspaceID: pdWorkspaceID, WorkspaceRoot: teamTestRootName,
 		TeamID: teamID, TaskID: taskID,
 	}
-	spec := &vendor.StartSpec{SessionID: id, ResumeSessionID: resumeHandle}
+	// A real task start records the role's profile on the session.
+	spec := &vendor.StartSpec{SessionID: id, ResumeSessionID: resumeHandle, Model: treeSonnet, Effort: pdEffortLow}
 	if err := m.Start(t.Context(), sess, spec); err != nil {
 		t.Fatalf("Start(%s): %v", id, err)
 	}

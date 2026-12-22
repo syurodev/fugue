@@ -61,6 +61,9 @@ type Session struct {
 	models        *SessionModelsState
 	modes         *SessionModeState
 	configOptions []ConfigOption
+	// defaultEffort is thought_level as session/new reported it, before the
+	// profile; empty for a loaded session, whose default is unknown.
+	defaultEffort string
 
 	pendingRPCs map[string]chan Frame
 

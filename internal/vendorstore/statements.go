@@ -105,9 +105,9 @@ func observeEvent(shape *batchShape, e *Event) {
 }
 
 // updatesSessionRow reports whether the event writes the session row's
-// process, resume, close, mode or title columns.
+// process, resume, close, mode, model, effort or title columns.
 func updatesSessionRow(e *Event) bool {
-	return e.ProcessPID != 0 || e.ResumeHandle != "" || e.CloseReason != "" || e.PermissionMode != "" || e.Title != ""
+	return e.ProcessPID != 0 || e.ResumeHandle != "" || e.CloseReason != "" || e.PermissionMode != "" || e.Title != "" || e.Model != nil || e.Effort != nil
 }
 
 func eventHasPayload(e *Event) bool {

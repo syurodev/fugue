@@ -32,7 +32,10 @@ const (
 )
 
 func fakeControlVariant() (string, bool) {
-	for _, dir := range []string{fakeControlOKConfigDir, fakeControlRefuseConfigDir, fakeControlEmptyUsageConfigDir} {
+	for _, dir := range []string{
+		fakeControlOKConfigDir, fakeControlRefuseConfigDir, fakeControlEmptyUsageConfigDir,
+		fakeEffortStuckConfigDir, fakeEffortCapConfigDir,
+	} {
 		if envHasPrefix("CLAUDE_CONFIG_DIR=" + dir) {
 			return dir, true
 		}
@@ -94,6 +97,7 @@ func recordFakeControlStdin(line string) {
 // with a fixed breakdown, and a user message ends the turn.
 func runControlParitySession(variant string) {
 	scanner := bufio.NewScanner(os.Stdin)
+	effort := fakeDefaultEffort
 	for scanner.Scan() {
 		line := scanner.Text()
 		recordFakeControlStdin(line)
@@ -101,7 +105,7 @@ func runControlParitySession(variant string) {
 			writeOut(`{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"uuid-fake"}` + "\n")
 			continue
 		}
-		if id := controlRequestID(line); id != "" {
+		if id := controlRequestID(line); id != "" && !answerFakeEffort(variant, id, line, &effort) {
 			answerFakeControl(variant, id, line)
 		}
 	}

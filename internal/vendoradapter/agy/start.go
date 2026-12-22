@@ -54,7 +54,7 @@ func validateEffort(effort string) error {
 		return nil
 	}
 	switch effort {
-	case "low", "medium", "high":
+	case "low", "medium", "high", "xhigh":
 		if IsDenylistedFlag(effort) {
 			return errcode.New(errcode.InvalidArgument, "agy: invalid effort parameter")
 		}
@@ -403,6 +403,10 @@ func (s *Session) applyProfileConfigOptions(
 		}); err != nil {
 			return err
 		}
+	}
+	if spec.ResumeSessionID == "" {
+		// The value a new session opens with is what "Auto" goes back to.
+		s.rememberDefaultEffort()
 	}
 	if spec.Effort != "" {
 		if _, err := s.callHandshakeRPC(ctx, timer, readerErrCh, MethodSessionSetConfigOption, SessionSetConfigOptionParams{

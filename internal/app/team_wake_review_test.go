@@ -24,8 +24,11 @@ func newTestVendorService(t *testing.T, f *teamProposalFixture, prefix string) (
 	return svc, manager, started
 }
 
-// TestResumeTaskSessionCarriesProfileOverride pins OR-E13 on wake resume:
-// a detached task session restores its decided role plus task ProfileOverride.
+const overrideModel = "claude-opus-4-6"
+
+// TestResumeTaskSessionCarriesProfileOverride pins wake resume of a task
+// session: the session record, written with the role plus ProfileOverride at
+// start and by later switches, wins over the role (VR-E23).
 func TestResumeTaskSessionCarriesProfileOverride(t *testing.T) {
 	t.Parallel()
 	f := newTeamProposalFixture(t, "")
@@ -37,7 +40,7 @@ func TestResumeTaskSessionCarriesProfileOverride(t *testing.T) {
 	taskSpec, err := json.Marshal(teams.ProtectedTaskContent{
 		Goal: "Implement with override.",
 		Profile: &teams.ProfileOverride{
-			Model:  "claude-opus-4-6",
+			Model:  overrideModel,
 			Effort: teams.EffortHigh,
 		},
 	})
@@ -76,6 +79,7 @@ func TestResumeTaskSessionCarriesProfileOverride(t *testing.T) {
 		ID: "sess-task-prof", Vendor: VendorClaude, AccountID: vendorDefaultAccount, Role: vendorSessionRole,
 		State: vendorstore.StateDetached, ResumeHandle: "h-task",
 		WorkspaceID: f.wsID, WorkspaceRoot: teamTestRootName, TeamID: "team-prof", TaskID: "task-prof",
+		Model: overrideModel, Effort: effortLevelMax,
 	}); err != nil {
 		t.Fatalf("CreateSession task: %v", err)
 	}
@@ -83,8 +87,8 @@ func TestResumeTaskSessionCarriesProfileOverride(t *testing.T) {
 		t.Fatalf("resumeTaskSession(task): %v", err)
 	}
 	spec := <-started
-	if spec.Model != "claude-opus-4-6" || spec.Effort != "high" {
-		t.Fatalf("task StartSpec = (%q, %q), want (claude-opus-4-6, high)", spec.Model, spec.Effort)
+	if spec.Model != overrideModel || spec.Effort != effortLevelMax {
+		t.Fatalf("task StartSpec = (%q, %q), want (%s, max)", spec.Model, spec.Effort, overrideModel)
 	}
 }
 

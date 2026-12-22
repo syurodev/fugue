@@ -42,6 +42,9 @@ type vendorSessionChange struct {
 	// PermissionMode is the session's mode when the change committed: the
 	// vendor's own name, never free text (vendorstore validates it).
 	PermissionMode string `json:"permission_mode,omitempty"`
+	// Effort is the session's effort when the change committed; "" is Auto, so
+	// it is always present on a journaled change.
+	Effort string `json:"effort"`
 }
 
 // vendorSessionActivity is the payload of EventVendorSessionActivity.
@@ -166,7 +169,7 @@ func vendorChangeEvent(change *vendorstore.SessionChange) (Event, error) {
 	if change.Kind == vendorstore.ChangeCreated {
 		eventType = EventVendorSessionCreated
 	}
-	return marshalEvent(eventType, seq, vendorSessionChange{SessionID: change.SessionID, State: change.State, WaitingReason: change.WaitingReason, CommandsRevision: change.Sequence, PermissionMode: change.PermissionMode})
+	return marshalEvent(eventType, seq, vendorSessionChange{SessionID: change.SessionID, State: change.State, WaitingReason: change.WaitingReason, CommandsRevision: change.Sequence, PermissionMode: change.PermissionMode, Effort: change.Effort})
 }
 
 // bind connects the topic to the live sessions it reads and the live activity
