@@ -266,7 +266,8 @@ the override, the activation re-read and the GNOME switch.
 
 **Where motion is allowed.** Fugue draws one animation, the fade of a transcript row that arrives live. New motion:
 
-- is built through a helper in `ui-kit/src/motion.rs` (`internal/arch` fails an animation built anywhere else), and every
+- is built only in `crates/ui-kit` (`internal/arch` fails an animation or a frame request anywhere else); its helpers
+  live in `ui-kit/src/motion.rs`, and every
   helper draws the final state with no frames under reduced motion;
 - takes its durations and easings from the Kit's `theme().motion_tokens()` (`duration_fast` 120 ms, `duration_normal`
   180 ms, `duration_slow` 280 ms, `easing_enter`, `easing_exit`, `easing_move`); Fugue defines no second set. The row fade's

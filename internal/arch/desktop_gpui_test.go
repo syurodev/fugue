@@ -68,7 +68,7 @@ var (
 	// the radius tokens instead. Matched on a line with its string literals and trailing comment removed.
 	gpuiControlCall = regexp.MustCompile(`\b(Input|Textarea|Button|Select)::new\s*\(|\.input_h\s*\(|\.(large|small|xsmall)\s*\(\s*\)|\.with_size\s*\(|\.rounded\(\s*px\(\s*\d`)
 	// A `use` of the Kit's raw control types or of `Sizable`, flat or grouped, with or without `as`; a glob import too.
-	gpuiControlImport = regexp.MustCompile(`^(pub\s+)?use\s+gpui_component\b.*(\b(Input|Textarea|Button|Select|Sizable)\b|::\*)`)
+	gpuiControlImport = regexp.MustCompile(`^` + gpuiVisibility + `use\s+gpui_component\b.*(\b(Input|Textarea|Button|Select|Sizable)\b|::\*)`)
 	gpuiStringLit     = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 	gpuiTodoWord      = regexp.MustCompile(`\bTODO\b`)
 	gpuiTodoIssue     = regexp.MustCompile(`\bTODO\b.*\bFUG-\d+\b`)
@@ -482,8 +482,13 @@ func gpuiControlViolations(r repo) ([]string, error) {
 	return out, nil
 }
 
+// gpuiVisibility is what may stand before `use`: nothing, pub, or pub(crate), pub(super), pub(in path).
+const gpuiVisibility = `(pub(\s*\([^)]*\))?\s+)?`
+
+var gpuiUseStart = regexp.MustCompile(`^` + gpuiVisibility + `use\s`)
+
 func gpuiIsUse(trimmed string) bool {
-	return strings.HasPrefix(trimmed, "use ") || strings.HasPrefix(trimmed, "pub use ")
+	return gpuiUseStart.MatchString(trimmed)
 }
 
 // gpuiControlLines returns the 1-based lines of src that break rule 9.

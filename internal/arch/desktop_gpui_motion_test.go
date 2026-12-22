@@ -12,18 +12,28 @@ import (
 // helper that honours reduced motion, with one set of timings. The Kit's own components animate by
 // themselves and need no call here.
 
+// gpuiKitMotionNames are the names of gpui_base and gpui_component that build or drive an animation. The
+// reduced-motion preference (ReduceMotionPreference and its setters) is not one of them.
+const gpuiKitMotionNames = `(animation|motion|transition\w*|spring|animate_keyframes|Transition\w*|Spring\w*|Presence\w*` +
+	`|Sequence\w*|Keyframes?\w*|Timing\w*|Stagger\w*|MotionReveal|Easing|EffectTransition)`
+
 var (
-	// An animation value, a call that wraps an element in one, or a spring or transition of gpui or its Kit.
-	// Matched on a line with its string literals and trailing comment removed.
-	gpuiMotionCall = regexp.MustCompile(`\bAnimation(\s*::\s*new\b|\s*\{)` +
-		`|\.with_(animations?|spring\w*|transition)\s*\(` +
-		`|\b(AnimationExt|SpringAnimation|SpringConfig|EffectTransition)\b` +
+	// An animation value, a call that wraps an element in one, a frame request (a loop drawn by hand knows
+	// nothing of reduced motion), or a spring or transition of gpui or its Kit. Matched on a line with its
+	// string literals and trailing comment removed.
+	gpuiMotionCall = regexp.MustCompile(`\bAnimation\s*(::\s*new\b|\{)` +
+		`|\.with_(animations?|spring\w*|transition)\s*(\(|::\s*<)` +
+		`|\b(request_animation_frame|on_next_frame)\b` +
+		`|\b(AnimationExt|SpringAnimation|SpringConfig|EffectTransition|MotionReveal)\b` +
 		`|\b(Spring|Transition)::new\b` +
 		`|\banimate_keyframes\b` +
-		`|\bgpui_(base|component)::(animation|motion|transition|spring)\b`)
-	// A `use` that brings gpui's animation types or the Kit's motion in, flat or grouped.
-	gpuiMotionImport = regexp.MustCompile(`^(pub\s+)?use\s+(gpui\b.*\b(Animation|AnimationExt|SpringAnimation|SpringConfig)\b` +
-		`|gpui_(base|component)\b.*\b(animation|motion|transition|transition_with_status|spring|Transition|Spring|Presence)\b)`)
+		`|\bgpui_(base|component)\s*::\s*` + gpuiKitMotionNames + `\b`)
+	// A `use` that brings gpui's animation types or the Kit's motion in, flat or grouped, renamed or not. A
+	// glob of a Kit crate or a new name for one is refused too: what follows it could not be told apart.
+	gpuiMotionImport = regexp.MustCompile(`^` + gpuiVisibility + `use\s+(::)?` +
+		`(gpui\b.*\b(Animation|AnimationExt|SpringAnimation|SpringConfig)\b` +
+		`|gpui_(base|component)\b.*(\b` + gpuiKitMotionNames + `\b|\*|\bself\s+as\b)` +
+		`|gpui_(base|component)\s+as\b)`)
 )
 
 // gpuiMotionViolations is rule 10.
@@ -51,7 +61,10 @@ func gpuiMotionViolations(r repo) ([]string, error) {
 // gpuiMotionFixtureLines are the lines of the gpui-motion-bad fixture that rule 10 flags. Its other lines (a
 // comment, a string, the ui-kit helper, the reduced-motion preference) must pass.
 func gpuiMotionFixtureLines() []int {
-	return []int{2, 3, 8, 9, 10, 11, 12, 13, 14, 15}
+	return []int{
+		2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14, // imports
+		18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, // calls
+	}
 }
 
 func gpuiMotionWant(file string) []string {
