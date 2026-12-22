@@ -117,6 +117,7 @@ impl SessionStore {
                 self.select_first_if_none(cx);
             }
             Update::Rows(update) => self.panes.rows(update, cx),
+            Update::Subagents(update) => self.panes.subagents(update, cx),
             Update::Live { session_id, live } => self.panes.live_change(&session_id, live, cx),
             Update::Composer(update) => {
                 // A draft's answer names the composer that asked (its requester token) and goes to that one only, so a pick or a
@@ -147,9 +148,8 @@ impl SessionStore {
             Update::Accounts(update) => self.accounts.update(cx, |a, cx| a.apply(update, cx)),
             Update::Vault(update) => {
                 self.vault.update(cx, |v, cx| v.apply(update, cx));
-                if self.vault.read(cx).state().phase == crate::VaultPhase::Locked {
-                    self.panes.vault_locked(cx);
-                }
+                let locked = self.vault.read(cx).state().phase == crate::VaultPhase::Locked;
+                self.panes.set_vault_locked(locked, cx);
                 // The vault opening is what lets the first session open.
                 self.select_first_if_none(cx);
             }

@@ -175,7 +175,13 @@ impl Render for TranscriptView {
             let live = this
                 .read_with(cx, |t, cx| {
                     t.rows().map(|state| {
-                        state.rows().get(ix).map(|row| trow::render(row, &Ctx { state, this: &this, ix, model: t, open_inbox: Rc::clone(&open_inbox) }, cx))
+                        state.rows().get(ix).map(|row| {
+                            trow::render(
+                                row,
+                                &Ctx { state, this: &this, ix, model: t, open_inbox: Rc::clone(&open_inbox), toggle_override: None },
+                                cx,
+                            )
+                        })
                     })
                 })
                 .ok()

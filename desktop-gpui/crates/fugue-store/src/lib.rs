@@ -75,11 +75,15 @@ mod shots_images;
 #[cfg(feature = "shots")]
 mod shots_plan;
 #[cfg(feature = "shots")]
+mod shots_subagents;
+#[cfg(feature = "shots")]
 mod shots_tasks;
 mod shown_union;
 mod store;
 mod store_apply;
 mod stream;
+mod subagents_model;
+mod subagents_store;
 mod task_controls;
 mod transcript;
 mod transcript_actions;
@@ -141,9 +145,13 @@ pub use shots_images::{images_transcript, ImagesScene};
 #[cfg(feature = "shots")]
 pub use shots_plan::{plan_transcript, PlanScene};
 #[cfg(feature = "shots")]
+pub use shots_subagents::{subagents_fold_transcript, subagents_store_scene, SubagentsScene};
+#[cfg(feature = "shots")]
 pub use shots_tasks::{tasks_transcript, TasksScene};
 pub use shown_union::WindowKey;
 pub use store::{SessionRowOpened, SessionStartedByDraft, SessionStore, SessionsGone};
+pub use subagents_model::{SubagentsPhase, SubagentsRead, SubagentsState};
+pub use subagents_store::SubagentsStore;
 pub use task_controls::TaskControls;
 pub use transcript::Transcript;
 pub use vault::{VaultEvent, VaultStore};
@@ -166,8 +174,9 @@ pub use fugue_hostlink::{
     },
     Account, DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine as DetailDiffLine,
     DiffLineKind, EntriesBody, FetchedBody, FollowRefused, HostError, ImagePayload, ItemDetail, JiraBody, LinkError, LinkState, LoginCode, LoginProgress,
-    McpErrorBody, NewSecret, NodeKind, QuotaWindow, RowState, Secret, SecretScope, SecretText, SessionTree, TableBody, TableCell,
-    TableCellKind, TerminalBody, TerminalSpan, TreeNode, TreeRow, VendorKind, Workspace,
+    McpErrorBody, NewSecret, NodeKind, QuotaWindow, RowState, Secret, SecretScope, SecretText, SessionTree, SubagentAvatar, SubagentList,
+    SubagentNowBar, SubagentRowsPage, SubagentRun, SubagentWording, TableBody, TableCell, TableCellKind, TerminalBody, TerminalSpan,
+    TreeNode, TreeRow, VendorKind, Workspace,
 };
 // The settings screen's values: the desktop preferences and a workspace's configuration (FUG-427).
 pub use fugue_hostlink::MAX_FOLLOWED;

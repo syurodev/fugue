@@ -15,8 +15,8 @@ use super::model::LinkState;
 use super::router::Router;
 use super::subscriptions::{Flow, Subscriptions};
 use super::{
-    accounts_link, approvals_link, composer_link, follow, layout_link, preferences_link, rows_link, session_tree_link, vault_link,
-    workspace_config_link,
+    accounts_link, approvals_link, composer_link, follow, layout_link, preferences_link, rows_link, session_tree_link, subagents_link,
+    vault_link, workspace_config_link,
 };
 use super::{Command, Update};
 
@@ -120,6 +120,7 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
                     Some(Command::Follow(ids)) => follow::keep(&router, &mut followed, &updates, ids),
                     // There is nothing to read from; say so, or the UI waits for this read forever.
                     Some(Command::Rows(command)) => rows_link::refuse(&updates, command),
+                    Some(Command::Subagents(command)) => subagents_link::refuse(&updates, command),
                     Some(Command::Accounts(command)) => accounts_link::refuse(&updates, command),
                     Some(Command::Vault(command)) => vault_link::refuse(&updates, command),
                     Some(Command::SessionTree(command)) => session_tree_link::refuse(&updates, command),
@@ -172,6 +173,7 @@ async fn serve(
                 Some(Command::Retry) => {}
                 Some(Command::Follow(ids)) => follow::apply(&mut subs, updates, followed, ids),
                 Some(Command::Rows(command)) => rows_link::dispatch(client, updates, command),
+                Some(Command::Subagents(command)) => subagents_link::dispatch(client, updates, command),
                 Some(Command::Accounts(command)) => accounts_link::dispatch(client, updates, command),
                 Some(Command::Vault(command)) => vault_link::dispatch(client, updates, command),
                 Some(Command::SessionTree(command)) => session_tree_link::dispatch(client, updates, command),

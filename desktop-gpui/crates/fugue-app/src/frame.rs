@@ -89,6 +89,8 @@ pub struct AppFrame {
     pub(crate) first_adopted: bool,
     /// The views of the session panes the store holds, by session id (`session_views.rs`).
     pub(crate) session_views: HashMap<String, SessionViews>,
+    /// The session whose subagents the non-persisted `SlotKind::Subagents` slot displays (FUG-555).
+    pub(crate) subagents_session: Option<String>,
     /// The pane epoch and this window's shown sessions the views were last built for.
     pub(crate) panes_seen: Option<(u64, Vec<String>)>,
     /// The composer of the new-session draft: one per window.
@@ -179,6 +181,7 @@ impl AppFrame {
             // Only the main window opens on the first session; another one starts with an empty Session slot.
             first_adopted: !is_main_window(window_id),
             session_views: HashMap::new(),
+            subagents_session: None,
             panes_seen: None,
             draft_composer,
             layout,
@@ -245,7 +248,7 @@ impl AppFrame {
                 });
             }
             SlotKind::Inbox => self.inbox.update(cx, |view, cx| view.opened(focus, cx)),
-            SlotKind::Session | SlotKind::Empty => {}
+            SlotKind::Session | SlotKind::Subagents | SlotKind::Empty => {}
         }
         if take_focus {
             self.focus_request = true;

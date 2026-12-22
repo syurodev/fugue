@@ -40,6 +40,8 @@ mod shots_images;
 #[cfg(feature = "shots")]
 mod shots_plan;
 #[cfg(feature = "shots")]
+mod shots_subagents;
+#[cfg(feature = "shots")]
 mod shots_tasks;
 mod sidebar;
 mod slot;

@@ -171,6 +171,17 @@ impl AppFrame {
         self.grid_changed(cx);
     }
 
+    /// Opens the non-persisted `SlotKind::Subagents` slot for `session_id`, or focuses the existing one (FUG-555).
+    pub(crate) fn open_subagents(&mut self, session_id: String, cx: &mut Context<Self>) {
+        if self.gated(cx) {
+            return;
+        }
+        self.subagents_session = Some(session_id);
+        self.grid.open_beside_active(SlotKind::Subagents);
+        self.focus_request = true;
+        self.grid_changed(cx);
+    }
+
     /// The rail's Sessions button: the active slot if it is a Session slot, else the first Session slot, else a Session
     /// slot in place of the active one.
     pub(crate) fn open_session_module(&mut self, cx: &mut Context<Self>) {

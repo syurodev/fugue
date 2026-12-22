@@ -40,6 +40,8 @@ pub const LIST_WORKSPACES: &str = "/fugue.workspace.v1.WorkspaceService/ListWork
 pub const TRANSCRIPT_ROWS: &str = "/fugue.transcript.v1.TranscriptService/TranscriptRows";
 pub const TRANSCRIPT_ITEM: &str = "/fugue.transcript.v1.TranscriptService/TranscriptItem";
 pub const TRANSCRIPT_ITEM_DETAIL: &str = "/fugue.transcript.v1.TranscriptService/TranscriptItemDetail";
+pub const TRANSCRIPT_SUBAGENTS: &str = "/fugue.transcript.v1.TranscriptService/TranscriptSubagents";
+pub const TRANSCRIPT_SUBAGENT_ROWS: &str = "/fugue.transcript.v1.TranscriptService/TranscriptSubagentRows";
 pub const READ_REMOTE_IMAGE: &str = "/fugue.transcript.v1.TranscriptService/ReadRemoteImage";
 pub const LIST_ACCOUNTS: &str = "/fugue.accounts.v1.AccountService/ListAccounts";
 pub const CHECK_ACCOUNTS: &str = "/fugue.accounts.v1.AccountService/CheckAccounts";
@@ -139,6 +141,9 @@ pub const ROWS: &[Row] = &[
     row(TRANSCRIPT_ROWS, CallKind::Unary, 512),
     row(TRANSCRIPT_ITEM, CallKind::Unary, 1024),
     row(TRANSCRIPT_ITEM_DETAIL, CallKind::Unary, 4 * 1024),
+    // Subagents (FUG-555). TranscriptSubagents carries a session id and optional fallback count; TranscriptSubagentRows carries two ids and paging scalars.
+    row(TRANSCRIPT_SUBAGENTS, CallKind::Unary, 512),
+    row(TRANSCRIPT_SUBAGENT_ROWS, CallKind::Unary, 1024),
     row(READ_REMOTE_IMAGE, CallKind::Unary, 8 * 1024),
     // Accounts (FUG-390). SubmitLoginCode carries a code of up to 1 KiB plus its ids and framing.
     row(LIST_ACCOUNTS, CallKind::Unary, 16),

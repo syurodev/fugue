@@ -8,7 +8,7 @@
 //!
 //! In the demo (no host) each pane has its own synthetic transcript, seeded by its session id, and nothing is followed.
 
-use fugue_hostlink::{Command, ComposerUpdate, FollowRefused, Handle, Live, RowsUpdate, MAX_FOLLOWED};
+use fugue_hostlink::{Command, ComposerUpdate, FollowRefused, Handle, Live, RowsUpdate, SubagentsUpdate, MAX_FOLLOWED};
 use gpui::prelude::*;
 use gpui::{Context, Entity};
 
@@ -16,13 +16,15 @@ use crate::composer::ComposerStore;
 use crate::composer_model::{Handoff, Target};
 use crate::live_turn::LiveTurn;
 use crate::store::SessionStore;
+use crate::subagents_store::SubagentsStore;
 use crate::transcript::Transcript;
 
-/// What one followed session owns: its rows and its composer.
+/// What one followed session owns: its rows, its composer, and its subagents slot model.
 #[derive(Clone)]
 pub struct SessionPane {
     pub transcript: Entity<Transcript>,
     pub composer: Entity<ComposerStore>,
+    pub subagents: Entity<SubagentsStore>,
 }
 
 /// Where panes come from.
@@ -153,9 +155,11 @@ impl Panes {
         let target = Target::Session(id.to_owned());
         let revived = self.retiring.iter().position(|(key, _)| key == id).map(|at| self.retiring.remove(at).1);
         let pane = match &self.source {
-            Source::Demo => {
-                SessionPane { transcript: cx.new(|cx| Transcript::demo_for(id, cx)), composer: cx.new(|_| ComposerStore::new(None)) }
-            }
+            Source::Demo => SessionPane {
+                transcript: cx.new(|cx| Transcript::demo_for(id, cx)),
+                composer: cx.new(|_| ComposerStore::new(None)),
+                subagents: cx.new(|cx| SubagentsStore::demo(id.to_owned(), cx)),
+            },
             Source::Host(host) => {
                 let (transcript_host, composer_host) = (host.clone(), host.clone());
                 let transcript = cx.new(|cx| Transcript::live(transcript_host, cx));
@@ -167,7 +171,8 @@ impl Panes {
                     }
                     None => cx.new(|_| ComposerStore::new(Some(composer_host))),
                 };
-                SessionPane { transcript, composer }
+                let subagents = cx.new(|cx| SubagentsStore::live(host.clone(), id.to_owned(), cx));
+                SessionPane { transcript, composer, subagents }
             }
         };
         let mut handoff = take(&mut self.handoffs, id);
@@ -244,9 +249,20 @@ impl Panes {
         }
     }
 
+    pub(crate) fn subagents(&self, update: SubagentsUpdate, cx: &mut Context<SessionStore>) {
+        let (SubagentsUpdate::List { session_id, .. } | SubagentsUpdate::Rows { session_id, .. }) = &update;
+        if let Some(pane) = self.get(session_id) {
+            pane.subagents.update(cx, |s, cx| s.apply(update, cx));
+        }
+    }
+
     pub(crate) fn live_change(&self, session_id: &str, change: Live, cx: &mut Context<SessionStore>) {
         if let Some(pane) = self.get(session_id) {
+            let refresh_subagents = !matches!(change, Live::Deltas { .. });
             pane.transcript.update(cx, |t, cx| t.apply_live(session_id, change, cx));
+            if refresh_subagents {
+                pane.subagents.update(cx, |s, cx| s.on_transcript_event(cx));
+            }
         }
     }
 
@@ -268,6 +284,7 @@ impl Panes {
             };
             if let Some(op) = written_op {
                 pane.transcript.update(cx, |t, cx| t.on_task_control_written(op, cx));
+                pane.subagents.update(cx, |s, cx| s.on_task_control_written(op, cx));
                 if matches!(op, fugue_hostlink::Write::BackgroundTask | fugue_hostlink::Write::StopTask) {
                     return None;
                 }
@@ -280,14 +297,13 @@ impl Panes {
                 pane.transcript.update(cx, |t, cx| {
                     if let Some(info) = info {
                         t.set_image_scope(info.workspace_id, info.root_name);
-                        t.set_task_controls(
-                            crate::task_controls::TaskControls {
-                                enabled: info.background_task_control,
-                                background_label: info.task_background_label,
-                                stop_label: info.task_stop_label,
-                            },
-                            cx,
-                        );
+                        let tc = crate::task_controls::TaskControls {
+                            enabled: info.background_task_control,
+                            background_label: info.task_background_label,
+                            stop_label: info.task_stop_label,
+                        };
+                        pane.subagents.update(cx, |s, cx| s.set_task_controls(tc.clone(), cx));
+                        t.set_task_controls(tc, cx);
                     }
                     t.set_live_turn(turn, cx);
                 });
@@ -339,10 +355,11 @@ impl Panes {
         }
     }
 
-    /// The vault locked: wipe cached images from every open transcript.
-    pub(crate) fn vault_locked(&self, cx: &mut Context<SessionStore>) {
+    /// The vault locked or unlocked: wipe cached images/subagents on lock, clear lock flag on unlock.
+    pub(crate) fn set_vault_locked(&self, locked: bool, cx: &mut Context<SessionStore>) {
         for (_, pane) in self.distinct_panes() {
-            pane.transcript.update(cx, |t, cx| t.clear_images(cx));
+            if locked { pane.transcript.update(cx, |t, cx| t.clear_images(cx)); }
+            pane.subagents.update(cx, |s, cx| s.set_vault_locked(locked, cx));
         }
     }
 
@@ -363,24 +380,18 @@ impl SessionStore {
     pub fn pane(&self, session_id: &str) -> Option<&SessionPane> {
         self.panes.get(session_id)
     }
-
     /// The sessions that have a pane, in the order they were asked for.
     pub fn pane_ids(&self) -> Vec<String> {
         self.panes.ids()
     }
-
     /// The sessions a saved layout restored: the host is expected to list them, so one it never lists is reaped (`reap_gone_sessions`).
     pub fn expect_sessions_listed(&mut self, ids: &[String]) {
         self.tree.expect_listed(ids);
     }
-
     /// Text typed in the composer of a session whose pane was just dropped: it comes back with the next pane.
     pub fn keep_session_text(&mut self, session_id: &str, text: String) {
         self.panes.keep_text(session_id, text);
     }
-}
-
-impl SessionStore {
     /// Rises each time the set of panes changes.
     pub fn pane_epoch(&self) -> u64 {
         self.panes.epoch()

@@ -43,6 +43,8 @@ mod rows_link;
 mod rows_plan_tests;
 mod session_tree;
 mod session_tree_link;
+mod subagents;
+mod subagents_link;
 mod subscriptions;
 pub mod topics;
 mod transport;
@@ -94,6 +96,10 @@ pub use probe::{data_dir, Prober, ENV_DATA_DIR};
 pub use rows::{FullText, ItemText, RowsCommand, RowsRequest, RowsUpdate, RowsWindow};
 pub use session_tree::{NodeKind, RowState, SessionTree, TreeNode, TreeRequest, TreeRow, TreeUpdate, VendorKind};
 pub use session_tree_link::TreeCommand;
+pub use subagents::{
+    SubagentAvatar, SubagentList, SubagentNowBar, SubagentRowsPage, SubagentRun, SubagentWording, SubagentsCommand, SubagentsUpdate,
+    MAX_SUBAGENT_RUNS,
+};
 pub use vault::{
     NewSecret, RecoveryKey, Secret, SecretScope, SecretText, SetupOutcome, VaultFailure, VaultStatus, VaultUpdate, STATE_LOCKED,
     STATE_NOT_CONFIGURED, STATE_UNLOCKED,
@@ -117,6 +123,8 @@ pub enum Command {
     Follow(Vec<String>),
     /// A transcript read: a rows window or the text of one item (FUG-409).
     Rows(RowsCommand),
+    /// Subagent list and run transcript reads (FUG-555).
+    Subagents(SubagentsCommand),
     /// A module's command: the Accounts module's calls.
     Accounts(AccountsCommand),
     /// The Vault module's calls: status, setup, unlock, lock and the secret list and writes.
@@ -142,6 +150,8 @@ pub enum Update {
     FollowRefused(FollowRefused),
     /// The answer to a transcript read.
     Rows(RowsUpdate),
+    /// The answer to a subagent list or transcript rows read (FUG-555).
+    Subagents(SubagentsUpdate),
     Live {
         session_id: String,
         live: Live,

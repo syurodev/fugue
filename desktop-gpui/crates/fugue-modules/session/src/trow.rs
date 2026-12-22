@@ -15,6 +15,9 @@ use crate::{trow_message, trow_quiet, trow_work};
 /// Callback that opens the Inbox slot focused on a request/item id.
 pub type OpenInboxFn = Rc<dyn Fn(String, &mut App)>;
 
+/// Optional override for toggling open/closed state (used by the Subagents slot detail view).
+pub type ToggleFn = Rc<dyn Fn(String, bool, usize, &mut App)>;
+
 /// What a row's renderer needs: the state that holds the host's rows, items and texts, the model to ask for a toggle,
 /// and the row's place in the list (the scroller measures it again when it opens).
 pub struct Ctx<'a> {
@@ -25,14 +28,21 @@ pub struct Ctx<'a> {
     pub model: &'a Transcript,
     /// Opens the Inbox slot when a waiting row's action button is clicked (FUG-556).
     pub open_inbox: OpenInboxFn,
+    /// Optional toggle handler override for subagent detail transcripts (FUG-555).
+    pub toggle_override: Option<ToggleFn>,
 }
 
 impl Ctx<'_> {
     /// A closure that opens or closes the group or fold with this key; `default` is the host's `open_by_default`.
     pub fn toggler(&self, key: &str, default: bool) -> impl Fn(&mut App) + 'static {
         let (this, key, ix) = (self.this.clone(), key.to_owned(), self.ix);
+        let override_fn = self.toggle_override.clone();
         move |cx: &mut App| {
-            this.update(cx, |t, cx| t.toggle_open(&key, default, ix, cx)).ok();
+            if let Some(cb) = &override_fn {
+                cb(key.clone(), default, ix, cx);
+            } else {
+                this.update(cx, |t, cx| t.toggle_open(&key, default, ix, cx)).ok();
+            }
         }
     }
 

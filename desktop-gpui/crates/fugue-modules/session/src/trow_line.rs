@@ -116,13 +116,49 @@ pub fn line(item_id: &str, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
     Some(v_flex().w_full().min_w_0().child(header).children(detail).into_any_element())
 }
 
-/// A line and, under a subagent line, the items nested in it.
-pub fn line_with_children(item_id: &str, children: &[String], ctx: &Ctx, cx: &App) -> Option<AnyElement> {
+/// A line and, under a subagent line, the items nested in it. When the host supplies `nested_label`
+/// (e.g. "3 nested actions"), the nested items fold behind a collapsible row using `nested_open_by_default`.
+pub fn line_with_children(
+    item_id: &str,
+    children: &[String],
+    nested_label: &str,
+    nested_open_by_default: bool,
+    ctx: &Ctx,
+    cx: &App,
+) -> Option<AnyElement> {
     let head = line(item_id, ctx, cx)?;
-    let nested: Vec<AnyElement> = children.iter().filter_map(|id| line(id, ctx, cx)).collect();
-    if nested.is_empty() {
+    let nested_ids: Vec<&String> = children.iter().filter(|id| ctx.state.item(id).is_some_and(|i| !i.spec.hidden)).collect();
+    if nested_ids.is_empty() {
         return Some(head);
     }
     let t = Tokens::of(cx);
+    if !nested_label.is_empty() {
+        let key = format!("nested:{item_id}");
+        let open = ctx.state.is_open(&key, nested_open_by_default);
+        let chevron = if open { Lucide::ChevronDown } else { Lucide::ChevronRight };
+        let trigger = h_flex()
+            .id(ElementId::from(SharedString::from(key.clone())))
+            .min_h(px(LINE_QUIET))
+            .px_1()
+            .gap_2()
+            .items_center()
+            .child(icon_slot(chevron, false, cx))
+            .child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(nested_label.to_owned())));
+        let trigger = pressable(trigger, ctx.toggler(&key, nested_open_by_default), cx);
+        let body = open.then(|| {
+            let nested: Vec<AnyElement> = nested_ids.iter().filter_map(|id| line(id, ctx, cx)).collect();
+            v_flex().ml_3().pl_2().border_l_1().border_color(t.border_subtle).children(nested)
+        });
+        return Some(
+            v_flex()
+                .child(head)
+                .child(v_flex().ml_3().pl_2().border_l_1().border_color(t.border_subtle).child(trigger).children(body))
+                .into_any_element(),
+        );
+    }
+    let nested: Vec<AnyElement> = nested_ids.iter().filter_map(|id| line(id, ctx, cx)).collect();
+    if nested.is_empty() {
+        return Some(head);
+    }
     Some(v_flex().child(head).child(v_flex().ml_3().pl_2().border_l_1().border_color(t.border_subtle).children(nested)).into_any_element())
 }
