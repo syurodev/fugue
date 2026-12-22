@@ -329,10 +329,13 @@ and no force push.
 ## 10. Changing a gate
 
 Gate-defining files: `.golangci.yml`, `tools/fuguevet/**`, `internal/arch/**`, `quality/**`,
-`docs/quality-gates.md`, `docs/dependencies.md`, `.github/workflows/**`, `Taskfile.yml`, and the
-configuration of the Rust gates: `rustfmt.toml`, `clippy.toml` and `rust-toolchain.toml` (also their
-dotted or suffixless forms) and `.cargo/config.toml` anywhere under `desktop-gpui/`, and
-`.cargo/config.toml` at the root.
+`docs/quality-gates.md`, `docs/dependencies.md`, `.github/workflows/**`, `Taskfile.yml`,
+`desktop-gpui/rustfmt.toml`, `desktop-gpui/clippy.toml`, `desktop-gpui/rust-toolchain.toml`,
+`desktop-gpui/.cargo/config.toml` and `.cargo/config.toml`.
+
+The guard also covers the other names the Rust tools read for the same settings: a nested or dotted
+`rustfmt.toml` or `clippy.toml`, a suffixless `rust-toolchain` and a `.cargo/config` anywhere under
+`desktop-gpui/`.
 
 - `CODEOWNERS` assigns these files to the user.
 - The `gate-guard` job fails when a PR touches these files without the `gate-change-approved`

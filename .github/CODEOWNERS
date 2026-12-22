@@ -13,6 +13,11 @@
 /.github/ @syurodev
 /cmd/fuguegate/ @syurodev
 /.githooks/ @syurodev
+/desktop-gpui/rustfmt.toml @syurodev
+/desktop-gpui/clippy.toml @syurodev
+/desktop-gpui/rust-toolchain.toml @syurodev
+/desktop-gpui/.cargo/config.toml @syurodev
+/.cargo/config.toml @syurodev
 /AGENTS.md @syurodev
 /docs/adr/ @syurodev
 /docs/error-codes.md @syurodev

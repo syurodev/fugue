@@ -21,6 +21,8 @@ func gateFiles() []string {
 	return []string{
 		".golangci.yml", "tools/fuguevet/**", "internal/arch/**", "quality/**",
 		"docs/quality-gates.md", "docs/dependencies.md", ".github/workflows/**", taskfile,
+		"desktop-gpui/rustfmt.toml", "desktop-gpui/clippy.toml", "desktop-gpui/rust-toolchain.toml",
+		"desktop-gpui/.cargo/config.toml", ".cargo/config.toml",
 	}
 }
 
