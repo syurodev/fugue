@@ -35,7 +35,6 @@ const (
 	controlOpBackgroundTask
 	controlOpCancelQueued
 	controlOpSetEffort
-	controlOpRecordProfile
 )
 
 type actorControl struct {
@@ -51,8 +50,6 @@ type actorControl struct {
 	// resetOut says whether it ran.
 	onlyFrom *string
 	resetOut *bool
-	// recordModel and recordEffort are written to the record alone.
-	recordModel, recordEffort *string
 
 	usageOut   *vendor.ContextUsage
 	serversOut *[]vendor.MCPServerStatus
@@ -112,7 +109,6 @@ func (a *vendorSessionActor) handleControl(ctx context.Context, c *actorControl)
 		controlOpBackgroundTask: a.runBackgroundTask,
 		controlOpCancelQueued:   a.runCancelQueued,
 		controlOpSetEffort:      a.runConditionalEffort,
-		controlOpRecordProfile:  a.runRecordProfile,
 	}
 	fn, ok := handlers[c.op]
 	if !ok {

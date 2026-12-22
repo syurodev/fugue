@@ -337,6 +337,9 @@ func channelContentText(row *vendorstore.TeamChannelMessage, src *vendorstore.Re
 	return channelPayloadContent(row, raw)
 }
 
+// registerChannelTopic publishes the team:<id> topic of a new proposal
+// (F11.10b): the topic exists from the proposal onward, so a subscriber never
+// needs to know when the team appeared.
 func (s *TeamProposalService) registerChannelTopic(teamID string) {
 	if s.teamChannels != nil {
 		s.teamChannels.RegisterTeam(teamID)

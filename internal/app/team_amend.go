@@ -361,7 +361,6 @@ func (s *TeamProposalService) approveAmendment(ctx context.Context, sessionID, t
 	}); amendErr != nil {
 		return boundaryError("apply the amendment", amendErr)
 	}
-	s.recordAmendedProfiles(ctx, teamID, edits.profiles)
 	s.applyAmendWorkItemLinks(ctx, &rec, args)
 	s.rearmTeamDeadlineOnAmend(ctx, teamID, args.Budget)
 	s.pendingAmends.clear(teamID)

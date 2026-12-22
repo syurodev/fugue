@@ -292,7 +292,6 @@ func wireTeamServices(
 ) {
 	hp.rt.teamProposals = newTeamProposalService(vs, sessions, hp.rt.workspaces.domain, hp.rt.interactions, nopUsageHistory{}, deps.IDs, tokens.liveSession)
 	hp.rt.teamProposals.SetCrashPoint(deps.Config.CrashPoint)
-	hp.rt.teamProposals.profiles = sessions
 	// The interaction service consumes the answers of the team proposal, amend,
 	// and task-question cards; wiring happens before any client can answer.
 	hp.rt.interactions.SetTeamCardResolver(hp.rt.teamProposals)

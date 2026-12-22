@@ -128,7 +128,7 @@ func (s *Store) appendBatchTx(ctx context.Context, tx *sql.Tx, sessionID string,
 	sequence := expected
 	err := prepareAndRun(ctx, tx, stmts, queries, func() error {
 		for _, event := range normalized {
-			if sequenceErr := advanceSequence(ctx, stmts, sessionID, sequence, now, reopensSession(event) || recordsProfile(event)); sequenceErr != nil {
+			if sequenceErr := advanceSequence(ctx, stmts, sessionID, sequence, now, reopensSession(event)); sequenceErr != nil {
 				return sequenceErr
 			}
 			sequence++
@@ -410,13 +410,6 @@ func validateSessionIdentity(session *Session) error {
 		return errcode.New(errcode.InvalidArgument, "invalid session")
 	}
 	return nil
-}
-
-// recordsProfile reports a model or effort record that changes no state, the
-// other event a closed session accepts (vendor-runtime §7.2).
-func recordsProfile(event *Event) bool {
-	return event.Type == VendorSessionStateChanged && event.State == "" && (event.Model != nil || event.Effort != nil) &&
-		event.ProcessPID == 0 && event.ResumeHandle == "" && event.CloseReason == "" && event.PermissionMode == "" && event.Title == ""
 }
 
 // reopensSession reports the one event a closed session still accepts: the
