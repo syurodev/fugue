@@ -184,8 +184,10 @@ fn main() {
             let background = default_data_dir().ok().map(Background::start);
             follow_background(Rc::new(RefCell::new(background)), cx);
         }
-        // At launch only the main window opens; the others are opened by the user.
-        main_windows::open_new(cx);
+        // At launch only the main window opens; the others are opened by the user. The launch callback is not inside an
+        // app update, so what `open_new` defers would wait for something else to update the app (in the demo with no
+        // session bus, forever); `update` runs it now (FUG-573).
+        cx.spawn(async move |cx| cx.update(main_windows::open_new)).detach();
         if load {
             // After the first window has taken its id: two opens in one turn would both pick the main window's.
             cx.spawn(async move |cx| {

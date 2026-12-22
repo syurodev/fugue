@@ -726,6 +726,7 @@ installed or running on this machine.
 - In Quick Open "needs you" and "failed" carry the sidebar's status dot and a medium weight besides their colour.
 - `fg_subtle` is at least 4.5:1 on canvas, surface and the selected wash in both themes (lowest 4.56:1).
 - The palette list is a whole number of rows tall.
+- The launch callback opens the first window through `App::update`, so the demo draws with no session bus.
 
 ![frame, dark](shots/review-frame-dark.png)
 ![frame, light](shots/review-frame-light.png)
