@@ -349,7 +349,7 @@ func TestTHE11AmendAttachesWorkItemToNewTask(t *testing.T) {
 	args := amendCardArgs(teamID)
 	args[amendArgAddTasks] = []map[string]any{
 		{
-			amendArgTaskID: teamTestTaskC, amendArgParent: teamTestLeadTask, amendArgTeamRole: string(teams.RoleMember), "role": teamTestWriterRole,
+			amendArgTaskID: teamTestTaskC, amendArgParent: teamTestLeadTask, amendArgTeamRole: string(teams.RoleMember), amendArgRole: teamTestWriterRole,
 			amendArgGoal: "Write the summary", amendArgScope: []string{"docs/summary.md"}, amendArgDeliver: string(teams.DeliverableReport),
 			"work_item": "PROJ-777",
 		},

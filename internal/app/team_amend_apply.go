@@ -1,9 +1,9 @@
 package app
 
-// The direct apply path of fugue_team_amend: amendments within the decided
-// roles and agent count (§5.4). Role profile changes and budget edits are
-// validated against the decided plan (OR-E13) and land in one TeamAmended
-// transaction with the re-sealed specs of the tasks they change.
+// The apply side of fugue_team_amend (§5.4): a task budget edit lands at
+// once, and an approved card lands through the same plan. Role and budget edits
+// are validated against the roles in force (OR-E13) and written in one
+// TeamAmended transaction with the re-sealed specs of the tasks they change.
 
 import (
 	"context"
@@ -15,10 +15,8 @@ import (
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
-// applyDirectAmend applies amendments within the decided roles and agent
-// count: role profile changes re-seal the affected task specs and everything
-// lands in one TeamAmended transaction. A role edit that names a role the
-// decided plan does not have is refused: a new role needs the user.
+// applyDirectAmend applies a task budget amendment, the only kind that does
+// not wait for the user.
 func (s *TeamProposalService) applyDirectAmend(ctx context.Context, rec *vendorstore.TeamRecord, args *AmendArgs, decided []decidedRole) (string, error) {
 	edits, err := s.planProfileEdits(ctx, rec, args, decided)
 	if err != nil {
@@ -29,7 +27,7 @@ func (s *TeamProposalService) applyDirectAmend(ctx context.Context, rec *vendors
 	}); err != nil {
 		return "", boundaryError("apply the amendment", err)
 	}
-	return "the amendment is applied; the team keeps running with the changed profiles", nil
+	return "the amendment is applied; the team keeps running with the changed budgets", nil
 }
 
 // profileEdits is the validated, ready-to-append form of an amendment's role
@@ -222,22 +220,24 @@ func (s *TeamProposalService) decidedRoles(ctx context.Context, teamID string) (
 	return roles, nil
 }
 
-// rolesInForce reads the decided plan's role profiles: the sealed TeamStarted
-// roles with every TeamAmended payload's role edits applied in sequence order
+// rolesInForce reads the role profiles in force: the sealed TeamStarted roles
+// with every TeamAmended payload's role edits applied in sequence order
 // (OR-E13), so an amend, a task start and the read API all see what the user
 // approved last, not the original approval. started is false while the team
 // has no decision.
 func rolesInForce(ctx context.Context, store *vendorstore.Store, teamID string) (roles []decidedRole, started bool, err error) {
-	events, err := decisionEvents(ctx, store, teamID)
+	_, events, err := store.OpenDecidedPlan(ctx, teamID, "")
 	if err != nil {
-		return nil, false, err
+		return nil, false, boundaryError("open the decided plan", err)
 	}
+	return foldRoles(events)
+}
+
+// foldRoles applies the amendments over the decided plan.
+func foldRoles(events []vendorstore.TeamDecisionEvent) (roles []decidedRole, started bool, err error) {
 	for i := range events {
-		raw, openErr := store.OpenTeamEventPayload(ctx, teamID, events[i].Sequence)
-		if openErr != nil {
-			return nil, false, boundaryError("open the decided plan", openErr)
-		}
-		if events[i].EventType == vendorstore.EventTeamStarted {
+		raw := events[i].Payload
+		if events[i].Type == vendorstore.EventTeamStarted {
 			// A payload that is not JSON records no decision.
 			if !json.Valid(raw) {
 				return nil, false, nil
@@ -256,30 +256,6 @@ func rolesInForce(ctx context.Context, store *vendorstore.Store, teamID string) 
 		roles = mergeRoleEdits(roles, amend.RoleEdits)
 	}
 	return roles, started, nil
-}
-
-// decisionEvents pages through the team's events and keeps the ones that
-// carry the decided roles, in sequence order. Paging matters: a long-running
-// team's task events can outnumber one page.
-func decisionEvents(ctx context.Context, store *vendorstore.Store, teamID string) ([]vendorstore.RecordedTeamEvent, error) {
-	const page = 200
-	var out []vendorstore.RecordedTeamEvent
-	after := int64(0)
-	for {
-		events, err := store.TeamEventsSince(ctx, teamID, after, page)
-		if err != nil {
-			return nil, boundaryError("read the team's events", err)
-		}
-		for i := range events {
-			if t := events[i].EventType; t == vendorstore.EventTeamStarted || t == vendorstore.EventTeamAmended {
-				out = append(out, events[i])
-			}
-		}
-		if len(events) < page {
-			return out, nil
-		}
-		after = events[len(events)-1].Sequence
-	}
 }
 
 // mergeRoleEdits applies amended role profiles over the baseline by name: a

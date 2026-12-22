@@ -18,6 +18,7 @@ import (
 const (
 	amendArgTeamID     = "team_id"
 	amendArgRoles      = "roles"
+	amendArgRole       = "role"
 	amendArgRoleName   = "name"
 	amendArgVendor     = "vendor"
 	amendArgPermission = "permission"
@@ -42,7 +43,7 @@ func amendCardArgs(teamID string) map[string]any {
 		},
 		amendArgAddTasks: []map[string]any{
 			{
-				amendArgTaskID: teamTestTaskC, amendArgParent: teamTestLeadTask, amendArgTeamRole: string(teams.RoleMember), "role": teamTestWriterRole,
+				amendArgTaskID: teamTestTaskC, amendArgParent: teamTestLeadTask, amendArgTeamRole: string(teams.RoleMember), amendArgRole: teamTestWriterRole,
 				amendArgGoal: "Write the summary", amendArgScope: []string{"docs/summary.md"}, amendArgDeliver: string(teams.DeliverableReport),
 			},
 		},

@@ -107,10 +107,32 @@ func appendPlantedTeamEvents(t *testing.T, s *Store, seq int64, teamID, taskID, 
 	return seq
 }
 
+// verifyDecidedPlanRead: the one-snapshot read returns the task's spec and
+// only the decision payloads, not the other events of the team.
+func verifyDecidedPlanRead(t *testing.T, s *Store, teamID, taskID string) {
+	t.Helper()
+	ctx := t.Context()
+	want, err := s.OpenTaskSpec(ctx, teamID, taskID)
+	if err != nil {
+		t.Fatalf("OpenTaskSpec: %v", err)
+	}
+	spec, events, err := s.OpenDecidedPlan(ctx, teamID, taskID)
+	if err != nil || string(spec) != string(want) || len(events) != 1 || events[0].Type != EventTeamStarted {
+		t.Fatalf("OpenDecidedPlan = %d spec bytes, events %+v, err %v; want the spec and TeamStarted", len(spec), events, err)
+	}
+	if _, _, err := s.OpenDecidedPlan(ctx, teamID, "no-such-task"); !errors.Is(err, ErrTaskNotFound) {
+		t.Fatalf("OpenDecidedPlan of an unknown task err = %v, want ErrTaskNotFound", err)
+	}
+}
+
 func verifyTeamLockedBehavior(t *testing.T, s *Store, v *vault.Service, teamID, taskID string, seq int64) {
 	t.Helper()
 	ctx := t.Context()
+	verifyDecidedPlanRead(t, s, teamID, taskID)
 	v.Lock()
+	if _, _, err := s.OpenDecidedPlan(ctx, teamID, taskID); !errors.Is(err, vault.ErrLocked) {
+		t.Fatalf("OpenDecidedPlan while locked err = %v, want vault.ErrLocked", err)
+	}
 	if _, err := s.OpenTaskSpec(ctx, teamID, taskID); !errors.Is(err, vault.ErrLocked) {
 		t.Fatalf("OpenTaskSpec while locked err = %v, want vault.ErrLocked", err)
 	}

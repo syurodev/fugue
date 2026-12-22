@@ -19,12 +19,17 @@ func decidedRoleFor(ctx context.Context, store *vendorstore.Store, teamID, roleN
 	if err != nil || !started {
 		return decidedRole{}, false, err
 	}
+	role, found := roleNamed(roles, roleName)
+	return role, found, nil
+}
+
+func roleNamed(roles []decidedRole, name string) (decidedRole, bool) {
 	for i := range roles {
-		if roles[i].Name == roleName {
-			return roles[i], true, nil
+		if roles[i].Name == name {
+			return roles[i], true
 		}
 	}
-	return decidedRole{}, false, nil
+	return decidedRole{}, false
 }
 
 // readTeamDecision reads the sealed payload of the team's TeamStarted event.

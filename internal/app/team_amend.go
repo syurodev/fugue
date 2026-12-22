@@ -253,9 +253,13 @@ func (s *TeamProposalService) routeAmend(ctx context.Context, sessionID string, 
 		return "", err
 	}
 	if len(changes) > 0 || needsCard(args) {
-		return s.requestAmendCard(ctx, sessionID, rec, args, changes)
+		return s.requestAmendCard(ctx, sessionID, rec, args, decided, changes)
 	}
 	if len(args.TaskBudgets) == 0 {
+		if s.pendingAmends.get(rec.TeamID) != nil {
+			return "the amendment changes nothing against the roles in force; an earlier amendment still waits " +
+				"for the user, and approving it still applies what its card lists", nil
+		}
 		return "the amendment changes nothing; the team keeps running unchanged", nil
 	}
 	return s.applyDirectAmend(ctx, rec, args, decided)
@@ -314,7 +318,8 @@ func (s *TeamProposalService) validateAmendAnswer(ctx context.Context, ticket *i
 	if rec.SessionID != ticket.Binding.SessionID || rec.State != vendorstore.TeamStateActive {
 		return errcode.New(errcode.FailedPrecondition, "the amendment is no longer pending")
 	}
-	return s.checkPendingAmend(ctx, &rec, pending)
+	_, err = s.checkPendingAmend(ctx, &rec, pending)
+	return err
 }
 
 // applyAmendAnswer applies one amend card answer. An approved amend really
@@ -325,13 +330,17 @@ func (s *TeamProposalService) applyAmendAnswer(ctx context.Context, ticket *inte
 	if err != nil {
 		return err
 	}
-	if option == "" {
-		return nil
-	}
 	teamID := ticket.Binding.InvocationID
 	unlock := s.locks.lock(ticket.Binding.SessionID)
 	defer unlock()
 	pending := s.pendingAmends.get(teamID)
+	if option == "" {
+		// A dismissed card no longer waits for anything.
+		if pending != nil && pending.amendID == ticket.Binding.AttemptID {
+			s.pendingAmends.clear(teamID)
+		}
+		return nil
+	}
 	if pending == nil || pending.amendID != ticket.Binding.AttemptID {
 		return errcode.New(errcode.FailedPrecondition, "the amendment is no longer pending")
 	}
@@ -358,7 +367,8 @@ func (s *TeamProposalService) approveAmendment(ctx context.Context, sessionID, t
 	if rec.SessionID != sessionID || rec.State != vendorstore.TeamStateActive {
 		return errcode.New(errcode.FailedPrecondition, "the amendment is no longer pending")
 	}
-	if validErr := s.checkPendingAmend(ctx, &rec, pending); validErr != nil {
+	decided, validErr := s.checkPendingAmend(ctx, &rec, pending)
+	if validErr != nil {
 		return validErr
 	}
 	added := make([]vendorstore.NewTaskInput, 0, len(args.AddTasks))
@@ -370,10 +380,6 @@ func (s *TeamProposalService) approveAmendment(ctx context.Context, sessionID, t
 		}
 		added = append(added, *taskInput)
 		addedIDs = append(addedIDs, taskInput.TaskID)
-	}
-	decided, err := s.decidedRoles(ctx, teamID)
-	if err != nil {
-		return err
 	}
 	edits, err := s.planProfileEdits(ctx, &rec, args, decided, addedIDs...)
 	if err != nil {

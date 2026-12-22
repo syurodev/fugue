@@ -204,7 +204,8 @@ func (d *teamDispatcher) initRetryContext(ctx context.Context, teamID string, ta
 // resolveTaskProfile decodes a task's sealed spec, looks up its decided catalog
 // role, and applies any task-level profile overlay (OR-E13).
 func resolveTaskProfile(ctx context.Context, store *vendorstore.Store, teamID, taskID, catalogRole string) (teams.ProtectedTaskContent, decidedRole, string, error) {
-	raw, err := store.OpenTaskSpec(ctx, teamID, taskID)
+	// One read: the spec and the role it overlays come from the same snapshot.
+	raw, events, err := store.OpenDecidedPlan(ctx, teamID, taskID)
 	if err != nil {
 		return teams.ProtectedTaskContent{}, decidedRole{}, "", boundaryError("open the task spec", err)
 	}
@@ -215,10 +216,11 @@ func resolveTaskProfile(ctx context.Context, store *vendorstore.Store, teamID, t
 	if decodeErr := json.Unmarshal(raw, &spec); decodeErr != nil {
 		return teams.ProtectedTaskContent{}, decidedRole{}, "", errcode.Wrap(errcode.Internal, "decode the task spec", decodeErr)
 	}
-	role, found, err := decidedRoleFor(ctx, store, teamID, catalogRole)
+	roles, _, err := foldRoles(events)
 	if err != nil {
 		return teams.ProtectedTaskContent{}, decidedRole{}, "", err
 	}
+	role, found := roleNamed(roles, catalogRole)
 	if !found {
 		return teams.ProtectedTaskContent{}, decidedRole{}, failProfile, nil
 	}

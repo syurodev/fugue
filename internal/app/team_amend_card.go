@@ -78,18 +78,17 @@ func (a *amendCards) cancelForSession(sessionID string, owner *interaction.Owner
 // running unchanged meanwhile, and a new amend for the same team supersedes
 // the pending card first (Q-103).
 func (s *TeamProposalService) requestAmendCard(ctx context.Context, sessionID string, rec *vendorstore.TeamRecord,
-	args *AmendArgs, changes []roleChange,
+	args *AmendArgs, decided []decidedRole, changes []roleChange,
 ) (string, error) {
-	if err := s.validateAmendAdditions(ctx, rec, args); err != nil {
+	if err := s.validateAmendAdditions(ctx, rec, args, decided); err != nil {
 		return "", err
 	}
-	// A mixed amendment's role and budget edits fail now, not at approval.
-	decided, err := s.decidedRoles(ctx, rec.TeamID)
-	if err != nil {
+	// A mixed amendment's budget and follow-up edits fail now, not at approval.
+	if err := s.validateBudgetEdits(ctx, args.TaskBudgets, rec); err != nil {
 		return "", err
 	}
-	if _, planErr := s.planProfileEdits(ctx, rec, args, decided); planErr != nil {
-		return "", planErr
+	if _, err := s.followUpLimitsOf(ctx, rec, args); err != nil {
+		return "", err
 	}
 	body, err := amendCardBody(args, changes)
 	if err != nil {
@@ -135,11 +134,7 @@ func (s *TeamProposalService) requestAmendCard(ctx context.Context, sessionID st
 // validateAmendAdditions validates the additions of an amend against the
 // team's current tasks and the decided roles: the F11.1 tree rules over the
 // combined plan, and every referenced role decided or added by this amend.
-func (s *TeamProposalService) validateAmendAdditions(ctx context.Context, rec *vendorstore.TeamRecord, args *AmendArgs) error {
-	decided, err := s.decidedRoles(ctx, rec.TeamID)
-	if err != nil {
-		return err
-	}
+func (s *TeamProposalService) validateAmendAdditions(ctx context.Context, rec *vendorstore.TeamRecord, args *AmendArgs, decided []decidedRole) error {
 	resolved, err := resolveAmendRoles(decided, args.AddRoles)
 	if err != nil {
 		return err

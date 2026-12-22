@@ -77,32 +77,24 @@ func (c *roleChange) profileOver(prior *teams.ProfileOverride) *teams.ProfileOve
 	return &p
 }
 
-// checkPendingAmend re-checks a pending amendment against the current team.
-func (s *TeamProposalService) checkPendingAmend(ctx context.Context, rec *vendorstore.TeamRecord, pending *pendingAmend) error {
-	if err := s.checkListedRoleChanges(ctx, pending); err != nil {
-		return err
-	}
-	return s.validateAmendAdditions(ctx, rec, pending.args)
-}
-
-// checkListedRoleChanges refuses an approval whose card no longer describes
-// what would apply, because the roles in force changed while it was pending.
-func (s *TeamProposalService) checkListedRoleChanges(ctx context.Context, pending *pendingAmend) error {
-	if len(pending.args.Roles) == 0 {
-		return nil
-	}
-	decided, err := s.decidedRoles(ctx, pending.args.TeamID)
+// checkPendingAmend re-checks a pending amendment against the current team and
+// returns the roles in force. An approval whose card no longer describes what
+// would apply, because those roles changed while it was pending, is refused.
+func (s *TeamProposalService) checkPendingAmend(ctx context.Context, rec *vendorstore.TeamRecord, pending *pendingAmend) ([]decidedRole, error) {
+	decided, err := s.decidedRoles(ctx, rec.TeamID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	now, err := roleChanges(pending.args.Roles, decided)
-	if err != nil {
-		return err
+	if len(pending.args.Roles) > 0 {
+		now, changeErr := roleChanges(pending.args.Roles, decided)
+		if changeErr != nil {
+			return nil, changeErr
+		}
+		if !slices.Equal(now, pending.roles) {
+			return nil, errcode.New(errcode.FailedPrecondition, "the team's roles changed since this card was made; reject it")
+		}
 	}
-	if !slices.Equal(now, pending.roles) {
-		return errcode.New(errcode.FailedPrecondition, "the team's roles changed since this card was made; reject it")
-	}
-	return nil
+	return decided, s.validateAmendAdditions(ctx, rec, pending.args, decided)
 }
 
 // amendCardBody renders the card body. It is never cut: an amendment that does
@@ -125,8 +117,8 @@ func amendCardBody(args *AmendArgs, changes []roleChange) (string, error) {
 	return body, nil
 }
 
-// amendCardLines lists everything an approval applies: identifiers, profiles
-// and limits. Goals, contexts and scopes stay in the sealed specs (§13).
+// amendCardLines lists everything an approval applies, except the goal and
+// context text of added tasks, which stays in the sealed specs (§13).
 func amendCardLines(args *AmendArgs, changes []roleChange) []string {
 	lines := []string{"amendment"}
 	for i := range changes {
@@ -141,7 +133,7 @@ func amendCardLines(args *AmendArgs, changes []roleChange) []string {
 			", effort "+cardEffort(string(r.Effort))+", permission "+string(r.Permission)+")")
 	}
 	for i := range args.AddTasks {
-		lines = append(lines, addedTaskLine(&args.AddTasks[i]))
+		lines = append(lines, addedTaskLines(&args.AddTasks[i])...)
 	}
 	lines = append(lines, "agents: +"+strconv.Itoa(len(args.AddTasks)))
 	if line := formatTeamBudgetLine(args.Budget); line != "" {
@@ -168,17 +160,23 @@ func roleChangeLines(c *roleChange) []string {
 		}
 	}
 	add("vendor", c.from.Vendor, c.to.Vendor)
+	if c.from.Vendor != c.to.Vendor {
+		out = append(out, "~ role "+c.from.Name+": any account pinned for its tasks is released")
+	}
 	add("model", cardModel(c.from.Model), cardModel(c.to.Model))
 	add("effort", cardEffort(c.from.Effort), cardEffort(c.to.Effort))
 	add("permission", c.from.Permission, c.to.Permission)
 	return out
 }
 
-func addedTaskLine(t *teams.ProposedTask) string {
-	line := "+ task " + t.ID + " (role " + t.Role
+// addedTaskLines names what a new task may do: its place in the tree, what it
+// may write and every command the host runs at its result gate.
+func addedTaskLines(t *teams.ProposedTask) []string {
+	line := "+ task " + t.ID + " (role " + t.Role + ", team role " + string(t.TeamRole)
 	if t.ParentTaskID != "" {
 		line += ", under " + t.ParentTaskID
 	}
+	line += ", deliverable " + string(t.Deliverable)
 	if t.Repo != "" {
 		line += ", repo " + t.Repo
 	}
@@ -188,7 +186,21 @@ func addedTaskLine(t *teams.ProposedTask) string {
 	if t.Budget != nil {
 		line += ", " + cardTaskBudget(t.Budget)
 	}
-	return line + ")"
+	out := []string{line + ")"}
+	prefix := "  task " + t.ID
+	if len(t.DependsOn) > 0 {
+		out = append(out, prefix+" depends on: "+strings.Join(t.DependsOn, ", "))
+	}
+	if len(t.WriteScope) == 0 {
+		out = append(out, prefix+" write scope: none")
+	}
+	for _, glob := range t.WriteScope {
+		out = append(out, prefix+" write scope: "+glob)
+	}
+	for _, command := range t.Checks {
+		out = append(out, prefix+" check command: "+command)
+	}
+	return out
 }
 
 // cardTaskBudget names every limit: a task budget replaces the old one whole.
