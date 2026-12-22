@@ -7,16 +7,16 @@
 
 use gpui::prelude::*;
 use gpui::{div, px, App, ClickEvent, ElementId, SharedString, Window};
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_component::searchable_list::{SearchableListDelegate, SearchableListItem};
 use gpui_component::select::{Select, SelectState};
 use gpui_component::switch::Switch;
-use gpui_component::{Icon, Sizable as _, Size};
+use gpui_component::{ActiveTheme as _, Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
-use crate::theme::RADIUS_CONTROL;
+use crate::theme::{Tokens, RADIUS_CONTROL};
 use crate::widgets::{lucide, ICON_MD, ICON_SM};
 use gpui::Entity;
 
@@ -96,7 +96,9 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, k: Butto
         .child(div().text_size(px(size.text_size())).child(label))
 }
 
-/// A button with a small leading icon and its label ("Stop", "Steer"): the icon follows the kind's text colour.
+/// A button with a small leading icon and its label ("Stop", "Steer"): the icon follows the kind's text colour, and
+/// is muted on a ghost button. That muted colour is the icon's own, so a ghost button that can be disabled has to
+/// set `button_glyph` as its icon instead (see the composer chips).
 pub fn labeled_icon_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -109,7 +111,8 @@ pub fn labeled_icon_button(
     button(id, label, k, size).icon(glyph)
 }
 
-/// A square icon-only button of the control height.
+/// A square icon-only button of the control height. The icon has no colour of its own, so it follows the button:
+/// dimmed while disabled, and replaced by the spinner while loading.
 pub fn icon_button(
     id: impl Into<ElementId>,
     k: ButtonKind,
@@ -121,16 +124,26 @@ pub fn icon_button(
 ) -> Button {
     let side = px(size.height());
     let label: SharedString = label.into();
-    let glyph: Icon =
-        if k == ButtonKind::Ghost { lucide(name, size.icon(), cx) } else { Icon::new(name).with_size(Size::Size(px(size.icon()))) };
-    kind(Button::new(id), k)
-        .icon(glyph)
+    let button = Button::new(id);
+    let button = if k == ButtonKind::Ghost { muted_ghost(button, cx) } else { kind(button, k) };
+    button
+        .icon(Icon::new(name).with_size(Size::Size(px(size.icon()))))
         .w(side)
         .h(side)
         .rounded(px(RADIUS_CONTROL))
         .accessibility_label(label.clone())
         .tooltip(label)
         .on_click(on_click)
+}
+
+/// The Kit's ghost button with a muted foreground. The Kit's ghost variant has no slot for that colour, so this is a
+/// custom variant that repeats the ghost's washes for hover, press and an open menu.
+fn muted_ghost(button: Button, cx: &App) -> Button {
+    let theme = cx.theme();
+    let hover = if theme.mode.is_dark() { theme.accent.opacity(0.5) } else { theme.accent };
+    // `active` is both the press and an open menu's trigger, as `secondary_active` is for the ghost.
+    let style = ButtonCustomVariant::new(cx).foreground(Tokens::of(cx).icon_muted).hover(hover).active(theme.secondary_active);
+    button.custom(style)
 }
 
 /// A check box with a label, in the scale's text size. `on_change` gets the new state.

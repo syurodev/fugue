@@ -9,7 +9,7 @@ use gpui::{div, px, AnyElement, App, ClickEvent, FontWeight, MouseButton, MouseD
 use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{lucide, pill, Tokens, ICON_SM, RADIUS_ROW, ROW_H, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{lucide, pill, status_dot, Tokens, ICON_SM, RADIUS_ROW, ROW_H, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
 
 /// A click on the row.
 pub type OnRow = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -68,7 +68,7 @@ fn dot(state: RowState, cx: &App) -> AnyElement {
         RowState::Failed => t.status_danger,
         RowState::Closed | RowState::Unknown => t.fg_subtle,
     };
-    div().size(px(6.0)).flex_shrink_0().rounded_full().bg(color).into_any_element()
+    status_dot(color).into_any_element()
 }
 
 fn status_line(state: RowState, text: impl Into<SharedString>, cx: &App) -> AnyElement {

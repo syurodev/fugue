@@ -5,7 +5,7 @@ use gpui::{div, px, Context, IntoElement, SharedString};
 use gpui_component::{v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use ui_kit::{icon_button, no_click, ButtonKind, ControlSize, Tokens, RADIUS_CONTROL};
+use ui_kit::{icon_button, ButtonKind, ControlSize, Tokens, RADIUS_CONTROL};
 
 use fugue_store::SlotKind;
 
@@ -28,7 +28,7 @@ const ITEMS: [(&str, Lucide, &str, bool); 10] = [
     ("rail-api", Lucide::Globe, "API client", false),
 ];
 
-/// The rail items that open a module today; the others do nothing yet. A module opens in the active slot, and the
+/// The rail items that open a module today; the others are not drawn. A module opens in the active slot, and the
 /// rail marks the kind the active slot shows.
 fn target(id: &str) -> Option<SlotKind> {
     match id {
@@ -47,25 +47,23 @@ impl AppFrame {
         let current = self.grid.active_kind();
         let pending = self.store.read(cx).approvals().read(cx).pending_count();
 
-        let top = v_flex().items_center().gap_1().children(ITEMS.into_iter().map(|(id, icon, label, dot)| {
-            let module = target(id);
+        // An item with no module is left out until it has one (FUG-573).
+        let modules = ITEMS.into_iter().filter_map(|item| target(item.0).map(|module| (item, module)));
+        let top = v_flex().items_center().gap_1().children(modules.map(|((id, icon, label, dot), module)| {
             // The Inbox's dot and its tooltip count are the host's real pending count.
             let dot = dot && pending > 0;
             let label: SharedString =
                 if id == "rail-inbox" && pending > 0 { format!("{label} ({pending} pending)").into() } else { label.into() };
-            let button = match module {
-                Some(module) => icon_button(
-                    id,
-                    ButtonKind::Ghost,
-                    icon,
-                    label,
-                    ControlSize::Compact,
-                    cx,
-                    cx.listener(move |this, _, _, cx| this.open_kind(module, cx)),
-                ),
-                None => icon_button(id, ButtonKind::Ghost, icon, label, ControlSize::Compact, cx, no_click).disabled(true),
-            };
-            div().relative().rounded(px(RADIUS_CONTROL)).when(module == Some(current), |el| el.bg(selected)).child(button).when(dot, |el| {
+            let button = icon_button(
+                id,
+                ButtonKind::Ghost,
+                icon,
+                label,
+                ControlSize::Compact,
+                cx,
+                cx.listener(move |this, _, _, cx| this.open_kind(module, cx)),
+            );
+            div().relative().rounded(px(RADIUS_CONTROL)).when(module == current, |el| el.bg(selected)).child(button).when(dot, |el| {
                 // `ring-2 ring-app-bg` in Electron: a 6px dot with a 2px app-bg halo.
                 el.child(
                     div()

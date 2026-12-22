@@ -11,7 +11,7 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::Disableable as _;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{button, lucide, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_ROW, ROW_H, TEXT_BODY, TEXT_CAPTION};
+use ui_kit::{button, button_glyph, lucide, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_ROW, ROW_H, TEXT_BODY, TEXT_CAPTION};
 
 /// How tall a menu grows before it scrolls.
 const MENU_MAX_H: f32 = 340.0;
@@ -52,9 +52,10 @@ pub struct Chip<'a> {
 /// A ghost button with its icon, label and a chevron: the trigger of a menu. Same height as the input beside it.
 fn chip_button(chip: &Chip, cx: &App) -> gpui_component::button::Button {
     let tip: SharedString = chip.tip.into();
+    let glyph = |name| button_glyph(name, ICON_SM, chip.enabled, cx);
     button(chip.id, chip.label.to_owned(), ButtonKind::Ghost, ControlSize::Default)
-        .icon(lucide(chip.icon, ICON_SM, cx))
-        .child(lucide(Lucide::ChevronDown, ICON_SM, cx))
+        .icon(glyph(chip.icon))
+        .child(glyph(Lucide::ChevronDown))
         .tooltip(tip)
 }
 

@@ -17,6 +17,16 @@ pub fn lucide(name: Lucide, size: f32, cx: &App) -> Icon {
     Icon::new(name).with_size(Size::Size(px(size))).text_color(Tokens::of(cx).icon_muted)
 }
 
+/// The icon of a ghost button that can be disabled: `lucide` while usable, and with no colour of its own while off,
+/// because a coloured icon ignores the Kit's disabled style.
+pub fn button_glyph(name: Lucide, size: f32, enabled: bool, cx: &App) -> Icon {
+    if enabled {
+        lucide(name, size, cx)
+    } else {
+        Icon::new(name).with_size(Size::Size(px(size)))
+    }
+}
+
 pub fn no_click(_: &ClickEvent, _: &mut Window, _: &mut App) {}
 
 /// The shared island surface: `rounded-xl border border-border-subtle bg-canvas-bg`.

@@ -25,8 +25,8 @@ pub use fonts::load_fonts;
 pub use h_scroll::{h_scroll, HScroll};
 pub use motion::fade_in;
 pub use rows::{
-    hover_caption, icon_slot, pressable, running_dot, tabular_figures, ACTION_REST_OPACITY, COLUMN, COMPOSER_GAP, COMPOSER_MAX_W,
-    GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET, LINE_SM,
+    hover_caption, icon_slot, pressable, running_dot, status_dot, tabular_figures, ACTION_REST_OPACITY, COLUMN, COMPOSER_GAP,
+    COMPOSER_MAX_W, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET, LINE_SM,
 };
 pub use scroll::scroll_y;
 pub use section::{EmptyState, SectionCard, SettingRow};
@@ -35,4 +35,4 @@ pub use theme::{
     apply, Level, Tokens, Tone, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND, RADIUS_MD, RADIUS_ROW, RADIUS_SM,
     ROW_H, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION, TEXT_SM,
 };
-pub use widgets::{gauge, island, lucide, no_click, panel_card, pill, pill_with_icon, ICON_MD, ICON_SM};
+pub use widgets::{button_glyph, gauge, island, lucide, no_click, panel_card, pill, pill_with_icon, ICON_MD, ICON_SM};

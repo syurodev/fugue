@@ -2,7 +2,7 @@
 //! between rows, and the icon slot every quiet line starts with so that their leading edges align.
 
 use gpui::prelude::*;
-use gpui::{div, px, transparent_black, App, Div, FontFeatures, Stateful};
+use gpui::{div, px, transparent_black, App, Div, FontFeatures, Hsla, Stateful};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::theme::{Tokens, RADIUS_SM};
@@ -34,9 +34,14 @@ pub const ACTION_REST_OPACITY: f32 = 0.7;
 /// The diameter of the dot that marks a step in progress.
 const DOT: f32 = 6.0;
 
+/// The dot before a status: its shape says that a state wants a look, its colour which state.
+pub fn status_dot(color: Hsla) -> Div {
+    div().flex_shrink_0().size(px(DOT)).rounded_full().bg(color)
+}
+
 /// The dot that marks a step in progress.
 pub fn running_dot(cx: &App) -> Div {
-    div().flex_shrink_0().size(px(DOT)).rounded_full().bg(Tokens::of(cx).status_info)
+    status_dot(Tokens::of(cx).status_info)
 }
 
 /// The slot at the start of a quiet line: `icon`, or a dot in the info colour while the step runs (static, so it
