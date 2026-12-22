@@ -1,9 +1,9 @@
 package app
 
-// The direct apply path of fugue_team_amend: amendments within the decided
-// roles and agent count (§5.4). Role profile changes and budget edits are
-// validated against the decided plan (OR-E13) and land in one TeamAmended
-// transaction with the re-sealed specs of the tasks they change.
+// The apply side of fugue_team_amend (§5.4): a task budget edit lands at
+// once, and an approved card lands through the same plan. Role and budget edits
+// are validated against the roles in force (OR-E13) and written in one
+// TeamAmended transaction with the re-sealed specs of the tasks they change.
 
 import (
 	"context"
@@ -15,10 +15,8 @@ import (
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
-// applyDirectAmend applies amendments within the decided roles and agent
-// count: role profile changes re-seal the affected task specs and everything
-// lands in one TeamAmended transaction. A role edit that names a role the
-// decided plan does not have is refused: a new role needs the user.
+// applyDirectAmend applies a task budget amendment, the only kind that does
+// not wait for the user.
 func (s *TeamProposalService) applyDirectAmend(ctx context.Context, rec *vendorstore.TeamRecord, args *AmendArgs, decided []decidedRole) (string, error) {
 	edits, err := s.planProfileEdits(ctx, rec, args, decided)
 	if err != nil {
@@ -29,7 +27,7 @@ func (s *TeamProposalService) applyDirectAmend(ctx context.Context, rec *vendors
 	}); err != nil {
 		return "", boundaryError("apply the amendment", err)
 	}
-	return "the amendment is applied; the team keeps running with the changed profiles", nil
+	return "the amendment is applied; the team keeps running with the changed budgets", nil
 }
 
 // profileEdits is the validated, ready-to-append form of an amendment's role
@@ -46,26 +44,21 @@ type profileEdits struct {
 // too, so the baseline of the next amend sees them. addedTaskIDs rides along
 // for the card path.
 func (s *TeamProposalService) planProfileEdits(ctx context.Context, rec *vendorstore.TeamRecord, args *AmendArgs, decided []decidedRole, addedTaskIDs ...string) (*profileEdits, error) {
-	resolved := make(map[string]teams.Role, len(decided))
-	for i := range decided {
-		r := &decided[i]
-		resolved[r.Name] = teams.Role{Name: r.Name, Vendor: teams.Vendor(r.Vendor), Model: r.Model, Effort: teams.Effort(r.Effort), Permission: teams.Permission(r.Permission)}
-	}
-	overrides, newRoles, editErr := teams.ValidateRoleEdits(args.Roles, resolved)
-	if editErr != nil {
-		return nil, errcode.Wrap(errcode.CodeOf(editErr), "the amendment does not apply", editErr)
-	}
-	if len(newRoles) > 0 {
-		return nil, errcode.New(errcode.InvalidArgument, "a new role waits for the user's approval")
+	changes, err := roleChanges(args.Roles, decided)
+	if err != nil {
+		return nil, err
 	}
 	if budgetErr := s.validateBudgetEdits(ctx, args.TaskBudgets, rec); budgetErr != nil {
 		return nil, budgetErr
 	}
-	reseals, err := s.amendedSpecs(ctx, rec, overrides, args.TaskBudgets)
+	reseals, err := s.amendedSpecs(ctx, rec, changes, args.TaskBudgets)
 	if err != nil {
 		return nil, err
 	}
-	roleEdits := amendedRolePayloads(args.Roles, resolved)
+	roleEdits := make([]decidedRole, 0, len(changes)+len(args.AddRoles))
+	for i := range changes {
+		roleEdits = append(roleEdits, changes[i].to)
+	}
 	for i := range args.AddRoles {
 		r := &args.AddRoles[i]
 		roleEdits = append(roleEdits, decidedRole{
@@ -97,32 +90,6 @@ func (s *TeamProposalService) followUpLimitsOf(ctx context.Context, rec *vendors
 		return nil, err
 	}
 	return normalizeFollowUpLimits(args.FollowUpLimits, tasks)
-}
-
-// amendedRolePayloads records the amended profile of every edited role in the
-// sealed payload, so the decided plan stays readable (OR-E13).
-func amendedRolePayloads(edits []teams.RoleEdit, resolved map[string]teams.Role) []decidedRole {
-	out := make([]decidedRole, 0, len(edits))
-	for i := range edits {
-		role, ok := resolved[edits[i].Name]
-		if !ok {
-			continue
-		}
-		vendor, model, effort := role.Vendor, role.Model, role.Effort
-		if edits[i].Vendor != "" {
-			vendor = edits[i].Vendor
-		}
-		if edits[i].Model != "" {
-			model = edits[i].Model
-		}
-		if edits[i].Effort != "" {
-			effort = edits[i].Effort
-		}
-		out = append(out, decidedRole{
-			Name: role.Name, Vendor: string(vendor), Model: model, Effort: string(effort), Permission: string(role.Permission), CrossReview: role.CrossReview,
-		})
-	}
-	return out
 }
 
 // validateBudgetEdits checks the budget edits name team tasks and carry
@@ -162,9 +129,9 @@ func (s *TeamProposalService) validateBudgetEdits(ctx context.Context, edits []t
 // returns its re-sealed content: the edited role profile and budget are part
 // of the sealed spec (OR-E13).
 func (s *TeamProposalService) amendedSpecs(ctx context.Context, rec *vendorstore.TeamRecord,
-	overrides map[string]teams.ProfileOverride, budgets []teams.TaskBudgetEdit,
+	changes []roleChange, budgets []teams.TaskBudgetEdit,
 ) ([]vendorstore.ResealedTaskSpec, error) {
-	if len(overrides) == 0 && len(budgets) == 0 {
+	if len(changes) == 0 && len(budgets) == 0 {
 		return nil, nil
 	}
 	teamTasks, err := s.teamTasks(ctx, rec.TeamID)
@@ -178,12 +145,16 @@ func (s *TeamProposalService) amendedSpecs(ctx context.Context, rec *vendorstore
 	out := make([]vendorstore.ResealedTaskSpec, 0, len(teamTasks))
 	for i := range teamTasks {
 		t := &teamTasks[i]
-		override, roleEdited := overrides[t.CatalogRole]
+		at := slices.IndexFunc(changes, func(c roleChange) bool { return c.to.Name == t.CatalogRole })
 		budget, budgetEdited := budgetByTask[t.TaskID]
-		if !roleEdited && !budgetEdited {
+		if at < 0 && !budgetEdited {
 			continue
 		}
-		specJSON, specErr := s.amendedTaskSpec(ctx, rec.TeamID, t.TaskID, override, roleEdited, budget, budgetEdited)
+		var change *roleChange
+		if at >= 0 {
+			change = &changes[at]
+		}
+		specJSON, specErr := s.amendedTaskSpec(ctx, rec.TeamID, t.TaskID, change, budget, budgetEdited)
 		if specErr != nil {
 			return nil, specErr
 		}
@@ -195,15 +166,14 @@ func (s *TeamProposalService) amendedSpecs(ctx context.Context, rec *vendorstore
 // amendedTaskSpec re-seals one changed task's spec with its amended profile
 // and budget (OR-E13: the decided model is part of the sealed spec).
 func (s *TeamProposalService) amendedTaskSpec(ctx context.Context, teamID, taskID string,
-	override teams.ProfileOverride, roleEdited bool, budget teams.TaskBudget, budgetEdited bool,
+	change *roleChange, budget teams.TaskBudget, budgetEdited bool,
 ) ([]byte, error) {
 	spec, err := s.openTaskContent(ctx, teamID, taskID)
 	if err != nil {
 		return nil, err
 	}
-	if roleEdited {
-		p := override
-		spec.Profile = &p
+	if change != nil {
+		spec.Profile = change.profileOver(spec.Profile)
 	}
 	if budgetEdited {
 		b := budget
@@ -238,34 +208,11 @@ func (s *TeamProposalService) teamTasks(ctx context.Context, teamID string) ([]v
 	return tasks, nil
 }
 
-// decidedRoles reads the decided plan's role profiles: the sealed TeamStarted
-// roles with every TeamAmended payload's role edits applied in sequence order
-// (OR-E13), so an amend validates and re-seals against what is in force now,
-// not against the original approval.
+// decidedRoles reads the role profiles in force for the team.
 func (s *TeamProposalService) decidedRoles(ctx context.Context, teamID string) ([]decidedRole, error) {
-	events, err := s.decisionEvents(ctx, teamID)
+	roles, started, err := rolesInForce(ctx, s.store, teamID)
 	if err != nil {
 		return nil, err
-	}
-	var roles []decidedRole
-	started := false
-	for i := range events {
-		if events[i].EventType == vendorstore.EventTeamStarted {
-			decision, readErr := s.openDecisionPayload(ctx, teamID, events[i].Sequence)
-			if readErr != nil {
-				return nil, readErr
-			}
-			roles, started = decision.Roles, true
-			continue
-		}
-		if !started {
-			return nil, errcode.New(errcode.FailedPrecondition, "the decided plan is not readable")
-		}
-		edits, readErr := s.openAmendEdits(ctx, teamID, events[i].Sequence)
-		if readErr != nil {
-			return nil, readErr
-		}
-		roles = mergeRoleEdits(roles, edits)
 	}
 	if !started {
 		return nil, errcode.New(errcode.FailedPrecondition, "the decided plan is not readable")
@@ -273,32 +220,43 @@ func (s *TeamProposalService) decidedRoles(ctx context.Context, teamID string) (
 	return roles, nil
 }
 
-// decisionEvents pages through the team's events and keeps the ones that
-// carry the decided roles, in sequence order. Paging matters: a long-running
-// team's task events can outnumber one page.
-func (s *TeamProposalService) decisionEvents(ctx context.Context, teamID string) ([]vendorstore.RecordedTeamEvent, error) {
-	const page = 200
-	var out []vendorstore.RecordedTeamEvent
-	after := int64(0)
-	for {
-		events, err := s.store.TeamEventsSince(ctx, teamID, after, page)
-		if err != nil {
-			return nil, boundaryError("read the team's events", err)
-		}
-		for i := range events {
-			if t := events[i].EventType; t == vendorstore.EventTeamStarted || t == vendorstore.EventTeamAmended {
-				out = append(out, events[i])
-			}
-		}
-		if len(events) < page {
-			return out, nil
-		}
-		after = events[len(events)-1].Sequence
+// rolesInForce reads the role profiles in force: the sealed TeamStarted roles
+// with every TeamAmended payload's role edits applied in sequence order
+// (OR-E13), so an amend, a task start and the read API all see what the user
+// approved last, not the original approval. started is false while the team
+// has no decision.
+func rolesInForce(ctx context.Context, store *vendorstore.Store, teamID string) (roles []decidedRole, started bool, err error) {
+	_, events, err := store.OpenDecidedPlan(ctx, teamID, "")
+	if err != nil {
+		return nil, false, boundaryError("open the decided plan", err)
 	}
+	return foldRoles(events)
+}
+
+// foldRoles applies the amendments over the decided plan.
+func foldRoles(events []vendorstore.TeamDecisionEvent) (roles []decidedRole, started bool, err error) {
+	for i := range events {
+		raw := events[i].Payload
+		if events[i].Type == vendorstore.EventTeamStarted {
+			decision, found, decodeErr := decodeDecision(raw)
+			if decodeErr != nil || !found {
+				return nil, false, decodeErr
+			}
+			roles, started = decision.Roles, true
+			continue
+		}
+		var amend teamAmendPayload
+		if unmarshalErr := json.Unmarshal(raw, &amend); unmarshalErr != nil || !started {
+			return nil, false, errcode.New(errcode.FailedPrecondition, "the amendment is not readable")
+		}
+		roles = mergeRoleEdits(roles, amend.RoleEdits)
+	}
+	return roles, started, nil
 }
 
 // mergeRoleEdits applies amended role profiles over the baseline by name: a
-// known role is replaced, a role an approved amend added is appended.
+// known role is replaced, a role an approved amend added is appended. The
+// cross-review flag cannot be edited, so a replaced role keeps the decided one.
 func mergeRoleEdits(base, edits []decidedRole) []decidedRole {
 	out := slices.Clone(base)
 	for i := range edits {
@@ -307,33 +265,9 @@ func mergeRoleEdits(base, edits []decidedRole) []decidedRole {
 			out = append(out, edits[i])
 			continue
 		}
-		out[at] = edits[i]
+		role := edits[i]
+		role.CrossReview = out[at].CrossReview
+		out[at] = role
 	}
 	return out
-}
-
-// openDecisionPayload opens the sealed TeamStarted payload.
-func (s *TeamProposalService) openDecisionPayload(ctx context.Context, teamID string, seq int64) (*teamDecisionPayload, error) {
-	payload, err := s.store.OpenTeamEventPayload(ctx, teamID, seq)
-	if err != nil {
-		return nil, boundaryError("open the decided plan", err)
-	}
-	var decision teamDecisionPayload
-	if unmarshalErr := json.Unmarshal(payload, &decision); unmarshalErr != nil {
-		return nil, errcode.New(errcode.FailedPrecondition, "the decided plan is not readable")
-	}
-	return &decision, nil
-}
-
-// openAmendEdits opens one sealed TeamAmended payload's role edits.
-func (s *TeamProposalService) openAmendEdits(ctx context.Context, teamID string, seq int64) ([]decidedRole, error) {
-	payload, err := s.store.OpenTeamEventPayload(ctx, teamID, seq)
-	if err != nil {
-		return nil, boundaryError("open the amendment", err)
-	}
-	var amend teamAmendPayload
-	if unmarshalErr := json.Unmarshal(payload, &amend); unmarshalErr != nil {
-		return nil, errcode.New(errcode.FailedPrecondition, "the amendment is not readable")
-	}
-	return amend.RoleEdits, nil
 }

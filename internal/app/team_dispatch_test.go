@@ -374,6 +374,49 @@ func TestStartedTaskUsesTheApprovedOrEditedModel(t *testing.T) {
 	}
 }
 
+// amendedLaterTask is the task an amendment adds for an existing role.
+const amendedLaterTask = "later"
+
+// TestStartedTaskUsesTheAmendedRole pins OR-E29's start half: after the user
+// approves a role change, the tasks already planned, the task added with it and
+// the task of the added role start with the profile the card listed.
+func TestStartedTaskUsesTheAmendedRole(t *testing.T) {
+	t.Parallel()
+	f := newDispatchFixture(t, true)
+	teamID := f.approve(t, validTeamProposalArgs(), decisionApprove, "")
+	args := amendCardArgs(teamID)
+	args[amendArgRoles] = []map[string]any{{amendArgRoleName: teamTestRole, amendArgModel: teamTestAmendModel, "effort": string(teams.EffortLow)}}
+	added, ok := args[amendArgAddTasks].([]map[string]any)
+	if !ok {
+		t.Fatal("the card args carry no tasks")
+	}
+	args[amendArgAddTasks] = append(added, map[string]any{
+		amendArgTaskID: amendedLaterTask, amendArgParent: teamTestLeadTask, amendArgTeamRole: string(teams.RoleMember), amendArgRole: teamTestRole,
+		amendArgGoal: "Read the rest", amendArgScope: []string{}, amendArgDeliver: string(teams.DeliverableReport),
+	})
+	f.amendThroughTool(t, args)
+	f.approveAmendCard(t, "584-start-approve")
+	if err := f.disp.Dispatch(t.Context(), teamID); err != nil {
+		t.Fatalf("Dispatch: %v", err)
+	}
+	// Tasks an amendment adds wait for their delegator to start them (Q-116).
+	for _, key := range []string{amendedLaterTask, teamTestTaskC} {
+		if err := f.disp.StartTask(t.Context(), teamID, teamID+"."+key); err != nil {
+			t.Fatalf("StartTask(%s): %v", key, err)
+		}
+	}
+	for _, key := range []string{teamTestTaskA, teamTestTaskB, amendedLaterTask} {
+		req, started := f.sessions.startFor(teamID + "." + key)
+		if !started || req.Model != teamTestAmendModel || req.Effort != string(teams.EffortLow) {
+			t.Fatalf("task %s = model %q effort %q (started %v), want the amended role", key, req.Model, req.Effort, started)
+		}
+	}
+	req, started := f.sessions.startFor(teamID + "." + teamTestTaskC)
+	if !started || req.Vendor != string(teams.VendorCodex) {
+		t.Fatalf("task of the added role = %+v (started %v), want codex", req, started)
+	}
+}
+
 // TestLeadTaskBindsTheProposingSessionAndCreatesNoWorktree pins Q-117: the
 // lead task runs in the session that proposed, which spawns nothing.
 func TestLeadTaskBindsTheProposingSessionAndCreatesNoWorktree(t *testing.T) {

@@ -295,8 +295,13 @@ func (s *TasksService) loadProposalContent(ctx context.Context, view *TeamView, 
 		}
 	}
 	view.Base, view.ContextFiles = prop.Base, slices.Clone(prop.ContextFiles)
-	if plan, decided, planErr := readTeamBasePlan(ctx, s.store, teamID); planErr == nil && decided {
-		view.Base, view.ContextFiles = plan.Base, slices.Clone(plan.ContextFiles)
+	// One read serves the decided base and the roles in force.
+	_, events, planErr := s.store.OpenDecidedPlan(ctx, teamID, "")
+	if errors.Is(planErr, vault.ErrLocked) {
+		return nil, true
+	}
+	if decision, decided, err := decisionOf(events); err == nil && decided {
+		view.Base, view.ContextFiles = decision.Base, slices.Clone(decision.ContextFiles)
 	}
 	if len(prop.WorkItems) > 0 {
 		view.WorkItems = s.teamWorkItemChips(ctx, view.Summary.WorkspaceID, prop.WorkItems)
@@ -305,36 +310,17 @@ func (s *TasksService) loadProposalContent(ctx context.Context, view *TeamView, 
 	for i := range prop.Roles {
 		roles[prop.Roles[i].Name] = prop.Roles[i]
 	}
-	if overlayDecidedRoles(ctx, s.store, teamID, roles) {
-		return nil, true
-	}
+	overlayDecidedRoles(events, roles)
 	return roles, false
 }
 
-func overlayDecidedRoles(ctx context.Context, store *vendorstore.Store, teamID string, roles map[string]teams.ProposedRole) bool {
-	events, err := store.TeamEventsSince(ctx, teamID, 0, teamEventScanLimit)
+func overlayDecidedRoles(events []vendorstore.TeamDecisionEvent, roles map[string]teams.ProposedRole) {
+	decided, _, err := foldRoles(events)
 	if err != nil {
-		return false
+		return
 	}
-	var startedSeq int64
-	for i := range events {
-		if events[i].EventType == vendorstore.EventTeamStarted {
-			startedSeq = events[i].Sequence
-		}
-	}
-	if startedSeq == 0 {
-		return false
-	}
-	raw, err := store.OpenTeamEventPayload(ctx, teamID, startedSeq)
-	if err != nil {
-		return errors.Is(err, vault.ErrLocked)
-	}
-	var decision teamDecisionPayload
-	if !json.Valid(raw) || json.Unmarshal(raw, &decision) != nil {
-		return false
-	}
-	for i := range decision.Roles {
-		dr := decision.Roles[i]
+	for i := range decided {
+		dr := decided[i]
 		role := roles[dr.Name]
 		role.Name = dr.Name
 		role.Vendor = teams.Vendor(dr.Vendor)
@@ -342,7 +328,6 @@ func overlayDecidedRoles(ctx context.Context, store *vendorstore.Store, teamID s
 		role.Effort = teams.Effort(dr.Effort)
 		roles[dr.Name] = role
 	}
-	return false
 }
 
 func (s *TasksService) buildTaskNode(

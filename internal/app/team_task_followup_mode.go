@@ -109,21 +109,17 @@ func amendedFollowUpLimits(ctx context.Context, store *vendorstore.Store, teamID
 	if store == nil {
 		return nil
 	}
-	events, err := store.TeamEventsSince(ctx, teamID, 0, teamEventScanLimit)
+	_, events, err := store.OpenDecidedPlan(ctx, teamID, "")
 	if err != nil {
 		return nil
 	}
 	var out []followUpLimitEdit
 	for i := range events {
-		if events[i].EventType != vendorstore.EventTeamAmended {
-			continue
-		}
-		raw, openErr := store.OpenTeamEventPayload(ctx, teamID, events[i].Sequence)
-		if openErr != nil {
+		if events[i].Type != vendorstore.EventTeamAmended {
 			continue
 		}
 		var payload teamAmendPayload
-		if json.Unmarshal(raw, &payload) == nil {
+		if json.Unmarshal(events[i].Payload, &payload) == nil {
 			out = append(out, payload.FollowUpLimits...)
 		}
 	}

@@ -89,7 +89,11 @@ func readTeamBasePlan(ctx context.Context, store *vendorstore.Store, teamID stri
 	if err != nil || !found {
 		return teamBasePlan{}, false, err
 	}
-	return teamBasePlan{Base: decision.Base, ContextFiles: decision.ContextFiles}, true, nil
+	return basePlanOf(&decision), true, nil
+}
+
+func basePlanOf(decision *teamDecisionPayload) teamBasePlan {
+	return teamBasePlan{Base: decision.Base, ContextFiles: decision.ContextFiles}
 }
 
 // validateContextShapes checks the shape of the listed paths: count, length,
@@ -219,18 +223,11 @@ func (s *TeamProposalService) checkEditedBase(ctx context.Context, sessionID str
 }
 
 // applyTeamBase moves the start commit of a root-repository task to the head
-// of the team's decided base branch and records the plan on the launch. A team
+// of the team's decided base branch, which the launch already holds. A team
 // stored without a base keeps head, the lead's own HEAD. A non-empty code is
 // the start failure.
 func (d *teamDispatcher) applyTeamBase(ctx context.Context, launch *taskLaunch, task *vendorstore.TaskRecord, repoDir, head string) (string, string) {
-	if launch.spec.Repo != "" {
-		return head, ""
-	}
-	plan, _, err := readTeamBasePlan(ctx, d.deps.Store, task.TeamID)
-	if err != nil {
-		return "", worktreeFailure(ctx, err)
-	}
-	launch.plan = plan
+	plan := launch.plan
 	if plan.Base == "" {
 		return head, ""
 	}
