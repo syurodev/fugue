@@ -40,6 +40,11 @@ gpui-component = { version = "=1.0.0", features = [
     "tree-sitter-typescript",
 ] }
 gpui-kit-assets = "=1.0.0"
+# The Kit's base layer owns the reduced-motion preference; the app sets and re-reads it (FUG-571).
+gpui-base = { version = "=1.0.0", default-features = false }
+# GNOME's animations switch over the XDG portal (Linux only). Already in the tree through gpui and the Kit.
+ashpd = { version = "=0.13.13", default-features = false, features = ["async-io", "settings"] }
+futures-util = "=0.3.34"
 # `font-kit` activates `gpui_platform_macos/font-kit` (AppleTextSystem); without it macOS uses
 # `NoopTextSystem` and renders no glyphs. It is a no-op on Linux.
 gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11"] }

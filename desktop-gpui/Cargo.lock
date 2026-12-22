@@ -1789,13 +1789,16 @@ dependencies = [
 name = "fugue-app"
 version = "0.0.0"
 dependencies = [
+ "ashpd 0.13.13",
  "fugue-module-accounts",
  "fugue-module-session",
  "fugue-module-settings",
  "fugue-module-vault",
  "fugue-native",
  "fugue-store",
+ "futures-util",
  "gpui",
+ "gpui-base",
  "gpui-component",
  "gpui-kit-assets",
  "gpui_platform",

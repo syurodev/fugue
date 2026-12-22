@@ -3,14 +3,24 @@
 /// Reads a boolean switch: `1/true/yes/on` or `0/false/no/off`, case-insensitive. Unset gives `default`;
 /// any other value warns once on stderr and also gives `default`.
 pub fn env_flag(name: &str, default: bool) -> bool {
-    let Ok(raw) = std::env::var(name) else { return default };
+    env_switch(name).unwrap_or(default)
+}
+
+/// Like [`env_flag`] with no default: `None` when the variable is unset or (after one warning) not a boolean.
+pub fn env_switch(name: &str) -> Option<bool> {
+    let raw = std::env::var(name).ok()?;
+    let parsed = parse_switch(&raw);
+    if parsed.is_none() {
+        eprintln!("{name}={raw:?} is not a boolean (use 1/true/yes/on or 0/false/no/off); ignored");
+    }
+    parsed
+}
+
+fn parse_switch(raw: &str) -> Option<bool> {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" | "yes" | "on" => true,
-        "0" | "false" | "no" | "off" => false,
-        _ => {
-            eprintln!("{name}={raw:?} is not a boolean (use 1/true/yes/on or 0/false/no/off); using the default {default}");
-            default
-        }
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
     }
 }
 
@@ -31,4 +41,22 @@ pub const LOAD_DIFF_LINES: usize = 2_000;
 /// Whether `FUGUE_LOAD=full` asks for the ES-E01 full-load state. Demo only: the app never reads it with a host.
 pub fn full_load() -> bool {
     std::env::var("FUGUE_LOAD").is_ok_and(|raw| raw.trim().eq_ignore_ascii_case("full"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_switch;
+
+    #[test]
+    fn a_switch_reads_its_spellings_and_nothing_else() {
+        for on in ["1", "true", "YES", " on "] {
+            assert_eq!(parse_switch(on), Some(true), "{on:?}");
+        }
+        for off in ["0", "False", "no", "off"] {
+            assert_eq!(parse_switch(off), Some(false), "{off:?}");
+        }
+        for other in ["", "2", "reduce"] {
+            assert_eq!(parse_switch(other), None, "{other:?}");
+        }
+    }
 }
