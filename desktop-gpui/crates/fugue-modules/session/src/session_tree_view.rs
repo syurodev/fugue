@@ -1,6 +1,7 @@
 //! The sidebar's session tree (FUG-406): workspace groups, branch rows, team leads with their members, the
 //! closed sessions' fold with "Show more", and the keyboard on top. It draws the rows the store flattened and hands
-//! every gesture back to the store; it keeps only the focus and the virtualized list state.
+//! every gesture back to the store; it keeps only the focus, the virtualized list state and the card of a lead row
+//! (FUG-591).
 //!
 //! Keyboard (while the list has focus): up and down move, left folds or goes to the parent, right unfolds or goes
 //! in, Home and End jump, Enter opens the session or folds the section.
@@ -9,11 +10,15 @@
 
 use std::ops::Range;
 
-use fugue_store::{Nav, Row, SessionStore, WindowState};
+use fugue_store::{Nav, Row, RowKind, SessionStore, WindowState};
 use gpui::prelude::*;
-use gpui::{div, list, App, ClickEvent, Context, Entity, FocusHandle, KeyDownEvent, ListAlignment, ListState, MouseDownEvent, Window};
+use gpui::{
+    canvas, div, list, size, App, Bounds, ClickEvent, Context, Entity, FocusHandle, KeyDownEvent, ListAlignment, ListState, MouseDownEvent,
+    Pixels, WeakEntity, Window,
+};
 use gpui_component::v_flex;
 
+use crate::team_card::TeamCard;
 use crate::tree_row::{row_element, RowLook};
 use gpui_component::Theme;
 use ui_kit::px;
@@ -23,6 +28,23 @@ const LIST_OVERDRAW: f32 = 100.0;
 
 /// Vertical gap between consecutive tree rows.
 const ROW_GAP: f32 = 2.0;
+
+/// The lead's session, when the row is a team lead's.
+fn lead_of(row: &Row) -> Option<&str> {
+    match &row.kind {
+        RowKind::Lead { session, .. } => Some(&session.session_id),
+        _ => None,
+    }
+}
+
+/// Where row `ix` of `count` is in the window, while any of it shows in the list. A row's item holds the gap under it.
+fn row_bounds(list: &ListState, ix: usize, count: usize) -> Option<Bounds<Pixels>> {
+    let item = list.bounds_for_item(ix)?;
+    let view = list.viewport_bounds();
+    let gap = if ix + 1 == count { px(0.0) } else { px(ROW_GAP) };
+    let shows = item.bottom() - gap > view.top() && item.top() < view.bottom();
+    shows.then(|| Bounds::new(item.origin, size(item.size.width, item.size.height - gap)))
+}
 
 #[derive(Debug, PartialEq, Eq)]
 enum ListSync {
@@ -59,10 +81,11 @@ pub struct SessionTreeView {
     focus: FocusHandle,
     list: ListState,
     row_keys: Vec<String>,
+    card: Entity<TeamCard>,
 }
 
 impl SessionTreeView {
-    pub fn new(store: Entity<SessionStore>, window: Entity<WindowState>, cx: &mut Context<Self>) -> Self {
+    pub fn new(store: Entity<SessionStore>, window: Entity<WindowState>, os_window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&store, |this, _, cx| {
             this.sync_list(cx);
             cx.notify();
@@ -79,13 +102,10 @@ impl SessionTreeView {
             }
         })
         .detach();
-        let mut view = Self {
-            store,
-            window,
-            focus: cx.focus_handle(),
-            list: ListState::new(0, ListAlignment::Top, px(LIST_OVERDRAW)),
-            row_keys: Vec::new(),
-        };
+        let focus = cx.focus_handle();
+        let card = cx.new(|cx| TeamCard::rows(store.clone(), window.clone(), focus.clone(), os_window, cx));
+        let mut view =
+            Self { store, window, focus, list: ListState::new(0, ListAlignment::Top, px(LIST_OVERDRAW)), row_keys: Vec::new(), card };
         view.sync_list(cx);
         view
     }
@@ -128,7 +148,9 @@ impl SessionTreeView {
         if keystroke.key == "enter" {
             let opened = self.store.update(cx, |store, cx| store.tree_activate_cursor(cx));
             if let Some(id) = opened {
-                self.window.update(cx, |window, cx| window.row_opened(id, false, cx));
+                if !self.open_team(&id, cx) {
+                    self.window.update(cx, |window, cx| window.row_opened(id, false, cx));
+                }
             }
             cx.stop_propagation();
         } else if let Some(nav) = Self::nav_of(&keystroke.key) {
@@ -136,6 +158,42 @@ impl SessionTreeView {
             self.reveal_cursor(cx);
             cx.stop_propagation();
         }
+    }
+
+    /// Enter on a team lead's row opens its card, scrolled into view first. False for any other row.
+    fn open_team(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        let rows = self.store.read(cx).tree().rows();
+        let cursor = self.store.read(cx).tree().cursor().map(str::to_owned);
+        let Some(ix) = rows.iter().position(|row| Some(&row.key) == cursor.as_ref() && lead_of(row) == Some(id)) else { return false };
+        self.reveal_cursor(cx);
+        let at = row_bounds(&self.list, ix, rows.len());
+        self.card.update(cx, |card, cx| card.press_row(id.to_owned(), at, cx));
+        cx.notify();
+        true
+    }
+
+    /// Takes the card down, for a sidebar that is being hidden.
+    pub fn dismiss_card(&mut self, cx: &mut Context<Self>) {
+        self.card.update(cx, |card, cx| card.dismiss(cx));
+    }
+
+    /// Keeps the open card on its row: it runs after the list is laid out, so a scroll, a new row above or a resize
+    /// moves the card with the row, and a row that has left the list closes it.
+    fn follow_row(&self, store: WeakEntity<SessionStore>) -> impl IntoElement {
+        let (card, list) = (self.card.clone(), self.list.clone());
+        canvas(
+            move |_, window, cx| {
+                let Some((lead, was)) = card.read(cx).tracked().map(|(lead, was)| (lead.to_owned(), was)) else { return };
+                let rows = store.read_with(cx, |store, _| store.tree().rows()).unwrap_or_default();
+                let at = rows.iter().position(|row| lead_of(row) == Some(&lead)).and_then(|ix| row_bounds(&list, ix, rows.len()));
+                if at != Some(was) {
+                    let card = card.clone();
+                    window.defer(cx, move |_, cx| card.update(cx, |card, cx| card.place(at, cx)));
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
     }
 
     /// The tree's focus handle: the keyboard cursor is drawn while it holds the focus.
@@ -173,7 +231,12 @@ impl Render for SessionTreeView {
             (selected, cursor_key)
         };
 
+        // The row an open card hangs on shows no tooltip.
+        let carded = self.card.read(cx).tracked().map(|(lead, _)| lead.to_owned());
         let store_weak = self.store.downgrade();
+        let follow = self.follow_row(store_weak.clone());
+        let card_weak = self.card.downgrade();
+        let list_state = self.list.clone();
         let window_weak = self.window.downgrade();
         let focus = self.focus.clone();
         let list_el = list(self.list.clone(), move |ix, _, cx| {
@@ -184,18 +247,25 @@ impl Render for SessionTreeView {
                     let look = RowLook {
                         selected: selected.as_deref().is_some_and(|s| row.session_id() == Some(s)),
                         cursor: focused && cursor_key.as_deref() == Some(row.key.as_str()),
+                        quiet: carded.is_some() && lead_of(row) == carded.as_deref(),
                     };
                     let key = row.key.clone();
                     let row_store = store_weak.clone();
                     let row_window = window_weak.clone();
                     let row_focus = focus.clone();
+                    let lead = lead_of(row).map(str::to_owned);
+                    let (card, list_state, count) = (card_weak.clone(), list_state.clone(), rows.len());
                     let on_row = Box::new(move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
                         window.focus(&row_focus, cx);
                         // Cmd (macOS) or Ctrl (elsewhere) opens the session beside the active slot.
                         let beside = event.modifiers().secondary(cx);
                         let key = key.clone();
                         let opened = row_store.update(cx, |store, cx| store.tree_activate(&key, cx)).ok().flatten();
-                        if let Some(id) = opened {
+                        // A team lead's row grows its card and opens nothing; Cmd/Ctrl+click still opens beside.
+                        if let Some(lead) = lead.as_ref().filter(|_| !beside) {
+                            let at = row_bounds(&list_state, ix, count);
+                            card.update(cx, |card, cx| card.press_row(lead.clone(), at, cx)).ok();
+                        } else if let Some(id) = opened {
                             row_window.update(cx, |window, cx| window.row_opened(id, beside, cx)).ok();
                         }
                     });
@@ -224,7 +294,8 @@ impl Render for SessionTreeView {
         .px_3()
         .py_2();
 
-        v_flex()
+        // The card stands outside the tree's key context, so that its keys are not the tree's.
+        let tree = v_flex()
             .id("sidebar-tree")
             .key_context("SessionTree")
             .track_focus(&self.focus)
@@ -232,6 +303,8 @@ impl Render for SessionTreeView {
             .flex_1()
             .min_h_0()
             .child(list_el)
+            .child(follow);
+        v_flex().flex_1().min_h_0().child(tree).child(div().absolute().child(self.card.clone()))
     }
 }
 

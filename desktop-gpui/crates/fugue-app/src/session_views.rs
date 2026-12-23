@@ -2,7 +2,7 @@
 //! holds, built when the pane appears and dropped with it, plus the one composer view of the new-session draft. The
 //! store owns the panes; this is only what draws them.
 
-use fugue_module_session::{Composer, SubagentCard, SubagentsSlotView, TranscriptEvent, TranscriptView};
+use fugue_module_session::{Composer, SubagentCard, SubagentsSlotView, TeamCard, TranscriptEvent, TranscriptView};
 use gpui::prelude::*;
 use gpui::{App, Context, Entity, EntityId, Subscription, Window};
 
@@ -17,6 +17,8 @@ pub(crate) struct SessionViews {
     pub(crate) subagents: Entity<SubagentsSlotView>,
     /// The subagent pill over the composer and the card it opens.
     pub(crate) subagent_card: Entity<SubagentCard>,
+    /// The member pill over the composer of a team lead and the card it opens.
+    pub(crate) team_card: Entity<TeamCard>,
     _inbox: Subscription,
 }
 
@@ -82,6 +84,18 @@ impl AppFrame {
                     cx,
                 )
             });
+            let frame_weak = cx.entity().downgrade();
+            let team_card = cx.new(|cx| {
+                let open = move |session: &str, cx: &mut App| {
+                    frame_weak
+                        .update(cx, |this, cx| {
+                            this.focus_request = true;
+                            this.session_row_opened(session, false, cx);
+                        })
+                        .ok();
+                };
+                TeamCard::pill(store.clone(), id.clone(), open, window, cx)
+            });
             let (sessions, session_id) = (store.clone(), id.clone());
             let frame_weak = cx.entity().downgrade();
             let subagent_card = cx.new(|cx| {
@@ -91,7 +105,8 @@ impl AppFrame {
                 };
                 SubagentCard::new(pane.subagents.clone(), sessions, session_id, open_slot, window, cx)
             });
-            self.session_views.insert(id, SessionViews { pane: pane_id, transcript, composer, subagents, subagent_card, _inbox: inbox });
+            let views = SessionViews { pane: pane_id, transcript, composer, subagents, subagent_card, team_card, _inbox: inbox };
+            self.session_views.insert(id, views);
         }
     }
 }

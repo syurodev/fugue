@@ -26,6 +26,26 @@ const CHEVRON: f32 = 12.0;
 pub struct RowLook {
     pub selected: bool,
     pub cursor: bool,
+    /// No tooltip: a card hangs on this row, and the tooltip would come up over it.
+    pub quiet: bool,
+}
+
+/// What a member is called: its role, else its title.
+pub(crate) fn member_name(session: &TreeRow) -> &str {
+    if session.role_name.is_empty() {
+        &session.title
+    } else {
+        &session.role_name
+    }
+}
+
+/// A member's second line: the host's status line and the model.
+pub(crate) fn member_line(session: &TreeRow) -> String {
+    if session.model.is_empty() {
+        session.status_line.clone()
+    } else {
+        format!("{} · {}", session.status_line, session.model)
+    }
 }
 
 /// The word for a state, as the status line says it.
@@ -170,15 +190,12 @@ fn parts(row: &Row, cx: &App) -> Parts {
                 chip(session, cx),
             )
         }
-        RowKind::Member(session) => {
-            let primary = if session.role_name.is_empty() { session.title.clone() } else { session.role_name.clone() };
-            let line = if session.model.is_empty() {
-                session.status_line.clone()
-            } else {
-                format!("{} · {}", session.status_line, session.model)
-            };
-            plain(vendor_mark(session.vendor, cx), primary.into(), Some(status_line(session.state, line, cx)), chip(session, cx))
-        }
+        RowKind::Member(session) => plain(
+            vendor_mark(session.vendor, cx),
+            member_name(session).to_owned().into(),
+            Some(status_line(session.state, member_line(session), cx)),
+            chip(session, cx),
+        ),
         RowKind::Session(session) | RowKind::Closed(session) => plain(
             lucide(Lucide::Bot, ICON_SM, cx).into_any_element(),
             session.title.clone().into(),
@@ -260,7 +277,7 @@ pub fn row_element(row: &Row, look: RowLook, on_row: OnRow, on_chevron: OnChevro
         .cursor_pointer()
         .on_click(on_row)
         // The full title, for a name the column cuts short.
-        .when(titled, |el| el.tooltip(move |window: &mut Window, cx: &mut App| Tooltip::new(tip.clone()).build(window, cx)))
+        .when(titled && !look.quiet, |el| el.tooltip(move |window: &mut Window, cx: &mut App| Tooltip::new(tip.clone()).build(window, cx)))
         .when(look.selected, |el| el.bg(wash))
         .when(!look.selected, |el| el.hover(|style| style.bg(hover)))
         .child(

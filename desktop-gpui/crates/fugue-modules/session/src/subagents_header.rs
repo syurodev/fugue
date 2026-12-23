@@ -1,6 +1,6 @@
-//! The subagent pill in the composer header (FUG-555, FUG-590): the lead's mark, the first runs' avatars, the host's
-//! overflow label and a chevron. The card grows out of it, so its layout is fixed and `avatar_centre` can say where
-//! each shared avatar stands.
+//! The avatar pill in the composer header: the lead's mark, the first runs' (FUG-555, FUG-590) or team members'
+//! (FUG-591) avatars, an overflow label and a chevron. A card grows out of it, so its layout is fixed and
+//! `avatar_centre` can say where each shared avatar stands.
 
 use gpui::prelude::*;
 use gpui::{div, point, AnyElement, App, Bounds, Div, FontWeight, Pixels, Point, SharedString};
@@ -11,7 +11,7 @@ use ui_kit::{lucide, Tokens, ICON_SM, TEXT_CAPTION};
 
 pub(crate) const PILL_H: f32 = 32.0;
 pub(crate) const PILL_AVATAR: f32 = 22.0;
-/// How many runs the pill shows beside the lead.
+/// How many runs or members the pill shows beside the lead.
 pub(crate) const PILL_RUNS: usize = 3;
 const AVATAR_OVERLAP: f32 = 6.0;
 const PILL_PAD: f32 = 5.0;
@@ -21,8 +21,8 @@ const DOT_SIZE: f32 = 7.0;
 /// Who an avatar stands for.
 #[derive(Clone)]
 pub(crate) enum Face {
-    /// The session that leads, by its vendor's letter.
-    Lead(Option<&'static str>),
+    /// A session, by its vendor's letter: the one that leads, or a team member.
+    Mark(Option<&'static str>, Option<Status>),
     /// A run, by the host's initial and tint. An empty initial draws the generic mark.
     Run { initial: SharedString, tint: i32, status: Option<Status> },
 }
@@ -46,7 +46,7 @@ fn avatar_tone(tint: i32, t: &Tokens) -> (gpui::Hsla, gpui::Hsla) {
 pub(crate) fn avatar(face: &Face, diameter: Pixels, dot: f32, cx: &App) -> Div {
     let t = Tokens::of(cx);
     let (bg, fg, letter, status) = match face {
-        Face::Lead(letter) => (t.fill_soft, t.fg, letter.map(SharedString::from), None),
+        Face::Mark(letter, status) => (t.fill_soft, t.fg, letter.map(SharedString::from), *status),
         Face::Run { initial, tint, status } => {
             let (bg, fg) = avatar_tone(*tint, t);
             (bg, fg, (!initial.is_empty()).then(|| initial.clone()), *status)

@@ -75,12 +75,79 @@ pub const SESSIONS: [Session; 4] = [
 
 pub const ACTIVE_SESSION_ID: &str = "sess-claude-frame";
 
-/// The FUG-379 sample as the host would answer it: three workspaces, four lone sessions.
+/// One demo team's members: id suffix, role, vendor, model, state and status line. The words are made up here.
+type DemoMember = (&'static str, &'static str, VendorKind, &'static str, RowState, &'static str);
+
+const MEMBERS: [DemoMember; 8] = [
+    ("architect", "Architect", VendorKind::Claude, "opus", RowState::Running, "running · Reading the export design"),
+    ("implementer", "Implementer", VendorKind::Codex, "gpt", RowState::Running, "running · Editing export_writer.go"),
+    ("reviewer", "Reviewer", VendorKind::Agy, "gemini", RowState::NeedsApproval, "needs you · git push"),
+    ("tester", "Tester", VendorKind::Claude, "sonnet", RowState::Ready, "ready · 4m"),
+    ("docs", "Docs", VendorKind::Claude, "haiku", RowState::Waiting, "waiting · for the reviewer"),
+    (
+        "migration",
+        "Data migration and backfill owner",
+        VendorKind::Codex,
+        "gpt",
+        RowState::Failed,
+        "failed · the dry run stopped at row 40",
+    ),
+    ("release", "Release", VendorKind::Agy, "gemini", RowState::Ready, "ready · 1h"),
+    ("support", "Support", VendorKind::Other, "", RowState::Closed, "closed · 2h"),
+];
+
+const TEAM_LEAD_ID: &str = "sess-team-lead";
+
+fn row(id: String, title: &str, vendor: VendorKind, model: &str, state: RowState, status_line: &str, role: &str) -> TreeRow {
+    TreeRow {
+        session_id: id,
+        title: title.into(),
+        vendor,
+        model: model.into(),
+        state,
+        status_detail: String::new(),
+        pending_count: u32::from(state == RowState::NeedsApproval),
+        closed: state == RowState::Closed,
+        closed_by_error: false,
+        status_line: status_line.into(),
+        role_name: role.into(),
+    }
+}
+
+fn node(kind: NodeKind, session: TreeRow, children: Vec<TreeNode>) -> TreeNode {
+    TreeNode {
+        key: format!("s:{}", session.session_id),
+        kind,
+        member_count: u32::try_from(children.len()).unwrap_or(0),
+        combined: (kind == NodeKind::Lead).then_some(RowState::Running),
+        session: Some(session),
+        branch: String::new(),
+        worktree_folder: String::new(),
+        children,
+        session_count: 0,
+    }
+}
+
+/// A team lead with its members.
+fn team() -> TreeNode {
+    let members = MEMBERS
+        .iter()
+        .map(|&(id, role, vendor, model, state, line)| {
+            let id = format!("sess-team-{id}");
+            node(NodeKind::Member, row(id, role, vendor, model, state, line, role), Vec::new())
+        })
+        .collect();
+    let title = "Ship the billing export with a resumable writer";
+    let lead = row(TEAM_LEAD_ID.into(), title, VendorKind::Claude, "opus", RowState::Running, "running", "");
+    node(NodeKind::Lead, lead, members)
+}
+
+/// The FUG-379 sample as the host would answer it: three workspaces, four lone sessions, and a team in the first.
 pub fn workspaces() -> Vec<(HostWorkspace, SessionTree)> {
     WORKSPACES
         .iter()
         .map(|w| {
-            let open = SESSIONS
+            let mut open: Vec<TreeNode> = SESSIONS
                 .iter()
                 .filter(|s| s.workspace_id == w.id)
                 .map(|s| TreeNode {
@@ -107,6 +174,9 @@ pub fn workspaces() -> Vec<(HostWorkspace, SessionTree)> {
                     session_count: 0,
                 })
                 .collect();
+            if w.id == WORKSPACES[0].id {
+                open.push(team());
+            }
             (HostWorkspace { id: w.id.into(), name: w.name.into() }, SessionTree { open, ..SessionTree::default() })
         })
         .collect()

@@ -137,7 +137,7 @@ impl AppFrame {
         cx.subscribe(&window_state, |this, _, event: &SessionStartedByDraft, cx| this.draft_started(&event.session_id, cx)).detach();
         // Sessions the host no longer lists leave the slots of every window.
         cx.subscribe(&store, |this, _, event: &SessionsGone, cx| this.sessions_gone(&event.session_ids, cx)).detach();
-        let tree = cx.new(|cx| SessionTreeView::new(store.clone(), window_state.clone(), cx));
+        let tree = cx.new(|cx| SessionTreeView::new(store.clone(), window_state.clone(), window, cx));
         let accounts_store = store.read(cx).accounts().clone();
         let accounts = cx.new(|cx| AccountsView::new(accounts_store, window, cx));
         let vault_store = store.read(cx).vault().clone();
@@ -287,6 +287,8 @@ impl AppFrame {
             return;
         }
         self.sidebar_open = !self.sidebar_open;
+        // A card hangs on a row of the sidebar: it does not outlive it.
+        self.tree.update(cx, |tree, cx| tree.dismiss_card(cx));
         cx.notify();
     }
 }
