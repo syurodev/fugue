@@ -2,6 +2,7 @@
 //! the transcript model, plus the bridge that turns the hostlink's updates into changes of these. The
 //! user's choices (select a session, retry) become link commands. Accounts also write: sign-in and its code.
 
+use crate::env::env_flag;
 use fugue_hostlink::{spawn, Command, FollowRefused, Handle, LinkState, SessionTree, Update, Workspace};
 use gpui::prelude::*;
 use gpui::{Context, Entity, EventEmitter, Task};
@@ -88,7 +89,7 @@ impl SessionStore {
     pub fn demo(workspaces: Vec<(Workspace, SessionTree)>, selected: &str, cx: &mut Context<Self>) -> Self {
         let mut tree = TreeState::offline(workspaces);
         tree.select(selected);
-        Self {
+        let mut this = Self {
             panes: Panes::demo(),
             shown: ShownUnion::default(),
             refused: Vec::new(),
@@ -107,7 +108,11 @@ impl SessionStore {
             _bridge: None,
             _age: None,
             _settle: None,
+        };
+        if env_flag("FUGUE_DEMO_MOTION", false) {
+            this.demo_motion(selected, cx);
         }
+        this
     }
 
     /// Starts the hostlink and follows it. If the link thread cannot start, the store shows `Disconnected`.
@@ -291,6 +296,13 @@ impl SessionStore {
     }
 
     /// A click on a row's chevron.
+    /// Reads the workspace list again after a failed first read.
+    pub fn tree_retry(&mut self, cx: &mut Context<Self>) {
+        let reads = self.tree.retry_list();
+        self.send_reads(reads);
+        cx.notify();
+    }
+
     pub fn tree_toggle(&mut self, key: &str, cx: &mut Context<Self>) {
         let reads = self.tree.toggle_key(key);
         self.reads(reads, cx);

@@ -2,9 +2,10 @@
 //! `MessageScroller`, which does the virtualisation, tail following and the jump-to-latest button.
 
 use fugue_store::{ApprovalsStore, Transcript, TranscriptPhase};
+use gpui::SharedString;
 use std::cell::Cell;
 use std::rc::Rc;
-use ui_kit::{button, lucide, scroll_y, ButtonKind, ControlSize, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY, TEXT_SM};
+use ui_kit::{button, lucide, scroll_y, waiting, ButtonKind, ControlSize, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY, TEXT_SM};
 
 use gpui::prelude::*;
 use gpui::{div, Context, Div, Entity, IntoElement, Render, Window};
@@ -152,6 +153,7 @@ impl Render for TranscriptView {
         let session = model.open_session().map(str::to_owned);
         let live_turn = model.live_placement().line;
         let retry = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Failed && s.rows().is_empty());
+        let loading = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Loading && s.rows().is_empty());
         // Where the reader is comes from the scroller, not from the rows it paints: a row painted near the top says
         // nothing about a view at rest.
         let key = (scroll_state.read(cx).logical_scroll_top().item_ix, model.rows().map_or(0, |s| s.rows().len()));
@@ -231,6 +233,11 @@ impl Render for TranscriptView {
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
         .with_bottom_fade(canvas_bg);
         let body = match message {
+            // Keyed by session, so each one waits its own short while before the placeholder shows.
+            Some(_) if loading => {
+                let id = SharedString::from(format!("transcript-wait:{}", session.as_deref().unwrap_or_default()));
+                waiting(id, "Loading the transcript\u{2026}", cx).into_any_element()
+            }
             Some(text) if retry => failed(self.transcript.clone(), text, cx).into_any_element(),
             Some(text) => centered(text, cx).into_any_element(),
             None => scroller.into_any_element(),
