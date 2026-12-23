@@ -259,7 +259,7 @@ func coreRustDocViolations(r repo) ([]string, error) {
 	return out, nil
 }
 
-// coreRustTodoViolations requires every TODO comment to name a FUG-<n> issue ID.
+// coreRustTodoViolations requires every to-do comment to name a FUG-<n> issue ID.
 func coreRustTodoViolations(r repo) ([]string, error) {
 	files, err := coreRustFiles(r)
 	if err != nil {
