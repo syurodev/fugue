@@ -90,8 +90,8 @@ func TestNestedToolOnlyFramesRecordTheModelOnTheSubagent(t *testing.T) {
 	if len(first.Updates) != 1 {
 		t.Fatalf("updates = %d, want the subagent item's revision", len(first.Updates))
 	}
-	if meta := metaOf[transcript.SubagentMetadata](t, first.Updates[0].After.Metadata); meta.Model != "claude-haiku-5-5" {
-		t.Fatalf("model = %q", meta.Model)
+	if meta := metaOf[transcript.SubagentMetadata](t, first.Updates[0].After.Metadata); meta.ModelID != "claude-haiku-5-5" {
+		t.Fatalf("model = %q", meta.ModelID)
 	}
 	again := feed(t, n, `{"type":"assistant","parent_tool_use_id":"sa-1","session_id":"s","message":{"id":"m-2","model":"claude-haiku-5-5","content":[{"type":"tool_use","id":"b-1","name":"Bash","input":{"command":"ls"}}]}}`)
 	if len(again.Updates) != 0 {

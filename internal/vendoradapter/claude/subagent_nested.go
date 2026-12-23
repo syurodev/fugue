@@ -89,10 +89,10 @@ func (n *Normalizer) recordSubagentModel(from string, parent *transcript.Item, m
 		from = original
 	}
 	meta, ok := parent.Metadata.(transcript.SubagentMetadata)
-	if model = transcript.KnownModel(model); !ok || model == "" || model == meta.Model || from != parent.ID {
+	if model = transcript.KnownModel(model); !ok || model == "" || model == meta.ModelID || from != parent.ID {
 		return nil
 	}
-	meta.Model = model
+	meta.ModelID = model
 	return []Update{n.reviseSubagent(parent, &meta, nil)}
 }
 

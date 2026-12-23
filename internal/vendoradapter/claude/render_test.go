@@ -84,8 +84,8 @@ func renderControlMetadata(m transcript.Metadata) map[string]any {
 			keyStatus: v.Status, "task": v.TaskID, "background": v.Background,
 			keySteps: v.Steps, "last_tool": v.ToolName, "duration_ms": v.Duration.Milliseconds(),
 		}
-		if v.Model != "" {
-			out["model"] = v.Model
+		if v.ModelID != "" {
+			out["model"] = v.ModelID
 		}
 		return out
 	case transcript.CommandMetadata:

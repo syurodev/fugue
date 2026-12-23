@@ -12,7 +12,7 @@ func TestSubagentRunsAreLabelledWithVendorAndModel(t *testing.T) {
 	t.Parallel()
 	f := newTranscriptFixture(t, nil)
 	named := subagentRunItem("run-a", "task-a")
-	named.Metadata = transcript.SubagentMetadata{Status: rowsSucceeded, TaskID: "task-a", Model: haikuModel}
+	named.Metadata = transcript.SubagentMetadata{Status: rowsSucceeded, TaskID: "task-a", ModelID: haikuModel}
 	appendTurnItems(t, f, costTurnOld, true, []transcript.Item{named, nestedTool("a-step", "task-a"), subagentRunItem("run-b", "task-b")})
 	view, err := f.service.TranscriptSubagentsFor(t.Context(), string(KindApp), testSession, 0)
 	if err != nil {
@@ -44,7 +44,7 @@ func TestAResumedSubagentKeepsItsStoredModel(t *testing.T) {
 	t.Parallel()
 	f := newTranscriptFixture(t, nil)
 	named := subagentRunItem("run-a", "task-a")
-	named.Metadata = transcript.SubagentMetadata{Status: rowsSucceeded, TaskID: "task-a", Model: haikuModel}
+	named.Metadata = transcript.SubagentMetadata{Status: rowsSucceeded, TaskID: "task-a", ModelID: haikuModel}
 	appendTurnItems(t, f, costTurnOld, true, []transcript.Item{named})
 	stored, err := f.store.StoredItemMeta(t.Context(), testSession, "run-a")
 	if err != nil {
@@ -54,7 +54,7 @@ func TestAResumedSubagentKeepsItsStoredModel(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("rebuild: ok %v err %v", ok, err)
 	}
-	if meta, isSubagent := item.Metadata.(transcript.SubagentMetadata); !isSubagent || meta.Model != haikuModel {
+	if meta, isSubagent := item.Metadata.(transcript.SubagentMetadata); !isSubagent || meta.ModelID != haikuModel {
 		t.Fatalf("rebuilt metadata %+v", item.Metadata)
 	}
 }
