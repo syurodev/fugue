@@ -108,6 +108,9 @@ impl AppFrame {
                 };
                 SubagentCard::new(pane.subagents.clone(), sessions, session_id, open_slot, field, window, cx)
             });
+            if let Some((_, arrival)) = self.arrival.take_if(|(started, _)| *started == id) {
+                composer.update(cx, |composer, cx| composer.arrive(arrival, crate::slot_content::DRAFT_TITLE, cx));
+            }
             let views = SessionViews { pane: pane_id, transcript, composer, subagents, subagent_card, team_card, _inbox: inbox };
             self.session_views.insert(id, views);
         }

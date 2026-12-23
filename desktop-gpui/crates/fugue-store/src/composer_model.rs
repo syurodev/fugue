@@ -67,6 +67,7 @@ pub enum Op {
     Close,
     SetMode,
     SetModel,
+    SetEffort,
 }
 
 impl From<Write> for Op {
@@ -84,6 +85,7 @@ impl From<Write> for Op {
             Write::Close => Self::Close,
             Write::SetMode => Self::SetMode,
             Write::SetModel => Self::SetModel,
+            Write::SetEffort => Self::SetEffort,
         }
     }
 }

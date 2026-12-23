@@ -1,10 +1,10 @@
 //! The grid's key bindings: Cmd/Ctrl+1..6 focus the slot at that place in reading order, Cmd/Ctrl+Shift+Enter
-//! maximizes or restores the active slot. They are GPUI actions bound to the frame's key context, handled by the
+//! maximizes or restores the active slot, Cmd/Ctrl+Shift+M opens the agent panel of its composer. They are GPUI actions bound to the frame's key context, handled by the
 //! frame, so they follow focus anywhere inside the window and never need a raw key listener.
 
 use gpui::{actions, App, KeyBinding};
 
-actions!(fugue, [FocusSlot1, FocusSlot2, FocusSlot3, FocusSlot4, FocusSlot5, FocusSlot6, ToggleMaximize, CancelSlotDrag]);
+actions!(fugue, [FocusSlot1, FocusSlot2, FocusSlot3, FocusSlot4, FocusSlot5, FocusSlot6, ToggleMaximize, ToggleAgentPanel, CancelSlotDrag]);
 
 /// The key context the frame's root sets; the bindings below apply inside it.
 pub(crate) const KEY_CONTEXT: &str = "AppFrame";
@@ -23,6 +23,7 @@ pub(crate) fn install(cx: &mut App) {
         KeyBinding::new(keys[4], FocusSlot5, ctx),
         KeyBinding::new(keys[5], FocusSlot6, ctx),
         KeyBinding::new(crate::shortcuts::MAXIMIZE.keys, ToggleMaximize, ctx),
+        KeyBinding::new(crate::shortcuts::AGENT_PANEL.keys, ToggleAgentPanel, ctx),
         KeyBinding::new("escape", CancelSlotDrag, ctx),
     ]);
 }

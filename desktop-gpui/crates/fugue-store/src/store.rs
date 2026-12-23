@@ -33,6 +33,8 @@ pub struct SessionRowOpened {
 /// composer. Emitted by the window's `WindowState`.
 pub struct SessionStartedByDraft {
     pub session_id: String,
+    /// The host took the first prompt as well: the composer may move on. False when the send failed and the text is kept.
+    pub accepted: bool,
 }
 
 /// Shown sessions the host no longer lists (deleted or archived): every window clears them from its grid.

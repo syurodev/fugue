@@ -61,6 +61,9 @@ impl std::fmt::Debug for ComposerCommand {
             Self::SetModel { command_id, session_id, model } => {
                 f.debug_struct("SetModel").field("command_id", command_id).field("session_id", session_id).field("model", model).finish()
             }
+            Self::SetEffort { command_id, session_id, effort } => {
+                f.debug_struct("SetEffort").field("command_id", command_id).field("session_id", session_id).field("effort", effort).finish()
+            }
         }
     }
 }

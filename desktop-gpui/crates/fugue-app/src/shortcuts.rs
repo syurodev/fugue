@@ -28,6 +28,9 @@ pub(crate) const NEW_WINDOW: Chord = chord(Chord { keys: "cmd-n", hint: "\u{2318
 pub(crate) const SETTINGS: Chord = chord(Chord { keys: "cmd-,", hint: "\u{2318}," }, Chord { keys: "ctrl-,", hint: "Ctrl+," });
 pub(crate) const THEME: Chord =
     chord(Chord { keys: "cmd-shift-l", hint: "\u{21e7}\u{2318}L" }, Chord { keys: "ctrl-shift-l", hint: "Ctrl+Shift+L" });
+/// The composer's agent panel (FUG-578); Cmd+M minimises on macOS, hence the Shift.
+pub(crate) const AGENT_PANEL: Chord =
+    chord(Chord { keys: "cmd-shift-m", hint: "\u{21e7}\u{2318}M" }, Chord { keys: "ctrl-shift-m", hint: "Ctrl+Shift+M" });
 /// Text size (FUG-572). `+` is typed as `=` with Shift on most layouts, so every spelling of it zooms in.
 pub(crate) const ZOOM_IN: Chord = chord(Chord { keys: "cmd-=", hint: "\u{2318}+" }, Chord { keys: "ctrl-=", hint: "Ctrl++" });
 pub(crate) const ZOOM_IN_ALSO: [&str; 3] =

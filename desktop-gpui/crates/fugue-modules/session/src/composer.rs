@@ -1,7 +1,6 @@
-//! The composer (FUG-413, FUG-414): a Kit multi-line input whose Enter does what the host says (send, steer while
-//! the turn works, queue for the end of the turn, start a session from a draft), the host's reason when it is blocked, a Stop
-//! button, the line of a prompt the vendor holds with its Cancel, the prompts the host holds, and the mode, model, effort and
-//! workspace chips with the values the host offers. Shift+Enter adds a line.
+//! The composer (FUG-413, FUG-414, FUG-578): a Kit multi-line input whose Enter does what the host says (send, steer while
+//! the turn works, queue for the end of the turn, start a session from a draft), one round button for the same, the chips
+//! that open the agent, permission-mode and workspace panels, and the lines above the field. Shift+Enter adds a line.
 //!
 //! The text is emptied only when the host accepted the prompt (`ComposerEvent::Clear`); while a call is in flight
 //! the buttons are disabled and a failure shows the host's reason above the input with the text kept. The Kit
@@ -9,29 +8,35 @@
 //! (IBus, Fcitx5) compose into it; see the IME notes in the README.
 
 use gpui::prelude::*;
-use gpui::{div, App, Context, Entity, FocusHandle, Focusable as _, IntoElement, Render, SharedString, Subscription, Window};
+use gpui::{canvas, div, App, Context, Entity, FocusHandle, Focusable as _, IntoElement, Render, Subscription, Window};
 use gpui_component::input::{InputEvent, TextareaState};
-use gpui_component::{h_flex, v_flex, Disableable as _};
-use gpui_kit_assets::IconName as Lucide;
+use gpui_component::v_flex;
 
-use fugue_store::{failure_text, ComposerAction, ComposerEvent, ComposerStore, ComposerTarget, Transcript};
-use ui_kit::px;
-use ui_kit::{
-    button, icon_button, labeled_icon_button, lucide, textarea, ButtonKind, ControlSize, Tokens, COMPOSER_MAX_W, GUTTER, ICON_SM,
-    RADIUS_CARD, TEXT_SM,
-};
+use fugue_store::{ComposerAction, ComposerEvent, ComposerStore, Transcript};
+use ui_kit::{px, textarea, ControlSize, Retained, Tokens, COMPOSER_MAX_W, GUTTER, RADIUS_ISLAND};
+
+use crate::composer_arrival::Gliding;
+use crate::composer_panels::{Kind, Panels};
+use crate::composer_row::RowMotion;
+use crate::composer_tray::{TrayKey, TrayRow};
 
 const PLACEHOLDER: &str = "Message Fugue, / for commands";
 const MAX_ROWS: usize = 8;
 
 pub struct Composer {
-    input: Entity<TextareaState>,
+    pub(crate) input: Entity<TextareaState>,
     pub(crate) store: Entity<ComposerStore>,
     /// The demo has no host: Send adds a local message to the synthetic transcript. `None` for the new-session draft,
     /// which belongs to no transcript.
     transcript: Option<Entity<Transcript>>,
     /// The key of the target the input holds the text of.
     shown: Option<String>,
+    pub(crate) panels: Panels,
+    pub(crate) held: Retained<TrayKey, TrayRow>,
+    pub(crate) motion: RowMotion,
+    pub(crate) last_hint: &'static str,
+    /// The way down from the middle of a new session, while it lasts.
+    pub(crate) gliding: Option<Gliding>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -54,6 +59,18 @@ impl Composer {
     /// The text the input holds now, for the app to keep when this composer's session is no longer shown.
     pub fn text(&self, cx: &App) -> String {
         self.input.read(cx).value().to_string()
+    }
+
+    /// The keyboard shortcut: the agent panel opens, or what is open closes.
+    pub fn toggle_agent_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_panel(Kind::Agent, window, cx);
+    }
+
+    /// The bottom edge of the box as last drawn, in the window: where a composer that leaves the middle of a new session
+    /// starts from.
+    pub fn departure(&self) -> Option<gpui::Pixels> {
+        let bounds = self.panels.composer.get();
+        (bounds.size.height > px(0.0)).then(|| bounds.bottom())
     }
 
     pub fn new(store: Entity<ComposerStore>, transcript: Option<Entity<Transcript>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -94,8 +111,25 @@ impl Composer {
                 }
             }
         });
-        let on_change = cx.observe_in(&store, window, |this, _, window, cx| this.sync(window, cx));
-        let mut this = Self { input, store, transcript, shown: None, _subscriptions: vec![on_input, on_store, on_change] };
+        let on_change = cx.observe_in(&store, window, |this, _, window, cx| {
+            this.sync(window, cx);
+            cx.notify();
+        });
+        let (panels, on_panels) = Panels::new(window, cx);
+        let mut subscriptions = vec![on_input, on_store, on_change];
+        subscriptions.extend(on_panels);
+        let mut this = Self {
+            input,
+            store,
+            transcript,
+            shown: None,
+            panels,
+            held: Retained::default(),
+            motion: RowMotion::default(),
+            last_hint: "",
+            gliding: None,
+            _subscriptions: subscriptions,
+        };
         this.sync(window, cx);
         this
     }
@@ -118,6 +152,10 @@ impl Composer {
         let shown = self.shown.clone();
         let restored = self.store.update(cx, |store, cx| store.sync(shown.as_deref(), &text, cx));
         self.shown = self.store.read(cx).state().key();
+        // What was open or folding belongs to the target left.
+        self.panels.reset(cx);
+        self.held.clear();
+        self.motion = RowMotion::default();
         if let Some(text) = restored {
             self.input.update(cx, |input, cx| input.set_value(text, window, cx));
         }
@@ -130,162 +168,62 @@ impl Composer {
         self.store.update(cx, |store, cx| store.typed(&key, &text, cx));
     }
 
-    fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.input.read(cx).value().to_string();
-        if !self.store.read(cx).is_live() {
-            let text = text.trim().to_owned();
-            if let (false, Some(transcript)) = (text.is_empty(), &self.transcript) {
-                transcript.update(cx, |transcript, cx| transcript.send(text, cx));
+        let store = self.store.read(cx);
+        if !store.is_live() && store.state().action() == Some(ComposerAction::Send) {
+            if let (false, Some(transcript)) = (text.trim().is_empty(), &self.transcript) {
+                let said = text.trim().to_owned();
+                transcript.update(cx, |transcript, cx| transcript.send(said, cx));
                 self.input.update(cx, |input, cx| input.set_value("", window, cx));
+                return;
             }
-            return;
         }
         // Not cleared here: the input is emptied by `ComposerEvent::Clear` once the host accepts.
         self.store.update(cx, |store, cx| store.submit(&text, cx));
     }
 }
 
-/// A line above the input: an icon and the host's words, set in by the same inset as the chips below.
-fn note(icon: Lucide, text: impl Into<gpui::SharedString>, color: gpui::Hsla, cx: &App) -> gpui::Div {
-    h_flex()
-        .gap_2()
-        .items_start()
-        .px(px(ControlSize::Default.padding_x()))
-        .text_size(px(TEXT_SM))
-        .text_color(color)
-        .child(div().flex_shrink_0().pt(px(1.0)).text_color(color).child(lucide(icon, ICON_SM, cx)))
-        .child(div().flex_1().min_w_0().child(text.into()))
-}
-
 impl Render for Composer {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let tray = self.tray(window, cx);
+        let width = self.panels.composer.get().size.width;
+        let controls = self.controls(width, window, cx);
+        let overlays = self.overlays(window, cx);
         let t = Tokens::of(cx);
-        let store = self.store.clone();
-        let (live, st) = (store.read(cx).is_live(), store.read(cx).state());
-        let (action, busy) = (st.action(), st.busy());
-        let text = self.input.read(cx).value().to_string();
-        let has_text = !text.trim().is_empty();
-        let can_send = if live { st.can_submit(&text) } else { has_text };
-        let send_tip: SharedString = if can_send {
-            match action {
-                Some(ComposerAction::Steer) => "Steer the response (Enter)",
-                Some(ComposerAction::Queue) => "Queue until the turn ends (Enter)",
-                Some(ComposerAction::Start) => "Start session (Enter)",
-                _ => "Send (Enter)",
-            }
-            .into()
-        } else if busy {
-            "Waiting for the host".into()
-        } else if let Some(reason) = st.blocked_reason() {
-            reason.to_owned().into()
-        } else if !has_text {
-            "Type a message first".into()
-        } else if let Some(hint) = st.draft().filter(|d| d.send_blocked && !d.send_hint.is_empty()) {
-            hint.send_hint.clone().into()
-        } else if let Some(text) = st.locked_text().filter(|text| !text.is_empty()) {
-            text.to_owned().into()
-        } else {
-            "Not ready to send yet".into()
-        };
-
-        let mut notes = v_flex().gap_1();
-        if let Some(code) = st.error() {
-            let dismiss = {
-                let store = store.clone();
-                div()
-                    .id("composer-dismiss-error")
-                    .flex_shrink_0()
-                    .cursor_pointer()
-                    .text_color(t.fg_muted)
-                    .child(lucide(Lucide::X, ICON_SM, cx))
-                    .on_click(move |_, _, cx| store.update(cx, |s, cx| s.dismiss_error(cx)))
-            };
-            notes = notes.child(
-                h_flex()
-                    .items_start()
-                    .justify_between()
-                    .child(div().flex_1().min_w_0().child(note(Lucide::TriangleAlert, failure_text(code), t.status_danger, cx)))
-                    .child(dismiss),
-            );
-        } else if live && st.read_failed() && st.host().is_none() && matches!(st.target(), ComposerTarget::Session(_)) {
-            notes = notes.child(note(Lucide::TriangleAlert, "Could not read this session's composer. It will retry.", t.fg_muted, cx));
-        }
-        if let Some(text) = st.locked_text().filter(|text| !text.is_empty()) {
-            notes = notes.child(note(Lucide::Info, text.to_owned(), t.fg_muted, cx));
-        } else if let Some(reason) = st.blocked_reason() {
-            // The host's own sentence for why Enter sends nothing; the stopped session's line above is the same kind of text.
-            notes = notes.child(note(Lucide::Info, reason.to_owned(), t.fg_muted, cx));
-        }
-        if let Some(draft) = st.draft() {
-            if draft.send_blocked && !draft.send_hint.is_empty() {
-                notes = notes.child(note(Lucide::TriangleAlert, draft.send_hint.clone(), t.status_warning, cx));
-            }
-            if !draft.effort_reset_note.is_empty() {
-                notes = notes.child(note(Lucide::Info, draft.effort_reset_note.clone(), t.fg_muted, cx));
-            }
-        }
-
-        let queued = st.queued().then(|| {
-            let cancel_store = store.clone();
-            h_flex()
-                .gap_2()
-                .items_center()
-                .justify_between()
-                .child(note(Lucide::Clock, "Queued. Waiting for the turn to start.", t.fg_muted, cx))
-                .child(
-                    button("composer-cancel-queued", "Cancel queued", ButtonKind::Ghost, ControlSize::Default)
-                        .disabled(busy)
-                        .on_click(move |_, _, cx| cancel_store.update(cx, |s, cx| s.cancel_queued(cx))),
-                )
-        });
-
-        let chips = self.chips(cx);
-        let on_send = cx.listener(|this, _, window, cx| this.send(window, cx));
-        let labeled = match action {
-            Some(ComposerAction::Steer) => Some(("Steer", Lucide::CornerDownRight)),
-            Some(ComposerAction::Queue) => Some(("Queue", Lucide::Clock)),
-            _ => None,
-        };
-        let send = if let Some((label, icon)) = labeled {
-            labeled_icon_button("composer-send", label, ButtonKind::Primary, icon, ControlSize::Default, cx)
-                .tooltip(send_tip)
-                .on_click(on_send)
-        } else {
-            icon_button("composer-send", ButtonKind::Primary, Lucide::ArrowUp, "Send (Enter)", ControlSize::Default, cx, on_send)
-                .tooltip(send_tip)
-        }
-        .disabled(!can_send);
-        let stop = (live && st.working()).then(|| {
-            let stop_store = store.clone();
-            labeled_icon_button("composer-stop", "Stop", ButtonKind::Secondary, Lucide::Square, ControlSize::Default, cx)
-                .tooltip("Stop the running turn")
-                .on_click(move |_, _, cx| stop_store.update(cx, |s, cx| s.interrupt(cx)))
-                .disabled(busy)
-        });
-
-        v_flex()
+        let (surface, focused_edge, mut edge) = (t.surface_base, t.fg_muted, t.fg_subtle);
+        edge.a *= 0.35;
+        let focused = self.input.focus_handle(cx).is_focused(window);
+        let (bounds, id) = (self.panels.composer.clone(), cx.entity_id());
+        let measure = canvas(
+            move |drawn, window, cx| {
+                // The panels and the narrow chips were laid out from last frame's box.
+                if bounds.replace(drawn) != drawn {
+                    window.defer(cx, move |_, cx| cx.notify(id));
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
+        let card = v_flex()
+            .relative()
             .w_full()
-            .px_3()
-            .py_2()
+            .p_2()
             .gap_1()
-            .rounded(px(RADIUS_CARD))
+            .rounded(px(RADIUS_ISLAND))
             .border_1()
             // The card sits on the canvas: its own fill and a firmer edge keep it visible in dark.
-            .border_color(t.fg_subtle.opacity(0.35))
-            .bg(t.surface_base)
+            .border_color(if focused { focused_edge } else { edge })
+            .bg(surface)
             .shadow_md()
-            .children(queued)
-            .children(if live { crate::composer_queue::queue_list(&store, cx) } else { None })
-            .child(notes)
             .child(textarea(&self.input, ControlSize::Default).appearance(false).bordered(false))
-            .child(
-                h_flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(h_flex().gap_1().children(chips))
-                    .child(h_flex().gap_2().children(stop).child(send)),
-            )
+            .child(controls)
+            .child(measure);
+        let root = v_flex().w_full().children(tray).child(card).children(overlays);
+        self.arriving(root, window, cx)
     }
 }
 

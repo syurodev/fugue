@@ -2,16 +2,19 @@
 //! progress drives it: geometry is eased from it, fades are timed on it. Nothing here overshoots, because a surface
 //! that passes its size and comes back is read as bobbing.
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use gpui::{point, size, App, Bounds, Pixels, Point, Window};
-use gpui_base::motion::{Easing, Transition, TransitionState};
+use gpui_base::motion::{Easing, ReducedMotion, Transition, TransitionState};
 
 use crate::px;
 
-/// How long the surface takes to open and to close.
+/// How long a card takes to open and to close.
 const OPEN_FOR: Duration = Duration::from_millis(460);
 const CLOSE_FOR: Duration = Duration::from_millis(380);
+/// How long a surface that only fades under reduced motion takes to do it.
+const REDUCED_FADE: Duration = Duration::from_millis(120);
 /// When the first shared element leaves, and how long after it each next one does, as shares of the progress.
 const FLIGHT_START: f32 = 0.14;
 const FLIGHT_STAGGER: f32 = 0.04;
@@ -20,19 +23,42 @@ const FLIGHT_STAGGER: f32 = 0.04;
 const ARC_BEND: f32 = 0.75;
 const ARC_SAG: f32 = 16.0;
 
-/// The progress of one morph. The owner keeps it and samples it on every render, closed or open, so that the first
-/// opening starts from 0.
-#[derive(Default)]
+/// The progress of one morph. The owner keeps it and samples it on every render, closed or open. The first opening starts
+/// from 0 even when the first sample already asks for it.
 pub struct Morph {
     state: TransitionState<f32>,
+    primed: Cell<bool>,
+    open_for: Duration,
+    close_for: Duration,
+    /// Under reduced motion it still runs, for a short fade, and the owner holds the shape still (`shape_at`).
+    fades: bool,
+}
+
+/// The card's morph, which jumps to its end under reduced motion.
+impl Default for Morph {
+    fn default() -> Self {
+        Self { state: TransitionState::default(), primed: Cell::new(true), open_for: OPEN_FOR, close_for: CLOSE_FOR, fades: false }
+    }
 }
 
 impl Morph {
+    /// A morph with its own durations, that fades briefly under reduced motion instead of jumping.
+    pub fn lasting(open_ms: u64, close_ms: u64) -> Self {
+        let (open_for, close_for) = (Duration::from_millis(open_ms), Duration::from_millis(close_ms));
+        Self { state: TransitionState::default(), primed: Cell::new(false), open_for, close_for, fades: true }
+    }
+
     /// The linear progress towards `open`, 0 closed and 1 open. Frames are requested only while it moves. Turning
-    /// round half-way goes on from the current value, and reduced motion jumps to the end.
+    /// round half-way goes on from the current value, and reduced motion jumps to the end (or fades, see `lasting`).
     pub fn progress(&self, open: bool, window: &mut Window, cx: &mut App) -> f32 {
-        let length = if open { OPEN_FOR } else { CLOSE_FOR };
-        let policy = Transition::new(length).easing(Easing::Linear);
+        let length = if open { self.open_for } else { self.close_for };
+        let mut policy = Transition::new(length).easing(Easing::Linear);
+        if self.fades && cx.reduce_motion() {
+            policy = Transition::new(REDUCED_FADE).easing(Easing::Linear).reduced_motion(ReducedMotion::Continue);
+        }
+        if !self.primed.replace(true) {
+            self.state.sample(0.0, policy.clone(), window, cx);
+        }
         self.state.sample(if open { 1.0 } else { 0.0 }, policy, window, cx).value
     }
 }

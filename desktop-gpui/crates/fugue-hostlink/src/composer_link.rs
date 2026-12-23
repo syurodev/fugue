@@ -99,6 +99,11 @@ pub enum ComposerCommand {
         session_id: String,
         model: String,
     },
+    SetEffort {
+        command_id: String,
+        session_id: String,
+        effort: String,
+    },
 }
 
 #[path = "composer_link_debug.rs"]
@@ -129,6 +134,7 @@ pub enum Write {
     Close,
     SetMode,
     SetModel,
+    SetEffort,
 }
 
 /// A started session. The first prompt may still have failed: the session exists and the text stays typed.
@@ -292,6 +298,10 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
                 let result = client.set_model(&command_id, &session_id, &model).await.map_err(failed);
                 reply(&updates, ComposerUpdate::Written { op: Write::SetModel, session_id, result });
             }
+            ComposerCommand::SetEffort { command_id, session_id, effort } => {
+                let result = client.set_effort(&command_id, &session_id, &effort).await.map_err(failed);
+                reply(&updates, ComposerUpdate::Written { op: Write::SetEffort, session_id, result });
+            }
         }
     });
 }
@@ -328,6 +338,7 @@ pub fn refused(command: &ComposerCommand) -> Vec<ComposerUpdate> {
         ComposerCommand::Close { session_id, .. } => vec![write(Write::Close, session_id)],
         ComposerCommand::SetMode { session_id, .. } => vec![write(Write::SetMode, session_id)],
         ComposerCommand::SetModel { session_id, .. } => vec![write(Write::SetModel, session_id)],
+        ComposerCommand::SetEffort { session_id, .. } => vec![write(Write::SetEffort, session_id)],
     }
 }
 

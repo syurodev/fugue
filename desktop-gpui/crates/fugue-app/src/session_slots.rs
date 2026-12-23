@@ -4,9 +4,9 @@
 //! The slot -> session mapping lives in `GridModel` (`grid_sessions.rs`), so it follows the slot through moves, drops
 //! and presets. The store holds one pane per shown session; this file keeps the two in step after every grid change.
 
-use fugue_module_session::Composer;
+use fugue_module_session::{Arrival, Composer};
 use fugue_store::{Placed, SessionOpening, SlotId, SlotKind};
-use gpui::{Context, Entity};
+use gpui::{App, Context, Entity, SharedString};
 
 use crate::frame::AppFrame;
 use crate::session_views::SessionViews;
@@ -161,14 +161,26 @@ impl AppFrame {
     /// slot's composer if the user is still there. If the draft's slot is gone (the user put another session in it
     /// before the host answered), the session opens beside the active slot without taking focus or replacing anything;
     /// at the grid's limits it is not opened, and stays in the sidebar.
-    pub(crate) fn draft_started(&mut self, session_id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn draft_started(&mut self, session_id: &str, accepted: bool, cx: &mut Context<Self>) {
         match self.draft_slot.take() {
-            Some(slot) if self.grid.set_session(slot, session_id) => self.focus_request = self.grid.active() == slot,
+            Some(slot) if self.grid.set_session(slot, session_id) => {
+                self.focus_request = self.grid.active() == slot;
+                // A first prompt the host did not take moves nothing: the session opens with the text kept.
+                self.arrival = accepted.then(|| self.departure(cx)).flatten().map(|arrival| (session_id.to_owned(), arrival));
+            }
             _ => {
                 self.grid.place_session_quietly(session_id, SessionOpening::Beside);
             }
         }
         self.grid_changed(cx);
+    }
+
+    /// Where the draft's composer stands, and the workspace named over it.
+    fn departure(&self, cx: &App) -> Option<Arrival> {
+        let from_bottom = self.draft_composer.read(cx).departure()?;
+        let draft = self.window_state.read(cx).draft_composer().read(cx).state().draft();
+        let workspace = draft.map(|d| SharedString::from(d.workspace_name.clone())).unwrap_or_default();
+        Some(Arrival { from_bottom, workspace })
     }
 
     /// Opens the non-persisted `SlotKind::Subagents` slot for `session_id`, or focuses the existing one (FUG-555).

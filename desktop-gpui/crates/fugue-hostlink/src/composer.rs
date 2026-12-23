@@ -1,6 +1,7 @@
 //! The composer over the Host API (FUG-413): the plain values the UI receives from `ComposerService`
 //! (`GetDraftComposer`; `GetComposerState` is in `composer_session.rs`), the prompt cap, and the typed calls of
-//! `VendorService` that start a session, send, steer, queue a prompt, interrupt, switch mode or model and cancel queued ones.
+//! `VendorService` that start a session, send, steer, queue a prompt, interrupt and cancel queued ones. The switches of a
+//! running session (mode, model, effort) are in `composer_switch.rs`.
 //!
 //! The host decides what the composer may do (FUG-396, FUG-402); nothing here derives a rule. A prompt is the user's
 //! own text: it is capped before a request is built, it is never logged, and `SendRequest` and `SteerRequest` have
@@ -11,8 +12,8 @@ use super::composer_session::SessionComposer;
 use super::error::LinkError;
 use super::methods::{
     BACKGROUND_SESSION_TASK_RPC, CANCEL_QUEUED_PROMPTS_RPC, CANCEL_SESSION_QUEUED_RPC, CLOSE_SESSION_RPC, GET_COMPOSER_STATE_RPC,
-    GET_DRAFT_COMPOSER_RPC, INTERRUPT_RPC, QUEUE_PROMPT_RPC, RESUME_SESSION_RPC, SEND_RPC, SET_SESSION_MODEL_RPC, SET_SESSION_MODE_RPC,
-    START_SESSION_RPC, STEER_RPC, STOP_SESSION_TASK_RPC,
+    GET_DRAFT_COMPOSER_RPC, INTERRUPT_RPC, QUEUE_PROMPT_RPC, RESUME_SESSION_RPC, SEND_RPC, START_SESSION_RPC, STEER_RPC,
+    STOP_SESSION_TASK_RPC,
 };
 use super::pb::vendors as pb;
 use super::session_tree::VendorKind;
@@ -150,6 +151,24 @@ impl From<Option<pb::PermissionChip>> for ModeChip {
     }
 }
 
+/// What the effort control of an open session shows, as the host words it (FUG-578).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EffortChip {
+    pub label: String,
+    /// A level the vendor has not taken yet.
+    pub pending: bool,
+    /// The vendor, or the stopped session, takes no change.
+    pub read_only: bool,
+    pub tooltip: String,
+}
+
+impl From<Option<pb::EffortChip>> for EffortChip {
+    fn from(c: Option<pb::EffortChip>) -> Self {
+        let c = c.unwrap_or_default();
+        Self { label: c.label, pending: c.pending, read_only: c.read_only, tooltip: c.tooltip }
+    }
+}
+
 /// The new-session composer as the host computed it for one choice.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Draft {
@@ -158,6 +177,8 @@ pub struct Draft {
     pub send_blocked: bool,
     pub send_hint: String,
     pub groups: Vec<ModelGroup>,
+    /// Up to five models of the choice's vendor the workspace used most recently, newest first.
+    pub recent_models: Vec<String>,
     pub chip_model: String,
     pub chip_effort: String,
     pub effort_supported: bool,
@@ -189,6 +210,7 @@ impl From<pb::GetDraftComposerResponse> for Draft {
             send_blocked: r.send_blocked,
             send_hint: r.send_hint,
             groups: r.groups.into_iter().map(group).collect(),
+            recent_models: r.recent_models,
             chip_model: r.chip_model,
             chip_effort: r.chip_effort,
             effort_supported: r.effort_supported,
@@ -358,18 +380,6 @@ impl HostClient {
     pub async fn cancel_queued(&self, command_id: &str, session_id: &str) -> Result<(), LinkError> {
         let request = pb::CancelSessionQueuedRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned() };
         self.unary(&CANCEL_SESSION_QUEUED_RPC, &request).await.map(drop)
-    }
-
-    pub async fn set_mode(&self, command_id: &str, session_id: &str, mode: &str) -> Result<(), LinkError> {
-        let request =
-            pb::SetSessionModeRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned(), mode: mode.to_owned() };
-        self.unary(&SET_SESSION_MODE_RPC, &request).await.map(drop)
-    }
-
-    pub async fn set_model(&self, command_id: &str, session_id: &str, model: &str) -> Result<(), LinkError> {
-        let request =
-            pb::SetSessionModelRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned(), model: model.to_owned() };
-        self.unary(&SET_SESSION_MODEL_RPC, &request).await.map(drop)
     }
 }
 

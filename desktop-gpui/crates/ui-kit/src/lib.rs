@@ -5,11 +5,14 @@
 //! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-module-vault`, `fugue-module-settings`, `fugue-app`.
 
 mod banner;
+mod chips;
 mod controls;
 mod fonts;
+mod glide;
 mod h_scroll;
 mod morph;
 mod motion;
+mod reveal;
 mod rows;
 mod scale;
 mod scroll;
@@ -19,14 +22,17 @@ mod theme;
 mod widgets;
 
 pub use banner::{Banner, BannerTone};
+pub use chips::{chip, option_row, round_button, sliding_segments, Segment, SEGMENT_H, SEGMENT_INSET};
 pub use controls::{
     button, checkbox, icon_button, labeled_icon_button, search_input, select, switch, text_input, textarea, ButtonKind, ControlSize,
     CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use fonts::load_fonts;
+pub use glide::{glide, Glide};
 pub use h_scroll::{h_scroll, HScroll};
 pub use morph::{ease_in_out, morph_bounds, ramp, Flight, Morph};
 pub use motion::{activity_dots, fade_in};
+pub use reveal::{content_alpha, fold, shape_at, surface_alpha, Held, Retained, Tween};
 pub use rows::{
     hover_caption, icon_slot, pressable, running_dot, status_dot, tabular_figures, ACTION_REST_OPACITY, COLUMN, COMPOSER_GAP,
     COMPOSER_MAX_W, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET, LINE_SM,

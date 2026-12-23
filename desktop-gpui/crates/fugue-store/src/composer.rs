@@ -12,6 +12,7 @@ use gpui::{Context, EventEmitter, Task};
 
 use crate::composer_model::{ComposerState, Effect, Handoff, Target};
 use crate::composer_typed::TypedText;
+use crate::demo_composer::DemoComposer;
 use crate::session_tree_model::SETTLE;
 
 /// How often a draft is read again while the host says a model listing runs.
@@ -35,13 +36,15 @@ pub enum ComposerEvent {
 }
 
 pub struct ComposerStore {
-    state: ComposerState,
+    pub(crate) state: ComposerState,
     /// What the app wants shown; the view moves its input over and then calls `sync`.
     wanted: Target,
     /// The text typed for the target, as the views last reported it (`composer_typed.rs`).
     typed: TypedText,
-    /// `None` in demo mode: nothing is sent.
-    host: Option<Handle>,
+    /// `None` in demo mode: nothing is sent, and `demo` answers in the host's place.
+    pub(crate) host: Option<Handle>,
+    /// The demo's made-up host (`demo_composer.rs`); `None` with a real one.
+    pub(crate) demo: Option<DemoComposer>,
     /// Names this composer in the draft reads and starts it sends; their answers come back to it alone (`requester.rs`).
     requester: u64,
     _settle: Option<Task<()>>,
@@ -56,6 +59,7 @@ impl ComposerStore {
             state: ComposerState::default(),
             wanted: Target::None,
             typed: TypedText::default(),
+            demo: host.is_none().then(DemoComposer::from_env),
             host,
             requester: crate::requester::next_token(),
             _settle: None,
@@ -120,24 +124,6 @@ impl ComposerStore {
         restored
     }
 
-    /// The demo's stopped session (`FUGUE_DEMO_STOPPED`, see `demo_stopped.rs`): the composer of a shown session is answered as a
-    /// host would for a detached one, and `pending` presses Resume, which no host answers.
-    fn demo_stopped(&mut self, cx: &mut Context<Self>) {
-        if self.host.is_some() {
-            return;
-        }
-        let Target::Session(id) = self.state.target().clone() else { return };
-        let demo = crate::demo_stopped::demo();
-        if demo == crate::demo_stopped::Demo::Off || self.state.host().is_some() {
-            return;
-        }
-        let seq = self.state.host_seq + 1;
-        self.state.on_state(seq, &id, Ok(crate::demo_stopped::answer()));
-        if demo == crate::demo_stopped::Demo::Pending {
-            self.resume(cx);
-        }
-    }
-
     fn send_all(&mut self, commands: Vec<ComposerCommand>, cx: &mut Context<Self>) {
         for command in commands {
             self.send(command, cx);
@@ -162,6 +148,7 @@ impl ComposerStore {
     /// button stays disabled waiting for an answer.
     fn send(&mut self, command: ComposerCommand, cx: &mut Context<Self>) {
         let Some(host) = self.host.clone() else {
+            self.demo_answer(command, cx);
             return;
         };
         let command = command.stamped(self.requester);
@@ -223,6 +210,19 @@ impl ComposerStore {
 
     pub fn set_model(&mut self, model: &str, cx: &mut Context<Self>) {
         if let Some(command) = self.state.set_model(model, &Self::fresh()) {
+            self.send(command, cx);
+        }
+    }
+
+    /// A model id typed by hand, for a running session; the host checks it.
+    pub fn set_custom_model(&mut self, model: &str, cx: &mut Context<Self>) {
+        if let Some(command) = self.state.set_custom_model(model, &Self::fresh()) {
+            self.send(command, cx);
+        }
+    }
+
+    pub fn set_effort(&mut self, effort: &str, cx: &mut Context<Self>) {
+        if let Some(command) = self.state.set_effort(effort, &Self::fresh()) {
             self.send(command, cx);
         }
     }

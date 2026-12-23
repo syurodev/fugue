@@ -66,6 +66,7 @@ fn the_composer_caps_are_pinned_and_a_max_prompt_fits_its_row() {
     assert!(check(CLOSE_SESSION, CallKind::Unary, 4096).is_err());
     assert_eq!(cap(SET_SESSION_MODE), Some(1024));
     assert_eq!(cap(SET_SESSION_MODEL), Some(1024));
+    assert_eq!(cap(SET_SESSION_EFFORT), Some(1024));
     assert_eq!(cap(GET_DRAFT_COMPOSER), Some(2048));
     assert_eq!(cap(GET_COMPOSER_STATE), Some(512));
     // A 256 KiB prompt, a 36 byte command id, a 256 byte session id and framing fit; a megabyte does not.
