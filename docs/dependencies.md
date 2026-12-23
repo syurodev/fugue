@@ -108,3 +108,22 @@ Add a row in the same PR that adds a package; this needs the `gate-change-approv
 | Tool | License | Pin | Why not a `tool` directive |
 | --- | --- | --- | --- |
 | `github.com/golangci/golangci-lint/v2` | GPL-3.0 (run as a program, never linked) | `GOLANGCI_LINT_VERSION` in `Taskfile.yml` | Its module graph is large and moves with the Go release; it runs as a program through `go run <module>@<version>`. Running a GPL tool does not make this repository GPL. ADR 0001 names this pin; the license is outside the allowed list, so it needs the user's explicit approval in review of this file. |
+
+## Core Rust (`core/Cargo.toml`, enters FUG-567)
+
+Rows for every direct crate declared in `core/Cargo.toml`. Every version is pinned with `=` and locked by `core/Cargo.lock`. Changing this table requires the `gate-change-approved` label.
+
+| Crate | Version | License | Reason | Approver | Enters |
+| --- | --- | --- | --- | --- | --- |
+| `connectrpc` | `=0.10.0` | Apache-2.0 | ConnectRPC server/client runtime isolated behind `crates/rpc` and generated code in `crates/proto` | owner, FUG-565 / FUG-567 | FUG-567 |
+| `connectrpc-build` | `=0.10.0` | Apache-2.0 | Build-time ConnectRPC code generation in `crates/proto/build.rs` | owner, FUG-565 / FUG-567 | FUG-567 |
+| `buffa` | `=0.9.2` | Apache-2.0 | Protobuf runtime for generated Host API v1 messages in `crates/proto` and `crates/rpc` | owner, FUG-565 / FUG-567 | FUG-567 |
+| `buffa-types` | `=0.9.2` | Apache-2.0 | Protobuf well-known types (with `json` feature) for `crates/proto` and `crates/rpc` | owner, FUG-565 / FUG-567 | FUG-567 |
+| `protox` | `=0.9.1` | MIT OR Apache-2.0 | Pure-Rust protobuf compiler used in `crates/proto/build.rs` | owner, FUG-565 / FUG-567 | FUG-567 |
+| `prost` | `=0.14.6` | Apache-2.0 | Encodes the `protox` file descriptor set written to `OUT_DIR/host.fds` in `crates/proto/build.rs` | owner, FUG-565 / FUG-567 | FUG-567 |
+| `tokio` | `=1.55.0` | MIT | Async runtime and Unix-socket I/O foundation for `crates/rpc` | owner, FUG-565 / FUG-567 | FUG-567 |
+| `rmcp` | `=3.16.0` | Apache-2.0 | MCP Rust SDK (`server`, `transport-io`) isolated behind `crates/mcp-bridge` (for FUG-569) | owner, FUG-565 / FUG-567 | FUG-567 |
+| `serde` | `=1.0.230` | MIT OR Apache-2.0 | Serialization traits for `ErrorCode`/`ErrorDetail` and generated proto JSON support | owner, FUG-565 / FUG-567 | FUG-567 |
+| `serde_json` | `=1.0.157` | MIT OR Apache-2.0 | JSON encoding/decoding of ConnectRPC error details in `crates/rpc` and generated proto support | owner, FUG-565 / FUG-567 | FUG-567 |
+| `base64` | `=0.22.1` | MIT OR Apache-2.0 | Base64 encoding/decoding of structured `ErrorDetail` payloads in `crates/rpc` | owner, FUG-565 / FUG-567 | FUG-567 |
+| `futures` | `=0.3.34` | MIT OR Apache-2.0 | `Stream` trait boundary exposed as `EventStream` in `crates/rpc` | owner, FUG-565 / FUG-567 | FUG-567 |

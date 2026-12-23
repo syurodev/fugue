@@ -342,6 +342,34 @@ tasks:
     cmds:
       - "{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} sh -c '{{.GPUI_PKG_CONFIG}} cd desktop-gpui && cargo test {{.CARGO_JOBS}} --locked --workspace --no-fail-fast'"
 
+  core:build:
+    desc: Build the Rust core workspace (core/)
+    dir: core
+    cmds:
+      - cargo build --locked --workspace
+
+  core:fmt:
+    desc: Fail when cargo fmt would change any file of core/
+    cmds:
+      - sh -c 'cd core && cargo fmt --all -- --check'
+
+  core:lint:
+    desc: cargo clippy on every target of the core/ workspace, warnings are errors
+    cmds:
+      - "{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} sh -c 'cd core && cargo clippy {{.CARGO_JOBS}} --locked --workspace --all-targets -- -D warnings'"
+
+  core:test:
+    desc: cargo test on the core/ workspace
+    cmds:
+      - "{{.HEAVY_WRAP}} {{.HEAVY_LOCK}} sh -c 'cd core && cargo test {{.CARGO_JOBS}} --locked --workspace --no-fail-fast'"
+
+  core:check:
+    desc: The three Rust gates of core/ (format, clippy, tests), as the core CI job runs them
+    cmds:
+      - task: core:fmt
+      - task: core:lint
+      - task: core:test
+
   run:gpui:
     desc: Alias of run (the GPUI client is the default desktop build)
     cmds:

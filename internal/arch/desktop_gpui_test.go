@@ -2,7 +2,6 @@ package arch
 
 import (
 	"fmt"
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -111,58 +110,6 @@ func tomlString(m map[string]any, key string) string {
 	return s
 }
 
-func tomlBool(m map[string]any, key string) bool {
-	b, ok := m[key].(bool)
-	return ok && b
-}
-
-// tomlDependencies collects the dependencies of every dependencies table in a
-// manifest, whatever its section: [dependencies], [dev-dependencies],
-// [build-dependencies], and the same under [target.<cfg>]. dir is the manifest's
-// directory, from the repository root; workspace is the root's
-// [workspace.dependencies], which a `dep.workspace = true` entry inherits from.
-func tomlDependencies(m map[string]any, dir string, workspace map[string]any) []gpuiDep {
-	var out []gpuiDep
-	for key, v := range m {
-		table, ok := v.(map[string]any)
-		if !ok {
-			continue
-		}
-		if key == "dependencies" || key == "dev-dependencies" || key == "build-dependencies" {
-			for dep, spec := range table {
-				out = append(out, resolveDependency(dep, spec, dir, workspace))
-			}
-			continue
-		}
-		out = append(out, tomlDependencies(table, dir, workspace)...)
-	}
-	return out
-}
-
-// resolveDependency names the crate an entry stands for. Cargo treats - and _ alike in names. A
-// path dependency is resolved by the directory it points at, so renaming it cannot hide it.
-func resolveDependency(key string, spec any, dir string, workspace map[string]any) gpuiDep {
-	dep := gpuiDep{pkg: key}
-	t, ok := spec.(map[string]any)
-	if !ok {
-		dep.pkg = strings.ReplaceAll(key, "_", "-")
-		return dep
-	}
-	if tomlBool(t, "workspace") {
-		if inherited, found := workspace[key]; found {
-			return resolveDependency(key, inherited, gpuiRoot, nil)
-		}
-	}
-	if p := tomlString(t, "package"); p != "" {
-		dep.pkg = p
-	}
-	if p := tomlString(t, "path"); p != "" {
-		dep.dir = path.Join(dir, p)
-	}
-	dep.pkg = strings.ReplaceAll(dep.pkg, "_", "-")
-	return dep
-}
-
 func parseToml(r repo, rel string) (map[string]any, error) {
 	src, err := r.read(rel)
 	if err != nil {
@@ -177,43 +124,12 @@ func parseToml(r repo, rel string) (map[string]any, error) {
 
 // gpuiManifests lists the Cargo.toml files of the client, skipping a local build directory.
 func gpuiManifests(r repo) ([]string, error) {
-	files, err := r.files("Cargo.toml")
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(files, func(f string) bool {
-		return path.Base(f) != "Cargo.toml" || !strings.HasPrefix(f, gpuiRoot+"/") || strings.HasPrefix(f, gpuiRoot+"/target/")
-	}), nil
+	return workspaceManifests(r, gpuiRoot)
 }
 
 // gpuiCrates lists the crates under desktop-gpui/crates/, by Cargo.toml.
 func gpuiCrates(r repo) ([]gpuiCrate, error) {
-	manifests, err := gpuiManifests(r)
-	if err != nil {
-		return nil, err
-	}
-	var workspace map[string]any
-	if root, err := parseToml(r, gpuiRoot+"/Cargo.toml"); err == nil {
-		workspace = tomlTable(tomlTable(root, "workspace"), "dependencies")
-	}
-	var out []gpuiCrate
-	for _, f := range manifests {
-		id, ok := strings.CutPrefix(f, gpuiCratesDir)
-		if !ok {
-			continue
-		}
-		m, err := parseToml(r, f)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, gpuiCrate{
-			id:   path.Dir(id),
-			name: tomlString(tomlTable(m, "package"), "name"),
-			deps: tomlDependencies(m, path.Dir(f), workspace),
-			lint: tomlTable(m, "lints"),
-		})
-	}
-	return out, nil
+	return workspaceCrates(r, gpuiRoot, gpuiCratesDir)
 }
 
 // gpuiRustFiles lists the .rs files of the client, skipping a local build directory.
@@ -296,7 +212,7 @@ func gpuiLayoutViolations(r repo) ([]string, error) {
 		}
 	}
 	if root, perr := parseToml(r, gpuiRoot+"/Cargo.toml"); perr == nil {
-		for _, section := range []string{"package", "dependencies", "dev-dependencies", "build-dependencies"} {
+		for _, section := range []string{"package", depsSection, devDepsSection, buildDepsSection} {
 			if _, has := root[section]; has {
 				out = append(out, gpuiRoot+"/Cargo.toml: the root manifest has a ["+section+"] section; it is a virtual workspace")
 			}
@@ -578,7 +494,7 @@ func gpuiLintViolations(r repo) ([]string, error) {
 		return nil, err
 	}
 	for _, c := range crates {
-		if !tomlBool(c.lint, "workspace") || len(c.lint) != 1 {
+		if !tomlWorkspace(c.lint) || len(c.lint) != 1 {
 			out = append(out, c.dir()+"Cargo.toml: [lints] must be exactly `workspace = true`")
 		}
 	}
@@ -745,30 +661,7 @@ func TestGPUIWorkspaceStructure(t *testing.T) {
 // runGPUIRule runs a rule over the repository, the shared clean fixture and its violating fixture.
 func runGPUIRule(t *testing.T, rule gpuiRule) {
 	t.Helper()
-	t.Run("repository", func(t *testing.T) {
-		t.Parallel()
-		got, err := rule.check(repo{root: repoRoot})
-		if err != nil {
-			t.Fatal(err)
-		}
-		expectNone(t, got)
-	})
-	t.Run("clean fixture", func(t *testing.T) {
-		t.Parallel()
-		got, err := rule.check(fixture("gpui-good"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		expectNone(t, got)
-	})
-	t.Run("violations", func(t *testing.T) {
-		t.Parallel()
-		got, err := rule.check(fixture(rule.bad))
-		if err != nil {
-			t.Fatal(err)
-		}
-		expectViolations(t, got, rule.want...)
-	})
+	runRustRule(t, "gpui-good", rule)
 }
 
 // gpuiControlFixtureLines are the lines of the gpui-controls-bad fixture that rule 9 flags: a path prefix, an

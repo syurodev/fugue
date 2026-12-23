@@ -27,6 +27,9 @@ type changeScope struct {
 	// rust is set when an input of the desktop-gpui/ build or its tests
 	// changed, for the gpui job (FUG-583).
 	rust bool
+	// core is set when an input of the core/ Rust workspace or its tests
+	// changed, for the core job (FUG-567).
+	core bool
 	// testPkgs are the core packages whose test files changed, as go package
 	// patterns, for the PR stress job (quality-gates §6).
 	testPkgs []string
@@ -51,7 +54,7 @@ const (
 // everything is the fail-safe scope: when the change set cannot be read, every
 // job runs.
 func everything() changeScope {
-	return changeScope{code: true, platform: true, rust: true, fuzzPkgs: []string{allPackages}}
+	return changeScope{code: true, platform: true, rust: true, core: true, fuzzPkgs: []string{allPackages}}
 }
 
 // platformTrees are the trees whose code is platform-specific even where a
@@ -95,7 +98,7 @@ func goosSuffixes() []string {
 // both only through the Host API. A Go file in either tree is still a Go input
 // (isGoInput), so the arch rule that keeps Go out of desktop/ keeps running.
 func noGoTrees() []string {
-	return []string{"desktop-gpui/", "desktop/"}
+	return []string{"desktop-gpui/", "desktop/", "core/"}
 }
 
 // goReadDocs are the Markdown files a Go test reads, found by grepping the
@@ -173,17 +176,40 @@ func pathPattern(glob string) *regexp.Regexp {
 	return regexp.MustCompile("^" + expr + "$")
 }
 
-// isRustInput reports whether a change to file can change the result of the
-// gpui job: the last pattern of rustPathFilter that matches it decides.
-func isRustInput(file string) bool {
+// corePathFilter lists, in the path-filter syntax of GitHub Actions, what the
+// core/ Rust workspace build, its tests and the core job read (FUG-567).
+func corePathFilter() []string {
+	return []string{
+		"core/**", "!core/**/*.md",
+		"proto/**/*.proto",
+		".cargo/**",
+		taskfile, prCI,
+	}
+}
+
+// isCoreInput reports whether a change to file can change the result of the
+// core job: the last pattern of corePathFilter that matches it decides.
+func isCoreInput(file string) bool {
+	return matchesPathFilter(file, corePathFilter())
+}
+
+// matchesPathFilter evaluates a GitHub Actions-style path filter list where a
+// later pattern overrides an earlier one.
+func matchesPathFilter(file string, patterns []string) bool {
 	input := false
-	for _, pattern := range rustPathFilter() {
+	for _, pattern := range patterns {
 		glob, excluded := strings.CutPrefix(pattern, "!")
 		if pathPattern(glob).MatchString(file) {
 			input = !excluded
 		}
 	}
 	return input
+}
+
+// isRustInput reports whether a change to file can change the result of the
+// gpui job: the last pattern of rustPathFilter that matches it decides.
+func isRustInput(file string) bool {
+	return matchesPathFilter(file, rustPathFilter())
 }
 
 // isPlatformPath reports whether a changed path is platform-specific by its
@@ -261,6 +287,7 @@ func classifyChanges(dir string, changed []string) changeScope {
 // add folds one changed file into the scope.
 func (s *changeScope) add(dir, file string) {
 	s.rust = s.rust || isRustInput(file)
+	s.core = s.core || isCoreInput(file)
 	if isNoGoPath(file) {
 		return
 	}
@@ -453,6 +480,9 @@ func runChanges(ctx context.Context, args []string, stdout io.Writer) error {
 		return err
 	}
 	if err := say(stdout, "rust=%t", scope.rust); err != nil {
+		return err
+	}
+	if err := say(stdout, "core=%t", scope.core); err != nil {
 		return err
 	}
 	if err := say(stdout, "test_pkgs=%s", strings.Join(scope.testPkgs, " ")); err != nil {

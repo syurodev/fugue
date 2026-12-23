@@ -1,0 +1,6 @@
+# The toolchain of the Rust core workspace, read by rustup on a CI runner and on a
+# developer machine (FUG-567). Raise it in its own change: a new clippy can add findings.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
