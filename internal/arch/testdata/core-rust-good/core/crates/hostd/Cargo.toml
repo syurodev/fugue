@@ -1,0 +1,10 @@
+[package]
+name = "fugue-hostd"
+version = "0.0.0"
+
+[dependencies]
+fugue-rpc = { path = "../rpc" }
+fugue-proto = { path = "../proto" }
+
+[lints]
+workspace = true

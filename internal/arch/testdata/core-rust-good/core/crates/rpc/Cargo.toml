@@ -1,0 +1,9 @@
+[package]
+name = "fugue-rpc"
+version = "0.0.0"
+
+[dependencies]
+connectrpc = "=0.10.0"
+
+[lints]
+workspace = true

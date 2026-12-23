@@ -1,0 +1,9 @@
+[package]
+name = "fugue-rpc"
+version = "0.0.0"
+
+[dependencies]
+fugue-proto = { path = "../proto" }
+
+[lints]
+workspace = true

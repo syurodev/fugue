@@ -1,0 +1,9 @@
+[package]
+name = "fugue-mcp-bridge"
+version = "0.0.0"
+
+[dependencies]
+rmcp = "=3.16.0"
+
+[lints]
+workspace = true

@@ -1,0 +1,57 @@
+# The Fugue Rust core workspace (FUG-567, ADR 0005). The crate graph, layout,
+# dependency isolation, lints and file-size cap are pinned by the structure tests
+# in `internal/arch/core_rust_test.go`.
+[workspace]
+resolver = "2"
+members = [
+    "crates/rpc",
+    "crates/proto",
+    "crates/hostd",
+    "crates/mcp-bridge",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+fugue-rpc = { path = "crates/rpc" }
+fugue-proto = { path = "crates/proto" }
+
+# RPC & protobuf boundary (isolated to crates/rpc and crates/proto).
+connectrpc = "=0.10.0"
+connectrpc-build = "=0.10.0"
+buffa = "=0.9.2"
+buffa-types = { version = "=0.9.2", features = ["json"] }
+protox = "=0.9.1"
+prost = "=0.14.6"
+
+# Async runtime & utilities.
+tokio = { version = "=1.55.0", features = [
+    "rt",
+    "rt-multi-thread",
+    "macros",
+    "net",
+    "io-std",
+    "signal",
+    "sync",
+    "time",
+] }
+futures = "=0.3.34"
+base64 = "=0.22.1"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+
+# MCP stdio bridge (isolated to crates/mcp-bridge).
+rmcp = { version = "=3.16.0", features = ["server", "transport-io"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"

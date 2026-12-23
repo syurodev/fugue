@@ -1,0 +1,9 @@
+[package]
+name = "fugue-proto"
+version = "0.0.0"
+
+[dependencies]
+fugue-hostd = { path = "../hostd" }
+
+[lints]
+workspace = true

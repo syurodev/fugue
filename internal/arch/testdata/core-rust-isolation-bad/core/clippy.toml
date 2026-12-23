@@ -1,0 +1,2 @@
+# Tests may unwrap; expect stays denied everywhere.
+allow-unwrap-in-tests = true

@@ -1,0 +1,16 @@
+[package]
+name = "fugue-hostd"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "fugue-hostd"
+path = "src/main.rs"
+
+[dependencies]
+fugue-proto.workspace = true
+fugue-rpc.workspace = true
+
+[lints]
+workspace = true

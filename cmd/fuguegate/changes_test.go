@@ -54,7 +54,7 @@ func TestChangeScope(t *testing.T) {
 		{"Go file under the frozen electron client is Go", []string{"desktop/tool/main.go"}, changeScope{code: true, platform: true}},
 		{"client code", []string{"pkg/client/client.go"}, changeScope{code: true}},
 		{"generated code", []string{"pkg/pb/x/x.pb.go"}, changeScope{code: true}},
-		{"proto sources are Go inputs", []string{"proto/fugue/host/v1/event.proto"}, changeScope{code: true, rust: true}},
+		{"proto sources are Go inputs", []string{"proto/fugue/host/v1/event.proto"}, changeScope{code: true, rust: true, core: true}},
 		{"markdown fixture is code", []string{"internal/arch/testdata/layers-good/docs/adr/0002-vendor-domain.md"}, changeScope{code: true}},
 		{"root testdata markdown is code", []string{"testdata/notes.md"}, changeScope{code: true}},
 		{"gate document is code", []string{"docs/quality-gates.md"}, changeScope{code: true}},
@@ -70,7 +70,7 @@ func TestChangeScope(t *testing.T) {
 		{"host api", []string{"internal/hostapi/README.md"}, changeScope{}},
 		{"host api code", []string{"internal/hostapi/server.go"}, changeScope{code: true, platform: true}},
 		{"entry point", []string{"cmd/fugue/serve.go"}, changeScope{code: true, platform: true}},
-		{"workflow", []string{prCI}, changeScope{code: true, platform: true, rust: true}},
+		{"workflow", []string{prCI}, changeScope{code: true, platform: true, rust: true, core: true}},
 		{"main workflow drives macOS core jobs", []string{".github/workflows/main.yml"}, changeScope{code: true, platform: true}},
 		{"nightly workflow drives macOS core jobs", []string{".github/workflows/nightly.yml"}, changeScope{code: true, platform: true}},
 		{"build workflow drives macOS core jobs", []string{".github/workflows/build.yml"}, changeScope{code: true, platform: true}},
@@ -78,7 +78,7 @@ func TestChangeScope(t *testing.T) {
 		{"release workflow drives macOS core jobs", []string{".github/workflows/release.yml"}, changeScope{code: true, platform: true}},
 		{"pr-meta workflow runs no macOS core job", []string{".github/workflows/pr-meta.yml"}, changeScope{code: true}},
 		{"module", []string{"go.sum"}, changeScope{code: true, platform: true}},
-		{"task file", []string{taskfile}, changeScope{code: true, platform: true, rust: true}},
+		{"task file", []string{taskfile}, changeScope{code: true, platform: true, rust: true, core: true}},
 		{"changed tests name their packages once, sorted", []string{"internal/vendor/b_test.go", "internal/kernel/decide_test.go", "internal/vendor/a_test.go", "internal/kernel/decide.go"}, changeScope{code: true, platform: false, testPkgs: []string{"./internal/kernel", "./internal/vendor"}}},
 		{"test fixtures are not packages", []string{"internal/kernel/testdata/decide_test.go"}, changeScope{code: true}},
 		{"a deleted test leaves nothing to rerun", []string{"internal/gone/gone_test.go"}, changeScope{code: true, platform: true}},
@@ -171,6 +171,7 @@ func TestChangeScopeSkipsGoJobsAndPicksFuzzPackages(t *testing.T) {
 	t.Parallel()
 	checkScopes(t, scopeFixture(t), []scopeCase{
 		{"gpui client only", []string{gpuiMain, "desktop-gpui/Cargo.lock", "desktop-gpui/README.md"}, changeScope{rust: true}},
+		{"core rust only", []string{"core/crates/rpc/src/lib.rs", "core/Cargo.lock"}, changeScope{core: true}},
 		{"gpui client with docs", []string{gpuiMain, "docs/adr/0004-desktop-gpui.md"}, changeScope{rust: true}},
 		{"Go file under gpui is Go", []string{"desktop-gpui/x/main.go"}, changeScope{code: true, platform: true, rust: true}},
 		{"go.mod under gpui is Go", []string{"desktop-gpui/go.mod"}, changeScope{code: true, rust: true}},
@@ -195,14 +196,14 @@ func TestChangesCommandPrintsStepOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff("code=false\nplatform=false\nrust=false\ntest_pkgs=\ntest_run=\nfuzz_pkgs=\n", out); diff != "" {
+	if diff := cmp.Diff("code=false\nplatform=false\nrust=false\ncore=false\ntest_pkgs=\ntest_run=\nfuzz_pkgs=\n", out); diff != "" {
 		t.Errorf("output (-want +got):\n%s", diff)
 	}
 	out, err = execute(t, "changes", "-files", "cmd/fugue/serve.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff("code=true\nplatform=true\nrust=false\ntest_pkgs=\ntest_run=\nfuzz_pkgs=\n", out); diff != "" {
+	if diff := cmp.Diff("code=true\nplatform=true\nrust=false\ncore=false\ntest_pkgs=\ntest_run=\nfuzz_pkgs=\n", out); diff != "" {
 		t.Errorf("output (-want +got):\n%s", diff)
 	}
 }

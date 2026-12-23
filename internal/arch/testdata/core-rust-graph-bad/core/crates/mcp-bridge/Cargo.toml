@@ -1,0 +1,9 @@
+[package]
+name = "fugue-mcp-bridge"
+version = "0.0.0"
+
+[dependencies]
+fugue-rpc = { path = "../rpc" }
+
+[lints]
+workspace = true
