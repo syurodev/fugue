@@ -116,6 +116,8 @@ impl MenuState {
         self.fresh = false;
         self.asked = None;
         self.found = None;
+        // A listing that failed is asked again for the new query.
+        self.listings.retain(|(_, listing)| listing.is_ok());
         match word.kind {
             MenuKind::Slash => self.ask_commands(&word, ticket),
             MenuKind::Mention => self.ask_mention(&word, ticket),

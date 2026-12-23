@@ -168,8 +168,10 @@ pub(crate) fn search_view(needle: &str, root_name: &str, found: Option<&Found>, 
     }
     view.message = match found {
         None => "Could not search files",
-        Some(_) if view.sections.is_empty() => "No matching files",
+        // Not "no match" while something was never looked at.
+        Some(_) if root.is_none() => "Could not list folders",
         Some(f) if f.truncated => "Some files are not indexed",
+        Some(_) if view.sections.is_empty() => "No matching files",
         Some(_) => "",
     }
     .to_owned();

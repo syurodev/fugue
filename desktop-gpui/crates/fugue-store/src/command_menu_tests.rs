@@ -141,6 +141,25 @@ fn a_failed_refresh_keeps_the_menu_and_a_failed_new_query_closes_it() {
     assert_eq!(s.decide(MenuKey::Enter), Decision::Pass);
 }
 
+#[test]
+fn a_return_to_the_field_reads_an_open_slash_menu_again_once() {
+    let (mut s, mut t) = (MenuState::default(), Tickets::default());
+    let ticket = update(&mut s, &mut t, "/")[0].0;
+    s.answer(ticket, Ok(menu(&[("old", false)])));
+    // The same word on return asks nothing by itself; the refresh that follows does.
+    assert!(update(&mut s, &mut t, "/").is_empty());
+    let mut next = || {
+        t.0 += 1;
+        t.0
+    };
+    let refreshed = s.refresh(&mut next);
+    assert!(refreshed.is_some());
+    assert!(s.refresh(&mut next).is_none(), "one read at a time");
+    let Some((ticket, _)) = refreshed else { return };
+    s.answer(ticket, Ok(menu(&[("new", false)])));
+    assert_eq!(titles(&s), ["/new"]);
+}
+
 fn dir(entries: &[(&str, bool, bool)]) -> MenuAnswer {
     MenuAnswer::Dir(entries.iter().map(|(n, is_dir, ignored)| DirItem { name: (*n).into(), is_dir: *is_dir, ignored: *ignored }).collect())
 }
@@ -199,4 +218,37 @@ fn a_mention_with_no_folder_to_search_does_not_open() {
     assert!(!s.is_open());
     assert_eq!(s.decide(MenuKey::Enter), Decision::Pass);
     assert!(s.update("/a", None, Some(session()), &mut || 1).is_empty(), "a selection opens nothing");
+}
+
+fn found(files: &[&str], truncated: bool) -> MenuAnswer {
+    let files = files.iter().map(|path| FoundPath { root_name: "app".into(), path: (*path).into() }).collect();
+    MenuAnswer::Found(Found { files, truncated })
+}
+
+fn said(s: &MenuState) -> &str {
+    s.view().map_or("", |v| v.message.as_str())
+}
+
+#[test]
+fn folders_that_could_not_be_listed_are_said_and_asked_again() {
+    let (mut s, mut t) = (MenuState::default(), Tickets::default());
+    let reads = update(&mut s, &mut t, "@ma");
+    s.answer(reads[0].0, Ok(found(&["src/main.rs"], false)));
+    s.answer(reads[1].0, Err(()));
+    assert_eq!(titles(&s), ["main.rs"]);
+    assert_eq!(said(&s), "Could not list folders");
+    let reads = update(&mut s, &mut t, "@man");
+    assert!(matches!(reads.as_slice(), [(_, MenuRead::Find { .. }), (_, MenuRead::Dir { .. })]));
+    s.answer(reads[0].0, Ok(found(&[], false)));
+    s.answer(reads[1].0, Ok(dir(&[("manual", true, false)])));
+    assert_eq!((titles(&s), said(&s)), (vec!["manual/".to_owned()], ""));
+}
+
+#[test]
+fn an_empty_search_of_a_partial_index_does_not_claim_no_match() {
+    let (mut s, mut t) = (MenuState::default(), Tickets::default());
+    let reads = update(&mut s, &mut t, "@zz");
+    s.answer(reads[0].0, Ok(found(&[], true)));
+    s.answer(reads[1].0, Ok(dir(&[])));
+    assert_eq!(said(&s), "Some files are not indexed");
 }

@@ -87,7 +87,11 @@ impl Composer {
                     this.report_typed(cx);
                     cx.notify();
                 }
-                InputEvent::Focus => this.sync_menu(window, cx),
+                InputEvent::Focus => {
+                    this.sync_menu(window, cx);
+                    // The command list may have moved while the field was away, and that signal was not taken.
+                    this.menu_stale(window, cx);
+                }
                 InputEvent::Blur => cx.notify(),
                 _ => {}
             }
