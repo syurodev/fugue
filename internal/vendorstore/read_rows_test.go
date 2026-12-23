@@ -152,6 +152,8 @@ func TestRowsReadStatementsUseTheirIndexes(t *testing.T) {
 		{"subagent items", subagentItemsQuery, "idx_vendor_items_subagents", []any{"s", 5}},
 		{"nested items", nestedItemsQuery, "idx_vendor_items_nested", []any{"s", 5}},
 		{"parent candidates", parentCandidatesQuery, "idx_vendor_items_task", []any{list, "s", list, "s"}},
+		{"unsettled items", unsettledItemsQuery, "idx_vendor_items_subagents", []any{"s", "s"}},
+		{"unsettled nested calls", unsettledItemsQuery, "idx_vendor_items_nested", []any{"s", "s"}},
 		{"items of a task id", nestedUnderQuery, "idx_vendor_items_task", []any{list, "s", "run-a", 3, 3, 5}},
 		{"newest below a cursor", newestBefore, "vendor_transcript_session_sequence", []any{"s", 5, 5}},
 		{"newest from a sequence", newestFrom, "vendor_transcript_session_sequence", []any{"s", 5, 5}},

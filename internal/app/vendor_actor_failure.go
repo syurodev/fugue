@@ -21,6 +21,7 @@ const (
 	opUpdateItem      = "update_item"
 	opCreateSession   = "create_session"
 	opRegisterSession = "register_session"
+	opSettle          = "settle"
 	opUnknown         = "unknown"
 )
 
@@ -74,6 +75,10 @@ func (a *vendorSessionActor) recordFailureState(ctx context.Context, proof proce
 func (a *vendorSessionActor) persistFailureState(ctx context.Context, proof process.StopProof, closeErr error) error {
 	if err := a.endOpenTurnsUnknown(ctx); err != nil {
 		return err
+	}
+	// A settle that fails must not keep the session stored as live.
+	if err := a.settle(ctx); err != nil {
+		a.logActorFailure(ctx, "runs of the stopped process not settled", err)
 	}
 	proved := closeErr == nil && proof.Status == process.StopProofProved
 	status := string(process.StopProofUnknown)

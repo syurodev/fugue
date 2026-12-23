@@ -70,6 +70,9 @@ func (a *vendorSessionActor) persistClose(ctx context.Context, reason vendor.Clo
 		a.state = next
 		a.turnID = ""
 	}
+	if err := a.settle(ctx); err != nil {
+		return err
+	}
 	closedState, _, transitionErr := vendor.Transition(a.state, vendor.Fact{Kind: vendor.FactClose})
 	if transitionErr != nil {
 		return fmt.Errorf("close vendor session state: %w", transitionErr)
@@ -170,6 +173,9 @@ func (a *vendorSessionActor) persistExit(ctx context.Context, reason vendor.Clos
 	status := string(proof.Status)
 	if stopErr != nil || status != string(process.StopProofProved) {
 		status = string(process.StopProofUnknown)
+	}
+	if err := a.settle(ctx); err != nil {
+		return err
 	}
 	if err := a.append(ctx, &vendorstore.Event{Type: vendorstore.VendorProcessExited, StopProof: status}); err != nil {
 		return err

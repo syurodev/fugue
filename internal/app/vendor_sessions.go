@@ -86,6 +86,7 @@ type vendorSessionStore interface {
 	Append(context.Context, string, int64, *vendorstore.Event) (int64, error)
 	ListSessions(context.Context) ([]vendorstore.Session, error)
 	Snapshot(context.Context, string) (vendorstore.Session, error)
+	UnsettledItems(context.Context, string) ([]vendorstore.StoredItem, error)
 }
 
 // VendorSessions owns one supervised actor for every live vendor session.
@@ -294,7 +295,7 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 	}
 	defer release()
 	resumeSpec := m.resumeSpecFor(&info, spec)
-	resumeSpec.Subagents = m.storedSubagents(ctx, sessionID)
+	resumeSpec.Subagents = asSettled(m.storedSubagents(ctx, sessionID))
 	started, observations, pending, tap, err := m.startAdapter(ctx, info.Vendor, &resumeSpec)
 	if err != nil {
 		return err

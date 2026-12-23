@@ -215,6 +215,9 @@ func (a *vendorSessionActor) persistDetach(ctx context.Context, proof process.St
 		return fmt.Errorf("record detach vendor session state: %w", err)
 	}
 	writeCtx := context.WithoutCancel(ctx)
+	if err := a.settle(writeCtx); err != nil {
+		return err
+	}
 	if err := a.append(writeCtx, &vendorstore.Event{Type: vendorstore.VendorProcessExited, StopProof: string(process.StopProofProved)}); err != nil {
 		return err
 	}
