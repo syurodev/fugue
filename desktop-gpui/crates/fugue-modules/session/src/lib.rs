@@ -14,6 +14,8 @@ mod card_shell;
 mod composer;
 mod composer_agent;
 mod composer_arrival;
+mod composer_command;
+mod composer_command_view;
 mod composer_menus;
 mod composer_panels;
 mod composer_row;

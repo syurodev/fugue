@@ -5,7 +5,7 @@
 
 use fugue_hostlink::{
     Choice, ComposerCommand, ComposerUpdate, Draft, EffortChip, Enter, Level, Mode, ModeChip, ModelGroup, ModelRow, QueuedPrompt,
-    SessionComposer, SessionInfo, Started, VendorKind, Write,
+    RpcFailure, SessionComposer, SessionInfo, Started, VendorKind, Write,
 };
 use gpui::Context;
 
@@ -169,6 +169,7 @@ impl DemoComposer {
                 state: if working { "running".into() } else { "ready".into() },
                 model: self.model.clone(),
                 workspace_id: "demo".into(),
+                root_name: "desktop-gpui".into(),
                 permission_mode: self.mode.clone(),
                 effort: self.effort.clone(),
                 ..SessionInfo::default()
@@ -184,6 +185,10 @@ impl DemoComposer {
     fn answer(&mut self, command: ComposerCommand) -> Vec<ComposerUpdate> {
         self.seq += 1;
         match command {
+            ComposerCommand::Menu { ticket, session_id, requester, read } => {
+                let result = crate::demo_menu::answer(&read).map(Box::new).map_err(|()| RpcFailure { code: "not_found".into() });
+                vec![ComposerUpdate::Menu { ticket, session_id, requester, result }]
+            }
             ComposerCommand::ReadSession { session_id } => {
                 if demo_stopped() != Demo::Off {
                     return Vec::new();

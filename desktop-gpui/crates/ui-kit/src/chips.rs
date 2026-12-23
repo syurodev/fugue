@@ -7,6 +7,7 @@ use gpui::prelude::*;
 use gpui::{div, relative, App, ElementId, SharedString, Window};
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::tooltip::Tooltip;
+use gpui_component::ActiveTheme as _;
 use gpui_component::{h_flex, Disableable as _, Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
@@ -85,6 +86,59 @@ pub fn option_row(
         .px_2()
         .rounded(px(RADIUS_CONTROL))
         .accessibility_label(label)
+        .disabled(!enabled)
+        .when(cursor, |el| el.bg(t.fill_soft))
+        .child(face)
+}
+
+/// What a row of a caret menu (FUG-579) shows.
+pub struct MenuRow {
+    pub icon: Option<Lucide>,
+    pub title: SharedString,
+    /// The line about it, muted, at the right end.
+    pub detail: SharedString,
+    /// Why the row cannot be picked; a row with a reason is off.
+    pub reason: SharedString,
+    pub enabled: bool,
+}
+
+/// A row of a caret menu: an icon, a name in the code face, a detail and, for a row that is off, why. `cursor` washes the
+/// row the arrows stand on. The field keeps the keyboard: the row takes the pointer only.
+pub fn menu_row(id: impl Into<ElementId>, row: MenuRow, cursor: bool, cx: &App) -> Button {
+    let t = Tokens::of(cx);
+    let MenuRow { icon, title, detail, reason, enabled } = row;
+    let spoken: SharedString = match (detail.is_empty(), reason.is_empty()) {
+        (_, false) => format!("{title}, unavailable: {reason}").into(),
+        (false, true) => format!("{title}, {detail}").into(),
+        (true, true) => title.clone(),
+    };
+    let note = |text: SharedString| div().text_size(px(TEXT_SM)).text_color(t.fg_muted).truncate().child(text);
+    let face = h_flex()
+        .w_full()
+        .gap_2()
+        .items_center()
+        .text_size(px(TEXT_BODY))
+        .children(icon.map(|icon| Icon::new(icon).with_size(Size::Size(px(ICON_SM))).text_color(t.icon_muted).flex_shrink_0()))
+        .child(
+            // The name keeps its width before the detail does.
+            div()
+                .max_w(relative(0.6))
+                .flex_shrink_0()
+                .truncate()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(if enabled { t.fg } else { t.fg_subtle })
+                .child(title),
+        )
+        .child(h_flex().flex_1().min_w_0().justify_end().when(!detail.is_empty(), |el| el.child(note(detail))))
+        .when(!reason.is_empty(), |el| el.child(div().flex_shrink_0().child(note(reason))));
+    Button::new(id)
+        .ghost()
+        .w_full()
+        .h(px(ROW_H))
+        .flex_shrink_0()
+        .px_2()
+        .rounded(px(RADIUS_CONTROL))
+        .accessibility_label(spoken)
         .disabled(!enabled)
         .when(cursor, |el| el.bg(t.fill_soft))
         .child(face)

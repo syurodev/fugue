@@ -8,6 +8,10 @@ impl std::fmt::Debug for ComposerCommand {
         match self {
             Self::ReadSession { session_id } => f.debug_struct("ReadSession").field("session_id", session_id).finish(),
             Self::ReadDraft { workspace_id, .. } => f.debug_struct("ReadDraft").field("workspace_id", workspace_id).finish_non_exhaustive(),
+            // The query and path are words of the prompt: not shown.
+            Self::Menu { ticket, session_id, .. } => {
+                f.debug_struct("Menu").field("ticket", ticket).field("session_id", session_id).finish_non_exhaustive()
+            }
             Self::Start { command_id, spec, text, .. } => f
                 .debug_struct("Start")
                 .field("command_id", command_id)

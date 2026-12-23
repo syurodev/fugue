@@ -59,6 +59,8 @@ impl WindowState {
                 cx.notify();
             }
             ComposerEvent::Clear { .. } | ComposerEvent::Restore { .. } | ComposerEvent::Typed { .. } => {}
+            // A caret menu's answer is the view's.
+            ComposerEvent::Menu { .. } | ComposerEvent::CommandsStale => {}
         });
         let released = store.clone();
         let on_release = cx.on_release(move |_, cx| released.update(cx, |store, cx| store.release_window(key, cx)));

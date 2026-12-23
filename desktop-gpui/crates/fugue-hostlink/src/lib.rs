@@ -17,6 +17,7 @@ mod approvals_link;
 mod client;
 mod composer;
 mod composer_link;
+mod composer_menu;
 mod composer_session;
 mod composer_switch;
 mod detail;
@@ -72,6 +73,9 @@ pub use approvals_link::{refused as approvals_refused, ApprovalsCommand, Approva
 pub use client::HostClient;
 pub use composer::{prompt_fits, Choice, Draft, EffortChip, Level, Mode, ModeChip, ModelGroup, ModelRow, StartSpec, MAX_PROMPT_BYTES};
 pub use composer_link::{refused as composer_refused, start_send_id, ComposerCommand, ComposerUpdate, Started, Write};
+pub use composer_menu::{
+    CommandGroup, CommandMenu, CommandQuery, CommandRow, DirItem, Found, FoundPath, MenuAnswer, MenuRead, MAX_MENU_QUERY_BYTES,
+};
 pub use composer_session::{Enter, QueuedPrompt, SessionComposer, SessionInfo, StoppedNotice};
 pub use detail::{
     DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine, DiffLineKind, EntriesBody,

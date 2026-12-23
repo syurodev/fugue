@@ -23,7 +23,7 @@ mod theme;
 mod widgets;
 
 pub use banner::{Banner, BannerTone};
-pub use chips::{chip, option_row, round_button, sliding_segments, Segment, SEGMENT_H, SEGMENT_INSET};
+pub use chips::{chip, menu_row, option_row, round_button, sliding_segments, MenuRow, Segment, SEGMENT_H, SEGMENT_INSET};
 pub use controls::{
     button, checkbox, icon_button, labeled_icon_button, search_input, select, switch, text_input, textarea, ButtonKind, ControlSize,
     CONTROL_H, CONTROL_H_COMPACT,

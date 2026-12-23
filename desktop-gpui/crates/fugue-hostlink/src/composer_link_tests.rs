@@ -1,5 +1,6 @@
 //! Tests of the composer link: its commands, their answers and the lines the host sends.
 
+use super::super::composer_menu::MenuRead;
 use super::*;
 
 #[test]
@@ -26,6 +27,10 @@ async fn with_no_connection_every_command_is_answered_so_the_ui_never_waits() {
     refuse(&updates, ComposerCommand::ReadSession { session_id: "s".into() });
     refuse(&updates, ComposerCommand::BackgroundTask { command_id: "c".into(), session_id: "s".into(), tool_use_id: "i1".into() });
     refuse(&updates, ComposerCommand::StopTask { command_id: "c".into(), session_id: "s".into(), task_id: "t1".into() });
+    let read = MenuRead::Find { workspace_id: "w".into(), query: "typed words".into() };
+    let menu = ComposerCommand::Menu { ticket: 7, session_id: None, requester: 1, read };
+    assert!(!format!("{menu:?}").contains("typed"));
+    refuse(&updates, menu);
     let mut kinds = Vec::new();
     while let Ok(Update::Composer(update)) = rx.try_recv() {
         kinds.push(match update {
@@ -43,8 +48,12 @@ async fn with_no_connection_every_command_is_answered_so_the_ui_never_waits() {
             }
             ComposerUpdate::State { .. } => "state",
             ComposerUpdate::Draft { .. } => "draft",
+            ComposerUpdate::Menu { ticket, result, .. } => {
+                assert_eq!((ticket, result.is_err()), (7, true));
+                "menu"
+            }
             ComposerUpdate::Note { .. } | ComposerUpdate::Line { .. } => "note",
         });
     }
-    assert_eq!(kinds, ["started", "written", "state", "background", "stop"]);
+    assert_eq!(kinds, ["started", "written", "state", "background", "stop", "menu"]);
 }

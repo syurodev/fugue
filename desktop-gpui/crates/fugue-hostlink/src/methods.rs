@@ -7,12 +7,13 @@ use std::marker::PhantomData;
 
 use super::allowlist::{
     ANSWER, BACKGROUND_SESSION_TASK, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, CLOSE_SESSION,
-    CONFIRM_WORKSPACE_CONFIG, DELETE_SECRET, GET_COMPOSER_STATE, GET_DRAFT_COMPOSER, GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_WORKSPACE,
-    HELLO, HOST_STATUS, INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_TREE, LIST_WINDOWS, LIST_WORKSPACES,
-    PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW, QUEUE_PROMPT, READ_LOCAL_IMAGE, READ_REMOTE_IMAGE, REJECT_WORKSPACE_CONFIG, RESUME_SESSION,
-    SEND, SET_SESSION_EFFORT, SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, STOP_SESSION_TASK, SUBMIT_LOGIN_CODE,
-    SUBSCRIBE, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS, TRANSCRIPT_SUBAGENTS, TRANSCRIPT_SUBAGENT_ROWS,
-    UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
+    CONFIRM_WORKSPACE_CONFIG, DELETE_SECRET, FIND_WORKSPACE_FILES, GET_COMMAND_MENU, GET_COMPOSER_STATE, GET_DRAFT_COMPOSER,
+    GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_WORKSPACE, HELLO, HOST_STATUS, INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS,
+    LIST_SESSION_TREE, LIST_WINDOWS, LIST_WORKSPACES, LIST_WORKSPACE_DIR, PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW, QUEUE_PROMPT,
+    READ_LOCAL_IMAGE, READ_REMOTE_IMAGE, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SET_SESSION_EFFORT, SET_SESSION_MODE,
+    SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, STOP_SESSION_TASK, SUBMIT_LOGIN_CODE, SUBSCRIBE, TRANSCRIPT_ITEM,
+    TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS, TRANSCRIPT_SUBAGENTS, TRANSCRIPT_SUBAGENT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG,
+    VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::pb::accounts::{
     CancelLoginRequest, CancelLoginResponse, CheckAccountsRequest, CheckAccountsResponse, ListAccountsRequest, ListAccountsResponse,
@@ -38,18 +39,19 @@ use super::pb::vault::{
 };
 use super::pb::vendors::{
     BackgroundSessionTaskRequest, BackgroundSessionTaskResponse, CancelQueuedPromptsRequest, CancelQueuedPromptsResponse,
-    CancelSessionQueuedRequest, CancelSessionQueuedResponse, CloseSessionRequest, CloseSessionResponse, GetComposerStateRequest,
-    GetComposerStateResponse, GetDraftComposerRequest, GetDraftComposerResponse, InterruptRequest, InterruptResponse,
-    ListSessionTreeRequest, ListSessionTreeResponse, QueuePromptRequest, QueuePromptResponse, ResumeSessionRequest, ResumeSessionResponse,
-    SendRequest, SendResponse, SetSessionEffortRequest, SetSessionEffortResponse, SetSessionModeRequest, SetSessionModeResponse,
-    SetSessionModelRequest, SetSessionModelResponse, StartSessionRequest, StartSessionResponse, SteerRequest, SteerResponse,
-    StopSessionTaskRequest, StopSessionTaskResponse,
+    CancelSessionQueuedRequest, CancelSessionQueuedResponse, CloseSessionRequest, CloseSessionResponse, GetCommandMenuRequest,
+    GetCommandMenuResponse, GetComposerStateRequest, GetComposerStateResponse, GetDraftComposerRequest, GetDraftComposerResponse,
+    InterruptRequest, InterruptResponse, ListSessionTreeRequest, ListSessionTreeResponse, QueuePromptRequest, QueuePromptResponse,
+    ResumeSessionRequest, ResumeSessionResponse, SendRequest, SendResponse, SetSessionEffortRequest, SetSessionEffortResponse,
+    SetSessionModeRequest, SetSessionModeResponse, SetSessionModelRequest, SetSessionModelResponse, StartSessionRequest,
+    StartSessionResponse, SteerRequest, SteerResponse, StopSessionTaskRequest, StopSessionTaskResponse,
 };
 use super::pb::workspace::{
-    ConfirmWorkspaceConfigRequest, ConfirmWorkspaceConfigResponse, GetEffectiveConfigRequest, GetEffectiveConfigResponse,
-    GetWorkspaceRequest, GetWorkspaceResponse, ListWorkspacesRequest, ListWorkspacesResponse, ReadLocalImageRequest,
-    ReadLocalImageResponse, RejectWorkspaceConfigRequest, RejectWorkspaceConfigResponse, UpdateWorkspaceConfigRequest,
-    UpdateWorkspaceConfigResponse, ValidateConfigRequest, ValidateConfigResponse,
+    ConfirmWorkspaceConfigRequest, ConfirmWorkspaceConfigResponse, FindWorkspaceFilesRequest, FindWorkspaceFilesResponse,
+    GetEffectiveConfigRequest, GetEffectiveConfigResponse, GetWorkspaceRequest, GetWorkspaceResponse, ListWorkspaceDirRequest,
+    ListWorkspaceDirResponse, ListWorkspacesRequest, ListWorkspacesResponse, ReadLocalImageRequest, ReadLocalImageResponse,
+    RejectWorkspaceConfigRequest, RejectWorkspaceConfigResponse, UpdateWorkspaceConfigRequest, UpdateWorkspaceConfigResponse,
+    ValidateConfigRequest, ValidateConfigResponse,
 };
 
 /// A unary method.
@@ -96,6 +98,9 @@ pub const QUEUE_PROMPT_RPC: Unary<QueuePromptRequest, QueuePromptResponse> = Una
 pub const CANCEL_QUEUED_PROMPTS_RPC: Unary<CancelQueuedPromptsRequest, CancelQueuedPromptsResponse> = Unary::new(CANCEL_QUEUED_PROMPTS);
 pub const CANCEL_SESSION_QUEUED_RPC: Unary<CancelSessionQueuedRequest, CancelSessionQueuedResponse> = Unary::new(CANCEL_SESSION_QUEUED);
 pub const GET_DRAFT_COMPOSER_RPC: Unary<GetDraftComposerRequest, GetDraftComposerResponse> = Unary::new(GET_DRAFT_COMPOSER);
+pub const GET_COMMAND_MENU_RPC: Unary<GetCommandMenuRequest, GetCommandMenuResponse> = Unary::new(GET_COMMAND_MENU);
+pub const LIST_WORKSPACE_DIR_RPC: Unary<ListWorkspaceDirRequest, ListWorkspaceDirResponse> = Unary::new(LIST_WORKSPACE_DIR);
+pub const FIND_WORKSPACE_FILES_RPC: Unary<FindWorkspaceFilesRequest, FindWorkspaceFilesResponse> = Unary::new(FIND_WORKSPACE_FILES);
 pub const GET_COMPOSER_STATE_RPC: Unary<GetComposerStateRequest, GetComposerStateResponse> = Unary::new(GET_COMPOSER_STATE);
 pub const LIST_WORKSPACES_RPC: Unary<ListWorkspacesRequest, ListWorkspacesResponse> = Unary::new(LIST_WORKSPACES);
 pub const TRANSCRIPT_ROWS_RPC: Unary<TranscriptRowsRequest, TranscriptRowsResponse> = Unary::new(TRANSCRIPT_ROWS);

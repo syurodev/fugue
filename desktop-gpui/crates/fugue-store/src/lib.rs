@@ -18,12 +18,16 @@ mod approvals_question_tests;
 mod approvals_tests;
 mod approvals_words;
 mod clock;
+mod command_menu;
+mod command_rows;
+mod command_text;
 mod composer;
 mod composer_button;
 mod composer_effect;
 #[cfg(test)]
 mod composer_hold_tests;
 mod composer_label;
+mod composer_menu_read;
 mod composer_model;
 #[cfg(test)]
 mod composer_retry_tests;
@@ -38,6 +42,7 @@ mod composer_typed;
 mod composer_words;
 mod composer_write;
 mod demo_composer;
+mod demo_menu;
 mod demo_rows;
 mod demo_stopped;
 mod demo_subagents;
@@ -115,6 +120,10 @@ pub use approvals_draft::{too_long, Draft as AnswerDraft, QuestionDraft, SecretM
 pub use approvals_model::{ApprovalsState, Entry as ApprovalEntry, Phase as ApprovalPhase, MOVE_GUARD};
 pub use approvals_words::answer_failure_text;
 pub use clock::{parse_rfc3339_ms, Clock};
+pub use command_menu::{
+    Decision as MenuDecision, Item as MenuItem, MenuContext, MenuKey, MenuState, MenuView, Pick as MenuPick, Section as MenuSection,
+};
+pub use command_text::{Edit as MenuEdit, MenuKind};
 pub use composer::{ComposerEvent, ComposerStore};
 pub use composer_button::{composer_buttons, ComposerButtons, PrimaryButton};
 pub use composer_model::{Action as ComposerAction, ComposerState, Handoff as ComposerHandoff, Op as ComposerOp, Target as ComposerTarget};
@@ -175,6 +184,7 @@ pub use workspace_config_model::{
     WorkspaceConfigState,
 };
 
+pub use fugue_hostlink::MenuAnswer;
 // The one hostlink type the views need; the store re-exports it so modules never depend on the hostlink.
 pub use fugue_hostlink::{
     pb::transcript::{

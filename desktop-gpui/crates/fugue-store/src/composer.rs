@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use fugue_hostlink::{composer_refused, Command, ComposerCommand, ComposerUpdate, Handle, VendorKind};
+use fugue_hostlink::{composer_refused, Command, ComposerCommand, ComposerUpdate, Handle, MenuAnswer, VendorKind};
 use gpui::{Context, EventEmitter, Task};
 
 use crate::composer_model::{ComposerState, Effect, Handoff, Target};
@@ -33,6 +33,10 @@ pub enum ComposerEvent {
     Restore { key: String, text: String },
     /// A view reported this text typed for this key (FUG-430): another view of the same composer, in another window, shows it.
     Typed { key: String, text: String },
+    /// A caret menu's read answered (FUG-579): the view that asked under this ticket takes it.
+    Menu { ticket: u64, answer: Result<MenuAnswer, ()> },
+    /// The sessions signal came: a command list may have changed.
+    CommandsStale,
 }
 
 pub struct ComposerStore {
@@ -146,7 +150,7 @@ impl ComposerStore {
 
     /// Sends a command. One that cannot leave the app (the link thread is gone) is answered with a lost connection, so no
     /// button stays disabled waiting for an answer.
-    fn send(&mut self, command: ComposerCommand, cx: &mut Context<Self>) {
+    pub(crate) fn send(&mut self, command: ComposerCommand, cx: &mut Context<Self>) {
         let Some(host) = self.host.clone() else {
             self.demo_answer(command, cx);
             return;
@@ -270,6 +274,7 @@ impl ComposerStore {
 
     /// The `vendor-sessions` signal that also feeds the tree.
     pub fn signal(&mut self, cx: &mut Context<Self>) {
+        cx.emit(ComposerEvent::CommandsStale);
         let commands = self.state.signal();
         self.send_all(commands, cx);
     }
@@ -317,7 +322,9 @@ impl ComposerStore {
     }
 
     pub fn apply(&mut self, update: ComposerUpdate, cx: &mut Context<Self>) {
+        let Some(update) = Self::take_menu_answer(update, cx) else { return };
         let effect = match update {
+            ComposerUpdate::Menu { .. } => Effect::default(),
             ComposerUpdate::State { seq, session_id, result } => {
                 self.state.on_state(seq, &session_id, result.map(|host| *host));
                 self.settle(cx);

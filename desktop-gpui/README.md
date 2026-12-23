@@ -293,6 +293,21 @@ layout menus) have no motion, and none is added: they are used often. Inline ban
 
 The Command Palette and Quick Open as they appear at once: `shots/motion-palette-*`, `shots/motion-quickopen-*`.
 
+## Composer menus (FUG-579)
+
+`/word` at the start of the prompt or after a space opens the host's command menu (`ComposerService.GetCommandMenu`: rows,
+order, groups, reasons and the note are the host's). `@word` browses a folder (`@dir/`) or searches the root (a bare
+word). A pick only fills the prompt.
+
+- What a key or an answer does is pure: `fugue-store/src/command_text.rs` (the word at the caret, byte offsets),
+  `command_menu.rs` (open, stale, keys) and `command_rows.rs` (rows).
+- The composer takes Up, Down, Home, End, Tab, Enter and Escape in the capture phase, before the field
+  (`composer_command.rs`). While the input method composes, the menu takes no key and does not change.
+- Until the answer for the current query is there, the previous rows stay drawn but cannot be picked, and Enter does not
+  send. A menu with only words ("No matching files") leaves every key but Escape to the field.
+- It stands above the caret's line, below it without room, inside the window, and fades and rises in 160 ms (out in
+  120 ms; a fade only under reduced motion).
+
 ## Layout of the code
 
 A Cargo workspace (FUG-389, phase 0c of the GPUI migration). Every crate is under `crates/`; the binary keeps

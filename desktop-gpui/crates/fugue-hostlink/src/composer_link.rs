@@ -10,12 +10,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::accounts::RpcFailure;
 use super::client::HostClient;
 use super::composer::{Choice, Draft, StartSpec};
+use super::composer_menu::{MenuAnswer, MenuRead};
 use super::composer_session::SessionComposer;
 use super::error::LinkError;
 use super::worker::Updates;
 use super::Update;
 
-/// What the store asks of the link. Reads answer with `ComposerUpdate::{State, Draft}`, writes with the rest.
+/// What the store asks of the link. Reads answer with `ComposerUpdate::{State, Draft, Menu}`, writes with the rest.
 pub enum ComposerCommand {
     /// What a session's composer may do and the session's facts: one call, `GetComposerState`.
     ReadSession {
@@ -30,6 +31,14 @@ pub enum ComposerCommand {
         session_id: Option<String>,
         /// The composer that asked (`ComposerCommand::stamped`), echoed in the answer so it reaches that composer alone.
         requester: u64,
+    },
+    /// What a caret menu needs (FUG-579). `ticket` names this request: the view takes only the answer to the last one it
+    /// made. `session_id` is the composer's open session, `None` for a draft, which `requester` then names.
+    Menu {
+        ticket: u64,
+        session_id: Option<String>,
+        requester: u64,
+        read: MenuRead,
     },
     /// Starts a session, then sends the first prompt to it.
     Start {
@@ -112,7 +121,7 @@ mod debug;
 impl ComposerCommand {
     /// The command with `token` as the composer that asked: only a draft read and a start carry it, and the answer echoes it.
     pub fn stamped(mut self, token: u64) -> Self {
-        if let Self::ReadDraft { requester, .. } | Self::Start { requester, .. } = &mut self {
+        if let Self::ReadDraft { requester, .. } | Self::Menu { requester, .. } | Self::Start { requester, .. } = &mut self {
             *requester = token;
         }
         self
@@ -159,6 +168,12 @@ pub enum ComposerUpdate {
         seq: u64,
         session_id: String,
         result: Result<Box<SessionComposer>, RpcFailure>,
+    },
+    Menu {
+        ticket: u64,
+        session_id: Option<String>,
+        requester: u64,
+        result: Result<Box<MenuAnswer>, RpcFailure>,
     },
     /// `session_id` is the one the read was made for (see `ComposerCommand::ReadDraft`).
     Draft {
@@ -228,6 +243,10 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
             ComposerCommand::ReadDraft { workspace_id, choice, session_id, requester } => {
                 let result = client.draft(&workspace_id, choice).await.map(Box::new).map_err(failed);
                 reply(&updates, ComposerUpdate::Draft { seq, workspace_id, session_id, result, requester });
+            }
+            ComposerCommand::Menu { ticket, session_id, requester, read } => {
+                let result = client.menu_read(read).await.map(Box::new).map_err(failed);
+                reply(&updates, ComposerUpdate::Menu { ticket, session_id, requester, result });
             }
             ComposerCommand::Start { command_id, spec, text, requester } => {
                 let workspace_id = spec.workspace_id.clone();
@@ -322,6 +341,9 @@ pub fn refused(command: &ComposerCommand) -> Vec<ComposerUpdate> {
                 result: Err(failure()),
                 requester: *requester,
             }]
+        }
+        ComposerCommand::Menu { ticket, session_id, requester, .. } => {
+            vec![ComposerUpdate::Menu { ticket: *ticket, session_id: session_id.clone(), requester: *requester, result: Err(failure()) }]
         }
         ComposerCommand::Start { spec, requester, .. } => {
             vec![ComposerUpdate::Started { workspace_id: spec.workspace_id.clone(), result: Err(failure()), requester: *requester }]
