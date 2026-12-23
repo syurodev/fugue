@@ -488,6 +488,10 @@ message TranscriptRowSpec {
   string task_id = 35;
   bool can_stop = 36;
   bool can_background = 37;
+  // resumed_run_id is set on the row of a SendMessage that brought an ended subagent back: the item id of that
+  // run in this session, for TranscriptSubagentRows. label, object and status_line of the row name the run and
+  // its state now. Empty on every other row (FUG-592).
+  string resumed_run_id = 38;
 }
 // TranscriptRowChip is one small read-only tag on a row; the wording is the host's.
 message TranscriptRowChip {

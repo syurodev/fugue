@@ -24,7 +24,7 @@ func validateItemMetadata(item *Item) error {
 		KindUserMessage:      {metadataOrigin},
 		KindAssistantMessage: {"Model", metadataTaskID},
 		KindReasoning:        {metadataReasoningState, metadataTaskID},
-		KindToolCall:         {"Tool", metadataStatus, "ExitCode", "DurationMillis", "WorkerID", metadataTaskID},
+		KindToolCall:         {"Tool", metadataStatus, "ExitCode", "DurationMillis", "WorkerID", metadataTaskID, "Resumes"},
 		KindFileChange:       {metadataChangeKind, "LinesAdded", "LinesRemoved", metadataTaskID},
 		KindApproval:         {"RequestKind", "Decision", metadataDecider, "Receipt"},
 		KindPlan:             {"StepCount", "CurrentStep"},

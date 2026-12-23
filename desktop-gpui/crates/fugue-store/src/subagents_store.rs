@@ -35,7 +35,7 @@ impl SubagentsStore {
         cx.observe(&scroller, |_, _, cx| cx.notify()).detach();
         crate::zoomed::remeasure_on_zoom(&scroller, cx);
         let mut state = SubagentsState::default();
-        state.seed(&session_id, SubagentList::default(), false, TaskControls::default());
+        state.seed(&session_id, crate::demo_subagents::list(), false, TaskControls::default());
         Self { host: None, state, scroller }
     }
 

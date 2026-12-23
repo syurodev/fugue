@@ -145,6 +145,7 @@ type ItemMetadata struct {
 	ProposalID           string  `json:"proposal_id,omitempty"`
 	AgentCount           int64   `json:"agent_count,omitempty"`
 	TaskID               string  `json:"task_id,omitempty"`
+	Resumes              string  `json:"resumes,omitempty"`
 	Agent                string  `json:"agent,omitempty"`
 	InputTokens          int64   `json:"input_tokens,omitempty"`
 	OutputTokens         int64   `json:"output_tokens,omitempty"`

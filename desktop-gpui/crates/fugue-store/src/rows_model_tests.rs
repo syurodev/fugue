@@ -366,3 +366,27 @@ fn rows_naming_an_item_are_found_through_group_entries() {
 
 #[path = "rows_text_tests.rs"]
 mod text_tests;
+
+#[test]
+fn a_change_of_a_resumed_run_reads_the_older_turn_of_the_row_that_names_it() {
+    let mut s = ready();
+    // The row w1 (sequence 3) is a SendMessage that resumed `run`, an item far above that the list does not hold.
+    s.items.get_mut("w1").unwrap().spec = Arc::new(TranscriptRowSpec { resumed_run_id: "run".into(), ..Default::default() });
+    s.window_start = 5;
+    let entry = |id: &str| {
+        Box::new(Entry {
+            item_id: id.into(),
+            kind: TranscriptKind::Subagent,
+            sequence: 1,
+            revision: 4,
+            metadata: Default::default(),
+            view: Default::default(),
+            content_locked: false,
+        })
+    };
+    let step = s.on_live("s", Live::Item(entry("other")));
+    assert_eq!(rows_reads(&step.reads), vec![RowsRequest::from(6)]);
+    assert!(s.want_turns.is_empty());
+    let _ = s.on_live("s", Live::Item(entry("run")));
+    assert_eq!(s.want_turns.iter().copied().collect::<Vec<_>>(), vec![3]);
+}

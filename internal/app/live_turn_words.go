@@ -5,6 +5,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/syurodev/fugue/internal/vendor"
 )
 
 // maxActivityLabel is the most characters a label holds, its ellipsis included.
@@ -46,4 +48,22 @@ func ThinkingTokensLabel(tokens int64) string {
 		noun = "thinking token"
 	}
 	return grouped.String() + " " + noun
+}
+
+// maxBackgroundAgentsWorded bounds the count the background line spells out.
+const maxBackgroundAgentsWorded = 99
+
+// BackgroundAgentsLabel words the subagents still running while no turn runs: "1 subagent running in the
+// background". It is empty unless the session is ready with at least one: a running turn has its own line, and
+// a stopped session has no subagent left, whatever count was last seen (FUG-592).
+func BackgroundAgentsLabel(state string, agents int) string {
+	switch {
+	case state != string(vendor.StateReady) || agents <= 0:
+		return ""
+	case agents == 1:
+		return "1 subagent running in the background"
+	case agents > maxBackgroundAgentsWorded:
+		return strconv.Itoa(maxBackgroundAgentsWorded) + "+ subagents running in the background"
+	}
+	return strconv.Itoa(agents) + " subagents running in the background"
 }

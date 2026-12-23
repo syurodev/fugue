@@ -52,12 +52,21 @@ impl RowsState {
             }
             Live::Item(entry) => {
                 let (sequence, held) = (entry.sequence, self.items.contains_key(&entry.item_id));
+                // A SendMessage row of an older turn names this run and shows its state (FUG-592): its turn is read
+                // again. Item events are not delta frames, and the items held are bounded.
+                let resumed_elsewhere: Vec<u64> = self
+                    .items
+                    .values()
+                    .filter(|held| held.spec.resumed_run_id == entry.item_id && held.sequence < self.window_start)
+                    .map(|held| held.sequence)
+                    .collect();
                 step.change.touched = self.entry_texts(vec![*entry]);
                 // A held item of an older turn changes that turn's rows; the newest turn is read too. An item the
                 // rows do not hold is not in a turn this list shows.
                 if held && sequence > 0 && sequence < self.window_start {
                     self.want_turns.insert(sequence);
                 }
+                self.want_turns.extend(resumed_elsewhere);
                 self.want_tail = true;
             }
             Live::State => self.want_tail = true,

@@ -263,7 +263,7 @@
    }
   },
   {
-   "line": 9,
+   "line": 8,
    "op": "update",
    "before": {
     "content": {
@@ -285,6 +285,46 @@
    "after": {
     "content": {
      "input": "{\"to\":\"agentresume01\",\"message\":\"redacted\"}",
+     "output": "",
+     "title": "SendMessage"
+    },
+    "id": "toolu_fixture_resume_s",
+    "kind": "tool_call",
+    "metadata": {
+     "duration_ms": 0,
+     "resumes": "toolu_fixture_resume_a",
+     "status": "pending",
+     "tool": "SendMessage"
+    },
+    "raw": "uuid-0008",
+    "revision": 1,
+    "turn": "turn-2"
+   }
+  },
+  {
+   "line": 9,
+   "op": "update",
+   "before": {
+    "content": {
+     "input": "{\"to\":\"agentresume01\",\"message\":\"redacted\"}",
+     "output": "",
+     "title": "SendMessage"
+    },
+    "id": "toolu_fixture_resume_s",
+    "kind": "tool_call",
+    "metadata": {
+     "duration_ms": 0,
+     "resumes": "toolu_fixture_resume_a",
+     "status": "pending",
+     "tool": "SendMessage"
+    },
+    "raw": "uuid-0008",
+    "revision": 1,
+    "turn": "turn-2"
+   },
+   "after": {
+    "content": {
+     "input": "{\"to\":\"agentresume01\",\"message\":\"redacted\"}",
      "output": "redacted",
      "title": "SendMessage"
     },
@@ -292,11 +332,12 @@
     "kind": "tool_call",
     "metadata": {
      "duration_ms": 0,
+     "resumes": "toolu_fixture_resume_a",
      "status": "succeeded",
      "tool": "SendMessage"
     },
     "raw": "uuid-0008",
-    "revision": 1,
+    "revision": 2,
     "turn": "turn-2"
    }
   },

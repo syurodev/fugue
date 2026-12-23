@@ -355,6 +355,10 @@ message ComposerSession {
   // "Stop"); empty while background_task_control is false.
   string task_background_label = 15;
   string task_stop_label = 16;
+  // background_agents_label is the host's line for the end of the transcript about the subagents still
+  // running while no turn runs ("2 subagents running in the background"). Empty while a turn runs, when none
+  // runs, and for a session that is not ready (stopped, or waiting on the vault) (FUG-592).
+  string background_agents_label = 17;
 }
 
 message AttachmentCandidate {

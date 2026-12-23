@@ -39,6 +39,8 @@ pub struct Transcript {
     pub(crate) enter: RowEnter,
     /// What the host says about the running turn, for the live line.
     pub(crate) turn: Option<LiveTurn>,
+    /// What the host says about subagents still running between turns (FUG-592).
+    pub(crate) background: Option<String>,
 }
 
 impl Transcript {
@@ -93,6 +95,7 @@ impl Transcript {
             anchor: Anchor::default(),
             enter: RowEnter::default(),
             turn: None,
+            background: None,
         }
     }
 
@@ -158,6 +161,18 @@ impl Transcript {
             self.turn = turn;
             cx.notify();
         }
+    }
+
+    /// The host's line about subagents running between turns changed. Only a change redraws.
+    pub fn set_background_line(&mut self, line: Option<String>, cx: &mut Context<Self>) {
+        if self.background != line {
+            self.background = line;
+            cx.notify();
+        }
+    }
+
+    pub fn background_line(&self) -> Option<&str> {
+        self.background.as_deref()
     }
 
     /// Where the live turn shows: a line at the tail, and the tokens beside the last row when it is a thought.

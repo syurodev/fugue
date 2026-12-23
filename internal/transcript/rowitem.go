@@ -13,12 +13,14 @@ import (
 type RowMeta struct {
 	Tool, Status, ChangeKind, RequestKind, Decision string
 	Code, Level, ReasoningState, TaskID, Model      string
-	ExitCode                                        *int
-	DurationMillis, LinesAdded, LinesRemoved        int64
-	StepCount, InputTokens, OutputTokens            int64
-	FilesAdded, FilesModified                       int64
-	FilesDeleted, FilesRenamed                      int64
-	Background, Overlapped                          bool
+	// Resumes is the subagent item a SendMessage call brought back; empty on every other item.
+	Resumes                                  string
+	ExitCode                                 *int
+	DurationMillis, LinesAdded, LinesRemoved int64
+	StepCount, InputTokens, OutputTokens     int64
+	FilesAdded, FilesModified                int64
+	FilesDeleted, FilesRenamed               int64
+	Background, Overlapped                   bool
 	// Origin is who wrote a user message (user, lead, fugue, vendor), WorkerID the agy worker that ran a tool,
 	// CurrentStep the 1-based step of a plan in progress (0 for none).
 	Origin, WorkerID string

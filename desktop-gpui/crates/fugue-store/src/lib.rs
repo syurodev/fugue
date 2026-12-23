@@ -35,6 +35,7 @@ mod composer_words;
 mod composer_write;
 mod demo_rows;
 mod demo_stopped;
+mod demo_subagents;
 mod detail_model;
 mod elapsed_ticker;
 mod env;
@@ -127,7 +128,7 @@ pub use items::{Diff, DiffLine, DiffOp, Item, Kind, Tool, ToolIcon};
 pub use layout::{LayoutEvent, LayoutStore, MAIN_WINDOW_ID, WINDOW_IDS};
 pub use layout_doc::{is_session_id, Restored as RestoredLayout, MAX_SESSION_ID_BYTES};
 pub use live::NEAR_TOP_ROWS;
-pub use live_turn::{place as place_live_turn, LiveTurn, Placement as LivePlacement};
+pub use live_turn::{background_line, place as place_live_turn, LiveTurn, Placement as LivePlacement};
 pub use message_actions::{
     copy_source, elapsed_label, elapsed_ms, format_duration, has_actions, keeps_ticking, Copied, COPIED_MS, MAX_TICK_MS, TICK_MS,
 };

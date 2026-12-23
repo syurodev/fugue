@@ -2874,6 +2874,10 @@ type TranscriptRowSpec struct {
 	TaskId        string `protobuf:"bytes,35,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
 	CanStop       bool   `protobuf:"varint,36,opt,name=can_stop,json=canStop,proto3" json:"can_stop,omitempty"`
 	CanBackground bool   `protobuf:"varint,37,opt,name=can_background,json=canBackground,proto3" json:"can_background,omitempty"`
+	// resumed_run_id is set on the row of a SendMessage that brought an ended subagent back: the item id of that
+	// run in this session, for TranscriptSubagentRows. label, object and status_line of the row name the run and
+	// its state now. Empty on every other row (FUG-592).
+	ResumedRunId  string `protobuf:"bytes,38,opt,name=resumed_run_id,json=resumedRunId,proto3" json:"resumed_run_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3188,6 +3192,13 @@ func (x *TranscriptRowSpec) GetCanBackground() bool {
 		return x.CanBackground
 	}
 	return false
+}
+
+func (x *TranscriptRowSpec) GetResumedRunId() string {
+	if x != nil {
+		return x.ResumedRunId
+	}
+	return ""
 }
 
 type isTranscriptRowSpec_Detail interface {
@@ -7089,7 +7100,7 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\ttime_full\x18\v \x01(\tR\btimeFull\x12\x1d\n" +
 	"\n" +
 	"copy_label\x18\f \x01(\tR\tcopyLabel\x12!\n" +
-	"\fcopied_label\x18\r \x01(\tR\vcopiedLabel\"\xc6\v\n" +
+	"\fcopied_label\x18\r \x01(\tR\vcopiedLabel\"\xec\v\n" +
 	"\x11TranscriptRowSpec\x12\x12\n" +
 	"\x04verb\x18\x01 \x01(\tR\x04verb\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
@@ -7131,7 +7142,8 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x05chips\x18\" \x03(\v2&.fugue.transcript.v1.TranscriptRowChipR\x05chips\x12\x17\n" +
 	"\atask_id\x18# \x01(\tR\x06taskId\x12\x19\n" +
 	"\bcan_stop\x18$ \x01(\bR\acanStop\x12%\n" +
-	"\x0ecan_background\x18% \x01(\bR\rcanBackgroundB\b\n" +
+	"\x0ecan_background\x18% \x01(\bR\rcanBackground\x12$\n" +
+	"\x0eresumed_run_id\x18& \x01(\tR\fresumedRunIdB\b\n" +
 	"\x06detail\"W\n" +
 	"\x11TranscriptRowChip\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +

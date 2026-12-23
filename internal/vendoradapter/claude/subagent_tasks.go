@@ -158,7 +158,10 @@ func (n *Normalizer) normalizeTaskFrame(line []byte, env *envelope) Observation 
 	}
 	// The live count rides the observation like any other activity change.
 	n.activity.BackgroundAgents = n.backgroundAgents()
-	return Observation{Updates: []Update{update}}
+	if !resumed {
+		return Observation{Updates: []Update{update}}
+	}
+	return Observation{Updates: n.withResumeLink(&update, w.ToolUseID, id)}
 }
 
 // progressSubagent revises the item with the latest tally unless the last

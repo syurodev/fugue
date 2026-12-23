@@ -3,8 +3,8 @@
 //! photographed without a host. The words are made up here, standing in for the host's.
 
 use fugue_hostlink::pb::transcript::{
-    transcript_row_spec::Detail, TranscriptCompactedRow, TranscriptMessageText, TranscriptReasoningRow, TranscriptRowItem,
-    TranscriptRowRecord, TranscriptRowSpec,
+    transcript_row_spec::Detail, TranscriptCompactedRow, TranscriptGroupEntry, TranscriptMessageText, TranscriptReasoningRow,
+    TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec, TranscriptWorkGroup,
 };
 use fugue_hostlink::{Handle, RowsWindow};
 use gpui::Context;
@@ -134,13 +134,69 @@ fn window(now_ms: i64) -> RowsWindow {
     }
 }
 
+/// Between turns with a resumed subagent still running (`FUGUE_DEMO_BACKGROUND=1`, FUG-592): the SendMessage row that
+/// names it ends the transcript and the background line follows.
+fn resumed_window() -> RowsWindow {
+    let send = TranscriptRowItem {
+        item_id: "s1".into(),
+        revision: 1,
+        sequence: 3,
+        spec: Some(TranscriptRowSpec {
+            verb: "called".into(),
+            label: "Resumed subagent".into(),
+            object: "Scan the repo for callers of the old SendMessage path".into(),
+            status_line: "In background \u{00b7} 5 steps \u{00b7} 42s".into(),
+            resumed_run_id: crate::demo_subagents::DEMO_RUN.into(),
+            opens: true,
+            ..Default::default()
+        }),
+        message: None,
+    };
+    let group = TranscriptWorkGroup {
+        item_ids: vec!["s1".into()],
+        header: "Worked for 1s".into(),
+        open_by_default: true,
+        entries: vec![TranscriptGroupEntry { key: "s1".into(), item_id: "s1".into(), ..Default::default() }],
+        ..Default::default()
+    };
+    let rows = vec![
+        row("u1", "user", ""),
+        row("a1", "assistant", "Sonnet 5.5 \u{00b7} 3.1s"),
+        row("u2", "user", ""),
+        TranscriptRowRecord { key: "work:s1".into(), r#type: "work".into(), group: Some(group), ..Default::default() },
+        row("a2", "assistant", "Sonnet 5.5 \u{00b7} 1.2s"),
+    ];
+    let items = vec![
+        message("u1", 1, words("Find who still calls the old SendMessage path.", "14:32", true)),
+        message("a1", 2, words("The subagent reported two callers. I will check the tests next.", "14:33", true)),
+        message("u2", 4, words("Ask it to look at the tests too.", "14:35", true)),
+        send,
+        message("a2", 5, words("I asked it to continue. It runs in the background and I will report when it ends.", "14:35", true)),
+    ];
+    RowsWindow {
+        rows,
+        items,
+        has_more: false,
+        next_before_sequence: 0,
+        sequence: 5,
+        start_sequence: 1,
+        end_sequence: 5,
+        partial_turn: false,
+    }
+}
+
 impl Transcript {
     /// The demo session drawn from host-shaped rows (`FUGUE_DEMO_ROWS=1`).
     pub fn demo_host_rows(session_id: &str, cx: &mut Context<Self>) -> Self {
         let live = LiveState::new(Handle::closed(), RowsState::default());
         let mut this = Self::build(Vec::new(), Generator::for_key(session_id), Some(live), cx);
-        this.seed(session_id, window(Clock::system().now_ms), cx);
-        this.turn = Some(LiveTurn { label: "Requesting\u{2026}".into(), tokens: "1,234 thinking tokens".into() });
+        if env_flag("FUGUE_DEMO_BACKGROUND", false) {
+            this.seed(session_id, resumed_window(), cx);
+            this.background = Some("1 subagent running in the background".into());
+        } else {
+            this.seed(session_id, window(Clock::system().now_ms), cx);
+            this.turn = Some(LiveTurn { label: "Requesting\u{2026}".into(), tokens: "1,234 thinking tokens".into() });
+        }
         this
     }
 }

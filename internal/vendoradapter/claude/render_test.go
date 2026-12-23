@@ -67,6 +67,9 @@ func renderToolMeta(v *transcript.ToolCallMetadata) map[string]any {
 	if v.TaskID != "" {
 		out["task"] = v.TaskID
 	}
+	if v.Resumes != "" {
+		out["resumes"] = v.Resumes
+	}
 	return out
 }
 

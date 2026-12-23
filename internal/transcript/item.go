@@ -66,6 +66,8 @@ type (
 		WorkerID string `json:",omitempty"`
 		// TaskID links a subagent's child tool call to its parent subagent item.
 		TaskID string `json:",omitempty"`
+		// Resumes is the id of the ended subagent item this SendMessage call brought back (FUG-592).
+		Resumes string `json:",omitempty"`
 	}
 )
 

@@ -47,6 +47,7 @@ mod trow_message;
 mod trow_notice;
 mod trow_plan;
 mod trow_quiet;
+mod trow_resumed;
 mod trow_subagent;
 mod trow_tasks;
 mod trow_thought;

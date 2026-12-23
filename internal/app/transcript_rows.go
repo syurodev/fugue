@@ -161,6 +161,9 @@ func (t *Transcripts) rowsInput(ctx context.Context, session string, read *rowsR
 			return nil, options, err
 		}
 	}
+	if options.Resumed, err = t.resumedRuns(ctx, session, items); err != nil {
+		return nil, options, err
+	}
 	return items, options, nil
 }
 
@@ -211,7 +214,7 @@ func rowItemOf(entry *TranscriptEntry) transcript.RowItem {
 func rowMetaOf(m *vendorstore.ItemMetadata) transcript.RowMeta {
 	return transcript.RowMeta{
 		Tool: m.Tool, Status: m.Status, ChangeKind: m.ChangeKind, RequestKind: m.RequestKind, Decision: m.Decision,
-		Code: m.Code, Level: m.Level, ReasoningState: m.ReasoningState, TaskID: m.TaskID, Model: m.Model,
+		Code: m.Code, Level: m.Level, ReasoningState: m.ReasoningState, TaskID: m.TaskID, Resumes: m.Resumes, Model: m.Model,
 		ExitCode: m.ExitCode, DurationMillis: m.DurationMillis, LinesAdded: m.LinesAdded, LinesRemoved: m.LinesRemoved,
 		StepCount: m.StepCount, InputTokens: m.InputTokens, OutputTokens: m.OutputTokens,
 		FilesAdded: m.FilesAdded, FilesModified: m.FilesModified, FilesDeleted: m.FilesDeleted, FilesRenamed: m.FilesRenamed,

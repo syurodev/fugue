@@ -366,6 +366,9 @@ type ComposerSessionView struct {
 	// turn line; ActivityThinkingTokens is the count behind the second.
 	ActivityLabel, ThinkingTokensLabel string
 	ActivityThinkingTokens             int64
+	// BackgroundAgentsLabel is the host's line about the subagents still running while no turn runs; empty
+	// otherwise (FUG-592).
+	BackgroundAgentsLabel string
 	// RootName names the workspace root the session runs in, never a path.
 	RootName string
 	// Effort is the session's effort level, empty for the vendor's default.
@@ -427,9 +430,10 @@ func (v *ComposerStateView) fillEnter(sess *VendorSessionView, steer bool) {
 	v.Session = ComposerSessionView{
 		Vendor: sess.Vendor, State: sess.State, Activity: sess.Activity, Model: sess.Model, WorkspaceID: sess.WorkspaceID, PermissionMode: sess.PermissionMode,
 		ActivityLabel: ActivityLabel(sess.Activity), ActivityThinkingTokens: sess.ActivityThinkingTokens,
-		ThinkingTokensLabel: ThinkingTokensLabel(sess.ActivityThinkingTokens),
-		RootName:            sess.RootName,
-		Effort:              sess.Effort, Resumable: sess.Resumable,
+		ThinkingTokensLabel:   ThinkingTokensLabel(sess.ActivityThinkingTokens),
+		BackgroundAgentsLabel: BackgroundAgentsLabel(sess.State, sess.BackgroundAgents),
+		RootName:              sess.RootName,
+		Effort:                sess.Effort, Resumable: sess.Resumable,
 		Closable: sess.State == string(vendor.StateDetached),
 	}
 	v.Enter = vendor.DecideEnter(&vendor.ComposerFacts{

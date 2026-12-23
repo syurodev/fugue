@@ -101,6 +101,8 @@ func TestResumedSubagentReopensAfterARestart(t *testing.T) {
 func assertResumeLifecycle(t *testing.T, obs []Observation, revision uint64) {
 	t.Helper()
 	assertReopened(t, &obs[0], revision)
+	// After a restart the call was recorded too, so both lifecycles link it.
+	assertResumeLinked(t, &obs[0])
 	// The SendMessage row keeps showing as a plain tool call.
 	for i := range obs[1].Updates {
 		if kind := obs[1].Updates[i].After.Kind; kind != transcript.ToolCall {
@@ -113,7 +115,7 @@ func assertResumeLifecycle(t *testing.T, obs []Observation, revision uint64) {
 
 func assertReopened(t *testing.T, started *Observation, revision uint64) {
 	t.Helper()
-	if len(started.Updates) != 1 || started.Updates[0].Before.ID != resumeAgent {
+	if len(started.Updates) == 0 || started.Updates[0].Before.ID != resumeAgent {
 		t.Fatalf("task_started changed %+v, want the original subagent", started.Updates)
 	}
 	before, after := started.Updates[0].Before, started.Updates[0].After
@@ -125,6 +127,29 @@ func assertReopened(t *testing.T, started *Observation, revision uint64) {
 		t.Fatalf("after the resume = %+v, want running with the steps and duration kept", m)
 	}
 	assertReopenedBookkeeping(t, started, revision)
+}
+
+// assertResumeLinked checks that the SendMessage call records which run it
+// brought back, by id only (FUG-592).
+func assertResumeLinked(t *testing.T, started *Observation) {
+	t.Helper()
+	if len(started.Updates) != 2 {
+		t.Fatalf("task_started updates = %d, want the subagent and the SendMessage call", len(started.Updates))
+	}
+	call := started.Updates[1].After
+	if m := metaOf[transcript.ToolCallMetadata](t, call.Metadata); call.Kind != transcript.ToolCall || m.ToolName != "SendMessage" || m.Resumes != resumeAgent {
+		t.Fatalf("SendMessage call = %s %+v, want it to name %s", call.Kind, m, resumeAgent)
+	}
+}
+
+// reopenedUpdate is the subagent a resume's task_started reopened; the second
+// update is the SendMessage call that now names it (FUG-592).
+func reopenedUpdate(t *testing.T, obs *Observation) transcript.Item {
+	t.Helper()
+	if len(obs.Records) != 0 || len(obs.Updates) != 2 || obs.Updates[1].After.Kind != transcript.ToolCall {
+		t.Fatalf("want the subagent and the call, got %d records and %d updates", len(obs.Records), len(obs.Updates))
+	}
+	return obs.Updates[0].After
 }
 
 func assertReopenedBookkeeping(t *testing.T, started *Observation, revision uint64) {
@@ -201,7 +226,7 @@ func TestSubagentCanBeResumedTwice(t *testing.T) {
 	steps, total := 5, 12*time.Second // after the fixture's two runs
 	for _, send := range []string{"toolu_fixture_resume_s2", "toolu_fixture_resume_s3"} {
 		feedLine(t, n, toolUseLine(send, "SendMessage", `{}`))
-		reopened := oneUpdate(t, feedRef(t, n, taskLine("task_started", send, resumeTask, "")))
+		reopened := reopenedUpdate(t, feedRef(t, n, taskLine("task_started", send, resumeTask, "")))
 		if m := subagentMeta(t, &reopened); reopened.ID != resumeAgent || m.Status != subagentRunning || m.Steps != steps || m.Duration != total {
 			t.Fatalf("resume via %s = %s %+v, want the tally kept", send, reopened.ID, m)
 		}
@@ -243,7 +268,7 @@ func TestResumedRunOutlivesTheLeadResultWithoutIsBackgrounded(t *testing.T) {
 			n, _ := launched(t)
 			n.BeginTurn("turn-2")
 			feedLine(t, n, toolUseLine(resumeSend, "SendMessage", `{}`))
-			reopened := oneUpdate(t, feedRef(t, n, started))
+			reopened := reopenedUpdate(t, feedRef(t, n, started))
 			if m := subagentMeta(t, &reopened); !m.Background {
 				t.Fatalf("reopened = %+v, want background", m)
 			}
@@ -273,7 +298,7 @@ func TestResumeMemoryDropsTheOldestSubagent(t *testing.T) {
 		return feed(t, n, taskLine("task_started", send, "task-"+strconv.Itoa(i), ""))
 	}
 	last := maxResumableSubagents + extra - 1
-	if got := resume(last); len(got.Updates) != 1 {
+	if got := resume(last); len(got.Updates) != 2 {
 		t.Fatalf("the newest subagent did not resume: %+v", got)
 	}
 	// Two more subagents end while it runs: the memory holds one entry over
@@ -284,7 +309,7 @@ func TestResumeMemoryDropsTheOldestSubagent(t *testing.T) {
 			t.Fatalf("subagent %d was kept past the bound: %+v", i, got)
 		}
 	}
-	if got := resume(extra + 1); len(got.Updates) != 1 {
+	if got := resume(extra + 1); len(got.Updates) != 2 {
 		t.Fatalf("subagent %d, inside the bound, was dropped: %+v", extra+1, got)
 	}
 	if rec := oneRecord(t, feedRef(t, n, nestedTextLine("toolu_old_"+strconv.Itoa(last), "m-live"))); rec.ID == "" {
@@ -351,7 +376,7 @@ func TestParallelResumesDoNotCross(t *testing.T) {
 	n.BeginTurn("turn-2")
 	for _, id := range []string{"1", "2"} {
 		feedLine(t, n, toolUseLine("toolu_s"+id, "SendMessage", `{}`))
-		if got := oneUpdate(t, feedRef(t, n, taskLine("task_started", "toolu_s"+id, "task"+id, ""))); got.ID != "toolu_a"+id {
+		if got := reopenedUpdate(t, feedRef(t, n, taskLine("task_started", "toolu_s"+id, "task"+id, ""))); got.ID != "toolu_a"+id {
 			t.Fatalf("resume %s reopened %s", id, got.ID)
 		}
 	}

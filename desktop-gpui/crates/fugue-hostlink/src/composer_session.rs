@@ -53,6 +53,8 @@ pub struct SessionInfo {
     pub activity_label: String,
     /// The host's wording of the running turn's thinking tokens ("1,234 thinking tokens"); empty while there are none.
     pub thinking_tokens_label: String,
+    /// The host's line about the subagents still running while no turn runs; empty otherwise (FUG-592).
+    pub background_agents_label: String,
     /// The root the session runs in, by name, never a path.
     pub root_name: String,
     /// The session's effort level; empty for the vendor's default.
@@ -84,6 +86,7 @@ impl From<pb::ComposerSession> for SessionInfo {
             permission_mode: s.permission_mode,
             activity_label: s.activity_label,
             thinking_tokens_label: s.activity_thinking_tokens_label,
+            background_agents_label: s.background_agents_label,
             root_name: s.root_name,
             effort: s.effort,
             resumable: s.resumable,
