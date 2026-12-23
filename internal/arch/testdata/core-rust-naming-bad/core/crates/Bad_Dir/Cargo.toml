@@ -1,0 +1,6 @@
+[package]
+name = "fugue-bad"
+version = "0.0.0"
+
+[lints]
+workspace = true
