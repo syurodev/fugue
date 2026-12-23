@@ -74,6 +74,10 @@ impl SubagentsStore {
     }
 
     pub fn open_run(&mut self, run_id: String, cx: &mut Context<Self>) {
+        // The run already shown keeps its rows and its place: a reset would empty the list with no read to fill it.
+        if self.state.shows(&run_id) {
+            return;
+        }
         let reads = self.state.open_run(run_id);
         self.scroller.update(cx, |s, cx| s.reset(0, cx));
         self.send(reads);

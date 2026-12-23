@@ -29,6 +29,15 @@ impl RowsState {
         }
     }
 
+    /// Reads again the turns of the held SendMessage rows that show the state of `run`, or of any run when `None`
+    /// (FUG-592). A tail read starts at the newest turn, so it does not cover the older turns a first page holds. Item
+    /// events and resyncs are not delta frames, and the items held are bounded.
+    fn queue_resumed(&mut self, run: Option<&str>) {
+        let names_run = |id: &str| !id.is_empty() && run.is_none_or(|run| run == id);
+        let turns = self.items.values().filter(|held| held.sequence > 0 && names_run(&held.spec.resumed_run_id));
+        self.want_turns.extend(turns.map(|held| held.sequence));
+    }
+
     /// A change from `transcript:<id>` or `transcript-delta:<id>`.
     pub fn on_live(&mut self, session: &str, live: Live) -> Step {
         let mut step = Step::default();
@@ -44,6 +53,7 @@ impl RowsState {
                     entries.iter().filter(|e| e.sequence > 0).map(|e| (e.item_id.clone(), e.sequence, e.revision)).collect();
                 step.change.touched = self.entry_texts(entries);
                 if self.phase() == Phase::Ready {
+                    self.queue_resumed(None);
                     self.want_tail |= self.behind(&seen);
                 } else {
                     // The first read is on its way: it holds what the snapshot names unless it began before it.
@@ -52,25 +62,18 @@ impl RowsState {
             }
             Live::Item(entry) => {
                 let (sequence, held) = (entry.sequence, self.items.contains_key(&entry.item_id));
-                // A SendMessage row of an older turn names this run and shows its state (FUG-592): its turn is read
-                // again. Item events are not delta frames, and the items held are bounded.
-                let resumed_elsewhere: Vec<u64> = self
-                    .items
-                    .values()
-                    .filter(|held| held.spec.resumed_run_id == entry.item_id && held.sequence < self.window_start)
-                    .map(|held| held.sequence)
-                    .collect();
+                self.queue_resumed(Some(&entry.item_id));
                 step.change.touched = self.entry_texts(vec![*entry]);
                 // A held item of an older turn changes that turn's rows; the newest turn is read too. An item the
                 // rows do not hold is not in a turn this list shows.
                 if held && sequence > 0 && sequence < self.window_start {
                     self.want_turns.insert(sequence);
                 }
-                self.want_turns.extend(resumed_elsewhere);
                 self.want_tail = true;
             }
             Live::State => self.want_tail = true,
             Live::Resync => {
+                self.queue_resumed(None);
                 self.tried.clear();
                 self.want_tail = true;
             }

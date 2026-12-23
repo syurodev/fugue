@@ -97,9 +97,9 @@ func TestResumeAfterARestartWithALockedVaultReadsNothingUntilUnlocked(t *testing
 	}
 	feedActor(t, norm, session, frameResumeCall, frameResumeStarted, frameResumeResult)
 	awaitActor(t, func() bool {
-		sub, subErr := f.store.StoredItemMeta(t.Context(), resumeClosedID, "sub-1")
+		sub, subErr := f.store.StoredItemMeta(t.Context(), resumeClosedID, resumeRunItem)
 		call, callErr := f.store.StoredItemMeta(t.Context(), resumeClosedID, resumeCallID)
-		return subErr == nil && callErr == nil && sub.Metadata.Status == vendorstore.ToolRunning && call.Metadata.Resumes == "sub-1"
+		return subErr == nil && callErr == nil && sub.Metadata.Status == vendorstore.ToolRunning && call.Metadata.Resumes == resumeRunItem
 	})
 	awaitActor(t, func() bool { return f.manager.Activity(resumeClosedID).BackgroundAgents == 1 })
 }
@@ -117,7 +117,7 @@ func seedDetachedSubagent(t *testing.T, f *resumeFixture) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	item := subagentTestItem("sub-1", "task-ag-1")
+	item := subagentTestItem(resumeRunItem, "task-ag-1")
 	item.SessionID = resumeClosedID
 	if err := f.service.RecordItem(t.Context(), resumeClosedID, 2, &item, nil); err != nil {
 		t.Fatal(err)

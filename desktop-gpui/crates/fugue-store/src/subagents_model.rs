@@ -185,8 +185,13 @@ impl SubagentsState {
         self.pump_detail(0)
     }
 
+    /// Whether this run's detail is already loaded and shown: opening it again reads nothing and keeps the list.
+    pub fn shows(&self, run_id: &str) -> bool {
+        self.selected_id.as_deref() == Some(run_id) && self.detail_phase == SubagentsPhase::Ready
+    }
+
     pub fn open_run(&mut self, run_id: String) -> Vec<SubagentsRead> {
-        if self.selected_id.as_deref() == Some(run_id.as_str()) && self.detail_phase == SubagentsPhase::Ready {
+        if self.shows(&run_id) {
             return Vec::new();
         }
         self.selected_id = Some(run_id);

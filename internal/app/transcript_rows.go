@@ -157,13 +157,20 @@ func (t *Transcripts) rowsInput(ctx context.Context, session string, read *rowsR
 			return nil, options, liveErr
 		}
 		items = append(items, live...)
-		if items, err = t.recheckLock(ctx, session, read, items); err != nil {
-			return nil, options, err
-		}
 	}
-	if options.Resumed, err = t.resumedRuns(ctx, session, items); err != nil {
+	runs, err := t.resumedStored(ctx, session, items)
+	if err != nil {
 		return nil, options, err
 	}
+	resumed, err := t.rowItems(ctx, session, runs)
+	if err != nil {
+		return nil, options, err
+	}
+	// The last lock decision: everything decrypted for this window has been read by now.
+	if items, resumed, err = t.recheckLock(ctx, session, read, runs, items, resumed); err != nil {
+		return nil, options, err
+	}
+	options.Resumed = rowsByID(resumed)
 	return items, options, nil
 }
 
@@ -222,14 +229,22 @@ func rowMetaOf(m *vendorstore.ItemMetadata) transcript.RowMeta {
 	}
 }
 
-// recheckLock rebuilds the items from metadata when the vault locked while the live views were read: nothing
-// from them or from the cache goes out.
-func (t *Transcripts) recheckLock(ctx context.Context, session string, read *rowsRead, items []transcript.RowItem) ([]transcript.RowItem, error) {
+// recheckLock rebuilds the window and the resumed runs from metadata when the vault locked while any of them
+// or the live views were read: nothing from them or from the cache goes out.
+func (t *Transcripts) recheckLock(
+	ctx context.Context, session string, read *rowsRead, runs []vendorstore.StoredItem, items, resumed []transcript.RowItem,
+) (window, outside []transcript.RowItem, err error) {
 	if t.afterLiveItems != nil {
 		t.afterLiveItems()
 	}
 	if t.unlocked() {
-		return items, nil
+		return items, resumed, nil
 	}
-	return t.rowItemsAt(ctx, session, read.items, true)
+	if window, err = t.rowItemsAt(ctx, session, read.items, true); err != nil {
+		return nil, nil, err
+	}
+	if outside, err = t.rowItemsAt(ctx, session, runs, true); err != nil {
+		return nil, nil, err
+	}
+	return window, outside, nil
 }

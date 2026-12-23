@@ -16,12 +16,10 @@ import (
 // resumedRunsCap bounds the runs outside its window one projection reads, the newest calls first.
 const resumedRunsCap = 32
 
-// resumedRuns reads the Subagent items outside items that a SendMessage call of items brought back, by id.
-func (t *Transcripts) resumedRuns(ctx context.Context, session string, items []transcript.RowItem) (map[string]transcript.RowItem, error) {
+// resumedStored reads the stored Subagent items outside items that a SendMessage call of items brought back.
+// It reads no content: the caller decides what the vault allows.
+func (t *Transcripts) resumedStored(ctx context.Context, session string, items []transcript.RowItem) ([]vendorstore.StoredItem, error) {
 	wanted := resumedIDs(items)
-	if len(wanted) == 0 {
-		return map[string]transcript.RowItem{}, nil
-	}
 	stored := make([]vendorstore.StoredItem, 0, len(wanted))
 	for _, id := range wanted {
 		item, err := t.deps.Store.StoredItemMeta(ctx, session, id)
@@ -33,15 +31,15 @@ func (t *Transcripts) resumedRuns(ctx context.Context, session string, items []t
 			stored = append(stored, item)
 		}
 	}
-	read, err := t.rowItems(ctx, session, stored)
-	if err != nil {
-		return nil, err
+	return stored, nil
+}
+
+func rowsByID(items []transcript.RowItem) map[string]transcript.RowItem {
+	byID := make(map[string]transcript.RowItem, len(items))
+	for i := range items {
+		byID[items[i].ID] = items[i]
 	}
-	runs := make(map[string]transcript.RowItem, len(read))
-	for i := range read {
-		runs[read[i].ID] = read[i]
-	}
-	return runs, nil
+	return byID
 }
 
 // resumedIDs are the distinct runs the calls of items name that items do not hold, newest call first.
