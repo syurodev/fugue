@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{canvas, point, Bounds, Context, Focusable as _, Pixels, ScrollHandle, Window};
-use gpui_component::input::{Enter, Escape, IndentInline, MoveDown, MoveEnd, MoveHome, MoveUp};
+use gpui_component::input::{Enter, IndentInline, MoveDown, MoveEnd, MoveHome, MoveUp};
 
 use fugue_store::{ComposerStore, MenuDecision, MenuKey, MenuState};
 use ui_kit::{px, Morph};
@@ -41,7 +41,7 @@ impl Default for CaretMenu {
 }
 
 impl Composer {
-    fn field_focused(&self, window: &Window, cx: &Context<Self>) -> bool {
+    pub(crate) fn field_focused(&self, window: &Window, cx: &Context<Self>) -> bool {
         self.input.focus_handle(cx).is_focused(window)
     }
 
@@ -113,7 +113,7 @@ impl Composer {
     }
 
     /// True when the menu took the key.
-    fn menu_key(&mut self, key: MenuKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn menu_key(&mut self, key: MenuKey, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.input.read(cx).is_composing() || !self.field_focused(window, cx) {
             return false;
         }
@@ -171,8 +171,8 @@ impl Composer {
         let el = take!(el, MoveDown, MenuKey::Down);
         let el = take!(el, MoveHome, MenuKey::Home);
         let el = take!(el, MoveEnd, MenuKey::End);
-        let el = take!(el, IndentInline, MenuKey::Tab);
-        take!(el, Escape, MenuKey::Escape)
+        // Escape is `composer_input.rs`'s: it asks the menu first.
+        take!(el, IndentInline, MenuKey::Tab)
     }
 
     /// Notes where the menu's sign was painted. It stands after the field in the box, so the field has painted first.

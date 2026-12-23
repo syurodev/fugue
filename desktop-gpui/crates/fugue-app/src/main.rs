@@ -6,6 +6,7 @@
 //! Owner: the app crate (FUG-379, FUG-389, FUG-398, FUG-400, FUG-428, FUG-429).
 //! Callers: none, it is the binary `fugue-desktop-gpui`.
 
+mod composer_storage;
 mod frame;
 mod grid_drag;
 mod grid_keys;
@@ -178,6 +179,10 @@ fn main() {
         let starter = (!demo).then(|| cx.new(|cx| HostStart::new(store.clone(), cx)));
         if let Some(starter) = &starter {
             starter.update(cx, |starter, cx| starter.begin_start(cx));
+        }
+        // Before any composer is built. The demo keeps nothing on disk.
+        if !demo {
+            composer_storage::install(cx);
         }
         zoom::install(&store, cx);
         // Before the menu bar, so its New Window item shows the key.

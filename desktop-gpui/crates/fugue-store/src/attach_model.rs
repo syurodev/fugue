@@ -11,6 +11,8 @@ use bytes::Bytes;
 use fugue_hostlink::{FileCandidate, FileKind, FileVerdict, Upload, VendorKind, MAX_CHECK_FILES};
 use gpui::RenderImage;
 
+use crate::composer_paste::Paste;
+
 pub(crate) const TOO_MANY: &str = "Too many files at once. Add them a few at a time.";
 pub(crate) const CHECK_FAILED: &str = "Could not check the files with the host. Add them again.";
 pub(crate) const NOT_CARRIED: &str = "A file was not attached. Add it again.";
@@ -101,6 +103,8 @@ struct Check {
 #[derive(Clone, Default)]
 pub struct Tray {
     items: Vec<Attached>,
+    /// Long pastes of the same draft (`composer_paste.rs`).
+    pastes: Vec<Paste>,
     /// Gestures whose files are still being opened.
     preparing: usize,
     notice: Option<String>,
@@ -134,12 +138,21 @@ impl Tray {
     }
 
     pub fn ids(&self) -> Vec<u64> {
-        self.items.iter().map(|i| i.id).collect()
+        self.items.iter().map(|i| i.id).chain(self.pastes.iter().map(|p| p.id)).collect()
+    }
+
+    pub fn pastes(&self) -> &[Paste] {
+        &self.pastes
+    }
+
+    pub(crate) fn push_paste(&mut self, paste: Paste) {
+        self.pastes.push(paste);
+        self.notice = None;
     }
 
     /// Nothing held and nothing on the way: the tray can be forgotten.
     pub fn is_empty(&self) -> bool {
-        self.items.is_empty() && self.preparing == 0 && self.notice.is_none()
+        self.items.is_empty() && self.pastes.is_empty() && self.preparing == 0 && self.notice.is_none()
     }
 
     /// Something is still being opened, checked or read.
@@ -292,6 +305,7 @@ impl Tray {
 
     pub fn remove(&mut self, id: u64) {
         self.items.retain(|i| i.id != id);
+        self.pastes.retain(|p| p.id != id);
         self.notice = None;
     }
 
@@ -306,6 +320,7 @@ impl Tray {
     /// The host took these: they leave. Files added since stay.
     pub fn sent(&mut self, ids: &[u64]) {
         self.items.retain(|i| !ids.contains(&i.id));
+        self.pastes.retain(|p| !ids.contains(&p.id));
         if self.items.is_empty() {
             self.notice = None;
         }
@@ -339,6 +354,8 @@ impl Tray {
         if let Some(why) = earlier.notice.take() {
             self.say(why);
         }
+        earlier.pastes.append(&mut self.pastes);
+        self.pastes = std::mem::take(&mut earlier.pastes);
         if earlier.items.is_empty() {
             return;
         }

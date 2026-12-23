@@ -8,13 +8,13 @@ use std::sync::Arc;
 
 use gpui::prelude::*;
 use gpui::{
-    div, AnyElement, App, ClipboardEntry, ClipboardItem, Context, DragMoveEvent, Entity, ExternalPaths, FocusHandle, Focusable as _,
-    IntoElement, Pixels, RenderImage, ScrollHandle, Window,
+    canvas, div, AnyElement, App, ClipboardEntry, ClipboardItem, Context, DragMoveEvent, Entity, ExternalPaths, FocusHandle,
+    Focusable as _, IntoElement, Pixels, RenderImage, ScrollHandle, Window,
 };
 use gpui_component::{h_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_store::{Attached, ComposerTarget, FileKind, FileState, Picked};
+use fugue_store::{Attached, ComposerTarget, FileKind, FileState, Paste, Picked};
 use ui_kit::{
     attachment_chip, content_alpha, ease_in_out, fold, icon_button, lucide, px, scrollbar_for, shape_at, size_label, ButtonKind, ChipFace,
     ControlSize, Morph, Retained, Tokens, ATTACHMENT_CHIP_W, ATTACHMENT_GAP, ATTACHMENT_STRIP_MAX_H, ICON_MD, RADIUS_ISLAND, RADIUS_MD,
@@ -61,6 +61,12 @@ impl Chip {
             FileState::Ready => size_label(file.size),
         };
         Self { id: file.id, name: file.name.clone(), detail, kind: file.kind, state: file.state(), thumb: file.thumb.clone() }
+    }
+
+    /// The chip of a long paste (FUG-581): text that goes with the prompt.
+    fn pasted(paste: &Paste) -> Self {
+        let detail = format!("{} lines \u{b7} {}", paste.lines(), size_label(paste.text.len() as u64));
+        Self { id: paste.id, name: "Pasted text".to_owned(), detail, kind: FileKind::Text, state: FileState::Ready, thumb: None }
     }
 }
 
@@ -197,8 +203,8 @@ impl Composer {
     pub(crate) fn file_strip(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let state = self.store.read(cx).state();
         let busy = state.busy();
-        let chips: Vec<(u64, Chip)> =
-            state.attached().iter().filter(|f| f.state() != FileState::Checking).map(|f| (f.id, Chip::of(f))).collect();
+        let files = state.attached().iter().filter(|f| f.state() != FileState::Checking).map(|f| (f.id, Chip::of(f)));
+        let chips: Vec<(u64, Chip)> = files.chain(state.pastes().iter().map(|p| (p.id, Chip::pasted(p)))).collect();
         let present = !chips.is_empty();
         self.files.chips.update(chips);
         let shown: Vec<(Chip, f32, bool)> =
@@ -263,6 +269,19 @@ impl Composer {
         }
         let u = self.files.highlight.progress(self.files.over, window, cx);
         let lit = (u > 0.0).then(|| drop_highlight(u, cx));
+        let (slot_h, id) = (self.keys.slot_h.clone(), cx.entity_id());
+        let measure = canvas(
+            move |drawn, window, cx| {
+                if slot_h.replace(drawn.size.height) != drawn.size.height {
+                    window.defer(cx, move |_, cx| cx.notify(id));
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
         div()
             .id(("composer-drop", cx.entity_id()))
             .relative()
@@ -284,6 +303,7 @@ impl Composer {
                 cx.notify();
             }))
             .child(content)
+            .child(measure)
             .children(lit)
             .into_any_element()
     }

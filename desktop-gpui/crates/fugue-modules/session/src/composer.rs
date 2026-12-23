@@ -18,19 +18,21 @@ use ui_kit::{px, textarea, ControlSize, Retained, Tokens, COMPOSER_MAX_W, GUTTER
 use crate::composer_arrival::Gliding;
 use crate::composer_command::CaretMenu;
 use crate::composer_files::{route, FileViews, Route};
+use crate::composer_input::InputKeys;
+use crate::composer_library_view::LibraryUi;
 use crate::composer_panels::{Kind, Panels};
 use crate::composer_row::RowMotion;
 use crate::composer_tray::{TrayKey, TrayRow};
 
 const PLACEHOLDER: &str = "Message Fugue, / for commands";
-const MAX_ROWS: usize = 8;
+pub(crate) const MAX_ROWS: usize = 8;
 
 pub struct Composer {
     pub(crate) input: Entity<TextareaState>,
     pub(crate) store: Entity<ComposerStore>,
     /// The demo has no host: Send adds a local message to the synthetic transcript. `None` for the new-session draft,
     /// which belongs to no transcript.
-    transcript: Option<Entity<Transcript>>,
+    pub(crate) transcript: Option<Entity<Transcript>>,
     /// The key of the target the input holds the text of.
     shown: Option<String>,
     pub(crate) panels: Panels,
@@ -39,6 +41,9 @@ pub struct Composer {
     pub(crate) held: Retained<TrayKey, TrayRow>,
     pub(crate) motion: RowMotion,
     pub(crate) files: FileViews,
+    /// The field's history, Escape and height, and the prompt library (FUG-581).
+    pub(crate) keys: InputKeys,
+    pub(crate) library: LibraryUi,
     pub(crate) last_hint: &'static str,
     /// The way down from the middle of a new session, while it lasts.
     pub(crate) gliding: Option<Gliding>,
@@ -58,7 +63,7 @@ impl Composer {
 
     /// True while the input method holds an uncommitted composition in the field.
     pub fn is_composing(&self, cx: &App) -> bool {
-        self.input.read(cx).is_composing()
+        self.input.read(cx).is_composing() || self.library.is_composing(cx)
     }
 
     /// The text the input holds now, for the app to keep when this composer's session is no longer shown.
@@ -94,7 +99,11 @@ impl Composer {
                     // The command list may have moved while the field was away, and that signal was not taken.
                     this.menu_stale(window, cx);
                 }
-                InputEvent::Blur => cx.notify(),
+                InputEvent::Blur => {
+                    // The key's release goes elsewhere now.
+                    this.release_escape();
+                    cx.notify();
+                }
                 _ => {}
             }
         });
@@ -112,6 +121,7 @@ impl Composer {
                     let typed = this.input.read(cx).value().to_string();
                     let joined = if typed.trim().is_empty() { text.clone() } else { format!("{typed}\n{text}") };
                     this.input.update(cx, |input, cx| input.set_value(joined, window, cx));
+                    this.report_typed(cx);
                 }
             }
             if let ComposerEvent::Typed { key, text } = event {
@@ -126,6 +136,9 @@ impl Composer {
                 let same = this.input.read(cx).value().trim_end() == text.as_str();
                 if this.shown.as_deref() == Some(key.as_str()) && same {
                     this.input.update(cx, |input, cx| input.set_value("", window, cx));
+                    this.keys.expanded = false;
+                    // What was sent is not typed any more: the same words typed again are a new draft.
+                    this.report_typed(cx);
                 }
             }
         });
@@ -136,8 +149,10 @@ impl Composer {
             cx.notify();
         });
         let (panels, on_panels) = Panels::new(window, cx);
+        let (library, on_library) = LibraryUi::new(window, cx);
         let mut subscriptions = vec![on_input, on_caret, on_store, on_change];
         subscriptions.extend(on_panels);
+        subscriptions.extend(on_library);
         let mut this = Self {
             input,
             store,
@@ -148,6 +163,8 @@ impl Composer {
             held: Retained::default(),
             motion: RowMotion::default(),
             files: FileViews::default(),
+            keys: InputKeys::default(),
+            library,
             last_hint: "",
             gliding: None,
             _subscriptions: subscriptions,
@@ -180,8 +197,14 @@ impl Composer {
         self.held.clear();
         self.motion = RowMotion::default();
         self.files.reset();
+        self.library.forget();
+        // The expanded field and a walk of the history belong to the target left.
+        self.keys.history = Default::default();
+        self.keys.expanded = false;
         if let Some(text) = restored {
             self.input.update(cx, |input, cx| input.set_value(text, window, cx));
+            // Another window's view of this composer starts from what this one shows.
+            self.report_typed(cx);
         }
     }
 
@@ -197,11 +220,13 @@ impl Composer {
         let store = self.store.read(cx);
         let said = text.trim().to_owned();
         let demo_send = !store.is_live() && store.state().action() == Some(ComposerAction::Send) && self.transcript.is_some();
-        let route = route(demo_send, !said.is_empty(), !store.state().attached().is_empty());
+        let held = !store.state().attached().is_empty() || !store.state().pastes().is_empty();
+        let route = route(demo_send, !said.is_empty(), held);
         let echo = self.transcript.clone().filter(|_| route != Route::Store);
         if let (Route::Echo, Some(transcript)) = (&route, &echo) {
             transcript.update(cx, |transcript, cx| transcript.send(said, cx));
             self.input.update(cx, |input, cx| input.set_value("", window, cx));
+            self.report_typed(cx);
             return;
         }
         // Not cleared here: the input is emptied by `ComposerEvent::Clear` once the host accepts.
@@ -214,6 +239,7 @@ impl Composer {
 
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.grow_field(window, cx);
         let tray = self.tray(window, cx);
         let width = self.panels.composer.get().size.width;
         let controls = self.controls(width, window, cx);
@@ -240,8 +266,9 @@ impl Render for Composer {
         .top_0()
         .left_0()
         .size_full();
+        let keys = self.menu_keys(v_flex(), cx);
         let card = self
-            .menu_keys(v_flex(), cx)
+            .input_keys(keys, cx)
             .relative()
             .w_full()
             .p_2()
@@ -253,12 +280,9 @@ impl Render for Composer {
             .bg(surface)
             .shadow_md()
             .children(files)
-            .child(
-                textarea(&self.input, ControlSize::Default)
-                    .appearance(false)
-                    .bordered(false)
-                    .on_paste(move |item, _, cx| paste.update(cx, |this, cx| this.paste_files(item, cx)).unwrap_or(false)),
-            )
+            .child(textarea(&self.input, ControlSize::Default).appearance(false).bordered(false).on_paste(move |item, _, cx| {
+                paste.update(cx, |this, cx| this.paste_files(item, cx) || this.paste_text(item, cx)).unwrap_or(false)
+            }))
             .child(controls)
             .child(measure)
             .child(anchor);

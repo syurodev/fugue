@@ -43,7 +43,7 @@ pub struct ComposerStore {
     /// What the app wants shown; the view moves its input over and then calls `sync`.
     wanted: Target,
     /// The text typed for the target, as the views last reported it (`composer_typed.rs`).
-    typed: TypedText,
+    pub(crate) typed: TypedText,
     /// `None` in demo mode: nothing is sent, and `demo` answers in the host's place.
     pub(crate) host: Option<Handle>,
     /// The demo's made-up host (`demo_composer.rs`); `None` with a real one.
@@ -101,18 +101,6 @@ impl ComposerStore {
         cx.notify();
     }
 
-    /// A view's input now holds `text` for `key`: the other views of this composer take it.
-    pub fn typed(&mut self, key: &str, text: &str, cx: &mut Context<Self>) {
-        if self.typed.set(key, text) {
-            cx.emit(ComposerEvent::Typed { key: key.to_owned(), text: text.to_owned() });
-        }
-    }
-
-    /// What a view of this composer last reported typed for `key`.
-    pub fn typed_text(&self, key: &str) -> Option<&str> {
-        self.typed.get(key)
-    }
-
     pub fn wants_other(&self) -> bool {
         self.wanted != *self.state.target()
     }
@@ -124,7 +112,7 @@ impl ComposerStore {
         self.send_all(commands, cx);
         self.demo_stopped(cx);
         cx.notify();
-        restored
+        self.restore_draft(restored, cx)
     }
 
     fn send_all(&mut self, commands: Vec<ComposerCommand>, cx: &mut Context<Self>) {
@@ -353,6 +341,7 @@ impl ComposerStore {
         let Effect { clear, select, handoff, commands } = effect;
         self.send_all(commands, cx);
         self.check_files(cx);
+        self.keep_drafts(clear.as_ref(), handoff.as_ref(), cx);
         if let Some((key, text)) = clear {
             cx.emit(ComposerEvent::Clear { key, text });
         }

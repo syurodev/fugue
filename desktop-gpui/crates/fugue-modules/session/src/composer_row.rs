@@ -7,13 +7,16 @@ use gpui_component::{h_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{composer_buttons, ComposerAction, ComposerState, ComposerTarget, PrimaryButton};
-use ui_kit::{button_glyph, chip, px, round_button, ButtonKind, Tokens, Tween, CONTROL_H, ICON_SM, TEXT_BODY, TEXT_SM};
+use ui_kit::{button_glyph, chip, px, round_button, ButtonKind, Tokens, Tween, CONTROL_H, ICON_MD, ICON_SM, TEXT_BODY, TEXT_SM};
 
 use crate::composer::Composer;
 use crate::composer_panels::Kind;
 
 /// Under this width of the box the mode and workspace chips show their icon only.
 const NARROW_W: f32 = 600.0;
+/// Under this width (a narrow split) the agent chip is its icon too, and the expand button leaves the row unless the
+/// field is expanded: the shortcut still works.
+const TIGHT_W: f32 = 420.0;
 
 /// The motion of the row's own parts.
 pub(crate) struct RowMotion {
@@ -105,7 +108,7 @@ impl Composer {
         div().relative().min_w_0().child(el).child(measure)
     }
 
-    fn chips(&self, narrow: bool, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+    fn chips(&self, narrow: bool, tight: bool, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let Some(data) = chip_data(self.store.read(cx).state()) else { return Vec::new() };
         let t = Tokens::of(cx).clone();
         let words = |text: String, color| div().min_w_0().truncate().text_size(px(TEXT_BODY)).text_color(color).child(text);
@@ -118,14 +121,11 @@ impl Composer {
             format!("Agent: {}, effort {}", data.model, data.effort)
         };
         let tip: SharedString = if cfg!(target_os = "macos") { "Agent (⌘⇧M)" } else { "Agent (Ctrl+Shift+M)" }.into();
-        let face = h_flex()
-            .gap_2()
-            .items_center()
-            .min_w_0()
-            .child(button_glyph(Lucide::Cpu, ICON_SM, true, cx))
-            .child(words(data.model, t.fg))
-            .when(!data.effort.is_empty(), |el| el.child(words(format!("· {}", data.effort), t.fg_muted)))
-            .child(button_glyph(Lucide::ChevronDown, ICON_SM, true, cx));
+        let face = h_flex().gap_2().items_center().min_w_0().child(button_glyph(Lucide::Cpu, ICON_SM, true, cx)).when(!tight, |el| {
+            el.child(words(data.model, t.fg))
+                .when(!data.effort.is_empty(), |el| el.child(words(format!("· {}", data.effort), t.fg_muted)))
+                .child(button_glyph(Lucide::ChevronDown, ICON_SM, true, cx))
+        });
         let agent = chip("composer-model", spoken, open(Kind::Agent), cx)
             .child(face)
             .when(!open(Kind::Agent), |el| el.tooltip(tip))
@@ -150,6 +150,34 @@ impl Composer {
             chips.push(self.anchored_chip(kind, button, cx).into_any_element());
         }
         chips
+    }
+
+    /// Opens the prompt history and the templates; off when the host locked the session's composer.
+    fn library_button(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let open = self.panel_open(Kind::Library);
+        let st = self.store.read(cx).state();
+        let off = st.locked_text().is_some_and(|text| !text.is_empty());
+        let button = chip("composer-library", "Prompt history and templates", open, cx)
+            .px_0()
+            .w(px(CONTROL_H))
+            .child(button_glyph(Lucide::Library, ICON_MD, !off, cx))
+            .when(!open, |el| el.tooltip("Prompt history and templates (Ctrl+R)"))
+            .disabled(off)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_panel(Kind::Library, window, cx)));
+        self.anchored_chip(Kind::Library, button, cx)
+    }
+
+    fn expand_button(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let expanded = self.keys.expanded;
+        let (icon, label) = if expanded { (Lucide::Minimize2, "Shrink the input") } else { (Lucide::Maximize2, "Expand the input") };
+        let keys = if cfg!(target_os = "macos") { "⌘⇧E" } else { "Ctrl+Shift+E" };
+        let button = chip("composer-expand", label, false, cx)
+            .px_0()
+            .w(px(CONTROL_H))
+            .child(button_glyph(icon, ICON_MD, true, cx))
+            .tooltip(format!("{label} ({keys})"))
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_expand(cx)));
+        div().id("composer-expand-hold").child(button)
     }
 
     /// Why the button does nothing, or what it does.
@@ -186,12 +214,13 @@ impl Composer {
     /// The whole row. `width` is the box's, in screen pixels.
     pub(crate) fn controls(&mut self, width: gpui::Pixels, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
         let narrow = width > px(0.0) && width < px(NARROW_W);
-        let chips = self.chips(narrow, cx);
+        let tight = width > px(0.0) && width < px(TIGHT_W);
+        let chips = self.chips(narrow, tight, cx);
         let text = self.input.read(cx).value().to_string();
         let attach = self.attach_button(cx);
         let st = self.store.read(cx).state();
         // Files alone are something to send.
-        let has_content = !text.trim().is_empty() || !st.attached().is_empty();
+        let has_content = !text.trim().is_empty() || !st.attached().is_empty() || !st.pastes().is_empty();
         let (busy, working, can_send) = (st.busy(), st.working(), st.can_submit(&text));
         let buttons = composer_buttons(working, has_content, st.action());
         let tip = Self::primary_tip(st, buttons.primary, can_send, has_content);
@@ -239,11 +268,14 @@ impl Composer {
                     this.send(window, cx);
                 }
             }));
+        let library = self.library_button(cx);
+        let expand = (!tight || self.keys.expanded).then(|| self.expand_button(cx));
         h_flex()
             .w_full()
             .items_center()
             .gap_2()
             .child(h_flex().flex_1().min_w_0().gap_1().child(attach).children(chips))
+            .child(h_flex().flex_shrink_0().child(library).children(expand))
             .children(word)
             .children(second)
             .child(primary)
