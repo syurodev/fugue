@@ -484,8 +484,8 @@ func formatRolesForDiff(roles []RoleConfig) string {
 			checks[j] = strconv.Quote(check)
 		}
 		parts[i] = fmt.Sprintf(
-			"{name:%s vendor:%s model:%s effort:%s permission:%s lead:%t checks:[%s] desc:%q}",
-			r.Name, r.Vendor, r.Model, r.Effort, r.Permission, r.IsLeadEligible,
+			"{name:%s vendor:%s model:%s effort:%s permission:%s lead:%t cross_review:%t checks:[%s] desc:%q}",
+			r.Name, r.Vendor, r.Model, r.Effort, r.Permission, r.IsLeadEligible, r.CrossReview,
 			strings.Join(checks, ", "), r.Description,
 		)
 	}

@@ -38,7 +38,7 @@ func planRoleDefinitions(plan *teams.ProposalInput, eff *workspace.EffectiveConf
 	resolved := make(map[string]teams.Role, len(plan.Roles)+len(eff.Roles))
 	for i := range eff.Roles {
 		r := &eff.Roles[i]
-		resolved[r.Name] = teams.Role{Name: r.Name, Vendor: teams.Vendor(r.Vendor), Model: r.Model, Effort: teams.Effort(r.Effort), Permission: teams.Permission(r.Permission)}
+		resolved[r.Name] = teams.Role{Name: r.Name, Vendor: teams.Vendor(r.Vendor), Model: r.Model, Effort: teams.Effort(r.Effort), Permission: teams.Permission(r.Permission), CrossReview: r.CrossReview}
 	}
 	for i := range plan.Roles {
 		p := &plan.Roles[i]

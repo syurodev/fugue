@@ -357,7 +357,8 @@ func (s *TeamProposalService) applyAmendAnswer(ctx context.Context, ticket *inte
 // transaction. A session that has ended never applies it (fail closed).
 func (s *TeamProposalService) approveAmendment(ctx context.Context, sessionID, teamID string, pending *pendingAmend) error {
 	args := pending.args
-	if _, _, err := s.resolveTeamsSession(ctx, sessionID); err != nil {
+	eff, _, err := s.resolveTeamsSession(ctx, sessionID)
+	if err != nil {
 		return err
 	}
 	rec, _, err := s.store.TeamSnapshot(ctx, teamID)
@@ -381,7 +382,7 @@ func (s *TeamProposalService) approveAmendment(ctx context.Context, sessionID, t
 		added = append(added, *taskInput)
 		addedIDs = append(addedIDs, taskInput.TaskID)
 	}
-	edits, err := s.planProfileEdits(ctx, &rec, args, decided, addedIDs...)
+	edits, err := s.planProfileEdits(ctx, &rec, args, decided, eff.Roles, addedIDs...)
 	if err != nil {
 		return err
 	}
