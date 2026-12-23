@@ -2,7 +2,7 @@
 //! view, the Empty slot's buttons, or the link-state screen while the host is not reachable).
 
 use fugue_module_accounts::refresh_action;
-use fugue_module_session::{centered, docked, header_resume, stopped_banner, subagents_header_button};
+use fugue_module_session::{centered, docked, header_resume, stopped_banner};
 use fugue_store::{Slot, SlotId, SlotKind};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, IntoElement, SharedString};
@@ -128,7 +128,7 @@ impl AppFrame {
                 )
                 .into_any_element();
         };
-        let (transcript, composer) = (views.transcript.clone(), views.composer.clone());
+        let (transcript, composer, card) = (views.transcript.clone(), views.composer.clone(), views.subagent_card.clone());
         // The banner sits between the transcript and the composer, in the flow: the transcript gives up its height and the
         // composer does not move.
         let new_like = cx.listener({
@@ -141,25 +141,19 @@ impl AppFrame {
             }
         });
         let banner = stopped_banner(&composer, new_like, cx);
-        let subagents_btn = self.grid.session_in(slot).map(str::to_owned).and_then(|sid| {
-            let pane_sub = self.store.read(cx).pane(&sid)?.subagents.clone();
-            let frame_weak = cx.entity().downgrade();
-            subagents_header_button(
-                &pane_sub,
-                move |cx| {
-                    frame_weak.update(cx, |this, cx| this.open_subagents(sid.clone(), cx)).ok();
-                },
-                cx,
-            )
-        });
-        let composer_header = subagents_btn.map(|btn| {
+        // The pill is drawn only for a session that has runs, so the header takes no room otherwise.
+        let has_runs = self
+            .grid
+            .session_in(slot)
+            .is_some_and(|sid| self.store.read(cx).pane(sid).is_some_and(|pane| pane.subagents.read(cx).state().list().total > 0));
+        let composer_header = has_runs.then(|| {
             div()
                 .flex_shrink_0()
                 .px(px(ui_kit::GUTTER))
                 .pb_1()
                 .flex()
                 .justify_center()
-                .child(div().w_full().max_w(px(ui_kit::COMPOSER_MAX_W)).child(btn))
+                .child(div().w_full().max_w(px(ui_kit::COMPOSER_MAX_W)).child(card))
         });
         div()
             .flex()

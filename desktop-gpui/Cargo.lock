@@ -7174,6 +7174,7 @@ name = "ui-kit"
 version = "0.0.0"
 dependencies = [
  "gpui",
+ "gpui-base",
  "gpui-component",
  "gpui-kit-assets",
 ]

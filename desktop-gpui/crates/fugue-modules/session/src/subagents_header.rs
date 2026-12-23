@@ -1,20 +1,37 @@
-//! Compact avatar-group trigger in the composer header that opens the Subagents slot (FUG-555).
-//! Mirrors `desktop/src/renderer/modules/session/composer/SubagentsHeaderButton.tsx`.
+//! The subagent pill in the composer header (FUG-555, FUG-590): the lead's mark, the first runs' avatars, the host's
+//! overflow label and a chevron. The card grows out of it, so its layout is fixed and `avatar_centre` can say where
+//! each shared avatar stands.
 
-use fugue_store::{SubagentRun, SubagentsStore};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Entity, FontWeight, SharedString};
-use gpui_component::h_flex;
-use gpui_component::tooltip::Tooltip;
+use gpui::{div, point, AnyElement, App, Bounds, Div, FontWeight, Pixels, Point, SharedString};
 use gpui_kit_assets::IconName as Lucide;
 
 use ui_kit::px;
-use ui_kit::{lucide, pressable, Tokens, RADIUS_SM, TEXT_CAPTION};
+use ui_kit::{lucide, Tokens, ICON_SM, TEXT_CAPTION};
 
-const AVATAR_SIZE: f32 = 22.0;
-const AVATAR_OVERLAP: f32 = -6.0;
+pub(crate) const PILL_H: f32 = 32.0;
+pub(crate) const PILL_AVATAR: f32 = 22.0;
+/// How many runs the pill shows beside the lead.
+pub(crate) const PILL_RUNS: usize = 3;
+const AVATAR_OVERLAP: f32 = 6.0;
+const PILL_PAD: f32 = 5.0;
+const BORDER: f32 = 1.0;
 const DOT_SIZE: f32 = 7.0;
-const MAX_AVATARS: usize = 3;
+
+/// Who an avatar stands for.
+#[derive(Clone)]
+pub(crate) enum Face {
+    /// The session that leads, by its vendor's letter.
+    Lead(Option<&'static str>),
+    /// A run, by the host's initial and tint. An empty initial draws the generic mark.
+    Run { initial: SharedString, tint: i32, status: Option<Status> },
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Status {
+    Active,
+    Danger,
+}
 
 fn avatar_tone(tint: i32, t: &Tokens) -> (gpui::Hsla, gpui::Hsla) {
     match tint.rem_euclid(4) {
@@ -25,89 +42,62 @@ fn avatar_tone(tint: i32, t: &Tokens) -> (gpui::Hsla, gpui::Hsla) {
     }
 }
 
-fn avatar_circle(run: &SubagentRun, index: usize, t: &Tokens, cx: &App) -> AnyElement {
-    let (bg, fg) = avatar_tone(run.avatar.tint, t);
-    let initial = run.avatar.initial.clone();
-    let status = run.avatar.status.as_str();
-    let dot_color = match status {
-        "active" => Some(t.status_info),
-        "danger" => Some(t.status_danger),
-        _ => None,
+/// An avatar `diameter` across. `dot` is the opacity of the run's status dot, 0 for none.
+pub(crate) fn avatar(face: &Face, diameter: Pixels, dot: f32, cx: &App) -> Div {
+    let t = Tokens::of(cx);
+    let (bg, fg, letter, status) = match face {
+        Face::Lead(letter) => (t.fill_soft, t.fg, letter.map(SharedString::from), None),
+        Face::Run { initial, tint, status } => {
+            let (bg, fg) = avatar_tone(*tint, t);
+            (bg, fg, (!initial.is_empty()).then(|| initial.clone()), *status)
+        }
     };
-    let face: AnyElement = if !initial.is_empty() {
-        div()
-            .text_size(px(TEXT_CAPTION))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(fg)
-            .child(SharedString::from(initial))
-            .into_any_element()
-    } else {
-        lucide(Lucide::Bot, 12.0, cx).into_any_element()
+    let glyph: AnyElement = match letter {
+        Some(letter) => div().text_size(px(TEXT_CAPTION)).font_weight(FontWeight::SEMIBOLD).text_color(fg).child(letter).into_any_element(),
+        None => lucide(Lucide::Bot, ICON_SM, cx).into_any_element(),
     };
+    let dot_color = status.filter(|_| dot > 0.0).map(|status| match status {
+        Status::Active => t.status_info,
+        Status::Danger => t.status_danger,
+    });
     div()
         .relative()
         .flex_shrink_0()
-        .size(px(AVATAR_SIZE))
-        .when(index > 0, |el| el.ml(px(AVATAR_OVERLAP)))
+        .size(diameter)
         .rounded_full()
         .border_1()
         .border_color(t.surface_base)
         .bg(t.surface_base)
-        .child(div().size_full().rounded_full().bg(bg).flex().items_center().justify_center().child(face))
+        .child(div().size_full().rounded_full().bg(bg).flex().items_center().justify_center().child(glyph))
         .when_some(dot_color, |el, color| {
-            el.child(
-                div().absolute().right_0().bottom_0().size(px(DOT_SIZE)).rounded_full().border_1().border_color(t.surface_base).bg(color),
-            )
+            let at = div().absolute().right_0().bottom_0().size(px(DOT_SIZE)).rounded_full().border_1();
+            el.child(at.border_color(t.surface_base).bg(color).opacity(dot))
         })
-        .into_any_element()
 }
 
-/// Renders the compact avatar-group trigger for the composer header when the session has subagents.
-pub fn subagents_header_button(subagents: &Entity<SubagentsStore>, on_open: impl Fn(&mut App) + 'static, cx: &App) -> Option<AnyElement> {
-    let store = subagents.read(cx);
-    let list = store.state().list();
-    if list.total <= 0 {
-        return None;
-    }
+/// The pill's content, without its surface. With `avatars` off they keep their room but are not drawn, which leaves
+/// the parts that fade while the card opens.
+pub(crate) fn pill_content(faces: &[Face], overflow: Option<SharedString>, avatars: bool, cx: &App) -> Div {
     let t = Tokens::of(cx);
-    let ordered = store.state().ordered_runs();
-    let shown: Vec<AnyElement> = ordered.iter().take(MAX_AVATARS).enumerate().map(|(ix, run)| avatar_circle(run, ix, t, cx)).collect();
-    let overflow = if list.overflow > 0 && !list.overflow_label.is_empty() {
-        Some(
-            div()
-                .flex_shrink_0()
-                .ml(px(AVATAR_OVERLAP))
-                .h(px(AVATAR_SIZE))
-                .min_w(px(AVATAR_SIZE))
-                .px_1()
-                .rounded_full()
-                .border_1()
-                .border_color(t.surface_base)
-                .bg(t.tone_neutral.bg)
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(TEXT_CAPTION))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(t.tone_neutral.fg)
-                .child(SharedString::from(list.overflow_label.clone())),
-        )
-    } else {
-        None
-    };
-    let label =
-        if !list.aria_label.is_empty() { SharedString::from(list.aria_label.clone()) } else { SharedString::from(list.headline.clone()) };
-    let tip = if !list.tooltip.is_empty() { SharedString::from(list.tooltip.clone()) } else { label.clone() };
-    let trigger = h_flex()
-        .id("composer-subagents-button")
-        .min_h(px(28.0))
-        .px_1()
-        .gap_1()
+    let circles = faces.iter().enumerate().map(|(ix, face)| {
+        avatar(face, px(PILL_AVATAR), 1.0, cx).when(ix > 0, |el| el.ml(px(-AVATAR_OVERLAP))).when(!avatars, |el| el.opacity(0.0))
+    });
+    let more = overflow.map(|label| {
+        div().flex_shrink_0().pl_1().text_size(px(TEXT_CAPTION)).font_weight(FontWeight::MEDIUM).text_color(t.fg_muted).child(label)
+    });
+    div()
+        .flex()
         .items_center()
-        .rounded(px(RADIUS_SM))
-        .aria_label(label)
-        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-        .children(shown)
-        .children(overflow);
-    Some(pressable(trigger, on_open, cx).into_any_element())
+        .h_full()
+        .pl(px(PILL_PAD))
+        .pr_2()
+        .children(circles)
+        .children(more)
+        .child(div().flex_shrink_0().pl_1().child(lucide(Lucide::ChevronDown, ICON_SM, cx)))
+}
+
+/// Where the centre of the pill's avatar `index` is, in the window, for a pill drawn at `pill`.
+pub(crate) fn avatar_centre(pill: Bounds<Pixels>, index: usize) -> Point<Pixels> {
+    let x = BORDER + PILL_PAD + PILL_AVATAR / 2.0 + index as f32 * (PILL_AVATAR - AVATAR_OVERLAP);
+    point(pill.origin.x + px(x), pill.center().y)
 }

@@ -3,6 +3,7 @@
 use gpui::prelude::*;
 use gpui::{div, relative, App, ClickEvent, Div, ElementId, Hsla, SharedString, Window};
 use gpui_component::progress::Progress;
+use gpui_component::spinner::Spinner;
 use gpui_component::tag::Tag;
 use gpui_component::{h_flex, v_flex, Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
@@ -26,6 +27,12 @@ pub fn button_glyph(name: Lucide, size: f32, enabled: bool, cx: &App) -> Icon {
     } else {
         Icon::new(name).with_size(Size::Size(px(size)))
     }
+}
+
+/// The Kit's spinner at a design size. It turns by itself and stands still under reduced motion, so build it only
+/// while something is in progress.
+pub fn spinner(size: f32, color: Hsla) -> Spinner {
+    Spinner::new().with_size(Size::Size(px(size))).color(color)
 }
 
 pub fn no_click(_: &ClickEvent, _: &mut Window, _: &mut App) {}
