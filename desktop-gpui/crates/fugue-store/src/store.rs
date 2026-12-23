@@ -295,7 +295,6 @@ impl SessionStore {
         self.opened(open, reads, cx)
     }
 
-    /// A click on a row's chevron.
     /// Reads the workspace list again after a failed first read.
     pub fn tree_retry(&mut self, cx: &mut Context<Self>) {
         let reads = self.tree.retry_list();
@@ -303,6 +302,7 @@ impl SessionStore {
         cx.notify();
     }
 
+    /// A click on a row's chevron.
     pub fn tree_toggle(&mut self, key: &str, cx: &mut Context<Self>) {
         let reads = self.tree.toggle_key(key);
         self.reads(reads, cx);
