@@ -37,6 +37,7 @@ pub const BACKGROUND_SESSION_TASK: &str = "/fugue.vendors.v1.VendorService/Backg
 pub const STOP_SESSION_TASK: &str = "/fugue.vendors.v1.VendorService/StopSessionTask";
 pub const GET_DRAFT_COMPOSER: &str = "/fugue.vendors.v1.ComposerService/GetDraftComposer";
 pub const GET_COMPOSER_STATE: &str = "/fugue.vendors.v1.ComposerService/GetComposerState";
+pub const GET_COMMAND_MENU: &str = "/fugue.vendors.v1.ComposerService/GetCommandMenu";
 pub const LIST_WORKSPACES: &str = "/fugue.workspace.v1.WorkspaceService/ListWorkspaces";
 pub const TRANSCRIPT_ROWS: &str = "/fugue.transcript.v1.TranscriptService/TranscriptRows";
 pub const TRANSCRIPT_ITEM: &str = "/fugue.transcript.v1.TranscriptService/TranscriptItem";
@@ -139,6 +140,8 @@ pub const ROWS: &[Row] = &[
     row(CANCEL_SESSION_QUEUED, CallKind::Unary, 512),
     row(GET_DRAFT_COMPOSER, CallKind::Unary, 2048),
     row(GET_COMPOSER_STATE, CallKind::Unary, 512),
+    // The slash menu (FUG-579): ids, a folder name and a query of at most 256 bytes.
+    row(GET_COMMAND_MENU, CallKind::Unary, 2048),
     // The transcript (FUG-409, FUG-553). A rows request holds a session id and three sequences; an item/detail request two ids.
     row(TRANSCRIPT_ROWS, CallKind::Unary, 512),
     row(TRANSCRIPT_ITEM, CallKind::Unary, 1024),

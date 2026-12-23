@@ -135,6 +135,8 @@ impl Composer {
     }
 
     fn open_panel(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
+        // One thing is open over the composer at a time.
+        self.menu.state.dismiss();
         for other in KINDS {
             self.panels.pop_mut(other).open = false;
         }

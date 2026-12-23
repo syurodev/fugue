@@ -40,7 +40,7 @@ prompt_debug!(pb::SendRequest, "SendRequest");
 prompt_debug!(pb::SteerRequest, "SteerRequest");
 prompt_debug!(pb::QueuePromptRequest, "QueuePromptRequest");
 
-fn vendor_pb(kind: VendorKind) -> pb::Vendor {
+pub(crate) fn vendor_pb(kind: VendorKind) -> pb::Vendor {
     match kind {
         VendorKind::Claude => pb::Vendor::Claude,
         VendorKind::Codex => pb::Vendor::Codex,

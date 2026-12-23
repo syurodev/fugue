@@ -124,7 +124,9 @@ impl SessionStore {
                 // start in one window never changes another window's draft.
                 if let Some(draft) = self.panes.composer(update, cx) {
                     let requester = match &draft {
-                        ComposerUpdate::Draft { requester, .. } | ComposerUpdate::Started { requester, .. } => Some(*requester),
+                        ComposerUpdate::Draft { requester, .. }
+                        | ComposerUpdate::Menu { requester, .. }
+                        | ComposerUpdate::Started { requester, .. } => Some(*requester),
                         _ => None,
                     };
                     let asker = self.live_drafts().into_iter().find(|composer| Some(composer.read(cx).requester()) == requester);

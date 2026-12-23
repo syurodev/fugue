@@ -16,6 +16,7 @@ use fugue_store::{ComposerAction, ComposerEvent, ComposerStore, Transcript};
 use ui_kit::{px, textarea, ControlSize, Retained, Tokens, COMPOSER_MAX_W, GUTTER, RADIUS_ISLAND};
 
 use crate::composer_arrival::Gliding;
+use crate::composer_command::CaretMenu;
 use crate::composer_panels::{Kind, Panels};
 use crate::composer_row::RowMotion;
 use crate::composer_tray::{TrayKey, TrayRow};
@@ -32,6 +33,8 @@ pub struct Composer {
     /// The key of the target the input holds the text of.
     shown: Option<String>,
     pub(crate) panels: Panels,
+    /// The `/` and `@` menus (FUG-579).
+    pub(crate) menu: CaretMenu,
     pub(crate) held: Retained<TrayKey, TrayRow>,
     pub(crate) motion: RowMotion,
     pub(crate) last_hint: &'static str,
@@ -84,10 +87,23 @@ impl Composer {
                     this.report_typed(cx);
                     cx.notify();
                 }
+                InputEvent::Focus => {
+                    this.sync_menu(window, cx);
+                    // The command list may have moved while the field was away, and that signal was not taken.
+                    this.menu_stale(window, cx);
+                }
+                InputEvent::Blur => cx.notify(),
                 _ => {}
             }
         });
+        // The caret moves without a change of text: the menus follow every notice of the input.
+        let on_caret = cx.observe_in(&input, window, |this, _, window, cx| this.sync_menu(window, cx));
         let on_store = cx.subscribe_in(&store, window, |this, _, event: &ComposerEvent, window, cx| {
+            match event {
+                ComposerEvent::Menu { ticket, answer } => this.menu_answered(*ticket, answer.clone(), cx),
+                ComposerEvent::CommandsStale => this.menu_stale(window, cx),
+                _ => {}
+            }
             if let ComposerEvent::Restore { key, text } = event {
                 // Text handed on after this input was built: it goes below what the user typed since.
                 if this.shown.as_deref() == Some(key.as_str()) {
@@ -113,10 +129,12 @@ impl Composer {
         });
         let on_change = cx.observe_in(&store, window, |this, _, window, cx| {
             this.sync(window, cx);
+            // What the target lets the menus ask about may have just arrived.
+            this.sync_menu(window, cx);
             cx.notify();
         });
         let (panels, on_panels) = Panels::new(window, cx);
-        let mut subscriptions = vec![on_input, on_store, on_change];
+        let mut subscriptions = vec![on_input, on_caret, on_store, on_change];
         subscriptions.extend(on_panels);
         let mut this = Self {
             input,
@@ -124,6 +142,7 @@ impl Composer {
             transcript,
             shown: None,
             panels,
+            menu: CaretMenu::default(),
             held: Retained::default(),
             motion: RowMotion::default(),
             last_hint: "",
@@ -154,6 +173,7 @@ impl Composer {
         self.shown = self.store.read(cx).state().key();
         // What was open or folding belongs to the target left.
         self.panels.reset(cx);
+        self.menu = CaretMenu::default();
         self.held.clear();
         self.motion = RowMotion::default();
         if let Some(text) = restored {
@@ -162,7 +182,7 @@ impl Composer {
     }
 
     /// Tells the store what the input holds for the target it shows.
-    fn report_typed(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn report_typed(&mut self, cx: &mut Context<Self>) {
         let Some(key) = self.shown.clone() else { return };
         let text = self.input.read(cx).value().to_string();
         self.store.update(cx, |store, cx| store.typed(&key, &text, cx));
@@ -190,6 +210,8 @@ impl Render for Composer {
         let width = self.panels.composer.get().size.width;
         let controls = self.controls(width, window, cx);
         let overlays = self.overlays(window, cx);
+        let menu = self.command_overlay(window, cx);
+        let anchor = self.menu_anchor(cx);
         let t = Tokens::of(cx);
         let (surface, focused_edge, mut edge) = (t.surface_base, t.fg_muted, t.fg_subtle);
         edge.a *= 0.35;
@@ -208,7 +230,8 @@ impl Render for Composer {
         .top_0()
         .left_0()
         .size_full();
-        let card = v_flex()
+        let card = self
+            .menu_keys(v_flex(), cx)
             .relative()
             .w_full()
             .p_2()
@@ -221,8 +244,9 @@ impl Render for Composer {
             .shadow_md()
             .child(textarea(&self.input, ControlSize::Default).appearance(false).bordered(false))
             .child(controls)
-            .child(measure);
-        let root = v_flex().w_full().children(tray).child(card).children(overlays);
+            .child(measure)
+            .child(anchor);
+        let root = v_flex().w_full().children(tray).child(card).children(overlays).children(menu);
         self.arriving(root, window, cx)
     }
 }

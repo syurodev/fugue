@@ -249,8 +249,12 @@ impl Panes {
             | ComposerUpdate::Written { session_id, .. }
             | ComposerUpdate::Line { session_id, .. }
             | ComposerUpdate::Note { session_id, .. } => session_id.clone(),
-            ComposerUpdate::Draft { session_id: Some(session_id), .. } => session_id.clone(),
-            ComposerUpdate::Draft { session_id: None, .. } | ComposerUpdate::Started { .. } => return Some(update),
+            ComposerUpdate::Draft { session_id: Some(session_id), .. } | ComposerUpdate::Menu { session_id: Some(session_id), .. } => {
+                session_id.clone()
+            }
+            ComposerUpdate::Draft { session_id: None, .. }
+            | ComposerUpdate::Menu { session_id: None, .. }
+            | ComposerUpdate::Started { .. } => return Some(update),
         };
         if let Some(pane) = self.get(&owner) {
             let is_state = matches!(update, ComposerUpdate::State { .. });
