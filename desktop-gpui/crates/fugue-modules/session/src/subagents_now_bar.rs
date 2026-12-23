@@ -11,8 +11,14 @@ use gpui_kit_assets::IconName as Lucide;
 use ui_kit::px;
 use ui_kit::{lucide, pill, running_dot, Tokens, ICON_SM, RADIUS_CARD, TEXT_SM};
 
-/// Renders the current step and optional `+N running` pill of an active run.
+/// The Now bar as the pinned strip of the slot's detail view: the bar over its divider.
 pub fn now_bar(model: &SubagentNowBar, cx: &App) -> AnyElement {
+    let t = Tokens::of(cx);
+    div().flex_shrink_0().w_full().pb_2().border_b_1().border_color(t.border_subtle).child(now_bar_box(model, cx)).into_any_element()
+}
+
+/// Renders the current step and optional `+N running` pill of an active run.
+pub fn now_bar_box(model: &SubagentNowBar, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let warning = model.warning;
     let bg = if warning { t.tone_warning.bg } else { t.surface_base };
@@ -65,5 +71,5 @@ pub fn now_bar(model: &SubagentNowBar, cx: &App) -> AnyElement {
         .children(object)
         .children(more);
 
-    div().flex_shrink_0().w_full().pb_2().border_b_1().border_color(t.border_subtle).child(bar).into_any_element()
+    bar.into_any_element()
 }

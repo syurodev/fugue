@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use fugue_module_session::{subagents_header_button, SubagentsSlotView, TranscriptView};
+use fugue_module_session::{SubagentCard, SubagentsSlotView, TranscriptView};
 use fugue_store::{subagents_fold_transcript, subagents_store_scene, SessionStore, SubagentsScene};
 use gpui::prelude::*;
 use gpui::{div, size, VisualTestAppContext};
@@ -22,21 +22,22 @@ fn capture_header_and_list(cx: &mut VisualTestAppContext, path: &Path) {
     let opened = cx.open_offscreen_window(size(px(760.0), px(420.0)), |window, cx| {
         let (store, tr) = subagents_store_scene(SubagentsScene::List, cx);
         let list_view = cx.new(|cx| SubagentsSlotView::new(store.clone(), tr, |_, _| {}, cx));
-        let wrapper = cx.new(|_| HeaderAndList { store, list_view });
+        let sessions = cx.new(|cx| SessionStore::demo(Vec::new(), "", cx));
+        let card = cx.new(|cx| SubagentCard::new(store, sessions, "shot-subagents".into(), |_| {}, window, cx));
+        let wrapper = cx.new(|_| HeaderAndList { card, list_view });
         cx.new(|cx| Root::new(wrapper, window, cx))
     });
     save(cx, opened, path, "subagents-header-and-list");
 }
 
 struct HeaderAndList {
-    store: gpui::Entity<fugue_store::SubagentsStore>,
+    card: gpui::Entity<SubagentCard>,
     list_view: gpui::Entity<SubagentsSlotView>,
 }
 
 impl Render for HeaderAndList {
     fn render(&mut self, _: &mut gpui::Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let t = Tokens::of(cx);
-        let btn = subagents_header_button(&self.store, |_| {}, cx);
         v_flex()
             .size_full()
             .bg(t.canvas_bg)
@@ -51,7 +52,7 @@ impl Render for HeaderAndList {
                     .items_center()
                     .justify_between()
                     .child(div().text_size(px(12.0)).text_color(t.fg_muted).child("Composer header bar"))
-                    .children(btn),
+                    .child(self.card.clone()),
             )
             .child(div().flex_1().min_h_0().child(self.list_view.clone()))
     }

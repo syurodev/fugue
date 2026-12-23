@@ -1,5 +1,5 @@
 //! Fugue's hand-built motion (FUG-571). Only `ui-kit` may build an animation (`internal/arch` enforces it for
-//! the whole crate) and its helpers live here; the Kit's own components animate by themselves and are not wrapped.
+//! the whole crate) and its helpers live here and in `morph.rs`; the Kit's own components animate by themselves and are not wrapped.
 //!
 //! Every helper here goes through GPUI's animation element, which draws the final state and schedules no
 //! frames while `App::reduce_motion` is set. A new helper keeps to that. Durations and easings for new motion

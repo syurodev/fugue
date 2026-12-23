@@ -50,7 +50,7 @@ pub fn members_label(count: u32) -> String {
     }
 }
 
-fn mark_letter(vendor: VendorKind) -> Option<&'static str> {
+pub(crate) fn mark_letter(vendor: VendorKind) -> Option<&'static str> {
     match vendor {
         VendorKind::Claude => Some("C"),
         VendorKind::Codex => Some("X"),

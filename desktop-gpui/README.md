@@ -264,10 +264,12 @@ It has 765 packages. Eight of them are tree-sitter crates: they are MIT, they co
 The Kit does the portal's `reduced-motion` and the macOS read itself (`gpui_base`); `fugue-app/src/reduce_motion.rs` adds
 the override, the activation re-read and the GNOME switch.
 
-**Where motion is allowed.** Fugue draws one animation, the fade of a transcript row that arrives live. New motion:
+**Where motion is allowed.** Fugue draws two animations: the fade of a transcript row that arrives live, and the morph
+of the subagent pill into its card (FUG-590; `ui-kit/src/morph.rs`: one linear progress, 460 ms to open and 380 ms to
+close, cubic ease-in-out geometry with no overshoot, shared avatars on a parabola). New motion:
 
 - is built only in `crates/ui-kit` (`internal/arch` fails an animation or a frame request anywhere else); its helpers
-  live in `ui-kit/src/motion.rs`, and every
+  live in `ui-kit/src/motion.rs` and `morph.rs`, and every
   helper draws the final state with no frames under reduced motion;
 - takes its durations and easings from the Kit's `theme().motion_tokens()` (`duration_fast` 120 ms, `duration_normal`
   180 ms, `duration_slow` 280 ms, `easing_enter`, `easing_exit`, `easing_move`); Fugue defines no second set. The row fade's
