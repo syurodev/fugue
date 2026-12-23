@@ -1,104 +1,106 @@
-//! Purpose: Skeleton `fugue-hostd` daemon binary wiring `fugue-rpc` and `fugue-proto` with Go-compatible env parsing.
-//! Owner: Fugue core maintainers (FUG-567).
+//! Purpose: `fugue-hostd` daemon binary serving `fugue.host.v1.HostService` over a private Unix socket.
+//! Owner: Fugue core maintainers (FUG-567, FUG-568).
 //! Callers: End-user CLI / desktop launcher (binary entrypoint only; no crate may depend on `fugue-hostd`).
 
-use std::fmt;
-use std::path::{Component, PathBuf};
+mod config;
+mod discovery;
+mod lock;
+mod log;
+mod service;
+mod state;
+
+use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
-/// Environment variable names shared with Go `internal/config`.
-pub const ENV_DATA_DIR: &str = "SYNX_FUGUE_DATA_DIR";
-pub const ENV_LOG_LEVEL: &str = "SYNX_FUGUE_LOG_LEVEL";
-pub const ENV_CRASH_POINT: &str = "SYNX_FUGUE_CRASH_POINT";
-pub const ENV_RUNTIME_DIR: &str = "XDG_RUNTIME_DIR";
+use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, ShutdownHandle, UnixServerBuilder};
 
-/// Supported log levels matching Go `internal/config`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LogLevel {
-    Debug,
-    Info,
-    Warn,
-    Error,
-}
+use config::{parse_abs_path, Config, LogLevel};
+use discovery::{remove_host_file, write_host_file, HostFile};
+use lock::DirLock;
+use log::HostLogger;
+use service::build_host_router;
+use state::HostState;
 
-impl LogLevel {
-    fn parse(raw: &str) -> Result<Self, ConfigError> {
-        match raw.to_ascii_lowercase().as_str() {
-            "debug" => Ok(Self::Debug),
-            "info" => Ok(Self::Info),
-            "warn" => Ok(Self::Warn),
-            "error" => Ok(Self::Error),
-            _ => Err(ConfigError(format!("{ENV_LOG_LEVEL} must be debug, info, warn or error"))),
+fn default_data_dir() -> Result<PathBuf, String> {
+    if let Some(xdg) = parse_abs_path("XDG_CONFIG_HOME", std::env::var("XDG_CONFIG_HOME").ok()).map_err(|e| e.to_string())? {
+        return Ok(xdg.join("Fugue"));
+    }
+    if let Some(home) = parse_abs_path("HOME", std::env::var("HOME").ok()).map_err(|e| e.to_string())? {
+        #[cfg(target_os = "macos")]
+        {
+            return Ok(home.join("Library/Application Support/Fugue"));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            return Ok(home.join(".config/Fugue"));
         }
     }
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Debug => "debug",
-            Self::Info => "info",
-            Self::Warn => "warn",
-            Self::Error => "error",
-        }
-    }
+    Err("cannot determine data directory; set SYNX_FUGUE_DATA_DIR".to_string())
 }
 
-/// Configuration validation error emitted by [`Config::from_env`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConfigError(String);
-
-impl fmt::Display for ConfigError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for ConfigError {}
-
-/// Startup configuration parsed from the process environment.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Config {
-    pub data_dir: Option<PathBuf>,
-    pub log_level: LogLevel,
-    pub runtime_dir: Option<PathBuf>,
-    pub crash_point: Option<String>,
-}
-
-fn parse_abs_path(var_name: &str, raw: Option<String>) -> Result<Option<PathBuf>, ConfigError> {
-    let Some(value) = raw.filter(|v| !v.is_empty()) else {
-        return Ok(None);
+async fn run_daemon(cfg: Config) -> Result<(), String> {
+    let data_dir = match cfg.data_dir.clone() {
+        Some(dir) => dir,
+        None => default_data_dir()?,
     };
-    if value.as_bytes().contains(&0) {
-        return Err(ConfigError(format!("{var_name} must not contain NUL bytes")));
-    }
-    let path = PathBuf::from(value);
-    if !path.is_absolute() {
-        return Err(ConfigError(format!("{var_name} must be an absolute path")));
-    }
-    if path.components().any(|c| matches!(c, Component::ParentDir)) {
-        return Err(ConfigError(format!("{var_name} must not contain parent traversal")));
-    }
-    Ok(Some(path))
+    let euid = current_euid().map_err(|e| format!("determine effective uid: {e}"))?;
+    verify_private_dir(&data_dir, euid, true).map_err(|e| format!("verify data directory: {e}"))?;
+    let _lock = DirLock::acquire(&data_dir, euid).map_err(|e| e.to_string())?;
+    let logger = Arc::new(HostLogger::open(&data_dir, euid, cfg.log_level).map_err(|e| format!("open host log: {e}"))?);
+    let socket_path = cfg.resolve_socket_path(&data_dir).map_err(|e| e.to_string())?;
+    let server_cfg = UnixServerBuilder::new().socket_path(&socket_path).build().map_err(|e| format!("socket config: {e}"))?;
+    let bound = BoundUnixServer::bind(server_cfg).map_err(|e| format!("bind socket: {e}"))?;
+
+    let (shutdown_handle, shutdown_rx) = ShutdownHandle::new();
+    let state = HostState::new(shutdown_handle.clone());
+    let hf = HostFile {
+        pid: std::process::id(),
+        started_at: state.started_at_rfc3339.clone(),
+        socket_path: socket_path.to_string_lossy().into_owned(),
+        api_versions: state.supported_api_versions.clone(),
+        host_version: state.host_version.clone(),
+    };
+    write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
+    logger.log(LogLevel::Info, "fugue-hostd started");
+
+    install_signal_handlers(Arc::clone(&state));
+    let router = build_host_router(Arc::clone(&state), Arc::clone(&logger));
+    let on_closed_state = Arc::clone(&state);
+    let serve_res = bound.serve(router, shutdown_rx, move |conn_id| on_closed_state.release_conn(conn_id)).await;
+
+    let _ = remove_host_file(&data_dir);
+    logger.log(LogLevel::Info, "fugue-hostd stopped");
+    serve_res.map_err(|e| format!("serve failed: {e}"))
 }
 
-impl Config {
-    /// Parses configuration using the provided environment lookup closure.
-    pub fn from_env<F>(get: F) -> Result<Self, ConfigError>
-    where
-        F: Fn(&str) -> Option<String>,
-    {
-        let data_dir = parse_abs_path(ENV_DATA_DIR, get(ENV_DATA_DIR))?;
-        let log_level = match get(ENV_LOG_LEVEL).filter(|v| !v.is_empty()) {
-            Some(raw) => LogLevel::parse(&raw)?,
-            None => LogLevel::Info,
-        };
-        let runtime_dir = parse_abs_path(ENV_RUNTIME_DIR, get(ENV_RUNTIME_DIR))?;
-        let crash_point = get(ENV_CRASH_POINT).filter(|v| !v.is_empty());
-
-        Ok(Self { data_dir, log_level, runtime_dir, crash_point })
-    }
+fn install_signal_handlers(state: Arc<HostState>) {
+    tokio::spawn(async move {
+        #[cfg(unix)]
+        {
+            let mut term = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                Ok(s) => s,
+                Err(_) => return,
+            };
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = term.recv() => {}
+            }
+            state.trigger_shutdown(false);
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tokio::signal::ctrl_c().await;
+            state.trigger_shutdown(false);
+        }
+    });
 }
 
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("fugue-hostd {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
     let config = match Config::from_env(|key| std::env::var(key).ok()) {
         Ok(cfg) => cfg,
         Err(err) => {
@@ -106,69 +108,18 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-
-    // Ensure both boundary crates stay linked in the skeleton binary.
-    let _ = fugue_rpc::ErrorCode::Unavailable;
-    let _ = std::any::type_name::<fugue_proto::generated::fugue::host::v1::HelloRequest>();
-
-    println!(
-        "fugue-hostd skeleton ready (version={}, log_level={}, data_dir_set={}, runtime_dir_set={}, crash_point_armed={})",
-        env!("CARGO_PKG_VERSION"),
-        config.log_level.as_str(),
-        config.data_dir.is_some(),
-        config.runtime_dir.is_some(),
-        config.crash_point.is_some(),
-    );
-    ExitCode::SUCCESS
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::HashMap;
-
-    fn lookup<'a>(map: &'a HashMap<&'a str, &'a str>) -> impl Fn(&str) -> Option<String> + 'a {
-        move |key| map.get(key).map(|v| (*v).to_string())
-    }
-
-    #[test]
-    fn defaults_when_env_is_empty() {
-        let env = HashMap::new();
-        let cfg = Config::from_env(lookup(&env)).unwrap();
-        assert_eq!(cfg.data_dir, None);
-        assert_eq!(cfg.log_level, LogLevel::Info);
-        assert_eq!(cfg.runtime_dir, None);
-        assert_eq!(cfg.crash_point, None);
-    }
-
-    #[test]
-    fn parses_all_valid_env_vars() {
-        let env = HashMap::from([
-            (ENV_DATA_DIR, "/var/lib/fugue"),
-            (ENV_LOG_LEVEL, "DEBUG"),
-            (ENV_RUNTIME_DIR, "/run/user/1000"),
-            (ENV_CRASH_POINT, "vendor_turn_active"),
-        ]);
-        let cfg = Config::from_env(lookup(&env)).unwrap();
-        assert_eq!(cfg.data_dir, Some(PathBuf::from("/var/lib/fugue")));
-        assert_eq!(cfg.log_level, LogLevel::Debug);
-        assert_eq!(cfg.runtime_dir, Some(PathBuf::from("/run/user/1000")));
-        assert_eq!(cfg.crash_point.as_deref(), Some("vendor_turn_active"));
-    }
-
-    #[test]
-    fn rejects_relative_traversal_nul_and_bad_log_level_without_echoing() {
-        for bad_path in ["relative/dir", "/var/lib/../etc", "/var/lib/\0fugue"] {
-            let data_env = HashMap::from([(ENV_DATA_DIR, bad_path)]);
-            assert!(Config::from_env(lookup(&data_env)).is_err());
-
-            let rt_env = HashMap::from([(ENV_RUNTIME_DIR, bad_path)]);
-            assert!(Config::from_env(lookup(&rt_env)).is_err());
+    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(rt) => rt,
+        Err(err) => {
+            eprintln!("fugue-hostd: failed to start runtime: {err}");
+            return ExitCode::FAILURE;
         }
-
-        let secret_like = "super-secret-token-value";
-        let bad_level = HashMap::from([(ENV_LOG_LEVEL, secret_like)]);
-        let err = Config::from_env(lookup(&bad_level)).unwrap_err();
-        assert!(!err.to_string().contains(secret_like));
+    };
+    match runtime.block_on(run_daemon(config)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("fugue-hostd: {err}");
+            ExitCode::FAILURE
+        }
     }
 }

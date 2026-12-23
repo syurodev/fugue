@@ -18,6 +18,21 @@ pub mod generated {
     pub use inner::*;
 }
 
+/// Sets `HostStatusResponse.started_at` without exposing `buffa` or `buffa-types` to callers.
+pub fn set_status_started_at(resp: &mut generated::fugue::host::v1::HostStatusResponse, seconds: i64, nanos: i32) {
+    resp.started_at = buffa::MessageField::some(buffa_types::google::protobuf::Timestamp { seconds, nanos, ..Default::default() });
+}
+
+/// Extracts the `ClientKind` enum value from a `HelloRequest` without exposing `buffa` to callers.
+pub fn hello_client_kind(req: &generated::fugue::host::v1::HelloRequest) -> Option<generated::fugue::host::v1::ClientKind> {
+    req.client_kind.as_known()
+}
+
+/// Sets `HostStatusResponse.clients` without exposing `buffa` wrapper types to callers.
+pub fn set_status_clients(resp: &mut generated::fugue::host::v1::HostStatusResponse, clients: generated::fugue::host::v1::ClientCounts) {
+    resp.clients = buffa::MessageField::some(clients);
+}
+
 #[cfg(test)]
 mod tests {
     use super::generated::fugue::host::v1::{ClientKind, HelloRequest, HelloResponse};
