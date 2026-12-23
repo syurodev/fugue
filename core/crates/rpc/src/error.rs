@@ -46,7 +46,6 @@ impl ErrorCode {
     }
 
     /// Maps this Fugue error code onto the underlying ConnectRPC status code.
-    #[cfg_attr(not(test), allow(dead_code, reason = "used by the ConnectRPC server wiring in FUG-568"))]
     pub(crate) fn to_connect_code(self) -> connectrpc::error::ErrorCode {
         match self {
             Self::InvalidArgument => connectrpc::error::ErrorCode::InvalidArgument,
@@ -108,23 +107,46 @@ impl ErrorDetail {
     }
 }
 
+/// Typed, non-secret protobuf error detail encoded as unpadded base64 for ConnectRPC wire parity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProtoErrorDetail {
+    /// Bare fully-qualified protobuf type name, e.g. `fugue.host.v1.ErrorDetail`.
+    pub type_url: String,
+    /// Unpadded standard base64 encoding of the serialized protobuf wire bytes.
+    pub encoded: String,
+}
+
+impl ProtoErrorDetail {
+    /// Encodes serialized protobuf wire bytes into a ConnectRPC-compatible detail.
+    pub fn from_wire_bytes(type_url: impl Into<String>, wire_bytes: &[u8]) -> Self {
+        Self { type_url: type_url.into(), encoded: STANDARD_NO_PAD.encode(wire_bytes) }
+    }
+}
+
 /// Fugue-owned RPC error returned across the `fugue-rpc` boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RpcError {
     code: ErrorCode,
     message: String,
-    detail: Option<ErrorDetail>,
+    detail: Option<Box<ErrorDetail>>,
+    proto_detail: Option<Box<ProtoErrorDetail>>,
 }
 
 impl RpcError {
     /// Constructs a new RPC error with a code and safe summary message.
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self { code, message: message.into(), detail: None }
+        Self { code, message: message.into(), detail: None, proto_detail: None }
     }
 
     /// Attaches a typed [`ErrorDetail`] to this error.
     pub fn with_detail(mut self, detail: ErrorDetail) -> Self {
-        self.detail = Some(detail);
+        self.detail = Some(Box::new(detail));
+        self
+    }
+
+    /// Attaches a protobuf-encoded [`ProtoErrorDetail`] to this error for wire parity.
+    pub fn with_proto_detail(mut self, type_url: impl Into<String>, wire_bytes: &[u8]) -> Self {
+        self.proto_detail = Some(Box::new(ProtoErrorDetail::from_wire_bytes(type_url, wire_bytes)));
         self
     }
 
@@ -140,7 +162,21 @@ impl RpcError {
 
     /// Returns the attached detail, if any.
     pub fn detail(&self) -> Option<&ErrorDetail> {
-        self.detail.as_ref()
+        self.detail.as_deref()
+    }
+
+    /// Returns the attached protobuf wire detail, if any.
+    pub fn proto_detail(&self) -> Option<&ProtoErrorDetail> {
+        self.proto_detail.as_deref()
+    }
+
+    /// Converts this Fugue error into a ConnectRPC transport error.
+    pub(crate) fn into_connect_error(self) -> connectrpc::error::ConnectError {
+        let mut err = connectrpc::error::ConnectError::new(self.code.to_connect_code(), self.message);
+        if let Some(pd) = self.proto_detail {
+            err = err.with_detail(connectrpc::error::ErrorDetail { type_url: pd.type_url, value: Some(pd.encoded), debug: None });
+        }
+        err
     }
 }
 

@@ -20,7 +20,7 @@ fugue-rpc = { path = "crates/rpc" }
 fugue-proto = { path = "crates/proto" }
 
 # RPC & protobuf boundary (isolated to crates/rpc and crates/proto).
-connectrpc = "=0.10.0"
+connectrpc = { version = "=0.10.0", features = ["server"] }
 connectrpc-build = "=0.10.0"
 buffa = "=0.9.2"
 buffa-types = { version = "=0.9.2", features = ["json"] }

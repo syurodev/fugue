@@ -1,5 +1,9 @@
 //! Unix domain socket peer credentials verified by `fugue-rpc`.
 
+/// Unique identifier assigned to each accepted Unix socket connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ConnectionId(pub u64);
+
 /// OS-authenticated identity of the connecting Unix socket peer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PeerCred {
@@ -9,6 +13,13 @@ pub struct PeerCred {
     pub gid: u32,
     /// Process ID of the peer when supplied by the kernel.
     pub pid: Option<i32>,
+}
+
+/// Per-connection metadata attached to every RPC request on a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ConnMeta {
+    pub id: ConnectionId,
+    pub peer: PeerCred,
 }
 
 impl PeerCred {
