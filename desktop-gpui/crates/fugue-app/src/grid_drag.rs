@@ -114,6 +114,9 @@ impl AppFrame {
         if let Some((_, zone)) = hover {
             if !self.gated(cx) && self.grid.drop_slot(dragged, target, zone) {
                 self.focus_request = true;
+                // A swap places both.
+                let other = (zone == DropZone::Center).then_some(target);
+                self.ease_in([Some(dragged), other].into_iter().flatten(), cx);
             }
         }
         self.grid_changed(cx);

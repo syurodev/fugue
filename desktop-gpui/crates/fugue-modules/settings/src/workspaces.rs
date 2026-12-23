@@ -8,7 +8,9 @@ use gpui_component::searchable_list::SearchableListItem;
 use gpui_component::select::SelectState;
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{panel_card, select, Banner, BannerTone, ControlSize, EmptyState, SegmentedTabs, SettingRow, TabItem, Tokens, TEXT_SM};
+use ui_kit::{
+    delayed, panel_card, select, Banner, BannerTone, ControlSize, EmptyState, SegmentedTabs, SettingRow, TabItem, Tokens, TEXT_SM,
+};
 
 use crate::view::SettingsView;
 use ui_kit::px;
@@ -90,7 +92,8 @@ impl SettingsView {
                 .into_any_element();
         }
         if !list_loaded {
-            return column.child(div().text_size(px(TEXT_SM)).text_color(muted).child("Reading the workspaces...")).into_any_element();
+            let note = div().text_size(px(TEXT_SM)).text_color(muted).child("Reading the workspaces...");
+            return column.child(delayed("settings-workspaces-wait", note)).into_any_element();
         }
         if empty {
             return column
@@ -145,7 +148,8 @@ impl SettingsView {
         if has_detail {
             column = column.child(self.config_tabs(cx));
         } else if selected.is_some() {
-            column = column.child(div().text_size(px(TEXT_SM)).text_color(muted).child("Reading the configuration..."));
+            let note = div().text_size(px(TEXT_SM)).text_color(muted).child("Reading the configuration...");
+            column = column.child(delayed("settings-configuration-wait", note));
         }
         column.into_any_element()
     }

@@ -9,7 +9,7 @@ use gpui::{div, AnyElement, App, Context, Entity, FontWeight, IntoElement, Rende
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{lucide, panel_card, Tokens};
+use ui_kit::{lucide, panel_card, waiting, Tokens};
 
 use crate::fields::{clear, masked_input, muted_line};
 use ui_kit::{centered_scroll, px};
@@ -136,10 +136,7 @@ impl Render for VaultGateView {
         let gate = self.store.read(cx).gate();
         let body: AnyElement = match gate {
             Gate::Open => return div().into_any_element(),
-            Gate::Loading => {
-                let muted = Tokens::of(cx).fg_muted;
-                div().w_full().flex().justify_center().text_size(px(12.0)).text_color(muted).child("Checking the vault…").into_any_element()
-            }
+            Gate::Loading => waiting("vault-gate-wait", "Checking the vault\u{2026}", cx).into_any_element(),
             Gate::Setup => self.setup_card(window, cx),
             Gate::RecoveryKey => self.recovery_card(cx),
             Gate::Unlock => self.unlock_card(window, cx),

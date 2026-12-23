@@ -293,3 +293,17 @@ fn a_read_that_changed_nothing_a_card_draws_reports_no_change() {
     state.on_pending(3, pending(vec![]));
     assert!(state.take_changed());
 }
+
+#[test]
+fn the_list_is_waited_for_until_it_answers_or_fails() {
+    let mut state = ApprovalsState::default();
+    assert!(!state.loaded() && !state.failed());
+    state.signal();
+    state.on_pending(1, Err(failure("unavailable")));
+    assert!(!state.loaded() && state.failed() && state.take_changed());
+    assert_eq!(state.retry().len(), 1);
+    assert!(!state.failed());
+    state.on_pending(2, pending(vec![]));
+    assert!(state.loaded() && !state.failed());
+    assert!(state.take_changed(), "an empty first list redraws, so the placeholder gives way");
+}

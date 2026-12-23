@@ -6,7 +6,7 @@ use gpui::prelude::*;
 use gpui::{div, AnyElement, Context, ElementId};
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{Banner, BannerTone, SectionCard, SegmentedTabs, SettingRow, TabItem, Tokens, TEXT_SM};
+use ui_kit::{delayed, Banner, BannerTone, SectionCard, SegmentedTabs, SettingRow, TabItem, Tokens, TEXT_SM};
 
 use crate::rules::{appearance_enabled, higher_schema_notice};
 use crate::view::SettingsView;
@@ -67,7 +67,8 @@ impl SettingsView {
             ));
         }
         if loading {
-            column = column.child(div().text_size(px(TEXT_SM)).text_color(muted).child("Reading the preferences..."));
+            let note = div().text_size(px(TEXT_SM)).text_color(muted).child("Reading the preferences...");
+            column = column.child(delayed("settings-preferences-wait", note));
         }
         column
             .child(

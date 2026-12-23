@@ -7,6 +7,9 @@ use fugue_hostlink::{NodeKind, RowState, TreeNode, TreeRow};
 
 use crate::session_tree_model::{workspace_key, Read, TreeState, WorkspaceTree};
 
+/// The note under a workspace whose sessions the host has not answered yet.
+pub const LOADING_NOTE: &str = "Loading…";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RowKind {
     /// `stale`: the last read of this workspace failed, so what is shown may be out of date.
@@ -53,6 +56,17 @@ pub struct Row {
 }
 
 impl Row {
+    /// What makes this row the same item from one read to the next, for the rows that can arrive: a workspace, a branch
+    /// or an open session, by their ids. A closed session is history, shown when its fold is opened.
+    pub fn identity(&self) -> Option<&str> {
+        match &self.kind {
+            RowKind::Workspace { id, .. } => Some(id),
+            RowKind::Branch { .. } => Some(&self.key),
+            RowKind::Lead { session: row, .. } | RowKind::Member(row) | RowKind::Session(row) => Some(&row.session_id),
+            _ => None,
+        }
+    }
+
     /// The session this row opens, if it is one.
     pub fn session_id(&self) -> Option<&str> {
         match &self.kind {
@@ -85,7 +99,8 @@ impl TreeState {
                 let open = !self.collapsed.contains(&workspace_key(&ws.id));
                 rows.push(self.workspace_row(ws, open));
                 if open {
-                    rows.push(Row { key: format!("n:{}", ws.id), depth: 1, kind: RowKind::Note("Loading…"), expanded: None });
+                    let note = if ws.stale { "Could not load the sessions" } else { LOADING_NOTE };
+                    rows.push(Row { key: format!("n:{}", ws.id), depth: 1, kind: RowKind::Note(note), expanded: None });
                 }
                 continue;
             };

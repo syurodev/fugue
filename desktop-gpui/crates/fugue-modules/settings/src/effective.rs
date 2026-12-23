@@ -5,7 +5,7 @@ use fugue_store::{EffectiveRow, Tier};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
-use ui_kit::{pill, scroll_y, Banner, BannerTone, Tokens, RADIUS_ROW, TEXT_SM};
+use ui_kit::{delayed, pill, scroll_y, Banner, BannerTone, Tokens, RADIUS_ROW, TEXT_SM};
 
 use crate::view::SettingsView;
 use ui_kit::px;
@@ -45,7 +45,8 @@ impl SettingsView {
             return Banner::new(BannerTone::Danger, error.clone()).into_any_element();
         }
         let Some(effective) = &state.effective else {
-            return div().text_size(px(TEXT_SM)).text_color(muted).child("Reading the effective configuration...").into_any_element();
+            let note = div().text_size(px(TEXT_SM)).text_color(muted).child("Reading the effective configuration...");
+            return delayed("settings-effective-wait", note).into_any_element();
         };
         if effective.rows.is_empty() {
             return div().text_size(px(TEXT_SM)).text_color(muted).child("This workspace has no settings.").into_any_element();

@@ -104,6 +104,8 @@ pub struct ApprovalsState {
     changed: bool,
     /// A list has been read at least once: a card that appears after that is guarded, one of the first list is not.
     loaded: bool,
+    /// The first read failed and none has succeeded: there is nothing to wait for.
+    failed: bool,
     /// The time of the operation in progress, set by the store before each one (`None` in a test that sets none: no guard).
     now: Option<Instant>,
 }
@@ -129,6 +131,27 @@ impl ApprovalsState {
 
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    /// The host's list has been read at least once; until then an empty list says nothing.
+    pub fn loaded(&self) -> bool {
+        self.loaded
+    }
+
+    /// The first read failed.
+    pub fn failed(&self) -> bool {
+        self.failed && !self.loaded
+    }
+
+    /// The Retry of a failed first read.
+    pub fn retry(&mut self) -> Vec<ApprovalsCommand> {
+        self.failed = false;
+        self.signal()
+    }
+
+    /// The demo has no host: its list is what it holds. `false` stands for a list not answered yet.
+    pub(crate) fn set_loaded(&mut self, loaded: bool) {
+        self.loaded = loaded;
     }
 
     /// Sets the time of the operation that follows.
@@ -182,11 +205,17 @@ impl ApprovalsState {
     /// A read answered. `seq` is the number it took when it started: one older than the newest applied is dropped, so a
     /// slow answer never overwrites a newer one. A failed read keeps the list shown.
     pub fn on_pending(&mut self, seq: u64, result: Result<Box<Pending>, RpcFailure>) -> Vec<ApprovalsCommand> {
-        if let Ok(pending) = result {
-            if seq >= self.applied {
+        match result {
+            Ok(pending) if seq >= self.applied => {
                 self.applied = seq;
                 self.merge(seq, pending.requests);
             }
+            Ok(_) => {}
+            Err(_) if !self.loaded => {
+                self.failed = true;
+                self.changed = true;
+            }
+            Err(_) => {}
         }
         self.next_round()
     }
@@ -233,7 +262,10 @@ impl ApprovalsState {
                 next.iter_mut().skip(from).for_each(|e| e.moved_at = now);
             }
         }
+        // The first list is news even when it is empty: the placeholder gives way.
+        changed |= !self.loaded;
         self.loaded = true;
+        self.failed = false;
         self.entries = next;
         self.changed |= changed;
     }

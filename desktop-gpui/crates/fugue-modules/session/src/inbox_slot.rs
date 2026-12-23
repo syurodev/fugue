@@ -7,13 +7,16 @@
 //! when the vault locks.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
-use fugue_store::{ltr, ApprovalEntry, ApprovalsStore, CardKind, SessionStore, VaultStore};
+use fugue_store::{ltr, ApprovalEntry, ApprovalsStore, Arrivals, CardKind, SessionStore, VaultStore, ENTER_MS};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, Entity, IntoElement, Render, SharedString, Window};
 use gpui_component::v_flex;
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{scroll_y, EmptyState, Tokens, COLUMN, GUTTER, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_SM};
+use ui_kit::{
+    appear, button, scroll_y, waiting, ButtonKind, ControlSize, EmptyState, Tokens, COLUMN, GUTTER, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_SM,
+};
 
 use crate::approval_card;
 use crate::inbox_inputs::CardInputs;
@@ -26,6 +29,8 @@ pub struct InboxSlotView {
     /// The request the Inbox was opened on: it is listed first.
     focus: Option<String>,
     pub(crate) inputs: HashMap<String, CardInputs>,
+    /// Which requests arrived while the list was on screen, and so fade in (FUG-574).
+    arrivals: Arrivals,
 }
 
 impl InboxSlotView {
@@ -37,6 +42,7 @@ impl InboxSlotView {
         // The clean-up of a request that went (its typed secret emptied, its fields dropped) runs on every change of the model,
         // not on a draw: the Inbox may not be the module in view.
         cx.observe_in(&approvals, window, |this, _, window, cx| {
+            this.note_arrivals(cx);
             this.sync_inputs(window, cx);
             cx.notify();
         })
@@ -53,7 +59,17 @@ impl InboxSlotView {
             cx.notify();
         })
         .detach();
-        Self { approvals, vault, sessions, focus: None, inputs: HashMap::new() }
+        let mut this = Self { approvals, vault, sessions, focus: None, inputs: HashMap::new(), arrivals: Arrivals::default() };
+        this.note_arrivals(cx);
+        this
+    }
+
+    fn note_arrivals(&mut self, cx: &App) {
+        let state = self.approvals.read(cx).state();
+        if state.loaded() {
+            let ids: Vec<&str> = state.all().map(|e| e.request.request_id.as_str()).collect();
+            self.arrivals.observe(&ids, &[]);
+        }
     }
 
     /// True while the input method holds an uncommitted composition in an answer field of any card.
@@ -64,6 +80,9 @@ impl InboxSlotView {
     /// The slot was opened: the saved secrets are read again, so a picker lists what the vault holds now.
     pub fn opened(&mut self, focus: Option<String>, cx: &mut Context<Self>) {
         self.focus = focus;
+        // What the list holds as it comes on screen is not an arrival.
+        self.arrivals.reset();
+        self.note_arrivals(cx);
         self.vault.update(cx, |vault, cx| vault.refresh_secrets(cx));
         cx.notify();
     }
@@ -111,6 +130,17 @@ impl Render for InboxSlotView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_inputs(window, cx);
         let mut entries: Vec<&ApprovalEntry> = self.approvals.read(cx).state().all().collect();
+        let state = self.approvals.read(cx).state();
+        if !state.loaded() {
+            if !state.failed() {
+                return waiting("inbox-wait", "Loading approvals\u{2026}", cx).into_any_element();
+            }
+            let approvals = self.approvals.clone();
+            let retry = button("inbox-retry", "Retry", ButtonKind::Secondary, ControlSize::Compact)
+                .on_click(move |_, _, cx| approvals.update(cx, |a, cx| a.retry(cx)));
+            let failed = EmptyState::new(Lucide::TriangleAlert, "Could not load the approvals").action(retry);
+            return centered_scroll("inbox-failed", failed);
+        }
         if entries.is_empty() {
             // The shared empty state wraps its text inside the slot, so a narrow column does not clip it.
             let empty = EmptyState::new(Lucide::Inbox, "No pending approvals")
@@ -121,7 +151,21 @@ impl Render for InboxSlotView {
         if let Some(focus) = &self.focus {
             entries.sort_by_key(|e| e.request.request_id != *focus);
         }
-        let cards: Vec<_> = entries.into_iter().map(|e| self.card_of(e, cx)).collect();
+        let cards: Vec<_> = entries
+            .into_iter()
+            .map(|e| {
+                let card = self.card_of(e, cx);
+                // The wrapper is always there, so a card keeps its focus when its fade ends.
+                let wrapper = div().w_full().child(card);
+                match self.arrivals.fade(&e.request.request_id, cx.reduce_motion()) {
+                    Some(fade) => {
+                        let [age, delay, rise] = [fade.age_ms, fade.delay_ms, ENTER_MS].map(Duration::from_millis);
+                        appear(wrapper, age, delay, rise, window, cx)
+                    }
+                    None => wrapper,
+                }
+            })
+            .collect();
         let column = div().w_full().max_w(px(COLUMN)).flex().flex_col().gap_3().children(cards);
         scroll_y("inbox-list", window.viewport_size().height)
             .size_full()

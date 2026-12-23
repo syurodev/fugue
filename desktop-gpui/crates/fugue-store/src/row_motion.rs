@@ -158,6 +158,25 @@ impl RowEnter {
         }
     }
 
+    /// As `arrive`, with no turns: every new key fades from now. For a list, where rows still waiting their turn would
+    /// leave holes among the ones already shown (FUG-574).
+    pub fn arrive_together<'a>(&mut self, keys: impl IntoIterator<Item = &'a str>, now_ms: u64) {
+        if !self.started {
+            return;
+        }
+        self.arrivals.retain(|_, (at, delay)| now_ms.saturating_sub(*at + *delay) <= WINDOW_MS);
+        for key in keys {
+            if self.seen.insert(key.to_owned()) {
+                self.arrivals.insert(key.to_owned(), (now_ms, 0));
+            }
+        }
+    }
+
+    /// How many keys are remembered.
+    pub fn seen_len(&self) -> usize {
+        self.seen.len()
+    }
+
     /// The fade of a row at `now_ms`; `None` once it is over, for a row that never arrived live and for reduced motion.
     pub fn fade(&self, key: &str, now_ms: u64, reduced_motion: bool) -> Option<Fade> {
         if reduced_motion {

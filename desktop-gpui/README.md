@@ -282,9 +282,25 @@ reversal goes on from where it is, and under reduced motion panels and lines onl
 - is never added to virtual-list rows' layout, the data grid, the log view, streaming text, keyboard-driven slot
   focus, split or maximize, or the opening of the Command Palette and Quick Open.
 
+**Arrivals, waiting and placed slots (FUG-574).** Opacity only, set from the time since the thing arrived
+(`ui-kit/src/appear.rs`): the element is a plain `div` before, during and after, frames are asked for only while it is
+below 1, and reduced motion draws it as is.
+
+- A session, branch or workspace the host adds while the tree is shown, and a request added to the Inbox, fade in with
+  the transcript row's timing (`fugue-store/src/arrivals.rs`, over `RowEnter`). An item is known by its id, so a first
+  listing, a fold, a filter, the closed fold, a scroll or a reconnect shows nothing new.
+- A view waiting for the host (session tree, transcript, Inbox, Accounts, the vault and its secrets, subagents,
+  Settings) shows a placeholder only if it is still waiting after 300 ms. The wait is a timer, and the placeholder does
+  not loop.
+- A slot placed with the pointer (a split, a move, a layout preset from a menu, a drop) fades in over
+  `duration_normal`. The same change from the keyboard or the Command Palette is instant.
+- `FUGUE_DEMO=1 FUGUE_DEMO_MOTION=1` plays it: an 8 s wait, then sessions and requests arrive every 3 s.
+
 The Kit's own components (dialog, tooltip, notification, tabs, switch, checkbox, the Select dropdown, spinners) animate by
 themselves and honour the flag; do not wrap them again. Its popover and popup menu (the slot and
-layout menus) have no motion, and none is added: they are used often. Inline banners and the approval card appear at once.
+layout menus) have no motion, and none is added: they are used often, and the Kit drops them from the tree in the frame
+they close, so a fade out would take a patched copy. Its Select dropdown fades in only, for the same reason. Inline
+banners and the transcript's approval card appear at once.
 
 ![a row mid-fade, dark](shots/motion-row-fade-dark.png)
 ![a row mid-fade, light](shots/motion-row-fade-light.png)

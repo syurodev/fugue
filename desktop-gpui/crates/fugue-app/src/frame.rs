@@ -100,6 +100,8 @@ pub struct AppFrame {
     pub(crate) arrival: Option<(String, Arrival)>,
     /// The window's saved slot layout (`layout_restore.rs`).
     pub(crate) layout: Entity<LayoutStore>,
+    /// Slots the pointer just placed, and when (`grid_ease.rs`).
+    pub(crate) placed: HashMap<SlotId, Instant>,
     perf: Option<Rc<RefCell<Perf>>>,
     /// The OS appearance and stored-theme observers (`theme.rs`).
     _theme_subscriptions: Vec<Subscription>,
@@ -190,6 +192,7 @@ impl AppFrame {
             draft_composer,
             arrival: None,
             layout,
+            placed: HashMap::new(),
             tree,
             perf: Perf::from_env(launched, fugue_store::window_pool_index(window_id).unwrap_or(0)),
             _theme_subscriptions: theme_subscriptions,

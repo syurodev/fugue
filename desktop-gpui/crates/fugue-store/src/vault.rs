@@ -34,6 +34,11 @@ impl VaultStore {
         Self { state: VaultState::default(), host, recovery_key: None }
     }
 
+    /// True while the first secret list is still on its way.
+    pub fn secrets_pending(&self) -> bool {
+        self.host.is_some() && !self.state.secrets_loaded && self.state.secrets_error.is_none()
+    }
+
     pub fn state(&self) -> &VaultState {
         &self.state
     }

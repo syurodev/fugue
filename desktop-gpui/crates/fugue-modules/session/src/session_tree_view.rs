@@ -9,19 +9,20 @@
 //! TODO(FUG-406): the workspace menu, rename and the memory badge of `Sidebar.tsx` are not here yet.
 
 use std::ops::Range;
+use std::time::Duration;
 
-use fugue_store::{Nav, Row, RowKind, SessionStore, WindowState};
+use fugue_store::{LinkState, Nav, Row, RowKind, SessionStore, TreeArrivals, WindowState, ENTER_MS, LOADING_NOTE};
 use gpui::prelude::*;
 use gpui::{
     canvas, div, list, size, App, Bounds, ClickEvent, Context, Entity, FocusHandle, KeyDownEvent, ListAlignment, ListState, MouseDownEvent,
-    Pixels, WeakEntity, Window,
+    Pixels, SharedString, WeakEntity, Window,
 };
 use gpui_component::v_flex;
 
 use crate::team_card::TeamCard;
 use crate::tree_row::{row_element, RowLook};
 use gpui_component::Theme;
-use ui_kit::px;
+use ui_kit::{appear, button, delayed, px, waiting_rows, ButtonKind, ControlSize, Tokens, TEXT_SM};
 
 /// Extra pixels rendered above and below the viewport so fast scrolling does not pop in rows.
 const LIST_OVERDRAW: f32 = 100.0;
@@ -81,6 +82,8 @@ pub struct SessionTreeView {
     focus: FocusHandle,
     list: ListState,
     row_keys: Vec<String>,
+    /// Which rows arrived while the tree was on screen, and so fade in (FUG-574).
+    arrivals: TreeArrivals,
     card: Entity<TeamCard>,
 }
 
@@ -104,14 +107,22 @@ impl SessionTreeView {
         .detach();
         let focus = cx.focus_handle();
         let card = cx.new(|cx| TeamCard::rows(store.clone(), window.clone(), focus.clone(), os_window, cx));
-        let mut view =
-            Self { store, window, focus, list: ListState::new(0, ListAlignment::Top, px(LIST_OVERDRAW)), row_keys: Vec::new(), card };
+        let mut view = Self {
+            store,
+            window,
+            focus,
+            list: ListState::new(0, ListAlignment::Top, px(LIST_OVERDRAW)),
+            row_keys: Vec::new(),
+            arrivals: TreeArrivals::default(),
+            card,
+        };
         view.sync_list(cx);
         view
     }
 
     /// Synchronizes `self.list` with `store.tree().rows()` without resetting scroll offset on status/activity ticks.
     fn sync_list(&mut self, cx: &Context<Self>) {
+        self.arrivals.observe(self.store.read(cx).tree());
         let keys = {
             let state = self.store.read(cx);
             let rows = state.tree().rows();
@@ -158,6 +169,24 @@ impl SessionTreeView {
             self.reveal_cursor(cx);
             cx.stop_propagation();
         }
+    }
+
+    /// What stands in for the rows while the host has not listed the workspaces: a placeholder while it is waited for,
+    /// else why there is nothing. `None` once the list is known, or with no host to wait for.
+    fn unlisted(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let store = self.store.read(cx);
+        let tree = store.tree();
+        if tree.listed() || !matches!(store.link(), LinkState::Connecting | LinkState::Connected { .. }) {
+            return None;
+        }
+        if !tree.list_failed() {
+            return Some(waiting_rows("tree-wait", "Loading sessions\u{2026}", cx).into_any_element());
+        }
+        let text = div().text_size(px(TEXT_SM)).text_color(Tokens::of(cx).fg_muted).child("Could not load the sessions.");
+        let store = self.store.clone();
+        let retry = button("tree-retry", "Retry", ButtonKind::Secondary, ControlSize::Compact)
+            .on_click(move |_, _, cx| store.update(cx, |store, cx| store.tree_retry(cx)));
+        Some(v_flex().gap_2().items_start().px_3().py_3().child(text).child(retry).into_any_element())
     }
 
     /// Enter on a team lead's row opens its card, scrolled into view first. False for any other row.
@@ -231,6 +260,7 @@ impl Render for SessionTreeView {
             (selected, cursor_key)
         };
 
+        let unlisted = self.unlisted(cx);
         // The row an open card hangs on shows no tooltip.
         let carded = self.card.read(cx).tracked().map(|(lead, _)| lead.to_owned());
         let store_weak = self.store.downgrade();
@@ -239,8 +269,16 @@ impl Render for SessionTreeView {
         let list_state = self.list.clone();
         let window_weak = self.window.downgrade();
         let focus = self.focus.clone();
-        let list_el = list(self.list.clone(), move |ix, _, cx| {
-            store_weak
+        let tree_view = cx.entity().downgrade();
+        let list_el = list(self.list.clone(), move |ix, window, cx| {
+            // How far a row that just arrived has faded, read before the store is borrowed.
+            let fade = tree_view.upgrade().and_then(|view| {
+                let this = view.read(cx);
+                let rows = this.store.read(cx).tree().rows();
+                let row = rows.get(ix)?;
+                this.arrivals.fade(row.identity()?, &row.kind, cx.reduce_motion())
+            });
+            let item = store_weak
                 .read_with(cx, |state, cx| {
                     let rows = state.tree().rows();
                     let row = rows.get(ix)?;
@@ -278,15 +316,26 @@ impl Render for SessionTreeView {
                         chevron_store.update(cx, |store, cx| store.tree_toggle(&chevron_key, cx)).ok();
                     });
                     let el = row_element(row, look, on_row, on_chevron, cx);
-                    if ix + 1 == rows.len() {
-                        Some(el)
-                    } else {
-                        Some(div().w_full().pb(px(ROW_GAP)).child(el).into_any_element())
-                    }
+                    let el = match &row.kind {
+                        RowKind::Note(LOADING_NOTE) => delayed(SharedString::from(row.key.clone()), div().child(el)).into_any_element(),
+                        _ => el,
+                    };
+                    Some((el, ix + 1 == rows.len()))
                 })
                 .ok()
-                .flatten()
-                .unwrap_or_else(|| div().into_any_element())
+                .flatten();
+            let Some((el, last)) = item else { return div().into_any_element() };
+            // The wrapper is always there, so a row is the same element during and after its fade.
+            let wrapper = div().w_full().when(!last, |el| el.pb(px(ROW_GAP))).child(el);
+            let wrapper = match fade {
+                Some(fade) => {
+                    let (age, delay, rise) = (fade.age_ms, fade.delay_ms, ENTER_MS);
+                    let [age, delay, rise] = [age, delay, rise].map(Duration::from_millis);
+                    appear(wrapper, age, delay, rise, window, cx)
+                }
+                None => wrapper,
+            };
+            wrapper.into_any_element()
         })
         .flex_1()
         .min_h_0()
@@ -302,7 +351,10 @@ impl Render for SessionTreeView {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.on_key(event, cx)))
             .flex_1()
             .min_h_0()
-            .child(list_el)
+            .map(|el| match unlisted {
+                Some(placeholder) => el.child(div().flex_1().min_h_0().child(placeholder)),
+                None => el.child(list_el),
+            })
             .child(follow);
         v_flex().flex_1().min_h_0().child(tree).child(div().absolute().child(self.card.clone()))
     }
