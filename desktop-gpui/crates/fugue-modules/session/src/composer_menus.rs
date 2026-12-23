@@ -40,6 +40,9 @@ impl Composer {
     }
 
     pub(crate) fn pick_menu_row(&mut self, kind: Kind, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.panel_open(kind) {
+            return;
+        }
         let Some(id) = self.menu_rows(kind, cx).into_iter().nth(at).map(|r| r.id) else { return };
         let draft = matches!(self.store.read(cx).state().target(), ComposerTarget::Draft(_));
         self.store.update(cx, |s, cx| match kind {
@@ -55,7 +58,8 @@ impl Composer {
     pub(crate) fn menu_panel(&mut self, kind: Kind, cx: &mut Context<Self>) -> (f32, Div) {
         let rows = self.menu_rows(kind, cx);
         let height = 2.0 * PANEL_PAD + rows.len().max(1) as f32 * ROW_H + 2.0;
-        let focus = self.panels.pop(kind).focus.clone();
+        let pop = self.panels.pop(kind);
+        let (focus, scroll) = (pop.focus.clone(), pop.scroll.clone());
         let cursor = self.panels.cursor;
         let items: Vec<_> = rows
             .into_iter()
@@ -65,7 +69,14 @@ impl Composer {
                     .on_click(cx.listener(move |this, _, window, cx| this.pick_menu_row(kind, at, window, cx)))
             })
             .collect();
-        let content = v_flex().id(kind.id()).track_focus(&focus).size_full().p(px(PANEL_PAD)).overflow_y_scroll().children(items);
+        let content = v_flex()
+            .id(kind.id())
+            .track_focus(&focus)
+            .size_full()
+            .p(px(PANEL_PAD))
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .children(items);
         (height, div().flex().flex_col().child(content))
     }
 }

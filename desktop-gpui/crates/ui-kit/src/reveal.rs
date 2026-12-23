@@ -38,12 +38,16 @@ pub fn content_alpha(u: f32, cx: &App) -> f32 {
     }
 }
 
-/// The surface's own opacity: it shows at once and fades only when the surface is nearly back where it came from.
+/// The share of the progress over which a surface and what it covers cross-fade. Long enough that what it grew out of
+/// (a chip and its label) is seen coming back, not popping.
+const CROSSFADE: f32 = 0.45;
+
+/// The surface's own opacity: it comes in early and, on the way back, gives way to what is under it as it arrives.
 pub fn surface_alpha(u: f32, cx: &App) -> f32 {
     if cx.reduce_motion() {
         u
     } else {
-        ramp(u, 0.0, 0.15)
+        ramp(u, 0.0, CROSSFADE)
     }
 }
 

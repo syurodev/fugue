@@ -91,7 +91,7 @@ impl Panels {
             }
         });
         let panels = Self {
-            pops: KINDS.map(|_| Popout::new(300, 220, cx)),
+            pops: KINDS.map(|_| Popout::new(cx)),
             search,
             custom,
             editing_custom: false,
@@ -129,6 +129,11 @@ impl Composer {
         }
     }
 
+    /// A closing panel is still drawn: what it holds must not act any more.
+    pub(crate) fn panel_open(&self, kind: Kind) -> bool {
+        self.panels.pop(kind).open
+    }
+
     fn open_panel(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
         for other in KINDS {
             self.panels.pop_mut(other).open = false;
@@ -147,6 +152,7 @@ impl Composer {
             let search = self.panels.search.focus_handle(cx);
             window.focus(&search, cx);
         } else {
+            self.panels.pop(kind).scroll.set_offset(gpui::point(px(0.0), px(0.0)));
             window.focus(&self.panels.pop(kind).focus, cx);
         }
         cx.notify();
@@ -208,6 +214,9 @@ impl Composer {
                 None => count - 1,
             };
             self.panels.cursor = usize::try_from(next).ok();
+            if let Some(at) = self.panels.cursor {
+                self.panels.pop(kind).scroll.scroll_to_item(at);
+            }
         }
         cx.notify();
     }

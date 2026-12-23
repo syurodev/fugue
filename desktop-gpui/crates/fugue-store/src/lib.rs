@@ -23,12 +23,15 @@ mod composer_button;
 mod composer_effect;
 #[cfg(test)]
 mod composer_hold_tests;
+mod composer_label;
 mod composer_model;
 #[cfg(test)]
 mod composer_retry_tests;
 mod composer_stopped;
 #[cfg(test)]
 mod composer_stopped_tests;
+#[cfg(test)]
+mod composer_switch_tests;
 #[cfg(test)]
 mod composer_tests;
 mod composer_typed;

@@ -105,7 +105,7 @@ pub(crate) fn tray_rows(st: &ComposerState) -> Vec<(TrayKey, TrayRow)> {
 }
 
 impl Composer {
-    fn tray_line(&self, at: usize, data: &TrayRow, busy: bool, live: bool, cx: &mut Context<Self>) -> gpui::Div {
+    fn tray_line(&self, at: usize, data: &TrayRow, busy: bool, live: bool, present: bool, cx: &mut Context<Self>) -> gpui::Div {
         let t = Tokens::of(cx);
         let (muted, warning, danger, surface, border) = (t.fg_muted, t.status_warning, t.status_danger, t.surface_base, t.border_subtle);
         let color = match data.tone {
@@ -127,7 +127,8 @@ impl Composer {
                     });
                 }
             };
-            let off = busy && live && action != Action::DismissError;
+            // A row folding away is gone: its button must not act on what replaced it.
+            let off = !present || (busy && live && action != Action::DismissError);
             match action {
                 Action::CancelQueued => button(id, "Cancel queued", ButtonKind::Ghost, ControlSize::Compact).on_click(act),
                 Action::CancelAll => button(id, "Cancel all", ButtonKind::Ghost, ControlSize::Compact).on_click(act),
@@ -164,15 +165,15 @@ impl Composer {
         let busy = store.state().busy();
         self.held.update(rows);
         let shown: Vec<_> =
-            self.held.sample(window, cx).into_iter().map(|(held, u)| (held.value.clone(), u, held.natural.clone())).collect();
+            self.held.sample(window, cx).into_iter().map(|(held, u)| (held.value.clone(), u, held.natural.clone(), held.present)).collect();
         if shown.is_empty() {
             return None;
         }
         let lines: Vec<_> = shown
             .into_iter()
             .enumerate()
-            .map(|(at, (data, u, natural))| {
-                let line = self.tray_line(at, &data, busy, live, cx);
+            .map(|(at, (data, u, natural, present))| {
+                let line = self.tray_line(at, &data, busy, live, present, cx);
                 fold(line, u, &natural, cx)
             })
             .collect();

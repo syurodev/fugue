@@ -40,7 +40,8 @@ impl Composer {
     pub(crate) fn arriving(&mut self, root: Div, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(gliding) = &self.gliding else { return root.into_any_element() };
         let u = gliding.morph.progress(true, window, cx);
-        if u >= 1.0 {
+        // Reduced motion may have been turned on since the glide began.
+        if u >= 1.0 || cx.reduce_motion() {
             self.gliding = None;
             return root.into_any_element();
         }

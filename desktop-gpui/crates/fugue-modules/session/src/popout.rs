@@ -7,7 +7,8 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    anchored, deferred, div, point, size, AnyElement, App, Bounds, BoxShadow, Context, Div, FocusHandle, MouseDownEvent, Pixels, Window,
+    anchored, deferred, div, point, size, AnyElement, App, Bounds, BoxShadow, Context, Div, FocusHandle, MouseDownEvent, Pixels,
+    ScrollHandle, Window,
 };
 use gpui_component::FocusTrapElement;
 
@@ -22,6 +23,8 @@ const MARGIN: f32 = 8.0;
 const TOP_RESERVE: f32 = 48.0;
 /// With less than this free above the composer, the panel covers it.
 const MIN_ROOM: f32 = 300.0;
+/// How long a panel takes to open and to close.
+const DURATION_MS: (u64, u64) = (300, 220);
 
 pub(crate) struct Popout {
     pub(crate) open: bool,
@@ -30,11 +33,14 @@ pub(crate) struct Popout {
     pub(crate) anchor: Rc<Cell<Bounds<Pixels>>>,
     /// Holds the keyboard of the panel; everything inside is in its subtree.
     pub(crate) focus: FocusHandle,
+    /// The scroll of a menu taller than its room, so the arrows' row can be brought into view.
+    pub(crate) scroll: ScrollHandle,
 }
 
 impl Popout {
-    pub(crate) fn new(open_ms: u64, close_ms: u64, cx: &mut App) -> Self {
-        Self { open: false, morph: Morph::lasting(open_ms, close_ms), anchor: Rc::default(), focus: cx.focus_handle() }
+    pub(crate) fn new(cx: &mut App) -> Self {
+        let morph = Morph::lasting(DURATION_MS.0, DURATION_MS.1);
+        Self { open: false, morph, anchor: Rc::default(), focus: cx.focus_handle(), scroll: ScrollHandle::new() }
     }
 
     /// The linear progress this frame. Called on every render, open or not.
@@ -46,7 +52,7 @@ impl Popout {
     pub(crate) fn shut(&mut self, cx: &mut App) {
         let anchor = self.anchor.clone();
         let focus = self.focus.clone();
-        *self = Self::new(300, 220, cx);
+        *self = Self::new(cx);
         self.anchor = anchor;
         self.focus = focus;
     }

@@ -18,6 +18,7 @@ mod scale;
 mod scroll;
 mod section;
 mod tabs;
+mod text_lines;
 mod theme;
 mod widgets;
 
@@ -41,6 +42,7 @@ pub use scale::{px, scale, screen_px, set_scale};
 pub use scroll::{centered_scroll, scroll_y};
 pub use section::{EmptyState, SectionCard, SettingRow};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
+pub use text_lines::wrapped_lines;
 pub use theme::{
     apply, Level, Tokens, Tone, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND, RADIUS_MD, RADIUS_ROW, RADIUS_SM,
     ROW_H, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION, TEXT_SM,

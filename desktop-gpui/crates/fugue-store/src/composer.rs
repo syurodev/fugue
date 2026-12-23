@@ -321,6 +321,8 @@ impl ComposerStore {
             ComposerUpdate::State { seq, session_id, result } => {
                 self.state.on_state(seq, &session_id, result.map(|host| *host));
                 self.settle(cx);
+                let commands = self.state.read_label();
+                self.send_all(commands, cx);
                 Effect::default()
             }
             ComposerUpdate::Draft { seq, workspace_id, result, .. } => {

@@ -104,6 +104,7 @@ pub struct ComposerState {
     /// The model menu of an open session, read on demand from the draft composer of its workspace and vendor.
     pub(crate) models: Option<Draft>,
     pub(crate) models_seq: u64,
+    pub(crate) label_asked: Option<String>,
     pub(crate) inflight: HashMap<String, Inflight>,
     pub(crate) error: Option<(String, String)>,
     /// The failure of the stopped banner's Resume or Close, with its session: shown in the banner, not above the input.
@@ -251,6 +252,7 @@ impl ComposerState {
             self.draft = None;
             self.picked = None;
             self.models = None;
+            self.label_asked = None;
             self.pending = 0;
             self.dirty = false;
             self.settling = false;
