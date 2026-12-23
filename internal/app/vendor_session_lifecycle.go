@@ -163,6 +163,7 @@ func (a *vendorSessionActor) exitState(ctx context.Context, exit *vendorExit) (v
 			return next, err
 		}
 		a.logTurnEnd(ctx, a.turnID, vendorstore.OutcomeUnknown)
+		delete(a.turns, a.turnID)
 		a.turnID = ""
 	}
 	return next, nil

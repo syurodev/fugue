@@ -33,6 +33,12 @@ func assertUnknown(t *testing.T, store *vendorstore.Store, session, item string)
 func runningSubagent(t *testing.T) *unsolicitedFixture {
 	t.Helper()
 	u := newUnsolicitedFixture(t)
+	startSubagent(t, u)
+	return u
+}
+
+func startSubagent(t *testing.T, u *unsolicitedFixture) {
+	t.Helper()
 	u.norm.BeginTurn(testFugueTurnID)
 	mustSendActorInput(t, u.manager, "start a subagent")
 	u.feed(t, frameAgentCall, frameAgentStarted, frameAgentReceipt, frameAgentToolUse, frameResumeResult)
@@ -43,7 +49,6 @@ func runningSubagent(t *testing.T) *unsolicitedFixture {
 		return subErr == nil && callErr == nil && sub.Metadata.Status == vendorstore.ToolRunning &&
 			call.Metadata.Status == vendorstore.ToolPending
 	})
-	return u
 }
 
 // assertLostRunsSettled checks the session stopped and nothing of the run

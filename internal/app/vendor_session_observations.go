@@ -382,10 +382,10 @@ func (a *vendorSessionActor) append(ctx context.Context, event *vendorstore.Even
 	if next != a.sequence+1 {
 		return actorWriteFailure(opAppend, event.Type, errcode.New(errcode.Internal, "non-contiguous append result"))
 	}
+	a.sequence = next // committed: a failed publish must not leave the stop record a stale one
 	if err := a.manager.deps.Transcripts.PublishCommittedEvent(context.WithoutCancel(ctx), a.info.ID, next); err != nil {
 		return actorWriteFailure(opPublishEvent, event.Type, err)
 	}
-	a.sequence = next
 	return nil
 }
 
