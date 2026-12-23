@@ -12,7 +12,7 @@ use ui_kit::{px, RADIUS_ROW};
 
 use crate::card_parts::{layout_above, layout_beside_row, Layout};
 use crate::card_shell::{pill_focus, CardHost, CardShell, Paint, Pill};
-use crate::subagents_header::{pill_content, PILL_H};
+use crate::subagents_header::{pill_content, Activity, PILL_H};
 use crate::team_card_parts::Team;
 use crate::tree_row::{row_element, RowLook};
 
@@ -245,6 +245,7 @@ impl Render for TeamCard {
                     tooltip: team.tooltip.clone(),
                     faces: &team.faces,
                     overflow: team.overflow.clone(),
+                    busy: team.working > 0,
                     shown: u <= 0.0 || !layout.covers(anchor),
                     toggle: Self::toggle,
                 },
@@ -258,7 +259,7 @@ impl Render for TeamCard {
             let left = if row {
                 self.row_behind(cx)
             } else {
-                Some(pill_content(&team.faces, team.overflow.clone(), false, cx).into_any_element())
+                Some(pill_content(&team.faces, team.overflow.clone(), false, Activity::at_rest(team.working > 0), cx).into_any_element())
             };
             let paint = Paint {
                 u,

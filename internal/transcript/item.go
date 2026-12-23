@@ -98,7 +98,8 @@ type (
 	// TaskID is the vendor's background-task id (the handle a stop control
 	// needs), Steps the tool calls the subagent made so far, ToolName the name
 	// of the latest one and Duration its running time; Background marks a
-	// subagent that runs detached from the lead's turn.
+	// subagent that runs detached from the lead's turn. ModelID is the id of the
+	// model the vendor reported on the subagent's own frames, empty until then.
 	SubagentMetadata struct {
 		Status     string
 		TaskID     string
@@ -106,6 +107,7 @@ type (
 		Steps      int
 		Duration   time.Duration
 		Background bool
+		ModelID    string `json:",omitempty"`
 	}
 	// SubagentContent contains the Subagent protected content described in transcript §3.
 	SubagentContent struct{ Name, Description, Result string }

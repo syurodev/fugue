@@ -35,7 +35,7 @@ func (n *Normalizer) normalizeNested(line []byte, env *envelope) Observation {
 
 	switch env.Type {
 	case roleAssistant:
-		obs.Records = n.normalizeNestedAssistant(line, env, parent)
+		obs.Records, obs.Updates = n.normalizeNestedAssistant(line, env, parent)
 	case roleUser:
 		obs.Records, obs.Updates = n.normalizeNestedUser(line, parent)
 	}
@@ -65,11 +65,12 @@ func (n *Normalizer) resolveParentSubagent(id string) *transcript.Item {
 	return nil
 }
 
-func (n *Normalizer) normalizeNestedAssistant(line []byte, env *envelope, parent *transcript.Item) []transcript.Item {
+func (n *Normalizer) normalizeNestedAssistant(line []byte, env *envelope, parent *transcript.Item) ([]transcript.Item, []Update) {
 	var w wireAssistant
 	if json.Unmarshal(line, &w) != nil {
-		return nil
+		return nil, nil
 	}
+	updates := n.recordSubagentModel(env.ParentToolUseID, parent, w.Message.Model)
 	rawRef := n.rawRef(env)
 	records := make([]transcript.Item, 0, len(w.Message.Content))
 	for i := range w.Message.Content {
@@ -77,7 +78,22 @@ func (n *Normalizer) normalizeNestedAssistant(line []byte, env *envelope, parent
 			records = append(records, item)
 		}
 	}
-	return records
+	return records, updates
+}
+
+// recordSubagentModel keeps on the subagent item the model its own frames name: a run that only calls tools
+// has no message to read it from. The item is revised only when the model changes, and a frame of a subagent
+// nested deeper names another agent's model.
+func (n *Normalizer) recordSubagentModel(from string, parent *transcript.Item, model string) []Update {
+	if original, ok := n.subagentAlias[from]; ok {
+		from = original
+	}
+	meta, ok := parent.Metadata.(transcript.SubagentMetadata)
+	if model = transcript.KnownModel(model); !ok || model == "" || model == meta.ModelID || from != parent.ID {
+		return nil
+	}
+	meta.ModelID = model
+	return []Update{n.reviseSubagent(parent, &meta, nil)}
 }
 
 func (n *Normalizer) nestedAssistantBlock(msg wireMessage, block *wireBlock, parent *transcript.Item, rawRef string) (transcript.Item, bool) {

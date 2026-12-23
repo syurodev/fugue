@@ -30,6 +30,7 @@ fn subagent_list_converts_wording_and_runs_and_enforces_caps() {
             }),
             avatar: Some(TranscriptSubagentAvatar { initial: "S".into(), tint: 1, status: "active".into() }),
             phase_label: "Running".into(),
+            agent_label: "Claude Haiku 5.5".into(),
         }],
         total: 1,
         active_count: 1,
@@ -51,6 +52,7 @@ fn subagent_list_converts_wording_and_runs_and_enforces_caps() {
     let list = SubagentList::try_from(pb).unwrap();
     assert_eq!(list.runs.len(), 1);
     assert!(list.runs[0].is_active());
+    assert_eq!(list.runs[0].agent_label, "Claude Haiku 5.5");
     assert_eq!(list.wording.back_label, "Subagents");
     assert_eq!(list.runs[0].now.as_ref().unwrap().more_label, "+1 running");
 

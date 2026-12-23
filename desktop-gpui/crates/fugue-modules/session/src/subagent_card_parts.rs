@@ -45,6 +45,12 @@ struct Row {
     face: Face,
 }
 
+/// The second line of a row: who runs the subagent, then what it is doing.
+fn second_line(run: &SubagentRun) -> String {
+    let parts = [run.agent_label.as_str(), run.status_line.as_str()];
+    parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" \u{00b7} ")
+}
+
 /// One render's view of the store.
 pub(crate) struct Card {
     /// The lead first, then the runs the pill shows.
@@ -54,7 +60,7 @@ pub(crate) struct Card {
     pub(crate) tooltip: SharedString,
     title: SharedString,
     leads: SharedString,
-    working: i64,
+    pub(crate) working: i64,
     rows: Vec<Row>,
     /// The runs not built.
     rest: usize,
@@ -100,7 +106,7 @@ impl Card {
                 let (title, detail) = if locked {
                     (one_line(&run.phase_label), SharedString::default())
                 } else {
-                    (one_line(&run.title), one_line(&run.status_line))
+                    (one_line(&run.title), one_line(&second_line(run)))
                 };
                 Row { id: run.id.clone(), title, detail, danger: run.danger, phase, face: face(run, locked) }
             })
@@ -181,5 +187,19 @@ impl SubagentCard {
             on_row: Self::open_row,
         };
         body(&self.shell, parts, u, layout, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_second_line_starts_with_who_runs_the_subagent() {
+        let run =
+            |label: &str, status: &str| SubagentRun { agent_label: label.into(), status_line: status.into(), ..SubagentRun::default() };
+        assert_eq!(second_line(&run("Claude Haiku 5.5", "Finished")), "Claude Haiku 5.5 \u{00b7} Finished");
+        assert_eq!(second_line(&run("Claude", "")), "Claude");
+        assert_eq!(second_line(&run("", "Finished")), "Finished");
     }
 }

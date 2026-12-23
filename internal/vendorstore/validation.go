@@ -28,7 +28,7 @@ func validateItemMetadata(item *Item) error {
 		KindFileChange:       {metadataChangeKind, "LinesAdded", "LinesRemoved", metadataTaskID},
 		KindApproval:         {"RequestKind", "Decision", metadataDecider, "Receipt"},
 		KindPlan:             {"StepCount", "CurrentStep"},
-		KindSubagent:         {metadataStatus, metadataTaskID, "Tool", "StepCount", "DurationMillis", "Background"},
+		KindSubagent:         {metadataStatus, metadataTaskID, "Tool", "StepCount", "DurationMillis", "Background", "Model"},
 		KindCommand:          {metadataSource},
 		KindTeamProposal:     {"ProposalID", "AgentCount", "Decision"},
 		KindTaskLink:         {metadataTaskID, "Agent", metadataStatus},

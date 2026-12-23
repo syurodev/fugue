@@ -115,10 +115,12 @@ func TestSubagentTranscriptEmptyRowSaysWhetherTheRunIsActive(t *testing.T) {
 	}
 }
 
+const haikuName, opusName = "Haiku 5.5", "Opus 5"
+
 func TestSubagentModelName(t *testing.T) {
 	t.Parallel()
 	tests := map[string]string{
-		"claude-sonnet-4-6": "Sonnet 4.6", "claude-haiku-5-5-20260101": "Haiku 5.5", "claude-opus-5": "Opus 5", "gpt-5": "gpt-5", "": "",
+		"claude-sonnet-4-6": "Sonnet 4.6", "claude-haiku-5-5-20260101": haikuName, "claude-opus-5": opusName, "gpt-5": "gpt-5", "": "",
 	}
 	for model, want := range tests {
 		if got := modelDisplayName(model); got != want {
@@ -131,11 +133,42 @@ func TestSubagentModelName(t *testing.T) {
 	for i := range children {
 		pointers[i] = &children[i]
 	}
-	if got := subagentModel(pointers); got != "Opus 5" {
+	if got := childModel(pointers); got != opusName {
 		t.Fatalf("model %q", got)
 	}
-	if got := subagentModel(pointers[:1]); got != "" {
+	if got := childModel(pointers[:1]); got != "" {
 		t.Fatalf("a run whose children name no model has none: %q", got)
+	}
+}
+
+// A run stored before its item recorded a model: a child's model may be a nested subagent's, so the card names
+// the vendor alone, and only the transcript's model line reads the children.
+func TestSubagentRunWithoutARecordedModelLeavesTheCardUnnamed(t *testing.T) {
+	t.Parallel()
+	parent := subagentItem("run", 1, func(i *RowItem) { i.Meta.TaskID, i.Meta.Status = runTask, statusRunning })
+	nested := message("said", 2, "done", "claude-opus-5")
+	view := ExtractSubagents([]RowItem{parent, nested}, 0)
+	if got := view.Runs[0].Model; got != "" {
+		t.Fatalf("card model %q", got)
+	}
+	projection, ok := view.SubagentTranscript("run", nil, SubagentPage{})
+	if !ok || len(projection.Rows) == 0 || projection.Rows[0].Type != RowModel || projection.Rows[0].Label != opusName {
+		t.Fatalf("transcript model line: %+v", projection.Rows)
+	}
+}
+
+func TestSubagentRunOfToolCallsOnlyTakesTheModelOfItsItem(t *testing.T) {
+	t.Parallel()
+	parent := subagentItem("run", 1, func(i *RowItem) {
+		i.Meta.TaskID, i.Meta.Status, i.Meta.Model = runTask, statusRunning, "claude-haiku-5-5"
+	})
+	view := ExtractSubagents([]RowItem{parent, lsTool("step", 1, statusSucceeded, "ok")}, 0)
+	if got := view.Runs[0].Model; got != haikuName {
+		t.Fatalf("model %q", got)
+	}
+	projection, ok := view.SubagentTranscript("run", nil, SubagentPage{})
+	if !ok || len(projection.Rows) == 0 || projection.Rows[0].Type != RowModel || projection.Rows[0].Label != haikuName {
+		t.Fatalf("the transcript opens with the model line: %+v", projection.Rows)
 	}
 }
 

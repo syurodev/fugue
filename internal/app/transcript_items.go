@@ -65,7 +65,7 @@ func storeMetadataRest(m transcript.Metadata) vendorstore.ItemMetadata {
 	case transcript.SubagentMetadata:
 		return vendorstore.ItemMetadata{
 			Status: v.Status, TaskID: v.TaskID, Tool: v.ToolName, StepCount: int64(v.Steps),
-			DurationMillis: v.Duration.Milliseconds(), Background: v.Background,
+			DurationMillis: v.Duration.Milliseconds(), Background: v.Background, Model: v.ModelID,
 		}
 	case transcript.CommandMetadata:
 		return vendorstore.ItemMetadata{Source: v.Source}
