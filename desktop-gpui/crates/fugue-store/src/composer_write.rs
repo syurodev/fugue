@@ -1,56 +1,18 @@
-//! The composer's writes and picks (FUG-413, FUG-414): submit (send, steer, queue or start, as the host says), stop, cancel the
-//! queued line or the prompts the host holds, switch mode or model, the picks of a draft, and the answers that clear the text only once the host
-//! accepted. A continuation of `composer_model.rs`.
+//! The composer's writes (FUG-413, FUG-580): submit (send, steer, queue or start, as the host says), stop, cancel the
+//! queued line or the prompts the host holds, and the answers that clear the text and the files only once the host
+//! accepted. A continuation of `composer_model.rs`; the picks are in `composer_picks.rs`.
 
-use fugue_hostlink::{prompt_fits, start_send_id, Choice, ComposerCommand, RpcFailure, StartSpec, Started, VendorKind};
+use fugue_hostlink::{prompt_fits, start_send_id, ComposerCommand, RpcFailure, StartSpec, Started, Upload};
 
 use crate::composer_model::{Action, ComposerState, Effect, Handoff, Inflight, Op, Retry, Target};
 use crate::composer_words::PROMPT_TOO_LONG;
 use crate::failure_codes::is_transient;
 
 impl ComposerState {
-    // ---- picks in a draft: the host computes the menus for the new choice ----
-
-    fn pick(&mut self, change: impl FnOnce(&mut Choice)) -> Vec<ComposerCommand> {
-        let Some(draft) = &self.draft else { return Vec::new() };
-        let mut choice = self.picked.clone().unwrap_or_else(|| draft.choice.clone());
-        change(&mut choice);
-        self.picked = Some(choice);
-        self.read_draft()
-    }
-
-    /// A model row of a vendor's group; another vendor resets the model and effort first.
-    pub fn pick_model(&mut self, vendor: VendorKind, model: &str) -> Vec<ComposerCommand> {
-        self.pick(|c| {
-            if c.vendor != Some(vendor) {
-                c.vendor = Some(vendor);
-                c.effort.clear();
-                c.permission_mode.clear();
-            }
-            model.clone_into(&mut c.model);
-        })
-    }
-
-    pub fn pick_effort(&mut self, effort: &str) -> Vec<ComposerCommand> {
-        self.pick(|c| effort.clone_into(&mut c.effort))
-    }
-
-    pub fn pick_draft_mode(&mut self, mode: &str) -> Vec<ComposerCommand> {
-        self.pick(|c| mode.clone_into(&mut c.permission_mode))
-    }
-
-    /// A folder of the draft's workspace, one the host listed as usable.
-    pub fn pick_root(&mut self, root: &str) -> Vec<ComposerCommand> {
-        if !self.draft.as_ref().is_some_and(|d| d.usable_roots.iter().any(|r| r == root)) {
-            return Vec::new();
-        }
-        self.pick(|c| root.clone_into(&mut c.root_name))
-    }
-
     // ---- writes ----
 
     /// Marks a write of the shown target in flight. `None` when one already is.
-    fn begin(&mut self, op: Op, text: &str) -> Option<()> {
+    fn begin(&mut self, op: Op, text: &str, files: Vec<u64>) -> Option<()> {
         let key = self.key()?;
         if self.inflight.contains_key(&key) {
             return None;
@@ -59,32 +21,42 @@ impl ComposerState {
         self.banner_error = None;
         self.pending_line = None;
         self.note = None;
-        self.inflight.insert(key, Inflight { op, text: text.to_owned() });
+        self.inflight.insert(key, Inflight { op, text: text.to_owned(), files });
         Some(())
     }
 
     /// The call a transient failure left to repeat, if this submit is that call again: the same op under the same
     /// command id, whatever the host's state says now (the host dedupes by id, and a Send is not a Steer to it). A
-    /// start has no text in its identity, so only the target must match; a send or steer must carry the same text.
+    /// start has no text in its identity, so only the target must match; a send or steer must carry the same text and
+    /// the same files, because the host's id covers the text only and would keep the first files.
     fn retry_of(&self, key: &str, text: &str) -> Option<(Op, String)> {
         let r = self.retry.as_ref().filter(|r| r.key == key)?;
         let fits = match r.op {
             Op::Start => self.draft.is_some(),
-            _ => r.text == text,
+            _ => r.text == text && r.files == self.files.get(key).map_or_else(Vec::new, |t| t.ids()),
         };
         fits.then(|| (r.op, r.command_id.clone()))
     }
 
-    /// Whether Enter would send this text now: the host's state allows it, or it is the repeat of a call that was lost.
+    /// Something to send: words, or a file.
+    fn has_content(&self, text: &str) -> bool {
+        !text.trim().is_empty() || !self.attached().is_empty()
+    }
+
+    /// Whether Enter would send this now: the host's state allows it, or it is the repeat of a call that was lost, and
+    /// no file is still pending or refused.
     pub fn can_submit(&self, text: &str) -> bool {
         let Some(key) = self.key() else { return false };
-        !self.busy() && !text.trim().is_empty() && (self.retry_of(&key, text.trim_end()).is_some() || self.action().is_some())
+        !self.busy()
+            && self.has_content(text)
+            && self.files_block().is_none()
+            && (self.retry_of(&key, text.trim_end()).is_some() || self.action().is_some())
     }
 
     /// Enter or the Send button. `None` when the composer cannot submit now; the text stays where it is.
     pub fn submit(&mut self, text: &str, fresh: &str) -> Option<ComposerCommand> {
         let key = self.key()?;
-        if self.busy() || text.trim().is_empty() {
+        if self.busy() || !self.has_content(text) || self.files_block().is_some() {
             return None;
         }
         let (op, command_id) = match self.retry_of(&key, text.trim_end()) {
@@ -99,16 +71,20 @@ impl ComposerState {
                 (op, fresh.to_owned())
             }
         };
-        if !prompt_fits(text) {
+        let uploads: Vec<Upload> = self.files.get(&key).map_or_else(Vec::new, |t| t.uploads());
+        let ids = self.files.get(&key).map_or_else(Vec::new, |t| t.ids());
+        if !prompt_fits(text, !uploads.is_empty()) {
             self.error = Some((key, PROMPT_TOO_LONG.to_owned()));
             return None;
         }
         let text = text.trim_end().to_owned();
         let command = match (&self.target, op) {
-            (Target::Draft(ws), Op::Start) => ComposerCommand::Start { command_id, spec: self.start_spec(ws), text, requester: 0 },
-            (Target::Session(id), Op::Steer) => ComposerCommand::Steer { command_id, session_id: id.clone(), text },
-            (Target::Session(id), Op::Queue) => ComposerCommand::QueuePrompt { command_id, session_id: id.clone(), text },
-            (Target::Session(id), Op::Send) => ComposerCommand::Send { command_id, session_id: id.clone(), text },
+            (Target::Draft(ws), Op::Start) => {
+                ComposerCommand::Start { command_id, spec: self.start_spec(ws), text, files: uploads, requester: 0 }
+            }
+            (Target::Session(id), Op::Steer) => ComposerCommand::Steer { command_id, session_id: id.clone(), text, files: uploads },
+            (Target::Session(id), Op::Queue) => ComposerCommand::QueuePrompt { command_id, session_id: id.clone(), text, files: uploads },
+            (Target::Session(id), Op::Send) => ComposerCommand::Send { command_id, session_id: id.clone(), text, files: uploads },
             _ => return None,
         };
         let held = match &command {
@@ -118,7 +94,7 @@ impl ComposerState {
             | ComposerCommand::QueuePrompt { text, .. } => text.clone(),
             _ => String::new(),
         };
-        self.begin(op, &held)?;
+        self.begin(op, &held, ids)?;
         Some(command)
     }
 
@@ -134,9 +110,14 @@ impl ComposerState {
         }
     }
 
-    fn session_write(&mut self, op: Op, fresh: &str, build: impl FnOnce(String, String) -> ComposerCommand) -> Option<ComposerCommand> {
+    pub(crate) fn session_write(
+        &mut self,
+        op: Op,
+        fresh: &str,
+        build: impl FnOnce(String, String) -> ComposerCommand,
+    ) -> Option<ComposerCommand> {
         let Target::Session(id) = self.target.clone() else { return None };
-        self.begin(op, "")?;
+        self.begin(op, "", Vec::new())?;
         Some(build(fresh.to_owned(), id))
     }
 
@@ -198,52 +179,6 @@ impl ComposerState {
         })
     }
 
-    /// A mode the host offered for this session.
-    pub fn set_mode(&mut self, mode: &str, fresh: &str) -> Option<ComposerCommand> {
-        let offered = self.host.as_ref().is_some_and(|h| !h.mode_chip.read_only && h.modes.iter().any(|m| m.id == mode));
-        if !offered {
-            return None;
-        }
-        let mode = mode.to_owned();
-        self.session_write(Op::SetMode, fresh, |command_id, session_id| ComposerCommand::SetMode { command_id, session_id, mode })
-    }
-
-    /// A model the host offered for this session's vendor; an empty one is the vendor's default.
-    pub fn set_model(&mut self, model: &str, fresh: &str) -> Option<ComposerCommand> {
-        let vendor = self.info().and_then(|i| i.vendor);
-        let offered = self.models.as_ref().is_some_and(|d| {
-            d.groups
-                .iter()
-                .filter(|g| Some(g.vendor) == vendor && g.reason.is_empty())
-                .any(|g| g.rows.iter().chain(&g.more).any(|r| if model.is_empty() { r.is_default } else { r.id == model }))
-        });
-        if !offered {
-            return None;
-        }
-        let model = model.to_owned();
-        self.session_write(Op::SetModel, fresh, |command_id, session_id| ComposerCommand::SetModel { command_id, session_id, model })
-    }
-
-    /// A model id the user typed ("Custom model…"): the host decides whether the session takes it.
-    pub fn set_custom_model(&mut self, model: &str, fresh: &str) -> Option<ComposerCommand> {
-        let model = model.trim();
-        if model.is_empty() || self.info().is_none() {
-            return None;
-        }
-        let model = model.to_owned();
-        self.session_write(Op::SetModel, fresh, |command_id, session_id| ComposerCommand::SetModel { command_id, session_id, model })
-    }
-
-    /// An effort level the host offered for this session, while it takes a change; an empty one is Auto.
-    pub fn set_effort(&mut self, effort: &str, fresh: &str) -> Option<ComposerCommand> {
-        let offered = self.host.as_ref().is_some_and(|h| !h.effort_chip.read_only && h.effort_options.iter().any(|l| l.id == effort));
-        if !offered {
-            return None;
-        }
-        let effort = effort.to_owned();
-        self.session_write(Op::SetEffort, fresh, |command_id, session_id| ComposerCommand::SetEffort { command_id, session_id, effort })
-    }
-
     fn settle_write(&mut self, key: &str, op: Op) -> Option<Inflight> {
         let held = self.inflight.get(key).is_some_and(|f| f.op == op);
         held.then(|| self.inflight.remove(key)).flatten()
@@ -285,7 +220,12 @@ impl ComposerState {
                 if op == Op::Resume {
                     self.resume_accepted(session_id);
                 }
+                if op == Op::Close {
+                    self.drop_files(session_id);
+                }
                 if matches!(op, Op::Send | Op::Steer | Op::Queue) {
+                    self.tray_mut(session_id).sent(&held.files);
+                    self.prune_files();
                     self.forget(session_id, &held.text);
                     effect.clear = Some((session_id.to_owned(), held.text));
                 }
@@ -309,6 +249,8 @@ impl ComposerState {
         match result {
             Err(failure) => self.failed(draft_key, Op::Start, &failure),
             Ok(Started { session_id, sent: Ok(()), .. }) => {
+                self.tray_mut(draft_key).sent(&held.files);
+                self.prune_files();
                 self.forget(draft_key, &held.text);
                 effect.clear = Some((draft_key.to_owned(), held.text));
                 effect.select = shown.then_some(session_id);
@@ -320,12 +262,14 @@ impl ComposerState {
                     key: session_id.clone(),
                     op: Op::Send,
                     text: held.text.clone(),
+                    files: held.files,
                     command_id: start_send_id(&command_id),
                 });
                 self.stash.remove(draft_key);
                 effect.clear = Some((draft_key.to_owned(), held.text.clone()));
                 effect.select = shown.then(|| session_id.clone());
-                effect.handoff = Some(Handoff { session_id, text: held.text, error: self.error.take(), retry: self.retry.take() });
+                let files = self.files.remove(draft_key).unwrap_or_default().settled();
+                effect.handoff = Some(Handoff { session_id, text: held.text, error: self.error.take(), retry: self.retry.take(), files });
             }
         }
         effect
@@ -336,6 +280,9 @@ impl ComposerState {
     pub fn adopt(&mut self, handoff: Handoff) -> Option<String> {
         self.error = handoff.error;
         self.retry = handoff.retry;
+        if !handoff.files.is_empty() {
+            self.tray_mut(&handoff.session_id).merge(handoff.files);
+        }
         if self.target == Target::Session(handoff.session_id.clone()) {
             return Some(handoff.text).filter(|text| !text.is_empty());
         }
@@ -345,7 +292,8 @@ impl ComposerState {
 
     /// True while a write waits for the host's answer.
     pub fn writing(&self) -> bool {
-        !self.inflight.is_empty()
+        // Files still being checked or read answer to this composer too.
+        !self.inflight.is_empty() || self.files.values().any(|t| t.pending())
     }
 
     /// The prompt of the send, steer or queued prompt in flight for `key`.
@@ -362,7 +310,14 @@ impl ComposerState {
     pub fn take_handoff(&mut self, session_id: &str, text: String) -> Option<Handoff> {
         let error = self.error.take_if(|(key, _)| key == session_id);
         let retry = self.retry.take_if(|r| r.key == session_id);
-        (error.is_some() || retry.is_some()).then(|| Handoff { session_id: session_id.to_owned(), text, error, retry })
+        let files = self.files.remove(session_id).unwrap_or_default().settled();
+        (error.is_some() || retry.is_some() || !files.is_empty()).then(|| Handoff {
+            session_id: session_id.to_owned(),
+            text,
+            error,
+            retry,
+            files,
+        })
     }
 
     /// Keeps text typed for a session whose composer is gone: it comes back when the session is shown again.
@@ -382,7 +337,8 @@ impl ComposerState {
             _ => return,
         };
         if let Some(key) = self.key() {
-            self.retry = Some(Retry { key, op, text: text.clone(), command_id: command_id.clone() });
+            let files = self.inflight.get(&key).map_or_else(Vec::new, |f| f.files.clone());
+            self.retry = Some(Retry { key, op, text: text.clone(), files, command_id: command_id.clone() });
         }
     }
 
@@ -394,5 +350,6 @@ impl ComposerState {
         self.pending = 0;
         self.dirty = false;
         self.settling = false;
+        self.files.values_mut().for_each(|t| t.reconnected());
     }
 }

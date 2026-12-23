@@ -7,10 +7,12 @@ use prost::Message;
 
 #[test]
 fn a_prompt_over_the_cap_or_empty_does_not_fit() {
-    assert!(prompt_fits("hi"));
-    assert!(!prompt_fits("  \n "));
-    assert!(prompt_fits(&"a".repeat(MAX_PROMPT_BYTES)));
-    assert!(!prompt_fits(&"a".repeat(MAX_PROMPT_BYTES + 1)));
+    assert!(prompt_fits("hi", false));
+    assert!(!prompt_fits("  \n ", false));
+    // Attachments alone are a turn.
+    assert!(prompt_fits("", true));
+    assert!(prompt_fits(&"a".repeat(MAX_PROMPT_BYTES), false));
+    assert!(!prompt_fits(&"a".repeat(MAX_PROMPT_BYTES + 1), true));
 }
 
 #[test]

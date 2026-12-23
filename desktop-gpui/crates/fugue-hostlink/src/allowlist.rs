@@ -38,6 +38,7 @@ pub const STOP_SESSION_TASK: &str = "/fugue.vendors.v1.VendorService/StopSession
 pub const GET_DRAFT_COMPOSER: &str = "/fugue.vendors.v1.ComposerService/GetDraftComposer";
 pub const GET_COMPOSER_STATE: &str = "/fugue.vendors.v1.ComposerService/GetComposerState";
 pub const GET_COMMAND_MENU: &str = "/fugue.vendors.v1.ComposerService/GetCommandMenu";
+pub const CHECK_ATTACHMENTS: &str = "/fugue.vendors.v1.ComposerService/CheckAttachments";
 pub const LIST_WORKSPACES: &str = "/fugue.workspace.v1.WorkspaceService/ListWorkspaces";
 pub const TRANSCRIPT_ROWS: &str = "/fugue.transcript.v1.TranscriptService/TranscriptRows";
 pub const TRANSCRIPT_ITEM: &str = "/fugue.transcript.v1.TranscriptService/TranscriptItem";
@@ -119,13 +120,16 @@ pub const ROWS: &[Row] = &[
     // The session tree (FUG-406). The request holds two lists of up to 256 ids, a 256 byte query and a few scalars.
     row(LIST_SESSION_TREE, CallKind::Unary, 64 * 1024),
     row(LIST_WORKSPACES, CallKind::Unary, 256 * 1024),
-    // The composer (FUG-413). Send, Steer and QueuePrompt carry the prompt text, at most `MAX_PROMPT_BYTES` (256 KiB, checked
-    // before the request is built) plus ids and framing: 257 KiB. The host's own cap is 26 MiB because of attachments, which this
-    // client does not send yet. Every other request is a few ids, a model or effort name and a draft choice.
+    // The composer (FUG-413, FUG-580). Send, Steer and QueuePrompt carry the prompt text, at most `MAX_PROMPT_BYTES` (256 KiB,
+    // checked before the request is built), and the attachments, at most 25 MiB together (the host's limit): 25 MiB + 256 KiB
+    // plus 8 KiB for ids, ten names and media types and framing, which is under the host's own 26 MiB cap. Every other request
+    // is a few ids, a model or effort name and a draft choice.
     row(START_SESSION, CallKind::Unary, 2048),
-    row(SEND, CallKind::Unary, 257 * 1024),
-    row(STEER, CallKind::Unary, 257 * 1024),
-    row(QUEUE_PROMPT, CallKind::Unary, 257 * 1024),
+    row(SEND, CallKind::Unary, 25 * 1024 * 1024 + 264 * 1024),
+    row(STEER, CallKind::Unary, 25 * 1024 * 1024 + 264 * 1024),
+    row(QUEUE_PROMPT, CallKind::Unary, 25 * 1024 * 1024 + 264 * 1024),
+    // Names, media types and sizes only, never a byte of a file: at most 32 files of two 512 byte fields each.
+    row(CHECK_ATTACHMENTS, CallKind::Unary, 34 * 1024),
     row(CANCEL_QUEUED_PROMPTS, CallKind::Unary, 512),
     row(INTERRUPT, CallKind::Unary, 512),
     row(BACKGROUND_SESSION_TASK, CallKind::Unary, 1024),

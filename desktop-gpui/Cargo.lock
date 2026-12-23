@@ -1891,10 +1891,13 @@ dependencies = [
 name = "fugue-store"
 version = "0.0.0"
 dependencies = [
+ "bytes",
  "chrono",
  "fugue-hostlink",
  "gpui",
  "gpui-component",
+ "image",
+ "rustix",
  "serde_json",
  "tokio",
  "uuid",

@@ -81,12 +81,12 @@ impl AppFrame {
         row.into_any_element()
     }
 
-    fn render_slot(&mut self, slot: Slot, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_slot(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let id = slot.id;
         let caps = SlotCaps::of(&self.grid, id);
         let mut header = self.slot_header(slot, cx);
         header.drag = caps.draggable.then(|| SlotDrag { id, icon: header.icon, title: header.title.clone() });
-        let body = self.slot_body(slot, cx);
+        let body = self.slot_body(slot, window, cx);
         let handle = self.slot_focus.get(&id).map(|f| f.handle.clone());
         let island = slot::slot(id, header, caps, body, &cx.entity().downgrade(), cx);
         let highlight = self.drop_highlight(id, cx);

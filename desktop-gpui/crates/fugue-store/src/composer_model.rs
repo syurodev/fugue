@@ -13,9 +13,10 @@
 
 use std::collections::HashMap;
 
-pub use crate::composer_effect::{Effect, Handoff};
+use crate::attach_model::Tray;
+pub use crate::composer_effect::{Effect, Handoff, Op};
 pub(crate) use crate::composer_effect::{Inflight, Retry};
-use fugue_hostlink::{Choice, ComposerCommand, Draft, Enter, QueuedPrompt, RpcFailure, SessionComposer, SessionInfo, Write};
+use fugue_hostlink::{Choice, ComposerCommand, Draft, Enter, QueuedPrompt, RpcFailure, SessionComposer, SessionInfo};
 
 /// What the composer works on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -50,46 +51,6 @@ pub enum Action {
     Start,
 }
 
-/// The write in flight for a target.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Op {
-    Send,
-    Steer,
-    Queue,
-    Start,
-    Interrupt,
-    BackgroundTask,
-    StopTask,
-    CancelQueued,
-    CancelPrompts,
-    /// The stopped banner's Resume and Close.
-    Resume,
-    Close,
-    SetMode,
-    SetModel,
-    SetEffort,
-}
-
-impl From<Write> for Op {
-    fn from(write: Write) -> Self {
-        match write {
-            Write::Send => Self::Send,
-            Write::Steer => Self::Steer,
-            Write::QueuePrompt => Self::Queue,
-            Write::CancelPrompts => Self::CancelPrompts,
-            Write::Interrupt => Self::Interrupt,
-            Write::BackgroundTask => Self::BackgroundTask,
-            Write::StopTask => Self::StopTask,
-            Write::CancelQueued => Self::CancelQueued,
-            Write::Resume => Self::Resume,
-            Write::Close => Self::Close,
-            Write::SetMode => Self::SetMode,
-            Write::SetModel => Self::SetModel,
-            Write::SetEffort => Self::SetEffort,
-        }
-    }
-}
-
 #[derive(Default)]
 pub struct ComposerState {
     pub(crate) target: Target,
@@ -121,6 +82,8 @@ pub struct ComposerState {
     pub(crate) retry: Option<Retry>,
     /// Typed text of the targets the user left.
     pub(crate) stash: HashMap<String, String>,
+    /// Attached files by draft key (`composer_files.rs`).
+    pub(crate) files: HashMap<String, Tray>,
     pub(crate) pending: usize,
     pub(crate) dirty: bool,
     pub(crate) settling: bool,

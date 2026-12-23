@@ -55,8 +55,13 @@ fn the_transcript_caps_are_pinned() {
 #[test]
 fn the_composer_caps_are_pinned_and_a_max_prompt_fits_its_row() {
     let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
-    assert_eq!(cap(SEND), Some(257 * 1024));
-    assert_eq!(cap(STEER), Some(257 * 1024));
+    // The three writes that carry attachments: 25 MiB of files, 256 KiB of text and framing, under the host's 26 MiB.
+    for path in [SEND, STEER, QUEUE_PROMPT] {
+        assert_eq!(cap(path), Some((25 * 1024 + 256 + 8) * 1024), "{path}");
+        assert!(cap(path).is_some_and(|c| c < 26 * 1024 * 1024), "{path}");
+    }
+    // The check carries names and sizes, never bytes.
+    assert_eq!(cap(CHECK_ATTACHMENTS), Some(34 * 1024));
     assert_eq!(cap(START_SESSION), Some(2048));
     assert_eq!(cap(INTERRUPT), Some(512));
     assert_eq!(cap(CANCEL_SESSION_QUEUED), Some(512));
@@ -73,10 +78,9 @@ fn the_composer_caps_are_pinned_and_a_max_prompt_fits_its_row() {
     assert!(check(GET_COMMAND_MENU, CallKind::Unary, 4096).is_err());
     // A 256 KiB prompt, a 36 byte command id, a 256 byte session id and framing fit; a megabyte does not.
     assert!(check(SEND, CallKind::Unary, 256 * 1024 + 36 + 256 + 64).is_ok());
-    assert!(check(STEER, CallKind::Unary, 1024 * 1024).is_err());
+    assert!(check(STEER, CallKind::Unary, 26 * 1024 * 1024).is_err());
+    assert!(check(CHECK_ATTACHMENTS, CallKind::Unary, 64 * 1024).is_err());
     assert!(check(INTERRUPT, CallKind::Unary, 4096).is_err());
-    // The host's own limit (25 MiB of attachments) is far above: this client never gets near it.
-    assert!(cap(SEND).is_some_and(|c| c < 25 * 1024 * 1024));
 }
 
 #[test]

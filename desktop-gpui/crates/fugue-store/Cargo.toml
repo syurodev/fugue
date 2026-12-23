@@ -11,11 +11,14 @@ shots = []
 
 [dependencies]
 fugue-hostlink.workspace = true
+bytes.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
+image.workspace = true
 tokio.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
+rustix.workspace = true
 chrono.workspace = true
 
 [dev-dependencies]

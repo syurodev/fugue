@@ -12,15 +12,19 @@ impl std::fmt::Debug for ComposerCommand {
             Self::Menu { ticket, session_id, .. } => {
                 f.debug_struct("Menu").field("ticket", ticket).field("session_id", session_id).finish_non_exhaustive()
             }
+            // The names of files are the user's own data: only how many there are.
+            Self::CheckFiles { ticket, session_id, files, .. } => {
+                f.debug_struct("CheckFiles").field("ticket", ticket).field("session_id", session_id).field("files", &files.len()).finish()
+            }
             Self::Start { command_id, spec, text, .. } => f
                 .debug_struct("Start")
                 .field("command_id", command_id)
                 .field("workspace_id", &spec.workspace_id)
                 .field("text_bytes", &text.len())
                 .finish_non_exhaustive(),
-            Self::Send { command_id, session_id, text }
-            | Self::Steer { command_id, session_id, text }
-            | Self::QueuePrompt { command_id, session_id, text } => f
+            Self::Send { command_id, session_id, text, .. }
+            | Self::Steer { command_id, session_id, text, .. }
+            | Self::QueuePrompt { command_id, session_id, text, .. } => f
                 .debug_struct(match self {
                     Self::Send { .. } => "Send",
                     Self::Steer { .. } => "Steer",

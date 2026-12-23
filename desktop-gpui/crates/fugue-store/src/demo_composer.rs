@@ -189,6 +189,10 @@ impl DemoComposer {
                 let result = crate::demo_menu::answer(&read).map(Box::new).map_err(|()| RpcFailure { code: "not_found".into() });
                 vec![ComposerUpdate::Menu { ticket, session_id, requester, result }]
             }
+            ComposerCommand::CheckFiles { ticket, session_id, requester, vendor, files } => {
+                let result = Ok(crate::demo_files::verdicts(vendor, &files));
+                vec![ComposerUpdate::Checked { ticket, session_id, requester, result }]
+            }
             ComposerCommand::ReadSession { session_id } => {
                 if demo_stopped() != Demo::Off {
                     return Vec::new();

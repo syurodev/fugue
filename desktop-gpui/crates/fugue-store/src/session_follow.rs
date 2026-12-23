@@ -68,6 +68,9 @@ impl SessionStore {
     pub fn reap_gone_sessions(&mut self, cx: &mut Context<Self>) {
         let (gone, reads) = self.tree.reap();
         self.reads(reads, cx);
+        for id in &gone {
+            self.panes.forget_files(id, cx);
+        }
         if !gone.is_empty() {
             cx.emit(SessionsGone { session_ids: gone });
         }

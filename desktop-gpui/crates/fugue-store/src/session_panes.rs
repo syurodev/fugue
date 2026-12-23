@@ -50,6 +50,9 @@ pub(crate) struct Panes {
     epoch: u64,
 }
 
+#[path = "session_panes_files.rs"]
+mod files;
+
 /// The most composers that wait for an answer after their pane was dropped.
 const MAX_RETIRING: usize = 12;
 
@@ -110,7 +113,8 @@ impl Panes {
 
     /// A pane no longer shown: its composer waits on while a write is in flight, else it leaves what it holds.
     fn release(&mut self, id: String, composer: Entity<ComposerStore>, cx: &mut Context<SessionStore>) {
-        if matches!(self.source, Source::Demo) {
+        // The demo's composers have nothing to wait for; only their files move on.
+        if matches!(self.source, Source::Demo) && composer.read(cx).state().files.is_empty() {
             return;
         }
         if composer.read(cx).writing() {
@@ -180,11 +184,12 @@ impl Panes {
             let at = self
                 .handoffs
                 .iter()
-                .position(|(_, h)| h.text.is_empty())
+                .position(|(_, h)| h.text.is_empty() && h.files.is_empty())
                 .or_else(|| self.handoffs.iter().position(|(_, h)| h.retry.is_none()))
                 .unwrap_or(0);
             self.handoffs.remove(at);
         }
+        self.bound_files();
     }
 
     #[cfg(test)]
@@ -249,10 +254,11 @@ impl Panes {
             | ComposerUpdate::Written { session_id, .. }
             | ComposerUpdate::Line { session_id, .. }
             | ComposerUpdate::Note { session_id, .. } => session_id.clone(),
-            ComposerUpdate::Draft { session_id: Some(session_id), .. } | ComposerUpdate::Menu { session_id: Some(session_id), .. } => {
-                session_id.clone()
-            }
+            ComposerUpdate::Draft { session_id: Some(session_id), .. }
+            | ComposerUpdate::Menu { session_id: Some(session_id), .. }
+            | ComposerUpdate::Checked { session_id: Some(session_id), .. } => session_id.clone(),
             ComposerUpdate::Draft { session_id: None, .. }
+            | ComposerUpdate::Checked { session_id: None, .. }
             | ComposerUpdate::Menu { session_id: None, .. }
             | ComposerUpdate::Started { .. } => return Some(update),
         };

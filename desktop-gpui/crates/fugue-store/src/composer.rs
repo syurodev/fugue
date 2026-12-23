@@ -1,7 +1,6 @@
 //! The composer store: a GPUI model over `ComposerState` that sends the user's gestures to the link as commands and
 //! folds the answers back in. The view observes it and never sees the hostlink. The rules are in
 //! `composer_model.rs` and `composer_write.rs`, the wording in `composer_words.rs`.
-//!
 //! The typed text stays in the view's input. It is emptied only on `ComposerEvent::Clear`, which the model raises when
 //! the host accepted the prompt; a failure leaves it and shows the host's reason inline.
 
@@ -27,7 +26,7 @@ pub enum ComposerEvent {
     /// A draft started this session: open it.
     Open(String),
     /// A draft started a session but its first send failed: the session's own composer takes this over.
-    Handoff(Handoff),
+    Handoff(Box<Handoff>),
     /// Text for the input that shows this key, handed on after the input was already built: the view adds it below
     /// what the user typed, or sets it when the input is empty.
     Restore { key: String, text: String },
@@ -291,6 +290,7 @@ impl ComposerStore {
         if let Some(text) = self.state.adopt(handoff) {
             cx.emit(ComposerEvent::Restore { key, text });
         }
+        self.check_files(cx);
         cx.notify();
     }
 
@@ -325,6 +325,7 @@ impl ComposerStore {
         let Some(update) = Self::take_menu_answer(update, cx) else { return };
         let effect = match update {
             ComposerUpdate::Menu { .. } => Effect::default(),
+            ComposerUpdate::Checked { ticket, result, .. } => self.files_checked(ticket, result, cx),
             ComposerUpdate::State { seq, session_id, result } => {
                 self.state.on_state(seq, &session_id, result.map(|host| *host));
                 self.settle(cx);
@@ -351,11 +352,12 @@ impl ComposerStore {
         };
         let Effect { clear, select, handoff, commands } = effect;
         self.send_all(commands, cx);
+        self.check_files(cx);
         if let Some((key, text)) = clear {
             cx.emit(ComposerEvent::Clear { key, text });
         }
         if let Some(handoff) = handoff {
-            cx.emit(ComposerEvent::Handoff(handoff));
+            cx.emit(ComposerEvent::Handoff(Box::new(handoff)));
         }
         if let Some(id) = select {
             cx.emit(ComposerEvent::Open(id));

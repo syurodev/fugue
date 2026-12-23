@@ -136,6 +136,12 @@ fn main() {
         ".fugue.vendors.v1.SendRequest",
         ".fugue.vendors.v1.SteerRequest",
         ".fugue.vendors.v1.QueuePromptRequest",
+        // A file's name and bytes are the user's own data.
+        ".fugue.vendors.v1.Attachment",
+        ".fugue.vendors.v1.AttachmentCandidate",
+        ".fugue.vendors.v1.AttachmentVerdict",
+        ".fugue.vendors.v1.CheckAttachmentsRequest",
+        ".fugue.vendors.v1.CheckAttachmentsResponse",
         // A pending request holds a command, a summary and the whole input of a tool call; an answer may hold a secret.
         ".fugue.interaction.v1.PendingRequest",
         ".fugue.interaction.v1.ApprovalCard",
@@ -162,6 +168,8 @@ fn main() {
         ".fugue.workspace.v1.RejectWorkspaceConfigResponse",
     ];
     prost_build::Config::new()
+        // The bytes of a file are shared with the composer that holds them, not copied into the request.
+        .bytes([".fugue.vendors.v1.Attachment.data"])
         .skip_debug(sensitive.iter().map(String::as_str).chain(by_hand))
         .compile_fds(fds)
         .unwrap_or_else(|err| panic!("generate Rust from the Host API protos: {err}"));

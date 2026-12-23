@@ -48,7 +48,7 @@ impl WindowState {
         store.update(cx, |store, _| store.register_window(key, &layout, &draft_composer));
         let on_draft = cx.subscribe(&draft_composer, |this, _, event: &ComposerEvent, cx| match event {
             ComposerEvent::Handoff(handoff) => {
-                let handoff = handoff.clone();
+                let handoff = (**handoff).clone();
                 this.unsent = Some(handoff.session_id.clone());
                 this.store.update(cx, |store, cx| store.hand_off(handoff, cx));
             }
