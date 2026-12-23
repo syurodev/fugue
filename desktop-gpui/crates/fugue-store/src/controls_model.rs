@@ -108,8 +108,9 @@ pub enum McpWrite {
 /// The sign-in to one server, while it is under way.
 pub struct SignIn {
     pub server: String,
-    /// The checked address and the host it goes to; `Err` with the reason when it may not be opened.
-    pub link: Result<SignInLink, &'static str>,
+    /// The checked address and the host it goes to; `Err` with the reason when it may not be opened. `None` when the
+    /// server gave no address, which is not a refusal.
+    pub link: Option<Result<SignInLink, &'static str>>,
     pub callback_expected: bool,
 }
 
@@ -174,7 +175,9 @@ impl Controls {
         if turn_ended || model_changed {
             self.usage.again();
         }
-        if turn_ended && self.mcp.failure.is_some() {
+        // A server still connecting would say so until the user opened the panel.
+        let connecting = self.mcp.value.as_ref().is_some_and(|list| list.iter().any(|s| s.state == McpState::Connecting));
+        if turn_ended && (self.mcp.failure.is_some() || connecting) {
             self.mcp.again();
         }
     }
@@ -277,6 +280,16 @@ impl Controls {
         Some(ControlsCommand::SubmitCallback { ticket, session_id, command_id, name: server, url })
     }
 
+    /// The user goes back to the list. A sign-in finished in the browser alone tells the host and not this client,
+    /// so the servers are read again.
+    pub(crate) fn leave_sign_in(&mut self) -> Vec<ControlsCommand> {
+        if self.sign_in.as_ref().is_none_or(|s| s.callback_expected) {
+            return Vec::new();
+        }
+        self.mcp.again();
+        self.ensure()
+    }
+
     pub(crate) fn cancel_sign_in(&mut self) {
         self.sign_in = None;
         self.notice = None;
@@ -309,8 +322,11 @@ impl Controls {
                 let Some(write) = self.write.take_if(|w| w.ticket == ticket) else { return Vec::new() };
                 match result {
                     Ok(auth) => {
-                        self.sign_in =
-                            Some(SignIn { server: write.server, link: link_of(&auth.url), callback_expected: auth.callback_expected });
+                        self.sign_in = Some(SignIn {
+                            server: write.server,
+                            link: (!auth.url.is_empty()).then(|| link_of(&auth.url)),
+                            callback_expected: auth.callback_expected,
+                        });
                     }
                     Err(failure) => self.notice = Some(words(&failure)),
                 }

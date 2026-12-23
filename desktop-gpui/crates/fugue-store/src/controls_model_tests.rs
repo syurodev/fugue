@@ -139,11 +139,11 @@ fn signing_in(url: &str) -> Controls {
 
 #[test]
 fn only_a_public_https_address_can_be_opened_and_its_host_is_known() {
-    for bad in ["", "http://127.0.0.1:1/cb", "javascript:alert(1)", "https://localhost/x", "https://u@example.com/"] {
-        assert!(signing_in(bad).sign_in().unwrap().link.is_err(), "{bad}");
+    for bad in ["http://127.0.0.1:1/cb", "javascript:alert(1)", "https://localhost/x", "https://u@example.com/"] {
+        assert!(signing_in(bad).sign_in().unwrap().link.as_ref().is_some_and(Result::is_err), "{bad}");
     }
     let c = signing_in("https://аpple.com/authorize?state=SECRET");
-    let link = c.sign_in().unwrap().link.as_ref().unwrap();
+    let link = c.sign_in().unwrap().link.as_ref().unwrap().as_ref().unwrap();
     assert!(link.host.starts_with("xn--"), "a look-alike host shows its real form: {}", link.host);
     assert!(!format!("{c:?}").contains("SECRET"));
 }
@@ -174,6 +174,38 @@ fn the_sign_in_ends_on_a_taken_callback_a_cancel_a_connected_server_or_a_forget(
     let mut c = signing_in("https://example.com/a");
     c.forget();
     assert!(c.sign_in().is_none() && !c.mcp().shown());
+}
+
+#[test]
+fn no_address_from_the_server_is_not_a_refusal() {
+    let c = signing_in("");
+    assert!(c.sign_in().unwrap().link.is_none());
+}
+
+#[test]
+fn a_server_still_connecting_is_read_again_when_a_turn_ends() {
+    let mut c = loaded(&[("a", "pending")]);
+    c.observe("s1", Some(&info("running", "m")));
+    assert!(tickets(&c.ensure()).1.is_none(), "no polling");
+    c.observe("s1", Some(&info("ready", "m")));
+    let (_, m) = tickets(&c.ensure());
+    servers(&mut c, m.unwrap(), &[("a", "connected")]);
+    c.observe("s1", Some(&info("running", "m")));
+    c.observe("s1", Some(&info("ready", "m")));
+    assert!(tickets(&c.ensure()).1.is_none(), "settled");
+}
+
+#[test]
+fn leaving_a_browser_only_sign_in_reads_the_servers_again() {
+    let mut c = signing_in("https://example.com/a");
+    assert!(c.leave_sign_in().is_empty(), "the pasted address is still to come");
+    let mut c = loaded(&[("a", "needs-auth")]);
+    let Some(ControlsCommand::Authenticate { ticket, .. }) = c.authenticate("a", "c".into()) else { panic!("authenticate") };
+    let auth = McpAuth { url: "https://example.com/a".into(), callback_expected: false };
+    c.apply(ControlsUpdate::Auth { ticket, session_id: "s1".into(), result: Ok(auth) });
+    let (_, m) = tickets(&c.leave_sign_in());
+    servers(&mut c, m.unwrap(), &[("a", "connected")]);
+    assert!(c.sign_in().is_none());
 }
 
 #[test]

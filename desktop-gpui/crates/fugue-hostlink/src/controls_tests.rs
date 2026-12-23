@@ -27,6 +27,7 @@ fn a_status_word_maps_to_a_state_and_an_unknown_one_is_not_kept() {
         ("connected", McpState::Connected),
         ("PENDING", McpState::Connecting),
         ("needs_auth", McpState::NeedsAuth),
+        ("needs-authentication", McpState::NeedsAuth),
         ("error", McpState::Failed),
         ("disabled", McpState::Disabled),
         ("<script>", McpState::Unknown),

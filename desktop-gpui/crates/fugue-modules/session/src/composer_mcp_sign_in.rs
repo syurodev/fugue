@@ -18,10 +18,12 @@ use crate::composer_panels::Kind;
 const GAP: f32 = 8.0;
 const TEXT_H: f32 = 40.0;
 const HOST_H: f32 = 20.0;
+/// Fewer than fit one line of the panel, so that the estimate of a wrapped host is never short.
+const HOST_LINE_CHARS: usize = 44;
 
 struct Flow {
     server: String,
-    link: Result<(String, String), &'static str>,
+    link: Option<Result<(String, String), &'static str>>,
     callback_expected: bool,
 }
 
@@ -30,12 +32,16 @@ impl Composer {
     pub(crate) fn leave_sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.status.signing_in = false;
         self.status.callback = None;
+        self.store.update(cx, |store, cx| store.mcp_leave_sign_in(cx));
         window.focus(&self.panels.pop(Kind::Mcp).focus, cx);
         cx.notify();
     }
 
     fn submit_callback(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((input, _)) = &self.status.callback else { return };
+        if input.read(cx).is_composing() {
+            return;
+        }
         let text = input.read(cx).value().to_string();
         if !self.panel_open(Kind::Mcp) || text.trim().is_empty() || self.store.read(cx).controls().busy().is_some() {
             return;
@@ -53,7 +59,7 @@ impl Composer {
         let notice = controls.notice().map(str::to_owned);
         let flow = controls.sign_in().map(|s| Flow {
             server: s.server.clone(),
-            link: s.link.as_ref().map(|l| (l.url.clone(), l.host.clone())).map_err(|why| *why),
+            link: s.link.as_ref().map(|l| l.as_ref().map(|l| (l.url.clone(), l.host.clone())).map_err(|why| *why)),
             callback_expected: s.callback_expected,
         });
         let starting = busy.as_ref().filter(|(_, op)| *op == McpWrite::SignIn).map(|(name, _)| name.clone());
@@ -66,11 +72,8 @@ impl Composer {
         let title = format!("Sign in to {}", ltr(&server));
         let line = |text: String, color| div().flex_shrink_0().text_size(px(TEXT_SM)).text_color(color).child(text);
         let mut natural = 2.0 * PANEL_PAD + 2.0 * CONTROL_H + 2.0 * GAP + 2.0;
-        let mut body = v_flex()
-            .size_full()
-            .p(px(PANEL_PAD))
-            .gap(px(GAP))
-            .child(div().flex_shrink_0().truncate().text_size(px(TEXT_BODY)).text_color(t.fg).child(title));
+        let heading = div().flex_shrink_0().truncate().text_size(px(TEXT_BODY)).text_color(t.fg).child(title);
+        let mut body = v_flex().id("composer-mcp-sign-in").flex_1().min_h_0().overflow_y_scroll().gap(px(GAP));
         if let Some(notice) = notice {
             natural += TEXT_H + GAP;
             body = body.child(line(ltr(&notice).to_string(), t.level(Level::Danger)));
@@ -82,21 +85,29 @@ impl Composer {
                 body = body.child(line("Asking the server for its sign-in page…".into(), t.fg_muted));
             }
             Some(flow) => {
-                let how = if flow.callback_expected {
-                    "Open the sign-in page, approve access, then paste the address you land on."
-                } else {
-                    "Open the sign-in page and finish in your browser."
-                };
-                natural += TEXT_H + GAP;
-                body = body.child(line(how.into(), t.fg_muted));
+                if flow.link.is_some() {
+                    let how = if flow.callback_expected {
+                        "Open the sign-in page, approve access, then paste the address you land on."
+                    } else {
+                        "Open the sign-in page and finish in your browser."
+                    };
+                    natural += TEXT_H + GAP;
+                    body = body.child(line(how.into(), t.fg_muted));
+                }
                 match &flow.link {
-                    Err(why) => {
+                    None => {
+                        natural += HOST_H + GAP;
+                        body = body.child(line("The server gave no sign-in page.".into(), t.fg_muted));
+                    }
+                    Some(Err(why)) => {
                         natural += TEXT_H + GAP;
                         body = body.child(line((*why).to_owned(), t.level(Level::Danger)));
                     }
-                    Ok((url, host)) => {
-                        natural += HOST_H + CONTROL_H + 2.0 * GAP;
-                        body = body.child(line(format!("Opens {}", ltr(host)), t.fg));
+                    Some(Ok((url, host))) => {
+                        // Never cut short: the end of a host is what names it.
+                        let opens = format!("Opens {}", ltr(host));
+                        natural += opens.chars().count().div_ceil(HOST_LINE_CHARS) as f32 * HOST_H + CONTROL_H + 2.0 * GAP;
+                        body = body.child(line(opens, t.fg));
                         let url = url.clone();
                         let open = labeled_icon_button(
                             "composer-mcp-open",
@@ -144,7 +155,7 @@ impl Composer {
                 .on_click(cx.listener(|this, _, window, cx| this.submit_callback(window, cx)))
         });
         let footer = h_flex().w_full().flex_shrink_0().gap_2().child(back).child(div().flex_1()).children(cancel).children(submit);
-        Some((natural, body.child(div().flex_1()).child(footer)))
+        Some((natural, v_flex().size_full().p(px(PANEL_PAD)).gap(px(GAP)).child(heading).child(body).child(footer)))
     }
 
     fn callback_field(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Entity<InputState> {

@@ -77,6 +77,11 @@ impl ComposerStore {
         self.send_controls(command.into_iter().collect(), cx);
     }
 
+    pub fn mcp_leave_sign_in(&mut self, cx: &mut Context<Self>) {
+        let commands = self.controls.leave_sign_in();
+        self.send_controls(commands, cx);
+    }
+
     pub fn mcp_cancel_sign_in(&mut self, cx: &mut Context<Self>) {
         self.controls.cancel_sign_in();
         cx.notify();

@@ -107,7 +107,8 @@ impl McpState {
         match status.trim().to_ascii_lowercase().replace('_', "-").as_str() {
             "connected" => Self::Connected,
             "pending" => Self::Connecting,
-            "needs-auth" => Self::NeedsAuth,
+            // The Claude adapter forwards the CLI's own word, which is the longer one.
+            "needs-auth" | "needs-authentication" => Self::NeedsAuth,
             "failed" | "error" => Self::Failed,
             "disabled" => Self::Disabled,
             _ => Self::Unknown,

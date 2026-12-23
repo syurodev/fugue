@@ -179,6 +179,10 @@ impl Composer {
 
     /// Moves the input to the target the app wants: the text typed for the one left is kept, the text kept for the new one comes back.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A locked vault ends the sign-in while this view is not drawn: the typed address does not wait for a render.
+        if self.store.read(cx).controls().sign_in().is_none() {
+            self.status.callback = None;
+        }
         if !self.store.read(cx).wants_other() {
             // A view built for a composer that another window's view already moved to its target: it starts with the text
             // that window's view reported.

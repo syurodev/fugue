@@ -273,9 +273,12 @@ impl Composer {
                 Kind::Context => self.context_panel(cx),
                 Kind::Mcp => self.mcp_panel(window, cx),
             };
+            // The tween is the open panel's alone: one still closing would leave its own height in it for the next.
             let height = match kind {
-                Kind::Agent | Kind::Library | Kind::Context | Kind::Mcp => self.panels.height.value(height, window, cx),
-                Kind::Mode | Kind::Workspace => height,
+                Kind::Agent | Kind::Library | Kind::Context | Kind::Mcp if self.panels.pop(kind).open => {
+                    self.panels.height.value(height, window, cx)
+                }
+                _ => height,
             };
             let pop = self.panels.pop(kind);
             let anchor = pop.anchor.get();
