@@ -17,6 +17,9 @@ mod approvals_question_tests;
 #[cfg(test)]
 mod approvals_tests;
 mod approvals_words;
+mod arrivals;
+#[cfg(test)]
+mod arrivals_tests;
 mod attach_model;
 mod attach_read;
 mod clock;
@@ -54,6 +57,7 @@ mod composer_write;
 mod demo_composer;
 mod demo_files;
 mod demo_menu;
+mod demo_motion;
 mod demo_rows;
 mod demo_stopped;
 mod demo_subagents;
@@ -85,6 +89,7 @@ mod session_follow;
 mod session_panes;
 #[cfg(test)]
 mod session_panes_tests;
+mod session_tree_listing;
 mod session_tree_model;
 mod session_tree_quick;
 mod session_tree_rows;
@@ -133,6 +138,7 @@ pub use approvals::ApprovalsStore;
 pub use approvals_draft::{too_long, Draft as AnswerDraft, QuestionDraft, SecretMode};
 pub use approvals_model::{ApprovalsState, Entry as ApprovalEntry, Phase as ApprovalPhase, MOVE_GUARD};
 pub use approvals_words::answer_failure_text;
+pub use arrivals::{Arrivals, TreeArrivals};
 pub use attach_model::{Attached, FileState, Tray};
 pub use attach_read::Picked;
 pub use clock::{parse_rfc3339_ms, Clock};
@@ -170,12 +176,12 @@ pub use message_actions::{
 pub use preferences::{PreferencesEvent, PreferencesStore};
 pub use preferences_model::PreferencesState;
 pub use prompt_templates::{default_template_title, PromptTemplate};
-pub use row_motion::{last_user_row, Anchor, Fade, RowEnter, Target as AnchorTarget};
+pub use row_motion::{last_user_row, Anchor, Fade, RowEnter, Target as AnchorTarget, ENTER_MS};
 pub use rows_model::{Change, ItemRec, Phase as TranscriptPhase, Read as RowsRead, RowsState, Splice, TextRec};
 pub use session_panes::SessionPane;
 pub use session_tree_model::{Read, Signal, TreeState, WorkspaceTree, SETTLE};
 pub use session_tree_quick::{QuickEntry, QuickTarget};
-pub use session_tree_rows::{Nav, Row, RowKind};
+pub use session_tree_rows::{Nav, Row, RowKind, LOADING_NOTE};
 #[cfg(feature = "shots")]
 pub use shots::{settings_scene, SettingsScene};
 #[cfg(feature = "shots")]

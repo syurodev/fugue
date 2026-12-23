@@ -9,7 +9,9 @@ use gpui::{div, AnyElement, App, Context, Entity, FontWeight, IntoElement, Rende
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::scroll_y;
-use ui_kit::{button, labeled_icon_button, lucide, panel_card, pill, ButtonKind, ControlSize, Tokens, ICON_MD, ICON_SM, RADIUS_CARD};
+use ui_kit::{
+    button, labeled_icon_button, lucide, panel_card, pill, waiting_rows, ButtonKind, ControlSize, Tokens, ICON_MD, ICON_SM, RADIUS_CARD,
+};
 
 use crate::fields::{error_line, muted_line};
 use crate::groups::group_secrets;
@@ -190,6 +192,12 @@ impl VaultSlotView {
             })
             .collect();
         let form = self.form.is_some().then(|| self.form_card(window, cx));
+        // "No secrets" is an answer: until the host gives it, a placeholder stands in the groups' place.
+        let sections = if self.store.read(cx).secrets_pending() {
+            vec![waiting_rows("vault-secrets-wait", "Loading secrets\u{2026}", cx).into_any_element()]
+        } else {
+            sections
+        };
         v_flex()
             .w_full()
             .gap_3()

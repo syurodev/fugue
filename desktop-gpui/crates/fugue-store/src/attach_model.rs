@@ -339,9 +339,14 @@ impl Tray {
         self
     }
 
-    /// What is left of a tray whose files were given up: the words that say so.
-    pub(crate) fn let_go() -> Self {
-        Self { notice: Some(LET_GO.to_owned()), ..Self::default() }
+    /// What is left when the files are given up: the long pastes. They are the user's words, not files.
+    pub(crate) fn without_files(&mut self) -> Self {
+        Self { pastes: std::mem::take(&mut self.pastes), ..Self::default() }
+    }
+
+    /// `without_files`, with the words that say the files were given up.
+    pub(crate) fn let_go(&mut self) -> Self {
+        Self { notice: Some(LET_GO.to_owned()), ..self.without_files() }
     }
 
     /// Takes over `earlier`, handed on by another composer, ahead of what was added here. The host's limits are on

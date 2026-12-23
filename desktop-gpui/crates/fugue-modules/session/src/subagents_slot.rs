@@ -12,8 +12,8 @@ use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
 use ui_kit::{
-    button, labeled_icon_button, lucide, pill, pressable, running_dot, scroll_y, ButtonKind, ControlSize, EmptyState, Tokens, COLUMN,
-    GUTTER, ICON_SM, RADIUS_CARD, TEXT_CAPTION, TEXT_SM,
+    button, labeled_icon_button, lucide, pill, pressable, running_dot, scroll_y, waiting, ButtonKind, ControlSize, EmptyState, Tokens,
+    COLUMN, GUTTER, ICON_SM, RADIUS_CARD, TEXT_CAPTION, TEXT_SM,
 };
 
 use crate::subagents_now_bar::now_bar;
@@ -87,7 +87,7 @@ impl SubagentsSlotView {
         let wording = state.wording();
         match state.list_phase() {
             SubagentsPhase::Loading if state.list().runs.is_empty() => {
-                return div().size_full().flex().items_center().justify_center().child(running_dot(cx)).into_any_element();
+                return waiting("subagents-wait", "Loading subagents\u{2026}", cx).into_any_element();
             }
             SubagentsPhase::Failed if state.list().runs.is_empty() => {
                 let retry_store = self.store.clone();
@@ -321,7 +321,24 @@ impl SubagentsSlotView {
             .child(header)
             .children(now)
             .children(load_more)
-            .child(div().flex_1().min_h_0().child(scroller))
+            .child(
+                div().flex_1().min_h_0().child(match state.detail_phase() {
+                    SubagentsPhase::Loading if row_count == 0 => {
+                        let id = SharedString::from(format!("subagent-wait:{}", run.id));
+                        waiting(id, "Loading the transcript\u{2026}", cx).into_any_element()
+                    }
+                    SubagentsPhase::Failed if row_count == 0 => div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(TEXT_SM))
+                        .text_color(t.fg_muted)
+                        .child("Could not load this subagent's transcript.")
+                        .into_any_element(),
+                    _ => scroller.into_any_element(),
+                }),
+            )
             .children(jump)
             .into_any_element()
     }

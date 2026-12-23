@@ -18,7 +18,22 @@ pub struct ApprovalsStore {
 
 impl ApprovalsStore {
     pub fn new(host: Option<Handle>) -> Self {
-        Self { state: ApprovalsState::default(), host }
+        let mut state = ApprovalsState::default();
+        state.set_loaded(host.is_none());
+        Self { state, host }
+    }
+
+    /// Reads the list again after a failed first read.
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        let commands = self.state.retry();
+        self.send_all(commands, cx);
+        cx.notify();
+    }
+
+    /// The demo only: stands for a list the host has not answered yet.
+    pub(crate) fn demo_loaded(&mut self, loaded: bool, cx: &mut Context<Self>) {
+        self.state.set_loaded(loaded);
+        cx.notify();
     }
 
     pub fn state(&self) -> &ApprovalsState {

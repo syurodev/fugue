@@ -75,8 +75,16 @@ impl AppFrame {
                     menu,
                     |menu, (preset, label)| {
                         let frame = frame.clone();
-                        menu.item(PopupMenuItem::new(label).checked(current == Some(preset)).on_click(move |_, _, cx| {
-                            frame.update(cx, |this, cx| this.apply_preset(preset, cx)).ok();
+                        menu.item(PopupMenuItem::new(label).checked(current == Some(preset)).on_click(move |_, window, cx| {
+                            let pointer = !window.last_input_was_keyboard();
+                            frame
+                                .update(cx, |this, cx| {
+                                    let placed = this.apply_preset(preset, cx);
+                                    if pointer {
+                                        this.ease_in(placed, cx);
+                                    }
+                                })
+                                .ok();
                         }))
                     },
                 )

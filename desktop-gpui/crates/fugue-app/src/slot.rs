@@ -78,11 +78,20 @@ fn item(
     label: &'static str,
     enabled: bool,
     frame: &WeakEntity<AppFrame>,
-    f: fn(&mut AppFrame, SlotId, &mut Context<AppFrame>),
+    f: fn(&mut AppFrame, SlotId, &mut Context<AppFrame>) -> Option<SlotId>,
     id: SlotId,
 ) -> PopupMenuItem {
     let frame = frame.clone();
-    PopupMenuItem::new(label).disabled(!enabled).on_click(move |_, _, cx| act(&frame, cx, |this, cx| f(this, id, cx)))
+    PopupMenuItem::new(label).disabled(!enabled).on_click(move |_, window, cx| {
+        // A menu is also worked with the keyboard, and that change stays instant.
+        let pointer = !window.last_input_was_keyboard();
+        act(&frame, cx, |this, cx| {
+            let placed = f(this, id, cx);
+            if pointer {
+                this.ease_in(placed, cx);
+            }
+        })
+    })
 }
 
 /// The header's four actions, then the slot's island around the header and `body`.

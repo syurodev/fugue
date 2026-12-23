@@ -106,7 +106,7 @@ impl AppFrame {
             .on_drop(cx.listener(move |this, drag: &SlotDrag, _, cx| this.drop_on(drag.id, id, cx)))
             .child(island)
             .children(highlight);
-        wrapped.into_any_element()
+        self.eased(id, wrapped, window, cx).into_any_element()
     }
 
     /// The gap between two slots, wide enough to show and to grab; dragging it moves the boundary under the pointer.

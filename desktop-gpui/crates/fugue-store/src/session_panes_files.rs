@@ -1,9 +1,9 @@
-//! The files of composers that no pane shows (FUG-580): bounded in bytes, and dropped with their session.
+//! The files of composers that no pane shows (FUG-580): bounded in bytes, and dropped with their session. Only files
+//! are given up: long pastes (FUG-581) stay.
 
 use gpui::Context;
 
 use super::Panes;
-use crate::attach_model::Tray;
 use crate::composer_model::Handoff;
 use crate::store::SessionStore;
 
@@ -19,7 +19,7 @@ impl Panes {
     /// A session the host no longer lists keeps no files anywhere.
     pub(crate) fn forget_files(&mut self, id: &str, cx: &mut Context<SessionStore>) {
         for (_, handoff) in self.handoffs.iter_mut().filter(|(held, _)| held == id) {
-            handoff.files = Tray::default();
+            handoff.files = handoff.files.without_files();
         }
         let shown = self.get(id).map(|pane| pane.composer.clone());
         let retiring = self.retiring.iter().filter(|(held, _)| held == id).map(|(_, composer)| composer.clone());
@@ -39,7 +39,7 @@ fn bound(handoffs: &mut [(String, Handoff)], limit: usize) {
         let bytes = kept.files.held_bytes();
         if bytes > 0 {
             held -= bytes;
-            kept.files = Tray::let_go();
+            kept.files = kept.files.let_go();
         }
     }
 }

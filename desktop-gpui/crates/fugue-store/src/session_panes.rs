@@ -175,8 +175,8 @@ impl Panes {
         pane
     }
 
-    /// Keeps a hand-off for a session without a pane. Over the bound, an entry with no text goes first, then one that
-    /// does not hold both text and a retry; one with both goes only when every entry does, oldest first.
+    /// Keeps a hand-off for a session without a pane. Over the bound, an entry with nothing goes first, then one with no
+    /// retry and no long paste, then any with no paste; one goes with a paste only when every entry has one.
     fn put_handoff(&mut self, id: &str, handoff: Handoff) {
         take(&mut self.handoffs, id);
         self.handoffs.push((id.to_owned(), handoff));
@@ -185,7 +185,8 @@ impl Panes {
                 .handoffs
                 .iter()
                 .position(|(_, h)| h.text.is_empty() && h.files.is_empty())
-                .or_else(|| self.handoffs.iter().position(|(_, h)| h.retry.is_none()))
+                .or_else(|| self.handoffs.iter().position(|(_, h)| h.retry.is_none() && h.files.pastes().is_empty()))
+                .or_else(|| self.handoffs.iter().position(|(_, h)| h.files.pastes().is_empty()))
                 .unwrap_or(0);
             self.handoffs.remove(at);
         }

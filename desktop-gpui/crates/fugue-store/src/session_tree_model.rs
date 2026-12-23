@@ -69,6 +69,10 @@ pub const SETTLE: std::time::Duration = std::time::Duration::from_millis(200);
 pub struct TreeState {
     pub(crate) workspaces: Vec<WorkspaceTree>,
     workspaces_seq: u64,
+    /// The host has listed the workspaces on this connection; without it an empty tree is still being waited for.
+    pub(crate) listed: bool,
+    /// The first read of the list failed, so nothing is being waited for.
+    pub(crate) list_failed: bool,
     pub(crate) selected: Option<String>,
     /// The sessions shown in slots (`session_tree_shown.rs`).
     pub(crate) shown: crate::session_tree_shown::Shown,
@@ -103,7 +107,7 @@ pub(crate) fn workspace_key(workspace_id: &str) -> String {
 impl TreeState {
     /// A state that shows these trees and reads nothing (the demo).
     pub fn offline(workspaces: Vec<(Workspace, SessionTree)>) -> Self {
-        let mut state = Self { offline: true, ..Self::default() };
+        let mut state = Self { offline: true, listed: true, ..Self::default() };
         for (workspace, tree) in workspaces {
             let mut ws = WorkspaceTree::new(workspace.id, workspace.name);
             ws.tree = Some(tree);
@@ -115,6 +119,8 @@ impl TreeState {
     /// The host is gone: what was listed is not shown, and nothing in flight will answer.
     pub fn clear(&mut self) {
         self.workspaces.clear();
+        self.listed = false;
+        self.list_failed = false;
         self.pending = 0;
         self.dirty = false;
         self.dirty_workspaces = false;
@@ -263,8 +269,14 @@ impl TreeState {
     /// The workspaces answered. An answer older than the newest applied is dropped; a failure keeps the list.
     pub fn on_workspaces(&mut self, seq: u64, result: Result<Vec<Workspace>, RpcFailure>) -> Vec<Read> {
         let mut out = Vec::new();
+        if result.is_err() && seq > self.workspaces_seq && !self.listed {
+            self.list_failed = true;
+            self.touch();
+        }
         if let (true, Ok(listed)) = (seq > self.workspaces_seq, result) {
             self.workspaces_seq = seq;
+            self.listed = true;
+            self.list_failed = false;
             let mut kept = std::mem::take(&mut self.workspaces);
             let mut next: Vec<WorkspaceTree> = listed
                 .into_iter()
@@ -305,15 +317,6 @@ impl TreeState {
         }
         self.finish_one();
         Vec::new()
-    }
-
-    /// Where a session is, and its row, if the sidebar holds it.
-    pub fn find_session(&self, session_id: &str) -> Option<(&WorkspaceTree, &fugue_hostlink::TreeRow)> {
-        self.workspaces.iter().find_map(|ws| {
-            let tree = ws.tree.as_ref()?;
-            let in_open = tree.open.iter().find_map(|n| find_in_node(n, session_id));
-            in_open.or_else(|| tree.closed.iter().find(|r| r.session_id == session_id)).map(|row| (ws, row))
-        })
     }
 
     /// The first session the sidebar lists, for the app to open on.
@@ -377,10 +380,6 @@ fn live_keys(workspace_id: &str, tree: &SessionTree) -> HashSet<String> {
     let mut out = HashSet::new();
     tree.open.iter().for_each(|n| walk(workspace_id, n, &mut out));
     out
-}
-
-fn find_in_node<'a>(node: &'a fugue_hostlink::TreeNode, id: &str) -> Option<&'a fugue_hostlink::TreeRow> {
-    node.session.as_ref().filter(|s| s.session_id == id).or_else(|| node.children.iter().find_map(|c| find_in_node(c, id)))
 }
 
 #[cfg(test)]

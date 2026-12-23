@@ -11,7 +11,7 @@ use gpui::{div, AnyElement, App, Context, Entity, FontWeight, IntoElement, Rende
 use gpui_component::input::InputState;
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{button, icon_button, lucide, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_CARD};
+use ui_kit::{button, icon_button, lucide, waiting, ButtonKind, ControlSize, Tokens, ICON_SM, RADIUS_CARD};
 use ui_kit::{centered_scroll, px};
 
 /// Relative times ("2m ago", "Paused · 1h35m") are worded again this often while the pane is open.
@@ -108,15 +108,7 @@ impl AccountsView {
         let t = Tokens::of(cx);
         let (fg, muted, soft) = (t.fg, t.fg_muted, t.fill_soft);
         if loading {
-            return div()
-                .flex_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(12.0))
-                .text_color(muted)
-                .child("Loading accounts…")
-                .into_any_element();
+            return waiting("accounts-wait", "Loading accounts\u{2026}", cx).into_any_element();
         }
         let refresh = button("accounts-empty-refresh", "Refresh", ButtonKind::Primary, ControlSize::Default)
             .loading(refreshing)
