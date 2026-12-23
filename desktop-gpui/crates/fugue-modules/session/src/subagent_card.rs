@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use fugue_store::{SessionStore, SubagentsStore};
 use gpui::prelude::*;
-use gpui::{div, App, Context, Entity, IntoElement, Render, Window};
+use gpui::{div, App, Context, Entity, FocusHandle, IntoElement, Render, Window};
 
 use crate::card_parts::layout_above;
 use crate::card_shell::{pill_focus, CardHost, CardShell, Paint, Pill};
@@ -23,6 +23,8 @@ pub struct SubagentCard {
     was_locked: bool,
     /// The rows of the card as last drawn, so that a press knows which run it is on.
     run_ids: Vec<String>,
+    /// Takes the keyboard when the pill goes from under its card: the composer's field.
+    fallback: FocusHandle,
 }
 
 impl CardHost for SubagentCard {
@@ -41,15 +43,24 @@ impl SubagentCard {
         sessions: Entity<SessionStore>,
         session_id: String,
         on_open_slot: impl Fn(&mut App) + 'static,
+        fallback: FocusHandle,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&store, |this, store, cx| {
+        cx.observe_in(&store, window, |this, store, window, cx| {
             // A vault that locks, or a list that empties, takes the card down at once, so it does not come back by itself.
             let state = store.read(cx).state();
             let (locked, empty) = (state.locked(), state.list().total <= 0);
-            if empty || (locked && !this.was_locked) {
-                this.shell.shut();
+            if empty {
+                // The pill goes with the last run.
+                this.shell.lose_anchor(Some(&this.fallback), window, cx);
+            } else if locked && !this.was_locked {
+                let sessions = this.sessions.read(cx);
+                if sessions.is_live() && sessions.vault_blocks(cx) {
+                    this.shell.lose_anchor(None, window, cx);
+                } else {
+                    this.shell.back_to_anchor(window, cx);
+                }
             }
             this.was_locked = locked;
             cx.notify();
@@ -64,6 +75,7 @@ impl SubagentCard {
             on_open_slot: Rc::new(on_open_slot),
             shell: CardShell::new(focus, window, cx),
             run_ids: Vec::new(),
+            fallback,
         }
     }
 

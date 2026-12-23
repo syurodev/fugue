@@ -82,13 +82,21 @@ fn placed(anchor: Bounds<Pixels>, y: Pixels, height: Pixels, viewport: Size<Pixe
     Layout { bounds: Bounds::new(point(x, y.max(margin)), gpui::size(width, height)), foot }
 }
 
-/// The card of a pill. With a footer it stands on the pill's bottom left corner, the footer over the pill; without one
-/// it stands just over the pill and ends after its last row. It is kept inside the window, and is no taller than the
-/// room above.
+/// The card of a pill. With a footer it stands on the pill's bottom left corner, the footer over the pill, and is no
+/// taller than the room above. Without one it keeps off the pill: just over it, or, where not even the header and a
+/// row fit there and the room below is larger, just under it. It is kept inside the window.
 pub(crate) fn layout_above(rows: usize, footer: bool, anchor: Bounds<Pixels>, viewport: Size<Pixels>) -> Layout {
-    let (foot, bottom) = if footer { (FOOT_H, anchor.bottom()) } else { (END_PAD, anchor.top() - px(ANCHOR_GAP)) };
-    let height = height_of(rows, foot).min(bottom - px(MARGIN)).max(px(HEAD_H + ROW_H + foot));
-    placed(anchor, bottom - height, height, viewport, foot)
+    let margin = px(MARGIN);
+    if footer {
+        let height = height_of(rows, FOOT_H).min(anchor.bottom() - margin).max(px(HEAD_H + ROW_H + FOOT_H));
+        return placed(anchor, anchor.bottom() - height, height, viewport, FOOT_H);
+    }
+    let (bottom, top) = (anchor.top() - px(ANCHOR_GAP), anchor.bottom() + px(ANCHOR_GAP));
+    let (above, below) = (bottom - margin, viewport.height - margin - top);
+    let up = above >= px(HEAD_H + ROW_H + END_PAD) || above >= below;
+    let height = height_of(rows, END_PAD).min(if up { above } else { below }).max(px(0.0));
+    let y = if up { bottom - height } else { top };
+    placed(anchor, y, height, viewport, END_PAD)
 }
 
 /// The card of a row: it hangs from the row's top where it fits, else stands just over the row, else takes the side
@@ -352,5 +360,11 @@ mod tests {
         assert!(!bare.covers(pill) && footed.covers(pill));
         assert_eq!(bare.bounds.top(), footed.bounds.top());
         assert_eq!(bare.bounds.size.height, height_of(3, END_PAD));
+        assert_eq!(bare.bounds.bottom(), pill.top() - px(ANCHOR_GAP));
+        // Too little room over the pill: the card goes under it rather than over it.
+        let high = Bounds::new(point(screen_px(12.0), screen_px(60.0)), pill.size);
+        let under = layout_above(3, false, high, viewport);
+        assert!(!under.covers(high) && under.bounds.top() >= high.bottom(), "{:?}", under.bounds);
+        assert!(under.bounds.bottom() <= viewport.height - screen_px(MARGIN));
     }
 }

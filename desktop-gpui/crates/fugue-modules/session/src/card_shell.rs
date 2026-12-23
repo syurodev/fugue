@@ -132,6 +132,25 @@ impl CardShell {
         self.focus_next = None;
     }
 
+    /// The pill or row is about to leave the screen: the card goes at once and leaves no focus request behind. A
+    /// keyboard that was in the card goes to `to`, or nowhere when there is nothing left to take it.
+    pub(crate) fn lose_anchor(&mut self, to: Option<&FocusHandle>, window: &mut Window, cx: &mut App) {
+        let had = self.card_focus.contains_focused(window, cx);
+        self.shut();
+        if had {
+            match to {
+                Some(handle) => window.focus(handle, cx),
+                None => window.blur(cx),
+            }
+        }
+    }
+
+    /// The keyboard goes back to the pill, which stays on screen while its card is taken down.
+    pub(crate) fn back_to_anchor(&mut self, window: &mut Window, cx: &mut App) {
+        let anchor = self.anchor_focus.clone();
+        self.lose_anchor(Some(&anchor), window, cx);
+    }
+
     /// The keyboard goes back to the anchor at the next render, for a pick made where there is no window at hand.
     pub(crate) fn focus_anchor_next(&mut self) {
         self.focus_next = Some(self.anchor_focus.clone());

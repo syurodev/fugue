@@ -84,6 +84,9 @@ impl AppFrame {
                     cx,
                 )
             });
+            // Where the keyboard goes if a header pill leaves while its card has it.
+            let field = composer.read(cx).input_focus(cx);
+            let fallback = field.clone();
             let frame_weak = cx.entity().downgrade();
             let team_card = cx.new(|cx| {
                 let open = move |session: &str, cx: &mut App| {
@@ -94,7 +97,7 @@ impl AppFrame {
                         })
                         .ok();
                 };
-                TeamCard::pill(store.clone(), id.clone(), open, window, cx)
+                TeamCard::pill(store.clone(), id.clone(), open, fallback, window, cx)
             });
             let (sessions, session_id) = (store.clone(), id.clone());
             let frame_weak = cx.entity().downgrade();
@@ -103,7 +106,7 @@ impl AppFrame {
                 let open_slot = move |cx: &mut App| {
                     frame_weak.update(cx, |this, cx| this.open_subagents(opened.clone(), cx)).ok();
                 };
-                SubagentCard::new(pane.subagents.clone(), sessions, session_id, open_slot, window, cx)
+                SubagentCard::new(pane.subagents.clone(), sessions, session_id, open_slot, field, window, cx)
             });
             let views = SessionViews { pane: pane_id, transcript, composer, subagents, subagent_card, team_card, _inbox: inbox };
             self.session_views.insert(id, views);

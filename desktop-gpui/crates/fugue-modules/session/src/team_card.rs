@@ -44,6 +44,8 @@ pub struct TeamCard {
     seen: u64,
     /// The member rows of the card as last drawn, so that a press knows which session it is on.
     ids: Vec<String>,
+    /// Takes the keyboard when the pill goes from under its card.
+    fallback: Option<FocusHandle>,
 }
 
 impl CardHost for TeamCard {
@@ -57,16 +59,19 @@ impl CardHost for TeamCard {
 }
 
 impl TeamCard {
-    /// The pill over the composer of the lead `lead`, and its card. `on_open` shows a picked session.
+    /// The pill over the composer of the lead `lead`, and its card. `on_open` shows a picked session; `fallback`, the
+    /// composer's field, takes the keyboard if the pill goes while the card has it.
     pub fn pill(
         sessions: Entity<SessionStore>,
         lead: String,
         on_open: impl Fn(&str, &mut App) + 'static,
+        fallback: FocusHandle,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = pill_focus(cx);
-        Self::new(sessions, From::Pill, lead, focus, Rc::new(on_open), window, cx)
+        let card = Self::new(sessions, From::Pill, lead, focus, Rc::new(on_open), window, cx);
+        Self { fallback: Some(fallback), ..card }
     }
 
     /// The sidebar's card. `list` is the tree's focus handle, which takes the keyboard back.
@@ -92,30 +97,38 @@ impl TeamCard {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&sessions, |this, sessions, cx| {
+        cx.observe_in(&sessions, window, |this, sessions, window, cx| {
             let tree = sessions.read(cx).tree();
             if std::mem::replace(&mut this.seen, tree.rev()) == tree.rev() {
                 return;
             }
-            // A team the tree no longer holds takes its card down.
-            if this.shell.open && tree.team_of(&this.lead).is_none() {
-                this.shell.shut();
-                this.shell.focus_anchor_next();
+            // A team the tree no longer holds takes its card down, and so does one with no member left when the card
+            // is the pill's: the pill goes with the last member.
+            let row = this.from == From::Row;
+            let gone = tree.team_of(&this.lead).is_none_or(|team| !row && team.children.is_empty());
+            if this.shell.open && gone {
+                if row {
+                    this.shell.shut();
+                    this.shell.focus_anchor_next();
+                } else {
+                    this.shell.lose_anchor(this.fallback.as_ref(), window, cx);
+                }
             }
             cx.notify();
         })
         .detach();
         let vault = sessions.read(cx).vault().clone();
-        cx.observe(&vault, |this, _, cx| {
+        cx.observe_in(&vault, window, |this, _, window, cx| {
             let store = this.sessions.read(cx);
             if this.shell.open && store.is_live() && store.vault_blocks(cx) {
-                this.shell.shut();
+                // The gate takes the whole window: neither the pill, the row nor the composer is left.
+                this.shell.lose_anchor(None, window, cx);
                 cx.notify();
             }
         })
         .detach();
         let seen = sessions.read(cx).tree().rev();
-        Self { sessions, from, lead, on_open, shell: CardShell::new(focus, window, cx), limit: PAGE, seen, ids: Vec::new() }
+        Self { sessions, from, lead, on_open, shell: CardShell::new(focus, window, cx), limit: PAGE, seen, ids: Vec::new(), fallback: None }
     }
 
     fn toggle(&mut self, cx: &mut Context<Self>) {
