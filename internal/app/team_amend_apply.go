@@ -13,12 +13,14 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/teams"
 	"github.com/syurodev/fugue/internal/vendorstore"
+	"github.com/syurodev/fugue/internal/workspace"
 )
 
 // applyDirectAmend applies a task budget amendment, the only kind that does
 // not wait for the user.
 func (s *TeamProposalService) applyDirectAmend(ctx context.Context, rec *vendorstore.TeamRecord, args *AmendArgs, decided []decidedRole) (string, error) {
-	edits, err := s.planProfileEdits(ctx, rec, args, decided)
+	// A direct amendment adds no role, so it reads no catalog.
+	edits, err := s.planProfileEdits(ctx, rec, args, decided, nil)
 	if err != nil {
 		return "", err
 	}
@@ -41,9 +43,10 @@ type profileEdits struct {
 // planProfileEdits validates the role and budget edits of an amendment
 // against the decided plan (OR-E13) and builds the sealed payload and the
 // re-sealed specs. Roles the same amendment adds are recorded in the payload
-// too, so the baseline of the next amend sees them. addedTaskIDs rides along
-// for the card path.
-func (s *TeamProposalService) planProfileEdits(ctx context.Context, rec *vendorstore.TeamRecord, args *AmendArgs, decided []decidedRole, addedTaskIDs ...string) (*profileEdits, error) {
+// too, so the baseline of the next amend sees them; one named like a catalog
+// role keeps that role's cross review, which no amendment can set. addedTaskIDs
+// rides along for the card path.
+func (s *TeamProposalService) planProfileEdits(ctx context.Context, rec *vendorstore.TeamRecord, args *AmendArgs, decided []decidedRole, catalog []workspace.RoleConfig, addedTaskIDs ...string) (*profileEdits, error) {
 	changes, err := roleChanges(args.Roles, decided)
 	if err != nil {
 		return nil, err
@@ -63,6 +66,7 @@ func (s *TeamProposalService) planProfileEdits(ctx context.Context, rec *vendors
 		r := &args.AddRoles[i]
 		roleEdits = append(roleEdits, decidedRole{
 			Name: r.Name, Vendor: string(r.Vendor), Model: r.Model, Effort: string(r.Effort), Permission: string(r.Permission),
+			CrossReview: catalogCrossReview(catalog, r.Name),
 		})
 	}
 	limits, err := s.followUpLimitsOf(ctx, rec, args)
@@ -78,6 +82,11 @@ func (s *TeamProposalService) planProfileEdits(ctx context.Context, rec *vendors
 		return nil, errcode.Wrap(errcode.Internal, "generate the amend event ID", err)
 	}
 	return &profileEdits{eventID: eventID, payload: payload, reseals: reseals}, nil
+}
+
+// catalogCrossReview reports whether the workspace catalog cross-reviews name.
+func catalogCrossReview(catalog []workspace.RoleConfig, name string) bool {
+	return slices.ContainsFunc(catalog, func(r workspace.RoleConfig) bool { return r.Name == name && r.CrossReview })
 }
 
 // followUpLimitsOf names the follow-up limits of an amendment by chain root.
