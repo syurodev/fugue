@@ -1,6 +1,6 @@
 # ADR 0004: The target desktop client is GPUI in `desktop-gpui/`; Electron stays the release build until cutover
 
-- **Status:** Accepted by the owner, 2026-12-17. Amended 2026-12-20 by the Cutover section below (GPUI is now the default build and Electron the frozen fallback; the title and Decision 2 keep their original wording as history)
+- **Status:** Accepted by the owner, 2026-12-17. Amended 2026-12-20 by the Cutover section below (GPUI is now the default build and Electron the frozen fallback; the title and Decision 2 keep their original wording as history). **Superseded in part by [ADR 0005](0005-core-in-rust.md) (2026-12-23):** statements that the Go core stays unchanged are superseded by ADR 0005 (the core moves to Rust module by module in `core/`). The GPUI client decision remains in force.
 - **Date:** 2026-12-17
 - **Roadmap item:** FUG-384 (epic)
 - **Design:** `desktop-shell` (ES-01, ES-05, section 7), `host-api`, `desktop-gpui-architecture`.
