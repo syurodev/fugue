@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/transcript"
@@ -165,13 +166,26 @@ func (m *VendorSessions) closeStopped(ctx context.Context, sessionID string, rea
 	if reapOneLeftoverProcess(ctx, &identity, &HostDeps{Clock: m.deps.Clock}) {
 		proof = vendorstore.StopProved
 	}
-	next, err := m.deps.Store.Append(ctx, sessionID, info.LastSequence, &vendorstore.Event{
-		Type: vendorstore.VendorSessionClosed, State: vendorstore.StateClosed, CloseReason: string(reason), StopProof: proof,
-	})
-	if err != nil {
+	sequence := info.LastSequence
+	write := func(ctx context.Context, event *vendorstore.Event) error {
+		next, appendErr := m.deps.Store.Append(ctx, sessionID, sequence, event)
+		if appendErr != nil {
+			return fmt.Errorf("append to the stopped session: %w", appendErr)
+		}
+		sequence = next
+		if publishErr := m.deps.Transcripts.PublishCommittedEvent(context.WithoutCancel(ctx), sessionID, next); publishErr != nil {
+			return fmt.Errorf("publish for the stopped session: %w", publishErr)
+		}
+		return nil
+	}
+	// A detached session whose process went without a settle (a host crash, or
+	// a build that had none) is settled now: a closed one takes no more writes.
+	if err := m.settleLostRuns(ctx, sessionID, write); err != nil {
 		return safeActorError(err)
 	}
-	if err := m.deps.Transcripts.PublishCommittedEvent(context.WithoutCancel(ctx), sessionID, next); err != nil {
+	if err := write(ctx, &vendorstore.Event{
+		Type: vendorstore.VendorSessionClosed, State: vendorstore.StateClosed, CloseReason: string(reason), StopProof: proof,
+	}); err != nil {
 		return safeActorError(err)
 	}
 	return nil

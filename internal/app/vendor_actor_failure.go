@@ -21,6 +21,7 @@ const (
 	opUpdateItem      = "update_item"
 	opCreateSession   = "create_session"
 	opRegisterSession = "register_session"
+	opSettle          = "settle"
 	opUnknown         = "unknown"
 )
 
@@ -72,8 +73,14 @@ func (a *vendorSessionActor) recordFailureState(ctx context.Context, proof proce
 }
 
 func (a *vendorSessionActor) persistFailureState(ctx context.Context, proof process.StopProof, closeErr error) error {
+	// A turn that cannot be ended must not keep the session stored as live
+	// either; startup recovery ends any turn left open.
 	if err := a.endOpenTurnsUnknown(ctx); err != nil {
-		return err
+		a.logActorFailure(ctx, "turns of the stopped process not ended", err)
+	}
+	// A settle that fails must not keep the session stored as live.
+	if err := a.settle(ctx); err != nil {
+		a.logActorFailure(ctx, "runs of the stopped process not settled", err)
 	}
 	proved := closeErr == nil && proof.Status == process.StopProofProved
 	status := string(process.StopProofUnknown)
@@ -103,15 +110,18 @@ func (a *vendorSessionActor) endOpenTurnsUnknown(ctx context.Context) error {
 		open = append(open, a.turnID)
 	}
 	slices.Sort(open)
+	var failures []error
 	for _, id := range open {
 		if err := a.append(ctx, &vendorstore.Event{Type: vendorstore.VendorTurnEnded, TurnID: id, Outcome: vendorstore.OutcomeUnknown}); err != nil {
-			return err
+			// Its end may be committed already with only the publish failed.
+			failures = append(failures, err)
+			continue
 		}
 		a.logTurnEnd(ctx, id, vendorstore.OutcomeUnknown)
 		delete(a.turns, id)
 	}
 	a.turnID = ""
-	return nil
+	return errors.Join(failures...)
 }
 
 // isUnknownItemUpdate tells an update the store refuses because the item it

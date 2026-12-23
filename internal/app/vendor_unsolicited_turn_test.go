@@ -35,14 +35,18 @@ type unsolicitedFixture struct {
 	norm    *claude.Normalizer
 }
 
-func newUnsolicitedFixture(t *testing.T) *unsolicitedFixture {
+func newUnsolicitedFixture(t *testing.T, adjust ...func(*VendorSessionDeps)) *unsolicitedFixture {
 	t.Helper()
 	f := newTranscriptFixture(t, nil)
 	session := newActorTestSession()
-	manager := mustNewVendorSessions(t, t.Context(), &VendorSessionDeps{
+	deps := &VendorSessionDeps{
 		Store: f.store, Transcripts: f.service, Adapter: actorTestAdapter{session: session}, Vault: f.vault,
 		Clock: f.clock, IDs: ids.NewSequence("actor-item-"),
-	})
+	}
+	for _, change := range adjust {
+		change(deps)
+	}
+	manager := mustNewVendorSessions(t, t.Context(), deps)
 	mustStartActorSession(t, manager)
 	return &unsolicitedFixture{f: f, session: session, manager: manager, norm: claude.NewNormalizer(testActorSessionID)}
 }

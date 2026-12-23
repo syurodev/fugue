@@ -387,6 +387,11 @@ func (a *vendorSessionActor) resumeSession(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	// Before any frame of the new process is read: only the old one's runs are
+	// stored as not ended here.
+	if err := a.settle(ctx); err != nil {
+		return err
+	}
 	a.state, a.attached = next, true
 	a.startWarmUp()
 	a.logSessionStart(ctx, "resume")
