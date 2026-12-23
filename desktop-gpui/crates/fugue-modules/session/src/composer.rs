@@ -17,7 +17,7 @@ use ui_kit::{px, textarea, ControlSize, Retained, Tokens, COMPOSER_MAX_W, GUTTER
 
 use crate::composer_arrival::Gliding;
 use crate::composer_command::CaretMenu;
-use crate::composer_files::FileViews;
+use crate::composer_files::{route, FileViews, Route};
 use crate::composer_panels::{Kind, Panels};
 use crate::composer_row::RowMotion;
 use crate::composer_tray::{TrayKey, TrayRow};
@@ -195,16 +195,20 @@ impl Composer {
     pub(crate) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.input.read(cx).value().to_string();
         let store = self.store.read(cx);
-        if !store.is_live() && store.state().action() == Some(ComposerAction::Send) && store.state().attached().is_empty() {
-            if let (false, Some(transcript)) = (text.trim().is_empty(), &self.transcript) {
-                let said = text.trim().to_owned();
-                transcript.update(cx, |transcript, cx| transcript.send(said, cx));
-                self.input.update(cx, |input, cx| input.set_value("", window, cx));
-                return;
-            }
+        let said = text.trim().to_owned();
+        let demo_send = !store.is_live() && store.state().action() == Some(ComposerAction::Send) && self.transcript.is_some();
+        let route = route(demo_send, !said.is_empty(), !store.state().attached().is_empty());
+        let echo = self.transcript.clone().filter(|_| route != Route::Store);
+        if let (Route::Echo, Some(transcript)) = (&route, &echo) {
+            transcript.update(cx, |transcript, cx| transcript.send(said, cx));
+            self.input.update(cx, |input, cx| input.set_value("", window, cx));
+            return;
         }
         // Not cleared here: the input is emptied by `ComposerEvent::Clear` once the host accepts.
-        self.store.update(cx, |store, cx| store.submit(&text, cx));
+        let sent = self.store.update(cx, |store, cx| store.submit(&text, cx));
+        if let Some(transcript) = echo.filter(|_| sent) {
+            transcript.update(cx, |transcript, cx| transcript.send(said, cx));
+        }
     }
 }
 

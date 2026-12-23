@@ -3,6 +3,7 @@
 use fugue_hostlink::{ComposerCommand, VendorKind};
 
 use crate::attach_model::tests::{bytes, offered, ok};
+use crate::attach_model::NOT_CARRIED;
 use crate::composer_model::{ComposerState, Op, Target};
 use crate::composer_tests::{failure, open, open_draft, started};
 
@@ -118,4 +119,39 @@ fn a_question_names_the_vendor_of_the_shown_target() {
     c.tray_mut(&key).prepare();
     c.tray_mut(&key).offered(vec![offered("a.txt")]);
     assert!(matches!(c.check_due(), Some(ComposerCommand::CheckFiles { vendor: VendorKind::Claude, session_id: None, .. })));
+}
+
+#[test]
+fn a_file_added_while_the_draft_starts_is_said_to_be_left_behind() {
+    let mut c = open_draft(false);
+    c.submit("go", "id1").unwrap();
+    let key = c.key().unwrap();
+    c.tray_mut(&key).prepare();
+    let effect = c.on_started("draft:w1", Ok(started("new", "id1", Err(failure("unavailable")))));
+    let mut session = ComposerState::default();
+    session.show(Target::Session("new".into()), None, "");
+    session.adopt(effect.handoff.unwrap());
+    assert_eq!(session.tray().and_then(|t| t.notice()), Some(NOT_CARRIED));
+}
+
+#[test]
+fn files_opened_for_a_tray_that_is_gone_do_not_bring_it_back() {
+    let mut c = open("ready", "");
+    let key = c.key().unwrap();
+    c.tray_mut(&key).prepare();
+    c.drop_files(&key);
+    c.offer(&key, vec![offered("a.txt")], false);
+    assert!(c.files.is_empty());
+}
+
+#[test]
+fn what_is_handed_on_joins_the_files_already_on_the_session() {
+    let mut c = open_draft(false);
+    attach(&mut c, &["first.txt"]);
+    c.submit("go", "id1").unwrap();
+    let effect = c.on_started("draft:w1", Ok(started("s1", "id1", Err(failure("unavailable")))));
+    let mut session = open("ready", "");
+    attach(&mut session, &["second.txt"]);
+    session.adopt(effect.handoff.unwrap());
+    assert_eq!(names(&session), ["first.txt", "second.txt"]);
 }

@@ -1,7 +1,6 @@
 //! The composer store: a GPUI model over `ComposerState` that sends the user's gestures to the link as commands and
 //! folds the answers back in. The view observes it and never sees the hostlink. The rules are in
 //! `composer_model.rs` and `composer_write.rs`, the wording in `composer_words.rs`.
-//!
 //! The typed text stays in the view's input. It is emptied only on `ComposerEvent::Clear`, which the model raises when
 //! the host accepted the prompt; a failure leaves it and shows the host's reason inline.
 
@@ -291,6 +290,7 @@ impl ComposerStore {
         if let Some(text) = self.state.adopt(handoff) {
             cx.emit(ComposerEvent::Restore { key, text });
         }
+        self.check_files(cx);
         cx.notify();
     }
 

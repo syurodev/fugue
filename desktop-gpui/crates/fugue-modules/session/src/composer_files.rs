@@ -23,6 +23,24 @@ use ui_kit::{
 
 use crate::composer::Composer;
 
+/// How a press of Send goes. The demo has no host, so its transcript takes the words itself.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Route {
+    Store,
+    /// Only the demo transcript: words with no file.
+    Echo,
+    /// The store takes the files; the demo transcript shows the words once it has.
+    StoreThenEcho,
+}
+
+pub(crate) fn route(demo_send: bool, words: bool, files: bool) -> Route {
+    match (demo_send && words, files) {
+        (false, _) => Route::Store,
+        (true, false) => Route::Echo,
+        (true, true) => Route::StoreThenEcho,
+    }
+}
+
 /// One chip as last drawn: kept while it folds away.
 #[derive(Clone)]
 pub(crate) struct Chip {
@@ -308,4 +326,17 @@ fn drop_highlight(u: f32, cx: &App) -> impl IntoElement {
 pub fn drop_zone(composer: &Entity<Composer>, content: impl IntoElement, window: &mut Window, cx: &mut App) -> AnyElement {
     let content = content.into_any_element();
     composer.update(cx, |composer, cx| composer.drop_target(content, window, cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{route, Route};
+
+    #[test]
+    fn a_demo_send_with_files_still_shows_its_words() {
+        assert_eq!(route(true, true, true), Route::StoreThenEcho);
+        assert_eq!(route(true, true, false), Route::Echo);
+        assert_eq!(route(true, false, true), Route::Store);
+        assert_eq!(route(false, true, true), Route::Store);
+    }
 }

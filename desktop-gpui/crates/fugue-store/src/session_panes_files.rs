@@ -4,6 +4,7 @@ use gpui::Context;
 
 use super::Panes;
 use crate::attach_model::Tray;
+use crate::composer_model::Handoff;
 use crate::store::SessionStore;
 
 /// The most bytes of files kept for sessions that have no pane.
@@ -12,14 +13,7 @@ const MAX_KEPT_FILE_BYTES: usize = 100 * 1024 * 1024;
 impl Panes {
     /// The oldest give their files up first.
     pub(super) fn bound_files(&mut self) {
-        let mut held: usize = self.handoffs.iter().map(|(_, h)| h.files.held_bytes()).sum();
-        for (_, kept) in &mut self.handoffs {
-            if held <= MAX_KEPT_FILE_BYTES {
-                break;
-            }
-            held -= kept.files.held_bytes();
-            kept.files = Tray::default();
-        }
+        bound(&mut self.handoffs, MAX_KEPT_FILE_BYTES);
     }
 
     /// A session the host no longer lists keeps no files anywhere.
@@ -34,3 +28,22 @@ impl Panes {
         }
     }
 }
+
+/// Lets the files of the oldest entries go until at most `limit` bytes are held. Each says so.
+fn bound(handoffs: &mut [(String, Handoff)], limit: usize) {
+    let mut held: usize = handoffs.iter().map(|(_, h)| h.files.held_bytes()).sum();
+    for (_, kept) in handoffs {
+        if held <= limit {
+            break;
+        }
+        let bytes = kept.files.held_bytes();
+        if bytes > 0 {
+            held -= bytes;
+            kept.files = Tray::let_go();
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "session_panes_files_tests.rs"]
+mod tests;

@@ -5,7 +5,7 @@
 use fugue_hostlink::{ComposerCommand, FileVerdict, RpcFailure, VendorKind, MAX_CHECK_FILES};
 use gpui::{AppContext as _, Context, PathPromptOptions};
 
-use crate::attach_model::{Attached, ReadJob, Tray};
+use crate::attach_model::{Attached, Offered, ReadJob, Tray, TOO_MANY};
 use crate::attach_read::{inspect, read, Picked};
 use crate::composer::ComposerStore;
 use crate::composer_model::{ComposerState, Effect, Target};
@@ -54,6 +54,15 @@ impl ComposerState {
         tray.checked(ticket, result.map_err(drop))
     }
 
+    /// A gesture's files are open. Nothing when the tray `prepare` made is gone: its session closed, or it moved on.
+    pub(crate) fn offer(&mut self, key: &str, files: Vec<Result<Offered, String>>, over: bool) {
+        let Some(tray) = self.files.get_mut(key) else { return };
+        tray.offered(files);
+        if over {
+            tray.say(TOO_MANY.to_owned());
+        }
+    }
+
     /// The tray under `key`, wherever the file went.
     pub(crate) fn tray_mut(&mut self, key: &str) -> &mut Tray {
         self.files.entry(key.to_owned()).or_default()
@@ -93,11 +102,7 @@ impl ComposerStore {
         cx.spawn(async move |this, cx| {
             let files = opening.await;
             this.update(cx, |store, cx| {
-                let tray = store.state.tray_mut(&key);
-                tray.offered(files);
-                if over {
-                    tray.say(crate::attach_model::TOO_MANY.to_owned());
-                }
+                store.state.offer(&key, files, over);
                 store.check_files(cx);
                 cx.notify();
             })

@@ -13,6 +13,8 @@ use gpui::RenderImage;
 
 pub(crate) const TOO_MANY: &str = "Too many files at once. Add them a few at a time.";
 pub(crate) const CHECK_FAILED: &str = "Could not check the files with the host. Add them again.";
+pub(crate) const NOT_CARRIED: &str = "A file was not attached. Add it again.";
+pub(crate) const LET_GO: &str = "The attached files were let go to save memory. Add them again.";
 pub(crate) const RECHECK_FAILED: &str = "Could not check the attached files again for this agent.";
 
 /// A number that never repeats in this process: an item's or a check's.
@@ -309,12 +311,45 @@ impl Tray {
         }
     }
 
-    /// Moves to another composer: only what is read can go, the rest would answer to the one left.
+    /// Moves to another composer: only what is read can go, the rest would answer to the one left. What stays behind
+    /// is said.
     pub fn settled(mut self) -> Self {
+        let added = self.items.len();
         self.items.retain(|i| i.data.is_some());
+        if self.preparing > 0 || self.items.len() < added {
+            self.notice = Some(NOT_CARRIED.to_owned());
+        }
         self.preparing = 0;
         self.check = None;
         self
+    }
+
+    /// What is left of a tray whose files were given up: the words that say so.
+    pub(crate) fn let_go() -> Self {
+        Self { notice: Some(LET_GO.to_owned()), ..Self::default() }
+    }
+
+    /// Takes over `earlier`, handed on by another composer, ahead of what was added here. The host's limits are on
+    /// the files together, so it is asked again about all of them.
+    pub(crate) fn merge(&mut self, mut earlier: Tray) {
+        if self.is_empty() {
+            *self = earlier;
+            return;
+        }
+        if let Some(why) = earlier.notice.take() {
+            self.say(why);
+        }
+        if earlier.items.is_empty() {
+            return;
+        }
+        earlier.items.append(&mut self.items);
+        if earlier.items.len() > MAX_CHECK_FILES {
+            earlier.items.truncate(MAX_CHECK_FILES);
+            self.say(TOO_MANY.to_owned());
+        }
+        self.items = earlier.items;
+        self.check = None;
+        self.vendor = None;
     }
 
     /// The link came back: no question asked before it will be answered.

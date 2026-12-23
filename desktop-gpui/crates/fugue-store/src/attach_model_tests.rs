@@ -110,6 +110,15 @@ fn only_what_was_sent_leaves_and_removal_forgets_a_read_in_flight() {
 }
 
 #[test]
+fn a_merge_keeps_both_and_asks_about_them_together() {
+    let mut here = ready(&["b.txt"]);
+    here.merge(ready(&["a.txt"]));
+    assert_eq!(here.items().iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["a.txt", "b.txt"]);
+    let (_, asked) = here.check_due(VendorKind::Claude).unwrap();
+    assert_eq!(asked.len(), 2);
+}
+
+#[test]
 fn a_move_to_another_composer_keeps_only_what_is_read() {
     let mut tray = ready(&["a.txt"]);
     tray.prepare();
@@ -117,5 +126,6 @@ fn a_move_to_another_composer_keeps_only_what_is_read() {
     let moved = tray.settled();
     assert_eq!(moved.items().len(), 1);
     assert!(!moved.pending());
+    assert_eq!(moved.notice(), Some(NOT_CARRIED));
     assert_eq!(moved.held_bytes(), 4);
 }

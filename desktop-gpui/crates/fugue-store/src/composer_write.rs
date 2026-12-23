@@ -281,7 +281,7 @@ impl ComposerState {
         self.error = handoff.error;
         self.retry = handoff.retry;
         if !handoff.files.is_empty() {
-            self.files.insert(handoff.session_id.clone(), handoff.files);
+            self.tray_mut(&handoff.session_id).merge(handoff.files);
         }
         if self.target == Target::Session(handoff.session_id.clone()) {
             return Some(handoff.text).filter(|text| !text.is_empty());
