@@ -37,6 +37,8 @@ const CARD_MIN_H: f32 = 160.0;
 pub enum TranscriptEvent {
     /// A question's "Answer in Inbox" link: open the Inbox on this request.
     OpenInbox(String),
+    /// The background line (`None`: the list) or a resumed SendMessage row (the run): open the subagents slot (FUG-592).
+    OpenSubagents(Option<String>),
 }
 
 impl gpui::EventEmitter<TranscriptEvent> for TranscriptView {}
@@ -165,12 +167,25 @@ impl Render for TranscriptView {
         let measured = self.pane_h.get();
         let pane_h = if measured > 0.0 { measured } else { f32::from(window.viewport_size().height - px(CHROME_ESTIMATE)).max(0.0) };
         let live_line = live_turn.map(|turn| crate::trow_live::line(&turn, cx));
+        let background = self.transcript.read(cx).background_line().map(str::to_owned);
+        let list_view = view.clone();
+        let background = background.map(|label| {
+            let view = list_view.clone();
+            let open = move |cx: &mut gpui::App| {
+                view.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenSubagents(None))).ok();
+            };
+            crate::trow_live::background(&label, open, cx)
+        });
         let tail = approvals_tail(session.as_deref(), &self.approvals, &view, pane_h, cx);
         let reserve = LIST_BOTTOM_PAD;
         let this = self.transcript.downgrade();
         let inbox_view = view.clone();
         let open_inbox: trow::OpenInboxFn = Rc::new(move |id, cx| {
             inbox_view.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenInbox(id))).ok();
+        });
+        let run_view = view.clone();
+        let open_run: trow::OpenRunFn = Rc::new(move |id, cx| {
+            run_view.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenSubagents(Some(id)))).ok();
         });
         let scroller = MessageScroller::new("transcript", scroll_state, move |ix, _, cx| {
             // A live session draws the host's rows; the synthetic demo draws its flat items.
@@ -180,7 +195,15 @@ impl Render for TranscriptView {
                         state.rows().get(ix).map(|row| {
                             trow::render(
                                 row,
-                                &Ctx { state, this: &this, ix, model: t, open_inbox: Rc::clone(&open_inbox), toggle_override: None },
+                                &Ctx {
+                                    state,
+                                    this: &this,
+                                    ix,
+                                    model: t,
+                                    open_inbox: Rc::clone(&open_inbox),
+                                    open_run: Some(Rc::clone(&open_run)),
+                                    toggle_override: None,
+                                },
                                 cx,
                             )
                         })
@@ -233,6 +256,7 @@ impl Render for TranscriptView {
             .when(locked, |el| el.child(locked_banner(cx)))
             .child(gpui::div().flex_1().min_h_0().child(body))
             .children(live_line)
+            .children(background)
             .children(tail)
             .child(measure)
     }

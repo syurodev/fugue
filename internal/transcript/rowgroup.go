@@ -74,18 +74,18 @@ func groupEntries(items []*RowItem, specs map[string]RowSpec) []GroupEntry {
 		for end < len(top) && verbs[end] == verbs[start] {
 			end++
 		}
-		out = appendRun(out, top[start:end], verbs[start], children)
+		out = appendRun(out, top[start:end], verbs[start], children, specs)
 		start = end
 	}
 	return out
 }
 
 // appendRun folds a run of one verb when it is long enough. Rows that wait for the user or carry nested
-// subagent work stay visible; they are never folded away.
-func appendRun(out []GroupEntry, run []*RowItem, verb string, children map[string][]string) []GroupEntry {
+// subagent work, or name a resumed run, stay visible; they are never folded away.
+func appendRun(out []GroupEntry, run []*RowItem, verb string, children map[string][]string, specs map[string]RowSpec) []GroupEntry {
 	nested := false
 	for _, item := range run {
-		nested = nested || len(children[item.ID]) > 0
+		nested = nested || len(children[item.ID]) > 0 || specs[item.ID].ResumedRunID != ""
 	}
 	foldable := verb != verbThought && verb != VerbApproval && verb != VerbQuestion
 	if foldable && len(run) >= SummaryMinRun && !nested {

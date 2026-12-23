@@ -58,6 +58,9 @@ type RowSpec struct {
 	// applyTaskControl. They are zero on every other row.
 	TaskID                 string
 	CanStop, CanBackground bool
+	// ResumedRunID is the subagent run a SendMessage row brought back (FUG-592); a client opens it on a press.
+	// Empty on every other row and when the run cannot be found in the session; see applyResumedRun.
+	ResumedRunID string
 }
 
 // RowDetail holds the typed summary of the kinds that read as quiet rows; at most one field is set.

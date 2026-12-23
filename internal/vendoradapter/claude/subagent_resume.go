@@ -124,6 +124,38 @@ func (n *Normalizer) reopenSubagent(w *wireTaskFrame) string {
 	return item.ID
 }
 
+// withResumeLink adds, after the reopened subagent's update, the one that makes
+// the SendMessage call name it.
+func (n *Normalizer) withResumeLink(reopened *Update, toolUseID, subagentID string) []Update {
+	if link, linked := n.linkResume(toolUseID, subagentID); linked {
+		return []Update{*reopened, link}
+	}
+	return []Update{*reopened}
+}
+
+// linkResume records on the SendMessage call which subagent item it brought
+// back, so its row can name that run. Only the id is kept. A call whose result
+// already released it keeps no link; the CLI reports the task before the
+// result.
+func (n *Normalizer) linkResume(toolUseID, subagentID string) (Update, bool) {
+	item := n.items[toolUseID]
+	if item == nil || item.Kind != transcript.ToolCall {
+		return Update{}, false
+	}
+	meta, ok := item.Metadata.(transcript.ToolCallMetadata)
+	// The frame is vendor data: only a SendMessage resumes, and no other call's
+	// row may be relabelled by it.
+	if !ok || meta.ToolName != toolSendMessage {
+		return Update{}, false
+	}
+	before := *item
+	next := bumpRevision(item)
+	meta.Resumes = subagentID
+	next.Metadata = meta
+	*item = next
+	return Update{Before: before, After: next}, true
+}
+
 // logIgnoredFrame records, without any content, that a task or nested frame
 // named no subagent, so a subagent that stays silent can be diagnosed from the
 // frame shapes alone.

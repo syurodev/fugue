@@ -16,6 +16,9 @@ use crate::{trow_message, trow_quiet, trow_work};
 /// Callback that opens the Inbox slot focused on a request/item id.
 pub type OpenInboxFn = Rc<dyn Fn(String, &mut App)>;
 
+/// Callback that opens the subagent list on one run (FUG-592).
+pub type OpenRunFn = Rc<dyn Fn(String, &mut App)>;
+
 /// Optional override for toggling open/closed state (used by the Subagents slot detail view).
 pub type ToggleFn = Rc<dyn Fn(String, bool, usize, &mut App)>;
 
@@ -29,6 +32,8 @@ pub struct Ctx<'a> {
     pub model: &'a Transcript,
     /// Opens the Inbox slot when a waiting row's action button is clicked (FUG-556).
     pub open_inbox: OpenInboxFn,
+    /// Opens the run a SendMessage row resumed; `None` inside a run's own transcript.
+    pub open_run: Option<OpenRunFn>,
     /// Optional toggle handler override for subagent detail transcripts (FUG-555).
     pub toggle_override: Option<ToggleFn>,
 }

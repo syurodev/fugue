@@ -110,6 +110,7 @@ fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
             background_task_control: true,
             task_background_label: "Background".into(),
             task_stop_label: "Stop".into(),
+            background_agents_label: "1 subagent running in the background".into(),
         }),
         queue: vec![pb::QueuedPrompt { id: "q1".into(), preview: "next thing".into(), attachment_count: 0 }],
         queue_max: 10,
@@ -132,6 +133,7 @@ fn a_composer_state_keeps_the_hosts_action_reason_session_facts_and_queue() {
     assert!(state.session.background_task_control);
     assert_eq!(state.session.task_background_label, "Background");
     assert_eq!(state.session.task_stop_label, "Stop");
+    assert_eq!(state.session.background_agents_label, "1 subagent running in the background");
     assert_eq!(state.queue, [QueuedPrompt { id: "q1".into(), preview: "next thing".into() }]);
     assert_eq!(state.queue_max, 10);
     assert_eq!(state.queue_notice, "1 queued message was not sent: the turn failed.");

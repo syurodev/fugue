@@ -366,3 +366,6 @@ fn rows_naming_an_item_are_found_through_group_entries() {
 
 #[path = "rows_text_tests.rs"]
 mod text_tests;
+
+#[path = "rows_resume_tests.rs"]
+mod resume_tests;

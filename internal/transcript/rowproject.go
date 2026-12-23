@@ -107,6 +107,8 @@ type ProjectOptions struct {
 	// once): that turn has no footer, and a group that starts at the window's first item is keyed by the id of
 	// the item that truly starts it, so its key does not change when the window moves.
 	PartialTurn bool
+	// Resumed holds, by id, the subagent items outside the window that a SendMessage row of it brought back.
+	Resumed map[string]RowItem
 	// Older holds, when PartialTurn, the items of the cut turn that lie before the window (metadata is enough).
 	// The projection finds the true head of the cut group from them with its own skip and walk rules.
 	Older []RowItem
@@ -137,6 +139,7 @@ func Project(items []RowItem, options *ProjectOptions) Projection {
 		spec.Annotations = messageAnnotations(item)
 		specs[item.ID] = spec
 	}
+	applyResumedRuns(items, specs, options.Resumed)
 	budget := int(options.TextBudget)
 	if budget <= 0 {
 		budget = MessageTextBudget

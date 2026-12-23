@@ -287,6 +287,7 @@ impl SubagentsSlotView {
                         ix,
                         model,
                         open_inbox: Rc::clone(&open_inbox),
+                        open_run: None,
                         toggle_override: Some(toggle_override),
                     };
                     Some(trow_subagent::render(row, &row_wording, &ctx, cx))

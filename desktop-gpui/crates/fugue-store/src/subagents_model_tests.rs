@@ -195,3 +195,19 @@ fn transcript_event_marks_inflight_dirty_and_refreshes_once() {
     let follow_up = state.on_list("s1", tag1, Ok(Box::new(sample_list(vec![]))));
     assert_eq!(follow_up.len(), 1);
 }
+
+#[test]
+fn the_run_already_shown_keeps_its_rows_and_reads_nothing() {
+    let mut state = SubagentsState::default();
+    state.seed("s1", sample_list(vec![sample_run("r1", "running", "t1", "", "")]), false, TaskControls::default());
+    let _ = state.seed_detail(
+        "r1",
+        SubagentRowsPage {
+            rows: vec![TranscriptRowRecord { key: "k1".into(), r#type: "work".into(), ..Default::default() }],
+            ..Default::default()
+        },
+    );
+    assert!(state.shows("r1") && !state.shows("r2"));
+    assert!(state.open_run("r1".into()).is_empty());
+    assert_eq!(state.detail_rows().rows().len(), 1);
+}

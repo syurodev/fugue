@@ -56,9 +56,16 @@ impl AppFrame {
             }
             let Some(pane) = store.read(cx).pane(&id).cloned() else { continue };
             let transcript = cx.new(|cx| TranscriptView::new(pane.transcript.clone(), approvals.clone(), cx));
-            let inbox = cx.subscribe(&transcript, |this, _, event: &TranscriptEvent, cx| {
-                let TranscriptEvent::OpenInbox(request_id) = event;
-                this.open_inbox(Some(request_id.clone()), cx);
+            let (session, subagents_store) = (id.clone(), pane.subagents.clone());
+            let inbox = cx.subscribe(&transcript, move |this, _, event: &TranscriptEvent, cx| match event {
+                TranscriptEvent::OpenInbox(request_id) => this.open_inbox(Some(request_id.clone()), cx),
+                TranscriptEvent::OpenSubagents(run) => {
+                    this.open_subagents(session.clone(), cx);
+                    subagents_store.update(cx, |store, cx| match run {
+                        Some(run) => store.open_run(run.clone(), cx),
+                        None => store.back_to_list(cx),
+                    });
+                }
             });
             let pane_id = pane.transcript.entity_id();
             let composer = cx.new(|cx| Composer::new(pane.composer.clone(), Some(pane.transcript.clone()), window, cx));

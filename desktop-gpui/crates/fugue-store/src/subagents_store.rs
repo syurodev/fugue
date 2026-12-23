@@ -35,7 +35,7 @@ impl SubagentsStore {
         cx.observe(&scroller, |_, _, cx| cx.notify()).detach();
         crate::zoomed::remeasure_on_zoom(&scroller, cx);
         let mut state = SubagentsState::default();
-        state.seed(&session_id, SubagentList::default(), false, TaskControls::default());
+        state.seed(&session_id, crate::demo_subagents::list(), false, TaskControls::default());
         Self { host: None, state, scroller }
     }
 
@@ -74,6 +74,10 @@ impl SubagentsStore {
     }
 
     pub fn open_run(&mut self, run_id: String, cx: &mut Context<Self>) {
+        // The run already shown keeps its rows and its place: a reset would empty the list with no read to fill it.
+        if self.state.shows(&run_id) {
+            return;
+        }
         let reads = self.state.open_run(run_id);
         self.scroller.update(cx, |s, cx| s.reset(0, cx));
         self.send(reads);

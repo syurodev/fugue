@@ -1,6 +1,7 @@
-//! The live line of a running turn (FUG-559), with no GPUI. The host words it (`ComposerSession.activity_label` and
-//! `activity_thinking_tokens_label`); this file only decides where it shows: a line of its own under the last row, or, when
-//! the last row is a thought being written, the token count beside that thought's title.
+//! The live line of a running turn (FUG-559) and the line about subagents running between turns (FUG-592), with no
+//! GPUI. The host words both (`ComposerSession.activity_label`, `activity_thinking_tokens_label` and
+//! `background_agents_label`); this file only decides where they show: the live line under the last row or, when the
+//! last row is a thought being written, its token count beside that thought's title.
 
 use fugue_hostlink::SessionInfo;
 
@@ -14,6 +15,11 @@ fn capped(label: &str) -> String {
         return label.to_owned();
     }
     label.chars().take(LABEL_MAX - 1).chain(std::iter::once('\u{2026}')).collect()
+}
+
+/// The host's line about the subagents still running while no turn runs; `None` when the host sent none.
+pub fn background_line(info: &SessionInfo) -> Option<String> {
+    (!info.background_agents_label.is_empty()).then(|| capped(&info.background_agents_label))
 }
 
 /// What the host says about the running turn.
@@ -73,6 +79,16 @@ mod tests {
         assert_eq!(LiveTurn::of(&info("ready", "Requesting…", "3 thinking tokens")), None);
         assert_eq!(LiveTurn::of(&info("running", "", "")), None);
         assert_eq!(place(None, true), Placement::default());
+    }
+
+    #[test]
+    fn the_background_line_is_the_hosts_words_cut_to_64_characters() {
+        let mut facts = info("ready", "", "");
+        assert_eq!(background_line(&facts), None);
+        facts.background_agents_label = "2 subagents running in the background".into();
+        assert_eq!(background_line(&facts).as_deref(), Some("2 subagents running in the background"));
+        facts.background_agents_label = "z".repeat(200);
+        assert_eq!(background_line(&facts).unwrap().chars().count(), 64);
     }
 
     #[test]

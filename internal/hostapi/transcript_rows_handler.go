@@ -141,6 +141,7 @@ func protoRowSpec(spec *app.TranscriptRowSpec) *transcriptv1.TranscriptRowSpec {
 		Tally: spec.Tally, Hidden: spec.Hidden, Annotations: protoTextAnnotations(spec.Annotations),
 		DetailLoadingLabel: spec.DetailLoading, DetailFailedLabel: spec.DetailFailed,
 		OriginLabel: spec.OriginLabel, TaskId: spec.TaskID, CanStop: spec.CanStop, CanBackground: spec.CanBackground,
+		ResumedRunId: spec.ResumedRunID,
 	}
 	for _, chip := range spec.Chips {
 		out.Chips = append(out.Chips, &transcriptv1.TranscriptRowChip{Kind: chip.Kind, Label: chip.Label, Tooltip: chip.Tooltip})

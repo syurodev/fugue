@@ -14,7 +14,7 @@ use gpui::{Context, Entity};
 
 use crate::composer::ComposerStore;
 use crate::composer_model::{Handoff, Target};
-use crate::live_turn::LiveTurn;
+use crate::live_turn::{background_line, LiveTurn};
 use crate::store::SessionStore;
 use crate::subagents_store::SubagentsStore;
 use crate::transcript::Transcript;
@@ -270,6 +270,7 @@ impl Panes {
                 // The host's words about the running turn travel with the session's facts (FUG-559).
                 let info = pane.composer.read(cx).state().info().cloned();
                 let turn = info.as_ref().and_then(LiveTurn::of);
+                let background = info.as_ref().and_then(background_line);
                 pane.transcript.update(cx, |t, cx| {
                     if let Some(info) = info {
                         t.set_image_scope(info.workspace_id, info.root_name);
@@ -282,6 +283,7 @@ impl Panes {
                         t.set_task_controls(tc, cx);
                     }
                     t.set_live_turn(turn, cx);
+                    t.set_background_line(background, cx);
                 });
             }
         } else if let Some(at) = self.retiring.iter().position(|(id, _)| *id == owner) {

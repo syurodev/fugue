@@ -67,6 +67,9 @@ pub fn line(item_id: &str, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
     if spec.hidden {
         return None;
     }
+    if let (false, Some(open_run)) = (spec.resumed_run_id.is_empty(), ctx.open_run.clone()) {
+        return Some(crate::trow_resumed::line(item_id, item, open_run, ctx, cx));
+    }
     let t = Tokens::of(cx);
     let mono = !spec.command.is_empty() || !spec.path.is_empty();
     let mut object =
