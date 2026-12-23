@@ -143,7 +143,9 @@ func (n *Normalizer) linkResume(toolUseID, subagentID string) (Update, bool) {
 		return Update{}, false
 	}
 	meta, ok := item.Metadata.(transcript.ToolCallMetadata)
-	if !ok {
+	// The frame is vendor data: only a SendMessage resumes, and no other call's
+	// row may be relabelled by it.
+	if !ok || meta.ToolName != toolSendMessage {
 		return Update{}, false
 	}
 	before := *item

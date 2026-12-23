@@ -62,7 +62,6 @@ func applyResumedRun(spec *RowSpec, run *RowItem) {
 	}
 	spec.ResumedRunID, spec.Label = run.ID, labelResumedSubagent
 	spec.Object, spec.Query = title, title
-	spec.Path, spec.Command, spec.URL, spec.Dir = "", "", "", ""
 	phase := SubagentPhase(run)
 	line, danger, ok := subagentStatusLine(run)
 	if !ok {

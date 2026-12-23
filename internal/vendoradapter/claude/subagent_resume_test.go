@@ -441,3 +441,16 @@ func TestIgnoredTaskFrameIsLoggedWithoutContent(t *testing.T) {
 		t.Fatalf("the log carries frame content:\n%s", logs)
 	}
 }
+
+// A frame that names any other tool call reopens the subagent but leaves that
+// call alone: its row keeps showing what it ran.
+func TestAResumeFrameNamingAnotherToolLinksNothing(t *testing.T) {
+	t.Parallel()
+	n, _ := launched(t)
+	n.BeginTurn("turn-2")
+	feedLine(t, n, toolUseLine(resumeSend, "Bash", `{"command":"make build"}`))
+	reopened := oneUpdate(t, feedRef(t, n, taskLine("task_started", resumeSend, resumeTask, "")))
+	if reopened.ID != resumeAgent {
+		t.Fatalf("reopened = %s, want %s", reopened.ID, resumeAgent)
+	}
+}

@@ -28,6 +28,8 @@ const (
 	toolWrite     = "Write"
 	toolMultiEdit = "MultiEdit"
 	toolTodoWrite = "TodoWrite"
+	// toolSendMessage is the one call that can resume an ended subagent.
+	toolSendMessage = "SendMessage"
 )
 
 func (n *Normalizer) normalizeAssistant(line []byte, env *envelope) Observation {
