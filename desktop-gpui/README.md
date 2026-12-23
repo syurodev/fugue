@@ -308,6 +308,20 @@ word). A pick only fills the prompt.
 - It stands over the composer's box in line with the `/` or `@`, under the box without room, inside the window, and fades and rises in 160 ms (out in
   120 ms; a fade only under reduced motion).
 
+## Attachments (FUG-580)
+
+Files are added with the composer's "+", by pasting an image, or by dropping them anywhere on a session slot or the
+new-session view. They belong to the draft key, like the typed text, and go with Send, Steer, Queue and the first prompt
+of a draft. They leave only when the host accepts the write; a queued prompt's files go with its text, so cancelling the
+prompt drops them.
+
+- The host decides what is accepted (`ComposerService.CheckAttachments`, from names and sizes); a file is read only
+  after that. A change of the draft's vendor asks again, and a refused file blocks Send until it is removed.
+- A file is opened without blocking and only a regular file is read, up to the size the host judged
+  (`fugue-store/src/attach_read.rs`). An image's thumbnail is decoded only after its header is within bounds.
+- Linux: GPUI 0.3.0 does not read a file list from the clipboard, so files copied in a file manager cannot be pasted
+  (drop or pick them). An image on the clipboard can.
+
 ## Layout of the code
 
 A Cargo workspace (FUG-389, phase 0c of the GPUI migration). Every crate is under `crates/`; the binary keeps

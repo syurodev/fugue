@@ -17,6 +17,7 @@ use ui_kit::{px, textarea, ControlSize, Retained, Tokens, COMPOSER_MAX_W, GUTTER
 
 use crate::composer_arrival::Gliding;
 use crate::composer_command::CaretMenu;
+use crate::composer_files::FileViews;
 use crate::composer_panels::{Kind, Panels};
 use crate::composer_row::RowMotion;
 use crate::composer_tray::{TrayKey, TrayRow};
@@ -37,6 +38,7 @@ pub struct Composer {
     pub(crate) menu: CaretMenu,
     pub(crate) held: Retained<TrayKey, TrayRow>,
     pub(crate) motion: RowMotion,
+    pub(crate) files: FileViews,
     pub(crate) last_hint: &'static str,
     /// The way down from the middle of a new session, while it lasts.
     pub(crate) gliding: Option<Gliding>,
@@ -145,6 +147,7 @@ impl Composer {
             menu: CaretMenu::default(),
             held: Retained::default(),
             motion: RowMotion::default(),
+            files: FileViews::default(),
             last_hint: "",
             gliding: None,
             _subscriptions: subscriptions,
@@ -176,6 +179,7 @@ impl Composer {
         self.menu = CaretMenu::default();
         self.held.clear();
         self.motion = RowMotion::default();
+        self.files.reset();
         if let Some(text) = restored {
             self.input.update(cx, |input, cx| input.set_value(text, window, cx));
         }
@@ -191,7 +195,7 @@ impl Composer {
     pub(crate) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.input.read(cx).value().to_string();
         let store = self.store.read(cx);
-        if !store.is_live() && store.state().action() == Some(ComposerAction::Send) {
+        if !store.is_live() && store.state().action() == Some(ComposerAction::Send) && store.state().attached().is_empty() {
             if let (false, Some(transcript)) = (text.trim().is_empty(), &self.transcript) {
                 let said = text.trim().to_owned();
                 transcript.update(cx, |transcript, cx| transcript.send(said, cx));
@@ -212,6 +216,8 @@ impl Render for Composer {
         let overlays = self.overlays(window, cx);
         let menu = self.command_overlay(window, cx);
         let anchor = self.menu_anchor(cx);
+        let files = self.file_strip(window, cx);
+        let paste = cx.entity().downgrade();
         let t = Tokens::of(cx);
         let (surface, focused_edge, mut edge) = (t.surface_base, t.fg_muted, t.fg_subtle);
         edge.a *= 0.35;
@@ -242,7 +248,13 @@ impl Render for Composer {
             .border_color(if focused { focused_edge } else { edge })
             .bg(surface)
             .shadow_md()
-            .child(textarea(&self.input, ControlSize::Default).appearance(false).bordered(false))
+            .children(files)
+            .child(
+                textarea(&self.input, ControlSize::Default)
+                    .appearance(false)
+                    .bordered(false)
+                    .on_paste(move |item, _, cx| paste.update(cx, |this, cx| this.paste_files(item, cx)).unwrap_or(false)),
+            )
             .child(controls)
             .child(measure)
             .child(anchor);

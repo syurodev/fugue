@@ -6,8 +6,8 @@
 use std::marker::PhantomData;
 
 use super::allowlist::{
-    ANSWER, BACKGROUND_SESSION_TASK, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, CLOSE_SESSION,
-    CONFIRM_WORKSPACE_CONFIG, DELETE_SECRET, FIND_WORKSPACE_FILES, GET_COMMAND_MENU, GET_COMPOSER_STATE, GET_DRAFT_COMPOSER,
+    ANSWER, BACKGROUND_SESSION_TASK, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, CHECK_ATTACHMENTS,
+    CLOSE_SESSION, CONFIRM_WORKSPACE_CONFIG, DELETE_SECRET, FIND_WORKSPACE_FILES, GET_COMMAND_MENU, GET_COMPOSER_STATE, GET_DRAFT_COMPOSER,
     GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_WORKSPACE, HELLO, HOST_STATUS, INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS,
     LIST_SESSION_TREE, LIST_WINDOWS, LIST_WORKSPACES, LIST_WORKSPACE_DIR, PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW, QUEUE_PROMPT,
     READ_LOCAL_IMAGE, READ_REMOTE_IMAGE, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SET_SESSION_EFFORT, SET_SESSION_MODE,
@@ -39,12 +39,13 @@ use super::pb::vault::{
 };
 use super::pb::vendors::{
     BackgroundSessionTaskRequest, BackgroundSessionTaskResponse, CancelQueuedPromptsRequest, CancelQueuedPromptsResponse,
-    CancelSessionQueuedRequest, CancelSessionQueuedResponse, CloseSessionRequest, CloseSessionResponse, GetCommandMenuRequest,
-    GetCommandMenuResponse, GetComposerStateRequest, GetComposerStateResponse, GetDraftComposerRequest, GetDraftComposerResponse,
-    InterruptRequest, InterruptResponse, ListSessionTreeRequest, ListSessionTreeResponse, QueuePromptRequest, QueuePromptResponse,
-    ResumeSessionRequest, ResumeSessionResponse, SendRequest, SendResponse, SetSessionEffortRequest, SetSessionEffortResponse,
-    SetSessionModeRequest, SetSessionModeResponse, SetSessionModelRequest, SetSessionModelResponse, StartSessionRequest,
-    StartSessionResponse, SteerRequest, SteerResponse, StopSessionTaskRequest, StopSessionTaskResponse,
+    CancelSessionQueuedRequest, CancelSessionQueuedResponse, CheckAttachmentsRequest, CheckAttachmentsResponse, CloseSessionRequest,
+    CloseSessionResponse, GetCommandMenuRequest, GetCommandMenuResponse, GetComposerStateRequest, GetComposerStateResponse,
+    GetDraftComposerRequest, GetDraftComposerResponse, InterruptRequest, InterruptResponse, ListSessionTreeRequest,
+    ListSessionTreeResponse, QueuePromptRequest, QueuePromptResponse, ResumeSessionRequest, ResumeSessionResponse, SendRequest,
+    SendResponse, SetSessionEffortRequest, SetSessionEffortResponse, SetSessionModeRequest, SetSessionModeResponse, SetSessionModelRequest,
+    SetSessionModelResponse, StartSessionRequest, StartSessionResponse, SteerRequest, SteerResponse, StopSessionTaskRequest,
+    StopSessionTaskResponse,
 };
 use super::pb::workspace::{
     ConfirmWorkspaceConfigRequest, ConfirmWorkspaceConfigResponse, FindWorkspaceFilesRequest, FindWorkspaceFilesResponse,
@@ -94,6 +95,7 @@ pub const CLOSE_SESSION_RPC: Unary<CloseSessionRequest, CloseSessionResponse> = 
 pub const SET_SESSION_MODE_RPC: Unary<SetSessionModeRequest, SetSessionModeResponse> = Unary::new(SET_SESSION_MODE);
 pub const SET_SESSION_MODEL_RPC: Unary<SetSessionModelRequest, SetSessionModelResponse> = Unary::new(SET_SESSION_MODEL);
 pub const SET_SESSION_EFFORT_RPC: Unary<SetSessionEffortRequest, SetSessionEffortResponse> = Unary::new(SET_SESSION_EFFORT);
+pub const CHECK_ATTACHMENTS_RPC: Unary<CheckAttachmentsRequest, CheckAttachmentsResponse> = Unary::new(CHECK_ATTACHMENTS);
 pub const QUEUE_PROMPT_RPC: Unary<QueuePromptRequest, QueuePromptResponse> = Unary::new(QUEUE_PROMPT);
 pub const CANCEL_QUEUED_PROMPTS_RPC: Unary<CancelQueuedPromptsRequest, CancelQueuedPromptsResponse> = Unary::new(CANCEL_QUEUED_PROMPTS);
 pub const CANCEL_SESSION_QUEUED_RPC: Unary<CancelSessionQueuedRequest, CancelSessionQueuedResponse> = Unary::new(CANCEL_SESSION_QUEUED);

@@ -10,9 +10,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::accounts::RpcFailure;
 use super::client::HostClient;
 use super::composer::{Choice, Draft, StartSpec};
+use super::composer_files::{FileCandidate, FileVerdict, Upload};
 use super::composer_menu::{MenuAnswer, MenuRead};
 use super::composer_session::SessionComposer;
 use super::error::LinkError;
+use super::session_tree::VendorKind;
 use super::worker::Updates;
 use super::Update;
 
@@ -40,11 +42,21 @@ pub enum ComposerCommand {
         requester: u64,
         read: MenuRead,
     },
+    /// The files a composer means to attach, those attached first; names and sizes only. `ticket` names the question,
+    /// `session_id` or `requester` the composer, as in `Menu`.
+    CheckFiles {
+        ticket: u64,
+        session_id: Option<String>,
+        requester: u64,
+        vendor: VendorKind,
+        files: Vec<FileCandidate>,
+    },
     /// Starts a session, then sends the first prompt to it.
     Start {
         command_id: String,
         spec: StartSpec,
         text: String,
+        files: Vec<Upload>,
         /// The composer that asked, echoed in the answer.
         requester: u64,
     },
@@ -52,17 +64,20 @@ pub enum ComposerCommand {
         command_id: String,
         session_id: String,
         text: String,
+        files: Vec<Upload>,
     },
     Steer {
         command_id: String,
         session_id: String,
         text: String,
+        files: Vec<Upload>,
     },
     /// Holds the prompt on the host until the turn ends.
     QueuePrompt {
         command_id: String,
         session_id: String,
         text: String,
+        files: Vec<Upload>,
     },
     /// Drops one held prompt, or every one when `prompt_id` is empty.
     CancelPrompts {
@@ -118,10 +133,18 @@ pub enum ComposerCommand {
 #[path = "composer_link_debug.rs"]
 mod debug;
 
+#[path = "composer_link_refused.rs"]
+mod refusals;
+pub use refusals::{refuse, refused};
+
 impl ComposerCommand {
-    /// The command with `token` as the composer that asked: only a draft read and a start carry it, and the answer echoes it.
+    /// The command with `token` as the composer that asked: only a draft read, a menu, a file check and a start carry it, and the answer echoes it.
     pub fn stamped(mut self, token: u64) -> Self {
-        if let Self::ReadDraft { requester, .. } | Self::Menu { requester, .. } | Self::Start { requester, .. } = &mut self {
+        if let Self::ReadDraft { requester, .. }
+        | Self::Menu { requester, .. }
+        | Self::CheckFiles { requester, .. }
+        | Self::Start { requester, .. } = &mut self
+        {
             *requester = token;
         }
         self
@@ -183,6 +206,13 @@ pub enum ComposerUpdate {
         result: Result<Box<Draft>, RpcFailure>,
         /// The composer that asked: a new session's draft answer is for that composer only.
         requester: u64,
+    },
+    /// The answer to `CheckFiles`, one verdict per file in the order asked.
+    Checked {
+        ticket: u64,
+        session_id: Option<String>,
+        requester: u64,
+        result: Result<Vec<FileVerdict>, RpcFailure>,
     },
     Written {
         op: Write,
@@ -248,28 +278,32 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
                 let result = client.menu_read(read).await.map(Box::new).map_err(failed);
                 reply(&updates, ComposerUpdate::Menu { ticket, session_id, requester, result });
             }
-            ComposerCommand::Start { command_id, spec, text, requester } => {
+            ComposerCommand::CheckFiles { ticket, session_id, requester, vendor, files } => {
+                let result = client.check_attachments(vendor, files).await.map_err(failed);
+                reply(&updates, ComposerUpdate::Checked { ticket, session_id, requester, result });
+            }
+            ComposerCommand::Start { command_id, spec, text, files, requester } => {
                 let workspace_id = spec.workspace_id.clone();
                 let result = match client.start_session(&command_id, spec).await {
                     Ok(session_id) => {
                         // The send is its own call under its own id; a retry of the start does not repeat it.
-                        let sent = client.send(&start_send_id(&command_id), &session_id, text).await.map_err(failed);
+                        let sent = client.send(&start_send_id(&command_id), &session_id, text, files).await.map_err(failed);
                         Ok(Started { session_id, command_id, sent })
                     }
                     Err(err) => Err(failed(err)),
                 };
                 reply(&updates, ComposerUpdate::Started { workspace_id, result, requester });
             }
-            ComposerCommand::Send { command_id, session_id, text } => {
-                let result = client.send(&command_id, &session_id, text).await.map_err(failed);
+            ComposerCommand::Send { command_id, session_id, text, files } => {
+                let result = client.send(&command_id, &session_id, text, files).await.map_err(failed);
                 reply(&updates, ComposerUpdate::Written { op: Write::Send, session_id, result });
             }
-            ComposerCommand::Steer { command_id, session_id, text } => {
-                let result = client.steer(&command_id, &session_id, text).await.map_err(failed);
+            ComposerCommand::Steer { command_id, session_id, text, files } => {
+                let result = client.steer(&command_id, &session_id, text, files).await.map_err(failed);
                 reply(&updates, ComposerUpdate::Written { op: Write::Steer, session_id, result });
             }
-            ComposerCommand::QueuePrompt { command_id, session_id, text } => {
-                let result = client.queue_prompt(&command_id, &session_id, text).await.map_err(failed);
+            ComposerCommand::QueuePrompt { command_id, session_id, text, files } => {
+                let result = client.queue_prompt(&command_id, &session_id, text, files).await.map_err(failed);
                 reply(&updates, ComposerUpdate::Written { op: Write::QueuePrompt, session_id, result });
             }
             ComposerCommand::CancelPrompts { command_id, session_id, prompt_id } => {
@@ -323,52 +357,6 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
             }
         }
     });
-}
-
-/// The answers a command gets when it cannot leave the app: a lost connection, for each answer it would have had.
-pub fn refused(command: &ComposerCommand) -> Vec<ComposerUpdate> {
-    let failure = || RpcFailure { code: "unavailable".into() };
-    let write = |op, session_id: &String| ComposerUpdate::Written { op, session_id: session_id.clone(), result: Err(failure()) };
-    match command {
-        ComposerCommand::ReadSession { session_id } => {
-            vec![ComposerUpdate::State { seq: next_seq(), session_id: session_id.clone(), result: Err(failure()) }]
-        }
-        ComposerCommand::ReadDraft { workspace_id, session_id, requester, .. } => {
-            vec![ComposerUpdate::Draft {
-                seq: next_seq(),
-                workspace_id: workspace_id.clone(),
-                session_id: session_id.clone(),
-                result: Err(failure()),
-                requester: *requester,
-            }]
-        }
-        ComposerCommand::Menu { ticket, session_id, requester, .. } => {
-            vec![ComposerUpdate::Menu { ticket: *ticket, session_id: session_id.clone(), requester: *requester, result: Err(failure()) }]
-        }
-        ComposerCommand::Start { spec, requester, .. } => {
-            vec![ComposerUpdate::Started { workspace_id: spec.workspace_id.clone(), result: Err(failure()), requester: *requester }]
-        }
-        ComposerCommand::Send { session_id, .. } => vec![write(Write::Send, session_id)],
-        ComposerCommand::Steer { session_id, .. } => vec![write(Write::Steer, session_id)],
-        ComposerCommand::QueuePrompt { session_id, .. } => vec![write(Write::QueuePrompt, session_id)],
-        ComposerCommand::CancelPrompts { session_id, .. } => vec![write(Write::CancelPrompts, session_id)],
-        ComposerCommand::Interrupt { session_id, .. } => vec![write(Write::Interrupt, session_id)],
-        ComposerCommand::BackgroundTask { session_id, .. } => vec![write(Write::BackgroundTask, session_id)],
-        ComposerCommand::StopTask { session_id, .. } => vec![write(Write::StopTask, session_id)],
-        ComposerCommand::CancelQueued { session_id, .. } => vec![write(Write::CancelQueued, session_id)],
-        ComposerCommand::Resume { session_id, .. } => vec![write(Write::Resume, session_id)],
-        ComposerCommand::Close { session_id, .. } => vec![write(Write::Close, session_id)],
-        ComposerCommand::SetMode { session_id, .. } => vec![write(Write::SetMode, session_id)],
-        ComposerCommand::SetModel { session_id, .. } => vec![write(Write::SetModel, session_id)],
-        ComposerCommand::SetEffort { session_id, .. } => vec![write(Write::SetEffort, session_id)],
-    }
-}
-
-/// While there is no connection nothing can run; the store is told so it does not wait for an answer.
-pub fn refuse(updates: &Updates, command: ComposerCommand) {
-    for update in refused(&command) {
-        reply(updates, update);
-    }
 }
 
 #[cfg(test)]

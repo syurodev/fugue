@@ -12,15 +12,14 @@ use super::composer_session::SessionComposer;
 use super::error::LinkError;
 use super::methods::{
     BACKGROUND_SESSION_TASK_RPC, CANCEL_QUEUED_PROMPTS_RPC, CANCEL_SESSION_QUEUED_RPC, CLOSE_SESSION_RPC, GET_COMPOSER_STATE_RPC,
-    GET_DRAFT_COMPOSER_RPC, INTERRUPT_RPC, QUEUE_PROMPT_RPC, RESUME_SESSION_RPC, SEND_RPC, START_SESSION_RPC, STEER_RPC,
-    STOP_SESSION_TASK_RPC,
+    GET_DRAFT_COMPOSER_RPC, INTERRUPT_RPC, RESUME_SESSION_RPC, START_SESSION_RPC, STOP_SESSION_TASK_RPC,
 };
 use super::pb::vendors as pb;
 use super::session_tree::VendorKind;
 
-/// The longest prompt this client sends, in bytes. The host accepts up to 25 MiB for a turn with attachments; this
-/// client sends text only, and a 256 KiB prompt is already far past what a vendor takes in a turn. A longer one is
-/// refused before a request is built, never cut.
+/// The longest prompt text this client sends, in bytes; attachments have their own limits (`composer_files.rs`). The
+/// host accepts far more, but a 256 KiB prompt is already past what a vendor takes in a turn. A longer one is refused
+/// before a request is built, never cut.
 pub const MAX_PROMPT_BYTES: usize = 256 * 1024;
 
 macro_rules! prompt_debug {
@@ -243,9 +242,10 @@ pub struct StartSpec {
     pub permission_mode: String,
 }
 
-/// True when a prompt may be sent: not empty after trimming and within the cap.
-pub fn prompt_fits(text: &str) -> bool {
-    !text.trim().is_empty() && text.len() <= MAX_PROMPT_BYTES
+/// True when a prompt may be sent: the text is within the cap, and it is not blank after trimming or a file goes
+/// with it (the host takes a turn of attachments alone).
+pub fn prompt_fits(text: &str, attached: bool) -> bool {
+    (attached || !text.trim().is_empty()) && text.len() <= MAX_PROMPT_BYTES
 }
 
 /// The vendor a start names; a draft without one, or one the app does not know, starts nothing.
@@ -254,10 +254,6 @@ pub(crate) fn start_vendor(vendor: Option<VendorKind>) -> Result<VendorKind, Lin
         Some(vendor) if vendor != VendorKind::Other => Ok(vendor),
         _ => Err(LinkError::Protocol("a start needs a vendor")),
     }
-}
-
-fn oversize() -> LinkError {
-    LinkError::RequestTooLarge("a prompt".into())
 }
 
 impl HostClient {
@@ -294,34 +290,6 @@ impl HostClient {
         };
         let response = self.unary(&START_SESSION_RPC, &request).await?;
         response.session.map(|s| s.session_id).filter(|id| !id.is_empty()).ok_or(LinkError::Protocol("a started session had no id"))
-    }
-
-    pub async fn send(&self, command_id: &str, session_id: &str, text: String) -> Result<(), LinkError> {
-        if !prompt_fits(&text) {
-            return Err(oversize());
-        }
-        let request =
-            pb::SendRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned(), text, attachments: Vec::new() };
-        self.unary(&SEND_RPC, &request).await.map(drop)
-    }
-
-    pub async fn steer(&self, command_id: &str, session_id: &str, text: String) -> Result<(), LinkError> {
-        if !prompt_fits(&text) {
-            return Err(oversize());
-        }
-        let request =
-            pb::SteerRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned(), text, attachments: Vec::new() };
-        self.unary(&STEER_RPC, &request).await.map(drop)
-    }
-
-    /// Holds a prompt on the host while the turn runs (the host said Enter queues).
-    pub async fn queue_prompt(&self, command_id: &str, session_id: &str, text: String) -> Result<(), LinkError> {
-        if !prompt_fits(&text) {
-            return Err(oversize());
-        }
-        let request =
-            pb::QueuePromptRequest { command_id: command_id.to_owned(), session_id: session_id.to_owned(), text, attachments: Vec::new() };
-        self.unary(&QUEUE_PROMPT_RPC, &request).await.map(drop)
     }
 
     /// Drops one held prompt, or every one when `prompt_id` is empty. The answer is the host's line for the user when

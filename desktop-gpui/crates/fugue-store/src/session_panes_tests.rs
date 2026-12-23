@@ -186,8 +186,13 @@ fn a_signal_and_a_reconnect_reach_every_pane(cx: &mut TestAppContext) {
 #[gpui::test]
 fn what_a_draft_hands_on_waits_for_the_pane_of_the_new_session(cx: &mut TestAppContext) {
     let l = linked(cx);
-    let handoff =
-        Handoff { session_id: "n".into(), text: "first prompt".into(), error: Some(("n".into(), "unavailable".into())), retry: None };
+    let handoff = Handoff {
+        session_id: "n".into(),
+        text: "first prompt".into(),
+        error: Some(("n".into(), "unavailable".into())),
+        retry: None,
+        files: Default::default(),
+    };
     cx.update(|cx| l.store.update(cx, |s, cx| s.panes.hand_off(handoff, cx)));
     show(&l, &["n"], cx);
     let (text, error) = cx.update(|cx| {

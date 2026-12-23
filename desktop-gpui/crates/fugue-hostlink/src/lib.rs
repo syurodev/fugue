@@ -16,6 +16,7 @@ mod approvals_form;
 mod approvals_link;
 mod client;
 mod composer;
+mod composer_files;
 mod composer_link;
 mod composer_menu;
 mod composer_session;
@@ -72,6 +73,7 @@ pub use approvals_form::{
 pub use approvals_link::{refused as approvals_refused, ApprovalsCommand, ApprovalsUpdate};
 pub use client::HostClient;
 pub use composer::{prompt_fits, Choice, Draft, EffortChip, Level, Mode, ModeChip, ModelGroup, ModelRow, StartSpec, MAX_PROMPT_BYTES};
+pub use composer_files::{FileCandidate, FileKind, FileVerdict, Upload, MAX_CHECK_FILES, MAX_FILE_BYTES, MAX_FILE_FIELD_BYTES};
 pub use composer_link::{refused as composer_refused, start_send_id, ComposerCommand, ComposerUpdate, Started, Write};
 pub use composer_menu::{
     CommandGroup, CommandMenu, CommandQuery, CommandRow, DirItem, Found, FoundPath, MenuAnswer, MenuRead, MAX_MENU_QUERY_BYTES,

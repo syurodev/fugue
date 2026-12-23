@@ -1,0 +1,160 @@
+//! Reading what the user added (FUG-580). Everything here is untrusted and runs off the UI thread. A file is opened
+//! without blocking, judged by its open handle (only a regular file is read), and read with a bound, so one that
+//! grows cannot pass its limit. No path, name or byte is logged.
+
+use std::fs::{File, OpenOptions};
+use std::io::{Cursor, Read};
+use std::os::unix::fs::OpenOptionsExt as _;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use bytes::Bytes;
+use fugue_hostlink::{FileKind, MAX_FILE_BYTES, MAX_FILE_FIELD_BYTES, MAX_IMAGE_SIDE};
+use gpui::{ImageFormat, RenderImage};
+
+use crate::attach_model::{FileSource, Offered, ReadFile, ReadJob};
+use crate::image_cache::raster_format;
+
+/// The longest side of a thumbnail: twice the side of the chip's media box, for a dense screen.
+const THUMB_SIDE: u32 = 96;
+/// The most pixels an image may declare for its thumbnail to be decoded.
+const MAX_THUMB_PIXELS: u64 = 40_000_000;
+/// The most memory a decoder may take.
+const MAX_DECODE_BYTES: u64 = 192 * 1024 * 1024;
+
+/// One thing the user added: a file the user picked, dropped or pasted, or an image on the clipboard.
+pub enum Picked {
+    Path(PathBuf),
+    Image { format: ImageFormat, bytes: Vec<u8> },
+}
+
+/// The name without control, bidi or zero-width characters, and within the host's field limit with its end (the
+/// extension) kept. Only used for what the client says itself; an accepted file shows the host's name.
+pub fn clean_name(raw: &str) -> String {
+    let hidden = |c: char| {
+        c.is_control() || matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+    };
+    let mut name: String = raw.chars().filter(|c| !hidden(*c)).collect();
+    if name.len() > MAX_FILE_FIELD_BYTES {
+        let (mut head, mut tail) = (MAX_FILE_FIELD_BYTES - 64, name.len() - 48);
+        while !name.is_char_boundary(head) {
+            head -= 1;
+        }
+        while !name.is_char_boundary(tail) {
+            tail += 1;
+        }
+        name = format!("{}{}", &name[..head], &name[tail..]);
+    }
+    if name.trim().is_empty() {
+        "attachment".to_owned()
+    } else {
+        name
+    }
+}
+
+/// The type the client has to name itself: the host does not look at bytes, so images and PDFs are named here. Empty
+/// otherwise, and the host reads a known text extension as text.
+pub fn media_type_of(name: &str) -> &'static str {
+    let extension = name.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_ascii_lowercase());
+    match extension.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "pdf" => "application/pdf",
+        _ => "",
+    }
+}
+
+fn open(path: &Path) -> std::io::Result<File> {
+    // Non-blocking, so a FIFO with no writer or a device cannot hold the open; no controlling terminal.
+    let flags = rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::NOCTTY;
+    OpenOptions::new().read(true).custom_flags(i32::try_from(flags.bits()).unwrap_or(0)).open(path)
+}
+
+/// Opens one added thing and learns what the host is asked about. A directory, FIFO, socket or device is refused
+/// without being read.
+pub(crate) fn inspect(picked: Picked) -> Result<Offered, String> {
+    match picked {
+        Picked::Image { format, bytes } => {
+            let media_type = format.mime_type();
+            let name = format!("image.{}", media_type.rsplit(['/', '+']).next().unwrap_or("png"));
+            let size = bytes.len() as u64;
+            Ok(Offered { name, media_type: media_type.to_owned(), size, source: FileSource::Memory(bytes.into()) })
+        }
+        Picked::Path(path) => {
+            let name = clean_name(&path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()));
+            let file = open(&path).map_err(|_| format!("\"{name}\" could not be opened."))?;
+            let meta = file.metadata().map_err(|_| format!("\"{name}\" could not be opened."))?;
+            if !meta.is_file() {
+                return Err(format!("\"{name}\" is not a file."));
+            }
+            let media_type = media_type_of(&name).to_owned();
+            Ok(Offered { name, media_type, size: meta.len(), source: FileSource::File(Arc::new(file)) })
+        }
+    }
+}
+
+/// The bytes of an accepted file, checked against the size the host judged, and a thumbnail for an image.
+pub(crate) fn read(job: ReadJob) -> Result<ReadFile, String> {
+    let name = &job.name;
+    if job.size > MAX_FILE_BYTES {
+        return Err(format!("\"{name}\" is too large to attach."));
+    }
+    let data = match job.source {
+        FileSource::Memory(bytes) => bytes,
+        FileSource::File(file) => {
+            let mut buffer = Vec::with_capacity(usize::try_from(job.size).unwrap_or(0) + 1);
+            (&*file).take(job.size + 1).read_to_end(&mut buffer).map_err(|_| format!("\"{name}\" could not be read."))?;
+            Bytes::from(buffer)
+        }
+    };
+    if data.len() as u64 != job.size {
+        return Err(format!("\"{name}\" changed while it was read. Add it again."));
+    }
+    if job.kind == FileKind::Text && (std::str::from_utf8(&data).is_err() || data.contains(&0)) {
+        return Err(format!("\"{name}\" is not valid UTF-8 text."));
+    }
+    let thumb = (job.kind == FileKind::Image).then(|| thumbnail(&job.media_type, &data)).flatten();
+    Ok(ReadFile { data, thumb })
+}
+
+fn reader(format: image::ImageFormat, data: &[u8]) -> image::ImageReader<Cursor<&[u8]>> {
+    image::ImageReader::with_format(Cursor::new(data), format)
+}
+
+/// A small picture of an image, or nothing: the header is read and bounded before any pixel is decoded, and any
+/// failure leaves the file with an icon.
+pub(crate) fn thumbnail(media_type: &str, data: &[u8]) -> Option<Arc<RenderImage>> {
+    let format = match raster_format(media_type)? {
+        ImageFormat::Png => image::ImageFormat::Png,
+        ImageFormat::Jpeg => image::ImageFormat::Jpeg,
+        ImageFormat::Gif => image::ImageFormat::Gif,
+        ImageFormat::Webp => image::ImageFormat::WebP,
+        _ => return None,
+    };
+    // A decoder that panics on a crafted file costs a thumbnail, not the reading task.
+    std::panic::catch_unwind(|| {
+        let (width, height) = reader(format, data).into_dimensions().ok()?;
+        let side = MAX_IMAGE_SIDE.unsigned_abs();
+        if width == 0 || height == 0 || width > side || height > side || u64::from(width) * u64::from(height) > MAX_THUMB_PIXELS {
+            return None;
+        }
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(width);
+        limits.max_image_height = Some(height);
+        limits.max_alloc = Some(MAX_DECODE_BYTES);
+        let mut decoder = reader(format, data);
+        decoder.limits(limits);
+        let mut small = decoder.decode().ok()?.thumbnail(THUMB_SIDE, THUMB_SIDE).into_rgba8();
+        // GPUI draws BGRA.
+        small.as_chunks_mut::<4>().0.iter_mut().for_each(|pixel| pixel.swap(0, 2));
+        Some(Arc::new(RenderImage::new(vec![image::Frame::new(small)])))
+    })
+    .ok()
+    .flatten()
+}
+
+#[cfg(test)]
+#[path = "attach_read_tests.rs"]
+mod tests;

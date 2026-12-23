@@ -1,14 +1,56 @@
 //! What the composer's transitions hand back besides a redraw (FUG-413, FUG-435): the write in flight, the call a transient
 //! failure may repeat, the effect of an answer, and the hand-off of a draft's first send to its new session.
 
-use fugue_hostlink::ComposerCommand;
+use fugue_hostlink::{ComposerCommand, Write};
 
-use crate::composer_model::Op;
+use crate::attach_model::Tray;
+
+/// The write in flight for a target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op {
+    Send,
+    Steer,
+    Queue,
+    Start,
+    Interrupt,
+    BackgroundTask,
+    StopTask,
+    CancelQueued,
+    CancelPrompts,
+    /// The stopped banner's Resume and Close.
+    Resume,
+    Close,
+    SetMode,
+    SetModel,
+    SetEffort,
+}
+
+impl From<Write> for Op {
+    fn from(write: Write) -> Self {
+        match write {
+            Write::Send => Self::Send,
+            Write::Steer => Self::Steer,
+            Write::QueuePrompt => Self::Queue,
+            Write::CancelPrompts => Self::CancelPrompts,
+            Write::Interrupt => Self::Interrupt,
+            Write::BackgroundTask => Self::BackgroundTask,
+            Write::StopTask => Self::StopTask,
+            Write::CancelQueued => Self::CancelQueued,
+            Write::Resume => Self::Resume,
+            Write::Close => Self::Close,
+            Write::SetMode => Self::SetMode,
+            Write::SetModel => Self::SetModel,
+            Write::SetEffort => Self::SetEffort,
+        }
+    }
+}
 
 pub(crate) struct Inflight {
     pub(crate) op: Op,
     /// The prompt of a send, steer or start; empty for the others.
     pub(crate) text: String,
+    /// The files that went with it: they leave when the host takes it.
+    pub(crate) files: Vec<u64>,
 }
 
 /// The call a transient failure may repeat under the same command id.
@@ -17,6 +59,8 @@ pub(crate) struct Retry {
     pub(crate) key: String,
     pub(crate) op: Op,
     pub(crate) text: String,
+    /// The files that went with the call: a repeat under the same id must send the same ones.
+    pub(crate) files: Vec<u64>,
     pub(crate) command_id: String,
 }
 
@@ -41,4 +85,5 @@ pub struct Handoff {
     pub(crate) text: String,
     pub(crate) error: Option<(String, String)>,
     pub(crate) retry: Option<Retry>,
+    pub(crate) files: Tray,
 }

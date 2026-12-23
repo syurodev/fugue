@@ -2,10 +2,10 @@
 //! view, the Empty slot's buttons, or the link-state screen while the host is not reachable).
 
 use fugue_module_accounts::refresh_action;
-use fugue_module_session::{centered, docked, header_resume, stopped_banner};
+use fugue_module_session::{centered, docked, drop_zone, header_resume, stopped_banner};
 use fugue_store::{Slot, SlotId, SlotKind};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Context, IntoElement, SharedString};
+use gpui::{div, AnyElement, App, Context, IntoElement, SharedString, Window};
 use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{labeled_icon_button, Banner, BannerTone, ButtonKind, ControlSize, EmptyState};
@@ -81,7 +81,7 @@ impl AppFrame {
         }
     }
 
-    pub(crate) fn slot_body(&mut self, slot: Slot, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn slot_body(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if slot.kind == SlotKind::Empty {
             return self.empty_body(slot.id, cx);
         }
@@ -97,7 +97,7 @@ impl AppFrame {
             SlotKind::Vault => div().flex_1().min_h_0().child(self.vault_slot.clone()).into_any_element(),
             SlotKind::Inbox => div().flex_1().min_h_0().child(self.inbox.clone()).into_any_element(),
             SlotKind::Subagents => self.subagents_body(),
-            SlotKind::Session | SlotKind::Empty => self.session_body(slot.id, cx),
+            SlotKind::Session | SlotKind::Empty => self.session_body(slot.id, window, cx),
         }
     }
 
@@ -108,15 +108,12 @@ impl AppFrame {
         slots.iter().find(|s| s.id == self.grid.active() && shows(s)).or_else(|| slots.iter().find(|s| shows(s))).map(|s| s.id)
     }
 
-    fn session_body(&self, slot: SlotId, cx: &mut Context<Self>) -> AnyElement {
+    fn session_body(&self, slot: SlotId, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // A new session has no transcript: its composer stands in the middle, under the workspace's name.
         if let Some(workspace) = self.window_state.read(cx).draft().filter(|_| self.draft_slot == Some(slot)) {
             let name = self.store.read(cx).tree().workspaces().iter().find(|ws| ws.id == workspace).map(|ws| ws.name.clone());
-            return div()
-                .flex_1()
-                .min_h_0()
-                .child(centered(DRAFT_TITLE, name.unwrap_or_default(), &self.draft_composer, cx))
-                .into_any_element();
+            let body = div().flex_1().min_h_0().child(centered(DRAFT_TITLE, name.unwrap_or_default(), &self.draft_composer, cx));
+            return drop_zone(&self.draft_composer, body, window, cx);
         }
         // A Session slot shows the session the grid gave it; with none there is nothing to read or write.
         let Some(views) = self.slot_views(slot) else {
@@ -161,7 +158,7 @@ impl AppFrame {
                 .justify_center()
                 .child(div().w_full().max_w(px(ui_kit::COMPOSER_MAX_W)).child(pills))
         });
-        div()
+        let body = div()
             .flex()
             .flex_col()
             .flex_1()
@@ -170,8 +167,8 @@ impl AppFrame {
             .child(div().flex_1().min_h_0().child(transcript))
             .children(banner)
             .children(composer_header)
-            .child(docked(&composer))
-            .into_any_element()
+            .child(docked(&composer));
+        drop_zone(&composer, body, window, cx)
     }
 
     fn subagents_body(&self) -> AnyElement {

@@ -126,6 +126,7 @@ impl SessionStore {
                     let requester = match &draft {
                         ComposerUpdate::Draft { requester, .. }
                         | ComposerUpdate::Menu { requester, .. }
+                        | ComposerUpdate::Checked { requester, .. }
                         | ComposerUpdate::Started { requester, .. } => Some(*requester),
                         _ => None,
                     };

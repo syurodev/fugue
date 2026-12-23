@@ -4,6 +4,7 @@
 //! Owner: the Kit layer (FUG-389).
 //! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-module-vault`, `fugue-module-settings`, `fugue-app`.
 
+mod attachment;
 mod banner;
 mod chips;
 mod controls;
@@ -22,6 +23,7 @@ mod text_lines;
 mod theme;
 mod widgets;
 
+pub use attachment::{attachment_chip, middle, size_label, ChipFace, ATTACHMENT_CHIP_W, ATTACHMENT_GAP, ATTACHMENT_STRIP_MAX_H};
 pub use banner::{Banner, BannerTone};
 pub use chips::{chip, menu_row, option_row, round_button, sliding_segments, MenuRow, Segment, SEGMENT_H, SEGMENT_INSET};
 pub use controls::{
@@ -39,7 +41,7 @@ pub use rows::{
     COMPOSER_MAX_W, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET, LINE_SM,
 };
 pub use scale::{px, scale, screen_px, set_scale};
-pub use scroll::{centered_scroll, scroll_y};
+pub use scroll::{centered_scroll, scroll_y, scrollbar_for};
 pub use section::{EmptyState, SectionCard, SettingRow};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
 pub use text_lines::wrapped_lines;

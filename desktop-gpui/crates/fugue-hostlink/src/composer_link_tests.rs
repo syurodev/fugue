@@ -11,8 +11,14 @@ fn each_read_takes_a_higher_number_than_the_one_before() {
 
 #[test]
 fn a_command_prints_no_prompt() {
-    let send = ComposerCommand::Send { command_id: "c".into(), session_id: "s".into(), text: "private words".into() };
-    let start = ComposerCommand::Start { command_id: "c".into(), spec: StartSpec::default(), text: "private words".into(), requester: 0 };
+    let send = ComposerCommand::Send { command_id: "c".into(), session_id: "s".into(), text: "private words".into(), files: vec![] };
+    let start = ComposerCommand::Start {
+        command_id: "c".into(),
+        spec: StartSpec::default(),
+        text: "private words".into(),
+        files: vec![],
+        requester: 0,
+    };
     for text in [format!("{send:?}"), format!("{start:?}")] {
         assert!(!text.contains("private") && text.contains("text_bytes: 13"), "{text}");
     }
@@ -22,8 +28,11 @@ fn a_command_prints_no_prompt() {
 async fn with_no_connection_every_command_is_answered_so_the_ui_never_waits() {
     let (tx, mut rx) = tokio::sync::mpsc::channel(16);
     let updates = Updates::new(tx);
-    refuse(&updates, ComposerCommand::Start { command_id: "c".into(), spec: StartSpec::default(), text: "t".into(), requester: 0 });
-    refuse(&updates, ComposerCommand::Send { command_id: "c".into(), session_id: "s".into(), text: "t".into() });
+    refuse(
+        &updates,
+        ComposerCommand::Start { command_id: "c".into(), spec: StartSpec::default(), text: "t".into(), files: vec![], requester: 0 },
+    );
+    refuse(&updates, ComposerCommand::Send { command_id: "c".into(), session_id: "s".into(), text: "t".into(), files: vec![] });
     refuse(&updates, ComposerCommand::ReadSession { session_id: "s".into() });
     refuse(&updates, ComposerCommand::BackgroundTask { command_id: "c".into(), session_id: "s".into(), tool_use_id: "i1".into() });
     refuse(&updates, ComposerCommand::StopTask { command_id: "c".into(), session_id: "s".into(), task_id: "t1".into() });
@@ -46,6 +55,7 @@ async fn with_no_connection_every_command_is_answered_so_the_ui_never_waits() {
                     _ => "written",
                 }
             }
+            ComposerUpdate::Checked { .. } => "checked",
             ComposerUpdate::State { .. } => "state",
             ComposerUpdate::Draft { .. } => "draft",
             ComposerUpdate::Menu { ticket, result, .. } => {

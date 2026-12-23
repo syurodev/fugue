@@ -55,6 +55,9 @@ hyper = { version = "1", features = ["http2", "client"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 bytes = "1"
+# Attachment thumbnails (FUG-580): the header is bounded before decoding, which GPUI's own decoder cannot do. Already in
+# the tree through gpui, with these formats.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros"] }
 rustix = { version = "1", features = ["fs", "process"] }
 prost = "0.14"

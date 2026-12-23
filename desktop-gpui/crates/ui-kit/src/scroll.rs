@@ -5,7 +5,7 @@
 //! Owner: the Kit layer. Callers: `fugue-module-session`.
 
 use gpui::prelude::*;
-use gpui::{div, AnyElement, Div, ElementId, Pixels, Stateful};
+use gpui::{div, AnyElement, Div, ElementId, Pixels, ScrollHandle, Stateful};
 use gpui_component::scroll::{Scrollable, ScrollableElement as _};
 
 /// A column that grows with its content up to `max_h`, then scrolls with a scrollbar. `id` must be unique among the areas
@@ -14,6 +14,12 @@ pub fn scroll_y(id: impl Into<ElementId>, max_h: Pixels) -> Scrollable<Stateful<
     let id: ElementId = id.into();
     let bar = ElementId::from((id.clone(), "scrollbar"));
     div().id(id).h_auto().max_h(max_h).overflow_y_scrollbar().id(bar)
+}
+
+/// `area`, a box that scrolls under `handle`, with the same scrollbar beside it: for a caller that has to move the
+/// scroll itself (to bring the focused item into view).
+pub fn scrollbar_for(area: impl IntoElement, handle: &ScrollHandle) -> Div {
+    div().relative().w_full().child(area).vertical_scrollbar(handle)
 }
 
 /// `child` in the middle of the area it fills. When it is taller than the area (a short slot, a large text size) it

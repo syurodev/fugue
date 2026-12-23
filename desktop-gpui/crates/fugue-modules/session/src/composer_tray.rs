@@ -15,6 +15,8 @@ use crate::composer::Composer;
 pub(crate) enum TrayKey {
     Error,
     ReadFailed,
+    FileNotice,
+    FilePending,
     Reason,
     SendHint,
     EffortReset,
@@ -34,6 +36,7 @@ enum Tone {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Action {
     DismissError,
+    DismissFiles,
     CancelQueued,
     DismissNotice,
     CancelAll,
@@ -87,6 +90,14 @@ pub(crate) fn tray_rows(st: &ComposerState) -> Vec<(TrayKey, TrayRow)> {
     } else if st.read_failed() && st.host().is_none() && matches!(st.target(), ComposerTarget::Session(_)) {
         out.push((TrayKey::ReadFailed, row(Lucide::TriangleAlert, "Could not read this session's composer. It will retry.", Tone::Muted)));
     }
+    if let Some(text) = st.tray().and_then(|tray| tray.notice()) {
+        let said = TrayRow { action: Some(Action::DismissFiles), ..row(Lucide::TriangleAlert, text, Tone::Warning) };
+        out.push((TrayKey::FileNotice, said));
+    }
+    if let Some(why) = st.files_block() {
+        // Why Enter sends nothing yet: a file is pending, or the host refuses one.
+        out.push((TrayKey::FilePending, row(Lucide::Paperclip, why, Tone::Muted)));
+    }
     if let Some(text) = st.locked_text().filter(|text| !text.is_empty()).or_else(|| st.blocked_reason()) {
         // The host's own sentence for why Enter sends nothing.
         out.push((TrayKey::Reason, row(Lucide::Info, text, Tone::Muted)));
@@ -121,6 +132,7 @@ impl Composer {
                 move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
                     store.update(cx, |s, cx| match &action {
                         Action::DismissError => s.dismiss_error(cx),
+                        Action::DismissFiles => s.dismiss_files_notice(cx),
                         Action::CancelQueued => s.cancel_queued(cx),
                         Action::DismissNotice | Action::CancelAll => s.cancel_all_prompts(cx),
                         Action::CancelPrompt(id) => s.cancel_prompt(id, cx),
@@ -128,11 +140,11 @@ impl Composer {
                 }
             };
             // A row folding away is gone: its button must not act on what replaced it.
-            let off = !present || (busy && live && action != Action::DismissError);
+            let off = !present || (busy && live && !matches!(action, Action::DismissError | Action::DismissFiles));
             match action {
                 Action::CancelQueued => button(id, "Cancel queued", ButtonKind::Ghost, ControlSize::Compact).on_click(act),
                 Action::CancelAll => button(id, "Cancel all", ButtonKind::Ghost, ControlSize::Compact).on_click(act),
-                Action::DismissError | Action::DismissNotice => {
+                Action::DismissError | Action::DismissFiles | Action::DismissNotice => {
                     icon_button(id, ButtonKind::Ghost, Lucide::X, "Dismiss", ControlSize::Compact, cx, act)
                 }
                 Action::CancelPrompt(_) => {

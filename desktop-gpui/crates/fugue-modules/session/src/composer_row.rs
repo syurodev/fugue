@@ -153,7 +153,7 @@ impl Composer {
     }
 
     /// Why the button does nothing, or what it does.
-    fn primary_tip(st: &ComposerState, primary: PrimaryButton, can_send: bool, has_text: bool) -> SharedString {
+    fn primary_tip(st: &ComposerState, primary: PrimaryButton, can_send: bool, has_content: bool) -> SharedString {
         if primary == PrimaryButton::Stop {
             return "Stop the running turn".into();
         }
@@ -168,9 +168,11 @@ impl Composer {
         }
         if st.busy() {
             "Waiting for the host".into()
+        } else if let Some(why) = st.files_block() {
+            why.into()
         } else if let Some(reason) = st.blocked_reason() {
             reason.to_owned().into()
-        } else if !has_text {
+        } else if !has_content {
             "Type a message first".into()
         } else if let Some(hint) = st.draft().filter(|d| d.send_blocked && !d.send_hint.is_empty()) {
             hint.send_hint.clone().into()
@@ -186,11 +188,13 @@ impl Composer {
         let narrow = width > px(0.0) && width < px(NARROW_W);
         let chips = self.chips(narrow, cx);
         let text = self.input.read(cx).value().to_string();
-        let has_text = !text.trim().is_empty();
+        let attach = self.attach_button(cx);
         let st = self.store.read(cx).state();
+        // Files alone are something to send.
+        let has_content = !text.trim().is_empty() || !st.attached().is_empty();
         let (busy, working, can_send) = (st.busy(), st.working(), st.can_submit(&text));
-        let buttons = composer_buttons(working, has_text, st.action());
-        let tip = Self::primary_tip(st, buttons.primary, can_send, has_text);
+        let buttons = composer_buttons(working, has_content, st.action());
+        let tip = Self::primary_tip(st, buttons.primary, can_send, has_content);
         let hint = match buttons.primary {
             PrimaryButton::Steer => Some("Steer"),
             PrimaryButton::Queue => Some("Queue"),
@@ -239,7 +243,7 @@ impl Composer {
             .w_full()
             .items_center()
             .gap_2()
-            .child(h_flex().flex_1().min_w_0().gap_1().children(chips))
+            .child(h_flex().flex_1().min_w_0().gap_1().child(attach).children(chips))
             .children(word)
             .children(second)
             .child(primary)
