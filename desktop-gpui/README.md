@@ -350,6 +350,23 @@ prompt drops them.
 - Session drafts (50, 16,384 characters each) and templates are kept in `client/` under the data directory as 0600
   files, not encrypted, written 500 ms after a change and at quit. The demo never reads or writes them.
 
+## Context usage, MCP and quota (FUG-581)
+
+- A quiet line at the top of the composer's box: "Quota heavy" leading, the context ring and `MCP n/m` trailing. It is
+  its own line, so the row under the field is not squeezed in a narrow split, and it is not there when there is nothing
+  to say. A vendor or session that cannot answer shows nothing.
+- No polling. A read happens when the composer of a live session is drawn and does not have the value, when its panel
+  is opened or refreshed, and after an MCP write. The context is also read again when a turn ends or the model changes.
+  A failed read is not repeated until the user does something. An answer is matched by a ticket and the session id.
+- Server names, category names and host errors are bounded in `fugue-hostlink/src/controls.rs` and drawn as plain,
+  left-to-right text; the lists are capped at 64.
+- MCP sign-in: the page opens only on a click, after its host is shown, and only if it is a public `https:` address
+  (`fugue-store/src/login_urls.rs`, the check the Accounts sign-in uses). The pasted callback address is typed masked,
+  redacted from `Debug`, sent once; the field is dropped on submit and when the panel closes.
+- The quota warning is the host's `multi_agent_commands` for a session; a draft, which gets no list, uses Antigravity's
+  three commands. It reads no quota.
+- Demo: the chips show made-up values; `FUGUE_DEMO_VENDOR=agy` shows the quota warning and no context or MCP.
+
 ## Layout of the code
 
 A Cargo workspace (FUG-389, phase 0c of the GPUI migration). Every crate is under `crates/`; the binary keeps

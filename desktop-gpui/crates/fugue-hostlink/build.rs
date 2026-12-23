@@ -136,6 +136,9 @@ fn main() {
         ".fugue.vendors.v1.SendRequest",
         ".fugue.vendors.v1.SteerRequest",
         ".fugue.vendors.v1.QueuePromptRequest",
+        // The callback address carries an authorization code, the sign-in address a state.
+        ".fugue.vendors.v1.SubmitSessionMcpOAuthCallbackRequest",
+        ".fugue.vendors.v1.AuthenticateSessionMcpResponse",
         // A file's name and bytes are the user's own data.
         ".fugue.vendors.v1.Attachment",
         ".fugue.vendors.v1.AttachmentCandidate",

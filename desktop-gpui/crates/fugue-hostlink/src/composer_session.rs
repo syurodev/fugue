@@ -139,6 +139,9 @@ pub struct SessionComposer {
     pub queue_max: u32,
     /// The host's line about prompts it dropped without sending; empty when there is none.
     pub queue_notice: String,
+    /// The commands that start several model runs in one session (the "Quota heavy" warning); empty for a vendor
+    /// without any.
+    pub multi_agent_commands: Vec<String>,
 }
 
 impl From<pb::GetComposerStateResponse> for SessionComposer {
@@ -166,6 +169,7 @@ impl From<pb::GetComposerStateResponse> for SessionComposer {
             queue: r.queue.into_iter().map(|q| QueuedPrompt { id: q.id, preview: q.preview }).collect(),
             queue_max: u32::try_from(r.queue_max).unwrap_or_default(),
             queue_notice: r.queue_notice,
+            multi_agent_commands: r.multi_agent_commands.into_iter().filter(|c| c.len() <= 64).take(16).collect(),
         }
     }
 }

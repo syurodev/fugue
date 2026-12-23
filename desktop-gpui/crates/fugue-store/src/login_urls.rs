@@ -1,4 +1,5 @@
-//! The strict boundary for links in untrusted CLI login output (DA-E18, ES-04), ported from `loginUrls.ts`
+//! The strict boundary for links that come from outside: CLI login output and an MCP server's sign-in address (DA-E18,
+//! ES-04). Ported from `loginUrls.ts`
 //! and `safeUrls.ts` with the SSRF host filter of `shared/remoteImage.ts`. Only a public `https:` address
 //! may be opened, and only by an explicit click: no credentials, no loopback, private, link-local or
 //! internal host, no control or bidi characters. The URL parser has already turned every IPv4 spelling

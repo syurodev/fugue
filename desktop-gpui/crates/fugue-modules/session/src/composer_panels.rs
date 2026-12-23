@@ -39,9 +39,13 @@ pub(crate) enum Kind {
     Workspace,
     /// The prompt history and the templates (`composer_library_view.rs`).
     Library,
+    /// The context window's use (`composer_context_panel.rs`).
+    Context,
+    /// The session's MCP servers and the sign-in to one (`composer_mcp_panel.rs`).
+    Mcp,
 }
 
-pub(crate) const KINDS: [Kind; 4] = [Kind::Agent, Kind::Mode, Kind::Workspace, Kind::Library];
+pub(crate) const KINDS: [Kind; 6] = [Kind::Agent, Kind::Mode, Kind::Workspace, Kind::Library, Kind::Context, Kind::Mcp];
 
 impl Kind {
     pub(crate) fn id(self) -> &'static str {
@@ -50,20 +54,23 @@ impl Kind {
             Self::Mode => "composer-mode-menu",
             Self::Workspace => "composer-workspace-menu",
             Self::Library => "composer-library-panel",
+            Self::Context => "composer-context-panel",
+            Self::Mcp => "composer-mcp-panel",
         }
     }
 
     pub(crate) fn width(self) -> f32 {
         match self {
-            Self::Agent => 320.0,
+            Self::Agent | Self::Context => 320.0,
             Self::Mode | Self::Workspace => 240.0,
             Self::Library => 440.0,
+            Self::Mcp => 400.0,
         }
     }
 }
 
 pub(crate) struct Panels {
-    pops: [Popout; 4],
+    pops: [Popout; 6],
     pub(crate) search: gpui::Entity<InputState>,
     pub(crate) custom: gpui::Entity<InputState>,
     pub(crate) editing_custom: bool,
@@ -150,7 +157,7 @@ impl Composer {
         }
         self.panels.pop_mut(kind).open = true;
         self.panels.cursor = None;
-        if kind == Kind::Library {
+        if matches!(kind, Kind::Library | Kind::Context | Kind::Mcp) {
             self.panels.height.reset();
         }
         if kind == Kind::Agent {
@@ -171,6 +178,7 @@ impl Composer {
         } else {
             self.panels.pop(kind).scroll.set_offset(gpui::point(px(0.0), px(0.0)));
             window.focus(&self.panels.pop(kind).focus, cx);
+            self.opened_status(kind, cx);
         }
         cx.notify();
     }
@@ -262,9 +270,11 @@ impl Composer {
                 Kind::Agent => self.agent_panel(window, cx),
                 Kind::Mode | Kind::Workspace => self.menu_panel(kind, cx),
                 Kind::Library => self.library_panel(window, cx),
+                Kind::Context => self.context_panel(cx),
+                Kind::Mcp => self.mcp_panel(window, cx),
             };
             let height = match kind {
-                Kind::Agent | Kind::Library => self.panels.height.value(height, window, cx),
+                Kind::Agent | Kind::Library | Kind::Context | Kind::Mcp => self.panels.height.value(height, window, cx),
                 Kind::Mode | Kind::Workspace => height,
             };
             let pop = self.panels.pop(kind);

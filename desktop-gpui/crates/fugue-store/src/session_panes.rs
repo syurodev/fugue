@@ -351,6 +351,7 @@ impl Panes {
                 pane.transcript.update(cx, |t, cx| t.clear_images(cx));
             }
             pane.subagents.update(cx, |s, cx| s.set_vault_locked(locked, cx));
+            pane.composer.update(cx, |c, cx| c.set_vault_locked(locked, cx));
         }
     }
 

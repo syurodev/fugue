@@ -20,6 +20,7 @@ serde_json.workspace = true
 uuid.workspace = true
 rustix.workspace = true
 chrono.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 fugue-hostlink = { workspace = true, features = ["test-support"] }

@@ -11,6 +11,7 @@ use gpui::{Context, EventEmitter, Task};
 
 use crate::composer_model::{ComposerState, Effect, Handoff, Target};
 use crate::composer_typed::TypedText;
+use crate::controls_model::Controls;
 use crate::demo_composer::DemoComposer;
 use crate::session_tree_model::SETTLE;
 
@@ -52,6 +53,8 @@ pub struct ComposerStore {
     requester: u64,
     _settle: Option<Task<()>>,
     _poll: Option<Task<()>>,
+    /// The shown session's context usage and MCP servers (`controls_store.rs`).
+    pub(crate) controls: Controls,
 }
 
 impl EventEmitter<ComposerEvent> for ComposerStore {}
@@ -67,6 +70,7 @@ impl ComposerStore {
             requester: crate::requester::next_token(),
             _settle: None,
             _poll: None,
+            controls: Controls::default(),
         }
     }
 
@@ -111,6 +115,7 @@ impl ComposerStore {
         let (restored, commands) = self.state.show(self.wanted.clone(), key, text);
         self.send_all(commands, cx);
         self.demo_stopped(cx);
+        self.observe_controls();
         cx.notify();
         self.restore_draft(restored, cx)
     }
@@ -291,6 +296,7 @@ impl ComposerStore {
     pub fn detach(&mut self, cx: &mut Context<Self>) {
         self.state.detach();
         self.wanted = Target::None;
+        self.controls = Controls::default();
         cx.notify();
     }
 
@@ -306,6 +312,7 @@ impl ComposerStore {
 
     pub fn reconnected(&mut self, cx: &mut Context<Self>) {
         self.state.reconnected();
+        self.controls.forget();
         cx.notify();
     }
 
@@ -338,6 +345,7 @@ impl ComposerStore {
             }
             ComposerUpdate::Started { workspace_id, result, .. } => self.state.on_started(&format!("draft:{workspace_id}"), result),
         };
+        self.observe_controls();
         let Effect { clear, select, handoff, commands } = effect;
         self.send_all(commands, cx);
         self.check_files(cx);

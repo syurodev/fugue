@@ -90,7 +90,7 @@ fn chip_data(st: &ComposerState) -> Option<ChipData> {
 
 impl Composer {
     /// `el`, noting where it is drawn: its panel grows out of there.
-    fn anchored_chip(&self, kind: Kind, el: impl IntoElement, cx: &mut Context<Self>) -> gpui::Div {
+    pub(crate) fn anchored_chip(&self, kind: Kind, el: impl IntoElement, cx: &mut Context<Self>) -> gpui::Div {
         let pop = self.panels.pop(kind);
         let (anchor, open, id) = (pop.anchor.clone(), pop.open, cx.entity_id());
         let measure = canvas(
