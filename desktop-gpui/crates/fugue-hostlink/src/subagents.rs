@@ -124,6 +124,8 @@ pub struct SubagentRun {
     pub now: Option<SubagentNowBar>,
     pub avatar: SubagentAvatar,
     pub phase_label: String,
+    /// The host's name of who runs it: the vendor and its model, or the vendor alone.
+    pub agent_label: String,
 }
 
 impl SubagentRun {
@@ -161,6 +163,7 @@ impl From<TranscriptSubagentRun> for SubagentRun {
             now: pb.now.map(SubagentNowBar::from),
             avatar: pb.avatar.map(SubagentAvatar::from).unwrap_or_default(),
             phase_label: pb.phase_label,
+            agent_label: pb.agent_label,
         }
     }
 }

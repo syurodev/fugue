@@ -5,13 +5,71 @@
 //! frames while `App::reduce_motion` is set. A new helper keeps to that. Durations and easings for new motion
 //! are the Kit's `theme().motion_tokens()`; this crate defines no second set.
 
+use std::f32::consts::PI;
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{Animation, AnimationExt as _, AnyElement, Div, ElementId};
+use gpui::{div, Animation, AnimationExt as _, AnyElement, Div, ElementId, Hsla};
+
+use crate::px;
 
 /// Draws `element` once through `length`, with `opacity(t)` (`t` runs 0 to 1, linearly) as its opacity. The
 /// animation is kept per `id`: the same id with the same length continues, it does not start again.
 pub fn fade_in(element: Div, id: impl Into<ElementId>, length: Duration, opacity: impl Fn(f32) -> f32 + 'static) -> AnyElement {
     element.with_animation(id, Animation::new(length), move |el, t| el.opacity(opacity(t))).into_any_element()
+}
+
+const ACTIVITY_DOT: f32 = 4.0;
+const ACTIVITY_GAP: f32 = 3.0;
+const ACTIVITY_LIFT: f32 = 3.0;
+/// One round of the three hops. A loop, not a transition, so none of the Kit's durations fits it.
+const ACTIVITY_PERIOD: Duration = Duration::from_millis(1200);
+/// The share of a round between one dot's hop and the next, and the share a hop lasts.
+const ACTIVITY_STAGGER: f32 = 0.15;
+const ACTIVITY_AIR: f32 = 0.4;
+
+/// How high dot `ix` is, 0 to 1, at `t` of a round. Every dot is down at `t` 0, the frame reduced motion holds.
+fn hop(t: f32, ix: usize) -> f32 {
+    let at = (t - ix as f32 * ACTIVITY_STAGGER).rem_euclid(1.0);
+    if at < ACTIVITY_AIR {
+        (PI * at / ACTIVITY_AIR).sin()
+    } else {
+        0.0
+    }
+}
+
+/// Three dots that hop in turn, the mark of something at work. With `moving` off they stand still and no animation
+/// is built, so it asks for no frames. The room taken is the same either way.
+pub fn activity_dots(id: impl Into<ElementId>, color: Hsla, moving: bool) -> AnyElement {
+    let room = div().relative().flex_shrink_0().w(px(3.0 * ACTIVITY_DOT + 2.0 * ACTIVITY_GAP)).h(px(ACTIVITY_DOT + 2.0 * ACTIVITY_LIFT));
+    let draw = move |room: Div, t: f32| {
+        room.children((0..3).map(|ix| {
+            div()
+                .absolute()
+                .left(px(ix as f32 * (ACTIVITY_DOT + ACTIVITY_GAP)))
+                .bottom(px(ACTIVITY_LIFT * (1.0 + hop(t, ix))))
+                .size(px(ACTIVITY_DOT))
+                .rounded_full()
+                .bg(color)
+        }))
+    };
+    if moving {
+        room.with_animation(id, Animation::new(ACTIVITY_PERIOD).repeat(), draw).into_any_element()
+    } else {
+        draw(room, 0.0).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_dot_rests_at_the_still_frame_and_each_hops_in_turn() {
+        for ix in 0..3 {
+            assert!(hop(0.0, ix).abs() < 1e-6, "dot {ix} is up at rest");
+            let peak = ix as f32 * ACTIVITY_STAGGER + ACTIVITY_AIR / 2.0;
+            assert!((hop(peak, ix) - 1.0).abs() < 1e-6, "dot {ix} has no hop");
+        }
+    }
 }

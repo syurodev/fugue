@@ -280,7 +280,7 @@ func (t *Transcripts) subagentItem(ctx context.Context, session string, stored *
 		Revision: uint64(stored.Revision - 1),
 		Metadata: transcript.SubagentMetadata{
 			Status: meta.Status, TaskID: meta.TaskID, ToolName: meta.Tool, Steps: int(meta.StepCount),
-			Duration: time.Duration(meta.DurationMillis) * time.Millisecond, Background: meta.Background,
+			Duration: time.Duration(meta.DurationMillis) * time.Millisecond, Background: meta.Background, Model: meta.Model,
 		},
 		Content: content,
 	}, true, nil

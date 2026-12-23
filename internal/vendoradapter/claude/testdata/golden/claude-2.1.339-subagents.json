@@ -175,7 +175,7 @@
    }
   },
   {
-   "line": 7,
+   "line": 6,
    "op": "update",
    "before": {
     "content": {
@@ -207,14 +207,61 @@
     "kind": "subagent",
     "metadata": {
      "background": true,
+     "duration_ms": 0,
+     "last_tool": "",
+     "model": "claude-haiku-5-5",
+     "status": "running",
+     "steps": 0,
+     "task": "agentfixture01"
+    },
+    "raw": "uuid-0002",
+    "revision": 2,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 7,
+   "op": "update",
+   "before": {
+    "content": {
+     "description": "bg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture01",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
+     "duration_ms": 0,
+     "last_tool": "",
+     "model": "claude-haiku-5-5",
+     "status": "running",
+     "steps": 0,
+     "task": "agentfixture01"
+    },
+    "raw": "uuid-0002",
+    "revision": 2,
+    "turn": "turn-1"
+   },
+   "after": {
+    "content": {
+     "description": "bg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture01",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
      "duration_ms": 1052,
      "last_tool": "Bash",
+     "model": "claude-haiku-5-5",
      "status": "running",
      "steps": 1,
      "task": "agentfixture01"
     },
     "raw": "uuid-0002",
-    "revision": 2,
+    "revision": 3,
     "turn": "turn-1"
    }
   },
@@ -281,6 +328,51 @@
     },
     "raw": "uuid-0010",
     "revision": 0,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 9,
+   "op": "update",
+   "before": {
+    "content": {
+     "description": "fg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture02",
+    "kind": "subagent",
+    "metadata": {
+     "background": false,
+     "duration_ms": 1178,
+     "last_tool": "Bash",
+     "status": "running",
+     "steps": 1,
+     "task": "agentfixture02"
+    },
+    "raw": "uuid-0005",
+    "revision": 2,
+    "turn": "turn-1"
+   },
+   "after": {
+    "content": {
+     "description": "fg echo",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture02",
+    "kind": "subagent",
+    "metadata": {
+     "background": false,
+     "duration_ms": 1178,
+     "last_tool": "Bash",
+     "model": "claude-haiku-5-5",
+     "status": "running",
+     "steps": 1,
+     "task": "agentfixture02"
+    },
+    "raw": "uuid-0005",
+    "revision": 3,
     "turn": "turn-1"
    }
   },
@@ -379,12 +471,13 @@
      "background": false,
      "duration_ms": 1178,
      "last_tool": "Bash",
+     "model": "claude-haiku-5-5",
      "status": "running",
      "steps": 1,
      "task": "agentfixture02"
     },
     "raw": "uuid-0005",
-    "revision": 2,
+    "revision": 3,
     "turn": "turn-1"
    },
    "after": {
@@ -399,12 +492,13 @@
      "background": false,
      "duration_ms": 4333,
      "last_tool": "Bash",
+     "model": "claude-haiku-5-5",
      "status": "succeeded",
      "steps": 1,
      "task": "agentfixture02"
     },
     "raw": "uuid-0005",
-    "revision": 3,
+    "revision": 4,
     "turn": "turn-1"
    }
   },
@@ -431,12 +525,13 @@
      "background": true,
      "duration_ms": 1052,
      "last_tool": "Bash",
+     "model": "claude-haiku-5-5",
      "status": "running",
      "steps": 1,
      "task": "agentfixture01"
     },
     "raw": "uuid-0002",
-    "revision": 2,
+    "revision": 3,
     "turn": "turn-1"
    },
    "after": {
@@ -451,12 +546,13 @@
      "background": true,
      "duration_ms": 4899,
      "last_tool": "Bash",
+     "model": "claude-haiku-5-5",
      "status": "succeeded",
      "steps": 1,
      "task": "agentfixture01"
     },
     "raw": "uuid-0002",
-    "revision": 3,
+    "revision": 4,
     "turn": "turn-1"
    }
   }

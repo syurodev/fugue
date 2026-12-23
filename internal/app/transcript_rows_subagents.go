@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/transcript"
@@ -28,14 +29,25 @@ func (t *Transcripts) TranscriptSubagentsFor(ctx context.Context, principal, ses
 	if !IsLocalPrincipal(principal) {
 		return TranscriptSubagents{}, errcode.New(errcode.PermissionDenied, "only local principals may read transcripts")
 	}
-	if _, err := t.deps.Store.Snapshot(ctx, session); err != nil {
+	snapshot, err := t.deps.Store.Snapshot(ctx, session)
+	if err != nil {
 		return TranscriptSubagents{}, transcriptSessionError(err)
 	}
 	items, err := t.subagentItems(ctx, session)
 	if err != nil {
 		return TranscriptSubagents{}, err
 	}
-	return transcript.ExtractSubagents(items, fallback), nil
+	view := transcript.ExtractSubagents(items, fallback)
+	labelSubagents(view.Runs, snapshot.Vendor)
+	return view, nil
+}
+
+// labelSubagents names who runs each subagent: the session's vendor, then the model when it is known.
+func labelSubagents(runs []transcript.SubagentRun, vendor string) {
+	label := vendorLabel(vendor)
+	for i := range runs {
+		runs[i].AgentLabel = strings.TrimSpace(label + " " + runs[i].Model)
+	}
 }
 
 // TranscriptSubagentRowsParams are the subagent rows request's domain fields.

@@ -24,6 +24,7 @@ fn resumed() -> SubagentList {
             title: "Scan the repo for callers of the old SendMessage path".into(),
             phase: "background".into(),
             phase_label: "In background".into(),
+            agent_label: "Claude Sonnet 5.5".into(),
             status_line: "In background \u{00b7} 5 steps \u{00b7} 42s".into(),
             step_count: 5,
             duration_millis: 42_000,
@@ -49,6 +50,7 @@ fn run(id: &str, title: &str, phase: &str, phase_label: &str, status_line: &str,
         phase: phase.into(),
         phase_label: phase_label.into(),
         status_line: status_line.into(),
+        agent_label: "Claude".into(),
         danger: phase == "failed",
         avatar: SubagentAvatar { initial: title.chars().take(1).collect(), tint, status: status.into() },
         ..SubagentRun::default()
@@ -65,6 +67,10 @@ fn every_state() -> SubagentList {
         run("demo-sub-6", "Compare the grid presets", "stopped", "Stopped", "Stopped · 1 step", 0),
         run("demo-sub-7", "List the flaky tests", "finished", "Finished", "Finished · 4 steps · 31s", 2),
     ];
+    // The last run keeps the vendor alone: the model of a run is not always known.
+    for (run, model) in runs.iter_mut().zip(["Haiku 5.5", "Sonnet 5.5", "Haiku 5.5", "Opus 5.5", "Haiku 5.5", "Sonnet 5.5"]) {
+        run.agent_label = format!("Claude {model}");
+    }
     runs[0].now = Some(SubagentNowBar {
         mode: "step".into(),
         label: "Searching".into(),

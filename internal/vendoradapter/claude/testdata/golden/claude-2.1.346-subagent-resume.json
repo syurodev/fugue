@@ -103,15 +103,7 @@
    }
   },
   {
-   "line": 5,
-   "op": "activity",
-   "activity": {
-    "Name": "",
-    "ThinkingTokens": 0
-   }
-  },
-  {
-   "line": 5,
+   "line": 4,
    "op": "update",
    "before": {
     "content": {
@@ -137,6 +129,60 @@
     "content": {
      "description": "redacted",
      "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture_resume_a",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
+     "duration_ms": 0,
+     "last_tool": "",
+     "model": "claude-haiku-5-5",
+     "status": "running",
+     "steps": 0,
+     "task": "agentresume01"
+    },
+    "raw": "uuid-0002",
+    "revision": 2,
+    "turn": "turn-1"
+   }
+  },
+  {
+   "line": 5,
+   "op": "activity",
+   "activity": {
+    "Name": "",
+    "ThinkingTokens": 0
+   }
+  },
+  {
+   "line": 5,
+   "op": "update",
+   "before": {
+    "content": {
+     "description": "redacted",
+     "name": "general-purpose",
+     "result": ""
+    },
+    "id": "toolu_fixture_resume_a",
+    "kind": "subagent",
+    "metadata": {
+     "background": true,
+     "duration_ms": 0,
+     "last_tool": "",
+     "model": "claude-haiku-5-5",
+     "status": "running",
+     "steps": 0,
+     "task": "agentresume01"
+    },
+    "raw": "uuid-0002",
+    "revision": 2,
+    "turn": "turn-1"
+   },
+   "after": {
+    "content": {
+     "description": "redacted",
+     "name": "general-purpose",
      "result": "redacted"
     },
     "id": "toolu_fixture_resume_a",
@@ -145,12 +191,13 @@
      "background": true,
      "duration_ms": 7000,
      "last_tool": "",
+     "model": "claude-haiku-5-5",
      "status": "failed",
      "steps": 2,
      "task": "agentresume01"
     },
     "raw": "uuid-0002",
-    "revision": 2,
+    "revision": 3,
     "turn": "turn-1"
    }
   },
@@ -233,12 +280,13 @@
      "background": true,
      "duration_ms": 7000,
      "last_tool": "",
+     "model": "claude-haiku-5-5",
      "status": "failed",
      "steps": 2,
      "task": "agentresume01"
     },
     "raw": "uuid-0002",
-    "revision": 2,
+    "revision": 3,
     "turn": "turn-1"
    },
    "after": {
@@ -253,12 +301,13 @@
      "background": true,
      "duration_ms": 7000,
      "last_tool": "",
+     "model": "claude-haiku-5-5",
      "status": "running",
      "steps": 2,
      "task": "agentresume01"
     },
     "raw": "uuid-0002",
-    "revision": 3,
+    "revision": 4,
     "turn": "turn-1"
    }
   },
@@ -478,12 +527,13 @@
      "background": true,
      "duration_ms": 7000,
      "last_tool": "",
+     "model": "claude-haiku-5-5",
      "status": "running",
      "steps": 2,
      "task": "agentresume01"
     },
     "raw": "uuid-0002",
-    "revision": 3,
+    "revision": 4,
     "turn": "turn-1"
    },
    "after": {
@@ -498,12 +548,13 @@
      "background": true,
      "duration_ms": 12000,
      "last_tool": "",
+     "model": "claude-haiku-5-5",
      "status": "succeeded",
      "steps": 5,
      "task": "agentresume01"
     },
     "raw": "uuid-0002",
-    "revision": 4,
+    "revision": 5,
     "turn": "turn-1"
    }
   }

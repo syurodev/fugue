@@ -26,7 +26,7 @@ pub use controls::{
 pub use fonts::load_fonts;
 pub use h_scroll::{h_scroll, HScroll};
 pub use morph::{ease_in_out, morph_bounds, ramp, Flight, Morph};
-pub use motion::fade_in;
+pub use motion::{activity_dots, fade_in};
 pub use rows::{
     hover_caption, icon_slot, pressable, running_dot, status_dot, tabular_figures, ACTION_REST_OPACITY, COLUMN, COMPOSER_GAP,
     COMPOSER_MAX_W, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET, LINE_SM,

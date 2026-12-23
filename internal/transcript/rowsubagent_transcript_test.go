@@ -115,10 +115,12 @@ func TestSubagentTranscriptEmptyRowSaysWhetherTheRunIsActive(t *testing.T) {
 	}
 }
 
+const haikuName = "Haiku 5.5"
+
 func TestSubagentModelName(t *testing.T) {
 	t.Parallel()
 	tests := map[string]string{
-		"claude-sonnet-4-6": "Sonnet 4.6", "claude-haiku-5-5-20260101": "Haiku 5.5", "claude-opus-5": "Opus 5", "gpt-5": "gpt-5", "": "",
+		"claude-sonnet-4-6": "Sonnet 4.6", "claude-haiku-5-5-20260101": haikuName, "claude-opus-5": "Opus 5", "gpt-5": "gpt-5", "": "",
 	}
 	for model, want := range tests {
 		if got := modelDisplayName(model); got != want {
@@ -131,11 +133,32 @@ func TestSubagentModelName(t *testing.T) {
 	for i := range children {
 		pointers[i] = &children[i]
 	}
-	if got := subagentModel(pointers); got != "Opus 5" {
+	parent := &RowItem{}
+	if got := subagentModel(parent, pointers); got != "Opus 5" {
 		t.Fatalf("model %q", got)
 	}
-	if got := subagentModel(pointers[:1]); got != "" {
+	if got := subagentModel(parent, pointers[:1]); got != "" {
 		t.Fatalf("a run whose children name no model has none: %q", got)
+	}
+	// What the item records wins over the children, whose text may be a nested subagent's.
+	recorded := &RowItem{Meta: RowMeta{Model: "claude-haiku-5-5"}}
+	if got := subagentModel(recorded, pointers); got != haikuName {
+		t.Fatalf("recorded model %q", got)
+	}
+}
+
+func TestSubagentRunOfToolCallsOnlyTakesTheModelOfItsItem(t *testing.T) {
+	t.Parallel()
+	parent := subagentItem("run", 1, func(i *RowItem) {
+		i.Meta.TaskID, i.Meta.Status, i.Meta.Model = runTask, statusRunning, "claude-haiku-5-5"
+	})
+	view := ExtractSubagents([]RowItem{parent, lsTool("step", 1, statusSucceeded, "ok")}, 0)
+	if got := view.Runs[0].Model; got != haikuName {
+		t.Fatalf("model %q", got)
+	}
+	projection, ok := view.SubagentTranscript("run", nil, SubagentPage{})
+	if !ok || len(projection.Rows) == 0 || projection.Rows[0].Type != RowModel || projection.Rows[0].Label != haikuName {
+		t.Fatalf("the transcript opens with the model line: %+v", projection.Rows)
 	}
 }
 

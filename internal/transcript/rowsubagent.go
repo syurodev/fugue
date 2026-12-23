@@ -16,7 +16,10 @@ type SubagentRun struct {
 	ID, TaskID, Title, Prompt, Output, Phase string
 	StatusLine                               string
 	// PhaseLabel is the host's name of Phase for the status badge.
-	PhaseLabel                string
+	PhaseLabel string
+	// Model is the display name of the model that runs the subagent, empty while it is not known; AgentLabel
+	// is the vendor's name with it, set by the host, which knows the session's vendor.
+	Model, AgentLabel         string
 	Danger, Background        bool
 	StepCount, DurationMillis int64
 	ActiveTool                string
@@ -183,6 +186,7 @@ func (v *SubagentsView) run(item *RowItem, specs map[string]RowSpec) SubagentRun
 		ID: item.ID, PhaseLabel: PhaseLabel(phase), TaskID: item.Meta.TaskID, Prompt: item.View.Input, Output: item.View.Text, Phase: phase,
 		DurationMillis: item.Meta.DurationMillis, ActiveTool: item.Meta.Tool, Background: item.Meta.Background,
 		Title: first(spec.Query, item.View.Title, item.Meta.Tool, "Subagent"),
+		Model: subagentModel(item, children),
 	}
 	for _, child := range children {
 		run.ChildIDs = append(run.ChildIDs, child.ID)
@@ -226,19 +230,33 @@ func modelDisplayName(model string) string {
 	return family + " " + strings.ReplaceAll(match[2][1:], "-", ".")
 }
 
-// subagentModel is the model the subagent answered with: its first message that names one, else any child.
-func subagentModel(children []*RowItem) string {
+// subagentModel is the model the subagent answered with: the one its item records, else (items stored before it
+// did) its first message that names one, else any child.
+func subagentModel(item *RowItem, children []*RowItem) string {
+	if model := KnownModel(item.Meta.Model); model != "" {
+		return modelDisplayName(model)
+	}
 	for _, child := range children {
-		if child.Kind == AssistantMessage && child.Meta.Model != "" {
+		if child.Kind == AssistantMessage && KnownModel(child.Meta.Model) != "" {
 			return modelDisplayName(child.Meta.Model)
 		}
 	}
 	for _, child := range children {
-		if child.Meta.Model != "" {
+		if KnownModel(child.Meta.Model) != "" {
 			return modelDisplayName(child.Meta.Model)
 		}
 	}
 	return ""
+}
+
+// KnownModel is id when it names a model, else empty: a vendor marks a message it wrote itself with a
+// placeholder such as "<synthetic>".
+func KnownModel(id string) string {
+	id = strings.TrimSpace(id)
+	if strings.HasPrefix(id, "<") {
+		return ""
+	}
+	return id
 }
 
 // fnv1a is the hash that keeps a run's tint for as long as its id lives.
@@ -370,7 +388,7 @@ func (v *SubagentsView) SubagentTranscript(runID string, zone *time.Location, pa
 	children := v.childrenByRun[runID]
 	body := subagentBody(children)
 	inner := Project(body, &ProjectOptions{Running: isActivePhase(run.Phase), NoFooters: true, Zone: zone})
-	rows := headRows(run, children, page)
+	rows := headRows(run, page)
 	for _, row := range inner.Rows {
 		if row.Group != nil {
 			row.Group.decorate()
@@ -388,7 +406,7 @@ func (v *SubagentsView) SubagentTranscript(runID string, zone *time.Location, pa
 }
 
 // headRows are the prompt and the model line that open a run's transcript; only the oldest page has them.
-func headRows(run *SubagentRun, children []*RowItem, page SubagentPage) []Row {
+func headRows(run *SubagentRun, page SubagentPage) []Row {
 	rows := []Row{}
 	if page.More {
 		return rows
@@ -396,8 +414,8 @@ func headRows(run *SubagentRun, children []*RowItem, page SubagentPage) []Row {
 	if strings.TrimSpace(run.Prompt) != "" {
 		rows = append(rows, Row{Key: "prompt:" + run.ID, Type: RowPrompt, Text: run.Prompt})
 	}
-	if model := subagentModel(children); model != "" {
-		rows = append(rows, Row{Key: "model:" + run.ID, Type: RowModel, Label: model})
+	if run.Model != "" {
+		rows = append(rows, Row{Key: "model:" + run.ID, Type: RowModel, Label: run.Model})
 	}
 	return rows
 }

@@ -30,7 +30,7 @@ pub(crate) struct Team {
     pub(crate) tooltip: SharedString,
     title: SharedString,
     sub: SharedString,
-    working: i64,
+    pub(crate) working: i64,
     members: Vec<Member>,
     /// The members not built.
     rest: usize,
@@ -70,7 +70,7 @@ impl Team {
         Some(Self {
             faces,
             overflow: (count > PILL_RUNS).then(|| format!("+{}", count - PILL_RUNS).into()),
-            label: format!("Team, {size}").into(),
+            label: format!("Team, {size}{at_work}").into(),
             tooltip: format!("Team, {size}{at_work}").into(),
             title: one_line(&session.title),
             sub: format!("{} · {size}", one_line(role)).into(),

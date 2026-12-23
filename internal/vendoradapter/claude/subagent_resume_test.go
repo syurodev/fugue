@@ -66,11 +66,11 @@ func launched(t *testing.T) (*Normalizer, [][]byte) {
 	return n, lines
 }
 
-// seededSubagent is the item a host stored for the failed subagent.
+// seededSubagent is the item a host stored for the failed subagent, with the model its frames named.
 func seededSubagent(id, task string) transcript.Item {
 	return transcript.Item{
 		ID: id, SessionID: resumeSession, TurnID: resumeTurn, Kind: transcript.Subagent, Revision: 3,
-		Metadata: transcript.SubagentMetadata{Status: toolFailed, TaskID: task, Steps: 2, Duration: 7 * time.Second, Background: true},
+		Metadata: transcript.SubagentMetadata{Status: toolFailed, TaskID: task, Steps: 2, Duration: 7 * time.Second, Background: true, Model: "claude-haiku-5-5"},
 		Content:  transcript.SubagentContent{Name: resumeName, Description: "redacted"},
 	}
 }
@@ -213,7 +213,7 @@ func taskLine(subtype, toolUse, task, status string) string {
 
 func nestedTextLine(parent, msg string) string {
 	return `{"type":"assistant","parent_tool_use_id":"` + parent + `","uuid":"u-` + msg + `","message":{"id":"` + msg +
-		`","model":"m","content":[{"type":"text","text":"redacted"}]}}`
+		`","content":[{"type":"text","text":"redacted"}]}}`
 }
 
 // A second resume works like the first, and the tally keeps adding: the CLI

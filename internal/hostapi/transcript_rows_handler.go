@@ -200,7 +200,7 @@ func protoSubagentRun(run *app.TranscriptSubagentRun) *transcriptv1.TranscriptSu
 	out := &transcriptv1.TranscriptSubagentRun{
 		Id: run.ID, TaskId: run.TaskID, Title: run.Title, Prompt: run.Prompt, Output: run.Output, Phase: run.Phase,
 		StatusLine: run.StatusLine, Danger: run.Danger, StepCount: run.StepCount, DurationMillis: run.DurationMillis,
-		PhaseLabel: run.PhaseLabel, ActiveTool: run.ActiveTool, Background: run.Background, RunningStepIds: run.RunningSteps, ChildItemIds: run.ChildIDs,
+		PhaseLabel: run.PhaseLabel, AgentLabel: run.AgentLabel, ActiveTool: run.ActiveTool, Background: run.Background, RunningStepIds: run.RunningSteps, ChildItemIds: run.ChildIDs,
 		Avatar: &transcriptv1.TranscriptSubagentAvatar{
 			Initial: run.Avatar.Initial, Tint: safeInt32(run.Avatar.Tint), Status: run.Avatar.Status,
 		},

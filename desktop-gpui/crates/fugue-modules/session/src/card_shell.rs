@@ -16,7 +16,7 @@ use gpui_component::FocusTrapElement;
 use ui_kit::{morph_bounds, pressable, px, ramp, screen_px, Flight, Morph, Tokens, RADIUS_CARD};
 
 use crate::card_parts::{avatar_place, Layout};
-use crate::subagents_header::{avatar, avatar_centre, pill_content, Face, PILL_AVATAR, PILL_H};
+use crate::subagents_header::{avatar, avatar_centre, pill_content, status_mark, Activity, Face, DOT_INSET, PILL_AVATAR, PILL_H};
 
 actions!(card, [DismissCard]);
 
@@ -281,23 +281,21 @@ impl CardShell {
                 .child(left)
         });
         // Settled, each row draws its own avatar, so that it scrolls with the row.
-        let flyers: Vec<_> = if u < 1.0 {
-            faces
-                .iter()
-                .enumerate()
-                .map(|(ix, face)| {
-                    let flight = Flight::at(u, ix);
-                    let (to, size) = avatar_place(ix, bounds, self.scroll.offset().y);
-                    let centre = flight.point(avatar_centre(anchor, ix), to);
-                    let diameter = px(PILL_AVATAR + (size - PILL_AVATAR) * flight.t);
-                    let half = diameter / 2.0;
-                    div().absolute().left(centre.x - half).top(centre.y - half).child(avatar(face, diameter, 1.0 - ramp(u, 0.0, 0.3), cx))
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let layer = div().relative().w(viewport.width).h(viewport.height).child(surface).children(left_behind).children(flyers);
+        let mut flyers = Vec::new();
+        // The status dots go over every avatar, as they do on the pill, where the next one would cover them.
+        let mut dots = Vec::new();
+        for (ix, face) in faces.iter().enumerate().filter(|_| u < 1.0) {
+            let flight = Flight::at(u, ix);
+            let (to, size) = avatar_place(ix, bounds, self.scroll.offset().y);
+            let centre = flight.point(avatar_centre(anchor, ix), to);
+            let diameter = px(PILL_AVATAR + (size - PILL_AVATAR) * flight.t);
+            let (left, top) = (centre.x - diameter / 2.0, centre.y - diameter / 2.0);
+            flyers.push(div().absolute().left(left).top(top).child(avatar(face, diameter, 0.0, cx)));
+            let inset = diameter - px(DOT_INSET);
+            dots.extend(status_mark(face, 1.0 - ramp(u, 0.0, 0.3), cx).map(|dot| dot.left(left + inset).top(top + inset)));
+        }
+        let layer =
+            div().relative().w(viewport.width).h(viewport.height).child(surface).children(left_behind).children(flyers).children(dots);
         deferred(anchored().position(point(screen_px(0.0), screen_px(0.0))).child(layer)).with_priority(1)
     }
 
@@ -307,13 +305,15 @@ impl CardShell {
         let t = Tokens::of(cx);
         let (surface, border) = (t.surface_base, t.border_subtle);
         let tip = pill.tooltip;
+        // A pill that is not seen animates nothing: it only keeps the room.
+        let activity = if pill.shown { Activity::moving(pill.busy) } else { Activity::at_rest(pill.busy) };
         let trigger = div()
             .id(pill.id)
             .track_focus(&self.anchor_focus)
             .h(px(PILL_H))
             .aria_label(pill.label)
             .when(!self.open, |el| el.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)))
-            .child(pill_content(pill.faces, pill.overflow, true, cx));
+            .child(pill_content(pill.faces, pill.overflow, true, activity, cx));
         let this = cx.weak_entity();
         let toggle = pill.toggle;
         let trigger = pressable(
@@ -351,6 +351,8 @@ pub(crate) struct Pill<'a, T> {
     pub(crate) tooltip: SharedString,
     pub(crate) faces: &'a [Face],
     pub(crate) overflow: Option<SharedString>,
+    /// Something behind the pill is at work.
+    pub(crate) busy: bool,
     pub(crate) shown: bool,
     pub(crate) toggle: fn(&mut T, &mut Context<T>),
 }

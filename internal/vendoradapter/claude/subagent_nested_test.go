@@ -75,3 +75,42 @@ func TestNestedToolUseRawRefIsItsOwnFrame(t *testing.T) {
 		t.Fatalf("records = %+v, want one tool_call with RawRef frame-uuid-1", obs.Records)
 	}
 }
+
+func TestNestedToolOnlyFramesRecordTheModelOnTheSubagent(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("turn-1")
+	feedLine(t, n, toolUseLine(testSubagentID, toolAgent, `{"description":"x","model":"opus"}`))
+
+	synthetic := feed(t, n, `{"type":"assistant","parent_tool_use_id":"sa-1","session_id":"s","message":{"id":"m-0","model":"<synthetic>","content":[]}}`)
+	if len(synthetic.Updates) != 0 {
+		t.Fatalf("a placeholder is no model: %+v", synthetic.Updates)
+	}
+	first := feed(t, n, `{"type":"assistant","parent_tool_use_id":"sa-1","session_id":"s","message":{"id":"m-1","model":"claude-haiku-5-5","content":[{"type":"tool_use","id":"sa-child","name":"Agent","input":{"description":"nested"}}]}}`)
+	if len(first.Updates) != 1 {
+		t.Fatalf("updates = %d, want the subagent item's revision", len(first.Updates))
+	}
+	if meta := metaOf[transcript.SubagentMetadata](t, first.Updates[0].After.Metadata); meta.Model != "claude-haiku-5-5" {
+		t.Fatalf("model = %q", meta.Model)
+	}
+	again := feed(t, n, `{"type":"assistant","parent_tool_use_id":"sa-1","session_id":"s","message":{"id":"m-2","model":"claude-haiku-5-5","content":[{"type":"tool_use","id":"b-1","name":"Bash","input":{"command":"ls"}}]}}`)
+	if len(again.Updates) != 0 {
+		t.Fatalf("an unchanged model revises nothing, got %+v", again.Updates)
+	}
+	changed := feed(t, n, `{"type":"assistant","parent_tool_use_id":"sa-1","session_id":"s","message":{"id":"m-3","model":"claude-sonnet-5-5","content":[{"type":"text","text":"done"}]}}`)
+	if len(changed.Updates) != 1 {
+		t.Fatalf("a changed model revises the item, got %+v", changed.Updates)
+	}
+}
+
+func TestADeeperSubagentsModelIsNotItsParents(t *testing.T) {
+	t.Parallel()
+	n := NewNormalizer("s")
+	n.BeginTurn("turn-1")
+	feedLine(t, n, toolUseLine("sa-root", toolAgent, `{"description":"root"}`))
+	feedLine(t, n, `{"type":"assistant","parent_tool_use_id":"sa-root","session_id":"s","message":{"id":"m-1","content":[{"type":"tool_use","id":"sa-child","name":"Agent","input":{"description":"nested"}}]}}`)
+	deeper := feed(t, n, `{"type":"assistant","parent_tool_use_id":"sa-child","session_id":"s","message":{"id":"m-2","model":"claude-opus-5","content":[{"type":"tool_use","id":"b-1","name":"Bash","input":{"command":"ls"}}]}}`)
+	if len(deeper.Updates) != 0 {
+		t.Fatalf("a nested subagent's model is not the run's: %+v", deeper.Updates)
+	}
+}

@@ -11,7 +11,7 @@ use gpui::{div, App, Context, Entity, FocusHandle, IntoElement, Render, Window};
 use crate::card_parts::layout_above;
 use crate::card_shell::{pill_focus, CardHost, CardShell, Paint, Pill};
 use crate::subagent_card_parts::Card;
-use crate::subagents_header::{pill_content, PILL_H};
+use crate::subagents_header::{pill_content, Activity, PILL_H};
 
 /// The pill and its card, for one session in one window.
 pub struct SubagentCard {
@@ -131,6 +131,7 @@ impl Render for SubagentCard {
                 tooltip: card.tooltip.clone(),
                 faces: &card.faces,
                 overflow: card.overflow.clone(),
+                busy: card.working > 0,
                 shown: u <= 0.0 || !layout.covers(anchor),
                 toggle: Self::toggle,
             },
@@ -138,7 +139,7 @@ impl Render for SubagentCard {
         );
         let overlay = (u > 0.0).then(|| {
             let content = self.body(&card, u, layout, cx);
-            let left = pill_content(&card.faces, card.overflow.clone(), false, cx).into_any_element();
+            let left = pill_content(&card.faces, card.overflow.clone(), false, Activity::at_rest(card.working > 0), cx).into_any_element();
             let paint = Paint { u, layout, radius: PILL_H / 2.0, left_behind: Some(left), faces: &card.faces, content };
             self.shell.overlay(paint, window, cx)
         });

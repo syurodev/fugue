@@ -80,10 +80,14 @@ func renderControlMetadata(m transcript.Metadata) map[string]any {
 	case transcript.PlanMetadata:
 		return map[string]any{keySteps: v.Steps, "current": v.Current}
 	case transcript.SubagentMetadata:
-		return map[string]any{
+		out := map[string]any{
 			keyStatus: v.Status, "task": v.TaskID, "background": v.Background,
 			keySteps: v.Steps, "last_tool": v.ToolName, "duration_ms": v.Duration.Milliseconds(),
 		}
+		if v.Model != "" {
+			out["model"] = v.Model
+		}
+		return out
 	case transcript.CommandMetadata:
 		return map[string]any{"source": v.Source}
 	case transcript.TeamProposalMetadata:

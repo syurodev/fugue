@@ -4825,7 +4825,10 @@ type TranscriptSubagentRun struct {
 	Avatar *TranscriptSubagentAvatar `protobuf:"bytes,16,opt,name=avatar,proto3" json:"avatar,omitempty"`
 	// phase_label is the host's name of phase for the status badge: Running, In background, Finished, Failed,
 	// Stopped or Ended.
-	PhaseLabel    string `protobuf:"bytes,17,opt,name=phase_label,json=phaseLabel,proto3" json:"phase_label,omitempty"`
+	PhaseLabel string `protobuf:"bytes,17,opt,name=phase_label,json=phaseLabel,proto3" json:"phase_label,omitempty"`
+	// agent_label names who runs the subagent: the vendor and its model, or the vendor alone while the model is
+	// not known.
+	AgentLabel    string `protobuf:"bytes,18,opt,name=agent_label,json=agentLabel,proto3" json:"agent_label,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4975,6 +4978,13 @@ func (x *TranscriptSubagentRun) GetAvatar() *TranscriptSubagentAvatar {
 func (x *TranscriptSubagentRun) GetPhaseLabel() string {
 	if x != nil {
 		return x.PhaseLabel
+	}
+	return ""
+}
+
+func (x *TranscriptSubagentRun) GetAgentLabel() string {
+	if x != nil {
+		return x.AgentLabel
 	}
 	return ""
 }
@@ -7280,7 +7290,7 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x05label\x18\x06 \x01(\tR\x05label\x12\x19\n" +
 	"\bitem_ids\x18\a \x03(\tR\aitemIds\x12!\n" +
 	"\fnested_label\x18\b \x01(\tR\vnestedLabel\x123\n" +
-	"\x16nested_open_by_default\x18\t \x01(\bR\x13nestedOpenByDefault\"\xcf\x04\n" +
+	"\x16nested_open_by_default\x18\t \x01(\bR\x13nestedOpenByDefault\"\xf0\x04\n" +
 	"\x15TranscriptSubagentRun\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12\x14\n" +
@@ -7305,7 +7315,9 @@ const file_fugue_transcript_v1_transcript_proto_rawDesc = "" +
 	"\x03now\x18\x0f \x01(\v2%.fugue.transcript.v1.TranscriptNowBarR\x03now\x12E\n" +
 	"\x06avatar\x18\x10 \x01(\v2-.fugue.transcript.v1.TranscriptSubagentAvatarR\x06avatar\x12\x1f\n" +
 	"\vphase_label\x18\x11 \x01(\tR\n" +
-	"phaseLabel\"\xbb\x01\n" +
+	"phaseLabel\x12\x1f\n" +
+	"\vagent_label\x18\x12 \x01(\tR\n" +
+	"agentLabel\"\xbb\x01\n" +
 	"\x10TranscriptNowBar\x12\x12\n" +
 	"\x04mode\x18\x01 \x01(\tR\x04mode\x12\x18\n" +
 	"\awarning\x18\x02 \x01(\bR\awarning\x12\x14\n" +

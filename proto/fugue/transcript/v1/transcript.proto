@@ -743,6 +743,9 @@ message TranscriptSubagentRun {
   // phase_label is the host's name of phase for the status badge: Running, In background, Finished, Failed,
   // Stopped or Ended.
   string phase_label = 17;
+  // agent_label names who runs the subagent: the vendor and its model, or the vendor alone while the model is
+  // not known.
+  string agent_label = 18;
 }
 message TranscriptNowBar {
   // mode is "step" while a step is in progress and "idle" when none is.
