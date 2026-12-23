@@ -338,6 +338,18 @@ prompt drops them.
 - Linux: GPUI 0.3.0 does not read a file list from the clipboard, so files copied in a file manager cannot be pasted
   (drop or pick them). An image on the clipboard can.
 
+## History, templates, Escape and drafts (FUG-581)
+
+- ↑ and ↓ walk the session's earlier prompts while the box is empty or still holds the recalled one. They come from the
+  loaded transcript rows; a locked vault or a cut text gives none. Ctrl+R (or the library button) searches them and the
+  prompt templates: four built in, plus up to 50 of the user's own.
+- Escape, in order: closes what is open, lets a selection go, stops the running turn, folds the expanded field. Once per
+  press, only from the composer that has the focus, never while the input method composes.
+- A paste of 2,000 characters or 25 lines becomes a chip. Its text is appended to the prompt and counts toward the
+  prompt limit (Electron attaches a file instead).
+- Session drafts (50, 16,384 characters each) and templates are kept in `client/` under the data directory as 0600
+  files, not encrypted, written 500 ms after a change and at quit. The demo never reads or writes them.
+
 ## Layout of the code
 
 A Cargo workspace (FUG-389, phase 0c of the GPUI migration). Every crate is under `crates/`; the binary keeps

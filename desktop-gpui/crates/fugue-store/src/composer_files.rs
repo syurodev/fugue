@@ -56,7 +56,7 @@ impl ComposerState {
 
     /// A gesture's files are open. Nothing when the tray `prepare` made is gone: its session closed, or it moved on.
     pub(crate) fn offer(&mut self, key: &str, files: Vec<Result<Offered, String>>, over: bool) {
-        let Some(tray) = self.files.get_mut(key) else { return };
+        let Some(tray) = self.files.get_mut(key).filter(|t| t.pending()) else { return };
         tray.offered(files);
         if over {
             tray.say(TOO_MANY.to_owned());
@@ -72,9 +72,13 @@ impl ComposerState {
         self.files.values_mut().find(|t| t.holds(id))
     }
 
-    /// A session that is gone, closed or removed, keeps no files.
+    /// A session that is gone, closed or removed, keeps no files. Its long pastes stay: a closed or archived session
+    /// comes back, and they are words the user put in.
     pub(crate) fn drop_files(&mut self, key: &str) {
-        self.files.remove(key);
+        if let Some(tray) = self.files.get_mut(key) {
+            *tray = tray.without_files();
+        }
+        self.prune_files();
     }
 
     /// Forgets trays with nothing in them.

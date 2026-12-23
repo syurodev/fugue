@@ -33,14 +33,19 @@ impl ComposerState {
         let r = self.retry.as_ref().filter(|r| r.key == key)?;
         let fits = match r.op {
             Op::Start => self.draft.is_some(),
-            _ => r.text == text && r.files == self.files.get(key).map_or_else(Vec::new, |t| t.ids()),
+            _ => r.text == text && r.files == self.held_ids(key),
         };
         fits.then(|| (r.op, r.command_id.clone()))
     }
 
-    /// Something to send: words, or a file.
+    /// The files and long pastes of a draft, by id.
+    fn held_ids(&self, key: &str) -> Vec<u64> {
+        self.files.get(key).map_or_else(Vec::new, |t| t.ids())
+    }
+
+    /// Something to send: words, a file or a paste.
     fn has_content(&self, text: &str) -> bool {
-        !text.trim().is_empty() || !self.attached().is_empty()
+        !text.trim().is_empty() || !self.attached().is_empty() || !self.pastes().is_empty()
     }
 
     /// Whether Enter would send this now: the host's state allows it, or it is the repeat of a call that was lost, and
@@ -50,7 +55,7 @@ impl ComposerState {
         !self.busy()
             && self.has_content(text)
             && self.files_block().is_none()
-            && (self.retry_of(&key, text.trim_end()).is_some() || self.action().is_some())
+            && (self.retry_of(&key, &self.composed(&key, text, &self.held_ids(&key))).is_some() || self.action().is_some())
     }
 
     /// Enter or the Send button. `None` when the composer cannot submit now; the text stays where it is.
@@ -59,7 +64,11 @@ impl ComposerState {
         if self.busy() || !self.has_content(text) || self.files_block().is_some() {
             return None;
         }
-        let (op, command_id) = match self.retry_of(&key, text.trim_end()) {
+        // What was typed, and the prompt that goes: the long pastes follow it.
+        let ids = self.held_ids(&key);
+        let typed = text.trim_end().to_owned();
+        let text = self.composed(&key, &typed, &ids);
+        let (op, command_id) = match self.retry_of(&key, &text) {
             Some(again) => again,
             None => {
                 let op = match self.action()? {
@@ -72,12 +81,10 @@ impl ComposerState {
             }
         };
         let uploads: Vec<Upload> = self.files.get(&key).map_or_else(Vec::new, |t| t.uploads());
-        let ids = self.files.get(&key).map_or_else(Vec::new, |t| t.ids());
-        if !prompt_fits(text, !uploads.is_empty()) {
+        if !prompt_fits(&text, !uploads.is_empty()) {
             self.error = Some((key, PROMPT_TOO_LONG.to_owned()));
             return None;
         }
-        let text = text.trim_end().to_owned();
         let command = match (&self.target, op) {
             (Target::Draft(ws), Op::Start) => {
                 ComposerCommand::Start { command_id, spec: self.start_spec(ws), text, files: uploads, requester: 0 }
@@ -87,14 +94,7 @@ impl ComposerState {
             (Target::Session(id), Op::Send) => ComposerCommand::Send { command_id, session_id: id.clone(), text, files: uploads },
             _ => return None,
         };
-        let held = match &command {
-            ComposerCommand::Start { text, .. }
-            | ComposerCommand::Send { text, .. }
-            | ComposerCommand::Steer { text, .. }
-            | ComposerCommand::QueuePrompt { text, .. } => text.clone(),
-            _ => String::new(),
-        };
-        self.begin(op, &held, ids)?;
+        self.begin(op, &typed, ids)?;
         Some(command)
     }
 
@@ -261,7 +261,7 @@ impl ComposerState {
                 self.retry = is_transient(&failure.code).then(|| Retry {
                     key: session_id.clone(),
                     op: Op::Send,
-                    text: held.text.clone(),
+                    text: self.composed(draft_key, &held.text, &held.files),
                     files: held.files,
                     command_id: start_send_id(&command_id),
                 });

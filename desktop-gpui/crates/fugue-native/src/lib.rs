@@ -18,6 +18,7 @@ mod host_log;
 mod lifecycle;
 mod login_path;
 mod private;
+mod private_store;
 
 pub use background::{background_marker_enabled, set_background_enabled, Background};
 pub use background_lock::{is_background_enabled, try_acquire_lock, BackgroundLock, LockError};
@@ -27,3 +28,4 @@ pub use host::{default_data_dir, start_in_background, Outcome};
 pub use host_env::host_environment;
 pub use lifecycle::{ensure_host, Deps, Started, STARTUP_DEADLINE};
 pub use login_path::resolve_host_path;
+pub use private_store::PrivateStore;

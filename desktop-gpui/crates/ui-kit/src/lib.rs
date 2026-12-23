@@ -27,7 +27,7 @@ mod widgets;
 pub use appear::{appear, delayed, fade_alpha, fade_time, waiting, waiting_rows, Delayed};
 pub use attachment::{attachment_chip, middle, size_label, ChipFace, ATTACHMENT_CHIP_W, ATTACHMENT_GAP, ATTACHMENT_STRIP_MAX_H};
 pub use banner::{Banner, BannerTone};
-pub use chips::{chip, menu_row, option_row, round_button, sliding_segments, MenuRow, Segment, SEGMENT_H, SEGMENT_INSET};
+pub use chips::{chip, list_row, menu_row, option_row, round_button, sliding_segments, MenuRow, Segment, SEGMENT_H, SEGMENT_INSET};
 pub use controls::{
     button, checkbox, icon_button, labeled_icon_button, search_input, select, switch, text_input, textarea, ButtonKind, ControlSize,
     CONTROL_H, CONTROL_H_COMPACT,

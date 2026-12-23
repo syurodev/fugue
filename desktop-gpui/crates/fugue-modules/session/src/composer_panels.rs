@@ -27,7 +27,9 @@ pub fn install(cx: &mut App) {
         KeyBinding::new("escape", DismissPanel, Some(in_input)),
         KeyBinding::new("up", PanelUp, Some(in_input)),
         KeyBinding::new("down", PanelDown, Some(in_input)),
+        KeyBinding::new("ctrl-r", DismissPanel, Some(in_input)),
     ]);
+    crate::composer_input::install(cx);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,9 +37,11 @@ pub(crate) enum Kind {
     Agent,
     Mode,
     Workspace,
+    /// The prompt history and the templates (`composer_library_view.rs`).
+    Library,
 }
 
-pub(crate) const KINDS: [Kind; 3] = [Kind::Agent, Kind::Mode, Kind::Workspace];
+pub(crate) const KINDS: [Kind; 4] = [Kind::Agent, Kind::Mode, Kind::Workspace, Kind::Library];
 
 impl Kind {
     pub(crate) fn id(self) -> &'static str {
@@ -45,6 +49,7 @@ impl Kind {
             Self::Agent => "composer-agent-panel",
             Self::Mode => "composer-mode-menu",
             Self::Workspace => "composer-workspace-menu",
+            Self::Library => "composer-library-panel",
         }
     }
 
@@ -52,12 +57,13 @@ impl Kind {
         match self {
             Self::Agent => 320.0,
             Self::Mode | Self::Workspace => 240.0,
+            Self::Library => 440.0,
         }
     }
 }
 
 pub(crate) struct Panels {
-    pops: [Popout; 3],
+    pops: [Popout; 4],
     pub(crate) search: gpui::Entity<InputState>,
     pub(crate) custom: gpui::Entity<InputState>,
     pub(crate) editing_custom: bool,
@@ -68,6 +74,7 @@ pub(crate) struct Panels {
     pub(crate) scroll: ScrollHandle,
     pub(crate) vendor_thumb: Tween,
     pub(crate) effort_thumb: Tween,
+    pub(crate) library_thumb: Tween,
     height: Tween,
     /// Where the composer's box was last drawn: the panels stand over it.
     pub(crate) composer: Rc<Cell<Bounds<Pixels>>>,
@@ -100,6 +107,7 @@ impl Panels {
             scroll: ScrollHandle::new(),
             vendor_thumb: Tween::new(240),
             effort_thumb: Tween::new(240),
+            library_thumb: Tween::new(240),
             height: Tween::new(220),
             composer: Rc::default(),
         };
@@ -142,6 +150,9 @@ impl Composer {
         }
         self.panels.pop_mut(kind).open = true;
         self.panels.cursor = None;
+        if kind == Kind::Library {
+            self.panels.height.reset();
+        }
         if kind == Kind::Agent {
             self.panels.tab = None;
             self.panels.editing_custom = false;
@@ -153,6 +164,10 @@ impl Composer {
             self.store.update(cx, |store, cx| store.open_model_menu(cx));
             let search = self.panels.search.focus_handle(cx);
             window.focus(&search, cx);
+        } else if kind == Kind::Library {
+            self.panels.library_thumb.reset();
+            self.panels.pop(kind).scroll.set_offset(gpui::point(px(0.0), px(0.0)));
+            self.open_library(window, cx);
         } else {
             self.panels.pop(kind).scroll.set_offset(gpui::point(px(0.0), px(0.0)));
             window.focus(&self.panels.pop(kind).focus, cx);
@@ -206,7 +221,9 @@ impl Composer {
     }
 
     pub(crate) fn move_cursor(&mut self, step: isize, cx: &mut Context<Self>) {
-        if self.panels.pop(Kind::Agent).open {
+        if self.panels.pop(Kind::Library).open {
+            self.move_library_cursor(step, cx);
+        } else if self.panels.pop(Kind::Agent).open {
             self.move_agent_cursor(step, cx);
         } else if let Some(kind) = [Kind::Mode, Kind::Workspace].into_iter().find(|k| self.panels.pop(*k).open) {
             let count = self.menu_rows(kind, cx).len() as isize;
@@ -244,9 +261,10 @@ impl Composer {
             let (height, content) = match kind {
                 Kind::Agent => self.agent_panel(window, cx),
                 Kind::Mode | Kind::Workspace => self.menu_panel(kind, cx),
+                Kind::Library => self.library_panel(window, cx),
             };
             let height = match kind {
-                Kind::Agent => self.panels.height.value(height, window, cx),
+                Kind::Agent | Kind::Library => self.panels.height.value(height, window, cx),
                 Kind::Mode | Kind::Workspace => height,
             };
             let pop = self.panels.pop(kind);
@@ -255,7 +273,7 @@ impl Composer {
             let content = content.h(bounds.size.height);
             let paint = Paint { id: kind.id(), u, bounds, content };
             out.push(popout::overlay(pop, paint, window, cx, Self::pressed_outside, |el, cx| {
-                el.on_action(cx.listener(|this, _: &DismissPanel, window, cx| this.close_panels(window, cx)))
+                el.on_action(cx.listener(|this, _: &DismissPanel, window, cx| this.dismiss_panel(window, cx)))
                     .on_action(cx.listener(|this, _: &PanelUp, _, cx| this.move_cursor(-1, cx)))
                     .on_action(cx.listener(|this, _: &PanelDown, _, cx| this.move_cursor(1, cx)))
                     .on_key_down(cx.listener(Self::on_menu_key))

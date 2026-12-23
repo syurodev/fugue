@@ -2,7 +2,7 @@ use fugue_hostlink::VendorKind;
 
 use super::*;
 use crate::attach_model::tests::{bytes, offered, ok};
-use crate::attach_model::LET_GO;
+use crate::attach_model::{Tray, LET_GO};
 use crate::composer_model::{ComposerState, Target};
 
 /// An entry holding one read file of 4 bytes, or nothing.
@@ -17,6 +17,26 @@ fn entry(id: &str, file: bool) -> (String, Handoff) {
         }
     }
     (id.to_owned(), Handoff { session_id: id.into(), text: "typed".into(), error: None, retry: None, files })
+}
+
+#[test]
+fn giving_up_files_never_gives_up_a_long_paste() {
+    let paste = "x\n".repeat(30);
+    let mut kept = vec![entry("old", true), entry("new", true)];
+    assert!(kept[0].1.files.add_paste(&paste));
+    bound(&mut kept, 4);
+    let tray = &kept[0].1.files;
+    assert_eq!((tray.held_bytes(), tray.notice()), (0, Some(LET_GO)));
+    assert_eq!(tray.pastes().len(), 1, "the pasted words stay");
+    // A session that closes, or leaves the host's list, gives up its files the same way.
+    let mut session = ComposerState::default();
+    session.show(Target::Session("old".into()), None, "");
+    session.adopt(kept.remove(0).1);
+    session.drop_files("old");
+    assert_eq!(session.pastes().len(), 1);
+    let late = session.tray().map(Tray::ids);
+    session.offer("old", vec![offered("late.txt")], false);
+    assert_eq!(session.tray().map(Tray::ids), late, "files opened before the drop do not come back");
 }
 
 #[test]

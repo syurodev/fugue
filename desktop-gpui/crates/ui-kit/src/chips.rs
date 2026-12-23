@@ -144,6 +144,29 @@ pub fn menu_row(id: impl Into<ElementId>, row: MenuRow, cursor: bool, cx: &App) 
         .child(face)
 }
 
+/// A row of a searched list in a panel (FUG-581): the caller's own lines at a fixed height. A button, so it takes Tab,
+/// Enter and Space; `cursor` washes the row the arrows stand on.
+pub fn list_row(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    height: f32,
+    cursor: bool,
+    face: impl IntoElement,
+    cx: &App,
+) -> Button {
+    let t = Tokens::of(cx);
+    Button::new(id)
+        .ghost()
+        .w_full()
+        .h(px(height))
+        .flex_shrink_0()
+        .px_2()
+        .rounded(px(RADIUS_CONTROL))
+        .accessibility_label(label)
+        .when(cursor, |el| el.bg(t.fill_soft))
+        .child(div().w_full().min_w_0().child(face))
+}
+
 /// One segment of `sliding_segments`.
 pub struct Segment {
     pub label: SharedString,

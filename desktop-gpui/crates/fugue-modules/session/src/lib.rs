@@ -17,6 +17,8 @@ mod composer_arrival;
 mod composer_command;
 mod composer_command_view;
 mod composer_files;
+mod composer_input;
+mod composer_library_view;
 mod composer_menus;
 mod composer_panels;
 mod composer_row;
