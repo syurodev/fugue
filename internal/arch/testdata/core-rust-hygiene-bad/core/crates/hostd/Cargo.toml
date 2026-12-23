@@ -1,0 +1,6 @@
+[package]
+name = "fugue-hostd"
+version = "0.0.0"
+
+[lints]
+workspace = true

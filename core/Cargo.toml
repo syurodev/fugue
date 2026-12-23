@@ -55,3 +55,13 @@ expect_used = "deny"
 todo = "deny"
 unimplemented = "deny"
 dbg_macro = "deny"
+await_holding_lock = "deny"
+redundant_clone = "deny"
+needless_collect = "deny"
+large_futures = "warn"
+cloned_instead_of_copied = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 16
+strip = true

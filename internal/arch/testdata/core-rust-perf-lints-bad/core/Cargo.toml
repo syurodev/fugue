@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/rpc"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+redundant_clone = "warn"
+
+[profile.release]
+lto = "fat"
+strip = false
