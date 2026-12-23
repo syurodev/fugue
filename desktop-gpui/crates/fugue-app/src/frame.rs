@@ -8,7 +8,7 @@ use std::time::Instant;
 use std::collections::HashMap;
 
 use fugue_module_accounts::AccountsView;
-use fugue_module_session::{Composer, InboxSlotView, SessionTreeView};
+use fugue_module_session::{Arrival, Composer, InboxSlotView, SessionTreeView};
 use fugue_module_vault::{VaultGateView, VaultSlotView};
 use fugue_store::{
     is_main_window, DropZone, GridModel, LayoutStore, Opened, SessionRowOpened, SessionStartedByDraft, SessionStore, SessionsGone, SlotId,
@@ -21,7 +21,7 @@ use gpui_component::{h_flex, v_flex, window_border};
 use ui_kit::Tokens;
 
 use crate::grid_keys::{
-    CancelSlotDrag, FocusSlot1, FocusSlot2, FocusSlot3, FocusSlot4, FocusSlot5, FocusSlot6, ToggleMaximize, KEY_CONTEXT,
+    CancelSlotDrag, FocusSlot1, FocusSlot2, FocusSlot3, FocusSlot4, FocusSlot5, FocusSlot6, ToggleAgentPanel, ToggleMaximize, KEY_CONTEXT,
 };
 use crate::grid_view::GridBounds;
 use crate::host_start::HostStart;
@@ -96,6 +96,8 @@ pub struct AppFrame {
     pub(crate) panes_seen: Option<(u64, Vec<String>)>,
     /// The composer of the new-session draft: one per window.
     pub(crate) draft_composer: Entity<Composer>,
+    /// The session a draft just started, until its composer is built and glides down from where the draft's stood.
+    pub(crate) arrival: Option<(String, Arrival)>,
     /// The window's saved slot layout (`layout_restore.rs`).
     pub(crate) layout: Entity<LayoutStore>,
     perf: Option<Rc<RefCell<Perf>>>,
@@ -134,7 +136,8 @@ impl AppFrame {
         })
         .detach();
         // A draft's first prompt started a session: its slot shows it, and the keyboard follows it into the composer.
-        cx.subscribe(&window_state, |this, _, event: &SessionStartedByDraft, cx| this.draft_started(&event.session_id, cx)).detach();
+        cx.subscribe(&window_state, |this, _, event: &SessionStartedByDraft, cx| this.draft_started(&event.session_id, event.accepted, cx))
+            .detach();
         // Sessions the host no longer lists leave the slots of every window.
         cx.subscribe(&store, |this, _, event: &SessionsGone, cx| this.sessions_gone(&event.session_ids, cx)).detach();
         let tree = cx.new(|cx| SessionTreeView::new(store.clone(), window_state.clone(), window, cx));
@@ -185,6 +188,7 @@ impl AppFrame {
             subagents_session: None,
             panes_seen: None,
             draft_composer,
+            arrival: None,
             layout,
             tree,
             perf: Perf::from_env(launched, fugue_store::window_pool_index(window_id).unwrap_or(0)),
@@ -281,6 +285,13 @@ impl AppFrame {
             .map(|ws| (ws.id.clone(), ws.name.clone()))
     }
 
+    /// Cmd/Ctrl+Shift+M: the agent panel of the active slot's composer.
+    fn toggle_agent_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(composer) = self.slot_composer(self.grid.active()).cloned() {
+            composer.update(cx, |composer, cx| composer.toggle_agent_panel(window, cx));
+        }
+    }
+
     pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         // Behind the vault gate, no view state or layout toggles are permitted.
         if self.gated(cx) {
@@ -339,6 +350,7 @@ impl Render for AppFrame {
             .on_action(cx.listener(|this, _: &FocusSlot5, _, cx| this.focus_nth(4, cx)))
             .on_action(cx.listener(|this, _: &FocusSlot6, _, cx| this.focus_nth(5, cx)))
             .on_action(cx.listener(|this, _: &ToggleMaximize, _, cx| this.toggle_maximize(this.grid.active(), cx)))
+            .on_action(cx.listener(|this, _: &ToggleAgentPanel, window, cx| this.toggle_agent_panel(window, cx)))
             .on_action(cx.listener(|this, _: &CancelSlotDrag, window, cx| this.cancel_drag(window, cx)))
             .bg(app_bg)
             .text_color(fg)

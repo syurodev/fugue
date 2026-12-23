@@ -29,6 +29,7 @@ pub const RESUME_SESSION: &str = "/fugue.vendors.v1.VendorService/ResumeSession"
 pub const CLOSE_SESSION: &str = "/fugue.vendors.v1.VendorService/CloseSession";
 pub const SET_SESSION_MODE: &str = "/fugue.vendors.v1.VendorService/SetSessionMode";
 pub const SET_SESSION_MODEL: &str = "/fugue.vendors.v1.VendorService/SetSessionModel";
+pub const SET_SESSION_EFFORT: &str = "/fugue.vendors.v1.VendorService/SetSessionEffort";
 pub const CANCEL_SESSION_QUEUED: &str = "/fugue.vendors.v1.VendorService/CancelSessionQueued";
 pub const QUEUE_PROMPT: &str = "/fugue.vendors.v1.VendorService/QueuePrompt";
 pub const CANCEL_QUEUED_PROMPTS: &str = "/fugue.vendors.v1.VendorService/CancelQueuedPrompts";
@@ -134,6 +135,7 @@ pub const ROWS: &[Row] = &[
     row(CLOSE_SESSION, CallKind::Unary, 512),
     row(SET_SESSION_MODE, CallKind::Unary, 1024),
     row(SET_SESSION_MODEL, CallKind::Unary, 1024),
+    row(SET_SESSION_EFFORT, CallKind::Unary, 1024),
     row(CANCEL_SESSION_QUEUED, CallKind::Unary, 512),
     row(GET_DRAFT_COMPOSER, CallKind::Unary, 2048),
     row(GET_COMPOSER_STATE, CallKind::Unary, 512),

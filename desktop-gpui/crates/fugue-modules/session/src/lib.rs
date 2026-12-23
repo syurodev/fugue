@@ -5,15 +5,19 @@
 //! Owner: the session module (FUG-389).
 //! Callers: `fugue-app`.
 
+mod agent_rows;
 mod alerts;
 mod approval_card;
 mod approval_preview;
 mod card_parts;
 mod card_shell;
 mod composer;
-mod composer_chips;
-mod composer_menu;
-mod composer_queue;
+mod composer_agent;
+mod composer_arrival;
+mod composer_menus;
+mod composer_panels;
+mod composer_row;
+mod composer_tray;
 mod fences;
 mod inbox_inputs;
 mod inbox_question;
@@ -22,6 +26,7 @@ mod inbox_slot;
 mod links;
 mod md_alert;
 mod md_blocks;
+mod popout;
 mod row;
 mod row_diff;
 mod row_markdown;
@@ -61,6 +66,8 @@ mod trow_work;
 
 pub use card_shell::install as install_cards;
 pub use composer::{centered, docked, Composer};
+pub use composer_arrival::Arrival;
+pub use composer_panels::install as install_composer;
 pub use inbox_slot::InboxSlotView;
 pub use session_tree_view::SessionTreeView;
 pub use stopped_banner::{header_resume, stopped_banner};

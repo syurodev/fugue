@@ -26,6 +26,8 @@ pub struct WindowState {
     draft: Option<String>,
     /// The session this window's sidebar lights: the session of its active Session slot.
     highlight: Option<String>,
+    /// The session a draft started but could not send its first prompt to.
+    unsent: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -47,18 +49,20 @@ impl WindowState {
         let on_draft = cx.subscribe(&draft_composer, |this, _, event: &ComposerEvent, cx| match event {
             ComposerEvent::Handoff(handoff) => {
                 let handoff = handoff.clone();
+                this.unsent = Some(handoff.session_id.clone());
                 this.store.update(cx, |store, cx| store.hand_off(handoff, cx));
             }
             ComposerEvent::Open(id) => {
                 this.draft = None;
-                cx.emit(SessionStartedByDraft { session_id: id.clone() });
+                let accepted = this.unsent.take().as_ref() != Some(id);
+                cx.emit(SessionStartedByDraft { session_id: id.clone(), accepted });
                 cx.notify();
             }
             ComposerEvent::Clear { .. } | ComposerEvent::Restore { .. } | ComposerEvent::Typed { .. } => {}
         });
         let released = store.clone();
         let on_release = cx.on_release(move |_, cx| released.update(cx, |store, cx| store.release_window(key, cx)));
-        Self { key, store, layout, draft_composer, draft: None, highlight: None, _subscriptions: vec![on_draft, on_release] }
+        Self { key, store, layout, draft_composer, draft: None, highlight: None, unsent: None, _subscriptions: vec![on_draft, on_release] }
     }
 
     /// The key this window reports its shown sessions under.

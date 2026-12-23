@@ -2,7 +2,7 @@
 //! blocked reason, the session's facts (state, activity, model, vendor, workspace, mode), the permission modes and the
 //! prompt queue the host holds. Nothing here derives a rule: the values are drawn as they come.
 
-use super::composer::{Mode, ModeChip};
+use super::composer::{EffortChip, Level, Mode, ModeChip};
 use super::pb::vendors as pb;
 use super::session_tree::VendorKind;
 
@@ -125,6 +125,11 @@ pub struct SessionComposer {
     pub notice: Option<StoppedNotice>,
     pub modes: Vec<Mode>,
     pub mode_chip: ModeChip,
+    /// The effort levels the session offers, Auto first; empty when the vendor or the model has none.
+    pub effort_options: Vec<Level>,
+    pub effort_chip: EffortChip,
+    /// Says a model change put the effort back to Auto; empty otherwise.
+    pub effort_reset_note: String,
     pub enter: Enter,
     /// The host's sentence for a blocked Enter; empty otherwise.
     pub blocked_reason: String,
@@ -152,6 +157,9 @@ impl From<pb::GetComposerStateResponse> for SessionComposer {
             }),
             modes: r.permission_options.into_iter().map(Into::into).collect(),
             mode_chip: r.permission_chip.into(),
+            effort_options: r.effort_options.into_iter().map(|e| Level { id: e.id, label: e.label }).collect(),
+            effort_chip: r.effort_chip.into(),
+            effort_reset_note: r.effort_reset_note,
             enter,
             blocked_reason: r.blocked_reason,
             session: r.session.map(Into::into).unwrap_or_default(),

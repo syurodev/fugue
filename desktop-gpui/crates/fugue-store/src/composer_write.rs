@@ -224,6 +224,26 @@ impl ComposerState {
         self.session_write(Op::SetModel, fresh, |command_id, session_id| ComposerCommand::SetModel { command_id, session_id, model })
     }
 
+    /// A model id the user typed ("Custom model…"): the host decides whether the session takes it.
+    pub fn set_custom_model(&mut self, model: &str, fresh: &str) -> Option<ComposerCommand> {
+        let model = model.trim();
+        if model.is_empty() || self.info().is_none() {
+            return None;
+        }
+        let model = model.to_owned();
+        self.session_write(Op::SetModel, fresh, |command_id, session_id| ComposerCommand::SetModel { command_id, session_id, model })
+    }
+
+    /// An effort level the host offered for this session, while it takes a change; an empty one is Auto.
+    pub fn set_effort(&mut self, effort: &str, fresh: &str) -> Option<ComposerCommand> {
+        let offered = self.host.as_ref().is_some_and(|h| !h.effort_chip.read_only && h.effort_options.iter().any(|l| l.id == effort));
+        if !offered {
+            return None;
+        }
+        let effort = effort.to_owned();
+        self.session_write(Op::SetEffort, fresh, |command_id, session_id| ComposerCommand::SetEffort { command_id, session_id, effort })
+    }
+
     fn settle_write(&mut self, key: &str, op: Op) -> Option<Inflight> {
         let held = self.inflight.get(key).is_some_and(|f| f.op == op);
         held.then(|| self.inflight.remove(key)).flatten()

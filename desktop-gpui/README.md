@@ -264,10 +264,13 @@ It has 765 packages. Eight of them are tree-sitter crates: they are MIT, they co
 The Kit does the portal's `reduced-motion` and the macOS read itself (`gpui_base`); `fugue-app/src/reduce_motion.rs` adds
 the override, the activation re-read and the GNOME switch.
 
-**Where motion is allowed.** Fugue draws two animations: the fade of a transcript row that arrives live, and the morph
+**Where motion is allowed.** Fugue draws the fade of a transcript row that arrives live, the morph
 of a pill or a team lead's row into its card (FUG-590, FUG-591; `ui-kit/src/morph.rs`: one linear progress, 460 ms to
 open and 380 ms to close, cubic ease-in-out geometry with no overshoot, shared avatars on a parabola). Both cards share
-one shell (`fugue-modules/session/src/card_shell.rs`). A card without a footer ends after its last row and stands just over its pill or row, which a second press closes it from; one with the Now bar, or hanging from a row, covers its anchor. New motion:
+one shell (`fugue-modules/session/src/card_shell.rs`). A card without a footer ends after its last row and stands just over its pill or row, which a second press closes it from; one with the Now bar, or hanging from a row, covers its anchor. The composer (FUG-578) has four: a panel or menu grows out of its chip (300 ms)
+and shrinks back (220 ms: the content fades first, the surface last), the lines above the field fold in and out, the second
+Stop and the highlights slide, and the box of a new session glides to its place (420 ms). Every opening has its closing, a
+reversal goes on from where it is, and under reduced motion panels and lines only fade and nothing travels. New motion:
 
 - is built only in `crates/ui-kit` (`internal/arch` fails an animation or a frame request anywhere else); its helpers
   live in `ui-kit/src/motion.rs` and `morph.rs`, and every
@@ -280,7 +283,7 @@ one shell (`fugue-modules/session/src/card_shell.rs`). A card without a footer e
   focus, split or maximize, or the opening of the Command Palette and Quick Open.
 
 The Kit's own components (dialog, tooltip, notification, tabs, switch, checkbox, the Select dropdown, spinners) animate by
-themselves and honour the flag; do not wrap them again. Its popover and popup menu (the composer pickers, the slot and
+themselves and honour the flag; do not wrap them again. Its popover and popup menu (the slot and
 layout menus) have no motion, and none is added: they are used often. Inline banners and the approval card appear at once.
 
 ![a row mid-fade, dark](shots/motion-row-fade-dark.png)
@@ -1228,16 +1231,20 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
 
 ## Composer (FUG-413)
 
-![new session with the model menu, dark](shots/composer-draft-menu-dark.png)
-![new session with the model menu, light](shots/composer-draft-menu-light.png)
-![a queued prompt and Stop, dark](shots/composer-session-queued-dark.png)
-![a queued prompt and Stop, light](shots/composer-session-queued-light.png)
-![host queue of an Antigravity session, dark](shots/composer-queue-dark.png)
-![host queue of an Antigravity session, light](shots/composer-queue-light.png)
-![a full queue: the host's blocked reason, dark](shots/composer-blocked-dark.png)
-![a full queue: the host's blocked reason, light](shots/composer-blocked-light.png)
-![new session with the Workspace chip, dark](shots/composer-draft-workspace-dark.png)
-![new session with the Workspace chip, light](shots/composer-draft-workspace-light.png)
+![new session, dark](shots/composer-draft-dark.png)
+![new session, light](shots/composer-draft-light.png)
+![the agent panel of a new session, dark](shots/composer-agent-panel-dark.png)
+![the agent panel of a new session, light](shots/composer-agent-panel-light.png)
+![a turn runs and the field is empty: Stop, dark](shots/composer-running-dark.png)
+![a turn runs and the field is empty: Stop, light](shots/composer-running-light.png)
+![text while a turn runs: Steer, and a second Stop, dark](shots/composer-steer-dark.png)
+![text while a turn runs: Steer, and a second Stop, light](shots/composer-steer-light.png)
+![the agent panel of a running session, dark](shots/composer-session-panel-dark.png)
+![the agent panel of a running session, light](shots/composer-session-panel-light.png)
+![prompts the host holds, dark](shots/composer-queued-dark.png)
+![prompts the host holds, light](shots/composer-queued-light.png)
+![a narrow slot: mode as an icon, dark](shots/composer-narrow-dark.png)
+![a narrow slot: mode as an icon, light](shots/composer-narrow-light.png)
 
 The composer sends what the user typed and draws what the host says; the rules stay in the host (FUG-396, FUG-402).
 
@@ -1248,19 +1255,31 @@ The composer sends what the user typed and draws what the host says; the rules s
   button. Stop calls `Interrupt` while a turn runs. While the vendor holds the prompt before it starts it (`activity` is
   `queued`, Claude) a line says so with a Cancel (`CancelSessionQueued`). The mode chip offers only the host's modes (and is
   inert when the host says read-only); the model chip offers only the rows of the host's menu for the session's
-  vendor, read when the chip opens.
+  vendor, read when the panel opens. The effort level of a running session is the host's too (`effort_options`,
+  `effort_chip`, `effort_reset_note`; `SetSessionEffort`, FUG-578): a read-only chip disables the levels with the host's reason.
+- Layout (FUG-578): the box holds the field and one row: the agent chip ("model · effort"), the permission-mode chip, the
+  Workspace chip (new session only), and one round button for what Enter does (send, stop while a turn runs and the field is
+  empty, steer or queue with the word beside it). A second Stop slides in while a turn runs and there is text. Under 600 px of
+  box the mode and workspace chips show their icon only. The host's reasons, failures and held prompts fold in above the box.
+- Agent panel (FUG-578): search, the vendor tabs (other vendors are disabled in a running session), Recent (new session),
+  the host's model rows and "More", "Custom model…", and the effort levels pinned at the bottom. It stays open after a pick;
+  Escape, a press outside and the chip close it. It opens from the chip or Cmd/Ctrl+Shift+M; the arrows and Enter work from
+  the search field. It stands above the composer and covers it only with under 300 px free above; only the list scrolls.
+  Mode and workspace menus use the same surface and close on a pick.
 - Prompt queue (FUG-414): a vendor that cannot steer (Antigravity) takes one turn at a time, so while its turn runs the
   host says `queue` and Enter calls `QueuePrompt`. The host holds up to 10 prompts per session in memory (a host restart
   loses them; their text is never logged) and sends the next when a turn ends in success; Stop, a failed turn and closing the
-  session drop them. A small list above the composer shows each prompt's one-line preview with a cross (`CancelQueuedPrompts`
+  session drop them. A list above the composer shows each prompt's one-line preview with a cross (`CancelQueuedPrompts`
   for one) and Cancel all. A change reaches the client as a `vendor_session.queue` event on `vendor-sessions`. A prompt the vendor
   refuses is dropped alone and the rest still send; when the host drops prompts without sending (Stop, a failed turn, a locked
   vault, a closing session) `queue_notice` carries its line ("2 queued messages were not sent: ...", never prompt text), drawn above
   the list with a dismiss when nothing is held. A cancel that finds its prompt already sent answers with the host's own line.
   The queue holds at most 10 prompts and 32 MiB per session (128 MiB in all); past that the host refuses with `vendor.capacity`.
 - New session: the sidebar's New session opens `GetDraftComposer` for the workspace of the selected session (else the
-  first). The model chip shows the host's groups with their reasons ("Timed out", "Could not check") and the rows of a
-  dimmed group cannot be picked; the effort and mode chips follow. A Workspace chip names the workspace and the folder the session
+  first). The composer stands in the middle of the slot under "What
+  should the agent do?"; after the host accepts the first prompt it glides down to its place (420 ms), and a failed send
+  does not move it. The agent panel shows the host's groups with their reasons ("Timed out", "Could not check") and the
+  rows of a dimmed group cannot be picked; the effort levels and the mode chip follow. A Workspace chip names the workspace and the folder the session
   would run in (the host's `workspace_name` and `folder_name`); with several usable folders it picks one, which is what the
   host's "Pick one of its folders" points at. Every pick is read again from the host with the
   choice, so the menus, the chips' texts and the send guard are the host's. A group that is `loading` is read again
@@ -1304,12 +1323,16 @@ The composer sends what the user typed and draws what the host says; the rules s
 ![Resume pending, light](shots/stopped-banner-pending-light.png)
 - Allowlist (`allowlist_tests.rs`, pinned): `Send` and `Steer` 257 KiB (a prompt is at most 256 KiB, checked before a
   request is built, never cut; ids and framing are the rest; the host's own cap is 25 MiB because of attachments, which
-  this client does not send), `StartSession` 2 KiB, `SetSessionMode` and `SetSessionModel` 1 KiB, `Interrupt`,
+  this client does not send), `StartSession` 2 KiB, `SetSessionMode`, `SetSessionModel` and `SetSessionEffort` 1 KiB, `Interrupt`,
   `CancelSessionQueued`, `GetComposerState`, `ResumeSession` and `CloseSession` 512 B, `GetDraftComposer` 2 KiB, `ListSessions` 16 B.
 - A prompt is never logged: `SendRequest`, `SteerRequest` and the link's command type print its size only.
 - Code: `fugue-hostlink/src/composer*.rs` (values, calls, link), `fugue-store/src/composer_model.rs` and
   `composer_write.rs` (state, no GPUI, tested in `composer_tests.rs`), `composer.rs` (GPUI store),
-  `fugue-modules/session/src/composer.rs` and `composer_menu.rs` (view and menus).
+  `fugue-modules/session/src/composer.rs` (view), `composer_row.rs` (chips and buttons), `composer_tray.rs` (the lines above),
+  `composer_panels.rs`, `composer_agent.rs`, `composer_menus.rs` and `popout.rs` (what opens out of a chip),
+  `composer_arrival.rs` (the glide); `ui-kit` has the motion (`reveal.rs`, `glide.rs`) and the controls (`chips.rs`).
+- Demo (FUG-578): `FUGUE_DEMO=1` answers the composer with made-up values (`demo_composer.rs`); `FUGUE_DEMO_COMPOSER=running`
+  or `queued` sets what an open session is doing.
 - Differences from Electron: no client-side queue of prompts (a queued prompt is the host's `queued` activity, with one
   Cancel); no attachments, slash or mention menus, approvals, context and MCP chips (1.6, 1.7, 1.9); the sidebar lights no session while a draft is open; error text is chosen from the code, not from the host's message.
 

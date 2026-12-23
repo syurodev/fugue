@@ -19,9 +19,11 @@ mod approvals_tests;
 mod approvals_words;
 mod clock;
 mod composer;
+mod composer_button;
 mod composer_effect;
 #[cfg(test)]
 mod composer_hold_tests;
+mod composer_label;
 mod composer_model;
 #[cfg(test)]
 mod composer_retry_tests;
@@ -29,10 +31,13 @@ mod composer_stopped;
 #[cfg(test)]
 mod composer_stopped_tests;
 #[cfg(test)]
+mod composer_switch_tests;
+#[cfg(test)]
 mod composer_tests;
 mod composer_typed;
 mod composer_words;
 mod composer_write;
+mod demo_composer;
 mod demo_rows;
 mod demo_stopped;
 mod demo_subagents;
@@ -111,6 +116,7 @@ pub use approvals_model::{ApprovalsState, Entry as ApprovalEntry, Phase as Appro
 pub use approvals_words::answer_failure_text;
 pub use clock::{parse_rfc3339_ms, Clock};
 pub use composer::{ComposerEvent, ComposerStore};
+pub use composer_button::{composer_buttons, ComposerButtons, PrimaryButton};
 pub use composer_model::{Action as ComposerAction, ComposerState, Handoff as ComposerHandoff, Op as ComposerOp, Target as ComposerTarget};
 pub use composer_words::failure_text;
 pub use detail_model::{tool_default_open, tool_toggle_key, DetailCache, DetailState, MAX_DETAIL_BYTES, MAX_DETAIL_ENTRIES};
@@ -197,5 +203,6 @@ pub use fugue_hostlink::{
 };
 // The composer's values: what the host offers for the draft and the session (FUG-413).
 pub use fugue_hostlink::{
-    Choice as DraftChoice, Draft as DraftView, Mode as ComposerMode, ModelGroup, ModelRow, SessionComposer, SessionInfo, StoppedNotice,
+    Choice as DraftChoice, Draft as DraftView, EffortChip, Level as EffortLevel, Mode as ComposerMode, ModelGroup, ModelRow,
+    SessionComposer, SessionInfo, StoppedNotice,
 };

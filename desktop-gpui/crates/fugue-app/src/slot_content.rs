@@ -14,6 +14,9 @@ use crate::frame::AppFrame;
 use crate::slot::{kind_icon, SlotHeader};
 use ui_kit::{centered_scroll, px};
 
+/// What stands over the composer of a new session.
+pub(crate) const DRAFT_TITLE: &str = "What should the agent do?";
+
 /// The kinds an Empty slot offers, in the order of the rail.
 const OFFERS: [(SlotKind, &str); 4] =
     [(SlotKind::Session, "Session"), (SlotKind::Inbox, "Inbox"), (SlotKind::Accounts, "Accounts"), (SlotKind::Vault, "Vault")];
@@ -112,7 +115,7 @@ impl AppFrame {
             return div()
                 .flex_1()
                 .min_h_0()
-                .child(centered("New session", name.unwrap_or_default(), &self.draft_composer, cx))
+                .child(centered(DRAFT_TITLE, name.unwrap_or_default(), &self.draft_composer, cx))
                 .into_any_element();
         }
         // A Session slot shows the session the grid gave it; with none there is nothing to read or write.
