@@ -23,7 +23,7 @@ fn capture_header_and_list(cx: &mut VisualTestAppContext, path: &Path) {
         let (store, tr) = subagents_store_scene(SubagentsScene::List, cx);
         let list_view = cx.new(|cx| SubagentsSlotView::new(store.clone(), tr, |_, _| {}, cx));
         let sessions = cx.new(|cx| SessionStore::demo(Vec::new(), "", cx));
-        let card = cx.new(|cx| SubagentCard::new(store, sessions, "shot-subagents".into(), |_| {}, window, cx));
+        let card = cx.new(|cx| SubagentCard::new(store, sessions, "shot-subagents".into(), |_| {}, cx.focus_handle(), window, cx));
         let wrapper = cx.new(|_| HeaderAndList { card, list_view });
         cx.new(|cx| Root::new(wrapper, window, cx))
     });

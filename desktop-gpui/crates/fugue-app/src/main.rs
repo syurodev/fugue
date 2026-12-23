@@ -160,7 +160,7 @@ fn main() {
         settings_window::install(cx);
         grid_keys::install(cx);
         palette::install(cx);
-        fugue_module_session::install_subagent_card(cx);
+        fugue_module_session::install_cards(cx);
 
         // One store (and so one host link) for every window, and one starter of the host.
         let store = cx.new(|cx| {

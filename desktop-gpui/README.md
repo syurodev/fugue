@@ -265,8 +265,9 @@ The Kit does the portal's `reduced-motion` and the macOS read itself (`gpui_base
 the override, the activation re-read and the GNOME switch.
 
 **Where motion is allowed.** Fugue draws two animations: the fade of a transcript row that arrives live, and the morph
-of the subagent pill into its card (FUG-590; `ui-kit/src/morph.rs`: one linear progress, 460 ms to open and 380 ms to
-close, cubic ease-in-out geometry with no overshoot, shared avatars on a parabola). New motion:
+of a pill or a team lead's row into its card (FUG-590, FUG-591; `ui-kit/src/morph.rs`: one linear progress, 460 ms to
+open and 380 ms to close, cubic ease-in-out geometry with no overshoot, shared avatars on a parabola). Both cards share
+one shell (`fugue-modules/session/src/card_shell.rs`). A card without a footer ends after its last row and stands just over its pill or row, which a second press closes it from; one with the Now bar, or hanging from a row, covers its anchor. New motion:
 
 - is built only in `crates/ui-kit` (`internal/arch` fails an animation or a frame request anywhere else); its helpers
   live in `ui-kit/src/motion.rs` and `morph.rs`, and every
