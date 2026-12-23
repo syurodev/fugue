@@ -120,6 +120,27 @@ fn a_refresh_keeps_the_rows_usable_and_the_highlight_by_key() {
     assert_eq!(s.cursor(), Some(2));
 }
 
+#[test]
+fn a_failed_refresh_keeps_the_menu_and_a_failed_new_query_closes_it() {
+    let (mut s, mut t) = (MenuState::default(), Tickets::default());
+    let ticket = update(&mut s, &mut t, "/")[0].0;
+    s.answer(ticket, Ok(menu(&[("a", false), ("b", false)])));
+    let refreshed = s.refresh(&mut || {
+        t.0 += 1;
+        t.0
+    });
+    assert!(refreshed.is_some());
+    let Some((ticket, _)) = refreshed else { return };
+    assert!(!s.answer(ticket, Err(())));
+    assert!(s.is_open());
+    assert_eq!(titles(&s).len(), 2);
+    assert_eq!(s.decide(MenuKey::Enter), Decision::Pick);
+    let ticket = update(&mut s, &mut t, "/a")[0].0;
+    s.answer(ticket, Err(()));
+    assert!(!s.is_open());
+    assert_eq!(s.decide(MenuKey::Enter), Decision::Pass);
+}
+
 fn dir(entries: &[(&str, bool, bool)]) -> MenuAnswer {
     MenuAnswer::Dir(entries.iter().map(|(n, is_dir, ignored)| DirItem { name: (*n).into(), is_dir: *is_dir, ignored: *ignored }).collect())
 }

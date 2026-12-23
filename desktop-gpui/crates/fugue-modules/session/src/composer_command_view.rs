@@ -1,5 +1,5 @@
-//! The drawing of the caret menus (FUG-579): a small surface above the `/` or `@` at the caret, below it when there is no
-//! room above, held inside the window. It fades in while rising a few points and leaves the same way; under reduced motion
+//! The drawing of the caret menus (FUG-579): a small surface over the composer's box, in line with the `/` or `@` at the
+//! caret, under the box when there is no room above, held inside the window. It never covers the box or its text. It fades in while rising a few points and leaves the same way; under reduced motion
 //! it only fades. Filtering and the highlight do not animate. A closing menu takes no click and no key.
 
 use gpui::prelude::*;
@@ -25,7 +25,7 @@ const SCROLLBAR: f32 = 16.0;
 /// A header or a group's heading, and the line of words.
 const HEADING_H: f32 = 24.0;
 const MESSAGE_H: f32 = 28.0;
-/// How far from the caret's line, from the window's edges and from the title bar it stays.
+/// How far from the composer's box, from the window's edges and from the title bar it stays.
 const GAP: f32 = 6.0;
 const MARGIN: f32 = 8.0;
 const TOP_RESERVE: f32 = 48.0;
@@ -40,18 +40,18 @@ fn natural_height(view: &MenuView) -> f32 {
     2.0 * (PAD + EDGE) + headings as f32 * HEADING_H + rows as f32 * ROW_H + message
 }
 
-/// Where a menu of natural height `height` stands for a sign at `caret`, and whether that is above it. The side is chosen
-/// by the tallest menu there can be, so it does not change as the list is filtered.
-fn place(caret: Bounds<Pixels>, viewport: gpui::Size<Pixels>, height: f32) -> (Bounds<Pixels>, bool) {
+/// Where a menu of natural height `height` stands for a sign at `caret` in the box `composer`, and whether that is above
+/// the box. The side is chosen by the tallest menu there can be, so it does not change as the list is filtered.
+fn place(caret: Bounds<Pixels>, composer: Bounds<Pixels>, viewport: gpui::Size<Pixels>, height: f32) -> (Bounds<Pixels>, bool) {
     let (margin, gap) = (px(MARGIN), px(GAP));
     let width = px(WIDTH).min(viewport.width - margin - margin);
-    let above = caret.top() - gap - px(TOP_RESERVE);
-    let below = viewport.height - caret.bottom() - gap - margin;
+    let above = composer.top() - gap - px(TOP_RESERVE);
+    let below = viewport.height - composer.bottom() - gap - margin;
     let up = above >= px(MAX_HEIGHT) || above >= below;
     let height = px(height.min(MAX_HEIGHT)).min(if up { above } else { below }).max(screen_px(0.0));
     // The rows' text lines up with the sign it belongs to.
     let left = (caret.left() - px(PAD + EDGE + 8.0)).min(viewport.width - width - margin).max(margin);
-    let top = if up { caret.top() - gap - height } else { caret.bottom() + gap };
+    let top = if up { composer.top() - gap - height } else { composer.bottom() + gap };
     (Bounds::new(point(left, top), size(width, height)), up)
 }
 
@@ -73,7 +73,7 @@ impl Composer {
             return None;
         }
         let (caret, view) = (caret?, self.menu.state.view()?);
-        let (bounds, up) = place(caret, window.viewport_size(), natural_height(view));
+        let (bounds, up) = place(caret, self.panels.composer.get(), window.viewport_size(), natural_height(view));
         // A list cut at its height keeps its rows clear of the scrollbar.
         let cut = px(natural_height(view)) > bounds.size.height;
         let list = self.command_list(view, open, cut, cx);
@@ -189,17 +189,22 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_stands_above_the_caret_below_without_room_and_inside_the_window() {
+    fn the_menu_stands_over_the_box_below_without_room_and_inside_the_window() {
         let viewport = size(screen_px(1200.0), screen_px(800.0));
-        let (above, up) = place(rect(300.0, 700.0), viewport, 200.0);
+        let in_box = |x: f32, top: f32| Bounds::new(point(screen_px(x), screen_px(top)), size(screen_px(600.0), screen_px(140.0)));
+        // The caret on the last of several lines: the menu still ends above the box, in line with the sign.
+        let (above, up) = place(rect(300.0, 760.0), in_box(200.0, 650.0), viewport, 200.0);
         assert!(up);
-        assert_eq!(above.bottom(), screen_px(694.0));
-        let (below, up) = place(rect(300.0, 100.0), viewport, 200.0);
+        assert_eq!((above.bottom(), above.left()), (screen_px(644.0), screen_px(285.0)));
+        // Filtering shortens the list and keeps the side and the edge.
+        assert_eq!(place(rect(300.0, 760.0), in_box(200.0, 650.0), viewport, 60.0).0.bottom(), screen_px(644.0));
+        let (below, up) = place(rect(300.0, 110.0), in_box(200.0, 100.0), viewport, 200.0);
         assert!(!up);
-        assert_eq!(below.top(), screen_px(126.0));
+        assert_eq!(below.top(), screen_px(246.0));
         // At the right edge and in a narrow window.
-        assert_eq!(place(rect(1190.0, 700.0), viewport, 200.0).0.right(), screen_px(1192.0));
-        let narrow = place(rect(200.0, 700.0), size(screen_px(360.0), screen_px(800.0)), 900.0).0;
+        assert_eq!(place(rect(1190.0, 700.0), in_box(600.0, 650.0), viewport, 200.0).0.right(), screen_px(1192.0));
+        let narrow = size(screen_px(360.0), screen_px(800.0));
+        let narrow = place(rect(200.0, 700.0), in_box(0.0, 650.0), narrow, 900.0).0;
         assert_eq!((narrow.left(), narrow.size.width, narrow.size.height), (screen_px(8.0), screen_px(344.0), screen_px(320.0)));
     }
 }

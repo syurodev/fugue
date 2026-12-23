@@ -227,6 +227,8 @@ impl MenuState {
         let Some(asked) = self.asked.take() else { return false };
         match (asked.read, result) {
             (MenuRead::Commands(_), Ok(MenuAnswer::Commands(menu))) if menu.show => self.show(command_view(menu)),
+            // A refresh (the shown rows still answer the word) that failed leaves them as they are.
+            (MenuRead::Commands(_), Err(())) if self.fresh => return false,
             // Nothing to draw, or the read failed: the menu closes and the keys are the field's again.
             (MenuRead::Commands(_), _) => {
                 self.view = None;
@@ -275,11 +277,6 @@ impl MenuState {
         self.listings.clear();
         self.opened = false;
         self.fresh = false;
-    }
-
-    /// Everything gone at once, with nothing left to animate: the composer moved to another target.
-    pub fn reset(&mut self) {
-        *self = Self::default();
     }
 
     /// Escape, a press outside or another panel: closed until the text or the caret word changes.

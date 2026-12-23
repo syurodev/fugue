@@ -305,7 +305,7 @@ word). A pick only fills the prompt.
   (`composer_command.rs`). While the input method composes, the menu takes no key and does not change.
 - Until the answer for the current query is there, the previous rows stay drawn but cannot be picked, and Enter does not
   send. A menu with only words ("No matching files") leaves every key but Escape to the field.
-- It stands above the caret's line, below it without room, inside the window, and fades and rises in 160 ms (out in
+- It stands over the composer's box in line with the `/` or `@`, under the box without room, inside the window, and fades and rises in 160 ms (out in
   120 ms; a fade only under reduced motion).
 
 ## Layout of the code
