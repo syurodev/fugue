@@ -65,9 +65,9 @@ var (
 	gpuiHexColour  = regexp.MustCompile(`(?i)\b\w*(rgb|hex|colou?r|hsl)\w*\s*\(\s*0x[0-9a-f]{6}(?:[0-9a-f]{2})?\b`)
 	// A Kit control built or sized by hand, or a numeric radius: modules go through the ui-kit helpers and
 	// the radius tokens instead. Matched on a line with its string literals and trailing comment removed.
-	gpuiControlCall = regexp.MustCompile(`\b(Input|Textarea|Button|Select)::new\s*\(|\.input_h\s*\(|\.(large|small|xsmall)\s*\(\s*\)|\.with_size\s*\(|\.rounded\(\s*px\(\s*\d`)
-	// A `use` of the Kit's raw control types or of `Sizable`, flat or grouped, with or without `as`; a glob import too.
-	gpuiControlImport = regexp.MustCompile(`^` + gpuiVisibility + `use\s+gpui_component\b.*(\b(Input|Textarea|Button|Select|Sizable)\b|::\*)`)
+	gpuiControlCall = regexp.MustCompile(`\b(Input|Textarea|Button|Select)::new\s*\(|\.open_(alert_)?dialog\s*\(|\.context_menu\s*\(|\.input_h\s*\(|\.(large|small|xsmall)\s*\(\s*\)|\.with_size\s*\(|\.rounded\(\s*px\(\s*\d`)
+	// A `use` of the Kit's raw control, dialog, menu and tab types or of `Sizable`, flat or grouped, with or without `as`; a glob import too.
+	gpuiControlImport = regexp.MustCompile(`^` + gpuiVisibility + `use\s+gpui_component\b.*(\b(Input|Textarea|Button|Select|Sizable|Dialog|AlertDialog|PopupMenu|ContextMenuExt|Tab|TabBar)\b|::\*)`)
 	gpuiStringLit     = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 	gpuiTodoWord      = regexp.MustCompile(`\bTODO\b`)
 	gpuiTodoIssue     = regexp.MustCompile(`\bTODO\b.*\bFUG-\d+\b`)
@@ -665,10 +665,10 @@ func runGPUIRule(t *testing.T, rule gpuiRule) {
 }
 
 // gpuiControlFixtureLines are the lines of the gpui-controls-bad fixture that rule 9 flags: a path prefix, an
-// `as` alias, a grouped import, Textarea, with_size, a numeric radius. Every other line of it (a string
+// `as` alias, a grouped import, Textarea, with_size, a numeric radius, the Kit's dialogs, menus and tabs. Every other line of it (a string
 // literal, a trailing comment, InputState, a radius token) must pass.
 func gpuiControlFixtureLines() []int {
-	return []int{2, 3, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20}
+	return []int{2, 3, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 27, 28, 29, 31, 32, 33}
 }
 
 func gpuiControlWant(file string) []string {

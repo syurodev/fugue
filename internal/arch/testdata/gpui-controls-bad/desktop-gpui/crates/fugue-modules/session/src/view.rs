@@ -24,3 +24,14 @@ fn controls() {
     let ok4 = text_input(&state, ControlSize::Default);
     let ok5 = url("https://example.com").rounded(px(RADIUS_CARD));
 }
+use gpui_component::dialog::{Dialog, AlertDialog};
+use gpui_component::menu::{ContextMenuExt as _, PopupMenu};
+use gpui_component::tab::{Tab, TabBar};
+fn overlays() {
+    window.open_dialog(cx, build);
+    window.open_alert_dialog(cx, build);
+    let f = row.context_menu(build);
+    ui_kit::open_dialog(spec, window, cx);
+    let ok6 = closable_tabs("files", tabs, active, on_event);
+}
+use gpui_component::table::TableState;

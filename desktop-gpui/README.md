@@ -536,7 +536,11 @@ cargo; `task arch`):
 9. `fugue-modules/*` never calls `Input::new`, `Button::new`, `Select::new`, `Textarea::new`, `.input_h(`, `.large()`,
    `.small()`, `.xsmall()` or `.with_size(`, never imports the Kit's `Input`, `Textarea`, `Button`, `Select` or
    `Sizable`, and never writes a numeric radius (`.rounded(px(8.0))`): controls come from the Kit helpers and radii
-   from tokens (see "Controls"). `ui-kit` and `fugue-app` are exempt.
+   from tokens (see "Controls"). The same holds for the Kit's own dialogs, menus and tabs (`.open_dialog(`,
+   `.open_alert_dialog(`, `.context_menu(`, `Dialog`, `AlertDialog`, `PopupMenu`, `ContextMenuExt`, `Tab`, `TabBar`): use
+   `open_dialog`, `ContextMenu` and `closable_tabs` of `ui-kit`. `ui-kit` and `fugue-app` are exempt.
+10. `fugue-modules/*` and `fugue-app` never call gpui's file dialogs, reveal, open or clipboard: the `ui-kit` helpers hold
+    the path checks and ask for the host's approval before a file opens (`desktop_gpui_os_test.go`).
 
 If the view layer needs a type from the hostlink, `fugue-store` re-exports it (`LinkState`); modules never see
 the hostlink. Where each old file went:
