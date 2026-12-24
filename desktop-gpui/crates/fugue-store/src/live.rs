@@ -212,8 +212,9 @@ impl Transcript {
         cx.notify();
     }
 
-    pub fn apply_rows(&mut self, update: RowsUpdate, cx: &mut Context<Self>) {
-        let Some(live) = self.live.as_mut() else { return };
+    /// True when the answer shows a compaction that finished since the session was first read.
+    pub fn apply_rows(&mut self, update: RowsUpdate, cx: &mut Context<Self>) -> bool {
+        let Some(live) = self.live.as_mut() else { return false };
         let step = match update {
             RowsUpdate::Window { session_id, tag, result } => live.rows.on_window(&session_id, tag, result),
             RowsUpdate::Item { session_id, item_id, result } => live.rows.on_item(&session_id, &item_id, result),
@@ -223,7 +224,9 @@ impl Transcript {
             }
             RowsUpdate::RemoteImage { session_id, src, result } => live.rows.on_remote_image(&session_id, &src, result),
         };
+        let compacted = step.change.compacted;
         self.finish(step, cx);
+        compacted
     }
 
     pub fn apply_live(&mut self, session_id: &str, change: Live, cx: &mut Context<Self>) {

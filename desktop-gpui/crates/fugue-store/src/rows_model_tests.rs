@@ -369,3 +369,6 @@ mod text_tests;
 
 #[path = "rows_resume_tests.rs"]
 mod resume_tests;
+
+#[path = "rows_compaction_tests.rs"]
+mod compaction_tests;

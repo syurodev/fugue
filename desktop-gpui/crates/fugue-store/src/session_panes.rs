@@ -227,7 +227,9 @@ impl Panes {
         | RowsUpdate::LocalImage { session_id, .. }
         | RowsUpdate::RemoteImage { session_id, .. }) = &update;
         if let Some(pane) = self.get(session_id) {
-            pane.transcript.update(cx, |t, cx| t.apply_rows(update, cx));
+            if pane.transcript.update(cx, |t, cx| t.apply_rows(update, cx)) {
+                pane.composer.update(cx, |c, cx| c.refresh_context_usage(cx));
+            }
         }
     }
 

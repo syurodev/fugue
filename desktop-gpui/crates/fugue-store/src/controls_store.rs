@@ -44,7 +44,7 @@ impl ComposerStore {
         self.send_controls(commands, cx);
     }
 
-    /// The user opened or refreshed the context panel.
+    /// The user opened or refreshed the context panel, or a compaction finished: a read in flight is followed by another.
     pub fn refresh_context_usage(&mut self, cx: &mut Context<Self>) {
         let commands = self.controls.refresh_usage();
         self.send_controls(commands, cx);

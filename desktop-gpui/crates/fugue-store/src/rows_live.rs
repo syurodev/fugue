@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use fugue_hostlink::pb::transcript::transcript_row_spec::Detail;
 use fugue_hostlink::Live;
 
 use crate::rows_apply::names;
@@ -13,6 +14,20 @@ impl RowsState {
         seen.iter().any(|(id, sequence, revision)| {
             *sequence > self.newest || (*sequence >= self.window_start && self.items.get(id).is_none_or(|item| item.revision < *revision))
         })
+    }
+
+    /// Moves the compaction mark over the finished compactions among `ids`; true when one was past it. An item keeps
+    /// its sequence when it is revised, so the summary added later or the same row read again does not count twice,
+    /// which a count over the held window could not tell. A running or failed compaction frees nothing.
+    pub(super) fn passes_compaction(&mut self, ids: &[String]) -> bool {
+        let done = ids
+            .iter()
+            .filter_map(|id| self.items.get(id))
+            .filter(|item| matches!(&item.spec.detail, Some(Detail::Compacted(c)) if c.phase == "done"));
+        let newest = done.map(|item| item.sequence).max().unwrap_or(0);
+        let passed = newest > self.compacted_to;
+        self.compacted_to = self.compacted_to.max(newest);
+        passed
     }
 
     /// Items the rows no longer name are forgotten, so a long session does not keep what scrolled out of use.
