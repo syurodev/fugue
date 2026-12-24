@@ -67,7 +67,7 @@ func TestServeExitsAfterLastLeaseIdleGrace(t *testing.T) {
 	clk := clock.NewFake(time.Unix(0, 0))
 	result := startServe(t, ctx, cfg, serveOpts{ready: ready, sigs: make(chan os.Signal), idleGrace: testIdleGrace, clock: clk})
 	awaitReady(t, ctx, ready, result)
-	c, err := client.Dial(ctx, socketPath(cfg.DataDir), client.Params{Kind: client.KindApp, APIVersions: []string{"v1"}})
+	c, err := client.DialTrusted(ctx, socketPath(cfg.DataDir), client.Params{Kind: client.KindApp, APIVersions: []string{"v1"}})
 	if err != nil {
 		t.Fatal(err)
 	}

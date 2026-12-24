@@ -67,7 +67,7 @@ func RunMemoryExport(ctx context.Context, out, errOut io.Writer, env config.Env,
 		writeMemoryCommandErr(errOut, fmt.Errorf("output file %q already exists: %w", outPath, os.ErrExist))
 		return exitFailure
 	}
-	cli, dialErr := client.Dial(ctx, resolvedSocket, client.Params{
+	cli, dialErr := client.DialTrusted(ctx, resolvedSocket, client.Params{
 		Kind:        client.KindCLI,
 		Name:        memoryExportClientName,
 		Version:     ver,

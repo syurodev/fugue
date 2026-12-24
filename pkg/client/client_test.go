@@ -122,6 +122,7 @@ func dialScriptedHost(t *testing.T, socketName string, register func(mux *http.S
 	if err != nil {
 		t.Fatal(err)
 	}
+	testSetMode(t, ln.Addr().String(), 0o600) // as the host creates it
 	mux := http.NewServeMux()
 	register(mux)
 	srv := httptest.NewUnstartedServer(mux)
@@ -134,7 +135,7 @@ func dialScriptedHost(t *testing.T, socketName string, register func(mux *http.S
 	srv.Start()
 	t.Cleanup(srv.Close)
 
-	c, err := client.Dial(t.Context(), socket, appParams())
+	c, err := client.DialTrusted(t.Context(), socket, appParams())
 	if err != nil {
 		t.Fatalf("dial the scripted host: %v", err)
 	}
@@ -215,7 +216,7 @@ func appParams() client.Params {
 // dialApp dials the scripted host and registers the client for teardown.
 func dialApp(t *testing.T, socket string) *client.Client {
 	t.Helper()
-	c, err := client.Dial(t.Context(), socket, appParams())
+	c, err := client.DialTrusted(t.Context(), socket, appParams())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +252,7 @@ func TestDialSaysHelloWithTheClientKind(t *testing.T) {
 func TestDialUnknownKindFails(t *testing.T) {
 	t.Parallel()
 	socket := serveHost(t, &fakeHandler{})
-	if _, err := client.Dial(t.Context(), socket, client.Params{Kind: "ghost"}); err == nil {
+	if _, err := client.DialTrusted(t.Context(), socket, client.Params{Kind: "ghost"}); err == nil {
 		t.Fatal("an unknown kind dialed anyway")
 	}
 }
@@ -274,7 +275,7 @@ func TestDialVersionMismatchIsTyped(t *testing.T) {
 		return nil, cerr
 	}}
 	socket := serveHost(t, h)
-	_, err := client.Dial(t.Context(), socket, appParams())
+	_, err := client.DialTrusted(t.Context(), socket, appParams())
 	var mismatch *client.VersionMismatchError
 	if !errors.As(err, &mismatch) {
 		t.Fatalf("dial err = %v, want *client.VersionMismatchError", err)
@@ -448,7 +449,7 @@ func TestStreamCloseEndsWithoutTheHostEndingIt(t *testing.T) {
 	socket := serveHost(t, h)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	c, err := client.Dial(ctx, socket, appParams())
+	c, err := client.DialTrusted(ctx, socket, appParams())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -480,7 +481,7 @@ func TestDialCarriesEveryClientKind(t *testing.T) {
 		socket := serveHost(t, &fakeHandler{helloed: helloed})
 		p := appParams()
 		p.Kind = tc.kind
-		if _, err := client.Dial(t.Context(), socket, p); err != nil {
+		if _, err := client.DialTrusted(t.Context(), socket, p); err != nil {
 			t.Fatalf("dial as %s: %v", tc.kind, err)
 		}
 		if got := (<-helloed).GetClientKind(); got != tc.want {
@@ -535,7 +536,7 @@ func TestRecvSurfacesAContextGone(t *testing.T) {
 	}}
 	socket := serveHost(t, h)
 	ctx, cancel := context.WithCancel(t.Context())
-	c, err := client.Dial(ctx, socket, appParams())
+	c, err := client.DialTrusted(ctx, socket, appParams())
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -567,7 +568,7 @@ func TestDialRejectsAnUnrelatedPrecondition(t *testing.T) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errNoCommonVersion)
 	}}
 	socket := serveHost(t, h)
-	_, err := client.Dial(t.Context(), socket, appParams())
+	_, err := client.DialTrusted(t.Context(), socket, appParams())
 	var mismatch *client.VersionMismatchError
 	if errors.As(err, &mismatch) {
 		t.Fatalf("dial err = %v, want a plain connect error", err)

@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -283,7 +284,7 @@ func TestBridgeRefusesToRunWithoutAttaching(t *testing.T) {
 		"unexpanded placeholder": {socket, "${FUGUE_SESSION_TOKEN}"},
 		"no socket":              {"", bridgeTestToken},
 		"wrong token":            {socket, "another-token"},
-		"no host there":          {filepath.Join(serveDir(t), "absent.sock"), bridgeTestToken},
+		"no host there":          {filepath.Join(filepath.Dir(socket), "absent.sock"), bridgeTestToken},
 	}
 	for name, tc := range cases {
 		var out bytes.Buffer
@@ -292,6 +293,12 @@ func TestBridgeRefusesToRunWithoutAttaching(t *testing.T) {
 		if code != exitFailure || out.Len() != 0 {
 			t.Errorf("%s: exit %d with output %q, want a failure that writes nothing to the vendor", name, code, out.String())
 		}
+	}
+	// Only the wrong token gets as far as the host, which refuses it.
+	stub.mu.Lock()
+	defer stub.mu.Unlock()
+	if !slices.Equal(stub.attached, []string{"another-token"}) {
+		t.Errorf("the host saw %d attach attempts, want the wrong token alone", len(stub.attached))
 	}
 }
 

@@ -284,7 +284,7 @@ func dialCrashClient(t *testing.T, ctx context.Context, dataDir string, done <-c
 		default:
 		}
 		var err error
-		c, err = client.Dial(ctx, sockPath, client.Params{
+		c, err = client.DialTrusted(ctx, sockPath, client.Params{
 			Kind: client.KindApp, Name: "crash-test", Version: "0", APIVersions: []string{"v1"},
 		})
 		return err == nil

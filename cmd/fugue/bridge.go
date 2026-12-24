@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -110,6 +111,11 @@ func RunBridge(ctx context.Context, in io.Reader, out io.Writer, env config.Env,
 		return exitFailure
 	}
 	session, err := client.DialSession(ctx, socket, token)
+	if errors.Is(err, client.ErrUntrustedHost) {
+		slog.Error("fugue mcp-bridge refused the host socket: check the owner and permissions of the socket and its directory",
+			"code", connect.CodePermissionDenied.String())
+		return exitFailure
+	}
 	if err != nil {
 		slog.Error("fugue mcp-bridge could not attach to the host", "code", connect.CodeOf(err).String())
 		return exitFailure

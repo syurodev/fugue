@@ -190,6 +190,7 @@ func serveAccountsFake(t *testing.T, fake *accountsFake) *client.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testSetMode(t, ln.Addr().String(), 0o600) // as the host creates it
 	var protos http.Protocols
 	protos.SetHTTP2(true)
 	protos.SetUnencryptedHTTP2(true)
@@ -199,7 +200,7 @@ func serveAccountsFake(t *testing.T, fake *accountsFake) *client.Client {
 	srv.Start()
 	t.Cleanup(srv.Close)
 
-	c, err := client.Dial(t.Context(), socket, appParams())
+	c, err := client.DialTrusted(t.Context(), socket, appParams())
 	if err != nil {
 		t.Fatalf("dial scripted accounts host: %v", err)
 	}

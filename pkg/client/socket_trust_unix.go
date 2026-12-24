@@ -33,7 +33,13 @@ func dialPeer(ctx context.Context, path string, uid int) (net.Conn, error) {
 }
 
 func validateSocket(path string) error {
-	dir, err := os.Stat(filepath.Dir(path))
+	// A relative path is refused: Linux dials one starting with "@" as an
+	// abstract socket, which is not the file checked here.
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("socket path is not absolute: %w", ErrUntrustedHost)
+	}
+	// Lstat: a symlinked directory is refused, as the hosts refuse it.
+	dir, err := os.Lstat(filepath.Dir(path))
 	if err != nil {
 		return fmt.Errorf("stat socket directory: %w", err)
 	}

@@ -87,7 +87,7 @@ func DialSession(ctx context.Context, socket string, token SessionToken) (*Sessi
 	if token.IsZero() {
 		return nil, ErrSessionTokenMissing
 	}
-	hc := &http.Client{Transport: newTransport(socket, true, nil)}
+	hc := &http.Client{Transport: newTransport(socket, nil)}
 	tools := sessiontoolsv1connect.NewSessionToolServiceClient(hc, "http://fugue")
 	res, err := tools.Attach(ctx, connect.NewRequest(&sessiontoolsv1.AttachRequest{SessionToken: token.value}))
 	if err != nil {

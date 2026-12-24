@@ -29,6 +29,13 @@ func TestDialSessionSendsNothingToAnUntrustedSocket(t *testing.T) {
 			testSetMode(t, socket, 0o666)
 			return socket
 		},
+		"symlinked directory": func(t *testing.T, dir, _ string) string {
+			t.Helper()
+			alias := dir + "-alias"
+			mustClientTest(t, os.Symlink(dir, alias))
+			t.Cleanup(func() { removeQuietly(alias) })
+			return filepath.Join(alias, "socket")
+		},
 		"symlinked socket": func(t *testing.T, dir, socket string) string {
 			t.Helper()
 			link := filepath.Join(dir, "link")

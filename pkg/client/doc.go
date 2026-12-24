@@ -4,7 +4,7 @@
 // §8). It supports the local principal kinds and, through DialSession, the
 // session principal with its per-session token (host-api §7).
 //
-// The client owns exactly one dedicated HTTP/2 connection per Dial: the host's
+// The client owns exactly one dedicated HTTP/2 connection per dial: the host's
 // lease is per connection (host-api §7), so one Client is one connection is
 // one lease. The transport never closes the connection as idle, and its dial
 // succeeds at most once — after the connection is established, any further

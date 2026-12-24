@@ -100,6 +100,7 @@ func dialUnixMux(t *testing.T, sockName string, h http.Handler) *client.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testSetMode(t, ln.Addr().String(), 0o600) // as the host creates it
 	var protos http.Protocols
 	protos.SetHTTP2(true)
 	protos.SetUnencryptedHTTP2(true)
@@ -109,7 +110,7 @@ func dialUnixMux(t *testing.T, sockName string, h http.Handler) *client.Client {
 	srv.Start()
 	t.Cleanup(srv.Close)
 
-	c, err := client.Dial(t.Context(), ln.Addr().String(), appParams())
+	c, err := client.DialTrusted(t.Context(), ln.Addr().String(), appParams())
 	if err != nil {
 		t.Fatalf("dial unix fake host: %v", err)
 	}

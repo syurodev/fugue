@@ -153,6 +153,7 @@ func serveVendorFake(t *testing.T, fake *vendorFake) *client.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testSetMode(t, ln.Addr().String(), 0o600) // as the host creates it
 	mux := http.NewServeMux()
 	mux.Handle(hostv1connect.NewHostServiceHandler(fake))
 	mux.Handle(vendorsv1connect.NewVendorServiceHandler(fake))
@@ -167,7 +168,7 @@ func serveVendorFake(t *testing.T, fake *vendorFake) *client.Client {
 	srv.Start()
 	t.Cleanup(srv.Close)
 
-	c, err := client.Dial(t.Context(), socket, appParams())
+	c, err := client.DialTrusted(t.Context(), socket, appParams())
 	if err != nil {
 		t.Fatalf("dial the scripted host: %v", err)
 	}

@@ -137,7 +137,7 @@ fn host_message(err: &ConnectError) -> Option<String> {
 fn validate_socket(path: &Path, uid: u32) -> RpcResult<()> {
     let untrusted = || RpcError::new(ErrorCode::PermissionDenied, "the host socket is not trusted");
     let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let dir = std::fs::metadata(parent).map_err(|_| RpcError::new(ErrorCode::Unavailable, "cannot stat the socket directory"))?;
+    let dir = std::fs::symlink_metadata(parent).map_err(|_| RpcError::new(ErrorCode::Unavailable, "cannot stat the socket directory"))?;
     if !dir.is_dir() || dir.uid() != uid || dir.mode() & GROUP_OTHER != 0 {
         return Err(untrusted());
     }
@@ -197,6 +197,12 @@ mod tests {
         set_mode(&dir, 0o755);
         assert_eq!(dial_trusted(&path).await.unwrap_err().code(), ErrorCode::PermissionDenied);
         set_mode(&dir, 0o700);
+
+        let alias = dir.with_extension("alias");
+        let _ = fs::remove_file(&alias);
+        symlink(&dir, &alias).unwrap();
+        assert_eq!(dial_trusted(&alias.join("host.sock")).await.unwrap_err().code(), ErrorCode::PermissionDenied);
+        fs::remove_file(&alias).unwrap();
 
         let uid = current_euid().unwrap();
         assert_eq!(validate_socket(&path, uid.wrapping_add(1)).unwrap_err().code(), ErrorCode::PermissionDenied);

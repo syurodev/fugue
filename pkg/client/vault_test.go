@@ -118,6 +118,7 @@ func serveVaultFake(t *testing.T) (*client.Client, *vaultFake) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testSetMode(t, ln.Addr().String(), 0o600) // as the host creates it
 	mux := http.NewServeMux()
 	mux.Handle(hostv1connect.NewHostServiceHandler(fake))
 	mux.Handle(vaultv1connect.NewVaultServiceHandler(fake))
@@ -130,7 +131,7 @@ func serveVaultFake(t *testing.T) (*client.Client, *vaultFake) {
 	srv.Start()
 	t.Cleanup(srv.Close)
 
-	c, err := client.Dial(t.Context(), socket, appParams())
+	c, err := client.DialTrusted(t.Context(), socket, appParams())
 	if err != nil {
 		t.Fatalf("dial the scripted vault host: %v", err)
 	}
