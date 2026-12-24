@@ -51,6 +51,8 @@ mod slot;
 mod slot_content;
 mod theme;
 mod title_bar;
+#[cfg(test)]
+mod window_border_tests;
 mod zoom;
 
 use std::cell::RefCell;

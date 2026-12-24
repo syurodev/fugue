@@ -2,16 +2,12 @@
 //! then the body as Markdown. The tone is never the only cue: the icon and the word say the kind too. There is no coloured
 //! edge, only the wash.
 
-use std::sync::Arc;
-
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, ElementId, SharedString};
+use gpui::{div, AnyElement, App, SharedString};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::alerts::Kind;
-use crate::links;
-use fugue_store::TranscriptRowSpec;
 use ui_kit::px;
 use ui_kit::{lucide, Tokens, ICON_SM, RADIUS_SM, TEXT_SM};
 
@@ -25,14 +21,7 @@ fn icon(kind: Kind) -> Lucide {
     }
 }
 
-pub fn callout(
-    id: ElementId,
-    kind: Kind,
-    title: SharedString,
-    body: SharedString,
-    spec: Option<Arc<TranscriptRowSpec>>,
-    cx: &App,
-) -> AnyElement {
+pub fn callout(kind: Kind, title: SharedString, body: Option<AnyElement>, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     // Important has no tone of its own in the Kit: it takes the neutral one, and its icon tells it from a note.
     let tone = match kind {
@@ -48,6 +37,6 @@ pub fn callout(
         .text_color(tone.fg)
         .child(lucide(icon(kind), ICON_SM, cx).text_color(tone.fg))
         .child(div().text_size(px(TEXT_SM)).font_weight(gpui::FontWeight::MEDIUM).child(title));
-    let body = (!body.trim().is_empty()).then(|| div().w_full().min_w_0().text_color(t.fg).child(links::markdown(id, body, spec)));
+    let body = body.map(|body| div().w_full().min_w_0().text_color(t.fg).child(body));
     v_flex().w_full().gap_1().px_3().py_2().rounded(px(RADIUS_SM)).bg(tone.bg).child(head).children(body).into_any_element()
 }

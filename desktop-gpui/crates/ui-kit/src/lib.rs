@@ -15,6 +15,7 @@ mod h_scroll;
 mod morph;
 mod motion;
 mod panel;
+mod plain_text;
 mod reveal;
 mod rows;
 mod scale;
@@ -48,6 +49,7 @@ pub use panel::{
     filter_input, panel_row, panel_shadow, panel_tabs, ring_room, split_bar, text_action, PanelTab, PANEL_GAP, PANEL_INSET, PANEL_LABEL_H,
     PANEL_PAD, PANEL_ROW2_H, PANEL_ROW_H, PANEL_TAB_H,
 };
+pub use plain_text::{copy_exactly, plain_text, PlainText};
 pub use reveal::{content_alpha, fold, shape_at, surface_alpha, Held, Retained, Tween};
 pub use rows::{
     hover_caption, icon_slot, panel_pressable, pressable, running_dot, status_dot, tabular_figures, ACTION_REST_OPACITY, COLUMN,

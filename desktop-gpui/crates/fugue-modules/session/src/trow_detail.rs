@@ -8,7 +8,7 @@ use gpui::{div, AnyElement, App, SharedString};
 use gpui_component::{h_flex, v_flex};
 
 use fugue_store::{DetailBody, DetailCut, DetailState, ItemDetail};
-use ui_kit::{pressable, Tokens, RADIUS_SM, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{plain_text, pressable, Tokens, RADIUS_SM, TEXT_CAPTION, TEXT_SM};
 
 use crate::trow::Ctx;
 use crate::{trow_detail_blocks, trow_detail_diff, trow_detail_table};
@@ -50,7 +50,8 @@ fn loaded(item_id: &str, detail: &ItemDetail, ctx: &Ctx, cx: &App) -> AnyElement
 
     let mut out = v_flex().w_full().min_w_0().gap_2();
     if !detail.reason.is_empty() {
-        out = out.child(div().text_size(px(TEXT_SM)).text_color(t.status_danger).child(SharedString::from(detail.reason.clone())));
+        let reason = plain_text(SharedString::from(format!("reason:{item_id}")), SharedString::from(detail.reason.clone()));
+        out = out.child(div().text_size(px(TEXT_SM)).text_color(t.status_danger).child(reason));
     }
     if let Some(input) = &detail.input {
         if !input.text.is_empty() {
@@ -62,7 +63,7 @@ fn loaded(item_id: &str, detail: &ItemDetail, ctx: &Ctx, cx: &App) -> AnyElement
         let el = match body {
             DetailBody::Diff(diff) => trow_detail_diff::render(item_id, diff, &detail.labels, ctx, cx),
             DetailBody::Terminal(term) => trow_detail_blocks::terminal(item_id, &detail.title, term, &detail.labels, ctx, cx),
-            DetailBody::Entries(entries) => trow_detail_blocks::entries(entries, cx),
+            DetailBody::Entries(entries) => trow_detail_blocks::entries(item_id, entries, cx),
             DetailBody::Report(text) => trow_detail_blocks::text_block(item_id, &text.label, &text.text, &detail.labels, ctx, cx),
             DetailBody::Fetched(fetched) => trow_detail_blocks::fetched(item_id, fetched, &detail.labels, ctx, cx),
             DetailBody::Json(text) => trow_detail_blocks::text_block(item_id, &text.label, &text.text, &detail.labels, ctx, cx),

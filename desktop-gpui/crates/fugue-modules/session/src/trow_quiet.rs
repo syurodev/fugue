@@ -8,7 +8,7 @@ use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{RowDetail, RowsState, TranscriptRowRecord, TranscriptRowSpec};
-use ui_kit::{icon_slot, pill, pressable, running_dot, Tokens, LINE_CAPTION, LINE_QUIET, RADIUS_SM, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{icon_slot, pill, plain_text, pressable, running_dot, Tokens, LINE_CAPTION, LINE_QUIET, RADIUS_SM, TEXT_CAPTION, TEXT_SM};
 
 use crate::trow::Ctx;
 use crate::trow_elapsed::ElapsedLabel;
@@ -139,15 +139,19 @@ fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
         None => line.into_any_element(),
     };
     let held = |text: &&str| open && !text.trim().is_empty();
-    let head =
-        q.head.filter(held).map(|text| div().text_size(px(TEXT_SM)).text_color(t.fg_subtle).child(SharedString::from(text.to_owned())));
+    // Only a line that opens has `head` or `body`, and its key tells its texts from those of other lines.
+    let selectable = |part: &str, text: &str| {
+        let id = SharedString::from(format!("{part}:{}", q.key.as_deref().unwrap_or_default()));
+        plain_text(id, SharedString::from(text.to_owned()))
+    };
+    let head = q.head.filter(held).map(|text| div().text_size(px(TEXT_SM)).text_color(t.fg_subtle).child(selectable("head", text)));
     let body = q.body.filter(held).map(|text| {
         div()
             .font_family(cx.theme().mono_font_family.clone())
             .text_size(px(TEXT_SM))
             .line_height(px(LINE_CAPTION))
             .text_color(t.fg_muted)
-            .child(SharedString::from(text.to_owned()))
+            .child(selectable("body", text))
     });
     let detail = (head.is_some() || body.is_some())
         .then(|| v_flex().mt_1().ml_6().px_3().py_2().gap_1().rounded(px(RADIUS_SM)).bg(t.fill_soft).children(head).children(body));

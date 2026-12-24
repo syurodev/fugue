@@ -9,7 +9,7 @@ use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{Tool, ToolIcon};
 use ui_kit::px;
-use ui_kit::{lucide, Tokens, ICON_SM, RADIUS_SM};
+use ui_kit::{lucide, plain_text, Tokens, ICON_SM, RADIUS_SM};
 
 fn icon(kind: ToolIcon) -> Lucide {
     match kind {
@@ -61,7 +61,7 @@ pub fn render(id: u64, tool: &Arc<Tool>, expanded: bool, on_toggle: impl Fn(&mut
                 .text_size(px(12.0))
                 .line_height(px(16.0))
                 .text_color(t.fg_muted)
-                .child(tool.output.clone()),
+                .child(plain_text(("tool-output", id), tool.output.clone())),
         )
     })
 }

@@ -10,8 +10,8 @@ use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{JiraBody, McpErrorBody, TableBody, TableCellKind};
 use ui_kit::{
-    h_scroll, lucide, pill, pressable, scroll_y, tabular_figures, Tokens, H_SCROLL_BAR_H, ICON_SM, LINE_CAPTION, RADIUS_MD, RADIUS_SM,
-    SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM,
+    h_scroll, lucide, pill, plain_text, pressable, scroll_y, tabular_figures, Tokens, H_SCROLL_BAR_H, ICON_SM, LINE_CAPTION, RADIUS_MD,
+    RADIUS_SM, SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM,
 };
 
 use crate::trow::Ctx;
@@ -106,7 +106,7 @@ fn raw_table_view(item_id: &str, raw: &str, cx: &App) -> AnyElement {
         .line_height(px(LINE_CAPTION))
         .text_color(t.fg)
         .whitespace_nowrap()
-        .child(SharedString::from(raw.to_owned()));
+        .child(plain_text(SharedString::from(format!("table-raw:{item_id}")), SharedString::from(raw.to_owned())));
     h_scroll(
         SharedString::from(format!("table-raw-x:{item_id}")),
         scroll_y(SharedString::from(format!("table-raw-y:{item_id}")), px(SCROLL_MAX_TEXT))
@@ -247,7 +247,8 @@ pub fn mcp_error(item_id: &str, body: &McpErrorBody, ctx: &Ctx, cx: &App) -> Any
         .bg(t.tone_danger.bg)
         .child(head);
     if !body.message.is_empty() {
-        card = card.child(div().text_size(px(TEXT_SM)).text_color(t.fg).child(SharedString::from(body.message.clone())));
+        let id = SharedString::from(format!("mcp-message:{item_id}"));
+        card = card.child(div().text_size(px(TEXT_SM)).text_color(t.fg).child(plain_text(id, SharedString::from(body.message.clone()))));
     }
     if has_more {
         let toggle_text = if expanded { &body.hide_details_label } else { &body.show_details_label };
@@ -278,7 +279,7 @@ pub fn mcp_error(item_id: &str, body: &McpErrorBody, ctx: &Ctx, cx: &App) -> Any
                     .line_height(px(LINE_CAPTION))
                     .text_color(t.fg)
                     .whitespace_nowrap()
-                    .child(SharedString::from(text.clone()));
+                    .child(plain_text(SharedString::from(format!("mcp-text:{item_id}:{idx}")), SharedString::from(text.clone())));
                 let scrolled = h_scroll(
                     SharedString::from(format!("mcp-x:{item_id}:{idx}")),
                     scroll_y(SharedString::from(format!("mcp-y:{item_id}:{idx}")), px(SCROLL_MAX_TEXT))

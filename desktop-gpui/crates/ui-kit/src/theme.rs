@@ -85,6 +85,9 @@ pub struct Tokens {
     pub panel_fill: Hsla,
     pub panel_hover: Hsla,
     pub selected_wash: Hsla,
+    /// The highlight behind selected text, in a transcript and in a field (FUG-610): opaque, so it reads the same on
+    /// the canvas, a code block and a bubble, with every text colour at least 4.5:1 on it.
+    pub selection: Hsla,
     pub status_info: Hsla,
     pub status_success: Hsla,
     pub status_warning: Hsla,
@@ -171,6 +174,7 @@ impl Tokens {
             panel_fill: hex(0xe9eaee),
             panel_hover: hex(0xd9dbe1),
             selected_wash: wash(fg, 11.0),
+            selection: hex(0xd2e7ff),
             status_info: hex(0x2a5ae1),
             status_success: hex(0x227537),
             status_warning: hex(0x8d5b29),
@@ -205,6 +209,7 @@ impl Tokens {
             panel_fill: hex(0x29292b),
             panel_hover: hex(0x38383b),
             selected_wash: wash(fg, 11.0),
+            selection: hex(0x142d5e),
             status_info: hex(0x839ee9),
             status_success: hex(0x47b161),
             status_warning: hex(0xd88a3c),
@@ -248,7 +253,7 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         // and adds a faint halo, so focus reads as a glow, not a heavy box.
         theme.ring = t.row_cursor();
         theme.caret = t.fg;
-        theme.selection = t.selected_wash;
+        theme.selection = t.selection;
 
         theme.accent = wash(t.fg, 7.0);
         theme.accent_foreground = t.fg;

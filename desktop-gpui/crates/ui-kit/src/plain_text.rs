@@ -1,0 +1,155 @@
+//! Text drawn exactly as it is written that takes part in the window's text selection (FUG-610): a user's message, a
+//! thought, a command's output, a diff. A drag must run from it into a reply, and the Kit orders the text of one drag by
+//! the order its `TextView`s were painted in; `SelectableText` sorts by a number of its own and would not fit between
+//! them. So the text is drawn as the one code block of a `TextView`, stripped of the block's look. The font, size, line
+//! height, colour and white space are those of the element it is placed in.
+
+use std::ops::Range;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use gpui::prelude::*;
+use gpui::{transparent_black, App, ClipboardItem, ElementId, HighlightStyle, SharedString, StyleRefinement, Window};
+use gpui_base::input::Copy;
+use gpui_base::text::{CodeBlock, TextView, TextViewStyle};
+use gpui_base::TextSelection;
+
+type Highlights = Vec<(Range<usize>, HighlightStyle)>;
+type Highlighter = dyn Fn(&CodeBlock) -> Highlights + Send + Sync;
+
+/// What is kept between frames: the text's Markdown form is made only when the text changes, so the `TextView` is
+/// handed the same string and parses it once. The highlighter reads the colours from here and stays the same one while
+/// the text grows: handing the view another one drops the selection.
+#[derive(Default)]
+struct Cache {
+    text: SharedString,
+    markdown: SharedString,
+    colors: Arc<Mutex<Colors>>,
+    highlighter: Option<Arc<Highlighter>>,
+}
+
+/// Highlights and the text whose bytes their ranges count.
+#[derive(Default)]
+struct Colors {
+    text: SharedString,
+    highlights: Highlights,
+}
+
+impl Cache {
+    fn update(&mut self, text: SharedString, highlights: Highlights) {
+        let changed = self.markdown.is_empty() || self.text != text;
+        if changed {
+            self.markdown = fenced(&text).into();
+            self.text = text.clone();
+        }
+        let mut colors = self.colors.lock().unwrap_or_else(PoisonError::into_inner);
+        // The view keeps the colours it worked out for a block until the block or the highlighter changes. A new text is
+        // a new block; new colours for the same text (another theme) need a new highlighter.
+        let recolored = !changed && colors.highlights != highlights;
+        let painted = !highlights.is_empty();
+        *colors = Colors { text, highlights };
+        drop(colors);
+        if !painted {
+            self.highlighter = None;
+        } else if recolored || self.highlighter.is_none() {
+            self.highlighter = Some(highlighter(self.colors.clone()));
+        }
+    }
+}
+
+#[derive(IntoElement)]
+pub struct PlainText {
+    id: ElementId,
+    text: SharedString,
+    highlights: Highlights,
+}
+
+/// Selectable text shown as written. `id` names it among its siblings.
+pub fn plain_text(id: impl Into<ElementId>, text: impl Into<SharedString>) -> PlainText {
+    PlainText { id: id.into(), text: text.into(), highlights: Vec::new() }
+}
+
+impl PlainText {
+    /// Colours and weights over byte ranges of the text, in order and without overlap.
+    pub fn highlights(mut self, highlights: Highlights) -> Self {
+        self.highlights = highlights;
+        self
+    }
+}
+
+/// The Markdown of one fenced block holding `text`: the fence is longer than any run of backticks inside. The block is
+/// left open, so a text that grows is still a longer version of what the view holds, and its selection stays.
+fn fenced(text: &str) -> String {
+    let (mut longest, mut run) = (0, 0);
+    for c in text.chars() {
+        run = if c == '`' { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    let fence = "`".repeat((longest + 1).max(3));
+    format!("{fence}\n{text}")
+}
+
+fn highlighter(colors: Arc<Mutex<Colors>>) -> Arc<Highlighter> {
+    Arc::new(move |block| {
+        let colors = colors.lock().unwrap_or_else(PoisonError::into_inner);
+        let code = block.code();
+        // The ranges index the text; a parser that changed a byte (a NUL, say) gets plain text, not shifted colours.
+        if code.trim_end_matches('\n') != colors.text.trim_end_matches('\n') {
+            return Vec::new();
+        }
+        let fits = |r: &Range<usize>| r.start < r.end && code.is_char_boundary(r.start) && code.is_char_boundary(r.end);
+        colors.highlights.iter().filter(|(range, _)| fits(range)).cloned().collect()
+    })
+}
+
+impl RenderOnce for PlainText {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let style = window.text_style();
+        let rem = window.rem_size();
+        let size = style.font_size.to_pixels(rem);
+        let line = style.line_height_in_pixels(rem);
+        let block = StyleRefinement::default()
+            .p_0()
+            .border_0()
+            .bg(transparent_black())
+            .font_family(style.font_family.clone())
+            .text_size(size)
+            .line_height(line);
+        let view_style = TextViewStyle::from_theme(&gpui_base::Theme::global(cx)).with_foreground(style.color).with_code_block(block);
+
+        let cache = window.use_keyed_state(self.id.clone(), cx, |_, _| Cache::default());
+        let (markdown, highlighter) = cache.update(cx, |cache, _| {
+            cache.update(self.text, self.highlights);
+            (cache.markdown.clone(), cache.highlighter.clone())
+        });
+        let view = TextView::markdown(self.id, markdown).style(view_style);
+        match highlighter {
+            Some(highlighter) => view.shared_code_block_highlighter(highlighter),
+            None => view,
+        }
+    }
+}
+
+/// Ctrl/Cmd+C over `element` copies the window's selection as it was selected. The Kit's own handlers trim it, which
+/// drops the indent of a first line of code; with nothing selected the keys go on to them.
+pub fn copy_exactly<E: InteractiveElement>(element: E) -> E {
+    element.capture_action(|_: &Copy, window, cx| {
+        // A drag past the end of a line also picks up the line breaks after it, which nobody selected.
+        let text = TextSelection::selected_text(window, cx);
+        let text = text.trim_matches(['\n', '\r']);
+        if !text.trim().is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+            cx.stop_propagation();
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fenced;
+
+    #[test]
+    fn the_fence_is_longer_than_any_backtick_run_in_the_text() {
+        assert_eq!(fenced("a\nb"), "```\na\nb");
+        assert_eq!(fenced("```\nx\n````"), "`````\n```\nx\n````");
+    }
+}

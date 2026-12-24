@@ -15,9 +15,9 @@ use fugue_store::{
     SlotKind, WindowState,
 };
 use gpui::prelude::*;
-use gpui::{App, Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window};
+use gpui::{div, App, Context, Div, Entity, FocusHandle, IntoElement, Render, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
-use gpui_component::{h_flex, v_flex, window_border};
+use gpui_component::{h_flex, v_flex};
 use ui_kit::Tokens;
 
 use crate::grid_keys::{
@@ -307,6 +307,14 @@ impl AppFrame {
     }
 }
 
+impl AppFrame {
+    /// The window's content with the perf probe. The window's border and shadow are `Root`'s alone: a second one
+    /// stops the pointer's moves before the text selection sees them, so a drag selects nothing (FUG-610).
+    fn surface(&self, frame: impl IntoElement) -> Div {
+        div().relative().size_full().child(frame).children(self.perf.as_ref().map(perf::probe))
+    }
+}
+
 impl Render for AppFrame {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Tokens::of(cx);
@@ -330,7 +338,7 @@ impl Render for AppFrame {
                 .text_size(px(13.0))
                 .child(self.render_title_bar(cx))
                 .child(body);
-            return window_border().child(frame).children(self.perf.as_ref().map(perf::probe));
+            return self.surface(frame);
         }
 
         let body = h_flex().items_stretch().flex_1().min_h_0().gap_1().px_1().pb_1().child(self.render_rail(cx)).child(
@@ -360,6 +368,6 @@ impl Render for AppFrame {
             .text_size(px(13.0))
             .child(self.render_title_bar(cx))
             .child(body);
-        window_border().child(frame).children(self.perf.as_ref().map(perf::probe))
+        self.surface(frame)
     }
 }

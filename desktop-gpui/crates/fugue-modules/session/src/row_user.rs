@@ -4,9 +4,9 @@ use gpui::prelude::*;
 use gpui::{div, relative, App, IntoElement, SharedString};
 
 use ui_kit::px;
-use ui_kit::{Tokens, RADIUS_MD};
+use ui_kit::{plain_text, Tokens, RADIUS_MD};
 
-pub fn render(text: &SharedString, cx: &App) -> impl IntoElement {
+pub fn render(id: u64, text: &SharedString, cx: &App) -> impl IntoElement {
     let t = Tokens::of(cx);
     div().w_full().flex().justify_end().child(
         div()
@@ -18,6 +18,6 @@ pub fn render(text: &SharedString, cx: &App) -> impl IntoElement {
             .text_size(px(13.0))
             .line_height(px(19.0))
             .text_color(t.fg)
-            .child(text.clone()),
+            .child(plain_text(("user-text", id), text.clone())),
     )
 }

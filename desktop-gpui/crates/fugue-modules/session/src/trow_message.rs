@@ -8,8 +8,9 @@ use gpui::prelude::*;
 use gpui::{div, relative, AnyElement, App, ElementId, SharedString};
 
 use fugue_store::{TranscriptRowRecord, TranscriptRowSpec};
-use ui_kit::{pressable, Tokens, LINE_BODY, LINE_CAPTION, RADIUS_MD, TEXT_BODY, TEXT_CAPTION};
+use ui_kit::{plain_text, pressable, Tokens, LINE_BODY, LINE_CAPTION, RADIUS_MD, TEXT_BODY, TEXT_CAPTION};
 
+use crate::code_copy::CodeCopy;
 use crate::trow::Ctx;
 use crate::trow_actions;
 use ui_kit::px;
@@ -36,7 +37,8 @@ pub(crate) fn shown(row: &TranscriptRowRecord, ctx: &Ctx) -> Option<Shown> {
     let held = ctx.state.text(&row.item_id);
     let placeholder = held.is_none();
     let text = match held {
-        Some(t) => SharedString::from(t.body.to_string()),
+        // The same allocation on every frame, which the Kit's `TextView` recognises without comparing the text.
+        Some(t) => SharedString::from(t.body.clone()),
         None => SharedString::from(words.map(|m| m.placeholder.clone()).unwrap_or_default()),
     };
     let annotated = held.is_some_and(|t| t.revision == item.revision && !t.delta);
@@ -96,7 +98,7 @@ pub fn user(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement
         .text_size(px(TEXT_BODY))
         .line_height(px(LINE_BODY))
         .text_color(color)
-        .child(shown.text.clone());
+        .child(plain_text(SharedString::from(format!("user-text:{}", row.item_id)), shown.text.clone()));
     let chips = crate::trow_plan::chips(&item.spec.chips, &row.item_id, cx).map(|el| div().pt_1().child(el));
     let note = cut_note(&shown, row, ctx, cx);
     let actions = trow_actions::line(row, ctx, true, None, cx);
@@ -123,8 +125,14 @@ pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
     let content = if shown.placeholder {
         div().child(shown.text.clone()).text_color(t.fg_subtle).into_any_element()
     } else {
-        let mut md =
-            crate::md_blocks::markdown(SharedString::from(format!("assistant:{}", row.item_id)), shown.text.clone(), shown.spec.clone());
+        let copied_label = ctx.state.item(&row.item_id).and_then(|i| i.message.as_ref()).map(|m| m.copied_label.clone());
+        let copy = CodeCopy {
+            transcript: ctx.this.clone(),
+            owner: SharedString::from(row.item_id.clone()),
+            copied_label: copied_label.unwrap_or_default().into(),
+        };
+        let id = SharedString::from(format!("assistant:{}", row.item_id));
+        let mut md = crate::md_blocks::markdown(id, shown.text.clone(), shown.spec.clone(), copy);
         if let Some(notes) = shown.spec.as_ref().and_then(|s| s.annotations.as_ref()) {
             let local = notes
                 .images

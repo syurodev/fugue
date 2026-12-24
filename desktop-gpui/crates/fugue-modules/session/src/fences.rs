@@ -49,6 +49,32 @@ fn closes(line: &str, (mark, len): (char, usize)) -> bool {
     line.len() >= len && line.chars().all(|c| c == mark)
 }
 
+/// The language of a fenced block as `split` cuts it, and its code: what the parser shows, without the fence lines.
+pub fn content(block: &str) -> (Option<&str>, String) {
+    let mut lines = block.split_inclusive('\n');
+    let first = lines.next().unwrap_or_default();
+    let Some(fence) = opener(first.trim_end_matches(['\n', '\r'])) else { return (None, String::new()) };
+    let indent = first.len() - first.trim_start_matches(' ').len();
+    let language = first.trim_start_matches(' ')[fence.1..].split_whitespace().next();
+    let mut code = String::new();
+    let mut lines = lines.peekable();
+    while let Some(line) = lines.next() {
+        if lines.peek().is_none() && closes(line.trim_end_matches(['\n', '\r']), fence) {
+            break;
+        }
+        // A fence's own indent is taken off each line of its code.
+        let spaces = line.len() - line.trim_start_matches(' ').len();
+        code.push_str(&line[spaces.min(indent)..]);
+    }
+    if code.ends_with('\n') {
+        code.pop();
+        if code.ends_with('\r') {
+            code.pop();
+        }
+    }
+    (language, code)
+}
+
 /// The parts of `source` in order; an unclosed fence runs to the end, as Markdown reads it.
 pub fn split(source: &str) -> Vec<Part<'_>> {
     let mut parts = Vec::new();
@@ -136,6 +162,15 @@ mod tests {
         for src in ["1. step\n   ```\n   x\n   ```\n", "> ```\n> x\n", "```not `a fence`\n"] {
             assert_eq!(split(src), [Part::Prose(src)], "{src:?}");
         }
+    }
+
+    #[test]
+    fn the_code_of_a_block_has_no_fence_and_no_language() {
+        assert_eq!(content("```rust ignore\nlet a = 1;\n\n  b\n```\n"), (Some("rust"), "let a = 1;\n\n  b".into()));
+        assert_eq!(content("  ~~~\n  a\n    b\n  ~~~"), (None, "a\n  b".into()));
+        assert_eq!(content("````\n```\nx\n````\n"), (None, "```\nx".into()));
+        assert_eq!(content("```sh\nstill streaming"), (Some("sh"), "still streaming".into()));
+        assert_eq!(content("```"), (None, String::new()));
     }
 
     #[test]

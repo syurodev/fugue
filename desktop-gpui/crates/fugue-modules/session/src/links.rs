@@ -12,6 +12,8 @@ use gpui_component::tooltip::Tooltip;
 
 use fugue_store::TranscriptRowSpec;
 
+use crate::code_copy::{self, CodeCopy};
+
 const EXTERNAL_SCHEMES: [&str; 3] = ["http", "https", "mailto"];
 
 /// True when the host listed this destination as openable and its scheme is one the client hands to the system.
@@ -67,11 +69,23 @@ fn refuse_image(_: &SharedUri) -> ImageSource {
 }
 
 /// A Markdown view with the host's link policy applied. `spec` is the item's presentation at the revision of the text;
-/// `None` (a streaming text, the synthetic demo) lists nothing, so every link is plain text.
-pub fn markdown(id: impl Into<gpui::ElementId>, source: SharedString, spec: Option<Arc<TranscriptRowSpec>>) -> TextView {
+/// `None` (a streaming text, the synthetic demo) lists nothing, so every link is plain text. `part` tells the views of
+/// one message apart for the copy buttons of their code blocks.
+pub fn markdown(
+    id: impl Into<gpui::ElementId>,
+    source: SharedString,
+    spec: Option<Arc<TranscriptRowSpec>>,
+    copy: CodeCopy,
+    part: usize,
+) -> TextView {
     let (for_draw, for_click) = (spec.clone(), spec);
     let allowed = |spec: &Option<Arc<TranscriptRowSpec>>, url: &str| spec.as_deref().is_some_and(|s| is_openable(s, url));
     TextView::markdown(id, source)
+        .style(code_copy::block_style())
+        .code_block_actions(move |block, _, cx| {
+            let place = format!("{part}:{}", block.span.map_or(0, |span| span.start));
+            code_copy::header(&copy, place, block.lang(), block.code(), cx)
+        })
         .link(move |link, _| allowed(&for_draw, &link.url).then(|| link.clone()))
         .on_link_click(move |url, event, _, cx| {
             if allowed(&for_click, url) {

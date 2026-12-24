@@ -4,7 +4,7 @@
 //!
 //! Splitting has limits, because each part is parsed on its own: a link reference definition or a footnote in one part does
 //! not resolve in another, an ordered list that continues after a fence restarts at its written number, and a fence inside a
-//! raw HTML block is split out. Text selection does not run across parts.
+//! raw HTML block is split out.
 //!
 //! Prose is cut once more (`alerts.rs`): a GitHub alert becomes a callout (`md_alert.rs`) and display math its source in a code block.
 //!
@@ -17,7 +17,8 @@ use gpui::prelude::*;
 use gpui::{div, AnyElement, App, ElementId, SharedString, Window};
 
 use crate::alerts::{self, Block};
-use crate::fences::{split, Part};
+use crate::code_copy::{self, CodeCopy};
+use crate::fences::{content, split, Part};
 use crate::links;
 use crate::md_alert;
 use crate::trow_images::{self, ImageContext, ImageOrProse};
@@ -85,10 +86,11 @@ pub struct MdBlocks {
     source: SharedString,
     spec: Option<Arc<TranscriptRowSpec>>,
     images: Option<ImageContext>,
+    copy: CodeCopy,
 }
 
-pub fn markdown(id: impl Into<ElementId>, source: SharedString, spec: Option<Arc<TranscriptRowSpec>>) -> MdBlocks {
-    MdBlocks { id: id.into(), source, spec, images: None }
+pub fn markdown(id: impl Into<ElementId>, source: SharedString, spec: Option<Arc<TranscriptRowSpec>>, copy: CodeCopy) -> MdBlocks {
+    MdBlocks { id: id.into(), source, spec, images: None, copy }
 }
 
 impl MdBlocks {
@@ -120,17 +122,33 @@ impl RenderOnce for MdBlocks {
         let state = window.use_keyed_state((self.id.clone(), "split"), cx, |_, _| Split::default());
         state.update(cx, |split, _| split.refresh(&self.source));
         let Some(parts) = state.read(cx).parts.clone() else {
-            return links::markdown(self.id, self.source, self.spec).into_any_element();
+            return links::markdown(self.id, self.source, self.spec, self.copy, 0).into_any_element();
         };
         let views = parts.into_iter().enumerate().map(|(ix, part)| {
             let id = self.id.clone();
             let view: AnyElement = match part {
                 View::Code(text) => {
-                    let inner = div().w_full().whitespace_nowrap().child(links::markdown(id.clone(), text, self.spec.clone()));
-                    h_scroll(id, inner).into_any_element()
+                    // The block's own header would scroll away with a long line, so it is drawn over the scroll area.
+                    let (language, code) = content(&text);
+                    let language = language.map(|l| SharedString::from(l.to_owned()));
+                    let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code.into(), cx);
+                    let view =
+                        links::markdown(id.clone(), text, self.spec.clone(), self.copy.clone(), ix).code_block_actions(|_, _, _| div());
+                    let scroll = h_scroll(id, div().w_full().whitespace_nowrap().child(view));
+                    div()
+                        .relative()
+                        .w_full()
+                        .min_w_0()
+                        .child(scroll)
+                        .child(div().absolute().top_2().right_2().child(header))
+                        .into_any_element()
                 }
-                View::Prose(text) => links::markdown(id, text, self.spec.clone()).into_any_element(),
-                View::Alert { kind, title, body } => md_alert::callout(id, kind, title, body, self.spec.clone(), cx),
+                View::Prose(text) => links::markdown(id, text, self.spec.clone(), self.copy.clone(), ix).into_any_element(),
+                View::Alert { kind, title, body } => {
+                    let body = (!body.trim().is_empty())
+                        .then(|| links::markdown(id, body, self.spec.clone(), self.copy.clone(), ix).into_any_element());
+                    md_alert::callout(kind, title, body, cx)
+                }
                 View::Image { alt, src } => {
                     let img_id = ElementId::from(SharedString::from(format!("{id}:img:{ix}")));
                     trow_images::render_image(img_id, alt, src, self.spec.as_deref(), self.images.as_ref(), cx)
