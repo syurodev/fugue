@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
-	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
@@ -57,6 +56,9 @@ func (a *vendorSessionActor) drainQueue(ctx context.Context) error {
 		if err == nil {
 			break
 		}
+		if errors.Is(err, errVendorSilent) {
+			a.noteUnanswered(dropped + a.manager.prompts.Cancel(a.info.ID, ""))
+		}
 		if errors.Is(err, ErrVendorActorFailed) {
 			return err
 		}
@@ -74,15 +76,18 @@ func (a *vendorSessionActor) drainQueue(ctx context.Context) error {
 }
 
 // sendQueued is Send for a held prompt: it needs the unlocked vault like the
-// service's Send does, and it gives up after the unary limit on the injected
-// clock instead of holding the actor for as long as the vendor takes.
+// service's Send does. The snapshot and the vendor call have their own bounds
+// (TurnSnapshotCap, VendorDeliveryLimit); one bound over both would cut a slow
+// vendor off with its turn started and unrecorded.
 func (a *vendorSessionActor) sendQueued(ctx context.Context, in *vendor.Input) error {
-	if a.manager.deps.Vault.Snapshot().State != vault.StateUnlocked {
-		return errcode.New(errcode.VendorVaultLocked, "the vault is locked")
+	if err := a.requireVault(); err != nil {
+		return err
 	}
-	sendCtx, cancel := boundedByClock(a.manager.deps.Clock, a.manager.spawn, ctx, VendorUnaryLimit)
-	defer cancel()
-	return a.syncAfter(sendCtx, a.send(sendCtx, *in))
+	var times deliveryTimes
+	lap := a.stopwatch()
+	err := a.syncAfter(ctx, a.send(ctx, *in, &times))
+	logSlowDelivery(context.WithoutCancel(ctx), a.manager.deps.Logger, "queue_drain", a.info.ID, lap(), &times, "delivered", times.delivered)
+	return err
 }
 
 // isPromptRefusal reports a refusal that belongs to one prompt's content.
@@ -120,6 +125,20 @@ func (a *vendorSessionActor) noteDropped(n int, reason string) {
 		noun = "message was"
 	}
 	a.manager.prompts.SetNotice(a.info.ID, fmt.Sprintf("%d queued %s not sent: %s.", n, noun, reason))
+}
+
+// noteUnanswered records the notice for a prompt the vendor never answered,
+// which it may have taken, and the unsent ones behind it.
+func (a *vendorSessionActor) noteUnanswered(unsent int) {
+	notice := "The vendor did not answer in time. One queued message may have been sent."
+	if unsent > 0 {
+		verb := "were"
+		if unsent == 1 {
+			verb = "was"
+		}
+		notice = fmt.Sprintf("The vendor did not answer in time. One queued message may have been sent; %d more %s not.", unsent, verb)
+	}
+	a.manager.prompts.SetNotice(a.info.ID, notice)
 }
 
 // queueDropReason words an error code for the notice.

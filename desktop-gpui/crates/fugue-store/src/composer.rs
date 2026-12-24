@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use fugue_hostlink::{composer_refused, Command, ComposerCommand, ComposerUpdate, Handle, MenuAnswer, VendorKind};
+use fugue_hostlink::{ComposerCommand, ComposerUpdate, Handle, MenuAnswer, VendorKind};
 use gpui::{Context, EventEmitter, Task};
 
 use crate::composer_model::{ComposerState, Effect, Handoff, Target};
@@ -50,7 +50,7 @@ pub struct ComposerStore {
     /// The demo's made-up host (`demo_composer.rs`); `None` with a real one.
     pub(crate) demo: Option<DemoComposer>,
     /// Names this composer in the draft reads and starts it sends; their answers come back to it alone (`requester.rs`).
-    requester: u64,
+    pub(crate) requester: u64,
     _settle: Option<Task<()>>,
     _poll: Option<Task<()>>,
     /// The shown session's context usage and MCP servers (`controls_store.rs`).
@@ -140,22 +140,15 @@ impl ComposerStore {
         true
     }
 
-    /// Sends a command. One that cannot leave the app (the link thread is gone) is answered with a lost connection, so no
-    /// button stays disabled waiting for an answer.
+    /// Sends a command and keeps what a repeat of it needs.
     pub(crate) fn send(&mut self, command: ComposerCommand, cx: &mut Context<Self>) {
-        let Some(host) = self.host.clone() else {
+        if self.host.is_none() {
             self.demo_answer(command, cx);
             return;
-        };
+        }
         let command = command.stamped(self.requester);
         self.state.remember(&command);
-        let refusal = composer_refused(&command);
-        if !host.send(Command::Composer(command)) {
-            for update in refusal {
-                self.apply(update, cx);
-            }
-        }
-        cx.notify();
+        self.post(command, cx);
     }
 
     pub fn interrupt(&mut self, cx: &mut Context<Self>) {
@@ -277,16 +270,6 @@ impl ComposerStore {
         self.send_all(commands, cx);
     }
 
-    /// Takes over what a draft's composer hands on (see `ComposerEvent::Handoff`).
-    pub fn adopt(&mut self, handoff: Handoff, cx: &mut Context<Self>) {
-        let key = handoff.session_id.clone();
-        if let Some(text) = self.state.adopt(handoff) {
-            cx.emit(ComposerEvent::Restore { key, text });
-        }
-        self.check_files(cx);
-        cx.notify();
-    }
-
     /// True while a write waits for the host's answer.
     pub fn writing(&self) -> bool {
         self.state.writing()
@@ -294,6 +277,7 @@ impl ComposerStore {
 
     /// Stops showing a session, so a view built later starts from the stash; writes in flight go on.
     pub fn detach(&mut self, cx: &mut Context<Self>) {
+        self.state.unhold();
         self.state.detach();
         self.wanted = Target::None;
         self.controls = Controls::default();
@@ -311,7 +295,9 @@ impl ComposerStore {
     }
 
     pub fn reconnected(&mut self, cx: &mut Context<Self>) {
-        self.state.reconnected();
+        if let Some((key, text)) = self.state.reconnected() {
+            cx.emit(ComposerEvent::Restore { key, text });
+        }
         self.controls.forget();
         cx.notify();
     }
@@ -346,12 +332,18 @@ impl ComposerStore {
             ComposerUpdate::Started { workspace_id, result, .. } => self.state.on_started(&format!("draft:{workspace_id}"), result),
         };
         self.observe_controls();
-        let Effect { clear, select, handoff, commands } = effect;
+        let Effect { clear, sent_held, select, handoff, commands, resend, restore } = effect;
         self.send_all(commands, cx);
+        if let Some(command) = resend {
+            self.post(command.stamped(self.requester), cx);
+        }
         self.check_files(cx);
-        self.keep_drafts(clear.as_ref(), handoff.as_ref(), cx);
+        self.keep_drafts(clear.as_ref(), sent_held.as_ref(), cx);
         if let Some((key, text)) = clear {
             cx.emit(ComposerEvent::Clear { key, text });
+        }
+        if let Some((key, text)) = restore {
+            cx.emit(ComposerEvent::Restore { key, text });
         }
         if let Some(handoff) = handoff {
             cx.emit(ComposerEvent::Handoff(Box::new(handoff)));

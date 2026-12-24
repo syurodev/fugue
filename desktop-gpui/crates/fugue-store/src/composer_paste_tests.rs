@@ -86,7 +86,7 @@ fn a_new_session_sends_its_chip_and_hands_it_on_when_the_first_send_fails() {
     let full = format!("first\n\n{}", long("log"));
     assert_eq!(text_of(&start).1, full);
     state.remember(&start);
-    let effect = state.on_started("draft:w1", Ok(Started { session_id: "n".into(), command_id: "c1".into(), sent: Err(lost()) }));
+    let effect = state.on_started("draft:w1", Ok(Started { session_id: "n".into(), send_id: "c1.send".into(), sent: Err(lost()) }));
     let Some(handoff) = effect.handoff else { panic!("no hand-off") };
     assert_eq!(handoff.text, "first");
     let mut session = ComposerState::default();

@@ -23,6 +23,15 @@ const (
 	VendorCloseLimit     = 30 * time.Second
 	VendorInterruptLimit = 12 * time.Second
 	VendorUnaryLimit     = 5 * time.Second
+	// VendorAnswerLimit is the longest a deduplicated operation's RPC waits.
+	// It covers the turn snapshot cap (TurnSnapshotCap) a send may sit behind,
+	// and stays under the client's 30 s call timeout.
+	VendorAnswerLimit = 25 * time.Second
+	// VendorInputRunLimit bounds what Send, Steer and QueuePrompt do before the
+	// session actor accepts the message: a resume and the wait for the actor.
+	// What the actor accepted is not cut off; the operation stays in flight
+	// until the actor answers or ends.
+	VendorInputRunLimit = VendorSpawnLimit + VendorAnswerLimit
 	// VendorSwitchLimit covers a model or effort switch: several vendor
 	// requests, each with its own 5 s bound, so the command does not report
 	// failure for a change that then applies.
@@ -171,7 +180,7 @@ func (s *VendorService) startSession(ctx context.Context, principal string, cmd 
 		if err := s.spawn(spec, info, func() error { return s.sessions.Start(opCtx, info, spec) }); err != nil {
 			return VendorSessionView{}, publicVendorError(err)
 		}
-		return s.view(opCtx, spec.SessionID)
+		return s.view(context.WithoutCancel(opCtx), spec.SessionID)
 	})
 }
 
@@ -196,7 +205,8 @@ func (s *VendorService) resumeSession(ctx context.Context, principal string, cmd
 		if err := s.resumeStopped(opCtx, &info, cmd.Profile); err != nil {
 			return VendorSessionView{}, err
 		}
-		return s.view(opCtx, cmd.SessionID)
+		// The process runs now, whatever the bound did meanwhile.
+		return s.view(context.WithoutCancel(opCtx), cmd.SessionID)
 	})
 }
 
@@ -219,7 +229,7 @@ func (s *VendorService) resumeStopped(ctx context.Context, info *vendorstore.Ses
 	if err := s.spawn(spec, info, func() error { return s.sessions.Resume(ctx, info.ID, spec) }); err != nil {
 		return publicVendorError(err)
 	}
-	s.notifySessionResumed(ctx, info.ID)
+	s.notifySessionResumed(context.WithoutCancel(ctx), info.ID)
 	return nil
 }
 
@@ -306,20 +316,21 @@ func (s *VendorService) deliverInput(ctx context.Context, principal, kind string
 	if inputErr != nil {
 		return inputErr
 	}
-	limit := VendorUnaryLimit
-	if kind == vendorOpSend && s.stoppedSession(ctx, cmd.SessionID) != nil {
-		limit += VendorSpawnLimit
-	}
-	_, err := s.runForView(ctx, cmd.CommandID, []string{kind, cmd.SessionID, cmd.Text}, limit, func(opCtx context.Context) (VendorSessionView, error) {
+	_, err := s.runForView(ctx, cmd.CommandID, []string{kind, cmd.SessionID, cmd.Text}, VendorInputRunLimit, func(opCtx context.Context) (VendorSessionView, error) {
 		if err := s.requireUnlocked(); err != nil {
 			return VendorSessionView{}, err
 		}
+		started := s.ops.clock.Now()
 		if kind == vendorOpSend {
 			if err := s.resumeForSend(opCtx, cmd.SessionID); err != nil {
 				return VendorSessionView{}, err
 			}
 		}
-		return VendorSessionView{}, publicVendorError(s.stoppedSessionError(opCtx, cmd.SessionID, deliver(opCtx, cmd.SessionID, input)))
+		times := &deliveryTimes{resume: s.ops.clock.Now().Sub(started)}
+		timed := context.WithValue(opCtx, deliveryTimesKey{}, times)
+		deliverErr := publicVendorError(s.stoppedSessionError(opCtx, cmd.SessionID, deliver(timed, cmd.SessionID, input)))
+		logSlowDelivery(context.WithoutCancel(opCtx), s.log(), kind, cmd.SessionID, s.ops.clock.Now().Sub(started), times, "delivered", times.delivered)
+		return VendorSessionView{}, deliverErr
 	})
 	return err
 }
@@ -379,7 +390,7 @@ func (s *VendorService) List(ctx context.Context, principal string) ([]VendorSes
 	return out, seq, nil
 }
 
-// runForView waits at most limit for the deduplicated operation. A caller
+// runForView waits for the deduplicated operation as vendorOps does. A caller
 // that stops waiting gets deadline_exceeded and may retry with the same
 // command_id to attach to the still-running operation.
 func (s *VendorService) runForView(ctx context.Context, commandID string, canonical []string, limit time.Duration,

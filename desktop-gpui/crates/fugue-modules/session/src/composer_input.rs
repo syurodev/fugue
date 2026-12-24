@@ -156,7 +156,7 @@ impl Composer {
         let state = EscapeState {
             panel: KINDS.iter().any(|k| self.panel_open(*k)),
             selection: !self.input.read(cx).selected_range().is_empty(),
-            stoppable: store.working() && !store.busy(),
+            stoppable: store.working() && !store.stopping(),
             expanded: self.keys.expanded,
         };
         match escape_step(state) {

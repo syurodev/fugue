@@ -1,16 +1,20 @@
 //! A pane dropped while a write is in flight: its answer, its failure and the text typed for it, the bounds on what is
 //! kept, and the app being told that a draft opened its session. Run on the GPUI test context.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use fugue_hostlink::{Command, ComposerCommand, ComposerUpdate, LinkState, RowsCommand, Update, Write};
 use gpui::TestAppContext;
 
 use super::{apply, linked, pane_ids, show, shown_composers, Linked};
 use crate::composer::ComposerEvent;
+use crate::composer_library::ComposerLibrary;
 use crate::composer_model::Handoff;
 use crate::composer_tests::{failure, host_in};
 
 /// Shows the composer of `id`, answers its read as ready, sends `text` and returns the command id of the send.
-fn send_in(l: &mut Linked, id: &str, text: &str, cx: &mut TestAppContext) -> String {
+pub(super) fn send_in(l: &mut Linked, id: &str, text: &str, cx: &mut TestAppContext) -> String {
     shown_composers(l, &[id], cx);
     let ready = ComposerUpdate::State { seq: 1, session_id: id.into(), result: Ok(Box::new(host_in("ready", ""))) };
     apply(l, Update::Composer(ready), cx);
@@ -29,7 +33,7 @@ fn send_in(l: &mut Linked, id: &str, text: &str, cx: &mut TestAppContext) -> Str
     command_id
 }
 
-fn restored(l: &Linked, id: &str, cx: &mut TestAppContext) -> (Option<String>, Option<String>) {
+pub(super) fn restored(l: &Linked, id: &str, cx: &mut TestAppContext) -> (Option<String>, Option<String>) {
     cx.update(|cx| {
         let pane = l.store.read(cx).pane(id).cloned().unwrap_or_else(|| panic!("a pane"));
         let text = pane.composer.update(cx, |c, cx| c.sync(None, "", cx));
@@ -37,7 +41,7 @@ fn restored(l: &Linked, id: &str, cx: &mut TestAppContext) -> (Option<String>, O
     })
 }
 
-fn written(id: &str, result: Result<(), fugue_hostlink::RpcFailure>) -> Update {
+pub(super) fn written(id: &str, result: Result<(), fugue_hostlink::RpcFailure>) -> Update {
     Update::Composer(ComposerUpdate::Written { op: Write::Send, session_id: id.into(), result })
 }
 
@@ -247,6 +251,8 @@ fn the_hand_off_bound_lets_go_of_entries_without_text_before_one_with_text_and_a
             op: crate::composer_model::Op::Send,
             text: text.into(),
             command_id: "c".into(),
+            send_id: String::new(),
+            send_now: None,
         }),
     };
     cx.update(|cx| {
@@ -259,4 +265,136 @@ fn the_hand_off_bound_lets_go_of_entries_without_text_before_one_with_text_and_a
     });
     show(&l, &["keep"], cx);
     assert_eq!(restored(&l, "keep", cx), (Some("typed".to_owned()), Some("unavailable".to_owned())));
+}
+
+/// The writes of sessions sent to the link since the last call.
+pub(super) fn sends(l: &mut Linked) -> usize {
+    std::iter::from_fn(|| l.sent.try_recv().ok()).filter(|c| matches!(c, Command::Composer(ComposerCommand::Send { .. }))).count()
+}
+
+#[gpui::test]
+fn a_late_send_of_a_pane_that_was_dropped_is_still_repeated(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    show(&l, &["a", "b"], cx);
+    shown_composers(&l, &["a", "b"], cx);
+    apply(&l, Update::Composer(ComposerUpdate::State { seq: 1, session_id: "a".into(), result: Ok(Box::new(host_in("ready", ""))) }), cx);
+    let pane = cx.update(|cx| l.store.read(cx).pane("a").cloned().unwrap_or_else(|| panic!("a pane")));
+    assert!(cx.update(|cx| pane.composer.update(cx, |c, cx| c.submit("hello", cx))));
+    assert_eq!(sends(&mut l), 1);
+    show(&l, &["b"], cx);
+    apply(&l, written("a", Err(failure("deadline_exceeded"))), cx);
+    assert_eq!(sends(&mut l), 1, "the pane the user left repeats");
+}
+
+/// What a draft hands on for `id` when its first send is still being delivered.
+pub(super) fn late_hand_off(id: &str) -> Handoff {
+    let mut draft = crate::composer_tests::open_draft(false);
+    let command = draft.submit("first", "st1").unwrap_or_else(|| panic!("a start"));
+    draft.remember(&command);
+    let late = crate::composer_tests::started(id, "st1", Err(failure("deadline_exceeded")));
+    draft.on_started("draft:w1", Ok(late)).handoff.unwrap_or_else(|| panic!("a hand-off"))
+}
+
+#[gpui::test]
+fn a_composer_that_takes_a_late_first_send_posts_it_at_once(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    show(&l, &["n"], cx);
+    while l.sent.try_recv().is_ok() {}
+    cx.update(|cx| l.store.update(cx, |s, cx| s.panes.hand_off(late_hand_off("n"), cx)));
+    assert_eq!(sends(&mut l), 1);
+}
+
+#[gpui::test]
+fn a_first_send_handed_on_to_a_pane_that_was_not_made_at_once_is_dropped(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    cx.update(|cx| l.store.update(cx, |s, cx| s.panes.hand_off(late_hand_off("n"), cx)));
+    show(&l, &["a"], cx);
+    show(&l, &["n"], cx);
+    assert_eq!(sends(&mut l), 0);
+    let waiting = cx.update(|cx| l.store.read(cx).pane("n").is_some_and(|p| p.composer.read(cx).writing()));
+    assert!(!waiting);
+}
+
+#[gpui::test]
+fn a_draft_closed_before_its_start_answered_still_repeats_it(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    let window = gpui::AppContext::new(cx, |cx| crate::window_state::WindowState::new(crate::layout::MAIN_WINDOW_ID, l.store.clone(), cx));
+    let draft = cx.update(|cx| window.read(cx).draft_composer().clone());
+    cx.update(|cx| {
+        draft.update(cx, |c, cx| {
+            c.want(crate::composer_model::Target::Draft("w1".into()), cx);
+            c.sync(None, "", cx);
+            let ready = crate::composer_tests::draft(false);
+            c.apply(
+                ComposerUpdate::Draft { seq: 1, workspace_id: "w1".into(), session_id: None, result: Ok(Box::new(ready)), requester: 0 },
+                cx,
+            );
+            assert!(c.submit("first", cx));
+        });
+        window.update(cx, |w, cx| w.close_draft(cx));
+    });
+    while l.sent.try_recv().is_ok() {}
+    cx.update(|cx| {
+        draft.update(cx, |c, cx| {
+            let result = Err(failure("deadline_exceeded"));
+            c.apply(ComposerUpdate::Started { workspace_id: "w1".into(), result, requester: 0 }, cx);
+        });
+    });
+    let starts = std::iter::from_fn(|| l.sent.try_recv().ok()).filter(|c| matches!(c, Command::Composer(ComposerCommand::Start { .. })));
+    assert_eq!(starts.count(), 1);
+}
+
+#[gpui::test]
+fn text_held_back_from_a_pane_that_is_dropped_comes_back_once(cx: &mut TestAppContext) {
+    for (typed, result, back) in [
+        ("", Err(failure("unavailable")), Some("first")),
+        ("more", Err(failure("unavailable")), Some("first")),
+        ("", Ok(()), None),
+        ("more", Ok(()), None),
+    ] {
+        let mut l = linked(cx);
+        show(&l, &["n"], cx);
+        shown_composers(&l, &["n"], cx);
+        cx.update(|cx| l.store.update(cx, |s, cx| s.panes.hand_off(late_hand_off("n"), cx)));
+        assert_eq!(sends(&mut l), 1);
+        show(&l, &["b"], cx);
+        cx.update(|cx| l.store.update(cx, |s, _| s.keep_session_text("n", typed.into())));
+        show(&l, &["n"], cx);
+        assert_eq!(restored(&l, "n", cx).0.as_deref(), Some(typed), "{typed}");
+        let restores = Rc::new(RefCell::new(Vec::new()));
+        let seen = restores.clone();
+        cx.update(|cx| {
+            let composer = l.store.read(cx).pane("n").map(|pane| pane.composer.clone()).unwrap_or_else(|| panic!("a pane"));
+            cx.subscribe(&composer, move |_, event: &ComposerEvent, _| {
+                if let ComposerEvent::Restore { text, .. } = event {
+                    seen.borrow_mut().push(text.clone());
+                }
+            })
+            .detach();
+        });
+        apply(&l, written("n", result), cx);
+        assert_eq!(restores.borrow().iter().map(String::as_str).collect::<Vec<_>>(), back.into_iter().collect::<Vec<_>>(), "{typed}");
+    }
+}
+
+#[gpui::test]
+fn text_kept_for_a_session_is_not_thrown_away_when_its_hand_off_has_text(cx: &mut TestAppContext) {
+    let l = linked(cx);
+    let mut handoff = late_hand_off("n");
+    handoff.retry = None;
+    cx.update(|cx| l.store.update(cx, |s, cx| s.panes.hand_off(handoff, cx)));
+    cx.update(|cx| l.store.update(cx, |s, _| s.keep_session_text("n", "more".into())));
+    show(&l, &["n"], cx);
+    assert_eq!(restored(&l, "n", cx).0.as_deref(), Some("more\nfirst"));
+}
+
+#[gpui::test]
+fn a_hand_off_does_not_overwrite_the_sessions_stored_draft(cx: &mut TestAppContext) {
+    let l = linked(cx);
+    cx.update(|cx| ComposerLibrary::global(cx).update(cx, |library, cx| library.set_draft("n", "typed before", cx)));
+    show(&l, &["n"], cx);
+    shown_composers(&l, &["n"], cx);
+    cx.update(|cx| l.store.update(cx, |s, cx| s.panes.hand_off(late_hand_off("n"), cx)));
+    let stored = cx.update(|cx| ComposerLibrary::global(cx).read(cx).draft("n").map(str::to_owned));
+    assert_eq!(stored.as_deref(), Some("typed before"));
 }

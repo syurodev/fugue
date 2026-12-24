@@ -56,6 +56,9 @@ impl WindowState {
                 this.draft = None;
                 let accepted = this.unsent.take().as_ref() != Some(id);
                 cx.emit(SessionStartedByDraft { session_id: id.clone(), accepted });
+                // Runs after the app has placed the session: a pane it did not make by now does not send by itself.
+                let store = this.store.clone();
+                cx.defer(move |cx| store.update(cx, |store, _| store.panes.drop_adopted_sends()));
                 cx.notify();
             }
             ComposerEvent::Clear { .. } | ComposerEvent::Restore { .. } | ComposerEvent::Typed { .. } => {}

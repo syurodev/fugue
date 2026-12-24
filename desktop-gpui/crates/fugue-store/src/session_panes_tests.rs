@@ -222,6 +222,7 @@ fn text_kept_for_a_dropped_pane_comes_back_with_the_next_one(cx: &mut TestAppCon
 }
 
 mod compaction;
+mod held;
 mod retiring;
 mod reuse;
 mod windows;

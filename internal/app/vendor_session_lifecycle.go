@@ -200,7 +200,7 @@ func (a *vendorSessionActor) persistExit(ctx context.Context, reason vendor.Clos
 }
 
 func (a *vendorSessionActor) fail(ctx context.Context, cause error) error {
-	a.logActorFailure(ctx, "vendor session actor stopped after a persistence failure", cause)
+	a.logActorFailure(ctx, actorFailureMessage(cause), cause)
 	writeCtx := context.WithoutCancel(ctx)
 	proof, closeErr := a.session.Close(writeCtx, vendor.CloseHostStop)
 	a.noteStop(ctx, proof, closeErr)

@@ -150,8 +150,9 @@ func (s *VendorService) SetModel(ctx context.Context, principal string, cmd *Set
 		if err := s.sessions.SetModel(opCtx, cmd.SessionID, cmd.Model); err != nil {
 			return VendorSessionView{}, publicVendorError(err)
 		}
-		s.resetEffortForModel(opCtx, principal, cmd.SessionID, cmd.Model)
-		return s.view(opCtx, cmd.SessionID)
+		done := context.WithoutCancel(opCtx)
+		s.resetEffortForModel(done, principal, cmd.SessionID, cmd.Model)
+		return s.view(done, cmd.SessionID)
 	})
 }
 

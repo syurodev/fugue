@@ -25,25 +25,25 @@ fn go(c: &mut ComposerState, text: &str, fresh: &str) -> (&'static str, String) 
 }
 
 #[test]
-fn a_send_that_timed_out_is_repeated_as_a_send_under_its_id_even_when_the_session_now_runs() {
+fn a_send_that_lost_its_call_is_repeated_by_hand_as_a_send_under_its_id_even_when_the_session_now_runs() {
     let mut c = open("ready", "");
     assert_eq!(go(&mut c, "hello", "id1"), ("send", "id1".into()));
-    c.on_written(Op::Send, "s1", Err(failure("deadline_exceeded")));
+    c.on_written(Op::Send, "s1", Err(failure("unavailable")));
     // The host took the call and the turn started: the state now says Steer, but the repeat is the same Send.
     c.on_state(10, "s1", Ok(host_in("running", "")));
     assert_eq!(c.action(), Some(Action::Steer));
     assert!(c.can_submit("hello"));
     assert_eq!(go(&mut c, "hello", "id2"), ("send", "id1".into()));
     // Another text is another prompt: it follows the state under a new id.
-    c.on_written(Op::Send, "s1", Err(failure("deadline_exceeded")));
+    c.on_written(Op::Send, "s1", Err(failure("unavailable")));
     assert_eq!(go(&mut c, "hello again", "id3"), ("steer", "id3".into()));
 }
 
 #[test]
-fn a_start_whose_first_send_timed_out_repeats_that_send_under_the_ids_the_start_made() {
+fn a_start_whose_first_send_was_lost_repeats_that_send_under_the_ids_the_start_made() {
     let mut c = open_draft(false);
     assert_eq!(go(&mut c, "first", "st1"), ("start", "st1".into()));
-    let effect = c.on_started("draft:w1", Ok(started("new", "st1", Err(failure("deadline_exceeded")))));
+    let effect = c.on_started("draft:w1", Ok(started("new", "st1", Err(failure("unavailable")))));
     // The session's own composer takes the failed first send over.
     let Some(handoff) = effect.handoff else { panic!("the session's composer takes over") };
     let mut c = ComposerState::default();

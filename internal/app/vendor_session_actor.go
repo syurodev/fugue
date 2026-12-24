@@ -53,6 +53,8 @@ type actorCommand struct {
 	modeOut *vendor.ModeResult
 	control *actorControl
 	queued  *queuedPrompt
+	// times takes the split of a delivery's time; nil outside one.
+	times *deliveryTimes
 }
 
 type actorRequest struct {
@@ -131,39 +133,6 @@ func newVendorSessionActor(manager *VendorSessions, info *vendorstore.Session, s
 	}
 }
 
-func (a *vendorSessionActor) call(ctx context.Context, command *actorCommand) error {
-	select {
-	case <-a.done:
-		if command.kind == commandClose {
-			return nil
-		}
-		return vendor.ErrSessionClosed
-	default:
-	}
-	result := make(chan error, 1)
-	select {
-	case a.commands <- actorRequest{command: *command, result: result}:
-	case <-a.done:
-		if command.kind == commandClose {
-			return nil
-		}
-		return vendor.ErrSessionClosed
-	case <-ctx.Done():
-		return fmt.Errorf("send actor command: %w", ctx.Err())
-	}
-	select {
-	case err := <-result:
-		return err
-	case <-ctx.Done():
-		return fmt.Errorf("wait for actor command: %w", ctx.Err())
-	case <-a.done:
-		if command.kind == commandClose {
-			return nil
-		}
-		return vendor.ErrSessionClosed
-	}
-}
-
 func (a *vendorSessionActor) run(ctx context.Context) error {
 	defer close(a.done)
 	defer a.manager.resolveTurnWaiter(a.info.ID, errcode.New(errcode.Unavailable, "vendor session ended"))
@@ -197,17 +166,23 @@ func (a *vendorSessionActor) runStep(ctx context.Context) error {
 	}
 	select {
 	case req := <-a.commands:
+		defer a.timeStep(ctx, stepName(&req.command))()
 		return a.handleRequest(ctx, &req)
 	case observation, ok := <-observations:
+		defer a.timeStep(ctx, observationStep(&observation, ok))()
 		return a.failOnError(ctx, a.handleObserved(ctx, &observation, ok))
 	case snapshot, ok := <-vaultEvents:
+		defer a.timeStep(ctx, "vault")()
 		return a.handleVaultEvent(ctx, snapshot, ok)
 	case result := <-a.interruptResults:
+		defer a.timeStep(ctx, "interrupt_result")()
 		return a.failOnError(ctx, a.handleInterruptResult(ctx, result))
 	case result := <-a.detachResults:
+		defer a.timeStep(ctx, "detach_result")()
 		a.noteStop(ctx, result.proof, result.err)
 		return a.failOnError(ctx, a.persistDetach(ctx, result.proof, result.err))
 	case result := <-a.closeResults:
+		defer a.timeStep(ctx, "close_result")()
 		a.noteStop(ctx, result.proof, result.err)
 		return a.failOnError(ctx, a.persistClose(ctx, result.reason, result.proof, result.err))
 	case <-a.touchCh:
@@ -292,11 +267,11 @@ func (a *vendorSessionActor) handleCommand(ctx context.Context, command *actorCo
 	case commandResume:
 		return a.resumeSession(ctx)
 	case commandSend:
-		return a.syncAfter(ctx, a.send(ctx, command.input))
+		return a.syncAfter(ctx, a.send(ctx, command.input, timesOf(command)))
 	case commandSetMode:
 		return a.setPermissionMode(ctx, command.mode, command.modeOut)
 	case commandSteer:
-		return a.steer(ctx, command.input)
+		return a.steer(ctx, command.input, timesOf(command))
 	case commandInterrupt:
 		return a.interrupt(ctx)
 	case commandDetach:
@@ -398,7 +373,38 @@ func (a *vendorSessionActor) resumeSession(ctx context.Context) error {
 	return nil
 }
 
-func (a *vendorSessionActor) send(ctx context.Context, input vendor.Input) error {
+// handToVendor takes the start snapshot and gives the input to the vendor.
+func (a *vendorSessionActor) handToVendor(ctx context.Context, input vendor.Input, times *deliveryTimes,
+	lap func() time.Duration,
+) (TurnSnapshot, vendor.TurnRef, error) {
+	start := a.beginTurnSnapshot(ctx)
+	times.snapshot = lap()
+	// The vault may have locked while the snapshot ran.
+	if err := a.requireVault(); err != nil {
+		return start, vendor.TurnRef{}, err
+	}
+	var turn vendor.TurnRef
+	var err error
+	silent := a.handOver(ctx, func() bool {
+		turn, err = a.session.Send(ctx, input)
+		return err != nil
+	})
+	times.vendor, times.delivered = lap(), err == nil
+	if silent != nil {
+		return start, turn, silent
+	}
+	if err != nil {
+		a.logError(ctx, "vendor turn send failed", err)
+		if errors.Is(err, vendor.ErrSessionClosed) {
+			return start, turn, vendor.ErrSessionClosed
+		}
+		return start, turn, safeActorError(err)
+	}
+	return start, turn, nil
+}
+
+// send starts a turn. times takes where the time went.
+func (a *vendorSessionActor) send(ctx context.Context, input vendor.Input, times *deliveryTimes) error {
 	if a.detaching {
 		return vendor.ErrSessionClosed
 	}
@@ -407,15 +413,13 @@ func (a *vendorSessionActor) send(ctx context.Context, input vendor.Input) error
 	}
 	// The opening snapshot precedes the input, so the diff holds only what the
 	// turn changed.
-	start := a.beginTurnSnapshot(ctx)
-	turn, err := a.session.Send(ctx, input)
+	lap := a.stopwatch()
+	start, turn, err := a.handToVendor(ctx, input, times, lap)
 	if err != nil {
-		a.logError(ctx, "vendor turn send failed", err)
-		if errors.Is(err, vendor.ErrSessionClosed) {
-			return vendor.ErrSessionClosed
-		}
-		return safeActorError(err)
+		a.dropTurnSnapshot(ctx, start)
+		return err
 	}
+	defer func() { times.store = lap() }()
 	next, _, err := vendor.Transition(a.state, vendor.Fact{Kind: vendor.FactFugueSend})
 	if err != nil {
 		return fmt.Errorf("start Fugue turn state: %w", err)

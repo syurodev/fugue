@@ -6,7 +6,7 @@ use gpui::{div, App, Context, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_store::{failure_text, ComposerState, ComposerTarget};
+use fugue_store::{ComposerState, ComposerTarget};
 use ui_kit::{button, fold, icon_button, lucide, px, ButtonKind, ControlSize, Tokens, COMPOSER_GAP, ICON_SM, RADIUS_MD, TEXT_SM};
 
 use crate::composer::Composer;
@@ -58,7 +58,7 @@ fn row(icon: Lucide, text: impl Into<String>, tone: Tone) -> TrayRow {
 }
 
 /// The lines the composer has to say now, top to bottom.
-pub(crate) fn tray_rows(st: &ComposerState) -> Vec<(TrayKey, TrayRow)> {
+pub(crate) fn tray_rows(st: &ComposerState, typed: Option<&str>) -> Vec<(TrayKey, TrayRow)> {
     let mut out = Vec::new();
     let queue = st.queue();
     if let Some(text) = st.queue_notice() {
@@ -84,8 +84,8 @@ pub(crate) fn tray_rows(st: &ComposerState) -> Vec<(TrayKey, TrayRow)> {
             TrayRow { action: Some(Action::CancelQueued), ..row(Lucide::Clock, "Queued. Waiting for the turn to start.", Tone::Muted) };
         out.push((TrayKey::Queued, held));
     }
-    if let Some(code) = st.error() {
-        let failed = TrayRow { action: Some(Action::DismissError), ..row(Lucide::TriangleAlert, failure_text(code), Tone::Danger) };
+    if let Some(line) = st.failure_line(typed) {
+        let failed = TrayRow { action: Some(Action::DismissError), ..row(Lucide::TriangleAlert, line, Tone::Danger) };
         out.push((TrayKey::Error, failed));
     } else if st.read_failed() && st.host().is_none() && matches!(st.target(), ComposerTarget::Session(_)) {
         out.push((TrayKey::ReadFailed, row(Lucide::TriangleAlert, "Could not read this session's composer. It will retry.", Tone::Muted)));
@@ -173,7 +173,7 @@ impl Composer {
     /// The tray, or nothing while it has no line, on screen or folding away.
     pub(crate) fn tray(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let store = self.store.read(cx);
-        let (live, rows) = (store.is_live(), tray_rows(store.state()));
+        let (live, rows) = (store.is_live(), tray_rows(store.state(), store.state().key().and_then(|key| store.typed_text(&key))));
         let busy = store.state().busy();
         self.held.update(rows);
         let shown: Vec<_> =

@@ -164,6 +164,7 @@ func (a *vendorSessionActor) beginTurnSnapshot(ctx context.Context) TurnSnapshot
 		return TurnSnapshot{}
 	}
 	warm := a.warm
+	started := a.manager.deps.Clock.Now()
 	snap, err := capped(ctx, a.manager, "turn-snapshot-begin-"+a.info.ID, func(taskCtx context.Context) (TurnSnapshot, error) {
 		// A turn that starts during warm-up waits for it inside the same cap, so
 		// the start snapshot never races the priming capture.
@@ -174,9 +175,15 @@ func (a *vendorSessionActor) beginTurnSnapshot(ctx context.Context) TurnSnapshot
 		}
 		return port.Begin(taskCtx, a.info.ID, a.cwd)
 	})
+	took := a.manager.deps.Clock.Now().Sub(started)
+	elapsed := took.Milliseconds()
 	if err != nil {
-		a.manager.deps.Logger.WarnContext(ctx, "the turn start snapshot failed", "error_code", string(errcode.CodeOf(err)))
+		a.manager.deps.Logger.WarnContext(ctx, "the turn start snapshot failed",
+			"session_id", a.info.ID, "elapsed_ms", elapsed, "error_code", string(errcode.CodeOf(err)))
 		return TurnSnapshot{}
+	}
+	if took >= slowDeliveryLog {
+		a.manager.deps.Logger.InfoContext(ctx, "the turn start snapshot was taken", "session_id", a.info.ID, "elapsed_ms", elapsed)
 	}
 	return snap
 }
@@ -315,6 +322,13 @@ func (a *vendorSessionActor) stopWarmUp() {
 	}
 	a.warmTask.Stop()
 	<-a.warm
+}
+
+// dropTurnSnapshot releases the start snapshot of a turn that never began.
+func (a *vendorSessionActor) dropTurnSnapshot(ctx context.Context, start TurnSnapshot) {
+	if start.ID != "" {
+		a.releaseTurnSnapshot(context.WithoutCancel(ctx), start)
+	}
 }
 
 // releaseTurnSnapshot forgets a turn's snapshot pair after its diff is computed,

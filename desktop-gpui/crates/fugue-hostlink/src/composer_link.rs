@@ -54,6 +54,8 @@ pub enum ComposerCommand {
     /// Starts a session, then sends the first prompt to it.
     Start {
         command_id: String,
+        /// The id of the first send. It is the composer's, so only a repeat of the very same prompt reuses it.
+        send_id: String,
         spec: StartSpec,
         text: String,
         files: Vec<Upload>,
@@ -173,12 +175,12 @@ pub enum Write {
 #[derive(Clone, Debug)]
 pub struct Started {
     pub session_id: String,
-    /// The id the start went under: the first send's id comes from it, so a retry of that send attaches to the original.
-    pub command_id: String,
+    /// The id the first send went under: a retry of that send attaches to the original.
+    pub send_id: String,
     pub sent: Result<(), RpcFailure>,
 }
 
-/// The command id of a start's first send.
+/// The command id of the first send of a start made under `start_id`.
 pub fn start_send_id(start_id: &str) -> String {
     format!("{start_id}.send")
 }
@@ -282,13 +284,13 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: ComposerCommand
                 let result = client.check_attachments(vendor, files).await.map_err(failed);
                 reply(&updates, ComposerUpdate::Checked { ticket, session_id, requester, result });
             }
-            ComposerCommand::Start { command_id, spec, text, files, requester } => {
+            ComposerCommand::Start { command_id, send_id, spec, text, files, requester } => {
                 let workspace_id = spec.workspace_id.clone();
                 let result = match client.start_session(&command_id, spec).await {
                     Ok(session_id) => {
                         // The send is its own call under its own id; a retry of the start does not repeat it.
-                        let sent = client.send(&start_send_id(&command_id), &session_id, text, files).await.map_err(failed);
-                        Ok(Started { session_id, command_id, sent })
+                        let sent = client.send(&send_id, &session_id, text, files).await.map_err(failed);
+                        Ok(Started { session_id, send_id, sent })
                     }
                     Err(err) => Err(failed(err)),
                 };

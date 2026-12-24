@@ -14,10 +14,11 @@ import (
 
 // vendorOps deduplicates state-changing vendor commands by command_id with the
 // F5.3a bounds (1024 entries, 10-minute retention after completion). Each
-// operation runs detached from the RPC that started it, bounded only by its
-// host maximum: a caller whose deadline expires stops waiting, the operation
-// still finishes (stop order included), and a retry with the same command_id
-// attaches to it instead of running it twice (Q-56 A). Only a digest of the
+// operation runs detached from the RPC that started it: a caller whose deadline
+// expires stops waiting, the operation goes on (stop order included), and a
+// retry with the same command_id attaches to it instead of running it twice
+// (Q-56 A). The operation's host maximum ends only what has not reached the
+// session actor; what the actor accepted runs on. Only a digest of the
 // canonical command is kept, never the prompt text.
 type vendorOps struct {
 	mu    sync.Mutex
@@ -69,8 +70,10 @@ func (o *vendorOps) runExtra(ctx context.Context, commandID string, canonical []
 	// The wait is bounded by the injected clock, not by a wall-clock context
 	// timeout, so a test drives the budget with a fake clock and a loaded
 	// runner cannot expire it (FUG-209).
-	wait := o.clock.NewTimer(limit)
-	defer wait.Stop()
+	// No caller waits as long as the client's call timeout (30 s), so the host,
+	// not the client, is the one that says the operation still runs.
+	timer := o.clock.NewTimer(min(limit, VendorAnswerLimit))
+	defer timer.Stop()
 	select {
 	case <-op.done:
 		o.mu.Lock()
@@ -78,7 +81,7 @@ func (o *vendorOps) runExtra(ctx context.Context, commandID string, canonical []
 		return op.view, op.extra, true, op.err
 	case <-ctx.Done():
 		return VendorSessionView{}, nil, false, nil
-	case <-wait.C():
+	case <-timer.C():
 		return VendorSessionView{}, nil, false, nil
 	}
 }
@@ -129,7 +132,7 @@ func (o *vendorOps) attach(commandID string, digest [sha256.Size]byte, limit tim
 	o.spawn("app.vendor-command", func(base context.Context) error {
 		opCtx, cancel := o.boundedBy(base, limit)
 		defer cancel()
-		view, extra, opErr := fn(opCtx)
+		view, extra, opErr := fn(context.WithValue(opCtx, operationKey{}, true))
 		o.mu.Lock()
 		op.view, op.extra, op.err, op.finished, op.finishedAt = view, extra, opErr, true, o.clock.Now()
 		o.mu.Unlock()

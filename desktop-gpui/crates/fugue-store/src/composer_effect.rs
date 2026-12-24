@@ -4,6 +4,7 @@
 use fugue_hostlink::{ComposerCommand, Write};
 
 use crate::attach_model::Tray;
+use crate::composer_resend::Call;
 
 /// The write in flight for a target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +52,13 @@ pub(crate) struct Inflight {
     pub(crate) text: String,
     /// The files that went with it: they leave when the host takes it.
     pub(crate) files: Vec<u64>,
+    /// The call as it left, while it may be repeated by itself (`composer_resend.rs`).
+    pub(crate) call: Option<Call>,
+    /// The repeats made so far.
+    pub(crate) resends: u8,
+    /// A first send repeated for a session whose input already holds other things: `text` goes back to it only if the
+    /// send fails.
+    pub(crate) held_back: bool,
 }
 
 /// The call a transient failure may repeat under the same command id.
@@ -62,6 +70,10 @@ pub(crate) struct Retry {
     /// The files that went with the call: a repeat under the same id must send the same ones.
     pub(crate) files: Vec<u64>,
     pub(crate) command_id: String,
+    /// The first send's id of a start; empty for the others.
+    pub(crate) send_id: String,
+    /// A draft's first send the session's composer repeats by itself as it takes over.
+    pub(crate) send_now: Option<Call>,
 }
 
 /// What an answer asks the store to do besides drawing.
@@ -70,11 +82,18 @@ pub struct Effect {
     /// The host accepted this text (trimmed) for this key: the view empties its input if it shows the key and still
     /// holds exactly that text.
     pub clear: Option<(String, String)>,
+    /// The host accepted text that was held back from its input: only the stored copy goes, unless the user typed
+    /// for the key since.
+    pub sent_held: Option<(String, String)>,
     /// Open this session (a draft started one).
     pub select: Option<String>,
     /// A started session whose first send failed: what its own composer must take over.
     pub handoff: Option<Handoff>,
     pub commands: Vec<ComposerCommand>,
+    /// A write the host is still doing, to send again as it is: it stays in flight.
+    pub resend: Option<ComposerCommand>,
+    /// Text held back from a session's input (`Inflight::held_back`) that goes back to it now: its send failed.
+    pub restore: Option<(String, String)>,
 }
 
 /// A draft started a session but its first send failed: the text, the failure and the call to repeat move from the

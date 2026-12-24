@@ -11,7 +11,7 @@
 //! first send failed). Reads of a session are coalesced like the tree's: one round at a time, answers older than
 //! the newest applied are dropped, and a signal during a round asks for one more after `SETTLE`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::attach_model::Tray;
 pub use crate::composer_effect::{Effect, Handoff, Op};
@@ -67,6 +67,8 @@ pub struct ComposerState {
     pub(crate) models_seq: u64,
     pub(crate) label_asked: Option<String>,
     pub(crate) inflight: HashMap<String, Inflight>,
+    /// Sessions with a Stop in flight. It is kept apart from the writes: a send that takes long must not hold it.
+    pub(crate) stops: HashSet<String>,
     pub(crate) error: Option<(String, String)>,
     /// The failure of the stopped banner's Resume or Close, with its session: shown in the banner, not above the input.
     pub(crate) banner_error: Option<(String, String, Option<String>)>,
@@ -119,12 +121,15 @@ impl ComposerState {
 
     /// True while a write of the shown target is in flight: every button is disabled and the text is kept.
     pub fn busy(&self) -> bool {
-        self.key().is_some_and(|k| self.inflight.contains_key(&k) || self.resuming.contains_key(&k))
+        self.key().is_some_and(|k| self.inflight.contains_key(&k) || self.resuming.contains_key(&k) || self.stops.contains(&k))
     }
 
     pub fn busy_with(&self, op: Op) -> bool {
-        self.key()
-            .is_some_and(|k| self.inflight.get(&k).is_some_and(|f| f.op == op) || (op == Op::Resume && self.resuming.contains_key(&k)))
+        self.key().is_some_and(|k| {
+            self.inflight.get(&k).is_some_and(|f| f.op == op)
+                || (op == Op::Resume && self.resuming.contains_key(&k))
+                || (op == Op::Interrupt && self.stops.contains(&k))
+        })
     }
 
     /// The failure to show for the shown target: the host's code, which `failure_text` words.

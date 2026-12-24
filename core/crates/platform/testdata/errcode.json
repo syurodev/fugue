@@ -418,6 +418,10 @@
    "public": true
   },
   {
+   "code": "vendor.delivery_unknown",
+   "public": true
+  },
+  {
    "code": "vendor.capacity",
    "public": true
   },

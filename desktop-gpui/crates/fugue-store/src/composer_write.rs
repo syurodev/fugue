@@ -5,7 +5,7 @@
 use fugue_hostlink::{prompt_fits, start_send_id, ComposerCommand, RpcFailure, StartSpec, Started, Upload};
 
 use crate::composer_model::{Action, ComposerState, Effect, Handoff, Inflight, Op, Retry, Target};
-use crate::composer_words::PROMPT_TOO_LONG;
+use crate::composer_words::{without_message, PROMPT_TOO_LONG};
 use crate::failure_codes::is_transient;
 
 impl ComposerState {
@@ -14,22 +14,23 @@ impl ComposerState {
     /// Marks a write of the shown target in flight. `None` when one already is.
     fn begin(&mut self, op: Op, text: &str, files: Vec<u64>) -> Option<()> {
         let key = self.key()?;
-        if self.inflight.contains_key(&key) {
+        if self.inflight.contains_key(&key) || self.stops.contains(&key) {
             return None;
         }
         self.error = None;
         self.banner_error = None;
         self.pending_line = None;
         self.note = None;
-        self.inflight.insert(key, Inflight { op, text: text.to_owned(), files });
+        self.inflight.insert(key, Inflight { op, text: text.to_owned(), files, call: None, resends: 0, held_back: false });
         Some(())
     }
 
     /// The call a transient failure left to repeat, if this submit is that call again: the same op under the same
     /// command id, whatever the host's state says now (the host dedupes by id, and a Send is not a Steer to it). A
     /// start has no text in its identity, so only the target must match; a send or steer must carry the same text and
-    /// the same files, because the host's id covers the text only and would keep the first files.
-    fn retry_of(&self, key: &str, text: &str) -> Option<(Op, String)> {
+    /// the same files, because the host's id covers the text only and would keep the first files. The first send of a
+    /// start follows the same rule under an id of its own (`send_id_of`).
+    pub(crate) fn retry_of(&self, key: &str, text: &str) -> Option<(Op, String)> {
         let r = self.retry.as_ref().filter(|r| r.key == key)?;
         let fits = match r.op {
             Op::Start => self.draft.is_some(),
@@ -38,8 +39,15 @@ impl ComposerState {
         fits.then(|| (r.op, r.command_id.clone()))
     }
 
+    /// The first send's id of the start to repeat, when the prompt and files are still the ones that went: the host
+    /// would answer the old id with the old outcome and drop what changed.
+    fn send_id_of(&self, key: &str, text: &str) -> Option<String> {
+        let r = self.retry.as_ref().filter(|r| r.key == key && r.op == Op::Start)?;
+        (r.text == text && r.files == self.held_ids(key)).then(|| r.send_id.clone())
+    }
+
     /// The files and long pastes of a draft, by id.
-    fn held_ids(&self, key: &str) -> Vec<u64> {
+    pub(crate) fn held_ids(&self, key: &str) -> Vec<u64> {
         self.files.get(key).map_or_else(Vec::new, |t| t.ids())
     }
 
@@ -87,7 +95,8 @@ impl ComposerState {
         }
         let command = match (&self.target, op) {
             (Target::Draft(ws), Op::Start) => {
-                ComposerCommand::Start { command_id, spec: self.start_spec(ws), text, files: uploads, requester: 0 }
+                let send_id = self.send_id_of(&key, &text).unwrap_or_else(|| start_send_id(fresh));
+                ComposerCommand::Start { command_id, send_id, spec: self.start_spec(ws), text, files: uploads, requester: 0 }
             }
             (Target::Session(id), Op::Steer) => ComposerCommand::Steer { command_id, session_id: id.clone(), text, files: uploads },
             (Target::Session(id), Op::Queue) => ComposerCommand::QueuePrompt { command_id, session_id: id.clone(), text, files: uploads },
@@ -121,21 +130,15 @@ impl ComposerState {
         Some(build(fresh.to_owned(), id))
     }
 
-    /// The Stop button.
-    pub fn interrupt(&mut self, fresh: &str) -> Option<ComposerCommand> {
-        if !self.working() {
-            return None;
-        }
-        self.session_write(Op::Interrupt, fresh, |command_id, session_id| ComposerCommand::Interrupt { command_id, session_id })
-    }
-
     /// The banner's Resume: the host resumes the stopped session on its stored handle. `None` unless the session is stopped and the
     /// host says it is resumable, or while any write of this session is in flight, so a second click sends nothing.
     pub fn resume(&mut self, fresh: &str) -> Option<ComposerCommand> {
         if !self.can_resume() {
             return None;
         }
-        self.session_write(Op::Resume, fresh, |command_id, session_id| ComposerCommand::Resume { command_id, session_id })
+        let command = self.session_write(Op::Resume, fresh, |command_id, session_id| ComposerCommand::Resume { command_id, session_id })?;
+        self.hold_call(&self.key()?, &command);
+        Some(command)
     }
 
     /// The banner's Close: stops a detached session. Its transcript stays, so no confirm is asked.
@@ -186,13 +189,14 @@ impl ComposerState {
 
     /// A failure to show. A send, steer or start the host answered (not a lost call) is over: its id is not reused.
     fn failed(&mut self, key: &str, op: Op, failure: &RpcFailure) {
-        let shown = Some((key.to_owned(), failure.code.clone()));
+        let message = matches!(op, Op::Send | Op::Steer | Op::Queue | Op::Start);
+        let code = if message { failure.code.as_str() } else { without_message(&failure.code) };
         if matches!(op, Op::Resume | Op::Close) {
-            self.banner_failed(key, &failure.code);
+            self.banner_failed(key, code);
             return;
         }
-        self.error = shown;
-        if matches!(op, Op::Send | Op::Steer | Op::Queue | Op::Start) && !is_transient(&failure.code) {
+        self.error = Some((key.to_owned(), code.to_owned()));
+        if message && !is_transient(&failure.code) {
             self.retry = self.retry.take().filter(|r| r.key != key);
         }
     }
@@ -207,6 +211,12 @@ impl ComposerState {
 
     /// A send, steer, queued prompt, stop, cancel or mode or model switch answered. The text is cleared only when the host accepted.
     pub fn on_written(&mut self, op: Op, session_id: &str, result: Result<(), RpcFailure>) -> Effect {
+        if let Some(command) = result.as_ref().err().and_then(|failure| self.resend(session_id, op, failure)) {
+            return Effect { resend: Some(command), ..Effect::default() };
+        }
+        if op == Op::Interrupt {
+            return self.on_stopped(session_id, result);
+        }
         let mut effect = Effect::default();
         let Some(held) = self.settle_write(session_id, op) else { return effect };
         match result {
@@ -226,15 +236,26 @@ impl ComposerState {
                 if matches!(op, Op::Send | Op::Steer | Op::Queue) {
                     self.tray_mut(session_id).sent(&held.files);
                     self.prune_files();
-                    self.forget(session_id, &held.text);
-                    effect.clear = Some((session_id.to_owned(), held.text));
+                    if held.held_back {
+                        // It is in no input: what is there or kept for the session was typed since.
+                        self.retry = self.retry.take().filter(|r| r.key != session_id);
+                        effect.sent_held = Some((session_id.to_owned(), held.text));
+                    } else {
+                        self.forget(session_id, &held.text);
+                        effect.clear = Some((session_id.to_owned(), held.text));
+                    }
                 }
                 // What changed is read at once; the topic's signal would come anyway, a moment later.
                 if self.target == Target::Session(session_id.to_owned()) {
                     effect.commands = self.signal();
                 }
             }
-            Err(failure) => self.failed(session_id, op, &failure),
+            Err(failure) => {
+                self.failed(session_id, op, &failure);
+                if held.held_back {
+                    effect.restore = self.give_back(session_id, held.text);
+                }
+            }
         }
         effect
     }
@@ -242,10 +263,20 @@ impl ComposerState {
     /// A draft's start answered. A started session opens; when its first send failed the text moves to it and the
     /// failure shows there, so one more Enter sends.
     pub fn on_started(&mut self, draft_key: &str, result: Result<Started, RpcFailure>) -> Effect {
-        let mut effect = Effect::default();
-        let Some(held) = self.settle_write(draft_key, Op::Start) else { return effect };
         // The new session opens only if the draft is still what the user looks at.
         let shown = self.key().as_deref() == Some(draft_key);
+        // A late first send of a draft the user left has no session composer to repeat it: the start goes out again,
+        // and the host attaches both its parts to the first ones.
+        let late = match &result {
+            Err(failure) => Some(failure),
+            Ok(Started { sent: Err(failure), .. }) if !shown => Some(failure),
+            Ok(_) => None,
+        };
+        if let Some(command) = late.and_then(|failure| self.resend(draft_key, Op::Start, failure)) {
+            return Effect { resend: Some(command), ..Effect::default() };
+        }
+        let mut effect = Effect::default();
+        let Some(held) = self.settle_write(draft_key, Op::Start) else { return effect };
         match result {
             Err(failure) => self.failed(draft_key, Op::Start, &failure),
             Ok(Started { session_id, sent: Ok(()), .. }) => {
@@ -255,15 +286,20 @@ impl ComposerState {
                 effect.clear = Some((draft_key.to_owned(), held.text));
                 effect.select = shown.then_some(session_id);
             }
-            Ok(Started { session_id, command_id, sent: Err(failure) }) => {
+            Ok(Started { session_id, send_id, sent: Err(failure) }) => {
                 self.error = Some((session_id.clone(), failure.code.clone()));
-                // The start is done; what may repeat is its first send, under the id the link gave it.
+                // The start is done; what may repeat is its first send, under the id the link gave it. The host may still
+                // be doing it: the session's composer then repeats it at once, unless the draft or its files changed.
+                let same = shown && failure.code == "deadline_exceeded" && held.files == self.held_ids(draft_key);
+                let send_now = held.call.as_ref().filter(|_| same).map(|call| call.first_send(send_id.clone(), &session_id));
                 self.retry = is_transient(&failure.code).then(|| Retry {
                     key: session_id.clone(),
                     op: Op::Send,
                     text: self.composed(draft_key, &held.text, &held.files),
                     files: held.files,
-                    command_id: start_send_id(&command_id),
+                    command_id: send_id,
+                    send_id: String::new(),
+                    send_now,
                 });
                 self.stash.remove(draft_key);
                 effect.clear = Some((draft_key.to_owned(), held.text.clone()));
@@ -275,25 +311,10 @@ impl ComposerState {
         effect
     }
 
-    /// Takes over what a draft's composer hands on, or what a dropped pane left behind. When this composer shows the
-    /// session already, its input is live and the stash is not read again: the text is returned for the view to put in.
-    pub fn adopt(&mut self, handoff: Handoff) -> Option<String> {
-        self.error = handoff.error;
-        self.retry = handoff.retry;
-        if !handoff.files.is_empty() {
-            self.tray_mut(&handoff.session_id).merge(handoff.files);
-        }
-        if self.target == Target::Session(handoff.session_id.clone()) {
-            return Some(handoff.text).filter(|text| !text.is_empty());
-        }
-        self.stash.insert(handoff.session_id, handoff.text);
-        None
-    }
-
     /// True while a write waits for the host's answer.
     pub fn writing(&self) -> bool {
         // Files still being checked or read answer to this composer too.
-        !self.inflight.is_empty() || self.files.values().any(|t| t.pending())
+        !self.inflight.is_empty() || !self.stops.is_empty() || self.files.values().any(|t| t.pending())
     }
 
     /// The prompt of the send, steer or queued prompt in flight for `key`.
@@ -306,27 +327,6 @@ impl ComposerState {
         self.show(Target::None, None, "");
     }
 
-    /// What a session's failed write leaves, with the text typed for it, to give back when it is shown again.
-    pub fn take_handoff(&mut self, session_id: &str, text: String) -> Option<Handoff> {
-        let error = self.error.take_if(|(key, _)| key == session_id);
-        let retry = self.retry.take_if(|r| r.key == session_id);
-        let files = self.files.remove(session_id).unwrap_or_default().settled();
-        (error.is_some() || retry.is_some() || !files.is_empty()).then(|| Handoff {
-            session_id: session_id.to_owned(),
-            text,
-            error,
-            retry,
-            files,
-        })
-    }
-
-    /// Keeps text typed for a session whose composer is gone: it comes back when the session is shown again.
-    pub fn keep_text(&mut self, session_id: &str, text: String) {
-        if !text.is_empty() {
-            self.stash.insert(session_id.to_owned(), text);
-        }
-    }
-
     /// Remembers the call a transient failure may repeat: the store calls this with the id it sent.
     pub fn remember(&mut self, command: &ComposerCommand) {
         let (op, command_id, text) = match command {
@@ -336,20 +336,33 @@ impl ComposerState {
             ComposerCommand::Start { command_id, text, .. } => (Op::Start, command_id, text),
             _ => return,
         };
+        let send_id = match command {
+            ComposerCommand::Start { send_id, .. } => send_id.clone(),
+            _ => String::new(),
+        };
         if let Some(key) = self.key() {
             let files = self.inflight.get(&key).map_or_else(Vec::new, |f| f.files.clone());
-            self.retry = Some(Retry { key, op, text: text.clone(), files, command_id: command_id.clone() });
+            self.retry =
+                Some(Retry { key: key.clone(), op, text: text.clone(), files, command_id: command_id.clone(), send_id, send_now: None });
+            self.hold_call(&key, command);
         }
     }
 
-    /// The connection was lost and came back: nothing sent before it will answer, so no write stays in flight.
-    pub fn reconnected(&mut self) {
-        self.inflight.clear();
+    /// The connection was lost and came back: nothing sent before it will answer, so no write stays in flight. Returns
+    /// held back text that goes back to the input.
+    pub fn reconnected(&mut self) -> Option<(String, String)> {
+        let held: Vec<(String, String)> = self.inflight.drain().filter(|(_, w)| w.held_back).map(|(k, w)| (k, w.text)).collect();
+        let mut restore = None;
+        for (key, text) in held {
+            restore = self.give_back(&key, text).or(restore);
+        }
+        self.stops.clear();
         self.resuming.clear();
         self.pending_line = None;
         self.pending = 0;
         self.dirty = false;
         self.settling = false;
         self.files.values_mut().for_each(|t| t.reconnected());
+        restore
     }
 }

@@ -65,10 +65,10 @@ func (e *Engine) Warm(ctx context.Context, workTree string) error {
 	return dropCheckpointRefs(ctx, repo, []string{id})
 }
 
-// staleLockFiles are the lock files a killed git leaves behind. Only index.lock
-// and packed-refs.lock are touched: the first blocks every later snapshot, the
-// second blocks ref deletion.
-func staleLockFiles() []string { return []string{"index.lock", "packed-refs.lock"} }
+// staleLockFiles are the lock files a killed git leaves behind. Only these are
+// touched: index.lock blocks every later snapshot, packed-refs.lock blocks ref
+// deletion and config.lock blocks setting the repository up again.
+func staleLockFiles() []string { return []string{"index.lock", "packed-refs.lock", "config.lock"} }
 
 // clearStaleLocks removes lock files left by a git process that was killed when
 // its context ended. It runs under the repo gate, which admits one git command

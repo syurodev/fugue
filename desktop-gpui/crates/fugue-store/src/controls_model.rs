@@ -5,7 +5,7 @@
 
 use fugue_hostlink::{CallbackUrl, ContextUsage, ControlFailure, ControlsCommand, ControlsUpdate, McpServer, McpState, SessionInfo};
 
-use crate::composer_words::failure_text;
+use crate::composer_words::{failure_text, without_message};
 use crate::login_urls::safe_https_target;
 use crate::requester::next_token;
 
@@ -80,7 +80,7 @@ impl<T> Slot<T> {
 }
 
 fn words(failure: &ControlFailure) -> String {
-    failure.message.clone().unwrap_or_else(|| failure_text(&failure.code).to_owned())
+    failure.message.clone().unwrap_or_else(|| failure_text(without_message(&failure.code)).to_owned())
 }
 
 /// What a view draws of one read. Nothing at all while `!shown()`.

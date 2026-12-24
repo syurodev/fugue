@@ -13,6 +13,7 @@ use gpui::prelude::*;
 use gpui::{Context, Entity};
 
 use crate::composer::ComposerStore;
+use crate::composer_drafts::keep_handed;
 use crate::composer_model::{Handoff, Target};
 use crate::live_turn::{background_line, LiveTurn};
 use crate::store::SessionStore;
@@ -58,7 +59,7 @@ const MAX_RETIRING: usize = 12;
 
 #[path = "session_panes_lists.rs"]
 mod lists;
-use lists::{distinct, put, take, MAX_KEPT};
+use lists::{distinct, put, take};
 
 impl Panes {
     pub(crate) fn live(host: Handle) -> Self {
@@ -105,6 +106,7 @@ impl Panes {
         for (id, pane) in old {
             self.release(id, pane.composer, cx);
         }
+        self.drop_adopted_sends();
         if changed {
             self.epoch += 1;
         }
@@ -117,6 +119,7 @@ impl Panes {
         if matches!(self.source, Source::Demo) && composer.read(cx).state().files.is_empty() {
             return;
         }
+        composer.update(cx, |c, _| c.unhold());
         if composer.read(cx).writing() {
             self.retiring.push((id, composer));
             if self.retiring.len() > MAX_RETIRING {
@@ -155,42 +158,16 @@ impl Panes {
                 SessionPane { transcript, composer, subagents }
             }
         };
-        let mut handoff = take(&mut self.handoffs, id);
+        let handoff = take(&mut self.handoffs, id);
         let kept = take(&mut self.kept, id);
         pane.composer.update(cx, |composer, cx| {
-            match handoff.as_mut() {
-                Some(h) if h.text.is_empty() => h.text = kept.unwrap_or_default(),
-                Some(_) => {}
-                None => {
-                    if let Some(text) = kept {
-                        composer.keep_text(id, text);
-                    }
-                }
-            }
             if let Some(handoff) = handoff {
                 composer.adopt(handoff, cx);
             }
+            composer.keep_text(id, kept.unwrap_or_default());
             composer.want(target, cx);
         });
         pane
-    }
-
-    /// Keeps a hand-off for a session without a pane. Over the bound, an entry with nothing goes first, then one with no
-    /// retry and no long paste, then any with no paste; one goes with a paste only when every entry has one.
-    fn put_handoff(&mut self, id: &str, handoff: Handoff) {
-        take(&mut self.handoffs, id);
-        self.handoffs.push((id.to_owned(), handoff));
-        if self.handoffs.len() > MAX_KEPT {
-            let at = self
-                .handoffs
-                .iter()
-                .position(|(_, h)| h.text.is_empty() && h.files.is_empty())
-                .or_else(|| self.handoffs.iter().position(|(_, h)| h.retry.is_none() && h.files.pastes().is_empty()))
-                .or_else(|| self.handoffs.iter().position(|(_, h)| h.files.pastes().is_empty()))
-                .unwrap_or(0);
-            self.handoffs.remove(at);
-        }
-        self.bound_files();
     }
 
     #[cfg(test)]
@@ -216,7 +193,10 @@ impl Panes {
     pub(crate) fn hand_off(&mut self, handoff: Handoff, cx: &mut Context<SessionStore>) {
         match self.get(&handoff.session_id) {
             Some(pane) => pane.composer.update(cx, |composer, cx| composer.adopt(handoff, cx)),
-            None => self.put_handoff(&handoff.session_id.clone(), handoff),
+            None => {
+                keep_handed(&handoff.session_id, &handoff.text, cx);
+                self.put_handoff(&handoff.session_id.clone(), handoff);
+            }
         }
     }
 
@@ -330,6 +310,7 @@ impl Panes {
 
     /// The link came back: every pane's composer forgets what was in flight.
     pub(crate) fn reconnected(&mut self, cx: &mut Context<SessionStore>) {
+        self.drop_adopted_sends();
         for (_, pane) in self.distinct_panes() {
             pane.composer.update(cx, |c, cx| c.reconnected(cx));
         }

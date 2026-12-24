@@ -3,6 +3,8 @@
 //! message might echo cannot either. Ported from `failureText.ts` of the Electron composer, plus the few cases
 //! this client adds (a prompt over the cap, a lost connection).
 
+use crate::composer_model::ComposerState;
+
 /// The sentence for a failure code. Unknown codes blame the request, not the connection.
 pub fn failure_text(code: &str) -> &'static str {
     match code {
@@ -20,6 +22,11 @@ pub fn failure_text(code: &str) -> &'static str {
         "host.unavailable" | "unavailable" => "The host is not reachable. Your text is kept; send again when it is back.",
         // The call outlived the client's wait; the host may still be doing it, and a repeat attaches to it.
         "deadline_exceeded" => "The host is still working on this. Send again to check.",
+        // Anything but a message: there is nothing to send again.
+        STILL_APPLYING => "The host is still working on this. It may still apply.",
+        "vendor.delivery_unknown" => {
+            "The vendor did not answer, so the session was stopped. Your message may have been delivered. Sending again may repeat it."
+        }
         "vendor.turn_not_active" => "No turn is running in this session any more. Send the message as a new turn.",
         "vendor.unsupported" => "This vendor does not support that action. Wait for the turn to end, then send again.",
         "vendor.command_unavailable" => "That action is not available for this session right now.",
@@ -36,6 +43,35 @@ pub fn failure_text(code: &str) -> &'static str {
         PROMPT_TOO_LONG => "This message is too long to send. Shorten it, then send again.",
         _ => "The host refused this request. Check the settings, then try again.",
     }
+}
+
+impl ComposerState {
+    /// The sentence of the failure shown. `typed` is what the input holds, when a view has reported it: after an edit,
+    /// sending would not check on the earlier message but send another one.
+    pub fn failure_line(&self, typed: Option<&str>) -> Option<&'static str> {
+        let code = self.error()?;
+        let key = self.key()?;
+        let earlier = self.retry.as_ref().is_some_and(|r| r.key == key);
+        let changed = typed.is_some_and(|typed| {
+            let text = self.composed(&key, typed.trim_end(), &self.held_ids(&key));
+            self.retry.as_ref().is_some_and(|r| r.text != text || r.files != self.held_ids(&key))
+        });
+        if code == "deadline_exceeded" && earlier && changed {
+            return Some("The host is still working on the earlier message. Sending now would send another one.");
+        }
+        Some(failure_text(code))
+    }
+}
+
+/// Not a host code: `deadline_exceeded` of a call that carries no message.
+pub(crate) const STILL_APPLYING: &str = "deadline_exceeded.apply";
+
+/// The code a failure of a call without a message is shown under.
+pub(crate) fn without_message(code: &str) -> &str {
+    if code == "deadline_exceeded" {
+        return STILL_APPLYING;
+    }
+    code
 }
 
 /// Not a host code: the prompt is over `MAX_PROMPT_BYTES`, refused before a request is built.
