@@ -7,6 +7,7 @@
 //! a host switches a vendor's MCP configuration by changing only the command path. The session token
 //! comes from `FUGUE_SESSION_TOKEN`; without it, or without the socket, the process exits with a failure.
 
+mod hangup;
 mod input;
 mod log;
 mod message;

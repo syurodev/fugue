@@ -8,6 +8,7 @@ use rmcp::service::QuitReason;
 use rmcp::transport::io::stdio_pipes;
 use rmcp::ServiceExt;
 
+use crate::hangup::Hangup;
 use crate::input::End;
 use crate::log;
 use crate::server::Bridge;
@@ -47,7 +48,7 @@ pub async fn run(args: &[OsString], token: Option<OsString>) -> u8 {
         }
     };
     let (reader, writer) = stdio_pipes();
-    let (transport, input, tasks) = transport::start(reader, writer);
+    let (transport, input, tasks) = transport::start(reader, writer, Hangup::stdin());
     // Boxed: the handshake future is large.
     let served = match Box::pin(Bridge::new(session, input.clone()).serve(transport)).await {
         Ok(running) => matches!(running.waiting().await, Ok(QuitReason::Closed | QuitReason::Cancelled)),

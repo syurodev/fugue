@@ -1,6 +1,9 @@
 //! How the bridge fails: closed, bounded and without saying more than it may.
 use std::io::{BufRead, BufReader, Write};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
+use std::process::{Child, ExitStatus, Stdio};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
@@ -150,16 +153,71 @@ async fn a_closed_output_ends_the_bridge() {
     let mut stdin = child.stdin.take().unwrap();
     drop(child.stdout.take());
     writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"ping"}}"#).unwrap();
+    let status = exit_of(&mut child, "the bridge kept running with its output closed");
+    assert_eq!(status.code(), Some(1));
+}
+
+fn exit_of(child: &mut Child, otherwise: &str) -> ExitStatus {
     let deadline = Instant::now() + Duration::from_secs(10);
-    let status = loop {
+    loop {
         if let Some(status) = child.try_wait().unwrap() {
-            break status;
+            return status;
         }
         if Instant::now() > deadline {
             child.kill().unwrap();
-            panic!("the bridge kept running with its output closed");
+            panic!("{otherwise}");
         }
         std::thread::park_timeout(Duration::from_millis(10));
-    };
-    assert_eq!(status.code(), Some(1));
+    }
+}
+
+/// The input's end is seen also while no line may be read: stdout is open and nothing takes the answers.
+/// Vendors give the bridge a pipe or a socket.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_the_input_ends_a_bridge_whose_answers_are_not_read() {
+    let host = Host::start(None);
+    let socket = host.socket.to_str().unwrap();
+    for (round, over_a_socket) in [false, true].into_iter().enumerate() {
+        let mut bridge = command(&["mcp-bridge", "--socket", socket], Some(TOKEN));
+        let ours = over_a_socket.then(|| {
+            let (ours, theirs) = UnixStream::pair().unwrap();
+            bridge.stdin(Stdio::from(OwnedFd::from(theirs)));
+            ours
+        });
+        let mut child = bridge.spawn().unwrap();
+        // The command holds its copy of the socket until dropped.
+        drop(bridge);
+        let mut input: Box<dyn Write + Send> = match ours {
+            Some(stream) => Box::new(stream),
+            None => Box::new(child.stdin.take().unwrap()),
+        };
+        let init = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#;
+        writeln!(input, "{init}").unwrap();
+        writeln!(input, r#"{{"jsonrpc":"2.0","id":"held","method":"tools/call","params":{{"name":"held"}}}}"#).unwrap();
+        until("the call reaches the host", || host.stub.held_started.load(Ordering::SeqCst) == round + 1).await;
+        // More answers than the output pipe and the places hold; what is left unread fits the input.
+        // In one write: a socket charges every small write far more than its bytes.
+        let pings: String = (1..=3000).map(|id| format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"method\":\"ping\"}}\n")).collect();
+        input.write_all(pings.as_bytes()).unwrap();
+        drop(input);
+        let status = exit_of(&mut child, "the bridge kept running with its input closed");
+        assert!(status.success(), "{status}");
+        until("the host sees the cancel", || host.stub.held_dropped.load(Ordering::SeqCst) == round + 1).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancelled_request_gives_its_place_back() {
+    let host = Host::start(None);
+    let mut bridge = Bridge::start(&host);
+    bridge.initialize("2025-06-18");
+    for n in 1..=MAX_UNANSWERED + 8 {
+        bridge.call(100 + n as u64, "held");
+        until("the call reaches the host", || host.stub.held_started.load(Ordering::SeqCst) == n).await;
+        bridge.send(&format!(r#"{{"jsonrpc":"2.0","method":"notifications/cancelled","params":{{"requestId":{}}}}}"#, 100 + n));
+        until("the host sees the cancel", || host.stub.held_dropped.load(Ordering::SeqCst) == n).await;
+    }
+    bridge.call(2, "echo");
+    assert_eq!(bridge.reply()["id"], 2);
+    assert_eq!(bridge.finish(true).0, Some(0));
 }

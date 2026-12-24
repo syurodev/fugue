@@ -3,31 +3,41 @@
 //!
 //! Requests are renumbered with the bridge's own ids, so a vendor that reuses an id still gets every answer.
 //! At most [`MAX_UNANSWERED`] requests are accepted and not yet written back; past that the input is not
-//! read, which bounds what a vendor that stops reading stdout can make the bridge hold.
+//! read, which bounds what a vendor that stops reading stdout can make the bridge hold. Its closing of the
+//! input is still seen then.
 
 use std::collections::HashMap;
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use rmcp::model::{ClientJsonRpcMessage, ClientNotification, JsonRpcMessage, RequestId, ServerJsonRpcMessage};
+use rmcp::model::{ClientJsonRpcMessage, ClientNotification, ClientRequest, JsonRpcMessage, RequestId, ServerJsonRpcMessage};
 use rmcp::transport::Transport;
 use rmcp::RoleServer;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, watch, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinHandle;
 
+use crate::hangup::Hangup;
 use crate::input::{read_line, End, InputState, Line};
 use crate::message::{parse, Parsed};
 
 pub const MAX_UNANSWERED: usize = 128;
 
-/// The vendor's id of each request not answered yet, by the bridge's id.
-type Pending = Arc<Mutex<HashMap<i64, (RequestId, OwnedSemaphorePermit)>>>;
+/// A request not answered yet.
+struct Unanswered {
+    vendor: RequestId,
+    /// `initialize` may not be cancelled (MCP lifecycle): it is always answered.
+    cancellable: bool,
+    place: OwnedSemaphorePermit,
+}
+
+/// The requests not answered yet, by the bridge's id.
+type Pending = Arc<Mutex<HashMap<i64, Unanswered>>>;
 
 /// A reply line and the place it holds until it is written.
 type Reply = (Vec<u8>, Option<OwnedSemaphorePermit>);
 
-fn lock(pending: &Pending) -> MutexGuard<'_, HashMap<i64, (RequestId, OwnedSemaphorePermit)>> {
+fn lock(pending: &Pending) -> MutexGuard<'_, HashMap<i64, Unanswered>> {
     pending.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -57,7 +67,7 @@ pub struct Tasks {
     pub writer: JoinHandle<()>,
 }
 
-pub fn start<R, W>(input: R, output: W) -> (VendorTransport, InputState, Tasks)
+pub fn start<R, W>(input: R, output: W, hangup: Hangup) -> (VendorTransport, InputState, Tasks)
 where
     R: AsyncRead + Send + Unpin + 'static,
     W: AsyncWrite + Send + Unpin + 'static,
@@ -68,8 +78,8 @@ where
     let (forward, inbound) = mpsc::channel(1);
     let pending = Pending::default();
     let replies = Replies(reply);
-    let reader =
-        Reader { replies: replies.clone(), pending: Arc::clone(&pending), forward, places: Arc::new(Semaphore::new(MAX_UNANSWERED)) };
+    let places = Arc::new(Semaphore::new(MAX_UNANSWERED));
+    let reader = Reader { replies: replies.clone(), pending: Arc::clone(&pending), forward, places, hangup };
     let tasks = Tasks {
         reader: tokio::spawn(reader.run(BufReader::new(input), Arc::clone(&end))),
         writer: tokio::spawn(write(output, queued, end)),
@@ -98,6 +108,15 @@ struct Reader {
     pending: Pending,
     forward: mpsc::Sender<ClientJsonRpcMessage>,
     places: Arc<Semaphore>,
+    hangup: Hangup,
+}
+
+/// Why the reader takes no more lines.
+enum Stop {
+    /// The vendor closed the input while a request waited for a place.
+    InputClosed,
+    /// Nothing reads what is forwarded or queued.
+    Gone,
 }
 
 impl Reader {
@@ -112,25 +131,40 @@ impl Reader {
             }
             own_id += 1;
             // Bytes that are not UTF-8 are replaced, as the Go bridge's decoder does.
-            if !self.accept(parse(&String::from_utf8_lossy(&line), own_id), own_id).await {
-                return;
+            match self.accept(parse(&String::from_utf8_lossy(&line), own_id), own_id).await {
+                Ok(()) => {}
+                Err(Stop::InputClosed) => break End::Closed,
+                Err(Stop::Gone) => return,
             }
         };
         end.send_replace(ended);
     }
 
-    /// False once nothing reads what is forwarded.
-    async fn accept(&self, parsed: Parsed, own_id: i64) -> bool {
+    async fn place(&self) -> Result<OwnedSemaphorePermit, Stop> {
+        tokio::select! {
+            biased;
+            place = Arc::clone(&self.places).acquire_owned() => place.map_err(|_| Stop::Gone),
+            () = self.hangup.wait() => Err(Stop::InputClosed),
+        }
+    }
+
+    async fn forward(&self, message: ClientJsonRpcMessage) -> Result<(), Stop> {
+        self.forward.send(message).await.map_err(|_| Stop::Gone)
+    }
+
+    async fn accept(&self, parsed: Parsed, own_id: i64) -> Result<(), Stop> {
         match parsed {
-            Parsed::Ignore => true,
+            Parsed::Ignore => Ok(()),
             Parsed::Reject { id, error } => {
-                let Ok(place) = Arc::clone(&self.places).acquire_owned().await else { return false };
-                self.replies.push(&ServerJsonRpcMessage::error(error, id), Some(place)).is_ok()
+                let place = self.place().await?;
+                self.replies.push(&ServerJsonRpcMessage::error(error, id), Some(place)).map_err(|_| Stop::Gone)
             }
             Parsed::Request { vendor, message } => {
-                let Ok(place) = Arc::clone(&self.places).acquire_owned().await else { return false };
-                lock(&self.pending).insert(own_id, (vendor, place));
-                self.forward.send(message).await.is_ok()
+                let place = self.place().await?;
+                let cancellable =
+                    !matches!(&message, JsonRpcMessage::Request(r) if matches!(r.request, ClientRequest::InitializeRequest(_)));
+                lock(&self.pending).insert(own_id, Unanswered { vendor, cancellable, place });
+                self.forward(message).await
             }
             Parsed::Notification(message) => self.notify(message).await,
         }
@@ -138,15 +172,16 @@ impl Reader {
 
     /// A cancellation names the vendor's id: it is rewritten to the bridge's, once for every request
     /// that used it. Their answers are never written, so their places are given back here.
-    async fn notify(&self, mut message: ClientJsonRpcMessage) -> bool {
-        let JsonRpcMessage::Notification(notification) = &mut message else { return true };
+    async fn notify(&self, mut message: ClientJsonRpcMessage) -> Result<(), Stop> {
+        let JsonRpcMessage::Notification(notification) = &mut message else { return Ok(()) };
         let ClientNotification::CancelledNotification(cancelled) = &mut notification.notification else {
-            return self.forward.send(message).await.is_ok();
+            return self.forward(message).await;
         };
-        let Some(vendor) = cancelled.params.request_id.clone() else { return true };
+        let Some(vendor) = cancelled.params.request_id.clone() else { return Ok(()) };
         let own: Vec<i64> = {
             let mut pending = lock(&self.pending);
-            let own: Vec<i64> = pending.iter().filter(|(_, (id, _))| *id == vendor).map(|(own, _)| *own).collect();
+            let named = |request: &Unanswered| request.cancellable && request.vendor == vendor;
+            let own: Vec<i64> = pending.iter().filter(|(_, request)| named(request)).map(|(own, _)| *own).collect();
             own.iter().for_each(|own| drop(pending.remove(own)));
             own
         };
@@ -157,11 +192,9 @@ impl Reader {
                     cancelled.params.request_id = Some(RequestId::Number(id));
                 }
             }
-            if self.forward.send(renumbered).await.is_err() {
-                return false;
-            }
+            self.forward(renumbered).await?;
         }
-        true
+        Ok(())
     }
 }
 
@@ -177,7 +210,7 @@ impl VendorTransport {
             _ => return self.replies.push(&message, None),
         };
         let RequestId::Number(own) = *id else { return Ok(()) };
-        let Some((vendor, place)) = lock(&self.pending).remove(&own) else { return Ok(()) };
+        let Some(Unanswered { vendor, place, .. }) = lock(&self.pending).remove(&own) else { return Ok(()) };
         *id = vendor;
         self.replies.push(&message, Some(place))
     }

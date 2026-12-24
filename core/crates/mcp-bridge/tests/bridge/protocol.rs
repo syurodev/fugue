@@ -1,7 +1,7 @@
 //! The bridge binary as a vendor sees it: the MCP subset, concurrency, cancellation and negotiation.
 use std::sync::atomic::Ordering;
 
-use crate::harness::{until, Bridge, Host, NEVER};
+use crate::harness::{until, Bridge, Host, HELD, NEVER};
 use serde_json::json;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -112,4 +112,22 @@ async fn closing_the_input_during_initialize_does_not_wait_for_the_host() {
     let started = std::time::Instant::now();
     assert_eq!(bridge.finish(true).0, Some(0));
     assert!(started.elapsed().as_secs() < 3, "{:?}", started.elapsed());
+}
+
+/// `initialize` cannot be cancelled: it is answered all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancel_of_initialize_is_ignored() {
+    let host = Host::start(Some(HELD));
+    let mut bridge = Bridge::start(&host);
+    bridge.send(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#);
+    until("the host is asked", || host.stub.instructions_asked.load(Ordering::SeqCst) == 1).await;
+    bridge.send(r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}"#);
+    // Answered by the reader itself, so the cancel before it has been read.
+    bridge.send(r#"{"jsonrpc":"2.0"}"#);
+    assert_eq!(bridge.reply()["error"]["code"], -32600);
+    host.stub.release.add_permits(1);
+    let reply = bridge.reply();
+    assert_eq!(reply["id"], 1, "{reply}");
+    assert_eq!(reply["result"]["instructions"], HELD);
+    assert_eq!(bridge.finish(true).0, Some(0));
 }

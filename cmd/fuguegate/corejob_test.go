@@ -1,13 +1,16 @@
 package main
 
 import (
+	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // A change under core/ alone runs no Go job, so every Go test that builds a
@@ -51,20 +54,43 @@ func coreJobTestStep(t *testing.T, repo fs.FS) ([]string, *regexp.Regexp) {
 func coreBuildingTests(t *testing.T, repo fs.FS) map[string]string {
 	t.Helper()
 	found := map[string]string{}
-	for _, pattern := range []string{"cmd/*/*_test.go", "internal/*/*_test.go"} {
-		files, err := fs.Glob(repo, pattern)
+	visit := func(file string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
-		for _, file := range files {
-			source, err := fs.ReadFile(repo, file)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if strings.Contains(string(source), "testutil."+"BuildCore(t") {
-				found[file] = string(source)
-			}
+		if entry.IsDir() && entry.Name() == "testdata" {
+			return fs.SkipDir
+		}
+		if entry.IsDir() || !strings.HasSuffix(file, "_test.go") {
+			return nil
+		}
+		source, err := fs.ReadFile(repo, file)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", file, err)
+		}
+		if strings.Contains(string(source), "testutil."+"BuildCore(") {
+			found[file] = string(source)
+		}
+		return nil
+	}
+	for _, tree := range []string{"cmd", "internal"} {
+		if err := fs.WalkDir(repo, tree, visit); err != nil {
+			t.Fatal(err)
 		}
 	}
 	return found
+}
+
+func TestCoreBuildingTestsAreFoundAtAnyDepth(t *testing.T) {
+	t.Parallel()
+	call := &fstest.MapFile{Data: []byte("testutil." + "BuildCore(t, dir, pkg)")}
+	found := coreBuildingTests(t, fstest.MapFS{
+		"cmd/a/a_test.go":                 call,
+		"internal/a/b/c/c_test.go":        call,
+		"internal/a/testdata/d/d_test.go": call,
+		"internal/a/a.go":                 call,
+	})
+	if got := slices.Sorted(maps.Keys(found)); !slices.Equal(got, []string{"cmd/a/a_test.go", "internal/a/b/c/c_test.go"}) {
+		t.Fatalf("found %v", got)
+	}
 }

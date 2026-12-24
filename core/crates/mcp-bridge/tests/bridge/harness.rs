@@ -33,6 +33,8 @@ pub struct Stub {
 
 /// Makes the stub never answer `GetInstructions`.
 pub const NEVER: &str = "never";
+/// Makes the stub answer `GetInstructions` once released.
+pub const HELD: &str = "held";
 
 struct Dropped(Arc<AtomicUsize>);
 
@@ -67,6 +69,10 @@ fn router(stub: &Arc<Stub>) -> RpcRouter {
                 stub.instructions_asked.fetch_add(1, Ordering::SeqCst);
                 match stub.instructions {
                     Some(NEVER) => std::future::pending().await,
+                    Some(HELD) => {
+                        stub.release.acquire().await.unwrap().forget();
+                        Ok(GetInstructionsResponse { instructions: HELD.to_owned(), ..Default::default() })
+                    }
                     Some(text) => Ok(GetInstructionsResponse { instructions: text.to_owned(), ..Default::default() }),
                     None => Err(RpcError::new(ErrorCode::Unavailable, "overview unavailable")),
                 }
