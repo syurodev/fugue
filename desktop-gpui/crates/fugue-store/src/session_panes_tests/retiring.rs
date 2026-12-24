@@ -373,7 +373,7 @@ fn text_held_back_from_a_pane_that_is_dropped_comes_back_once(cx: &mut TestAppCo
             .detach();
         });
         apply(&l, written("n", result), cx);
-        assert_eq!(restores.borrow().first().map(String::as_str), back, "{typed}");
+        assert_eq!(restores.borrow().iter().map(String::as_str).collect::<Vec<_>>(), back.into_iter().collect::<Vec<_>>(), "{typed}");
     }
 }
 
