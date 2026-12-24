@@ -189,15 +189,11 @@ func goProbeFlood(ctx context.Context, r *connect.Request[wrapperspb.UInt32Value
 	return nil
 }
 
-// probeHTTP is one client connection pool: h2c like the Go client, or http/1.1.
-func probeHTTP(t *testing.T, sock string, h2 bool) *http.Client {
+// probeHTTP is one client connection pool: h2c like the Go client.
+func probeHTTP(t *testing.T, sock string) *http.Client {
 	t.Helper()
 	var protos http.Protocols
-	if h2 {
-		protos.SetUnencryptedHTTP2(true)
-	} else {
-		protos.SetHTTP1(true)
-	}
+	protos.SetUnencryptedHTTP2(true)
 	transport := &http.Transport{
 		Protocols:          &protos,
 		DisableCompression: true,

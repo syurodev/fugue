@@ -79,7 +79,7 @@ type soakReaders struct{ received, ended atomic.Int64 }
 // reads them until ctx is cancelled.
 func soakOpenStreams(ctx context.Context, t *testing.T, sock string) *soakReaders {
 	t.Helper()
-	shared := probeHTTP(t, sock, true)
+	shared := probeHTTP(t, sock)
 	client := connect.NewClient[wrapperspb.UInt32Value, wrapperspb.BytesValue](shared, probeBaseURL+probeStream)
 	readers := &soakReaders{}
 	for i := range soakStreams {
@@ -119,7 +119,7 @@ func soakStreaming(t *testing.T, bin string) {
 	probe := startRustProbe(t, bin)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	control := probeHTTP(t, probe.sock, true)
+	control := probeHTTP(t, probe.sock)
 	readers := soakOpenStreams(ctx, t, probe.sock)
 
 	var firstRSS, firstTasks int
@@ -151,7 +151,7 @@ func soakNeverReads(t *testing.T, bin string) {
 	for _, conns := range []int{1, 4} {
 		for _, streams := range []uint32{1, soakStreams} {
 			probe := startRustProbe(t, bin)
-			control := probeHTTP(t, probe.sock, true)
+			control := probeHTTP(t, probe.sock)
 			before := rssKiB(t, probe.pid)
 			open := conns * int(streams)
 			soakNeverRead(t, probe.sock, conns, streams)

@@ -188,7 +188,7 @@ func assertRustEndsDrainOn(sig syscall.Signal, want int) func(*testing.T, string
 // before decoding it: the sender needs no lease.
 func assertRustBoundsRequests(t *testing.T, bin string) {
 	t.Helper()
-	hc := probeHTTP(t, startContractRustHost(t, bin).sockPath, true)
+	hc := probeHTTP(t, startContractRustHost(t, bin).sockPath)
 	body := []byte(`{"clientName":"` + strings.Repeat("a", 64<<10) + `"}`)
 	header := map[string]string{contentType: "application/json"}
 	if status, code := probePost(t, probeRustHost, hc, "/fugue.host.v1.HostService/Hello", header, body); code != connect.CodeResourceExhausted.String() {

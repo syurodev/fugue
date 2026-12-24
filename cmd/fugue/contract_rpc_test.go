@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/base64"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -80,8 +83,8 @@ func jsonBytesOfSize(size int) []byte {
 
 func assertProbeMessageLimits(t *testing.T, bin string) {
 	t.Helper()
-	rust := probeHTTP(t, startRustProbe(t, bin).sock, true)
-	goHost := probeHTTP(t, startGoProbe(t), true)
+	rust := probeHTTP(t, startRustProbe(t, bin).sock)
+	goHost := probeHTTP(t, startGoProbe(t))
 	for _, tc := range []struct {
 		procedure string
 		limit     int
@@ -112,8 +115,8 @@ func assertSameAtSize(t *testing.T, goHost, rust *http.Client, procedure, codec 
 
 func assertProbeSendCap(t *testing.T, bin string) {
 	t.Helper()
-	rust := probeHTTP(t, startRustProbe(t, bin).sock, true)
-	goHost := probeHTTP(t, startGoProbe(t), true)
+	rust := probeHTTP(t, startRustProbe(t, bin).sock)
+	goHost := probeHTTP(t, startGoProbe(t))
 	assertOversizeFrameRefused(t, probeGoHost, goHost)
 	assertOversizeFrameRefused(t, probeRustHost, rust)
 }
@@ -153,8 +156,8 @@ func gzipZeros(t *testing.T, size int) []byte {
 
 func assertProbeCompression(t *testing.T, bin string) {
 	t.Helper()
-	rust := probeHTTP(t, startRustProbe(t, bin).sock, true)
-	goHost := probeHTTP(t, startGoProbe(t), true)
+	rust := probeHTTP(t, startRustProbe(t, bin).sock)
+	goHost := probeHTTP(t, startGoProbe(t))
 	msg := &wrapperspb.BytesValue{Value: make([]byte, 64<<10)}
 	for name, hc := range map[string]*http.Client{probeGoHost: goHost, probeRustHost: rust} {
 		// The Go client sends gzip here and accepts it on the response by default.
@@ -215,7 +218,7 @@ func assertProbeUnreadStreams(t *testing.T, bin string) {
 	t.Helper()
 	const streams, extra = 200, 50
 	probe := startRustProbe(t, bin)
-	control := probeHTTP(t, probe.sock, true)
+	control := probeHTTP(t, probe.sock)
 	h2OpenFloods(t, h2Preface(t, probe.sock), streams)
 	produced := probeSettled(t, "the unread streams to stop producing", streams, func() int {
 		return probeReadStats(t, control).Produced
@@ -227,20 +230,31 @@ func assertProbeUnreadStreams(t *testing.T, bin string) {
 }
 
 // assertProbeHeadBound covers HTTP/1.1: an HTTP/2 client may refuse to send past
-// the advertised limit, so h2 is covered by the settings check.
+// the advertised limit, so h2 is covered by the settings check. The request is
+// written by hand: the host answers and closes while the head is still being
+// sent, and net/http may report that write error instead of the answer.
 func assertProbeHeadBound(t *testing.T, bin string) {
 	t.Helper()
-	header := map[string]string{contentType: protoType, "X-Big": strings.Repeat("a", 32<<10)}
-	plain := probeHTTP(t, startRustProbe(t, bin).sock, false)
-	if status, _ := probePost(t, probeRustHost, plain, probeEcho, header, nil); status != http.StatusRequestHeaderFieldsTooLarge {
-		t.Errorf("32 KiB header: status %d, want 431", status)
+	conn := probeDial(t, startRustProbe(t, bin).sock)
+	head := "POST " + probeEcho + " HTTP/1.1\r\nHost: f\r\nX-Big: " + strings.Repeat("a", 32<<10) + "\r\n\r\n"
+	answer := probeAwait(t, func() string {
+		// The write fails once the host has closed; the answer is already there.
+		_, writeErr := io.WriteString(conn, head)
+		line, err := bufio.NewReader(conn).ReadString('\n')
+		if err != nil {
+			return fmt.Sprintf("read: %v (write: %v)", err, writeErr)
+		}
+		return line
+	})
+	if !strings.HasPrefix(answer, "HTTP/1.1 431 ") {
+		t.Errorf("32 KiB header: answer %q, want 431", answer)
 	}
 }
 
 func assertProbeChurn(t *testing.T, bin string) {
 	t.Helper()
 	probe := startRustProbe(t, bin)
-	control := probeHTTP(t, probe.sock, true)
+	control := probeHTTP(t, probe.sock)
 	before, beforeFDs := probeReadStats(t, control), procFDs(t, probe.pid)
 
 	errs := make(chan error, probeChurnClients)
@@ -281,7 +295,7 @@ func probeConnectOnce(ctx context.Context, sock string) error {
 func assertProbeDrain(t *testing.T, bin string) {
 	t.Helper()
 	probe := startRustProbe(t, bin)
-	hc := probeHTTP(t, probe.sock, true)
+	hc := probeHTTP(t, probe.sock)
 	ctx, cancel := context.WithTimeout(t.Context(), 2*contractTimeout)
 	defer cancel()
 	streams := connect.NewClient[wrapperspb.UInt32Value, wrapperspb.BytesValue](hc, probeBaseURL+probeStream)
