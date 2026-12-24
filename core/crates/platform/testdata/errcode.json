@@ -1,0 +1,1013 @@
+{
+ "chains": [
+  {
+   "name": "code over canceled",
+   "chain": [
+    {
+     "kind": "coded",
+     "code": "unavailable",
+     "message": "stopping"
+    },
+    {
+     "kind": "ctx_canceled"
+    }
+   ],
+   "text": "",
+   "code_of": "unavailable",
+   "expose_code": "unavailable",
+   "expose_message": "stopping",
+   "user_message": ""
+  },
+  {
+   "name": "coded under plain",
+   "chain": [
+    {
+     "kind": "uncoded",
+     "message": "handler"
+    },
+    {
+     "kind": "coded",
+     "code": "permission_denied",
+     "message": "no"
+    }
+   ],
+   "text": "handler: permission_denied: no",
+   "code_of": "permission_denied",
+   "expose_code": "permission_denied",
+   "expose_message": "no",
+   "user_message": ""
+  },
+  {
+   "name": "context canceled",
+   "chain": [
+    {
+     "kind": "ctx_canceled"
+    }
+   ],
+   "text": "",
+   "code_of": "canceled",
+   "expose_code": "canceled",
+   "expose_message": "canceled",
+   "user_message": ""
+  },
+  {
+   "name": "hidden",
+   "chain": [
+    {
+     "kind": "coded",
+     "code": "internal",
+     "message": "disk at /private failed"
+    }
+   ],
+   "text": "internal: disk at /private failed",
+   "code_of": "internal",
+   "expose_code": "internal",
+   "expose_message": "internal error",
+   "user_message": ""
+  },
+  {
+   "name": "hidden over public",
+   "chain": [
+    {
+     "kind": "coded",
+     "code": "internal",
+     "message": "outer"
+    },
+    {
+     "kind": "coded",
+     "code": "not_found",
+     "message": "inner"
+    }
+   ],
+   "text": "internal: outer: not_found: inner",
+   "code_of": "internal",
+   "expose_code": "internal",
+   "expose_message": "internal error",
+   "user_message": ""
+  },
+  {
+   "name": "no user message",
+   "chain": [
+    {
+     "kind": "coded",
+     "code": "not_found",
+     "message": "outer"
+    },
+    {
+     "kind": "coded",
+     "code": "not_found",
+     "message": "inner"
+    }
+   ],
+   "text": "not_found: outer: not_found: inner",
+   "code_of": "not_found",
+   "expose_code": "not_found",
+   "expose_message": "outer",
+   "user_message": ""
+  },
+  {
+   "name": "outer code wins",
+   "chain": [
+    {
+     "kind": "coded",
+     "code": "invalid_argument",
+     "message": "outer"
+    },
+    {
+     "kind": "coded",
+     "code": "not_found",
+     "message": "inner"
+    }
+   ],
+   "text": "invalid_argument: outer: not_found: inner",
+   "code_of": "invalid_argument",
+   "expose_code": "invalid_argument",
+   "expose_message": "outer",
+   "user_message": ""
+  },
+  {
+   "name": "public",
+   "chain": [
+    {
+     "kind": "coded",
+     "code": "not_found",
+     "message": "no such thing"
+    }
+   ],
+   "text": "not_found: no such thing",
+   "code_of": "not_found",
+   "expose_code": "not_found",
+   "expose_message": "no such thing",
+   "user_message": ""
+  },
+  {
+   "name": "uncoded",
+   "chain": [
+    {
+     "kind": "uncoded",
+     "message": "open /home/x/key: denied"
+    }
+   ],
+   "text": "open /home/x/key: denied",
+   "code_of": "internal",
+   "expose_code": "internal",
+   "expose_message": "internal error",
+   "user_message": ""
+  },
+  {
+   "name": "user",
+   "chain": [
+    {
+     "kind": "coded",
+     "code": "vendor.session_state",
+     "message": "Start a new session.",
+     "user": true
+    }
+   ],
+   "text": "vendor.session_state: Start a new session.",
+   "code_of": "vendor.session_state",
+   "expose_code": "vendor.session_state",
+   "expose_message": "Start a new session.",
+   "user_message": "Start a new session."
+  },
+  {
+   "name": "user under coded",
+   "chain": [
+    {
+     "kind": "coded",
+     "code": "internal",
+     "message": "resume"
+    },
+    {
+     "kind": "coded",
+     "code": "vendor.session_state",
+     "message": "Start a new session.",
+     "user": true
+    }
+   ],
+   "text": "internal: resume: vendor.session_state: Start a new session.",
+   "code_of": "internal",
+   "expose_code": "internal",
+   "expose_message": "internal error",
+   "user_message": "Start a new session."
+  },
+  {
+   "name": "user under plain",
+   "chain": [
+    {
+     "kind": "uncoded",
+     "message": "resume"
+    },
+    {
+     "kind": "coded",
+     "code": "vendor.session_state",
+     "message": "Start a new session.",
+     "user": true
+    }
+   ],
+   "text": "resume: vendor.session_state: Start a new session.",
+   "code_of": "vendor.session_state",
+   "expose_code": "vendor.session_state",
+   "expose_message": "Start a new session.",
+   "user_message": "Start a new session."
+  },
+  {
+   "name": "wrapped cause",
+   "chain": [
+    {
+     "kind": "coded",
+     "code": "unavailable",
+     "message": "store"
+    },
+    {
+     "kind": "uncoded",
+     "message": "disk full"
+    }
+   ],
+   "text": "unavailable: store: disk full",
+   "code_of": "unavailable",
+   "expose_code": "unavailable",
+   "expose_message": "store",
+   "user_message": ""
+  },
+  {
+   "name": "wrapped deadline",
+   "chain": [
+    {
+     "kind": "uncoded",
+     "message": "wait"
+    },
+    {
+     "kind": "ctx_deadline"
+    }
+   ],
+   "text": "",
+   "code_of": "deadline_exceeded",
+   "expose_code": "deadline_exceeded",
+   "expose_message": "deadline_exceeded",
+   "user_message": ""
+  }
+ ],
+ "codes": [
+  {
+   "code": "internal",
+   "public": false
+  },
+  {
+   "code": "invalid_argument",
+   "public": true
+  },
+  {
+   "code": "not_found",
+   "public": true
+  },
+  {
+   "code": "already_exists",
+   "public": true
+  },
+  {
+   "code": "failed_precondition",
+   "public": true
+  },
+  {
+   "code": "permission_denied",
+   "public": true
+  },
+  {
+   "code": "unavailable",
+   "public": true
+  },
+  {
+   "code": "canceled",
+   "public": true
+  },
+  {
+   "code": "deadline_exceeded",
+   "public": true
+  },
+  {
+   "code": "unsupported_version",
+   "public": true
+  },
+  {
+   "code": "frame_too_large",
+   "public": true
+  },
+  {
+   "code": "interaction.not_found",
+   "public": true
+  },
+  {
+   "code": "interaction.already_answered",
+   "public": true
+  },
+  {
+   "code": "interaction.stale_incarnation",
+   "public": true
+  },
+  {
+   "code": "interaction.option_not_offered",
+   "public": true
+  },
+  {
+   "code": "interaction.text_too_large",
+   "public": true
+  },
+  {
+   "code": "workspace.not_found",
+   "public": true
+  },
+  {
+   "code": "workspace.already_exists",
+   "public": true
+  },
+  {
+   "code": "workspace.config_invalid",
+   "public": true
+  },
+  {
+   "code": "workspace.config_changed",
+   "public": true
+  },
+  {
+   "code": "workspace.config_unconfirmed",
+   "public": true
+  },
+  {
+   "code": "workspace.root_invalid",
+   "public": true
+  },
+  {
+   "code": "workspace.root_missing",
+   "public": true
+  },
+  {
+   "code": "workspace.path_denied",
+   "public": true
+  },
+  {
+   "code": "workspace.ownership_invalid",
+   "public": true
+  },
+  {
+   "code": "workspace.config_too_large",
+   "public": true
+  },
+  {
+   "code": "workspace.path_outside_root",
+   "public": true
+  },
+  {
+   "code": "workspace.file_not_found",
+   "public": true
+  },
+  {
+   "code": "workspace.file_too_large",
+   "public": true
+  },
+  {
+   "code": "workspace.not_text",
+   "public": true
+  },
+  {
+   "code": "workspace.file_changed",
+   "public": true
+  },
+  {
+   "code": "workspace.file_read_only",
+   "public": true
+  },
+  {
+   "code": "workspace.create_invalid",
+   "public": true
+  },
+  {
+   "code": "workspace.file_exists",
+   "public": true
+  },
+  {
+   "code": "image.path_not_allowed",
+   "public": true
+  },
+  {
+   "code": "image.not_found",
+   "public": true
+  },
+  {
+   "code": "image.too_large",
+   "public": true
+  },
+  {
+   "code": "image.unsupported_type",
+   "public": true
+  },
+  {
+   "code": "vendor.unsupported",
+   "public": true
+  },
+  {
+   "code": "vendor.session_not_found",
+   "public": true
+  },
+  {
+   "code": "vendor.session_state",
+   "public": true
+  },
+  {
+   "code": "vendor.turn_not_active",
+   "public": true
+  },
+  {
+   "code": "vendor.capacity",
+   "public": true
+  },
+  {
+   "code": "vendor.vault_locked",
+   "public": true
+  },
+  {
+   "code": "vendor.invalid_profile",
+   "public": true
+  },
+  {
+   "code": "vendor.unknown_command",
+   "public": true
+  },
+  {
+   "code": "vendor.command_unavailable",
+   "public": true
+  },
+  {
+   "code": "vendor.command_conflict",
+   "public": true
+  },
+  {
+   "code": "vendor.workspace_mismatch",
+   "public": true
+  },
+  {
+   "code": "vendor.invalid_mode",
+   "public": true
+  },
+  {
+   "code": "vendor.mode_unsupported",
+   "public": true
+  },
+  {
+   "code": "vendor.invalid_effort",
+   "public": true
+  },
+  {
+   "code": "vendor.effort_unsupported",
+   "public": true
+  },
+  {
+   "code": "transcript.session_not_found",
+   "public": true
+  },
+  {
+   "code": "transcript.item_not_found",
+   "public": true
+  },
+  {
+   "code": "transcript.item_not_openable",
+   "public": true
+  },
+  {
+   "code": "vault.invalid_passphrase",
+   "public": true
+  },
+  {
+   "code": "vault.rate_limited",
+   "public": true
+  },
+  {
+   "code": "vault.not_configured",
+   "public": true
+  },
+  {
+   "code": "vault.already_configured",
+   "public": true
+  },
+  {
+   "code": "appstate.revision_conflict",
+   "public": true
+  },
+  {
+   "code": "appstate.invalid_document",
+   "public": true
+  },
+  {
+   "code": "appstate.too_large",
+   "public": true
+  },
+  {
+   "code": "appstate.too_many_windows",
+   "public": true
+  },
+  {
+   "code": "tasks.send_rate_limited",
+   "public": true
+  },
+  {
+   "code": "tasks.team_not_found",
+   "public": true
+  },
+  {
+   "code": "tasks.task_not_found",
+   "public": true
+  },
+  {
+   "code": "tasks.team_ended",
+   "public": true
+  },
+  {
+   "code": "tasks.post_too_large",
+   "public": true
+  },
+  {
+   "code": "tasks.task_not_unknown",
+   "public": true
+  },
+  {
+   "code": "tasks.task_not_done",
+   "public": true
+  },
+  {
+   "code": "tasks.task_not_running",
+   "public": true
+  },
+  {
+   "code": "tasks.task_not_restartable",
+   "public": true
+  },
+  {
+   "code": "tasks.revision_conflict",
+   "public": true
+  },
+  {
+   "code": "secrets.not_found",
+   "public": true
+  },
+  {
+   "code": "secrets.invalid_name",
+   "public": true
+  },
+  {
+   "code": "secrets.value_too_large",
+   "public": true
+  },
+  {
+   "code": "secrets.limit_exceeded",
+   "public": true
+  },
+  {
+   "code": "memory.revision_conflict",
+   "public": true
+  },
+  {
+   "code": "memory.contains_secret",
+   "public": true
+  },
+  {
+   "code": "memory.label_taken",
+   "public": true
+  },
+  {
+   "code": "memory.too_large",
+   "public": true
+  },
+  {
+   "code": "memory.language",
+   "public": true
+  },
+  {
+   "code": "memory.rate_limited",
+   "public": true
+  },
+  {
+   "code": "memory.limit_reached",
+   "public": true
+  },
+  {
+   "code": "memory.import_invalid",
+   "public": true
+  },
+  {
+   "code": "memory.import_stale",
+   "public": true
+  },
+  {
+   "code": "workitems.not_found",
+   "public": true
+  },
+  {
+   "code": "workitems.revision_conflict",
+   "public": true
+  },
+  {
+   "code": "workitems.invalid_key",
+   "public": true
+  },
+  {
+   "code": "workitems.root_not_in_workspace",
+   "public": true
+  },
+  {
+   "code": "workitems.config_invalid",
+   "public": true
+  },
+  {
+   "code": "ssh.not_found",
+   "public": true
+  },
+  {
+   "code": "ssh.name_taken",
+   "public": true
+  },
+  {
+   "code": "ssh.invalid_config",
+   "public": true
+  },
+  {
+   "code": "ssh.import_invalid",
+   "public": true
+  },
+  {
+   "code": "ssh.host_key_unknown",
+   "public": true
+  },
+  {
+   "code": "ssh.host_key_changed",
+   "public": true
+  },
+  {
+   "code": "ssh.host_key_revoked",
+   "public": true
+  },
+  {
+   "code": "ssh.key_file_not_found",
+   "public": true
+  },
+  {
+   "code": "ssh.key_file_invalid",
+   "public": true
+  },
+  {
+   "code": "ssh.passphrase_required",
+   "public": true
+  },
+  {
+   "code": "ssh.password_required",
+   "public": true
+  },
+  {
+   "code": "ssh.auth_failed",
+   "public": true
+  },
+  {
+   "code": "ssh.connect_failed",
+   "public": true
+  },
+  {
+   "code": "ssh.forward_limit",
+   "public": true
+  },
+  {
+   "code": "lang.consent_required",
+   "public": true
+  },
+  {
+   "code": "lang.no_server",
+   "public": true
+  },
+  {
+   "code": "lang.timeout",
+   "public": true
+  },
+  {
+   "code": "lang.server_failed",
+   "public": true
+  },
+  {
+   "code": "tasks.proposal_not_pending",
+   "public": true
+  },
+  {
+   "code": "tasks.proposal_choice_not_offered",
+   "public": true
+  },
+  {
+   "code": "tasks.proposal_edits_empty",
+   "public": true
+  },
+  {
+   "code": "tasks.proposal_model_required",
+   "public": true
+  },
+  {
+   "code": "tasks.proposal_budget_invalid",
+   "public": true
+  },
+  {
+   "code": "tasks.proposal_task_unknown",
+   "public": true
+  },
+  {
+   "code": "tasks.proposal_repo_invalid",
+   "public": true
+  },
+  {
+   "code": "tasks.proposal_added_invalid",
+   "public": true
+  },
+  {
+   "code": "tasks.proposal_value_invalid",
+   "public": true
+  },
+  {
+   "code": "tasks.proposal_too_large",
+   "public": true
+  },
+  {
+   "code": "image.remote_not_in_session",
+   "public": true
+  },
+  {
+   "code": "image.remote_blocked",
+   "public": true
+  },
+  {
+   "code": "image.remote_failed",
+   "public": true
+  },
+  {
+   "code": "image.remote_rate_limited",
+   "public": true
+  },
+  {
+   "code": "database.not_found",
+   "public": true
+  },
+  {
+   "code": "database.name_taken",
+   "public": true
+  },
+  {
+   "code": "database.invalid_connection",
+   "public": true
+  },
+  {
+   "code": "database.invalid_url",
+   "public": true
+  },
+  {
+   "code": "database.file_invalid",
+   "public": true
+  },
+  {
+   "code": "database.password_required",
+   "public": true
+  },
+  {
+   "code": "database.auth_failed",
+   "public": true
+  },
+  {
+   "code": "database.db_not_found",
+   "public": true
+  },
+  {
+   "code": "database.tls_failed",
+   "public": true
+  },
+  {
+   "code": "database.timeout",
+   "public": true
+  },
+  {
+   "code": "database.tunnel_failed",
+   "public": true
+  },
+  {
+   "code": "database.unreachable",
+   "public": true
+  },
+  {
+   "code": "database.query_failed",
+   "public": true
+  },
+  {
+   "code": "database.warning_required",
+   "public": true
+  },
+  {
+   "code": "database.session_not_found",
+   "public": true
+  },
+  {
+   "code": "database.session_busy",
+   "public": true
+  },
+  {
+   "code": "database.session_limit",
+   "public": true
+  },
+  {
+   "code": "database.cursor_expired",
+   "public": true
+  },
+  {
+   "code": "database.sql_too_large",
+   "public": true
+  },
+  {
+   "code": "database.export_path_invalid",
+   "public": true
+  },
+  {
+   "code": "database.export_exists",
+   "public": true
+  },
+  {
+   "code": "database.export_invalid",
+   "public": true
+  },
+  {
+   "code": "database.invalid_filter",
+   "public": true
+  },
+  {
+   "code": "database.export_too_large",
+   "public": true
+  },
+  {
+   "code": "database.export_grant_invalid",
+   "public": true
+  },
+  {
+   "code": "database.agent_refused",
+   "public": true
+  },
+  {
+   "code": "database.agent_rate_limited",
+   "public": true
+  },
+  {
+   "code": "database.agent_denied",
+   "public": true
+  },
+  {
+   "code": "apiclient.not_found",
+   "public": true
+  },
+  {
+   "code": "apiclient.invalid",
+   "public": true
+  },
+  {
+   "code": "apiclient.unsupported_protocol",
+   "public": true
+  },
+  {
+   "code": "apiclient.unsupported_schema",
+   "public": true
+  },
+  {
+   "code": "apiclient.contains_secret",
+   "public": true
+  },
+  {
+   "code": "apiclient.missing_variable",
+   "public": true
+  },
+  {
+   "code": "apiclient.secret_not_found",
+   "public": true
+  },
+  {
+   "code": "apiclient.vault_locked",
+   "public": true
+  },
+  {
+   "code": "apiclient.conflict",
+   "public": true
+  },
+  {
+   "code": "apiclient.duplicate_id",
+   "public": true
+  },
+  {
+   "code": "apiclient.limit_exceeded",
+   "public": true
+  },
+  {
+   "code": "apiclient.alias_bomb",
+   "public": true
+  },
+  {
+   "code": "apiclient.unknown_field",
+   "public": true
+  },
+  {
+   "code": "apiclient.secret_binding_unapproved",
+   "public": true
+  },
+  {
+   "code": "apiclient.egress_blocked",
+   "public": true
+  },
+  {
+   "code": "apiclient.dns_failed",
+   "public": true
+  },
+  {
+   "code": "apiclient.connect_failed",
+   "public": true
+  },
+  {
+   "code": "apiclient.tls_failed",
+   "public": true
+  },
+  {
+   "code": "apiclient.timeout",
+   "public": true
+  },
+  {
+   "code": "apiclient.canceled",
+   "public": true
+  },
+  {
+   "code": "apiclient.too_many_redirects",
+   "public": true
+  },
+  {
+   "code": "apiclient.decompression_bomb",
+   "public": true
+  },
+  {
+   "code": "apiclient.save_path_invalid",
+   "public": true
+  },
+  {
+   "code": "apiclient.save_grant_invalid",
+   "public": true
+  },
+  {
+   "code": "argocd.not_found",
+   "public": true
+  },
+  {
+   "code": "argocd.name_taken",
+   "public": true
+  },
+  {
+   "code": "argocd.invalid_profile",
+   "public": true
+  },
+  {
+   "code": "argocd.mode_unsupported",
+   "public": true
+  },
+  {
+   "code": "argocd.auth_required",
+   "public": true
+  },
+  {
+   "code": "argocd.auth_failed",
+   "public": true
+  },
+  {
+   "code": "argocd.tls_failed",
+   "public": true
+  },
+  {
+   "code": "argocd.connect_failed",
+   "public": true
+  },
+  {
+   "code": "argocd.timeout",
+   "public": true
+  },
+  {
+   "code": "argocd.redirect_blocked",
+   "public": true
+  },
+  {
+   "code": "argocd.request_failed",
+   "public": true
+  },
+  {
+   "code": "argocd.client_error",
+   "public": true
+  },
+  {
+   "code": "argocd.rate_limited",
+   "public": true
+  },
+  {
+   "code": "argocd.server_error",
+   "public": true
+  }
+ ]
+}

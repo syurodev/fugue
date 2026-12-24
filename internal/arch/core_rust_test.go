@@ -13,7 +13,8 @@ import (
 // They read Cargo.toml and .rs files as text or TOML and never run cargo.
 //
 // Directory names under core/crates/ omit the fugue- prefix:
-// rpc (fugue-rpc), proto (fugue-proto), hostd (fugue-hostd), mcp-bridge (fugue-mcp-bridge).
+// rpc (fugue-rpc), proto (fugue-proto), hostd (fugue-hostd), mcp-bridge (fugue-mcp-bridge),
+// platform (fugue-platform).
 
 const (
 	coreRoot      = "core"
@@ -22,6 +23,7 @@ const (
 	coreProto     = "proto"
 	coreHostd     = "hostd"
 	coreMCPBridge = "mcp-bridge"
+	corePlatform  = "platform"
 	coreFileLimit = 400
 )
 
@@ -29,6 +31,7 @@ func coreCrateTable() map[string][]string {
 	return map[string][]string{
 		coreRPC:       {},
 		coreProto:     {},
+		corePlatform:  {},
 		coreHostd:     {coreRPC, coreProto},
 		coreMCPBridge: {coreRPC, coreProto},
 	}

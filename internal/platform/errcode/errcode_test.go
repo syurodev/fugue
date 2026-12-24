@@ -3,6 +3,7 @@ package errcode_test
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -17,6 +18,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	flag.Bool("update", false, "rewrite the vectors the Rust port reads")
 	goleak.VerifyTestMain(m)
 }
 
