@@ -17,6 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "fugue/host/v1/event.proto",
         "fugue/host/v1/shutdown.proto",
         "fugue/host/v1/error_detail.proto",
+        "fugue/sessiontools/v1/sessiontools.proto",
     ];
 
     for rel in &proto_files {

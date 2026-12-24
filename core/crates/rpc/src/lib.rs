@@ -1,7 +1,8 @@
 //! Purpose: Fugue-owned wrapper boundary around `connectrpc`, `buffa` and `buffa-types` for Unix socket RPC.
 //! Owner: Fugue core maintainers (FUG-567, FUG-568).
-//! Callers: `fugue-hostd` (and future core daemons/clients).
+//! Callers: `fugue-hostd`, `fugue-mcp-bridge` (and future core daemons/clients).
 
+pub mod client;
 pub mod codec;
 pub mod error;
 pub mod fs_trust;
@@ -10,6 +11,7 @@ pub mod router;
 pub mod server;
 pub mod stream;
 
+pub use client::{CallError, UnixChannel};
 pub use codec::{decode_message, encode_message, RpcMessage};
 pub use error::{ErrorCode, ErrorDetail, ProtoErrorDetail, RpcError, RpcResult, MAX_ERROR_DETAIL_ENCODED_BYTES};
 pub use fs_trust::{clear_stale_socket, current_euid, remove_file_if_exists, set_socket_mode, verify_private_dir};

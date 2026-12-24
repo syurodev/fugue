@@ -630,21 +630,24 @@ func TestVendorPeerDeniedBeforeHandshakeCompletes(t *testing.T) {
 	}
 }
 
-func newDrainConfirmHost(t *testing.T, ran *atomic.Bool) (*vendorHost, string) {
-	t.Helper()
-	confirmTool := app.NewReadOnlyTool(
-		"fugue_test_confirm_drain", "Deploy.",
-		json.RawMessage(`{"type":"object","properties":{"env":{"type":"string"}},"additionalProperties":false}`),
-		func(context.Context, string, json.RawMessage) (string, error) {
-			ran.Store(true)
-			return "deployed-drain", nil
-		},
-	)
-	confirmTool.Descriptor.Risk = "destructive"
-	confirmTool.Descriptor.Confirm = "always"
-	confirmTool.Plan = func(json.RawMessage) (app.FugueToolPlan, error) {
+// confirmingTool is a destructive test tool that asks the user every time.
+func confirmingTool(name string, run func(context.Context, string, json.RawMessage) (string, error)) *app.FugueTool {
+	tool := app.NewReadOnlyTool(name, "Deploy.",
+		json.RawMessage(`{"type":"object","properties":{"env":{"type":"string"}},"additionalProperties":false}`), run)
+	tool.Descriptor.Risk = "destructive"
+	tool.Descriptor.Confirm = "always"
+	tool.Plan = func(json.RawMessage) (app.FugueToolPlan, error) {
 		return app.FugueToolPlan{Summary: "deploy"}, nil
 	}
+	return tool
+}
+
+func newDrainConfirmHost(t *testing.T, ran *atomic.Bool) (*vendorHost, string) {
+	t.Helper()
+	confirmTool := confirmingTool("fugue_test_confirm_drain", func(context.Context, string, json.RawMessage) (string, error) {
+		ran.Store(true)
+		return "deployed-drain", nil
+	})
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

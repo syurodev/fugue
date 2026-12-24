@@ -4,8 +4,17 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "fugue-mcp-bridge"
+path = "src/main.rs"
+
 [dependencies]
+fugue-proto.workspace = true
+fugue-rpc.workspace = true
 rmcp.workspace = true
+# The numbers in a call's arguments reach the host as the vendor wrote them, however large.
+serde_json = { workspace = true, features = ["arbitrary_precision"] }
+tokio = { workspace = true, features = ["io-util"] }
 
 [lints]
 workspace = true
