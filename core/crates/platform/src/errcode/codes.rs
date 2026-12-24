@@ -67,6 +67,7 @@ codes! {
     VendorSessionNotFound = "vendor.session_not_found",
     VendorSessionState = "vendor.session_state",
     VendorTurnNotActive = "vendor.turn_not_active",
+    VendorDeliveryUnknown = "vendor.delivery_unknown",
     VendorCapacity = "vendor.capacity",
     VendorVaultLocked = "vendor.vault_locked",
     VendorInvalidProfile = "vendor.invalid_profile",
