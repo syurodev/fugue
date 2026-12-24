@@ -14,7 +14,7 @@ use gpui::prelude::*;
 use gpui::{canvas, div, AnyElement, App, Pixels, Window};
 use gpui_base::motion::{Transition, TransitionState};
 
-use crate::morph::{ease_in_out, ramp, Morph};
+use crate::morph::{ease_in_out, ease_out, ramp, Morph};
 
 /// The share of the progress by which a surface has its full size.
 const GROWN_AT: f32 = 0.75;
@@ -56,15 +56,21 @@ pub fn surface_alpha(u: f32, cx: &App) -> f32 {
 pub struct Tween {
     state: TransitionState<f32>,
     length: Duration,
+    ease: fn(f32) -> f32,
 }
 
 impl Tween {
     pub fn new(ms: u64) -> Self {
-        Self { state: TransitionState::default(), length: Duration::from_millis(ms) }
+        Self { state: TransitionState::default(), length: Duration::from_millis(ms), ease: ease_in_out }
+    }
+
+    /// One that starts fast and lands gently: for what follows the user's own keystroke.
+    pub fn out(ms: u64) -> Self {
+        Self { ease: ease_out, ..Self::new(ms) }
     }
 
     pub fn value(&self, target: f32, window: &mut Window, cx: &mut App) -> f32 {
-        self.state.sample(target, Transition::new(self.length).ease(ease_in_out), window, cx).value
+        self.state.sample(target, Transition::new(self.length).ease(self.ease), window, cx).value
     }
 
     /// Forgets where it was, so the next value is taken as it is.

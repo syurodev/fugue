@@ -1333,10 +1333,15 @@ The composer sends what the user typed and draws what the host says; the rules s
   inert when the host says read-only); the model chip offers only the rows of the host's menu for the session's
   vendor, read when the panel opens. The effort level of a running session is the host's too (`effort_options`,
   `effort_chip`, `effort_reset_note`; `SetSessionEffort`, FUG-578): a read-only chip disables the levels with the host's reason.
-- Layout (FUG-606): a box with no edge and no shadow, one row: "+", the field (8 rows, then it scrolls) and one 32 px
-  button for what Enter does (send, stop while a turn runs and the field is empty, steer or queue). A second Stop slides
-  in while a turn runs and there is text, and the expand button stands above it from three lines of text or while
-  expanded. "+" lists Attach files, Prompt history, Mention a file and Commands; the last two insert `@` or `/` as typing
+- Layout (FUG-606): a box with no edge and no shadow. With an empty field it is one row: "+", the field and one 32 px
+  button for what Enter does (send, stop while a turn runs and the field is empty, steer or queue). With any text in the
+  field, white space included, or while it is expanded, the field takes the whole width on a row above the buttons
+  (8 rows, then it scrolls); files and pastes alone do not unfold it. The change takes 200 ms, ease-out, with the bottom
+  edge fixed: the text fades in as it rises and the placeholder fades where it stood, and emptying the field plays it
+  backwards, the departed text drawn as a picture that is never the field's value (`composer_unfold`). It turns round
+  from where it is, jumps under reduced motion, and another session's draft is shown as it is at once. A second Stop
+  slides in while a turn runs and there is text, and the expand button is offered beside them from three lines of text or
+  while expanded. "+" lists Attach files, Prompt history, Mention a file and Commands; the last two insert `@` or `/` as typing
   does. The row under the box has, at the left, the Workspace chip (new session only), the permission mode and MCP, and at
   the right the model with its effort and the context ring. The mode is its icon alone at the vendor's default (no mode id,
   or `default`; Codex names its default `on-request/workspace-write`, which shows its name). Under 420 px of box the mode
@@ -1410,7 +1415,7 @@ The composer sends what the user typed and draws what the host says; the rules s
 - A prompt is never logged: `SendRequest`, `SteerRequest` and the link's command type print its size only.
 - Code: `fugue-hostlink/src/composer*.rs` (values, calls, link), `fugue-store/src/composer_model.rs` and
   `composer_write.rs` (state, no GPUI, tested in `composer_tests.rs`), `composer.rs` (GPUI store),
-  `fugue-modules/session/src/composer.rs` (view), `composer_row.rs` (chips and buttons), `composer_tray.rs` (the lines above),
+  `fugue-modules/session/src/composer.rs` (view), `composer_row.rs` (buttons), `composer_unfold.rs` (the box unfolding), `composer_status.rs` (the row under the box), `composer_tray.rs` (the lines above),
   `composer_panels.rs`, `composer_agent.rs`, `composer_menus.rs` and `popout.rs` (what opens out of a chip),
   `composer_arrival.rs` (the glide); `ui-kit` has the motion (`reveal.rs`, `glide.rs`) and the controls (`chips.rs`).
 - Demo (FUG-578): `FUGUE_DEMO=1` answers the composer with made-up values (`demo_composer.rs`); `FUGUE_DEMO_COMPOSER=running`

@@ -13,8 +13,10 @@ use gpui::{canvas, div, App, Context, Entity, FocusHandle, Focusable as _, IntoE
 use gpui_component::input::{InputEvent, TextareaState};
 use gpui_component::v_flex;
 
-use fugue_store::{ComposerAction, ComposerEvent, ComposerStore, Transcript};
-use ui_kit::{px, textarea, ControlSize, Retained, Tokens, COMPOSER_BELOW_H, COMPOSER_MAX_W, COMPOSER_PAD, GUTTER, RADIUS_COMPOSER};
+use fugue_store::{ComposerAction, ComposerEvent, ComposerStore, ComposerTarget, Transcript};
+use ui_kit::{
+    px, textarea, ControlSize, Retained, Tokens, COMPOSER_BELOW_H, COMPOSER_BUTTON, COMPOSER_MAX_W, COMPOSER_PAD, GUTTER, RADIUS_COMPOSER,
+};
 
 use crate::composer_arrival::Gliding;
 use crate::composer_command::CaretMenu;
@@ -26,7 +28,7 @@ use crate::composer_row::RowMotion;
 use crate::composer_status::StatusUi;
 use crate::composer_tray::{TrayKey, TrayRow};
 
-const PLACEHOLDER: &str = "Message Fugue, / for commands";
+pub(crate) const PLACEHOLDER: &str = "Message Fugue, / for commands";
 pub(crate) const MAX_ROWS: usize = 8;
 
 pub struct Composer {
@@ -259,7 +261,11 @@ impl Render for Composer {
                 paste.update(cx, |this, cx| this.paste_files(item, cx) || this.paste_text(item, cx)).unwrap_or(false)
             })
             .into_any_element();
-        let row = self.box_row(field, window, cx);
+        let (content, unfolded) = self.box_content(field, window, cx);
+        // In the middle of a new session the box would grow both ways: the room it has not taken yet is kept above it,
+        // so only its top edge moves.
+        let drafting = matches!(self.store.read(cx).state().target(), ComposerTarget::Draft(_));
+        let held = drafting.then(|| div().h(px(COMPOSER_BUTTON * (1.0 - unfolded))));
         let overlays = self.overlays(window, cx);
         let menu = self.command_overlay(window, cx);
         let anchor = self.menu_anchor(cx);
@@ -289,10 +295,10 @@ impl Render for Composer {
             // No edge and no shadow: the fill alone sets the box off the canvas.
             .bg(fill)
             .children(files)
-            .child(row)
+            .child(content)
             .child(measure)
             .child(anchor);
-        let root = v_flex().w_full().children(tray).child(card).child(below).children(overlays).children(menu);
+        let root = v_flex().w_full().children(held).children(tray).child(card).child(below).children(overlays).children(menu);
         self.arriving(root, window, cx)
     }
 }

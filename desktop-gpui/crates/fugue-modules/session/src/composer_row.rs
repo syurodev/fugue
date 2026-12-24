@@ -1,33 +1,34 @@
-//! The one row of the composer's box (FUG-606): "+", the field, then what Enter does, with a second Stop beside it
-//! while the turn runs and there is text, and the expand button above once the text is long.
+//! The buttons of the composer's box (FUG-606): "+", the expand button once the text is long, a second Stop while the
+//! turn runs and there is text, and what Enter does. Where they stand around the field is `composer_unfold`'s.
 
 use gpui::prelude::*;
-use gpui::{canvas, div, AnyElement, Context, Div, SharedString, Window};
-use gpui_component::{h_flex, v_flex};
+use gpui::{div, Context, Div, SharedString, Window};
+use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{composer_buttons, ComposerAction, ComposerState, PrimaryButton};
-use ui_kit::{composer_button, composer_primary, px, wrapped_lines, Tween, COMPOSER_BUTTON, TEXT_BODY};
+use ui_kit::{composer_button, composer_primary, px, Tween, COMPOSER_BUTTON};
 
 use crate::composer::Composer;
 use crate::composer_panels::Kind;
+use crate::composer_unfold::Unfold;
 
-/// The inset the Kit's textarea gives its text on each side at the composer's size.
-const TEXT_INSET: f32 = 10.0;
 /// The lines from which the expand button is offered.
 const EXPAND_FROM: usize = 3;
 /// The space between the two buttons at the right.
-const BUTTON_GAP: f32 = 2.0;
+pub(crate) const BUTTON_GAP: f32 = 2.0;
 
 /// The motion of the row's own parts.
 pub(crate) struct RowMotion {
+    pub(crate) unfold: Unfold,
+    lit: Tween,
     stop: Tween,
     faces: [Tween; 4],
 }
 
 impl Default for RowMotion {
     fn default() -> Self {
-        Self { stop: Tween::new(220), faces: [0, 1, 2, 3].map(|_| Tween::new(140)) }
+        Self { unfold: Unfold::default(), lit: Tween::out(200), stop: Tween::new(220), faces: [0, 1, 2, 3].map(|_| Tween::new(140)) }
     }
 }
 
@@ -39,12 +40,12 @@ const FACES: [(PrimaryButton, Lucide); 4] = [
 ];
 
 /// The expand button: from three lines of text, or while the field is expanded so that it can be shrunk.
-fn expand_shown(lines: usize, expanded: bool) -> bool {
+pub(crate) fn expand_shown(lines: usize, expanded: bool) -> bool {
     expanded || lines >= EXPAND_FROM
 }
 
 impl Composer {
-    fn plus_button(&self, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn plus_button(&self, cx: &mut Context<Self>) -> Div {
         let open = self.panel_open(Kind::Add) || self.panel_open(Kind::Library);
         let enabled = self.add_enabled(cx).contains(&true);
         let button = composer_button("composer-add", Lucide::Plus, "Attach, history and commands", enabled, open, cx)
@@ -53,22 +54,13 @@ impl Composer {
         self.anchored_chip(Kind::Add, button, cx).flex_shrink_0()
     }
 
-    fn expand_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn expand_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let expanded = self.keys.expanded;
         let (icon, label) = if expanded { (Lucide::Minimize2, "Shrink the input") } else { (Lucide::Maximize2, "Expand the input") };
         let keys = if cfg!(target_os = "macos") { "⌘⇧E" } else { "Ctrl+Shift+E" };
         composer_button("composer-expand", icon, label, true, false, cx)
             .tooltip(format!("{label} ({keys})"))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_expand(cx)))
-    }
-
-    /// The lines the text takes in the field as it was last drawn.
-    fn text_lines(&self, text: &str, window: &Window, cx: &mut Context<Self>) -> usize {
-        let width = self.keys.field_w.get() / px(1.0) - 2.0 * TEXT_INSET;
-        if width <= 0.0 {
-            return 0;
-        }
-        wrapped_lines(text, TEXT_BODY, width, window, cx)
     }
 
     /// Why the button does nothing, or what it does.
@@ -102,8 +94,8 @@ impl Composer {
         }
     }
 
-    /// The second Stop and the button that is what Enter does.
-    fn send_buttons(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    /// The second Stop and the button that is what Enter does, and the width the two take now.
+    pub(crate) fn send_buttons(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> (Div, f32) {
         let st = self.store.read(cx).state();
         // Files alone are something to send.
         let has_content = !text.trim().is_empty() || !st.attached().is_empty() || !st.pastes().is_empty();
@@ -132,44 +124,18 @@ impl Composer {
             PrimaryButton::Queue => "Queue until the turn ends",
         };
         let off = if stops { busy } else { !can_send };
-        let primary =
-            composer_primary("composer-send", &faces, spoken, off, cx).tooltip(tip).on_click(cx.listener(move |this, _, window, cx| {
+        let lit = self.motion.lit.value(if off { 0.0 } else { 1.0 }, window, cx);
+        let primary = composer_primary("composer-send", &faces, spoken, off, lit, cx).tooltip(tip).on_click(cx.listener(
+            move |this, _, window, cx| {
                 if stops {
                     this.store.update(cx, |s, cx| s.interrupt(cx));
                 } else {
                     this.send(window, cx);
                 }
-            }));
-        h_flex().flex_shrink_0().children(second).child(primary)
-    }
-
-    /// "+", `field` and the buttons; the buttons stay at the bottom as the field grows.
-    pub(crate) fn box_row(&mut self, field: AnyElement, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let text = self.input.read(cx).value().to_string();
-        let lines = self.text_lines(&text, window, cx);
-        let expand = expand_shown(lines, self.keys.expanded).then(|| self.expand_button(cx));
-        let send = self.send_buttons(&text, window, cx);
-        let plus = self.plus_button(cx);
-        let (width, id) = (self.keys.field_w.clone(), cx.entity_id());
-        let measure = canvas(
-            move |drawn, window, cx| {
-                if width.replace(drawn.size.width) != drawn.size.width {
-                    window.defer(cx, move |_, cx| cx.notify(id));
-                }
             },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
-        h_flex()
-            .w_full()
-            .items_stretch()
-            .gap(px(BUTTON_GAP))
-            .child(v_flex().flex_shrink_0().justify_end().child(plus))
-            .child(v_flex().relative().flex_1().min_w_0().justify_center().child(field).child(measure))
-            .child(v_flex().flex_shrink_0().items_end().children(expand).child(div().flex_1()).child(send))
+        ));
+        let width = COMPOSER_BUTTON + (COMPOSER_BUTTON + BUTTON_GAP) * stop_u;
+        (h_flex().flex_shrink_0().children(second).child(primary), width)
     }
 }
 

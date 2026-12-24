@@ -63,9 +63,17 @@ pub fn composer_button(
 
 /// The button that is what Enter does: a square of the foreground colour whose face cross-fades (every face is drawn,
 /// at its own opacity). `off` greys it.
-pub fn composer_primary(id: impl Into<ElementId>, faces: &[(Lucide, f32)], label: impl Into<SharedString>, off: bool, cx: &App) -> Button {
+pub fn composer_primary(
+    id: impl Into<ElementId>,
+    faces: &[(Lucide, f32)],
+    label: impl Into<SharedString>,
+    off: bool,
+    lit: f32,
+    cx: &App,
+) -> Button {
     let t = Tokens::of(cx);
-    let (fill, ink) = if off { (t.composer_hover, t.fg_muted) } else { (t.fg, t.canvas_bg) };
+    // `lit` cross-fades the fill from the off face to the live one.
+    let (fill, ink) = (t.composer_hover.blend(t.fg.opacity(lit)), t.fg_muted.blend(t.canvas_bg.opacity(lit)));
     let style = ButtonCustomVariant::new(cx).foreground(ink).hover(fill.opacity(0.9)).active(fill.opacity(0.8));
     let glyphs = faces
         .iter()
