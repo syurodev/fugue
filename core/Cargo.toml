@@ -9,6 +9,7 @@ members = [
     "crates/hostd",
     "crates/mcp-bridge",
     "crates/platform",
+    "crates/crypto",
 ]
 
 [workspace.package]
@@ -71,6 +72,13 @@ uuid = { version = "=1.29.3", default-features = false, features = ["std"] }
 zeroize = "=1.9.2"
 # Only the Unicode case folding Go's `(?i)` has.
 regex = { version = "=1.13.2", default-features = false, features = ["std", "unicode-case"] }
+
+# Crypto crate (`crates/crypto`): RustCrypto primitives. 0.5.3 and 0.10.1, not the newer lines:
+# they are the long-used releases. `zeroize` wipes the Argon2 memory and the cipher state; `poly1305`
+# is named only to turn that on for the MAC state, which `chacha20poly1305` leaves off.
+argon2 = { version = "=0.5.3", default-features = false, features = ["alloc", "zeroize"] }
+chacha20poly1305 = { version = "=0.10.1", default-features = false, features = ["alloc"] }
+poly1305 = { version = "=0.8.0", features = ["zeroize"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

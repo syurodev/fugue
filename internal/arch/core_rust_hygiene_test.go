@@ -18,11 +18,13 @@ var (
 	corePrintMacro  = regexp.MustCompile(`\b(e?print(?:ln)?)!\s*\(`)
 	coreCrateDirFmt = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	coreRustFileFmt = regexp.MustCompile(`^[a-z][a-z0-9_]*\.rs$`)
+	coreRandomImpl  = regexp.MustCompile(`\bimpl\b[^{;]*\bRandom\s+for\b`)
 )
 
 const (
 	coreHostdMain      = coreCratesDir + coreHostd + "/src/main.rs"
 	coreReleaseProfile = "[profile.release]"
+	coreRandomHome     = coreCratesDir + corePlatform + "/src/ids.rs"
 )
 
 func coreWantedPerfLints() []gpuiWantedLint {
@@ -150,6 +152,35 @@ func coreRustNamingViolations(r repo) ([]string, error) {
 	return out, nil
 }
 
+// coreRustRandomViolations keeps the implementations of the Random port in the
+// platform crate outside tests: a nonce source that repeats breaks the cipher,
+// so production has the operating system's source only.
+func coreRustRandomViolations(r repo) ([]string, error) {
+	files, err := coreRustFiles(r)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, f := range files {
+		if f == coreRandomHome {
+			continue
+		}
+		src, err := r.read(f)
+		if err != nil {
+			return nil, err
+		}
+		scope := coreTestScope{isTestFile: strings.Contains(f, "/tests/")}
+		for i, raw := range strings.Split(src, "\n") {
+			code := gpuiCodeOnly(raw)
+			if !scope.step(code) && coreRandomImpl.MatchString(code) {
+				out = append(out, f+":"+strconv.Itoa(i+1)+": impl Random outside "+coreRandomHome)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
 func coreRustHygieneRules() []gpuiRule {
 	return []gpuiRule{
 		{"perf lints and release profile", coreRustPerfLintViolations, "core-rust-perf-lints-bad", []string{
@@ -168,6 +199,10 @@ func coreRustHygieneRules() []gpuiRule {
 			"core/crates/rpc/src/lib.rs:5: print!/println!/eprint!/eprintln! is forbidden in library crates",
 			"core/crates/rpc/src/lib.rs:6: print!/println!/eprint!/eprintln! is forbidden in library crates",
 			"core/crates/rpc/src/lib.rs:21: panic!( is forbidden in production code",
+		}},
+		{"random sources", coreRustRandomViolations, "core-rust-random-bad", []string{
+			"core/crates/crypto/src/lib.rs:2: impl Random outside core/crates/platform/src/ids.rs",
+			"core/crates/crypto/src/lib.rs:4: impl Random outside core/crates/platform/src/ids.rs",
 		}},
 		{"naming", coreRustNamingViolations, "core-rust-naming-bad", []string{
 			"core/crates/Bad_Dir/Cargo.toml: crate directory \"Bad_Dir\" must be lowercase kebab-case",
