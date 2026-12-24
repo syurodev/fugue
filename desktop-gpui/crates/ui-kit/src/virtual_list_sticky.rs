@@ -2,17 +2,25 @@
 //! one. It is built in prepaint, after the list has settled where it is scrolled to, so it is never a frame behind.
 
 use gpui::prelude::*;
-use gpui::{canvas, div, point, size, AnyElement, App, AvailableSpace, Bounds, ContentMask, ListState, Pixels, SharedString, Window};
+use gpui::{
+    canvas, div, point, size, AnyElement, App, AvailableSpace, Bounds, ContentMask, ListOffset, ListState, Pixels, SharedString, Window,
+};
 
 use crate::px;
+use crate::virtual_list::guess_heights;
 use crate::virtual_list_row::{row_element, Frame};
 
 pub(crate) fn after_list(frame: Frame, list: ListState) -> impl IntoElement {
     canvas(
         move |bounds, window, cx| {
-            // A row the layout did not reach is not asked for again at some later scroll.
-            frame.reveal.borrow_mut().take();
-            header(&frame, &list, bounds, window, cx)
+            retry_reveal(&frame, &list, window);
+            let header = header(&frame, &list, bounds, window, cx);
+            // gpui forgets every height when the width changes, and does so inside its layout: guess them again.
+            if frame.guessed_at.replace(bounds.size.width) != bounds.size.width {
+                guess_heights(&list);
+                draw_again(&frame, window);
+            }
+            header
         },
         |bounds, header, window, cx| {
             if let Some(mut header) = header {
@@ -24,6 +32,23 @@ pub(crate) fn after_list(frame: Frame, list: ListState) -> impl IntoElement {
     .top_0()
     .left_0()
     .size_full()
+}
+
+/// A reveal still pending here was not reached: the row was thought to be in view, and the rows before it turned out
+/// taller. It goes to the top, where the next frame draws it and moves it clear of a header. Tried once.
+fn retry_reveal(frame: &Frame, list: &ListState, window: &Window) {
+    let Some(key) = frame.reveal.borrow_mut().take() else { return };
+    let Some(ix) = frame.rows.position(&key).filter(|&ix| ix != list.logical_scroll_top().item_ix) else { return };
+    list.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.0) });
+    *frame.reveal.borrow_mut() = Some(key);
+    draw_again(frame, window);
+}
+
+fn draw_again(frame: &Frame, window: &Window) {
+    let view = frame.list.clone();
+    window.on_next_frame(move |_, cx| {
+        view.update(cx, |_, cx| cx.notify()).ok();
+    });
 }
 
 fn header(frame: &Frame, list: &ListState, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Option<AnyElement> {

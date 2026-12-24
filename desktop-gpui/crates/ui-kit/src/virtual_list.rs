@@ -18,12 +18,13 @@ use gpui::{
     div, list, AnyElement, App, Context, EventEmitter, FocusHandle, Focusable, Hsla, KeyDownEvent, ListAlignment, ListOffset, ListState,
     Modifiers, Pixels, SharedString, Window,
 };
+use gpui_component::scroll::Scrollbar;
 use gpui_component::Theme;
 
 use crate::list_model::{ListEvent, ListKey, ListModel, ListRow, Rows};
 use crate::px;
-use crate::theme::{Tokens, TEXT_BODY};
-use crate::virtual_list_row::{row_element, Frame};
+use crate::theme::{Tokens, ROW_H, TEXT_BODY};
+use crate::virtual_list_row::{row_element, Frame, ROW_GAP};
 use crate::virtual_list_sticky::after_list;
 
 /// Extra pixels built above and below the viewport, so fast scrolling does not pop rows in and the next row's height
@@ -52,6 +53,8 @@ pub struct VirtualList {
     /// The row to bring into view while the list is laid out.
     reveal: Rc<RefCell<Option<SharedString>>>,
     header_height: Rc<Cell<Pixels>>,
+    /// The width the guessed heights were last given at.
+    guessed_at: Rc<Cell<Pixels>>,
 }
 
 impl EventEmitter<ListEvent> for VirtualList {}
@@ -98,6 +101,7 @@ impl VirtualList {
             surface: |t| t.canvas_bg,
             reveal: Rc::default(),
             header_height: Rc::default(),
+            guessed_at: Rc::default(),
         }
     }
 
@@ -120,6 +124,7 @@ impl VirtualList {
         let (top, old) = (self.list.logical_scroll_top(), self.model.rows());
         if let Some(splice) = self.model.set_rows(rows) {
             self.list.splice(splice.old, splice.new_len);
+            guess_heights(&self.list);
             keep_top(&self.list, top, &old, &self.model.rows());
         }
         cx.notify();
@@ -138,11 +143,15 @@ impl VirtualList {
     /// Scrolls until the row of `key` is in view, clear of a sticky header.
     pub fn reveal(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(ix) = self.model.rows().position(key) else { return };
-        // A measured row below the top gives an exact place. Any other is put at the top first; the layout then has
-        // the heights it needs to move it clear of a header.
-        if ix > self.list.logical_scroll_top().item_ix && self.list.bounds_for_item(ix).is_some() {
+        // A place worked out from heights that are known, or one that is in view already, is taken. Any other row is
+        // put at the top first; the layout then has the heights it needs to move it clear of a header.
+        let top = self.list.logical_scroll_top();
+        let known = self.list.bounds_for_item(ix).is_some();
+        if ix > top.item_ix {
             self.list.scroll_to_reveal_item(ix);
-        } else {
+        }
+        let moved = self.list.logical_scroll_top() != top;
+        if ix <= top.item_ix || (moved && !known) {
             self.list.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.0) });
         }
         *self.reveal.borrow_mut() = Some(SharedString::from(key.to_owned()));
@@ -200,6 +209,13 @@ impl VirtualList {
     }
 }
 
+/// Counts a row that was never drawn as one line high, so the scrollbar is about right from the start; drawn rows keep
+/// the height they had. The list measures the rows in view again in its next layout.
+pub(crate) fn guess_heights(list: &ListState) {
+    // It changes the state that every clone shares.
+    let _ = list.clone().with_uniform_item_height(px(ROW_H + ROW_GAP));
+}
+
 /// Puts the row that was at the top, or the first one after it that remains, back where it was.
 fn keep_top(list: &ListState, top: ListOffset, old: &Rows, new: &Rows) {
     if top.item_ix == 0 && top.offset_in_item == px(0.0) {
@@ -227,6 +243,7 @@ impl Render for VirtualList {
             reveal: self.reveal.clone(),
             sticky: self.sticky,
             header_height: self.header_height.clone(),
+            guessed_at: self.guessed_at.clone(),
             surface: (self.surface)(t),
         };
         let fg = t.fg;
@@ -244,6 +261,7 @@ impl Render for VirtualList {
             .text_color(fg)
             .child(list(self.list.clone(), move |ix, window, cx| row_element(&rows, ix, false, window, cx)).size_full())
             .child(after_list(frame, self.list.clone()))
+            .child(div().absolute().inset_0().child(Scrollbar::vertical(&self.list)))
     }
 }
 

@@ -38,6 +38,7 @@ pub(crate) struct Frame {
     pub reveal: Rc<RefCell<Option<SharedString>>>,
     pub sticky: bool,
     pub header_height: Rc<Cell<Pixels>>,
+    pub guessed_at: Rc<Cell<Pixels>>,
     pub surface: Hsla,
 }
 

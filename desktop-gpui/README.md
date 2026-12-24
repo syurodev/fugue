@@ -559,8 +559,8 @@ cx.subscribe(&list, |this, list, event: &ListEvent, cx| { /* Select, Activate, T
   needs every height up front, and its `List` and `Tree` bring their own selection and rows of one height.
 - The rules are pure (`list_model.rs`, tests in `list_model_tests.rs`).
 
-Limits: no scrollbar (heights are unknown until a row is drawn, so a thumb would jump); no multiple selection, drag or
-rename; no list roles for a screen reader, as in the other lists (only the chevron is named). `set_rows` walks all the
+Limits: the scrollbar counts a row that was never drawn as one line high, so its thumb is a guess where rows are taller
+and settles as they are drawn; no multiple selection, drag or rename; no list roles for a screen reader, as in the other lists (only the chevron is named). `set_rows` walks all the
 rows, so call it when the data changes, not each frame. The sidebar's session tree still has its own list
 (`session_tree_view.rs`); moving it would replace its key diff, list sync, key handling and row chrome (`tree_row.rs`).
 
