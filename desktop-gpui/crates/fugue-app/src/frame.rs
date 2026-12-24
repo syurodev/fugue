@@ -322,7 +322,10 @@ impl Render for AppFrame {
         let t = Tokens::of(cx);
         let (app_bg, fg) = (t.app_bg, t.fg);
 
-        if self.gated(cx) {
+        // A dialog or menu of the Kit layer never stands over the vault gate (FUG-450).
+        let gated = self.gated(cx);
+        ui_kit::bar_overlays(gated, window, cx);
+        if gated {
             // A focus request made just before the lock must not fire after the unlock.
             self.focus_request = false;
             // The vault is not unlocked: only the title bar and the gate are drawn. No rail, sidebar or slot exists

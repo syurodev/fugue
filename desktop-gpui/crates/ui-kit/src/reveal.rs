@@ -161,6 +161,14 @@ impl<K: PartialEq, V> Retained<K, V> {
         self.rows = rows;
     }
 
+    /// Takes the rows as already open: nothing folds in or out.
+    pub(crate) fn seed(&mut self, current: Vec<(K, V)>) {
+        self.rows = current
+            .into_iter()
+            .map(|(key, value)| Held { key, value, present: true, natural: Rc::default(), morph: Morph::settled(FOLD_MS.0, FOLD_MS.1) })
+            .collect();
+    }
+
     /// Each row with its fold progress this frame. Rows that have folded away are dropped.
     pub fn sample(&mut self, window: &mut Window, cx: &mut App) -> Vec<(&Held<K, V>, f32)> {
         let us: Vec<f32> = self.rows.iter().map(|row| row.morph.progress(row.present, window, cx)).collect();

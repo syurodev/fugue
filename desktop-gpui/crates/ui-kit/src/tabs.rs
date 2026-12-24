@@ -23,7 +23,7 @@ pub const TOOLBAR_TAB_MIN_H: f32 = CONTROL_H_COMPACT;
 /// Disabled opacity applied to non-interactive tab items.
 const DISABLED_OPACITY: f32 = 0.5;
 /// Subtle active-pill border alpha in Dark mode (matches shadcn's crisp dark trigger outline).
-const DARK_ACTIVE_BORDER_ALPHA: f32 = 0.22;
+pub(crate) const DARK_ACTIVE_BORDER_ALPHA: f32 = 0.22;
 
 /// A single item inside [`SegmentedTabs`] or [`ToolbarTabs`].
 #[derive(Clone, Debug)]

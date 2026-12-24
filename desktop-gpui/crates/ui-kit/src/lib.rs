@@ -7,13 +7,20 @@
 mod appear;
 mod attachment;
 mod banner;
+mod closable_tabs;
 mod composer;
+mod context_menu;
 mod controls;
+mod dialog;
+mod dialog_rules;
+mod dialog_view;
 mod fonts;
 mod glide;
 mod h_scroll;
+mod menu_model;
 mod morph;
 mod motion;
+mod overlays;
 mod panel;
 mod plain_text;
 mod reveal;
@@ -22,6 +29,7 @@ mod scale;
 mod scroll;
 mod section;
 mod step_slider;
+mod tab_model;
 mod tabs;
 mod text_lines;
 mod theme;
@@ -30,21 +38,26 @@ mod widgets;
 pub use appear::{appear, delayed, fade_alpha, fade_time, waiting, waiting_rows, Delayed};
 pub use attachment::{attachment_chip, middle, size_label, ChipFace, ATTACHMENT_CHIP_W, ATTACHMENT_GAP, ATTACHMENT_STRIP_MAX_H};
 pub use banner::{Banner, BannerTone};
+pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
 pub use composer::{
     composer_button, composer_primary, quiet_chip, quiet_chip_hover, COMPOSER_BELOW_GAP, COMPOSER_BELOW_H, COMPOSER_BUTTON,
     COMPOSER_CHIP_H, COMPOSER_DOCK_PAD, COMPOSER_PAD, RADIUS_COMPOSER,
 };
+pub use context_menu::{is_menu_key, ContextMenu};
 pub use controls::{
     button, checkbox, icon_button, labeled_icon_button, search_input, select, switch, text_input, textarea, ButtonKind, ControlSize,
     CONTROL_H, CONTROL_H_COMPACT,
 };
+pub use dialog::{open_dialog, DialogSpec};
 pub use fonts::load_fonts;
 pub use glide::{glide, Glide};
 /// The Kit's slider state, which the owner of a `step_slider` keeps.
 pub use gpui_base::slider::{SliderEvent, SliderState};
 pub use h_scroll::{h_scroll, HScroll};
+pub use menu_model::{MenuEntry, MenuItem};
 pub use morph::{ease_in_out, morph_bounds, ramp, Flight, Morph};
 pub use motion::{activity_dots, fade_in, ACTIVITY_W};
+pub use overlays::{bar_overlays, dismiss_overlays};
 pub use panel::{
     filter_input, panel_row, panel_shadow, panel_tabs, ring_room, split_bar, text_action, PanelTab, PANEL_GAP, PANEL_INSET, PANEL_LABEL_H,
     PANEL_PAD, PANEL_ROW2_H, PANEL_ROW_H, PANEL_TAB_H,
@@ -59,6 +72,7 @@ pub use scale::{px, scale, screen_px, set_scale};
 pub use scroll::{centered_scroll, scroll_y, scrollbar_for};
 pub use section::{EmptyState, SectionCard, SettingRow};
 pub use step_slider::{step_slider, Steps, STEP_SLIDER_H};
+pub use tab_model::{active_after_close, ClosableTab};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
 pub use text_lines::wrapped_lines;
 pub use theme::{

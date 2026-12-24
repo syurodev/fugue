@@ -170,6 +170,48 @@ composer, and the row its sidebar lights. The grid, the slot to session map and 
 ![the same session in both windows, dark](shots/multi-window-shared-dark.png)
 ![the same session in both windows, light](shots/multi-window-shared-light.png)
 
+## Closable tabs, context menu and dialogs (FUG-450)
+
+Three `ui-kit` parts that no module uses yet. Screenshots: `shots/uikit450-*` (a temporary demo window on Linux, demo data).
+
+**Closable tabs** (`closable_tabs(id, tabs, active, on_event)`, `ClosableTab`, `TabEvent`, `active_after_close`). The
+caller owns the tabs and the active key and answers `Select`, `Close` and `Menu`; on `Close` it drops the tab and takes
+the next key from `active_after_close` (right neighbour, else left). Every tab is the same width and the strip scrolls
+sideways; a change of the active tab scrolls it into view. An unsaved tab shows a dot where the close button is (the
+button under the pointer), and says "unsaved changes" in its tooltip and accessible name. Close: the button, a middle
+click, or Delete / Backspace on the focused strip. Left, Right, Home and End select; Shift+F10 and the Menu key ask for
+the menu. **Ctrl/Cmd+W is the caller's to bind.** A tab opens and folds by width, at once under reduced motion. `id` names
+one strip: a slot that switches owner gives another id, or the old tabs fold away as the new ones open.
+
+**Context menu** (`ContextMenu`, `MenuItem`, `MenuEntry`, `is_menu_key`). Keep one `Entity<ContextMenu>`, draw it anywhere
+in the view and call `open(at, entries, on_pick, ..)` on a right click, or at the focused item when `is_menu_key`. The
+look and timing are the composer menus'. Arrows, Home, End, Enter, Space; Escape, Tab or a press outside close it (the
+press goes no further) and the focus goes back. A disabled row writes its reason under its label. Limits: no submenus
+and no type-ahead; a hint binds no key; do not draw it inside a dialog's body.
+
+**Dialogs** (`open_dialog(spec, on_submit, window, cx) -> bool`, `DialogSpec`). Over the Kit's `Dialog`.
+
+- `DialogSpec::confirm(title, action)` with `.message(..)`, `.destructive()`, `.type_to_confirm(name)`; `DialogSpec::form(title,
+  action, |busy, window, cx| fields)` with `.changed(..)`, `.ready(..)`, `.composing(..)` (give it for every field an input method
+  can write in). The caller keeps the fields' state and turns them off while `busy`.
+- `on_submit` returns `Task<Result<(), SharedString>>`. While it runs the buttons are off, Escape does nothing and no
+  second submit starts; `Ok` closes; `Err` keeps the dialog with the message and the typed text. The message is shown as
+  is: never a path or a secret.
+- Cancel is first and takes the focus of a dialog with no field; a form or a typed name takes it into the field. Enter on
+  a focused button presses it. Enter elsewhere submits a form or a plain confirm, never a destructive one. A click on the
+  dim layer closes unless the dialog is busy, a name was typed or the form changed.
+- A name to type is shown with every hidden, control, bidi or unusual space character written as `\u{..}`, and that
+  written form is what matches: exact code points after outer space is trimmed, so composed and decomposed spellings
+  differ (the name is selectable to copy).
+- One at a time: `open_dialog` answers `false` while any dialog (the palette too) is up or overlays are barred.
+
+**The vault gate.** The frame calls `bar_overlays(gated, window, cx)` on every draw, so in every main window a shell
+dialog or menu is gone in the same frame the gate appears (no animation, not even the dim layer) and none opens behind
+it. A submit that was running is not stopped; its result is dropped. A window with a root of its own that gets a gate
+(Settings has none today) must call it too, or `dismiss_overlays(window, cx)`. The caller must not keep secrets typed
+into a form's state after `on_submit` or after a dismissal: the shell drops its own handles, not the caller's entities.
+The command palette is not touched by either call.
+
 ## Build and run
 
 From the repository root:

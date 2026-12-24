@@ -48,6 +48,11 @@ impl Morph {
         Self { state: TransitionState::default(), primed: Cell::new(false), open_for, close_for, fades: true }
     }
 
+    /// One like `lasting` that already stands where its first sample asks.
+    pub(crate) fn settled(open_ms: u64, close_ms: u64) -> Self {
+        Self { primed: Cell::new(true), ..Self::lasting(open_ms, close_ms) }
+    }
+
     /// The linear progress towards `open`, 0 closed and 1 open. Frames are requested only while it moves. Turning
     /// round half-way goes on from the current value, and reduced motion jumps to the end (or fades, see `lasting`).
     pub fn progress(&self, open: bool, window: &mut Window, cx: &mut App) -> f32 {

@@ -264,6 +264,8 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         theme.primary = action;
         theme.primary_foreground = action_fg;
         theme.danger = danger;
+        // The Kit's own red on its pale red button is under 4.5:1 in light.
+        theme.button_danger_foreground = t.tone_danger.fg;
         theme.warning = t.status_warning;
         theme.success = t.status_success;
         theme.info = t.status_info;
