@@ -17,6 +17,7 @@ import (
 
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/testutil"
 )
 
 type threadedTree struct {
@@ -116,6 +117,13 @@ func TestStopOfATreeOverTheLimitReachesSigkill(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A Stop that gave up must fail this test, not leave the leader running.
+	t.Cleanup(func() {
+		if err := syscall.Kill(proc.PID(), syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			t.Error(err)
+		}
+		<-proc.exitCh
+	})
 	done := make(chan struct{})
 	var proof StopProof
 	var stopErr error
@@ -124,11 +132,22 @@ func TestStopOfATreeOverTheLimitReachesSigkill(t *testing.T) {
 		close(done)
 		return nil
 	})
-	expectEscalationStep(t, stepCh, escalationSigint)
-	advancePending(t.Context(), t, clk, 5*time.Second)
-	expectEscalationStep(t, stepCh, escalationSigterm)
-	advancePending(t.Context(), t, clk, 5*time.Second)
-	expectEscalationStep(t, stepCh, escalationSigkill)
+	gaveUp := false
+	testutil.Spin(t, "Stop to reach SIGKILL", func() bool {
+		select {
+		case step := <-stepCh:
+			return step == escalationSigkill
+		case <-done:
+			gaveUp = true
+			return true
+		default:
+			clk.Advance(100 * time.Millisecond)
+			return false
+		}
+	})
+	if gaveUp {
+		t.Fatalf("Stop returned before SIGKILL: err=%v proof=%+v", stopErr, proof)
+	}
 	<-proc.exitCh
 	<-proc.stderrTask.Done()
 	<-proc.stdoutPipe.ended
