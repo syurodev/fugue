@@ -36,7 +36,7 @@ var (
 	ErrStreamMalformed = errors.New("the host sent a subscription message with no known kind")
 	// ErrDisconnected means this Client's one connection is gone: the
 	// transport will never dial again (one Client is one connection is one
-	// lease), so the caller redials — a fresh Dial, which says a new Hello.
+	// lease), so the caller redials — a fresh DialTrusted, which says a new Hello.
 	ErrDisconnected = errors.New("the leased connection is gone; dial again")
 	// ErrDataDirNotAbsolute is the static cause behind a SYNX_FUGUE_DATA_DIR
 	// override that is not an absolute path; it is wrapped, never

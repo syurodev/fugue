@@ -163,6 +163,7 @@ func serveFakeOnUnixSocket(t *testing.T, mux *http.ServeMux) *client.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testSetMode(t, ln.Addr().String(), 0o600) // as the host creates it
 	var protos http.Protocols
 	protos.SetHTTP2(true)
 	protos.SetUnencryptedHTTP2(true)
@@ -172,7 +173,7 @@ func serveFakeOnUnixSocket(t *testing.T, mux *http.ServeMux) *client.Client {
 	srv.Start()
 	t.Cleanup(srv.Close)
 
-	c, err := client.Dial(t.Context(), socket, appParams())
+	c, err := client.DialTrusted(t.Context(), socket, appParams())
 	if err != nil {
 		t.Fatalf("dial the scripted host: %v", err)
 	}

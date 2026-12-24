@@ -106,7 +106,7 @@ func setupMemoryExportCLITest(t *testing.T, wsName string) (sockPath, wsID strin
 	t.Helper()
 	ctx := t.Context()
 	sockPath, hp := startExclusiveTestHost(t, 2)
-	cli, err := client.Dial(ctx, sockPath, client.Params{
+	cli, err := client.DialTrusted(ctx, sockPath, client.Params{
 		Kind: client.KindCLI, Name: "test-cli", Version: testVersion, APIVersions: []string{"v1"},
 	})
 	if err != nil {
@@ -243,7 +243,7 @@ func startAndUnlockCLITestHost(t *testing.T, srv *hostapi.Server, deps *app.Host
 func seedCLISecretLabelEntry(t *testing.T, hp *app.HostProcess, sockPath, wsName, planted string) (wsID, entryID string) {
 	t.Helper()
 	ctx := t.Context()
-	cli, err := client.Dial(ctx, sockPath, client.Params{
+	cli, err := client.DialTrusted(ctx, sockPath, client.Params{
 		Kind: client.KindCLI, Name: "test-cli", Version: testVersion, APIVersions: []string{"v1"},
 	})
 	if err != nil {

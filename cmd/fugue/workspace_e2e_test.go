@@ -217,7 +217,7 @@ func startE2EHostWith(t *testing.T, opts *e2eHostOptions) *e2eHost {
 	})
 	cheapvault.Unlock(t, hp.Vault())
 
-	c, err := client.Dial(t.Context(), sock.Path, client.Params{
+	c, err := client.DialTrusted(t.Context(), sock.Path, client.Params{
 		Kind: client.KindApp, Name: "e2e-app", Version: "0", APIVersions: []string{"v1"},
 	})
 	if err != nil {

@@ -80,7 +80,7 @@ func RunTaskPrune(ctx context.Context, out, errOut io.Writer, env config.Env, so
 		writeCommandErr(errOut, err)
 		return exitFailure
 	}
-	cli, dialErr := client.Dial(ctx, resolvedSocket, client.Params{
+	cli, dialErr := client.DialTrusted(ctx, resolvedSocket, client.Params{
 		Kind:        client.KindCLI,
 		Name:        taskPruneClientTitle,
 		Version:     ver,

@@ -30,6 +30,7 @@ func serveHostCounting(t *testing.T, h hostv1connect.HostServiceHandler) (string
 	if err != nil {
 		t.Fatal(err)
 	}
+	testSetMode(t, ln.Addr().String(), 0o600) // as the host creates it
 	counting := &countingListener{Listener: ln}
 	mux := http.NewServeMux()
 	mux.Handle(hostv1connect.NewHostServiceHandler(h))
@@ -95,7 +96,7 @@ func TestDialToAMissingSocketIsNotRunning(t *testing.T) {
 	t.Parallel()
 	dir := shortDir(t)
 	socket := filepath.Join(dir, "missing.sock")
-	_, err := client.Dial(t.Context(), socket, appParams())
+	_, err := client.DialTrusted(t.Context(), socket, appParams())
 	if !errors.Is(err, client.ErrHostNotRunning) {
 		t.Fatalf("dial a missing socket: err = %v, want ErrHostNotRunning", err)
 	}
@@ -114,10 +115,11 @@ func TestDialRespectsTheCallerDeadline(t *testing.T) {
 	if lerr != nil {
 		t.Fatal(lerr)
 	}
+	testSetMode(t, ln.Addr().String(), 0o600) // as the host creates it
 	t.Cleanup(func() { closeQuietly(ln) })
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	if _, err := client.Dial(ctx, ln.Addr().String(), appParams()); err == nil {
+	if _, err := client.DialTrusted(ctx, ln.Addr().String(), appParams()); err == nil {
 		t.Fatal("a dial against a silent socket returned no error")
 	}
 }
@@ -132,10 +134,11 @@ func TestDialContextGoneFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testSetMode(t, ln.Addr().String(), 0o600) // as the host creates it
 	t.Cleanup(func() { closeQuietly(ln) })
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := client.Dial(ctx, ln.Addr().String(), appParams()); err == nil {
+	if _, err := client.DialTrusted(ctx, ln.Addr().String(), appParams()); err == nil {
 		t.Fatal("a canceled dial succeeded")
 	}
 }
@@ -155,7 +158,7 @@ func TestDroppedLeaseNeverDialsAgain(t *testing.T) {
 	socket, listener := serveHostCounting(t, &fakeHandler{status: func(context.Context, *connect.Request[hostv1.HostStatusRequest]) (*connect.Response[hostv1.HostStatusResponse], error) {
 		return connect.NewResponse(&hostv1.HostStatusResponse{HostVersion: testVer}), nil
 	}})
-	c, err := client.Dial(ctx, socket, appParams())
+	c, err := client.DialTrusted(ctx, socket, appParams())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,6 +224,7 @@ func serveConnTracking(t *testing.T, onEvent func(*connect.ServerStream[hostv1.S
 	if err != nil {
 		t.Fatal(err)
 	}
+	testSetMode(t, ln.Addr().String(), 0o600) // as the host creates it
 	connClosed := make(chan struct{}, 1)
 	mux := http.NewServeMux()
 	mux.Handle(hostv1connect.NewHostServiceHandler(&fakeHandler{
@@ -265,7 +269,7 @@ func TestClientCloseClosesSocketAfterCanceledStream(t *testing.T) {
 		}})
 	})
 	ctx := testCtx(t)
-	c, err := client.Dial(ctx, socket, appParams())
+	c, err := client.DialTrusted(ctx, socket, appParams())
 	if err != nil {
 		t.Fatal(err)
 	}

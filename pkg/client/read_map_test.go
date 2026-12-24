@@ -80,6 +80,7 @@ func serveReadHost(t *testing.T, h *readHandler) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testSetMode(t, ln.Addr().String(), 0o600) // as the host creates it
 	t.Cleanup(func() { closeQuietly(ln) })
 	var protos http.Protocols
 	protos.SetHTTP2(true)

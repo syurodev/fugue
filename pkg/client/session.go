@@ -76,16 +76,18 @@ type SessionClient struct {
 	role      string
 }
 
-// DialSession connects to the host socket and attaches the session token. A
-// missing token fails before the socket is touched with ErrSessionTokenMissing;
-// a socket nobody listens on fails with ErrHostNotRunning; a token the host
+// DialSession connects to the host socket and attaches the session token. The
+// socket passes the checks of DialTrusted before a byte is sent: one that
+// fails them is ErrUntrustedHost and never sees the token. A missing token
+// fails before the socket is touched with ErrSessionTokenMissing; a socket
+// nobody listens on fails with ErrHostNotRunning; a token the host
 // does not accept fails with the host's permission_denied. No error contains
 // the token.
 func DialSession(ctx context.Context, socket string, token SessionToken) (*SessionClient, error) {
 	if token.IsZero() {
 		return nil, ErrSessionTokenMissing
 	}
-	hc := &http.Client{Transport: newTransport(socket, false, nil)}
+	hc := &http.Client{Transport: newTransport(socket, nil)}
 	tools := sessiontoolsv1connect.NewSessionToolServiceClient(hc, "http://fugue")
 	res, err := tools.Attach(ctx, connect.NewRequest(&sessiontoolsv1.AttachRequest{SessionToken: token.value}))
 	if err != nil {

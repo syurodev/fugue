@@ -109,7 +109,7 @@ func startRealHost(t *testing.T) *client.Client {
 	if !ok {
 		t.Fatal("the real host never wrote its serving line")
 	}
-	c, err := client.Dial(t.Context(), socket, appParams())
+	c, err := client.DialTrusted(t.Context(), socket, appParams())
 	if err != nil {
 		t.Fatalf("dial the served socket %s: %v", socket, err)
 	}

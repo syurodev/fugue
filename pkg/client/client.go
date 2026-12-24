@@ -21,7 +21,7 @@ import (
 // does not define; it is wrapped, never constructed, at the call site.
 var errUnknownKind = errors.New("client kind is not one the Host API defines")
 
-// Kind is the client kind a Dial claims in its Hello (host-api §8). It is
+// Kind is the client kind a dial claims in its Hello (host-api §8). It is
 // informational: the host authorizes by the connection's uid, never by the
 // claim.
 type Kind string
@@ -65,7 +65,7 @@ type Params struct {
 	APIVersions []string
 }
 
-// Client is one leased connection to the host: Dial opened the dedicated
+// Client is one leased connection to the host: DialTrusted opened the dedicated
 // HTTP/2 connection and said Hello on it. Its methods block; streams are
 // driven by the caller. Close releases the transport and closes the underlying
 // connection, ending the client lease even if a just-canceled stream is still
@@ -77,21 +77,14 @@ type Client struct {
 	conn net.Conn
 }
 
-// Dial connects to the host socket and says Hello, acquiring the lease.
-// Everything a caller needs before this — finding the socket — comes from
-// ReadHostFile. A socket nobody listens on, and one whose file is gone, fail
-// with ErrHostNotRunning so a caller can retry; a Hello without a common API
-// version fails with VersionMismatchError.
-func Dial(ctx context.Context, socket string, p Params) (*Client, error) {
-	return dial(ctx, socket, p, false)
-}
-
-// DialTrusted authenticates the local host before sending Hello.
+// DialTrusted connects to the host socket and says Hello, acquiring the lease.
+// The socket and its peer are authenticated before Hello is sent: the client
+// has no unchecked dial. Everything a caller needs before this — finding the
+// socket — comes from ReadHostFile. A socket nobody listens on, and one whose
+// file is gone, fail with ErrHostNotRunning so a caller can retry; one that
+// fails the checks is ErrUntrustedHost; a Hello without a common API version
+// fails with VersionMismatchError.
 func DialTrusted(ctx context.Context, socket string, p Params) (*Client, error) {
-	return dial(ctx, socket, p, true)
-}
-
-func dial(ctx context.Context, socket string, p Params, trusted bool) (*Client, error) {
 	kind, err := p.Kind.proto()
 	if err != nil {
 		return nil, err
@@ -99,7 +92,7 @@ func dial(ctx context.Context, socket string, p Params, trusted bool) (*Client, 
 	c := &Client{
 		base: "http://fugue",
 	}
-	c.hc = &http.Client{Transport: newTransport(socket, trusted, func(conn net.Conn) {
+	c.hc = &http.Client{Transport: newTransport(socket, func(conn net.Conn) {
 		c.mu.Lock()
 		c.conn = conn
 		c.mu.Unlock()
@@ -219,7 +212,7 @@ func (c *Client) Close() {
 // ErrDisconnected without touching the socket, so a dropped lease surfaces as
 // "disconnected" and never as a silent new connection the host has not
 // helloed.
-func newTransport(socket string, trusted bool, onConn func(net.Conn)) *http.Transport {
+func newTransport(socket string, onConn func(net.Conn)) *http.Transport {
 	var protos http.Protocols
 	protos.SetUnencryptedHTTP2(true)
 	var dialMu sync.Mutex
@@ -231,13 +224,7 @@ func newTransport(socket string, trusted bool, onConn func(net.Conn)) *http.Tran
 			if dialed {
 				return nil, fmt.Errorf("the Client owns one connection: %w", ErrDisconnected)
 			}
-			var conn net.Conn
-			var err error
-			if trusted {
-				conn, err = dialTrustedSocket(ctx, socket)
-			} else {
-				conn, err = (&net.Dialer{}).DialContext(ctx, "unix", socket)
-			}
+			conn, err := dialTrustedSocket(ctx, socket)
 			if err != nil {
 				return nil, fmt.Errorf("dial the host socket: %w", err)
 			}

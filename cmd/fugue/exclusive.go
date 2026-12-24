@@ -163,7 +163,7 @@ func acquireExclusiveSlot(ctx context.Context, env config.Env, socket, ver strin
 		}
 		return startExclusiveSlot(ctx, lease, sess.Close), nil
 	}
-	cli, dialErr := client.Dial(ctx, socket, client.Params{
+	cli, dialErr := client.DialTrusted(ctx, socket, client.Params{
 		Kind:        client.KindCLI,
 		Name:        "fugue",
 		Version:     ver,

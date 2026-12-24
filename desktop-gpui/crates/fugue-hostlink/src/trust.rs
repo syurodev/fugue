@@ -9,7 +9,7 @@ use std::io::Read;
 use std::os::fd::OwnedFd;
 use std::path::Path;
 
-use rustix::fs::{fstat, lstat, open, openat, stat, FileType, Mode, OFlags, RawMode, Stat};
+use rustix::fs::{fstat, lstat, open, openat, FileType, Mode, OFlags, RawMode, Stat};
 use rustix::io::Errno;
 use rustix::process::getuid;
 use tokio::net::UnixStream;
@@ -82,7 +82,7 @@ fn open_error(err: Errno, directory: bool) -> LinkError {
     }
 }
 
-/// `validateSocket`: the socket's directory (found through `stat`, as Go's `os.Stat` does) is private and
+/// `validateSocket`: the socket's directory (`lstat`, so a symlinked one is refused) is private and
 /// ours, and the socket itself (`lstat`, so a symlink is refused) is a socket owned by us with no group or
 /// other bits.
 fn validate_socket(path: &Path) -> Result<(), LinkError> {
@@ -90,13 +90,16 @@ fn validate_socket(path: &Path) -> Result<(), LinkError> {
         return Err(LinkError::Untrusted(UntrustedReason::NotPrivateSocket));
     }
     let dir = path.parent().ok_or(LinkError::Untrusted(UntrustedReason::NotPrivateSocket))?;
-    let dir_stat = stat(dir).map_err(|err| {
+    let dir_stat = lstat(dir).map_err(|err| {
         if err == Errno::NOENT {
             LinkError::NotRunning
         } else {
             LinkError::Discovery("cannot stat the socket directory")
         }
     })?;
+    if file_type(&dir_stat) == FileType::Symlink {
+        return Err(LinkError::Untrusted(UntrustedReason::Symlink));
+    }
     check_private(&dir_stat, true).map_err(LinkError::Untrusted)?;
     let socket_stat =
         lstat(path)
@@ -207,6 +210,18 @@ mod tests {
     async fn a_relative_socket_path_is_refused_before_any_dial() {
         let result = dial_trusted(Path::new("relative/host.sock")).await;
         assert!(matches!(result, Err(LinkError::Untrusted(UntrustedReason::NotPrivateSocket))));
+    }
+
+    #[tokio::test]
+    async fn a_socket_behind_a_symlinked_directory_is_refused() {
+        let dir = private_dir();
+        let _listener = UnixListener::bind(dir.path().join("host.sock")).unwrap();
+        fs::set_permissions(dir.path().join("host.sock"), fs::Permissions::from_mode(0o600)).unwrap();
+        let other = private_dir();
+        let alias = other.path().join("alias");
+        symlink(dir.path(), &alias).unwrap();
+        let result = dial_trusted(&alias.join("host.sock")).await;
+        assert!(matches!(result, Err(LinkError::Untrusted(UntrustedReason::Symlink))));
     }
 
     #[tokio::test]

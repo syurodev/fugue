@@ -86,7 +86,8 @@ pub(crate) fn parse_abs_path(var_name: &str, raw: Option<String>) -> Result<Opti
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err(ConfigError(format!("{var_name} must not contain parent traversal")));
     }
-    Ok(Some(path))
+    // Clients dial only a clean path: drop `//`, `/./` and a trailing slash.
+    Ok(Some(path.components().collect()))
 }
 
 impl Config {
@@ -162,6 +163,17 @@ mod tests {
         assert_eq!(cfg.log_level, LogLevel::Debug);
         assert_eq!(cfg.runtime_dir, Some(PathBuf::from("/run/user/1000")));
         assert_eq!(cfg.crash_point.as_deref(), Some("vendor_turn_active"));
+    }
+
+    #[test]
+    fn a_directory_is_kept_in_its_clean_form() {
+        for spelling in ["/tmp//f", "/tmp/./f", "/tmp/f/.", "/tmp/f/"] {
+            let env = HashMap::from([(ENV_DATA_DIR, spelling), (ENV_RUNTIME_DIR, spelling)]);
+            let cfg = Config::from_env(lookup(&env)).unwrap();
+            for dir in [cfg.data_dir, cfg.runtime_dir] {
+                assert_eq!(dir.unwrap().as_os_str(), "/tmp/f");
+            }
+        }
     }
 
     #[test]
