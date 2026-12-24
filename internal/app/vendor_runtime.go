@@ -54,7 +54,7 @@ func initVendor(ctx, base context.Context, hp *HostProcess, store *storage.Store
 	if recErr != nil {
 		return errors.Join(errcode.Wrap(errcode.Internal, "recover vendor sessions", recErr), vs.Close())
 	}
-	reapLeftoverVendorProcesses(ctx, vs, identities, deps)
+	unreaped := reapLeftoverVendorProcesses(ctx, vs, identities, deps)
 	wiObs, prRefresher, err := initWorkItemsSubsystem(base, hp, store, vs, v, deps)
 	if err != nil {
 		return errors.Join(err, vs.Close())
@@ -68,6 +68,9 @@ func initVendor(ctx, base context.Context, hp *HostProcess, store *storage.Store
 	if err != nil {
 		return errors.Join(err, prRefresher.Stop(), wiObs.Stop(), transcripts.Close(), vs.Close())
 	}
+	// Resume needs an unlocked vault, and no client can unlock it before
+	// StartHost returns, so nothing resumed these sessions yet.
+	sessions.holdUnreaped(unreaped)
 	hp.vault = v
 	hp.vaultRef.Store(v)
 	unregisterVaultGuard := registerVendorVaultGuard(hp, v)

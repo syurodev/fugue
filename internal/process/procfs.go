@@ -61,7 +61,9 @@ func (s *procfsScanner) startToken(pid int) (string, error) {
 	}
 	bootID, err := s.readBootID()
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrIdentityMismatch, err)
+		// The cause is dropped: a missing boot_id file must not read as a
+		// process that does not exist.
+		return "", fmt.Errorf("%w: %w", ErrIdentityMismatch, errProcUnreadable)
 	}
 	data, err := readRootFile(s.procRoot, strconv.Itoa(pid)+"/stat")
 	if err != nil {

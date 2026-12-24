@@ -4,6 +4,17 @@ const (
 	// ReasonCgroupEmpty indicates a Linux cgroup v2 scope was verified empty.
 	ReasonCgroupEmpty = "cgroup_empty"
 
+	// ReasonProcessUnreadable indicates Reap could not tell whether the recorded
+	// process lives, so it signaled nothing.
+	ReasonProcessUnreadable = "process_unreadable"
+
+	// ReasonScopeRemoved indicates Reap found no directory for the scope after a
+	// complete search and no live process with the recorded identity.
+	ReasonScopeRemoved = "scope_removed"
+
+	// ReasonBootChanged indicates the recorded process belongs to an earlier boot.
+	ReasonBootChanged = "boot_changed"
+
 	// ReasonScopeUnavailable indicates systemd user scopes or cgroup v2 were unavailable.
 	ReasonScopeUnavailable = "scope_unavailable"
 
@@ -42,8 +53,8 @@ const (
 // A proved status certifies it through a verified-empty cgroup v2 scope. Stop
 // and Reap also verify the group empty without a scope (macOS, uncontained
 // Linux) but record those outcomes as StopProofUnknown, because a proved
-// status is reserved for an empty cgroup; the reason then names the
-// verified-empty group. Surviving members, failed kills, held pipes and
+// status is reserved for an empty or removed cgroup and for an earlier boot;
+// the reason then names the verified-empty group. Surviving members, failed kills, held pipes and
 // canceled escalations never qualify, so a caller that finds this true may
 // treat the process tree as confirmed dead (FUG-195).
 func TreeConfirmedGone(proof StopProof) bool {

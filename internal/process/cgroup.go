@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,48 +63,39 @@ func writeRootFile(dir, rel string, data []byte) error {
 type cgroupScope struct {
 	unitName string
 	dirPath  string
+	// procRoot and rel place a process in the scope: rel is the path of the
+	// scope as <procRoot>/<pid>/cgroup spells it.
+	procRoot string
+	rel      string
+	// signal replaces syscall.Kill for the members of the scope; nil outside
+	// tests, which cannot make a member the host may not signal.
+	signal func(pid int, sig syscall.Signal) error
 }
 
+// isEmpty reports whether the scope is verified to hold no process.
 func (c *cgroupScope) isEmpty() bool {
-	eventsData, err := readRootFile(c.dirPath, "cgroup.events")
-	if err == nil && isCgroupEventsUnpopulated(string(eventsData)) {
-		return true
-	}
-	procsData, err := readRootFile(c.dirPath, "cgroup.procs")
-	if err != nil {
-		return errors.Is(err, fs.ErrNotExist)
-	}
-	pids, ok := parseCgroupProcs(string(procsData))
-	return ok && len(pids) == 0
-}
-
-func (c *cgroupScope) readProcs() ([]int, error) {
-	data, err := readRootFile(c.dirPath, "cgroup.procs")
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("read cgroup.procs: %w", err)
-	}
-	pids, ok := parseCgroupProcs(string(data))
-	if !ok {
-		return nil, fmt.Errorf("%w: malformed cgroup.procs in %s", ErrStartFailed, c.unitName)
-	}
-	return pids, nil
+	empty, err := c.empty()
+	return err == nil && empty
 }
 
 func (c *cgroupScope) signalProcs(sig syscall.Signal, skipPID int) error {
-	pids, err := c.readProcs()
-	if err != nil {
-		return err
+	// A listing that could not finish signals what it read and does not end
+	// the escalation: the scope is not read as empty while it has members.
+	pids, listErr := c.readProcs()
+	if listErr != nil {
+		slog.Default().Warn("signalling a partial process list", "unit", c.unitName, "error", listErr)
+	}
+	send := c.signal
+	if send == nil {
+		send = syscall.Kill
 	}
 	var errs []error
 	for _, pid := range pids {
 		if pid <= 1 || pid == skipPID {
 			continue
 		}
-		if kerr := syscall.Kill(pid, sig); kerr != nil && !errors.Is(kerr, syscall.ESRCH) {
-			errs = append(errs, kerr)
+		if kerr := send(pid, sig); kerr != nil && !errors.Is(kerr, syscall.ESRCH) {
+			errs = append(errs, fmt.Errorf("signal pid %d: %w", pid, kerr))
 		}
 	}
 	return errors.Join(errs...)
@@ -178,6 +169,8 @@ func checkCgroupScopeOnce(procRoot, cgroupRoot string, pid int, unitName string)
 	return &cgroupScope{
 		unitName: unitName,
 		dirPath:  dir,
+		procRoot: procRoot,
+		rel:      rel,
 	}, true
 }
 
@@ -187,46 +180,6 @@ func isValidScopeUnit(unitName string) bool {
 		len(unitName) > len(scopeUnitPrefix)+len(scopeUnitSuffix) &&
 		!strings.Contains(unitName, "/") &&
 		!strings.Contains(unitName, "..")
-}
-
-// findScopeDir searches only the current user's user@<uid>.service subtree
-// (resolved from <procRoot>/self/cgroup) for unitName, requiring exactly one
-// match.
-func findScopeDir(cgroupRoot, procRoot, unitName string) (*cgroupScope, error) {
-	if !isValidScopeUnit(unitName) {
-		return nil, fmt.Errorf("%w: invalid scope unit %q", ErrIdentityMismatch, unitName)
-	}
-	userMgrRel, err := resolveUserManagerCgroupRel(procRoot, os.Getuid())
-	if err != nil {
-		return nil, err
-	}
-	searchRoot := filepath.Join(cgroupRoot, filepath.FromSlash(userMgrRel))
-	info, statErr := os.Stat(searchRoot)
-	if statErr != nil || !info.IsDir() {
-		return nil, fmt.Errorf("%w: user manager cgroup %s not found", ErrIdentityMismatch, userMgrRel)
-	}
-	matches := collectScopeMatches(searchRoot, unitName)
-	if len(matches) != 1 {
-		return nil, fmt.Errorf("%w: expected 1 scope directory for %q under %s, found %d", ErrIdentityMismatch, unitName, userMgrRel, len(matches))
-	}
-	return &cgroupScope{unitName: unitName, dirPath: matches[0]}, nil
-}
-
-func collectScopeMatches(searchRoot, unitName string) []string {
-	var matches []string
-	if err := filepath.WalkDir(searchRoot, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return fs.SkipDir
-		}
-		if d.IsDir() && d.Name() == unitName {
-			matches = append(matches, p)
-			return fs.SkipDir
-		}
-		return nil
-	}); err != nil {
-		return nil
-	}
-	return matches
 }
 
 // buildScopeUnitName derives the scope unit name from the SessionID alone:

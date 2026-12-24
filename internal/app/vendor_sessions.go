@@ -92,12 +92,14 @@ type vendorSessionStore interface {
 // VendorSessions owns one supervised actor for every live vendor session.
 // It is the in-process service boundary used by the later Host API layer.
 type VendorSessions struct {
-	deps              VendorSessionDeps
-	spawn             func(string, func(context.Context) error) *supervise.Task
-	mu                sync.RWMutex
-	actors            map[string]*vendorSessionActor
-	pendingOwners     map[*pendingOwner]struct{}
-	retainedOwners    map[*retainedOwner]struct{}
+	deps           VendorSessionDeps
+	spawn          func(string, func(context.Context) error) *supervise.Task
+	mu             sync.RWMutex
+	actors         map[string]*vendorSessionActor
+	pendingOwners  map[*pendingOwner]struct{}
+	retainedOwners map[*retainedOwner]struct{}
+	// unreaped holds the sessions whose process startup could not confirm gone.
+	unreaped          map[string]bool
 	wakeHook          func(sessionID string)
 	turnStartedHook   func(sessionID string)
 	observationHook   func(sessionID string)
@@ -146,6 +148,7 @@ func NewVendorSessions(ctx context.Context, deps *VendorSessionDeps) (*VendorSes
 		actors:         make(map[string]*vendorSessionActor),
 		pendingOwners:  make(map[*pendingOwner]struct{}),
 		retainedOwners: make(map[*retainedOwner]struct{}),
+		unreaped:       make(map[string]bool),
 		capabilities:   make(map[string]vendor.Capability),
 		reservations:   make(map[string]slotAccountKey),
 		turnWaiters:    make(map[string]chan error),
@@ -409,6 +412,8 @@ func (m *VendorSessions) installActor(sessionID string, actor *vendorSessionActo
 		delete(m.pendingOwners, pending)
 	}
 	m.actors[sessionID] = actor
+	// A new process of the session ran, so what startup held is settled.
+	delete(m.unreaped, sessionID)
 	actor.task = m.spawn("app.vendor-session", actor.run)
 	return nil
 }

@@ -212,7 +212,7 @@ func (s *teamTaskService) validateTaskQuestionAnswer(ctx context.Context, ticket
 	if !ok || !s.taskAcceptsQuestionAnswer(ctx, rec.TeamID, task) {
 		return errcode.New(errcode.FailedPrecondition, "the asking task is no longer waiting for an answer")
 	}
-	return nil
+	return s.refuseUnprovedChain(ctx, rec.TeamID, tasks, task.TaskID)
 }
 
 func (s *teamTaskService) taskAcceptsQuestionAnswer(ctx context.Context, teamID string, task *vendorstore.TaskRecord) bool {

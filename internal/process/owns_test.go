@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -75,16 +77,17 @@ func (f fakeProcTable) startToken(pid int) (string, error) {
 	return "", errProcNotLive
 }
 
-// testScopeOwnership checks the cgroup path of OwnsPID: membership is what
-// cgroup.procs of the session's scope lists, and a scope that cannot be read
-// is an error, never "not a member".
+// testScopeOwnership checks the cgroup path of OwnsPID: membership is the
+// cgroup the kernel names for the process, and one that cannot be read is an
+// error, never "not a member".
 func testScopeOwnership(t *testing.T) {
 	t.Helper()
-	dir := t.TempDir()
-	if err := writeRootFile(dir, "cgroup.procs", []byte("4242\n4243\n")); err != nil {
-		t.Fatal(err)
+	procRoot := t.TempDir()
+	const rel = "app.slice/fugue-vendor-s1.scope"
+	for pid, cg := range map[int]string{4242: rel, 4243: rel + "/nested", 4244: rel + "-other"} {
+		writeProcCgroup(t, procRoot, pid, cg)
 	}
-	proc := &Process{scope: &cgroupScope{unitName: "fugue-vendor-s1.scope", dirPath: dir}}
+	proc := &Process{scope: &cgroupScope{unitName: "fugue-vendor-s1.scope", procRoot: procRoot, rel: rel}}
 	for pid, want := range map[int]bool{4242: true, 4243: true, 4244: false} {
 		if got, err := proc.OwnsPID(pid); err != nil || got != want {
 			t.Errorf("OwnsPID(%d) = %v, %v; want %v", pid, got, err, want)
@@ -93,11 +96,19 @@ func testScopeOwnership(t *testing.T) {
 	if _, err := proc.OwnsPID(0); !errors.Is(err, ErrIdentityMismatch) {
 		t.Errorf("OwnsPID(0) = %v, want an identity error", err)
 	}
-	if err := writeRootFile(dir, "cgroup.procs", []byte("not-a-pid\n")); err != nil {
+	if owned, err := proc.OwnsPID(4245); err == nil || owned {
+		t.Errorf("OwnsPID of a process with no cgroup to read = %v, %v; want an error", owned, err)
+	}
+}
+
+func writeProcCgroup(t *testing.T, procRoot string, pid int, rel string) {
+	t.Helper()
+	dir := filepath.Join(procRoot, strconv.Itoa(pid))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if owned, err := proc.OwnsPID(4242); err == nil || owned {
-		t.Errorf("OwnsPID on an unreadable scope = %v, %v; want an error", owned, err)
+	if err := writeRootFile(dir, "cgroup", []byte("0::/"+rel+"\n")); err != nil {
+		t.Fatal(err)
 	}
 }
 

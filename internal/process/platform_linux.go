@@ -31,7 +31,7 @@ func reapPlatform(ctx context.Context, id Identity, clk clock.Clock, cgroupRoot,
 		procRoot = defaultProcRoot
 	}
 	if id.ScopeUnit != "" {
-		return reapContainedScope(ctx, id.ScopeUnit, clk, cgroupRoot, procRoot)
+		return reapContainedScope(ctx, id, clk, cgroupRoot, procRoot)
 	}
 	return reapByStartToken(ctx, id, clk, newProcfsScanner(procRoot))
 }
