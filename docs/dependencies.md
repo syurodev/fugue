@@ -125,6 +125,7 @@ Rows for every direct crate declared in `core/Cargo.toml`. Every version is pinn
 | `hyper-util` | `=0.1.22` | MIT | `TokioIo` adapter that hands the trust-checked socket to `connectrpc`; already locked by `connectrpc` | owner, FUG-565 / FUG-569 | FUG-569 |
 | `tower` | `=0.5.3` | MIT | `service_fn` connector that runs the socket trust checks before HTTP/2; already locked by `connectrpc` | owner, FUG-565 / FUG-569 | FUG-569 |
 | `rmcp` | `=3.16.0` | Apache-2.0 | MCP Rust SDK (`server`, `transport-io`, default features off) isolated behind `crates/mcp-bridge` | owner, FUG-565 / FUG-567 | FUG-567 |
+| `rustix` | `=1.1.7` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Safe `poll` (`event` feature) by which `crates/mcp-bridge` sees stdin hang up without reading it; already locked | owner, FUG-565 / FUG-569 | FUG-569 |
 | `serde` | `=1.0.230` | MIT OR Apache-2.0 | Serialization traits for `ErrorCode`/`ErrorDetail` and generated proto JSON support | owner, FUG-565 / FUG-567 | FUG-567 |
 | `serde_json` | `=1.0.157` | MIT OR Apache-2.0 | JSON encoding/decoding of ConnectRPC error details in `crates/rpc`, generated proto support and, with `raw_value` and `preserve_order`, the pass-through of MCP arguments and tool schemas in `crates/mcp-bridge` | owner, FUG-565 / FUG-567 | FUG-567 |
 | `base64` | `=0.22.1` | MIT OR Apache-2.0 | Base64 encoding/decoding of structured `ErrorDetail` payloads in `crates/rpc` | owner, FUG-565 / FUG-567 | FUG-567 |

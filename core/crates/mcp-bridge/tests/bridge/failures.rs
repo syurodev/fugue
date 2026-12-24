@@ -1,5 +1,5 @@
 //! How the bridge fails: closed, bounded and without saying more than it may.
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
@@ -152,8 +152,15 @@ async fn a_closed_output_ends_the_bridge() {
     let mut child = command(&["mcp-bridge", "--socket", socket], Some(TOKEN)).spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
     drop(child.stdout.take());
-    writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"ping"}}"#).unwrap();
+    // More than one: a child another test is just starting may hold the output's read end for a moment,
+    // and an answer written then is not refused.
+    let writer = std::thread::spawn(move || {
+        while writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"ping"}}"#).is_ok() {
+            std::thread::park_timeout(Duration::from_millis(50));
+        }
+    });
     let status = exit_of(&mut child, "the bridge kept running with its output closed");
+    writer.join().unwrap();
     assert_eq!(status.code(), Some(1));
 }
 
@@ -202,6 +209,9 @@ async fn closing_the_input_ends_a_bridge_whose_answers_are_not_read() {
         drop(input);
         let status = exit_of(&mut child, "the bridge kept running with its input closed");
         assert!(status.success(), "{status}");
+        let mut log = String::new();
+        child.stderr.take().unwrap().read_to_string(&mut log).unwrap();
+        assert!(log.contains("answers the vendor did not take"), "{log}");
         until("the host sees the cancel", || host.stub.held_dropped.load(Ordering::SeqCst) == round + 1).await;
     }
 }
@@ -220,4 +230,70 @@ async fn a_cancelled_request_gives_its_place_back() {
     bridge.call(2, "echo");
     assert_eq!(bridge.reply()["id"], 2);
     assert_eq!(bridge.finish(true).0, Some(0));
+}
+
+const INITIALIZE: &str = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#;
+
+fn ping(id: &str) -> String {
+    format!("{{\"jsonrpc\":\"2.0\",\"id\":\"{id}\",\"method\":\"ping\"}}\n")
+}
+
+/// Writes `requests` and closes the input, reads stdout `chunk` bytes at a time with `pause` between, and
+/// returns how many answers came and what was logged.
+fn answers_after_closing_early(socket: &str, over_a_socket: bool, requests: String, chunk: usize, pause: Duration) -> (usize, String) {
+    let mut bridge = command(&["mcp-bridge", "--socket", socket], Some(TOKEN));
+    let ours = over_a_socket.then(|| {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        bridge.stdin(Stdio::from(OwnedFd::from(theirs)));
+        ours
+    });
+    let mut child = bridge.spawn().unwrap();
+    drop(bridge);
+    let mut input: Box<dyn Write + Send> = match ours {
+        Some(stream) => Box::new(stream),
+        None => Box::new(child.stdin.take().unwrap()),
+    };
+    // On its own thread: the bridge takes the requests only as the answers are read.
+    let writer = std::thread::spawn(move || input.write_all(format!("{INITIALIZE}\n{requests}").as_bytes()));
+    let mut output = child.stdout.take().unwrap();
+    let (mut buffer, mut answers) = (vec![0; chunk], 0);
+    loop {
+        let read = output.read(&mut buffer).unwrap();
+        if read == 0 {
+            break;
+        }
+        answers += buffer[..read].iter().filter(|b| **b == b'\n').count();
+        std::thread::park_timeout(pause);
+    }
+    writer.join().unwrap().unwrap();
+    assert!(exit_of(&mut child, "the bridge did not exit").success());
+    let mut log = String::new();
+    child.stderr.take().unwrap().read_to_string(&mut log).unwrap();
+    (answers, log)
+}
+
+/// A vendor may close the input and go on reading: every request it wrote is answered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_vendor_that_closes_early_and_reads_gets_every_answer() {
+    let host = Host::start(Some("overview"));
+    let socket = host.socket.to_str().unwrap();
+    let pings: String = (1..=1000).map(|id| ping(&id.to_string())).collect();
+    for over_a_socket in [false, true] {
+        let (answers, log) = answers_after_closing_early(socket, over_a_socket, pings.clone(), 64 << 10, Duration::ZERO);
+        assert_eq!((answers, log.as_str()), (1001, ""), "over a socket: {over_a_socket}");
+    }
+}
+
+/// Also a slow one, whose long answers each take more than a second: with places all taken, and with the
+/// answers only waiting to be written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_slow_vendor_that_closes_early_gets_every_answer() {
+    let host = Host::start(Some("overview"));
+    let socket = host.socket.to_str().unwrap();
+    for small in [600, 50] {
+        let long = "x".repeat(100 << 10);
+        let requests: String = (0..4).map(|_| ping(&long)).chain((1..=small).map(|id| ping(&id.to_string()))).collect();
+        let (answers, log) = answers_after_closing_early(socket, false, requests, 8 << 10, Duration::from_millis(100));
+        assert_eq!((answers, log.as_str()), (1 + 4 + small, ""), "{small} short requests");
+    }
 }

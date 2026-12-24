@@ -292,6 +292,7 @@ dependencies = [
  "fugue-proto",
  "fugue-rpc",
  "rmcp",
+ "rustix",
  "serde_json",
  "tokio",
 ]

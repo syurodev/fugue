@@ -2,13 +2,11 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use rmcp::service::QuitReason;
 use rmcp::transport::io::stdio_pipes;
 use rmcp::ServiceExt;
 
-use crate::hangup::Hangup;
 use crate::input::End;
 use crate::log;
 use crate::server::Bridge;
@@ -19,8 +17,6 @@ use crate::transport;
 const EXIT_OK: u8 = 0;
 const EXIT_FAILURE: u8 = 1;
 const EXIT_USAGE: u8 = 2;
-/// Time given to queued replies when the server has ended.
-const FLUSH_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// `mcp-bridge --socket <path>`, exactly what the Go binary accepts.
 fn socket_argument(args: &[OsString]) -> Option<PathBuf> {
@@ -48,7 +44,7 @@ pub async fn run(args: &[OsString], token: Option<OsString>) -> u8 {
         }
     };
     let (reader, writer) = stdio_pipes();
-    let (transport, input, tasks) = transport::start(reader, writer, Hangup::stdin());
+    let (transport, input, tasks) = transport::start(reader, writer);
     // Boxed: the handshake future is large.
     let served = match Box::pin(Bridge::new(session, input.clone()).serve(transport)).await {
         Ok(running) => matches!(running.waiting().await, Ok(QuitReason::Closed | QuitReason::Cancelled)),
@@ -56,9 +52,10 @@ pub async fn run(args: &[OsString], token: Option<OsString>) -> u8 {
         Err(rmcp::service::ServerInitializeError::ConnectionClosed(_)) => true,
         Err(_) => false,
     };
-    tasks.reader.abort();
     // A vendor that stopped reading does not hold the exit.
-    let _ = tokio::time::timeout(FLUSH_TIMEOUT, tasks.writer).await;
+    if !tasks.finish().await {
+        log::warn("fugue mcp-bridge exits with answers the vendor did not take", "unavailable");
+    }
     let failure = match input.end() {
         End::Oversized => Some(("fugue mcp-bridge stopped: an input line is too long", "resource_exhausted")),
         End::Unwritable => Some(("fugue mcp-bridge stopped: it could not write to the vendor", "unavailable")),

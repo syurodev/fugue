@@ -7,8 +7,11 @@
 //! input is still seen then.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::io;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use rmcp::model::{ClientJsonRpcMessage, ClientNotification, ClientRequest, JsonRpcMessage, RequestId, ServerJsonRpcMessage};
 use rmcp::transport::Transport;
@@ -17,11 +20,15 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, watch, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinHandle;
 
-use crate::hangup::Hangup;
+use crate::hangup::stdin_closed;
 use crate::input::{read_line, End, InputState, Line};
 use crate::message::{parse, Parsed};
 
 pub const MAX_UNANSWERED: usize = 128;
+/// How long the vendor may take no byte of an answer before the bridge, its input closed, gives up on it.
+const STALL: Duration = Duration::from_secs(1);
+/// The most handed to stdout at once, so that a slow vendor is seen to be taking a long answer.
+const WRITE_CHUNK: usize = 16 << 10;
 
 /// A request not answered yet.
 struct Unanswered {
@@ -62,12 +69,35 @@ pub struct VendorTransport {
 
 /// The two tasks behind a [`VendorTransport`].
 pub struct Tasks {
-    pub reader: JoinHandle<()>,
+    reader: JoinHandle<()>,
     /// Ends once the reader and the transport are gone and everything queued is written.
-    pub writer: JoinHandle<()>,
+    writer: JoinHandle<()>,
+    written: Arc<AtomicU64>,
 }
 
-pub fn start<R, W>(input: R, output: W, hangup: Hangup) -> (VendorTransport, InputState, Tasks)
+impl Tasks {
+    /// Stops reading and waits for the queued answers for as long as the vendor takes them. False when it
+    /// stopped taking them and some are lost.
+    pub async fn finish(self) -> bool {
+        self.reader.abort();
+        unless_stalled(&self.written, self.writer, || true).await.is_some()
+    }
+}
+
+/// The output of `future`, or `None` once nothing has been written for [`STALL`] and `give_up` agrees.
+async fn unless_stalled<F: Future>(written: &AtomicU64, future: F, give_up: impl Fn() -> bool) -> Option<F::Output> {
+    let mut future = std::pin::pin!(future);
+    loop {
+        let before = written.load(Ordering::Relaxed);
+        match tokio::time::timeout(STALL, &mut future).await {
+            Ok(output) => return Some(output),
+            Err(_) if written.load(Ordering::Relaxed) == before && give_up() => return None,
+            Err(_) => {}
+        }
+    }
+}
+
+pub fn start<R, W>(input: R, output: W) -> (VendorTransport, InputState, Tasks)
 where
     R: AsyncRead + Send + Unpin + 'static,
     W: AsyncWrite + Send + Unpin + 'static,
@@ -79,18 +109,25 @@ where
     let pending = Pending::default();
     let replies = Replies(reply);
     let places = Arc::new(Semaphore::new(MAX_UNANSWERED));
-    let reader = Reader { replies: replies.clone(), pending: Arc::clone(&pending), forward, places, hangup };
+    let written = Arc::new(AtomicU64::new(0));
+    let reader = Reader { replies: replies.clone(), pending: Arc::clone(&pending), forward, places, written: Arc::clone(&written) };
     let tasks = Tasks {
         reader: tokio::spawn(reader.run(BufReader::new(input), Arc::clone(&end))),
-        writer: tokio::spawn(write(output, queued, end)),
+        writer: tokio::spawn(write(output, queued, end, Arc::clone(&written))),
+        written,
     };
     let state = InputState(seen);
     (VendorTransport { inbound, replies, pending, state: state.clone() }, state, tasks)
 }
 
-async fn write<W: AsyncWrite + Unpin>(mut output: W, mut queued: mpsc::UnboundedReceiver<Reply>, end: Arc<watch::Sender<End>>) {
+async fn write<W: AsyncWrite + Unpin>(
+    mut output: W,
+    mut queued: mpsc::UnboundedReceiver<Reply>,
+    end: Arc<watch::Sender<End>>,
+    written: Arc<AtomicU64>,
+) {
     while let Some((line, _place)) = queued.recv().await {
-        if output.write_all(&line).await.is_err() || output.flush().await.is_err() {
+        if write_line(&mut output, &line, &written).await.is_err() {
             end.send_if_modified(|end| {
                 let open = *end == End::Open;
                 if open {
@@ -103,12 +140,20 @@ async fn write<W: AsyncWrite + Unpin>(mut output: W, mut queued: mpsc::Unbounded
     }
 }
 
+async fn write_line<W: AsyncWrite + Unpin>(output: &mut W, line: &[u8], written: &AtomicU64) -> io::Result<()> {
+    for chunk in line.chunks(WRITE_CHUNK) {
+        output.write_all(chunk).await?;
+        written.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+    }
+    output.flush().await
+}
+
 struct Reader {
     replies: Replies,
     pending: Pending,
     forward: mpsc::Sender<ClientJsonRpcMessage>,
     places: Arc<Semaphore>,
-    hangup: Hangup,
+    written: Arc<AtomicU64>,
 }
 
 /// Why the reader takes no more lines.
@@ -140,11 +185,13 @@ impl Reader {
         end.send_replace(ended);
     }
 
+    /// A place for one more request. A closed input ends the wait only once the vendor takes no more
+    /// answers: one that closes early and still reads gets every answer.
     async fn place(&self) -> Result<OwnedSemaphorePermit, Stop> {
-        tokio::select! {
-            biased;
-            place = Arc::clone(&self.places).acquire_owned() => place.map_err(|_| Stop::Gone),
-            () = self.hangup.wait() => Err(Stop::InputClosed),
+        let place = Arc::clone(&self.places).acquire_owned();
+        match unless_stalled(&self.written, place, stdin_closed).await {
+            Some(place) => place.map_err(|_| Stop::Gone),
+            None => Err(Stop::InputClosed),
         }
     }
 
