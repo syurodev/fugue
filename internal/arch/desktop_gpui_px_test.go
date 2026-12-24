@@ -44,8 +44,8 @@ func gpuiScaledSizeViolations(r repo) ([]string, error) {
 func TestGPUIScaledSizes(t *testing.T) {
 	t.Parallel()
 	const message = ": gpui's px does not follow the text size"
-	app := "crates/fugue-app/src/main.rs:"
-	module := "crates/fugue-modules/session/src/view.rs:"
+	app := gpuiAppFixture
+	module := gpuiViewFixture
 	runGPUIRule(t, gpuiRule{"sizes follow the text size", gpuiScaledSizeViolations, "gpui-px-bad", []string{
 		app + "2" + message,
 		app + "3" + message,
