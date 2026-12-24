@@ -116,6 +116,28 @@ func assertRustExitsWithClosedStderr(t *testing.T, bin string) {
 	}
 }
 
+// holdRustHello sends the head of a Hello whose body never comes. The host
+// answers 100 Continue once its handler waits for it.
+func holdRustHello(t *testing.T, sockPath string) {
+	t.Helper()
+	conn := probeDial(t, sockPath)
+	head := "POST /fugue.host.v1.HostService/Hello HTTP/1.1\r\nHost: f\r\nContent-Type: application/proto\r\n" +
+		"Expect: 100-continue\r\nContent-Length: 10\r\n\r\n"
+	if _, err := io.WriteString(conn, head); err != nil {
+		t.Fatalf("write the request head: %v", err)
+	}
+	reply := probeAwait(t, func() string {
+		line, err := bufio.NewReader(conn).ReadString('\n')
+		if err != nil {
+			return err.Error()
+		}
+		return line
+	})
+	if !strings.Contains(reply, "100 Continue") {
+		t.Fatalf("answer to the request head: %q", reply)
+	}
+}
+
 func contractExitCode(t *testing.T, err error) int {
 	t.Helper()
 	var exit *exec.ExitError
@@ -141,23 +163,7 @@ func assertRustEndsDrainOn(sig syscall.Signal, want int) func(*testing.T, string
 		if err != nil {
 			t.Fatalf("read host.json: %v", err)
 		}
-		// The host answers 100 Continue once its handler waits for the body, which never comes.
-		conn := probeDial(t, target.sockPath)
-		head := "POST /fugue.host.v1.HostService/Hello HTTP/1.1\r\nHost: f\r\nContent-Type: application/proto\r\n" +
-			"Expect: 100-continue\r\nContent-Length: 10\r\n\r\n"
-		if _, err := io.WriteString(conn, head); err != nil {
-			t.Fatalf("write the request head: %v", err)
-		}
-		reply := probeAwait(t, func() string {
-			line, err := bufio.NewReader(conn).ReadString('\n')
-			if err != nil {
-				return err.Error()
-			}
-			return line
-		})
-		if !strings.Contains(reply, "100 Continue") {
-			t.Fatalf("answer to the request head: %q", reply)
-		}
+		holdRustHello(t, target.sockPath)
 
 		if err := syscall.Kill(hostFile.PID, sig); err != nil {
 			t.Fatalf("first signal: %v", err)

@@ -4,7 +4,7 @@
 // is not part of any CI job; CI only vets this file. Re-run it in the ticket
 // that upgrades connectrpc, buffa or hyper:
 //
-//	go run ./cmd/fuguegate exclusive -- go test -tags coresoak -run TestCoreRPCSoak -timeout 40m -v ./cmd/fugue
+//	go run ./cmd/fuguegate exclusive -- go test -tags coresoak -run TestRustRPCSoak -timeout 40m -v ./cmd/fugue
 //
 // It counts messages and bytes and reads no clock: speed budgets are in
 // internal/perf.
@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -61,11 +62,11 @@ func rssKiB(t *testing.T, pid int) int {
 	return 0
 }
 
-// TestCoreRPCSoak runs the three checks one after the other, so none shares the
+// TestRustRPCSoak runs the three checks one after the other, so none shares the
 // CPU with another.
-func TestCoreRPCSoak(t *testing.T) {
+func TestRustRPCSoak(t *testing.T) {
 	t.Parallel()
-	bin := buildReleaseRPCProbe(t)
+	bin := testutil.BuildCoreExample(t, filepath.Join("..", "..", "core"), "fugue-rpc", "rpc_probe", true)
 	soakSlowHandshake(t, bin)
 	soakNeverReads(t, bin)
 	soakStreaming(t, bin)

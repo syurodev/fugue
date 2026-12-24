@@ -70,13 +70,6 @@ type rustProbe struct {
 	done  chan error
 }
 
-// buildReleaseRPCProbe is the probe the soak measures; the transport test
-// builds its own, so the core job's check sees that it drives a core binary.
-func buildReleaseRPCProbe(t *testing.T) string {
-	t.Helper()
-	return testutil.BuildCoreExample(t, filepath.Join("..", "..", "core"), "fugue-rpc", "rpc_probe", true)
-}
-
 func startRustProbe(t *testing.T, bin string) *rustProbe {
 	t.Helper()
 	sock := filepath.Join(shortTempDir(t, "fg-pr"), "s")

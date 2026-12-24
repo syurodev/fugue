@@ -282,6 +282,17 @@ func coreRustTodoViolations(r repo) ([]string, error) {
 }
 
 // coreRustLintViolations checks workspace lints, exact `=` version pins, crate opt-in, and clippy.toml justification.
+// coreDevProfileProblems requires optimised dependencies in debug builds:
+// unoptimised, a 32 MiB message takes seconds to pass through them, past the
+// deadlines of the contract tests (FUG-570).
+func coreDevProfileProblems(root map[string]any) []string {
+	dev := tomlTable(tomlTable(tomlTable(tomlTable(root, "profile"), "dev"), "package"), "*")
+	if level, ok := dev["opt-level"].(int64); !ok || level < 2 {
+		return []string{coreRoot + "/Cargo.toml: [profile.dev.package.\"*\"] must set opt-level 2 or higher"}
+	}
+	return nil
+}
+
 func coreRustLintViolations(r repo) ([]string, error) {
 	root, err := parseToml(r, coreRoot+"/Cargo.toml")
 	if err != nil {
@@ -296,12 +307,7 @@ func coreRustLintViolations(r repo) ([]string, error) {
 		}
 	}
 	out = append(out, coreDepPinProblems(tomlTable(workspace, depsSection))...)
-	// Unoptimised dependencies take seconds to pass a 32 MiB message, past the
-	// deadlines of the contract tests (FUG-570).
-	dev := tomlTable(tomlTable(tomlTable(tomlTable(root, "profile"), "dev"), "package"), "*")
-	if level, ok := dev["opt-level"].(int64); !ok || level < 2 {
-		out = append(out, coreRoot+"/Cargo.toml: [profile.dev.package.\"*\"] must set opt-level 2 or higher")
-	}
+	out = append(out, coreDevProfileProblems(root)...)
 	crates, err := coreCrates(r)
 	if err != nil {
 		return nil, err
