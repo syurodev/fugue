@@ -1,6 +1,8 @@
 //! The "+" menu of the composer (FUG-606): attach files, the prompt history, and the `@` and `/` signs that open the
 //! caret menus. A sign goes in by the same edit as typing it, after a space when it would otherwise join a word.
 
+use std::ops::Range;
+
 use gpui::prelude::*;
 use gpui::{div, Context, Div, Window};
 use gpui_component::v_flex;
@@ -28,15 +30,12 @@ const ITEMS: [(Item, ActionMark, &str, &str); 4] = [
     (Item::Commands, ActionMark::Sign("/"), "Commands", "/"),
 ];
 
-/// What to insert after `before` so that `sign` opens its menu: the menus read a sign only at the start of the prompt or
-/// after a space.
-fn sign_insert(before: &str, sign: char) -> String {
-    let space = before.chars().next_back().is_some_and(|c| !c.is_whitespace());
-    if space {
-        format!(" {sign}")
-    } else {
-        sign.to_string()
-    }
+/// Where `sign` goes in `value` and what is inserted there so that it opens its menu: after the selection, which is
+/// kept, and after a space when it would join a word (the menus read a sign only at the start or after a space).
+fn sign_insert(value: &str, selection: Range<usize>, sign: char) -> (usize, String) {
+    let at = selection.end;
+    let joins = value.get(..at).and_then(|before| before.chars().next_back()).is_some_and(|c| !c.is_whitespace());
+    (at, if joins { format!(" {sign}") } else { sign.to_string() })
 }
 
 /// The next row the arrows may stand on from `from`, `step` at a time, without wrapping.
@@ -84,12 +83,16 @@ impl Composer {
     }
 
     fn insert_sign(&mut self, sign: char, window: &mut Window, cx: &mut Context<Self>) {
+        // A composition owns the caret until the IME commits it.
+        if self.input.read(cx).is_composing() {
+            return;
+        }
         self.close_panels(window, cx);
         let field = self.input_focus(cx);
         window.focus(&field, cx);
         self.input.update(cx, |input, cx| {
-            let at = input.selected_range().start;
-            let insert = sign_insert(input.value().get(..at).unwrap_or_default(), sign);
+            let (at, insert) = sign_insert(&input.value(), input.selected_range(), sign);
+            input.set_selected_range(at..at, cx);
             input.replace(insert, window, cx);
         });
         self.report_typed(cx);
@@ -123,11 +126,19 @@ mod tests {
 
     #[test]
     fn a_sign_never_joins_the_word_before_it() {
-        assert_eq!(sign_insert("", '/'), "/");
-        assert_eq!(sign_insert("run ", '@'), "@");
-        assert_eq!(sign_insert("run\n", '@'), "@");
-        assert_eq!(sign_insert("run", '@'), " @");
-        assert_eq!(sign_insert("chạy", '/'), " /");
+        let end = |value: &str, sign| sign_insert(value, value.len()..value.len(), sign).1;
+        assert_eq!(end("", '/'), "/");
+        assert_eq!(end("run ", '@'), "@");
+        assert_eq!(end("run\n", '@'), "@");
+        assert_eq!(end("run", '@'), " @");
+        assert_eq!(end("chạy", '/'), " /");
+    }
+
+    #[test]
+    fn a_sign_goes_after_the_selection_and_keeps_it() {
+        assert_eq!(sign_insert("fix this now", 4..8, '@'), (8, " @".to_owned()));
+        assert_eq!(sign_insert("fix this now", 0..4, '/'), (4, "/".to_owned()));
+        assert_eq!(sign_insert("run", 0..0, '@'), (0, "@".to_owned()));
     }
 
     #[test]

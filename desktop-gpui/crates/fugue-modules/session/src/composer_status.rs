@@ -10,21 +10,19 @@ use gpui_component::input::InputState;
 use gpui_component::Disableable as _;
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_store::{ComposerState, ComposerTarget, McpServer, McpState};
+use fugue_store::{McpServer, McpState};
 use ui_kit::{
     button_glyph, lucide, px, quiet_chip, ring, Level, Tokens, COMPOSER_BELOW_GAP, COMPOSER_PAD, ICON_MD, ICON_SM, TEXT_BODY, TEXT_SM,
 };
 
 use crate::composer::Composer;
 use crate::composer_panels::Kind;
+use crate::composer_status_data::{chip_data, mode_tone, ring_level, ChipData, ModeTone};
 
 const QUOTA_TIP: &str = "This command runs several model calls in one session and can use a lot of your Antigravity (agy) quota.";
 
-/// From these shares of the window on, the ring warns and shows the share, then alarms.
-const RING_WARNING: u8 = 70;
-const RING_DANGER: u8 = 85;
 /// Under this width of the box (a narrow split) the mode and workspace chips are their icons and the effort is left out.
-const NARROW_W: f32 = 420.0;
+pub(crate) const NARROW_W: f32 = 420.0;
 /// The widest a workspace's name is drawn.
 const WORKSPACE_W: f32 = 200.0;
 
@@ -82,80 +80,6 @@ pub(crate) fn summary(c: Count) -> String {
         out.push_str(&format!(", {} {} attention", c.attention, if c.attention == 1 { "needs" } else { "need" }));
     }
     out
-}
-
-/// Whether the permission mode needs no name: nothing waits to be confirmed, the vendor does not approve by itself, and
-/// the mode is the vendor's default: no id (the host's "no mode") or the id `default` of the vendors that name it.
-fn mode_is_default(id: &str, pending: bool, auto_approves: bool) -> bool {
-    !pending && !auto_approves && matches!(id, "" | "default")
-}
-
-/// The share the ring shows in words and the level it warns with, from `RING_WARNING` on.
-fn ring_level(percent: u8) -> Option<Level> {
-    match percent {
-        p if p >= RING_DANGER => Some(Level::Danger),
-        p if p >= RING_WARNING => Some(Level::Warning),
-        _ => None,
-    }
-}
-
-struct Mode {
-    label: String,
-    enabled: bool,
-    default: bool,
-}
-
-struct ChipData {
-    model: String,
-    effort: String,
-    mode: Option<Mode>,
-    workspace: Option<(String, bool)>,
-}
-
-/// The chips of the shown target, from what the host offers. `None` until it has been read.
-fn chip_data(st: &ComposerState) -> Option<ChipData> {
-    let busy = st.busy();
-    match st.target() {
-        ComposerTarget::Draft(_) => {
-            let d = st.draft()?;
-            let model = if d.chip_model.is_empty() { "Model".to_owned() } else { d.chip_model.clone() };
-            let effort = match (d.effort_supported, d.chip_effort.as_str()) {
-                (false, _) => String::new(),
-                (true, "") => "Auto".to_owned(),
-                (true, effort) => effort.to_owned(),
-            };
-            let label = if d.mode_chip.label.is_empty() { "Mode".to_owned() } else { d.mode_chip.label.clone() };
-            let default = mode_is_default(&d.choice.permission_mode, d.mode_chip.pending, d.mode_chip.auto_approves);
-            let workspace = match (d.workspace_name.as_str(), d.folder_name.as_str()) {
-                ("", "") => "Workspace".to_owned(),
-                (workspace, "") => workspace.to_owned(),
-                ("", folder) => folder.to_owned(),
-                (workspace, folder) => format!("{workspace} / {folder}"),
-            };
-            let mode = Some(Mode { label, enabled: !busy, default });
-            Some(ChipData { model, effort, mode, workspace: Some((workspace, !busy && d.usable_roots.len() > 1)) })
-        }
-        ComposerTarget::Session(_) => {
-            let info = st.info()?;
-            let listed = st
-                .models()
-                .and_then(|d| d.groups.iter().flat_map(|g| g.rows.iter().chain(&g.more)).find(|r| !r.id.is_empty() && r.id == info.model));
-            let model = match listed {
-                Some(row) => row.label.clone(),
-                None if info.model.is_empty() => "Default model".to_owned(),
-                None => info.model.clone(),
-            };
-            let host = st.host();
-            let effort = host.filter(|h| !h.effort_options.is_empty()).map(|h| h.effort_chip.label.clone()).unwrap_or_default();
-            let mode = host.map(|h| {
-                let label = if h.mode_chip.label.is_empty() { "Mode".to_owned() } else { h.mode_chip.label.clone() };
-                let default = mode_is_default(&info.permission_mode, h.mode_chip.pending, h.mode_chip.auto_approves);
-                Mode { label, enabled: !busy && !h.mode_chip.read_only, default }
-            });
-            Some(ChipData { model, effort, mode, workspace: None })
-        }
-        ComposerTarget::None => None,
-    }
 }
 
 /// The words of a chip.
@@ -229,11 +153,17 @@ impl Composer {
     }
 
     fn mode_and_workspace(&self, data: ChipData, narrow: bool, cx: &mut Context<Self>) -> [Option<Div>; 2] {
-        let muted = Tokens::of(cx).fg_muted;
-        let mut chip = |kind: Kind, id: &'static str, icon, role: &str, label: String, enabled: bool, named: bool| {
+        let t = Tokens::of(cx).clone();
+        let muted = t.fg_muted;
+        let mut chip = |kind: Kind, id: &'static str, icon, role: &str, label: String, enabled: bool, named: bool, tone: ModeTone| {
             let open = self.panel_open(kind);
             let spoken = format!("{role}: {label}");
-            let face = face().child(button_glyph(icon, ICON_MD, enabled, cx)).when(named, |el| el.child(words(label, muted)));
+            let glyph = match tone {
+                ModeTone::Quiet => button_glyph(icon, ICON_MD, enabled, cx).into_any_element(),
+                ModeTone::Set => lucide(icon, ICON_MD, cx).text_color(t.fg).into_any_element(),
+                ModeTone::AutoApproves => lucide(icon, ICON_MD, cx).text_color(t.level(Level::Warning)).into_any_element(),
+            };
+            let face = face().child(glyph).when(named, |el| el.child(words(label, muted)));
             let button = quiet_chip(id, spoken.clone(), open, cx)
                 .min_w_0()
                 .max_w(px(WORKSPACE_W))
@@ -245,11 +175,29 @@ impl Composer {
             self.anchored_chip(kind, button, cx).when(!named, |el| el.flex_shrink_0())
         };
         let workspace = data.workspace.map(|(label, enabled)| {
-            chip(Kind::Workspace, "composer-workspace", Lucide::FolderOpen, "Workspace and folder", label, enabled, !narrow)
+            chip(
+                Kind::Workspace,
+                "composer-workspace",
+                Lucide::FolderOpen,
+                "Workspace and folder",
+                label,
+                enabled,
+                !narrow,
+                ModeTone::Quiet,
+            )
         });
         let mode = data.mode.map(|m| {
             let named = !narrow && !m.default;
-            chip(Kind::Mode, "composer-mode", Lucide::ShieldCheck, "Permission mode", m.label, m.enabled, named)
+            chip(
+                Kind::Mode,
+                "composer-mode",
+                Lucide::ShieldCheck,
+                "Permission mode",
+                m.label,
+                m.enabled,
+                named,
+                mode_tone(m.default, m.auto_approves),
+            )
         });
         [workspace, mode]
     }
@@ -347,25 +295,6 @@ impl Composer {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_the_vendors_default_mode_goes_unnamed() {
-        for id in ["", "default"] {
-            assert!(mode_is_default(id, false, false), "{id:?}");
-            assert!(!mode_is_default(id, true, false), "{id:?} waits for the vendor");
-        }
-        for id in ["plan", "acceptEdits", "accept-edits", "on-request/read-only", "on-request/workspace-write"] {
-            assert!(!mode_is_default(id, false, false), "{id:?}");
-        }
-        assert!(!mode_is_default("default", false, true));
-    }
-
-    #[test]
-    fn the_ring_names_its_share_from_seventy() {
-        assert_eq!(ring_level(69), None);
-        assert_eq!(ring_level(70), Some(Level::Warning));
-        assert_eq!(ring_level(85), Some(Level::Danger));
-    }
 
     #[test]
     fn the_summary_counts_each_state_once() {

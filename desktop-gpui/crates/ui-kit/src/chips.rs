@@ -1,4 +1,5 @@
-//! The rows of the composer's menus and lists (FUG-578), and a segmented control whose highlight slides. Sizes and radii come from the control scale.
+//! The rows of the composer's menus and lists (FUG-578), and a segmented control whose highlight slides. Sizes and radii
+//! come from the control scale.
 
 use std::rc::Rc;
 

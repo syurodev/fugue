@@ -1339,13 +1339,15 @@ The composer sends what the user typed and draws what the host says; the rules s
   (8 rows, then it scrolls); files and pastes alone do not unfold it. The change takes 200 ms, ease-out, with the bottom
   edge fixed: the text fades in as it rises and the placeholder fades where it stood, and emptying the field plays it
   backwards, the departed text drawn as a picture that is never the field's value (`composer_unfold`). It turns round
-  from where it is, jumps under reduced motion, and another session's draft is shown as it is at once. A second Stop
+  from where it is, jumps under reduced motion, and another session's draft is shown as it is at once. The height runs
+  from what was last drawn to the new goal, so a turn-round or a change of line count does not jump. A second Stop
   slides in while a turn runs and there is text, and the expand button is offered beside them from three lines of text or
   while expanded. "+" lists Attach files, Prompt history, Mention a file and Commands; the last two insert `@` or `/` as typing
   does. The row under the box has, at the left, the Workspace chip (new session only), the permission mode and MCP, and at
   the right the model with its effort and the context ring. The mode is its icon alone at the vendor's default (no mode id,
   or `default`; Codex names its default `on-request/workspace-write`, which shows its name). Under 420 px of box the mode
-  and workspace are icons and the effort is left out. Panels of the lower row stand just over their chip and may cover the
+  and workspace are icons, the effort is left out and the placeholder is shorter. The mode's icon takes the warning
+  colour when the mode approves by itself and the plain foreground for any other mode that is not the default. Panels of the lower row stand just over their chip and may cover the
   box; "+", the history and the caret menus stand over the box. The host's reasons, failures and held prompts fold in
   above the box.
 - Agent panel (FUG-578): search, the vendor tabs (other vendors are disabled in a running session), Recent (new session),
@@ -1415,7 +1417,7 @@ The composer sends what the user typed and draws what the host says; the rules s
 - A prompt is never logged: `SendRequest`, `SteerRequest` and the link's command type print its size only.
 - Code: `fugue-hostlink/src/composer*.rs` (values, calls, link), `fugue-store/src/composer_model.rs` and
   `composer_write.rs` (state, no GPUI, tested in `composer_tests.rs`), `composer.rs` (GPUI store),
-  `fugue-modules/session/src/composer.rs` (view), `composer_row.rs` (buttons), `composer_unfold.rs` (the box unfolding), `composer_status.rs` (the row under the box), `composer_tray.rs` (the lines above),
+  `fugue-modules/session/src/composer.rs` (view), `composer_row.rs` (buttons), `composer_unfold.rs` (the box unfolding), `composer_status.rs` and `composer_status_data.rs` (the row under the box), `composer_tray.rs` (the lines above),
   `composer_panels.rs`, `composer_agent.rs`, `composer_menus.rs` and `popout.rs` (what opens out of a chip),
   `composer_arrival.rs` (the glide); `ui-kit` has the motion (`reveal.rs`, `glide.rs`) and the controls (`chips.rs`).
 - Demo (FUG-578): `FUGUE_DEMO=1` answers the composer with made-up values (`demo_composer.rs`); `FUGUE_DEMO_COMPOSER=running`

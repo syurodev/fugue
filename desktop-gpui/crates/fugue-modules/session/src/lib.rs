@@ -27,6 +27,7 @@ mod composer_menus;
 mod composer_panels;
 mod composer_row;
 mod composer_status;
+mod composer_status_data;
 mod composer_tray;
 mod composer_unfold;
 mod fences;

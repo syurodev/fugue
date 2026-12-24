@@ -42,6 +42,8 @@ pub(crate) struct InputKeys {
     rows: usize,
     /// The width of the field, as last drawn.
     pub(crate) field_w: Rc<Cell<Pixels>>,
+    /// The placeholder last given to the field.
+    pub(crate) placeholder: &'static str,
     /// The height of the slot the composer is in, as last drawn.
     pub(crate) slot_h: Rc<Cell<Pixels>>,
 }
@@ -55,6 +57,7 @@ impl Default for InputKeys {
             grow: Tween::new(220),
             rows: 1,
             field_w: Rc::default(),
+            placeholder: "",
             slot_h: Rc::default(),
         }
     }
