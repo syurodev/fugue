@@ -5,6 +5,7 @@
 use gpui::{Context, Window};
 
 use crate::frame::AppFrame;
+use crate::modules::Section;
 use crate::palette_commands::Facts;
 use crate::palette_decide::{allowed, opening, Allowed, Opening};
 use crate::palette_list::{Mode, Pick};
@@ -72,6 +73,7 @@ impl AppFrame {
     /// Unfolds the workspace in the sidebar, puts the keyboard cursor on its row, scrolls to it and focuses the tree.
     fn reveal_workspace(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar_open = true;
+        self.section = Section::Sessions;
         self.store.update(cx, |store, cx| store.reveal_workspace(id, cx));
         self.tree.update(cx, |tree, cx| tree.reveal_cursor(cx));
         let handle = self.tree.read(cx).focus_handle().clone();

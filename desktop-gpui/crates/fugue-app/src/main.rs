@@ -20,6 +20,7 @@ mod link_view;
 mod load;
 mod main_windows;
 mod menus;
+mod modules;
 mod palette;
 mod palette_commands;
 mod palette_decide;

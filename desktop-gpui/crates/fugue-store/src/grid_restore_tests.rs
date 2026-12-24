@@ -3,7 +3,7 @@ use super::super::*;
 use crate::grid_types::MIN_SHARE;
 
 fn row(kind: SlotKind, session: Option<&str>) -> RowSnapshot {
-    RowSnapshot { weight: 1.0, kind, session: session.map(str::to_owned) }
+    RowSnapshot { weight: 1.0, kind, session: session.map(str::to_owned), payload: None }
 }
 
 fn column(rows: Vec<RowSnapshot>) -> ColumnSnapshot {

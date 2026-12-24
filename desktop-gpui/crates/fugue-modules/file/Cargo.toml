@@ -1,0 +1,9 @@
+[package]
+name = "fugue-module-file"
+description = "File module (FUG-448 scaffold, filled by FUG-490)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

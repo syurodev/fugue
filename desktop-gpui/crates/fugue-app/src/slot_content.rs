@@ -1,25 +1,38 @@
 //! What each slot kind shows: its header (title, subtitle, a module's own buttons) and its body (the module's
-//! view, the Empty slot's buttons, or the link-state screen while the host is not reachable).
+//! view, the Empty slot's buttons, the notice of a module this version has no view for, or the link-state screen while
+//! the host is not reachable).
 
 use fugue_module_accounts::refresh_action;
 use fugue_module_session::{centered, docked, drop_zone, header_resume, stopped_banner};
 use fugue_store::{Slot, SlotId, SlotKind};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Context, IntoElement, SharedString, Window};
+use gpui::{div, AnyElement, App, Context, Div, IntoElement, SharedString, Window};
 use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{labeled_icon_button, Banner, BannerTone, ButtonKind, ControlSize, EmptyState};
 
 use crate::frame::AppFrame;
+use crate::modules::has_view;
 use crate::slot::{kind_icon, SlotHeader};
 use ui_kit::centered_scroll;
 
 /// What stands over the composer of a new session.
 pub(crate) const DRAFT_TITLE: &str = "What should the agent do?";
 
-/// The kinds an Empty slot offers, in the order of the rail.
-const OFFERS: [(SlotKind, &str); 4] =
-    [(SlotKind::Session, "Session"), (SlotKind::Inbox, "Inbox"), (SlotKind::Accounts, "Accounts"), (SlotKind::Vault, "Vault")];
+/// The kinds an Empty slot offers, in the order of the rail; those with no view are left out. A File or Memory slot
+/// needs an owner, so it is opened from where the owner is.
+const OFFERS: [(SlotKind, &str); 10] = [
+    (SlotKind::Session, "Session"),
+    (SlotKind::Workitems, "Tasks"),
+    (SlotKind::Inbox, "Inbox"),
+    (SlotKind::Tasks, "Teams"),
+    (SlotKind::Accounts, "Accounts"),
+    (SlotKind::Vault, "Vault"),
+    (SlotKind::Ssh, "SSH"),
+    (SlotKind::Database, "Database"),
+    (SlotKind::Api, "API client"),
+    (SlotKind::ArgoCd, "ArgoCD"),
+];
 
 impl AppFrame {
     pub(crate) fn slot_header(&self, slot: Slot, cx: &App) -> SlotHeader {
@@ -48,6 +61,14 @@ impl AppFrame {
                 SlotHeader { subtitle: subtitle.into(), ..plain(&title) }
             }
             SlotKind::Empty => plain("Empty slot"),
+            SlotKind::File => plain("File"),
+            SlotKind::Tasks => plain("Teams"),
+            SlotKind::Workitems => plain("Tasks"),
+            SlotKind::Memory => plain("Memory"),
+            SlotKind::Ssh => plain("SSH configurations"),
+            SlotKind::Api => plain("API client"),
+            SlotKind::Database => plain("Database"),
+            SlotKind::ArgoCd => plain("ArgoCD"),
             SlotKind::Session => {
                 if let Some(workspace) = self.window_state.read(cx).draft().filter(|_| self.draft_slot == Some(slot.id)) {
                     let name = store.tree().workspaces().iter().find(|ws| ws.id == workspace).map(|ws| ws.name.clone()).unwrap_or_default();
@@ -85,6 +106,10 @@ impl AppFrame {
         if slot.kind == SlotKind::Empty {
             return self.empty_body(slot.id, cx);
         }
+        // A layout saved by a newer build may hold such a module; it needs no host, and its payload stays in the grid.
+        if !has_view(slot.kind) {
+            return self.unavailable_body(slot, cx);
+        }
         if self.store.read(cx).is_live() {
             // One slot draws the whole screen; the others a line, so a lost host is not shown six times.
             let screen = if self.link_state_slot() == Some(slot.id) { self.render_link_state(cx) } else { self.render_link_state_line(cx) };
@@ -97,13 +122,14 @@ impl AppFrame {
             SlotKind::Vault => div().flex_1().min_h_0().child(self.vault_slot.clone()).into_any_element(),
             SlotKind::Inbox => div().flex_1().min_h_0().child(self.inbox.clone()).into_any_element(),
             SlotKind::Subagents => self.subagents_body(),
-            SlotKind::Session | SlotKind::Empty => self.session_body(slot.id, window, cx),
+            SlotKind::Session => self.session_body(slot.id, window, cx),
+            _ => self.unavailable_body(slot, cx),
         }
     }
 
     /// The slot that draws the full host-state screen: the active one, or the first that shows a module.
     fn link_state_slot(&self) -> Option<SlotId> {
-        let shows = |s: &Slot| s.kind != SlotKind::Empty;
+        let shows = |s: &Slot| s.kind != SlotKind::Empty && has_view(s.kind);
         let slots = self.grid.slots();
         slots.iter().find(|s| s.id == self.grid.active() && shows(s)).or_else(|| slots.iter().find(|s| shows(s))).map(|s| s.id)
     }
@@ -197,9 +223,18 @@ impl AppFrame {
         Some(div().flex_shrink_0().px_3().pt_3().child(banner).into_any_element())
     }
 
-    /// The Empty slot: one button per module that opens it in this slot (or focuses the slot that has it).
-    fn empty_body(&self, id: SlotId, cx: &mut Context<Self>) -> AnyElement {
-        let offers = OFFERS.map(|(kind, label)| {
+    /// A module this version cannot draw: its name, and the Empty slot's buttons to put something else there.
+    fn unavailable_body(&self, slot: Slot, cx: &mut Context<Self>) -> AnyElement {
+        let title = self.slot_header(slot, cx).title;
+        let empty = EmptyState::new(kind_icon(slot.kind), title)
+            .description("This view is not in this version yet.")
+            .action(self.offers(slot.id, cx));
+        div().flex_1().min_h_0().child(centered_scroll(("unavailable-slot", slot.id.get() as usize), empty)).into_any_element()
+    }
+
+    /// One button per module that opens it in slot `id` (or focuses the slot that has it).
+    fn offers(&self, id: SlotId, cx: &mut Context<Self>) -> Div {
+        let offers = OFFERS.into_iter().filter(|(kind, _)| has_view(*kind)).map(|(kind, label)| {
             let icon: Lucide = kind_icon(kind);
             // A kind that is open in another slot is quieter, and says what the button does instead.
             let open = self.grid.is_open(kind) && kind != SlotKind::Session;
@@ -212,8 +247,13 @@ impl AppFrame {
                 button
             }
         });
-        let choices = h_flex().flex_wrap().justify_center().gap_2().children(offers);
-        let empty = EmptyState::new(Lucide::LayoutGrid, "Open a module").description("Choose what this slot shows.").action(choices);
+        h_flex().flex_wrap().justify_center().gap_2().children(offers)
+    }
+
+    /// The Empty slot.
+    fn empty_body(&self, id: SlotId, cx: &mut Context<Self>) -> AnyElement {
+        let empty =
+            EmptyState::new(Lucide::LayoutGrid, "Open a module").description("Choose what this slot shows.").action(self.offers(id, cx));
         div().flex_1().min_h_0().child(centered_scroll(("empty-slot", id.get() as usize), empty)).into_any_element()
     }
 }

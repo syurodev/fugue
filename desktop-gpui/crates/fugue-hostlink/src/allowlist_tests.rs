@@ -162,10 +162,11 @@ fn the_settings_caps_are_pinned_and_only_their_methods_are_listed() {
 fn the_window_layout_caps_are_pinned_and_delete_stays_refused() {
     let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
     assert_eq!(cap(LIST_WINDOWS), Some(16));
-    assert_eq!(cap(PUT_WINDOW), Some(2304));
-    // A largest layout (2 KiB), two 36 byte ids, a revision and framing fit; the same call over the row does not.
-    assert!(check(PUT_WINDOW, CallKind::Unary, 2048 + 36 + 36 + 16 + 64).is_ok());
-    assert!(check(PUT_WINDOW, CallKind::Unary, 2304 + 1).is_err());
+    assert_eq!(cap(PUT_WINDOW), Some(16 * 1024 + 256));
+    assert_eq!(crate::MAX_LAYOUT_WRITE_BYTES, 16 * 1024);
+    // A largest layout (16 KiB), two 36 byte ids, a revision and framing fit; the same call over the row does not.
+    assert!(check(PUT_WINDOW, CallKind::Unary, 16 * 1024 + 36 + 36 + 16 + 64).is_ok());
+    assert!(check(PUT_WINDOW, CallKind::Unary, 16 * 1024 + 257).is_err());
     assert!(check(LIST_WINDOWS, CallKind::Unary, 17).is_err());
     // Far under the host's own 96 KiB request cap for the service.
     assert!(cap(PUT_WINDOW).is_some_and(|c| c < 96 * 1024));

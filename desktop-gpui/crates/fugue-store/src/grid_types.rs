@@ -22,8 +22,9 @@ impl SlotId {
     }
 }
 
-/// What a slot shows. Every kind but `Session` and `Empty` is one entity in the window, so each can be open once;
-/// a `Session` slot shows one session, and several slots may be Session slots (each on a different session).
+/// What a slot shows. A `Session`, `File` or `Memory` slot belongs to an owner (a session or a workspace), so several of
+/// each can be open, one per owner; every other module kind is one entity in the window and can be open once. What a
+/// slot holds beside its kind is kept by the grid (`grid_sessions.rs`, `grid_payload.rs`), so the kind stays small.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SlotKind {
     Session,
@@ -32,7 +33,31 @@ pub enum SlotKind {
     Vault,
     /// Non-persisted master-detail slot showing a session's subagent runs (FUG-555).
     Subagents,
+    /// Open files in tabs, of one session or of a workspace root.
+    File,
+    /// The team board (Electron's `tasks`, titled Teams).
+    Tasks,
+    /// The task hub (Electron's `workitems`, titled Tasks).
+    Workitems,
+    /// The memory of one workspace.
+    Memory,
+    Ssh,
+    Api,
+    Database,
+    ArgoCd,
     Empty,
+}
+
+impl SlotKind {
+    /// True for the kinds more than one slot may hold at once.
+    pub fn can_repeat(self) -> bool {
+        matches!(self, Self::Session | Self::File | Self::Memory | Self::Empty)
+    }
+
+    /// True for the kinds that are nothing without a payload: `open_kind` refuses them, `open_payload` opens them.
+    pub fn needs_payload(self) -> bool {
+        matches!(self, Self::File | Self::Memory)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

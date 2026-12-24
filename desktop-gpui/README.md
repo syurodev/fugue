@@ -30,8 +30,9 @@ The frame's slots are a grid of up to 3 columns with up to 2 rows each. The stat
 no drawing; its tests are `grid_model_*`); `fugue-app` draws it (`grid_view.rs`), and the header actions, the rail,
 the title bar's Arrange layout menu and the keys all call the model through the frame (`grid_ops.rs`).
 
-- Inbox, Accounts and Vault are one entity each, so a kind that is open is focused, not opened twice; `Session` and
-  `Empty` can repeat (see Several Session slots). The first layout is 1-up with the Session.
+- Every module is one entity (Inbox, Accounts, Vault, and Teams, Tasks, SSH, API client, Database, ArgoCD once they have
+  a view), so a kind that is open is focused, not opened twice. `Session`, `File`, `Memory` and `Empty` can repeat (see
+  Several Session slots and Slot payloads). The first layout is 1-up with the Session.
 - Split (right or down) makes an Empty slot and is off at 3 columns or 2 rows. Close of the last slot empties it.
   Move swaps with the neighbour; Make main swaps with the first cell. Arrange layout: 1-up, 2-up, 2x2 keep the open
   kinds in reading order. While a slot is maximized the others are not drawn but stay built.
@@ -39,6 +40,33 @@ the title bar's Arrange layout menu and the keys all call the model through the 
   `Ctrl/Cmd+Shift+Enter` maximizes or restores it (GPUI actions in `grid_keys.rs`).
 - Screenshots (`shots/grid-*`) were taken from the real app on Linux with `FUGUE_DEMO=1`: `Xvfb`, Mesa lavapipe,
   XTest clicks and keys, `xwd`. The offscreen `shots` harness is macOS-only (`VisualTestAppContext`), so it has no grid scenes yet.
+
+### Modules, rail sections and the sidebar (FUG-448)
+
+`fugue-app/src/modules.rs` holds the one table of the kinds that have a view (`has_view`). The rail item, the Empty
+slot's offer and the palette's "Open" command of a kind all ask it, so a module ticket adds its kind there (and draws it
+in `slot_body`) and they follow; until then none of them shows (FUG-573). A layout saved by a newer build may hold a kind
+with no view: its slot keeps its title, says the view is not in this version and offers the other modules, and the slot
+and its payload are saved again as they were.
+
+The sidebar shows the selected rail section (`Section`: Sessions, Files, Tasks, API client, Database, ArgoCD); only
+Sessions has content today, and a section with no view cannot be selected. Sessions and Files hide the sidebar when
+pressed again, as in Electron (Sessions only when a Session slot is already active, else it focuses one first). Inbox,
+Accounts, Vault, Teams and SSH have no sidebar and leave the section as it is. Naming trap: the rail's "Tasks" is
+`SlotKind::Workitems` (the task hub) and "Teams" is `SlotKind::Tasks` (the team board).
+
+### Slot payloads (FUG-448)
+
+`SlotKind` stays a small `Copy` enum; what a File or Memory slot holds is beside it (`GridModel::payload_in`,
+`slot_payload.rs`, tests `grid_payload_tests.rs`). A File slot belongs to a session, or with none to a workspace root,
+and has up to 20 tabs (path, line, caret, scroll, the `.sql` choice); a Memory slot belongs to a workspace. There is one
+slot per owner (`open_payload` focuses it), and a payload follows its slot through moves and goes when the slot closes or
+changes kind. Nothing opens either of them yet (FUG-490, FUG-508). Paths are only text here, never opened or printed.
+
+The layout document uses Electron's key names (`session_id`, `workspace_id`, `root_name`, `files`, `active_file`). Every
+id is checked and every string and number bounded on read; a bad tab is dropped, and a File slot with no owner or tab, or
+a Memory slot with no workspace, is an empty slot. A write is at most 16 KiB (the host allows 64 KiB): over it, File tabs
+are left out (the oldest inactive ones first, the active ones last), so the grid is always saved.
 
 ### Several Session slots (FUG-435)
 
@@ -433,6 +461,7 @@ its name, `fugue-desktop-gpui`, so `task run` and `measure.sh` work unchanged.
 | `fugue-modules/session` (package `fugue-module-session`) | views: transcript rows, link and image policy, composer, session tree view, transcript view | `fugue-store`, `ui-kit` |
 | `fugue-modules/accounts` (package `fugue-module-accounts`) | views: account cards, quota rows, sign-in block; the pure presentation rules (login chip, window labels, URL boundary) | `fugue-store`, `ui-kit` |
 | `fugue-modules/settings` (package `fugue-module-settings`) | views: the Settings window's General, Workspaces and Host panes; the pure rules (Confirm, Save, editor sync, link pill) | `fugue-store`, `ui-kit` |
+| `fugue-modules/{files,file,tasks,workitems,memory,workspace,ssh,api,database,argocd}` | empty scaffolds (FUG-448); each `lib.rs` names the ticket that fills it | none yet |
 | `fugue-native` | the host process (FUG-398): executable checks, login-shell PATH, start and supervise `fugue serve`, exit-code refusals, background marker, lock and lease; no GPUI | `fugue-hostlink` |
 | `fugue-app` | frame (title bar, rail, sidebar, slot), windows, `main`, host start screens, perf, demo sample data | `fugue-modules/*`, `fugue-store`, `fugue-native`, `ui-kit` |
 
@@ -566,11 +595,11 @@ crates, and the steps go in this order. Names below are the Accounts ones.
    window labels, tooltips, wording) are plain functions with unit tests next to the view. Use Kit widgets (buttons
    and fields through the control helpers, `Tag` through `pill`, `Progress` through `gauge`); a colour comes from `Tokens`, and a token that is
    missing is added in `ui-kit/src/theme.rs`, never written in the module.
-6. **The rail entry.** Add the crate to the workspace `members` and `[workspace.dependencies]`, and to `fugue-app`'s
-   dependencies. In `fugue-app`: a variant of `Module` in `frame.rs`, an arm in `slot_body` and `panes`, an entry in
-   `target()` in `rail.rs` (an item of `ITEMS` with no entry there is not drawn), and call the view's `opened` when the
-   rail opens it. The module's own header buttons go in
-   `PaneView::extra`.
+6. **The rail entry.** The crate, its `SlotKind`, rail item, offer, header title and palette command are there already
+   for the modules scaffolded by FUG-448. Add the crate to `fugue-app`'s dependencies; add its kind to `has_view` in
+   `modules.rs`; give it an arm in `slot_body` (`slot_content.rs`) and call the view's `opened` in `open_with`
+   (`frame.rs`). A module with a sidebar gets its arm in `render_sidebar`. The module's own header buttons go in
+   `SlotHeader::extra`.
 7. **The structure rules** (all enforced by `task arch`): the crate graph above (a module never depends on another module or
    on the hostlink); no RPC path outside the hostlink; `.rs` files of 400 lines or fewer (put long tests in a
    `*_tests.rs` next to the file with `#[path]`); a `//!` doc with `Purpose:`, `Owner:` and `Callers:` in `lib.rs`; no

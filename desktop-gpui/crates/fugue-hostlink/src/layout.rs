@@ -13,8 +13,9 @@ use super::methods::{LIST_WINDOWS_RPC, PUT_WINDOW_RPC};
 use super::pb::appstate as pb;
 use super::redacted::redacted_debug;
 
-/// The largest document this client writes. The document is a few short slots (see the store's worst case, which a test pins under this).
-pub const MAX_LAYOUT_WRITE_BYTES: usize = 2048;
+/// The largest document this client writes: room for six slots and their File tabs with caret and scroll. The store leaves
+/// tabs out until its document fits, so the grid is saved whatever the paths are. The host allows 64 KiB.
+pub const MAX_LAYOUT_WRITE_BYTES: usize = 16 * 1024;
 /// The host's own limit for a layout (`MaxLayoutBytes`): a stored document may be as large as another client made it. A larger
 /// one is not read (it is treated as unreadable), though its revision still counts.
 pub const MAX_LAYOUT_READ_BYTES: usize = 64 * 1024;
@@ -60,7 +61,7 @@ pub struct SavedLayout {
     pub document: Vec<u8>,
 }
 
-// The document names sessions: only its size is printed.
+// The document names sessions and paths: only its size is printed.
 redacted_debug!(SavedLayout, "SavedLayout", revision);
 
 /// The layout of `window_id` in a `ListWindows` answer; `revision` 0 and no document when the host holds none for it.

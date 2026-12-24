@@ -195,10 +195,10 @@ pub const ROWS: &[Row] = &[
     row(GET_PREFERENCES, CallKind::Unary, 16),
     row(PUT_PREFERENCES, CallKind::Unary, 17 * 1024),
     // The window's slot layout (FUG-436). ListWindows' request is empty; its answer (every saved window, at most 16 documents of up to
-    // 64 KiB) is read by the transport. PutWindow carries one layout document of at most `MAX_LAYOUT_WRITE_BYTES` (2 KiB, checked
-    // before the request is built) plus a window id, a command id, a revision and framing: 2 KiB + 256. DeleteWindow has no row.
+    // 64 KiB) is read by the transport. PutWindow carries one layout document of at most `MAX_LAYOUT_WRITE_BYTES` (16 KiB, checked
+    // before the request is built) plus a window id, a command id, a revision and framing: 16 KiB + 256. DeleteWindow has no row.
     row(LIST_WINDOWS, CallKind::Unary, 16),
-    row(PUT_WINDOW, CallKind::Unary, 2048 + 256),
+    row(PUT_WINDOW, CallKind::Unary, 16 * 1024 + 256),
     // Workspace configuration (FUG-427). A text is at most 256 KiB, the host's own cap for these methods
     // (`WorkspaceConfigMaxBytes`); a save is held to `MAX_SAVE_BYTES`, which leaves room for the ids. No root, file or delete call is listed.
     row(GET_WORKSPACE, CallKind::Unary, 512),

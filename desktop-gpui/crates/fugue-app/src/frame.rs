@@ -25,6 +25,7 @@ use crate::grid_keys::{
 };
 use crate::grid_view::GridBounds;
 use crate::host_start::HostStart;
+use crate::modules::{has_view, Section};
 use crate::perf::{self, Perf};
 use crate::session_views::SessionViews;
 use ui_kit::px;
@@ -63,6 +64,8 @@ pub struct AppFrame {
     /// The app's one host starter; `None` in the demo.
     pub(crate) starter: Option<Entity<HostStart>>,
     pub sidebar_open: bool,
+    /// What the sidebar shows (`sidebar.rs`).
+    pub(crate) section: Section,
     /// The slot grid: which slot shows which module, the active and the maximized slot, the sizes.
     pub(crate) grid: GridModel,
     /// The grid as it was when the store last took its sessions; a change the store refuses is taken back to it.
@@ -170,6 +173,7 @@ impl AppFrame {
             window_state,
             starter,
             sidebar_open: true,
+            section: Section::default(),
             grid: GridModel::new(),
             grid_accepted: GridModel::new(),
             grid_bounds: GridBounds::default(),
@@ -236,7 +240,7 @@ impl AppFrame {
 
     fn open_with(&mut self, place: Place, kind: SlotKind, focus: Option<String>, take_focus: bool, cx: &mut Context<Self>) {
         // Behind the vault gate no module opens, so none of them reads or checks anything.
-        if self.gated(cx) {
+        if self.gated(cx) || !has_view(kind) {
             return;
         }
         let opened = match place {
@@ -256,7 +260,7 @@ impl AppFrame {
                 });
             }
             SlotKind::Inbox => self.inbox.update(cx, |view, cx| view.opened(focus, cx)),
-            SlotKind::Session | SlotKind::Subagents | SlotKind::Empty => {}
+            _ => {}
         }
         if take_focus {
             self.focus_request = true;

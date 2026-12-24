@@ -132,7 +132,7 @@ fn reading_is_defensive_numbers_are_clamped_and_bad_slots_dropped() {
     let doc = br#"{"schema_version":1,
         "columns":[
           {"weight":-3,"slots":[{"kind":"session","session_id":"a"},{"kind":"session","session_id":"a"},{"kind":"empty"}]},
-          {"weight":1e30,"slots":[{"kind":"tasks"},{"kind":"inbox","height_weight":0.0001},{"kind":"empty"}]},
+          {"weight":1e30,"slots":[{"kind":"settings"},{"kind":"inbox","height_weight":0.0001},{"kind":"empty"}]},
           {"weight":2,"slots":[{"kind":"inbox"}]},
           {"weight":1,"slots":[{"kind":"vault"}]},
           {"weight":1,"slots":[{"kind":"accounts"}]}],
@@ -186,8 +186,8 @@ fn the_largest_grid_fits_the_write_limit() {
     let id = |n: usize| format!("{n}{}", "x".repeat(MAX_SESSION_ID_BYTES - 1));
     let rows = |n: usize| {
         vec![
-            RowSnapshot { weight: 1.1234567, kind: SlotKind::Session, session: Some(id(n)) },
-            RowSnapshot { weight: 0.8765433, kind: SlotKind::Session, session: Some(id(n + 1)) },
+            RowSnapshot { weight: 1.1234567, kind: SlotKind::Session, session: Some(id(n)), payload: None },
+            RowSnapshot { weight: 0.8765433, kind: SlotKind::Session, session: Some(id(n + 1)), payload: None },
         ]
     };
     let columns = (0..3).map(|i| ColumnSnapshot { weight: 0.9876543 + i as f32 * 0.0123, rows: rows(i * 2) }).collect();

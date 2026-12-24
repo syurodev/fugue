@@ -44,8 +44,10 @@ impl GridModel {
         self.sessions.remove(&slot);
     }
 
-    /// Drops what the slots that are gone, or are not Session slots now, showed.
+    /// Drops what the slots that are gone, or are not Session slots now, showed, and the payloads with no slot of
+    /// their kind left. Every operation that removes a slot or changes a kind ends here.
     pub(super) fn prune_sessions(&mut self) {
+        self.prune_payloads();
         let live: Vec<SlotId> = self.slots().iter().filter(|s| s.kind == SlotKind::Session).map(|s| s.id).collect();
         self.sessions.retain(|slot, _| live.contains(slot));
     }

@@ -15,7 +15,7 @@
 //! Owner: the store layer. Callers: `layout.rs`.
 
 /// What the owner has to send next.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(crate) enum Send {
     Load {
         generation: u64,
@@ -28,6 +28,20 @@ pub(crate) enum Send {
         expected_revision: u64,
         document: Vec<u8>,
     },
+}
+
+// The document holds ids and paths: only its size is printed.
+impl std::fmt::Debug for Send {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Load { generation } => f.debug_struct("Load").field("generation", generation).finish(),
+            Self::LoadLater => f.write_str("LoadLater"),
+            Self::PutLater => f.write_str("PutLater"),
+            Self::Put { expected_revision, document } => {
+                f.debug_struct("Put").field("expected_revision", expected_revision).field("bytes", &document.len()).finish()
+            }
+        }
+    }
 }
 
 /// Why a call failed, as far as what to do next goes.
@@ -58,7 +72,7 @@ enum Reading {
     Retry,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 enum Restore {
     Waiting,
     /// The stored text, to be taken once.
@@ -66,13 +80,11 @@ enum Restore {
     Done,
 }
 
-#[derive(Debug)]
 struct InFlight {
     document: Vec<u8>,
     retried: bool,
 }
 
-#[derive(Debug)]
 pub(crate) struct LayoutSync {
     reading: Reading,
     /// The compare-and-swap token of the next write; meaningful once `known`.

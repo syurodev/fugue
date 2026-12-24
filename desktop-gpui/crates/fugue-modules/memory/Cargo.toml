@@ -1,0 +1,9 @@
+[package]
+name = "fugue-module-memory"
+description = "Memory module (FUG-448 scaffold, filled by FUG-508)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
