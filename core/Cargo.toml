@@ -19,6 +19,7 @@ publish = false
 [workspace.dependencies]
 fugue-rpc = { path = "crates/rpc" }
 fugue-proto = { path = "crates/proto" }
+fugue-platform = { path = "crates/platform" }
 
 # RPC & protobuf boundary (isolated to crates/rpc and crates/proto).
 # Upgrade connectrpc, buffa or hyper only through a ticket that re-runs the transport suite:
@@ -63,10 +64,10 @@ rustix = { version = "=1.1.7", features = ["event"] }
 rmcp = { version = "=3.16.0", default-features = false, features = ["server", "transport-io"] }
 
 # Platform crate (`crates/platform`): errors, ids, secrets and supervision.
-thiserror = "=2.0.24"
+thiserror = "=2.0.21"
 tokio-util = { version = "=0.7.20", features = ["rt"] }
 getrandom = "=0.4.4"
-uuid = { version = "=1.30.0", default-features = false, features = ["std"] }
+uuid = { version = "=1.29.3", default-features = false, features = ["std"] }
 zeroize = "=1.9.2"
 # Only the Unicode case folding Go's `(?i)` has.
 regex = { version = "=1.13.2", default-features = false, features = ["std", "unicode-case"] }

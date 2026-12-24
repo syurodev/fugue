@@ -9,6 +9,7 @@ name = "fugue-hostd"
 path = "src/main.rs"
 
 [dependencies]
+fugue-platform.workspace = true
 fugue-proto.workspace = true
 fugue-rpc.workspace = true
 futures.workspace = true

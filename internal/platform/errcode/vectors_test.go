@@ -151,6 +151,7 @@ func TestVectorsForTheRustPortAreCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if diff := cmp.Diff(string(want), string(got)); diff != "" {
-		t.Fatalf("stale vectors, run with -update (-file +code):\n%s", diff)
+		t.Fatalf("stale vectors, run `go tool task test-pkg PKG='./internal/platform/errcode/ -update' "+
+			"RUN=TestVectorsForTheRustPortAreCurrent` (-file +code):\n%s", diff)
 	}
 }

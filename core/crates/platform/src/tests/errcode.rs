@@ -136,6 +136,24 @@ fn a_coded_error_inside_an_io_error_is_still_found() {
     assert_eq!(expose(&err), (Code::PermissionDenied, "no".to_owned()));
 }
 
+#[tokio::test]
+async fn the_value_of_a_panicked_task_never_shows_through_a_wrapper() {
+    async fn panicked() -> tokio::task::JoinError {
+        tokio::spawn(async { panic!("sk-live-0123456789") }).await.unwrap_err()
+    }
+    let causes: [Cause; 3] = [
+        Box::new(panicked().await),
+        Box::new(io::Error::other(panicked().await)),
+        Box::new(Plain("join".to_owned(), Some(Box::new(panicked().await)))),
+    ];
+    for cause in causes {
+        let err = Error::wrap(Code::Unavailable, "worker", cause);
+        assert_eq!(err.to_string(), "unavailable: worker: task panicked");
+        assert_eq!(format!("{err:?}"), "unavailable: worker: task panicked");
+        assert!(StdError::source(&err).is_some_and(|source| source.to_string() == "task panicked"));
+    }
+}
+
 #[test]
 fn debug_prints_no_more_than_display() {
     struct Loud;

@@ -12,26 +12,44 @@ pub const MASK: &str = "[redacted]";
 
 /// The Go host's pattern, unchanged: both engines fold case by the same Unicode rules
 /// (`tests/redact.rs`).
-const SECRET_KEY_PATTERN: &str = "(?i)token|secret|password|passphrase|recovery_?key|apikey|credential|privatekey";
+pub(crate) const SECRET_KEY_PATTERN: &str =
+    "(?i)token|secret|passwo?r?d|passphrase|recovery[-_. ]?key|api[-_. ]?key|credential|private[-_. ]?key|authorization|cookie|bearer";
 
 static SECRET_KEY: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(SECRET_KEY_PATTERN).ok());
 
-/// Whether a field name looks like it names a secret. A pattern that did not compile would mask
-/// every field.
+/// Whether a field name looks like it names a secret. Matching takes time linear in the key and
+/// does not bound its length: keys are expected to be literals of the program. A pattern that did
+/// not compile would mask every field.
 pub fn secret_key(key: &str) -> bool {
     SECRET_KEY.as_ref().is_none_or(|pattern| pattern.is_match(key))
 }
+
+pub(crate) mod sealed {
+    pub trait Sealed {}
+}
+
+/// The buffers a [`Secret`] may hold: those whose bytes live on the heap, so that moving one in
+/// copies nothing. An array would leave an unwiped copy on the stack.
+pub trait Buffer: Zeroize + AsRef<[u8]> + sealed::Sealed {}
+
+impl sealed::Sealed for String {}
+impl sealed::Sealed for Vec<u8> {}
+impl sealed::Sealed for Box<[u8]> {}
+impl Buffer for String {}
+impl Buffer for Vec<u8> {}
+impl Buffer for Box<[u8]> {}
 
 /// A value that must not reach logs, errors, JSON or test output. `Debug` and `Display` print
 /// [`MASK`], there is no `Serialize` or comparison, and [`Secret::reveal`] is the single way to
 /// read it, which makes each use easy to find in review. The value is zeroized on drop.
 ///
-/// Build it from an owned buffer: moving one in copies nothing, while a borrowed source stays
-/// where it was.
+/// Moving a buffer in copies no bytes. What the buffer left behind before that is not wiped: a
+/// borrowed source it was copied from, or the old allocations of a buffer that grew while it was
+/// filled.
 #[derive(Clone, Default)]
-pub struct Secret<T: Zeroize = String>(Zeroizing<T>);
+pub struct Secret<T: Buffer = String>(Zeroizing<T>);
 
-impl<T: Zeroize> Secret<T> {
+impl<T: Buffer> Secret<T> {
     /// Takes ownership of `value`.
     pub fn new(value: T) -> Self {
         Self(Zeroizing::new(value))
@@ -41,22 +59,20 @@ impl<T: Zeroize> Secret<T> {
     pub fn reveal(&self) -> &T {
         &self.0
     }
-}
 
-impl<T: Zeroize + AsRef<[u8]>> Secret<T> {
     /// Whether the secret holds no bytes.
     pub fn is_empty(&self) -> bool {
         (*self.0).as_ref().is_empty()
     }
 }
 
-impl<T: Zeroize> fmt::Debug for Secret<T> {
+impl<T: Buffer> fmt::Debug for Secret<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(MASK)
     }
 }
 
-impl<T: Zeroize> fmt::Display for Secret<T> {
+impl<T: Buffer> fmt::Display for Secret<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(MASK)
     }

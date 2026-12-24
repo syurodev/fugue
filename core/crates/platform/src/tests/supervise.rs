@@ -58,54 +58,6 @@ async fn a_panic_becomes_an_internal_error_without_its_value() {
     assert_eq!(supervisor.running(), 0);
 }
 
-/// What reaches stderr is only visible from outside the process, so the test runs itself again.
-#[test]
-fn a_panic_value_never_reaches_stderr() {
-    const CHILD: &str = "FUGUE_SUPERVISE_PANIC_CHILD";
-    if std::env::var_os(CHILD).is_some() {
-        struct PanicsOnDrop;
-        impl Drop for PanicsOnDrop {
-            fn drop(&mut self) {
-                panic!("sk-live-in-a-destructor");
-            }
-        }
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
-        runtime.block_on(async {
-            let (supervisor, _parent, _reports) = supervisor(8);
-            let body = supervisor.spawn("in-body", |_| async { panic!("sk-live-in-the-body") }).unwrap();
-            assert!(body.wait().await.is_err());
-            let closure =
-                supervisor.spawn("in-closure", |_| -> std::future::Ready<Result<(), Error>> { panic!("sk-live-in-the-closure") }).unwrap();
-            assert!(closure.wait().await.is_err());
-            let destructor = supervisor
-                .spawn("in-destructor", |_| async {
-                    let _guard = PanicsOnDrop;
-                    std::future::pending().await
-                })
-                .unwrap();
-            tokio::task::yield_now().await;
-            let _ = supervisor.shutdown(Duration::ZERO).await;
-            assert!(destructor.wait().await.is_err());
-        });
-        assert!(std::panic::catch_unwind(|| panic!("outside-any-task")).is_err());
-        return;
-    }
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "tests::supervise::a_panic_value_never_reaches_stderr", "--nocapture"])
-        .env(CHILD, "1")
-        .output()
-        .unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(output.status.success(), "{stderr}{stdout}");
-    assert!(!stderr.contains("sk-live") && !stdout.contains("sk-live"), "{stderr}{stdout}");
-    for name in ["in-body", "in-closure", "in-destructor"] {
-        assert!(stderr.contains(&format!("task {name} panicked at ")), "{stderr}");
-    }
-    // Other panics still reach the previous hook.
-    assert!(stderr.contains("outside-any-task"), "{stderr}");
-}
-
 #[tokio::test]
 async fn stop_cancels_one_task_and_the_parent_cancels_all() {
     let (supervisor, parent, _reports) = supervisor(8);
@@ -185,6 +137,23 @@ async fn shutdown_drops_what_ignores_cancellation_at_the_deadline() {
     assert!(dropped.await.is_err(), "the task's state was not dropped");
     assert_eq!(deaf.wait().await.unwrap_err().code(), Code::Canceled);
     assert!(reports.lock().unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_shutdown_that_is_itself_cancelled_still_drops_the_tasks() {
+    let (supervisor, _parent, _reports) = supervisor(8);
+    let deaf = supervisor.spawn("deaf", |_| std::future::pending()).unwrap();
+    assert!(tokio::time::timeout(Duration::from_millis(1), supervisor.shutdown(DEADLINE)).await.is_err());
+    assert_eq!(deaf.wait().await.unwrap_err().code(), Code::Canceled);
+}
+
+#[tokio::test(start_paused = true)]
+async fn after_a_missed_deadline_the_dropped_tasks_are_gone() {
+    let (supervisor, _parent, _reports) = supervisor(8);
+    let deaf = supervisor.spawn("deaf", |_| std::future::pending()).unwrap();
+    assert!(supervisor.shutdown(DEADLINE).await.is_err());
+    assert_eq!(supervisor.running(), 0);
+    assert!(deaf.is_finished());
 }
 
 #[tokio::test]

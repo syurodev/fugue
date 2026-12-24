@@ -32,8 +32,8 @@ func coreCrateTable() map[string][]string {
 		coreRPC:       {},
 		coreProto:     {},
 		corePlatform:  {},
-		coreHostd:     {coreRPC, coreProto},
-		coreMCPBridge: {coreRPC, coreProto},
+		coreHostd:     {coreRPC, coreProto, corePlatform},
+		coreMCPBridge: {coreRPC, coreProto, corePlatform},
 	}
 }
 

@@ -70,9 +70,14 @@ impl Error {
         Self { code, message: message.into(), source: None, for_user: false }
     }
 
-    /// An error that wraps `cause`.
+    /// An error that wraps `cause`. A cause that holds the `JoinError` of a panicked task is
+    /// replaced by a fixed one: that error prints the panic value, which may hold a secret.
     pub fn wrap(code: Code, message: impl Into<String>, cause: impl Into<Cause>) -> Self {
-        Self { source: Some(cause.into()), ..Self::new(code, message) }
+        let mut cause = cause.into();
+        if holds_panic(cause.as_ref()) {
+            cause = Cause::from("task panicked");
+        }
+        Self { source: Some(cause), ..Self::new(code, message) }
     }
 
     /// An error whose message is a fixed sentence written for the user. The host sends it to the
@@ -104,6 +109,10 @@ fn next<'a>(err: &'a (dyn StdError + 'static)) -> Option<&'a (dyn StdError + 'st
 
 fn chain<'a>(err: &'a (dyn StdError + 'static)) -> impl Iterator<Item = &'a (dyn StdError + 'static)> {
     std::iter::successors(Some(err), |err| next(*err))
+}
+
+fn holds_panic(err: &(dyn StdError + 'static)) -> bool {
+    chain(err).any(|link| link.downcast_ref::<tokio::task::JoinError>().is_some_and(tokio::task::JoinError::is_panic))
 }
 
 fn first_coded<'a>(err: &'a (dyn StdError + 'static)) -> Option<&'a Error> {

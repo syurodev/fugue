@@ -48,13 +48,14 @@ func generateVectors(t *testing.T) []byte {
 		"apikey", "ApiKeyValue", "api_key", "api-key",
 		"credential", "credentials", "Credential", "creds",
 		"privatekey", "privateKey", "private_key",
-		"authorization", "cookie", "user", "session_id", "", "tok\nen", "a\ntoken",
+		"authorization", "cookie", "Set-Cookie", "Bearer", "Pwd", "pwd", "passing", "api key", "api.key", "api__key",
+		"private.key", "private-key", "recovery.key", "recovery key", "user", "session_id", "", "tok\nen", "a\ntoken",
 		"paſſword", "toKen", "ſecret", "apiKey", "ｔｏｋｅｎ", "tökén", "sécret",
 	} {
 		keys[key] = redact.SecretKey(key)
 	}
 	data, err := json.MarshalIndent(map[string]any{
-		"mask": redact.Mask, "secret_key": keys, "folded_letters": foldedLetters(),
+		"mask": redact.Mask, "pattern": redact.SecretKeyPattern(), "secret_key": keys, "folded_letters": foldedLetters(),
 	}, "", " ")
 	if err != nil {
 		t.Fatal(err)
@@ -77,6 +78,7 @@ func TestVectorsForTheRustPortAreCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if diff := cmp.Diff(string(want), string(got)); diff != "" {
-		t.Fatalf("stale vectors, run with -update (-file +code):\n%s", diff)
+		t.Fatalf("stale vectors, run `go tool task test-pkg PKG='./internal/platform/redact/ -update' "+
+			"RUN=TestVectorsForTheRustPortAreCurrent` (-file +code):\n%s", diff)
 	}
 }

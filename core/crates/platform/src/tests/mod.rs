@@ -2,5 +2,6 @@
 
 mod errcode;
 mod ids;
+mod panics;
 mod redact;
 mod supervise;

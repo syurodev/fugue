@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crate::redact::{secret_key, Secret, MASK};
+use crate::redact::{sealed, secret_key, Buffer, Secret, MASK, SECRET_KEY_PATTERN};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
@@ -13,6 +13,7 @@ use zeroize::Zeroize;
 #[derive(Deserialize)]
 struct Vectors {
     mask: String,
+    pattern: String,
     secret_key: BTreeMap<String, bool>,
     folded_letters: BTreeMap<char, char>,
 }
@@ -27,6 +28,7 @@ const VALUE: &str = "sk-live-0123456789";
 fn secret_keys_are_the_ones_the_go_host_masks() {
     let vectors = vectors();
     assert_eq!(MASK, vectors.mask);
+    assert_eq!(SECRET_KEY_PATTERN, vectors.pattern);
     assert!(!vectors.secret_key.is_empty());
     for (key, want) in vectors.secret_key {
         assert_eq!(secret_key(&key), want, "{key:?}");
@@ -80,6 +82,15 @@ fn reveal_is_the_way_to_the_value() {
 /// Records that it was zeroized.
 struct Watched(Arc<AtomicBool>);
 
+impl sealed::Sealed for Watched {}
+impl Buffer for Watched {}
+
+impl AsRef<[u8]> for Watched {
+    fn as_ref(&self) -> &[u8] {
+        &[]
+    }
+}
+
 impl Zeroize for Watched {
     fn zeroize(&mut self) {
         self.0.store(true, Ordering::SeqCst);
@@ -93,6 +104,26 @@ fn dropping_a_secret_zeroizes_it() {
     assert!(!wiped.load(Ordering::SeqCst));
     drop(secret);
     assert!(wiped.load(Ordering::SeqCst));
+}
+
+/// Fails to compile if an array, whose bytes would stay on the stack, ever becomes a buffer.
+#[test]
+fn an_array_is_not_a_secret_buffer() {
+    trait Absent<Which> {
+        fn check() {}
+    }
+    impl<T: ?Sized> Absent<()> for T {}
+    struct IsBuffer;
+    impl<T: ?Sized + Buffer> Absent<IsBuffer> for T {}
+
+    <[u8; 32] as Absent<_>>::check();
+}
+
+#[test]
+fn a_boxed_slice_is_a_secret_buffer() {
+    let secret: Secret<Box<[u8]>> = Secret::new(VALUE.as_bytes().into());
+    assert_eq!(secret.reveal().as_ref(), VALUE.as_bytes());
+    assert!(!secret.is_empty());
 }
 
 /// Fails to compile if `Secret` ever gains `Serialize` or `PartialEq`: the call below would

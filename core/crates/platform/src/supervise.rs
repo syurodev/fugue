@@ -1,7 +1,8 @@
 //! Supervised tasks. Background work starts through a [`Supervisor`], so it has an owner (the
 //! returned [`Task`]), a name, a stop path, a cap on how many run and a bounded shutdown.
-
-mod quiet;
+//!
+//! A panic value is kept out of errors here, and off stderr only in a binary that called
+//! [`crate::panics::install`].
 
 use std::future::Future;
 use std::num::NonZeroUsize;
@@ -16,6 +17,9 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::errcode::{Code, Error};
+
+/// How long [`Supervisor::shutdown`] waits for the tasks it dropped at its deadline to be gone.
+const DROP_GRACE: Duration = Duration::from_millis(250);
 
 type Report = Arc<dyn Fn(&'static str, &Error) + Send + Sync>;
 
@@ -57,6 +61,8 @@ impl Supervisor {
         if name.is_empty() {
             return Err(Error::new(Code::InvalidArgument, "a supervised task needs a name"));
         }
+        // Held until the task is spawned, so a shutdown that starts meanwhile waits for it.
+        let _starting = self.tracker.token();
         if self.stop.is_cancelled() {
             return Err(Error::new(Code::Canceled, format!("task {name} not started: the supervisor is stopping")));
         }
@@ -70,7 +76,7 @@ impl Supervisor {
         let token = cancel.clone();
         let kill = self.kill.clone();
         let report = Arc::clone(&self.report);
-        let body = quiet::Quiet::new(name, async move { work(token).await });
+        let body = async move { work(token).await };
         let ended = cancel.clone().drop_guard();
         let handle = self.tracker.spawn_on(
             async move {
@@ -97,17 +103,22 @@ impl Supervisor {
         self.tracker.len()
     }
 
-    /// Cancels every task and waits up to `deadline` for them to return. What is left then is
-    /// dropped at its next await and reported as `deadline_exceeded`; a task that blocks its
-    /// thread cannot be stopped. No task starts afterwards.
+    /// Cancels every task and waits up to `deadline` for them to return. What is left then, or
+    /// when this future is itself dropped, is dropped at its next await. A missed deadline is
+    /// `deadline_exceeded`, returned once the dropped tasks are gone or 250 ms later: a task that
+    /// blocks its thread cannot be stopped. No task starts afterwards.
     pub async fn shutdown(&self, deadline: Duration) -> Result<(), Error> {
+        let _kill = self.kill.clone().drop_guard();
         self.stop.cancel();
         self.tracker.close();
-        let waited = tokio::time::timeout(deadline, self.tracker.wait()).await;
+        if tokio::time::timeout(deadline, self.tracker.wait()).await.is_ok() {
+            return Ok(());
+        }
         let left = self.tracker.len();
-        // Also covers a task that was starting while the others ended.
         self.kill.cancel();
-        waited.map_err(|_| Error::new(Code::DeadlineExceeded, format!("{left} tasks did not stop in time")))
+        // What is still there after this is blocking its thread; the error already says so.
+        let _ = tokio::time::timeout(DROP_GRACE, self.tracker.wait()).await;
+        Err(Error::new(Code::DeadlineExceeded, format!("{left} tasks did not stop in time")))
     }
 }
 
