@@ -4,6 +4,7 @@
 use fugue_hostlink::{ComposerCommand, RpcFailure};
 
 use crate::composer_model::{ComposerState, Effect, Op, Target};
+use crate::composer_words::without_message;
 
 impl ComposerState {
     /// The Stop button. `None` when no turn runs or a Stop is on its way.
@@ -31,7 +32,7 @@ impl ComposerState {
             // What changed is read at once; the topic's signal would come anyway, a moment later.
             Ok(()) if self.target == Target::Session(session_id.to_owned()) => effect.commands = self.signal(),
             Ok(()) => {}
-            Err(failure) => self.error = Some((session_id.to_owned(), failure.code)),
+            Err(failure) => self.error = Some((session_id.to_owned(), without_message(&failure.code).to_owned())),
         }
         effect
     }

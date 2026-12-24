@@ -383,8 +383,16 @@ func (a *vendorSessionActor) handToVendor(ctx context.Context, input vendor.Inpu
 	if err := a.requireVault(); err != nil {
 		return start, vendor.TurnRef{}, err
 	}
-	turn, err := a.session.Send(ctx, input)
+	var turn vendor.TurnRef
+	var err error
+	silent := a.handOver(ctx, func() bool {
+		turn, err = a.session.Send(ctx, input)
+		return err != nil
+	})
 	times.vendor, times.delivered = lap(), err == nil
+	if silent != nil {
+		return start, turn, silent
+	}
 	if err != nil {
 		a.logError(ctx, "vendor turn send failed", err)
 		if errors.Is(err, vendor.ErrSessionClosed) {

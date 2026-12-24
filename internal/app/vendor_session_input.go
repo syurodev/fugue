@@ -27,8 +27,15 @@ func (a *vendorSessionActor) steer(ctx context.Context, input vendor.Input, time
 		return err
 	}
 	lap := a.stopwatch()
-	err := a.session.Steer(ctx, vendor.TurnRef{ID: a.turnID}, input)
+	var err error
+	silent := a.handOver(ctx, func() bool {
+		err = a.session.Steer(ctx, vendor.TurnRef{ID: a.turnID}, input)
+		return err != nil
+	})
 	times.vendor, times.delivered = lap(), err == nil
+	if silent != nil {
+		return silent
+	}
 	// A closed session took nothing: saying so keeps the user's message.
 	if errors.Is(err, vendor.ErrSessionClosed) {
 		return vendor.ErrSessionClosed

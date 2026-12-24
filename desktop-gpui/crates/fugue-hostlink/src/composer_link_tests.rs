@@ -14,6 +14,7 @@ fn a_command_prints_no_prompt() {
     let send = ComposerCommand::Send { command_id: "c".into(), session_id: "s".into(), text: "private words".into(), files: vec![] };
     let start = ComposerCommand::Start {
         command_id: "c".into(),
+        send_id: "c.send".into(),
         spec: StartSpec::default(),
         text: "private words".into(),
         files: vec![],
@@ -30,7 +31,14 @@ async fn with_no_connection_every_command_is_answered_so_the_ui_never_waits() {
     let updates = Updates::new(tx);
     refuse(
         &updates,
-        ComposerCommand::Start { command_id: "c".into(), spec: StartSpec::default(), text: "t".into(), files: vec![], requester: 0 },
+        ComposerCommand::Start {
+            command_id: "c".into(),
+            send_id: "c.send".into(),
+            spec: StartSpec::default(),
+            text: "t".into(),
+            files: vec![],
+            requester: 0,
+        },
     );
     refuse(&updates, ComposerCommand::Send { command_id: "c".into(), session_id: "s".into(), text: "t".into(), files: vec![] });
     refuse(&updates, ComposerCommand::ReadSession { session_id: "s".into() });

@@ -70,6 +70,8 @@ pub(crate) struct Retry {
     /// The files that went with the call: a repeat under the same id must send the same ones.
     pub(crate) files: Vec<u64>,
     pub(crate) command_id: String,
+    /// The first send's id of a start; empty for the others.
+    pub(crate) send_id: String,
     /// A draft's first send the session's composer repeats by itself as it takes over.
     pub(crate) send_now: Option<Call>,
 }

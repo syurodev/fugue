@@ -228,3 +228,37 @@ fn a_start_left_behind_repeats_the_start_for_its_late_first_send() {
     assert_eq!(parts(effect.resend), sent("start", "st1", "", "first"));
     assert!(effect.handoff.is_none() && effect.select.is_none());
 }
+
+fn send_id(command: &Option<ComposerCommand>) -> (String, String) {
+    match command {
+        Some(ComposerCommand::Start { command_id, send_id, .. }) => (command_id.clone(), send_id.clone()),
+        _ => panic!("a start"),
+    }
+}
+
+/// The first send's id goes again only with the same prompt and files: under an old id the host would answer with the
+/// old outcome and drop what changed. The start's own id always stays.
+#[test]
+fn a_repeated_start_reuses_the_first_sends_id_only_for_the_same_prompt_and_files() {
+    let cases: [(&str, bool, bool); 3] = [("build", false, true), ("build it", false, false), ("build", true, false)];
+    for (text, attach, same) in cases {
+        let mut c = open_draft(false);
+        go(&mut c, "build", "st1");
+        c.on_started("draft:w1", Err(failure("unavailable")));
+        if attach {
+            assert!(c.add_paste(&"a".repeat(2000)));
+        }
+        let again = c.submit(text, "st2");
+        let expected = if same { "st1.send" } else { "st2.send" };
+        assert_eq!(send_id(&again), ("st1".to_owned(), expected.to_owned()), "{text} {attach}");
+    }
+}
+
+/// A control or a resume carries no message, so nothing is offered to be sent again.
+#[test]
+fn a_late_call_without_a_message_says_it_may_still_apply() {
+    let mut c = open("running", "");
+    assert!(c.interrupt("s").is_some());
+    c.on_written(Op::Interrupt, "s1", Err(failure("deadline_exceeded")));
+    assert!(c.failure_line(None).is_some_and(|line| line.contains("may still apply")));
+}

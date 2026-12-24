@@ -8,9 +8,10 @@ use fugue_hostlink::{composer_refused, Command, ComposerCommand, RpcFailure, Sta
 use gpui::Context;
 
 use crate::composer::{ComposerEvent, ComposerStore};
+use crate::composer_drafts::keep_handed;
 use crate::composer_model::{ComposerState, Handoff, Inflight, Op};
 
-/// Repeats made without the user. The host waits 25 s for each and bounds the delivery at 60 s, so two outlast it.
+/// Repeats made without the user. The host answers each within 25 s, so two cover a delivery of over a minute.
 const MAX_RESENDS: u8 = 2;
 
 /// A write as it left, so the very same one can leave again.
@@ -18,6 +19,8 @@ const MAX_RESENDS: u8 = 2;
 pub(crate) struct Call {
     op: Op,
     command_id: String,
+    /// The first send's id of a start; empty for the others.
+    send_id: String,
     /// Empty for a start.
     session_id: String,
     spec: Option<StartSpec>,
@@ -33,6 +36,7 @@ impl std::fmt::Debug for Call {
 
 impl Call {
     fn of(command: &ComposerCommand) -> Option<Self> {
+        let mut send = String::new();
         let (op, command_id, session_id, spec, text, files) = match command {
             ComposerCommand::Send { command_id, session_id, text, files } => (Op::Send, command_id, session_id.as_str(), None, text, files),
             ComposerCommand::Steer { command_id, session_id, text, files } => {
@@ -41,20 +45,25 @@ impl Call {
             ComposerCommand::QueuePrompt { command_id, session_id, text, files } => {
                 (Op::Queue, command_id, session_id.as_str(), None, text, files)
             }
-            ComposerCommand::Start { command_id, spec, text, files, .. } => (Op::Start, command_id, "", Some(spec.clone()), text, files),
+            ComposerCommand::Start { command_id, send_id, spec, text, files, .. } => {
+                send.clone_from(send_id);
+                (Op::Start, command_id, "", Some(spec.clone()), text, files)
+            }
             ComposerCommand::Resume { command_id, session_id } => {
                 let (command_id, session_id) = (command_id.clone(), session_id.clone());
-                return Some(Self { op: Op::Resume, command_id, session_id, spec: None, text: String::new(), files: Vec::new() });
+                let (spec, text, files) = (None, String::new(), Vec::new());
+                return Some(Self { op: Op::Resume, command_id, send_id: send, session_id, spec, text, files });
             }
             _ => return None,
         };
         let (command_id, session_id) = (command_id.clone(), session_id.to_owned());
-        Some(Self { op, command_id, session_id, spec, text: text.clone(), files: files.clone() })
+        Some(Self { op, command_id, send_id: send, session_id, spec, text: text.clone(), files: files.clone() })
     }
 
     /// The first send of a start that made `session_id`, under the id the link gave it.
     pub(crate) fn first_send(&self, command_id: String, session_id: &str) -> Self {
-        Self { op: Op::Send, command_id, session_id: session_id.to_owned(), spec: None, text: self.text.clone(), files: self.files.clone() }
+        let (session_id, text, files) = (session_id.to_owned(), self.text.clone(), self.files.clone());
+        Self { op: Op::Send, command_id, send_id: String::new(), session_id, spec: None, text, files }
     }
 
     fn command(&self) -> Option<ComposerCommand> {
@@ -64,7 +73,10 @@ impl Call {
             Op::Send => Some(ComposerCommand::Send { command_id, session_id, text, files }),
             Op::Steer => Some(ComposerCommand::Steer { command_id, session_id, text, files }),
             Op::Queue => Some(ComposerCommand::QueuePrompt { command_id, session_id, text, files }),
-            Op::Start => self.spec.clone().map(|spec| ComposerCommand::Start { command_id, spec, text, files, requester: 0 }),
+            Op::Start => {
+                let send_id = self.send_id.clone();
+                self.spec.clone().map(|spec| ComposerCommand::Start { command_id, send_id, spec, text, files, requester: 0 })
+            }
             Op::Resume => Some(ComposerCommand::Resume { command_id, session_id }),
             _ => None,
         }
@@ -99,6 +111,19 @@ impl ComposerState {
         if let Some(write) = self.inflight.get_mut(key).filter(|w| w.op != Op::Resume && !w.held_back && w.text != text.trim_end()) {
             write.call = None;
         }
+    }
+
+    /// The inputs the text was held back from are going away: it is kept like typed text, and the write is a normal one.
+    pub(crate) fn unhold(&mut self) {
+        for (key, write) in self.inflight.iter_mut().filter(|(_, w)| w.held_back) {
+            write.held_back = false;
+            self.stash.insert(key.clone(), write.text.clone());
+        }
+    }
+
+    /// Text of `session_id` is kept out of its input while its send is on the way.
+    fn holds_back(&self, session_id: &str) -> bool {
+        self.inflight.get(session_id).is_some_and(|w| w.held_back)
     }
 
     /// Repeats by itself the first send a draft's composer handed on for `session_id`. The call is taken whether it
@@ -138,7 +163,11 @@ impl ComposerStore {
     /// Takes over what a draft's composer hands on (see `ComposerEvent::Handoff`).
     pub fn adopt(&mut self, handoff: Handoff, cx: &mut Context<Self>) {
         let key = handoff.session_id.clone();
+        let handed = handoff.text.clone();
         let (text, command) = self.state.adopt(handoff);
+        if !self.state.holds_back(&key) {
+            keep_handed(&key, &handed, cx);
+        }
         if let Some(text) = text {
             cx.emit(ComposerEvent::Restore { key, text });
         }
@@ -147,5 +176,10 @@ impl ComposerStore {
         }
         self.check_files(cx);
         cx.notify();
+    }
+
+    /// See `ComposerState::unhold`.
+    pub(crate) fn unhold(&mut self) {
+        self.state.unhold();
     }
 }

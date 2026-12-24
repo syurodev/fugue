@@ -11,6 +11,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/testutil"
+	"github.com/syurodev/fugue/internal/transcript"
 	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
@@ -291,15 +292,87 @@ func TestAResumeAndASendToAStoppedSessionAreReadBackByTheirRetry(t *testing.T) {
 			retry := call()
 			close(store.release)
 			err := testutil.Await(t, retry)
-			// A send's bound passed before the actor had the message, so that
-			// one is withdrawn; the resume it had handed over is finished.
-			if name == "resume" && err != nil {
-				t.Fatalf("retry = %v, want resumed", err)
-			}
+			// The bound passed before the actor had the send, so it is withdrawn:
+			// the retry says so and the vendor took nothing. The resume the
+			// actor had accepted is finished either way.
+			requireRetryOutcome(t, name == "send", err)
 			testutil.Spin(t, "the session running again", func() bool {
 				now, viewErr := f.svc.view(t.Context(), view.ID)
 				return viewErr == nil && !isStoppedState(now.State)
 			})
+			requireNoUserMessage(t, f, view.ID)
 		})
 	}
+}
+
+// A vendor that never answers a delivery would hold the actor for good: past
+// the delivery limit the session is stopped, and every retry reads that.
+func TestADeliveryTheVendorNeverAnswersStopsTheSession(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{vendorOpSend, vendorOpSteer} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			h := newQueueHarness(t, &vendor.Capability{})
+			deliver, entered := silentVendor(t, h, kind)
+			first := startDelivery(t, deliver, "c-silent", promptC)
+			testutil.Await(t, entered)
+			if err := h.clock.BlockUntilArmed(t.Context(), VendorDeliveryLimit); err != nil {
+				t.Fatal(err)
+			}
+			if err := h.clock.BlockUntilArmed(t.Context(), VendorAnswerLimit); err != nil {
+				t.Fatal(err)
+			}
+			h.clock.Advance(VendorAnswerLimit)
+			requireCode(t, testutil.Await(t, first), errcode.DeadlineExceeded)
+			h.clock.Advance(VendorDeliveryLimit)
+			requireCode(t, testutil.Await(t, startDelivery(t, deliver, "c-silent", promptC)), errcode.VendorSessionState)
+			testutil.Spin(t, "the actor gone", func() bool { return h.svc.sessions.actor(queueSessionID) == nil })
+			view, err := h.svc.view(t.Context(), queueSessionID)
+			if err != nil || !isStoppedState(view.State) {
+				t.Fatalf("state = %v, %v, want stopped", view.State, err)
+			}
+		})
+	}
+}
+
+// requireRetryOutcome reads what a retry says after the bound passed: a
+// withdrawn send is canceled, an accepted resume succeeded.
+func requireRetryOutcome(t *testing.T, withdrawn bool, err error) {
+	t.Helper()
+	if withdrawn {
+		requireCode(t, err, errcode.Canceled)
+		return
+	}
+	if err != nil {
+		t.Fatalf("retry = %v, want done", err)
+	}
+}
+
+func requireNoUserMessage(t *testing.T, f *vendorServiceFixture, sessionID string) {
+	t.Helper()
+	entries, _, err := f.rt.transcripts.TranscriptPage(t.Context(), TranscriptPageParams{Session: sessionID, Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range entries {
+		if entries[i].Kind == transcript.UserMessage {
+			t.Fatal("the withdrawn send reached the vendor")
+		}
+	}
+}
+
+// silentVendor makes the vendor never answer the delivery of the given kind,
+// and returns that delivery with the signal that the vendor has it.
+func silentVendor(t *testing.T, h *queueHarness, kind string) (func(context.Context, string, VendorInput) error, <-chan struct{}) {
+	t.Helper()
+	gate, entered := make(chan struct{}), make(chan struct{})
+	if kind == vendorOpSend {
+		h.session.gate, h.session.entered = gate, entered
+		return h.svc.Send, entered
+	}
+	if err := h.svc.Send(t.Context(), testAppPrincipal, VendorInput{CommandID: sendCommand, SessionID: queueSessionID, Text: promptA}); err != nil {
+		t.Fatal(err)
+	}
+	h.session.steerGate, h.session.steerEntered = gate, entered
+	return h.svc.Steer, entered
 }

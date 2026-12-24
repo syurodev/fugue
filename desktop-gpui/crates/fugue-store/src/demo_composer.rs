@@ -217,8 +217,8 @@ impl DemoComposer {
                 let result = Ok(Box::new(draft_of(choice)));
                 vec![ComposerUpdate::Draft { seq: self.seq, workspace_id, session_id, result, requester }]
             }
-            ComposerCommand::Start { command_id, spec, requester, .. } => {
-                let started = Started { session_id: STARTED_SESSION.into(), command_id, sent: Ok(()) };
+            ComposerCommand::Start { send_id, spec, requester, .. } => {
+                let started = Started { session_id: STARTED_SESSION.into(), send_id, sent: Ok(()) };
                 vec![ComposerUpdate::Started { workspace_id: spec.workspace_id, result: Ok(started), requester }]
             }
             ComposerCommand::Send { session_id, .. } => Self::written(Write::Send, session_id),

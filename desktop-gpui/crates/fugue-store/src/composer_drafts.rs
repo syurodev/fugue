@@ -1,11 +1,10 @@
 //! The typed text of a composer on its way to the shared library (FUG-581): reported by the views, restored when a target
 //! is shown with nothing kept for it, and dropped once the host accepted it. A continuation of `composer.rs`.
 
-use gpui::Context;
+use gpui::{App, Context};
 
 use crate::composer::{ComposerEvent, ComposerStore};
 use crate::composer_library::ComposerLibrary;
-use crate::composer_model::Handoff;
 
 impl ComposerStore {
     /// A view's input now holds `text` for `key`: the other views of this composer take it, and it is kept.
@@ -32,18 +31,18 @@ impl ComposerStore {
         Some(ComposerLibrary::global(cx).read(cx).draft(&key).map_or(text, str::to_owned))
     }
 
-    /// An answer let a draft go (the host accepted it), or moved a new session's text to the session it started.
-    pub(crate) fn keep_drafts(&self, clear: Option<&(String, String)>, handoff: Option<&Handoff>, cx: &mut Context<Self>) {
-        if clear.is_none() && handoff.is_none() {
-            return;
-        }
-        ComposerLibrary::global(cx).update(cx, |library, cx| {
-            if let Some((key, text)) = clear {
-                library.draft_sent(key, text, cx);
-            }
-            if let Some(handoff) = handoff {
-                library.set_draft(&handoff.session_id, &handoff.text, cx);
-            }
-        });
+    /// The host accepted a draft's text, or it moved to the session the draft started.
+    pub(crate) fn keep_drafts(&self, clear: Option<&(String, String)>, cx: &mut Context<Self>) {
+        let Some((key, text)) = clear else { return };
+        ComposerLibrary::global(cx).update(cx, |library, cx| library.draft_sent(key, text, cx));
     }
+}
+
+/// Keeps text handed on to a session across a restart. It never replaces what is stored for that session.
+pub(crate) fn keep_handed(session_id: &str, text: &str, cx: &mut App) {
+    ComposerLibrary::global(cx).update(cx, |library, cx| {
+        if library.draft(session_id).is_none() {
+            library.set_draft(session_id, text, cx);
+        }
+    });
 }

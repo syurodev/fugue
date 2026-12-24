@@ -1,0 +1,57 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync/atomic"
+	"time"
+
+	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/vendor"
+)
+
+// VendorDeliveryLimit is how long the vendor may take over one Send or Steer.
+// Nothing else ends a call the vendor never answers (a blocked stdin write, an
+// RPC with no reply), and the actor serves nothing, Stop included, meanwhile.
+const VendorDeliveryLimit = 2 * time.Minute
+
+var errVendorSilent = errcode.New(errcode.VendorSessionState, "the vendor did not take the message; the session was stopped")
+
+// handOver runs one delivery call, which reports whether it failed. Past
+// VendorDeliveryLimit it closes the vendor session, which is what ends such a
+// call, and returns the failure that stops the actor: the session is stored as
+// stopped, where the user can resume it.
+func (a *vendorSessionActor) handOver(ctx context.Context, call func() (failed bool)) error {
+	timer := a.manager.deps.Clock.NewTimer(VendorDeliveryLimit)
+	returned := make(chan struct{})
+	var expired atomic.Bool
+	a.manager.spawn("app.vendor-delivery-deadline", func(context.Context) error {
+		select {
+		case <-returned:
+		case <-timer.C():
+			expired.Store(true)
+			// The actor's failure closes again and records what the stop proved.
+			if _, err := a.session.Close(context.WithoutCancel(ctx), vendor.CloseActorFailure); err != nil {
+				a.logError(context.WithoutCancel(ctx), "closing a silent vendor session failed", err)
+			}
+		}
+		return nil
+	})
+	failed := call()
+	// Stopped here, not by the watcher, so no timer outlasts the call.
+	timer.Stop()
+	close(returned)
+	if failed && expired.Load() {
+		return fmt.Errorf("%w: %w", errVendorSilent, ErrVendorActorFailed)
+	}
+	return nil
+}
+
+// actorFailureMessage words the log line of an actor that stops on its own.
+func actorFailureMessage(cause error) string {
+	if errors.Is(cause, errVendorSilent) {
+		return "vendor session actor stopped after the vendor did not answer a delivery"
+	}
+	return "vendor session actor stopped after a persistence failure"
+}

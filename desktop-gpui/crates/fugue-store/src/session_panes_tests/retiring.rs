@@ -6,6 +6,7 @@ use gpui::TestAppContext;
 
 use super::{apply, linked, pane_ids, show, shown_composers, Linked};
 use crate::composer::ComposerEvent;
+use crate::composer_library::ComposerLibrary;
 use crate::composer_model::Handoff;
 use crate::composer_tests::{failure, host_in};
 
@@ -247,6 +248,7 @@ fn the_hand_off_bound_lets_go_of_entries_without_text_before_one_with_text_and_a
             op: crate::composer_model::Op::Send,
             text: text.into(),
             command_id: "c".into(),
+            send_id: String::new(),
             send_now: None,
         }),
     };
@@ -337,4 +339,38 @@ fn a_draft_closed_before_its_start_answered_still_repeats_it(cx: &mut TestAppCon
     });
     let starts = std::iter::from_fn(|| l.sent.try_recv().ok()).filter(|c| matches!(c, Command::Composer(ComposerCommand::Start { .. })));
     assert_eq!(starts.count(), 1);
+}
+
+/// The session is on screen when the hand-off arrives, and leaves it while the send is still on the way.
+#[gpui::test]
+fn text_held_back_from_a_pane_that_is_dropped_comes_back_once(cx: &mut TestAppContext) {
+    for (typed, result, expected) in [
+        ("", Err(failure("unavailable")), "first"),
+        ("more", Err(failure("unavailable")), "more\nfirst"),
+        ("", Ok(()), ""),
+        ("more", Ok(()), "more"),
+    ] {
+        let mut l = linked(cx);
+        show(&l, &["n"], cx);
+        shown_composers(&l, &["n"], cx);
+        cx.update(|cx| l.store.update(cx, |s, cx| s.panes.hand_off(late_hand_off("n"), cx)));
+        assert_eq!(sends(&mut l), 1);
+        show(&l, &["b"], cx);
+        cx.update(|cx| l.store.update(cx, |s, _| s.keep_session_text("n", typed.into())));
+        show(&l, &["n"], cx);
+        apply(&l, written("n", result), cx);
+        assert_eq!(restored(&l, "n", cx).0.as_deref(), Some(expected), "{typed}");
+    }
+}
+
+/// A hand-off never replaces what is already stored for its session: held back text is not typed text.
+#[gpui::test]
+fn a_hand_off_does_not_overwrite_the_sessions_stored_draft(cx: &mut TestAppContext) {
+    let l = linked(cx);
+    cx.update(|cx| ComposerLibrary::global(cx).update(cx, |library, cx| library.set_draft("n", "typed before", cx)));
+    show(&l, &["n"], cx);
+    shown_composers(&l, &["n"], cx);
+    cx.update(|cx| l.store.update(cx, |s, cx| s.panes.hand_off(late_hand_off("n"), cx)));
+    let stored = cx.update(|cx| ComposerLibrary::global(cx).read(cx).draft("n").map(str::to_owned));
+    assert_eq!(stored.as_deref(), Some("typed before"));
 }

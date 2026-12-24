@@ -56,6 +56,9 @@ func (a *vendorSessionActor) drainQueue(ctx context.Context) error {
 		if err == nil {
 			break
 		}
+		if errors.Is(err, errVendorSilent) {
+			a.noteDropped(dropped+1+a.manager.prompts.Cancel(a.info.ID, ""), queueDropReason(errcode.DeadlineExceeded))
+		}
 		if errors.Is(err, ErrVendorActorFailed) {
 			return err
 		}
@@ -73,18 +76,16 @@ func (a *vendorSessionActor) drainQueue(ctx context.Context) error {
 }
 
 // sendQueued is Send for a held prompt: it needs the unlocked vault like the
-// service's Send does, and it gives up after the snapshot cap plus the unary
-// limit on the injected clock, so a slow start snapshot does not drop it,
-// instead of holding the actor for as long as the vendor takes.
+// service's Send does. The snapshot and the vendor call have their own bounds
+// (TurnSnapshotCap, VendorDeliveryLimit); one bound over both would cut a slow
+// vendor off with its turn started and unrecorded.
 func (a *vendorSessionActor) sendQueued(ctx context.Context, in *vendor.Input) error {
 	if err := a.requireVault(); err != nil {
 		return err
 	}
-	sendCtx, cancel := boundedByClock(a.manager.deps.Clock, a.manager.spawn, ctx, TurnSnapshotCap+VendorUnaryLimit)
-	defer cancel()
 	var times deliveryTimes
 	lap := a.stopwatch()
-	err := a.syncAfter(sendCtx, a.send(sendCtx, *in, &times))
+	err := a.syncAfter(ctx, a.send(ctx, *in, &times))
 	logSlowDelivery(context.WithoutCancel(ctx), a.manager.deps.Logger, "queue_drain", a.info.ID, lap(), &times, "delivered", times.delivered)
 	return err
 }

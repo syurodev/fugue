@@ -22,6 +22,8 @@ pub fn failure_text(code: &str) -> &'static str {
         "host.unavailable" | "unavailable" => "The host is not reachable. Your text is kept; send again when it is back.",
         // The call outlived the client's wait; the host may still be doing it, and a repeat attaches to it.
         "deadline_exceeded" => "The host is still working on this. Send again to check.",
+        // Anything but a message: there is nothing to send again.
+        STILL_APPLYING => "The host is still working on this. It may still apply.",
         "vendor.turn_not_active" => "No turn is running in this session any more. Send the message as a new turn.",
         "vendor.unsupported" => "This vendor does not support that action. Wait for the turn to end, then send again.",
         "vendor.command_unavailable" => "That action is not available for this session right now.",
@@ -56,6 +58,17 @@ impl ComposerState {
         }
         Some(failure_text(code))
     }
+}
+
+/// Not a host code: `deadline_exceeded` of a call that carries no message.
+pub(crate) const STILL_APPLYING: &str = "deadline_exceeded.apply";
+
+/// The code a failure of a call without a message is shown under.
+pub(crate) fn without_message(code: &str) -> &str {
+    if code == "deadline_exceeded" {
+        return STILL_APPLYING;
+    }
+    code
 }
 
 /// Not a host code: the prompt is over `MAX_PROMPT_BYTES`, refused before a request is built.

@@ -221,7 +221,7 @@ func TestPacedSendTimeoutKeepsWakeDeliveringAndDoesNotStallVendor(t *testing.T) 
 	healthyDone := mustSendAsyncOK(t, m, "s-healthy", "healthy-after-timeout")
 
 	// Wait for the 30s paced send timeout timer on s-stuck, then advance fake clock 30s.
-	if err := f.clock.BlockUntilPending(ctx, 1); err != nil {
+	if err := f.clock.BlockUntilArmed(ctx, pacedSendTimeout); err != nil {
 		t.Fatalf("wait pacer timeout timer: %v", err)
 	}
 	f.clock.Advance(pacedSendTimeout)

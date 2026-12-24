@@ -33,6 +33,7 @@ mod composer_effect;
 mod composer_files;
 #[cfg(test)]
 mod composer_files_tests;
+mod composer_handoff;
 mod composer_history;
 #[cfg(test)]
 mod composer_hold_tests;

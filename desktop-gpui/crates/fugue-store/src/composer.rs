@@ -277,6 +277,7 @@ impl ComposerStore {
 
     /// Stops showing a session, so a view built later starts from the stash; writes in flight go on.
     pub fn detach(&mut self, cx: &mut Context<Self>) {
+        self.state.unhold();
         self.state.detach();
         self.wanted = Target::None;
         self.controls = Controls::default();
@@ -337,7 +338,7 @@ impl ComposerStore {
             self.post(command.stamped(self.requester), cx);
         }
         self.check_files(cx);
-        self.keep_drafts(clear.as_ref(), handoff.as_ref(), cx);
+        self.keep_drafts(clear.as_ref(), cx);
         if let Some((key, text)) = clear {
             cx.emit(ComposerEvent::Clear { key, text });
         }

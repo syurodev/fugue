@@ -14,10 +14,11 @@ import (
 
 // vendorOps deduplicates state-changing vendor commands by command_id with the
 // F5.3a bounds (1024 entries, 10-minute retention after completion). Each
-// operation runs detached from the RPC that started it. Its host maximum ends
-// what has not reached the session actor; what the actor accepted runs on: a caller whose deadline expires stops waiting, the operation
-// still finishes (stop order included), and a retry with the same command_id
-// attaches to it instead of running it twice (Q-56 A). Only a digest of the
+// operation runs detached from the RPC that started it: a caller whose deadline
+// expires stops waiting, the operation goes on (stop order included), and a
+// retry with the same command_id attaches to it instead of running it twice
+// (Q-56 A). The operation's host maximum ends only what has not reached the
+// session actor; what the actor accepted runs on. Only a digest of the
 // canonical command is kept, never the prompt text.
 type vendorOps struct {
 	mu    sync.Mutex

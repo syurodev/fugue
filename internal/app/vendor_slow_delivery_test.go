@@ -120,8 +120,8 @@ func TestASendSlowerThanTheAnswerWaitIsReadBackByItsRetry(t *testing.T) {
 	}
 }
 
-// TestAQueuedPromptBehindASlowStartSnapshotIsStillSent: the drain's own bound
-// covers the snapshot cap.
+// TestAQueuedPromptBehindASlowStartSnapshotIsStillSent: no bound of the drain's own
+// cuts it short.
 func TestAQueuedPromptBehindASlowStartSnapshotIsStillSent(t *testing.T) {
 	t.Parallel()
 	port := newHeldSnapshots()
@@ -135,7 +135,7 @@ func TestAQueuedPromptBehindASlowStartSnapshotIsStillSent(t *testing.T) {
 	port.entered, port.release = make(chan struct{}), make(chan struct{})
 	h.endTurn(1, claude.OutcomeCompleted)
 	testutil.Await(t, port.entered)
-	if err := h.clock.BlockUntilArmed(t.Context(), TurnSnapshotCap+VendorUnaryLimit); err != nil {
+	if err := h.clock.BlockUntilArmed(t.Context(), TurnSnapshotCap); err != nil {
 		t.Fatal(err)
 	}
 	h.clock.Advance(slowDelivery)

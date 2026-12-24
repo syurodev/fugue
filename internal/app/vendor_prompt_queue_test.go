@@ -59,6 +59,8 @@ func (s *queueSession) Steer(ctx context.Context, turn vendor.TurnRef, in vendor
 		close(entered)
 		select {
 		case <-gate:
+		case <-s.closedCh:
+			return vendor.ErrSessionClosed
 		case <-ctx.Done():
 			return fmt.Errorf("gated steer: %w", ctx.Err())
 		}
@@ -74,7 +76,10 @@ func (s *queueSession) Send(ctx context.Context, in vendor.Input) (vendor.TurnRe
 	}
 	if s.wedge[in.Text] {
 		s.mu.Unlock()
-		<-ctx.Done()
+		select {
+		case <-ctx.Done():
+		case <-s.closedCh:
+		}
 		return vendor.TurnRef{}, errcode.New(errcode.DeadlineExceeded, "wedged")
 	}
 	if s.gate != nil {
@@ -82,6 +87,8 @@ func (s *queueSession) Send(ctx context.Context, in vendor.Input) (vendor.TurnRe
 		close(s.entered)
 		select {
 		case <-s.gate:
+		case <-s.closedCh:
+			return vendor.TurnRef{}, vendor.ErrSessionClosed
 		case <-ctx.Done():
 			return vendor.TurnRef{}, fmt.Errorf("gated send: %w", ctx.Err())
 		}

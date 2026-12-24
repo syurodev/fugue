@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
+	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendoradapter/claude"
 )
@@ -86,7 +87,7 @@ func TestADrainedSendThatNeverAnswersEndsAtItsLimit(t *testing.T) {
 	h.queue(t, "c1", "stuck")
 	h.endTurn(1, claude.OutcomeCompleted)
 	awaitActor(t, func() bool {
-		h.clock.Advance(TurnSnapshotCap + VendorUnaryLimit)
+		h.clock.Advance(VendorDeliveryLimit)
 		return h.svc.sessions.prompts.Notice(queueSessionID) == noticeTimeout
 	})
 }
@@ -215,5 +216,27 @@ func TestTheQueueHoldsAByteBudgetPerSessionAndPerHost(t *testing.T) {
 	}
 	if err := q.Add("s2", big(maxQueuedBytesPerSession)); err != nil {
 		t.Fatalf("a cancelled prompt must free the budget: %v", err)
+	}
+}
+
+// A slow vendor call of a drained prompt is not cut short by the snapshot's
+// bound: the turn it starts is recorded and nothing is reported as dropped.
+func TestADrainedSendTheVendorTakesLateIsStillRecorded(t *testing.T) {
+	t.Parallel()
+	h := newQueueHarness(t, &vendor.Capability{})
+	h.startTurn(t)
+	h.queue(t, "c1", "slow one")
+	gate, entered := make(chan struct{}), make(chan struct{})
+	h.session.gate, h.session.entered = gate, entered
+	h.endTurn(1, claude.OutcomeCompleted)
+	testutil.Await(t, entered)
+	h.clock.Advance(TurnSnapshotCap + VendorUnaryLimit)
+	close(gate)
+	// The actor takes a steer after the drain, and only into a recorded turn.
+	if err := h.svc.Steer(t.Context(), testAppPrincipal, VendorInput{CommandID: "c2", SessionID: queueSessionID, Text: promptC}); err != nil {
+		t.Fatalf("Steer into the drained turn: %v", err)
+	}
+	if notice := h.svc.sessions.prompts.Notice(queueSessionID); notice != "" {
+		t.Fatalf("notice = %q, want none", notice)
 	}
 }
