@@ -130,13 +130,14 @@ mod tests {
 
     #[test]
     fn a_tab_moves_one_place_and_not_past_the_ends() {
-        let stroke = |keys: &'static str| Keystroke::parse(keys).expect("a keystroke");
-        assert_eq!(shift_to(&stroke("ctrl-shift-pageup"), 1, 3), Some(0));
-        assert_eq!(shift_to(&stroke("ctrl-shift-pageup"), 0, 3), None);
-        assert_eq!(shift_to(&stroke("ctrl-shift-pagedown"), 1, 3), Some(2));
-        assert_eq!(shift_to(&stroke("ctrl-shift-pagedown"), 2, 3), None);
-        assert_eq!(shift_to(&stroke("ctrl-pagedown"), 1, 3), None);
-        assert_eq!(shift_to(&stroke("ctrl-shift-left"), 1, 3), None);
+        // `None` would be a keystroke that does not parse.
+        let shift = |keys: &'static str, at, count| Keystroke::parse(keys).ok().map(|stroke| shift_to(&stroke, at, count));
+        assert_eq!(shift("ctrl-shift-pageup", 1, 3), Some(Some(0)));
+        assert_eq!(shift("ctrl-shift-pageup", 0, 3), Some(None));
+        assert_eq!(shift("ctrl-shift-pagedown", 1, 3), Some(Some(2)));
+        assert_eq!(shift("ctrl-shift-pagedown", 2, 3), Some(None));
+        assert_eq!(shift("ctrl-pagedown", 1, 3), Some(None));
+        assert_eq!(shift("ctrl-shift-left", 1, 3), Some(None));
     }
 
     #[test]
