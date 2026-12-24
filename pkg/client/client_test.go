@@ -87,10 +87,15 @@ func shortDir(t *testing.T) string {
 	// path, so a later call, a hash collision or a leftover from a crashed
 	// run moves on to the next index instead of sharing a directory.
 	sum := sha256.Sum256([]byte(t.Name()))
+	// DialTrusted takes only an absolute path; TMPDIR may be relative.
+	base, err := filepath.Abs(os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	var dir string
 	for index := 0; ; index++ {
-		dir = filepath.Join(os.TempDir(), fmt.Sprintf("fg-%x-%d-%d", sum[:4], os.Getpid(), index))
-		err := os.Mkdir(dir, 0o700)
+		dir = filepath.Join(base, fmt.Sprintf("fg-%x-%d-%d", sum[:4], os.Getpid(), index))
+		err = os.Mkdir(dir, 0o700)
 		if err == nil {
 			break
 		}
