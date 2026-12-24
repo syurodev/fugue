@@ -39,11 +39,13 @@ pub(crate) struct InputKeys {
     pub(crate) expanded: bool,
     grow: Tween,
     /// The fewest lines last given to the field.
-    rows: usize,
+    pub(crate) rows: usize,
     /// The width of the field, as last drawn.
     pub(crate) field_w: Rc<Cell<Pixels>>,
     /// The placeholder last given to the field.
     pub(crate) placeholder: &'static str,
+    /// The height of a new session's centred column with the box at rest, in design pixels, as last drawn.
+    pub(crate) draft_rest: Rc<Cell<f32>>,
     /// The height of the slot the composer is in, as last drawn.
     pub(crate) slot_h: Rc<Cell<Pixels>>,
 }
@@ -59,6 +61,7 @@ impl Default for InputKeys {
             field_w: Rc::default(),
             placeholder: "",
             slot_h: Rc::default(),
+            draft_rest: Rc::default(),
         }
     }
 }

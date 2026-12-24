@@ -1340,7 +1340,10 @@ The composer sends what the user typed and draws what the host says; the rules s
   edge fixed: the text fades in as it rises and the placeholder fades where it stood, and emptying the field plays it
   backwards, the departed text drawn as a picture that is never the field's value (`composer_unfold`). It turns round
   from where it is, jumps under reduced motion, and another session's draft is shown as it is at once. The height runs
-  from what was last drawn to the new goal, so a turn-round or a change of line count does not jump. A second Stop
+  from what was last drawn to the new goal, so a turn-round or a change of line count does not jump. In the middle of a
+  new session the lower edge stays too: title and box are one column that moves up by what the box gains, up to the field's
+  8 rows and as far as there is room above; after that, and in a short slot, it grows downward into the scroll
+  (`composer_draft`). The expanded field grows both ways. A second Stop
   slides in while a turn runs and there is text, and the expand button is offered beside them from three lines of text or
   while expanded. "+" lists Attach files, Prompt history, Mention a file and Commands; the last two insert `@` or `/` as typing
   does. The row under the box has, at the left, the Workspace chip (new session only), the permission mode and MCP, and at

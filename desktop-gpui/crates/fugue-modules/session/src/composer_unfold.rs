@@ -14,7 +14,7 @@ use gpui_component::h_flex;
 
 use ui_kit::{px, wrapped_lines, Tokens, Tween, COMPOSER_BUTTON, TEXT_BODY};
 
-use crate::composer::{Composer, PLACEHOLDER};
+use crate::composer::{Composer, MAX_ROWS, PLACEHOLDER};
 use crate::composer_row::{expand_shown, BUTTON_GAP};
 use crate::composer_status::NARROW_W;
 
@@ -34,6 +34,8 @@ pub(crate) struct Unfold {
     /// The content's height and the field's as last drawn, the latter with its own row.
     drawn_h: Rc<Cell<Pixels>>,
     field_h: Rc<Cell<Pixels>>,
+    /// The rows the field had at that height.
+    field_rows: Rc<Cell<usize>>,
     /// Where the field's text was last drawn.
     view: Rc<Cell<TextView>>,
     /// The text the field last held, drawn while it fades out.
@@ -47,6 +49,7 @@ impl Default for Unfold {
             height: Height::default(),
             drawn_h: Rc::default(),
             field_h: Rc::default(),
+            field_rows: Rc::default(),
             view: Rc::default(),
             ghost: SharedString::default(),
         }
@@ -61,6 +64,10 @@ struct TextView {
     text_x: Pixels,
     text_y: Pixels,
     line_h: Pixels,
+}
+
+fn rows_of(wrapped: usize, fewest: usize) -> usize {
+    wrapped.clamp(fewest.max(1), fewest.max(MAX_ROWS))
 }
 
 /// The height of the box's content on the way: from the height drawn when the way or the goal last changed, to the goal.
@@ -114,9 +121,24 @@ fn placeholder_for(narrow: bool, fits: impl Fn(&str) -> bool) -> &'static str {
 }
 
 impl Composer {
-    /// "+", `field` and the buttons as one row, or the field above them. Returns the box's content and how far the
-    /// unfolding is.
-    pub(crate) fn box_content(&mut self, field: AnyElement, window: &mut Window, cx: &mut Context<Self>) -> (Div, f32) {
+    /// The rows the field shows now: what its text wraps to, between the fewest and the most it was given.
+    fn field_rows(&self, cx: &gpui::App) -> usize {
+        rows_of(self.input.read(cx).display_map().wrap_row_count(), self.keys.rows)
+    }
+
+    /// The field's height with its own row, this frame: the height last drawn, plus the lines that came or went since.
+    fn field_height(&self, cx: &gpui::App) -> f32 {
+        let drawn = self.motion.unfold.field_h.get() / px(1.0);
+        if drawn <= 0.0 {
+            return 0.0;
+        }
+        let line = self.input.read(cx).line_height().map_or(0.0, |h| h / px(1.0));
+        drawn + (self.field_rows(cx) as f32 - self.motion.unfold.field_rows.get() as f32) * line
+    }
+
+    /// "+", `field` and the buttons as one row, or the field above them. `held` keeps the content at its reckoned height
+    /// at rest too (a new session, whose column is placed by it). Returns the content and its height.
+    pub(crate) fn box_content(&mut self, field: AnyElement, held: bool, window: &mut Window, cx: &mut Context<Self>) -> (Div, f32) {
         let value = self.input.read(cx).value().to_string();
         let expanded = self.keys.expanded;
         let own_row = unfolded(&value, expanded);
@@ -137,20 +159,30 @@ impl Composer {
 
         let row = COMPOSER_BUTTON;
         let goal = if own_row { 1.0 } else { 0.0 };
-        let field_h = self.motion.unfold.field_h.get() / px(1.0);
+        let field_h = self.field_height(cx);
         let target = if own_row { field_h.max(row) + row } else { row };
         let drawn = self.motion.unfold.drawn_h.get() / px(1.0);
         let height = self.motion.unfold.height.step(u, goal, target, drawn);
         let moving = u != goal;
+        let fixed = moving || held;
         // The room above the buttons: the field and the departing text are cut to it on the way.
         let room = (height - row * u).max(0.0);
 
-        let (seen, view, input, id) =
-            (self.motion.unfold.field_h.clone(), self.motion.unfold.view.clone(), self.input.clone(), cx.entity_id());
+        let (seen, seen_rows, view, input, id) = (
+            self.motion.unfold.field_h.clone(),
+            self.motion.unfold.field_rows.clone(),
+            self.motion.unfold.view.clone(),
+            self.input.clone(),
+            cx.entity_id(),
+        );
+        let (rows, min_rows) = (input.clone(), self.keys.rows);
         let measure = canvas(
             move |drawn, window, cx| {
-                if own_row && seen.replace(drawn.size.height) != drawn.size.height {
-                    window.defer(cx, move |_, cx| cx.notify(id));
+                if own_row {
+                    seen_rows.set(rows_of(rows.read(cx).display_map().wrap_row_count(), min_rows));
+                    if seen.replace(drawn.size.height) != drawn.size.height {
+                        window.defer(cx, move |_, cx| cx.notify(id));
+                    }
                 }
             },
             move |drawn, _, _, cx| {
@@ -210,14 +242,14 @@ impl Composer {
             .w_full()
             .flex()
             .flex_col()
-            .when(moving, |el| el.h(px(height)))
-            .child(div().when(moving && !own_row, |el| el.flex_1()))
-            .child(div().flex_shrink_0().when(moving && own_row, |el| el.h(px(room)).overflow_hidden()).child(field))
+            .when(fixed, |el| el.h(px(height)))
+            .child(div().when(fixed && !own_row, |el| el.flex_1()))
+            .child(div().flex_shrink_0().when(fixed && own_row, |el| el.h(px(room)).overflow_hidden()).child(field))
             .child(div().flex_shrink_0().h(px(if own_row { row * u } else { 0.0 })))
             .children(self.ghosts(&value, own_row, u, room, cx))
             .child(buttons)
             .child(span);
-        (content, u)
+        (content, height)
     }
 
     /// Gives the field the placeholder that fits between "+" and the send button.

@@ -18,6 +18,7 @@ mod composer_arrival;
 mod composer_command;
 mod composer_command_view;
 mod composer_context_panel;
+mod composer_draft;
 mod composer_files;
 mod composer_input;
 mod composer_library_view;
@@ -77,8 +78,9 @@ mod trow_thought;
 mod trow_work;
 
 pub use card_shell::install as install_cards;
-pub use composer::{centered, docked, Composer};
+pub use composer::{docked, Composer};
 pub use composer_arrival::Arrival;
+pub use composer_draft::centered;
 pub use composer_files::drop_zone;
 pub use composer_panels::install as install_composer;
 pub use inbox_slot::InboxSlotView;

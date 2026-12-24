@@ -14,12 +14,11 @@ use gpui_component::input::{InputEvent, TextareaState};
 use gpui_component::v_flex;
 
 use fugue_store::{ComposerAction, ComposerEvent, ComposerStore, ComposerTarget, Transcript};
-use ui_kit::{
-    px, textarea, ControlSize, Retained, Tokens, COMPOSER_BELOW_H, COMPOSER_BUTTON, COMPOSER_MAX_W, COMPOSER_PAD, GUTTER, RADIUS_COMPOSER,
-};
+use ui_kit::{px, textarea, ControlSize, Retained, Tokens, COMPOSER_BELOW_H, COMPOSER_MAX_W, COMPOSER_PAD, GUTTER, RADIUS_COMPOSER};
 
 use crate::composer_arrival::Gliding;
 use crate::composer_command::CaretMenu;
+use crate::composer_draft::Heading;
 use crate::composer_files::{route, FileViews, Route};
 use crate::composer_input::InputKeys;
 use crate::composer_library_view::LibraryUi;
@@ -53,6 +52,8 @@ pub struct Composer {
     /// The way down from the middle of a new session, while it lasts.
     pub(crate) gliding: Option<Gliding>,
     _subscriptions: Vec<Subscription>,
+    /// A new session's title, while this composer stands in the middle of the slot.
+    pub(crate) heading: Option<Heading>,
 }
 
 impl Composer {
@@ -172,6 +173,7 @@ impl Composer {
             library,
             status: StatusUi::default(),
             gliding: None,
+            heading: None,
             _subscriptions: subscriptions,
         };
         this.sync(window, cx);
@@ -261,11 +263,8 @@ impl Render for Composer {
                 paste.update(cx, |this, cx| this.paste_files(item, cx) || this.paste_text(item, cx)).unwrap_or(false)
             })
             .into_any_element();
-        let (content, unfolded) = self.box_content(field, window, cx);
-        // In the middle of a new session the box would grow both ways: the room it has not taken yet is kept above it,
-        // so only its top edge moves.
         let drafting = matches!(self.store.read(cx).state().target(), ComposerTarget::Draft(_));
-        let held = drafting.then(|| div().h(px(COMPOSER_BUTTON * (1.0 - unfolded))));
+        let (content, height) = self.box_content(field, drafting, window, cx);
         let overlays = self.overlays(window, cx);
         let menu = self.command_overlay(window, cx);
         let anchor = self.menu_anchor(cx);
@@ -298,7 +297,10 @@ impl Render for Composer {
             .child(content)
             .child(measure)
             .child(anchor);
-        let root = v_flex().w_full().children(held).children(tray).child(card).child(below).children(overlays).children(menu);
+        let root = v_flex().w_full().children(tray).child(card).child(below).children(overlays).children(menu);
+        if drafting {
+            return self.drafted(root, height, cx).into_any_element();
+        }
         self.arriving(root, window, cx)
     }
 }
@@ -313,28 +315,4 @@ pub fn docked(composer: &Entity<Composer>) -> impl IntoElement {
         .flex()
         .justify_center()
         .child(div().w_full().max_w(px(COMPOSER_MAX_W)).child(composer.clone()))
-}
-
-/// A new session: the title and the composer in the middle of the slot, where there is no transcript yet.
-pub fn centered(
-    title: impl Into<gpui::SharedString>,
-    workspace: impl Into<gpui::SharedString>,
-    composer: &Entity<Composer>,
-    cx: &App,
-) -> impl IntoElement {
-    let t = Tokens::of(cx);
-    let column = v_flex()
-        .w_full()
-        .items_center()
-        .gap_4()
-        .px(px(GUTTER))
-        .child(
-            v_flex()
-                .items_center()
-                .gap_1()
-                .child(div().text_size(px(ui_kit::TEXT_BODY * 1.6)).text_color(t.fg).child(title.into()))
-                .child(div().text_size(px(ui_kit::TEXT_BODY)).text_color(t.fg_muted).child(workspace.into())),
-        )
-        .child(div().w_full().max_w(px(COMPOSER_MAX_W)).child(composer.clone()));
-    ui_kit::centered_scroll(("draft", composer.entity_id()), column)
 }
