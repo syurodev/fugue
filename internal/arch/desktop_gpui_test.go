@@ -398,6 +398,12 @@ func gpuiControlViolations(r repo) ([]string, error) {
 	return out, nil
 }
 
+// The files most fixtures put their bad lines in, as a violation names them.
+const (
+	gpuiAppFixture  = "crates/fugue-app/src/main.rs:"
+	gpuiViewFixture = "crates/fugue-modules/session/src/view.rs:"
+)
+
 // gpuiVisibility is what may stand before `use`: nothing, pub, or pub(crate), pub(super), pub(in path).
 const gpuiVisibility = `(pub(\s*\([^)]*\))?\s+)?`
 
@@ -592,8 +598,8 @@ func gpuiManifestRules() []gpuiRule {
 
 // gpuiSourceRules are the rules that read .rs files.
 func gpuiSourceRules() []gpuiRule {
-	main := "crates/fugue-app/src/main.rs:"
-	mod := "crates/fugue-modules/session/src/view.rs:"
+	main := gpuiAppFixture
+	mod := gpuiViewFixture
 	return []gpuiRule{
 		{"rpc paths only in hostlink", gpuiRPCViolations, "gpui-rpc-bad", []string{
 			"crates/fugue-store/src/lib.rs:3: an RPC path outside crates/fugue-hostlink/",

@@ -24,8 +24,8 @@ func gpuiOSViolations(r repo) ([]string, error) {
 
 func TestGPUIOSCalls(t *testing.T) {
 	t.Parallel()
-	app := "crates/fugue-app/src/main.rs:"
-	module := "crates/fugue-modules/session/src/view.rs:"
+	app := gpuiAppFixture
+	module := gpuiViewFixture
 	message := ": a gpui file dialog, reveal, open or clipboard call"
 	var want []string
 	for line := 1; line <= 3; line++ {
