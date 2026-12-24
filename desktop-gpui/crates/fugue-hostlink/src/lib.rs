@@ -21,6 +21,8 @@ mod composer_link;
 mod composer_menu;
 mod composer_session;
 mod composer_switch;
+mod controls;
+mod controls_link;
 mod detail;
 mod detail_map;
 mod discovery;
@@ -79,6 +81,11 @@ pub use composer_menu::{
     CommandGroup, CommandMenu, CommandQuery, CommandRow, DirItem, Found, FoundPath, MenuAnswer, MenuRead, MAX_MENU_QUERY_BYTES,
 };
 pub use composer_session::{Enter, QueuedPrompt, SessionComposer, SessionInfo, StoppedNotice};
+pub use controls::{
+    CallbackUrl, ContextCategory, ContextUsage, McpAuth, McpServer, McpState, MAX_CALLBACK_URL_BYTES, MAX_CONTEXT_CATEGORIES,
+    MAX_MCP_SERVERS,
+};
+pub use controls_link::{refused as controls_refused, ControlFailure, ControlsCommand, ControlsUpdate};
 pub use detail::{
     DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine, DiffLineKind, EntriesBody,
     FetchedBody, ItemDetail, JiraBody, McpErrorBody, TableBody, TableCell, TableCellKind, TerminalBody, TerminalSpan, CODE_ITEM_NOT_FOUND,
@@ -141,6 +148,8 @@ pub enum Command {
     SessionTree(TreeCommand),
     /// The composer's reads and writes (FUG-413): the draft, what a session may do, and send, steer, interrupt.
     Composer(ComposerCommand),
+    /// A running session's context usage and MCP servers (FUG-581).
+    Controls(ControlsCommand),
     /// The approvals' read and answer (FUG-416).
     Approvals(ApprovalsCommand),
     /// The desktop preferences' read and theme write (FUG-427).
@@ -172,6 +181,8 @@ pub enum Update {
     Tree(TreeUpdate),
     /// The answer to a composer read or write.
     Composer(ComposerUpdate),
+    /// The answer to a session controls read or write.
+    Controls(ControlsUpdate),
     /// A signal from the `interaction` topic or the answer to an approvals read or answer.
     Approvals(ApprovalsUpdate),
     /// The answer to a preferences read or write.

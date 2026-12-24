@@ -51,4 +51,4 @@ pub use theme::{
     apply, Level, Tokens, Tone, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND, RADIUS_MD, RADIUS_ROW, RADIUS_SM,
     ROW_H, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION, TEXT_SM,
 };
-pub use widgets::{button_glyph, gauge, island, lucide, no_click, panel_card, pill, pill_with_icon, spinner, ICON_MD, ICON_SM};
+pub use widgets::{button_glyph, gauge, island, lucide, no_click, panel_card, pill, pill_with_icon, ring, spinner, ICON_MD, ICON_SM};

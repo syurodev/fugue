@@ -10,6 +10,7 @@ use fugue_hostlink::{
 use gpui::Context;
 
 use crate::composer::ComposerStore;
+use crate::demo_controls::DemoControls;
 use crate::demo_stopped::{demo as demo_stopped, Demo};
 
 /// The session a demo draft "starts": a demo session no slot shows at launch.
@@ -36,6 +37,11 @@ pub(crate) struct DemoComposer {
     queue: Vec<(u32, String)>,
     next_prompt: u32,
     seq: u64,
+    pub(crate) controls: DemoControls,
+}
+
+fn demo_multi_agent() -> Vec<String> {
+    crate::controls_store::DRAFT_MULTI_AGENT.map(str::to_owned).into()
 }
 
 fn label<'a>(rows: &'a [(&'a str, &'a str)], id: &'a str) -> &'a str {
@@ -133,9 +139,15 @@ impl DemoComposer {
         } else {
             Vec::new()
         };
+        let vendor = match std::env::var("FUGUE_DEMO_VENDOR").as_deref() {
+            Ok("agy") => VendorKind::Agy,
+            _ if queued => VendorKind::Codex,
+            _ => VendorKind::Claude,
+        };
         Self {
             doing,
-            vendor: if queued { VendorKind::Codex } else { VendorKind::Claude },
+            vendor,
+            controls: DemoControls::new(vendor),
             model: if queued { "gpt-5-codex".into() } else { "claude-sonnet-5-6".into() },
             effort: if queued { String::new() } else { "high".into() },
             mode: "default".into(),
@@ -174,6 +186,7 @@ impl DemoComposer {
                 effort: self.effort.clone(),
                 ..SessionInfo::default()
             },
+            multi_agent_commands: if self.vendor == VendorKind::Agy { demo_multi_agent() } else { Vec::new() },
             ..SessionComposer::default()
         }
     }

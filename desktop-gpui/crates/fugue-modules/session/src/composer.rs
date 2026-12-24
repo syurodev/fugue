@@ -22,6 +22,7 @@ use crate::composer_input::InputKeys;
 use crate::composer_library_view::LibraryUi;
 use crate::composer_panels::{Kind, Panels};
 use crate::composer_row::RowMotion;
+use crate::composer_status::StatusUi;
 use crate::composer_tray::{TrayKey, TrayRow};
 
 const PLACEHOLDER: &str = "Message Fugue, / for commands";
@@ -44,6 +45,8 @@ pub struct Composer {
     /// The field's history, Escape and height, and the prompt library (FUG-581).
     pub(crate) keys: InputKeys,
     pub(crate) library: LibraryUi,
+    /// The line with the quota warning, the context and MCP chips, and the sign-in field (FUG-581).
+    pub(crate) status: StatusUi,
     pub(crate) last_hint: &'static str,
     /// The way down from the middle of a new session, while it lasts.
     pub(crate) gliding: Option<Gliding>,
@@ -63,7 +66,7 @@ impl Composer {
 
     /// True while the input method holds an uncommitted composition in the field.
     pub fn is_composing(&self, cx: &App) -> bool {
-        self.input.read(cx).is_composing() || self.library.is_composing(cx)
+        self.input.read(cx).is_composing() || self.library.is_composing(cx) || self.status.is_composing(cx)
     }
 
     /// The text the input holds now, for the app to keep when this composer's session is no longer shown.
@@ -165,6 +168,7 @@ impl Composer {
             files: FileViews::default(),
             keys: InputKeys::default(),
             library,
+            status: StatusUi::default(),
             last_hint: "",
             gliding: None,
             _subscriptions: subscriptions,
@@ -175,6 +179,10 @@ impl Composer {
 
     /// Moves the input to the target the app wants: the text typed for the one left is kept, the text kept for the new one comes back.
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A locked vault ends the sign-in while this view is not drawn: the typed address does not wait for a render.
+        if self.store.read(cx).controls().sign_in().is_none() {
+            self.status.callback = None;
+        }
         if !self.store.read(cx).wants_other() {
             // A view built for a composer that another window's view already moved to its target: it starts with the text
             // that window's view reported.
@@ -198,6 +206,7 @@ impl Composer {
         self.motion = RowMotion::default();
         self.files.reset();
         self.library.forget();
+        self.status = StatusUi::default();
         // The expanded field and a walk of the history belong to the target left.
         self.keys.history = Default::default();
         self.keys.expanded = false;
@@ -247,6 +256,7 @@ impl Render for Composer {
         let menu = self.command_overlay(window, cx);
         let anchor = self.menu_anchor(cx);
         let files = self.file_strip(window, cx);
+        let status = self.status_line(window, cx);
         let paste = cx.entity().downgrade();
         let t = Tokens::of(cx);
         let (surface, focused_edge, mut edge) = (t.surface_base, t.fg_muted, t.fg_subtle);
@@ -279,6 +289,7 @@ impl Render for Composer {
             .border_color(if focused { focused_edge } else { edge })
             .bg(surface)
             .shadow_md()
+            .children(status)
             .children(files)
             .child(textarea(&self.input, ControlSize::Default).appearance(false).bordered(false).on_paste(move |item, _, cx| {
                 paste.update(cx, |this, cx| this.paste_files(item, cx) || this.paste_text(item, cx)).unwrap_or(false)

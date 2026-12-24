@@ -155,10 +155,12 @@ impl Composer {
 
     /// Escape in the panel: the title being asked for is given up first, then the panel closes.
     pub(crate) fn dismiss_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.library.is_composing(cx) {
+        if self.library.is_composing(cx) || self.status.is_composing(cx) {
             return;
         }
-        if self.panel_open(Kind::Library) && self.library.saving {
+        if self.panel_open(Kind::Mcp) && self.status.signing_in {
+            self.leave_sign_in(window, cx);
+        } else if self.panel_open(Kind::Library) && self.library.saving {
             self.stop_saving(window, cx);
         } else {
             self.close_panels(window, cx);

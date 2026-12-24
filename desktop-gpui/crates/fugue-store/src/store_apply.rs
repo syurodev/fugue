@@ -118,6 +118,7 @@ impl SessionStore {
             }
             Update::Rows(update) => self.panes.rows(update, cx),
             Update::Subagents(update) => self.panes.subagents(update, cx),
+            Update::Controls(update) => self.panes.controls(update, cx),
             Update::Live { session_id, live } => self.panes.live_change(&session_id, live, cx),
             Update::Composer(update) => {
                 // A draft's answer names the composer that asked (its requester token) and goes to that one only, so a pick or a

@@ -351,6 +351,11 @@ impl Panes {
                 pane.transcript.update(cx, |t, cx| t.clear_images(cx));
             }
             pane.subagents.update(cx, |s, cx| s.set_vault_locked(locked, cx));
+            pane.composer.update(cx, |c, cx| c.set_vault_locked(locked, cx));
+        }
+        // A composer let go mid-write still holds what was read and any sign-in.
+        for (_, composer) in &self.retiring {
+            composer.update(cx, |c, cx| c.set_vault_locked(locked, cx));
         }
     }
 

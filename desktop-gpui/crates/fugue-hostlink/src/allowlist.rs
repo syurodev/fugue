@@ -35,6 +35,12 @@ pub const QUEUE_PROMPT: &str = "/fugue.vendors.v1.VendorService/QueuePrompt";
 pub const CANCEL_QUEUED_PROMPTS: &str = "/fugue.vendors.v1.VendorService/CancelQueuedPrompts";
 pub const BACKGROUND_SESSION_TASK: &str = "/fugue.vendors.v1.VendorService/BackgroundSessionTask";
 pub const STOP_SESSION_TASK: &str = "/fugue.vendors.v1.VendorService/StopSessionTask";
+pub const GET_CONTEXT_USAGE: &str = "/fugue.vendors.v1.VendorService/GetContextUsage";
+pub const GET_SESSION_MCP_STATUS: &str = "/fugue.vendors.v1.VendorService/GetSessionMcpStatus";
+pub const RECONNECT_SESSION_MCP: &str = "/fugue.vendors.v1.VendorService/ReconnectSessionMcp";
+pub const TOGGLE_SESSION_MCP: &str = "/fugue.vendors.v1.VendorService/ToggleSessionMcp";
+pub const AUTHENTICATE_SESSION_MCP: &str = "/fugue.vendors.v1.VendorService/AuthenticateSessionMcp";
+pub const SUBMIT_SESSION_MCP_OAUTH_CALLBACK: &str = "/fugue.vendors.v1.VendorService/SubmitSessionMcpOAuthCallback";
 pub const GET_DRAFT_COMPOSER: &str = "/fugue.vendors.v1.ComposerService/GetDraftComposer";
 pub const GET_COMPOSER_STATE: &str = "/fugue.vendors.v1.ComposerService/GetComposerState";
 pub const GET_COMMAND_MENU: &str = "/fugue.vendors.v1.ComposerService/GetCommandMenu";
@@ -142,6 +148,14 @@ pub const ROWS: &[Row] = &[
     row(SET_SESSION_MODEL, CallKind::Unary, 1024),
     row(SET_SESSION_EFFORT, CallKind::Unary, 1024),
     row(CANCEL_SESSION_QUEUED, CallKind::Unary, 512),
+    // Context usage and MCP (FUG-581): a session id, or a command id, a session id and a server name of at most 128 bytes.
+    // The callback request adds an address of at most 1024 bytes.
+    row(GET_CONTEXT_USAGE, CallKind::Unary, 512),
+    row(GET_SESSION_MCP_STATUS, CallKind::Unary, 512),
+    row(RECONNECT_SESSION_MCP, CallKind::Unary, 1024),
+    row(TOGGLE_SESSION_MCP, CallKind::Unary, 1024),
+    row(AUTHENTICATE_SESSION_MCP, CallKind::Unary, 1024),
+    row(SUBMIT_SESSION_MCP_OAUTH_CALLBACK, CallKind::Unary, 2048),
     row(GET_DRAFT_COMPOSER, CallKind::Unary, 2048),
     row(GET_COMPOSER_STATE, CallKind::Unary, 512),
     // The slash menu (FUG-579): ids, a folder name and a query of at most 256 bytes.

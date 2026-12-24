@@ -54,7 +54,12 @@ mod composer_tests;
 mod composer_typed;
 mod composer_words;
 mod composer_write;
+mod controls_model;
+#[cfg(test)]
+mod controls_model_tests;
+mod controls_store;
 mod demo_composer;
+mod demo_controls;
 mod demo_files;
 mod demo_menu;
 mod demo_motion;
@@ -77,6 +82,7 @@ mod layout_doc;
 mod layout_sync;
 mod live;
 mod live_turn;
+mod login_urls;
 mod message_actions;
 mod preferences;
 mod preferences_model;
@@ -153,12 +159,14 @@ pub use composer_library::{ComposerLibrary, LibraryFile, LibraryStorage};
 pub use composer_model::{Action as ComposerAction, ComposerState, Handoff as ComposerHandoff, Op as ComposerOp, Target as ComposerTarget};
 pub use composer_paste::{Paste, LONG_PASTE_MIN_CHARS, LONG_PASTE_MIN_LINES};
 pub use composer_words::failure_text;
+pub use controls_model::{quota_heavy, Controls, McpWrite, Reading, SignIn, SignInLink};
 pub use detail_model::{tool_default_open, tool_toggle_key, DetailCache, DetailState, MAX_DETAIL_BYTES, MAX_DETAIL_ENTRIES};
 pub use elapsed_ticker::ElapsedTicker;
 pub use env::{
     env_flag, env_switch, full_load, perf_enabled, LOAD_DIFF_LINES, LOAD_DIFF_SESSION, LOAD_QUIET_HISTORY, LOAD_STREAMING_SESSION,
 };
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
+pub use fugue_hostlink::{ContextCategory, ContextUsage, McpServer, McpState, MAX_CALLBACK_URL_BYTES};
 pub use grid_model::GridModel;
 pub use grid_types::{
     Cell as GridCell, Column as GridColumn, Direction, DropZone, Opened, Placed, Preset, SessionOpening, Slot, SlotId, SlotKind, Split,
@@ -170,6 +178,7 @@ pub use layout::{LayoutEvent, LayoutStore, MAIN_WINDOW_ID, WINDOW_IDS};
 pub use layout_doc::{is_session_id, Restored as RestoredLayout, MAX_SESSION_ID_BYTES};
 pub use live::NEAR_TOP_ROWS;
 pub use live_turn::{background_line, place as place_live_turn, LiveTurn, Placement as LivePlacement};
+pub use login_urls::{extract_login_urls, safe_https_target, LoginUrl, BLOCKED_HTTPS_URL_ERROR};
 pub use message_actions::{
     copy_source, elapsed_label, elapsed_ms, format_duration, has_actions, keeps_ticking, Copied, COPIED_MS, MAX_TICK_MS, TICK_MS,
 };

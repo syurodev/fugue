@@ -6,6 +6,7 @@
 //! `CodeAccepted`); after a transient failure the text stays for the retry. The field is masked, so the text
 //! is never drawn, and disabled while a submit is in flight.
 
+use fugue_store::{extract_login_urls, safe_https_target};
 use fugue_store::{LoginCode, LoginEntry, LOGIN_STATE_NEEDS_TERMINAL};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, Context, Entity, SharedString, Window};
@@ -16,7 +17,6 @@ use ui_kit::{button, lucide, pill, text_input, ButtonKind, ControlSize, Tokens, 
 
 use crate::chip::tone;
 use crate::login_text::login_state_presentation;
-use crate::login_urls::{extract_login_urls, safe_https_target};
 use crate::vendor::{
     login_code_guidance, login_code_sent_label, login_link_label, login_scope_note, terminal_login_command, vendor_accepts_code,
 };
