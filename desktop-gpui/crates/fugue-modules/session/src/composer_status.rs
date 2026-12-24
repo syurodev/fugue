@@ -1,5 +1,5 @@
-//! The quiet row under the composer's box (FUG-606): on the left the workspace of a new session, the permission mode
-//! and the MCP servers; on the right the quota warning, the model with its effort and the context ring. Each opens its
+//! The quiet row under the composer's box (FUG-606): on the left the workspace of a new session, the permission mode,
+//! the MCP servers and the subagent and team pills (`composer_pills`); on the right the quota warning, the model with its effort and the context ring. Each opens its
 //! panel. A chip says only what needs saying; the rest is in its tooltip and accessible label. Drawing the row is what
 //! asks the host for the usage and the servers: a session off screen is not asked.
 
@@ -17,6 +17,7 @@ use ui_kit::{
 
 use crate::composer::Composer;
 use crate::composer_panels::Kind;
+use crate::composer_pills::{Chips, Held, ROW_GAP};
 use crate::composer_status_data::{chip_data, mode_tone, ring_level, ChipData, ModeTone};
 
 const QUOTA_TIP: &str = "This command runs several model calls in one session and can use a lot of your Antigravity (agy) quota.";
@@ -25,6 +26,15 @@ const QUOTA_TIP: &str = "This command runs several model calls in one session an
 pub(crate) const NARROW_W: f32 = 420.0;
 /// The widest a workspace's name is drawn.
 const WORKSPACE_W: f32 = 200.0;
+/// About how wide a chip is, to see what a narrow row can hold: an icon alone, one with a count, a named mode and the
+/// named quota warning.
+const ICON_W: f32 = 28.0;
+const COUNTED_W: f32 = 44.0;
+const RING_PERCENT_W: f32 = 60.0;
+const NAMED_W: f32 = 112.0;
+/// The model chip read whole: with its effort, and in a narrow split without.
+const MODEL_W: f32 = 120.0;
+const MODEL_NARROW_W: f32 = 80.0;
 
 #[derive(Default)]
 pub(crate) struct StatusUi {
@@ -278,21 +288,35 @@ impl Composer {
         let narrow = width > px(0.0) && width < px(NARROW_W);
         let mut data = chip_data(self.store.read(cx).state());
         let model = data.as_mut().map(|d| (std::mem::take(&mut d.model), std::mem::take(&mut d.effort)));
+        // The pills stand on the box the width was measured on, inside the row's padding.
+        let avail = (width > px(0.0)).then(|| width / px(1.0) - 2.0 * COMPOSER_PAD);
+        let named = data.as_ref().and_then(|d| d.mode.as_ref()).is_some_and(|m| !narrow && !m.default);
+        let chips = Chips {
+            mode: data.as_ref().and_then(|d| d.mode.as_ref()).map(|_| if named { NAMED_W } else { ICON_W }),
+            mcp: line.mcp.map(|c| if c.attention > 0 { COUNTED_W } else { ICON_W }),
+            quota: line.quota.then_some(if narrow { ICON_W } else { NAMED_W }),
+            context: line.context.map(|p| if p.and_then(ring_level).is_some() { RING_PERCENT_W } else { ICON_W }),
+            model: if narrow { MODEL_NARROW_W } else { MODEL_W },
+        };
+        let held = Held { mcp: self.panel_open(Kind::Mcp), mode: self.panel_open(Kind::Mode), ..Held::default() };
+        let (fit, pills) = self.place_pills(avail, chips, held, cx);
         let [workspace, mode] = data.map_or([None, None], |d| self.mode_and_workspace(d, narrow, cx));
-        let mcp = line.mcp.map(|c| self.mcp_chip(c, cx));
+        let mode = mode.filter(|_| fit.mode);
+        let mcp = line.mcp.filter(|_| fit.mcp).map(|c| self.mcp_chip(c, cx));
         let quota = line.quota.then(|| self.quota_chip(narrow, cx));
         let model = model.map(|(model, effort)| self.model_chip(model, effort, narrow, cx));
         let context = line.context.map(|percent| self.context_chip(percent, cx));
         h_flex()
             .w_full()
             .items_center()
-            .gap(px(2.0))
+            .gap(px(ROW_GAP))
             .pt(px(COMPOSER_BELOW_GAP))
             .px(px(COMPOSER_PAD))
             .min_h(px(ui_kit::COMPOSER_BELOW_H))
             .children(workspace)
             .children(mode)
             .children(mcp)
+            .children(pills)
             .child(div().flex_1())
             .children(quota)
             .children(model)

@@ -59,6 +59,15 @@ pub fn icon_slot(icon: Lucide, running: bool, cx: &App) -> Div {
 /// A header or toggle that opens and closes what is under it: pointer, hover, a ring while it has the keyboard focus,
 /// and Enter or Space to press it then.
 pub fn pressable(el: Stateful<Div>, on_press: impl Fn(&mut App) + 'static, cx: &App) -> Stateful<Div> {
+    washed(el, Tokens::of(cx).fill_soft, on_press, cx)
+}
+
+/// `pressable` on the fill of a panel or card, where the soft wash is too faint to be seen.
+pub fn panel_pressable(el: Stateful<Div>, on_press: impl Fn(&mut App) + 'static, cx: &App) -> Stateful<Div> {
+    washed(el, Tokens::of(cx).panel_hover, on_press, cx)
+}
+
+fn washed(el: Stateful<Div>, wash: Hsla, on_press: impl Fn(&mut App) + 'static, cx: &App) -> Stateful<Div> {
     let t = Tokens::of(cx);
     let on_click = std::rc::Rc::new(on_press);
     let on_key = std::rc::Rc::clone(&on_click);
@@ -66,9 +75,9 @@ pub fn pressable(el: Stateful<Div>, on_press: impl Fn(&mut App) + 'static, cx: &
         .rounded(px(RADIUS_SM))
         .border_1()
         .border_color(transparent_black())
-        .hover(|s| s.bg(t.fill_soft))
+        .hover(|s| s.bg(wash))
         .tab_index(0)
-        .focus_visible(|s| s.bg(t.fill_soft).border_color(t.row_cursor()))
+        .focus_visible(|s| s.bg(wash).border_color(t.row_cursor()))
         .on_click(move |_, _, cx| on_click(cx))
         .on_key_down(move |event, _, cx| {
             let ks = &event.keystroke;

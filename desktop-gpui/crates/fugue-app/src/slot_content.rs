@@ -12,7 +12,7 @@ use ui_kit::{labeled_icon_button, Banner, BannerTone, ButtonKind, ControlSize, E
 
 use crate::frame::AppFrame;
 use crate::slot::{kind_icon, SlotHeader};
-use ui_kit::{centered_scroll, px};
+use ui_kit::centered_scroll;
 
 /// What stands over the composer of a new session.
 pub(crate) const DRAFT_TITLE: &str = "What should the agent do?";
@@ -129,7 +129,6 @@ impl AppFrame {
                 .into_any_element();
         };
         let (transcript, composer) = (views.transcript.clone(), views.composer.clone());
-        let (team, subagents) = (views.team_card.clone(), views.subagent_card.clone());
         // The banner sits between the transcript and the composer, in the flow: the transcript gives up its height and the
         // composer does not move.
         let new_like = cx.listener({
@@ -142,22 +141,6 @@ impl AppFrame {
             }
         });
         let banner = stopped_banner(&composer, new_like, cx);
-        // Each pill is drawn only for a session that has what it shows, a team or runs, so the header takes no room
-        // otherwise. They sit side by side and wrap in a slot too narrow for both.
-        let session = self.grid.session_in(slot);
-        let store = self.store.read(cx);
-        let leads = session.is_some_and(|sid| store.tree().team_of(sid).is_some_and(|team| !team.children.is_empty()));
-        let has_runs = session.is_some_and(|sid| store.pane(sid).is_some_and(|pane| pane.subagents.read(cx).state().list().total > 0));
-        let composer_header = (leads || has_runs).then(|| {
-            let pills = h_flex().flex_wrap().gap_2().children(leads.then_some(team)).children(has_runs.then_some(subagents));
-            div()
-                .flex_shrink_0()
-                .px(px(ui_kit::GUTTER))
-                .pb_1()
-                .flex()
-                .justify_center()
-                .child(div().w_full().max_w(px(ui_kit::COMPOSER_MAX_W)).child(pills))
-        });
         let body = div()
             .flex()
             .flex_col()
@@ -166,7 +149,6 @@ impl AppFrame {
             .children(self.follow_refused_banner(slot, cx))
             .child(div().flex_1().min_h_0().child(transcript))
             .children(banner)
-            .children(composer_header)
             .child(docked(&composer));
         drop_zone(&composer, body, window, cx)
     }

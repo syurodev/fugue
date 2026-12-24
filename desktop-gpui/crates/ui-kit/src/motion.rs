@@ -38,10 +38,13 @@ fn hop(t: f32, ix: usize) -> f32 {
     }
 }
 
+/// The width of the mark of activity.
+pub const ACTIVITY_W: f32 = 3.0 * ACTIVITY_DOT + 2.0 * ACTIVITY_GAP;
+
 /// Three dots that hop in turn, the mark of something at work. With `moving` off they stand still and no animation
 /// is built, so it asks for no frames. The room taken is the same either way.
 pub fn activity_dots(id: impl Into<ElementId>, color: Hsla, moving: bool) -> AnyElement {
-    let room = div().relative().flex_shrink_0().w(px(3.0 * ACTIVITY_DOT + 2.0 * ACTIVITY_GAP)).h(px(ACTIVITY_DOT + 2.0 * ACTIVITY_LIFT));
+    let room = div().relative().flex_shrink_0().w(px(ACTIVITY_W)).h(px(ACTIVITY_DOT + 2.0 * ACTIVITY_LIFT));
     let draw = move |room: Div, t: f32| {
         room.children((0..3).map(|ix| {
             div()

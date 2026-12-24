@@ -14,14 +14,20 @@ use ui_kit::{lucide, pill, running_dot, Tokens, ICON_SM, RADIUS_CARD, TEXT_SM};
 /// The Now bar as the pinned strip of the slot's detail view: the bar over its divider.
 pub fn now_bar(model: &SubagentNowBar, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
-    div().flex_shrink_0().w_full().pb_2().border_b_1().border_color(t.border_subtle).child(now_bar_box(model, cx)).into_any_element()
+    let bar = now_bar_box(model, false, cx);
+    div().flex_shrink_0().w_full().pb_2().border_b_1().border_color(t.border_subtle).child(bar).into_any_element()
 }
 
-/// Renders the current step and optional `+N running` pill of an active run.
-pub fn now_bar_box(model: &SubagentNowBar, cx: &App) -> AnyElement {
+/// Renders the current step and optional `+N running` pill of an active run. `on_card` is for the foot of a card,
+/// where a fill alone sets it off and nothing has a border.
+pub fn now_bar_box(model: &SubagentNowBar, on_card: bool, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let warning = model.warning;
-    let bg = if warning { t.tone_warning.bg } else { t.surface_base };
+    let bg = match (warning, on_card) {
+        (true, _) => t.tone_warning.bg,
+        (false, true) => t.panel_hover,
+        (false, false) => t.surface_base,
+    };
     let label_color = if warning { t.status_warning } else { t.fg_muted };
     let lead: AnyElement = if warning {
         div().flex_shrink_0().child(lucide(Lucide::CircleAlert, ICON_SM, cx).text_color(t.status_warning)).into_any_element()
@@ -53,8 +59,7 @@ pub fn now_bar_box(model: &SubagentNowBar, cx: &App) -> AnyElement {
         .gap_2()
         .items_center()
         .rounded(px(RADIUS_CARD))
-        .border_1()
-        .border_color(t.border_subtle)
+        .when(!on_card, |el| el.border_1().border_color(t.border_subtle))
         .bg(bg)
         .when_some(tip, |el, tip| el.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)))
         .child(lead)

@@ -7,10 +7,10 @@ use gpui::{div, point, AnyElement, App, Bounds, Context, Div, ElementId, FontWei
 use gpui_component::shimmer::ShimmerText;
 use gpui_kit_assets::IconName as Lucide;
 
-use ui_kit::{icon_button, pill, pressable, px, ramp, screen_px, ButtonKind, ControlSize, Tokens, ICON_SM, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{icon_button, panel_pressable, pill, px, ramp, screen_px, ButtonKind, ControlSize, Tokens, ICON_SM, TEXT_CAPTION, TEXT_SM};
 
 use crate::card_shell::{CardHost, CardShell};
-use crate::subagents_header::{avatar, Face, PILL_H};
+use crate::subagents_header::{avatar, Face, Ring, PILL_H};
 
 const CARD_W: f32 = 320.0;
 /// The room the card keeps to the edges of the window.
@@ -233,7 +233,7 @@ fn header<T: CardHost>(head: Head, u: f32, flying: usize, on_title: fn(&mut T, &
                 .children(working.map(|badge| div().flex_shrink_0().child(badge))),
         );
     let this = cx.weak_entity();
-    let title = pressable(
+    let title = panel_pressable(
         title,
         move |cx| {
             this.update(cx, on_title).ok();
@@ -249,7 +249,7 @@ fn header<T: CardHost>(head: Head, u: f32, flying: usize, on_title: fn(&mut T, &
         cx,
         cx.listener(|this, _, window, cx| this.shell_mut().close(Some(window), cx)),
     );
-    let lead = head.lead.filter(|_| u >= 1.0 || flying == 0).map(|face| avatar(&face, px(LEAD_AVATAR), 0.0, cx));
+    let lead = head.lead.filter(|_| u >= 1.0 || flying == 0).map(|face| avatar(&face, px(LEAD_AVATAR), 0.0, &Ring::none(), cx));
     div()
         .absolute()
         .top_0()
@@ -299,7 +299,7 @@ fn row<T: CardHost>(shell: &CardShell, line: Line, at: RowAt, on_row: fn(&mut T,
         .detail
         .map(|detail| div().truncate().text_size(px(TEXT_CAPTION)).text_color(if line.danger { danger } else { muted }).child(detail));
     // In flight, the avatars the pill shows are drawn above the card, not here.
-    let circle = line.face.filter(|_| u >= 1.0 || ix + 1 >= flying).map(|face| avatar(&face, px(ROW_AVATAR), 0.0, cx));
+    let circle = line.face.filter(|_| u >= 1.0 || ix + 1 >= flying).map(|face| avatar(&face, px(ROW_AVATAR), 0.0, &Ring::none(), cx));
     let content = div()
         .id(ElementId::Integer(ix as u64))
         .track_focus(&shell.rows[ix])
@@ -316,7 +316,7 @@ fn row<T: CardHost>(shell: &CardShell, line: Line, at: RowAt, on_row: fn(&mut T,
         .child(div().flex_1().min_w_0().child(title).children(detail))
         .children(line.mark);
     let this = cx.weak_entity();
-    let content = pressable(
+    let content = panel_pressable(
         content,
         move |cx| {
             this.update(cx, |this, cx| on_row(this, ix, cx)).ok();

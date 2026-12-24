@@ -1,4 +1,4 @@
-//! The subagent card (FUG-590): a press on the pill in the composer header grows it into a floating card that lists
+//! The subagent card (FUG-590): a press on the pill in the composer's row grows it into a floating card that lists
 //! the session's runs, and only a press on a run, or on the card's title, opens the Subagents slot. The card itself
 //! is `card_shell`; `subagent_card_parts` says what is on it.
 
@@ -8,10 +8,12 @@ use fugue_store::{SessionStore, SubagentsStore};
 use gpui::prelude::*;
 use gpui::{div, App, Context, Entity, FocusHandle, IntoElement, Render, Window};
 
+use ui_kit::{Tokens, RADIUS_CONTROL};
+
 use crate::card_parts::layout_above;
-use crate::card_shell::{pill_focus, CardHost, CardShell, Paint, Pill};
+use crate::card_shell::{pill_focus, CardHost, CardShell, Paint, Pill, Room};
 use crate::subagent_card_parts::Card;
-use crate::subagents_header::{pill_content, Activity, PILL_H};
+use crate::subagents_header::{pill_content, Activity, Ring};
 
 /// The pill and its card, for one session in one window.
 pub struct SubagentCard {
@@ -25,6 +27,8 @@ pub struct SubagentCard {
     run_ids: Vec<String>,
     /// Takes the keyboard when the pill goes from under its card: the composer's field.
     fallback: FocusHandle,
+    /// What the composer's row has room for.
+    pub(crate) room: Room,
 }
 
 impl CardHost for SubagentCard {
@@ -76,15 +80,17 @@ impl SubagentCard {
             shell: CardShell::new(focus, window, cx),
             run_ids: Vec::new(),
             fallback,
+            room: Room::default(),
         }
     }
 
-    fn toggle(&mut self, cx: &mut Context<Self>) {
-        if self.shell.open {
-            self.shell.close(None, cx);
-        } else {
-            self.shell.open_card(cx);
-        }
+    fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.shell.toggle(window, cx);
+    }
+
+    /// How many runs the session has, which is 0 when there is no pill.
+    pub(crate) fn agents(&self, cx: &App) -> usize {
+        usize::try_from(self.store.read(cx).state().list().total).unwrap_or(0)
     }
 
     /// The card's title: the slot, on its list. A card on its way out takes no press.
@@ -116,12 +122,15 @@ impl Render for SubagentCard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let u = self.shell.progress(window, cx);
         // The rows are built only while the card is out.
-        let Some(card) = Card::read(&self.store, &self.sessions, &self.session_id, u > 0.0, cx) else {
+        let Some(mut card) = Card::read(&self.store, &self.sessions, &self.session_id, u > 0.0, cx) else {
             self.shell.open = false;
             return div();
         };
         self.run_ids = (0..card.row_count()).map_while(|ix| card.run_id(ix)).collect();
         self.shell.sync((u > 0.0).then(|| card.row_count()), window, cx);
+        // The pill and the card share one list, so that each avatar flies from where it stands.
+        card.faces.truncate(1 + self.room.runs);
+        let more = self.agents(cx).saturating_sub(card.faces.len() - 1);
         let anchor = self.shell.anchor.get();
         let layout = layout_above(card.row_count(), card.has_footer(), anchor, window.viewport_size());
         let pill = self.shell.pill(
@@ -130,8 +139,9 @@ impl Render for SubagentCard {
                 label: card.label.clone(),
                 tooltip: card.tooltip.clone(),
                 faces: &card.faces,
-                overflow: card.overflow.clone(),
+                more,
                 busy: card.working > 0,
+                mark: self.room.mark,
                 shown: u <= 0.0 || !layout.covers(anchor),
                 toggle: Self::toggle,
             },
@@ -139,8 +149,10 @@ impl Render for SubagentCard {
         );
         let overlay = (u > 0.0).then(|| {
             let content = self.body(&card, u, layout, cx);
-            let left = pill_content(&card.faces, card.overflow.clone(), false, Activity::at_rest(card.working > 0), cx).into_any_element();
-            let paint = Paint { u, layout, radius: PILL_H / 2.0, left_behind: Some(left), faces: &card.faces, content };
+            let activity = Activity::at_rest(card.working > 0 && self.room.mark);
+            let ring = Ring::flat(Tokens::of(cx).panel_fill);
+            let left = pill_content(&card.faces, more, false, activity, &ring, cx).into_any_element();
+            let paint = Paint { u, layout, radius: RADIUS_CONTROL, left_behind: Some(left), faces: &card.faces, content };
             self.shell.overlay(paint, window, cx)
         });
         div().flex().child(pill).children(overlay)

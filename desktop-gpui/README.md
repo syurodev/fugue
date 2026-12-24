@@ -267,7 +267,9 @@ the override, the activation re-read and the GNOME switch.
 **Where motion is allowed.** Fugue draws the fade of a transcript row that arrives live, the morph
 of a pill or a team lead's row into its card (FUG-590, FUG-591; `ui-kit/src/morph.rs`: one linear progress, 460 ms to
 open and 380 ms to close, cubic ease-in-out geometry with no overshoot, shared avatars on a parabola). Both cards share
-one shell (`fugue-modules/session/src/card_shell.rs`). A card without a footer ends after its last row and stands just over its pill or row, which a second press closes it from; one with the Now bar, or hanging from a row, covers its anchor. The composer (FUG-578) has four: a panel or menu grows out of its chip (300 ms)
+one shell (`fugue-modules/session/src/card_shell.rs`). A card without a footer ends after its last row and stands just over its pill or row, which a second press closes it from; one with the Now bar, or hanging from a row, covers its anchor.
+Both cards, the sidebar's too, have the surface of a composer panel (FUG-608): no border, `panel_fill`, `RADIUS_PANEL` and
+the soft shadow (`panel_shadow`), with `panel_hover` under a row and as the fill of the Now bar. The composer (FUG-578) has four: a panel or menu grows out of its chip (300 ms)
 and shrinks back (220 ms: the content fades first, the surface last), the lines above the field fold in and out, the second
 Stop and the highlights slide, and the box of a new session glides to its place (420 ms). Every opening has its closing, a
 reversal goes on from where it is, and under reduced motion panels and lines only fade and nothing travels. New motion:
@@ -351,6 +353,27 @@ back into it (`popout.rs`). The rows, tabs, text actions, the filter and the spl
   unchanged.
 - **History and templates.** Tabs and the filter on one line; a pick fills the field and sends nothing; "Save prompt as
   template" is the last row.
+
+## Subagent and team pills (FUG-608)
+
+The pills stand in the composer's quiet row, after the permission mode and MCP: subagents, then the team. Each is a chip
+of that row (28 px, no border): the lead's mark, up to three run or member avatars with their status dots, one more circle
+with the count of the rest (`+99` at most) and, while something is at work, three hopping dots. The circle never flies; it
+fades with the dots while the card opens. The tooltip and the accessible name carry the full counts. A session with no runs
+and no team has no pill. The code is `composer_pills.rs` (the place in the row), `subagents_header.rs` (the drawing) and
+`card_shell.rs` (the chip and the card).
+
+In a narrow slot, this gives way, in order, as far as needed (`composer_pills.rs::fit`, from about widths):
+
+1. run or member avatars, down to one on each pill, while the model's name would be cut;
+2. then, only while the model chip would keep under 40 px: the team pill when both pills are there (the lead's row in the
+   sidebar opens the same card);
+3. the MCP chip;
+4. the permission mode;
+5. the hopping dots (the status dots stay).
+
+The model, the context ring and one avatar on a pill always stay, and so does the chip or pill whose panel or card is open.
+The row keeps its height.
 
 ## Attachments (FUG-580)
 

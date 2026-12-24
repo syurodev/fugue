@@ -7,12 +7,14 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    anchored, deferred, div, point, size, AnyElement, App, Bounds, BoxShadow, Context, Div, FocusHandle, MouseDownEvent, Pixels,
-    ScrollHandle, Stateful, Window,
+    anchored, deferred, div, point, size, AnyElement, App, Bounds, Context, Div, FocusHandle, MouseDownEvent, Pixels, ScrollHandle,
+    Stateful, Window,
 };
 use gpui_component::FocusTrapElement;
 
-use ui_kit::{content_alpha, morph_bounds, px, screen_px, shape_at, surface_alpha, Morph, Tokens, RADIUS_CONTROL, RADIUS_PANEL};
+use ui_kit::{
+    content_alpha, morph_bounds, panel_shadow, px, screen_px, shape_at, surface_alpha, Morph, Tokens, RADIUS_CONTROL, RADIUS_PANEL,
+};
 
 /// The key context of an open panel; Escape and the arrows are bound in it.
 pub(crate) const KEY_CONTEXT: &str = "ComposerPanel";
@@ -89,9 +91,8 @@ pub(crate) fn grown(id: &'static str, anchor: Bounds<Pixels>, bounds: Bounds<Pix
     let shape_u = shape_at(u, cx);
     let shape = morph_bounds(anchor, bounds, shape_u);
     let t = Tokens::of(cx);
-    let (surface, mut shade) = (t.panel_fill, t.shadow);
-    shade.a *= u;
-    let lift = BoxShadow { color: shade, offset: point(px(0.0), px(8.0)), blur_radius: px(24.0), spread_radius: px(0.0), inset: false };
+    let surface = t.panel_fill;
+    let lift = panel_shadow(u, cx);
     let eased = ui_kit::ease_in_out(shape_u);
     let radius = px(RADIUS_CONTROL) * (1.0 - eased) + px(RADIUS_PANEL) * eased;
     let content = div()

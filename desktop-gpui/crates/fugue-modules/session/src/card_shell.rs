@@ -7,16 +7,15 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    actions, anchored, canvas, deferred, div, point, AnyElement, App, Bounds, BoxShadow, Context, Div, FocusHandle, IntoElement,
-    KeyBinding, KeyDownEvent, MouseDownEvent, Pixels, ScrollHandle, SharedString, Window,
+    actions, anchored, canvas, deferred, div, point, AnyElement, App, Bounds, Context, Div, FocusHandle, IntoElement, KeyBinding,
+    KeyDownEvent, MouseDownEvent, Pixels, ScrollHandle, SharedString, Window,
 };
-use gpui_component::tooltip::Tooltip;
 use gpui_component::FocusTrapElement;
 
-use ui_kit::{morph_bounds, pressable, px, ramp, screen_px, Flight, Morph, Tokens, RADIUS_CARD};
+use ui_kit::{morph_bounds, panel_shadow, px, quiet_chip, quiet_chip_hover, ramp, screen_px, Flight, Morph, Tokens, RADIUS_PANEL};
 
 use crate::card_parts::{avatar_place, Layout};
-use crate::subagents_header::{avatar, avatar_centre, pill_content, status_mark, Activity, Face, DOT_INSET, PILL_AVATAR, PILL_H};
+use crate::subagents_header::{avatar, avatar_centre, pill_content, status_mark, Activity, Face, Ring, DOT_INSET, PILL_AVATAR, PILL_RUNS};
 
 actions!(card, [DismissCard]);
 
@@ -25,6 +24,22 @@ const KEY_CONTEXT: &str = "Card";
 /// Binds Escape inside a card. It is deeper than the frame's own Escape, so it wins while the card has the focus.
 pub fn install(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("escape", DismissCard, Some(KEY_CONTEXT))]);
+}
+
+/// The share of the morph over which a closing card's fill goes, where nothing lit is left under it.
+const FADE_OUT: f32 = 0.15;
+
+/// How many of its runs or members a pill shows, and whether its mark of activity has room.
+#[derive(Clone, Copy)]
+pub(crate) struct Room {
+    pub(crate) runs: usize,
+    pub(crate) mark: bool,
+}
+
+impl Default for Room {
+    fn default() -> Self {
+        Self { runs: PILL_RUNS, mark: true }
+    }
 }
 
 /// A view that shows a card.
@@ -215,18 +230,20 @@ impl CardShell {
         let shell = morph_bounds(anchor, bounds, u);
         let radius = {
             let t = ui_kit::ease_in_out(u);
-            px(radius * (1.0 - t) + RADIUS_CARD * t)
+            px(radius * (1.0 - t) + RADIUS_PANEL * t)
         };
         let t = Tokens::of(cx);
-        let (surface, border, mut shade) = (t.surface_base, t.border_subtle, t.shadow);
-        shade.a *= u;
-        let lift = BoxShadow { color: shade, offset: point(px(0.0), px(8.0)), blur_radius: px(30.0), spread_radius: px(0.0), inset: false };
+        let (panel, canvas_bg) = (t.panel_fill, t.canvas_bg);
+        let lift = panel_shadow(u, cx);
+        let hovered = anchor.contains(&window.mouse_position());
+        // Over a chip that is lit the surface takes its place at once; over bare ground it dissolves as it lands.
+        let lit = self.open || hovered;
+        let fill = if lit { panel } else { panel.opacity(ramp(u, 0.0, FADE_OUT)) };
         // The content is laid out once, at its final place, and the growing surface only uncovers it.
-        let edge = screen_px(1.0);
         let content = div()
             .absolute()
-            .left(bounds.origin.x - shell.origin.x - edge)
-            .top(bounds.origin.y - shell.origin.y - edge)
+            .left(bounds.origin.x - shell.origin.x)
+            .top(bounds.origin.y - shell.origin.y)
             .w(bounds.size.width)
             .h(bounds.size.height)
             .child(content);
@@ -236,8 +253,8 @@ impl CardShell {
             div()
                 .id("card-anchor-again")
                 .absolute()
-                .left(anchor.origin.x - shell.origin.x - edge)
-                .top(anchor.origin.y - shell.origin.y - edge)
+                .left(anchor.origin.x - shell.origin.x)
+                .top(anchor.origin.y - shell.origin.y)
                 .w(anchor.size.width)
                 .h(anchor.size.height)
                 .cursor_pointer()
@@ -250,9 +267,7 @@ impl CardShell {
             .w(shell.size.width)
             .h(shell.size.height)
             .rounded(radius)
-            .bg(surface)
-            .border_1()
-            .border_color(border)
+            .bg(fill)
             .shadow(vec![lift])
             .overflow_hidden()
             .occlude()
@@ -270,7 +285,7 @@ impl CardShell {
             .child(content)
             .children(again)
             .focus_trap("card", &self.card_focus);
-        let left_behind = left_behind.filter(|_| covers && u < 0.3).map(|left| {
+        let left_behind = left_behind.filter(|_| (covers || !faces.is_empty()) && u < 0.3).map(|left| {
             div()
                 .absolute()
                 .left(anchor.origin.x)
@@ -290,42 +305,43 @@ impl CardShell {
             let centre = flight.point(avatar_centre(anchor, ix), to);
             let diameter = px(PILL_AVATAR + (size - PILL_AVATAR) * flight.t);
             let (left, top) = (centre.x - diameter / 2.0, centre.y - diameter / 2.0);
-            flyers.push(div().absolute().left(left).top(top).child(avatar(face, diameter, 0.0, cx)));
+            // The ring goes from the colour under the pill's avatars to that of the card.
+            // The ring is the colour of the surface under the avatar.
+            let ring = Ring::flat(canvas_bg.blend(fill));
+            flyers.push(div().absolute().left(left).top(top).child(avatar(face, diameter, 0.0, &ring, cx)));
             let inset = diameter - px(DOT_INSET);
-            dots.extend(status_mark(face, 1.0 - ramp(u, 0.0, 0.3), cx).map(|dot| dot.left(left + inset).top(top + inset)));
+            dots.extend(status_mark(face, 1.0 - ramp(u, 0.0, 0.3), &ring, cx).map(|dot| dot.left(left + inset).top(top + inset)));
         }
         let layer =
-            div().relative().w(viewport.width).h(viewport.height).child(surface).children(left_behind).children(flyers).children(dots);
+            div().relative().w(viewport.width).h(viewport.height).child(surface).children(flyers).children(left_behind).children(dots);
         deferred(anchored().position(point(screen_px(0.0), screen_px(0.0))).child(layer)).with_priority(1)
     }
 
-    /// A pill in a header's flow. It records where it was drawn; while the card is out it keeps its room and is not
-    /// seen.
+    /// A pill in the composer's quiet row: a chip of that row. It records where it was drawn; while the card is over it,
+    /// it keeps its room and is not seen.
     pub(crate) fn pill<T: CardHost>(&self, pill: Pill<T>, cx: &mut Context<T>) -> impl IntoElement {
-        let t = Tokens::of(cx);
-        let (surface, border) = (t.surface_base, t.border_subtle);
-        let tip = pill.tooltip;
         // A pill that is not seen animates nothing: it only keeps the room.
-        let activity = if pill.shown { Activity::moving(pill.busy) } else { Activity::at_rest(pill.busy) };
-        let trigger = div()
-            .id(pill.id)
-            .track_focus(&self.anchor_focus)
-            .h(px(PILL_H))
-            .aria_label(pill.label)
-            .when(!self.open, |el| el.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)))
-            .child(pill_content(pill.faces, pill.overflow, true, activity, cx));
+        let activity = match (pill.mark, pill.shown) {
+            (false, _) => Activity::Idle,
+            (true, true) => Activity::moving(pill.busy),
+            (true, false) => Activity::at_rest(pill.busy),
+        };
+        let t = Tokens::of(cx);
+        let ring = Ring {
+            rest: Some(if self.open { t.composer_hover } else { t.canvas_bg }),
+            hover: Some((pill.id.into(), quiet_chip_hover(cx))),
+        };
+        let tip = pill.tooltip;
         let this = cx.weak_entity();
         let toggle = pill.toggle;
-        let trigger = pressable(
-            trigger,
-            move |cx| {
-                this.update(cx, toggle).ok();
-            },
-            cx,
-        )
-        .rounded_full()
-        .bg(surface)
-        .border_color(border);
+        let trigger = quiet_chip(pill.id, pill.label, self.open, cx)
+            .px(px(0.0))
+            .track_focus(&self.anchor_focus)
+            .when(!self.open, |el| el.tooltip(tip))
+            .child(pill_content(pill.faces, pill.more, true, activity, &ring, cx))
+            .on_click(move |_, window, cx| {
+                this.update(cx, |this, cx| toggle(this, window, cx)).ok();
+            });
         let (bounds, open, id) = (self.anchor.clone(), self.open, cx.entity_id());
         let measure = canvas(
             move |drawn, window, cx| {
@@ -340,24 +356,36 @@ impl CardShell {
         .top_0()
         .left_0()
         .size_full();
-        div().relative().when(!pill.shown, |el| el.opacity(0.0)).child(trigger).child(measure)
+        div().relative().flex_shrink_0().group(pill.id).when(!pill.shown, |el| el.opacity(0.0)).child(trigger).child(measure)
+    }
+
+    /// The press on the pill: the card opens, or closes and gives the keyboard back.
+    pub(crate) fn toggle<T: 'static>(&mut self, window: &mut Window, cx: &mut Context<T>) {
+        if self.open {
+            self.close(Some(window), cx);
+        } else {
+            self.open_card(cx);
+        }
     }
 }
 
-/// What a header pill shows and does.
+/// What a pill shows and does.
 pub(crate) struct Pill<'a, T> {
     pub(crate) id: &'static str,
     pub(crate) label: SharedString,
     pub(crate) tooltip: SharedString,
     pub(crate) faces: &'a [Face],
-    pub(crate) overflow: Option<SharedString>,
+    /// The agents with no avatar on the pill.
+    pub(crate) more: usize,
     /// Something behind the pill is at work.
     pub(crate) busy: bool,
+    /// The row has room for the mark of activity.
+    pub(crate) mark: bool,
     pub(crate) shown: bool,
-    pub(crate) toggle: fn(&mut T, &mut Context<T>),
+    pub(crate) toggle: fn(&mut T, &mut Window, &mut Context<T>),
 }
 
-/// The focus handle of a header pill.
+/// The focus handle of a pill.
 pub(crate) fn pill_focus(cx: &mut App) -> FocusHandle {
     cx.focus_handle().tab_stop(true)
 }

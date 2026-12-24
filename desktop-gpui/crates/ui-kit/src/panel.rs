@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{div, relative, App, ElementId, Entity, Hsla, SharedString, Window};
+use gpui::{div, point, relative, App, BoxShadow, ElementId, Entity, Hsla, SharedString, Window};
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::input::{Input, InputState};
 use gpui_component::tooltip::Tooltip;
@@ -37,6 +37,13 @@ pub fn ring_room<E: Styled>(list: E) -> E {
 }
 
 const _: () = assert!(crate::theme::RADIUS_PANEL - PANEL_PAD == RADIUS_CONTROL);
+
+/// The soft drop shadow of a floating panel or card, `shown` of the way there.
+pub fn panel_shadow(shown: f32, cx: &App) -> BoxShadow {
+    let mut shade = Tokens::of(cx).shadow;
+    shade.a *= shown;
+    BoxShadow { color: shade, offset: point(px(0.0), px(8.0)), blur_radius: px(24.0), spread_radius: px(0.0), inset: false }
+}
 
 fn washed(button: Button, ink: Hsla, wash: Hsla, cx: &App) -> Button {
     button.custom(ButtonCustomVariant::new(cx).foreground(ink).hover(wash).active(wash))

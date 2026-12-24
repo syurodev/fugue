@@ -1,5 +1,5 @@
 //! The team card (FUG-591): a press on a team lead row in the sidebar, or on the member pill in the lead's composer
-//! header, grows it into a floating card of the team. Only a press on a member, or on the card's header for the lead,
+//! row, grows it into a floating card of the team. Only a press on a member, or on the card's header for the lead,
 //! opens a session. The card itself is `card_shell`; `team_card_parts` says what is on it.
 
 use std::rc::Rc;
@@ -8,11 +8,11 @@ use fugue_store::{SessionStore, WindowState};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Bounds, Context, Entity, FocusHandle, IntoElement, Pixels, Render, Window};
 
-use ui_kit::{px, RADIUS_ROW};
+use ui_kit::{px, Tokens, RADIUS_CONTROL, RADIUS_ROW};
 
 use crate::card_parts::{layout_above, layout_beside_row, Layout};
-use crate::card_shell::{pill_focus, CardHost, CardShell, Paint, Pill};
-use crate::subagents_header::{pill_content, Activity, PILL_H};
+use crate::card_shell::{pill_focus, CardHost, CardShell, Paint, Pill, Room};
+use crate::subagents_header::{pill_content, Activity, Ring};
 use crate::team_card_parts::Team;
 use crate::tree_row::{row_element, RowLook};
 
@@ -25,7 +25,7 @@ type OnOpen = Rc<dyn Fn(&str, &mut App)>;
 /// Where the card grows from.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum From {
-    /// The member pill in the lead's composer header.
+    /// The member pill in the lead's composer row.
     Pill,
     /// The lead's row in the sidebar.
     Row,
@@ -46,6 +46,8 @@ pub struct TeamCard {
     ids: Vec<String>,
     /// Takes the keyboard when the pill goes from under its card.
     fallback: Option<FocusHandle>,
+    /// What the composer's row has room for.
+    pub(crate) room: Room,
 }
 
 impl CardHost for TeamCard {
@@ -59,7 +61,7 @@ impl CardHost for TeamCard {
 }
 
 impl TeamCard {
-    /// The pill over the composer of the lead `lead`, and its card. `on_open` shows a picked session; `fallback`, the
+    /// The pill in the composer's row of the lead `lead`, and its card. `on_open` shows a picked session; `fallback`, the
     /// composer's field, takes the keyboard if the pill goes while the card has it.
     pub fn pill(
         sessions: Entity<SessionStore>,
@@ -128,16 +130,35 @@ impl TeamCard {
         })
         .detach();
         let seen = sessions.read(cx).tree().rev();
-        Self { sessions, from, lead, on_open, shell: CardShell::new(focus, window, cx), limit: PAGE, seen, ids: Vec::new(), fallback: None }
+        Self {
+            sessions,
+            from,
+            lead,
+            on_open,
+            shell: CardShell::new(focus, window, cx),
+            limit: PAGE,
+            seen,
+            ids: Vec::new(),
+            fallback: None,
+            room: Room::default(),
+        }
     }
 
-    fn toggle(&mut self, cx: &mut Context<Self>) {
-        if self.shell.open {
-            self.shell.close(None, cx);
-        } else {
+    fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.shell.open {
             self.limit = PAGE;
-            self.shell.open_card(cx);
         }
+        self.shell.toggle(window, cx);
+    }
+
+    /// How many members the lead's pill stands for, which is 0 when there is no pill.
+    pub(crate) fn agents(&self, cx: &App) -> usize {
+        let tree = self.sessions.read(cx).tree();
+        tree.team_of(&self.lead).map_or(0, |lead| lead.children.iter().filter(|node| node.session.is_some()).count())
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        self.shell.open
     }
 
     /// A press on a lead row, or Enter on it. `at` is the row's place, if it is on screen.
@@ -224,12 +245,17 @@ impl Render for TeamCard {
             return div();
         }
         let limit = if u > 0.0 { self.limit } else { 0 };
-        let Some(team) = self.sessions.read(cx).tree().team_of(&self.lead).and_then(|lead| Team::read(lead, limit)) else {
+        let Some(mut team) = self.sessions.read(cx).tree().team_of(&self.lead).and_then(|lead| Team::read(lead, limit)) else {
             self.shell.open = false;
             return div();
         };
         self.ids = (0..team.row_count()).map_while(|ix| team.member_id(ix)).collect();
         self.shell.sync((u > 0.0).then(|| team.row_count()), window, cx);
+        // The pill and the card share one list, so that each avatar flies from where it stands.
+        if !row {
+            team.faces.truncate(1 + self.room.runs);
+        }
+        let more = self.agents(cx).saturating_sub(team.faces.len() - 1);
         let anchor = self.shell.anchor.get();
         let viewport = window.viewport_size();
         let layout: Layout = if row {
@@ -244,8 +270,9 @@ impl Render for TeamCard {
                     label: team.label.clone(),
                     tooltip: team.tooltip.clone(),
                     faces: &team.faces,
-                    overflow: team.overflow.clone(),
+                    more,
                     busy: team.working > 0,
+                    mark: self.room.mark,
                     shown: u <= 0.0 || !layout.covers(anchor),
                     toggle: Self::toggle,
                 },
@@ -259,12 +286,14 @@ impl Render for TeamCard {
             let left = if row {
                 self.row_behind(cx)
             } else {
-                Some(pill_content(&team.faces, team.overflow.clone(), false, Activity::at_rest(team.working > 0), cx).into_any_element())
+                let activity = Activity::at_rest(team.working > 0 && self.room.mark);
+                let ring = Ring::flat(Tokens::of(cx).panel_fill);
+                Some(pill_content(&team.faces, more, false, activity, &ring, cx).into_any_element())
             };
             let paint = Paint {
                 u,
                 layout,
-                radius: if row { RADIUS_ROW } else { PILL_H / 2.0 },
+                radius: if row { RADIUS_ROW } else { RADIUS_CONTROL },
                 left_behind: left,
                 faces: &team.faces[..flying],
                 content,

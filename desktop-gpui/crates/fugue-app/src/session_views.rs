@@ -15,10 +15,6 @@ pub(crate) struct SessionViews {
     pub(crate) transcript: Entity<TranscriptView>,
     pub(crate) composer: Entity<Composer>,
     pub(crate) subagents: Entity<SubagentsSlotView>,
-    /// The subagent pill over the composer and the card it opens.
-    pub(crate) subagent_card: Entity<SubagentCard>,
-    /// The member pill over the composer of a team lead and the card it opens.
-    pub(crate) team_card: Entity<TeamCard>,
     _inbox: Subscription,
 }
 
@@ -84,7 +80,7 @@ impl AppFrame {
                     cx,
                 )
             });
-            // Where the keyboard goes if a header pill leaves while its card has it.
+            // Where the keyboard goes if a pill of the composer's row leaves while its card has it.
             let field = composer.read(cx).input_focus(cx);
             let fallback = field.clone();
             let frame_weak = cx.entity().downgrade();
@@ -108,10 +104,11 @@ impl AppFrame {
                 };
                 SubagentCard::new(pane.subagents.clone(), sessions, session_id, open_slot, field, window, cx)
             });
+            composer.update(cx, |composer, cx| composer.set_pills(subagent_card, team_card, cx));
             if let Some((_, arrival)) = self.arrival.take_if(|(started, _)| *started == id) {
                 composer.update(cx, |composer, cx| composer.arrive(arrival, crate::slot_content::DRAFT_TITLE, cx));
             }
-            let views = SessionViews { pane: pane_id, transcript, composer, subagents, subagent_card, team_card, _inbox: inbox };
+            let views = SessionViews { pane: pane_id, transcript, composer, subagents, _inbox: inbox };
             self.session_views.insert(id, views);
         }
     }
