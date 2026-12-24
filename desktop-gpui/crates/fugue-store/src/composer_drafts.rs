@@ -11,7 +11,9 @@ impl ComposerStore {
     pub fn typed(&mut self, key: &str, text: &str, cx: &mut Context<Self>) {
         if self.typed.set(key, text) {
             self.state.typed_over(key, text);
-            ComposerLibrary::global(cx).update(cx, |library, cx| library.set_draft(key, text, cx));
+            // Held back text leaves the input empty: the stored copy stays until the host answers.
+            let stored = if text.is_empty() { self.state.held_text(key).unwrap_or_default() } else { text };
+            ComposerLibrary::global(cx).update(cx, |library, cx| library.set_draft(key, stored, cx));
             cx.emit(ComposerEvent::Typed { key: key.to_owned(), text: text.to_owned() });
         }
     }
@@ -22,21 +24,25 @@ impl ComposerStore {
     }
 
     /// The text for a target just shown: what was kept in memory, else the draft kept from an earlier run.
-    pub(crate) fn restore_draft(&self, restored: Option<String>, cx: &mut Context<Self>) -> Option<String> {
+    pub(crate) fn restore_draft(&mut self, restored: Option<String>, cx: &mut Context<Self>) -> Option<String> {
         let text = restored?;
         if !text.is_empty() {
             return Some(text);
         }
         let Some(key) = self.state.key() else { return Some(text) };
         // A stored copy of a send still on the way is not put back: Enter would send it again.
-        let sending = self.state.sent_text(&key);
-        let stored = ComposerLibrary::global(cx).read(cx).draft(&key).filter(|draft| Some(draft.trim_end()) != sending);
-        Some(stored.map_or(text, str::to_owned))
+        let Some(stored) = ComposerLibrary::global(cx).read(cx).draft(&key).map(str::to_owned) else { return Some(text) };
+        if self.state.sent_text(&key) != Some(stored.trim_end()) {
+            return Some(stored);
+        }
+        self.state.hold_back(&key);
+        Some(text)
     }
 
     /// The host accepted a draft's text, or it moved to the session the draft started.
-    pub(crate) fn keep_drafts(&self, clear: Option<&(String, String)>, cx: &mut Context<Self>) {
-        let Some((key, text)) = clear else { return };
+    pub(crate) fn keep_drafts(&self, clear: Option<&(String, String)>, held: Option<&(String, String)>, cx: &mut Context<Self>) {
+        let held = held.filter(|(key, _)| self.typed_text(key).is_none_or(str::is_empty));
+        let Some((key, text)) = clear.or(held) else { return };
         ComposerLibrary::global(cx).update(cx, |library, cx| library.draft_sent(key, text, cx));
     }
 }

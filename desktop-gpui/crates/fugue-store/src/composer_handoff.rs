@@ -61,7 +61,7 @@ impl ComposerState {
     /// send still on the way is held back again, so it cannot be sent a second time.
     pub fn keep_text(&mut self, session_id: &str, text: String) {
         // Runs with nothing typed too: what is held must not reach the input while its send is on the way.
-        let held = self.stash.remove(session_id).filter(|h| !h.is_empty() && *h != text);
+        let held = self.stash.remove(session_id).filter(|h| !h.is_empty());
         let text = match held {
             None => text,
             Some(held) => match self.inflight.get_mut(session_id).filter(|w| w.text == held) {
@@ -69,6 +69,7 @@ impl ComposerState {
                     write.held_back = true;
                     text
                 }
+                None if held == text => text,
                 None => joined(&text, held),
             },
         };

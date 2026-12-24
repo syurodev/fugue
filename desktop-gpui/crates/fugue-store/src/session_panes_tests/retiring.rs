@@ -14,7 +14,7 @@ use crate::composer_model::Handoff;
 use crate::composer_tests::{failure, host_in};
 
 /// Shows the composer of `id`, answers its read as ready, sends `text` and returns the command id of the send.
-fn send_in(l: &mut Linked, id: &str, text: &str, cx: &mut TestAppContext) -> String {
+pub(super) fn send_in(l: &mut Linked, id: &str, text: &str, cx: &mut TestAppContext) -> String {
     shown_composers(l, &[id], cx);
     let ready = ComposerUpdate::State { seq: 1, session_id: id.into(), result: Ok(Box::new(host_in("ready", ""))) };
     apply(l, Update::Composer(ready), cx);
@@ -33,7 +33,7 @@ fn send_in(l: &mut Linked, id: &str, text: &str, cx: &mut TestAppContext) -> Str
     command_id
 }
 
-fn restored(l: &Linked, id: &str, cx: &mut TestAppContext) -> (Option<String>, Option<String>) {
+pub(super) fn restored(l: &Linked, id: &str, cx: &mut TestAppContext) -> (Option<String>, Option<String>) {
     cx.update(|cx| {
         let pane = l.store.read(cx).pane(id).cloned().unwrap_or_else(|| panic!("a pane"));
         let text = pane.composer.update(cx, |c, cx| c.sync(None, "", cx));
@@ -41,7 +41,7 @@ fn restored(l: &Linked, id: &str, cx: &mut TestAppContext) -> (Option<String>, O
     })
 }
 
-fn written(id: &str, result: Result<(), fugue_hostlink::RpcFailure>) -> Update {
+pub(super) fn written(id: &str, result: Result<(), fugue_hostlink::RpcFailure>) -> Update {
     Update::Composer(ComposerUpdate::Written { op: Write::Send, session_id: id.into(), result })
 }
 
@@ -268,7 +268,7 @@ fn the_hand_off_bound_lets_go_of_entries_without_text_before_one_with_text_and_a
 }
 
 /// The writes of sessions sent to the link since the last call.
-fn sends(l: &mut Linked) -> usize {
+pub(super) fn sends(l: &mut Linked) -> usize {
     std::iter::from_fn(|| l.sent.try_recv().ok()).filter(|c| matches!(c, Command::Composer(ComposerCommand::Send { .. }))).count()
 }
 
@@ -287,7 +287,7 @@ fn a_late_send_of_a_pane_that_was_dropped_is_still_repeated(cx: &mut TestAppCont
 }
 
 /// What a draft hands on for `id` when its first send is still being delivered.
-fn late_hand_off(id: &str) -> Handoff {
+pub(super) fn late_hand_off(id: &str) -> Handoff {
     let mut draft = crate::composer_tests::open_draft(false);
     let command = draft.submit("first", "st1").unwrap_or_else(|| panic!("a start"));
     draft.remember(&command);

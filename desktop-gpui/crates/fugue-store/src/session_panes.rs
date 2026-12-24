@@ -158,11 +158,8 @@ impl Panes {
                 SessionPane { transcript, composer, subagents }
             }
         };
-        let mut handoff = take(&mut self.handoffs, id);
-        let mut kept = take(&mut self.kept, id);
-        if let Some(handoff) = handoff.as_mut().filter(|h| h.text.is_empty()) {
-            handoff.text = kept.take().unwrap_or_default();
-        }
+        let handoff = take(&mut self.handoffs, id);
+        let kept = take(&mut self.kept, id);
         pane.composer.update(cx, |composer, cx| {
             if let Some(handoff) = handoff {
                 composer.adopt(handoff, cx);

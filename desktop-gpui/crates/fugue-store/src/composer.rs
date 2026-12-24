@@ -332,13 +332,13 @@ impl ComposerStore {
             ComposerUpdate::Started { workspace_id, result, .. } => self.state.on_started(&format!("draft:{workspace_id}"), result),
         };
         self.observe_controls();
-        let Effect { clear, select, handoff, commands, resend, restore } = effect;
+        let Effect { clear, sent_held, select, handoff, commands, resend, restore } = effect;
         self.send_all(commands, cx);
         if let Some(command) = resend {
             self.post(command.stamped(self.requester), cx);
         }
         self.check_files(cx);
-        self.keep_drafts(clear.as_ref(), cx);
+        self.keep_drafts(clear.as_ref(), sent_held.as_ref(), cx);
         if let Some((key, text)) = clear {
             cx.emit(ComposerEvent::Clear { key, text });
         }

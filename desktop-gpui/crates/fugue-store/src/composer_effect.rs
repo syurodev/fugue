@@ -82,6 +82,9 @@ pub struct Effect {
     /// The host accepted this text (trimmed) for this key: the view empties its input if it shows the key and still
     /// holds exactly that text.
     pub clear: Option<(String, String)>,
+    /// The host accepted text that was held back from its input: only the stored copy goes, unless the user typed
+    /// for the key since.
+    pub sent_held: Option<(String, String)>,
     /// Open this session (a draft started one).
     pub select: Option<String>,
     /// A started session whose first send failed: what its own composer must take over.

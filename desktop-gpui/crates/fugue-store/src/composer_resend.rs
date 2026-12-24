@@ -113,6 +113,18 @@ impl ComposerState {
         }
     }
 
+    /// The text of the write in flight under `key` that is kept out of its input.
+    pub(crate) fn held_text(&self, key: &str) -> Option<&str> {
+        self.inflight.get(key).filter(|w| w.held_back).map(|w| w.text.as_str())
+    }
+
+    /// The input of `key` was left without the text of the write in flight.
+    pub(crate) fn hold_back(&mut self, key: &str) {
+        if let Some(write) = self.inflight.get_mut(key) {
+            write.held_back = true;
+        }
+    }
+
     /// The inputs the text was held back from are going away: it is kept like typed text, and the write is a normal one.
     pub(crate) fn unhold(&mut self) {
         let mut held = Vec::new();

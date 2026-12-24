@@ -236,8 +236,14 @@ impl ComposerState {
                 if matches!(op, Op::Send | Op::Steer | Op::Queue) {
                     self.tray_mut(session_id).sent(&held.files);
                     self.prune_files();
-                    self.forget(session_id, &held.text);
-                    effect.clear = Some((session_id.to_owned(), held.text));
+                    if held.held_back {
+                        // It is in no input: what is there or kept for the session was typed since.
+                        self.retry = self.retry.take().filter(|r| r.key != session_id);
+                        effect.sent_held = Some((session_id.to_owned(), held.text));
+                    } else {
+                        self.forget(session_id, &held.text);
+                        effect.clear = Some((session_id.to_owned(), held.text));
+                    }
                 }
                 // What changed is read at once; the topic's signal would come anyway, a moment later.
                 if self.target == Target::Session(session_id.to_owned()) {
