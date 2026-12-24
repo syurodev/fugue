@@ -4,6 +4,13 @@ const (
 	// ReasonCgroupEmpty indicates a Linux cgroup v2 scope was verified empty.
 	ReasonCgroupEmpty = "cgroup_empty"
 
+	// ReasonScopeRemoved indicates Reap found no directory for the scope after a
+	// complete search and no live process with the recorded identity.
+	ReasonScopeRemoved = "scope_removed"
+
+	// ReasonBootChanged indicates the recorded process belongs to an earlier boot.
+	ReasonBootChanged = "boot_changed"
+
 	// ReasonScopeUnavailable indicates systemd user scopes or cgroup v2 were unavailable.
 	ReasonScopeUnavailable = "scope_unavailable"
 

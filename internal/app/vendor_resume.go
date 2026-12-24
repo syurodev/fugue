@@ -162,7 +162,7 @@ func (m *VendorSessions) closeStopped(ctx context.Context, sessionID string, rea
 		return safeActorError(err)
 	}
 	proof := vendorstore.StopUnknown
-	identity := vendorstore.ProcessIdentity{PID: info.ProcessPID, StartToken: info.ProcessStartToken, ScopeUnit: info.ProcessScopeUnit}
+	identity := vendorstore.ProcessIdentity{SessionID: sessionID, PID: info.ProcessPID, StartToken: info.ProcessStartToken, ScopeUnit: info.ProcessScopeUnit}
 	if reapOneLeftoverProcess(ctx, &identity, &HostDeps{Clock: m.deps.Clock}) {
 		proof = vendorstore.StopProved
 	}

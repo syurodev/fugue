@@ -100,15 +100,29 @@ func runRealSystemdContainedBranch(
 	}
 
 	if !waitPollCondition(ctx, clk, scopeVerifyTimeout, func() bool {
-		_, findErr := findScopeDir(defaultCgroupRoot, defaultProcRoot, unitName)
-		return findErr != nil
+		matches, findErr := searchScopeDirs(defaultCgroupRoot, defaultProcRoot, unitName)
+		return findErr == nil && len(matches) == 0
 	}) {
 		t.Fatalf("timed out waiting for transient scope %s to be removed", unitName)
 	}
+	assertReapRemovedScope(ctx, t, proc.Identity(), clk)
 	if !waitPollCondition(ctx, clk, scopeVerifyTimeout, func() bool {
 		return errors.Is(syscall.Kill(grandchild, 0), syscall.ESRCH)
 	}) {
 		t.Fatalf("expected setsid grandchild %d to be gone (ESRCH)", grandchild)
+	}
+}
+
+// assertReapRemovedScope is what a restarted host sees: the recorded identity
+// and no scope directory.
+func assertReapRemovedScope(ctx context.Context, t *testing.T, id Identity, clk clock.Clock) {
+	t.Helper()
+	proof, err := Reap(ctx, id, &ReapOptions{Clock: clk})
+	if err != nil {
+		t.Fatalf("Reap removed scope: %v", err)
+	}
+	if diff := cmp.Diff(StopProof{Status: StopProofProved, Reason: ReasonScopeRemoved}, proof); diff != "" {
+		t.Fatalf("Reap removed scope mismatch (-want +got):\n%s", diff)
 	}
 }
 

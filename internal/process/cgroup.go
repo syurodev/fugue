@@ -72,7 +72,7 @@ func (c *cgroupScope) isEmpty() bool {
 	}
 	procsData, err := readRootFile(c.dirPath, "cgroup.procs")
 	if err != nil {
-		return errors.Is(err, fs.ErrNotExist)
+		return cgroupRemoved(err)
 	}
 	pids, ok := parseCgroupProcs(string(procsData))
 	return ok && len(pids) == 0
@@ -81,7 +81,7 @@ func (c *cgroupScope) isEmpty() bool {
 func (c *cgroupScope) readProcs() ([]int, error) {
 	data, err := readRootFile(c.dirPath, "cgroup.procs")
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
+		if cgroupRemoved(err) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("read cgroup.procs: %w", err)
@@ -189,10 +189,11 @@ func isValidScopeUnit(unitName string) bool {
 		!strings.Contains(unitName, "..")
 }
 
-// findScopeDir searches only the current user's user@<uid>.service subtree
-// (resolved from <procRoot>/self/cgroup) for unitName, requiring exactly one
-// match.
-func findScopeDir(cgroupRoot, procRoot, unitName string) (*cgroupScope, error) {
+// searchScopeDirs returns every directory named unitName in the current user's
+// user@<uid>.service subtree (resolved from <procRoot>/self/cgroup) and nowhere
+// else. An error means the search was not complete, so finding nothing then
+// says nothing about the unit.
+func searchScopeDirs(cgroupRoot, procRoot, unitName string) ([]string, error) {
 	if !isValidScopeUnit(unitName) {
 		return nil, fmt.Errorf("%w: invalid scope unit %q", ErrIdentityMismatch, unitName)
 	}
@@ -205,17 +206,15 @@ func findScopeDir(cgroupRoot, procRoot, unitName string) (*cgroupScope, error) {
 	if statErr != nil || !info.IsDir() {
 		return nil, fmt.Errorf("%w: user manager cgroup %s not found", ErrIdentityMismatch, userMgrRel)
 	}
-	matches := collectScopeMatches(searchRoot, unitName)
-	if len(matches) != 1 {
-		return nil, fmt.Errorf("%w: expected 1 scope directory for %q under %s, found %d", ErrIdentityMismatch, unitName, userMgrRel, len(matches))
-	}
-	return &cgroupScope{unitName: unitName, dirPath: matches[0]}, nil
-}
-
-func collectScopeMatches(searchRoot, unitName string) []string {
 	var matches []string
-	if err := filepath.WalkDir(searchRoot, func(p string, d fs.DirEntry, err error) error {
+	var unread error
+	walkErr := filepath.WalkDir(searchRoot, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
+			// A cgroup removed during the walk had no process and no child,
+			// so it cannot have hidden the unit.
+			if p == searchRoot || !cgroupRemoved(err) {
+				unread = err
+			}
 			return fs.SkipDir
 		}
 		if d.IsDir() && d.Name() == unitName {
@@ -223,10 +222,18 @@ func collectScopeMatches(searchRoot, unitName string) []string {
 			return fs.SkipDir
 		}
 		return nil
-	}); err != nil {
-		return nil
+	})
+	if err := errors.Join(walkErr, unread); err != nil {
+		return matches, fmt.Errorf("%w: search %s: %w", ErrIdentityMismatch, userMgrRel, err)
 	}
-	return matches
+	return matches, nil
+}
+
+// cgroupRemoved reports whether err says the cgroup no longer exists: ENOENT
+// on open, or ENODEV on a file opened just before the removal. The kernel
+// removes only a cgroup with no process in it.
+func cgroupRemoved(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENODEV)
 }
 
 // buildScopeUnitName derives the scope unit name from the SessionID alone:

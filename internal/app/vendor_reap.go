@@ -30,8 +30,8 @@ func reapOneLeftoverProcess(ctx context.Context, id *vendorstore.ProcessIdentity
 	}
 	identity := process.Identity{PID: int(id.PID), StartToken: id.StartToken, ScopeUnit: id.ScopeUnit}
 	proof, err := process.Reap(ctx, identity, &process.ReapOptions{Clock: deps.Clock})
-	if err == nil {
-		return process.TreeConfirmedGone(proof)
+	if err == nil && process.TreeConfirmedGone(proof) {
+		return true
 	}
 	// On uncontained platforms (macOS), ErrIdentityMismatch means the recorded
 	// PID+StartToken no longer exists or was reused, so the old process is gone.
@@ -39,6 +39,8 @@ func reapOneLeftoverProcess(ctx context.Context, id *vendorstore.ProcessIdentity
 		return true
 	}
 	slog.Warn("reaping a leftover vendor process failed",
+		"session_id", id.SessionID,
+		"proof_reason", proof.Reason,
 		"error_code", string(errcode.CodeOf(err)))
 	return false
 }

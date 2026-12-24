@@ -12,7 +12,8 @@ type StopProofStatus string
 
 const (
 	// StopProofProved indicates the session's cgroup v2 scope was verified empty
-	// (populated 0 in cgroup.events or an empty cgroup.procs).
+	// (populated 0 in cgroup.events or an empty cgroup.procs), or that Reap
+	// confirmed a removed scope or an earlier boot.
 	StopProofProved StopProofStatus = "proved"
 
 	// StopProofUnknown indicates the process tree was signaled and waited on,

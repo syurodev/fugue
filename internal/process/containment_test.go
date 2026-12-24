@@ -28,7 +28,11 @@ func TestLinuxCgroupStopProofAndFallback(t *testing.T) {
 	t.Parallel()
 	t.Run("proved when cgroup becomes empty", func(t *testing.T) {
 		t.Parallel()
-		testCgroupProvedWhenEmpty(t)
+		testCgroupProvedWhenEmpty(t, markFakeScopeEmpty)
+	})
+	t.Run("proved when the scope is removed before the proof is read", func(t *testing.T) {
+		t.Parallel()
+		testCgroupProvedWhenEmpty(t, removeScope)
 	})
 	t.Run("unknown plus scope_unverified on mismatched proc cgroup path", func(t *testing.T) {
 		t.Parallel()
@@ -198,7 +202,7 @@ func stopAndDrive(ctx context.Context, t *testing.T, clk *clock.Fake, proc *Proc
 	return proof
 }
 
-func testCgroupProvedWhenEmpty(t *testing.T) {
+func testCgroupProvedWhenEmpty(t *testing.T, empty func(*testing.T, string)) {
 	t.Helper()
 	ctx := t.Context()
 	clk := clock.NewFake(testEpoch())
@@ -232,7 +236,7 @@ func testCgroupProvedWhenEmpty(t *testing.T) {
 
 	unitDir := filepath.Join(cgRoot, filepath.FromSlash(fakeUserManagerRel()), "app.slice", proc.Identity().ScopeUnit)
 	proof := stopAndDrive(ctx, t, clk, proc, func() {
-		markFakeScopeEmpty(t, unitDir)
+		empty(t, unitDir)
 	})
 	wantProof := StopProof{Status: StopProofProved, Reason: ReasonCgroupEmpty}
 	if diff := cmp.Diff(wantProof, proof); diff != "" {
@@ -743,9 +747,12 @@ func testReapScopeSubtreeIsolationAndDuplicates(t *testing.T) {
 		ProcRoot:   procRoot,
 	}
 
-	// 1. With only the outside empty directory present, Reap must fail typed
-	// and never conclude proved from a directory outside user@<uid>.service.
-	assertReapScopeUnverified(ctx, t, id, reapOpts)
+	// 1. With only the outside empty directory and the recorded process alive,
+	// Reap must fail typed: nothing outside user@<uid>.service proves anything.
+	alive := id
+	alive.PID, alive.StartToken = vanishedPID, formatLinuxStartToken(vanishedBoot, 333)
+	vanishedRoots{proc: procRoot}.stat(t, "S", 333)
+	assertReapScopeUnverified(ctx, t, alive, reapOpts)
 
 	// 2. With both the empty outside directory and a populated directory inside
 	// user@<uid>.service, Reap ignores the outside directory and kills the

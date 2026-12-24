@@ -116,11 +116,15 @@ func (d *descendantTracker) pruneLocked(present func(pid int, token string) bool
 	}
 }
 
+func (d *descendantTracker) stillRuns(pid int, token string) bool {
+	return stillRuns(d.source, pid, token)
+}
+
 // stillRuns reports whether the process recorded as pid and token may still be
 // running. Only an answer that it is gone, or that the pid has another process,
 // says no: a table that cannot be read says nothing.
-func (d *descendantTracker) stillRuns(pid int, token string) bool {
-	got, err := d.source.startToken(pid)
+func stillRuns(source procTableSource, pid int, token string) bool {
+	got, err := source.startToken(pid)
 	if err != nil {
 		return !errors.Is(err, errProcNotLive) && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ESRCH)
 	}

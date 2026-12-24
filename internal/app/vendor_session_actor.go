@@ -270,6 +270,10 @@ func (a *vendorSessionActor) stopAfterHostCancel(ctx context.Context) error {
 
 func (a *vendorSessionActor) recordStopResult(proof process.StopProof, err error) {
 	a.stopProved = err == nil && proof.Status == process.StopProofProved
+	if !a.stopProved {
+		a.manager.deps.Logger.Warn("vendor process stop is not proved",
+			"session_id", a.info.ID, "proof_reason", proof.Reason, "error_code", string(errcode.CodeOf(err)))
+	}
 }
 
 func (a *vendorSessionActor) retirePeerOwner() {

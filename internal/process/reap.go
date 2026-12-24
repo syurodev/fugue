@@ -19,6 +19,10 @@ import (
 // When id.ScopeUnit is non-empty, Reap validates the "fugue-vendor-" prefix and
 // ".scope" suffix, kills the cgroup scope, and returns StopProofProved once the
 // cgroup is verified empty—even if the original leader PID has already exited.
+// systemd removes an empty scope, so no directory is the normal case for a dead
+// tree. It is proved when id.StartToken is from an earlier boot, or when the
+// whole user manager subtree was read without error and no live process has the
+// recorded PID and start token. Anything less stays unknown.
 //
 // When id.ScopeUnit is empty, Reap reads the live process's start_token and
 // compares it with id.StartToken. If the process is gone or its start_token
@@ -46,11 +50,21 @@ func Reap(ctx context.Context, id Identity, opts *ReapOptions) (StopProof, error
 	return reapPlatform(ctx, id, clk, cgroupRoot, procRoot)
 }
 
-func reapContainedScope(ctx context.Context, unitName string, clk clock.Clock, cgroupRoot, procRoot string) (StopProof, error) {
-	scope, err := findScopeDir(cgroupRoot, procRoot, unitName)
+func reapContainedScope(ctx context.Context, id Identity, clk clock.Clock, cgroupRoot, procRoot string) (StopProof, error) {
+	unitName := id.ScopeUnit
+	matches, err := searchScopeDirs(cgroupRoot, procRoot, unitName)
+	if len(matches) == 0 {
+		if reason := vanishedScopeReason(newProcfsScanner(procRoot), id, err == nil); reason != "" {
+			return StopProof{Status: StopProofProved, Reason: reason}, nil
+		}
+	}
+	if err == nil && len(matches) != 1 {
+		err = fmt.Errorf("%w: expected 1 scope directory for %q, found %d", ErrIdentityMismatch, unitName, len(matches))
+	}
 	if err != nil {
 		return StopProof{Status: StopProofUnknown, Reason: ReasonScopeUnverified}, err
 	}
+	scope := &cgroupScope{unitName: unitName, dirPath: matches[0]}
 	if scope.isEmpty() {
 		return StopProof{Status: StopProofProved, Reason: ReasonCgroupEmpty}, nil
 	}
@@ -62,6 +76,25 @@ func reapContainedScope(ctx context.Context, unitName string, clk clock.Clock, c
 		return StopProof{Status: StopProofUnknown, Reason: ReasonGroupNotEmpty}, nil
 	}
 	return StopProof{Status: StopProofProved, Reason: ReasonCgroupEmpty}, nil
+}
+
+// vanishedScopeReason says why the tree of a scope with no directory is
+// confirmed gone, or "" when it is not. searched says the search for the
+// directory was complete.
+func vanishedScopeReason(source *procfsScanner, id Identity, searched bool) string {
+	// Without the current boot id neither proof can be made, and a failed read
+	// of it must not pass for a process that does not exist.
+	bootID, err := source.readBootID()
+	if err != nil || bootID == "" {
+		return ""
+	}
+	if recorded, ok := linuxTokenBootID(id.StartToken); ok && recorded != bootID {
+		return ReasonBootChanged
+	}
+	if searched && id.StartToken != "" && !stillRuns(source, id.PID, id.StartToken) {
+		return ReasonScopeRemoved
+	}
+	return ""
 }
 
 func waitPollCondition(ctx context.Context, clk clock.Clock, timeout time.Duration, check func() bool) bool {

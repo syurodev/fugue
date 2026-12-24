@@ -496,11 +496,11 @@ func TestTheTeamCloseLeavesADetachedSessionDetached(t *testing.T) {
 func TestClosingADetachedSessionWhoseProcessCannotBeConfirmedGoneRecordsAnUnknownStop(t *testing.T) {
 	t.Parallel()
 	f := newResumeFixture(t, withTestAdapter(newActorTestSession()))
-	// PID 999999 with a scope unit no host made: the reap cannot confirm the tree gone.
+	// A scope unit no host made: the reap refuses it, so nothing confirms the tree gone.
 	err := f.store.CreateSession(t.Context(), &vendorstore.Session{
 		ID: resumeClosedID, Vendor: testVendorName, AccountID: testAccountID, Role: testActorRole,
 		State: vendorstore.StateDetached, ResumeHandle: testResumeHandleUUID,
-		ProcessPID: 999999, ProcessStartToken: "1796877318.451407", ProcessScopeUnit: "fugue-vendor-unreapable.scope",
+		ProcessPID: 999999, ProcessStartToken: "1796877318.451407", ProcessScopeUnit: "unreapable.scope",
 	})
 	if err != nil {
 		t.Fatal(err)
