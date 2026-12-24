@@ -297,7 +297,7 @@ func TestARemovedCgroupReadsAsEmpty(t *testing.T) {
 	if pids, err := scope.readProcs(); err != nil || len(pids) != 0 {
 		t.Fatalf("readProcs of a removed scope = %v, %v", pids, err)
 	}
-	for _, err := range []error{fs.ErrNotExist, &fs.PathError{Op: "read", Path: "cgroup.procs", Err: syscall.ENODEV}} {
+	for _, err := range []error{fs.ErrNotExist, &fs.PathError{Op: opRead, Path: procsFile, Err: syscall.ENODEV}} {
 		if !cgroupRemoved(err) {
 			t.Fatalf("cgroupRemoved(%v) = false", err)
 		}

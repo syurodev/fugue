@@ -20,6 +20,7 @@ func TestQuestionCardStaysAnswerableWhileAProcessIsUnproved(t *testing.T) {
 		Clock: f.clk, IDs: ids.NewSequence("unproved-"), Vault: f.hp.vault, DataDir: t.TempDir(),
 	}))
 	setSessionReady(t, f, f.session.ID)
+	member := f.memberBinding.SessionID
 	mustCallTool(t, f, f.memberBinding, taskAskToolName, `{"question":"prod or staging?"}`)
 	mustCallTool(t, f, f.managerBinding, taskAnswerToolName, `{"task_id":"`+f.memberTaskID+`","forward_to":"parent"}`)
 	mustCallTool(t, f, f.leadBinding, taskAnswerToolName, `{"task_id":"`+f.managerTaskID+`","forward_to":"user"}`)
@@ -32,17 +33,17 @@ func TestQuestionCardStaysAnswerableWhileAProcessIsUnproved(t *testing.T) {
 	appendTeamEventsSeq(t, f.hp.vendorStore, f.teamID, rec.LastSeq, []vendorstore.AppendTeamEventInput{
 		{EventID: "unproved-u", TaskID: f.memberTaskID, EventType: vendorstore.EventTaskMarkedUnknown},
 	})
-	snap, err := f.hp.vendorStore.Snapshot(ctx, "sess-mem")
+	snap, err := f.hp.vendorStore.Snapshot(ctx, member)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.hp.vendorStore.Append(ctx, "sess-mem", snap.LastSequence, &vendorstore.Event{
+	if _, err = f.hp.vendorStore.Append(ctx, member, snap.LastSequence, &vendorstore.Event{
 		Type: vendorstore.VendorSessionStateChanged, State: vendorstore.StateDetached, ResumeHandle: testResumeHandleUUID,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	sessions := f.rt.vendors.sessions
-	sessions.holdUnreaped([]string{"sess-mem"})
+	sessions.holdUnreaped([]string{member})
 
 	answer := func(commandID, outcome string) error {
 		cmd := &AnswerInteractionCommand{
@@ -63,7 +64,7 @@ func TestQuestionCardStaysAnswerableWhileAProcessIsUnproved(t *testing.T) {
 	assertTaskStates(t, f, vendorstore.TaskStateAsking, vendorstore.TaskStateUnknown)
 
 	sessions.mu.Lock()
-	delete(sessions.unreaped, "sess-mem")
+	delete(sessions.unreaped, member)
 	sessions.mu.Unlock()
 	if got := answer("accepted", OutcomeAnswered); got != nil {
 		t.Fatalf("answer after the process is confirmed gone = %v", got)

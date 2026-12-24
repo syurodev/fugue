@@ -17,6 +17,22 @@ import (
 // systemd user manager there is no scope to nest one in.
 func TestLinuxRealSystemdThreadedChild(t *testing.T) {
 	t.Parallel()
+	proc := spawnRealScoped(t, "threaded")
+	if proc == nil {
+		t.Log("no systemd user scope on this machine; nothing to nest a threaded cgroup in")
+		return
+	}
+	addThreadedChild(t, proc.scope.dirPath)
+	assertScopeStillAnswers(t, proc)
+	proof, err := proc.Stop(t.Context())
+	if err != nil || proof.Status != StopProofProved {
+		t.Fatalf("Stop: err=%v proof=%+v", err, proof)
+	}
+}
+
+// spawnRealScoped returns nil where no systemd user scope can be made.
+func spawnRealScoped(t *testing.T, name string) *Process {
+	t.Helper()
 	ctx := t.Context()
 	exe := fakeVendorExe(t)
 	probe := NewSystemdProbe()
@@ -24,15 +40,13 @@ func TestLinuxRealSystemdThreadedChild(t *testing.T) {
 	xdgRuntimeDir := lookupEnvFromSlice(hostEnv, "XDG_RUNTIME_DIR")
 	env := FilterEnv(hostEnv, DefaultAllowlist(), nil, nil)
 	if xdgRuntimeDir == "" || !probe.check(ctx, defaultSystemdRun, defaultCgroupRoot, withXDGRuntimeDir(env, xdgRuntimeDir)) {
-		t.Log("no systemd user scope on this machine; nothing to nest a threaded cgroup in")
-		return
+		return nil
 	}
-	clk := testutil.OSClock()
 	proc, err := Spawn(ctx, &Options{
 		Argv:          []string{exe, fakeVendorFlag, fakeVendorModeNormal},
-		Clock:         clk,
+		Clock:         testutil.OSClock(),
 		Env:           env,
-		SessionID:     fmt.Sprintf("threaded-%d", os.Getpid()),
+		SessionID:     fmt.Sprintf("%s-%d", name, os.Getpid()),
 		XDGRuntimeDir: xdgRuntimeDir,
 		Probe:         probe,
 	})
@@ -44,7 +58,12 @@ func TestLinuxRealSystemdThreadedChild(t *testing.T) {
 	if proc.scope == nil {
 		t.Fatalf("expected a scope, got %q", proc.uncontainedReason)
 	}
-	child := filepath.Join(proc.scope.dirPath, "threads")
+	return proc
+}
+
+func addThreadedChild(t *testing.T, scopeDir string) {
+	t.Helper()
+	child := filepath.Join(scopeDir, "threads")
 	if err := os.Mkdir(child, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -56,21 +75,19 @@ func TestLinuxRealSystemdThreadedChild(t *testing.T) {
 	if err := writeRootFile(child, "cgroup.type", []byte("threaded")); err != nil {
 		t.Fatal(err)
 	}
+}
 
+func assertScopeStillAnswers(t *testing.T, proc *Process) {
+	t.Helper()
 	if _, err := proc.scope.readProcs(); err != nil {
 		t.Errorf("readProcs: %v", err)
 	}
-	if owns, err := proc.OwnsPID(proc.PID()); err != nil || !owns {
-		t.Errorf("OwnsPID(leader) = %v, %v", owns, err)
-	}
-	if owns, err := proc.OwnsPID(os.Getpid()); err != nil || owns {
-		t.Errorf("OwnsPID(the test process) = %v, %v; want false", owns, err)
+	for pid, want := range map[int]bool{proc.PID(): true, os.Getpid(): false} {
+		if owns, err := proc.OwnsPID(pid); err != nil || owns != want {
+			t.Errorf("OwnsPID(%d) = %v, %v; want %v", pid, owns, err, want)
+		}
 	}
 	if empty, err := proc.TreeEmpty(); err != nil || empty {
 		t.Errorf("TreeEmpty = %v, %v; want false", empty, err)
-	}
-	proof, err := proc.Stop(ctx)
-	if err != nil || proof.Status != StopProofProved {
-		t.Fatalf("Stop: err=%v proof=%+v", err, proof)
 	}
 }

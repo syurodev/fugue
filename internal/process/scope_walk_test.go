@@ -5,6 +5,7 @@ package process
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -20,6 +21,11 @@ import (
 	"github.com/syurodev/fugue/internal/testutil"
 )
 
+const (
+	procsFile = "cgroup.procs"
+	opRead    = "read"
+)
+
 type threadedTree struct {
 	fstest.MapFS
 	threaded string
@@ -27,11 +33,11 @@ type threadedTree struct {
 
 func (v threadedTree) ReadFile(name string) ([]byte, error) {
 	if name == v.threaded {
-		return nil, &fs.PathError{Op: "read", Path: name, Err: syscall.EOPNOTSUPP}
+		return nil, &fs.PathError{Op: opRead, Path: name, Err: syscall.EOPNOTSUPP}
 	}
 	data, err := v.MapFS.ReadFile(name)
 	if err != nil {
-		return nil, &fs.PathError{Op: "read", Path: name, Err: err}
+		return nil, &fs.PathError{Op: opRead, Path: name, Err: err}
 	}
 	return data, nil
 }
@@ -39,7 +45,7 @@ func (v threadedTree) ReadFile(name string) ([]byte, error) {
 func TestAThreadedChildDoesNotFailTheListing(t *testing.T) {
 	t.Parallel()
 	tree := fstest.MapFS{
-		"cgroup.procs":         {Data: []byte("4242\n")},
+		procsFile:              {Data: []byte("4242\n")},
 		"threads/cgroup.procs": {},
 		"z.slice/cgroup.procs": {Data: []byte("4243\n")},
 	}
@@ -48,7 +54,7 @@ func TestAThreadedChildDoesNotFailTheListing(t *testing.T) {
 		t.Fatalf("listing with a threaded child = %v, %v", pids, err)
 	}
 	// The scope itself has no cgroup above it in the walk to list its members.
-	if _, err = walkCgroupProcs(threadedTree{MapFS: tree, threaded: "cgroup.procs"}); !errors.Is(err, syscall.EOPNOTSUPP) {
+	if _, err = walkCgroupProcs(threadedTree{MapFS: tree, threaded: procsFile}); !errors.Is(err, syscall.EOPNOTSUPP) {
 		t.Fatalf("listing of a threaded scope = %v, want the read error", err)
 	}
 }
@@ -85,6 +91,26 @@ func TestPeerCheckOfATreeOverTheLimit(t *testing.T) {
 	}
 }
 
+func awaitSigkill(t *testing.T, clk *clock.Fake, steps <-chan string, done <-chan struct{}, outcome func() string) {
+	t.Helper()
+	gaveUp := false
+	testutil.Spin(t, "Stop to reach SIGKILL", func() bool {
+		select {
+		case step := <-steps:
+			return step == escalationSigkill
+		case <-done:
+			gaveUp = true
+			return true
+		default:
+			clk.Advance(100 * time.Millisecond)
+			return false
+		}
+	})
+	if gaveUp {
+		t.Fatalf("Stop returned before SIGKILL: %s", outcome())
+	}
+}
+
 // A tree the host cannot list is still stopped: the escalation goes on to
 // SIGKILL.
 func TestStopOfATreeOverTheLimitReachesSigkill(t *testing.T) {
@@ -113,7 +139,7 @@ func TestStopOfATreeOverTheLimitReachesSigkill(t *testing.T) {
 	drainStdout(ctx, proc.Stdout())
 	unitDir := filepath.Join(cgRoot, filepath.FromSlash(fakeUserManagerRel()), "app.slice", "fugue-vendor-sess-overfull.scope")
 	overfill(t, unitDir)
-	if err := writeRootFile(unitDir, "cgroup.procs", []byte(strconv.Itoa(proc.PID())+"\n")); err != nil {
+	if err := writeRootFile(unitDir, procsFile, []byte(strconv.Itoa(proc.PID())+"\n")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -132,22 +158,9 @@ func TestStopOfATreeOverTheLimitReachesSigkill(t *testing.T) {
 		close(done)
 		return nil
 	})
-	gaveUp := false
-	testutil.Spin(t, "Stop to reach SIGKILL", func() bool {
-		select {
-		case step := <-stepCh:
-			return step == escalationSigkill
-		case <-done:
-			gaveUp = true
-			return true
-		default:
-			clk.Advance(100 * time.Millisecond)
-			return false
-		}
+	awaitSigkill(t, clk, stepCh, done, func() string {
+		return fmt.Sprintf("err=%v proof=%+v", stopErr, proof)
 	})
-	if gaveUp {
-		t.Fatalf("Stop returned before SIGKILL: err=%v proof=%+v", stopErr, proof)
-	}
 	<-proc.exitCh
 	<-proc.stderrTask.Done()
 	<-proc.stdoutPipe.ended

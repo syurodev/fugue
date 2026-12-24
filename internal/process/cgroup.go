@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -77,7 +78,10 @@ func (c *cgroupScope) isEmpty() bool {
 func (c *cgroupScope) signalProcs(sig syscall.Signal, skipPID int) error {
 	// A listing that could not finish signals what it read and does not end
 	// the escalation: the scope is not read as empty while it has members.
-	pids, _ := c.readProcs()
+	pids, listErr := c.readProcs()
+	if listErr != nil {
+		slog.Default().Warn("signalling a partial process list", "unit", c.unitName, "error", listErr)
+	}
 	var errs []error
 	for _, pid := range pids {
 		if pid <= 1 || pid == skipPID {
