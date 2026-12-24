@@ -8,10 +8,12 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpui::prelude::*;
-use gpui::{transparent_black, App, ClipboardItem, ElementId, HighlightStyle, SharedString, StyleRefinement, Window};
+use gpui::{transparent_black, App, ElementId, HighlightStyle, SharedString, StyleRefinement, Window};
 use gpui_base::input::Copy;
 use gpui_base::text::{CodeBlock, TextView, TextViewStyle};
 use gpui_base::TextSelection;
+
+use crate::clipboard::copy_text;
 
 type Highlights = Vec<(Range<usize>, HighlightStyle)>;
 type Highlighter = dyn Fn(&CodeBlock) -> Highlights + Send + Sync;
@@ -137,7 +139,7 @@ pub fn copy_exactly<E: InteractiveElement>(element: E) -> E {
         let text = TextSelection::selected_text(window, cx);
         let text = text.trim_matches(['\n', '\r']);
         if !text.trim().is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+            copy_text(text, cx);
             cx.stop_propagation();
         }
     })

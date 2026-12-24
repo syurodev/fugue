@@ -7,14 +7,17 @@
 mod appear;
 mod attachment;
 mod banner;
+mod clipboard;
 mod composer;
 mod controls;
+mod dialogs;
 mod fonts;
 mod glide;
 mod h_scroll;
 mod morph;
 mod motion;
 mod panel;
+mod path_field;
 mod plain_text;
 mod reveal;
 mod rows;
@@ -22,6 +25,7 @@ mod scale;
 mod scroll;
 mod section;
 mod step_slider;
+mod system_open;
 mod tabs;
 mod text_lines;
 mod theme;
@@ -30,6 +34,7 @@ mod widgets;
 pub use appear::{appear, delayed, fade_alpha, fade_time, waiting, waiting_rows, Delayed};
 pub use attachment::{attachment_chip, middle, size_label, ChipFace, ATTACHMENT_CHIP_W, ATTACHMENT_GAP, ATTACHMENT_STRIP_MAX_H};
 pub use banner::{Banner, BannerTone};
+pub use clipboard::{clipboard_text, copy_text};
 pub use composer::{
     composer_button, composer_primary, quiet_chip, quiet_chip_hover, COMPOSER_BELOW_GAP, COMPOSER_BELOW_H, COMPOSER_BUTTON,
     COMPOSER_CHIP_H, COMPOSER_DOCK_PAD, COMPOSER_PAD, RADIUS_COMPOSER,
@@ -38,6 +43,7 @@ pub use controls::{
     button, checkbox, icon_button, labeled_icon_button, search_input, select, switch, text_input, textarea, ButtonKind, ControlSize,
     CONTROL_H, CONTROL_H_COMPACT,
 };
+pub use dialogs::{pick_new_path, pick_paths, Dialog, PickKind, PickOptions};
 pub use fonts::load_fonts;
 pub use glide::{glide, Glide};
 /// The Kit's slider state, which the owner of a `step_slider` keeps.
@@ -49,6 +55,7 @@ pub use panel::{
     filter_input, panel_row, panel_shadow, panel_tabs, ring_room, split_bar, text_action, PanelTab, PANEL_GAP, PANEL_INSET, PANEL_LABEL_H,
     PANEL_PAD, PANEL_ROW2_H, PANEL_ROW_H, PANEL_TAB_H,
 };
+pub use path_field::{PathField, PathFieldEvent};
 pub use plain_text::{copy_exactly, plain_text, PlainText};
 pub use reveal::{content_alpha, fold, shape_at, surface_alpha, Held, Retained, Tween};
 pub use rows::{
@@ -59,6 +66,7 @@ pub use scale::{px, scale, screen_px, set_scale};
 pub use scroll::{centered_scroll, scroll_y, scrollbar_for};
 pub use section::{EmptyState, SectionCard, SettingRow};
 pub use step_slider::{step_slider, Steps, STEP_SLIDER_H};
+pub use system_open::{open_approved, reveal, HostApproval, LocalPath};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
 pub use text_lines::wrapped_lines;
 pub use theme::{
