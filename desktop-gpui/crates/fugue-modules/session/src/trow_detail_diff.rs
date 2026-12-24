@@ -4,14 +4,13 @@
 //! bounded vertical height, and a Copy button that copies diff lines without line numbers.
 
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, FontWeight, Hsla, SharedString};
+use gpui::{div, AnyElement, App, Hsla, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 
 use fugue_store::{DetailLabels, DiffBody, DiffFile, DiffLineKind};
-use ui_kit::{
-    h_scroll, scroll_y, tabular_figures, Tokens, H_SCROLL_BAR_H, LINE_CAPTION, RADIUS_MD, SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM,
-};
+use ui_kit::{h_scroll, scroll_y, tabular_figures, Tokens, LINE_CAPTION, RADIUS_MD, SCROLL_MAX_TEXT, TEXT_CAPTION, TEXT_SM};
 
+use crate::diff_text::{self, DiffRow};
 use crate::trow::Ctx;
 use crate::trow_detail_blocks::block_header;
 use ui_kit::px;
@@ -47,69 +46,35 @@ fn render_file(key: &str, file: &DiffFile, labels: &DetailLabels, ctx: &Ctx, cx:
         .when(file.added > 0, |el| el.child(div().text_color(t.status_success).child(format!("+{}", file.added))))
         .when(file.removed > 0, |el| el.child(div().text_color(t.status_danger).child(format!("\u{2212}{}", file.removed))));
 
-    let tint = |kind: DiffLineKind| -> (Option<Hsla>, Hsla, &'static str) {
+    let tint = |kind: DiffLineKind| -> (Option<Hsla>, Hsla, char) {
         match kind {
-            DiffLineKind::Add => (Some(t.diff_add_bg), t.fg, "+"),
-            DiffLineKind::Del => (Some(t.tone_danger.bg), t.fg, "\u{2212}"),
-            DiffLineKind::Context | DiffLineKind::Unspecified => (None, t.fg_muted, " "),
+            DiffLineKind::Add => (Some(t.diff_add_bg), t.fg, '+'),
+            DiffLineKind::Del => (Some(t.tone_danger.bg), t.fg, '\u{2212}'),
+            DiffLineKind::Context | DiffLineKind::Unspecified => (None, t.fg_muted, ' '),
         }
     };
 
-    let mut lines = v_flex()
-        .min_w_full()
-        .flex_none()
-        .pt_1()
-        .pb(px(H_SCROLL_BAR_H))
-        .font_family(mono)
-        .text_size(px(TEXT_SM))
-        .line_height(px(LINE_CAPTION));
+    let digits = |n: u32| n.checked_ilog10().map_or(1, |d| d as usize + 1);
+    let width = file.hunks.iter().flat_map(|h| &h.lines).map(|l| digits(l.old_line.max(l.new_line))).max().unwrap_or(1).max(3);
+    let number = |n: u32| if n > 0 { format!("{n:>width$}") } else { " ".repeat(width) };
+    let mut rows = Vec::new();
     for hunk in &file.hunks {
         if !hunk.header.is_empty() {
-            lines = lines.child(
-                div()
-                    .min_w_full()
-                    .px_3()
-                    .bg(t.fill_soft)
-                    .text_color(t.fg_subtle)
-                    .font_weight(FontWeight::MEDIUM)
-                    .whitespace_nowrap()
-                    .child(SharedString::from(hunk.header.clone())),
-            );
+            let gutter = " ".repeat(2 * width + 3);
+            rows.push(DiffRow { gutter, text: &hunk.header, color: t.fg_subtle, bold: true, tint: Some(t.fill_soft) });
         }
         for line in &hunk.lines {
-            let (bg, fg, sign) = tint(line.kind);
-            let old_no = if line.old_line > 0 { line.old_line.to_string() } else { String::new() };
-            let new_no = if line.new_line > 0 { line.new_line.to_string() } else { String::new() };
-            lines = lines.child(
-                h_flex()
-                    .min_w_full()
-                    .px_2()
-                    .gap_2()
-                    .text_color(fg)
-                    .when_some(bg, |el, bg| el.bg(bg))
-                    .child(
-                        div()
-                            .w(px(32.0))
-                            .flex_shrink_0()
-                            .text_right()
-                            .text_color(t.fg_subtle)
-                            .font_features(tabular_figures())
-                            .child(SharedString::from(old_no)),
-                    )
-                    .child(
-                        div()
-                            .w(px(32.0))
-                            .flex_shrink_0()
-                            .text_right()
-                            .text_color(t.fg_subtle)
-                            .font_features(tabular_figures())
-                            .child(SharedString::from(new_no)),
-                    )
-                    .child(div().w(px(12.0)).flex_shrink_0().child(sign))
-                    .child(div().flex_none().whitespace_nowrap().child(SharedString::from(line.text.clone()))),
-            );
+            let (tint, color, sign) = tint(line.kind);
+            let gutter = format!("{} {} {sign}", number(line.old_line), number(line.new_line));
+            rows.push(DiffRow { gutter, text: &line.text, color, bold: false, tint });
         }
     }
+    let lines =
+        div().min_w_full().flex_none().font_family(mono).text_size(px(TEXT_SM)).line_height(px(LINE_CAPTION)).child(diff_text::lines(
+            format!("diff-text:{key}"),
+            &rows,
+            t.fg_subtle,
+        ));
 
     let scrolled = h_scroll(
         SharedString::from(format!("diff-x:{key}")),

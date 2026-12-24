@@ -9,7 +9,9 @@ use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 
 use fugue_store::{Diff, DiffOp};
 use ui_kit::px;
-use ui_kit::{h_scroll, Tokens, H_SCROLL_BAR_H, RADIUS_MD};
+use ui_kit::{h_scroll, Tokens, RADIUS_MD};
+
+use crate::diff_text::{self, DiffRow};
 
 pub fn render(id: u64, diff: &Arc<Diff>, cx: &App) -> impl IntoElement {
     let t = Tokens::of(cx);
@@ -45,26 +47,19 @@ pub fn render(id: u64, diff: &Arc<Diff>, cx: &App) -> impl IntoElement {
         .child(path)
         .child(div().flex_shrink_0().text_size(px(11.0)).text_color(t.status_success).child(format!("+{}", diff.added)))
         .child(div().flex_shrink_0().text_size(px(11.0)).text_color(t.tone_danger.fg).child(format!("-{}", diff.removed)));
-    // Lines are never wrapped: the block grows to its widest line and scrolls sideways under the header, so a
-    // tint spans the whole line however long it is. The strip under the last line is kept for the scrollbar.
-    let lines = v_flex()
-        .min_w_full()
-        .flex_none()
-        .pt_1()
-        .pb(px(H_SCROLL_BAR_H))
-        .font_family(mono)
-        .text_size(px(12.0))
-        .line_height(px(16.0))
-        .children(diff.lines.iter().map(|line| {
-            let (bg, fg, sign) = tint(line.op);
-            h_flex()
-                .min_w_full()
-                .px_3()
-                .text_color(fg)
-                .when_some(bg, |el, bg| el.bg(bg))
-                .child(div().w(px(14.0)).flex_shrink_0().child(sign))
-                .child(div().flex_none().whitespace_nowrap().child(line.text.clone()))
-        }));
+    let rows: Vec<DiffRow> = diff
+        .lines
+        .iter()
+        .map(|line| {
+            let (tint, color, sign) = tint(line.op);
+            DiffRow { gutter: sign.into(), text: &line.text, color, bold: false, tint }
+        })
+        .collect();
+    let lines = div().min_w_full().flex_none().font_family(mono).text_size(px(12.0)).line_height(px(16.0)).child(diff_text::lines(
+        format!("diff-text:{id}"),
+        &rows,
+        t.fg_subtle,
+    ));
     v_flex()
         .w_full()
         .overflow_hidden()

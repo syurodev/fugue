@@ -17,7 +17,7 @@ use crate::live_turn::LiveTurn;
 use crate::rows_model::RowsState;
 use crate::transcript::Transcript;
 
-fn words(text: &str, time: &str, copy: bool) -> TranscriptMessageText {
+pub(crate) fn words(text: &str, time: &str, copy: bool) -> TranscriptMessageText {
     TranscriptMessageText {
         text: text.into(),
         time_label: time.into(),
@@ -28,7 +28,7 @@ fn words(text: &str, time: &str, copy: bool) -> TranscriptMessageText {
     }
 }
 
-fn message(id: &str, sequence: u64, m: TranscriptMessageText) -> TranscriptRowItem {
+pub(crate) fn message(id: &str, sequence: u64, m: TranscriptMessageText) -> TranscriptRowItem {
     TranscriptRowItem {
         item_id: id.into(),
         revision: 1,
@@ -38,7 +38,7 @@ fn message(id: &str, sequence: u64, m: TranscriptMessageText) -> TranscriptRowIt
     }
 }
 
-fn row(id: &str, kind: &str, footer: &str) -> TranscriptRowRecord {
+pub(crate) fn row(id: &str, kind: &str, footer: &str) -> TranscriptRowRecord {
     TranscriptRowRecord { key: id.into(), r#type: kind.into(), item_id: id.into(), footer: footer.into(), ..Default::default() }
 }
 
@@ -190,7 +190,9 @@ impl Transcript {
     pub fn demo_host_rows(session_id: &str, cx: &mut Context<Self>) -> Self {
         let live = LiveState::new(Handle::closed(), RowsState::default());
         let mut this = Self::build(Vec::new(), Generator::for_key(session_id), Some(live), cx);
-        if env_flag("FUGUE_DEMO_BACKGROUND", false) {
+        if env_flag("FUGUE_DEMO_TOOLS", false) {
+            this.seed_demo_tools(session_id, cx);
+        } else if env_flag("FUGUE_DEMO_BACKGROUND", false) {
             this.seed(session_id, resumed_window(), cx);
             this.background = Some("1 subagent running in the background".into());
         } else {

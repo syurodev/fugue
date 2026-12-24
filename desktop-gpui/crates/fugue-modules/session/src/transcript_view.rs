@@ -5,7 +5,10 @@ use fugue_store::{ApprovalsStore, Transcript, TranscriptPhase};
 use gpui::SharedString;
 use std::cell::Cell;
 use std::rc::Rc;
-use ui_kit::{button, lucide, scroll_y, waiting, ButtonKind, ControlSize, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY, TEXT_SM};
+use ui_kit::{
+    button, copy_exactly, lucide, scroll_y, waiting, ButtonKind, ControlSize, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY,
+    TEXT_SM,
+};
 
 use gpui::prelude::*;
 use gpui::{div, Context, Div, Entity, IntoElement, Render, Window};
@@ -227,7 +230,7 @@ impl Render for TranscriptView {
                     this.update(cx, |t, cx| t.toggle(id, cx)).ok();
                 }
             };
-            row::render(&item, expanded, on_toggle, cx)
+            row::render(&item, expanded, &this, on_toggle, cx)
         })
         .with_list_style(gpui::StyleRefinement::default().pb(px(reserve)).px(px(GUTTER)))
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
@@ -255,7 +258,7 @@ impl Render for TranscriptView {
         )
         .absolute()
         .size_full();
-        gpui::div()
+        copy_exactly(gpui::div())
             .relative()
             .size_full()
             .flex()

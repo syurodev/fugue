@@ -616,6 +616,8 @@ What was easy:
 - The Kit's `TitleBar` already does client-side decoration on Linux: window move, double click to maximise,
   min/max/close buttons that follow the desktop's button layout, and it hides them when the compositor draws
   its own title bar. `window_border()` adds the resize hit zones. This is a lot of platform work for free.
+  The Kit's `Root` already draws that border, so no crate calls it (FUG-610: a second one stops every mouse move under
+  client-side decorations, and no drag selects; `window_border_tests.rs` checks this).
 - `Theme::update` plus `ThemeColor` fields took the `tokens.css` palette without per-element colours; the
   Kit's own `Button`, `Input` and `Tag` pick it up. Light/dark is one call.
 - Lucide names in the Kit's icon set match `lucide-react`, so icons mapped one to one.
@@ -1315,6 +1317,18 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
   digits, worded by the Go `FormatDuration` rule (`format_duration`, tested against
   `internal/transcript/testdata/format_duration.json`); the label is its own small view with its own ticker, so a tick repaints that label only; it ticks only while drawn and stops after one hour, keeping the last value.
   `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1` draws a host-shaped demo (labels, a footer, one running compaction) for screenshots.
+- Text selection and code copy (FUG-610): every stretch of transcript text is selected by dragging, across rows too, and
+  Ctrl+C copies it. Replies use the Kit's `TextView`. Other text (user messages, reasoning, tool command and output,
+  diffs, search entries) uses `ui_kit::plain_text`, a `TextView` of one unstyled code block, because a drag only crosses
+  elements that the Kit orders the same way (by paint). Its fence is left open, so a streaming text only grows and keeps
+  its selection. `ui_kit::copy_exactly` on the transcript's root keeps the indentation that the Kit's Copy would trim.
+  A diff is two columns (numbers and signs, then code), so only the code is selected. The highlight is the opaque theme
+  token `selection`, for fields too.
+  A fenced code block has a copy button in its header (`code_copy.rs`), outside the horizontal scroller: the code only,
+  no fences and no language; "Copied" for 2 seconds (the language caption hides meanwhile).
+  Limits: a row scrolled out of the virtual list is not drawn, so a selection over rows that left the view may not be
+  copied; a drag that starts inside a Markdown table cell stays in that cell (Kit); the Jira card and the grid of a
+  data table are not selectable.
 - Reasoning rows (FUG-552, `trow_thought.rs`, rules in `fugue-store/src/rows_text.rs`): a thought that `opens` has the
   same disclosure as the folds and group headers (the chevron takes the leading icon slot, right when closed, down when open, the whole line is the hit target and a Tab
   stop with the kit ring, Enter or Space toggles). Its text is drawn plain with line breaks and spaces kept (not

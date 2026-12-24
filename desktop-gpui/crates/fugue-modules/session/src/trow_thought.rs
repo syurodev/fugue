@@ -7,7 +7,7 @@ use gpui::{div, AnyElement, App, SharedString};
 use gpui_component::v_flex;
 
 use fugue_store::TranscriptRowRecord;
-use ui_kit::{Tokens, LINE_SM, TEXT_SM};
+use ui_kit::{plain_text, Tokens, LINE_SM, TEXT_SM};
 
 use crate::trow::Ctx;
 use crate::trow_message::{cut_note, shown};
@@ -18,7 +18,13 @@ pub fn body(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement
     let shown = shown(row, ctx)?;
     let t = Tokens::of(cx);
     let color = if shown.placeholder { t.fg_subtle } else { t.fg_muted };
-    let text = div().w_full().min_w_0().text_size(px(TEXT_SM)).line_height(px(LINE_SM)).text_color(color).child(shown.text.clone());
+    let text = div()
+        .w_full()
+        .min_w_0()
+        .text_size(px(TEXT_SM))
+        .line_height(px(LINE_SM))
+        .text_color(color)
+        .child(plain_text(SharedString::from(format!("thought-text:{}", row.item_id)), shown.text.clone()));
     Some(v_flex().w_full().mt_1().ml_6().px_1().child(text).children(cut_note(&shown, row, ctx, cx)).into_any_element())
 }
 

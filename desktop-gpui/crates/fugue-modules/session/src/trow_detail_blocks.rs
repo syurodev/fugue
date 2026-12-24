@@ -1,13 +1,15 @@
 //! Text, terminal (with safe ANSI span colouring), entries, and fetched URL blocks for tool details (FUG-553).
 
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, FontWeight, SharedString, StyledText, TextRun};
+use std::ops::Range;
+
+use gpui::{div, AnyElement, App, FontWeight, HighlightStyle, SharedString};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 
 use fugue_store::{DetailLabels, EntriesBody, FetchedBody, TerminalBody, TerminalSpan};
 use ui_kit::{
-    h_scroll, pressable, scroll_y, tabular_figures, Tokens, H_SCROLL_BAR_H, LINE_CAPTION, RADIUS_MD, RADIUS_SM, SCROLL_MAX_TEXT,
-    TEXT_CAPTION, TEXT_SM,
+    h_scroll, plain_text, pressable, scroll_y, Tokens, H_SCROLL_BAR_H, LINE_CAPTION, RADIUS_MD, RADIUS_SM, SCROLL_MAX_TEXT, TEXT_CAPTION,
+    TEXT_SM,
 };
 
 use crate::trow::Ctx;
@@ -83,7 +85,7 @@ pub fn text_block(item_id: &str, label: &str, text: &str, labels: &DetailLabels,
         .line_height(px(LINE_CAPTION))
         .text_color(t.fg)
         .when(!wrapped, |el| el.whitespace_nowrap())
-        .child(SharedString::from(text.to_owned()));
+        .child(plain_text(SharedString::from(format!("text:{item_id}")), SharedString::from(text.to_owned())));
     let body = if wrapped {
         scroll_y(SharedString::from(format!("text-y:{item_id}")), px(SCROLL_MAX_TEXT)).child(inner).into_any_element()
     } else {
@@ -121,12 +123,12 @@ pub fn terminal(item_id: &str, title: &str, body: &TerminalBody, labels: &Detail
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.fg)
                 .when(!wrapped, |el| el.whitespace_nowrap())
-                .child(SharedString::from(cmd)),
+                .child(plain_text(SharedString::from(format!("command:{item_id}")), cmd)),
         );
     }
     if !body.output.is_empty() {
-        let runs = safe_runs(&body.output, &body.spans, cx);
-        let styled = StyledText::new(SharedString::from(body.output.clone())).with_runs(runs);
+        let spans = safe_highlights(&body.output, &body.spans, cx);
+        let styled = plain_text(SharedString::from(format!("output:{item_id}")), body.output.clone()).highlights(spans);
         content = content.child(div().text_color(t.fg).when(!wrapped, |el| el.whitespace_nowrap()).child(styled));
     }
 
@@ -151,11 +153,10 @@ pub fn terminal(item_id: &str, title: &str, body: &TerminalBody, labels: &Detail
         .into_any_element()
 }
 
-/// Converts host `TerminalSpan` byte ranges into GPUI `TextRun`s with strict bounds and UTF-8 boundary checks.
-fn safe_runs(output: &str, spans: &[TerminalSpan], cx: &App) -> Vec<TextRun> {
+/// Converts host `TerminalSpan` byte ranges into highlights with strict bounds and UTF-8 boundary checks.
+fn safe_highlights(output: &str, spans: &[TerminalSpan], cx: &App) -> Vec<(Range<usize>, HighlightStyle)> {
     let t = Tokens::of(cx);
     let len = output.len();
-    let base_font = cx.theme().mono_font_family.clone();
     let mut valid: Vec<(usize, usize, &TerminalSpan)> = spans
         .iter()
         .filter_map(|s| {
@@ -166,53 +167,52 @@ fn safe_runs(output: &str, spans: &[TerminalSpan], cx: &App) -> Vec<TextRun> {
         .collect();
     valid.sort_by_key(|(start, _, _)| *start);
 
-    let mut runs = Vec::with_capacity(valid.len() * 2 + 1);
+    let mut highlights = Vec::with_capacity(valid.len());
     let mut cursor = 0usize;
-    let base_run = |run_len: usize| TextRun {
-        len: run_len,
-        font: gpui::font(base_font.clone()),
-        color: t.fg,
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
     for (start, end, span) in valid {
         if start < cursor {
             continue; // skip overlapping span safely
         }
-        if start > cursor {
-            runs.push(base_run(start - cursor));
-        }
         let color = if span.dim && span.fg == 0 { t.fg_muted } else { t.ansi_fg(span.fg) };
-        let mut font = gpui::font(base_font.clone());
-        if span.bold {
-            font.weight = FontWeight::BOLD;
-        }
-        runs.push(TextRun { len: end - start, font, color, background_color: None, underline: None, strikethrough: None });
+        let font_weight = span.bold.then_some(FontWeight::BOLD);
+        highlights.push((start..end, HighlightStyle { color: Some(color), font_weight, ..Default::default() }));
         cursor = end;
     }
-    if cursor < len {
-        runs.push(base_run(len - cursor));
-    }
-    runs
+    highlights
 }
 
-/// Up to 200 `path:line` entries plus optional truncation note.
-pub fn entries(body: &EntriesBody, cx: &App) -> AnyElement {
+/// Up to 200 `path:line` entries, one per line of a text that can be selected, plus an optional truncation note.
+pub fn entries(item_id: &str, body: &EntriesBody, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
-    let mono = cx.theme().mono_font_family.clone();
-    let items = body.entries.iter().take(200).map(|entry| {
-        let mut row =
-            h_flex().gap_1().px_2().py_0p5().rounded(px(RADIUS_SM)).bg(t.fill_soft).font_family(mono.clone()).text_size(px(TEXT_SM));
-        row = row.child(div().text_color(t.fg).child(SharedString::from(entry.path.clone())));
-        if entry.line > 0 {
-            row = row.child(
-                div().text_color(t.fg_subtle).font_features(tabular_figures()).child(SharedString::from(format!(":{}", entry.line))),
-            );
+    let (mut text, mut lines) = (String::new(), Vec::new());
+    for entry in body.entries.iter().take(200) {
+        if !text.is_empty() {
+            text.push('\n');
         }
-        row
-    });
-    let mut out = v_flex().w_full().min_w_0().gap_1().child(h_flex().flex_wrap().gap_1().children(items));
+        text.push_str(&entry.path);
+        if entry.line > 0 {
+            let start = text.len();
+            text.push_str(&format!(":{}", entry.line));
+            lines.push((start..text.len(), HighlightStyle { color: Some(t.fg_muted), ..Default::default() }));
+        }
+    }
+    let list = div()
+        .min_w_full()
+        .px_2()
+        .py_1()
+        .whitespace_nowrap()
+        .font_family(cx.theme().mono_font_family.clone())
+        .text_size(px(TEXT_SM))
+        .line_height(px(LINE_CAPTION))
+        .text_color(t.fg)
+        .child(plain_text(SharedString::from(format!("entries:{item_id}")), text).highlights(lines));
+    let scrolled = h_scroll(
+        SharedString::from(format!("entries-x:{item_id}")),
+        scroll_y(SharedString::from(format!("entries-y:{item_id}")), px(SCROLL_MAX_TEXT))
+            .child(div().min_w_full().pb(px(H_SCROLL_BAR_H)).child(list)),
+    );
+    let mut out =
+        v_flex().w_full().min_w_0().gap_1().child(div().w_full().min_w_0().rounded(px(RADIUS_SM)).bg(t.fill_soft).child(scrolled));
     if !body.note.is_empty() {
         out = out.child(div().text_size(px(TEXT_CAPTION)).text_color(t.fg_subtle).child(SharedString::from(body.note.clone())));
     }

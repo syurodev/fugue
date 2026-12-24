@@ -249,7 +249,7 @@ impl Transcript {
         cx.notify();
     }
 
-    fn finish(&mut self, step: Step, cx: &mut Context<Self>) {
+    pub(crate) fn finish(&mut self, step: Step, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_ref() else { return };
         live.send(step.reads);
         let (len, ready) = (live.rows.rows().len(), live.rows.phase() == Phase::Ready);

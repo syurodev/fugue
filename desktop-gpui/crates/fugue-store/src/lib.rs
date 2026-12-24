@@ -66,6 +66,7 @@ mod demo_motion;
 mod demo_rows;
 mod demo_stopped;
 mod demo_subagents;
+mod demo_tool_rows;
 mod detail_model;
 mod draft_book;
 mod elapsed_ticker;
