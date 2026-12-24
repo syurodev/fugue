@@ -5,14 +5,13 @@ use std::ops::Range;
 
 use gpui::prelude::*;
 use gpui::{div, Context, Div, Window};
-use gpui_component::v_flex;
+use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::ComposerTarget;
-use ui_kit::{action_row, px, ActionMark, ROW_H};
+use ui_kit::{button_glyph, panel_row, px, Tokens, ICON_MD, PANEL_GAP, PANEL_PAD, PANEL_ROW_H, TEXT_SM};
 
 use crate::composer::Composer;
-use crate::composer_menus::PANEL_PAD;
 use crate::composer_panels::Kind;
 
 #[derive(Clone, Copy, Debug)]
@@ -23,11 +22,18 @@ enum Item {
     Commands,
 }
 
-const ITEMS: [(Item, ActionMark, &str, &str); 4] = [
-    (Item::Attach, ActionMark::Icon(Lucide::Paperclip), "Attach files", ""),
-    (Item::History, ActionMark::Icon(Lucide::Clock), "Prompt history", "Ctrl+R"),
-    (Item::Mention, ActionMark::Icon(Lucide::AtSign), "Mention a file", "@"),
-    (Item::Commands, ActionMark::Sign("/"), "Commands", "/"),
+/// The mark that starts a row: an icon, or the sign the row types (Lucide has no bare slash).
+#[derive(Clone, Copy, Debug)]
+enum Mark {
+    Icon(Lucide),
+    Sign(&'static str),
+}
+
+const ITEMS: [(Item, Mark, &str, &str); 4] = [
+    (Item::Attach, Mark::Icon(Lucide::Paperclip), "Attach files", ""),
+    (Item::History, Mark::Icon(Lucide::Clock), "Prompt history", "Ctrl+R"),
+    (Item::Mention, Mark::Icon(Lucide::AtSign), "Mention a file", "@"),
+    (Item::Commands, Mark::Sign("/"), "Commands", "/"),
 ];
 
 /// Where `sign` goes in `value` and what is inserted there so that it opens its menu: after the selection, which is
@@ -102,20 +108,33 @@ impl Composer {
 
     /// The menu's natural height and its content.
     pub(crate) fn add_panel(&mut self, cx: &mut Context<Self>) -> (f32, Div) {
-        let height = 2.0 * PANEL_PAD + ITEMS.len() as f32 * ROW_H + 2.0;
+        let t = Tokens::of(cx).clone();
+        let height = 2.0 * PANEL_PAD + ITEMS.len() as f32 * PANEL_ROW_H;
         let enabled = self.add_enabled(cx);
         let cursor = self.panels.cursor;
-        let focus = self.panels.pop(Kind::Add).focus.clone();
         let rows: Vec<_> = ITEMS
             .into_iter()
             .zip(enabled)
             .enumerate()
-            .map(|(at, ((_, icon, label, key), on))| {
-                action_row((Kind::Add.id(), at), icon, label, key, cursor == Some(at), on, cx)
+            .map(|(at, ((_, mark, label, key), on))| {
+                let slot = div().w(px(ICON_MD)).flex_shrink_0().flex().justify_center().map(|slot| match mark {
+                    Mark::Icon(icon) => slot.child(button_glyph(icon, ICON_MD, on, cx)),
+                    Mark::Sign(sign) => slot.text_color(t.icon_muted).child(sign),
+                });
+                let face = h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap(px(PANEL_GAP))
+                    .text_color(if on { t.fg } else { t.fg_muted })
+                    .child(slot)
+                    .child(div().flex_1().min_w_0().truncate().child(label))
+                    .when(!key.is_empty(), |el| el.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(key)));
+                panel_row((Kind::Add.id(), at), label, PANEL_ROW_H, cursor == Some(at), on, face, cx)
                     .on_click(cx.listener(move |this, _, window, cx| this.pick_add(at, window, cx)))
             })
             .collect();
-        let content = v_flex().id(Kind::Add.id()).track_focus(&focus).size_full().p(px(PANEL_PAD)).children(rows);
+        let focus = &self.panels.pop(Kind::Add).focus;
+        let content = v_flex().id(Kind::Add.id()).track_focus(focus).size_full().p(px(PANEL_PAD)).children(rows);
         (height, div().flex().flex_col().child(content))
     }
 }

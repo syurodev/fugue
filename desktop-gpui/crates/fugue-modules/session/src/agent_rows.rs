@@ -1,17 +1,14 @@
-//! What the agent panel lists for one vendor (FUG-578), as plain values: the recent models, the host's rows and its
-//! "More" rows, the line that says why a group cannot be picked, and "Custom model…". Nothing here decides what may be
-//! picked: a row is pickable when the host gave its group no reason.
+//! What the model panel lists for one vendor (FUG-578, FUG-607), as plain values: the line that says why a group cannot
+//! be picked, the host's rows, "More models" with its rows and "Custom model…". Typing filters all of them into one
+//! list. Nothing here decides what may be picked: a row is pickable when the host gave its group no reason.
 
 use fugue_store::{ModelGroup, ModelRow};
+use ui_kit::{PANEL_LABEL_H, PANEL_ROW_H};
 
-/// The heights of the rows, in design pixels, so the panel knows its height before it draws.
-pub(crate) const LABEL_H: f32 = 24.0;
-pub(crate) const ROW_H: f32 = 32.0;
 pub(crate) const CUSTOM_INPUT_H: f32 = 40.0;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Item {
-    Label(&'static str),
     /// The host's reason for a group that cannot be picked, or that a listing runs.
     Reason(String),
     Model {
@@ -20,7 +17,10 @@ pub(crate) enum Item {
         sub: String,
         checked: bool,
         enabled: bool,
-        more: bool,
+    },
+    /// "More models", which shows or folds the rest.
+    More {
+        open: bool,
     },
     Empty,
     /// "Custom model…", or the field it opened.
@@ -32,27 +32,27 @@ pub(crate) enum Item {
 impl Item {
     pub(crate) fn height(&self) -> f32 {
         match self {
-            Self::Label(_) | Self::Reason(_) => LABEL_H,
+            Self::Reason(_) => PANEL_LABEL_H,
             Self::Custom { editing: true } => CUSTOM_INPUT_H,
-            Self::Model { .. } | Self::Empty | Self::Custom { .. } => ROW_H,
+            Self::Model { .. } | Self::More { .. } | Self::Empty | Self::Custom { .. } => PANEL_ROW_H,
         }
     }
 
     /// True for a row the arrows stop on and Enter picks.
     pub(crate) fn pickable(&self) -> bool {
-        matches!(self, Self::Model { enabled: true, .. } | Self::Custom { editing: false })
+        matches!(self, Self::Model { enabled: true, .. } | Self::More { .. } | Self::Custom { editing: false })
     }
 }
 
 pub(crate) struct Listing<'a> {
     pub(crate) group: Option<&'a ModelGroup>,
-    /// The vendor's recent models; empty when the tab is not the vendor in use.
-    pub(crate) recent: &'a [String],
     pub(crate) query: &'a str,
+    /// The user's choice for "More models"; `None` opens it when the model in use is in there.
+    pub(crate) more_open: Option<bool>,
     pub(crate) editing_custom: bool,
 }
 
-pub(crate) fn items(listing: &Listing, checked: impl Fn(&ModelRow) -> bool) -> Vec<Item> {
+pub(crate) fn items(listing: &Listing) -> Vec<Item> {
     let mut out = Vec::new();
     let Some(group) = listing.group else {
         return vec![Item::Reason("Loading models...".into())];
@@ -65,37 +65,27 @@ pub(crate) fn items(listing: &Listing, checked: impl Fn(&ModelRow) -> bool) -> V
     }
     let query = listing.query.trim().to_lowercase();
     let matches = |r: &&ModelRow| query.is_empty() || r.label.to_lowercase().contains(&query) || r.id.to_lowercase().contains(&query);
-    let row = |r: &ModelRow, more: bool| Item::Model {
-        id: r.id.clone(),
-        label: r.label.clone(),
-        sub: r.sub.clone(),
-        checked: checked(r),
-        enabled,
-        more,
-    };
+    let row = |r: &ModelRow| Item::Model { id: r.id.clone(), label: r.label.clone(), sub: r.sub.clone(), checked: r.checked, enabled };
+    let rows = group.rows.iter().filter(matches).map(row);
+    let custom = enabled.then_some(Item::Custom { editing: listing.editing_custom });
     if query.is_empty() {
-        let recent: Vec<&ModelRow> =
-            listing.recent.iter().filter_map(|id| group.rows.iter().chain(&group.more).find(|r| &r.id == id)).collect();
-        if !recent.is_empty() {
-            out.push(Item::Label("Recent"));
-            out.extend(recent.into_iter().map(|r| row(r, false)));
+        out.extend(rows);
+        if !group.more.is_empty() || enabled {
+            let open = listing.more_open.unwrap_or_else(|| group.more.iter().any(|r| r.checked));
+            out.push(Item::More { open });
+            if open {
+                out.extend(group.more.iter().map(row));
+                out.extend(custom);
+            }
         }
-    }
-    let rows: Vec<&ModelRow> = group.rows.iter().filter(matches).collect();
-    let more: Vec<&ModelRow> = group.more.iter().filter(matches).collect();
-    if !rows.is_empty() {
-        out.push(Item::Label("All models"));
-        out.extend(rows.iter().map(|r| row(r, false)));
-    }
-    if !more.is_empty() {
-        out.push(Item::Label("More"));
-        out.extend(more.iter().map(|r| row(r, true)));
-    }
-    if rows.is_empty() && more.is_empty() && !query.is_empty() {
-        out.push(Item::Empty);
-    }
-    if enabled {
-        out.push(Item::Custom { editing: listing.editing_custom });
+    } else {
+        let before = out.len();
+        out.extend(rows);
+        out.extend(group.more.iter().filter(matches).map(row));
+        if out.len() == before {
+            out.push(Item::Empty);
+        }
+        out.extend(custom);
     }
     out
 }
@@ -113,13 +103,18 @@ pub(crate) fn step(items: &[Item], from: Option<usize>, step: isize) -> Option<u
     Some(pickable[next])
 }
 
+/// The row of the model in use.
+pub(crate) fn checked(items: &[Item]) -> Option<usize> {
+    items.iter().position(|item| matches!(item, Item::Model { checked: true, enabled: true, .. }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use fugue_store::VendorKind;
 
-    fn model(id: &str) -> ModelRow {
-        ModelRow { is_default: false, id: id.into(), label: id.to_uppercase(), sub: String::new(), checked: false }
+    fn model(id: &str, checked: bool) -> ModelRow {
+        ModelRow { is_default: false, id: id.into(), label: id.to_uppercase(), sub: String::new(), checked }
     }
 
     fn group(reason: &str) -> ModelGroup {
@@ -127,45 +122,50 @@ mod tests {
             vendor: VendorKind::Claude,
             title: "Claude".into(),
             reason: reason.into(),
-            rows: vec![model("a"), model("b")],
-            more: vec![model("old")],
+            rows: vec![model("a", true), model("b", false)],
+            more: vec![model("old", false)],
             loading: false,
         }
     }
 
-    fn listing<'a>(group: &'a ModelGroup, recent: &'a [String], query: &'a str) -> Vec<Item> {
-        items(&Listing { group: Some(group), recent, query, editing_custom: false }, |_| false)
-    }
-
-    #[test]
-    fn recent_then_all_then_more_then_custom_and_search_drops_recent() {
-        let g = group("");
-        let recent = vec!["b".to_owned(), "gone".to_owned()];
-        let names: Vec<String> = listing(&g, &recent, "")
+    fn listing(group: &ModelGroup, query: &str, more_open: Option<bool>) -> Vec<String> {
+        items(&Listing { group: Some(group), query, more_open, editing_custom: false })
             .iter()
             .map(|item| match item {
-                Item::Label(l) => format!("#{l}"),
                 Item::Model { id, .. } => id.clone(),
+                Item::More { open } => format!("more:{open}"),
                 Item::Custom { .. } => "custom".into(),
-                Item::Reason(_) | Item::Empty => "?".into(),
+                Item::Empty => "none".into(),
+                Item::Reason(_) => "reason".into(),
             })
-            .collect();
-        assert_eq!(names, ["#Recent", "b", "#All models", "a", "b", "#More", "old", "custom"]);
-        assert!(listing(&g, &recent, "old").iter().all(|i| !matches!(i, Item::Label("Recent"))));
-        assert!(listing(&g, &recent, "zzz").contains(&Item::Empty));
+            .collect()
     }
 
     #[test]
-    fn a_group_with_a_reason_has_nothing_to_pick_and_the_arrows_skip_labels() {
-        let dim = group("Signed out");
-        let list = listing(&dim, &[], "");
-        assert_eq!(step(&list, None, 1), None);
+    fn the_rest_and_the_custom_model_fold_under_more() {
         let g = group("");
-        let list = listing(&g, &[], "");
-        let first = step(&list, None, 1);
-        assert_eq!(first, Some(1));
-        assert_eq!(step(&list, first, 1), Some(2));
-        assert_eq!(step(&list, Some(2), 1), Some(4), "the More label is skipped");
-        assert_eq!(step(&list, first, -1), first);
+        assert_eq!(listing(&g, "", None), ["a", "b", "more:false"]);
+        assert_eq!(listing(&g, "", Some(true)), ["a", "b", "more:true", "old", "custom"]);
+        let mut used = group("");
+        used.more[0].checked = true;
+        assert_eq!(listing(&used, "", None), ["a", "b", "more:true", "old", "custom"], "the model in use is in sight");
+    }
+
+    #[test]
+    fn typing_filters_every_row_into_one_list() {
+        let g = group("");
+        assert_eq!(listing(&g, " OL ", None), ["old", "custom"]);
+        assert_eq!(listing(&g, "zzz", None), ["none", "custom"]);
+    }
+
+    #[test]
+    fn a_group_with_a_reason_has_no_model_to_pick_and_the_arrows_skip_words() {
+        let dim = items(&Listing { group: Some(&group("Signed out")), query: "b", more_open: None, editing_custom: false });
+        assert_eq!(step(&dim, None, 1), None);
+        assert_eq!(checked(&dim), None);
+        let list = items(&Listing { group: Some(&group("")), query: "", more_open: None, editing_custom: false });
+        assert_eq!(checked(&list), Some(0));
+        assert_eq!(step(&list, Some(1), 1), Some(2), "More is a row too");
+        assert_eq!(step(&list, Some(0), -1), Some(0));
     }
 }

@@ -321,8 +321,34 @@ word). A pick only fills the prompt.
   (`composer_command.rs`). While the input method composes, the menu takes no key and does not change.
 - Until the answer for the current query is there, the previous rows stay drawn but cannot be picked, and Enter does not
   send. A menu with only words ("No matching files") leaves every key but Escape to the field.
-- It stands over the composer's box in line with the `/` or `@`, under the box without room, inside the window, and fades and rises in 160 ms (out in
-  120 ms; a fade only under reduced motion).
+- It stands over the composer's box in line with the `/` or `@`, under the box without room, inside the window, grows
+  out of the sign in 160 ms and shrinks back in 120 ms (a fade only under reduced motion).
+- `/` rows are two columns, command and description, with the reason of a disabled command kept; `@` rows are the file
+  or folder icon, the name and the dimmed path after it.
+
+## Composer panels (FUG-607)
+
+Everything that opens from the composer is one kind of surface: no border, a fill one step above the box
+(`panel_fill`), a 14 px radius with 8 px rows inside, a soft shadow, grown from the control that opened it and shrunk
+back into it (`popout.rs`). The rows, tabs, text actions, the filter and the split bar are `ui-kit/src/panel.rs`.
+
+- **Model.** Vendor tabs, the host's main models, "More models" (the rest and "Custom model…"; open already when the
+  model in use is there) and the effort pinned at the bottom. There is no search box: typing filters every row, and the
+  text shows beside the tabs with a way to clear it. The filter is a real text input, so an input method composes into
+  it.
+- **Effort.** A stepped slider (`ui-kit/src/step_slider.rs`, on the base slider), one stop per level the host offers,
+  with the level's name and a line about it. Tab reaches it and the arrows move it; a drag picks when let go. The
+  host's read-only reason stays under it.
+- **Permission mode.** Icon, name and, only for a mode whose meaning is known from the code or the host (the vendor's
+  default, `plan`, Codex's two sandbox presets, a mode the host says approves by itself), a line about it. A mode that
+  approves by itself has the warning colour.
+- **Context.** The share used, the tokens of the window, a bar cut by category with the auto-compact point marked, and
+  the legend in the bar's order with each count, so colour is not the only cue. Deferred, free and reserved room are in
+  the legend with a hollow mark and not in the bar.
+- **MCP.** Servers that need the user come first with "Sign in" or "Retry", then the connected ones and the ones that
+  are off, a line each with a switch. The sign-in block is unchanged.
+- **History and templates.** Tabs and the filter on one line; a pick fills the field and sends nothing; "Save prompt as
+  template" is the last row.
 
 ## Attachments (FUG-580)
 
@@ -357,7 +383,7 @@ prompt drops them.
   their count. The ring is alone under 70 %, then it warns and shows the share. The full figures are in the tooltip and
   the accessible label. A vendor or session that cannot answer shows nothing.
 - No polling. A read happens when the composer of a live session is drawn and does not have the value, when its panel
-  is opened or refreshed, and after an MCP write. The context is also read again when a turn ends or the model changes.
+  is opened or retried, and after an MCP write. The context is also read again when a turn ends or the model changes.
   A failed read is not repeated until the user does something. An answer is matched by a ticket and the session id.
 - Server names, category names and host errors are bounded in `fugue-hostlink/src/controls.rs` and drawn as plain,
   left-to-right text; the lists are capped at 64.
@@ -1352,12 +1378,12 @@ The composer sends what the user typed and draws what the host says; the rules s
   and workspace are icons, the effort is left out and the placeholder is shorter. The mode's icon takes the warning
   colour when the mode approves by itself and the plain foreground for any other mode that is not the default. Panels of the lower row stand just over their chip and may cover the
   box; "+", the history and the caret menus stand over the box. The host's reasons, failures and held prompts fold in
-  above the box.
-- Agent panel (FUG-578): search, the vendor tabs (other vendors are disabled in a running session), Recent (new session),
-  the host's model rows and "More", "Custom model…", and the effort levels pinned at the bottom. It stays open after a pick;
-  Escape, a press outside and the chip close it. It opens from the chip or Cmd/Ctrl+Shift+M; the arrows and Enter work from
-  the search field. It stands just over its chip and is pushed lower only with under 300 px free there; only the list scrolls.
-  Mode and workspace menus use the same surface and close on a pick.
+  above the box. A docked composer ends `COMPOSER_DOCK_PAD` (6 px) above the bottom of its slot: the row's chips carry
+  their own air (FUG-607).
+- Model panel (FUG-578, FUG-607; see "Composer panels"): other vendors' tabs are disabled in a running session. It
+  stays open after a pick; Escape, a press outside and the chip close it. It opens from the chip or Cmd/Ctrl+Shift+M; the
+  arrows and Enter work from the filter, and Tab reaches the rows and the slider. It stands just over its chip and is
+  pushed lower only with under 300 px free there; only the list scrolls. Mode and workspace menus close on a pick.
 - Prompt queue (FUG-414): a vendor that cannot steer (Antigravity) takes one turn at a time, so while its turn runs the
   host says `queue` and Enter calls `QueuePrompt`. The host holds up to 10 prompts per session in memory (a host restart
   loses them; their text is never logged) and sends the next when a turn ends in success; Stop, a failed turn and closing the
@@ -1421,8 +1447,9 @@ The composer sends what the user typed and draws what the host says; the rules s
 - Code: `fugue-hostlink/src/composer*.rs` (values, calls, link), `fugue-store/src/composer_model.rs` and
   `composer_write.rs` (state, no GPUI, tested in `composer_tests.rs`), `composer.rs` (GPUI store),
   `fugue-modules/session/src/composer.rs` (view), `composer_row.rs` (buttons), `composer_unfold.rs` (the box unfolding), `composer_status.rs` and `composer_status_data.rs` (the row under the box), `composer_tray.rs` (the lines above),
-  `composer_panels.rs`, `composer_agent.rs`, `composer_menus.rs` and `popout.rs` (what opens out of a chip),
-  `composer_arrival.rs` (the glide); `ui-kit` has the motion (`reveal.rs`, `glide.rs`) and the controls (`chips.rs`).
+  `composer_panels.rs`, `composer_agent.rs` and `composer_agent_view.rs`, `composer_effort.rs`, `composer_filter.rs`,
+  `composer_menus.rs` and `popout.rs` (what opens out of a chip),
+  `composer_arrival.rs` (the glide); `ui-kit` has the motion (`reveal.rs`, `glide.rs`) and the controls (`panel.rs`, `step_slider.rs`).
 - Demo (FUG-578): `FUGUE_DEMO=1` answers the composer with made-up values (`demo_composer.rs`); `FUGUE_DEMO_COMPOSER=running`
   or `queued` sets what an open session is doing.
 - Differences from Electron: no client-side queue of prompts (a queued prompt is the host's `queued` activity, with one

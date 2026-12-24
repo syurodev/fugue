@@ -7,7 +7,6 @@
 mod appear;
 mod attachment;
 mod banner;
-mod chips;
 mod composer;
 mod controls;
 mod fonts;
@@ -15,11 +14,13 @@ mod glide;
 mod h_scroll;
 mod morph;
 mod motion;
+mod panel;
 mod reveal;
 mod rows;
 mod scale;
 mod scroll;
 mod section;
+mod step_slider;
 mod tabs;
 mod text_lines;
 mod theme;
@@ -28,10 +29,9 @@ mod widgets;
 pub use appear::{appear, delayed, fade_alpha, fade_time, waiting, waiting_rows, Delayed};
 pub use attachment::{attachment_chip, middle, size_label, ChipFace, ATTACHMENT_CHIP_W, ATTACHMENT_GAP, ATTACHMENT_STRIP_MAX_H};
 pub use banner::{Banner, BannerTone};
-pub use chips::{list_row, menu_row, option_row, sliding_segments, MenuRow, Segment, SEGMENT_H, SEGMENT_INSET};
 pub use composer::{
-    action_row, composer_button, composer_primary, quiet_chip, ActionMark, COMPOSER_BELOW_GAP, COMPOSER_BELOW_H, COMPOSER_BUTTON,
-    COMPOSER_CHIP_H, COMPOSER_PAD, RADIUS_COMPOSER,
+    composer_button, composer_primary, quiet_chip, COMPOSER_BELOW_GAP, COMPOSER_BELOW_H, COMPOSER_BUTTON, COMPOSER_CHIP_H,
+    COMPOSER_DOCK_PAD, COMPOSER_PAD, RADIUS_COMPOSER,
 };
 pub use controls::{
     button, checkbox, icon_button, labeled_icon_button, search_input, select, switch, text_input, textarea, ButtonKind, ControlSize,
@@ -39,9 +39,15 @@ pub use controls::{
 };
 pub use fonts::load_fonts;
 pub use glide::{glide, Glide};
+/// The Kit's slider state, which the owner of a `step_slider` keeps.
+pub use gpui_base::slider::{SliderEvent, SliderState};
 pub use h_scroll::{h_scroll, HScroll};
 pub use morph::{ease_in_out, morph_bounds, ramp, Flight, Morph};
 pub use motion::{activity_dots, fade_in};
+pub use panel::{
+    filter_input, panel_row, panel_tabs, ring_room, split_bar, text_action, PanelTab, PANEL_GAP, PANEL_INSET, PANEL_LABEL_H, PANEL_PAD,
+    PANEL_ROW2_H, PANEL_ROW_H, PANEL_TAB_H,
+};
 pub use reveal::{content_alpha, fold, shape_at, surface_alpha, Held, Retained, Tween};
 pub use rows::{
     hover_caption, icon_slot, pressable, running_dot, status_dot, tabular_figures, ACTION_REST_OPACITY, COLUMN, COMPOSER_GAP,
@@ -50,10 +56,11 @@ pub use rows::{
 pub use scale::{px, scale, screen_px, set_scale};
 pub use scroll::{centered_scroll, scroll_y, scrollbar_for};
 pub use section::{EmptyState, SectionCard, SettingRow};
+pub use step_slider::{step_slider, Steps, STEP_SLIDER_H};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
 pub use text_lines::wrapped_lines;
 pub use theme::{
-    apply, Level, Tokens, Tone, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND, RADIUS_MD, RADIUS_ROW, RADIUS_SM,
-    ROW_H, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION, TEXT_SM,
+    apply, Level, Tokens, Tone, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND, RADIUS_MD, RADIUS_PANEL, RADIUS_ROW,
+    RADIUS_SM, ROW_H, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION, TEXT_DISPLAY, TEXT_SM,
 };
 pub use widgets::{button_glyph, gauge, island, lucide, no_click, panel_card, pill, pill_with_icon, ring, spinner, ICON_MD, ICON_SM};

@@ -9,13 +9,15 @@ use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{ltr, McpWrite};
-use ui_kit::{button, labeled_icon_button, px, text_input, ButtonKind, ControlSize, Level, Tokens, CONTROL_H, TEXT_BODY, TEXT_SM};
+use ui_kit::{
+    button, labeled_icon_button, px, text_input, ButtonKind, ControlSize, Level, Tokens, CONTROL_H, PANEL_INSET, TEXT_BODY, TEXT_SM,
+};
 
 use crate::composer::Composer;
-use crate::composer_menus::PANEL_PAD;
 use crate::composer_panels::Kind;
 
 const GAP: f32 = 8.0;
+const PANEL_PAD: f32 = PANEL_INSET;
 const TEXT_H: f32 = 40.0;
 const HOST_H: f32 = 20.0;
 /// Fewer than fit one line of the panel, so that the estimate of a wrapped host is never short.

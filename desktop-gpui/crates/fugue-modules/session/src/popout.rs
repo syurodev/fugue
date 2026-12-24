@@ -8,17 +8,17 @@ use std::rc::Rc;
 use gpui::prelude::*;
 use gpui::{
     anchored, deferred, div, point, size, AnyElement, App, Bounds, BoxShadow, Context, Div, FocusHandle, MouseDownEvent, Pixels,
-    ScrollHandle, Window,
+    ScrollHandle, Stateful, Window,
 };
 use gpui_component::FocusTrapElement;
 
-use ui_kit::{content_alpha, morph_bounds, px, screen_px, shape_at, surface_alpha, Morph, Tokens, RADIUS_CARD, RADIUS_CONTROL};
+use ui_kit::{content_alpha, morph_bounds, px, screen_px, shape_at, surface_alpha, Morph, Tokens, RADIUS_CONTROL, RADIUS_PANEL};
 
 /// The key context of an open panel; Escape and the arrows are bound in it.
 pub(crate) const KEY_CONTEXT: &str = "ComposerPanel";
 
 /// How far the panel stays from the edges of the window, and from the composer it stands over.
-const MARGIN: f32 = 8.0;
+pub(crate) const MARGIN: f32 = 8.0;
 /// Room kept at the top of the window for the title bar.
 const TOP_RESERVE: f32 = 48.0;
 /// With less than this free above the composer, the panel covers it.
@@ -83,37 +83,26 @@ pub(crate) struct Paint {
     pub(crate) content: Div,
 }
 
-/// The surface over the window. `decorate` adds the key and pointer handlers of an open one.
-pub(crate) fn overlay<T: 'static>(
-    popout: &Popout,
-    paint: Paint,
-    window: &Window,
-    cx: &mut Context<T>,
-    outside: fn(&mut T, &MouseDownEvent, &mut Window, &mut Context<T>),
-    decorate: impl FnOnce(gpui::Stateful<Div>, &mut Context<T>) -> gpui::Stateful<Div>,
-) -> AnyElement {
-    let Paint { id, u, bounds, content } = paint;
-    let anchor = popout.anchor.get();
+/// The surface of a panel at progress `u`: no border, the panel's fill and a soft shadow, grown from `anchor` to
+/// `bounds`. `content` is laid out once at its final place and the growing surface uncovers it.
+pub(crate) fn grown(id: &'static str, anchor: Bounds<Pixels>, bounds: Bounds<Pixels>, u: f32, content: Div, cx: &App) -> Stateful<Div> {
     let shape_u = shape_at(u, cx);
     let shape = morph_bounds(anchor, bounds, shape_u);
     let t = Tokens::of(cx);
-    let (surface, border, mut shade) = (t.surface_base, t.border_subtle, t.shadow);
+    let (surface, mut shade) = (t.panel_fill, t.shadow);
     shade.a *= u;
-    let lift = BoxShadow { color: shade, offset: point(px(0.0), px(12.0)), blur_radius: px(32.0), spread_radius: px(0.0), inset: false };
-    let pill = px(RADIUS_CONTROL);
+    let lift = BoxShadow { color: shade, offset: point(px(0.0), px(8.0)), blur_radius: px(24.0), spread_radius: px(0.0), inset: false };
     let eased = ui_kit::ease_in_out(shape_u);
-    let radius = pill * (1.0 - eased) + px(RADIUS_CARD) * eased;
-    // Laid out once at its final place; the surface uncovers it.
-    let edge = screen_px(1.0);
+    let radius = px(RADIUS_CONTROL) * (1.0 - eased) + px(RADIUS_PANEL) * eased;
     let content = div()
         .absolute()
-        .left(bounds.origin.x - shape.origin.x - edge)
-        .top(bounds.origin.y - shape.origin.y - edge)
+        .left(bounds.origin.x - shape.origin.x)
+        .top(bounds.origin.y - shape.origin.y)
         .w(bounds.size.width)
         .h(bounds.size.height)
         .opacity(content_alpha(u, cx))
         .child(content);
-    let panel = div()
+    div()
         .id(id)
         .absolute()
         .left(shape.origin.x)
@@ -122,17 +111,32 @@ pub(crate) fn overlay<T: 'static>(
         .h(shape.size.height)
         .rounded(radius)
         .bg(surface)
-        .border_1()
-        .border_color(border)
         .shadow(vec![lift])
         .opacity(surface_alpha(u, cx))
         .overflow_hidden()
-        .when(popout.open, |el| el.occlude().key_context(KEY_CONTEXT).on_mouse_down_out(cx.listener(outside)))
-        .child(content);
-    let panel = decorate(panel, cx).focus_trap(id, &popout.focus);
+        .child(content)
+}
+
+/// `panel` over the window, above everything in it.
+pub(crate) fn over_window(panel: impl IntoElement, window: &Window) -> AnyElement {
     let viewport = window.viewport_size();
     let layer = div().relative().w(viewport.width).h(viewport.height).child(panel);
     deferred(anchored().position(point(screen_px(0.0), screen_px(0.0))).child(layer)).with_priority(2).into_any_element()
+}
+
+/// The surface over the window. `decorate` adds the key and pointer handlers of an open one.
+pub(crate) fn overlay<T: 'static>(
+    popout: &Popout,
+    paint: Paint,
+    window: &Window,
+    cx: &mut Context<T>,
+    outside: fn(&mut T, &MouseDownEvent, &mut Window, &mut Context<T>),
+    decorate: impl FnOnce(Stateful<Div>, &mut Context<T>) -> Stateful<Div>,
+) -> AnyElement {
+    let Paint { id, u, bounds, content } = paint;
+    let panel = grown(id, popout.anchor.get(), bounds, u, content, cx)
+        .when(popout.open, |el| el.occlude().key_context(KEY_CONTEXT).on_mouse_down_out(cx.listener(outside)));
+    over_window(decorate(panel, cx).focus_trap(id, &popout.focus), window)
 }
 
 #[cfg(test)]

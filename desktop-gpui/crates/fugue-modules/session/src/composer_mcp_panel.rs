@@ -1,33 +1,28 @@
-//! The MCP panel (FUG-581): the session's servers, those that need the user first, and what can be done with each: turn
-//! it on or off, reconnect it, sign in to it. Server names and the host's errors are outside text: plain, bounded and
-//! held left to right. A panel on its way out does not act.
+//! The MCP panel (FUG-581, FUG-607): the session's servers. Those that need the user come first, each with what can be
+//! done; then the connected ones and the ones that are off, a line each with their switch. Server names and the host's
+//! errors are outside text: plain, bounded and held left to right. A panel on its way out does not act.
 
 use gpui::prelude::*;
 use gpui::{div, AnyElement, Context, Div, SharedString, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
-use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{ltr, ComposerStore, McpServer, McpState, McpWrite};
 use ui_kit::{
-    button, icon_button, lucide, px, switch, ButtonKind, ControlSize, Level, Tokens, CONTROL_H, ICON_SM, TEXT_BODY, TEXT_CAPTION, TEXT_SM,
+    px, ring_room, switch, text_action, Level, Tokens, PANEL_INSET, PANEL_LABEL_H, PANEL_PAD, PANEL_ROW2_H, PANEL_ROW_H, PANEL_TAB_H,
+    RADIUS_CONTROL, TEXT_BODY, TEXT_SM,
 };
 
 use crate::composer::Composer;
-use crate::composer_menus::PANEL_PAD;
 use crate::composer_panels::Kind;
-use crate::composer_status::{count, summary};
 
-const GAP: f32 = 6.0;
-const ROW: f32 = 44.0;
-const SECTION_H: f32 = 22.0;
 const NOTE_H: f32 = 36.0;
-const MAX_H: f32 = 480.0;
+const MAX_H: f32 = 440.0;
 
-/// The sections in the order they are listed.
+/// The sections in the order they are listed; the first has no heading.
 const SECTIONS: [(&str, &[McpState]); 3] = [
-    ("Needs attention", &[McpState::NeedsAuth, McpState::Failed, McpState::Unknown]),
+    ("", &[McpState::NeedsAuth, McpState::Failed, McpState::Unknown]),
     ("Connected", &[McpState::Connected, McpState::Connecting]),
-    ("Disabled", &[McpState::Disabled]),
+    ("Off", &[McpState::Disabled]),
 ];
 
 fn state_words(state: McpState) -> &'static str {
@@ -77,65 +72,76 @@ impl Composer {
         let reading = controls.mcp();
         let (servers, error, loading) = (reading.value.cloned(), reading.error, reading.loading);
         let notice = controls.notice().map(str::to_owned);
-        let refresh = icon_button("composer-mcp-refresh", ButtonKind::Ghost, Lucide::RefreshCw, "Refresh", ControlSize::Compact, cx, {
-            let this = cx.entity().downgrade();
-            move |_, _, cx| {
-                this.update(cx, |this, cx| this.mcp_act(cx, |store, cx| store.refresh_mcp(cx))).ok();
-            }
-        })
-        .loading(loading)
-        .disabled(loading);
-        let words = match &servers {
-            Some(list) if !list.is_empty() => summary(count(list)),
-            Some(_) => String::new(),
-            None if loading => "Checking MCP servers…".into(),
-            None => String::new(),
-        };
-        let header = h_flex()
-            .w_full()
-            .flex_shrink_0()
-            .gap_2()
-            .items_center()
-            .child(div().flex_shrink_0().text_size(px(TEXT_BODY)).text_color(t.fg).child("MCP servers"))
-            .child(div().flex_1().min_w_0().truncate().text_size(px(TEXT_CAPTION)).text_color(t.fg_muted).child(words))
-            .child(refresh);
-        let mut natural = 2.0 * PANEL_PAD + CONTROL_H + GAP + 2.0;
-        let mut body = v_flex().size_full().p(px(PANEL_PAD)).gap(px(GAP)).child(header);
+        let mut natural = 2.0 * PANEL_PAD;
+        let mut body = v_flex().size_full().p(px(PANEL_PAD));
+        let failed = error.is_some();
         for text in [error, notice].into_iter().flatten() {
-            natural += NOTE_H + GAP;
+            natural += NOTE_H;
             body = body.child(
                 div()
                     .flex_shrink_0()
                     .max_h(px(NOTE_H))
                     .overflow_hidden()
+                    .px(px(PANEL_INSET))
                     .text_size(px(TEXT_SM))
                     .text_color(t.level(Level::Danger))
                     .child(ltr(&text).to_string()),
             );
         }
+        if failed {
+            natural += PANEL_TAB_H;
+            let retry = text_action("composer-mcp-refresh", "Try again", cx).on_click(cx.listener(|this, _, window, cx| {
+                this.hold_mcp_focus(window, cx);
+                this.mcp_act(cx, |store, cx| store.refresh_mcp(cx));
+            }));
+            body = body.child(h_flex().flex_shrink_0().justify_end().child(retry));
+        }
+        let words = |text: &'static str| {
+            div().h(px(PANEL_ROW_H)).flex_shrink_0().px(px(PANEL_INSET)).flex().items_center().text_size(px(TEXT_SM)).child(text)
+        };
         let mut rows: Vec<AnyElement> = Vec::new();
-        if let Some(list) = &servers {
-            if list.is_empty() {
-                natural += ROW;
-                rows.push(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child("No MCP servers configured.").into_any_element());
+        match &servers {
+            None if loading => {
+                natural += PANEL_ROW_H;
+                rows.push(words("Checking MCP servers…").text_color(t.fg_muted).into_any_element());
             }
-            let mut at = 0;
-            for (title, states) in SECTIONS {
-                let members = section(list, states);
-                if members.is_empty() {
-                    continue;
-                }
-                natural += SECTION_H + members.len() as f32 * ROW;
-                let heading = div().h(px(SECTION_H)).flex_shrink_0().text_size(px(TEXT_CAPTION)).text_color(t.fg_subtle).child(title);
-                rows.push(heading.into_any_element());
-                for server in members {
-                    rows.push(self.mcp_row(at, server, cx));
-                    at += 1;
+            None => {}
+            Some(list) if list.is_empty() => {
+                natural += PANEL_ROW_H;
+                rows.push(words("No MCP servers configured.").text_color(t.fg_muted).into_any_element());
+            }
+            Some(list) => {
+                let mut at = 0;
+                for (title, states) in SECTIONS {
+                    let members = section(list, states);
+                    if members.is_empty() {
+                        continue;
+                    }
+                    if !title.is_empty() {
+                        natural += PANEL_LABEL_H;
+                        let heading = div()
+                            .h(px(PANEL_LABEL_H))
+                            .flex_shrink_0()
+                            .px(px(PANEL_INSET))
+                            .pb(px(4.0))
+                            .flex()
+                            .items_end()
+                            .text_size(px(TEXT_SM))
+                            .text_color(t.fg_muted)
+                            .child(title);
+                        rows.push(heading.into_any_element());
+                    }
+                    for server in members {
+                        let (height, row) = self.mcp_row(at, server, cx);
+                        natural += height;
+                        rows.push(row);
+                        at += 1;
+                    }
                 }
             }
         }
         body = body.child(
-            v_flex()
+            ring_room(v_flex())
                 .id("composer-mcp-list")
                 .flex_1()
                 .min_h_0()
@@ -146,7 +152,8 @@ impl Composer {
         (natural.min(MAX_H), body)
     }
 
-    fn mcp_row(&self, at: usize, server: &McpServer, cx: &mut Context<Self>) -> AnyElement {
+    /// A row's height and itself.
+    fn mcp_row(&self, at: usize, server: &McpServer, cx: &mut Context<Self>) -> (f32, AnyElement) {
         let t = Tokens::of(cx).clone();
         let controls = self.store.read(cx).controls();
         let busy = controls.busy();
@@ -154,82 +161,86 @@ impl Composer {
         // A name the host would refuse is listed and nothing more.
         let off = busy.is_some() || server.name.is_empty();
         let continues = controls.sign_in().is_some_and(|s| s.server == server.name);
-        let (icon, color) = match server.state {
-            McpState::Connected => (Lucide::CircleCheck, t.status_success),
-            McpState::Connecting => (Lucide::LoaderCircle, t.status_info),
-            McpState::Disabled => (Lucide::CircleSlash, t.fg_subtle),
-            McpState::NeedsAuth | McpState::Unknown => (Lucide::TriangleAlert, t.level(Level::Warning)),
-            McpState::Failed => (Lucide::CircleX, t.level(Level::Danger)),
-        };
         let label = ltr(&server.label).to_string();
-        let text = v_flex()
-            .flex_1()
-            .min_w_0()
-            .child(div().truncate().text_size(px(TEXT_BODY)).text_color(t.fg).child(label.clone()))
-            .child(div().truncate().text_size(px(TEXT_CAPTION)).text_color(t.fg_muted).child(state_words(server.state)));
         // A control is known by its server, so it stays with it when the rows move; unsendable names share an empty one.
         let key = if server.name.is_empty() { format!("#{at}") } else { server.name.clone() };
-        let (name, toggled) = (server.name.clone(), server.name.clone());
-        let action = match server.state {
+        let name = server.name.clone();
+        let line = |height: f32| h_flex().w_full().h(px(height)).flex_shrink_0().gap_2().px(px(PANEL_INSET)).rounded(px(RADIUS_CONTROL));
+        let title = div().min_w_0().truncate().text_size(px(TEXT_BODY)).text_color(t.fg).child(label.clone());
+        let color = match server.state {
+            McpState::NeedsAuth | McpState::Unknown => t.level(Level::Warning),
+            McpState::Failed => t.level(Level::Danger),
+            _ => t.fg_muted,
+        };
+        let state = div().truncate().text_size(px(TEXT_SM)).text_color(color).child(state_words(server.state));
+        let two = |title: Div, state: Div| v_flex().flex_1().min_w_0().child(title).child(state);
+        match server.state {
             McpState::NeedsAuth => {
                 let words = if continues { "Continue" } else { "Sign in" };
-                let spoken = format!("{words} to {label}");
-                Some(
-                    button(SharedString::from(format!("composer-mcp-signin-{key}")), words, ButtonKind::Secondary, ControlSize::Compact)
-                        .accessibility_label(spoken)
-                        .loading(mine == Some(McpWrite::SignIn))
-                        .disabled(off)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.status.signing_in = this.panel_open(Kind::Mcp);
-                            this.hold_mcp_focus(window, cx);
-                            if !continues {
-                                let name = name.clone();
-                                this.mcp_act(cx, |store, cx| store.mcp_sign_in(&name, cx));
-                            }
-                            cx.notify();
-                        })),
+                let action = text_action(SharedString::from(format!("composer-mcp-signin-{key}")), words, cx)
+                    .accessibility_label(format!("{words} to {label}"))
+                    .loading(mine == Some(McpWrite::SignIn))
+                    .disabled(off)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.status.signing_in = this.panel_open(Kind::Mcp);
+                        this.hold_mcp_focus(window, cx);
+                        if !continues {
+                            let name = name.clone();
+                            this.mcp_act(cx, |store, cx| store.mcp_sign_in(&name, cx));
+                        }
+                        cx.notify();
+                    }));
+                (PANEL_ROW2_H, line(PANEL_ROW2_H).items_center().child(two(title, state)).child(action).into_any_element())
+            }
+            McpState::Failed | McpState::Unknown => {
+                let action = text_action(SharedString::from(format!("composer-mcp-retry-{key}")), "Retry", cx)
+                    .accessibility_label(format!("Retry {label}"))
+                    .loading(mine == Some(McpWrite::Reconnect))
+                    .disabled(off)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.hold_mcp_focus(window, cx);
+                        let name = name.clone();
+                        this.mcp_act(cx, |store, cx| store.mcp_reconnect(&name, cx));
+                    }));
+                (PANEL_ROW2_H, line(PANEL_ROW2_H).items_center().child(two(title, state)).child(action).into_any_element())
+            }
+            McpState::Connected | McpState::Connecting | McpState::Disabled => {
+                let enabled = server.state != McpState::Disabled;
+                let this = cx.entity().downgrade();
+                let toggled = name.clone();
+                let toggle = switch(
+                    SharedString::from(format!("composer-mcp-toggle-{key}")),
+                    format!("Enable {label}"),
+                    enabled,
+                    move |on, _, cx| {
+                        // The row takes the pointer too: one press is one change.
+                        cx.stop_propagation();
+                        let name = toggled.clone();
+                        this.update(cx, |this, cx| this.mcp_act(cx, |store, cx| store.mcp_toggle(&name, on, cx))).ok();
+                    },
                 )
+                .disabled(off);
+                let words = h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .items_center()
+                    .child(title)
+                    .when(server.state == McpState::Connecting, |el| el.child(state.flex_shrink_0()));
+                let row = line(PANEL_ROW_H)
+                    .items_center()
+                    .id(SharedString::from(format!("composer-mcp-row-{key}")))
+                    .when(!off, |el| {
+                        el.hover(|s| s.bg(t.panel_hover)).on_click(cx.listener(move |this, _, _, cx| {
+                            let name = name.clone();
+                            this.mcp_act(cx, |store, cx| store.mcp_toggle(&name, !enabled, cx));
+                        }))
+                    })
+                    .child(words)
+                    .child(toggle);
+                (PANEL_ROW_H, row.into_any_element())
             }
-            McpState::Failed | McpState::Unknown | McpState::Connected => {
-                let again = server.state != McpState::Connected;
-                let words = if again { "Retry" } else { "Reconnect" };
-                let spoken = format!("{words} {label}");
-                let base = if again {
-                    button(SharedString::from(format!("composer-mcp-retry-{key}")), words, ButtonKind::Secondary, ControlSize::Compact)
-                        .accessibility_label(spoken)
-                } else {
-                    button(SharedString::from(format!("composer-mcp-reconnect-{key}")), "", ButtonKind::Ghost, ControlSize::Compact)
-                        .icon(lucide(Lucide::RotateCw, ICON_SM, cx))
-                        .accessibility_label(spoken.clone())
-                        .tooltip(spoken)
-                };
-                Some(base.loading(mine == Some(McpWrite::Reconnect)).disabled(off).on_click(cx.listener(move |this, _, window, cx| {
-                    this.hold_mcp_focus(window, cx);
-                    let name = name.clone();
-                    this.mcp_act(cx, |store, cx| store.mcp_reconnect(&name, cx));
-                })))
-            }
-            McpState::Connecting | McpState::Disabled => None,
-        };
-        let enabled = server.state != McpState::Disabled;
-        let this = cx.entity().downgrade();
-        let toggle =
-            switch(SharedString::from(format!("composer-mcp-toggle-{key}")), format!("Enable {label}"), enabled, move |on, _, cx| {
-                let name = toggled.clone();
-                this.update(cx, |this, cx| this.mcp_act(cx, |store, cx| store.mcp_toggle(&name, on, cx))).ok();
-            })
-            .disabled(off);
-        h_flex()
-            .h(px(ROW))
-            .flex_shrink_0()
-            .w_full()
-            .gap_2()
-            .items_center()
-            .child(lucide(icon, ICON_SM, cx).text_color(color))
-            .child(text)
-            .children(action)
-            .child(toggle)
-            .into_any_element()
+        }
     }
 }
 

@@ -21,6 +21,8 @@ pub const RADIUS_CARD: f32 = 12.0;
 /// Every input, button and select. Inside a 12 px card with 16 px padding the gap is wider than the radius,
 /// so the corners need no further reduction; 8 px reads as one family with the card and the 16 px island.
 pub const RADIUS_CONTROL: f32 = 8.0;
+/// A panel that grows out of a control of the composer (FUG-607): its rows use `RADIUS_CONTROL`, concentric with it.
+pub const RADIUS_PANEL: f32 = 14.0;
 /// A list row or a small inset box (a session row, the CLI output box).
 pub const RADIUS_ROW: f32 = 8.0;
 
@@ -43,6 +45,8 @@ pub const ROW_H: f32 = 32.0;
 pub const TEXT_CAPTION: f32 = 11.0;
 pub const TEXT_SM: f32 = 12.0;
 pub const TEXT_BODY: f32 = 13.0;
+/// The one large figure of a panel.
+pub const TEXT_DISPLAY: f32 = 22.0;
 
 const _: () = assert!(RADIUS_CONTROL < RADIUS_CARD && RADIUS_CARD < RADIUS_ISLAND);
 
@@ -75,6 +79,9 @@ pub struct Tokens {
     pub composer_fill: Hsla,
     /// Hover and open on the composer's controls, and a greyed primary button.
     pub composer_hover: Hsla,
+    /// A panel's fill, one step above the composer's box (FUG-607), and the wash of its rows.
+    pub panel_fill: Hsla,
+    pub panel_hover: Hsla,
     pub selected_wash: Hsla,
     pub status_info: Hsla,
     pub status_success: Hsla,
@@ -129,6 +136,12 @@ impl Tokens {
         }
     }
 
+    /// The colour of the `index`th part of a split bar: distinct hues, then grey for whatever is past them.
+    pub fn category(&self, index: usize) -> Hsla {
+        const ORDER: [usize; 6] = [4, 2, 3, 1, 5, 6];
+        self.ansi[ORDER.get(index).copied().unwrap_or(0)]
+    }
+
     /// Foreground color for `TranscriptTerminalSpan.fg` (0 = default, 1..=8 = ANSI palette).
     pub fn ansi_fg(&self, index: u32) -> Hsla {
         match index {
@@ -153,6 +166,8 @@ impl Tokens {
             fill_soft: wash(fg, 6.0),
             composer_fill: hex(0xf0f1f4),
             composer_hover: hex(0xe2e3e8),
+            panel_fill: hex(0xe9eaee),
+            panel_hover: hex(0xd9dbe1),
             selected_wash: wash(fg, 11.0),
             status_info: hex(0x2a5ae1),
             status_success: hex(0x227537),
@@ -185,6 +200,8 @@ impl Tokens {
             fill_soft: wash(fg, 6.0),
             composer_fill: hex(0x212122),
             composer_hover: hex(0x2e2e30),
+            panel_fill: hex(0x29292b),
+            panel_hover: hex(0x38383b),
             selected_wash: wash(fg, 11.0),
             status_info: hex(0x839ee9),
             status_success: hex(0x47b161),
