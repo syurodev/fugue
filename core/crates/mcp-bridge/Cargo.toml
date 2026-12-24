@@ -12,9 +12,13 @@ path = "src/main.rs"
 fugue-proto.workspace = true
 fugue-rpc.workspace = true
 rmcp.workspace = true
-# The numbers in a call's arguments reach the host as the vendor wrote them, however large.
-serde_json = { workspace = true, features = ["arbitrary_precision"] }
+# `raw_value` hands a call's arguments to the host as written; `preserve_order` keeps the author's order of
+# a tool schema. Both unify across `core/`: nothing else there reads a JSON map.
+serde_json = { workspace = true, features = ["preserve_order", "raw_value"] }
 tokio = { workspace = true, features = ["io-util"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

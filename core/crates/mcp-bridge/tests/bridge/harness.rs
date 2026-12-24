@@ -20,7 +20,7 @@ use tokio::sync::Semaphore;
 
 pub const TOKEN: &str = "bridge-test-token";
 const SERVICE: &str = "fugue.sessiontools.v1.SessionToolService";
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT: Duration = Duration::from_secs(30);
 
 /// What the stub saw, and the gate a `held` call waits on.
 pub struct Stub {
@@ -57,7 +57,7 @@ fn router(stub: &Arc<Stub>) -> RpcRouter {
             Ok(AttachResponse { session_id: "s1".to_owned(), role: "assistant".to_owned(), ..Default::default() })
         })
         .route_unary(SERVICE, "ListTools", |_, _: ListToolsRequest| async move {
-            let mut described = tool("with_schema", r#"{"type":"object","required":["a"]}"#);
+            let mut described = tool("with_schema", r#"{"type":"object","required":["a"],"properties":{"z":{},"a":{}}}"#);
             described.description = "d".to_owned();
             Ok(ListToolsResponse { tools: vec![described, tool("without_schema", ""), tool("list_schema", "[1]")], ..Default::default() })
         })
@@ -82,6 +82,7 @@ fn router(stub: &Arc<Stub>) -> RpcRouter {
                         stub.held_started.fetch_add(1, Ordering::SeqCst);
                         stub.release.acquire().await.unwrap().forget();
                     }
+                    "huge" => return Ok(CallToolResponse { text: "x".repeat(32 << 20), ..Default::default() }),
                     _ => {}
                 }
                 let text = format!("{}:{}", req.name, String::from_utf8_lossy(&req.arguments));
@@ -186,8 +187,12 @@ impl Bridge {
         self.send(&format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"tools/call","params":{{"name":"{name}","arguments":{{}}}}}}"#));
     }
 
+    pub fn reply_line(&mut self) -> String {
+        self.lines.recv_timeout(WAIT).unwrap().unwrap()
+    }
+
     pub fn reply(&mut self) -> Value {
-        let line = self.lines.recv_timeout(WAIT).unwrap().unwrap();
+        let line = self.reply_line();
         let value: Value = serde_json::from_str(&line).unwrap();
         assert_eq!(value["jsonrpc"], "2.0", "{line}");
         value

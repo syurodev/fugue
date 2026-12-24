@@ -1,9 +1,12 @@
 //! How the bridge fails: closed, bounded and without saying more than it may.
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
 
 use crate::harness::{command, until, Bridge, Host, TOKEN};
-use fugue_mcp_bridge::MAX_LINE_BYTES;
+use fugue_mcp_bridge::{MAX_LINE_BYTES, MAX_UNANSWERED};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn refuses_to_run_without_attaching() {
@@ -80,4 +83,83 @@ async fn calls_past_the_limit_are_refused() {
         assert_eq!(bridge.reply()["result"]["isError"], false);
     }
     assert_eq!(bridge.finish(true).0, Some(0));
+}
+
+/// Calls waiting for the user do not take the places of `tools/list`, and an answer too large to pass on
+/// says that the tool ran.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn full_call_slots_leave_listing_and_a_large_answer_is_told_apart() {
+    let host = Host::start(None);
+    let mut bridge = Bridge::start(&host);
+    bridge.initialize("2025-06-18");
+    bridge.call(2, "huge");
+    let reply = bridge.reply();
+    assert_eq!(reply["result"]["isError"], true);
+    assert_eq!(reply["result"]["content"][0]["text"], "the tool ran, but its answer is too large to pass on");
+    for id in 0..64 {
+        bridge.call(100 + id, "held");
+    }
+    until("64 calls reach the host", || host.stub.held_started.load(Ordering::SeqCst) == 64).await;
+    bridge.send(r#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#);
+    let list = bridge.reply();
+    assert_eq!(list["result"]["tools"][0]["name"], "with_schema", "{list}");
+    assert_eq!(bridge.finish(true).0, Some(0));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_socket_that_is_not_private_is_refused_by_name() {
+    let host = Host::start(None);
+    std::fs::set_permissions(&host.dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = command(&["mcp-bridge", "--socket", host.socket.to_str().unwrap()], Some(TOKEN)).output().unwrap();
+    let log = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "{log}");
+    assert!(log.contains("permission_denied"), "{log}");
+}
+
+/// A vendor that stops reading stdout stops being read, so the bridge holds a bounded number of answers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_vendor_that_stops_reading_is_no_longer_read() {
+    const PINGS: usize = 20 * 1000;
+    const { assert!(MAX_UNANSWERED < PINGS) };
+    let host = Host::start(None);
+    let socket = host.socket.to_str().unwrap();
+    let mut child = command(&["mcp-bridge", "--socket", socket], Some(TOKEN)).spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let (done, written) = channel();
+    let writer = std::thread::spawn(move || {
+        let init = r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#;
+        writeln!(stdin, "{init}").unwrap();
+        for id in 1..=PINGS {
+            writeln!(stdin, r#"{{"jsonrpc":"2.0","id":{id},"method":"ping"}}"#).unwrap();
+        }
+        done.send(()).unwrap();
+        stdin
+    });
+    assert!(written.recv_timeout(Duration::from_secs(3)).is_err(), "the bridge read every request while nothing took the answers");
+    let replies = BufReader::new(child.stdout.take().unwrap()).lines().take(PINGS + 1).count();
+    assert_eq!(replies, PINGS + 1);
+    drop(writer.join().unwrap());
+    assert!(child.wait().unwrap().success());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_closed_output_ends_the_bridge() {
+    let host = Host::start(None);
+    let socket = host.socket.to_str().unwrap();
+    let mut child = command(&["mcp-bridge", "--socket", socket], Some(TOKEN)).spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    drop(child.stdout.take());
+    writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"ping"}}"#).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() > deadline {
+            child.kill().unwrap();
+            panic!("the bridge kept running with its output closed");
+        }
+        std::thread::park_timeout(Duration::from_millis(10));
+    };
+    assert_eq!(status.code(), Some(1));
 }

@@ -22,7 +22,7 @@ async fn speaks_the_mcp_subset_while_a_call_waits() {
     assert_eq!(
         list["result"]["tools"],
         json!([
-            {"name": "with_schema", "description": "d", "inputSchema": {"type": "object", "required": ["a"]}},
+            {"name": "with_schema", "description": "d", "inputSchema": {"type": "object", "required": ["a"], "properties": {"z": {}, "a": {}}}},
             {"name": "without_schema", "inputSchema": {"type": "object"}},
             {"name": "list_schema", "inputSchema": {"type": "object"}},
         ])
@@ -112,26 +112,4 @@ async fn closing_the_input_during_initialize_does_not_wait_for_the_host() {
     let started = std::time::Instant::now();
     assert_eq!(bridge.finish(true).0, Some(0));
     assert!(started.elapsed().as_secs() < 3, "{:?}", started.elapsed());
-}
-
-/// The numbers in the arguments reach the host as written, however large.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn arguments_are_passed_on_as_the_vendor_wrote_them() {
-    let host = Host::start(None);
-    let mut bridge = Bridge::start(&host);
-    bridge.initialize("2025-06-18");
-    let arguments = r#"{"a":0.1000000000000000055511151231257827,"z":123456789012345678901234567890}"#;
-    bridge.send(&format!(
-        r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"echo","arguments":{arguments},"_meta":{{"progressToken":7}}}}}}"#
-    ));
-    let reply = bridge.reply();
-    assert_eq!(reply["result"]["content"][0]["text"], format!("echo:{arguments}"), "{reply}");
-    // What is not an object never reaches the host.
-    for (id, arguments) in [(3, r#"[1,"a"]"#), (4, r#""text""#), (5, "null")] {
-        bridge.send(&format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"tools/call","params":{{"name":"echo","arguments":{arguments}}}}}"#));
-        let reply = bridge.reply();
-        assert_eq!(reply["id"], id, "{reply}");
-        assert_eq!(reply["error"]["code"], -32602, "{reply}");
-    }
-    assert_eq!(bridge.finish(true).0, Some(0));
 }

@@ -537,9 +537,9 @@ const file_fugue_sessiontools_v1_sessiontools_proto_rawDesc = "" +
 	"\finstructions\x18\x01 \x01(\tR\finstructions\"\x19\n" +
 	"\x17AcquireHeavySlotRequest\"6\n" +
 	"\x18AcquireHeavySlotResponse\x12\x1a\n" +
-	"\bacquired\x18\x01 \x01(\bR\bacquired\"4\n" +
-	"\rAttachRequest\x12#\n" +
-	"\rsession_token\x18\x01 \x01(\tR\fsessionToken\"C\n" +
+	"\bacquired\x18\x01 \x01(\bR\bacquired\"9\n" +
+	"\rAttachRequest\x12(\n" +
+	"\rsession_token\x18\x01 \x01(\tB\x03\x80\x01\x01R\fsessionToken\"C\n" +
 	"\x0eAttachResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x12\n" +

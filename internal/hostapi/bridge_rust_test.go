@@ -16,6 +16,8 @@ import (
 
 	"github.com/syurodev/fugue/internal/app"
 	"github.com/syurodev/fugue/internal/platform/ids"
+	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/testutil"
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 )
 
@@ -23,27 +25,22 @@ import (
 // against a real host in a throwaway data directory, through the real
 // interaction policy.
 
+// drillVersion is the build version the drilled bridge must report.
+const drillVersion = "0.0.0-drill"
+
 func buildRustBridge(t *testing.T) string {
 	t.Helper()
-	coreDir := filepath.Clean(filepath.Join("..", "..", "core"))
-	cmd := exec.CommandContext(t.Context(), "cargo", "build", "--locked", "-p", "fugue-mcp-bridge")
-	cmd.Dir = coreDir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("cargo build fugue-mcp-bridge: %v\n%s", err, out)
-	}
-	bin, err := filepath.Abs(filepath.Join(coreDir, "target", "debug", "fugue-mcp-bridge"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return bin
+	return testutil.BuildCore(t, filepath.Join("..", "..", "core"), "fugue-mcp-bridge", "FUGUE_BUILD_VERSION="+drillVersion)
 }
 
 type rustBridge struct {
-	cmd    *exec.Cmd
-	in     io.WriteCloser
-	out    *bufio.Scanner
-	stdout io.Reader
-	stderr bytes.Buffer
+	cmd *exec.Cmd
+	in  io.WriteCloser
+	// lines carries the replies and is closed when the output ends, after
+	// readErr got why.
+	lines   chan string
+	readErr chan error
+	stderr  bytes.Buffer
 }
 
 func startRustBridge(t *testing.T, bin, socket, token string) *rustBridge {
@@ -62,12 +59,40 @@ func startRustBridge(t *testing.T, bin, socket, token string) *rustBridge {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.in, b.stdout, b.out = in, out, bufio.NewScanner(out)
-	b.out.Buffer(make([]byte, 0, 64<<10), 4<<20)
+	b.in, b.lines, b.readErr = in, make(chan string, 16), make(chan error, 1)
 	if err := b.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	supervise.Go(t.Context(), "test.rust-bridge-read", func(context.Context) error {
+		defer close(b.lines)
+		scanner := bufio.NewScanner(out)
+		scanner.Buffer(make([]byte, 0, 64<<10), 4<<20)
+		for scanner.Scan() {
+			b.lines <- scanner.Text()
+		}
+		b.readErr <- scanner.Err()
+		return nil
+	})
 	return b
+}
+
+// line is the next reply, or "" once the output ended. A bridge that stops
+// answering fails the test at the hang timeout.
+func (b *rustBridge) line(t *testing.T) string {
+	t.Helper()
+	return testutil.Await(t, b.lines)
+}
+
+// ended drains the output of an exiting bridge, waits for its exit and reports
+// whether it exited cleanly.
+func (b *rustBridge) ended(t *testing.T) bool {
+	t.Helper()
+	for b.line(t) != "" {
+	}
+	if err := testutil.Await(t, b.readErr); err != nil {
+		t.Fatal(err)
+	}
+	return b.cmd.Wait() == nil
 }
 
 func (b *rustBridge) send(t *testing.T, line string) {
@@ -81,8 +106,11 @@ type rustReply struct {
 	ID     int `json:"id"`
 	Result struct {
 		ProtocolVersion string `json:"protocolVersion"`
-		IsError         bool   `json:"isError"`
-		Content         []struct {
+		ServerInfo      struct {
+			Version string `json:"version"`
+		} `json:"serverInfo"`
+		IsError bool `json:"isError"`
+		Content []struct {
 			Text string `json:"text"`
 		} `json:"content"`
 		Tools []struct {
@@ -94,12 +122,10 @@ type rustReply struct {
 func (b *rustBridge) reply(t *testing.T, id int) rustReply {
 	t.Helper()
 	// The log is not read here: the bridge may still be writing it.
-	if !b.out.Scan() {
-		t.Fatalf("no reply %d: %v", id, b.out.Err())
-	}
+	line := b.line(t)
 	var r rustReply
-	if err := json.Unmarshal(b.out.Bytes(), &r); err != nil || r.ID != id {
-		t.Fatalf("reply %d = %s, %v", id, b.out.Bytes(), err)
+	if err := json.Unmarshal([]byte(line), &r); err != nil || r.ID != id {
+		t.Fatalf("reply %d = %q, %v", id, line, err)
 	}
 	return r
 }
@@ -116,11 +142,8 @@ func (b *rustBridge) text(t *testing.T, id int) (string, bool) {
 // finish waits for a bridge whose input is closed and returns what it logged.
 func (b *rustBridge) finish(t *testing.T) string {
 	t.Helper()
-	if _, err := io.Copy(io.Discard, b.stdout); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.cmd.Wait(); err != nil {
-		t.Fatalf("the bridge did not exit cleanly: %v, stderr %s", err, b.stderr.String())
+	if !b.ended(t) {
+		t.Fatalf("the bridge did not exit cleanly: stderr %s", b.stderr.String())
 	}
 	return b.stderr.String()
 }
@@ -156,8 +179,9 @@ func TestRustBridgeDrillAgainstTheGoHost(t *testing.T) {
 func assertRustBridgeTools(t *testing.T, b *rustBridge, sessionID string) {
 	t.Helper()
 	b.send(t, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"drill","version":"1"}}}`)
-	if got := b.reply(t, 1).Result.ProtocolVersion; got != mcpDrillVersion {
-		t.Fatalf("protocolVersion = %q", got)
+	init := b.reply(t, 1).Result
+	if init.ProtocolVersion != mcpDrillVersion || init.ServerInfo.Version != drillVersion {
+		t.Fatalf("initialize = %q, server version %q", init.ProtocolVersion, init.ServerInfo.Version)
 	}
 	b.send(t, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
 	b.send(t, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
@@ -214,13 +238,10 @@ func assertRustBridgeCancels(t *testing.T, v *vendorHost, b *rustBridge) {
 func assertRustBridgeRefusesAWrongToken(t *testing.T, bin, socket string) {
 	t.Helper()
 	b := startRustBridge(t, bin, socket, "another-token")
-	if b.out.Scan() {
-		t.Fatalf("a refused bridge wrote %s", b.out.Bytes())
+	if line := b.line(t); line != "" {
+		t.Fatalf("a refused bridge wrote %s", line)
 	}
-	if err := b.out.Err(); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.cmd.Wait(); err == nil {
+	if b.ended(t) {
 		t.Fatal("a wrong token attached")
 	}
 	if logged := b.stderr.String(); !strings.Contains(logged, "permission_denied") || strings.Contains(logged, "another-token") {

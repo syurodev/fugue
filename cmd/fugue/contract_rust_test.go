@@ -22,6 +22,7 @@ import (
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/storage"
+	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/pkg/client"
 )
 
@@ -291,13 +292,7 @@ func shortTempDir(t *testing.T, prefix string) string {
 
 func buildRustHostd(t *testing.T) string {
 	t.Helper()
-	coreDir := filepath.Clean(filepath.Join("..", "..", "core"))
-	cmd := exec.CommandContext(t.Context(), "cargo", "build", "--locked", "-p", "fugue-hostd")
-	cmd.Dir = coreDir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("cargo build fugue-hostd failed: %v\n%s", err, out)
-	}
-	return filepath.Join(coreDir, "target", "debug", "fugue-hostd")
+	return testutil.BuildCore(t, filepath.Join("..", "..", "core"), "fugue-hostd")
 }
 
 func startContractRustHost(t *testing.T, bin string) contractTarget {

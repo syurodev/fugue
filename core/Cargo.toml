@@ -25,7 +25,6 @@ connectrpc-build = "=0.10.0"
 buffa = "=0.9.2"
 buffa-types = { version = "=0.9.2", features = ["json"] }
 protox = "=0.9.1"
-prost = "=0.14.6"
 # Unix socket client connector of `crates/rpc` (the versions connectrpc already locks).
 http = "=1.6.0"
 hyper-util = { version = "=0.1.22", features = ["tokio"] }

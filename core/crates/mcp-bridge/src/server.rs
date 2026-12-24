@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use fugue_rpc::CallError;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation, InitializeRequestParams, InitializeResult,
     JsonObject, ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities, ServerConfig, Tool,
@@ -14,12 +15,25 @@ use tokio::sync::Semaphore;
 
 use crate::input::InputState;
 use crate::log;
+use crate::message::RawArguments;
 use crate::session::Session;
 
 /// Host calls running at once. One past it is refused, so a vendor cannot grow the bridge without bound.
 pub const MAX_IN_FLIGHT: usize = 64;
 
+/// `tools/list` and `initialize` asking the host at once. Their own places, so calls that wait for the user
+/// cannot starve them.
+const MAX_QUERIES: usize = 8;
+
+/// The build's version, as the Go binary takes it from its release build.
+const VERSION: &str = match option_env!("FUGUE_BUILD_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 const UNREACHABLE: &str = "the fugue host could not be reached";
+const CALL_TOO_LARGE: &str = "the tool ran, but its answer is too large to pass on";
+const LIST_TOO_LARGE: &str = "the tool list of the fugue host is too large to pass on";
 const BUSY: &str = "too many fugue tool calls are already running";
 const CANCELLED: &str = "the call was cancelled";
 
@@ -27,11 +41,12 @@ pub struct Bridge {
     session: Session,
     input: InputState,
     running: Semaphore,
+    queries: Semaphore,
 }
 
 impl Bridge {
     pub fn new(session: Session, input: InputState) -> Self {
-        Self { session, input, running: Semaphore::new(MAX_IN_FLIGHT) }
+        Self { session, input, running: Semaphore::new(MAX_IN_FLIGHT), queries: Semaphore::new(MAX_QUERIES) }
     }
 
     /// Runs `call` until it ends, the vendor cancels the request or the input closes. Dropping the call
@@ -43,6 +58,15 @@ impl Bridge {
             () = context.ct.cancelled() => None,
             out = call => Some(out),
         }
+    }
+}
+
+/// What the model or the vendor is told about a failed call of the host.
+fn failure_text(err: CallError, too_large: &'static str) -> String {
+    match err.host_message {
+        Some(message) => message,
+        None if err.answer_too_large => too_large.to_owned(),
+        None => UNREACHABLE.to_owned(),
     }
 }
 
@@ -62,7 +86,7 @@ fn schema_of(raw: &[u8]) -> Arc<JsonObject> {
 impl ServerHandler for Bridge {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("fugue", env!("CARGO_PKG_VERSION")))
+            .with_server_info(Implementation::new("fugue", VERSION))
             // The answer to a client that asks for a revision the bridge does not serve.
             .with_protocol_version(ProtocolVersion::V_2025_06_18)
     }
@@ -81,7 +105,7 @@ impl ServerHandler for Bridge {
         let mut answer = self.negotiate_initialize(&request)?;
         context.peer.set_peer_info(request);
         // A client may repeat `initialize`; past the limit the answer goes without instructions.
-        let Ok(_slot) = self.running.try_acquire() else {
+        let Ok(_slot) = self.queries.try_acquire() else {
             return Ok(answer);
         };
         match self.until_cancelled(&context, self.session.instructions()).await {
@@ -97,12 +121,12 @@ impl ServerHandler for Bridge {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        let Ok(_slot) = self.running.try_acquire() else {
+        let Ok(_slot) = self.queries.try_acquire() else {
             return Err(ErrorData::internal_error(BUSY, None));
         };
         let listed = match self.until_cancelled(&context, self.session.list_tools()).await {
             Some(Ok(tools)) => tools,
-            Some(Err(err)) => return Err(ErrorData::internal_error(err.host_message.unwrap_or_else(|| UNREACHABLE.to_owned()), None)),
+            Some(Err(err)) => return Err(ErrorData::internal_error(failure_text(err, LIST_TOO_LARGE), None)),
             None => return Err(ErrorData::internal_error(CANCELLED, None)),
         };
         let tools = listed
@@ -120,10 +144,8 @@ impl ServerHandler for Bridge {
         if request.name.is_empty() {
             return Err(ErrorData::invalid_params("tools/call needs a tool name", None));
         }
-        let arguments = match &request.arguments {
-            Some(object) => serde_json::to_vec(object).map_err(|_| ErrorData::invalid_params("the arguments cannot be encoded", None))?,
-            None => Vec::new(),
-        };
+        // As the vendor wrote them: the typed request only holds a placeholder.
+        let arguments = context.extensions.get::<RawArguments>().map(|raw| raw.0.as_bytes().to_vec()).unwrap_or_default();
         let Ok(_slot) = self.running.try_acquire() else {
             return Ok(refusal(BUSY));
         };
@@ -138,7 +160,7 @@ impl ServerHandler for Bridge {
                 }
             }
             // A host refusal is a tool result the model can read, as MCP asks of tool execution errors.
-            Some(Err(err)) => refusal(err.host_message.unwrap_or_else(|| UNREACHABLE.to_owned())),
+            Some(Err(err)) => refusal(failure_text(err, CALL_TOO_LARGE)),
             None => refusal(CANCELLED),
         })
     }

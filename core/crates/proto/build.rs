@@ -4,8 +4,6 @@
 
 use std::path::PathBuf;
 
-use prost::Message;
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=build.rs");
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
@@ -24,10 +22,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("cargo:rerun-if-changed={}", proto_root.join(rel).display());
     }
 
-    let fds = protox::compile(proto_files, [&proto_root])?;
     let out_dir = PathBuf::from(std::env::var("OUT_DIR")?);
     let fds_path = out_dir.join("host.fds");
-    std::fs::write(&fds_path, fds.encode_to_vec())?;
+    // Encoded by protox itself: the typed descriptor set drops options it does not know, among them
+    // `debug_redact`, and the token would be printed.
+    let mut compiler = protox::Compiler::new([&proto_root])?;
+    compiler.include_source_info(true).include_imports(true).open_files(proto_files)?;
+    std::fs::write(&fds_path, compiler.encode_file_descriptor_set())?;
 
     connectrpc_build::Config::new()
         .files(&proto_files)

@@ -57,3 +57,67 @@ impl Session {
         Ok(answer.instructions)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+
+    use fugue_rpc::{BoundUnixServer, RpcRouter, ShutdownHandle, UnixServerBuilder};
+    use tokio::net::UnixListener;
+
+    use super::*;
+
+    const SERVICE: &str = "fugue.sessiontools.v1.SessionToolService";
+    /// Longer than every limit of the session, so only a missing limit reaches it.
+    const NEVER: Duration = Duration::from_secs(600);
+
+    fn private_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("fgs-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        dir
+    }
+
+    fn token() -> SessionToken {
+        SessionToken::from_env(Some("t".into())).unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn attaching_to_a_silent_socket_gives_up() {
+        let dir = private_dir("silent");
+        let socket = dir.join("s.sock");
+        let _listener = UnixListener::bind(&socket).unwrap();
+        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+        let attached = tokio::time::timeout(NEVER, Session::attach(&socket, &token())).await;
+        assert!(matches!(attached, Ok(Err(_))), "attach has no time limit");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn listing_and_instructions_give_up_on_a_silent_host() {
+        let dir = private_dir("hung");
+        let socket = dir.join("s.sock");
+        let config = UnixServerBuilder::new().socket_path(&socket).drain_timeout(Duration::from_millis(10)).build().unwrap();
+        let bound = BoundUnixServer::bind(config).unwrap();
+        let routes = RpcRouter::new()
+            .route_unary(SERVICE, "Attach", |_, _: AttachRequest| async { Ok(AttachResponse::default()) })
+            .route_unary(SERVICE, "ListTools", |_, _: ListToolsRequest| std::future::pending::<RpcResult<ListToolsResponse>>())
+            .route_unary(SERVICE, "GetInstructions", |_, _: GetInstructionsRequest| {
+                std::future::pending::<RpcResult<GetInstructionsResponse>>()
+            });
+        let (shutdown, seen) = ShutdownHandle::new();
+        let server = tokio::spawn(async move { bound.serve(routes, seen, |_| {}).await });
+        let session = Session::attach(&socket, &token()).await.map_err(|err| err.code).unwrap();
+        tokio::time::pause();
+        let listed = tokio::time::timeout(NEVER, session.list_tools()).await;
+        assert!(matches!(listed, Ok(Err(_))), "listing has no time limit");
+        let read = tokio::time::timeout(NEVER, session.instructions()).await;
+        assert!(matches!(read, Ok(Err(_))), "instructions have no time limit");
+        shutdown.trigger(true);
+        server.abort();
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

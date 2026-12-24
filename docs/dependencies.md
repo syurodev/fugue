@@ -120,13 +120,12 @@ Rows for every direct crate declared in `core/Cargo.toml`. Every version is pinn
 | `buffa` | `=0.9.2` | Apache-2.0 | Protobuf runtime for generated Host API v1 messages in `crates/proto` and `crates/rpc` | owner, FUG-565 / FUG-567 | FUG-567 |
 | `buffa-types` | `=0.9.2` | Apache-2.0 | Protobuf well-known types (with `json` feature) for `crates/proto` and `crates/rpc` | owner, FUG-565 / FUG-567 | FUG-567 |
 | `protox` | `=0.9.1` | MIT OR Apache-2.0 | Pure-Rust protobuf compiler used in `crates/proto/build.rs` | owner, FUG-565 / FUG-567 | FUG-567 |
-| `prost` | `=0.14.6` | Apache-2.0 | Encodes the `protox` file descriptor set written to `OUT_DIR/host.fds` in `crates/proto/build.rs` | owner, FUG-565 / FUG-567 | FUG-567 |
 | `tokio` | `=1.55.0` | MIT | Async runtime and Unix-socket I/O foundation for `crates/rpc` | owner, FUG-565 / FUG-567 | FUG-567 |
 | `http` | `=1.6.0` | MIT OR Apache-2.0 | URI and header types of the Unix socket client in `crates/rpc`; already locked by `connectrpc` | owner, FUG-565 / FUG-569 | FUG-569 |
 | `hyper-util` | `=0.1.22` | MIT | `TokioIo` adapter that hands the trust-checked socket to `connectrpc`; already locked by `connectrpc` | owner, FUG-565 / FUG-569 | FUG-569 |
 | `tower` | `=0.5.3` | MIT | `service_fn` connector that runs the socket trust checks before HTTP/2; already locked by `connectrpc` | owner, FUG-565 / FUG-569 | FUG-569 |
 | `rmcp` | `=3.16.0` | Apache-2.0 | MCP Rust SDK (`server`, `transport-io`, default features off) isolated behind `crates/mcp-bridge` | owner, FUG-565 / FUG-567 | FUG-567 |
 | `serde` | `=1.0.230` | MIT OR Apache-2.0 | Serialization traits for `ErrorCode`/`ErrorDetail` and generated proto JSON support | owner, FUG-565 / FUG-567 | FUG-567 |
-| `serde_json` | `=1.0.157` | MIT OR Apache-2.0 | JSON encoding/decoding of ConnectRPC error details in `crates/rpc` and generated proto support | owner, FUG-565 / FUG-567 | FUG-567 |
+| `serde_json` | `=1.0.157` | MIT OR Apache-2.0 | JSON encoding/decoding of ConnectRPC error details in `crates/rpc`, generated proto support and, with `raw_value` and `preserve_order`, the pass-through of MCP arguments and tool schemas in `crates/mcp-bridge` | owner, FUG-565 / FUG-567 | FUG-567 |
 | `base64` | `=0.22.1` | MIT OR Apache-2.0 | Base64 encoding/decoding of structured `ErrorDetail` payloads in `crates/rpc` | owner, FUG-565 / FUG-567 | FUG-567 |
 | `futures` | `=0.3.34` | MIT OR Apache-2.0 | `Stream` trait boundary exposed as `EventStream` in `crates/rpc` | owner, FUG-565 / FUG-567 | FUG-567 |
