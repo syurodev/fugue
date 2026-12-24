@@ -35,7 +35,7 @@ func coreCrateTable() map[string][]string {
 }
 
 var (
-	coreRPCDepName  = regexp.MustCompile(`\b(connectrpc[_-]build|connectrpc|buffa[_-]types|buffa|hyper[_-]util|hyper)\b`)
+	coreRPCDepName  = regexp.MustCompile(`\b(connectrpc[_-]build|connectrpc|buffa[_-]types|buffa|hyper[_-]util|hyper|http[_-]body[_-]util)\b`)
 	coreRMCPDepName = regexp.MustCompile(`\brmcp\b`)
 	coreUnsafeWord  = regexp.MustCompile(`\bunsafe\b`)
 	coreUnwrapCall  = regexp.MustCompile(`\.unwrap\s*\(`)
@@ -281,7 +281,6 @@ func coreRustTodoViolations(r repo) ([]string, error) {
 	return out, nil
 }
 
-// coreRustLintViolations checks workspace lints, exact `=` version pins, crate opt-in, and clippy.toml justification.
 // coreDevProfileProblems requires optimised dependencies in debug builds:
 // unoptimised, a 32 MiB message takes seconds to pass through them, past the
 // deadlines of the contract tests (FUG-570).
@@ -293,6 +292,7 @@ func coreDevProfileProblems(root map[string]any) []string {
 	return nil
 }
 
+// coreRustLintViolations checks workspace lints, exact `=` version pins, crate opt-in, and clippy.toml justification.
 func coreRustLintViolations(r repo) ([]string, error) {
 	root, err := parseToml(r, coreRoot+"/Cargo.toml")
 	if err != nil {
@@ -439,9 +439,11 @@ func coreRustRules() []gpuiRule {
 			"core/crates/hostd/Cargo.toml: hostd may not depend on rmcp",
 			"core/crates/hostd/Cargo.toml: hostd may not depend on hyper",
 			"core/crates/hostd/Cargo.toml: hostd may not depend on hyper-util",
+			"core/crates/hostd/Cargo.toml: hostd may not depend on http-body-util",
 			"core/crates/hostd/src/main.rs:2: connectrpc/buffa/hyper referenced outside crates/rpc or crates/proto",
 			"core/crates/hostd/src/main.rs:3: rmcp referenced outside crates/mcp-bridge",
 			"core/crates/hostd/src/main.rs:4: connectrpc/buffa/hyper referenced outside crates/rpc or crates/proto",
+			"core/crates/hostd/src/main.rs:5: connectrpc/buffa/hyper referenced outside crates/rpc or crates/proto",
 		}},
 		{"file size", coreRustSizeViolations, "core-rust-size-bad", []string{
 			"core/crates/rpc/src/big.rs has 401 lines, limit 400",

@@ -180,3 +180,58 @@ async fn a_stream_is_measured_in_the_codec_its_content_type_names() {
     }
     server.stop().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_request_stays_charged_until_its_response_is_written() {
+    let server = Server::start("charged", true, |b| b.request_budget(8 << 10));
+    // A response far larger than the socket buffer, and nobody reads it.
+    let mut unread = server.dial().await;
+    let mut request = vec![0x0a, 0xbd, 0x3e];
+    request.resize(8000, b'a');
+    unread
+        .write_all(b"POST /p.S/Huge HTTP/1.1\r\nHost: f\r\nContent-Type: application/proto\r\nContent-Length: 8000\r\n\r\n")
+        .await
+        .unwrap();
+    unread.write_all(&request).await.unwrap();
+    // Long past the handler's return.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let answer = post(&mut server.dial().await, 8000, 8000).await;
+    assert!(answer.contains("resource_exhausted"), "{answer}");
+    drop(unread);
+    server.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_receive_windows_are_small() {
+    let server = Server::start("windows", true, |b| b);
+    let mut client = server.dial().await;
+    client.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0").await.unwrap();
+    let (mut reply, mut stream, mut connection) = (Vec::new(), None, None);
+    while stream.is_none() || connection.is_none() {
+        let mut buf = [0u8; 256];
+        let n = tokio::time::timeout(Duration::from_secs(5), client.read(&mut buf)).await.unwrap().unwrap();
+        assert!(n > 0, "closed: {reply:?}");
+        reply.extend_from_slice(&buf[..n]);
+        let mut frames = &reply[..];
+        while frames.len() >= 9 {
+            let len = u32::from_be_bytes([0, frames[0], frames[1], frames[2]]) as usize;
+            let Some(payload) = frames.get(9..9 + len) else { break };
+            if frames[3] == 4 {
+                // INITIAL_WINDOW_SIZE is setting 4.
+                stream = payload
+                    .as_chunks::<6>()
+                    .0
+                    .iter()
+                    .find(|s| s[..2] == [0, 4])
+                    .map(|s| u32::from_be_bytes([s[2], s[3], s[4], s[5]]))
+                    .or(stream);
+            } else if frames[3] == 8 && frames[5..9] == [0; 4] {
+                connection = Some(u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]));
+            }
+            frames = &frames[9 + len..];
+        }
+    }
+    // The connection window starts at the protocol's 65,535 and is raised from there.
+    assert_eq!((stream, connection), (Some(64 << 10), Some((256 << 10) - 65_535)));
+    server.stop().await.unwrap();
+}

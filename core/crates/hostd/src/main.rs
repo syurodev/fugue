@@ -9,13 +9,12 @@ mod lock;
 mod log;
 mod service;
 mod state;
+mod stop;
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
-
-use tokio::signal::unix::{signal, SignalKind};
 
 use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, ShutdownHandle, UnixServerBuilder};
 
@@ -26,23 +25,15 @@ use lock::DirLock;
 use log::HostLogger;
 use service::build_host_router;
 use state::HostState;
+use stop::{abandon, watch_stop, STOP_DEADLINE};
 
 /// The host serves a handful of local clients; more threads would only raise what a flood of
 /// requests can make it hold at once.
 const WORKER_THREADS: usize = 4;
-/// 128 + SIGINT, the Go host's `exitInterrupted`.
-const EXIT_INTERRUPTED: i32 = 130;
 
-/// Writes one line to stderr. A closed or full stderr is ignored: `eprintln!` would panic, and
-/// unwinding would release the directory lock under a handler that still runs.
+/// Writes one line to stderr. A closed stderr is ignored: `eprintln!` would panic.
 fn report(message: impl std::fmt::Display) {
     let _ = writeln!(std::io::stderr(), "fugue-hostd: {message}");
-}
-
-/// Ends the process without unwinding, so what it holds is released only when it is gone.
-fn abandon(message: impl std::fmt::Display) -> ! {
-    report(message);
-    std::process::exit(1)
 }
 
 fn build_runtime() -> std::io::Result<tokio::runtime::Runtime> {
@@ -89,7 +80,7 @@ async fn run_daemon(cfg: Config) -> Result<(), String> {
         host_version: state.host_version.clone(),
     };
     // Before host.json announces the host, so a signal sent on seeing it is caught.
-    install_signal_handlers(Arc::clone(&state), Arc::clone(&logger)).map_err(|e| format!("install signal handlers: {e}"))?;
+    watch_stop(Arc::clone(&state), Arc::clone(&logger), STOP_DEADLINE).map_err(|e| format!("watch stop signals: {e}"))?;
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
     logger.log(LogLevel::Info, "fugue-hostd started");
 
@@ -101,32 +92,9 @@ async fn run_daemon(cfg: Config) -> Result<(), String> {
     if let Err(err) = &serve_res {
         // A handler may still be writing: exit with the directory lock held, so the next host
         // cannot take it before this process and its threads are gone.
-        logger.log(LogLevel::Error, "fugue-hostd stopped with a request handler still running");
-        abandon(format_args!("serve failed: {err}"));
+        abandon(&logger, &format!("serve failed: {err}"));
     }
     logger.log(LogLevel::Info, "fugue-hostd stopped");
-    Ok(())
-}
-
-/// SIGINT or SIGTERM drains; a second one ends the wait with the exit code the Go host gives that
-/// signal (`cmd/fugue/serve.go`). The process exits with the directory lock held, and leaves the
-/// socket and `host.json` for the next start to replace.
-fn install_signal_handlers(state: Arc<HostState>, logger: Arc<HostLogger>) -> std::io::Result<()> {
-    let mut term = signal(SignalKind::terminate())?;
-    let mut interrupt = signal(SignalKind::interrupt())?;
-    tokio::spawn(async move {
-        tokio::select! {
-            _ = interrupt.recv() => {}
-            _ = term.recv() => {}
-        }
-        state.trigger_shutdown(false);
-        let code = tokio::select! {
-            _ = interrupt.recv() => EXIT_INTERRUPTED,
-            _ = term.recv() => 0,
-        };
-        logger.log(LogLevel::Warn, "second stop signal; ending the drain wait");
-        std::process::exit(code);
-    });
     Ok(())
 }
 
@@ -165,29 +133,5 @@ mod tests {
     #[test]
     fn the_runtime_has_a_fixed_number_of_workers() {
         assert_eq!(build_runtime().unwrap().metrics().num_workers(), WORKER_THREADS);
-    }
-
-    /// The test binary runs itself: the child gives up with a stderr nobody reads and must still
-    /// exit 1, where `eprintln!` would panic and unwind.
-    #[test]
-    fn abandoning_with_a_closed_stderr_exits_without_unwinding() {
-        const CHILD: &str = "FUGUE_TEST_ABANDON";
-        if std::env::var_os(CHILD).is_some() {
-            // The parent closes its end first.
-            let mut wait = String::new();
-            let _ = std::io::stdin().read_line(&mut wait);
-            abandon("serve failed");
-        }
-        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["abandoning_with_a_closed_stderr", "--nocapture"])
-            .env(CHILD, "1")
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        drop(child.stderr.take());
-        drop(child.stdin.take());
-        assert_eq!(child.wait().unwrap().code(), Some(1));
     }
 }

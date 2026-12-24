@@ -68,37 +68,41 @@ impl Server {
         let entered = Arc::clone(&block);
         let (unblock, released) = std::sync::mpsc::channel::<()>();
         let released = Arc::new(Mutex::new(released));
-        let router = RpcRouter::new()
-            .route_unary("p.S", "M", |_, r: StringValue| async move { Ok(r) })
-            .route_unary("p.S", "Pending", |_, _: StringValue| std::future::pending::<RpcResult<StringValue>>())
-            .route_unary("p.S", "Slow", |_, r: StringValue| async move {
-                // Longer than the grace a drained connection is given.
-                tokio::time::sleep(Duration::from_millis(2500)).await;
-                Ok(r)
-            })
-            .route_unary("p.S", "Small", |_, _: StringValue| async move {
-                Ok(StringValue { value: "x".repeat(SMALL_BYTES), ..Default::default() })
-            })
-            .route_server_stream("p.S", "Stream", 400, |_, _: StringValue| async move {
-                // 303 bytes in protobuf, 402 in JSON: base64 in quotes.
-                let message = BytesValue { value: vec![255; 300], ..Default::default() };
-                let stream: BoxEventStream<BytesValue> = Box::pin(futures::stream::iter([Ok(message)]));
-                Ok(stream)
-            })
-            .route_unary("p.S", "Block", move |_, r: StringValue| {
-                let entered = Arc::clone(&entered);
-                let released = Arc::clone(&released);
-                async move {
-                    entered.store(1, Ordering::SeqCst);
-                    // Blocks the thread, as a store write would: it cannot be cancelled. The
-                    // worker hands its timers and sockets to another thread first.
-                    tokio::task::block_in_place(|| {
-                        let _ = released.lock().unwrap().recv_timeout(Duration::from_secs(20));
-                    });
-                    entered.store(2, Ordering::SeqCst);
+        let router =
+            RpcRouter::new()
+                .route_unary("p.S", "M", |_, r: StringValue| async move { Ok(r) })
+                .route_unary("p.S", "Pending", |_, _: StringValue| std::future::pending::<RpcResult<StringValue>>())
+                .route_unary("p.S", "Slow", |_, r: StringValue| async move {
+                    // Longer than the grace a drained connection is given.
+                    tokio::time::sleep(Duration::from_millis(2500)).await;
                     Ok(r)
-                }
-            });
+                })
+                .route_unary("p.S", "Huge", |_, _: StringValue| async move {
+                    Ok(StringValue { value: "x".repeat(1 << 20), ..Default::default() })
+                })
+                .route_unary("p.S", "Small", |_, _: StringValue| async move {
+                    Ok(StringValue { value: "x".repeat(SMALL_BYTES), ..Default::default() })
+                })
+                .route_server_stream("p.S", "Stream", 400, |_, _: StringValue| async move {
+                    // 303 bytes in protobuf, 402 in JSON: base64 in quotes.
+                    let message = BytesValue { value: vec![255; 300], ..Default::default() };
+                    let stream: BoxEventStream<BytesValue> = Box::pin(futures::stream::iter([Ok(message)]));
+                    Ok(stream)
+                })
+                .route_unary("p.S", "Block", move |_, r: StringValue| {
+                    let entered = Arc::clone(&entered);
+                    let released = Arc::clone(&released);
+                    async move {
+                        entered.store(1, Ordering::SeqCst);
+                        // Blocks the thread, as a store write would: it cannot be cancelled. The
+                        // worker hands its timers and sockets to another thread first.
+                        tokio::task::block_in_place(|| {
+                            let _ = released.lock().unwrap().recv_timeout(Duration::from_secs(20));
+                        });
+                        entered.store(2, Ordering::SeqCst);
+                        Ok(r)
+                    }
+                });
         let hooks = Arc::new(Hooks { leased, ..Hooks::default() });
         let (shutdown, rx) = ShutdownHandle::new();
         let serving = tokio::spawn(bound.serve(router, rx, hooks.clone()));

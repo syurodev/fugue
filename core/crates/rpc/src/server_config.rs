@@ -21,9 +21,11 @@ pub const DEFAULT_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long [`crate::BoundUnixServer::serve`] waits, after the drain, for handlers still running.
 pub const DEFAULT_STRAGGLER_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Request bytes held for all connections together, past the first 2 KiB of each request. Above
-/// the largest message of any Host API service (32 MiB).
-pub const DEFAULT_REQUEST_BUDGET_BYTES: usize = 64 << 20;
+/// Request bytes held for all connections together, past the first 2 KiB of each request: room
+/// for two of the largest message of any Host API service (32 MiB + 64 KiB) at once. Counted as
+/// sent: a compressed message takes many times this once decompressed and decoded.
+pub const DEFAULT_REQUEST_BUDGET_BYTES: usize = 80 << 20;
+const _: () = assert!(DEFAULT_REQUEST_BUDGET_BYTES >= 2 * ((32 << 20) + (64 << 10)));
 
 /// Validated configuration for binding a local Unix domain socket server.
 #[derive(Debug, Clone, PartialEq, Eq)]

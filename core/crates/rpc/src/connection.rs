@@ -8,6 +8,7 @@
 
 use std::future::Future;
 use std::io::Cursor;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -50,6 +51,8 @@ const CONNECTION_WINDOW_BYTES: u32 = 256 * 1024;
 
 /// How long a connection told to go away is kept once it has no request in flight.
 const IDLE_GRACE: Duration = Duration::from_secs(1);
+/// How long after finding a drained connection idle it is looked at again.
+const IDLE_RECHECK: Duration = Duration::from_millis(50);
 
 const HTTP2_PREFACE: &[u8; 24] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 
@@ -181,17 +184,27 @@ async fn drive(
         }
     };
     connection.as_mut().graceful_shutdown();
-    // A peer that ignores GOAWAY keeps the connection open: drop it once it has nothing in
-    // flight and nothing left to write, and an unused one whatever it has.
+    linger(connection, unused, requests).await;
+}
+
+/// Waits for a connection told to go away. A peer that ignores GOAWAY keeps it open: drop it once
+/// it has nothing in flight and nothing left to write, and an unused one whatever it has.
+///
+/// An answer with no body leaves the in-flight count before the connection has been polled to
+/// write it, so idle has to hold twice, and the connection is polled before the timer is looked at.
+async fn linger(mut connection: Pin<&mut impl Future>, unused: bool, requests: &Requests) {
+    let mut idle_before = false;
     loop {
         tokio::select! {
+            biased;
             _ = connection.as_mut() => return,
-            () = tokio::time::sleep(IDLE_GRACE) => {}
+            () = tokio::time::sleep(if idle_before { IDLE_RECHECK } else { IDLE_GRACE }) => {}
         }
-        let written = || requests.in_flight.load(Ordering::Acquire) == 0 && !requests.write_blocked.load(Ordering::Acquire);
-        if unused || written() {
+        let idle = requests.in_flight.load(Ordering::Acquire) == 0 && !requests.write_blocked.load(Ordering::Acquire);
+        if unused || (idle && idle_before) {
             return;
         }
+        idle_before = idle;
     }
 }
 
@@ -219,5 +232,24 @@ mod tests {
         }
         assert_eq!(sniff(&[b"POST /x"]).await, Some((b"POST /x".to_vec(), false)));
         assert_eq!(sniff(&[&HTTP2_PREFACE[..16]]).await, None);
+    }
+
+    /// The handler finishes as the grace expires, and the connection needs one more poll to write
+    /// the answer.
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_finished_at_the_grace_is_still_written() {
+        let requests = Requests::default();
+        requests.in_flight.store(1, Ordering::Release);
+        let written = AtomicBool::new(false);
+        let connection = async {
+            tokio::time::sleep(IDLE_GRACE).await;
+            requests.in_flight.store(0, Ordering::Release);
+            tokio::task::yield_now().await;
+            written.store(true, Ordering::Release);
+            std::future::pending::<()>().await;
+        };
+        tokio::pin!(connection);
+        linger(connection, false, &requests).await;
+        assert!(written.load(Ordering::Acquire), "the connection was dropped before it wrote the answer");
     }
 }

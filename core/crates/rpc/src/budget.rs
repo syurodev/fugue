@@ -3,6 +3,9 @@
 //! The per-message limit, the stream cap and the connection cap multiply to gigabytes, all of it
 //! reachable before any lease. So every request is charged for its head and body until its
 //! response is written, and one that would take the total past the budget fails to read.
+//!
+//! The count is of bytes as sent. What a handler makes of them, decompressed or decoded, is not
+//! counted and can be far larger.
 
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -44,22 +47,34 @@ impl Charge {
     pub(crate) fn new(budget: &Arc<Budget>, uri: &Uri, headers: &HeaderMap) -> Arc<Self> {
         // 32 bytes of bookkeeping a field, as HTTP/2 counts a header list.
         let head = headers.iter().map(|(name, value)| name.as_str().len() + value.len() + 32).sum::<usize>() + uri.path().len();
-        let charge = Arc::new(Self { budget: Arc::clone(budget), held: AtomicUsize::new(0) });
-        charge.add(head);
-        charge
+        // The head is already in memory: it counts whether or not it fits.
+        budget.used.fetch_add(charged(head), Ordering::AcqRel);
+        Arc::new(Self { budget: Arc::clone(budget), held: AtomicUsize::new(head) })
     }
 
-    /// Records `bytes` more and says whether the total is still within the budget.
+    /// Records `bytes` more and says whether they fit. A request that does not fit is refused, so
+    /// it gives back all it holds at once: kept until it is dropped, it would fail the others too.
+    /// Only the request's body adds, one frame at a time.
     fn add(&self, bytes: usize) -> bool {
-        let before = self.held.fetch_add(bytes, Ordering::AcqRel);
-        let extra = charged(before + bytes) - charged(before);
-        extra == 0 || self.budget.used.fetch_add(extra, Ordering::AcqRel) + extra <= self.budget.max
+        let held = self.held.load(Ordering::Acquire);
+        let extra = charged(held + bytes) - charged(held);
+        let fits = |used: usize| used.checked_add(extra).filter(|&total| extra == 0 || total <= self.budget.max);
+        if self.budget.used.try_update(Ordering::AcqRel, Ordering::Acquire, fits).is_err() {
+            self.release();
+            return false;
+        }
+        self.held.store(held + bytes, Ordering::Release);
+        true
+    }
+
+    fn release(&self) {
+        self.budget.used.fetch_sub(charged(self.held.swap(0, Ordering::AcqRel)), Ordering::AcqRel);
     }
 }
 
 impl Drop for Charge {
     fn drop(&mut self) {
-        self.budget.used.fetch_sub(charged(*self.held.get_mut()), Ordering::AcqRel);
+        self.release();
     }
 }
 
@@ -120,5 +135,20 @@ mod tests {
         drop(charge);
         assert_eq!(budget.used.load(Ordering::Acquire), 0);
         assert!(over_budget().is_some());
+    }
+
+    #[test]
+    fn a_refused_request_gives_back_everything_at_once() {
+        let budget = Budget::new(1000);
+        let head = || Charge::new(&budget, &Uri::from_static("/"), &HeaderMap::new());
+        let (first, second) = (head(), head());
+        assert!(first.add(FREE_REQUEST_BYTES + 700));
+        let kept = budget.used.load(Ordering::Acquire);
+        assert!(second.add(FREE_REQUEST_BYTES + 200));
+        assert!(!second.add(500), "past the budget");
+        // Still alive, as a refused request is until its answer is written.
+        assert_eq!(budget.used.load(Ordering::Acquire), kept);
+        drop((first, second));
+        assert_eq!(budget.used.load(Ordering::Acquire), 0);
     }
 }

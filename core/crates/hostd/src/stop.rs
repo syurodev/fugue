@@ -1,0 +1,99 @@
+//! How the process is told to end, and ends.
+//!
+//! The stop signals and the hard deadline run on a thread and a runtime of their own: a handler
+//! that blocks a worker of the host's runtime can starve that runtime's timers and signals.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::signal::unix::{signal, Signal, SignalKind};
+use tokio::time::Instant;
+
+use fugue_rpc::{DEFAULT_DRAIN_TIMEOUT, DEFAULT_STRAGGLER_TIMEOUT};
+
+use crate::config::LogLevel;
+use crate::log::HostLogger;
+use crate::state::HostState;
+
+/// The longest a stop may take: the drain and the straggler wait of the server, and a margin for
+/// them to end by themselves.
+pub(crate) const STOP_DEADLINE: Duration = DEFAULT_DRAIN_TIMEOUT.saturating_add(DEFAULT_STRAGGLER_TIMEOUT).saturating_add(STOP_MARGIN);
+const STOP_MARGIN: Duration = Duration::from_secs(5);
+/// 128 + SIGINT, the Go host's `exitInterrupted`.
+const EXIT_INTERRUPTED: i32 = 130;
+
+/// Ends the process without unwinding, so what it holds is released only when it is gone. Only
+/// the log is written: a write to a stderr nobody reads could block for ever.
+pub(crate) fn abandon(logger: &HostLogger, message: &str) -> ! {
+    logger.log(LogLevel::Error, message);
+    std::process::exit(1)
+}
+
+struct Stop {
+    interrupt: Signal,
+    terminate: Signal,
+}
+
+/// Starts the stop thread and returns once it receives the signals. SIGINT or SIGTERM drains; a
+/// second one ends the wait with the exit code the Go host gives that signal
+/// (`cmd/fugue/serve.go`). A shutdown, by signal or by RPC, that has not ended the process within
+/// `limit` exits 1. Every such exit keeps the directory lock until the process is gone, and leaves
+/// the socket and `host.json` for the next start to replace.
+pub(crate) fn watch_stop(state: Arc<HostState>, logger: Arc<HostLogger>, limit: Duration) -> std::io::Result<()> {
+    let (ready, registered) = std::sync::mpsc::sync_channel(1);
+    std::thread::Builder::new().name("stop".to_string()).spawn(move || {
+        let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            Ok(runtime) => runtime,
+            Err(err) => {
+                let _ = ready.send(Err(err));
+                return;
+            }
+        };
+        runtime.block_on(async move {
+            let stop = signal(SignalKind::interrupt())
+                .and_then(|interrupt| signal(SignalKind::terminate()).map(|terminate| Stop { interrupt, terminate }));
+            match stop {
+                Ok(stop) => {
+                    let _ = ready.send(Ok(()));
+                    stop.run(&state, &logger, limit).await;
+                }
+                Err(err) => {
+                    let _ = ready.send(Err(err));
+                }
+            }
+        });
+    })?;
+    registered.recv().map_err(std::io::Error::other)?
+}
+
+impl Stop {
+    async fn run(mut self, state: &HostState, logger: &HostLogger, limit: Duration) {
+        let mut shutdown = state.stream_end_rx();
+        let mut signalled = false;
+        let mut deadline = None;
+        loop {
+            let code = tokio::select! {
+                _ = self.interrupt.recv() => EXIT_INTERRUPTED,
+                _ = self.terminate.recv() => 0,
+                _ = shutdown.wait_for(|stop| *stop), if deadline.is_none() => {
+                    deadline = Some(Instant::now() + limit);
+                    continue;
+                }
+                () = tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
+                    abandon(logger, "shutdown did not end in time; a request handler is still running")
+                }
+            };
+            if signalled {
+                logger.log(LogLevel::Warn, "second stop signal; ending the drain wait");
+                std::process::exit(code);
+            }
+            signalled = true;
+            logger.log(LogLevel::Info, "stop signal; draining");
+            state.trigger_shutdown(false);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "tests/stop.rs"]
+mod tests;
