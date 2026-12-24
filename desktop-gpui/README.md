@@ -1597,3 +1597,39 @@ carries "Answer in Inbox", which opens the slot with that request first. The lis
 ![Inbox, a confirm card and a question](shots/inbox-confirm-dark.png)
 ![Inbox, a question with options and free text](shots/inbox-question-dark.png)
 ![Inbox, a secret question](shots/inbox-secret-dark.png)
+
+## OS helpers and the path field (FUG-452)
+
+`ui-kit` wraps what the platform does for a view, so a module never calls gpui for it. `fugue-store` may not depend
+on `ui-kit`, so the composer's attach dialog and the transcript's copy stay in the store.
+
+- **Clipboard** (`clipboard.rs`): `copy_text(text, cx)` and `clipboard_text(cx)`. Text read back is untrusted data.
+- **File dialogs** (`dialogs.rs`): `pick_paths(PickOptions { kind, multiple, accept_label }, cx)` and
+  `pick_new_path(directory, suggested_name, cx)` return a future of `Dialog::{Chosen, Cancelled, Failed}`. Show nothing
+  for a cancel and a calm sentence for a failure.
+- **Path field** (`path_field.rs`): every path field of a form is a `PathField`: a label, a typed text field and
+  "Choose file…" or "Choose folder…", with help, warning and error lines and a disabled state. A form keeps it as an
+  entity and listens for `PathFieldEvent::{Changed, Submitted}`:
+
+  ```rust
+  let key = cx.new(|cx| PathField::new(PickKind::File, "Private key", window, cx).help("The host reads this file."));
+  cx.subscribe(&key, |form, _, event: &PathFieldEvent, cx| { /* enable the button */ }).detach();
+  ```
+
+  The client never reads or stats the path. A chosen path that is not UTF-8 or holds a control character is refused,
+  not changed. `set_warning` shows the host's display text for hidden characters (the client has no rule of its own);
+  it goes away when the value changes. While a form's window composes text (IME), `is_composing` says so.
+- **Reveal and open** (`system_open.rs`): `LocalPath::new` accepts only an absolute UTF-8 path of at most 4096 bytes
+  with no control character, `..` or leading `//`. `reveal(&path, cx)` runs nothing. Opening can run a program, so
+  `open_approved` takes only `HostApproval::host_said_open(path)`, built from a host answer (the local file open
+  decision, FUG-459). Links are not paths: they keep their own checks and `cx.open_url`.
+
+Limits of gpui 0.3.0: a dialog cannot show hidden files by request or start in a chosen folder (the Electron key file
+dialog did both). The platform's own key shows hidden files (Ctrl+H in GTK, Cmd+Shift+. on macOS). Linux dialogs need
+the desktop portal. Reveal and open report no failure. A disabled field's text input stays a Tab stop (a Kit input does).
+
+Below: empty, filled, error, host warning and disabled, taken with
+a temporary demo window that is not committed (no screen uses the field yet):
+
+![path field, dark](shots/path-field-dark.png)
+![path field, light](shots/path-field-light.png)
