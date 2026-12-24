@@ -15,6 +15,8 @@ import (
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
+const sendCommand = "c-send"
+
 // boundedOps replaces the service's operations with ones on a fake clock and
 // reports on the channel each operation bound that has ended.
 func boundedOps(t *testing.T, svc *VendorService, clk *clock.Fake) <-chan struct{} {
@@ -74,7 +76,7 @@ func TestASteerTheActorNeverAcceptedIsWithdrawnByItsBound(t *testing.T) {
 	ended := boundedOps(t, h.svc, h.clock)
 	gate, entered := make(chan struct{}), make(chan struct{})
 	h.session.gate, h.session.entered = gate, entered
-	send := startDelivery(t, h.svc.Send, "c-send", promptA)
+	send := startDelivery(t, h.svc.Send, sendCommand, promptA)
 	testutil.Await(t, entered)
 	armed := h.clock.Pending()
 	steer := startDelivery(t, h.svc.Steer, "c-steer", promptC)
@@ -92,7 +94,7 @@ func TestASteerTheActorNeverAcceptedIsWithdrawnByItsBound(t *testing.T) {
 	close(gate)
 	// The clock passed the send's wait too; the send itself goes through.
 	requireCode(t, testutil.Await(t, send), errcode.DeadlineExceeded)
-	if err := h.svc.Send(t.Context(), testAppPrincipal, VendorInput{CommandID: "c-send", SessionID: queueSessionID, Text: promptA}); err != nil {
+	if err := h.svc.Send(t.Context(), testAppPrincipal, VendorInput{CommandID: sendCommand, SessionID: queueSessionID, Text: promptA}); err != nil {
 		t.Fatalf("send = %v", err)
 	}
 	if got := h.session.steered.Load(); got != 0 {
@@ -103,7 +105,7 @@ func TestASteerTheActorNeverAcceptedIsWithdrawnByItsBound(t *testing.T) {
 func TestAQueuedPromptBehindABusyActorIsReadBackByItsRetry(t *testing.T) {
 	t.Parallel()
 	h := newQueueHarness(t, &vendor.Capability{})
-	if err := h.svc.Send(t.Context(), testAppPrincipal, VendorInput{CommandID: "c-send", SessionID: queueSessionID, Text: promptA}); err != nil {
+	if err := h.svc.Send(t.Context(), testAppPrincipal, VendorInput{CommandID: sendCommand, SessionID: queueSessionID, Text: promptA}); err != nil {
 		t.Fatal(err)
 	}
 	// A clock of their own, so only the two operations below have timers on it.
@@ -135,7 +137,7 @@ func TestAQueuedPromptBehindABusyActorIsReadBackByItsRetry(t *testing.T) {
 func TestASteerTheClosedSessionDidNotTakeIsRefused(t *testing.T) {
 	t.Parallel()
 	h := newQueueHarness(t, &vendor.Capability{})
-	if err := h.svc.Send(t.Context(), testAppPrincipal, VendorInput{CommandID: "c-send", SessionID: queueSessionID, Text: promptA}); err != nil {
+	if err := h.svc.Send(t.Context(), testAppPrincipal, VendorInput{CommandID: sendCommand, SessionID: queueSessionID, Text: promptA}); err != nil {
 		t.Fatal(err)
 	}
 	h.session.steerErr = vendor.ErrSessionClosed
@@ -148,7 +150,7 @@ func TestAMessageDoesNotReachTheVendorAfterTheVaultLocks(t *testing.T) {
 	t.Parallel()
 	port := newHeldSnapshots()
 	h := newQueueHarnessWith(t, &vendor.Capability{}, port)
-	send := startDelivery(t, h.svc.Send, "c-send", promptA)
+	send := startDelivery(t, h.svc.Send, sendCommand, promptA)
 	testutil.Await(t, port.entered)
 	h.vault.locked.Store(true)
 	close(port.release)
@@ -163,7 +165,7 @@ func TestASteerBehindABusyActorIsRefusedOnceTheVaultLocks(t *testing.T) {
 	h := newQueueHarness(t, &vendor.Capability{})
 	gate, entered := make(chan struct{}), make(chan struct{})
 	h.session.gate, h.session.entered = gate, entered
-	send := startDelivery(t, h.svc.Send, "c-send", promptA)
+	send := startDelivery(t, h.svc.Send, sendCommand, promptA)
 	testutil.Await(t, entered)
 	armed := h.clock.Pending()
 	steer := startDelivery(t, h.svc.Steer, "c-steer", promptC)
