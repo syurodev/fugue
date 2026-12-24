@@ -21,7 +21,7 @@ impl ComposerState {
         self.banner_error = None;
         self.pending_line = None;
         self.note = None;
-        self.inflight.insert(key, Inflight { op, text: text.to_owned(), files });
+        self.inflight.insert(key, Inflight { op, text: text.to_owned(), files, call: None, resends: 0 });
         Some(())
     }
 
@@ -207,6 +207,9 @@ impl ComposerState {
 
     /// A send, steer, queued prompt, stop, cancel or mode or model switch answered. The text is cleared only when the host accepted.
     pub fn on_written(&mut self, op: Op, session_id: &str, result: Result<(), RpcFailure>) -> Effect {
+        if let Some(command) = result.as_ref().err().and_then(|failure| self.resend(session_id, op, failure)) {
+            return Effect { resend: Some(command), ..Effect::default() };
+        }
         let mut effect = Effect::default();
         let Some(held) = self.settle_write(session_id, op) else { return effect };
         match result {
@@ -242,6 +245,9 @@ impl ComposerState {
     /// A draft's start answered. A started session opens; when its first send failed the text moves to it and the
     /// failure shows there, so one more Enter sends.
     pub fn on_started(&mut self, draft_key: &str, result: Result<Started, RpcFailure>) -> Effect {
+        if let Some(command) = result.as_ref().err().and_then(|failure| self.resend(draft_key, Op::Start, failure)) {
+            return Effect { resend: Some(command), ..Effect::default() };
+        }
         let mut effect = Effect::default();
         let Some(held) = self.settle_write(draft_key, Op::Start) else { return effect };
         // The new session opens only if the draft is still what the user looks at.
@@ -257,13 +263,20 @@ impl ComposerState {
             }
             Ok(Started { session_id, command_id, sent: Err(failure) }) => {
                 self.error = Some((session_id.clone(), failure.code.clone()));
-                // The start is done; what may repeat is its first send, under the id the link gave it.
+                // The start is done; what may repeat is its first send, under the id the link gave it. The host may still
+                // be doing it: the session's composer then repeats it at once, unless the user left or edited the draft.
+                let send_now = held
+                    .call
+                    .as_ref()
+                    .filter(|_| shown && failure.code == "deadline_exceeded")
+                    .map(|call| (call.first_send(start_send_id(&command_id), &session_id), held.text.clone()));
                 self.retry = is_transient(&failure.code).then(|| Retry {
                     key: session_id.clone(),
                     op: Op::Send,
                     text: self.composed(draft_key, &held.text, &held.files),
                     files: held.files,
                     command_id: start_send_id(&command_id),
+                    send_now,
                 });
                 self.stash.remove(draft_key);
                 effect.clear = Some((draft_key.to_owned(), held.text.clone()));
@@ -338,7 +351,8 @@ impl ComposerState {
         };
         if let Some(key) = self.key() {
             let files = self.inflight.get(&key).map_or_else(Vec::new, |f| f.files.clone());
-            self.retry = Some(Retry { key, op, text: text.clone(), files, command_id: command_id.clone() });
+            self.retry = Some(Retry { key: key.clone(), op, text: text.clone(), files, command_id: command_id.clone(), send_now: None });
+            self.hold_call(&key, command);
         }
     }
 

@@ -42,6 +42,9 @@ mod composer_menu_read;
 mod composer_model;
 mod composer_paste;
 mod composer_picks;
+mod composer_resend;
+#[cfg(test)]
+mod composer_resend_tests;
 #[cfg(test)]
 mod composer_retry_tests;
 mod composer_stopped;

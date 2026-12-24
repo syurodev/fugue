@@ -23,6 +23,16 @@ const (
 	VendorCloseLimit     = 30 * time.Second
 	VendorInterruptLimit = 12 * time.Second
 	VendorUnaryLimit     = 5 * time.Second
+	// VendorInputAnswerLimit is how long a Start, Send, Steer or QueuePrompt
+	// RPC waits for its operation. The session actor may first take a turn
+	// snapshot (TurnSnapshotCap) or finish the last turn's, so the wait covers
+	// that cap; it stays under the client's 30 s call timeout, so the host, not
+	// the client, is the one that says the operation still runs.
+	VendorInputAnswerLimit = 25 * time.Second
+	// VendorInputRunLimit bounds the operation behind Send, Steer and
+	// QueuePrompt. It outlasts the wait, so a slow delivery is recorded with
+	// its real outcome and a retry under the same command_id reads that.
+	VendorInputRunLimit = VendorSpawnLimit + VendorInputAnswerLimit
 	// VendorSwitchLimit covers a model or effort switch: several vendor
 	// requests, each with its own 5 s bound, so the command does not report
 	// failure for a change that then applies.
@@ -155,7 +165,7 @@ func (s *VendorService) startSession(ctx context.Context, principal string, cmd 
 		return VendorSessionView{}, err
 	}
 	canonical := []string{vendorOpStart, cmd.Vendor, cmd.WorkspaceID, cmd.RootName, cmd.Profile.Model, cmd.Profile.Effort, cmd.Profile.ResumeSessionID, cmd.Profile.PermissionMode}
-	return s.runForView(ctx, cmd.CommandID, canonical, VendorSpawnLimit, func(opCtx context.Context) (VendorSessionView, error) {
+	return s.awaitView(ctx, cmd.CommandID, canonical, VendorInputAnswerLimit, VendorSpawnLimit, func(opCtx context.Context) (VendorSessionView, error) {
 		spec, root, err := s.spawnSpec(opCtx, cmd.WorkspaceID, cmd.RootName, cmd.Profile)
 		if err != nil {
 			return VendorSessionView{}, err
@@ -306,11 +316,7 @@ func (s *VendorService) deliverInput(ctx context.Context, principal, kind string
 	if inputErr != nil {
 		return inputErr
 	}
-	limit := VendorUnaryLimit
-	if kind == vendorOpSend && s.stoppedSession(ctx, cmd.SessionID) != nil {
-		limit += VendorSpawnLimit
-	}
-	_, err := s.runForView(ctx, cmd.CommandID, []string{kind, cmd.SessionID, cmd.Text}, limit, func(opCtx context.Context) (VendorSessionView, error) {
+	_, err := s.awaitView(ctx, cmd.CommandID, []string{kind, cmd.SessionID, cmd.Text}, VendorInputAnswerLimit, VendorInputRunLimit, func(opCtx context.Context) (VendorSessionView, error) {
 		if err := s.requireUnlocked(); err != nil {
 			return VendorSessionView{}, err
 		}
@@ -319,7 +325,10 @@ func (s *VendorService) deliverInput(ctx context.Context, principal, kind string
 				return VendorSessionView{}, err
 			}
 		}
-		return VendorSessionView{}, publicVendorError(s.stoppedSessionError(opCtx, cmd.SessionID, deliver(opCtx, cmd.SessionID, input)))
+		started := s.ops.clock.Now()
+		deliverErr := publicVendorError(s.stoppedSessionError(opCtx, cmd.SessionID, deliver(opCtx, cmd.SessionID, input)))
+		s.logSlowDelivery(opCtx, kind, cmd.SessionID, s.ops.clock.Now().Sub(started), deliverErr)
+		return VendorSessionView{}, deliverErr
 	})
 	return err
 }
@@ -385,7 +394,18 @@ func (s *VendorService) List(ctx context.Context, principal string) ([]VendorSes
 func (s *VendorService) runForView(ctx context.Context, commandID string, canonical []string, limit time.Duration,
 	fn func(context.Context) (VendorSessionView, error),
 ) (VendorSessionView, error) {
-	view, done, err := s.ops.run(ctx, commandID, canonical, limit, fn)
+	return s.awaitView(ctx, commandID, canonical, limit, limit, fn)
+}
+
+// awaitView is runForView for an operation that may run longer than the caller
+// waits: the RPC waits at most wait, the operation is bounded by limit.
+func (s *VendorService) awaitView(ctx context.Context, commandID string, canonical []string, wait, limit time.Duration,
+	fn func(context.Context) (VendorSessionView, error),
+) (VendorSessionView, error) {
+	view, _, done, err := s.ops.await(ctx, commandID, canonical, wait, limit, func(opCtx context.Context) (VendorSessionView, any, error) {
+		v, fnErr := fn(opCtx)
+		return v, nil, fnErr
+	})
 	if err != nil {
 		return VendorSessionView{}, err
 	}

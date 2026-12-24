@@ -108,11 +108,19 @@ func runCapableVoid(s *VendorService, ctx context.Context, principal, sessionID,
 func runCapableExtra[T any](s *VendorService, ctx context.Context, principal, sessionID, commandID string, limit time.Duration,
 	supported func(*vendor.Capability) bool, canonical []string, fn func(context.Context) (T, error),
 ) (T, error) {
+	return awaitCapable(s, ctx, principal, sessionID, commandID, limit, limit, supported, canonical, fn)
+}
+
+// awaitCapable is runCapableExtra with the caller's wait apart from the bound
+// of the operation (see vendorOps.await).
+func awaitCapable[T any](s *VendorService, ctx context.Context, principal, sessionID, commandID string, wait, limit time.Duration,
+	supported func(*vendor.Capability) bool, canonical []string, fn func(context.Context) (T, error),
+) (T, error) {
 	var zero T
 	if err := s.checkSessionCapability(ctx, principal, sessionID, supported); err != nil {
 		return zero, err
 	}
-	_, extra, done, err := s.ops.runExtra(ctx, commandID, canonical, limit, func(opCtx context.Context) (VendorSessionView, any, error) {
+	_, extra, done, err := s.ops.await(ctx, commandID, canonical, wait, limit, func(opCtx context.Context) (VendorSessionView, any, error) {
 		if err := s.requireUnlocked(); err != nil {
 			return VendorSessionView{}, nil, err
 		}

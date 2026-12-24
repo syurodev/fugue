@@ -139,6 +139,7 @@ impl WindowState {
     /// The draft is not shown any more (its slot took a session or was closed).
     pub fn close_draft(&mut self, cx: &mut Context<Self>) {
         if self.draft.take().is_some() {
+            self.draft_composer.update(cx, |c, _| c.stop_resending());
             cx.notify();
         }
     }

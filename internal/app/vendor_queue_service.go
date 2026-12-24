@@ -41,7 +41,7 @@ func (s *VendorService) queuePrompt(ctx context.Context, principal string, cmd *
 	if nativeErr := vendor.RequireNative(input.Attachments, &caps); nativeErr != nil {
 		return QueuedPromptView{}, errcode.Wrap(errcode.CodeOf(nativeErr), "check native attachments", nativeErr)
 	}
-	return runCapableExtra(s, ctx, principal, cmd.SessionID, cmd.CommandID, VendorUnaryLimit, capCannotSteer,
+	return awaitCapable(s, ctx, principal, cmd.SessionID, cmd.CommandID, VendorInputAnswerLimit, VendorInputRunLimit, capCannotSteer,
 		[]string{vendorOpQueue, cmd.SessionID, cmd.Text}, func(opCtx context.Context) (QueuedPromptView, error) {
 			return s.sessions.QueuePrompt(opCtx, cmd.SessionID, input, len(cmd.Attachments), cmd.Text)
 		})

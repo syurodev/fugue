@@ -78,7 +78,7 @@ func TestALockedVaultAtTheDrainDropsTheQueueWithANotice(t *testing.T) {
 	}
 }
 
-func TestADrainedSendThatNeverAnswersEndsAtTheUnaryLimit(t *testing.T) {
+func TestADrainedSendThatNeverAnswersEndsAtItsLimit(t *testing.T) {
 	t.Parallel()
 	h := newQueueHarness(t, &vendor.Capability{})
 	h.session.wedge = map[string]bool{"stuck": true}
@@ -86,7 +86,7 @@ func TestADrainedSendThatNeverAnswersEndsAtTheUnaryLimit(t *testing.T) {
 	h.queue(t, "c1", "stuck")
 	h.endTurn(1, claude.OutcomeCompleted)
 	awaitActor(t, func() bool {
-		h.clock.Advance(VendorUnaryLimit)
+		h.clock.Advance(TurnSnapshotCap + VendorUnaryLimit)
 		return h.svc.sessions.prompts.Notice(queueSessionID) == noticeTimeout
 	})
 }

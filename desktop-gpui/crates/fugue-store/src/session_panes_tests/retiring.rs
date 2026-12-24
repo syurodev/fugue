@@ -247,6 +247,7 @@ fn the_hand_off_bound_lets_go_of_entries_without_text_before_one_with_text_and_a
             op: crate::composer_model::Op::Send,
             text: text.into(),
             command_id: "c".into(),
+            send_now: None,
         }),
     };
     cx.update(|cx| {
@@ -259,4 +260,34 @@ fn the_hand_off_bound_lets_go_of_entries_without_text_before_one_with_text_and_a
     });
     show(&l, &["keep"], cx);
     assert_eq!(restored(&l, "keep", cx), (Some("typed".to_owned()), Some("unavailable".to_owned())));
+}
+
+/// The writes of sessions sent to the link since the last call.
+fn sends(l: &mut Linked) -> usize {
+    std::iter::from_fn(|| l.sent.try_recv().ok()).filter(|c| matches!(c, Command::Composer(ComposerCommand::Send { .. }))).count()
+}
+
+#[gpui::test]
+fn a_late_send_of_a_pane_that_was_dropped_is_not_repeated(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    show(&l, &["a", "b"], cx);
+    shown_composers(&l, &["a", "b"], cx);
+    let late = |id: &str| {
+        Update::Composer(ComposerUpdate::Written { op: Write::Send, session_id: id.into(), result: Err(failure("deadline_exceeded")) })
+    };
+    for id in ["a", "b"] {
+        apply(
+            &l,
+            Update::Composer(ComposerUpdate::State { seq: 1, session_id: id.into(), result: Ok(Box::new(host_in("ready", ""))) }),
+            cx,
+        );
+        let pane = cx.update(|cx| l.store.read(cx).pane(id).cloned().unwrap_or_else(|| panic!("a pane")));
+        assert!(cx.update(|cx| pane.composer.update(cx, |c, cx| c.submit("hello", cx))));
+    }
+    assert_eq!(sends(&mut l), 2);
+    show(&l, &["b"], cx);
+    apply(&l, late("a"), cx);
+    assert_eq!(sends(&mut l), 0, "the pane the user left does not repeat");
+    apply(&l, late("b"), cx);
+    assert_eq!(sends(&mut l), 1, "the one still shown does");
 }

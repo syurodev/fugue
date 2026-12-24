@@ -1,0 +1,137 @@
+//! A write the host is still doing, repeated by itself (FUG-611). A send, steer, queued prompt or start that answers
+//! `deadline_exceeded` goes out again as the same call under the same command id, so the host attaches to the first one
+//! and no second message exists; the composer stays busy meanwhile and the sentence shows only when the host still has
+//! not answered. It is not repeated once the user edits what was sent or leaves the target, and a lost connection drops
+//! the write (`reconnected`). The repeat by hand stays (`retry_of`).
+
+use fugue_hostlink::{composer_refused, Command, ComposerCommand, RpcFailure, StartSpec, Upload};
+use gpui::Context;
+
+use crate::composer::ComposerStore;
+use crate::composer_model::{ComposerState, Inflight, Op};
+
+/// Repeats made without the user. The host waits 25 s for each and bounds the delivery at 60 s, so two outlast it.
+const MAX_RESENDS: u8 = 2;
+
+/// A write as it left, so the very same one can leave again.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Call {
+    op: Op,
+    command_id: String,
+    /// Empty for a start.
+    session_id: String,
+    spec: Option<StartSpec>,
+    text: String,
+    files: Vec<Upload>,
+}
+
+impl std::fmt::Debug for Call {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Call").field("op", &self.op).field("command_id", &self.command_id).finish_non_exhaustive()
+    }
+}
+
+impl Call {
+    fn of(command: &ComposerCommand) -> Option<Self> {
+        let (op, command_id, session_id, spec, text, files) = match command {
+            ComposerCommand::Send { command_id, session_id, text, files } => (Op::Send, command_id, session_id.as_str(), None, text, files),
+            ComposerCommand::Steer { command_id, session_id, text, files } => {
+                (Op::Steer, command_id, session_id.as_str(), None, text, files)
+            }
+            ComposerCommand::QueuePrompt { command_id, session_id, text, files } => {
+                (Op::Queue, command_id, session_id.as_str(), None, text, files)
+            }
+            ComposerCommand::Start { command_id, spec, text, files, .. } => (Op::Start, command_id, "", Some(spec.clone()), text, files),
+            _ => return None,
+        };
+        let (command_id, session_id) = (command_id.clone(), session_id.to_owned());
+        Some(Self { op, command_id, session_id, spec, text: text.clone(), files: files.clone() })
+    }
+
+    /// The first send of a start that made `session_id`, under the id the link gave it.
+    pub(crate) fn first_send(&self, command_id: String, session_id: &str) -> Self {
+        Self { op: Op::Send, command_id, session_id: session_id.to_owned(), spec: None, text: self.text.clone(), files: self.files.clone() }
+    }
+
+    fn command(&self) -> Option<ComposerCommand> {
+        let (command_id, session_id) = (self.command_id.clone(), self.session_id.clone());
+        let (text, files) = (self.text.clone(), self.files.clone());
+        match self.op {
+            Op::Send => Some(ComposerCommand::Send { command_id, session_id, text, files }),
+            Op::Steer => Some(ComposerCommand::Steer { command_id, session_id, text, files }),
+            Op::Queue => Some(ComposerCommand::QueuePrompt { command_id, session_id, text, files }),
+            Op::Start => self.spec.clone().map(|spec| ComposerCommand::Start { command_id, spec, text, files, requester: 0 }),
+            _ => None,
+        }
+    }
+}
+
+impl ComposerState {
+    /// Keeps the call of the write in flight under `key`.
+    pub(crate) fn hold_call(&mut self, key: &str, command: &ComposerCommand) {
+        if let Some(write) = self.inflight.get_mut(key) {
+            write.call = Call::of(command);
+        }
+    }
+
+    /// The command to send again for a write that answered `failure`, leaving it in flight. `None` when it is over.
+    pub(crate) fn resend(&mut self, key: &str, op: Op, failure: &RpcFailure) -> Option<ComposerCommand> {
+        if failure.code != "deadline_exceeded" {
+            return None;
+        }
+        let held = self.files.get(key).map_or_else(Vec::new, |t| t.ids());
+        let write = self.inflight.get_mut(key).filter(|w| w.op == op && w.resends < MAX_RESENDS && w.files == held)?;
+        let command = write.call.as_ref()?.command()?;
+        write.resends += 1;
+        Some(command)
+    }
+
+    /// The text typed for `key` is now `text`: a write of other words is not repeated any more.
+    pub(crate) fn typed_over(&mut self, key: &str, text: &str) {
+        if let Some(write) = self.inflight.get_mut(key).filter(|w| w.text != text.trim_end()) {
+            write.call = None;
+        }
+    }
+
+    /// The user left: nothing in flight is repeated. Its answer is still taken.
+    pub(crate) fn stop_resending(&mut self) {
+        self.inflight.values_mut().for_each(|w| w.call = None);
+    }
+
+    /// The first send a started session's composer was handed to repeat by itself, now in flight here.
+    pub(crate) fn take_adopted(&mut self, session_id: &str) -> Option<ComposerCommand> {
+        if self.inflight.contains_key(session_id) {
+            return None;
+        }
+        let retry = self.retry.as_mut().filter(|r| r.key == session_id)?;
+        let (call, typed) = retry.send_now.take()?;
+        let command = call.command()?;
+        let (op, files) = (retry.op, retry.files.clone());
+        self.error = None;
+        self.inflight.insert(session_id.to_owned(), Inflight { op, text: typed, files, call: Some(call), resends: 1 });
+        Some(command)
+    }
+}
+
+impl ComposerStore {
+    /// Sends a command as it is. One that cannot leave the app (the link thread is gone) is answered with a lost
+    /// connection, so no button stays disabled waiting for an answer.
+    pub(crate) fn post(&mut self, command: ComposerCommand, cx: &mut Context<Self>) {
+        let Some(host) = self.host.clone() else {
+            self.demo_answer(command, cx);
+            return;
+        };
+        let refusal = composer_refused(&command);
+        if !host.send(Command::Composer(command)) {
+            for update in refusal {
+                self.apply(update, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Nothing in flight is repeated once the user has left this composer's session.
+    pub(crate) fn stop_resending(&mut self) {
+        self.state.stop_resending();
+    }
+}

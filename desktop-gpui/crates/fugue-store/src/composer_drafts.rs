@@ -11,6 +11,7 @@ impl ComposerStore {
     /// A view's input now holds `text` for `key`: the other views of this composer take it, and it is kept.
     pub fn typed(&mut self, key: &str, text: &str, cx: &mut Context<Self>) {
         if self.typed.set(key, text) {
+            self.state.typed_over(key, text);
             ComposerLibrary::global(cx).update(cx, |library, cx| library.set_draft(key, text, cx));
             cx.emit(ComposerEvent::Typed { key: key.to_owned(), text: text.to_owned() });
         }

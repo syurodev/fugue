@@ -74,13 +74,14 @@ func (a *vendorSessionActor) drainQueue(ctx context.Context) error {
 }
 
 // sendQueued is Send for a held prompt: it needs the unlocked vault like the
-// service's Send does, and it gives up after the unary limit on the injected
-// clock instead of holding the actor for as long as the vendor takes.
+// service's Send does, and it gives up after the snapshot cap plus the unary
+// limit on the injected clock, so a slow start snapshot does not drop it,
+// instead of holding the actor for as long as the vendor takes.
 func (a *vendorSessionActor) sendQueued(ctx context.Context, in *vendor.Input) error {
 	if a.manager.deps.Vault.Snapshot().State != vault.StateUnlocked {
 		return errcode.New(errcode.VendorVaultLocked, "the vault is locked")
 	}
-	sendCtx, cancel := boundedByClock(a.manager.deps.Clock, a.manager.spawn, ctx, VendorUnaryLimit)
+	sendCtx, cancel := boundedByClock(a.manager.deps.Clock, a.manager.spawn, ctx, TurnSnapshotCap+VendorUnaryLimit)
 	defer cancel()
 	return a.syncAfter(sendCtx, a.send(sendCtx, *in))
 }

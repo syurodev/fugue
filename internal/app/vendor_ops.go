@@ -58,6 +58,14 @@ func (o *vendorOps) run(ctx context.Context, commandID string, canonical []strin
 func (o *vendorOps) runExtra(ctx context.Context, commandID string, canonical []string, limit time.Duration,
 	fn func(context.Context) (VendorSessionView, any, error),
 ) (VendorSessionView, any, bool, error) {
+	return o.await(ctx, commandID, canonical, limit, limit, fn)
+}
+
+// await is runExtra with two bounds: the caller waits at most wait, the
+// operation itself is bounded by limit.
+func (o *vendorOps) await(ctx context.Context, commandID string, canonical []string, wait, limit time.Duration,
+	fn func(context.Context) (VendorSessionView, any, error),
+) (VendorSessionView, any, bool, error) {
 	if commandID == "" {
 		return VendorSessionView{}, nil, false, errcode.New(errcode.InvalidArgument, "command_id is required")
 	}
@@ -69,8 +77,8 @@ func (o *vendorOps) runExtra(ctx context.Context, commandID string, canonical []
 	// The wait is bounded by the injected clock, not by a wall-clock context
 	// timeout, so a test drives the budget with a fake clock and a loaded
 	// runner cannot expire it (FUG-209).
-	wait := o.clock.NewTimer(limit)
-	defer wait.Stop()
+	timer := o.clock.NewTimer(wait)
+	defer timer.Stop()
 	select {
 	case <-op.done:
 		o.mu.Lock()
@@ -78,7 +86,7 @@ func (o *vendorOps) runExtra(ctx context.Context, commandID string, canonical []
 		return op.view, op.extra, true, op.err
 	case <-ctx.Done():
 		return VendorSessionView{}, nil, false, nil
-	case <-wait.C():
+	case <-timer.C():
 		return VendorSessionView{}, nil, false, nil
 	}
 }

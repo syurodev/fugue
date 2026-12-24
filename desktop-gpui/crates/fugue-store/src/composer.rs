@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use fugue_hostlink::{composer_refused, Command, ComposerCommand, ComposerUpdate, Handle, MenuAnswer, VendorKind};
+use fugue_hostlink::{ComposerCommand, ComposerUpdate, Handle, MenuAnswer, VendorKind};
 use gpui::{Context, EventEmitter, Task};
 
 use crate::composer_model::{ComposerState, Effect, Handoff, Target};
@@ -140,22 +140,15 @@ impl ComposerStore {
         true
     }
 
-    /// Sends a command. One that cannot leave the app (the link thread is gone) is answered with a lost connection, so no
-    /// button stays disabled waiting for an answer.
+    /// Sends a command and keeps what a repeat of it needs.
     pub(crate) fn send(&mut self, command: ComposerCommand, cx: &mut Context<Self>) {
-        let Some(host) = self.host.clone() else {
+        if self.host.is_none() {
             self.demo_answer(command, cx);
             return;
-        };
+        }
         let command = command.stamped(self.requester);
         self.state.remember(&command);
-        let refusal = composer_refused(&command);
-        if !host.send(Command::Composer(command)) {
-            for update in refusal {
-                self.apply(update, cx);
-            }
-        }
-        cx.notify();
+        self.post(command, cx);
     }
 
     pub fn interrupt(&mut self, cx: &mut Context<Self>) {
@@ -281,7 +274,10 @@ impl ComposerStore {
     pub fn adopt(&mut self, handoff: Handoff, cx: &mut Context<Self>) {
         let key = handoff.session_id.clone();
         if let Some(text) = self.state.adopt(handoff) {
-            cx.emit(ComposerEvent::Restore { key, text });
+            cx.emit(ComposerEvent::Restore { key: key.clone(), text });
+        }
+        if let Some(command) = self.state.take_adopted(&key) {
+            self.post(command.stamped(self.requester), cx);
         }
         self.check_files(cx);
         cx.notify();
@@ -346,8 +342,11 @@ impl ComposerStore {
             ComposerUpdate::Started { workspace_id, result, .. } => self.state.on_started(&format!("draft:{workspace_id}"), result),
         };
         self.observe_controls();
-        let Effect { clear, select, handoff, commands } = effect;
+        let Effect { clear, select, handoff, commands, resend } = effect;
         self.send_all(commands, cx);
+        if let Some(command) = resend {
+            self.post(command.stamped(self.requester), cx);
+        }
         self.check_files(cx);
         self.keep_drafts(clear.as_ref(), handoff.as_ref(), cx);
         if let Some((key, text)) = clear {

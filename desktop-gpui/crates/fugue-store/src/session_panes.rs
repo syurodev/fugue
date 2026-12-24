@@ -105,6 +105,7 @@ impl Panes {
         for (id, pane) in old {
             self.release(id, pane.composer, cx);
         }
+        self.drop_adopted_sends();
         if changed {
             self.epoch += 1;
         }
@@ -117,6 +118,7 @@ impl Panes {
         if matches!(self.source, Source::Demo) && composer.read(cx).state().files.is_empty() {
             return;
         }
+        composer.update(cx, |c, _| c.stop_resending());
         if composer.read(cx).writing() {
             self.retiring.push((id, composer));
             if self.retiring.len() > MAX_RETIRING {
@@ -330,6 +332,7 @@ impl Panes {
 
     /// The link came back: every pane's composer forgets what was in flight.
     pub(crate) fn reconnected(&mut self, cx: &mut Context<SessionStore>) {
+        self.drop_adopted_sends();
         for (_, pane) in self.distinct_panes() {
             pane.composer.update(cx, |c, cx| c.reconnected(cx));
         }

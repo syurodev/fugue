@@ -209,6 +209,9 @@ impl ComposerState {
         };
         let mut commands = Vec::new();
         if target != self.target {
+            if self.target != Target::None {
+                self.stop_resending();
+            }
             self.target = target;
             self.host = None;
             self.read_failed = false;

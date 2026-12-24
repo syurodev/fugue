@@ -38,6 +38,9 @@ type queueSession struct {
 	// wedge blocks until the Send's context ends.
 	fail  map[string]error
 	wedge map[string]bool
+	// gate, when set, holds every Send until it is closed; entered is closed
+	// by the first one held.
+	gate, entered chan struct{}
 }
 
 func (s *queueSession) Send(ctx context.Context, in vendor.Input) (vendor.TurnRef, error) {
@@ -50,6 +53,17 @@ func (s *queueSession) Send(ctx context.Context, in vendor.Input) (vendor.TurnRe
 		s.mu.Unlock()
 		<-ctx.Done()
 		return vendor.TurnRef{}, errcode.New(errcode.DeadlineExceeded, "wedged")
+	}
+	if s.gate != nil {
+		s.mu.Unlock()
+		close(s.entered)
+		select {
+		case <-s.gate:
+		case <-ctx.Done():
+			return vendor.TurnRef{}, fmt.Errorf("gated send: %w", ctx.Err())
+		}
+		s.mu.Lock()
+		s.gate = nil
 	}
 	defer s.mu.Unlock()
 	s.turns++
@@ -103,12 +117,19 @@ type queueHarness struct {
 
 func newQueueHarness(t *testing.T, cap *vendor.Capability) *queueHarness {
 	t.Helper()
+	return newQueueHarnessWith(t, cap, nil)
+}
+
+// newQueueHarnessWith is newQueueHarness with a turn snapshot port.
+func newQueueHarnessWith(t *testing.T, cap *vendor.Capability, snapshots TurnSnapshotter) *queueHarness {
+	t.Helper()
 	f := newEmptySessionsFixture(t)
 	h := &queueHarness{session: &queueSession{actorTestSession: newActorTestSession()}, logs: &testutil.SyncBuffer{}, vault: &queueVault{vendorVaultObserver: f.vault}, clock: f.clock}
 	logger := slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	adapters := map[string]vendor.Adapter{VendorClaude: &queueAdapter{session: h.session, cap: *cap}}
 	m, err := NewVendorSessions(t.Context(), &VendorSessionDeps{
 		Store: f.store, Transcripts: f.service, Adapters: adapters, Vault: h.vault, Clock: f.clock, IDs: ids.NewSequence("q-"), Logger: logger,
+		TurnSnapshots: snapshots,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +148,13 @@ func newQueueHarness(t *testing.T, cap *vendor.Capability) *queueHarness {
 		logger: logger, probes: newProbeCache(f.clock),
 	}
 	info := &vendorstore.Session{ID: queueSessionID, Vendor: VendorClaude, AccountID: vendorDefaultAccount, Role: vendorSessionRole}
-	if err = m.Start(t.Context(), info, &vendor.StartSpec{SessionID: queueSessionID}); err != nil {
+	// A session without a working directory never warms up, and its first
+	// snapshot would wait for a warm-up that does not come.
+	spec := &vendor.StartSpec{SessionID: queueSessionID}
+	if snapshots != nil {
+		spec.Cwd = t.TempDir()
+	}
+	if err = m.Start(t.Context(), info, spec); err != nil {
 		t.Fatal(err)
 	}
 	return h

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/vendor"
@@ -57,6 +58,19 @@ func (s *VendorService) Resume(ctx context.Context, principal string, cmd *Resum
 	view, err := s.resumeSession(ctx, principal, cmd)
 	s.logRefusal(ctx, vendorOpResume, "", cmd.WorkspaceID, cmd.SessionID, err)
 	return view, err
+}
+
+// slowDeliveryLog is the delivery time worth a log line.
+const slowDeliveryLog = time.Second
+
+// logSlowDelivery records a slow Send or Steer. The time includes the wait for
+// the session actor, so a snapshot or a turn's end it was busy with shows here.
+func (s *VendorService) logSlowDelivery(ctx context.Context, operation, sessionID string, elapsed time.Duration, err error) {
+	if elapsed < slowDeliveryLog {
+		return
+	}
+	s.log().InfoContext(ctx, "a slow vendor input delivery finished", logFieldOperation, operation,
+		logFieldSessionID, sessionID, "elapsed_ms", elapsed.Milliseconds(), "delivered", err == nil)
 }
 
 // logRefusal records one refused vendor RPC at WARN. It carries the request's

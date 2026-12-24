@@ -4,6 +4,7 @@
 use fugue_hostlink::{ComposerCommand, Write};
 
 use crate::attach_model::Tray;
+use crate::composer_resend::Call;
 
 /// The write in flight for a target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +52,10 @@ pub(crate) struct Inflight {
     pub(crate) text: String,
     /// The files that went with it: they leave when the host takes it.
     pub(crate) files: Vec<u64>,
+    /// The call as it left, while it may be repeated by itself (`composer_resend.rs`).
+    pub(crate) call: Option<Call>,
+    /// The repeats made so far.
+    pub(crate) resends: u8,
 }
 
 /// The call a transient failure may repeat under the same command id.
@@ -62,6 +67,8 @@ pub(crate) struct Retry {
     /// The files that went with the call: a repeat under the same id must send the same ones.
     pub(crate) files: Vec<u64>,
     pub(crate) command_id: String,
+    /// A draft's first send the session's composer repeats by itself as it takes over, with what was typed.
+    pub(crate) send_now: Option<(Call, String)>,
 }
 
 /// What an answer asks the store to do besides drawing.
@@ -75,6 +82,8 @@ pub struct Effect {
     /// A started session whose first send failed: what its own composer must take over.
     pub handoff: Option<Handoff>,
     pub commands: Vec<ComposerCommand>,
+    /// A write the host is still doing, to send again as it is: it stays in flight.
+    pub resend: Option<ComposerCommand>,
 }
 
 /// A draft started a session but its first send failed: the text, the failure and the call to repeat move from the
