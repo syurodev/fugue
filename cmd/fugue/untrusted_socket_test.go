@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 
 	"github.com/syurodev/fugue/internal/app"
@@ -24,12 +25,16 @@ import (
 // asked of it (FUG-605).
 func serveImpostor(t *testing.T) (string, *atomic.Int32) {
 	t.Helper()
-	socket := filepath.Join(serveDir(t), "impostor.sock")
+	return serveImpostorAt(t, filepath.Join(serveDir(t), "impostor.sock"))
+}
+
+func serveImpostorAt(t *testing.T, socket string) (string, *atomic.Int32) {
+	t.Helper()
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", socket)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(socket, 0o666); err != nil { //nolint:gosec // the wide mode is the case under test
+	if err := syscall.Chmod(socket, 0o666); err != nil {
 		t.Fatal(err)
 	}
 	requests := &atomic.Int32{}
@@ -92,20 +97,17 @@ func TestCommandsRefuseAnUntrustedSocket(t *testing.T) {
 	}
 }
 
-// Not parallel: it replaces the default logger to read what the bridge says.
-func TestBridgeNamesARefusedSocket(t *testing.T) { //nolint:paralleltest // slog.SetDefault is process-wide
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
+func TestBridgeNamesARefusedSocket(t *testing.T) {
+	t.Parallel()
 	socket, requests := serveImpostor(t)
-	var out bytes.Buffer
-	code := RunBridge(t.Context(), strings.NewReader(""), &out, config.MapEnv{app.SessionTokenEnv: bridgeTestToken}, socket, "v")
+	_, err := client.DialSession(t.Context(), socket, client.NewSessionToken(bridgeTestToken))
+	var logs bytes.Buffer
+	logAttachFailure(slog.New(slog.NewJSONHandler(&logs, nil)), err)
 	got := logs.String()
-	if code != exitFailure || out.Len() != 0 || requests.Load() != 0 {
-		t.Errorf("exit %d, output %q, %d requests, want a silent refusal", code, out.String(), requests.Load())
-	}
 	if !strings.Contains(got, "refused the host socket") || !strings.Contains(got, `"code":"permission_denied"`) || strings.Contains(got, bridgeTestToken) {
 		t.Errorf("log = %s, want permission_denied for the socket, without the token", got)
+	}
+	if n := requests.Load(); n != 0 {
+		t.Errorf("the impostor got %d requests", n)
 	}
 }

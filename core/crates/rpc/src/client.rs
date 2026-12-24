@@ -136,7 +136,10 @@ fn host_message(err: &ConnectError) -> Option<String> {
 /// `validateSocket`: a private directory of ours holding a private socket of ours (not a symlink).
 fn validate_socket(path: &Path, uid: u32) -> RpcResult<()> {
     let untrusted = || RpcError::new(ErrorCode::PermissionDenied, "the host socket is not trusted");
-    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    if !path.is_absolute() {
+        return Err(untrusted());
+    }
+    let parent = path.parent().ok_or_else(untrusted)?;
     let dir = std::fs::symlink_metadata(parent).map_err(|_| RpcError::new(ErrorCode::Unavailable, "cannot stat the socket directory"))?;
     if !dir.is_dir() || dir.uid() != uid || dir.mode() & GROUP_OTHER != 0 {
         return Err(untrusted());
@@ -203,6 +206,11 @@ mod tests {
         symlink(&dir, &alias).unwrap();
         assert_eq!(dial_trusted(&alias.join("host.sock")).await.unwrap_err().code(), ErrorCode::PermissionDenied);
         fs::remove_file(&alias).unwrap();
+        // The same private socket, named from the working directory.
+        let up = "../".repeat(std::env::current_dir().unwrap().components().count() - 1);
+        let relative = PathBuf::from(up).join(path.strip_prefix("/").unwrap());
+        assert!(relative.exists());
+        assert_eq!(dial_trusted(&relative).await.unwrap_err().code(), ErrorCode::PermissionDenied);
 
         let uid = current_euid().unwrap();
         assert_eq!(validate_socket(&path, uid.wrapping_add(1)).unwrap_err().code(), ErrorCode::PermissionDenied);

@@ -279,11 +279,14 @@ func TestBridgeRefusesToRunWithoutAttaching(t *testing.T) {
 	t.Parallel()
 	stub := &stubHost{}
 	socket := serveStub(t, stub)
+	// A second directory would replace the stub's, so the impostor shares it.
+	impostor, requests := serveImpostorAt(t, filepath.Join(filepath.Dir(socket), "impostor.sock"))
 	cases := map[string]struct{ socket, token string }{
 		"no token":               {socket, ""},
 		"unexpanded placeholder": {socket, "${FUGUE_SESSION_TOKEN}"},
 		"no socket":              {"", bridgeTestToken},
 		"wrong token":            {socket, "another-token"},
+		"untrusted socket":       {impostor, bridgeTestToken},
 		"no host there":          {filepath.Join(filepath.Dir(socket), "absent.sock"), bridgeTestToken},
 	}
 	for name, tc := range cases {
@@ -293,6 +296,9 @@ func TestBridgeRefusesToRunWithoutAttaching(t *testing.T) {
 		if code != exitFailure || out.Len() != 0 {
 			t.Errorf("%s: exit %d with output %q, want a failure that writes nothing to the vendor", name, code, out.String())
 		}
+	}
+	if n := requests.Load(); n != 0 {
+		t.Errorf("the untrusted socket got %d requests", n)
 	}
 	// Only the wrong token gets as far as the host, which refuses it.
 	stub.mu.Lock()

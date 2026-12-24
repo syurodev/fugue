@@ -36,6 +36,19 @@ func TestDialSessionSendsNothingToAnUntrustedSocket(t *testing.T) {
 			t.Cleanup(func() { removeQuietly(alias) })
 			return filepath.Join(alias, "socket")
 		},
+		// Cleaned, the directory checked is the private one; the kernel
+		// applies ".." to the link's target and reaches the open one.
+		"dot-dot behind a symlink": func(t *testing.T, dir, _ string) string {
+			t.Helper()
+			private, sub := shortDir(t), filepath.Join(dir, "sub")
+			mustClientTest(t, os.Mkdir(sub, 0o700))
+			t.Cleanup(func() { removeQuietly(sub) })
+			link := filepath.Join(private, "up")
+			mustClientTest(t, os.Symlink(sub, link))
+			t.Cleanup(func() { removeQuietly(link) })
+			testSetMode(t, dir, 0o755)
+			return link + "/../socket"
+		},
 		"symlinked socket": func(t *testing.T, dir, socket string) string {
 			t.Helper()
 			link := filepath.Join(dir, "link")

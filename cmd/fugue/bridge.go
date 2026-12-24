@@ -111,13 +111,8 @@ func RunBridge(ctx context.Context, in io.Reader, out io.Writer, env config.Env,
 		return exitFailure
 	}
 	session, err := client.DialSession(ctx, socket, token)
-	if errors.Is(err, client.ErrUntrustedHost) {
-		slog.Error("fugue mcp-bridge refused the host socket: check the owner and permissions of the socket and its directory",
-			"code", connect.CodePermissionDenied.String())
-		return exitFailure
-	}
 	if err != nil {
-		slog.Error("fugue mcp-bridge could not attach to the host", "code", connect.CodeOf(err).String())
+		logAttachFailure(slog.Default(), err)
 		return exitFailure
 	}
 	defer session.Close()
@@ -127,6 +122,17 @@ func RunBridge(ctx context.Context, in io.Reader, out io.Writer, env config.Env,
 		return exitFailure
 	}
 	return exitOK
+}
+
+// logAttachFailure reports a failed DialSession. A refused socket has its own
+// message: it may be an impostor, not an absent host.
+func logAttachFailure(logger *slog.Logger, err error) {
+	if errors.Is(err, client.ErrUntrustedHost) {
+		logger.Error("fugue mcp-bridge refused the host socket: check the owner and permissions of the socket and its directory",
+			"code", connect.CodePermissionDenied.String())
+		return
+	}
+	logger.Error("fugue mcp-bridge could not attach to the host", "code", connect.CodeOf(err).String())
 }
 
 // serve answers each request on its own task, so a call that waits for the
