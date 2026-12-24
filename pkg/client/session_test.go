@@ -71,6 +71,7 @@ func serveSessionHost(t *testing.T, h *sessionHost) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testSetMode(t, socket, 0o600) // as the host creates it
 	mux := http.NewServeMux()
 	mux.Handle(sessiontoolsv1connect.NewSessionToolServiceHandler(h))
 	srv := httptest.NewUnstartedServer(mux)

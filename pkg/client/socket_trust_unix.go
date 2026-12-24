@@ -15,11 +15,17 @@ func dialTrustedSocket(ctx context.Context, path string) (net.Conn, error) {
 	if err := validateSocket(path); err != nil {
 		return nil, err
 	}
+	return dialPeer(ctx, path, os.Getuid())
+}
+
+// dialPeer connects and hands the connection over only if the process behind
+// it runs as uid.
+func dialPeer(ctx context.Context, path string, uid int) (net.Conn, error) {
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
 	if err != nil {
 		return nil, fmt.Errorf("connect socket: %w", err)
 	}
-	if err = validatePeer(conn); err != nil {
+	if err = validatePeer(conn, uid); err != nil {
 		closeBestEffort(conn)
 		return nil, err
 	}
@@ -45,7 +51,7 @@ func validateSocket(path string) error {
 	return nil
 }
 
-func validatePeer(conn net.Conn) error {
+func validatePeer(conn net.Conn, uid int) error {
 	sc, ok := conn.(syscall.Conn)
 	if !ok {
 		return ErrUntrustedHost
@@ -55,7 +61,7 @@ func validatePeer(conn net.Conn) error {
 		return fmt.Errorf("socket credentials: %w", err)
 	}
 	var peerErr error
-	if err = raw.Control(func(fd uintptr) { peerErr = checkPeer(fd) }); err != nil || peerErr != nil {
+	if err = raw.Control(func(fd uintptr) { peerErr = checkPeer(fd, uid) }); err != nil || peerErr != nil {
 		return fmt.Errorf("socket credentials: %w", ErrUntrustedHost)
 	}
 	return nil

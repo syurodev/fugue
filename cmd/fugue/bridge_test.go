@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -112,6 +113,10 @@ func serveStub(t *testing.T, stub *stubHost) string {
 	socket := filepath.Join(serveDir(t), "stub.sock")
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", socket)
 	if err != nil {
+		t.Fatal(err)
+	}
+	// As the host creates it: DialSession refuses a wider mode.
+	if err := os.Chmod(socket, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
