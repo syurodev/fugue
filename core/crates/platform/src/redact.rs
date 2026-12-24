@@ -13,7 +13,7 @@ pub const MASK: &str = "[redacted]";
 /// The names this crate masks on top of the Go host's: the Go core is frozen, so its pattern stays.
 macro_rules! extra_names {
     () => {
-        "api[-_. ]?key|private[-_. ]?key|authorization|cookie|bearer"
+        "api[-_. ]?key|private[-_. ]?key|authorization|cookie|bearer|passwd|recovery[-. ]key"
     };
 }
 

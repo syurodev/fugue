@@ -38,7 +38,20 @@ fn secret_keys_are_the_go_hosts_and_the_extra_names() {
 
 #[test]
 fn the_extra_names_are_masked() {
-    for key in ["api_key", "API-KEY", "api key", "api.key", "private_key", "Private-Key", "Authorization", "Set-Cookie", "bearer"] {
+    for key in [
+        "api_key",
+        "API-KEY",
+        "api key",
+        "api.key",
+        "private_key",
+        "Private-Key",
+        "Authorization",
+        "Set-Cookie",
+        "bearer",
+        "db_passwd",
+        "recovery-key",
+        "Recovery Key",
+    ] {
         assert!(secret_key(key), "{key:?}");
     }
     for key in ["api__key", "private/key", "author", "cook", "bear"] {
