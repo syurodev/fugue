@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,10 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"connectrpc.com/connect"
 
 	"github.com/syurodev/fugue/internal/app"
 	"github.com/syurodev/fugue/internal/hostapi"
@@ -54,8 +58,8 @@ func TestHostServiceContractParity(t *testing.T) {
 		name  string
 		start func(t *testing.T) contractTarget
 	}{
-		{name: "go", start: startContractGoHost},
-		{name: "rust", start: func(t *testing.T) contractTarget {
+		{name: probeGoHost, start: startContractGoHost},
+		{name: probeRustHost, start: func(t *testing.T) contractTarget {
 			t.Helper()
 			return startContractRustHost(t, rustBin)
 		}},
@@ -76,8 +80,141 @@ func TestHostServiceContractParity(t *testing.T) {
 func TestRustHostdSecurityAndLock(t *testing.T) {
 	t.Parallel()
 	rustBin := buildRustHostd(t)
-	assertRustRefusesBroadDataDir(t, rustBin)
-	assertRustEnforcesSingleInstanceLock(t, rustBin)
+	// A subtest each: a host's data directory is named after its test.
+	for name, assert := range map[string]func(*testing.T, string){
+		"broad data directory":    assertRustRefusesBroadDataDir,
+		"single instance":         assertRustEnforcesSingleInstanceLock,
+		"request size":            assertRustBoundsRequests,
+		"closed stderr":           assertRustExitsWithClosedStderr,
+		"second terminate signal": assertRustEndsDrainOn(syscall.SIGTERM, 0),
+		"second interrupt":        assertRustEndsDrainOn(syscall.SIGINT, exitInterrupted),
+		"one terminate signal":    assertRustExitsOn(syscall.SIGTERM, exitOK),
+		"one interrupt":           assertRustExitsOn(syscall.SIGINT, exitInterrupted),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert(t, rustBin)
+		})
+	}
+}
+
+// assertRustExitsWithClosedStderr reports a bad configuration to a pipe nobody
+// reads: the host must still exit with its failure code, not panic.
+func assertRustExitsWithClosedStderr(t *testing.T, bin string) {
+	t.Helper()
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	contractCloseQuietly(read)
+	defer contractCloseQuietly(write)
+	ctx, cancel := context.WithTimeout(t.Context(), contractTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin)
+	cmd.Env = append(os.Environ(), "SYNX_FUGUE_DATA_DIR=not-absolute")
+	cmd.Stderr = write
+	if code := contractExitCode(t, cmd.Run()); code != exitFailure {
+		t.Errorf("exit code %d with a closed stderr, want %d", code, exitFailure)
+	}
+}
+
+// holdRustHello sends the head of a Hello whose body never comes. The host
+// answers 100 Continue once its handler waits for it.
+func holdRustHello(t *testing.T, sockPath string) {
+	t.Helper()
+	conn := probeDial(t, sockPath)
+	head := "POST /fugue.host.v1.HostService/Hello HTTP/1.1\r\nHost: f\r\nContent-Type: application/proto\r\n" +
+		"Expect: 100-continue\r\nContent-Length: 10\r\n\r\n"
+	if _, err := io.WriteString(conn, head); err != nil {
+		t.Fatalf("write the request head: %v", err)
+	}
+	reply := probeAwait(t, func() string {
+		line, err := bufio.NewReader(conn).ReadString('\n')
+		if err != nil {
+			return err.Error()
+		}
+		return line
+	})
+	if !strings.Contains(reply, "100 Continue") {
+		t.Fatalf("answer to the request head: %q", reply)
+	}
+}
+
+// assertRustExitsOn signals a host once: it drains and exits with the Go host's
+// code for that signal.
+func assertRustExitsOn(sig syscall.Signal, want int) func(*testing.T, string) {
+	return func(t *testing.T, bin string) {
+		t.Helper()
+		target := startContractRustHost(t, bin)
+		hostFile, err := client.ReadTrustedHostFile(target.dataDir)
+		if err != nil {
+			t.Fatalf("read host.json: %v", err)
+		}
+		if err := syscall.Kill(hostFile.PID, sig); err != nil {
+			t.Fatalf("signal: %v", err)
+		}
+		if code := contractExitCode(t, target.waitExit(t)); code != want {
+			t.Errorf("exit code %d after %s, want %d", code, sig, want)
+		}
+	}
+}
+
+func contractExitCode(t *testing.T, err error) int {
+	t.Helper()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return exitOK
+	case errors.As(err, &exit):
+		return exit.ExitCode()
+	default:
+		t.Fatalf("wait for fugue-hostd: %v", err)
+		return 0
+	}
+}
+
+// assertRustEndsDrainOn signals a host twice while a request holds its drain
+// open. The second signal ends it with the Go host's exit code for that signal,
+// leaving host.json behind as a host that dies does.
+func assertRustEndsDrainOn(sig syscall.Signal, want int) func(*testing.T, string) {
+	return func(t *testing.T, bin string) {
+		t.Helper()
+		target := startContractRustHost(t, bin)
+		hostFile, err := client.ReadTrustedHostFile(target.dataDir)
+		if err != nil {
+			t.Fatalf("read host.json: %v", err)
+		}
+		holdRustHello(t, target.sockPath)
+
+		if err := syscall.Kill(hostFile.PID, sig); err != nil {
+			t.Fatalf("first signal: %v", err)
+		}
+		testutil.Poll(t, "the host to stop listening", func() bool {
+			_, err := os.Stat(target.sockPath)
+			return errors.Is(err, os.ErrNotExist)
+		})
+		if err := syscall.Kill(hostFile.PID, sig); err != nil {
+			t.Fatalf("second signal: %v", err)
+		}
+		if code := contractExitCode(t, target.waitExit(t)); code != want {
+			t.Errorf("exit code %d after a second %s, want %d", code, sig, want)
+		}
+		if _, err := client.ReadTrustedHostFile(target.dataDir); err != nil {
+			t.Errorf("host.json after a second %s: %v, want the drain cut short", sig, err)
+		}
+	}
+}
+
+// assertRustBoundsRequests sends a Hello over 64 KiB, which the host refuses
+// before decoding it: the sender needs no lease.
+func assertRustBoundsRequests(t *testing.T, bin string) {
+	t.Helper()
+	hc := probeHTTP(t, startContractRustHost(t, bin).sockPath)
+	body := []byte(`{"clientName":"` + strings.Repeat("a", 64<<10) + `"}`)
+	header := map[string]string{contentType: "application/json"}
+	if status, code := probePost(t, probeRustHost, hc, "/fugue.host.v1.HostService/Hello", header, body); code != connect.CodeResourceExhausted.String() {
+		t.Errorf("Hello of %d bytes: status %d %q, want resource_exhausted", len(body), status, code)
+	}
 }
 
 func contractCloseQuietly(c io.Closer) {
@@ -256,9 +393,17 @@ func assertContractShutdownDrain(t *testing.T, target contractTarget) {
 		contractCloseQuietly(stream)
 		t.Fatalf("Subscribe initial Recv: %v", err)
 	}
+	held, waited := contractHeavyHeldAndQueued(ctx, t, target.sockPath)
 	if err := cli.Shutdown(ctx, contractCmdID); err != nil {
 		contractCloseQuietly(stream)
 		t.Fatalf("Shutdown: %v", err)
+	}
+	// The held slot's stream ends cleanly; the queued request is refused.
+	if err := held.Wait(); !errors.Is(err, client.ErrDisconnected) {
+		t.Errorf("held heavy slot after Shutdown: %v, want a clean end", err)
+	}
+	if err := <-waited; connect.CodeOf(err) != connect.CodeUnavailable || !strings.Contains(err.Error(), "shutting down") {
+		t.Errorf("queued heavy slot after Shutdown: %v, want unavailable as the host shuts down", err)
 	}
 	_, recvErr := stream.Recv()
 	contractCloseQuietly(stream)
@@ -270,6 +415,43 @@ func assertContractShutdownDrain(t *testing.T, target contractTarget) {
 			t.Fatalf("host exited with error after Shutdown: %v", err)
 		}
 	}
+}
+
+// contractHeavyHeldAndQueued leaves one connection holding the heavy slot and
+// another waiting for it; the returned channel yields the waiter's outcome.
+func contractHeavyHeldAndQueued(ctx context.Context, t *testing.T, sockPath string) (*client.HeavyLease, <-chan error) {
+	t.Helper()
+	dial := func() *client.Client {
+		cli, err := client.DialTrusted(ctx, sockPath, contractDialParams(client.KindCLI, []string{"v1"}))
+		if err != nil {
+			t.Fatalf("DialTrusted: %v", err)
+		}
+		t.Cleanup(cli.Close)
+		return cli
+	}
+	held, err := dial().AcquireHeavySlot(ctx)
+	if err != nil {
+		t.Fatalf("AcquireHeavySlot: %v", err)
+	}
+	waiter := dial()
+	waited := make(chan error, 1)
+	supervise.Go(ctx, "test.contract-heavy-queued", func(taskCtx context.Context) error {
+		lease, lerr := waiter.AcquireHeavySlot(taskCtx)
+		lease.Release()
+		waited <- lerr
+		return nil
+	})
+	// No host signals that a request is queued, so give it time to get there and
+	// check that it was not answered. The refusal asserted after Shutdown is the
+	// same either way.
+	queueCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	select {
+	case lerr := <-waited:
+		t.Fatalf("queued heavy slot answered before Shutdown: %v", lerr)
+	case <-queueCtx.Done():
+	}
+	return held, waited
 }
 
 func shortTempDir(t *testing.T, prefix string) string {
@@ -323,7 +505,7 @@ func startContractRustHost(t *testing.T, bin string) contractTarget {
 
 	hf := waitForHostFile(t, dataDir, done)
 	return contractTarget{
-		name:     "rust",
+		name:     probeRustHost,
 		dataDir:  dataDir,
 		sockPath: hf.SocketPath,
 		waitExit: func(t *testing.T) error {

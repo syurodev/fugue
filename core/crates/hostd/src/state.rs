@@ -36,6 +36,8 @@ pub struct ClientCounts {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ConnPhase {
+    /// Served, no `Hello` in progress or done.
+    Open,
     Acquiring,
     Leased(ClientKind),
 }
@@ -91,35 +93,48 @@ impl HostState {
         None
     }
 
+    /// Records a connection the server is about to serve. Only such a one can take a lease, so a
+    /// `Hello` still running after its connection closed leaves nothing behind.
+    pub fn open_conn(&self, conn_id: ConnectionId) {
+        if let Ok(mut conns) = self.conns.lock() {
+            conns.insert(conn_id, ConnPhase::Open);
+        }
+    }
+
     /// Transitions a connection from un-helloed to `Acquiring`.
     pub fn begin_hello(&self, conn_id: ConnectionId) -> RpcResult<()> {
+        self.advance(conn_id, ConnPhase::Acquiring, |phase| match phase {
+            ConnPhase::Open => Ok(()),
+            _ => Err(RpcError::new(ErrorCode::FailedPrecondition, "this connection already negotiated a hello")),
+        })
+    }
+
+    fn advance(&self, conn_id: ConnectionId, to: ConnPhase, check: impl FnOnce(ConnPhase) -> RpcResult<()>) -> RpcResult<()> {
         let mut conns = self.conns.lock().map_err(|_| RpcError::new(ErrorCode::Internal, "connection state lock poisoned"))?;
-        if conns.contains_key(&conn_id) {
-            return Err(RpcError::new(ErrorCode::FailedPrecondition, "this connection already negotiated a hello"));
-        }
-        conns.insert(conn_id, ConnPhase::Acquiring);
+        let phase = conns.get_mut(&conn_id).ok_or_else(|| RpcError::new(ErrorCode::Unavailable, "the connection is closed"))?;
+        check(*phase)?;
+        *phase = to;
         Ok(())
     }
 
     /// Rolls back a failed hello attempt so the client may retry.
     pub fn fail_hello(&self, conn_id: ConnectionId) {
         if let Ok(mut conns) = self.conns.lock() {
-            if matches!(conns.get(&conn_id), Some(ConnPhase::Acquiring)) {
-                conns.remove(&conn_id);
+            if let Some(phase @ ConnPhase::Acquiring) = conns.get_mut(&conn_id) {
+                *phase = ConnPhase::Open;
             }
         }
     }
 
     /// Completes hello negotiation and records the client lease.
-    pub fn lease_hello(&self, conn_id: ConnectionId, kind: ClientKind) {
-        if let Ok(mut conns) = self.conns.lock() {
-            conns.insert(conn_id, ConnPhase::Leased(kind));
-        }
+    pub fn lease_hello(&self, conn_id: ConnectionId, kind: ClientKind) -> RpcResult<()> {
+        self.advance(conn_id, ConnPhase::Leased(kind), |_| Ok(()))?;
         if matches!(kind, ClientKind::App | ClientKind::AppBackground) {
             if let Ok(mut last) = self.last_app_activity.lock() {
                 *last = Some(SystemTime::now());
             }
         }
+        Ok(())
     }
 
     /// Ensures the connection completed `Hello` before calling any other RPC.
@@ -190,10 +205,13 @@ impl HostState {
         if *end_rx.borrow() {
             return None;
         }
-        tokio::select! {
-            _ = end_rx.changed() => None,
+        let permit = tokio::select! {
+            _ = end_rx.changed() => return None,
             permit = Arc::clone(&self.heavy_slot).acquire_owned() => permit.ok(),
-        }
+        };
+        // Shutdown ends the held stream, which frees the slot: the waiter can take it before it
+        // is woken for the shutdown, so look again now that it has the slot.
+        permit.filter(|_| !*self.stream_end_rx.borrow())
     }
 }
 
@@ -207,6 +225,8 @@ mod tests {
         let state = HostState::new(handle);
         let c1 = ConnectionId(1);
         let c2 = ConnectionId(2);
+        state.open_conn(c1);
+        state.open_conn(c2);
 
         assert_eq!(state.require_leased(c1).unwrap_err().code(), ErrorCode::PermissionDenied);
         state.begin_hello(c1).unwrap();
@@ -214,10 +234,10 @@ mod tests {
         state.fail_hello(c1);
         state.begin_hello(c1).unwrap();
         assert!(state.last_app_activity().is_none());
-        state.lease_hello(c1, ClientKind::App);
+        state.lease_hello(c1, ClientKind::App).unwrap();
         let after_lease = state.last_app_activity().unwrap();
         state.begin_hello(c2).unwrap();
-        state.lease_hello(c2, ClientKind::Cli);
+        state.lease_hello(c2, ClientKind::Cli).unwrap();
 
         let counts = state.client_counts();
         assert_eq!(counts.app, 1);
@@ -237,5 +257,43 @@ mod tests {
         let state = HostState::new(handle);
         assert_eq!(state.negotiate_version(&["v1".to_string()]).as_deref(), Some("v1"));
         assert_eq!(state.negotiate_version(&["v9".to_string()]), None);
+    }
+
+    #[test]
+    fn a_hello_outliving_its_connection_leaves_no_lease() {
+        let (handle, _rx) = ShutdownHandle::new();
+        let state = HostState::new(handle);
+        let id = ConnectionId(1);
+        state.open_conn(id);
+        state.begin_hello(id).unwrap();
+        state.release_conn(id);
+        assert_eq!(state.lease_hello(id, ClientKind::Cli).unwrap_err().code(), ErrorCode::Unavailable);
+        assert_eq!(state.begin_hello(id).unwrap_err().code(), ErrorCode::Unavailable);
+        assert!(state.require_leased(id).is_err());
+        assert_eq!(state.client_counts().total, 0);
+    }
+
+    /// The release and the wake-up for the shutdown race across threads.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_slot_freed_by_shutdown_is_not_granted_to_a_waiter() {
+        for round in 0..4000 {
+            let (handle, _rx) = ShutdownHandle::new();
+            let state = HostState::new(handle);
+            let held = state.acquire_heavy_slot().await.unwrap();
+            let waiters: Vec<_> = (0..4)
+                .map(|_| {
+                    let state = Arc::clone(&state);
+                    tokio::spawn(async move { state.acquire_heavy_slot().await.is_some() })
+                })
+                .collect();
+            for _ in 0..round % 8 {
+                tokio::task::yield_now().await;
+            }
+            state.trigger_shutdown(false);
+            drop(held);
+            for waiter in waiters {
+                assert!(!waiter.await.unwrap(), "round {round}: the slot was granted after shutdown started");
+            }
+        }
     }
 }

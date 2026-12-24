@@ -49,10 +49,11 @@ and Go-only statements in ADR 0004 and `AGENTS.md`.
      migration and applies to the Go host at once.
    - **(b) Pin and wrap dependencies.** Prefer stable, widely used crates and pin exact versions
      (`=`). Wrap each key external crate behind a thin Fugue-owned module—`fugue-rpc` for
-     `connectrpc` + `buffa`/`buffa-types`, and `fugue-mcp-bridge` for `rmcp`—so pre-1.0 or
+     `connectrpc` + `buffa`/`buffa-types` + `hyper`/`hyper-util`/`http-body-util`, and `fugue-mcp-bridge` for `rmcp`—so pre-1.0 or
      third-party stacks can be swapped without touching domain or handler code.
      `FUG-567` enforces the workspace boundary and safety invariants:
-     - `fugue-rpc` is the sole crate allowed to depend on `connectrpc`, `buffa`, and `buffa-types`.
+     - `fugue-rpc` is the sole crate allowed to depend on `connectrpc`, `buffa`, `buffa-types`,
+       `hyper`, `hyper-util`, and `http-body-util`.
      - `fugue-mcp-bridge` is the sole crate allowed to depend on `rmcp`.
      - Workspace lints mirror `desktop-gpui/`: `unsafe_code = "forbid"`, clippy denies for
        `unwrap_used`, `expect_used`, `todo`, `unimplemented`, and `dbg_macro`, and a 400-line cap

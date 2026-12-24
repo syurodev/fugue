@@ -68,7 +68,7 @@ func coreBuildingTests(t *testing.T, repo fs.FS) map[string]string {
 		if err != nil {
 			return fmt.Errorf("read %s: %w", file, err)
 		}
-		if strings.Contains(string(source), "testutil."+"BuildCore(") {
+		if strings.Contains(string(source), "testutil."+"BuildCore") {
 			found[file] = string(source)
 		}
 		return nil

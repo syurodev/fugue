@@ -432,6 +432,9 @@ jobs:
             core/target
           key: core-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml') }}-${{ hashFiles('core/Cargo.lock', 'core/**/Cargo.toml') }}
           restore-keys: core-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml') }}-
+      # The soak behind a build tag runs in no job; this keeps it compiling.
+      - name: Vet the Rust transport soak
+        run: go vet -tags coresoak ./cmd/fugue
       - run: go tool task core:lint
       - run: go tool task core:test
       # The Go tests that build a core binary and drive it against the Go side

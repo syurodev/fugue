@@ -4,23 +4,42 @@
 
 mod config;
 mod discovery;
+mod hooks;
 mod lock;
 mod log;
 mod service;
 mod state;
+mod stop;
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, ShutdownHandle, UnixServerBuilder};
 
 use config::{parse_abs_path, Config, LogLevel};
 use discovery::{remove_host_file, write_host_file, HostFile};
+use hooks::HostHooks;
 use lock::DirLock;
 use log::HostLogger;
 use service::build_host_router;
 use state::HostState;
+use stop::{abandon, watch_stop, STOP_DEADLINE};
+
+/// The host serves a handful of local clients; more threads would only raise what a flood of
+/// requests can make it hold at once.
+const WORKER_THREADS: usize = 4;
+
+/// Writes one line to stderr. A closed stderr is ignored: `eprintln!` would panic.
+fn report(message: impl std::fmt::Display) {
+    let _ = writeln!(std::io::stderr(), "fugue-hostd: {message}");
+}
+
+fn build_runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread().worker_threads(WORKER_THREADS).enable_all().build()
+}
 
 fn default_data_dir() -> Result<PathBuf, String> {
     if let Some(xdg) = parse_abs_path("XDG_CONFIG_HOME", std::env::var("XDG_CONFIG_HOME").ok()).map_err(|e| e.to_string())? {
@@ -39,7 +58,7 @@ fn default_data_dir() -> Result<PathBuf, String> {
     Err("cannot determine data directory; set SYNX_FUGUE_DATA_DIR".to_string())
 }
 
-async fn run_daemon(cfg: Config) -> Result<(), String> {
+async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let data_dir = match cfg.data_dir.clone() {
         Some(dir) => dir,
         None => default_data_dir()?,
@@ -61,65 +80,59 @@ async fn run_daemon(cfg: Config) -> Result<(), String> {
         api_versions: state.supported_api_versions.clone(),
         host_version: state.host_version.clone(),
     };
+    // Before host.json announces the host, so a signal sent on seeing it is caught.
+    let stop_code = watch_stop(Arc::clone(&state), Arc::clone(&logger), STOP_DEADLINE).map_err(|e| format!("watch stop signals: {e}"))?;
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
     logger.log(LogLevel::Info, "fugue-hostd started");
 
-    install_signal_handlers(Arc::clone(&state));
     let router = build_host_router(Arc::clone(&state), Arc::clone(&logger));
-    let on_closed_state = Arc::clone(&state);
-    let serve_res = bound.serve(router, shutdown_rx, move |conn_id| on_closed_state.release_conn(conn_id)).await;
+    let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)));
+    let serve_res = bound.serve(router, shutdown_rx, hooks).await;
 
     let _ = remove_host_file(&data_dir);
+    if let Err(err) = &serve_res {
+        // A handler may still be writing: exit with the directory lock held, so the next host
+        // cannot take it before this process and its threads are gone.
+        abandon(&logger, &format!("serve failed: {err}"));
+    }
     logger.log(LogLevel::Info, "fugue-hostd stopped");
-    serve_res.map_err(|e| format!("serve failed: {e}"))
-}
-
-fn install_signal_handlers(state: Arc<HostState>) {
-    tokio::spawn(async move {
-        #[cfg(unix)]
-        {
-            let mut term = match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-                Ok(s) => s,
-                Err(_) => return,
-            };
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = term.recv() => {}
-            }
-            state.trigger_shutdown(false);
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = tokio::signal::ctrl_c().await;
-            state.trigger_shutdown(false);
-        }
-    });
+    Ok(stop_code.load(Ordering::Acquire))
 }
 
 fn main() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("--version") {
-        println!("fugue-hostd {}", env!("CARGO_PKG_VERSION"));
+        let _ = writeln!(std::io::stdout(), "fugue-hostd {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
     let config = match Config::from_env(|key| std::env::var(key).ok()) {
         Ok(cfg) => cfg,
         Err(err) => {
-            eprintln!("fugue-hostd: {err}");
+            report(err);
             return ExitCode::FAILURE;
         }
     };
-    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+    let runtime = match build_runtime() {
         Ok(rt) => rt,
         Err(err) => {
-            eprintln!("fugue-hostd: failed to start runtime: {err}");
+            report(format_args!("failed to start runtime: {err}"));
             return ExitCode::FAILURE;
         }
     };
     match runtime.block_on(run_daemon(config)) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => ExitCode::from(code),
         Err(err) => {
-            eprintln!("fugue-hostd: {err}");
+            report(err);
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_runtime_has_a_fixed_number_of_workers() {
+        assert_eq!(build_runtime().unwrap().metrics().num_workers(), WORKER_THREADS);
     }
 }

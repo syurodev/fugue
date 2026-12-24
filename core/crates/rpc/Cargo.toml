@@ -10,6 +10,8 @@ buffa.workspace = true
 connectrpc.workspace = true
 futures.workspace = true
 http.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
 hyper-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -17,7 +19,10 @@ tokio.workspace = true
 tower.workspace = true
 
 [dev-dependencies]
+# The probe example and the unit tests build well-known types only.
 buffa-types.workspace = true
+# The paused clock of the keep-alive test.
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

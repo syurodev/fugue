@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::{ErrorCode, RpcError, RpcResult};
-use crate::server::{SOCKET_DIR_MODE, SOCKET_FILE_MODE};
+use crate::server_config::{SOCKET_DIR_MODE, SOCKET_FILE_MODE};
 
 static EUID_PROBE_COUNTER: AtomicU64 = AtomicU64::new(0);
 

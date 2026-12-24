@@ -20,15 +20,25 @@ fugue-rpc = { path = "crates/rpc" }
 fugue-proto = { path = "crates/proto" }
 
 # RPC & protobuf boundary (isolated to crates/rpc and crates/proto).
-connectrpc = { version = "=0.10.0", features = ["server", "client"] }
+# Upgrade connectrpc, buffa or hyper only through a ticket that re-runs the transport suite:
+# `TestRustRPCTransport` and the `coresoak` build of cmd/fugue (FUG-570).
+# No zstd: the Go host accepts and sends gzip only.
+connectrpc = { version = "=0.10.0", default-features = false, features = ["gzip", "json", "server", "client"] }
 connectrpc-build = "=0.10.0"
 buffa = "=0.9.2"
 buffa-types = { version = "=0.9.2", features = ["json"] }
 protox = "=0.9.1"
 # Unix socket client connector of `crates/rpc` (the versions connectrpc already locks).
 http = "=1.6.0"
-hyper-util = { version = "=0.1.22", features = ["tokio"] }
 tower = { version = "=0.5.3", features = ["util"] }
+
+# HTTP connection driver of the Unix socket server (isolated to crates/rpc): `connectrpc`'s own
+# loop cannot bound what an unread stream holds or close an unused connection.
+hyper = { version = "=1.13.1", default-features = false, features = ["server", "http1", "http2"] }
+# The one body error `connectrpc` answers with `resource_exhausted` (the request budget).
+http-body-util = "=0.1.5"
+# Also the client connector's `TokioIo`.
+hyper-util = { version = "=0.1.22", default-features = false, features = ["http1", "http2", "server-graceful", "service", "tokio"] }
 
 # Async runtime & utilities.
 tokio = { version = "=1.55.0", features = [
@@ -37,6 +47,7 @@ tokio = { version = "=1.55.0", features = [
     "macros",
     "net",
     "io-std",
+    "io-util",
     "signal",
     "sync",
     "time",
@@ -64,6 +75,11 @@ redundant_clone = "deny"
 needless_collect = "deny"
 large_futures = "warn"
 cloned_instead_of_copied = "warn"
+
+# Dependencies are optimised in debug builds too: unoptimised, a 32 MiB message takes seconds to
+# pass through them, and the contract tests time out.
+[profile.dev.package."*"]
+opt-level = 2
 
 [profile.release]
 lto = "thin"
