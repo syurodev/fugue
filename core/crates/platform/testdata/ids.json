@@ -1,0 +1,344 @@
+{
+ "is_uuid": {
+  "": false,
+  " 019a3f4a-8d00-7abc-8def-0123456789ab": false,
+  "00000000-0000-0000-0000-000000000000": true,
+  "019A3F4A-8D00-7ABC-8DEF-0123456789AB": false,
+  "019a3f4a-8d00-7abc-8def-0123456789a": false,
+  "019a3f4a-8d00-7abc-8def-0123456789ab": true,
+  "019a3f4a-8d00-7abc-8def-0123456789abc": false,
+  "019a3f4a-8d00-7abc-8def-0123456789ag": false,
+  "019a3f4a-8d00-7abc-8def-0123456789é": false,
+  "019a3f4a8d007abc8def0123456789ab": false,
+  "019a3f4a_8d00-7abc-8def-0123456789ab": false,
+  "ffffffff-ffff-ffff-ffff-ffffffffffff": true,
+  "urn:uuid:019a3f4a-8d00-7abc-8def-0123456789ab": false,
+  "{019a3f4a-8d00-7abc-8def-0123456789ab}": false
+ },
+ "uuid_v7": [
+  {
+   "millis": 0,
+   "extra_nanos": 0,
+   "random": "00000000000000000000",
+   "id": "00000000-0000-7000-8000-000000000000"
+  },
+  {
+   "millis": 0,
+   "extra_nanos": 0,
+   "random": "ffffffffffffffffffff",
+   "id": "00000000-0000-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": 0,
+   "extra_nanos": 0,
+   "random": "0123456789abcdef1032",
+   "id": "00000000-0000-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": 0,
+   "extra_nanos": 999999,
+   "random": "00000000000000000000",
+   "id": "00000000-0000-7000-8000-000000000000"
+  },
+  {
+   "millis": 0,
+   "extra_nanos": 999999,
+   "random": "ffffffffffffffffffff",
+   "id": "00000000-0000-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": 0,
+   "extra_nanos": 999999,
+   "random": "0123456789abcdef1032",
+   "id": "00000000-0000-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": 1,
+   "extra_nanos": 0,
+   "random": "00000000000000000000",
+   "id": "00000000-0001-7000-8000-000000000000"
+  },
+  {
+   "millis": 1,
+   "extra_nanos": 0,
+   "random": "ffffffffffffffffffff",
+   "id": "00000000-0001-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": 1,
+   "extra_nanos": 0,
+   "random": "0123456789abcdef1032",
+   "id": "00000000-0001-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": 1,
+   "extra_nanos": 999999,
+   "random": "00000000000000000000",
+   "id": "00000000-0001-7000-8000-000000000000"
+  },
+  {
+   "millis": 1,
+   "extra_nanos": 999999,
+   "random": "ffffffffffffffffffff",
+   "id": "00000000-0001-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": 1,
+   "extra_nanos": 999999,
+   "random": "0123456789abcdef1032",
+   "id": "00000000-0001-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": 255,
+   "extra_nanos": 0,
+   "random": "00000000000000000000",
+   "id": "00000000-00ff-7000-8000-000000000000"
+  },
+  {
+   "millis": 255,
+   "extra_nanos": 0,
+   "random": "ffffffffffffffffffff",
+   "id": "00000000-00ff-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": 255,
+   "extra_nanos": 0,
+   "random": "0123456789abcdef1032",
+   "id": "00000000-00ff-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": 255,
+   "extra_nanos": 999999,
+   "random": "00000000000000000000",
+   "id": "00000000-00ff-7000-8000-000000000000"
+  },
+  {
+   "millis": 255,
+   "extra_nanos": 999999,
+   "random": "ffffffffffffffffffff",
+   "id": "00000000-00ff-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": 255,
+   "extra_nanos": 999999,
+   "random": "0123456789abcdef1032",
+   "id": "00000000-00ff-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": 256,
+   "extra_nanos": 0,
+   "random": "00000000000000000000",
+   "id": "00000000-0100-7000-8000-000000000000"
+  },
+  {
+   "millis": 256,
+   "extra_nanos": 0,
+   "random": "ffffffffffffffffffff",
+   "id": "00000000-0100-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": 256,
+   "extra_nanos": 0,
+   "random": "0123456789abcdef1032",
+   "id": "00000000-0100-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": 256,
+   "extra_nanos": 999999,
+   "random": "00000000000000000000",
+   "id": "00000000-0100-7000-8000-000000000000"
+  },
+  {
+   "millis": 256,
+   "extra_nanos": 999999,
+   "random": "ffffffffffffffffffff",
+   "id": "00000000-0100-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": 256,
+   "extra_nanos": 999999,
+   "random": "0123456789abcdef1032",
+   "id": "00000000-0100-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": 1793534400000,
+   "extra_nanos": 0,
+   "random": "00000000000000000000",
+   "id": "01a196fb-1600-7000-8000-000000000000"
+  },
+  {
+   "millis": 1793534400000,
+   "extra_nanos": 0,
+   "random": "ffffffffffffffffffff",
+   "id": "01a196fb-1600-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": 1793534400000,
+   "extra_nanos": 0,
+   "random": "0123456789abcdef1032",
+   "id": "01a196fb-1600-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": 1793534400000,
+   "extra_nanos": 999999,
+   "random": "00000000000000000000",
+   "id": "01a196fb-1600-7000-8000-000000000000"
+  },
+  {
+   "millis": 1793534400000,
+   "extra_nanos": 999999,
+   "random": "ffffffffffffffffffff",
+   "id": "01a196fb-1600-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": 1793534400000,
+   "extra_nanos": 999999,
+   "random": "0123456789abcdef1032",
+   "id": "01a196fb-1600-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": 281474976710655,
+   "extra_nanos": 0,
+   "random": "00000000000000000000",
+   "id": "ffffffff-ffff-7000-8000-000000000000"
+  },
+  {
+   "millis": 281474976710655,
+   "extra_nanos": 0,
+   "random": "ffffffffffffffffffff",
+   "id": "ffffffff-ffff-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": 281474976710655,
+   "extra_nanos": 0,
+   "random": "0123456789abcdef1032",
+   "id": "ffffffff-ffff-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": 281474976710655,
+   "extra_nanos": 999999,
+   "random": "00000000000000000000",
+   "id": "ffffffff-ffff-7000-8000-000000000000"
+  },
+  {
+   "millis": 281474976710655,
+   "extra_nanos": 999999,
+   "random": "ffffffffffffffffffff",
+   "id": "ffffffff-ffff-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": 281474976710655,
+   "extra_nanos": 999999,
+   "random": "0123456789abcdef1032",
+   "id": "ffffffff-ffff-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": 281474976710661,
+   "extra_nanos": 0,
+   "random": "00000000000000000000",
+   "id": "00000000-0005-7000-8000-000000000000"
+  },
+  {
+   "millis": 281474976710661,
+   "extra_nanos": 0,
+   "random": "ffffffffffffffffffff",
+   "id": "00000000-0005-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": 281474976710661,
+   "extra_nanos": 0,
+   "random": "0123456789abcdef1032",
+   "id": "00000000-0005-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": 281474976710661,
+   "extra_nanos": 999999,
+   "random": "00000000000000000000",
+   "id": "00000000-0005-7000-8000-000000000000"
+  },
+  {
+   "millis": 281474976710661,
+   "extra_nanos": 999999,
+   "random": "ffffffffffffffffffff",
+   "id": "00000000-0005-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": 281474976710661,
+   "extra_nanos": 999999,
+   "random": "0123456789abcdef1032",
+   "id": "00000000-0005-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": -1,
+   "extra_nanos": 0,
+   "random": "00000000000000000000",
+   "id": "ffffffff-ffff-7000-8000-000000000000"
+  },
+  {
+   "millis": -1,
+   "extra_nanos": 0,
+   "random": "ffffffffffffffffffff",
+   "id": "ffffffff-ffff-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": -1,
+   "extra_nanos": 0,
+   "random": "0123456789abcdef1032",
+   "id": "ffffffff-ffff-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": -1,
+   "extra_nanos": 999999,
+   "random": "00000000000000000000",
+   "id": "ffffffff-ffff-7000-8000-000000000000"
+  },
+  {
+   "millis": -1,
+   "extra_nanos": 999999,
+   "random": "ffffffffffffffffffff",
+   "id": "ffffffff-ffff-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": -1,
+   "extra_nanos": 999999,
+   "random": "0123456789abcdef1032",
+   "id": "ffffffff-ffff-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": -1000,
+   "extra_nanos": 0,
+   "random": "00000000000000000000",
+   "id": "ffffffff-fc18-7000-8000-000000000000"
+  },
+  {
+   "millis": -1000,
+   "extra_nanos": 0,
+   "random": "ffffffffffffffffffff",
+   "id": "ffffffff-fc18-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": -1000,
+   "extra_nanos": 0,
+   "random": "0123456789abcdef1032",
+   "id": "ffffffff-fc18-7123-8567-89abcdef1032"
+  },
+  {
+   "millis": -1000,
+   "extra_nanos": 999999,
+   "random": "00000000000000000000",
+   "id": "ffffffff-fc18-7000-8000-000000000000"
+  },
+  {
+   "millis": -1000,
+   "extra_nanos": 999999,
+   "random": "ffffffffffffffffffff",
+   "id": "ffffffff-fc18-7fff-bfff-ffffffffffff"
+  },
+  {
+   "millis": -1000,
+   "extra_nanos": 999999,
+   "random": "0123456789abcdef1032",
+   "id": "ffffffff-fc18-7123-8567-89abcdef1032"
+  }
+ ]
+}

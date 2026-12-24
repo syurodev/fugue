@@ -1,3 +1,14 @@
 # Tests may unwrap: a failing unwrap is a failing test, which is the point. Production code may not
 # (workspace lint `unwrap_used`, FUG-567). `expect` has no such allowance and stays denied everywhere.
 allow-unwrap-in-tests = true
+# The default hook prints the panic value, which may hold a secret; a hook set or taken elsewhere
+# would undo the one that does not (FUG-600).
+disallowed-methods = [
+    { path = "std::panic::set_hook", reason = "call fugue_platform::panics::install" },
+    { path = "std::panic::take_hook", reason = "only fugue_platform::panics::install sets the hook" },
+]
+# A JoinError prints the panic value too. errcode::Error::wrap replaces one; an error type of ours
+# that forwards it (`#[error(transparent)]`) would not be seen (FUG-600).
+disallowed-types = [
+    { path = "tokio::task::JoinError", reason = "it prints the panic value; wrap it with errcode::Error::wrap" },
+]

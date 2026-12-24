@@ -9,6 +9,7 @@ use std::time::Duration;
 const RUNTIME_SHUTDOWN: Duration = Duration::from_millis(100);
 
 fn main() -> ExitCode {
+    fugue_platform::panics::install();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
         return ExitCode::FAILURE;

@@ -2,6 +2,7 @@ package ids_test
 
 import (
 	"errors"
+	"flag"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	flag.Bool("update", false, "rewrite the vectors the Rust port reads")
 	goleak.VerifyTestMain(m)
 }
 

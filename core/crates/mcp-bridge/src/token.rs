@@ -1,26 +1,22 @@
 //! The per-session secret the host minted for the vendor process.
 
 use std::ffi::OsString;
-use std::fmt;
 
-/// Printed as a mask by every formatter; `reveal` is used only to attach.
-pub struct SessionToken(String);
+use fugue_platform::redact::Secret;
+
+/// Printed as a mask by every formatter and wiped on drop; `reveal` is used only to attach.
+#[derive(Debug)]
+pub struct SessionToken(Secret);
 
 impl SessionToken {
     /// An empty value, one that is not UTF-8 and an unexpanded `${NAME}` placeholder all count as missing.
     pub fn from_env(value: Option<OsString>) -> Option<Self> {
-        let value = value?.into_string().ok()?;
-        (!value.is_empty() && !value.starts_with("${")).then_some(Self(value))
+        let value = Secret::new(value?.into_string().ok()?);
+        (!value.is_empty() && !value.reveal().starts_with("${")).then_some(Self(value))
     }
 
     pub fn reveal(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Debug for SessionToken {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("SessionToken([REDACTED])")
+        self.0.reveal()
     }
 }
 

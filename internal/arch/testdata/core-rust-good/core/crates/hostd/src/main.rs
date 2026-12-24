@@ -3,3 +3,8 @@
 //! Callers: Fixture tests only.
 
 pub fn ok() {}
+
+fn main() {
+    fugue_platform::panics::install();
+    ok();
+}

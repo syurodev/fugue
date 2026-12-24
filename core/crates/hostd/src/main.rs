@@ -100,6 +100,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
 }
 
 fn main() -> ExitCode {
+    fugue_platform::panics::install();
     if std::env::args().nth(1).as_deref() == Some("--version") {
         let _ = writeln!(std::io::stdout(), "fugue-hostd {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
