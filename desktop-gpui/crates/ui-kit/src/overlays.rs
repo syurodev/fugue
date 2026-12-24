@@ -30,7 +30,7 @@ impl Global for Overlays {}
 fn of<'a>(window: &Window, cx: &'a mut App) -> &'a mut PerWindow {
     let id = window.window_handle().window_id();
     if !cx.default_global::<Overlays>().0.contains_key(&id) {
-        // A new window: forget those that closed. The one being drawn is not in `windows` for as long as it draws.
+        // A window seen for the first time: forget those that closed.
         let open: Vec<WindowId> = cx.windows().iter().map(|window| window.window_id()).collect();
         cx.default_global::<Overlays>().0.retain(|id, _| open.contains(id));
     }

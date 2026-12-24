@@ -7,6 +7,7 @@
 mod appear;
 mod attachment;
 mod banner;
+mod clipboard;
 mod closable_tabs;
 mod composer;
 mod context_menu;
@@ -14,14 +15,17 @@ mod controls;
 mod dialog;
 mod dialog_rules;
 mod dialog_view;
+mod dialogs;
 mod fonts;
 mod glide;
 mod h_scroll;
+mod list_model;
 mod menu_model;
 mod morph;
 mod motion;
 mod overlays;
 mod panel;
+mod path_field;
 mod plain_text;
 mod reveal;
 mod rows;
@@ -29,15 +33,20 @@ mod scale;
 mod scroll;
 mod section;
 mod step_slider;
+mod system_open;
 mod tab_model;
 mod tabs;
 mod text_lines;
 mod theme;
+mod virtual_list;
+mod virtual_list_row;
+mod virtual_list_sticky;
 mod widgets;
 
 pub use appear::{appear, delayed, fade_alpha, fade_time, waiting, waiting_rows, Delayed};
 pub use attachment::{attachment_chip, middle, size_label, ChipFace, ATTACHMENT_CHIP_W, ATTACHMENT_GAP, ATTACHMENT_STRIP_MAX_H};
 pub use banner::{Banner, BannerTone};
+pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
 pub use composer::{
     composer_button, composer_primary, quiet_chip, quiet_chip_hover, COMPOSER_BELOW_GAP, COMPOSER_BELOW_H, COMPOSER_BUTTON,
@@ -49,11 +58,13 @@ pub use controls::{
     CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use dialog::{open_dialog, DialogSpec};
+pub use dialogs::{pick_new_path, pick_paths, Dialog, PickKind, PickOptions};
 pub use fonts::load_fonts;
 pub use glide::{glide, Glide};
 /// The Kit's slider state, which the owner of a `step_slider` keeps.
 pub use gpui_base::slider::{SliderEvent, SliderState};
 pub use h_scroll::{h_scroll, HScroll};
+pub use list_model::{ListEvent, ListKey, ListModel, ListRow, Rows, Splice};
 pub use menu_model::{MenuEntry, MenuItem};
 pub use morph::{ease_in_out, morph_bounds, ramp, Flight, Morph};
 pub use motion::{activity_dots, fade_in, ACTIVITY_W};
@@ -62,6 +73,7 @@ pub use panel::{
     filter_input, panel_row, panel_shadow, panel_tabs, ring_room, split_bar, text_action, PanelTab, PANEL_GAP, PANEL_INSET, PANEL_LABEL_H,
     PANEL_PAD, PANEL_ROW2_H, PANEL_ROW_H, PANEL_TAB_H,
 };
+pub use path_field::{PathField, PathFieldEvent};
 pub use plain_text::{copy_exactly, plain_text, PlainText};
 pub use reveal::{content_alpha, fold, shape_at, surface_alpha, Held, Retained, Tween};
 pub use rows::{
@@ -72,6 +84,7 @@ pub use scale::{px, scale, screen_px, set_scale};
 pub use scroll::{centered_scroll, scroll_y, scrollbar_for};
 pub use section::{EmptyState, SectionCard, SettingRow};
 pub use step_slider::{step_slider, Steps, STEP_SLIDER_H};
+pub use system_open::{open_approved, reveal, HostApproval, LocalPath};
 pub use tab_model::{active_after_close, ClosableTab};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
 pub use text_lines::wrapped_lines;
@@ -79,4 +92,5 @@ pub use theme::{
     apply, Level, Tokens, Tone, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND, RADIUS_MD, RADIUS_PANEL, RADIUS_ROW,
     RADIUS_SM, ROW_H, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION, TEXT_COUNT, TEXT_DISPLAY, TEXT_SM,
 };
+pub use virtual_list::{RenderRow, RowState, VirtualList};
 pub use widgets::{button_glyph, gauge, island, lucide, no_click, panel_card, pill, pill_with_icon, ring, spinner, ICON_MD, ICON_SM};

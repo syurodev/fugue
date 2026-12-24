@@ -576,6 +576,36 @@ icon_button(id, ButtonKind, Lucide, label, ControlSize, &App, on_click) -> Butto
 // ButtonKind: Primary | Secondary | Ghost | Danger
 ```
 
+## Virtual list (FUG-449)
+
+`ui_kit::VirtualList` is the one list and tree for rows that scroll: Files, Work items, Memory, a Teams channel, the API
+and Database trees. No module uses it yet. It is an entity; a module keeps one per list:
+
+```rust
+let list = cx.new(|cx| VirtualList::new(|row, window, cx| draw(row), window, cx).sticky_headers());
+list.update(cx, |list, cx| list.set_rows(rows, cx)); // ListRow::group / item(key).depth(n).expandable(open)
+cx.subscribe(&list, |this, list, event: &ListEvent, cx| { /* Select, Activate, Toggle */ });
+```
+
+- The module owns the data, what is expanded and the selection. It hands over the flat rows it wants shown (a folded
+  row's children left out), answers `Toggle` with new rows and calls `set_selected` for what it wants lit.
+- The rows are known by key: selection and cursor stay on their row when rows reorder, the row at the top of the view
+  stays there when rows come or go above it, and a cursor whose row goes moves to the nearest one that remains.
+- The list draws indent, chevron, hover, selection (an accent tint while it has the focus, grey elsewhere) and the
+  cursor ring; the caller draws the content, looked up by `row.key`. `surface` names the colour the list stands on, for
+  the sticky header.
+- Keys, only while the list itself has the focus: Up/Down or K/J, PageUp/PageDown, Home/End, Left (fold, else parent),
+  Right (unfold, else first child), Enter or Space. A key with a modifier is left alone, except Enter, whose modifiers
+  go to the module (and a click's do too).
+- Engine: gpui's `list`, which builds only the rows it draws and measures their heights then. The Kit's `virtual_list`
+  needs every height up front, and its `List` and `Tree` bring their own selection and rows of one height.
+- The rules are pure (`list_model.rs`, tests in `list_model_tests.rs`).
+
+Limits: the scrollbar counts a row that was never drawn as one line high, so its thumb is a guess where rows are taller
+and settles as they are drawn; no multiple selection, drag or rename; no list roles for a screen reader, as in the other lists (only the chevron is named). `set_rows` walks all the
+rows, so call it when the data changes, not each frame. The sidebar's session tree still has its own list
+(`session_tree_view.rs`); moving it would replace its key diff, list sync, key handling and row chrome (`tree_row.rs`).
+
 ## Text size (FUG-572)
 
 `Ctrl/Cmd` with `+` (or `=`), `-` and `0` zoom in, zoom out and go back to 100 percent; the macOS View menu and the
@@ -1639,3 +1669,39 @@ carries "Answer in Inbox", which opens the slot with that request first. The lis
 ![Inbox, a confirm card and a question](shots/inbox-confirm-dark.png)
 ![Inbox, a question with options and free text](shots/inbox-question-dark.png)
 ![Inbox, a secret question](shots/inbox-secret-dark.png)
+
+## OS helpers and the path field (FUG-452)
+
+`ui-kit` wraps what the platform does for a view, so a module never calls gpui for it. `fugue-store` may not depend
+on `ui-kit`, so the composer's attach dialog and the transcript's copy stay in the store.
+
+- **Clipboard** (`clipboard.rs`): `copy_text(text, cx)` and `clipboard_text(cx)`. Text read back is untrusted data.
+- **File dialogs** (`dialogs.rs`): `pick_paths(PickOptions { kind, multiple, accept_label }, cx)` and
+  `pick_new_path(directory, suggested_name, cx)` return a future of `Dialog::{Chosen, Cancelled, Failed}`. Show nothing
+  for a cancel and a calm sentence for a failure.
+- **Path field** (`path_field.rs`): every path field of a form is a `PathField`: a label, a typed text field and
+  "Choose file…" or "Choose folder…", with help, warning and error lines and a disabled state. A form keeps it as an
+  entity and listens for `PathFieldEvent::{Changed, Submitted}`:
+
+  ```rust
+  let key = cx.new(|cx| PathField::new(PickKind::File, "Private key", window, cx).help("The host reads this file."));
+  cx.subscribe(&key, |form, _, event: &PathFieldEvent, cx| { /* enable the button */ }).detach();
+  ```
+
+  The client never reads or stats the path. A chosen path that is not UTF-8 or holds a control character is refused,
+  not changed. `set_warning` shows the host's display text for hidden characters (the client has no rule of its own);
+  it goes away when the value changes. While a form's window composes text (IME), `is_composing` says so.
+- **Reveal and open** (`system_open.rs`): `LocalPath::new` accepts only an absolute UTF-8 path of at most 4096 bytes
+  with no control character, `..` or leading `//`. `reveal(&path, cx)` runs nothing. Opening can run a program, so
+  `open_approved` takes only `HostApproval::host_said_open(path)`, built from a host answer (the local file open
+  decision, FUG-459). Links are not paths: they keep their own checks and `cx.open_url`.
+
+Limits of gpui 0.3.0: a dialog cannot show hidden files by request or start in a chosen folder (the Electron key file
+dialog did both). The platform's own key shows hidden files (Ctrl+H in GTK, Cmd+Shift+. on macOS). Linux dialogs need
+the desktop portal. Reveal and open report no failure. A disabled field's text input stays a Tab stop (a Kit input does).
+
+Below: empty, filled, error, host warning and disabled, taken with
+a temporary demo window that is not committed (no screen uses the field yet):
+
+![path field, dark](shots/path-field-dark.png)
+![path field, light](shots/path-field-light.png)
