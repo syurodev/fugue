@@ -81,7 +81,7 @@ pub fn closable_tabs(
     ClosableTabs { id: id.into(), tabs, active, on_event: Rc::new(on_event) }
 }
 
-fn close_button(tab: &ClosableTab, group: SharedString, active: bool, on_event: OnEvent, cx: &App) -> gpui::Div {
+fn close_button(tab: &ClosableTab, group: SharedString, active: bool, live: bool, on_event: OnEvent, cx: &App) -> gpui::Div {
     let t = Tokens::of(cx);
     let (fg, muted) = (t.fg, t.fg_muted);
     let key = tab.key.clone();
@@ -98,7 +98,10 @@ fn close_button(tab: &ClosableTab, group: SharedString, active: bool, on_event: 
         .child(Icon::new(Lucide::X).with_size(Size::Size(px(ICON_SM))).text_color(muted))
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
-            on_event(&TabEvent::Close(key.clone()), window, cx);
+            // A tab that is folding away is closed already.
+            if live {
+                on_event(&TabEvent::Close(key.clone()), window, cx);
+            }
         });
     // At rest: the dot of an unsaved tab, the button of the active one, nothing otherwise. Under the pointer: the button.
     let resting = active && !tab.modified;
@@ -120,7 +123,7 @@ struct Face<'a> {
     tab: &'a ClosableTab,
     active: bool,
     ring: bool,
-    /// Its share of the full width, 1 once open; `None` once it is closing and takes no more input.
+    /// False once it is closing: it takes no more input.
     live: bool,
     width: f32,
     alpha: f32,
@@ -161,7 +164,7 @@ fn one_tab(face: Face, on_event: OnEvent, cx: &App) -> impl IntoElement {
                 .text_color(ink)
                 .child(middle(&tab.title, TITLE_MAX)),
         )
-        .child(close_button(tab, group.clone(), face.active, on_event.clone(), cx));
+        .child(close_button(tab, group.clone(), face.active, face.live, on_event.clone(), cx));
     let (select, shut, menu) = (on_event.clone(), on_event.clone(), on_event);
     let (a, b, c) = (tab.key.clone(), tab.key.clone(), tab.key.clone());
     div()

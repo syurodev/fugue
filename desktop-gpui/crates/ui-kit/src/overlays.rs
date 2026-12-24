@@ -28,7 +28,13 @@ struct Overlays(HashMap<WindowId, PerWindow>);
 impl Global for Overlays {}
 
 fn of<'a>(window: &Window, cx: &'a mut App) -> &'a mut PerWindow {
-    cx.default_global::<Overlays>().0.entry(window.window_handle().window_id()).or_default()
+    let id = window.window_handle().window_id();
+    if !cx.default_global::<Overlays>().0.contains_key(&id) {
+        // A new window: forget those that closed. The one being drawn is not in `windows` for as long as it draws.
+        let open: Vec<WindowId> = cx.windows().iter().map(|window| window.window_id()).collect();
+        cx.default_global::<Overlays>().0.retain(|id, _| open.contains(id));
+    }
+    cx.default_global::<Overlays>().0.entry(id).or_default()
 }
 
 pub(crate) fn barred(window: &Window, cx: &mut App) -> bool {

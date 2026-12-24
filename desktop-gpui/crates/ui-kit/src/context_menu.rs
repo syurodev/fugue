@@ -187,7 +187,12 @@ impl Render for ContextMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let stale = self.shown.as_ref().is_some_and(|shown| shown.epoch != overlays::epoch(window, cx)) || overlays::barred(window, cx);
         if stale {
-            (self.shown, self.open) = (None, false);
+            let back = self.shown.take().and_then(|shown| shown.back);
+            self.open = false;
+            // Under a gate the focus is the gate's to place.
+            if let Some(back) = back.filter(|_| self.focus.is_focused(window) && !overlays::barred(window, cx)) {
+                window.defer(cx, move |window, cx| window.focus(&back, cx));
+            }
         }
         // The keyboard went elsewhere: the menu goes with it.
         if self.open && !self.focus.is_focused(window) {
