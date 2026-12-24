@@ -4,17 +4,34 @@ import (
 	"context"
 	"errors"
 
+	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendor"
 )
 
-func (a *vendorSessionActor) steer(ctx context.Context, input vendor.Input) error {
+// requireVault refuses to hand a message to the vendor once the vault locked.
+// The service checks when an operation starts; the actor may reach it later.
+func (a *vendorSessionActor) requireVault() error {
+	if a.manager.deps.Vault.Snapshot().State != vault.StateUnlocked {
+		return errcode.New(errcode.VendorVaultLocked, "the vault is locked")
+	}
+	return nil
+}
+
+func (a *vendorSessionActor) steer(ctx context.Context, input vendor.Input, times *deliveryTimes) error {
 	if a.state.Kind != vendor.StateRunning || a.turnID == "" {
 		return vendor.ErrTurnNotRunning
 	}
+	if err := a.requireVault(); err != nil {
+		return err
+	}
+	lap := a.stopwatch()
 	err := a.session.Steer(ctx, vendor.TurnRef{ID: a.turnID}, input)
+	times.vendor, times.delivered = lap(), err == nil
+	// A closed session took nothing: saying so keeps the user's message.
 	if errors.Is(err, vendor.ErrSessionClosed) {
-		return nil
+		return vendor.ErrSessionClosed
 	}
 	return safeActorError(err)
 }

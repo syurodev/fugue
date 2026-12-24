@@ -175,13 +175,16 @@ func (a *vendorSessionActor) beginTurnSnapshot(ctx context.Context) TurnSnapshot
 		}
 		return port.Begin(taskCtx, a.info.ID, a.cwd)
 	})
-	elapsed := a.manager.deps.Clock.Now().Sub(started).Milliseconds()
+	took := a.manager.deps.Clock.Now().Sub(started)
+	elapsed := took.Milliseconds()
 	if err != nil {
 		a.manager.deps.Logger.WarnContext(ctx, "the turn start snapshot failed",
 			"session_id", a.info.ID, "elapsed_ms", elapsed, "error_code", string(errcode.CodeOf(err)))
 		return TurnSnapshot{}
 	}
-	a.manager.deps.Logger.InfoContext(ctx, "the turn start snapshot was taken", "session_id", a.info.ID, "elapsed_ms", elapsed)
+	if took >= slowDeliveryLog {
+		a.manager.deps.Logger.InfoContext(ctx, "the turn start snapshot was taken", "session_id", a.info.ID, "elapsed_ms", elapsed)
+	}
 	return snap
 }
 

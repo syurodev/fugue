@@ -223,10 +223,7 @@ func (m *VendorSessions) startSession(ctx context.Context, session *vendorstore.
 	if err != nil {
 		return err
 	}
-	if err := actor.call(ctx, &actorCommand{kind: commandCreate}); err != nil {
-		return err
-	}
-	return actor.call(ctx, &actorCommand{kind: commandReady})
+	return settle(ctx, actor, commandCreate)
 }
 
 // Send starts a vendor turn, pacing origin=fugue prompts per vendor while
@@ -309,10 +306,7 @@ func (m *VendorSessions) Resume(ctx context.Context, sessionID string, spec *ven
 	if err != nil {
 		return err
 	}
-	if err := actor.call(ctx, &actorCommand{kind: commandResume}); err != nil {
-		return err
-	}
-	return actor.call(ctx, &actorCommand{kind: commandReady})
+	return settle(ctx, actor, commandResume)
 }
 
 // resumeSpecFor builds the spec of a resume: the stored handle, the recorded

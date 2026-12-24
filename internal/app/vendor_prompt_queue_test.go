@@ -41,6 +41,29 @@ type queueSession struct {
 	// gate, when set, holds every Send until it is closed; entered is closed
 	// by the first one held.
 	gate, entered chan struct{}
+	// steerGate and steerEntered do the same for a Steer; steerErr is what
+	// every Steer answers.
+	steerGate, steerEntered chan struct{}
+	steerErr                error
+}
+
+func (s *queueSession) Steer(ctx context.Context, turn vendor.TurnRef, in vendor.Input) error {
+	s.mu.Lock()
+	gate, entered, fail := s.steerGate, s.steerEntered, s.steerErr
+	s.steerGate = nil
+	s.mu.Unlock()
+	if fail != nil {
+		return fail
+	}
+	if gate != nil {
+		close(entered)
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return fmt.Errorf("gated steer: %w", ctx.Err())
+		}
+	}
+	return s.actorTestSession.Steer(ctx, turn, in)
 }
 
 func (s *queueSession) Send(ctx context.Context, in vendor.Input) (vendor.TurnRef, error) {

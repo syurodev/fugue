@@ -64,7 +64,7 @@ func TestASendAndASteerBehindASlowStartSnapshotStillSucceed(t *testing.T) {
 	h := newQueueHarnessWith(t, &vendor.Capability{}, port)
 	send := startDelivery(t, h.svc.Send, "c-send", queueSecret)
 	testutil.Await(t, port.entered)
-	if err := h.clock.BlockUntilArmed(t.Context(), VendorInputAnswerLimit); err != nil {
+	if err := h.clock.BlockUntilArmed(t.Context(), VendorAnswerLimit); err != nil {
 		t.Fatal(err)
 	}
 	armed := h.clock.Pending()
@@ -80,7 +80,10 @@ func TestASendAndASteerBehindASlowStartSnapshotStillSucceed(t *testing.T) {
 		t.Fatalf("steer = %v, want delivered", err)
 	}
 	logs := h.logs.String()
-	for _, want := range []string{"the turn start snapshot was taken", "a slow vendor input delivery finished", "elapsed_ms=8000"} {
+	for _, want := range []string{
+		"the turn start snapshot was taken", "a slow vendor input delivery finished", "elapsed_ms=8000",
+		"snapshot_ms=8000", "actor_wait_ms=8000", "delivered=true", "a slow vendor session step finished", "step=send",
+	} {
 		if !strings.Contains(logs, want) {
 			t.Fatalf("the logs miss %q: %s", want, logs)
 		}
@@ -100,10 +103,10 @@ func TestASendSlowerThanTheAnswerWaitIsReadBackByItsRetry(t *testing.T) {
 	h.session.gate, h.session.entered = gate, entered
 	first := startDelivery(t, h.svc.Send, "c1", promptA)
 	testutil.Await(t, entered)
-	if err := h.clock.BlockUntilArmed(t.Context(), VendorInputAnswerLimit); err != nil {
+	if err := h.clock.BlockUntilArmed(t.Context(), VendorAnswerLimit); err != nil {
 		t.Fatal(err)
 	}
-	h.clock.Advance(VendorInputAnswerLimit)
+	h.clock.Advance(VendorAnswerLimit)
 	if err := testutil.Await(t, first); errcode.CodeOf(err) != errcode.DeadlineExceeded {
 		t.Fatalf("first send = %v, want deadline_exceeded", err)
 	}

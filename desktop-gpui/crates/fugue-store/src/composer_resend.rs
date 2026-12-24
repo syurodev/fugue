@@ -1,14 +1,14 @@
-//! A write the host is still doing, repeated by itself (FUG-611). A send, steer, queued prompt or start that answers
+//! A write the host is still doing, repeated by itself (FUG-611). A send, steer, queued prompt, start or resume that answers
 //! `deadline_exceeded` goes out again as the same call under the same command id, so the host attaches to the first one
 //! and no second message exists; the composer stays busy meanwhile and the sentence shows only when the host still has
-//! not answered. It is not repeated once the user edits what was sent or leaves the target, and a lost connection drops
-//! the write (`reconnected`). The repeat by hand stays (`retry_of`).
+//! not answered. It goes on after the user leaves the target: only an edit of what was sent stops it, and a lost
+//! connection drops the write (`reconnected`). The repeat by hand stays (`retry_of`).
 
 use fugue_hostlink::{composer_refused, Command, ComposerCommand, RpcFailure, StartSpec, Upload};
 use gpui::Context;
 
-use crate::composer::ComposerStore;
-use crate::composer_model::{ComposerState, Inflight, Op};
+use crate::composer::{ComposerEvent, ComposerStore};
+use crate::composer_model::{ComposerState, Handoff, Inflight, Op};
 
 /// Repeats made without the user. The host waits 25 s for each and bounds the delivery at 60 s, so two outlast it.
 const MAX_RESENDS: u8 = 2;
@@ -42,6 +42,10 @@ impl Call {
                 (Op::Queue, command_id, session_id.as_str(), None, text, files)
             }
             ComposerCommand::Start { command_id, spec, text, files, .. } => (Op::Start, command_id, "", Some(spec.clone()), text, files),
+            ComposerCommand::Resume { command_id, session_id } => {
+                let (command_id, session_id) = (command_id.clone(), session_id.clone());
+                return Some(Self { op: Op::Resume, command_id, session_id, spec: None, text: String::new(), files: Vec::new() });
+            }
             _ => return None,
         };
         let (command_id, session_id) = (command_id.clone(), session_id.to_owned());
@@ -61,6 +65,7 @@ impl Call {
             Op::Steer => Some(ComposerCommand::Steer { command_id, session_id, text, files }),
             Op::Queue => Some(ComposerCommand::QueuePrompt { command_id, session_id, text, files }),
             Op::Start => self.spec.clone().map(|spec| ComposerCommand::Start { command_id, spec, text, files, requester: 0 }),
+            Op::Resume => Some(ComposerCommand::Resume { command_id, session_id }),
             _ => None,
         }
     }
@@ -80,7 +85,9 @@ impl ComposerState {
             return None;
         }
         let held = self.files.get(key).map_or_else(Vec::new, |t| t.ids());
-        let write = self.inflight.get_mut(key).filter(|w| w.op == op && w.resends < MAX_RESENDS && w.files == held)?;
+        // A resume carries no files, so what is attached meanwhile is not part of it.
+        let same = |w: &&mut Inflight| op == Op::Resume || w.files == held;
+        let write = self.inflight.get_mut(key).filter(|w| w.op == op && w.resends < MAX_RESENDS).filter(same)?;
         let command = write.call.as_ref()?.command()?;
         write.resends += 1;
         Some(command)
@@ -88,27 +95,25 @@ impl ComposerState {
 
     /// The text typed for `key` is now `text`: a write of other words is not repeated any more.
     pub(crate) fn typed_over(&mut self, key: &str, text: &str) {
-        if let Some(write) = self.inflight.get_mut(key).filter(|w| w.text != text.trim_end()) {
+        // Text held back is not in the input, so typing there edits nothing that was sent.
+        if let Some(write) = self.inflight.get_mut(key).filter(|w| w.op != Op::Resume && !w.held_back && w.text != text.trim_end()) {
             write.call = None;
         }
     }
 
-    /// The user left: nothing in flight is repeated. Its answer is still taken.
-    pub(crate) fn stop_resending(&mut self) {
-        self.inflight.values_mut().for_each(|w| w.call = None);
-    }
-
-    /// The first send a started session's composer was handed to repeat by itself, now in flight here.
-    pub(crate) fn take_adopted(&mut self, session_id: &str) -> Option<ComposerCommand> {
+    /// Repeats by itself the first send a draft's composer handed on for `session_id`. The call is taken whether it
+    /// goes or not, so none is left to go out later.
+    pub(crate) fn send_adopted(&mut self, session_id: &str, typed: &str, held_back: bool) -> Option<ComposerCommand> {
+        let retry = self.retry.as_mut().filter(|r| r.key == session_id)?;
+        let call = retry.send_now.take()?;
+        let (op, files) = (retry.op, retry.files.clone());
         if self.inflight.contains_key(session_id) {
             return None;
         }
-        let retry = self.retry.as_mut().filter(|r| r.key == session_id)?;
-        let (call, typed) = retry.send_now.take()?;
         let command = call.command()?;
-        let (op, files) = (retry.op, retry.files.clone());
         self.error = None;
-        self.inflight.insert(session_id.to_owned(), Inflight { op, text: typed, files, call: Some(call), resends: 1 });
+        let write = Inflight { op, text: typed.to_owned(), files, call: Some(call), resends: 1, held_back };
+        self.inflight.insert(session_id.to_owned(), write);
         Some(command)
     }
 }
@@ -130,8 +135,17 @@ impl ComposerStore {
         cx.notify();
     }
 
-    /// Nothing in flight is repeated once the user has left this composer's session.
-    pub(crate) fn stop_resending(&mut self) {
-        self.state.stop_resending();
+    /// Takes over what a draft's composer hands on (see `ComposerEvent::Handoff`).
+    pub fn adopt(&mut self, handoff: Handoff, cx: &mut Context<Self>) {
+        let key = handoff.session_id.clone();
+        let (text, command) = self.state.adopt(handoff);
+        if let Some(text) = text {
+            cx.emit(ComposerEvent::Restore { key, text });
+        }
+        if let Some(command) = command {
+            self.post(command.stamped(self.requester), cx);
+        }
+        self.check_files(cx);
+        cx.notify();
     }
 }

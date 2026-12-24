@@ -14,8 +14,8 @@ import (
 
 // vendorOps deduplicates state-changing vendor commands by command_id with the
 // F5.3a bounds (1024 entries, 10-minute retention after completion). Each
-// operation runs detached from the RPC that started it, bounded only by its
-// host maximum: a caller whose deadline expires stops waiting, the operation
+// operation runs detached from the RPC that started it. Its host maximum ends
+// what has not reached the session actor; what the actor accepted runs on: a caller whose deadline expires stops waiting, the operation
 // still finishes (stop order included), and a retry with the same command_id
 // attaches to it instead of running it twice (Q-56 A). Only a digest of the
 // canonical command is kept, never the prompt text.
@@ -58,14 +58,6 @@ func (o *vendorOps) run(ctx context.Context, commandID string, canonical []strin
 func (o *vendorOps) runExtra(ctx context.Context, commandID string, canonical []string, limit time.Duration,
 	fn func(context.Context) (VendorSessionView, any, error),
 ) (VendorSessionView, any, bool, error) {
-	return o.await(ctx, commandID, canonical, limit, limit, fn)
-}
-
-// await is runExtra with two bounds: the caller waits at most wait, the
-// operation itself is bounded by limit.
-func (o *vendorOps) await(ctx context.Context, commandID string, canonical []string, wait, limit time.Duration,
-	fn func(context.Context) (VendorSessionView, any, error),
-) (VendorSessionView, any, bool, error) {
 	if commandID == "" {
 		return VendorSessionView{}, nil, false, errcode.New(errcode.InvalidArgument, "command_id is required")
 	}
@@ -77,7 +69,9 @@ func (o *vendorOps) await(ctx context.Context, commandID string, canonical []str
 	// The wait is bounded by the injected clock, not by a wall-clock context
 	// timeout, so a test drives the budget with a fake clock and a loaded
 	// runner cannot expire it (FUG-209).
-	timer := o.clock.NewTimer(wait)
+	// No caller waits as long as the client's call timeout (30 s), so the host,
+	// not the client, is the one that says the operation still runs.
+	timer := o.clock.NewTimer(min(limit, VendorAnswerLimit))
 	defer timer.Stop()
 	select {
 	case <-op.done:
@@ -137,7 +131,7 @@ func (o *vendorOps) attach(commandID string, digest [sha256.Size]byte, limit tim
 	o.spawn("app.vendor-command", func(base context.Context) error {
 		opCtx, cancel := o.boundedBy(base, limit)
 		defer cancel()
-		view, extra, opErr := fn(opCtx)
+		view, extra, opErr := fn(context.WithValue(opCtx, operationKey{}, true))
 		o.mu.Lock()
 		op.view, op.extra, op.err, op.finished, op.finishedAt = view, extra, opErr, true, o.clock.Now()
 		o.mu.Unlock()

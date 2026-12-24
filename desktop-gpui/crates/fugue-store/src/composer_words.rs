@@ -3,6 +3,8 @@
 //! message might echo cannot either. Ported from `failureText.ts` of the Electron composer, plus the few cases
 //! this client adds (a prompt over the cap, a lost connection).
 
+use crate::composer_model::ComposerState;
+
 /// The sentence for a failure code. Unknown codes blame the request, not the connection.
 pub fn failure_text(code: &str) -> &'static str {
     match code {
@@ -35,6 +37,24 @@ pub fn failure_text(code: &str) -> &'static str {
         "vendor.invalid_mode" => "This permission mode is not allowed for the vendor. Pick another, then send again.",
         PROMPT_TOO_LONG => "This message is too long to send. Shorten it, then send again.",
         _ => "The host refused this request. Check the settings, then try again.",
+    }
+}
+
+impl ComposerState {
+    /// The sentence of the failure shown. `typed` is what the input holds, when a view has reported it: after an edit,
+    /// sending would not check on the earlier message but send another one.
+    pub fn failure_line(&self, typed: Option<&str>) -> Option<&'static str> {
+        let code = self.error()?;
+        let key = self.key()?;
+        let earlier = self.retry.as_ref().is_some_and(|r| r.key == key);
+        let changed = typed.is_some_and(|typed| {
+            let text = self.composed(&key, typed.trim_end(), &self.held_ids(&key));
+            self.retry.as_ref().is_some_and(|r| r.text != text || r.files != self.held_ids(&key))
+        });
+        if code == "deadline_exceeded" && earlier && changed {
+            return Some("The host is still working on the earlier message. Sending now would send another one.");
+        }
+        Some(failure_text(code))
     }
 }
 

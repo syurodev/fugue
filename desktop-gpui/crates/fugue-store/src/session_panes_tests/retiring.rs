@@ -268,26 +268,73 @@ fn sends(l: &mut Linked) -> usize {
 }
 
 #[gpui::test]
-fn a_late_send_of_a_pane_that_was_dropped_is_not_repeated(cx: &mut TestAppContext) {
+fn a_late_send_of_a_pane_that_was_dropped_is_still_repeated(cx: &mut TestAppContext) {
     let mut l = linked(cx);
     show(&l, &["a", "b"], cx);
     shown_composers(&l, &["a", "b"], cx);
-    let late = |id: &str| {
-        Update::Composer(ComposerUpdate::Written { op: Write::Send, session_id: id.into(), result: Err(failure("deadline_exceeded")) })
-    };
-    for id in ["a", "b"] {
-        apply(
-            &l,
-            Update::Composer(ComposerUpdate::State { seq: 1, session_id: id.into(), result: Ok(Box::new(host_in("ready", ""))) }),
-            cx,
-        );
-        let pane = cx.update(|cx| l.store.read(cx).pane(id).cloned().unwrap_or_else(|| panic!("a pane")));
-        assert!(cx.update(|cx| pane.composer.update(cx, |c, cx| c.submit("hello", cx))));
-    }
-    assert_eq!(sends(&mut l), 2);
+    apply(&l, Update::Composer(ComposerUpdate::State { seq: 1, session_id: "a".into(), result: Ok(Box::new(host_in("ready", ""))) }), cx);
+    let pane = cx.update(|cx| l.store.read(cx).pane("a").cloned().unwrap_or_else(|| panic!("a pane")));
+    assert!(cx.update(|cx| pane.composer.update(cx, |c, cx| c.submit("hello", cx))));
+    assert_eq!(sends(&mut l), 1);
     show(&l, &["b"], cx);
-    apply(&l, late("a"), cx);
-    assert_eq!(sends(&mut l), 0, "the pane the user left does not repeat");
-    apply(&l, late("b"), cx);
-    assert_eq!(sends(&mut l), 1, "the one still shown does");
+    apply(&l, written("a", Err(failure("deadline_exceeded"))), cx);
+    assert_eq!(sends(&mut l), 1, "the pane the user left repeats");
+}
+
+/// What a draft hands on for `id` when its first send is still being delivered.
+fn late_hand_off(id: &str) -> Handoff {
+    let mut draft = crate::composer_tests::open_draft(false);
+    let command = draft.submit("first", "st1").unwrap_or_else(|| panic!("a start"));
+    draft.remember(&command);
+    let late = crate::composer_tests::started(id, "st1", Err(failure("deadline_exceeded")));
+    draft.on_started("draft:w1", Ok(late)).handoff.unwrap_or_else(|| panic!("a hand-off"))
+}
+
+#[gpui::test]
+fn a_composer_that_takes_a_late_first_send_posts_it_at_once(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    show(&l, &["n"], cx);
+    while l.sent.try_recv().is_ok() {}
+    cx.update(|cx| l.store.update(cx, |s, cx| s.panes.hand_off(late_hand_off("n"), cx)));
+    assert_eq!(sends(&mut l), 1);
+}
+
+#[gpui::test]
+fn a_first_send_handed_on_to_a_pane_that_was_not_made_at_once_is_dropped(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    cx.update(|cx| l.store.update(cx, |s, cx| s.panes.hand_off(late_hand_off("n"), cx)));
+    show(&l, &["a"], cx);
+    show(&l, &["n"], cx);
+    assert_eq!(sends(&mut l), 0);
+    let waiting = cx.update(|cx| l.store.read(cx).pane("n").is_some_and(|p| p.composer.read(cx).writing()));
+    assert!(!waiting);
+}
+
+#[gpui::test]
+fn a_draft_closed_before_its_start_answered_still_repeats_it(cx: &mut TestAppContext) {
+    let mut l = linked(cx);
+    let window = gpui::AppContext::new(cx, |cx| crate::window_state::WindowState::new(crate::layout::MAIN_WINDOW_ID, l.store.clone(), cx));
+    let draft = cx.update(|cx| window.read(cx).draft_composer().clone());
+    cx.update(|cx| {
+        draft.update(cx, |c, cx| {
+            c.want(crate::composer_model::Target::Draft("w1".into()), cx);
+            c.sync(None, "", cx);
+            let ready = crate::composer_tests::draft(false);
+            c.apply(
+                ComposerUpdate::Draft { seq: 1, workspace_id: "w1".into(), session_id: None, result: Ok(Box::new(ready)), requester: 0 },
+                cx,
+            );
+            assert!(c.submit("first", cx));
+        });
+        window.update(cx, |w, cx| w.close_draft(cx));
+    });
+    while l.sent.try_recv().is_ok() {}
+    cx.update(|cx| {
+        draft.update(cx, |c, cx| {
+            let result = Err(failure("deadline_exceeded"));
+            c.apply(ComposerUpdate::Started { workspace_id: "w1".into(), result, requester: 0 }, cx);
+        });
+    });
+    let starts = std::iter::from_fn(|| l.sent.try_recv().ok()).filter(|c| matches!(c, Command::Composer(ComposerCommand::Start { .. })));
+    assert_eq!(starts.count(), 1);
 }

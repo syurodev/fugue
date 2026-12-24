@@ -118,7 +118,6 @@ impl Panes {
         if matches!(self.source, Source::Demo) && composer.read(cx).state().files.is_empty() {
             return;
         }
-        composer.update(cx, |c, _| c.stop_resending());
         if composer.read(cx).writing() {
             self.retiring.push((id, composer));
             if self.retiring.len() > MAX_RETIRING {

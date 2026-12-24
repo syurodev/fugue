@@ -56,6 +56,9 @@ pub(crate) struct Inflight {
     pub(crate) call: Option<Call>,
     /// The repeats made so far.
     pub(crate) resends: u8,
+    /// A first send repeated for a session whose input already holds other things: `text` goes back to it only if the
+    /// send fails.
+    pub(crate) held_back: bool,
 }
 
 /// The call a transient failure may repeat under the same command id.
@@ -67,8 +70,8 @@ pub(crate) struct Retry {
     /// The files that went with the call: a repeat under the same id must send the same ones.
     pub(crate) files: Vec<u64>,
     pub(crate) command_id: String,
-    /// A draft's first send the session's composer repeats by itself as it takes over, with what was typed.
-    pub(crate) send_now: Option<(Call, String)>,
+    /// A draft's first send the session's composer repeats by itself as it takes over.
+    pub(crate) send_now: Option<Call>,
 }
 
 /// What an answer asks the store to do besides drawing.
@@ -84,6 +87,8 @@ pub struct Effect {
     pub commands: Vec<ComposerCommand>,
     /// A write the host is still doing, to send again as it is: it stays in flight.
     pub resend: Option<ComposerCommand>,
+    /// Text held back from a session's input (`Inflight::held_back`) that goes back to it now: its send failed.
+    pub restore: Option<(String, String)>,
 }
 
 /// A draft started a session but its first send failed: the text, the failure and the call to repeat move from the

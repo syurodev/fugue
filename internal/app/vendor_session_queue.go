@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/syurodev/fugue/internal/platform/errcode"
-	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendor"
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
@@ -78,12 +77,16 @@ func (a *vendorSessionActor) drainQueue(ctx context.Context) error {
 // limit on the injected clock, so a slow start snapshot does not drop it,
 // instead of holding the actor for as long as the vendor takes.
 func (a *vendorSessionActor) sendQueued(ctx context.Context, in *vendor.Input) error {
-	if a.manager.deps.Vault.Snapshot().State != vault.StateUnlocked {
-		return errcode.New(errcode.VendorVaultLocked, "the vault is locked")
+	if err := a.requireVault(); err != nil {
+		return err
 	}
 	sendCtx, cancel := boundedByClock(a.manager.deps.Clock, a.manager.spawn, ctx, TurnSnapshotCap+VendorUnaryLimit)
 	defer cancel()
-	return a.syncAfter(sendCtx, a.send(sendCtx, *in))
+	var times deliveryTimes
+	lap := a.stopwatch()
+	err := a.syncAfter(sendCtx, a.send(sendCtx, *in, &times))
+	logSlowDelivery(context.WithoutCancel(ctx), a.manager.deps.Logger, "queue_drain", a.info.ID, lap(), &times, "delivered", times.delivered)
+	return err
 }
 
 // isPromptRefusal reports a refusal that belongs to one prompt's content.

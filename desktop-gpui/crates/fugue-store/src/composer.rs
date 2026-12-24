@@ -50,7 +50,7 @@ pub struct ComposerStore {
     /// The demo's made-up host (`demo_composer.rs`); `None` with a real one.
     pub(crate) demo: Option<DemoComposer>,
     /// Names this composer in the draft reads and starts it sends; their answers come back to it alone (`requester.rs`).
-    requester: u64,
+    pub(crate) requester: u64,
     _settle: Option<Task<()>>,
     _poll: Option<Task<()>>,
     /// The shown session's context usage and MCP servers (`controls_store.rs`).
@@ -270,19 +270,6 @@ impl ComposerStore {
         self.send_all(commands, cx);
     }
 
-    /// Takes over what a draft's composer hands on (see `ComposerEvent::Handoff`).
-    pub fn adopt(&mut self, handoff: Handoff, cx: &mut Context<Self>) {
-        let key = handoff.session_id.clone();
-        if let Some(text) = self.state.adopt(handoff) {
-            cx.emit(ComposerEvent::Restore { key: key.clone(), text });
-        }
-        if let Some(command) = self.state.take_adopted(&key) {
-            self.post(command.stamped(self.requester), cx);
-        }
-        self.check_files(cx);
-        cx.notify();
-    }
-
     /// True while a write waits for the host's answer.
     pub fn writing(&self) -> bool {
         self.state.writing()
@@ -307,7 +294,9 @@ impl ComposerStore {
     }
 
     pub fn reconnected(&mut self, cx: &mut Context<Self>) {
-        self.state.reconnected();
+        if let Some((key, text)) = self.state.reconnected() {
+            cx.emit(ComposerEvent::Restore { key, text });
+        }
         self.controls.forget();
         cx.notify();
     }
@@ -342,7 +331,7 @@ impl ComposerStore {
             ComposerUpdate::Started { workspace_id, result, .. } => self.state.on_started(&format!("draft:{workspace_id}"), result),
         };
         self.observe_controls();
-        let Effect { clear, select, handoff, commands, resend } = effect;
+        let Effect { clear, select, handoff, commands, resend, restore } = effect;
         self.send_all(commands, cx);
         if let Some(command) = resend {
             self.post(command.stamped(self.requester), cx);
@@ -351,6 +340,9 @@ impl ComposerStore {
         self.keep_drafts(clear.as_ref(), handoff.as_ref(), cx);
         if let Some((key, text)) = clear {
             cx.emit(ComposerEvent::Clear { key, text });
+        }
+        if let Some((key, text)) = restore {
+            cx.emit(ComposerEvent::Restore { key, text });
         }
         if let Some(handoff) = handoff {
             cx.emit(ComposerEvent::Handoff(Box::new(handoff)));

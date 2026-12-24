@@ -64,7 +64,7 @@ func (s *VendorService) SetMode(ctx context.Context, principal string, cmd *SetV
 		if err != nil {
 			return VendorSessionView{}, publicVendorError(err)
 		}
-		view, err := s.view(opCtx, cmd.SessionID)
+		view, err := s.view(context.WithoutCancel(opCtx), cmd.SessionID)
 		if err != nil {
 			return VendorSessionView{}, err
 		}

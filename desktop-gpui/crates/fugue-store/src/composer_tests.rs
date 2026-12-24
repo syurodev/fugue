@@ -162,12 +162,13 @@ fn while_a_write_is_in_flight_every_other_write_is_refused() {
     assert!(c.submit("one", "a").is_some());
     assert!(c.busy() && c.busy_with(Op::Steer));
     assert!(c.submit("two", "b").is_none(), "send is disabled");
-    assert!(c.interrupt("c").is_none(), "stop is disabled");
     assert!(c.cancel_queued("d").is_none(), "cancel is disabled");
     assert!(c.set_mode("plan", "e").is_none(), "the mode chip is disabled");
+    assert!(c.interrupt("c").is_some(), "stop is not held by a text write");
     c.on_written(Op::Steer, "s1", Ok(()));
+    assert!(c.busy() && c.set_mode("plan", "f").is_none(), "a stop in flight holds the other writes");
+    c.on_written(Op::Interrupt, "s1", Ok(()));
     assert!(!c.busy());
-    assert!(c.interrupt("f").is_some());
 }
 
 #[test]

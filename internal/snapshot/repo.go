@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
+	"sync/atomic"
 
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
@@ -33,8 +33,8 @@ type Repo struct {
 	excludedDirs  map[string]struct{}
 	excludedFiles map[string]struct{}
 
-	initOnce sync.Once
-	initErr  error
+	// initialised is set only by a setup that finished, under gate.
+	initialised atomic.Bool
 
 	// gate is a buffered channel of size 1 used as a context-aware mutex.
 	gate chan struct{}
@@ -63,12 +63,21 @@ func (r *Repo) runLocked(ctx context.Context, fn func() error) error {
 }
 
 func (r *Repo) ensureInitialised(ctx context.Context) error {
-	r.initOnce.Do(func() {
-		r.initErr = r.runLocked(ctx, func() error {
-			return r.initialise(ctx)
-		})
+	if r.initialised.Load() {
+		return nil
+	}
+	// A failed setup is not remembered: the caller may have given up half way,
+	// and the next one has to be able to finish it.
+	return r.runLocked(ctx, func() error {
+		if r.initialised.Load() {
+			return nil
+		}
+		if err := r.initialise(ctx); err != nil {
+			return err
+		}
+		r.initialised.Store(true)
+		return nil
 	})
-	return r.initErr
 }
 
 func (r *Repo) initialise(ctx context.Context) error {

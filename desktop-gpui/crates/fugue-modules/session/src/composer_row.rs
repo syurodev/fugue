@@ -99,13 +99,13 @@ impl Composer {
         let st = self.store.read(cx).state();
         // Files alone are something to send.
         let has_content = !text.trim().is_empty() || !st.attached().is_empty() || !st.pastes().is_empty();
-        let (busy, working, can_send) = (st.busy(), st.working(), st.can_submit(text));
+        let (stopping, working, can_send) = (st.stopping(), st.working(), st.can_submit(text));
         let buttons = composer_buttons(working, has_content, st.action());
         let tip = Self::primary_tip(st, buttons.primary, can_send, has_content);
         let stop_u = self.motion.stop.value(if buttons.stop_beside { 1.0 } else { 0.0 }, window, cx);
         let second = (stop_u > 0.0).then(|| {
             let store = self.store.clone();
-            let on = !busy && buttons.stop_beside;
+            let on = !stopping && buttons.stop_beside;
             let stop = composer_button("composer-stop", Lucide::Square, "Stop the running turn", on, false, cx)
                 .tooltip("Stop the running turn")
                 .on_click(move |_, _, cx| store.update(cx, |s, cx| s.interrupt(cx)));
@@ -123,7 +123,7 @@ impl Composer {
             PrimaryButton::Steer => "Steer the response",
             PrimaryButton::Queue => "Queue until the turn ends",
         };
-        let off = if stops { busy } else { !can_send };
+        let off = if stops { stopping } else { !can_send };
         let lit = self.motion.lit.value(if off { 0.0 } else { 1.0 }, window, cx);
         let primary = composer_primary("composer-send", &faces, spoken, off, lit, cx).tooltip(tip).on_click(cx.listener(
             move |this, _, window, cx| {

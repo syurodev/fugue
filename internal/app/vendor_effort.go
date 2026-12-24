@@ -64,7 +64,7 @@ func (s *VendorService) SetEffort(ctx context.Context, principal string, cmd *Se
 			return VendorSessionView{}, publicVendorError(err)
 		}
 		s.sessions.activity.SetEffortNote(cmd.SessionID, "")
-		return s.view(opCtx, cmd.SessionID)
+		return s.view(context.WithoutCancel(opCtx), cmd.SessionID)
 	})
 }
 
