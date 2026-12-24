@@ -3,6 +3,7 @@
 //! The stop signals and the hard deadline run on a thread and a runtime of their own: a handler
 //! that blocks a worker of the host's runtime can starve that runtime's timers and signals.
 
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,7 +21,7 @@ use crate::state::HostState;
 pub(crate) const STOP_DEADLINE: Duration = DEFAULT_DRAIN_TIMEOUT.saturating_add(DEFAULT_STRAGGLER_TIMEOUT).saturating_add(STOP_MARGIN);
 const STOP_MARGIN: Duration = Duration::from_secs(5);
 /// 128 + SIGINT, the Go host's `exitInterrupted`.
-const EXIT_INTERRUPTED: i32 = 130;
+const EXIT_INTERRUPTED: u8 = 130;
 
 /// Ends the process without unwinding, so what it holds is released only when it is gone. Only
 /// the log is written: a write to a stderr nobody reads could block for ever.
@@ -39,7 +40,12 @@ struct Stop {
 /// (`cmd/fugue/serve.go`). A shutdown, by signal or by RPC, that has not ended the process within
 /// `limit` exits 1. Every such exit keeps the directory lock until the process is gone, and leaves
 /// the socket and `host.json` for the next start to replace.
-pub(crate) fn watch_stop(state: Arc<HostState>, logger: Arc<HostLogger>, limit: Duration) -> std::io::Result<()> {
+///
+/// The returned value is the exit code after a clean drain: that of the signal which asked for it,
+/// and 0 without one.
+pub(crate) fn watch_stop(state: Arc<HostState>, logger: Arc<HostLogger>, limit: Duration) -> std::io::Result<Arc<AtomicU8>> {
+    let code = Arc::new(AtomicU8::new(0));
+    let first = Arc::clone(&code);
     let (ready, registered) = std::sync::mpsc::sync_channel(1);
     std::thread::Builder::new().name("stop".to_string()).spawn(move || {
         let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
@@ -55,7 +61,7 @@ pub(crate) fn watch_stop(state: Arc<HostState>, logger: Arc<HostLogger>, limit: 
             match stop {
                 Ok(stop) => {
                     let _ = ready.send(Ok(()));
-                    stop.run(&state, &logger, limit).await;
+                    stop.run(&state, &logger, limit, &first).await;
                 }
                 Err(err) => {
                     let _ = ready.send(Err(err));
@@ -63,11 +69,12 @@ pub(crate) fn watch_stop(state: Arc<HostState>, logger: Arc<HostLogger>, limit: 
             }
         });
     })?;
-    registered.recv().map_err(std::io::Error::other)?
+    registered.recv().map_err(std::io::Error::other)??;
+    Ok(code)
 }
 
 impl Stop {
-    async fn run(mut self, state: &HostState, logger: &HostLogger, limit: Duration) {
+    async fn run(mut self, state: &HostState, logger: &HostLogger, limit: Duration, first: &AtomicU8) {
         let mut shutdown = state.stream_end_rx();
         let mut signalled = false;
         let mut deadline = None;
@@ -85,9 +92,10 @@ impl Stop {
             };
             if signalled {
                 logger.log(LogLevel::Warn, "second stop signal; ending the drain wait");
-                std::process::exit(code);
+                std::process::exit(i32::from(code));
             }
             signalled = true;
+            first.store(code, Ordering::Release);
             logger.log(LogLevel::Info, "stop signal; draining");
             state.trigger_shutdown(false);
         }

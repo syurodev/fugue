@@ -88,6 +88,8 @@ func TestRustHostdSecurityAndLock(t *testing.T) {
 		"closed stderr":           assertRustExitsWithClosedStderr,
 		"second terminate signal": assertRustEndsDrainOn(syscall.SIGTERM, 0),
 		"second interrupt":        assertRustEndsDrainOn(syscall.SIGINT, exitInterrupted),
+		"one terminate signal":    assertRustExitsOn(syscall.SIGTERM, exitOK),
+		"one interrupt":           assertRustExitsOn(syscall.SIGINT, exitInterrupted),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -135,6 +137,25 @@ func holdRustHello(t *testing.T, sockPath string) {
 	})
 	if !strings.Contains(reply, "100 Continue") {
 		t.Fatalf("answer to the request head: %q", reply)
+	}
+}
+
+// assertRustExitsOn signals a host once: it drains and exits with the Go host's
+// code for that signal.
+func assertRustExitsOn(sig syscall.Signal, want int) func(*testing.T, string) {
+	return func(t *testing.T, bin string) {
+		t.Helper()
+		target := startContractRustHost(t, bin)
+		hostFile, err := client.ReadTrustedHostFile(target.dataDir)
+		if err != nil {
+			t.Fatalf("read host.json: %v", err)
+		}
+		if err := syscall.Kill(hostFile.PID, sig); err != nil {
+			t.Fatalf("signal: %v", err)
+		}
+		if code := contractExitCode(t, target.waitExit(t)); code != want {
+			t.Errorf("exit code %d after %s, want %d", code, sig, want)
+		}
 	}
 }
 

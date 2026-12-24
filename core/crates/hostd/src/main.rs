@@ -14,6 +14,7 @@ mod stop;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, ShutdownHandle, UnixServerBuilder};
@@ -57,7 +58,7 @@ fn default_data_dir() -> Result<PathBuf, String> {
     Err("cannot determine data directory; set SYNX_FUGUE_DATA_DIR".to_string())
 }
 
-async fn run_daemon(cfg: Config) -> Result<(), String> {
+async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let data_dir = match cfg.data_dir.clone() {
         Some(dir) => dir,
         None => default_data_dir()?,
@@ -80,7 +81,7 @@ async fn run_daemon(cfg: Config) -> Result<(), String> {
         host_version: state.host_version.clone(),
     };
     // Before host.json announces the host, so a signal sent on seeing it is caught.
-    watch_stop(Arc::clone(&state), Arc::clone(&logger), STOP_DEADLINE).map_err(|e| format!("watch stop signals: {e}"))?;
+    let stop_code = watch_stop(Arc::clone(&state), Arc::clone(&logger), STOP_DEADLINE).map_err(|e| format!("watch stop signals: {e}"))?;
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
     logger.log(LogLevel::Info, "fugue-hostd started");
 
@@ -95,7 +96,7 @@ async fn run_daemon(cfg: Config) -> Result<(), String> {
         abandon(&logger, &format!("serve failed: {err}"));
     }
     logger.log(LogLevel::Info, "fugue-hostd stopped");
-    Ok(())
+    Ok(stop_code.load(Ordering::Acquire))
 }
 
 fn main() -> ExitCode {
@@ -118,7 +119,7 @@ fn main() -> ExitCode {
         }
     };
     match runtime.block_on(run_daemon(config)) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => ExitCode::from(code),
         Err(err) => {
             report(err);
             ExitCode::FAILURE

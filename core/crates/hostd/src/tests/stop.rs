@@ -141,7 +141,7 @@ fn a_blocked_handler_does_not_hold_off_a_stop() {
     assert_eq!(stop_a_blocked_host("deadline", &["-TERM"]), Some(1), "one signal, then the deadline");
     assert_eq!(stop_a_blocked_host("deadline-rpc", &[]), Some(1), "the Shutdown RPC, then the deadline");
     assert_eq!(stop_a_blocked_host("twice", &["-TERM", "-TERM"]), Some(0), "a second SIGTERM");
-    assert_eq!(stop_a_blocked_host("interrupted", &["-INT", "-INT"]), Some(EXIT_INTERRUPTED), "a second SIGINT");
+    assert_eq!(stop_a_blocked_host("interrupted", &["-INT", "-INT"]), Some(i32::from(EXIT_INTERRUPTED)), "a second SIGINT");
 }
 
 /// A supervisor that stopped reading must not keep the host, and the lock it holds, alive.
