@@ -32,7 +32,7 @@ fn mode_words(id: &str, auto_approves: bool) -> (Lucide, Option<&'static str>) {
         "on-request/read-only" => (Lucide::Eye, Some("Read-only sandbox. Asks for the rest.")),
         "on-request/workspace-write" => (Lucide::Pencil, Some("Reads and edits the workspace. Asks for the rest.")),
         "acceptEdits" | "accept-edits" => (Lucide::Pencil, None),
-        _ => (Lucide::ShieldCheck, None),
+        _ => (Lucide::Shield, None),
     }
 }
 

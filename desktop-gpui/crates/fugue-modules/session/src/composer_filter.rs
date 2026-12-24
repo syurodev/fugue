@@ -25,7 +25,13 @@ pub(crate) fn filtering(input: &Entity<InputState>, cx: &App) -> bool {
 }
 
 /// `quiet` hides the field until something is typed (the caret would be all there is to see); it still takes the keys.
-pub(crate) fn filter_header(tabs: impl IntoElement, input: &Entity<InputState>, quiet: bool, cx: &mut Context<Composer>) -> Div {
+pub(crate) fn filter_header(
+    tabs: impl IntoElement,
+    input: &Entity<InputState>,
+    label: &'static str,
+    quiet: bool,
+    cx: &mut Context<Composer>,
+) -> Div {
     let typed = filtering(input, cx);
     let clear = typed.then(|| {
         let input = input.clone();
@@ -55,7 +61,7 @@ pub(crate) fn filter_header(tabs: impl IntoElement, input: &Entity<InputState>, 
             (false, true) => el.ml_auto().flex_1().min_w(px(HINT_W / 2.0)),
             (false, false) => el.ml_auto().w(px(HINT_W)).min_w_0(),
         })
-        .child(filter_input(input));
+        .child(filter_input(input, label));
     h_flex()
         .w_full()
         .h(px(HEADER_H))

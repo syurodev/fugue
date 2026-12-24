@@ -1,9 +1,12 @@
 //! The MCP panel (FUG-581, FUG-607): the session's servers. Those that need the user come first, each with what can be
 //! done; then the connected ones and the ones that are off, a line each with their switch. Server names and the host's
 //! errors are outside text: plain, bounded and held left to right. A panel on its way out does not act.
+//!
+//! Turning off a server that needs the user, and reconnecting a connected one, are quiet words a row shows only under
+//! the pointer or while the keyboard is in it. At rest they take no room and can still be reached by Tab.
 
 use gpui::prelude::*;
-use gpui::{div, AnyElement, Context, Div, SharedString, Window};
+use gpui::{div, AnyElement, Context, Div, MouseButton, SharedString, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 
 use fugue_store::{ltr, ComposerStore, McpServer, McpState, McpWrite};
@@ -41,6 +44,11 @@ fn section<'a>(servers: &'a [McpServer], states: &[McpState]) -> Vec<&'a McpServ
     let mut out: Vec<&McpServer> = servers.iter().filter(|s| states.contains(&s.state)).collect();
     out.sort_by_cached_key(|s| (states.iter().position(|state| *state == s.state), s.label.to_lowercase()));
     out
+}
+
+/// A row's quiet action. Out of the flow and clear while not shown, so the row rests as if it were not there.
+fn quiet(shown: bool, action: impl IntoElement) -> Div {
+    div().flex_shrink_0().when(!shown, |el| el.absolute().opacity(0.0)).child(action)
 }
 
 impl Composer {
@@ -132,7 +140,7 @@ impl Composer {
                         rows.push(heading.into_any_element());
                     }
                     for server in members {
-                        let (height, row) = self.mcp_row(at, server, cx);
+                        let (height, row) = self.mcp_row(at, server, window, cx);
                         natural += height;
                         rows.push(row);
                         at += 1;
@@ -153,7 +161,7 @@ impl Composer {
     }
 
     /// A row's height and itself.
-    fn mcp_row(&self, at: usize, server: &McpServer, cx: &mut Context<Self>) -> (f32, AnyElement) {
+    fn mcp_row(&self, at: usize, server: &McpServer, window: &mut Window, cx: &mut Context<Self>) -> (f32, AnyElement) {
         let t = Tokens::of(cx).clone();
         let controls = self.store.read(cx).controls();
         let busy = controls.busy();
@@ -165,7 +173,31 @@ impl Composer {
         // A control is known by its server, so it stays with it when the rows move; unsendable names share an empty one.
         let key = if server.name.is_empty() { format!("#{at}") } else { server.name.clone() };
         let name = server.name.clone();
-        let line = |height: f32| h_flex().w_full().h(px(height)).flex_shrink_0().gap_2().px(px(PANEL_INSET)).rounded(px(RADIUS_CONTROL));
+        // Tracked so the row knows the keyboard is on one of its controls.
+        let focus = window.use_keyed_state(SharedString::from(format!("composer-mcp-focus-{key}")), cx, |_, cx| cx.focus_handle());
+        let focus = focus.read(cx).clone();
+        let shown =
+            self.status.hovered_server.as_ref() == Some(&key) || (window.last_input_was_keyboard() && focus.contains_focused(window, cx));
+        let hovered = key.clone();
+        let line = h_flex()
+            .id(SharedString::from(format!("composer-mcp-row-{key}")))
+            .track_focus(&focus)
+            // A press on the row's words leaves the keyboard where it is.
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                if *over {
+                    this.status.hovered_server = Some(hovered.clone());
+                } else if this.status.hovered_server.as_ref() == Some(&hovered) {
+                    this.status.hovered_server = None;
+                }
+                cx.notify();
+            }))
+            .w_full()
+            .flex_shrink_0()
+            .items_center()
+            .gap_2()
+            .px(px(PANEL_INSET))
+            .rounded(px(RADIUS_CONTROL));
         let title = div().min_w_0().truncate().text_size(px(TEXT_BODY)).text_color(t.fg).child(label.clone());
         let color = match server.state {
             McpState::NeedsAuth | McpState::Unknown => t.level(Level::Warning),
@@ -174,9 +206,22 @@ impl Composer {
         };
         let state = div().truncate().text_size(px(TEXT_SM)).text_color(color).child(state_words(server.state));
         let two = |title: Div, state: Div| v_flex().flex_1().min_w_0().child(title).child(state);
+        let turn_off = |cx: &mut Context<Self>| {
+            let name = name.clone();
+            text_action(SharedString::from(format!("composer-mcp-off-{key}")), "Turn off", cx)
+                .accessibility_label(format!("Turn off {label}"))
+                .disabled(off)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.hold_mcp_focus(window, cx);
+                    let name = name.clone();
+                    this.mcp_act(cx, |store, cx| store.mcp_toggle(&name, false, cx));
+                }))
+        };
         match server.state {
             McpState::NeedsAuth => {
+                let off_action = quiet(shown, turn_off(cx));
                 let words = if continues { "Continue" } else { "Sign in" };
+                let name = name.clone();
                 let action = text_action(SharedString::from(format!("composer-mcp-signin-{key}")), words, cx)
                     .accessibility_label(format!("{words} to {label}"))
                     .loading(mine == Some(McpWrite::SignIn))
@@ -190,9 +235,12 @@ impl Composer {
                         }
                         cx.notify();
                     }));
-                (PANEL_ROW2_H, line(PANEL_ROW2_H).items_center().child(two(title, state)).child(action).into_any_element())
+                let row = line.h(px(PANEL_ROW2_H)).child(two(title, state)).child(off_action).child(action);
+                (PANEL_ROW2_H, row.into_any_element())
             }
             McpState::Failed | McpState::Unknown => {
+                let off_action = quiet(shown, turn_off(cx));
+                let name = name.clone();
                 let action = text_action(SharedString::from(format!("composer-mcp-retry-{key}")), "Retry", cx)
                     .accessibility_label(format!("Retry {label}"))
                     .loading(mine == Some(McpWrite::Reconnect))
@@ -202,7 +250,8 @@ impl Composer {
                         let name = name.clone();
                         this.mcp_act(cx, |store, cx| store.mcp_reconnect(&name, cx));
                     }));
-                (PANEL_ROW2_H, line(PANEL_ROW2_H).items_center().child(two(title, state)).child(action).into_any_element())
+                let row = line.h(px(PANEL_ROW2_H)).child(two(title, state)).child(off_action).child(action);
+                (PANEL_ROW2_H, row.into_any_element())
             }
             McpState::Connected | McpState::Connecting | McpState::Disabled => {
                 let enabled = server.state != McpState::Disabled;
@@ -220,6 +269,21 @@ impl Composer {
                     },
                 )
                 .disabled(off);
+                let again = (server.state == McpState::Connected).then(|| {
+                    let name = name.clone();
+                    let action = text_action(SharedString::from(format!("composer-mcp-reconnect-{key}")), "Reconnect", cx)
+                        .accessibility_label(format!("Reconnect {label}"))
+                        .loading(mine == Some(McpWrite::Reconnect))
+                        .disabled(off)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            // The row under it toggles on a press: this press is not that one.
+                            cx.stop_propagation();
+                            this.hold_mcp_focus(window, cx);
+                            let name = name.clone();
+                            this.mcp_act(cx, |store, cx| store.mcp_reconnect(&name, cx));
+                        }));
+                    quiet(shown, action)
+                });
                 let words = h_flex()
                     .flex_1()
                     .min_w_0()
@@ -227,9 +291,8 @@ impl Composer {
                     .items_center()
                     .child(title)
                     .when(server.state == McpState::Connecting, |el| el.child(state.flex_shrink_0()));
-                let row = line(PANEL_ROW_H)
-                    .items_center()
-                    .id(SharedString::from(format!("composer-mcp-row-{key}")))
+                let row = line
+                    .h(px(PANEL_ROW_H))
                     .when(!off, |el| {
                         el.hover(|s| s.bg(t.panel_hover)).on_click(cx.listener(move |this, _, _, cx| {
                             let name = name.clone();
@@ -237,6 +300,7 @@ impl Composer {
                         }))
                     })
                     .child(words)
+                    .children(again)
                     .child(toggle);
                 (PANEL_ROW_H, row.into_any_element())
             }

@@ -346,7 +346,9 @@ back into it (`popout.rs`). The rows, tabs, text actions, the filter and the spl
   the legend in the bar's order with each count, so colour is not the only cue. Deferred, free and reserved room are in
   the legend with a hollow mark and not in the bar.
 - **MCP.** Servers that need the user come first with "Sign in" or "Retry", then the connected ones and the ones that
-  are off, a line each with a switch. The sign-in block is unchanged.
+  are off, a line each with a switch. A row under the pointer, or holding the keyboard, also shows a quiet action:
+  "Turn off" on a server that needs the user, "Reconnect" on a connected one. Tab reaches them. The sign-in block is
+  unchanged.
 - **History and templates.** Tabs and the filter on one line; a pick fills the field and sends nothing; "Save prompt as
   template" is the last row.
 

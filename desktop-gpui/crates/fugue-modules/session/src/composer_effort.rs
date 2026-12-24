@@ -19,6 +19,15 @@ const BOTTOM: f32 = 4.0;
 const WHY_LINE: f32 = 16.0;
 const WHY_W: f32 = AGENT_W - 2.0 * (ui_kit::PANEL_PAD + PANEL_INSET);
 
+/// Where a drag holds the thumb, and the levels it was made over.
+pub(crate) type Preview = (usize, Vec<String>);
+
+/// The level a drag holds, while it still means something: a slider turned off or given other levels never reports the
+/// drag's end.
+fn held<'a>(preview: Option<&Preview>, off: bool, levels: impl Iterator<Item = &'a str>) -> Option<usize> {
+    preview.filter(|(_, over)| !off && over.iter().map(String::as_str).eq(levels)).map(|(at, _)| *at)
+}
+
 /// The level a slider value stands for.
 fn stop(value: f32, levels: usize) -> usize {
     (value.round().max(0.0) as usize).min(levels.saturating_sub(1))
@@ -53,8 +62,13 @@ impl Composer {
         let t = Tokens::of(cx).clone();
         let count = effort.levels.len();
         let selected = effort.levels.iter().position(|l| l.id == effort.selected).unwrap_or(0);
+        let off = effort.off.is_some() || effort.busy || count < 2;
         // While it is dragged it stands where the pointer put it.
-        let shown = self.panels.effort_preview.unwrap_or(selected).min(count.saturating_sub(1));
+        let preview = held(self.panels.effort_preview.as_ref(), off, effort.levels.iter().map(|l| l.id.as_str()));
+        if preview.is_none() {
+            self.panels.effort_preview = None;
+        }
+        let shown = preview.unwrap_or(selected).min(count.saturating_sub(1));
         let slider = self.panels.effort.clone();
         let max = (count.saturating_sub(1).max(1)) as f32;
         if slider.read(cx).max_value() != max {
@@ -65,7 +79,6 @@ impl Composer {
         }
         let at = self.panels.effort_thumb.value(shown as f32, window, cx);
         let (name, why) = effort.levels.get(shown).map_or_else(Default::default, |l| (l.label.clone(), effort.why(&l.id)));
-        let off = effort.off.is_some() || effort.busy || count < 2;
         let spoken = format!("Effort: {name}");
         let steps = Steps { stops: count, at, disabled: off, label: spoken.into() };
         let slider = step_slider(&self.panels.effort, &self.panels.effort_focus, steps, window, cx);
@@ -94,8 +107,9 @@ impl Composer {
     pub(crate) fn on_effort(&mut self, event: &SliderEvent, cx: &mut Context<Self>) {
         match event {
             SliderEvent::Change(value) => {
-                let count = self.agent_view(cx).agent.effort.as_ref().map_or(0, |e| e.levels.len());
-                self.panels.effort_preview = Some(stop(value.end(), count));
+                let view = self.agent_view(cx);
+                let levels = view.agent.effort.iter().flat_map(|e| &e.levels).map(|l| l.id.clone()).collect::<Vec<_>>();
+                self.panels.effort_preview = Some((stop(value.end(), levels.len()), levels));
                 cx.notify();
             }
             SliderEvent::Release(value) => {
@@ -130,5 +144,15 @@ mod tests {
     fn a_slider_position_is_the_nearest_level_within_the_ends() {
         assert_eq!([-0.4, 0.0, 1.49, 1.5, 3.0, 9.0].map(|v| stop(v, 4)), [0, 0, 1, 2, 3, 3]);
         assert_eq!(stop(1.0, 0), 0);
+    }
+
+    #[test]
+    fn a_drag_is_dropped_when_the_slider_turns_off_or_its_levels_change() {
+        let preview = (2, vec!["low".to_owned(), "medium".to_owned(), "high".to_owned()]);
+        let same = ["low", "medium", "high"];
+        assert_eq!(held(Some(&preview), false, same.into_iter()), Some(2));
+        assert_eq!(held(Some(&preview), true, same.into_iter()), None);
+        assert_eq!(held(Some(&preview), false, ["low", "high"].into_iter()), None);
+        assert_eq!(held(None, false, same.into_iter()), None);
     }
 }

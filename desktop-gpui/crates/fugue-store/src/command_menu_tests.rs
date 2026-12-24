@@ -200,6 +200,7 @@ fn a_bare_needle_searches_and_keeps_only_this_folders_files() {
     assert_eq!(s.decide(MenuKey::Enter), Decision::Swallow, "the top folders are still out");
     s.answer(reads[1].0, Ok(dir(&[("manual", true, false), ("make.sh", false, false)])));
     assert_eq!(titles(&s), ["manual/", "main.rs"]);
+    assert_eq!(s.view().map(|v| v.header.as_str()), Some(""), "the sections name what is listed");
     assert_eq!(s.view().and_then(|v| v.items().nth(1)).map(|i| i.detail.as_str()), Some("src"));
     assert_eq!(s.pick(1).map(|e| e.insert), Some("@src/main.rs ".into()));
     // Nothing matches: a line of words, and Enter is the field's again.
@@ -207,6 +208,7 @@ fn a_bare_needle_searches_and_keeps_only_this_folders_files() {
     assert_eq!(reads.len(), 1, "the root is listed once");
     s.answer(reads[0].0, Ok(MenuAnswer::Found(Found { files: Vec::new(), truncated: false })));
     assert_eq!(s.view().map(|v| v.message.as_str()), Some("No matching files"));
+    assert_eq!(s.view().map(|v| v.header.as_str()), Some("Files and folders"), "with no section it is the only heading");
     assert_eq!(s.decide(MenuKey::Enter), Decision::Pass);
 }
 

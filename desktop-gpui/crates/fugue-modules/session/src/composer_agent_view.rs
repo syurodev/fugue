@@ -43,7 +43,7 @@ impl Composer {
             }
         };
         let tabs = panel_tabs("composer-vendor", tabs, selected, pick, cx);
-        let header = filter_header(tabs, &self.panels.search, true, cx);
+        let header = filter_header(tabs, &self.panels.search, "Filter models", true, cx);
 
         let rows: Vec<AnyElement> = view.list.iter().enumerate().map(|(at, item)| self.agent_row(at, item, cx)).collect();
         let list = ring_room(v_flex())
@@ -54,6 +54,9 @@ impl Composer {
             .track_scroll(&self.panels.scroll)
             .children(rows);
 
+        if view.agent.effort.is_none() {
+            self.panels.effort_preview = None;
+        }
         let effort = view.agent.effort.as_ref().map(|e| self.effort_section(e, window, cx));
         let (effort_h, effort) = effort.map_or((0.0, None), |(height, section)| (height, Some(section)));
         let natural = 2.0 * PANEL_PAD + HEADER_H + HEADER_GAP + list_h + effort_h;

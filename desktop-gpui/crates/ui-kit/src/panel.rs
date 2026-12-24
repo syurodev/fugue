@@ -118,9 +118,9 @@ pub fn text_action(id: impl Into<ElementId>, label: impl Into<SharedString>, cx:
 }
 
 /// The field a panel's filter is typed into: no box and no edge, only the words and the caret. It is a real text input,
-/// so an input method composes into it.
-pub fn filter_input(state: &Entity<InputState>) -> Input {
-    text_input(state, ControlSize::Compact).appearance(false).bordered(false)
+/// so an input method composes into it. `label` is its accessible name: it may stand empty and unseen, with no hint.
+pub fn filter_input(state: &Entity<InputState>, label: impl Into<SharedString>) -> Input {
+    text_input(state, ControlSize::Compact).appearance(false).bordered(false).aria_label(label)
 }
 
 /// A thin bar cut into parts: each `(share of the whole, colour)`, over a track, with a tick at `marker` (0 for none).

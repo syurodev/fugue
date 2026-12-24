@@ -115,7 +115,7 @@ impl Composer {
             this.update(cx, |this, cx| this.library_tab(tab, window, cx)).ok();
         };
         let tabs = panel_tabs("composer-library-tabs", tabs, Some(usize::from(tab == Tab::Templates)), pick, cx);
-        let header = filter_header(tabs, &self.library.search, false, cx);
+        let header = filter_header(tabs, &self.library.search, "Filter prompts", false, cx);
 
         let list_h: f32 = entries.iter().map(height).sum::<f32>().clamp(PANEL_ROW_H, LIST_MAX_H);
         let footer_h = if tab == Tab::Templates { FOOTER_GAP + PANEL_ROW_H.max(PANEL_TAB_H.max(CONTROL_H_COMPACT)) } else { 0.0 };

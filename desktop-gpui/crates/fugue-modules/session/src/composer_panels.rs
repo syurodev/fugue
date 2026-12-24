@@ -18,6 +18,7 @@ use ui_kit::{px, SliderState, Tween};
 use crate::composer::Composer;
 use crate::composer_add::next_enabled;
 use crate::composer_agent::AgentView;
+use crate::composer_effort::Preview;
 use crate::popout::{self, Paint, Popout, KEY_CONTEXT};
 
 actions!(composer_panel, [DismissPanel, PanelUp, PanelDown]);
@@ -112,7 +113,7 @@ pub(crate) struct Panels {
     pub(crate) effort: gpui::Entity<SliderState>,
     pub(crate) effort_focus: FocusHandle,
     /// The level a drag stands on and has not picked yet.
-    pub(crate) effort_preview: Option<usize>,
+    pub(crate) effort_preview: Option<Preview>,
     pub(crate) effort_thumb: Tween,
     height: Tween,
     /// Where the composer's box was last drawn: the panels stand over it.
