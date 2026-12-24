@@ -205,10 +205,10 @@ func (a *vendorSessionActor) runStep(ctx context.Context) error {
 	case result := <-a.interruptResults:
 		return a.failOnError(ctx, a.handleInterruptResult(ctx, result))
 	case result := <-a.detachResults:
-		a.recordStopResult(result.proof, result.err)
+		a.noteStop(ctx, result.proof, result.err)
 		return a.failOnError(ctx, a.persistDetach(ctx, result.proof, result.err))
 	case result := <-a.closeResults:
-		a.recordStopResult(result.proof, result.err)
+		a.noteStop(ctx, result.proof, result.err)
 		return a.failOnError(ctx, a.persistClose(ctx, result.reason, result.proof, result.err))
 	case <-a.touchCh:
 		a.resetIdleTimer(ctx)
@@ -260,7 +260,7 @@ func (a *vendorSessionActor) handleVaultEvent(ctx context.Context, snapshot vaul
 
 func (a *vendorSessionActor) stopAfterHostCancel(ctx context.Context) error {
 	proof, err := a.session.Close(context.WithoutCancel(ctx), vendor.CloseHostStop)
-	a.recordStopResult(proof, err)
+	a.noteStop(ctx, proof, err)
 	if err != nil {
 		a.manager.deps.Logger.ErrorContext(context.WithoutCancel(ctx), "stopping vendor session actor after host cancellation failed", "proof", proof.Status)
 	}
@@ -270,10 +270,6 @@ func (a *vendorSessionActor) stopAfterHostCancel(ctx context.Context) error {
 
 func (a *vendorSessionActor) recordStopResult(proof process.StopProof, err error) {
 	a.stopProved = err == nil && proof.Status == process.StopProofProved
-	if !a.stopProved {
-		a.manager.deps.Logger.Warn("vendor process stop is not proved",
-			"session_id", a.info.ID, "proof_reason", proof.Reason, "error_code", string(errcode.CodeOf(err)))
-	}
 }
 
 func (a *vendorSessionActor) retirePeerOwner() {

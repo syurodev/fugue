@@ -32,7 +32,7 @@ func TestLinuxCgroupStopProofAndFallback(t *testing.T) {
 	})
 	t.Run("proved when the scope is removed before the proof is read", func(t *testing.T) {
 		t.Parallel()
-		testCgroupProvedWhenEmpty(t, removeScope)
+		testCgroupProvedWhenEmpty(t, remove)
 	})
 	t.Run("unknown plus scope_unverified on mismatched proc cgroup path", func(t *testing.T) {
 		t.Parallel()

@@ -52,6 +52,9 @@ type taskSessions interface {
 	// ResumeBlock names why a stopped session cannot resume ('' when it can),
 	// from the record and the vendor's capability alone (vendor-runtime §10.1).
 	ResumeBlock(ctx context.Context, info *vendorstore.Session) string
+	// StopUnproved reports whether the process of a stopped session may still
+	// run, whatever else blocks its resume.
+	StopUnproved(info *vendorstore.Session) bool
 	Interrupt(ctx context.Context, sessionID string) error
 	Close(ctx context.Context, sessionID string, reason vendor.CloseReason) error
 }
@@ -89,6 +92,10 @@ func (v vendorTaskSessions) ResumeTaskSession(ctx context.Context, sessionID, cw
 
 func (v vendorTaskSessions) ResumeBlock(ctx context.Context, info *vendorstore.Session) string {
 	return v.svc.sessions.ResumeBlock(ctx, info)
+}
+
+func (v vendorTaskSessions) StopUnproved(info *vendorstore.Session) bool {
+	return v.svc.sessions.StopUnproved(info)
 }
 
 func (v vendorTaskSessions) Interrupt(ctx context.Context, sessionID string) error {

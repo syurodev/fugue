@@ -31,6 +31,10 @@ var (
 	// to a process table that could not be read.
 	errProcNotLive = errcode.New(errcode.NotFound, "process is not live")
 
+	// errProcUnreadable marks a process table that cannot say whether the
+	// recorded process lives.
+	errProcUnreadable = errcode.New(errcode.Unavailable, "the recorded process cannot be read")
+
 	// ErrInvalidFrame indicates that a line contains an interior newline.
 	ErrInvalidFrame = errcode.New(errcode.InvalidArgument, "process: line contains interior newline")
 )

@@ -124,11 +124,22 @@ func (d *descendantTracker) stillRuns(pid int, token string) bool {
 // running. Only an answer that it is gone, or that the pid has another process,
 // says no: a table that cannot be read says nothing.
 func stillRuns(source procTableSource, pid int, token string) bool {
+	running, err := recordedProcess(source, pid, token)
+	return running || err != nil
+}
+
+// recordedProcess reports whether source lists the process recorded as pid and
+// token. An error means the table cannot say.
+func recordedProcess(source procTableSource, pid int, token string) (bool, error) {
 	got, err := source.startToken(pid)
-	if err != nil {
-		return !errors.Is(err, errProcNotLive) && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ESRCH)
+	switch {
+	case err == nil:
+		return got == token, nil
+	case errors.Is(err, errProcNotLive), errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ESRCH):
+		return false, nil
+	default:
+		return false, fmt.Errorf("read the start token of pid %d: %w", pid, err)
 	}
-	return got == token
 }
 
 func (d *descendantTracker) snapshot() {

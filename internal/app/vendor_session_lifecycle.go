@@ -106,7 +106,7 @@ func (a *vendorSessionActor) processExited(ctx context.Context) error {
 	// stderr tail, and the exit notice must land before the turn ends.
 	proof, stopErr := a.session.Close(context.WithoutCancel(ctx), reason)
 	proof = recordedExitProof(reason, proof, stopErr)
-	a.recordStopResult(proof, stopErr)
+	a.noteStop(ctx, proof, stopErr)
 	exit := a.exitDetails(requested)
 	next, err := a.exitState(ctx, exit)
 	if err != nil {
@@ -125,6 +125,17 @@ func (a *vendorSessionActor) processExited(ctx context.Context) error {
 		a.manager.notifySessionDied(a.info.ID)
 	}
 	return nil
+}
+
+// noteStop records a stop result and logs the reason of one the store will
+// record as unknown.
+func (a *vendorSessionActor) noteStop(ctx context.Context, proof process.StopProof, err error) {
+	a.recordStopResult(proof, err)
+	if err == nil && recordedStopProof(proof, err).Status == process.StopProofProved {
+		return
+	}
+	a.manager.deps.Logger.WarnContext(context.WithoutCancel(ctx), "vendor process stop is not proved",
+		"session_id", a.info.ID, "proof_reason", proof.Reason, "error_code", string(errcode.CodeOf(err)))
 }
 
 // recordedStopProof upgrades a tree-confirmed stop proof (process.TreeConfirmedGone)
@@ -192,7 +203,7 @@ func (a *vendorSessionActor) fail(ctx context.Context, cause error) error {
 	a.logActorFailure(ctx, "vendor session actor stopped after a persistence failure", cause)
 	writeCtx := context.WithoutCancel(ctx)
 	proof, closeErr := a.session.Close(writeCtx, vendor.CloseHostStop)
-	a.recordStopResult(proof, closeErr)
+	a.noteStop(ctx, proof, closeErr)
 	if closeErr != nil {
 		a.logError(ctx, "vendor process cleanup after actor failure failed", closeErr)
 	}

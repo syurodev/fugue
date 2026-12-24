@@ -10,10 +10,16 @@ import (
 	"github.com/syurodev/fugue/internal/vendorstore"
 )
 
-func reapLeftoverVendorProcesses(ctx context.Context, vs *vendorstore.Store, identities []vendorstore.ProcessIdentity, deps *HostDeps) {
+// It returns the unfinished sessions whose process it could not confirm gone:
+// the store records no stop proof for them, so the caller must hold them back.
+func reapLeftoverVendorProcesses(ctx context.Context, vs *vendorstore.Store, identities []vendorstore.ProcessIdentity, deps *HostDeps) []string {
+	var unreaped []string
 	for i := range identities {
 		id := &identities[i]
 		treeGone := reapOneLeftoverProcess(ctx, id, deps)
+		if !id.ClosedUnproved && !treeGone {
+			unreaped = append(unreaped, id.SessionID)
+		}
 		if id.ClosedUnproved && treeGone && vs != nil {
 			if err := vs.ProveClosedStop(ctx, id.SessionID); err != nil {
 				slog.Warn("reconciling closed unproved vendor session failed",
@@ -22,6 +28,7 @@ func reapLeftoverVendorProcesses(ctx context.Context, vs *vendorstore.Store, ide
 			}
 		}
 	}
+	return unreaped
 }
 
 func reapOneLeftoverProcess(ctx context.Context, id *vendorstore.ProcessIdentity, deps *HostDeps) bool {

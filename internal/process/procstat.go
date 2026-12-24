@@ -54,10 +54,11 @@ func formatLinuxStartToken(bootID string, startTime uint64) string {
 // linuxTokenBootID returns the boot id of a token formatLinuxStartToken made.
 func linuxTokenBootID(token string) (string, bool) {
 	bootID, startTime, ok := strings.Cut(token, ":")
-	if !ok || bootID == "" {
+	if !ok || bootID == "" || strings.ContainsAny(bootID, " \t\r\n") {
 		return "", false
 	}
-	if n, err := strconv.ParseUint(startTime, 10, 64); err != nil || n == 0 {
+	n, err := strconv.ParseUint(startTime, 10, 64)
+	if err != nil || n == 0 || strconv.FormatUint(n, 10) != startTime {
 		return "", false
 	}
 	return bootID, true

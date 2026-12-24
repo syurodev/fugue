@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,32 +64,14 @@ type cgroupScope struct {
 	dirPath  string
 }
 
+// isEmpty asks cgroup.events, whose populated count covers nested cgroups.
 func (c *cgroupScope) isEmpty() bool {
-	eventsData, err := readRootFile(c.dirPath, "cgroup.events")
-	if err == nil && isCgroupEventsUnpopulated(string(eventsData)) {
-		return true
+	events, err := readRootFile(c.dirPath, "cgroup.events")
+	if err == nil {
+		return isCgroupEventsUnpopulated(string(events))
 	}
-	procsData, err := readRootFile(c.dirPath, "cgroup.procs")
-	if err != nil {
-		return cgroupRemoved(err)
-	}
-	pids, ok := parseCgroupProcs(string(procsData))
-	return ok && len(pids) == 0
-}
-
-func (c *cgroupScope) readProcs() ([]int, error) {
-	data, err := readRootFile(c.dirPath, "cgroup.procs")
-	if err != nil {
-		if cgroupRemoved(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("read cgroup.procs: %w", err)
-	}
-	pids, ok := parseCgroupProcs(string(data))
-	if !ok {
-		return nil, fmt.Errorf("%w: malformed cgroup.procs in %s", ErrStartFailed, c.unitName)
-	}
-	return pids, nil
+	pids, err := c.readProcs()
+	return err == nil && len(pids) == 0
 }
 
 func (c *cgroupScope) signalProcs(sig syscall.Signal, skipPID int) error {
@@ -187,53 +168,6 @@ func isValidScopeUnit(unitName string) bool {
 		len(unitName) > len(scopeUnitPrefix)+len(scopeUnitSuffix) &&
 		!strings.Contains(unitName, "/") &&
 		!strings.Contains(unitName, "..")
-}
-
-// searchScopeDirs returns every directory named unitName in the current user's
-// user@<uid>.service subtree (resolved from <procRoot>/self/cgroup) and nowhere
-// else. An error means the search was not complete, so finding nothing then
-// says nothing about the unit.
-func searchScopeDirs(cgroupRoot, procRoot, unitName string) ([]string, error) {
-	if !isValidScopeUnit(unitName) {
-		return nil, fmt.Errorf("%w: invalid scope unit %q", ErrIdentityMismatch, unitName)
-	}
-	userMgrRel, err := resolveUserManagerCgroupRel(procRoot, os.Getuid())
-	if err != nil {
-		return nil, err
-	}
-	searchRoot := filepath.Join(cgroupRoot, filepath.FromSlash(userMgrRel))
-	info, statErr := os.Stat(searchRoot)
-	if statErr != nil || !info.IsDir() {
-		return nil, fmt.Errorf("%w: user manager cgroup %s not found", ErrIdentityMismatch, userMgrRel)
-	}
-	var matches []string
-	var unread error
-	walkErr := filepath.WalkDir(searchRoot, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			// A cgroup removed during the walk had no process and no child,
-			// so it cannot have hidden the unit.
-			if p == searchRoot || !cgroupRemoved(err) {
-				unread = err
-			}
-			return fs.SkipDir
-		}
-		if d.IsDir() && d.Name() == unitName {
-			matches = append(matches, p)
-			return fs.SkipDir
-		}
-		return nil
-	})
-	if err := errors.Join(walkErr, unread); err != nil {
-		return matches, fmt.Errorf("%w: search %s: %w", ErrIdentityMismatch, userMgrRel, err)
-	}
-	return matches, nil
-}
-
-// cgroupRemoved reports whether err says the cgroup no longer exists: ENOENT
-// on open, or ENODEV on a file opened just before the removal. The kernel
-// removes only a cgroup with no process in it.
-func cgroupRemoved(err error) bool {
-	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENODEV)
 }
 
 // buildScopeUnitName derives the scope unit name from the SessionID alone:

@@ -24,6 +24,10 @@ import (
 // whole user manager subtree was read without error and no live process has the
 // recorded PID and start token. Anything less stays unknown.
 //
+// Both proofs assume Reap runs on the machine, as the user, and in the PID and
+// cgroup namespaces that spawned the process. A data directory carried to
+// another machine or container reads as an earlier boot or an absent scope.
+//
 // When id.ScopeUnit is empty, Reap reads the live process's start_token and
 // compares it with id.StartToken. If the process is gone or its start_token
 // differs (PID reuse), Reap returns ErrIdentityMismatch without signaling
@@ -88,10 +92,16 @@ func vanishedScopeReason(source *procfsScanner, id Identity, searched bool) stri
 	if err != nil || bootID == "" {
 		return ""
 	}
-	if recorded, ok := linuxTokenBootID(id.StartToken); ok && recorded != bootID {
+	// A token that was not spelled by this package matches no live process,
+	// which would read as gone while the leader runs.
+	recorded, ok := linuxTokenBootID(id.StartToken)
+	if !ok {
+		return ""
+	}
+	if recorded != bootID {
 		return ReasonBootChanged
 	}
-	if searched && id.StartToken != "" && !stillRuns(source, id.PID, id.StartToken) {
+	if searched && !stillRuns(source, id.PID, id.StartToken) {
 		return ReasonScopeRemoved
 	}
 	return ""
@@ -119,8 +129,14 @@ func waitPollCondition(ctx context.Context, clk clock.Clock, timeout time.Durati
 }
 
 func reapByStartToken(ctx context.Context, id Identity, clk clock.Clock, source procTableSource) (StopProof, error) {
-	liveToken, err := source.startToken(id.PID)
-	if err != nil || liveToken != id.StartToken {
+	running, err := recordedProcess(source, id.PID, id.StartToken)
+	if err != nil {
+		// Not an identity mismatch: a caller takes that for a process that is
+		// gone.
+		return StopProof{Status: StopProofUnknown, Reason: ReasonProcessUnreadable},
+			fmt.Errorf("%w: pid %d", errProcUnreadable, id.PID)
+	}
+	if !running {
 		return StopProof{Status: StopProofUnknown, Reason: ReasonIdentityMismatch},
 			fmt.Errorf("%w: pid %d start_token mismatch", ErrIdentityMismatch, id.PID)
 	}

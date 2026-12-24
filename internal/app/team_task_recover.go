@@ -151,6 +151,9 @@ func (s *teamTaskService) recoverResume(ctx context.Context, sessionID string, r
 	if s.sessions == nil {
 		return "", errcode.New(errcode.FailedPrecondition, "vendor sessions are not configured")
 	}
+	if err := s.refuseUnprovedStop(ctx, target.SessionID); err != nil {
+		return "", err
+	}
 	wt, err := s.taskWorktreeDir(ctx, rec, target)
 	if err != nil {
 		return "", err
@@ -169,14 +172,6 @@ func (s *teamTaskService) recoverResume(ctx context.Context, sessionID string, r
 	}
 	s.invalidateTaskQuestionCard(ctx, rec.TeamID, target.TaskID)
 	return "task " + target.TaskID + " resumed", nil
-}
-
-func (s *teamTaskService) canResumeSession(ctx context.Context, sessionID string) bool {
-	if sessionID == "" {
-		return false
-	}
-	info, err := s.store.Snapshot(ctx, sessionID)
-	return err == nil && info.State == vendorstore.StateDetached && info.ResumeHandle != ""
 }
 
 func (s *teamTaskService) resumeDetachedTask(ctx context.Context, callerSessionID, teamID string, target *vendorstore.TaskRecord, wt string, payload []byte, reason string) error {
@@ -442,6 +437,9 @@ func (s *teamTaskService) ensureAnswerTaskSession(ctx context.Context, rec *vend
 		if info, err := s.store.Snapshot(ctx, task.SessionID); err == nil && info.State == vendorstore.StateReady {
 			return "", false, nil
 		}
+	}
+	if err := s.refuseUnprovedStop(ctx, task.SessionID); err != nil {
+		return "", false, err
 	}
 	wt, err := s.taskWorktreeDir(ctx, rec, task)
 	if err != nil {

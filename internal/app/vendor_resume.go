@@ -39,10 +39,34 @@ func (m *VendorSessions) resumeBlockCode(ctx context.Context, info *vendorstore.
 		return resumeBlockNoHandle
 	case !m.vendorSupportsResume(ctx, info.Vendor):
 		return resumeBlockVendorCannot
-	case info.StopProof == vendorstore.StopUnknown:
+	case m.StopUnproved(info):
 		return resumeBlockStopUnproved
 	}
 	return ""
+}
+
+// StopUnproved reports whether the process of a stopped session may still run:
+// its stop is recorded unknown, or it was left detached by a crash and startup
+// could not reap it. A detached row cannot record unknown, so the second case is
+// held in memory and rebuilt on every start.
+func (m *VendorSessions) StopUnproved(info *vendorstore.Session) bool {
+	if info.StopProof == vendorstore.StopUnknown {
+		return true
+	}
+	if info.State != vendorstore.StateDetached {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.unreaped[info.ID]
+}
+
+func (m *VendorSessions) holdUnreaped(sessionIDs []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, id := range sessionIDs {
+		m.unreaped[id] = true
+	}
 }
 
 // resumeBlockError is the refusal for a block code. It is the session-state
