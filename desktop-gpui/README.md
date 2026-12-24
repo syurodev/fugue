@@ -174,14 +174,24 @@ composer, and the row its sidebar lights. The grid, the slot to session map and 
 
 Three `ui-kit` parts that no module uses yet. Screenshots: `shots/uikit450-*` (a temporary demo window on Linux, demo data).
 
-**Closable tabs** (`closable_tabs(id, tabs, active, on_event)`, `ClosableTab`, `TabEvent`, `active_after_close`). The
-caller owns the tabs and the active key and answers `Select`, `Close` and `Menu`; on `Close` it drops the tab and takes
-the next key from `active_after_close` (right neighbour, else left). Every tab is the same width and the strip scrolls
-sideways; a change of the active tab scrolls it into view. An unsaved tab shows a dot where the close button is (the
-button under the pointer), and says "unsaved changes" in its tooltip and accessible name. Close: the button, a middle
-click, or Delete / Backspace on the focused strip. Left, Right, Home and End select; Shift+F10 and the Menu key ask for
-the menu. **Ctrl/Cmd+W is the caller's to bind.** A tab opens and folds by width, at once under reduced motion. `id` names
-one strip: a slot that switches owner gives another id, or the old tabs fold away as the new ones open.
+**Closable tabs** (`closable_tabs(id, tabs, active, on_event)`, `ClosableTab`, `TabEvent`, `TabHistory`). The caller owns
+the tabs, their order and the active key, and answers every event:
+
+- `Select`, `Menu`; `Close`: drop the tab and make active what `TabHistory::close` says (the tab used last, else a
+  neighbour; call `used` whenever a tab becomes active). `Move { key, to }`: take the tab out and put it in at `to`.
+- `Keep`: the tab was a `preview` and is to stay. A module that opens files on a single click shows them in one preview
+  tab (marked with an eye) that the next one replaces; a double click, Enter, a first edit or a move keeps it.
+- A tab is as wide as its title (88 to 240 px, then the title is cut in its middle) and the strip scrolls sideways; a
+  change of the active tab scrolls it into view.
+- An unsaved tab shows a dot, which turns into the close button only under the pointer, and says "unsaved changes" in its
+  tooltip and accessible name. Close: the button, a middle click, or Delete / Backspace on the focused strip. **Asking
+  before unsaved text is lost, and Ctrl/Cmd+W, are the caller's.**
+- Left, Right, Home and End select; Ctrl+Shift+PageUp and PageDown move the tab, as a drag does within its own strip;
+  Shift+F10 and the Menu key ask for the menu.
+- A tab opens and folds by width, at once under reduced motion. `id` names one strip: a slot that switches owner gives
+  another id, or the old tabs fold away as the new ones open.
+
+Not there: pinned tabs, dragging to another strip, reopening a closed tab. They come with the module that needs them.
 
 **Context menu** (`ContextMenu`, `MenuItem`, `MenuEntry`, `is_menu_key`). Keep one `Entity<ContextMenu>`, draw it anywhere
 in the view and call `open(at, entries, on_pick, ..)` on a right click, or at the focused item when `is_menu_key`. The

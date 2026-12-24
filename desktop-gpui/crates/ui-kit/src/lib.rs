@@ -34,6 +34,7 @@ mod scroll;
 mod section;
 mod step_slider;
 mod system_open;
+mod tab_face;
 mod tab_model;
 mod tabs;
 mod text_lines;
@@ -85,7 +86,7 @@ pub use scroll::{centered_scroll, scroll_y, scrollbar_for};
 pub use section::{EmptyState, SectionCard, SettingRow};
 pub use step_slider::{step_slider, Steps, STEP_SLIDER_H};
 pub use system_open::{open_approved, reveal, HostApproval, LocalPath};
-pub use tab_model::{active_after_close, ClosableTab};
+pub use tab_model::{ClosableTab, TabHistory};
 pub use tabs::{SegmentedTabs, TabItem, ToolbarTabs, TOOLBAR_TAB_MIN_H};
 pub use text_lines::wrapped_lines;
 pub use theme::{
