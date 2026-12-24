@@ -324,6 +324,13 @@ func (a *vendorSessionActor) stopWarmUp() {
 	<-a.warm
 }
 
+// dropTurnSnapshot releases the start snapshot of a turn that never began.
+func (a *vendorSessionActor) dropTurnSnapshot(ctx context.Context, start TurnSnapshot) {
+	if start.ID != "" {
+		a.releaseTurnSnapshot(context.WithoutCancel(ctx), start)
+	}
+}
+
 // releaseTurnSnapshot forgets a turn's snapshot pair after its diff is computed,
 // under the same cap as the snapshots themselves.
 func (a *vendorSessionActor) releaseTurnSnapshot(ctx context.Context, start TurnSnapshot) {

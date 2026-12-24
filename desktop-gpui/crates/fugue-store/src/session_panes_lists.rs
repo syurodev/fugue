@@ -24,7 +24,7 @@ impl Panes {
 
     /// A first send handed on for a pane that was not made at once is not repeated by itself later: by then the host
     /// may have forgotten the first one. The repeat by hand stays.
-    pub(super) fn drop_adopted_sends(&mut self) {
+    pub(crate) fn drop_adopted_sends(&mut self) {
         for retry in self.handoffs.iter_mut().filter_map(|(_, h)| h.retry.as_mut()) {
             retry.send_now = None;
         }

@@ -66,22 +66,29 @@ const deliveryLabel = "delivery"
 // its command to the busy actor, which is when its actor wait is being timed.
 func awaitBlockedOnActor(t *testing.T, id string) {
 	t.Helper()
-	label := fmt.Sprintf("%q:%q", deliveryLabel, t.Name()+id)
 	testutil.Spin(t, "the delivery blocked on the actor", func() bool {
-		var profile strings.Builder
-		if err := pprof.Lookup("goroutine").WriteTo(&profile, 1); err != nil {
-			t.Fatal(err)
-		}
-		for block := range strings.SplitSeq(profile.String(), "\n\n") {
-			_, stack, labelled := strings.Cut(block, label)
-			_, frames, _ := strings.Cut(stack, "\n")
-			top, _, _ := strings.Cut(frames, "\n")
-			if labelled && strings.Contains(top, "(*vendorSessionActor).submit") {
-				return true
-			}
-		}
-		return false
+		return blockedIn(t, t.Name()+id, "(*vendorSessionActor).submit+")
 	})
+}
+
+// blockedIn reports a goroutine of this delivery label that is blocked in the
+// function itself, not in something it calls.
+func blockedIn(t *testing.T, delivery, function string) bool {
+	t.Helper()
+	label := fmt.Sprintf("%q:%q", deliveryLabel, delivery)
+	var profile strings.Builder
+	if err := pprof.Lookup("goroutine").WriteTo(&profile, 1); err != nil {
+		t.Fatal(err)
+	}
+	for block := range strings.SplitSeq(profile.String(), "\n\n") {
+		_, stack, labelled := strings.Cut(block, label)
+		_, frames, _ := strings.Cut(stack, "\n")
+		top, _, _ := strings.Cut(frames, "\n")
+		if labelled && strings.Contains(top, function) {
+			return true
+		}
+	}
+	return false
 }
 
 // TestASendAndASteerBehindASlowStartSnapshotStillSucceed: the send waits for

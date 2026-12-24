@@ -1,11 +1,15 @@
 //! Text held back from a session's input while its first send is on the way (FUG-611): what is stored, kept and cleared.
 
-use gpui::TestAppContext;
+use gpui::{AppContext, TestAppContext};
 
 use super::retiring::{late_hand_off, restored, sends, written};
-use super::{apply, linked, show, shown_composers, Linked};
+use super::{apply, linked, show, shown_composers, Linked, WINDOW};
 use crate::composer::{ComposerEvent, ComposerStore};
 use crate::composer_library::ComposerLibrary;
+use crate::composer_tests::failure;
+use crate::layout::MAIN_WINDOW_ID;
+use crate::store::SessionStartedByDraft;
+use crate::window_state::WindowState;
 
 /// A pane for `n` that has its hand-off, its input empty and the first send on the way.
 fn held(cx: &mut TestAppContext) -> Linked {
@@ -79,4 +83,44 @@ fn kept_text_is_not_taken_for_the_text_of_an_empty_hand_off(cx: &mut TestAppCont
     });
     assert_ne!(sent.as_deref(), Some("more"));
     assert_eq!(restored(&l, "n", cx).0.as_deref(), Some("more"));
+}
+
+/// The app opens a started session at once or not at all (the grid is full): opened later, its pane does not send the
+/// first prompt again by itself.
+#[gpui::test]
+fn a_first_send_not_placed_at_once_is_not_repeated_when_the_session_opens_later(cx: &mut TestAppContext) {
+    for placed in [true, false] {
+        let mut l = linked(cx);
+        let window = cx.update(|cx| cx.new(|cx| WindowState::new(MAIN_WINDOW_ID, l.store.clone(), cx)));
+        if placed {
+            let store = l.store.clone();
+            cx.update(|cx| {
+                cx.subscribe(&window, move |_, _: &SessionStartedByDraft, cx| {
+                    store.update(cx, |s, cx| s.show_sessions(WINDOW, &["n".to_owned()], cx)).ok();
+                })
+                .detach();
+            });
+        }
+        cx.update(|cx| {
+            let draft = window.read(cx).draft_composer().clone();
+            draft.update(cx, |_, cx| {
+                cx.emit(ComposerEvent::Handoff(Box::new(late_hand_off("n"))));
+                cx.emit(ComposerEvent::Open("n".into()));
+            });
+        });
+        assert_eq!(sends(&mut l), usize::from(placed), "placed {placed}");
+        show(&l, &["n"], cx);
+        assert_eq!(sends(&mut l), 0, "placed {placed}");
+    }
+}
+
+/// The send fails while no pane shows the session: the sent text and what was typed since both come back.
+#[gpui::test]
+fn text_held_back_from_a_dropped_pane_survives_a_failure_that_arrives_unshown(cx: &mut TestAppContext) {
+    let l = held(cx);
+    show(&l, &["b"], cx);
+    cx.update(|cx| l.store.update(cx, |s, _| s.keep_session_text("n", "second".into())));
+    apply(&l, written("n", Err(failure("unavailable"))), cx);
+    show(&l, &["n"], cx);
+    assert_eq!(restored(&l, "n", cx).0.as_deref(), Some("second\nfirst"));
 }

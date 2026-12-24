@@ -30,7 +30,9 @@ func (a *vendorSessionActor) handOver(ctx context.Context, call func() (failed b
 	// The watcher and the caller both claim this: a tick that fires late never
 	// closes a session whose call has returned.
 	var settled atomic.Bool
+	watched := make(chan struct{})
 	a.manager.spawn("app.vendor-delivery-deadline", func(context.Context) error {
+		defer close(watched)
 		select {
 		case <-returned:
 		case <-timer.C():
@@ -49,6 +51,10 @@ func (a *vendorSessionActor) handOver(ctx context.Context, call func() (failed b
 	// Stopped here, not by the watcher, so no timer outlasts the call.
 	timer.Stop()
 	close(returned)
+	if expired {
+		// The close that has begun ends before the actor takes anything else.
+		<-watched
+	}
 	if failed && expired {
 		return fmt.Errorf("%w: %w", errVendorSilent, ErrVendorActorFailed)
 	}

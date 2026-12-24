@@ -416,6 +416,7 @@ func (a *vendorSessionActor) send(ctx context.Context, input vendor.Input, times
 	lap := a.stopwatch()
 	start, turn, err := a.handToVendor(ctx, input, times, lap)
 	if err != nil {
+		a.dropTurnSnapshot(ctx, start)
 		return err
 	}
 	defer func() { times.store = lap() }()
