@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"syscall"
 	"time"
 
@@ -125,8 +126,10 @@ func (p *Process) escalate(ctx context.Context) (string, error) {
 	}
 	for _, step := range steps {
 		p.emit(step.name)
+		// A member the host may not signal does not end the escalation: the
+		// later steps reach the others, and cgroup.kill reaches it too.
 		if err := p.signalStep(step.sig); err != nil {
-			return ReasonKillFailed, errors.Join(interruptErr, fmt.Errorf("%s process group: %w", step.name, err))
+			p.warnSignal(step.name, err)
 		}
 		if reason, done, err := p.afterWait(ctx, p.waitTreeGone(ctx, step.timeout), interruptErr); done {
 			return reason, err
@@ -196,16 +199,29 @@ func (p *Process) completedReason(interruptErr error) string {
 
 // killTree sends SIGKILL (and cgroup.kill when contained) and waits a bounded
 // time for the tree to empty. The wait ignores cancellation: it is the last
-// bounded step of Stop.
+// bounded step of Stop. A failed signal is reported only for a tree not seen
+// empty afterwards.
 func (p *Process) killTree(ctx context.Context, goneReason string, interruptErr error) (string, error) {
 	p.emit("sigkill")
-	if err := p.killStep(); err != nil {
-		return ReasonKillFailed, errors.Join(interruptErr, fmt.Errorf("sigkill process group: %w", err))
+	killErr := p.killStep()
+	if killErr != nil {
+		p.warnSignal("sigkill", killErr)
 	}
 	if p.waitTreeGone(context.WithoutCancel(ctx), finalReapTimeout) != waitGone {
+		if killErr != nil {
+			return ReasonKillFailed, errors.Join(interruptErr, fmt.Errorf("sigkill process group: %w", killErr))
+		}
 		return ReasonGroupNotEmpty, interruptErr
 	}
 	return goneReason, interruptErr
+}
+
+func (p *Process) warnSignal(step string, err error) {
+	logger := p.logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.Warn("could not signal the whole process tree", "step", step, "error", err)
 }
 
 func (p *Process) emit(step string) {

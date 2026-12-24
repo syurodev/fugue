@@ -111,62 +111,101 @@ func awaitSigkill(t *testing.T, clk *clock.Fake, steps <-chan string, done <-cha
 	}
 }
 
-// A tree the host cannot list is still stopped: the escalation goes on to
-// SIGKILL.
-func TestStopOfATreeOverTheLimitReachesSigkill(t *testing.T) {
-	t.Parallel()
+// killOnCleanup ends the vendor a test spawned, however the test ends. Kill
+// goes through os.Process, which never signals a reaped and reused PID.
+func killOnCleanup(t *testing.T, proc *Process) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := proc.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Error(err)
+		}
+		testutil.Await(t, proc.exitCh)
+	})
+}
+
+// stubbornVendor is a contained fake vendor that only SIGKILL ends, in a fake
+// scope whose cgroup.procs lists it.
+type stubbornVendor struct {
+	proc  *Process
+	clk   *clock.Fake
+	dir   string
+	steps chan string
+}
+
+func spawnStubbornVendor(t *testing.T, sessionID string) *stubbornVendor {
+	t.Helper()
 	ctx := t.Context()
-	clk := clock.NewFake(testEpoch())
+	v := &stubbornVendor{clk: clock.NewFake(testEpoch()), steps: make(chan string, 10)}
 	exe := fakeVendorExe(t)
 	cgRoot, procRoot := setupTempCgroupAndProc(t)
-	stepCh := make(chan string, 10)
-	proc, err := spawnFakeContained(ctx, t, clk, procRoot, &Options{
+	proc, err := spawnFakeContained(ctx, t, v.clk, procRoot, &Options{
 		Argv:           []string{exe, fakeVendorFlag, fakeVendorModeIgnoreSigterm},
-		Clock:          clk,
+		Clock:          v.clk,
 		Env:            []string{"FUGUE_TEST_CGROUP_ROOT=" + cgRoot, "FUGUE_TEST_PROC_ROOT=" + procRoot},
-		SessionID:      "sess-overfull",
+		SessionID:      sessionID,
 		XDGRuntimeDir:  fakeXDGRuntimeDir,
 		CgroupRoot:     cgRoot,
 		ProcRoot:       procRoot,
 		SystemdRunPath: exe,
 		Probe:          NewSystemdProbe(),
-		OnEscalation:   func(step string) { stepCh <- step },
+		OnEscalation:   func(step string) { v.steps <- step },
 	})
 	if err != nil {
 		t.Fatalf("Spawn: %v", err)
 	}
+	killOnCleanup(t, proc)
+	v.proc = proc
+	v.dir = filepath.Join(cgRoot, filepath.FromSlash(fakeUserManagerRel()), "app.slice", "fugue-vendor-"+sessionID+".scope")
 	waitReady(t, proc.Stdout())
 	drainStdout(ctx, proc.Stdout())
-	unitDir := filepath.Join(cgRoot, filepath.FromSlash(fakeUserManagerRel()), "app.slice", "fugue-vendor-sess-overfull.scope")
-	overfill(t, unitDir)
-	if err := writeRootFile(unitDir, procsFile, []byte(strconv.Itoa(proc.PID())+"\n")); err != nil {
+	return v
+}
+
+func (v *stubbornVendor) list(t *testing.T, members ...int) {
+	t.Helper()
+	var data []byte
+	for _, pid := range append([]int{v.proc.PID()}, members...) {
+		data = append(strconv.AppendInt(data, int64(pid), 10), '\n')
+	}
+	if err := writeRootFile(v.dir, procsFile, data); err != nil {
 		t.Fatal(err)
 	}
+}
 
-	// A Stop that gave up must fail this test, not leave the leader running.
-	t.Cleanup(func() {
-		if err := syscall.Kill(proc.PID(), syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-			t.Error(err)
-		}
-		<-proc.exitCh
-	})
+// stop runs Stop up to SIGKILL and returns its result once the leader is dead.
+// emptied says the scope reads as empty from then on.
+func (v *stubbornVendor) stop(t *testing.T, emptied bool) (StopProof, error) {
+	t.Helper()
 	done := make(chan struct{})
 	var proof StopProof
 	var stopErr error
-	_ = supervise.Go(ctx, "test.stop_overfull", func(ctx context.Context) error {
-		proof, stopErr = proc.Stop(ctx)
+	_ = supervise.Go(t.Context(), "test.stop_stubborn", func(ctx context.Context) error {
+		proof, stopErr = v.proc.Stop(ctx)
 		close(done)
 		return nil
 	})
-	awaitSigkill(t, clk, stepCh, done, func() string {
+	awaitSigkill(t, v.clk, v.steps, done, func() string {
 		return fmt.Sprintf("err=%v proof=%+v", stopErr, proof)
 	})
-	<-proc.exitCh
-	<-proc.stderrTask.Done()
-	<-proc.stdoutPipe.ended
-	markFakeScopeEmpty(t, unitDir)
-	driveClockUntil(t, clk, done)
-	if stopErr != nil || proof.Status != StopProofProved {
-		t.Fatalf("Stop: err=%v proof=%+v", stopErr, proof)
+	testutil.Await(t, v.proc.exitCh)
+	testutil.Await(t, v.proc.stderrTask.Done())
+	testutil.Await(t, v.proc.stdoutPipe.ended)
+	if emptied {
+		markFakeScopeEmpty(t, v.dir)
+	}
+	driveClockUntil(t, v.clk, done)
+	return proof, stopErr
+}
+
+// A tree the host cannot list is still stopped: the escalation goes on to
+// SIGKILL.
+func TestStopOfATreeOverTheLimitReachesSigkill(t *testing.T) {
+	t.Parallel()
+	v := spawnStubbornVendor(t, "sess-overfull")
+	overfill(t, v.dir)
+	v.list(t)
+	proof, err := v.stop(t, true)
+	if err != nil || proof.Status != StopProofProved {
+		t.Fatalf("Stop: err=%v proof=%+v", err, proof)
 	}
 }

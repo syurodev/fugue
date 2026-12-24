@@ -53,6 +53,7 @@ func spawnRealScoped(t *testing.T, name string) *Process {
 	if err != nil {
 		t.Fatalf("Spawn: %v", err)
 	}
+	killOnCleanup(t, proc)
 	waitReady(t, proc.Stdout())
 	drainStdout(ctx, proc.Stdout())
 	if proc.scope == nil {

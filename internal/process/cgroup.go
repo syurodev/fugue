@@ -67,6 +67,9 @@ type cgroupScope struct {
 	// scope as <procRoot>/<pid>/cgroup spells it.
 	procRoot string
 	rel      string
+	// signal replaces syscall.Kill for the members of the scope; nil outside
+	// tests, which cannot make a member the host may not signal.
+	signal func(pid int, sig syscall.Signal) error
 }
 
 // isEmpty reports whether the scope is verified to hold no process.
@@ -82,12 +85,16 @@ func (c *cgroupScope) signalProcs(sig syscall.Signal, skipPID int) error {
 	if listErr != nil {
 		slog.Default().Warn("signalling a partial process list", "unit", c.unitName, "error", listErr)
 	}
+	send := c.signal
+	if send == nil {
+		send = syscall.Kill
+	}
 	var errs []error
 	for _, pid := range pids {
 		if pid <= 1 || pid == skipPID {
 			continue
 		}
-		if kerr := syscall.Kill(pid, sig); kerr != nil && !errors.Is(kerr, syscall.ESRCH) {
+		if kerr := send(pid, sig); kerr != nil && !errors.Is(kerr, syscall.ESRCH) {
 			errs = append(errs, kerr)
 		}
 	}
