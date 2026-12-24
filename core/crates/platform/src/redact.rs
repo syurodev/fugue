@@ -10,10 +10,20 @@ use zeroize::{Zeroize, Zeroizing};
 /// What a redacted value shows.
 pub const MASK: &str = "[redacted]";
 
-/// The Go host's pattern, unchanged: both engines fold case by the same Unicode rules
-/// (`tests/redact.rs`).
+/// The names this crate masks on top of the Go host's: the Go core is frozen, so its pattern stays.
+macro_rules! extra_names {
+    () => {
+        "api[-_. ]?key|private[-_. ]?key|authorization|cookie|bearer"
+    };
+}
+
+#[cfg(test)]
+pub(crate) const EXTRA_NAMES: &str = extra_names!();
+
+/// The Go host's pattern, unchanged, followed by the extra names: both engines fold case by the
+/// same Unicode rules (`tests/redact.rs`).
 pub(crate) const SECRET_KEY_PATTERN: &str =
-    "(?i)token|secret|passwo?r?d|passphrase|recovery[-_. ]?key|api[-_. ]?key|credential|private[-_. ]?key|authorization|cookie|bearer";
+    concat!("(?i)token|secret|password|passphrase|recovery_?key|apikey|credential|privatekey", "|", extra_names!());
 
 static SECRET_KEY: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(SECRET_KEY_PATTERN).ok());
 

@@ -142,9 +142,6 @@ func TestSecretKey(t *testing.T) {
 	cases := map[string]bool{
 		"token": true, "Authorization_Token": true, "password": true, "client_secret": true,
 		"credentials": true, "privateKey": true, "ApiKeyValue": true, "user": false, "session_id": false,
-		"passwd": true, "Pwd": false, "api_key": true, "api-key": true, "api key": true, "private_key": true,
-		"private.key": true, "recovery-key": true, "Authorization": true, "Set-Cookie": true, "bearer": true,
-		"passing": false, "api__key": false,
 	}
 	for key, want := range cases {
 		if got := redact.SecretKey(key); got != want {

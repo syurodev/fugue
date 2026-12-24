@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crate::redact::{sealed, secret_key, Buffer, Secret, MASK, SECRET_KEY_PATTERN};
+use crate::redact::{sealed, secret_key, Buffer, Secret, EXTRA_NAMES, MASK, SECRET_KEY_PATTERN};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
@@ -25,13 +25,24 @@ fn vectors() -> Vectors {
 const VALUE: &str = "sk-live-0123456789";
 
 #[test]
-fn secret_keys_are_the_ones_the_go_host_masks() {
+fn secret_keys_are_the_go_hosts_and_the_extra_names() {
     let vectors = vectors();
     assert_eq!(MASK, vectors.mask);
-    assert_eq!(SECRET_KEY_PATTERN, vectors.pattern);
+    assert_eq!(SECRET_KEY_PATTERN, format!("{}|{EXTRA_NAMES}", vectors.pattern));
     assert!(!vectors.secret_key.is_empty());
-    for (key, want) in vectors.secret_key {
-        assert_eq!(secret_key(&key), want, "{key:?}");
+    let extra = Regex::new(&format!("(?i){EXTRA_NAMES}")).unwrap();
+    for (key, go) in vectors.secret_key {
+        assert_eq!(secret_key(&key), go || extra.is_match(&key), "{key:?}");
+    }
+}
+
+#[test]
+fn the_extra_names_are_masked() {
+    for key in ["api_key", "API-KEY", "api key", "api.key", "private_key", "Private-Key", "Authorization", "Set-Cookie", "bearer"] {
+        assert!(secret_key(key), "{key:?}");
+    }
+    for key in ["api__key", "private/key", "author", "cook", "bear"] {
+        assert!(!secret_key(key), "{key:?}");
     }
 }
 
