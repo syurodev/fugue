@@ -7,15 +7,18 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    actions, AnyElement, App, Bounds, Context, Focusable as _, KeyBinding, KeyDownEvent, MouseDownEvent, Pixels, ScrollHandle, Window,
+    actions, AnyElement, App, Bounds, Context, FocusHandle, Focusable as _, KeyBinding, KeyDownEvent, MouseDownEvent, Pixels, ScrollHandle,
+    Window,
 };
 use gpui_component::input::{InputEvent, InputState};
 
 use fugue_store::VendorKind;
-use ui_kit::{px, Tween};
+use ui_kit::{px, SliderState, Tween};
 
 use crate::composer::Composer;
 use crate::composer_add::next_enabled;
+use crate::composer_agent::AgentView;
+use crate::composer_effort::Preview;
 use crate::popout::{self, Paint, Popout, KEY_CONTEXT};
 
 actions!(composer_panel, [DismissPanel, PanelUp, PanelDown]);
@@ -53,6 +56,7 @@ pub(crate) const KINDS: [Kind; 7] = [Kind::Agent, Kind::Mode, Kind::Workspace, K
 const MENUS: [Kind; 3] = [Kind::Mode, Kind::Workspace, Kind::Add];
 /// The space between a chip of the lower row and its panel, and between the box and a panel over it.
 const CHIP_GAP: f32 = 4.0;
+pub(crate) const AGENT_W: f32 = 320.0;
 const BOX_GAP: f32 = 8.0;
 
 /// Where a panel of `width` wants to stand: its left edge and its bottom edge. The panels of the box ("+" and the
@@ -81,28 +85,36 @@ impl Kind {
 
     pub(crate) fn width(self) -> f32 {
         match self {
-            Self::Agent | Self::Context => 320.0,
-            Self::Mode | Self::Workspace => 240.0,
-            Self::Library => 440.0,
-            Self::Mcp => 400.0,
-            Self::Add => 250.0,
+            Self::Agent => AGENT_W,
+            Self::Context => 290.0,
+            Self::Mode => 310.0,
+            Self::Workspace | Self::Add => 250.0,
+            Self::Library => 480.0,
+            Self::Mcp => 320.0,
         }
     }
 }
 
 pub(crate) struct Panels {
     pops: [Popout; 7],
+    /// The model panel's filter: a text input with no face.
     pub(crate) search: gpui::Entity<InputState>,
     pub(crate) custom: gpui::Entity<InputState>,
     pub(crate) editing_custom: bool,
-    /// The vendor tab the agent panel shows; `None` is the one in use.
+    /// The vendor tab the model panel shows; `None` is the one in use.
     pub(crate) tab: Option<VendorKind>,
+    /// Whether "More models" is shown; `None` until the user says.
+    pub(crate) more_open: Option<bool>,
+    /// What the model panel draws; `None` when it has to be read again.
+    pub(crate) agent_view: Option<Rc<AgentView>>,
     /// Where the arrows stand: a row of the open panel.
     pub(crate) cursor: Option<usize>,
     pub(crate) scroll: ScrollHandle,
-    pub(crate) vendor_thumb: Tween,
+    pub(crate) effort: gpui::Entity<SliderState>,
+    pub(crate) effort_focus: FocusHandle,
+    /// The level a drag stands on and has not picked yet.
+    pub(crate) effort_preview: Option<Preview>,
     pub(crate) effort_thumb: Tween,
-    pub(crate) library_thumb: Tween,
     height: Tween,
     /// Where the composer's box was last drawn: the panels stand over it.
     pub(crate) composer: Rc<Cell<Bounds<Pixels>>>,
@@ -110,11 +122,13 @@ pub(crate) struct Panels {
 
 impl Panels {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Composer>) -> (Self, Vec<gpui::Subscription>) {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search models"));
+        let search = cx.new(|cx| InputState::new(window, cx));
         let custom = cx.new(|cx| InputState::new(window, cx).placeholder("Model id"));
+        let effort = cx.new(|_| SliderState::new().min(0.0).max(1.0).step(1.0));
         let on_search = cx.subscribe_in(&search, window, |this: &mut Composer, _, event: &InputEvent, window, cx| match event {
             InputEvent::Change => {
                 this.panels.cursor = None;
+                this.panels.agent_view = None;
                 cx.notify();
             }
             InputEvent::PressEnter { .. } => this.confirm_row(window, cx),
@@ -125,21 +139,29 @@ impl Panels {
                 this.submit_custom(window, cx);
             }
         });
+        let on_effort = cx.subscribe(&effort, |this: &mut Composer, _, event, cx| this.on_effort(event, cx));
         let panels = Self {
             pops: KINDS.map(|_| Popout::new(cx)),
             search,
             custom,
             editing_custom: false,
             tab: None,
+            more_open: None,
+            agent_view: None,
             cursor: None,
             scroll: ScrollHandle::new(),
-            vendor_thumb: Tween::new(240),
-            effort_thumb: Tween::new(240),
-            library_thumb: Tween::new(240),
+            effort,
+            effort_focus: cx.focus_handle().tab_stop(true),
+            effort_preview: None,
+            effort_thumb: Tween::new(160),
             height: Tween::new(220),
             composer: Rc::default(),
         };
-        (panels, vec![on_search, on_custom])
+        (panels, vec![on_search, on_custom, on_effort])
+    }
+
+    pub(crate) fn is_composing(&self, cx: &App) -> bool {
+        self.search.read(cx).is_composing() || self.custom.read(cx).is_composing()
     }
 
     pub(crate) fn pop(&self, kind: Kind) -> &Popout {
@@ -153,6 +175,7 @@ impl Panels {
     /// Everything gone at once: the composer moved to another target.
     pub(crate) fn reset(&mut self, cx: &mut App) {
         self.pops.iter_mut().for_each(|p| p.shut(cx));
+        self.agent_view = None;
     }
 }
 
@@ -178,6 +201,8 @@ impl Composer {
         }
         self.panels.pop_mut(kind).open = true;
         self.panels.cursor = None;
+        // Opened by a key, the arrows start on a row that shows where they are.
+        let by_key = window.last_input_was_keyboard();
         if kind == Kind::Library {
             // It has no button of its own: it grows out of "+", also when the key opens it.
             let plus = self.panels.pop(Kind::Add).anchor.get();
@@ -188,8 +213,10 @@ impl Composer {
         }
         if kind == Kind::Agent {
             self.panels.tab = None;
+            self.panels.more_open = None;
+            self.panels.agent_view = None;
             self.panels.editing_custom = false;
-            self.panels.vendor_thumb.reset();
+            self.panels.effort_preview = None;
             self.panels.effort_thumb.reset();
             self.panels.height.reset();
             self.panels.scroll.set_offset(gpui::point(px(0.0), px(0.0)));
@@ -197,14 +224,28 @@ impl Composer {
             self.store.update(cx, |store, cx| store.open_model_menu(cx));
             let search = self.panels.search.focus_handle(cx);
             window.focus(&search, cx);
+            if by_key {
+                self.panels.cursor = self.agent_checked(cx);
+                if let Some(at) = self.panels.cursor {
+                    self.panels.scroll.scroll_to_item(at);
+                }
+            }
         } else if kind == Kind::Library {
-            self.panels.library_thumb.reset();
             self.panels.pop(kind).scroll.set_offset(gpui::point(px(0.0), px(0.0)));
             self.open_library(window, cx);
         } else {
             self.panels.pop(kind).scroll.set_offset(gpui::point(px(0.0), px(0.0)));
             window.focus(&self.panels.pop(kind).focus, cx);
             self.opened_status(kind, cx);
+            if by_key && MENUS.contains(&kind) {
+                self.panels.cursor = match kind {
+                    Kind::Add => next_enabled(&self.add_enabled(cx), None, 1),
+                    _ => {
+                        let rows = self.menu_rows(kind, cx);
+                        rows.iter().position(|r| r.checked).or((!rows.is_empty()).then_some(0))
+                    }
+                };
+            }
         }
         cx.notify();
     }
@@ -310,7 +351,7 @@ impl Composer {
             };
             let pop = self.panels.pop(kind);
             let anchor = pop.anchor.get();
-            let width = px(kind.width());
+            let width = px(kind.width()).min(window.viewport_size().width - px(2.0 * popout::MARGIN));
             let (left, bottom) = stands(kind, anchor, self.panels.composer.get(), width);
             let bounds = popout::place(left, bottom, window.viewport_size(), width, px(height));
             let content = content.h(bounds.size.height);

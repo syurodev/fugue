@@ -166,6 +166,10 @@ pub(crate) fn search_view(needle: &str, root_name: &str, found: Option<&Found>, 
             view.sections.push(Section { label: label.to_owned(), items });
         }
     }
+    // The sections name what is listed: a general line over them would be a second heading for one list.
+    if !view.sections.is_empty() {
+        view.header.clear();
+    }
     view.message = match found {
         None => "Could not search files",
         // Not "no match" while something was never looked at.

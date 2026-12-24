@@ -17,8 +17,8 @@ use crate::demo_stopped::{demo as demo_stopped, Demo};
 const STARTED_SESSION: &str = "sess-codex-ipc";
 
 const LEVELS: [(&str, &str); 4] = [("", "Auto"), ("low", "Low"), ("medium", "Medium"), ("high", "High")];
-const MODES: [(&str, &str); 4] =
-    [("default", "Vendor default"), ("ask", "Ask every time"), ("edits", "Accept edits"), ("plan", "Plan only")];
+/// Claude's own mode ids and labels, so the menu shows what it shows with a real host. `auto` approves by itself.
+const MODES: [(&str, &str); 4] = [("default", "Default"), ("acceptEdits", "Accept edits"), ("plan", "Plan"), ("auto", "Auto")];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Doing {
@@ -65,11 +65,11 @@ fn levels() -> Vec<Level> {
 }
 
 fn modes() -> Vec<Mode> {
-    MODES.iter().map(|(id, label)| Mode { id: (*id).into(), label: (*label).into(), auto_approves: false }).collect()
+    MODES.iter().map(|(id, label)| Mode { id: (*id).into(), label: (*label).into(), auto_approves: *id == "auto" }).collect()
 }
 
 fn mode_chip(mode: &str) -> ModeChip {
-    ModeChip { label: label(&MODES, mode).into(), ..ModeChip::default() }
+    ModeChip { label: label(&MODES, mode).into(), auto_approves: mode == "auto", ..ModeChip::default() }
 }
 
 fn draft_of(choice: Choice) -> Draft {

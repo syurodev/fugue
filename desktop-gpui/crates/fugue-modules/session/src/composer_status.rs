@@ -33,6 +33,8 @@ pub(crate) struct StatusUi {
     /// The field for the callback address. It exists only while it is shown: its text carries an authorization code, so
     /// it is dropped (with its undo history) on submit and when the panel closes.
     pub(crate) callback: Option<(Entity<InputState>, Subscription)>,
+    /// The server of the MCP row under the pointer.
+    pub(crate) hovered_server: Option<String>,
 }
 
 impl StatusUi {
@@ -99,6 +101,7 @@ impl Composer {
             Kind::Context => self.store.update(cx, |store, cx| store.refresh_context_usage(cx)),
             Kind::Mcp => {
                 self.status.signing_in = false;
+                self.status.hovered_server = None;
                 self.store.update(cx, |store, cx| store.refresh_mcp(cx));
             }
             _ => {}
@@ -191,7 +194,12 @@ impl Composer {
             chip(
                 Kind::Mode,
                 "composer-mode",
-                Lucide::ShieldCheck,
+                // As in its menu. The check mark reads as "safe": only the vendor's own default wears it.
+                match (m.auto_approves, m.default) {
+                    (true, _) => Lucide::ShieldAlert,
+                    (_, true) => Lucide::ShieldCheck,
+                    _ => Lucide::Shield,
+                },
                 "Permission mode",
                 m.label,
                 m.enabled,

@@ -14,7 +14,9 @@ use gpui_component::input::{InputEvent, TextareaState};
 use gpui_component::v_flex;
 
 use fugue_store::{ComposerAction, ComposerEvent, ComposerStore, ComposerTarget, Transcript};
-use ui_kit::{px, textarea, ControlSize, Retained, Tokens, COMPOSER_BELOW_H, COMPOSER_MAX_W, COMPOSER_PAD, GUTTER, RADIUS_COMPOSER};
+use ui_kit::{
+    px, textarea, ControlSize, Retained, Tokens, COMPOSER_BELOW_H, COMPOSER_DOCK_PAD, COMPOSER_MAX_W, COMPOSER_PAD, GUTTER, RADIUS_COMPOSER,
+};
 
 use crate::composer_arrival::Gliding;
 use crate::composer_command::CaretMenu;
@@ -69,7 +71,7 @@ impl Composer {
 
     /// True while the input method holds an uncommitted composition in the field.
     pub fn is_composing(&self, cx: &App) -> bool {
-        self.input.read(cx).is_composing() || self.library.is_composing(cx) || self.status.is_composing(cx)
+        self.input.read(cx).is_composing() || self.library.is_composing(cx) || self.status.is_composing(cx) || self.panels.is_composing(cx)
     }
 
     /// The text the input holds now, for the app to keep when this composer's session is no longer shown.
@@ -150,6 +152,7 @@ impl Composer {
         });
         let on_change = cx.observe_in(&store, window, |this, _, window, cx| {
             this.sync(window, cx);
+            this.panels.agent_view = None;
             // What the target lets the menus ask about may have just arrived.
             this.sync_menu(window, cx);
             cx.notify();
@@ -311,7 +314,7 @@ pub fn docked(composer: &Entity<Composer>) -> impl IntoElement {
     div()
         .flex_shrink_0()
         .px(px(GUTTER))
-        .pb(px(16.0))
+        .pb(px(COMPOSER_DOCK_PAD))
         .flex()
         .justify_center()
         .child(div().w_full().max_w(px(COMPOSER_MAX_W)).child(composer.clone()))
