@@ -194,8 +194,12 @@ impl Composer {
             chip(
                 Kind::Mode,
                 "composer-mode",
-                // The check mark reads as "safe": only the vendor's own default wears it.
-                if m.default { Lucide::ShieldCheck } else { Lucide::Shield },
+                // As in its menu. The check mark reads as "safe": only the vendor's own default wears it.
+                match (m.auto_approves, m.default) {
+                    (true, _) => Lucide::ShieldAlert,
+                    (_, true) => Lucide::ShieldCheck,
+                    _ => Lucide::Shield,
+                },
                 "Permission mode",
                 m.label,
                 m.enabled,
