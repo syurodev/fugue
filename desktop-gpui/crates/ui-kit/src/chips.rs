@@ -1,5 +1,4 @@
-//! The composer's pill-shaped controls (FUG-578): the chip that opens a panel, the round button that is what Enter does,
-//! and a segmented control whose highlight slides. Sizes and radii come from the control scale.
+//! The rows of the composer's menus and lists (FUG-578), and a segmented control whose highlight slides. Sizes and radii come from the control scale.
 
 use std::rc::Rc;
 
@@ -11,46 +10,14 @@ use gpui_component::ActiveTheme as _;
 use gpui_component::{h_flex, Disableable as _, Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
-use crate::controls::{button, ButtonKind, ControlSize, CONTROL_H};
+use crate::controls::{button, ButtonKind, ControlSize};
 use crate::px;
 use crate::theme::{Tokens, RADIUS_CONTROL, RADIUS_MD, ROW_H, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
-use crate::widgets::{ICON_MD, ICON_SM};
+use crate::widgets::ICON_SM;
 
 /// The height of one segment of a `sliding_segments` track, and the track's inset around it.
 pub const SEGMENT_H: f32 = 28.0;
 pub const SEGMENT_INSET: f32 = 3.0;
-
-/// A ghost pill that opens something: the caller adds its icon, words and tooltip. `open` keeps it lit while what it
-/// opened is out.
-pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, open: bool, cx: &App) -> Button {
-    let t = Tokens::of(cx);
-    Button::new(id)
-        .ghost()
-        .h(px(CONTROL_H))
-        .px(px(ControlSize::Default.padding_x()))
-        .rounded_full()
-        .accessibility_label(label)
-        .when(open, |el| el.bg(t.fill_soft))
-}
-
-/// A round button of the control height whose face cross-fades: every face is drawn, at its own opacity.
-pub fn round_button(id: impl Into<ElementId>, kind: ButtonKind, faces: &[(Lucide, f32)], label: impl Into<SharedString>) -> Button {
-    let side = px(CONTROL_H);
-    let glyphs = faces
-        .iter()
-        .filter(|(_, alpha)| *alpha > 0.0)
-        .map(|(name, alpha)| div().absolute().top_0().left_0().opacity(*alpha).child(Icon::new(*name).with_size(Size::Size(px(ICON_MD)))));
-    let face = div().relative().size(px(ICON_MD)).children(glyphs);
-    let label: SharedString = label.into();
-    let button = Button::new(id);
-    let button = match kind {
-        ButtonKind::Primary => button.primary(),
-        ButtonKind::Danger => button.danger(),
-        ButtonKind::Secondary | ButtonKind::Bordered => button.secondary(),
-        ButtonKind::Ghost => button.ghost(),
-    };
-    button.w(side).h(side).rounded_full().accessibility_label(label).child(face)
-}
 
 /// A row of a composer menu: its words, a short note at the right and the check of the one in use. A button, so it takes
 /// Tab, Enter and Space; `cursor` washes the row the arrows stand on.

@@ -15,6 +15,7 @@ use fugue_store::VendorKind;
 use ui_kit::{px, Tween};
 
 use crate::composer::Composer;
+use crate::composer_add::next_enabled;
 use crate::popout::{self, Paint, Popout, KEY_CONTEXT};
 
 actions!(composer_panel, [DismissPanel, PanelUp, PanelDown]);
@@ -43,9 +44,27 @@ pub(crate) enum Kind {
     Context,
     /// The session's MCP servers and the sign-in to one (`composer_mcp_panel.rs`).
     Mcp,
+    /// The "+" menu (`composer_add.rs`).
+    Add,
 }
 
-pub(crate) const KINDS: [Kind; 6] = [Kind::Agent, Kind::Mode, Kind::Workspace, Kind::Library, Kind::Context, Kind::Mcp];
+pub(crate) const KINDS: [Kind; 7] = [Kind::Agent, Kind::Mode, Kind::Workspace, Kind::Library, Kind::Context, Kind::Mcp, Kind::Add];
+/// The panels that are a short list the arrows walk.
+const MENUS: [Kind; 3] = [Kind::Mode, Kind::Workspace, Kind::Add];
+/// The space between a chip of the lower row and its panel, and between the box and a panel over it.
+const CHIP_GAP: f32 = 4.0;
+const BOX_GAP: f32 = 8.0;
+
+/// Where a panel of `width` wants to stand: its left edge and its bottom edge. The panels of the box ("+" and the
+/// history) stand over the box from its left edge. Those of the lower row stand just over their chip and may cover the
+/// box; the ones of the right side end where the box ends.
+fn stands(kind: Kind, chip: Bounds<Pixels>, composer: Bounds<Pixels>, width: Pixels) -> (Pixels, Pixels) {
+    match kind {
+        Kind::Add | Kind::Library => (composer.left(), composer.top() - px(BOX_GAP)),
+        Kind::Agent | Kind::Context => (composer.right() - width, chip.top() - px(CHIP_GAP)),
+        Kind::Mode | Kind::Workspace | Kind::Mcp => (chip.left(), chip.top() - px(CHIP_GAP)),
+    }
+}
 
 impl Kind {
     pub(crate) fn id(self) -> &'static str {
@@ -56,6 +75,7 @@ impl Kind {
             Self::Library => "composer-library-panel",
             Self::Context => "composer-context-panel",
             Self::Mcp => "composer-mcp-panel",
+            Self::Add => "composer-add-menu",
         }
     }
 
@@ -65,12 +85,13 @@ impl Kind {
             Self::Mode | Self::Workspace => 240.0,
             Self::Library => 440.0,
             Self::Mcp => 400.0,
+            Self::Add => 250.0,
         }
     }
 }
 
 pub(crate) struct Panels {
-    pops: [Popout; 6],
+    pops: [Popout; 7],
     pub(crate) search: gpui::Entity<InputState>,
     pub(crate) custom: gpui::Entity<InputState>,
     pub(crate) editing_custom: bool,
@@ -157,6 +178,11 @@ impl Composer {
         }
         self.panels.pop_mut(kind).open = true;
         self.panels.cursor = None;
+        if kind == Kind::Library {
+            // It has no button of its own: it grows out of "+", also when the key opens it.
+            let plus = self.panels.pop(Kind::Add).anchor.get();
+            self.panels.pop(kind).anchor.set(plus);
+        }
         if matches!(kind, Kind::Library | Kind::Context | Kind::Mcp) {
             self.panels.height.reset();
         }
@@ -215,7 +241,7 @@ impl Composer {
     }
 
     fn on_menu_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(kind) = [Kind::Mode, Kind::Workspace].into_iter().find(|k| self.panels.pop(*k).open) else { return };
+        let Some(kind) = MENUS.into_iter().find(|k| self.panels.pop(*k).open) else { return };
         if event.keystroke.modifiers.modified() || !self.panels.pop(kind).focus.is_focused(window) {
             return;
         }
@@ -233,14 +259,12 @@ impl Composer {
             self.move_library_cursor(step, cx);
         } else if self.panels.pop(Kind::Agent).open {
             self.move_agent_cursor(step, cx);
-        } else if let Some(kind) = [Kind::Mode, Kind::Workspace].into_iter().find(|k| self.panels.pop(*k).open) {
-            let count = self.menu_rows(kind, cx).len() as isize;
-            let next = match self.panels.cursor {
-                Some(at) => (at as isize + step).clamp(0, (count - 1).max(0)),
-                None if step > 0 => 0,
-                None => count - 1,
+        } else if let Some(kind) = MENUS.into_iter().find(|k| self.panels.pop(*k).open) {
+            let enabled = match kind {
+                Kind::Add => self.add_enabled(cx).to_vec(),
+                _ => vec![true; self.menu_rows(kind, cx).len()],
             };
-            self.panels.cursor = usize::try_from(next).ok();
+            self.panels.cursor = next_enabled(&enabled, self.panels.cursor, step);
             if let Some(at) = self.panels.cursor {
                 self.panels.pop(kind).scroll.scroll_to_item(at);
             }
@@ -251,9 +275,12 @@ impl Composer {
     fn confirm_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.panels.pop(Kind::Agent).open {
             self.confirm_agent(window, cx);
-        } else if let Some(kind) = [Kind::Mode, Kind::Workspace].into_iter().find(|k| self.panels.pop(*k).open) {
+        } else if let Some(kind) = MENUS.into_iter().find(|k| self.panels.pop(*k).open) {
             if let Some(at) = self.panels.cursor {
-                self.pick_menu_row(kind, at, window, cx);
+                match kind {
+                    Kind::Add => self.pick_add(at, window, cx),
+                    _ => self.pick_menu_row(kind, at, window, cx),
+                }
             }
         }
     }
@@ -272,6 +299,7 @@ impl Composer {
                 Kind::Library => self.library_panel(window, cx),
                 Kind::Context => self.context_panel(cx),
                 Kind::Mcp => self.mcp_panel(window, cx),
+                Kind::Add => self.add_panel(cx),
             };
             // The tween is the open panel's alone: one still closing would leave its own height in it for the next.
             let height = match kind {
@@ -282,7 +310,9 @@ impl Composer {
             };
             let pop = self.panels.pop(kind);
             let anchor = pop.anchor.get();
-            let bounds = popout::place(anchor, self.panels.composer.get(), window.viewport_size(), px(kind.width()), px(height));
+            let width = px(kind.width());
+            let (left, bottom) = stands(kind, anchor, self.panels.composer.get(), width);
+            let bounds = popout::place(left, bottom, window.viewport_size(), width, px(height));
             let content = content.h(bounds.size.height);
             let paint = Paint { id: kind.id(), u, bounds, content };
             out.push(popout::overlay(pop, paint, window, cx, Self::pressed_outside, |el, cx| {
@@ -293,5 +323,28 @@ impl Composer {
             }));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{point, size};
+    use ui_kit::screen_px;
+
+    use super::*;
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
+        Bounds::new(point(screen_px(x), screen_px(y)), size(screen_px(w), screen_px(h)))
+    }
+
+    #[test]
+    fn the_lower_rows_panels_cover_the_box_and_the_boxs_own_stand_over_it() {
+        let (composer, chip) = (rect(100.0, 600.0, 700.0, 48.0), rect(120.0, 652.0, 28.0, 28.0));
+        let width = screen_px(320.0);
+        assert_eq!(stands(Kind::Mode, chip, composer, width), (screen_px(120.0), screen_px(648.0)));
+        assert_eq!(stands(Kind::Agent, chip, composer, width), (screen_px(480.0), screen_px(648.0)));
+        for kind in [Kind::Add, Kind::Library] {
+            assert_eq!(stands(kind, chip, composer, width), (screen_px(100.0), screen_px(592.0)));
+        }
     }
 }

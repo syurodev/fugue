@@ -71,6 +71,10 @@ pub struct Tokens {
     /// The colour of a floating surface's drop shadow.
     pub shadow: Hsla,
     pub fill_soft: Hsla,
+    /// The composer's box and what stands in its language (held prompts, attached files): a fill alone, no border.
+    pub composer_fill: Hsla,
+    /// Hover and open on the composer's controls, and a greyed primary button.
+    pub composer_hover: Hsla,
     pub selected_wash: Hsla,
     pub status_info: Hsla,
     pub status_success: Hsla,
@@ -147,6 +151,8 @@ impl Tokens {
             scrim: hex(0x000000).opacity(0.10),
             shadow: hex(0x000000).opacity(0.14),
             fill_soft: wash(fg, 6.0),
+            composer_fill: hex(0xf0f1f4),
+            composer_hover: hex(0xe2e3e8),
             selected_wash: wash(fg, 11.0),
             status_info: hex(0x2a5ae1),
             status_success: hex(0x227537),
@@ -177,6 +183,8 @@ impl Tokens {
             scrim: hex(0x000000).opacity(0.40),
             shadow: hex(0x000000).opacity(0.40),
             fill_soft: wash(fg, 6.0),
+            composer_fill: hex(0x212122),
+            composer_hover: hex(0x2e2e30),
             selected_wash: wash(fg, 11.0),
             status_info: hex(0x839ee9),
             status_success: hex(0x47b161),

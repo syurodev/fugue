@@ -40,13 +40,23 @@ pub(crate) struct InputKeys {
     grow: Tween,
     /// The fewest lines last given to the field.
     rows: usize,
+    /// The width of the field, as last drawn.
+    pub(crate) field_w: Rc<Cell<Pixels>>,
     /// The height of the slot the composer is in, as last drawn.
     pub(crate) slot_h: Rc<Cell<Pixels>>,
 }
 
 impl Default for InputKeys {
     fn default() -> Self {
-        Self { history: History::default(), escape_held: false, expanded: false, grow: Tween::new(220), rows: 1, slot_h: Rc::default() }
+        Self {
+            history: History::default(),
+            escape_held: false,
+            expanded: false,
+            grow: Tween::new(220),
+            rows: 1,
+            field_w: Rc::default(),
+            slot_h: Rc::default(),
+        }
     }
 }
 

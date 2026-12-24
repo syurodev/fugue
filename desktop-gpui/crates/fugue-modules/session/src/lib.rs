@@ -12,6 +12,7 @@ mod approval_preview;
 mod card_parts;
 mod card_shell;
 mod composer;
+mod composer_add;
 mod composer_agent;
 mod composer_arrival;
 mod composer_command;

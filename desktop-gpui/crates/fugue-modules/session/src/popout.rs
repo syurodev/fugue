@@ -12,7 +12,7 @@ use gpui::{
 };
 use gpui_component::FocusTrapElement;
 
-use ui_kit::{content_alpha, morph_bounds, px, screen_px, shape_at, surface_alpha, Morph, Tokens, CONTROL_H, RADIUS_CARD};
+use ui_kit::{content_alpha, morph_bounds, px, screen_px, shape_at, surface_alpha, Morph, Tokens, RADIUS_CARD, RADIUS_CONTROL};
 
 /// The key context of an open panel; Escape and the arrows are bound in it.
 pub(crate) const KEY_CONTEXT: &str = "ComposerPanel";
@@ -58,19 +58,12 @@ impl Popout {
     }
 }
 
-/// Where a panel of `width` and natural height `height` stands: above the composer, its left edge on the chip, or over
-/// the composer when there is under `MIN_ROOM` free above.
-pub(crate) fn place(
-    chip: Bounds<Pixels>,
-    composer: Bounds<Pixels>,
-    viewport: gpui::Size<Pixels>,
-    width: Pixels,
-    height: Pixels,
-) -> Bounds<Pixels> {
+/// Where a panel of `width` and natural height `height` stands that wants its left edge at `left` and its bottom at
+/// `above`: there, held inside the window, or lower, over what is under it, when there is under `MIN_ROOM` free above.
+pub(crate) fn place(left: Pixels, above: Pixels, viewport: gpui::Size<Pixels>, width: Pixels, height: Pixels) -> Bounds<Pixels> {
     let margin = px(MARGIN);
     let top = px(TOP_RESERVE);
-    let left = chip.left().min(viewport.width - width - margin).max(margin);
-    let above = composer.top() - margin;
+    let left = left.min(viewport.width - width - margin).max(margin);
     let room = above - top;
     let (height, bottom) = if room >= height.min(px(MIN_ROOM)) {
         (height.min(room), above)
@@ -107,7 +100,7 @@ pub(crate) fn overlay<T: 'static>(
     let (surface, border, mut shade) = (t.surface_base, t.border_subtle, t.shadow);
     shade.a *= u;
     let lift = BoxShadow { color: shade, offset: point(px(0.0), px(12.0)), blur_radius: px(32.0), spread_radius: px(0.0), inset: false };
-    let pill = px(CONTROL_H / 2.0);
+    let pill = px(RADIUS_CONTROL);
     let eased = ui_kit::ease_in_out(shape_u);
     let radius = pill * (1.0 - eased) + px(RADIUS_CARD) * eased;
     // Laid out once at its final place; the surface uncovers it.
@@ -146,25 +139,21 @@ pub(crate) fn overlay<T: 'static>(
 mod tests {
     use super::*;
 
-    fn rect(x: f32, y: f32, w: f32, h: f32) -> Bounds<Pixels> {
-        Bounds::new(point(screen_px(x), screen_px(y)), size(screen_px(w), screen_px(h)))
-    }
-
     #[test]
     fn a_panel_stands_over_the_composer_only_when_there_is_little_room_above_it() {
         let viewport = size(screen_px(1200.0), screen_px(800.0));
         let (w, h) = (screen_px(320.0), screen_px(460.0));
         // Room above: it sits above, shortened to what is free.
-        let above = place(rect(100.0, 650.0, 120.0, 36.0), rect(80.0, 560.0, 780.0, 150.0), viewport, w, h);
+        let above = place(screen_px(100.0), screen_px(552.0), viewport, w, h);
         assert_eq!(above.bottom(), screen_px(552.0));
         assert_eq!(above.size.height, screen_px(460.0));
         // A short window: it covers the composer instead of being a sliver.
-        let over = place(rect(100.0, 250.0, 120.0, 36.0), rect(80.0, 200.0, 780.0, 150.0), size(screen_px(1200.0), screen_px(520.0)), w, h);
+        let over = place(screen_px(100.0), screen_px(192.0), size(screen_px(1200.0), screen_px(520.0)), w, h);
         assert!(over.bottom() > screen_px(192.0));
         assert_eq!(over.size.height, screen_px(460.0));
         assert!(over.top() >= screen_px(48.0));
         // Never past the right edge.
-        let right = place(rect(1150.0, 650.0, 40.0, 36.0), rect(80.0, 560.0, 1100.0, 150.0), viewport, w, h);
+        let right = place(screen_px(1150.0), screen_px(552.0), viewport, w, h);
         assert_eq!(right.right(), screen_px(1192.0));
     }
 }

@@ -36,7 +36,7 @@ impl DemoControls {
         let supported = self.vendor != VendorKind::Agy;
         match command {
             ControlsCommand::ReadUsage { ticket, session_id } => {
-                let result = supported.then(|| Box::new(usage())).ok_or_else(unsupported);
+                let result = supported.then(|| Box::new(usage(shown_percent()))).ok_or_else(unsupported);
                 ControlsUpdate::Usage { ticket, session_id, result }
             }
             ControlsCommand::ReadMcp { ticket, session_id } => {
@@ -63,13 +63,18 @@ impl DemoControls {
     }
 }
 
-fn usage() -> ContextUsage {
+/// The share the demo's context is at: `FUGUE_DEMO_CONTEXT`, so the ring's warning can be seen; 42 without it.
+fn shown_percent() -> u8 {
+    std::env::var("FUGUE_DEMO_CONTEXT").ok().and_then(|v| v.parse().ok()).filter(|p| *p <= 100).unwrap_or(42)
+}
+
+fn usage(percent: u8) -> ContextUsage {
     let category = |name: &str, tokens, deferred| ContextCategory { name: name.into(), tokens, deferred };
     ContextUsage {
         model: "claude-sonnet-5-6".into(),
-        used: 84_200,
+        used: 2_000 * u64::from(percent) + 200 * u64::from(percent == 42),
         window: 200_000,
-        percent: 42,
+        percent,
         categories: vec![
             category("System prompt", 3_100, false),
             category("System tools", 14_800, false),

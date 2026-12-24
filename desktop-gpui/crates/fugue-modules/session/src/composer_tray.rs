@@ -49,7 +49,7 @@ pub(crate) struct TrayRow {
     text: String,
     tone: Tone,
     action: Option<Action>,
-    /// A held prompt: drawn as its own small surface.
+    /// A held prompt: drawn as its own small surface, in the box's fill.
     framed: bool,
 }
 
@@ -118,7 +118,7 @@ pub(crate) fn tray_rows(st: &ComposerState) -> Vec<(TrayKey, TrayRow)> {
 impl Composer {
     fn tray_line(&self, at: usize, data: &TrayRow, busy: bool, live: bool, present: bool, cx: &mut Context<Self>) -> gpui::Div {
         let t = Tokens::of(cx);
-        let (muted, warning, danger, surface, border) = (t.fg_muted, t.status_warning, t.status_danger, t.surface_base, t.border_subtle);
+        let (muted, warning, danger, surface) = (t.fg_muted, t.status_warning, t.status_danger, t.composer_fill);
         let color = match data.tone {
             Tone::Muted => muted,
             Tone::Warning => warning,
@@ -165,7 +165,7 @@ impl Composer {
             .children(data.icon.map(|icon| div().flex_shrink_0().child(lucide(icon, ICON_SM, cx))))
             .child(if data.framed { text.truncate() } else { text })
             .children(action);
-        let line = if data.framed { line.rounded(px(RADIUS_MD)).border_1().border_color(border).bg(surface).pr_1() } else { line };
+        let line = if data.framed { line.rounded(px(RADIUS_MD)).bg(surface).pr_1() } else { line };
         // The gap is inside the row, so it folds away with it.
         div().w_full().pb(px(COMPOSER_GAP * 0.5)).child(line)
     }
