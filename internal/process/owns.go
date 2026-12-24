@@ -4,7 +4,6 @@ package process
 
 import (
 	"fmt"
-	"slices"
 )
 
 // OwnsPID reports whether pid runs inside this process's containment: a
@@ -17,11 +16,7 @@ func (p *Process) OwnsPID(pid int) (bool, error) {
 		return false, fmt.Errorf("%w: invalid pid %d", ErrIdentityMismatch, pid)
 	}
 	if p.scope != nil {
-		pids, err := p.scope.readProcs()
-		if err != nil {
-			return false, err
-		}
-		return slices.Contains(pids, pid), nil
+		return p.scope.holds(pid)
 	}
 	if p.tracker == nil {
 		return false, fmt.Errorf("%w: the process has no containment record", ErrIdentityMismatch)
@@ -34,11 +29,7 @@ func (p *Process) OwnsPID(pid int) (bool, error) {
 // containment record, fails closed by returning an error.
 func (p *Process) TreeEmpty() (bool, error) {
 	if p.scope != nil {
-		pids, err := p.scope.readProcs()
-		if err != nil {
-			return false, err
-		}
-		return len(pids) == 0, nil
+		return p.scope.empty()
 	}
 	if p.tracker == nil {
 		return false, fmt.Errorf("%w: the process has no containment record", ErrIdentityMismatch)

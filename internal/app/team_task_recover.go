@@ -430,6 +430,10 @@ func (s *teamTaskService) taskWorktreeDir(ctx context.Context, rec *vendorstore.
 }
 
 func (s *teamTaskService) ensureAnswerTaskSession(ctx context.Context, rec *vendorstore.TeamRecord, task *vendorstore.TaskRecord, tasks []vendorstore.TaskRecord) (string, bool, error) {
+	// First: a session held back would pass for a resumable one below.
+	if err := s.refuseUnprovedStop(ctx, task.SessionID); err != nil {
+		return "", false, err
+	}
 	if s.canResumeSession(ctx, task.SessionID) || s.sessions == nil {
 		return "", false, nil
 	}
@@ -437,9 +441,6 @@ func (s *teamTaskService) ensureAnswerTaskSession(ctx context.Context, rec *vend
 		if info, err := s.store.Snapshot(ctx, task.SessionID); err == nil && info.State == vendorstore.StateReady {
 			return "", false, nil
 		}
-	}
-	if err := s.refuseUnprovedStop(ctx, task.SessionID); err != nil {
-		return "", false, err
 	}
 	wt, err := s.taskWorktreeDir(ctx, rec, task)
 	if err != nil {

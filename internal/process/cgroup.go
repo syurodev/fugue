@@ -62,23 +62,22 @@ func writeRootFile(dir, rel string, data []byte) error {
 type cgroupScope struct {
 	unitName string
 	dirPath  string
+	// procRoot and rel place a process in the scope: rel is the path of the
+	// scope as <procRoot>/<pid>/cgroup spells it.
+	procRoot string
+	rel      string
 }
 
-// isEmpty asks cgroup.events, whose populated count covers nested cgroups.
+// isEmpty reports whether the scope is verified to hold no process.
 func (c *cgroupScope) isEmpty() bool {
-	events, err := readRootFile(c.dirPath, "cgroup.events")
-	if err == nil {
-		return isCgroupEventsUnpopulated(string(events))
-	}
-	pids, err := c.readProcs()
-	return err == nil && len(pids) == 0
+	empty, err := c.empty()
+	return err == nil && empty
 }
 
 func (c *cgroupScope) signalProcs(sig syscall.Signal, skipPID int) error {
-	pids, err := c.readProcs()
-	if err != nil {
-		return err
-	}
+	// A listing that could not finish signals what it read and does not end
+	// the escalation: the scope is not read as empty while it has members.
+	pids, _ := c.readProcs()
 	var errs []error
 	for _, pid := range pids {
 		if pid <= 1 || pid == skipPID {
@@ -159,6 +158,8 @@ func checkCgroupScopeOnce(procRoot, cgroupRoot string, pid int, unitName string)
 	return &cgroupScope{
 		unitName: unitName,
 		dirPath:  dir,
+		procRoot: procRoot,
+		rel:      rel,
 	}, true
 }
 

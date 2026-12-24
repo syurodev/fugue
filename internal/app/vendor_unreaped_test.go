@@ -78,6 +78,12 @@ func TestTaskRecoveryRefusesAnUnprovedProcess(t *testing.T) {
 			t.Fatalf("task = %+v, want still unknown on its old session", tasks[i])
 		}
 	}
+	// A held detached session passes for a resumable one, so answering would
+	// set the task running on a session that cannot resume.
+	held := vendorstore.TaskRecord{TaskID: setup.tDetached, SessionID: setup.sDetached}
+	if _, _, prepErr := f.rt.teamTasks.ensureAnswerTaskSession(ctx, &rec, &held, tasks); errcode.CodeOf(prepErr) != errcode.FailedPrecondition {
+		t.Fatalf("answer for a held session = %v, want refused", prepErr)
+	}
 	// The answer path would respawn over a closed session with an unknown stop.
 	const closed = "sess-closed-unproved"
 	if err = f.hp.vendorStore.CreateSession(ctx, &vendorstore.Session{

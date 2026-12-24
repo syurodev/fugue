@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -15,36 +18,61 @@ import (
 // scope. A larger tree is unreadable, which fails closed.
 const maxScopeCgroups = 4096
 
+// empty reports whether no process is left in the scope or below it. It asks
+// cgroup.events, whose populated count covers nested cgroups, and lists the
+// processes only when that cannot be read.
+func (c *cgroupScope) empty() (bool, error) {
+	events, err := readRootFile(c.dirPath, "cgroup.events")
+	if err == nil {
+		return isCgroupEventsUnpopulated(string(events)), nil
+	}
+	pids, err := c.readProcs()
+	return err == nil && len(pids) == 0, err
+}
+
 // readProcs lists the processes of the scope and of every cgroup nested in it:
-// cgroup.procs names only the direct members.
+// cgroup.procs names only the direct members. With an error it still returns
+// what it could list.
 func (c *cgroupScope) readProcs() ([]int, error) {
+	pids, err := walkCgroupProcs(os.DirFS(c.dirPath))
+	if err != nil {
+		return pids, fmt.Errorf("list the processes of %s: %w", c.unitName, err)
+	}
+	return pids, nil
+}
+
+func walkCgroupProcs(tree fs.FS) ([]int, error) {
 	var pids []int
+	var unread error
 	visited := 0
-	err := filepath.WalkDir(c.dirPath, func(p string, d fs.DirEntry, err error) error {
+	walkErr := fs.WalkDir(tree, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if cgroupRemoved(err) {
-				return fs.SkipDir
+			if !cgroupRemoved(err) {
+				unread = err
 			}
-			return err
+			return fs.SkipDir
 		}
 		if !d.IsDir() {
 			return nil
 		}
 		if visited++; visited > maxScopeCgroups {
-			return fmt.Errorf("%w: more than %d cgroups", ErrIdentityMismatch, maxScopeCgroups)
+			unread = fmt.Errorf("%w: more than %d cgroups", ErrIdentityMismatch, maxScopeCgroups)
+			return fs.SkipAll
 		}
-		own, err := c.directProcs(p)
+		own, err := directProcs(tree, p)
 		pids = append(pids, own...)
-		return err
+		// A threaded cgroup cannot list its members: the cgroup above it
+		// that heads the thread tree lists them.
+		if err != nil && (p == "." || !errors.Is(err, syscall.EOPNOTSUPP)) {
+			unread = err
+		}
+		return nil
 	})
-	if err != nil {
-		return nil, fmt.Errorf("list the processes of %s: %w", c.unitName, err)
-	}
-	return pids, nil
+	return pids, errors.Join(walkErr, unread)
 }
 
-func (c *cgroupScope) directProcs(dir string) ([]int, error) {
-	data, err := readRootFile(dir, "cgroup.procs")
+func directProcs(tree fs.FS, dir string) ([]int, error) {
+	data, err := fs.ReadFile(tree, path.Join(dir, "cgroup.procs"))
 	if err != nil {
 		if cgroupRemoved(err) {
 			return nil, nil
@@ -53,9 +81,25 @@ func (c *cgroupScope) directProcs(dir string) ([]int, error) {
 	}
 	pids, ok := parseCgroupProcs(string(data))
 	if !ok {
-		return nil, fmt.Errorf("%w: malformed cgroup.procs in %s", ErrStartFailed, c.unitName)
+		return nil, fmt.Errorf("%w: malformed cgroup.procs in %s", ErrStartFailed, dir)
 	}
 	return pids, nil
+}
+
+// holds reports whether pid runs in the scope or below it, as the kernel says
+// for that one process. It lists nothing, so no other cgroup of the tree can
+// make the answer fail.
+func (c *cgroupScope) holds(pid int) (bool, error) {
+	data, err := readRootFile(c.procRoot, strconv.Itoa(pid)+"/cgroup")
+	if err != nil {
+		return false, fmt.Errorf("%w: read the cgroup of pid %d: %w", ErrIdentityMismatch, pid, err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if rel, ok := strings.CutPrefix(strings.TrimSpace(line), "0::/"); ok && c.rel != "" {
+			return rel == c.rel || strings.HasPrefix(rel, c.rel+"/"), nil
+		}
+	}
+	return false, fmt.Errorf("%w: no cgroup of pid %d to compare with %s", ErrIdentityMismatch, pid, c.unitName)
 }
 
 // searchScopeDirs returns every directory named unitName in the current user's

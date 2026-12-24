@@ -201,7 +201,9 @@ func TestAScopeSeesNestedCgroups(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	nestedScope(t, dir)
-	proc := &Process{scope: &cgroupScope{unitName: vanishedUnit, dirPath: dir}}
+	procRoot := t.TempDir()
+	writeProcCgroup(t, procRoot, vanishedPID, vanishedUnit+"/nested")
+	proc := &Process{scope: &cgroupScope{unitName: vanishedUnit, dirPath: dir, procRoot: procRoot, rel: vanishedUnit}}
 	if proc.scope.isEmpty() {
 		t.Fatal("a scope with a nested process read as empty")
 	}
