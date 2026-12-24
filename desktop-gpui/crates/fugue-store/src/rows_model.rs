@@ -86,6 +86,8 @@ pub struct Change {
     pub prepended: usize,
     pub splice: Option<Splice>,
     pub touched: Vec<String>,
+    /// A compaction finished since the session was first read: the context usage is stale (FUG-581).
+    pub compacted: bool,
 }
 
 /// The result of a transition.
@@ -108,6 +110,8 @@ pub struct RowsState {
     window_start: u64,
     /// The sequence of the newest stored item a tail read returned: where the next tail read starts from.
     newest: u64,
+    /// Finished compactions up to this sequence are not news: the history of the first window, and those seen since.
+    compacted_to: u64,
     /// The row at the top of the view; `None` until the view says, which reads as the tail.
     top: Option<usize>,
     applied: u64,
@@ -336,6 +340,13 @@ impl RowsState {
         let (start, end) = (window.start_sequence, window.end_sequence);
         let (has_more, next_before) = (window.has_more, window.next_before_sequence);
         change.touched = self.merge_items(window.items);
+        let compacted = self.passes_compaction(&change.touched);
+        if first {
+            // Older pages lie below the first window, so a compaction they bring is history too.
+            self.compacted_to = self.compacted_to.max(start.saturating_sub(1));
+        } else {
+            change.compacted = compacted;
+        }
         match kind {
             Kind::Tail => {
                 if first {

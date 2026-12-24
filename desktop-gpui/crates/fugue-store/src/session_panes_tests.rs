@@ -221,6 +221,7 @@ fn text_kept_for_a_dropped_pane_comes_back_with_the_next_one(cx: &mut TestAppCon
     assert_eq!(text.as_deref(), Some("half a thought"));
 }
 
+mod compaction;
 mod retiring;
 mod reuse;
 mod windows;
