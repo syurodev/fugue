@@ -305,8 +305,7 @@ impl CardShell {
             let centre = flight.point(avatar_centre(anchor, ix), to);
             let diameter = px(PILL_AVATAR + (size - PILL_AVATAR) * flight.t);
             let (left, top) = (centre.x - diameter / 2.0, centre.y - diameter / 2.0);
-            // The ring goes from the colour under the pill's avatars to that of the card.
-            // The ring is the colour of the surface under the avatar.
+            // The ring has the colour of the surface under the avatar, from the row's to the card's.
             let ring = Ring::flat(canvas_bg.blend(fill));
             flyers.push(div().absolute().left(left).top(top).child(avatar(face, diameter, 0.0, &ring, cx)));
             let inset = diameter - px(DOT_INSET);

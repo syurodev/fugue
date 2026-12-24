@@ -1,7 +1,8 @@
 //! The quiet row under the composer's box (FUG-606): on the left the workspace of a new session, the permission mode,
-//! the MCP servers and the subagent and team pills (`composer_pills`); on the right the quota warning, the model with its effort and the context ring. Each opens its
-//! panel. A chip says only what needs saying; the rest is in its tooltip and accessible label. Drawing the row is what
-//! asks the host for the usage and the servers: a session off screen is not asked.
+//! the MCP servers and the subagent and team pills (`composer_pills`); on the right the quota warning, the model with
+//! its effort and the context ring. Each opens its panel. A chip says only what needs saying; the rest is in its tooltip
+//! and accessible label. Drawing the row is what asks the host for the usage and the servers: a session off screen is
+//! not asked.
 
 use gpui::prelude::*;
 use gpui::{canvas, div, App, Context, Div, Entity, Hsla, SharedString, Subscription, Window};
