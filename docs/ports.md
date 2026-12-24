@@ -42,6 +42,24 @@ Changed, without changing what is accepted or produced:
 - `AlgorithmAES256GCM` is not carried over: the original defined it only to reject it.
 - DevKit wording ("sync wire limit") is removed from comments.
 
+## `internal/crypto` to `core/crates/crypto` (FUG-601)
+
+Port to Rust approved by the owner on 2026-12-24 (rule 7).
+
+| | |
+| --- | --- |
+| Original | `internal/crypto` of this repository |
+| Stored format | Unchanged, byte for byte: envelope v2 JSON with Go's string escapes, associated data `type NUL id NUL key`, XChaCha20-Poly1305, Argon2id with the same bounds and default cost, keyring v1 |
+| Vector tests | `core/crates/crypto/testdata/parity.json`, written and checked by `TestParityVectorsForTheRustPortAreCurrent`, which also carries the original `internal/crypto/testdata/keyring.json`: `sealing_writes_the_bytes_go_writes`, `creating_and_rewrapping_a_keyring_writes_the_bytes_go_writes`, `the_original_keyring_unlocks_and_reproduces`, `derived_keys_match_go_across_the_parameters`, `stored_envelopes_are_refused_where_go_refuses_them`, `stored_keyrings_are_refused_where_go_refuses_them` |
+
+Changed:
+
+- Stored JSON is read more strictly than Go reads it (ADR 0006).
+- Keys and plaintext are returned as `redact::Secret`; passwords are byte slices the caller owns.
+  Randomness is the injected `ids::Random`.
+- The `Bytes` and `string` twins of the Go API are one function each; `DefaultKDFParams` is not exported.
+- Argon2id runs its lanes one after another, so a derivation takes longer than in Go.
+
 ## `internal/vault` (F1.2)
 
 | | |

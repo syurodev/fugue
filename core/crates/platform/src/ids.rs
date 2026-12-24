@@ -1,5 +1,5 @@
 //! The identifier and randomness port: time-ordered identifiers and a source of random bytes.
-//! It is the only place outside the crypto module that reads the operating system's random source.
+//! It is the only place in the core that reads the operating system's random source.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
