@@ -534,6 +534,36 @@ icon_button(id, ButtonKind, Lucide, label, ControlSize, &App, on_click) -> Butto
 // ButtonKind: Primary | Secondary | Ghost | Danger
 ```
 
+## Virtual list (FUG-449)
+
+`ui_kit::VirtualList` is the one list and tree for rows that scroll: Files, Work items, Memory, a Teams channel, the API
+and Database trees. No module uses it yet. It is an entity; a module keeps one per list:
+
+```rust
+let list = cx.new(|cx| VirtualList::new(|row, window, cx| draw(row), window, cx).sticky_headers());
+list.update(cx, |list, cx| list.set_rows(rows, cx)); // ListRow::group / item(key).depth(n).expandable(open)
+cx.subscribe(&list, |this, list, event: &ListEvent, cx| { /* Select, Activate, Toggle */ });
+```
+
+- The module owns the data, what is expanded and the selection. It hands over the flat rows it wants shown (a folded
+  row's children left out), answers `Toggle` with new rows and calls `set_selected` for what it wants lit.
+- The rows are known by key: selection and cursor stay on their row when rows reorder, the row at the top of the view
+  stays there when rows come or go above it, and a cursor whose row goes moves to the nearest one that remains.
+- The list draws indent, chevron, hover, selection (an accent tint while it has the focus, grey elsewhere) and the
+  cursor ring; the caller draws the content, looked up by `row.key`. `surface` names the colour the list stands on, for
+  the sticky header.
+- Keys, only while the list itself has the focus: Up/Down or K/J, PageUp/PageDown, Home/End, Left (fold, else parent),
+  Right (unfold, else first child), Enter or Space. A key with a modifier is left alone, except Enter, whose modifiers
+  go to the module (and a click's do too).
+- Engine: gpui's `list`, which builds only the rows it draws and measures their heights then. The Kit's `virtual_list`
+  needs every height up front, and its `List` and `Tree` bring their own selection and rows of one height.
+- The rules are pure (`list_model.rs`, tests in `list_model_tests.rs`).
+
+Limits: the scrollbar counts a row that was never drawn as one line high, so its thumb is a guess where rows are taller
+and settles as they are drawn; no multiple selection, drag or rename; no list roles for a screen reader, as in the other lists (only the chevron is named). `set_rows` walks all the
+rows, so call it when the data changes, not each frame. The sidebar's session tree still has its own list
+(`session_tree_view.rs`); moving it would replace its key diff, list sync, key handling and row chrome (`tree_row.rs`).
+
 ## Text size (FUG-572)
 
 `Ctrl/Cmd` with `+` (or `=`), `-` and `0` zoom in, zoom out and go back to 100 percent; the macOS View menu and the

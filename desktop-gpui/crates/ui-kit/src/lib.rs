@@ -14,6 +14,7 @@ mod dialogs;
 mod fonts;
 mod glide;
 mod h_scroll;
+mod list_model;
 mod morph;
 mod motion;
 mod panel;
@@ -29,6 +30,9 @@ mod system_open;
 mod tabs;
 mod text_lines;
 mod theme;
+mod virtual_list;
+mod virtual_list_row;
+mod virtual_list_sticky;
 mod widgets;
 
 pub use appear::{appear, delayed, fade_alpha, fade_time, waiting, waiting_rows, Delayed};
@@ -49,6 +53,7 @@ pub use glide::{glide, Glide};
 /// The Kit's slider state, which the owner of a `step_slider` keeps.
 pub use gpui_base::slider::{SliderEvent, SliderState};
 pub use h_scroll::{h_scroll, HScroll};
+pub use list_model::{ListEvent, ListKey, ListModel, ListRow, Rows, Splice};
 pub use morph::{ease_in_out, morph_bounds, ramp, Flight, Morph};
 pub use motion::{activity_dots, fade_in, ACTIVITY_W};
 pub use panel::{
@@ -73,4 +78,5 @@ pub use theme::{
     apply, Level, Tokens, Tone, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_CARD, RADIUS_CONTROL, RADIUS_ISLAND, RADIUS_MD, RADIUS_PANEL, RADIUS_ROW,
     RADIUS_SM, ROW_H, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION, TEXT_COUNT, TEXT_DISPLAY, TEXT_SM,
 };
+pub use virtual_list::{RenderRow, RowState, VirtualList};
 pub use widgets::{button_glyph, gauge, island, lucide, no_click, panel_card, pill, pill_with_icon, ring, spinner, ICON_MD, ICON_SM};
