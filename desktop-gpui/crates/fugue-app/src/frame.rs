@@ -305,9 +305,7 @@ impl AppFrame {
         self.tree.update(cx, |tree, cx| tree.dismiss_card(cx));
         cx.notify();
     }
-}
 
-impl AppFrame {
     /// The window's content with the perf probe. The window's border and shadow are `Root`'s alone: a second one
     /// stops the pointer's moves before the text selection sees them, so a drag selects nothing (FUG-610).
     fn surface(&self, frame: impl IntoElement) -> Div {

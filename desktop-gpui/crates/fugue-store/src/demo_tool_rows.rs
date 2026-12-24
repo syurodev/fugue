@@ -53,7 +53,7 @@ fn details() -> Vec<ItemDetail> {
     let output = "running 3 tests\n    test parse ... ok\n    test split ... FAILED\nerror: 1 test failed".to_owned();
     let red = output.find("FAILED").map_or(0, |at| at as u32);
     let terminal = TerminalBody {
-        command_prefix: "$".into(),
+        command_prefix: "$ ".into(),
         command: "cargo test -p fugue-store".into(),
         spans: vec![TerminalSpan { start: red, end: red + 6, fg: 2, bold: true, dim: false }],
         output,

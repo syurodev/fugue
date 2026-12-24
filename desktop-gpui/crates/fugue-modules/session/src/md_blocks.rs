@@ -33,9 +33,21 @@ const PART_GAP: f32 = 12.0;
 #[derive(Clone)]
 enum View {
     Prose(SharedString),
-    Code(SharedString),
-    Alert { kind: alerts::Kind, title: SharedString, body: SharedString },
-    Image { alt: SharedString, src: SharedString },
+    /// A fenced block as written, with its language and its code for the header's caption and copy button.
+    Code {
+        source: SharedString,
+        language: Option<SharedString>,
+        code: SharedString,
+    },
+    Alert {
+        kind: alerts::Kind,
+        title: SharedString,
+        body: SharedString,
+    },
+    Image {
+        alt: SharedString,
+        src: SharedString,
+    },
 }
 
 /// The parts of one text; `None` when the text is plain prose, with no fence, alert or display math.
@@ -45,12 +57,17 @@ struct Split {
     parts: Option<Vec<View>>,
 }
 
+fn code(source: &str) -> View {
+    let (language, code) = content(source);
+    View::Code { source: source.to_owned().into(), language: language.map(|l| l.to_owned().into()), code: code.into() }
+}
+
 fn views(source: &str) -> Vec<View> {
     let owned = |text: &str| SharedString::from(text.to_owned());
     let mut out = Vec::new();
     for part in split(source) {
         match part {
-            Part::Code(text) => out.push(View::Code(owned(text))),
+            Part::Code(text) => out.push(code(text)),
             Part::Prose(text) => out.extend(alerts::split(text).into_iter().flat_map(|block| {
                 match block {
                     Block::Prose(text) => trow_images::split_images(&text)
@@ -60,7 +77,7 @@ fn views(source: &str) -> Vec<View> {
                             ImageOrProse::Image { alt, src } => View::Image { alt: owned(alt), src: owned(src) },
                         })
                         .collect::<Vec<_>>(),
-                    Block::Math(text) => vec![View::Code(owned(&text))],
+                    Block::Math(text) => vec![code(&text)],
                     Block::Alert { kind, title, body } => vec![View::Alert { kind, title: owned(&title), body: owned(&body) }],
                 }
             })),
@@ -127,13 +144,11 @@ impl RenderOnce for MdBlocks {
         let views = parts.into_iter().enumerate().map(|(ix, part)| {
             let id = self.id.clone();
             let view: AnyElement = match part {
-                View::Code(text) => {
+                View::Code { source, language, code } => {
                     // The block's own header would scroll away with a long line, so it is drawn over the scroll area.
-                    let (language, code) = content(&text);
-                    let language = language.map(|l| SharedString::from(l.to_owned()));
-                    let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code.into(), cx);
+                    let header = code_copy::header(&self.copy, format!("{ix}:0"), language, code, cx);
                     let view =
-                        links::markdown(id.clone(), text, self.spec.clone(), self.copy.clone(), ix).code_block_actions(|_, _, _| div());
+                        links::markdown(id.clone(), source, self.spec.clone(), self.copy.clone(), ix).code_block_actions(|_, _, _| div());
                     let scroll = h_scroll(id, div().w_full().whitespace_nowrap().child(view));
                     div()
                         .relative()
