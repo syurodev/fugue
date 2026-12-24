@@ -1,4 +1,4 @@
-//! Attachments as the composer draws them (FUG-580): the attach button, the chips above the text, a paste of an image
+//! Attachments as the composer draws them (FUG-580): the chips above the text, a paste of an image
 //! or of files, and the drop of files anywhere over the slot. The files and their rules are the store's.
 
 use std::cell::Cell;
@@ -14,7 +14,7 @@ use gpui::{
 use gpui_component::{h_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use fugue_store::{Attached, ComposerTarget, FileKind, FileState, Paste, Picked};
+use fugue_store::{Attached, FileKind, FileState, Paste, Picked};
 use ui_kit::{
     attachment_chip, content_alpha, ease_in_out, fold, icon_button, lucide, px, scrollbar_for, shape_at, size_label, ButtonKind, ChipFace,
     ControlSize, Morph, Retained, Tokens, ATTACHMENT_CHIP_W, ATTACHMENT_GAP, ATTACHMENT_STRIP_MAX_H, ICON_MD, RADIUS_ISLAND, RADIUS_MD,
@@ -145,17 +145,6 @@ impl Composer {
         true
     }
 
-    pub(crate) fn attach_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let store = self.store.clone();
-        let off = matches!(self.store.read(cx).state().target(), ComposerTarget::None);
-        icon_button("composer-attach", ButtonKind::Ghost, Lucide::Plus, "Attach files", ControlSize::Default, cx, move |_, _, cx| {
-            store.update(cx, |store, cx| store.pick_files(cx));
-        })
-        .rounded_full()
-        .disabled(off)
-        .into_any_element()
-    }
-
     fn chip(&mut self, chip: &Chip, present: bool, busy: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let (store, id, field) = (self.store.clone(), chip.id, self.input.clone());
         let remove = icon_button(
@@ -186,7 +175,8 @@ impl Composer {
             busy: matches!(chip.state, FileState::Checking | FileState::Reading),
             refused: chip.state == FileState::Refused,
         };
-        attachment_chip(("composer-file", id as usize), face, remove)
+        // In the box, a fill sets the chip apart, not an edge.
+        attachment_chip(("composer-file", id as usize), face, remove).border_0().bg(Tokens::of(cx).composer_hover)
     }
 
     /// Releases from the GPU the thumbnails no chip draws any more.
@@ -250,9 +240,9 @@ impl Composer {
             .w_full()
             .flex()
             .flex_wrap()
-            // In line with the text below, and clear of the box's corners.
-            .px_4()
-            .pt_3()
+            // Clear of the box's corners.
+            .px_1()
+            .pt_1()
             .max_h(px(ATTACHMENT_STRIP_MAX_H))
             .overflow_y_scroll()
             .track_scroll(&self.files.scroll)

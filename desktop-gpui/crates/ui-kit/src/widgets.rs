@@ -81,5 +81,5 @@ pub fn pill_with_icon(label: impl Into<SharedString>, icon: Lucide, bg: Hsla, fg
 
 /// A small progress ring: `value` in [0, 100] filled with `color`.
 pub fn ring(id: impl Into<ElementId>, value: f32, color: Hsla, label: impl Into<SharedString>) -> ProgressCircle {
-    ProgressCircle::new(id).value(value.clamp(0.0, 100.0)).color(color).accessibility_label(label).with_size(Size::Size(px(ICON_MD)))
+    ProgressCircle::new(id).value(value.clamp(0.0, 100.0)).color(color).accessibility_label(label).with_size(Size::Size(px(ICON_SM)))
 }

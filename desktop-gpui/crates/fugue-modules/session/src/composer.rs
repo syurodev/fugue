@@ -1,6 +1,7 @@
-//! The composer (FUG-413, FUG-414, FUG-578): a Kit multi-line input whose Enter does what the host says (send, steer while
-//! the turn works, queue for the end of the turn, start a session from a draft), one round button for the same, the chips
-//! that open the agent, permission-mode and workspace panels, and the lines above the field. Shift+Enter adds a line.
+//! The composer (FUG-413, FUG-414, FUG-578, FUG-606): a Kit multi-line input whose Enter does what the host says (send,
+//! steer while the turn works, queue for the end of the turn, start a session from a draft) and one button for the same
+//! in a borderless one-row box, a quiet row under it whose chips open panels, and the lines above. Shift+Enter adds a
+//! line.
 //!
 //! The text is emptied only when the host accepted the prompt (`ComposerEvent::Clear`); while a call is in flight
 //! the buttons are disabled and a failure shows the host's reason above the input with the text kept. The Kit
@@ -12,11 +13,12 @@ use gpui::{canvas, div, App, Context, Entity, FocusHandle, Focusable as _, IntoE
 use gpui_component::input::{InputEvent, TextareaState};
 use gpui_component::v_flex;
 
-use fugue_store::{ComposerAction, ComposerEvent, ComposerStore, Transcript};
-use ui_kit::{px, textarea, ControlSize, Retained, Tokens, COMPOSER_MAX_W, GUTTER, RADIUS_ISLAND};
+use fugue_store::{ComposerAction, ComposerEvent, ComposerStore, ComposerTarget, Transcript};
+use ui_kit::{px, textarea, ControlSize, Retained, Tokens, COMPOSER_BELOW_H, COMPOSER_MAX_W, COMPOSER_PAD, GUTTER, RADIUS_COMPOSER};
 
 use crate::composer_arrival::Gliding;
 use crate::composer_command::CaretMenu;
+use crate::composer_draft::Heading;
 use crate::composer_files::{route, FileViews, Route};
 use crate::composer_input::InputKeys;
 use crate::composer_library_view::LibraryUi;
@@ -25,7 +27,7 @@ use crate::composer_row::RowMotion;
 use crate::composer_status::StatusUi;
 use crate::composer_tray::{TrayKey, TrayRow};
 
-const PLACEHOLDER: &str = "Message Fugue, / for commands";
+pub(crate) const PLACEHOLDER: &str = "Message Fugue, / for commands";
 pub(crate) const MAX_ROWS: usize = 8;
 
 pub struct Composer {
@@ -45,12 +47,13 @@ pub struct Composer {
     /// The field's history, Escape and height, and the prompt library (FUG-581).
     pub(crate) keys: InputKeys,
     pub(crate) library: LibraryUi,
-    /// The line with the quota warning, the context and MCP chips, and the sign-in field (FUG-581).
+    /// The sign-in to an MCP server, from the row under the box (FUG-581).
     pub(crate) status: StatusUi,
-    pub(crate) last_hint: &'static str,
     /// The way down from the middle of a new session, while it lasts.
     pub(crate) gliding: Option<Gliding>,
     _subscriptions: Vec<Subscription>,
+    /// A new session's title, while this composer stands in the middle of the slot.
+    pub(crate) heading: Option<Heading>,
 }
 
 impl Composer {
@@ -79,11 +82,11 @@ impl Composer {
         self.toggle_panel(Kind::Agent, window, cx);
     }
 
-    /// The bottom edge of the box as last drawn, in the window: where a composer that leaves the middle of a new session
+    /// The bottom edge of the composer as last drawn, in the window: where one that leaves the middle of a new session
     /// starts from.
     pub fn departure(&self) -> Option<gpui::Pixels> {
         let bounds = self.panels.composer.get();
-        (bounds.size.height > px(0.0)).then(|| bounds.bottom())
+        (bounds.size.height > px(0.0)).then(|| bounds.bottom() + px(COMPOSER_BELOW_H))
     }
 
     pub fn new(store: Entity<ComposerStore>, transcript: Option<Entity<Transcript>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -169,8 +172,8 @@ impl Composer {
             keys: InputKeys::default(),
             library,
             status: StatusUi::default(),
-            last_hint: "",
             gliding: None,
+            heading: None,
             _subscriptions: subscriptions,
         };
         this.sync(window, cx);
@@ -251,17 +254,22 @@ impl Render for Composer {
         self.grow_field(window, cx);
         let tray = self.tray(window, cx);
         let width = self.panels.composer.get().size.width;
-        let controls = self.controls(width, window, cx);
+        let below = self.below_row(width, window, cx);
+        let paste = cx.entity().downgrade();
+        let field = textarea(&self.input, ControlSize::Default)
+            .appearance(false)
+            .bordered(false)
+            .on_paste(move |item, _, cx| {
+                paste.update(cx, |this, cx| this.paste_files(item, cx) || this.paste_text(item, cx)).unwrap_or(false)
+            })
+            .into_any_element();
+        let drafting = matches!(self.store.read(cx).state().target(), ComposerTarget::Draft(_));
+        let (content, height) = self.box_content(field, drafting, window, cx);
         let overlays = self.overlays(window, cx);
         let menu = self.command_overlay(window, cx);
         let anchor = self.menu_anchor(cx);
         let files = self.file_strip(window, cx);
-        let status = self.status_line(window, cx);
-        let paste = cx.entity().downgrade();
-        let t = Tokens::of(cx);
-        let (surface, focused_edge, mut edge) = (t.surface_base, t.fg_muted, t.fg_subtle);
-        edge.a *= 0.35;
-        let focused = self.input.focus_handle(cx).is_focused(window);
+        let fill = Tokens::of(cx).composer_fill;
         let (bounds, id) = (self.panels.composer.clone(), cx.entity_id());
         let measure = canvas(
             move |drawn, window, cx| {
@@ -281,23 +289,18 @@ impl Render for Composer {
             .input_keys(keys, cx)
             .relative()
             .w_full()
-            .p_2()
-            .gap_1()
-            .rounded(px(RADIUS_ISLAND))
-            .border_1()
-            // The card sits on the canvas: its own fill and a firmer edge keep it visible in dark.
-            .border_color(if focused { focused_edge } else { edge })
-            .bg(surface)
-            .shadow_md()
-            .children(status)
+            .p(px(COMPOSER_PAD))
+            .rounded(px(RADIUS_COMPOSER))
+            // No edge and no shadow: the fill alone sets the box off the canvas.
+            .bg(fill)
             .children(files)
-            .child(textarea(&self.input, ControlSize::Default).appearance(false).bordered(false).on_paste(move |item, _, cx| {
-                paste.update(cx, |this, cx| this.paste_files(item, cx) || this.paste_text(item, cx)).unwrap_or(false)
-            }))
-            .child(controls)
+            .child(content)
             .child(measure)
             .child(anchor);
-        let root = v_flex().w_full().children(tray).child(card).children(overlays).children(menu);
+        let root = v_flex().w_full().children(tray).child(card).child(below).children(overlays).children(menu);
+        if drafting {
+            return self.drafted(root, height, cx).into_any_element();
+        }
         self.arriving(root, window, cx)
     }
 }
@@ -312,28 +315,4 @@ pub fn docked(composer: &Entity<Composer>) -> impl IntoElement {
         .flex()
         .justify_center()
         .child(div().w_full().max_w(px(COMPOSER_MAX_W)).child(composer.clone()))
-}
-
-/// A new session: the title and the composer in the middle of the slot, where there is no transcript yet.
-pub fn centered(
-    title: impl Into<gpui::SharedString>,
-    workspace: impl Into<gpui::SharedString>,
-    composer: &Entity<Composer>,
-    cx: &App,
-) -> impl IntoElement {
-    let t = Tokens::of(cx);
-    let column = v_flex()
-        .w_full()
-        .items_center()
-        .gap_4()
-        .px(px(GUTTER))
-        .child(
-            v_flex()
-                .items_center()
-                .gap_1()
-                .child(div().text_size(px(ui_kit::TEXT_BODY * 1.6)).text_color(t.fg).child(title.into()))
-                .child(div().text_size(px(ui_kit::TEXT_BODY)).text_color(t.fg_muted).child(workspace.into())),
-        )
-        .child(div().w_full().max_w(px(COMPOSER_MAX_W)).child(composer.clone()));
-    ui_kit::centered_scroll(("draft", composer.entity_id()), column)
 }

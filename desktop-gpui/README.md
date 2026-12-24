@@ -326,7 +326,7 @@ word). A pick only fills the prompt.
 
 ## Attachments (FUG-580)
 
-Files are added with the composer's "+", by pasting an image, or by dropping them anywhere on a session slot or the
+Files are added with the composer's "+" menu, by pasting an image, or by dropping them anywhere on a session slot or the
 new-session view. They belong to the draft key, like the typed text, and go with Send, Steer, Queue and the first prompt
 of a draft. They leave only when the host accepts the write; a queued prompt's files go with its text, so cancelling the
 prompt drops them.
@@ -341,7 +341,7 @@ prompt drops them.
 ## History, templates, Escape and drafts (FUG-581)
 
 - ↑ and ↓ walk the session's earlier prompts while the box is empty or still holds the recalled one. They come from the
-  loaded transcript rows; a locked vault or a cut text gives none. Ctrl+R (or the library button) searches them and the
+  loaded transcript rows; a locked vault or a cut text gives none. Ctrl+R (or "+", Prompt history) searches them and the
   prompt templates: four built in, plus up to 50 of the user's own.
 - Escape, in order: closes what is open, lets a selection go, stops the running turn, folds the expanded field. Once per
   press, only from the composer that has the focus, never while the input method composes.
@@ -352,9 +352,10 @@ prompt drops them.
 
 ## Context usage, MCP and quota (FUG-581)
 
-- A quiet line at the top of the composer's box: "Quota heavy" leading, the context ring and `MCP n/m` trailing. It is
-  its own line, so the row under the field is not squeezed in a narrow split, and it is not there when there is nothing
-  to say. A vendor or session that cannot answer shows nothing.
+- The row under the box holds them (FUG-606): the MCP plug at the left, "Quota heavy" and the context ring at the
+  right. The plug is alone while the servers are fine; with servers that need attention it takes the warning colour and
+  their count. The ring is alone under 70 %, then it warns and shows the share. The full figures are in the tooltip and
+  the accessible label. A vendor or session that cannot answer shows nothing.
 - No polling. A read happens when the composer of a live session is drawn and does not have the value, when its panel
   is opened or refreshed, and after an MCP write. The context is also read again when a turn ends or the model changes.
   A failed read is not repeated until the user does something. An answer is matched by a ticket and the session id.
@@ -365,7 +366,8 @@ prompt drops them.
   redacted from `Debug`, sent once; the field is dropped on submit and when the panel closes.
 - The quota warning is the host's `multi_agent_commands` for a session; a draft, which gets no list, uses Antigravity's
   three commands. It reads no quota.
-- Demo: the chips show made-up values; `FUGUE_DEMO_VENDOR=agy` shows the quota warning and no context or MCP.
+- Demo: the chips show made-up values; `FUGUE_DEMO_VENDOR=agy` shows the quota warning and no context or MCP, and
+  `FUGUE_DEMO_CONTEXT=73` sets the share of the context used.
 
 ## Layout of the code
 
@@ -1331,14 +1333,30 @@ The composer sends what the user typed and draws what the host says; the rules s
   inert when the host says read-only); the model chip offers only the rows of the host's menu for the session's
   vendor, read when the panel opens. The effort level of a running session is the host's too (`effort_options`,
   `effort_chip`, `effort_reset_note`; `SetSessionEffort`, FUG-578): a read-only chip disables the levels with the host's reason.
-- Layout (FUG-578): the box holds the field and one row: the agent chip ("model · effort"), the permission-mode chip, the
-  Workspace chip (new session only), and one round button for what Enter does (send, stop while a turn runs and the field is
-  empty, steer or queue with the word beside it). A second Stop slides in while a turn runs and there is text. Under 600 px of
-  box the mode and workspace chips show their icon only. The host's reasons, failures and held prompts fold in above the box.
+- Layout (FUG-606): a box with no edge and no shadow. With an empty field it is one row: "+", the field and one 32 px
+  button for what Enter does (send, stop while a turn runs and the field is empty, steer or queue). With any text in the
+  field, white space included, or while it is expanded, the field takes the whole width on a row above the buttons
+  (8 rows, then it scrolls); files and pastes alone do not unfold it. The change takes 200 ms, ease-out, with the bottom
+  edge fixed: the text fades in as it rises and the placeholder fades where it stood, and emptying the field plays it
+  backwards, the departed text drawn as a picture that is never the field's value (`composer_unfold`). It turns round
+  from where it is, jumps under reduced motion, and another session's draft is shown as it is at once. The height runs
+  from what was last drawn to the new goal, so a turn-round or a change of line count does not jump. In the middle of a
+  new session the lower edge stays too: title and box are one column that moves up by what the box gains, up to the field's
+  8 rows and as far as there is room above; after that, and in a short slot, it grows downward into the scroll
+  (`composer_draft`). The expanded field grows both ways. A second Stop
+  slides in while a turn runs and there is text, and the expand button is offered beside them from three lines of text or
+  while expanded. "+" lists Attach files, Prompt history, Mention a file and Commands; the last two insert `@` or `/` as typing
+  does. The row under the box has, at the left, the Workspace chip (new session only), the permission mode and MCP, and at
+  the right the model with its effort and the context ring. The mode is its icon alone at the vendor's default (no mode id,
+  or `default`; Codex names its default `on-request/workspace-write`, which shows its name). Under 420 px of box the mode
+  and workspace are icons, the effort is left out and the placeholder is shorter. The mode's icon takes the warning
+  colour when the mode approves by itself and the plain foreground for any other mode that is not the default. Panels of the lower row stand just over their chip and may cover the
+  box; "+", the history and the caret menus stand over the box. The host's reasons, failures and held prompts fold in
+  above the box.
 - Agent panel (FUG-578): search, the vendor tabs (other vendors are disabled in a running session), Recent (new session),
   the host's model rows and "More", "Custom model…", and the effort levels pinned at the bottom. It stays open after a pick;
   Escape, a press outside and the chip close it. It opens from the chip or Cmd/Ctrl+Shift+M; the arrows and Enter work from
-  the search field. It stands above the composer and covers it only with under 300 px free above; only the list scrolls.
+  the search field. It stands just over its chip and is pushed lower only with under 300 px free there; only the list scrolls.
   Mode and workspace menus use the same surface and close on a pick.
 - Prompt queue (FUG-414): a vendor that cannot steer (Antigravity) takes one turn at a time, so while its turn runs the
   host says `queue` and Enter calls `QueuePrompt`. The host holds up to 10 prompts per session in memory (a host restart
@@ -1402,7 +1420,7 @@ The composer sends what the user typed and draws what the host says; the rules s
 - A prompt is never logged: `SendRequest`, `SteerRequest` and the link's command type print its size only.
 - Code: `fugue-hostlink/src/composer*.rs` (values, calls, link), `fugue-store/src/composer_model.rs` and
   `composer_write.rs` (state, no GPUI, tested in `composer_tests.rs`), `composer.rs` (GPUI store),
-  `fugue-modules/session/src/composer.rs` (view), `composer_row.rs` (chips and buttons), `composer_tray.rs` (the lines above),
+  `fugue-modules/session/src/composer.rs` (view), `composer_row.rs` (buttons), `composer_unfold.rs` (the box unfolding), `composer_status.rs` and `composer_status_data.rs` (the row under the box), `composer_tray.rs` (the lines above),
   `composer_panels.rs`, `composer_agent.rs`, `composer_menus.rs` and `popout.rs` (what opens out of a chip),
   `composer_arrival.rs` (the glide); `ui-kit` has the motion (`reveal.rs`, `glide.rs`) and the controls (`chips.rs`).
 - Demo (FUG-578): `FUGUE_DEMO=1` answers the composer with made-up values (`demo_composer.rs`); `FUGUE_DEMO_COMPOSER=running`

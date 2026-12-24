@@ -3,7 +3,7 @@
 
 use crate::composer_model::Action;
 
-/// What the round button is.
+/// What the primary button is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrimaryButton {
     Send,
@@ -15,7 +15,7 @@ pub enum PrimaryButton {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ComposerButtons {
     pub primary: PrimaryButton,
-    /// A second Stop, because the round button is busy with the text.
+    /// A second Stop, because the primary button is busy with the text.
     pub stop_beside: bool,
 }
 

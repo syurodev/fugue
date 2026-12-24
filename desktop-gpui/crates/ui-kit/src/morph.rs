@@ -73,6 +73,11 @@ pub fn ease_in_out(t: f32) -> f32 {
     }
 }
 
+/// Cubic ease-out: fast from the first frame, a long landing that never passes 1.
+pub fn ease_out(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
 /// 0 up to `from`, 1 from `to` on, smooth in between: the timing of one fade.
 pub fn ramp(u: f32, from: f32, to: f32) -> f32 {
     let x = ((u - from) / (to - from)).clamp(0.0, 1.0);
