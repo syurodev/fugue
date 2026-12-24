@@ -17,17 +17,29 @@ use gpui_component::scroll::{ScrollableMask, Scrollbar};
 pub struct HScroll {
     id: ElementId,
     content: AnyElement,
+    handle: Option<ScrollHandle>,
 }
 
 /// Wraps `content` (lines that do not wrap) in a horizontal scroll area. `id` must be unique among the areas drawn together:
 /// the scroll position is kept under it.
 pub fn h_scroll(id: impl Into<ElementId>, content: impl IntoElement) -> HScroll {
-    HScroll { id: id.into(), content: content.into_any_element() }
+    HScroll { id: id.into(), content: content.into_any_element(), handle: None }
+}
+
+impl HScroll {
+    /// Scrolls with the caller's handle, so that the caller can bring a part into view.
+    pub(crate) fn handle(mut self, handle: ScrollHandle) -> Self {
+        self.handle = Some(handle);
+        self
+    }
 }
 
 impl RenderOnce for HScroll {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let handle = window.use_keyed_state((self.id.clone(), "handle"), cx, |_, _| ScrollHandle::default()).read(cx).clone();
+        let handle = match self.handle {
+            Some(handle) => handle,
+            None => window.use_keyed_state((self.id.clone(), "handle"), cx, |_, _| ScrollHandle::default()).read(cx).clone(),
+        };
         let shift_handle = handle.clone();
         // The mask and the bar are siblings of the scrolled element, so they stay on the viewport while the content moves.
         div()
