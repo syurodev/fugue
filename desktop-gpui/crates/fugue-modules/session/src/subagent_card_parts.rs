@@ -55,7 +55,6 @@ fn second_line(run: &SubagentRun) -> String {
 pub(crate) struct Card {
     /// The lead first, then the runs the pill shows.
     pub(crate) faces: Vec<Face>,
-    pub(crate) overflow: Option<SharedString>,
     pub(crate) label: SharedString,
     pub(crate) tooltip: SharedString,
     title: SharedString,
@@ -117,7 +116,6 @@ impl Card {
         let tooltip = if list.tooltip.is_empty() { label } else { &list.tooltip };
         Some(Self {
             faces,
-            overflow: (list.overflow > 0 && !list.overflow_label.is_empty()).then(|| list.overflow_label.clone().into()),
             label: label.clone().into(),
             tooltip: tooltip.clone().into(),
             title: title.unwrap_or_else(|| "Subagents".into()),
@@ -181,7 +179,7 @@ impl SubagentCard {
         let parts = Body {
             head: Head { title: card.title.clone(), sub: card.leads.clone(), working: card.working, lead: card.faces.first().cloned() },
             lines,
-            footer: card.now.as_ref().map(|now| now_bar_box(now, cx)),
+            footer: card.now.as_ref().map(|now| now_bar_box(now, true, cx)),
             flying: card.faces.len(),
             on_title: Self::open_list,
             on_row: Self::open_row,

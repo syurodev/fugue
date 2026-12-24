@@ -3,9 +3,9 @@
 //! fill alone separates, and hover, the open state and the focus ring say what can be pressed.
 
 use gpui::prelude::*;
-use gpui::{div, App, ElementId, SharedString};
+use gpui::{div, App, ElementId, Hsla, SharedString};
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
-use gpui_component::{Disableable as _, Icon, Sizable as _, Size};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::px;
@@ -39,6 +39,14 @@ pub fn quiet_chip(id: impl Into<ElementId>, label: impl Into<SharedString>, open
         .rounded(px(RADIUS_CONTROL))
         .accessibility_label(label)
         .when(open, |el| el.bg(t.composer_hover))
+}
+
+/// What a `quiet_chip` under the pointer is filled with, over the canvas: the Kit's ghost hover, which is half the accent
+/// wash in the dark theme. For whatever on a chip has to be painted in the colour behind it.
+pub fn quiet_chip_hover(cx: &App) -> Hsla {
+    let theme = cx.theme();
+    let wash = if theme.mode.is_dark() { theme.accent.opacity(0.5) } else { theme.accent };
+    Tokens::of(cx).canvas_bg.blend(wash)
 }
 
 /// A square ghost button in the box, with a muted icon. `open` keeps it lit.

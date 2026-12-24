@@ -43,6 +43,8 @@ pub const ROW_H: f32 = 32.0;
 
 /// The text scale of the frame: captions and status lines, secondary text and headings of a list, body text.
 pub const TEXT_CAPTION: f32 = 11.0;
+/// A count inside an avatar-sized circle: "+99" has to fit in 20 px.
+pub const TEXT_COUNT: f32 = 9.5;
 pub const TEXT_SM: f32 = 12.0;
 pub const TEXT_BODY: f32 = 13.0;
 /// The one large figure of a panel.

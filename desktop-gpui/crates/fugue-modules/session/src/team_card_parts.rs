@@ -25,7 +25,6 @@ struct Member {
 pub(crate) struct Team {
     /// The lead first, then the members the pill shows.
     pub(crate) faces: Vec<Face>,
-    pub(crate) overflow: Option<SharedString>,
     pub(crate) label: SharedString,
     pub(crate) tooltip: SharedString,
     title: SharedString,
@@ -69,7 +68,6 @@ impl Team {
         let at_work = if working > 0 { format!(", {working} at work") } else { String::new() };
         Some(Self {
             faces,
-            overflow: (count > PILL_RUNS).then(|| format!("+{}", count - PILL_RUNS).into()),
             label: format!("Team, {size}{at_work}").into(),
             tooltip: format!("Team, {size}{at_work}").into(),
             title: one_line(&session.title),

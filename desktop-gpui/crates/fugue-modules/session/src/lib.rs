@@ -30,6 +30,7 @@ mod composer_mcp_panel;
 mod composer_mcp_sign_in;
 mod composer_menus;
 mod composer_panels;
+mod composer_pills;
 mod composer_row;
 mod composer_status;
 mod composer_status_data;

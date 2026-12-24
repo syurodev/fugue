@@ -25,6 +25,7 @@ use crate::composer_files::{route, FileViews, Route};
 use crate::composer_input::InputKeys;
 use crate::composer_library_view::LibraryUi;
 use crate::composer_panels::{Kind, Panels};
+use crate::composer_pills::Pills;
 use crate::composer_row::RowMotion;
 use crate::composer_status::StatusUi;
 use crate::composer_tray::{TrayKey, TrayRow};
@@ -51,6 +52,8 @@ pub struct Composer {
     pub(crate) library: LibraryUi,
     /// The sign-in to an MCP server, from the row under the box (FUG-581).
     pub(crate) status: StatusUi,
+    /// The subagent and team pills of the row under the box. A new session has none.
+    pub(crate) pills: Option<Pills>,
     /// The way down from the middle of a new session, while it lasts.
     pub(crate) gliding: Option<Gliding>,
     _subscriptions: Vec<Subscription>,
@@ -175,6 +178,7 @@ impl Composer {
             keys: InputKeys::default(),
             library,
             status: StatusUi::default(),
+            pills: None,
             gliding: None,
             heading: None,
             _subscriptions: subscriptions,
