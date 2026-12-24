@@ -110,9 +110,16 @@ where
     let replies = Replies(reply);
     let places = Arc::new(Semaphore::new(MAX_UNANSWERED));
     let written = Arc::new(AtomicU64::new(0));
-    let reader = Reader { replies: replies.clone(), pending: Arc::clone(&pending), forward, places, written: Arc::clone(&written) };
+    let reader = Reader {
+        replies: replies.clone(),
+        pending: Arc::clone(&pending),
+        forward,
+        places,
+        written: Arc::clone(&written),
+        end: Arc::clone(&end),
+    };
     let tasks = Tasks {
-        reader: tokio::spawn(reader.run(BufReader::new(input), Arc::clone(&end))),
+        reader: tokio::spawn(reader.run(BufReader::new(input))),
         writer: tokio::spawn(write(output, queued, end, Arc::clone(&written))),
         written,
     };
@@ -128,12 +135,13 @@ async fn write<W: AsyncWrite + Unpin>(
 ) {
     while let Some((line, _place)) = queued.recv().await {
         if write_line(&mut output, &line, &written).await.is_err() {
+            // Also after a closed input: the vendor did not get what it was owed.
             end.send_if_modified(|end| {
-                let open = *end == End::Open;
-                if open {
+                let first = matches!(*end, End::Open | End::Closed);
+                if first {
                     *end = End::Unwritable;
                 }
-                open
+                first
             });
             return;
         }
@@ -148,12 +156,24 @@ async fn write_line<W: AsyncWrite + Unpin>(output: &mut W, line: &[u8], written:
     output.flush().await
 }
 
+/// Records how the input ended. A failure of stdout is never replaced.
+fn input_ended(end: &watch::Sender<End>, ended: End) {
+    end.send_if_modified(|end| {
+        let changed = *end != End::Unwritable && *end != ended;
+        if changed {
+            *end = ended;
+        }
+        changed
+    });
+}
+
 struct Reader {
     replies: Replies,
     pending: Pending,
     forward: mpsc::Sender<ClientJsonRpcMessage>,
     places: Arc<Semaphore>,
     written: Arc<AtomicU64>,
+    end: Arc<watch::Sender<End>>,
 }
 
 /// Why the reader takes no more lines.
@@ -165,7 +185,7 @@ enum Stop {
 }
 
 impl Reader {
-    async fn run<R: AsyncRead + Unpin>(self, mut input: BufReader<R>, end: Arc<watch::Sender<End>>) {
+    async fn run<R: AsyncRead + Unpin>(self, mut input: BufReader<R>) {
         let mut line = Vec::new();
         let mut own_id = 0;
         let ended = loop {
@@ -182,7 +202,7 @@ impl Reader {
                 Err(Stop::Gone) => return,
             }
         };
-        end.send_replace(ended);
+        input_ended(&self.end, ended);
     }
 
     /// A place for one more request. A closed input ends the wait only once the vendor takes no more
@@ -195,8 +215,18 @@ impl Reader {
         }
     }
 
+    /// The server takes nothing while it answers `initialize`. A closed input then cancels what waits for
+    /// the host, and every request already written is still answered.
     async fn forward(&self, message: ClientJsonRpcMessage) -> Result<(), Stop> {
-        self.forward.send(message).await.map_err(|_| Stop::Gone)
+        let mut sent = std::pin::pin!(self.forward.send(message));
+        let sent = match unless_stalled(&self.written, &mut sent, stdin_closed).await {
+            Some(sent) => sent,
+            None => {
+                input_ended(&self.end, End::Closed);
+                sent.await
+            }
+        };
+        sent.map_err(|_| Stop::Gone)
     }
 
     async fn accept(&self, parsed: Parsed, own_id: i64) -> Result<(), Stop> {
@@ -280,5 +310,45 @@ impl Transport<RoleServer> for VendorTransport {
 
     async fn close(&mut self) -> io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rmcp::model::ErrorData;
+    use tokio::io::duplex;
+
+    use super::*;
+
+    fn some_reply() -> ServerJsonRpcMessage {
+        ServerJsonRpcMessage::error(ErrorData::internal_error("x", None), None)
+    }
+
+    #[tokio::test]
+    async fn a_failed_stdout_is_not_replaced_by_the_input_closing() {
+        let (mut vendor, input) = duplex(64);
+        let (output, gone) = duplex(64);
+        drop(gone);
+        let (mut transport, state, tasks) = start(input, output);
+        transport.send(some_reply()).await.unwrap();
+        // The writer ends on the failed write.
+        tasks.writer.await.unwrap();
+        assert_eq!(state.end(), End::Unwritable);
+        vendor.shutdown().await.unwrap();
+        tasks.reader.await.unwrap();
+        assert_eq!(state.end(), End::Unwritable);
+    }
+
+    #[tokio::test]
+    async fn a_stdout_that_fails_after_the_input_closed_is_still_recorded() {
+        let (vendor, input) = duplex(64);
+        let (output, gone) = duplex(64);
+        drop((vendor, gone));
+        let (mut transport, state, tasks) = start(input, output);
+        tasks.reader.await.unwrap();
+        assert_eq!(state.end(), End::Closed);
+        transport.send(some_reply()).await.unwrap();
+        tasks.writer.await.unwrap();
+        assert_eq!(state.end(), End::Unwritable);
     }
 }

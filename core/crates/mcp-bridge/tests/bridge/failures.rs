@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-use crate::harness::{command, until, Bridge, Host, TOKEN};
+use crate::harness::{command, until, Bridge, Host, HELD, NEVER, TOKEN, WAIT};
 use fugue_mcp_bridge::{MAX_LINE_BYTES, MAX_UNANSWERED};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -165,7 +165,7 @@ async fn a_closed_output_ends_the_bridge() {
 }
 
 fn exit_of(child: &mut Child, otherwise: &str) -> ExitStatus {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + WAIT;
     loop {
         if let Some(status) = child.try_wait().unwrap() {
             return status;
@@ -296,4 +296,35 @@ async fn a_slow_vendor_that_closes_early_gets_every_answer() {
         let (answers, log) = answers_after_closing_early(socket, false, requests, 8 << 10, Duration::from_millis(100));
         assert_eq!((answers, log.as_str()), (1 + 4 + small, ""), "{small} short requests");
     }
+}
+
+/// The server takes nothing while it asks the host for the instructions of `initialize`: closing the input
+/// cancels that wait, so nothing times out, and what was written is still answered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_the_input_during_initialize_does_not_wait_for_the_host() {
+    let host = Host::start(Some(NEVER));
+    let socket = host.socket.to_str().unwrap();
+    let pings: String = (1..=1000).map(|id| ping(&id.to_string())).collect();
+    let (answers, log) = answers_after_closing_early(socket, false, pings, 64 << 10, Duration::ZERO);
+    assert_eq!((answers, log.as_str()), (1001, ""));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn instructions_skipped_for_busy_queries_are_logged() {
+    let host = Host::start(Some(HELD));
+    let mut bridge = Bridge::start(&host);
+    host.stub.release.add_permits(1);
+    bridge.initialize("2025-06-18");
+    for id in 2..=10 {
+        bridge.send(&INITIALIZE.replace("\"id\":0", &format!("\"id\":{id}")));
+    }
+    // Eight wait for the host; the ninth is answered without it.
+    assert!(bridge.reply()["result"].get("instructions").is_none());
+    host.stub.release.add_permits(8);
+    for _ in 0..8 {
+        assert_eq!(bridge.reply()["result"]["instructions"], HELD);
+    }
+    let (code, log) = bridge.finish(true);
+    assert_eq!(code, Some(0));
+    assert!(log.contains("skipped the instructions"), "{log}");
 }

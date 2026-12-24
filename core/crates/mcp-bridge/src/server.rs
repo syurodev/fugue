@@ -106,6 +106,7 @@ impl ServerHandler for Bridge {
         context.peer.set_peer_info(request);
         // A client may repeat `initialize`; past the limit the answer goes without instructions.
         let Ok(_slot) = self.queries.try_acquire() else {
+            log::warn("fugue mcp-bridge skipped the instructions: too many host queries are running", "resource_exhausted");
             return Ok(answer);
         };
         match self.until_cancelled(&context, self.session.instructions()).await {

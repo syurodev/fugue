@@ -20,7 +20,8 @@ use tokio::sync::Semaphore;
 
 pub const TOKEN: &str = "bridge-test-token";
 const SERVICE: &str = "fugue.sessiontools.v1.SessionToolService";
-const WAIT: Duration = Duration::from_secs(30);
+/// A guard against a hang, not a speed limit: generous, as the machine may be loaded.
+pub const WAIT: Duration = Duration::from_secs(120);
 
 /// What the stub saw, and the gate a `held` call waits on.
 pub struct Stub {

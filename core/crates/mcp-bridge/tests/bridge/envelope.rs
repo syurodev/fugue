@@ -62,7 +62,8 @@ async fn a_line_that_cannot_be_served_is_still_answered() {
     ] {
         bridge.send(&line);
         let reply = bridge.reply();
-        assert_eq!(reply["id"], id, "{line}: {reply}");
+        // MCP has no null id: an error for a request whose id cannot be read carries none.
+        assert_eq!(reply.get("id"), (!id.is_null()).then_some(&id), "{line}: {reply}");
         assert_eq!(reply["error"]["code"], code, "{line}: {reply}");
     }
     assert_eq!(bridge.finish(true).0, Some(0));

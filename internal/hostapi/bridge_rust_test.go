@@ -2,13 +2,15 @@ package hostapi
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -40,7 +42,9 @@ type rustBridge struct {
 	// readErr got why.
 	lines   chan string
 	readErr chan error
-	stderr  bytes.Buffer
+	stderr  testutil.SyncBuffer
+	// wait is the one Wait of the process.
+	wait func() error
 }
 
 func startRustBridge(t *testing.T, bin, socket, token string) *rustBridge {
@@ -63,17 +67,37 @@ func startRustBridge(t *testing.T, bin, socket, token string) *rustBridge {
 	if err := b.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	supervise.Go(t.Context(), "test.rust-bridge-read", func(context.Context) error {
+	b.wait = sync.OnceValue(b.cmd.Wait)
+	b.reapOnCleanup(t)
+	supervise.Go(t.Context(), "test.rust-bridge-read", func(ctx context.Context) error {
 		defer close(b.lines)
 		scanner := bufio.NewScanner(out)
 		scanner.Buffer(make([]byte, 0, 64<<10), 4<<20)
 		for scanner.Scan() {
-			b.lines <- scanner.Text()
+			select {
+			case b.lines <- scanner.Text():
+			case <-ctx.Done():
+				return nil
+			}
 		}
 		b.readErr <- scanner.Err()
 		return nil
 	})
 	return b
+}
+
+// reapOnCleanup kills and reaps a bridge that a failed test left running.
+func (b *rustBridge) reapOnCleanup(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		if err := b.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Errorf("kill the bridge: %v", err)
+		}
+		// The exit status is judged by ended; here it is only reaped.
+		if err := b.wait(); err != nil {
+			t.Logf("the bridge ended: %v", err)
+		}
+	})
 }
 
 // line is the next reply, or "" once the output ended. A bridge that stops
@@ -92,7 +116,7 @@ func (b *rustBridge) ended(t *testing.T) bool {
 	if err := testutil.Await(t, b.readErr); err != nil {
 		t.Fatal(err)
 	}
-	return b.cmd.Wait() == nil
+	return b.wait() == nil
 }
 
 func (b *rustBridge) send(t *testing.T, line string) {

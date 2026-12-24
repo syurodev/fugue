@@ -14,7 +14,7 @@ pub enum End {
     Open,
     Closed,
     Oversized,
-    /// Stdout refused a write while the input was still open.
+    /// Stdout refused a write, before or after the input closed.
     Unwritable,
 }
 
