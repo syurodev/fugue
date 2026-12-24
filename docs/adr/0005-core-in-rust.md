@@ -42,9 +42,11 @@ and Go-only statements in ADR 0004 and `AGENTS.md`.
    gracefully after idle timeout), and loses multi-client sharing across `desktop-gpui/`, the CLI,
    and the TUI.
 5. **Migration rules.**
-   - **(a) Tune Go first.** The SQLite and log optimisation tickets (`FUG-560`..`FUG-564`) land on Go
-     before the Rust storage port begins so the Rust port inherits the tuned SQL migrations and
-     nothing is ported twice.
+   - **(a) Tune on the Rust side.** The SQLite and log optimisation tickets (`FUG-560`..`FUG-564`) are
+     implemented in the Rust core (owner, 2026-12-24, `FUG-599`; this replaces "tune Go first"). The Go
+     host keeps the production `fugue.db` until `fugue-hostd` serves the services that use it, so
+     `FUG-561`, `FUG-563` and `FUG-564` reach the app only at that cutover. `FUG-562` is a shared SQL
+     migration and applies to the Go host at once.
    - **(b) Pin and wrap dependencies.** Prefer stable, widely used crates and pin exact versions
      (`=`). Wrap each key external crate behind a thin Fugue-owned module—`fugue-rpc` for
      `connectrpc` + `buffa`/`buffa-types`, and `fugue-mcp-bridge` for `rmcp`—so pre-1.0 or
