@@ -44,6 +44,8 @@ var (
 	coreUnwrapCall  = regexp.MustCompile(`\.unwrap\s*\(`)
 	coreExpectCall  = regexp.MustCompile(`\.expect\s*\(`)
 	coreCfgTestAttr = regexp.MustCompile(`#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]`)
+	coreMainFile    = regexp.MustCompile(`^core/crates/[^/]+/src/(main\.rs|bin/.+\.rs)$`)
+	coreMainInstall = regexp.MustCompile(`(?m)^(async )?fn main\(\)[^{]*\{\s*fugue_platform::panics::install\(\);`)
 	coreTodoTag     = regexp.MustCompile(`\bTODO\s*\(\s*FUG-\d+`)
 )
 
@@ -406,7 +408,8 @@ func coreFileSafetyProblems(file, src string) []string {
 	return out
 }
 
-// coreRustSafetyViolations forbids unsafe code, .unwrap( outside test blocks, and .expect( everywhere.
+// coreRustSafetyViolations forbids unsafe code, .unwrap( outside test blocks, .expect( everywhere, and
+// a binary whose main does not first install the panic hook that hides panic values.
 func coreRustSafetyViolations(r repo) ([]string, error) {
 	files, err := coreRustFiles(r)
 	if err != nil {
@@ -419,6 +422,9 @@ func coreRustSafetyViolations(r repo) ([]string, error) {
 			return nil, err
 		}
 		out = append(out, coreFileSafetyProblems(f, src)...)
+		if coreMainFile.MatchString(f) && !coreMainInstall.MatchString(src) {
+			out = append(out, f+": main must start with fugue_platform::panics::install()")
+		}
 	}
 	slices.Sort(out)
 	return out, nil
@@ -467,6 +473,7 @@ func coreRustRules() []gpuiRule {
 			"core/clippy.toml: an allow-*-in-tests setting needs a comment saying why",
 		}},
 		{"safety", coreRustSafetyViolations, "core-rust-safety-bad", []string{
+			"core/crates/hostd/src/main.rs: main must start with fugue_platform::panics::install()",
 			"core/crates/rpc/src/lib.rs:2: unsafe keyword is forbidden",
 			"core/crates/rpc/src/lib.rs:3: .unwrap( outside test code",
 			"core/crates/rpc/src/lib.rs:4: .expect( is denied everywhere",

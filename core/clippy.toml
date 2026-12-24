@@ -7,3 +7,8 @@ disallowed-methods = [
     { path = "std::panic::set_hook", reason = "call fugue_platform::panics::install" },
     { path = "std::panic::take_hook", reason = "only fugue_platform::panics::install sets the hook" },
 ]
+# A JoinError prints the panic value too. errcode::Error::wrap replaces one; an error type of ours
+# that forwards it (`#[error(transparent)]`) would not be seen (FUG-600).
+disallowed-types = [
+    { path = "tokio::task::JoinError", reason = "it prints the panic value; wrap it with errcode::Error::wrap" },
+]

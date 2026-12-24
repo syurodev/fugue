@@ -138,6 +138,7 @@ fn a_coded_error_inside_an_io_error_is_still_found() {
 
 #[tokio::test]
 async fn the_value_of_a_panicked_task_never_shows_through_a_wrapper() {
+    #[allow(clippy::disallowed_types)]
     async fn panicked() -> tokio::task::JoinError {
         tokio::spawn(async { panic!("sk-live-0123456789") }).await.unwrap_err()
     }

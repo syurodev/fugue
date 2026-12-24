@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use futures::FutureExt;
 use tokio::sync::Semaphore;
+#[allow(clippy::disallowed_types)]
 use tokio::task::{JoinError, JoinHandle};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -158,6 +159,7 @@ impl Task {
     }
 
     /// Waits for the task to return and gives its result.
+    #[allow(clippy::disallowed_types)]
     pub async fn wait(self) -> Result<(), Error> {
         self.handle.await.unwrap_or_else(|err: JoinError| {
             Err(if err.is_cancelled() {
