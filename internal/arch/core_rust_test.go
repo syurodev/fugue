@@ -35,7 +35,7 @@ func coreCrateTable() map[string][]string {
 }
 
 var (
-	coreRPCDepName  = regexp.MustCompile(`\b(connectrpc[_-]build|connectrpc|buffa[_-]types|buffa)\b`)
+	coreRPCDepName  = regexp.MustCompile(`\b(connectrpc[_-]build|connectrpc|buffa[_-]types|buffa|hyper[_-]util|hyper)\b`)
 	coreRMCPDepName = regexp.MustCompile(`\brmcp\b`)
 	coreUnsafeWord  = regexp.MustCompile(`\bunsafe\b`)
 	coreUnwrapCall  = regexp.MustCompile(`\.unwrap\s*\(`)
@@ -172,7 +172,7 @@ func coreFileIsolationProblems(file, crateID, src string) []string {
 		code := gpuiCodeOnly(raw)
 		where := file + ":" + strconv.Itoa(i+1) + ": "
 		if !allowRPC && coreRPCDepName.MatchString(code) {
-			out = append(out, where+"connectrpc/buffa referenced outside crates/rpc or crates/proto")
+			out = append(out, where+"connectrpc/buffa/hyper referenced outside crates/rpc or crates/proto")
 		}
 		if !allowRMCP && coreRMCPDepName.MatchString(code) {
 			out = append(out, where+"rmcp referenced outside crates/mcp-bridge")
@@ -181,7 +181,7 @@ func coreFileIsolationProblems(file, crateID, src string) []string {
 	return out
 }
 
-// coreRustIsolationViolations isolates connectrpc/buffa to rpc/proto and rmcp to mcp-bridge.
+// coreRustIsolationViolations isolates connectrpc/buffa/hyper to rpc/proto and rmcp to mcp-bridge.
 func coreRustIsolationViolations(r repo) ([]string, error) {
 	crates, err := coreCrates(r)
 	if err != nil {
@@ -296,6 +296,12 @@ func coreRustLintViolations(r repo) ([]string, error) {
 		}
 	}
 	out = append(out, coreDepPinProblems(tomlTable(workspace, depsSection))...)
+	// Unoptimised dependencies take seconds to pass a 32 MiB message, past the
+	// deadlines of the contract tests (FUG-570).
+	dev := tomlTable(tomlTable(tomlTable(tomlTable(root, "profile"), "dev"), "package"), "*")
+	if level, ok := dev["opt-level"].(int64); !ok || level < 2 {
+		out = append(out, coreRoot+"/Cargo.toml: [profile.dev.package.\"*\"] must set opt-level 2 or higher")
+	}
 	crates, err := coreCrates(r)
 	if err != nil {
 		return nil, err
@@ -425,8 +431,11 @@ func coreRustRules() []gpuiRule {
 		{"dependency isolation", coreRustIsolationViolations, "core-rust-isolation-bad", []string{
 			"core/crates/hostd/Cargo.toml: hostd may not depend on connectrpc",
 			"core/crates/hostd/Cargo.toml: hostd may not depend on rmcp",
-			"core/crates/hostd/src/main.rs:2: connectrpc/buffa referenced outside crates/rpc or crates/proto",
+			"core/crates/hostd/Cargo.toml: hostd may not depend on hyper",
+			"core/crates/hostd/Cargo.toml: hostd may not depend on hyper-util",
+			"core/crates/hostd/src/main.rs:2: connectrpc/buffa/hyper referenced outside crates/rpc or crates/proto",
 			"core/crates/hostd/src/main.rs:3: rmcp referenced outside crates/mcp-bridge",
+			"core/crates/hostd/src/main.rs:4: connectrpc/buffa/hyper referenced outside crates/rpc or crates/proto",
 		}},
 		{"file size", coreRustSizeViolations, "core-rust-size-bad", []string{
 			"core/crates/rpc/src/big.rs has 401 lines, limit 400",
@@ -442,6 +451,7 @@ func coreRustRules() []gpuiRule {
 			"core/Cargo.toml: [workspace.lints.rust] unsafe_code is \"deny\", want \"forbid\"",
 			"core/Cargo.toml: [workspace.lints.clippy] unwrap_used is \"warn\", want \"deny\"",
 			"core/Cargo.toml: [workspace.dependencies] serde version \"1.0\" must be pinned with '='",
+			"core/Cargo.toml: [profile.dev.package.\"*\"] must set opt-level 2 or higher",
 			"core/crates/rpc/Cargo.toml: [lints] must be exactly `workspace = true`",
 			"core/clippy.toml: an allow-*-in-tests setting needs a comment saying why",
 		}},

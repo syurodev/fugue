@@ -115,14 +115,16 @@ Rows for every direct crate declared in `core/Cargo.toml`. Every version is pinn
 
 | Crate | Version | License | Reason | Approver | Enters |
 | --- | --- | --- | --- | --- | --- |
-| `connectrpc` | `=0.10.0` | Apache-2.0 | ConnectRPC server runtime and, from FUG-569, its Unix socket client (`server`, `client` features), isolated behind `crates/rpc` and generated code in `crates/proto` | owner, FUG-565 / FUG-567 | FUG-567 |
+| `connectrpc` | `=0.10.0` | Apache-2.0 | ConnectRPC server runtime and, from FUG-569, its Unix socket client (features `gzip`, `json`, `server`, `client` only), isolated behind `crates/rpc` and generated code in `crates/proto` | owner, FUG-565 / FUG-567 | FUG-567 |
 | `connectrpc-build` | `=0.10.0` | Apache-2.0 | Build-time ConnectRPC code generation in `crates/proto/build.rs` | owner, FUG-565 / FUG-567 | FUG-567 |
 | `buffa` | `=0.9.2` | Apache-2.0 | Protobuf runtime for generated Host API v1 messages in `crates/proto` and `crates/rpc` | owner, FUG-565 / FUG-567 | FUG-567 |
 | `buffa-types` | `=0.9.2` | Apache-2.0 | Protobuf well-known types (with `json` feature) for `crates/proto` and `crates/rpc` | owner, FUG-565 / FUG-567 | FUG-567 |
 | `protox` | `=0.9.1` | MIT OR Apache-2.0 | Pure-Rust protobuf compiler used in `crates/proto/build.rs` | owner, FUG-565 / FUG-567 | FUG-567 |
+| `hyper` | `=1.13.1` | MIT | HTTP connection driver of the Unix socket server in `crates/rpc`; `connectrpc`'s own loop cannot bound what an unread stream holds or close an unused connection | owner (gate-change-approved, 2026-12-24) | FUG-570 |
+| `http-body-util` | `=0.1.5` | MIT | Makes the one body error `connectrpc` answers with `resource_exhausted`, for the server-wide request budget in `crates/rpc`; already locked by `connectrpc` | pending owner approval, FUG-570 | FUG-570 |
 | `tokio` | `=1.55.0` | MIT | Async runtime and Unix-socket I/O foundation for `crates/rpc` | owner, FUG-565 / FUG-567 | FUG-567 |
 | `http` | `=1.6.0` | MIT OR Apache-2.0 | URI and header types of the Unix socket client in `crates/rpc`; already locked by `connectrpc` | owner, FUG-565 / FUG-569 | FUG-569 |
-| `hyper-util` | `=0.1.22` | MIT | `TokioIo` adapter that hands the trust-checked socket to `connectrpc`; already locked by `connectrpc` | owner, FUG-565 / FUG-569 | FUG-569 |
+| `hyper-util` | `=0.1.22` | MIT | Tokio adapters and graceful-shutdown trait of the server connection driver in `crates/rpc`, and the `TokioIo` adapter that hands the trust-checked socket to `connectrpc` | owner, FUG-565 / FUG-569; server use: owner (gate-change-approved, 2026-12-24) | FUG-569, FUG-570 |
 | `tower` | `=0.5.3` | MIT | `service_fn` connector that runs the socket trust checks before HTTP/2; already locked by `connectrpc` | owner, FUG-565 / FUG-569 | FUG-569 |
 | `rmcp` | `=3.16.0` | Apache-2.0 | MCP Rust SDK (`server`, `transport-io`, default features off) isolated behind `crates/mcp-bridge` | owner, FUG-565 / FUG-567 | FUG-567 |
 | `rustix` | `=1.1.7` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Safe `poll` (`event` feature) by which `crates/mcp-bridge` sees stdin hang up without reading it; already locked | owner, FUG-565 / FUG-569 | FUG-569 |

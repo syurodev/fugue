@@ -63,8 +63,9 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
+    use std::sync::Arc;
 
-    use fugue_rpc::{BoundUnixServer, RpcRouter, ShutdownHandle, UnixServerBuilder};
+    use fugue_rpc::{BoundUnixServer, ConnectionHooks, ConnectionId, RpcRouter, ShutdownHandle, UnixServerBuilder};
     use tokio::net::UnixListener;
 
     use super::*;
@@ -96,6 +97,15 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// A host that keeps its connections, so only the client's own time limits end a call.
+    struct Leased;
+
+    impl ConnectionHooks for Leased {
+        fn is_leased(&self, _id: ConnectionId) -> bool {
+            true
+        }
+    }
+
     #[tokio::test]
     async fn listing_and_instructions_give_up_on_a_silent_host() {
         let dir = private_dir("hung");
@@ -109,7 +119,7 @@ mod tests {
                 std::future::pending::<RpcResult<GetInstructionsResponse>>()
             });
         let (shutdown, seen) = ShutdownHandle::new();
-        let server = tokio::spawn(async move { bound.serve(routes, seen, |_| {}).await });
+        let server = tokio::spawn(async move { bound.serve(routes, seen, Arc::new(Leased)).await });
         let session = Session::attach(&socket, &token()).await.map_err(|err| err.code).unwrap();
         tokio::time::pause();
         let listed = tokio::time::timeout(NEVER, session.list_tools()).await;

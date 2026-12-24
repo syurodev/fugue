@@ -1,121 +1,28 @@
-//! Unix-domain-socket ConnectRPC server enforcing private permissions, peer UID auth and graceful drain.
+//! Unix-domain-socket ConnectRPC server enforcing private permissions, peer UID auth, bounded
+//! resources and graceful drain.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use connectrpc::server::{ConnectionInfo, Server};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
+use tokio::time::Instant;
 
+use crate::budget::Budget;
+use crate::connection::{self, Connection, StreamTasks};
 use crate::error::{ErrorCode, RpcError, RpcResult};
 use crate::fs_trust::{clear_stale_socket, current_euid, remove_file_if_exists, set_socket_mode, verify_private_dir};
+use crate::hooks::{ConnectionHooks, Refusal, Refusals};
 use crate::peer::{ConnMeta, ConnectionId, PeerCred};
 use crate::router::RpcRouter;
+use crate::server_config::UnixServerConfig;
 
-/// Required mode bits for the private directory containing the Host API socket.
-pub const SOCKET_DIR_MODE: u32 = 0o700;
-
-/// Required mode bits for the Host API Unix domain socket file itself.
-pub const SOCKET_FILE_MODE: u32 = 0o600;
-
-/// Maximum Unix domain socket path length in bytes (leaving room for NUL under macOS `sun_path[104]`).
-pub const MAX_SOCKET_PATH_BYTES: usize = 103;
-
-/// Default graceful drain deadline after shutdown is requested.
-pub const DEFAULT_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Validated configuration for binding a local Unix domain socket server.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnixServerConfig {
-    socket_path: PathBuf,
-    dir_mode: u32,
-    socket_mode: u32,
-    drain_timeout: Duration,
-}
-
-impl UnixServerConfig {
-    /// Returns the configured Unix socket path.
-    pub fn socket_path(&self) -> &Path {
-        &self.socket_path
-    }
-
-    /// Returns the required socket directory mode (`0o700` by default).
-    pub const fn dir_mode(&self) -> u32 {
-        self.dir_mode
-    }
-
-    /// Returns the required socket file mode (`0o600` by default).
-    pub const fn socket_mode(&self) -> u32 {
-        self.socket_mode
-    }
-
-    /// Returns the graceful drain timeout.
-    pub const fn drain_timeout(&self) -> Duration {
-        self.drain_timeout
-    }
-}
-
-/// Builder that validates the private directory (0700), socket (0600) and path safety contract.
-#[derive(Debug, Clone)]
-pub struct UnixServerBuilder {
-    socket_path: Option<PathBuf>,
-    dir_mode: u32,
-    socket_mode: u32,
-    drain_timeout: Duration,
-}
-
-impl Default for UnixServerBuilder {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl UnixServerBuilder {
-    /// Creates a builder configured with the default private permission contract (`0700` / `0600`).
-    pub const fn new() -> Self {
-        Self { socket_path: None, dir_mode: SOCKET_DIR_MODE, socket_mode: SOCKET_FILE_MODE, drain_timeout: DEFAULT_DRAIN_TIMEOUT }
-    }
-
-    /// Sets the target Unix socket path. Must be an absolute path without `..` or NUL bytes.
-    pub fn socket_path(mut self, path: impl Into<PathBuf>) -> Self {
-        self.socket_path = Some(path.into());
-        self
-    }
-
-    /// Sets the required directory mode bits. Must equal [`SOCKET_DIR_MODE`] (`0700`).
-    pub fn dir_mode(mut self, mode: u32) -> Self {
-        self.dir_mode = mode;
-        self
-    }
-
-    /// Sets the required socket file mode bits. Must equal [`SOCKET_FILE_MODE`] (`0600`).
-    pub fn socket_mode(mut self, mode: u32) -> Self {
-        self.socket_mode = mode;
-        self
-    }
-
-    /// Sets the graceful drain timeout once shutdown is triggered.
-    pub fn drain_timeout(mut self, timeout: Duration) -> Self {
-        self.drain_timeout = timeout;
-        self
-    }
-
-    /// Validates the builder settings and returns a [`UnixServerConfig`].
-    pub fn build(self) -> RpcResult<UnixServerConfig> {
-        let socket_path = self.socket_path.ok_or_else(|| RpcError::new(ErrorCode::InvalidArgument, "socket path is required"))?;
-        validate_socket_path(&socket_path)?;
-        if self.dir_mode != SOCKET_DIR_MODE {
-            return Err(RpcError::new(ErrorCode::InvalidArgument, "socket directory mode must be 0700"));
-        }
-        if self.socket_mode != SOCKET_FILE_MODE {
-            return Err(RpcError::new(ErrorCode::InvalidArgument, "socket file mode must be 0600"));
-        }
-        Ok(UnixServerConfig { socket_path, dir_mode: self.dir_mode, socket_mode: self.socket_mode, drain_timeout: self.drain_timeout })
-    }
-}
+/// Connections served at once; further ones are closed at accept. Every client holds one leased
+/// connection, so this is far above real use and only bounds a runaway local process.
+pub const MAX_CONNECTIONS: usize = 256;
 
 /// Broadcast handle used to trigger graceful (or forced) shutdown of a [`BoundUnixServer`].
 #[derive(Debug, Clone)]
@@ -189,15 +96,28 @@ impl BoundUnixServer {
         self.expected_uid
     }
 
-    /// Serves `router` until `shutdown_rx` triggers, then drains active connections and unlinks the socket.
-    pub async fn serve<F>(self, router: RpcRouter, mut shutdown_rx: watch::Receiver<Option<bool>>, on_conn_closed: F) -> RpcResult<()>
-    where
-        F: Fn(ConnectionId) + Send + Sync + 'static,
-    {
-        let server = Arc::new(Server::new(router.into_inner()));
-        let on_closed = Arc::new(on_conn_closed);
+    /// Serves `router` until `shutdown_rx` triggers, then drains the connections, unlinks the
+    /// socket and returns once no request handler is left running.
+    ///
+    /// Only the tasks of the server are waited for. Work a handler hands to `spawn_blocking` or to
+    /// a task of its own is not: `serve` may return, and the owner release what that work writes
+    /// to, while it still runs. An owner of such work has to wait for it itself.
+    ///
+    /// A handler still running after the straggler timeout is a [`ErrorCode::Unavailable`]
+    /// error. The owner must then end the process while still holding what the handler may write to.
+    pub async fn serve(
+        self,
+        router: RpcRouter,
+        mut shutdown_rx: watch::Receiver<Option<bool>>,
+        hooks: Arc<dyn ConnectionHooks>,
+    ) -> RpcResult<()> {
+        let service = router.into_service();
         let (conn_shutdown_tx, conn_shutdown_rx) = watch::channel(false);
+        // Never sent on: it closes once every HTTP/2 stream task has dropped its sender.
+        let (streams_alive, mut streams_done) = mpsc::channel::<()>(1);
         let mut tasks = JoinSet::new();
+        let mut refusals = Refusals::default();
+        let budget = Budget::new(self.config.request_budget());
 
         let force = loop {
             tokio::select! {
@@ -210,23 +130,31 @@ impl BoundUnixServer {
                     }
                 }
                 accepted = self.listener.accept() => {
-                    match accepted {
-                        Ok((stream, _addr)) => {
-                            if let Some(meta) = verify_peer(&stream, self.expected_uid, &self.next_conn_id) {
-                                spawn_connection(
-                                    Arc::clone(&server),
-                                    stream,
+                    let refused = match accepted {
+                        // Dropping the stream closes it.
+                        Ok(_) if !make_room(&mut tasks, MAX_CONNECTIONS).await => Refusal::ConnectionCap,
+                        Ok((stream, _addr)) => match verify_peer(&stream, self.expected_uid, &self.next_conn_id) {
+                            Some(meta) => {
+                                let connection = Connection {
+                                    service: service.clone(),
                                     meta,
-                                    conn_shutdown_rx.clone(),
-                                    Arc::clone(&on_closed),
-                                    &mut tasks,
-                                );
+                                    shutdown: conn_shutdown_rx.clone(),
+                                    handshake_timeout: self.config.handshake_timeout(),
+                                    hooks: Arc::clone(&hooks),
+                                    streams: StreamTasks(streams_alive.clone()),
+                                    budget: Arc::clone(&budget),
+                                };
+                                spawn_connection(connection, stream, &mut tasks);
+                                continue;
                             }
-                        }
+                            None => Refusal::PeerUid,
+                        },
                         Err(_) => {
                             tokio::time::sleep(Duration::from_millis(10)).await;
+                            Refusal::Accept
                         }
-                    }
+                    };
+                    refusals.record(refused, Instant::now(), hooks.as_ref());
                 }
                 Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
             }
@@ -234,20 +162,38 @@ impl BoundUnixServer {
 
         drop(self.listener);
         let _ = remove_file_if_exists(self.config.socket_path());
+        refusals.flush(hooks.as_ref());
         let _ = conn_shutdown_tx.send(true);
 
-        if force {
-            tasks.abort_all();
-            while tasks.join_next().await.is_some() {}
-        } else {
+        if !force {
             let drain = async { while tasks.join_next().await.is_some() {} };
-            if tokio::time::timeout(self.config.drain_timeout(), drain).await.is_err() {
-                tasks.abort_all();
-                while tasks.join_next().await.is_some() {}
-            }
+            let _ = tokio::time::timeout(self.config.drain_timeout(), drain).await;
         }
-        Ok(())
+        tasks.abort_all();
+        drop(streams_alive);
+        // A handler that blocks its thread holds its task past the abort: an HTTP/1.1 one the
+        // connection, an HTTP/2 one the detached stream.
+        let stragglers = async {
+            while tasks.join_next().await.is_some() {}
+            streams_done.recv().await;
+        };
+        tokio::time::timeout(self.config.straggler_timeout(), stragglers)
+            .await
+            .map_err(|_| RpcError::new(ErrorCode::Unavailable, "a request handler outlived the drain"))
     }
+}
+
+/// How long a full server waits for a connection that is ending before it refuses one.
+const ROOM_GRACE: Duration = Duration::from_millis(50);
+
+/// Whether another connection fits. Finished tasks not yet joined do not count, and under load a
+/// connection its peer has closed may not have run to its end yet.
+async fn make_room(tasks: &mut JoinSet<()>, cap: usize) -> bool {
+    while tasks.try_join_next().is_some() {}
+    if tasks.len() >= cap {
+        let _ = tokio::time::timeout(ROOM_GRACE, tasks.join_next()).await;
+    }
+    tasks.len() < cap
 }
 
 fn verify_peer(stream: &UnixStream, expected_uid: u32, next_id: &AtomicU64) -> Option<ConnMeta> {
@@ -263,108 +209,28 @@ const fn cred_matches_uid(peer_uid: u32, expected_uid: u32) -> bool {
     peer_uid == expected_uid
 }
 
-fn spawn_connection<F>(
-    server: Arc<Server>,
-    stream: UnixStream,
-    meta: ConnMeta,
-    mut shutdown_rx: watch::Receiver<bool>,
-    on_closed: Arc<F>,
-    tasks: &mut JoinSet<()>,
-) where
-    F: Fn(ConnectionId) + Send + Sync + 'static,
-{
-    let mut info = ConnectionInfo::new();
-    info.extensions_mut().insert(meta);
-    let conn_shutdown = async move {
-        if *shutdown_rx.borrow() {
-            return;
-        }
-        let _ = shutdown_rx.changed().await;
-    };
-    let conn_id = meta.id;
+fn spawn_connection(connection: Connection, stream: UnixStream, tasks: &mut JoinSet<()>) {
+    let id = connection.meta.id;
+    let hooks = Arc::clone(&connection.hooks);
+    hooks.accepted(id);
+    let closed = OnDrop(Some(move || hooks.closed(id)));
     tasks.spawn(async move {
-        let _ = server.serve_connection(stream, info, conn_shutdown).await;
-        on_closed(conn_id);
+        let _closed = closed;
+        connection::serve(connection, stream).await;
     });
 }
 
-fn validate_socket_path(path: &Path) -> RpcResult<()> {
-    let raw = path.as_os_str().as_encoded_bytes();
-    if raw.contains(&0) {
-        return Err(RpcError::new(ErrorCode::InvalidArgument, "socket path must not contain NUL bytes"));
+/// Runs its closure when dropped, so a connection cut at the drain deadline releases its lease too.
+struct OnDrop<F: FnOnce()>(Option<F>);
+
+impl<F: FnOnce()> Drop for OnDrop<F> {
+    fn drop(&mut self) {
+        if let Some(run) = self.0.take() {
+            run();
+        }
     }
-    if !path.is_absolute() {
-        return Err(RpcError::new(ErrorCode::InvalidArgument, "socket path must be absolute"));
-    }
-    if path.components().any(|c| matches!(c, Component::ParentDir)) {
-        return Err(RpcError::new(ErrorCode::InvalidArgument, "socket path must not contain parent traversal"));
-    }
-    if path.parent().is_none() || path.file_name().is_none() {
-        return Err(RpcError::new(ErrorCode::InvalidArgument, "socket path must name a file in a parent directory"));
-    }
-    if raw.len() > MAX_SOCKET_PATH_BYTES {
-        return Err(RpcError::new(ErrorCode::InvalidArgument, "socket path exceeds OS sun_path length limit"));
-    }
-    Ok(())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn builder_accepts_valid_private_socket() {
-        let cfg = UnixServerBuilder::new().socket_path("/tmp/fugue-test/host.sock").build().unwrap();
-        assert_eq!(cfg.socket_path(), Path::new("/tmp/fugue-test/host.sock"));
-        assert_eq!(cfg.dir_mode(), SOCKET_DIR_MODE);
-        assert_eq!(cfg.socket_mode(), SOCKET_FILE_MODE);
-        assert_eq!(cfg.drain_timeout(), DEFAULT_DRAIN_TIMEOUT);
-    }
-
-    #[test]
-    fn builder_rejects_missing_or_relative_path() {
-        let missing = UnixServerBuilder::new().build().unwrap_err();
-        assert_eq!(missing.code(), ErrorCode::InvalidArgument);
-
-        let relative = UnixServerBuilder::new().socket_path("host.sock").build().unwrap_err();
-        assert_eq!(relative.code(), ErrorCode::InvalidArgument);
-    }
-
-    #[test]
-    fn builder_rejects_traversal_nul_root_and_oversized_paths() {
-        let traversal = UnixServerBuilder::new().socket_path("/tmp/fugue/../etc/passwd").build().unwrap_err();
-        assert_eq!(traversal.code(), ErrorCode::InvalidArgument);
-
-        let nul = UnixServerBuilder::new().socket_path("/tmp/fugue/\0host.sock").build().unwrap_err();
-        assert_eq!(nul.code(), ErrorCode::InvalidArgument);
-
-        let root = UnixServerBuilder::new().socket_path("/").build().unwrap_err();
-        assert_eq!(root.code(), ErrorCode::InvalidArgument);
-
-        let long_path = format!("/tmp/{}.sock", "a".repeat(MAX_SOCKET_PATH_BYTES));
-        let too_long = UnixServerBuilder::new().socket_path(long_path).build().unwrap_err();
-        assert_eq!(too_long.code(), ErrorCode::InvalidArgument);
-    }
-
-    #[test]
-    fn builder_rejects_broad_permissions() {
-        let bad_dir = UnixServerBuilder::new().socket_path("/tmp/fugue-test/host.sock").dir_mode(0o755).build().unwrap_err();
-        assert_eq!(bad_dir.code(), ErrorCode::InvalidArgument);
-
-        let bad_file = UnixServerBuilder::new().socket_path("/tmp/fugue-test/host.sock").socket_mode(0o644).build().unwrap_err();
-        assert_eq!(bad_file.code(), ErrorCode::InvalidArgument);
-    }
-
-    #[test]
-    fn shutdown_handle_is_idempotent_and_escalates_to_force() {
-        let (handle, rx) = ShutdownHandle::new();
-        assert!(!handle.is_triggered());
-        handle.trigger(false);
-        assert!(handle.is_triggered());
-        assert_eq!(*rx.borrow(), Some(false));
-        handle.trigger(true);
-        assert_eq!(*rx.borrow(), Some(true));
-        handle.trigger(false);
-        assert_eq!(*rx.borrow(), Some(true));
-    }
-}
+#[path = "tests/server.rs"]
+mod tests;

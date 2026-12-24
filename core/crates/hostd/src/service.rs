@@ -21,6 +21,12 @@ const ERROR_DETAIL_TYPE_NAME: &str = "fugue.host.v1.ErrorDetail";
 const MAX_API_VERSIONS: usize = 64;
 const MAX_TOPIC_BYTES: usize = 128;
 const MAX_COMMAND_ID_BYTES: usize = 128;
+/// One `Subscribe` frame (host-api §6.1 HA-07).
+const SUBSCRIBE_SEND_MAX_BYTES: usize = 4 << 20;
+/// Every request is a few short fields, and `Hello` is read before any lease.
+const REQUEST_MAX_BYTES: usize = 64 * 1024;
+/// A heavy-slot grant is one flag.
+const HEAVY_SLOT_SEND_MAX_BYTES: usize = 1024;
 
 fn validate_bounded_ident(field: &str, value: &str, max_bytes: usize) -> RpcResult<()> {
     if value.trim().is_empty() {
@@ -46,6 +52,7 @@ pub fn build_host_router(state: Arc<HostState>, logger: Arc<HostLogger>) -> RpcR
     let s_heavy = Arc::clone(&state);
 
     RpcRouter::new()
+        .with_default_message_limit(REQUEST_MAX_BYTES)
         .route_unary(HOST_SERVICE_NAME, "Hello", move |ctx, req: HelloRequest| {
             let state = Arc::clone(&s_hello);
             let logger = Arc::clone(&l_hello);
@@ -60,11 +67,11 @@ pub fn build_host_router(state: Arc<HostState>, logger: Arc<HostLogger>) -> RpcR
             let logger = Arc::clone(&l_shutdown);
             async move { handle_shutdown(&state, &logger, ctx, req) }
         })
-        .route_server_stream(HOST_SERVICE_NAME, "Subscribe", move |ctx, req: SubscribeRequest| {
+        .route_server_stream(HOST_SERVICE_NAME, "Subscribe", SUBSCRIBE_SEND_MAX_BYTES, move |ctx, req: SubscribeRequest| {
             let state = Arc::clone(&s_sub);
             async move { handle_subscribe(&state, ctx, req) }
         })
-        .route_server_stream(HOST_SERVICE_NAME, "AcquireHeavySlot", move |ctx, _req: AcquireHeavySlotRequest| {
+        .route_server_stream(HOST_SERVICE_NAME, "AcquireHeavySlot", HEAVY_SLOT_SEND_MAX_BYTES, move |ctx, _req: AcquireHeavySlotRequest| {
             let state = Arc::clone(&s_heavy);
             async move { handle_acquire_heavy_slot(&state, ctx).await }
         })
@@ -111,7 +118,7 @@ fn handle_hello(state: &HostState, logger: &HostLogger, ctx: CallContext, req: H
         state.fail_hello(conn_id);
         return Err(unsupported_version_error(state));
     };
-    state.lease_hello(conn_id, kind);
+    state.lease_hello(conn_id, kind)?;
     logger.log(LogLevel::Info, "client hello accepted");
     Ok(HelloResponse { api_version, host_version: state.host_version.clone(), ..Default::default() })
 }
@@ -245,6 +252,7 @@ mod tests {
     fn rejects_oversized_or_control_char_command_id_and_topic() {
         let (state, logger, dir) = test_state();
         let ctx = CallContext::new(Some(ConnectionId(4)), None);
+        state.open_conn(ConnectionId(4));
         let hello = HelloRequest {
             supported_api_versions: vec!["v1".to_string()],
             client_kind: ProtoKind::CLIENT_KIND_CLI.into(),
@@ -268,6 +276,7 @@ mod tests {
     fn hello_rejects_unsupported_version_with_proto_detail() {
         let (state, logger, dir) = test_state();
         let ctx = CallContext::new(Some(ConnectionId(1)), None);
+        state.open_conn(ConnectionId(1));
         let req = HelloRequest {
             supported_api_versions: vec!["v9".to_string()],
             client_kind: ProtoKind::CLIENT_KIND_CLI.into(),
@@ -284,6 +293,7 @@ mod tests {
     fn shutdown_requires_command_id() {
         let (state, logger, dir) = test_state();
         let ctx = CallContext::new(Some(ConnectionId(2)), None);
+        state.open_conn(ConnectionId(2));
         let hello = HelloRequest {
             supported_api_versions: vec!["v1".to_string()],
             client_kind: ProtoKind::CLIENT_KIND_CLI.into(),

@@ -14,7 +14,7 @@ use fugue_proto::generated::fugue::sessiontools::v1::{
     AttachRequest, AttachResponse, CallToolRequest, CallToolResponse, GetInstructionsRequest, GetInstructionsResponse, ListToolsRequest,
     ListToolsResponse, Tool,
 };
-use fugue_rpc::{ErrorCode, RpcError, RpcRouter, ShutdownHandle, UnixServerBuilder};
+use fugue_rpc::{ConnectionHooks, ConnectionId, ErrorCode, RpcError, RpcRouter, ShutdownHandle, UnixServerBuilder};
 use serde_json::Value;
 use tokio::sync::Semaphore;
 
@@ -98,6 +98,15 @@ fn router(stub: &Arc<Stub>) -> RpcRouter {
         })
 }
 
+/// The stub holds every connection's lease, as the host does for an attached bridge.
+struct Leased;
+
+impl ConnectionHooks for Leased {
+    fn is_leased(&self, _id: ConnectionId) -> bool {
+        true
+    }
+}
+
 pub struct Host {
     pub stub: Arc<Stub>,
     pub dir: PathBuf,
@@ -126,7 +135,7 @@ impl Host {
         let (shutdown, seen) = ShutdownHandle::new();
         let routes = router(&stub);
         let server = tokio::spawn(async move {
-            bound.serve(routes, seen, |_| {}).await.unwrap();
+            bound.serve(routes, seen, Arc::new(Leased)).await.unwrap();
         });
         Self { stub, dir, socket, shutdown, server: Some(server) }
     }

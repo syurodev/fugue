@@ -173,7 +173,8 @@ mod tests {
     use connectrpc::error::ErrorCode as Cc;
 
     use super::*;
-    use crate::{BoundUnixServer, RpcRouter, ShutdownHandle, UnixServerBuilder};
+    use crate::{BoundUnixServer, ConnectionHooks, ConnectionId, RpcRouter, ShutdownHandle, UnixServerBuilder};
+    use std::sync::Arc;
 
     fn set_mode(path: &Path, mode: u32) {
         fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
@@ -227,12 +228,21 @@ mod tests {
 
     const ECHO: &str = "/t.Echo/Echo";
 
+    /// A host that keeps its connections past the handshake timeout.
+    struct Leased;
+
+    impl ConnectionHooks for Leased {
+        fn is_leased(&self, _id: ConnectionId) -> bool {
+            true
+        }
+    }
+
     fn serve(path: &Path) -> (ShutdownHandle, tokio::task::JoinHandle<()>) {
         let config = UnixServerBuilder::new().socket_path(path).drain_timeout(Duration::from_millis(10)).build().unwrap();
         let bound = BoundUnixServer::bind(config).unwrap();
         let routes = RpcRouter::new().route_unary("t.Echo", "Echo", |_, request: StringValue| async move { Ok(request) });
         let (shutdown, seen) = ShutdownHandle::new();
-        let server = tokio::spawn(async move { bound.serve(routes, seen, |_| {}).await.unwrap() });
+        let server = tokio::spawn(async move { bound.serve(routes, seen, Arc::new(Leased)).await.unwrap() });
         (shutdown, server)
     }
 

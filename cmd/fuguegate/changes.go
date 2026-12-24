@@ -185,6 +185,11 @@ func corePathFilter() []string {
 		"core/**", "!core/**/*.md",
 		"proto/**/*.proto",
 		".cargo/**",
+		// The Go contract tests the core job runs against the Rust host (FUG-570).
+		"cmd/fugue/contract_r*",
+		// The bridge's black-box test and the helper that builds core binaries for Go tests (FUG-569).
+		"internal/hostapi/bridge_rust_test.go",
+		"internal/testutil/corebuild*.go",
 		taskfile, prCI,
 	}
 }
