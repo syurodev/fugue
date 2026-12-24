@@ -30,7 +30,7 @@ impl AppFrame {
 
     pub fn render_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         match self.section {
-            // A section whose module has no view cannot be selected (`modules::press`), so only Sessions is reached.
+            // A section with no view is never selected (`Section::has_view`), so only Sessions is reached.
             Section::Sessions | Section::Files | Section::Workitems | Section::Api | Section::Database | Section::ArgoCd => {
                 self.sessions_sidebar(window, cx)
             }

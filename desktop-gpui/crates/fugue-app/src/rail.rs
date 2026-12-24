@@ -10,7 +10,7 @@ use ui_kit::{icon_button, ButtonKind, ControlSize, Tokens, RADIUS_CONTROL};
 use fugue_store::SlotKind;
 
 use crate::frame::AppFrame;
-use crate::modules::{has_view, press, Section};
+use crate::modules::{in_rail, press, Section};
 use ui_kit::px;
 
 /// Wide enough for a compact icon button with a few pixels either side.
@@ -31,7 +31,7 @@ const ITEMS: [(&str, Lucide, &str, bool); 11] = [
     ("rail-argocd", Lucide::Ship, "ArgoCD", false),
 ];
 
-/// The module of each rail item; one with no view yet is not drawn (`modules::has_view`). A module opens in the active
+/// The module of each rail item; one with no view yet is not drawn (`modules::in_rail`). A module opens in the active
 /// slot, and the rail marks the kind the active slot shows. Files is a sidebar section, marked while it is shown.
 /// Naming trap: the "Tasks" item is the task hub (`Workitems`), the "Teams" item is `Tasks`.
 fn target(id: &str) -> Option<SlotKind> {
@@ -54,11 +54,13 @@ fn target(id: &str) -> Option<SlotKind> {
 impl AppFrame {
     /// A rail item, or the palette command that stands for it (`modules::press` says what happens).
     pub(crate) fn rail_pressed(&mut self, kind: SlotKind, cx: &mut Context<Self>) {
-        if self.gated(cx) || !has_view(kind) {
+        if self.gated(cx) || !in_rail(kind) {
             return;
         }
         let next = press(kind, self.section, self.sidebar_open, self.grid.active_kind());
-        self.section = next.section;
+        if next.section.has_view() {
+            self.section = next.section;
+        }
         if next.sidebar_open != self.sidebar_open {
             self.toggle_sidebar(cx);
         }
@@ -75,7 +77,7 @@ impl AppFrame {
         let pending = self.store.read(cx).approvals().read(cx).pending_count();
 
         // An item with no module is left out until it has one (FUG-573).
-        let modules = ITEMS.into_iter().filter_map(|item| target(item.0).filter(|m| has_view(*m)).map(|module| (item, module)));
+        let modules = ITEMS.into_iter().filter_map(|item| target(item.0).filter(|m| in_rail(*m)).map(|module| (item, module)));
         let files = self.sidebar_open && self.section == Section::Files;
         let top = v_flex().items_center().gap_1().children(modules.map(|((id, icon, label, dot), module)| {
             // The Inbox's dot and its tooltip count are the host's real pending count.

@@ -11,6 +11,15 @@ pub(crate) fn has_view(kind: SlotKind) -> bool {
     matches!(kind, SlotKind::Session | SlotKind::Inbox | SlotKind::Accounts | SlotKind::Vault | SlotKind::Subagents | SlotKind::Empty)
 }
 
+/// True for a rail item this version shows. Files is a sidebar section with no slot of its own, so it waits for the
+/// section and not for the File slot, which files are opened in.
+pub(crate) fn in_rail(kind: SlotKind) -> bool {
+    match kind {
+        SlotKind::File => Section::Files.has_view(),
+        _ => has_view(kind),
+    }
+}
+
 /// What the sidebar shows. Inbox, Accounts, Vault, Teams and SSH have no sidebar of their own and leave it as it is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Section {
@@ -35,6 +44,12 @@ impl Section {
             SlotKind::ArgoCd => Some(Self::ArgoCd),
             _ => None,
         }
+    }
+
+    /// True for a section this version can draw; the others are never selected, so a module whose slot comes before its
+    /// sidebar leaves the sidebar as it is.
+    pub(crate) fn has_view(self) -> bool {
+        matches!(self, Self::Sessions)
     }
 }
 

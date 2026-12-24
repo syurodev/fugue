@@ -38,16 +38,6 @@ fugue-module-session = { path = "crates/fugue-modules/session" }
 fugue-module-accounts = { path = "crates/fugue-modules/accounts" }
 fugue-module-vault = { path = "crates/fugue-modules/vault" }
 fugue-module-settings = { path = "crates/fugue-modules/settings" }
-fugue-module-files = { path = "crates/fugue-modules/files" }
-fugue-module-file = { path = "crates/fugue-modules/file" }
-fugue-module-tasks = { path = "crates/fugue-modules/tasks" }
-fugue-module-workitems = { path = "crates/fugue-modules/workitems" }
-fugue-module-memory = { path = "crates/fugue-modules/memory" }
-fugue-module-workspace = { path = "crates/fugue-modules/workspace" }
-fugue-module-ssh = { path = "crates/fugue-modules/ssh" }
-fugue-module-api = { path = "crates/fugue-modules/api" }
-fugue-module-database = { path = "crates/fugue-modules/database" }
-fugue-module-argocd = { path = "crates/fugue-modules/argocd" }
 
 gpui = "=0.3.0"
 # The tree-sitter grammars colour fenced code in the transcript; only the languages the synthetic

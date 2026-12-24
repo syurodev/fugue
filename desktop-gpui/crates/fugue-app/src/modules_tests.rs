@@ -37,3 +37,9 @@ fn the_modules_with_a_view_are_the_ones_built() {
     assert!(built.into_iter().all(has_view));
     assert!(![SlotKind::File, SlotKind::Memory].into_iter().any(has_view));
 }
+
+#[test]
+fn the_files_item_waits_for_its_section_and_not_for_the_file_slot() {
+    assert_eq!(in_rail(SlotKind::File), Section::Files.has_view());
+    assert!(in_rail(SlotKind::Session) && in_rail(SlotKind::Vault) && !in_rail(SlotKind::Database));
+}

@@ -50,7 +50,8 @@ with no view: its slot keeps its title, says the view is not in this version and
 and its payload are saved again as they were.
 
 The sidebar shows the selected rail section (`Section`: Sessions, Files, Tasks, API client, Database, ArgoCD); only
-Sessions has content today, and a section with no view cannot be selected. Sessions and Files hide the sidebar when
+Sessions has content today (`Section::has_view`), and a section with no view cannot be selected. The Files rail item
+waits for its section, not for the File slot. Sessions and Files hide the sidebar when
 pressed again, as in Electron (Sessions only when a Session slot is already active, else it focuses one first). Inbox,
 Accounts, Vault, Teams and SSH have no sidebar and leave the section as it is. Naming trap: the rail's "Tasks" is
 `SlotKind::Workitems` (the task hub) and "Teams" is `SlotKind::Tasks` (the team board).
@@ -596,9 +597,11 @@ crates, and the steps go in this order. Names below are the Accounts ones.
    and fields through the control helpers, `Tag` through `pill`, `Progress` through `gauge`); a colour comes from `Tokens`, and a token that is
    missing is added in `ui-kit/src/theme.rs`, never written in the module.
 6. **The rail entry.** The crate, its `SlotKind`, rail item, offer, header title and palette command are there already
-   for the modules scaffolded by FUG-448. Add the crate to `fugue-app`'s dependencies; add its kind to `has_view` in
+   for the modules scaffolded by FUG-448. Add the crate to `[workspace.dependencies]` (left out until
+   it is used, or cargo warns on every build) and to `fugue-app`'s dependencies; add its kind to `has_view` in
    `modules.rs`; give it an arm in `slot_body` (`slot_content.rs`) and call the view's `opened` in `open_with`
-   (`frame.rs`). A module with a sidebar gets its arm in `render_sidebar`. The module's own header buttons go in
+   (`frame.rs`). A module with a sidebar gets its arm in `render_sidebar` and its
+   section in `Section::has_view`. The module's own header buttons go in
    `SlotHeader::extra`.
 7. **The structure rules** (all enforced by `task arch`): the crate graph above (a module never depends on another module or
    on the hostlink); no RPC path outside the hostlink; `.rs` files of 400 lines or fewer (put long tests in a
