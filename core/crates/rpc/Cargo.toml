@@ -7,12 +7,17 @@ publish.workspace = true
 [dependencies]
 base64.workspace = true
 buffa.workspace = true
-buffa-types.workspace = true
 connectrpc.workspace = true
 futures.workspace = true
+http.workspace = true
+hyper-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+tower.workspace = true
+
+[dev-dependencies]
+buffa-types.workspace = true
 
 [lints]
 workspace = true

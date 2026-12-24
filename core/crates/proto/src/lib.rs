@@ -39,6 +39,12 @@ mod tests {
     use buffa::Message;
 
     #[test]
+    fn the_session_token_is_not_printed() {
+        let request = super::generated::fugue::sessiontools::v1::AttachRequest { session_token: "s3cret".to_owned(), ..Default::default() };
+        assert!(!format!("{request:?}").contains("s3cret"));
+    }
+
+    #[test]
     fn hello_round_trip() {
         let req = HelloRequest {
             client_name: "fugue-test".to_string(),

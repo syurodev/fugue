@@ -434,6 +434,9 @@ jobs:
           restore-keys: core-${{ runner.os }}-${{ hashFiles('core/rust-toolchain.toml') }}-
       - run: go tool task core:lint
       - run: go tool task core:test
+      # The Go tests that build a core binary and drive it against the Go side
+      # (FUG-569). No Go job runs for a change under core/ alone, so they run here.
+      - run: go tool task test-pkg PKG='./cmd/fugue ./internal/hostapi' RUN='TestRust|TestHostServiceContractParity'
 
   # Paused by the owner on 2026-11-05 (quality-gates §11). The job stays so the
   # required status check still reports; nightly mutation-full keeps running.

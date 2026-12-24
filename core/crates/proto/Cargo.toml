@@ -13,7 +13,6 @@ serde_json.workspace = true
 
 [build-dependencies]
 connectrpc-build.workspace = true
-prost.workspace = true
 protox.workspace = true
 
 [lints]

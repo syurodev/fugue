@@ -95,7 +95,9 @@ func goosSuffixes() []string {
 // noGoTrees are the trees no Go job reads: the GPUI desktop client is a Rust
 // crate with its own toolchain (ADR 0004), and the frozen Electron client
 // (ADR 0003, FUG-407) is TypeScript no CI job builds any more. The core reaches
-// both only through the Host API. A Go file in either tree is still a Go input
+// both only through the Host API. The Rust core (core/) is read by no Go job
+// either: the Go tests that build and drive its binaries also run in the core
+// job of pr.yml. A Go file in any of these trees is still a Go input
 // (isGoInput), so the arch rule that keeps Go out of desktop/ keeps running.
 func noGoTrees() []string {
 	return []string{"desktop-gpui/", "desktop/", "core/"}

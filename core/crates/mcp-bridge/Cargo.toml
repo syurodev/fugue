@@ -4,8 +4,22 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "fugue-mcp-bridge"
+path = "src/main.rs"
+
 [dependencies]
+fugue-proto.workspace = true
+fugue-rpc.workspace = true
 rmcp.workspace = true
+# `raw_value` hands a call's arguments to the host as written; `preserve_order` keeps the author's order of
+# a tool schema. Both unify across `core/`: nothing else there reads a JSON map.
+serde_json = { workspace = true, features = ["preserve_order", "raw_value"] }
+rustix.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

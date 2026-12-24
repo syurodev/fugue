@@ -42,7 +42,7 @@ message AcquireHeavySlotResponse {
 
 message AttachRequest {
   // session_token is the token the host minted when it spawned the session.
-  string session_token = 1;
+  string session_token = 1 [debug_redact = true];
 }
 
 message AttachResponse {

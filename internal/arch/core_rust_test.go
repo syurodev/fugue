@@ -30,7 +30,7 @@ func coreCrateTable() map[string][]string {
 		coreRPC:       {},
 		coreProto:     {},
 		coreHostd:     {coreRPC, coreProto},
-		coreMCPBridge: {},
+		coreMCPBridge: {coreRPC, coreProto},
 	}
 }
 
@@ -420,7 +420,6 @@ func coreRustRules() []gpuiRule {
 		{"crate graph", coreRustGraphViolations, "core-rust-graph-bad", []string{
 			"core/crates/rpc/Cargo.toml: rpc may not depend on proto",
 			"core/crates/proto/Cargo.toml: nothing in the workspace may depend on fugue-hostd",
-			"core/crates/mcp-bridge/Cargo.toml: mcp-bridge may not depend on rpc",
 			"core/crates/rogue/Cargo.toml: crate \"rogue\" is not in the core crate table",
 		}},
 		{"dependency isolation", coreRustIsolationViolations, "core-rust-isolation-bad", []string{
