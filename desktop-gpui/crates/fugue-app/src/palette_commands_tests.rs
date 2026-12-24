@@ -33,7 +33,9 @@ fn ids_are_unique_and_every_command_has_a_title_group_and_hint_text() {
 
 #[test]
 fn an_unlocked_app_lists_every_command_in_registry_order() {
-    let all: Vec<_> = COMMANDS.iter().map(|c| c.id).collect();
+    // The "Open" commands of the modules with no view yet are left out.
+    let unbuilt = ["open-tasks", "open-teams", "open-ssh", "open-database", "open-api", "open-argocd"];
+    let all: Vec<_> = COMMANDS.iter().map(|c| c.id).filter(|id| !unbuilt.contains(id)).collect();
     assert_eq!(ids(&open()), all);
     assert!(listed(&open()).iter().all(|(_, _, a)| *a == Availability::Ready));
 }

@@ -11,6 +11,16 @@ members = [
     "crates/fugue-modules/accounts",
     "crates/fugue-modules/vault",
     "crates/fugue-modules/settings",
+    "crates/fugue-modules/files",
+    "crates/fugue-modules/file",
+    "crates/fugue-modules/tasks",
+    "crates/fugue-modules/workitems",
+    "crates/fugue-modules/memory",
+    "crates/fugue-modules/workspace",
+    "crates/fugue-modules/ssh",
+    "crates/fugue-modules/api",
+    "crates/fugue-modules/database",
+    "crates/fugue-modules/argocd",
     "crates/fugue-app",
 ]
 

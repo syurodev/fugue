@@ -1840,6 +1840,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "fugue-module-api"
+version = "0.0.0"
+
+[[package]]
+name = "fugue-module-argocd"
+version = "0.0.0"
+
+[[package]]
+name = "fugue-module-database"
+version = "0.0.0"
+
+[[package]]
+name = "fugue-module-file"
+version = "0.0.0"
+
+[[package]]
+name = "fugue-module-files"
+version = "0.0.0"
+
+[[package]]
+name = "fugue-module-memory"
+version = "0.0.0"
+
+[[package]]
 name = "fugue-module-session"
 version = "0.0.0"
 dependencies = [
@@ -1863,6 +1887,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fugue-module-ssh"
+version = "0.0.0"
+
+[[package]]
+name = "fugue-module-tasks"
+version = "0.0.0"
+
+[[package]]
 name = "fugue-module-vault"
 version = "0.0.0"
 dependencies = [
@@ -1873,6 +1905,14 @@ dependencies = [
  "gpui-kit-assets",
  "ui-kit",
 ]
+
+[[package]]
+name = "fugue-module-workitems"
+version = "0.0.0"
+
+[[package]]
+name = "fugue-module-workspace"
+version = "0.0.0"
 
 [[package]]
 name = "fugue-native"

@@ -1,0 +1,9 @@
+[package]
+name = "fugue-module-argocd"
+description = "ArgoCD module (FUG-448 scaffold, filled by FUG-537)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

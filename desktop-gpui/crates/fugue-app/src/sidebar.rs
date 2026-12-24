@@ -1,14 +1,15 @@
-//! Sidebar island: header, new-session button, filter field and the session tree. The tree itself
-//! is the session module's view. Mirrors `desktop/src/renderer/frame/Sidebar.tsx` and the Kit's
-//! `SidebarShell`.
+//! Sidebar island: the content of the selected rail section. Sessions is a header, new-session button, filter field
+//! and the session tree (the tree is the session module's view); the other sections come with their modules. Mirrors
+//! `desktop/src/renderer/frame/Sidebar.tsx` and the Kit's `SidebarShell`.
 
 use gpui::prelude::*;
-use gpui::{div, Context, FontWeight, IntoElement, Window};
+use gpui::{div, Context, Div, FontWeight, IntoElement, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{button, icon_button, island, lucide, no_click, search_input, ButtonKind, ControlSize, Tokens, ICON_SM};
 
 use crate::frame::AppFrame;
+use crate::modules::Section;
 use ui_kit::px;
 
 pub const SIDEBAR_WIDTH: f32 = 260.0;
@@ -28,6 +29,15 @@ impl AppFrame {
     }
 
     pub fn render_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match self.section {
+            // A section with no view is never selected (`Section::has_view`), so only Sessions is reached.
+            Section::Sessions | Section::Files | Section::Workitems | Section::Api | Section::Database | Section::ArgoCd => {
+                self.sessions_sidebar(window, cx)
+            }
+        }
+    }
+
+    fn sessions_sidebar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let t = Tokens::of(cx);
         let (fg, border) = (t.fg, t.border_subtle);
 

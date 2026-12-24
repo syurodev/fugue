@@ -65,6 +65,14 @@ pub fn kind_icon(kind: SlotKind) -> Lucide {
         SlotKind::Accounts => Lucide::CircleUser,
         SlotKind::Vault => Lucide::KeyRound,
         SlotKind::Subagents => Lucide::Bot,
+        SlotKind::File => Lucide::FileText,
+        SlotKind::Tasks => Lucide::Users,
+        SlotKind::Workitems => Lucide::ListTodo,
+        SlotKind::Memory => Lucide::Brain,
+        SlotKind::Ssh => Lucide::Server,
+        SlotKind::Api => Lucide::Globe,
+        SlotKind::Database => Lucide::Database,
+        SlotKind::ArgoCd => Lucide::Ship,
         SlotKind::Empty => Lucide::LayoutGrid,
     }
 }

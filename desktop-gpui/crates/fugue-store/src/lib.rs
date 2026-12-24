@@ -80,6 +80,7 @@ mod image_cache;
 mod items;
 mod layout;
 mod layout_doc;
+mod layout_payload;
 mod layout_sync;
 mod live;
 mod live_turn;
@@ -116,6 +117,7 @@ mod shots_subagents;
 #[cfg(feature = "shots")]
 mod shots_tasks;
 mod shown_union;
+mod slot_payload;
 mod store;
 mod store_apply;
 mod stream;
@@ -205,6 +207,7 @@ pub use shots_subagents::{subagents_fold_transcript, subagents_store_scene, Suba
 #[cfg(feature = "shots")]
 pub use shots_tasks::{tasks_transcript, TasksScene};
 pub use shown_union::WindowKey;
+pub use slot_payload::{FileSlot, FileTab, SlotPayload, SqlChoice, MAX_FILE_TABS};
 pub use store::{SessionRowOpened, SessionStartedByDraft, SessionStore, SessionsGone};
 pub use subagents_model::{SubagentsPhase, SubagentsRead, SubagentsState};
 pub use subagents_store::SubagentsStore;

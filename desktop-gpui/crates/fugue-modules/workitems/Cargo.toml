@@ -1,0 +1,9 @@
+[package]
+name = "fugue-module-workitems"
+description = "Tasks module (FUG-448 scaffold, filled by FUG-503)"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

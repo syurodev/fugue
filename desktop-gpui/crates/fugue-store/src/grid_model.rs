@@ -1,6 +1,7 @@
 //! The slot grid's state: up to three columns of up to two rows, each cell one slot of a module kind, with one
 //! active slot, at most one maximized slot and a weight per column and per row. A Session slot shows one session
-//! (`grid_sessions.rs`); every other module kind is one entity, open in at most one slot.
+//! (`grid_sessions.rs`) and a File or Memory slot holds a payload (`grid_payload.rs`), one slot per owner; every
+//! other module kind is one entity, open in at most one slot.
 //!
 //! Purpose: pure UI state with no drawing, so every layout rule (the limits, close, move, presets, resize) is
 //! checked without a window. Every operation that can be refused says so in a `can_*` twin and by its result.
@@ -8,13 +9,15 @@
 //! Callers: `fugue-app` (the frame's grid view, the rail, the title bar's Arrange layout menu and the keys).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::grid_types::{
     clamp_pair, normalize_columns, normalize_rows, Cell, Column, Direction, Opened, Preset, Slot, SlotId, SlotKind, Split, MAX_COLUMNS,
     MAX_ROWS,
 };
+use crate::slot_payload::SlotPayload;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct GridModel {
     columns: Vec<Column>,
     active: SlotId,
@@ -22,6 +25,8 @@ pub struct GridModel {
     next_id: u32,
     /// The session each Session slot shows; a Session slot without an entry shows none (`grid_sessions.rs`).
     sessions: HashMap<SlotId, String>,
+    /// What each File and Memory slot holds; shared, so a copy of the grid copies no tab (`grid_payload.rs`).
+    payloads: HashMap<SlotId, Arc<SlotPayload>>,
 }
 
 impl Default for GridModel {
@@ -40,6 +45,7 @@ impl GridModel {
             maximized: None,
             next_id: 2,
             sessions: HashMap::new(),
+            payloads: HashMap::new(),
         }
     }
 
@@ -294,11 +300,11 @@ impl GridModel {
     /// takes it; else the active slot is split to the right and the new slot takes it; only when the grid is full
     /// does it replace the active slot.
     pub fn open_beside_active(&mut self, kind: SlotKind) -> Opened {
-        if kind == SlotKind::Empty {
+        if kind == SlotKind::Empty || kind.needs_payload() {
             return Opened::Refused;
         }
         // Already open: focus it, and do not make room for a slot that would stay empty. A Session slot may repeat.
-        if let Some(open) = self.slots().iter().find(|s| s.kind == kind && kind != SlotKind::Session) {
+        if let Some(open) = self.slots().iter().find(|s| s.kind == kind && !kind.can_repeat()) {
             let id = open.id;
             self.activate(id);
             return Opened::Focused(id);
@@ -311,12 +317,12 @@ impl GridModel {
     }
 
     /// Opens `kind` in `target`, or focuses the slot that already shows it: each module is one entity, except
-    /// the Session, which may be open in several slots.
+    /// the Session, which may be open in several slots. A kind that needs a payload is refused (`open_payload`).
     pub fn open_kind(&mut self, target: SlotId, kind: SlotKind) -> Opened {
-        if kind == SlotKind::Empty || self.slot(target).is_none() {
+        if kind == SlotKind::Empty || kind.needs_payload() || self.slot(target).is_none() {
             return Opened::Refused;
         }
-        if let Some(open) = self.slots().into_iter().find(|s| s.kind == kind && kind != SlotKind::Session) {
+        if let Some(open) = self.slots().into_iter().find(|s| s.kind == kind && !kind.can_repeat()) {
             self.activate(open.id);
             return Opened::Focused(open.id);
         }
@@ -367,6 +373,9 @@ mod drop_ops;
 
 #[path = "grid_sessions.rs"]
 mod session_ops;
+
+#[path = "grid_payload.rs"]
+mod payload_ops;
 
 #[path = "grid_restore.rs"]
 mod restore_ops;

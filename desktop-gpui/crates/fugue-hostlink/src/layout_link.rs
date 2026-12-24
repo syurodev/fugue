@@ -15,7 +15,7 @@ pub enum LayoutCommand {
     Put { command_id: String, window_id: String, expected_revision: u64, document: Vec<u8>, owner: u64 },
 }
 
-// The document names sessions: it is never printed.
+// The document names sessions and paths: it is never printed.
 impl std::fmt::Debug for LayoutCommand {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

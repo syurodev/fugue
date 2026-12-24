@@ -1,21 +1,28 @@
-//! The window's layout as the document the host stores (FUG-436): versioned JSON that holds kinds and object ids only,
-//! never a title, a transcript, a composer text, a path or a secret. The shape follows the one the Electron client wrote
+//! The window's layout as the document the host stores (FUG-436): versioned JSON that holds kinds, object ids and, for a
+//! File slot, the paths of its tabs with their line, caret and scroll (FUG-448). Never a title, a transcript, a composer text,
+//! a file's content or a secret. The document and the paths are never printed. The shape follows the one the Electron client wrote
 //! (`desktop/src/renderer/frame/layoutDocument.ts`), so a layout saved by either is read by this one.
 //!
 //! Writing: `encode` turns a grid into the document. A new-session draft is saved as an empty slot, a session id that is
-//! not well formed is left out, and a document over `MAX_LAYOUT_WRITE_BYTES` is not produced.
+//! not well formed is left out. A document over `MAX_LAYOUT_WRITE_BYTES` loses File tabs until it fits (`layout_payload.rs`),
+//! so the grid itself is always saved.
 //! Reading is forgiving and defensive: the text comes from disk through the host and may be stale or hand-edited. A
 //! document that is not JSON, is not an object, has no readable schema, or lists no slot gives the default layout; a
 //! newer schema is reported so it is left alone; everything else is clamped by `GridModel::restore`.
 //! A column whose `slots` list is empty is dropped by `GridModel::restore`, which shifts the flat `active` and `maximized` indexes of the slots
 //! after it (a document this client wrote never has one; a hand-edited one gets the nearest valid slot).
+//! What a File or Memory slot holds is read and written by `layout_payload.rs`; a path read here is only text, never opened.
 //! Owner: the store layer. Callers: `layout.rs`.
+
+use std::collections::HashSet;
+use std::sync::Arc;
 
 use fugue_hostlink::MAX_LAYOUT_WRITE_BYTES;
 use serde_json::{json, Map, Value};
 
 use crate::grid_model::{ColumnSnapshot, GridSnapshot, RowSnapshot};
 use crate::grid_types::{SlotKind, MAX_COLUMNS, MAX_ROWS};
+use crate::layout_payload;
 use crate::GridModel;
 
 /// The schema this client reads and writes.
@@ -74,15 +81,37 @@ fn kind_name(kind: SlotKind) -> &'static str {
         SlotKind::Vault => "vault",
         // Subagents slot is intentionally NOT persisted in the layout (matches Electron, FUG-555).
         SlotKind::Subagents | SlotKind::Empty => "empty",
+        SlotKind::File => "file",
+        SlotKind::Tasks => "tasks",
+        SlotKind::Workitems => "workitems",
+        SlotKind::Memory => "memory",
+        SlotKind::Ssh => "ssh",
+        SlotKind::Api => "api",
+        SlotKind::Database => "database",
+        SlotKind::ArgoCd => "argocd",
     }
 }
 
-/// A kind this client shows; every other name, the Electron client's other modules included, reads as an empty slot.
+/// A kind this client saves; every other name (the Electron client's `settings` and `subagents` included) reads as an
+/// empty slot. A kind with no view in this version is kept, so it survives a save.
 fn kind_of(name: &str) -> SlotKind {
-    [SlotKind::Session, SlotKind::Inbox, SlotKind::Accounts, SlotKind::Vault]
-        .into_iter()
-        .find(|k| kind_name(*k) == name)
-        .unwrap_or(SlotKind::Empty)
+    [
+        SlotKind::Session,
+        SlotKind::Inbox,
+        SlotKind::Accounts,
+        SlotKind::Vault,
+        SlotKind::File,
+        SlotKind::Tasks,
+        SlotKind::Workitems,
+        SlotKind::Memory,
+        SlotKind::Ssh,
+        SlotKind::Api,
+        SlotKind::Database,
+        SlotKind::ArgoCd,
+    ]
+    .into_iter()
+    .find(|k| kind_name(*k) == name)
+    .unwrap_or(SlotKind::Empty)
 }
 
 /// A weight with three decimals, so the document stays small and a round trip is stable.
@@ -90,15 +119,26 @@ fn weight(w: f32) -> f64 {
     (f64::from(w) * 1000.0).round() / 1000.0
 }
 
-/// The document of `grid` (the tests' entry point; the store encodes the snapshot it holds), with the Settings pane when one was chosen; None when it would not fit the write limit.
+/// The document of `grid` (the tests' entry point; the store encodes the snapshot it holds), with the Settings pane when one was chosen.
 #[cfg(test)]
 pub fn encode(grid: &GridModel, settings_pane: Option<&str>) -> Option<Vec<u8>> {
     encode_snapshot(&grid.snapshot(), settings_pane)
 }
 
 /// `encode` for a grid already taken as data. A write replaces the whole stored document, so a key only another client wrote
-/// (the Electron client's `sidebar`, `sidebar_width`, `workspace_id` and `file` slots) is not kept; Electron is frozen.
+/// (the Electron client's `sidebar`, `sidebar_width` and a Session slot's `workspace_id`) is not kept; Electron is frozen.
+/// File tabs are left out, the least wanted first, until the document fits the write limit; None only when the grid alone
+/// would not fit, which its few short slots cannot reach.
 pub(crate) fn encode_snapshot(snapshot: &GridSnapshot, settings_pane: Option<&str>) -> Option<Vec<u8>> {
+    let order = layout_payload::tab_priority(snapshot);
+    layout_payload::largest_fit(order.len(), MAX_LAYOUT_WRITE_BYTES, |kept| {
+        document(snapshot, settings_pane, &order[..kept].iter().copied().collect())
+    })
+}
+
+/// The document with the tabs named in `kept` as (slot in reading order, tab).
+fn document(snapshot: &GridSnapshot, settings_pane: Option<&str>, kept: &HashSet<(usize, usize)>) -> Option<Vec<u8>> {
+    let mut flat = 0;
     let columns: Vec<Value> = snapshot
         .columns
         .iter()
@@ -108,13 +148,19 @@ pub(crate) fn encode_snapshot(snapshot: &GridSnapshot, settings_pane: Option<&st
                 .iter()
                 .map(|row| {
                     let mut slot = Map::new();
+                    let at = flat;
+                    flat += 1;
                     let session = row.session.as_deref().filter(|id| is_session_id(id));
                     // A session that cannot be saved leaves an empty slot, not a Session slot with nothing in it.
                     let kind = if row.kind == SlotKind::Session && session.is_none() { SlotKind::Empty } else { row.kind };
-                    slot.insert(KEY_KIND.into(), json!(kind_name(kind)));
                     if let (SlotKind::Session, Some(id)) = (kind, session) {
                         slot.insert(KEY_SESSION.into(), json!(id));
                     }
+                    // A File slot with no tab left, like one with no payload, is an empty slot.
+                    let written = row.payload.as_deref().filter(|p| p.kind() == kind);
+                    let written = written.is_some_and(|p| layout_payload::write(&mut slot, p, |tab| kept.contains(&(at, tab))));
+                    let kind = if kind.needs_payload() && !written { SlotKind::Empty } else { kind };
+                    slot.insert(KEY_KIND.into(), json!(kind_name(kind)));
                     // Rows weigh 1 each when equal; a lone row has no height to split.
                     let height = weight(row.weight);
                     if column.rows.len() > 1 && (height - 1.0).abs() > f64::EPSILON {
@@ -134,8 +180,7 @@ pub(crate) fn encode_snapshot(snapshot: &GridSnapshot, settings_pane: Option<&st
     if let Some(pane) = settings_pane.filter(|p| pane_key(p)) {
         doc.insert(KEY_PANE.into(), json!(pane));
     }
-    let bytes = serde_json::to_vec(&Value::Object(doc)).ok()?;
-    (bytes.len() <= MAX_LAYOUT_WRITE_BYTES).then_some(bytes)
+    serde_json::to_vec(&Value::Object(doc)).ok()
 }
 
 /// A usable positive number, else 1 (equal share; `GridModel::restore` then fixes the shares).
@@ -154,7 +199,8 @@ fn read_slot(raw: &Value, rows_in_column: usize) -> Option<RowSnapshot> {
     let kind = slot.get(KEY_KIND).and_then(Value::as_str).map_or(SlotKind::Empty, kind_of);
     let session = slot.get(KEY_SESSION).and_then(Value::as_str).filter(|id| is_session_id(id)).map(str::to_owned);
     let height = if rows_in_column > 1 { share(slot.get(KEY_HEIGHT)) } else { 1.0 };
-    Some(RowSnapshot { weight: height, kind, session })
+    let payload = layout_payload::read(slot, kind).map(Arc::new);
+    Some(RowSnapshot { weight: height, kind, session, payload })
 }
 
 fn read_snapshot(doc: &Map<String, Value>) -> Option<GridSnapshot> {

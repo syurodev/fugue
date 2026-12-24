@@ -12,6 +12,7 @@ use gpui::Context;
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::frame::AppFrame;
+use crate::modules::has_view;
 use crate::shortcuts;
 use crate::zoom::Zoom;
 
@@ -76,11 +77,20 @@ fn when(facts: &Facts, ok: bool, reason: &'static str) -> Availability {
     }
 }
 
+/// A module's command is listed once the module has a view.
+fn module(facts: &Facts, kind: SlotKind) -> Availability {
+    if has_view(kind) {
+        ready(facts)
+    } else {
+        Availability::Hidden
+    }
+}
+
 fn active(frame: &AppFrame) -> fugue_store::SlotId {
     frame.grid.active()
 }
 
-pub(crate) static COMMANDS: [CommandSpec; 16] = [
+pub(crate) static COMMANDS: [CommandSpec; 22] = [
     CommandSpec {
         id: "new-session",
         icon: Lucide::Plus,
@@ -198,6 +208,66 @@ pub(crate) static COMMANDS: [CommandSpec; 16] = [
         shortcut: None,
         enabled: ready,
         run: |frame, cx| frame.open_kind(SlotKind::Vault, cx),
+    },
+    CommandSpec {
+        id: "open-tasks",
+        icon: Lucide::ListTodo,
+        title: |_| "Open Tasks",
+        group: "Go to",
+        keywords: "work items issues",
+        shortcut: None,
+        enabled: |f| module(f, SlotKind::Workitems),
+        run: |frame, cx| frame.rail_pressed(SlotKind::Workitems, cx),
+    },
+    CommandSpec {
+        id: "open-teams",
+        icon: Lucide::Users,
+        title: |_| "Open Teams",
+        group: "Go to",
+        keywords: "team board agents",
+        shortcut: None,
+        enabled: |f| module(f, SlotKind::Tasks),
+        run: |frame, cx| frame.rail_pressed(SlotKind::Tasks, cx),
+    },
+    CommandSpec {
+        id: "open-ssh",
+        icon: Lucide::Server,
+        title: |_| "Open SSH configurations",
+        group: "Go to",
+        keywords: "servers",
+        shortcut: None,
+        enabled: |f| module(f, SlotKind::Ssh),
+        run: |frame, cx| frame.rail_pressed(SlotKind::Ssh, cx),
+    },
+    CommandSpec {
+        id: "open-database",
+        icon: Lucide::Database,
+        title: |_| "Open Database",
+        group: "Go to",
+        keywords: "sql tables connections",
+        shortcut: None,
+        enabled: |f| module(f, SlotKind::Database),
+        run: |frame, cx| frame.rail_pressed(SlotKind::Database, cx),
+    },
+    CommandSpec {
+        id: "open-api",
+        icon: Lucide::Globe,
+        title: |_| "Open API client",
+        group: "Go to",
+        keywords: "http requests",
+        shortcut: None,
+        enabled: |f| module(f, SlotKind::Api),
+        run: |frame, cx| frame.rail_pressed(SlotKind::Api, cx),
+    },
+    CommandSpec {
+        id: "open-argocd",
+        icon: Lucide::Ship,
+        title: |_| "Open ArgoCD",
+        group: "Go to",
+        keywords: "deployments clusters",
+        shortcut: None,
+        enabled: |f| module(f, SlotKind::ArgoCd),
+        run: |frame, cx| frame.rail_pressed(SlotKind::ArgoCd, cx),
     },
     CommandSpec {
         id: "open-settings",
