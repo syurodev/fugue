@@ -221,7 +221,8 @@ func (p *Process) warnSignal(step string, err error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	logger.Warn("could not signal the whole process tree", "step", step, "error", err)
+	logger.Warn("could not signal the whole process tree",
+		"session_id", p.sessionID, "pid", p.PID(), "step", step, "error", err)
 }
 
 func (p *Process) emit(step string) {

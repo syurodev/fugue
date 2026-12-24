@@ -61,3 +61,18 @@ func TestAnUnsignalableSurvivorIsNotProvedGone(t *testing.T) {
 		t.Fatalf("refused signals = %d, want SIGINT, SIGTERM and SIGKILL", refused.Load())
 	}
 }
+
+// A refused SIGKILL is not a failed stop when the tree empties anyway.
+func TestARefusedSigkillOnATreeThatEmptiesIsProvedGone(t *testing.T) {
+	t.Parallel()
+	v := spawnStubbornVendor(t, "sess-eperm-empties")
+	v.list(t, unsignalablePID)
+	refused := refuseSignals(t, v)
+	proof, err := v.stop(t, true)
+	if err != nil || proof.Status != StopProofProved {
+		t.Fatalf("Stop: err=%v proof=%+v", err, proof)
+	}
+	if refused.Load() != 3 {
+		t.Fatalf("refused signals = %d, want SIGINT, SIGTERM and SIGKILL", refused.Load())
+	}
+}

@@ -95,7 +95,7 @@ func (c *cgroupScope) signalProcs(sig syscall.Signal, skipPID int) error {
 			continue
 		}
 		if kerr := send(pid, sig); kerr != nil && !errors.Is(kerr, syscall.ESRCH) {
-			errs = append(errs, kerr)
+			errs = append(errs, fmt.Errorf("signal pid %d: %w", pid, kerr))
 		}
 	}
 	return errors.Join(errs...)
