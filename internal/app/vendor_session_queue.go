@@ -57,7 +57,7 @@ func (a *vendorSessionActor) drainQueue(ctx context.Context) error {
 			break
 		}
 		if errors.Is(err, errVendorSilent) {
-			a.noteDropped(dropped+1+a.manager.prompts.Cancel(a.info.ID, ""), queueDropReason(errcode.DeadlineExceeded))
+			a.noteUnanswered(dropped + a.manager.prompts.Cancel(a.info.ID, ""))
 		}
 		if errors.Is(err, ErrVendorActorFailed) {
 			return err
@@ -125,6 +125,20 @@ func (a *vendorSessionActor) noteDropped(n int, reason string) {
 		noun = "message was"
 	}
 	a.manager.prompts.SetNotice(a.info.ID, fmt.Sprintf("%d queued %s not sent: %s.", n, noun, reason))
+}
+
+// noteUnanswered records the notice for a prompt the vendor never answered,
+// which it may have taken, and the unsent ones behind it.
+func (a *vendorSessionActor) noteUnanswered(unsent int) {
+	notice := "The vendor did not answer in time. One queued message may have been sent."
+	if unsent > 0 {
+		verb := "were"
+		if unsent == 1 {
+			verb = "was"
+		}
+		notice = fmt.Sprintf("The vendor did not answer in time. One queued message may have been sent; %d more %s not.", unsent, verb)
+	}
+	a.manager.prompts.SetNotice(a.info.ID, notice)
 }
 
 // queueDropReason words an error code for the notice.

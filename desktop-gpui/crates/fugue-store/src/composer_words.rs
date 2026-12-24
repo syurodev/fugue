@@ -24,6 +24,9 @@ pub fn failure_text(code: &str) -> &'static str {
         "deadline_exceeded" => "The host is still working on this. Send again to check.",
         // Anything but a message: there is nothing to send again.
         STILL_APPLYING => "The host is still working on this. It may still apply.",
+        "vendor.delivery_unknown" => {
+            "The vendor did not answer, so the session was stopped. Your message may have been delivered. Sending again may repeat it."
+        }
         "vendor.turn_not_active" => "No turn is running in this session any more. Send the message as a new turn.",
         "vendor.unsupported" => "This vendor does not support that action. Wait for the turn to end, then send again.",
         "vendor.command_unavailable" => "That action is not available for this session right now.",

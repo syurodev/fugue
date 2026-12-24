@@ -56,6 +56,7 @@ const (
 	VendorSessionNotFound            Code = "vendor.session_not_found"
 	VendorSessionState               Code = "vendor.session_state"
 	VendorTurnNotActive              Code = "vendor.turn_not_active"
+	VendorDeliveryUnknown            Code = "vendor.delivery_unknown"
 	VendorCapacity                   Code = "vendor.capacity"
 	VendorVaultLocked                Code = "vendor.vault_locked"
 	VendorInvalidProfile             Code = "vendor.invalid_profile"
@@ -263,6 +264,7 @@ func workspaceAndVendorRegistry() []Entry {
 		{VendorSessionNotFound, true, "the vendor session does not exist or is not live"},
 		{VendorSessionState, true, "the vendor session state does not allow the operation (busy, closed or not resumable)"},
 		{VendorTurnNotActive, true, "no vendor turn is running"},
+		{VendorDeliveryUnknown, true, "the vendor did not answer a delivery, so the session was stopped; the message may have been delivered"},
 		{VendorCapacity, true, "the host already runs the maximum number of vendor sessions"},
 		{VendorVaultLocked, true, "the vault is locked; vendor sessions cannot start or take input"},
 		{VendorInvalidProfile, true, "a session profile value is not allowed"},

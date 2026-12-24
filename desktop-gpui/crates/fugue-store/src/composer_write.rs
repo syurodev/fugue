@@ -203,17 +203,8 @@ impl ComposerState {
 
     /// The call under `key` is done: its text is not kept for the target any more, unless the user typed on.
     fn forget(&mut self, key: &str, text: &str) {
-        match self.stash.get(key).map(|kept| kept.trim_end()) {
-            Some(kept) if kept == text => {
-                self.stash.remove(key);
-            }
-            // Text held back and then kept under what was typed meanwhile: only the delivered part goes.
-            Some(kept) => {
-                if let Some(typed) = kept.strip_suffix(text).and_then(|rest| rest.strip_suffix('\n')).map(str::to_owned) {
-                    self.stash.insert(key.to_owned(), typed);
-                }
-            }
-            None => {}
+        if self.stash.get(key).is_some_and(|kept| kept.trim_end() == text) {
+            self.stash.remove(key);
         }
         self.retry = self.retry.take().filter(|r| r.key != key);
     }

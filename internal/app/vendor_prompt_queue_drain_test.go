@@ -14,7 +14,7 @@ const (
 	noticeRefused  = "1 queued message was not sent: the vendor refused it."
 	noticeAllDrop  = "2 queued messages were not sent: the session could not take it."
 	noticeVault    = "2 queued messages were not sent: the vault is locked."
-	noticeTimeout  = "1 queued message was not sent: the vendor did not answer in time."
+	noticeTimeout  = "The vendor did not answer in time. One queued message may have been sent; 1 more was not."
 	queueNoticeMsg = "the notice must not carry a prompt"
 )
 
@@ -85,6 +85,7 @@ func TestADrainedSendThatNeverAnswersEndsAtItsLimit(t *testing.T) {
 	h.session.wedge = map[string]bool{"stuck": true}
 	h.startTurn(t)
 	h.queue(t, "c1", "stuck")
+	h.queue(t, "c2", "behind it")
 	h.endTurn(1, claude.OutcomeCompleted)
 	awaitActor(t, func() bool {
 		h.clock.Advance(VendorDeliveryLimit)

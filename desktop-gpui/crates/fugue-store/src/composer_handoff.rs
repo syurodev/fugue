@@ -11,7 +11,7 @@ impl ComposerState {
         if self.target == Target::Session(session_id.to_owned()) {
             return Some((session_id.to_owned(), text));
         }
-        self.stash.entry(session_id.to_owned()).or_insert(text);
+        self.stash_held(session_id, text);
         None
     }
 
@@ -48,13 +48,31 @@ impl ComposerState {
         })
     }
 
-    /// Keeps text typed for a session whose composer is gone: it comes back when the session is shown again.
+    /// Keeps held back text for the session, under what is already kept there as typed.
+    pub(crate) fn stash_held(&mut self, session_id: &str, held: String) {
+        let text = match self.stash.remove(session_id) {
+            Some(typed) if typed != held => joined(&typed, held),
+            _ => held,
+        };
+        self.stash.insert(session_id.to_owned(), text);
+    }
+
+    /// Keeps text typed for a session whose composer is gone: it comes back when the session is shown again. Text of a
+    /// send still on the way is held back again, so it cannot be sent a second time.
     pub fn keep_text(&mut self, session_id: &str, text: String) {
+        // Runs with nothing typed too: what is held must not reach the input while its send is on the way.
+        let held = self.stash.remove(session_id).filter(|h| !h.is_empty() && *h != text);
+        let text = match held {
+            None => text,
+            Some(held) => match self.inflight.get_mut(session_id).filter(|w| w.text == held) {
+                Some(write) => {
+                    write.held_back = true;
+                    text
+                }
+                None => joined(&text, held),
+            },
+        };
         if !text.is_empty() {
-            // A send still on the way may hold text here: what was typed goes above it.
-            let sending = self.sent_text(session_id);
-            let held = self.stash.get(session_id).filter(|held| Some(held.as_str()) == sending && **held != text);
-            let text = held.map(|held| joined(&text, held.clone())).unwrap_or(text);
             self.stash.insert(session_id.to_owned(), text);
         }
     }

@@ -28,7 +28,10 @@ impl ComposerStore {
             return Some(text);
         }
         let Some(key) = self.state.key() else { return Some(text) };
-        Some(ComposerLibrary::global(cx).read(cx).draft(&key).map_or(text, str::to_owned))
+        // A stored copy of a send still on the way is not put back: Enter would send it again.
+        let sending = self.state.sent_text(&key);
+        let stored = ComposerLibrary::global(cx).read(cx).draft(&key).filter(|draft| Some(draft.trim_end()) != sending);
+        Some(stored.map_or(text, str::to_owned))
     }
 
     /// The host accepted a draft's text, or it moved to the session the draft started.

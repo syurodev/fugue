@@ -159,20 +159,15 @@ impl Panes {
             }
         };
         let mut handoff = take(&mut self.handoffs, id);
-        let kept = take(&mut self.kept, id);
+        let mut kept = take(&mut self.kept, id);
+        if let Some(handoff) = handoff.as_mut().filter(|h| h.text.is_empty()) {
+            handoff.text = kept.take().unwrap_or_default();
+        }
         pane.composer.update(cx, |composer, cx| {
-            match handoff.as_mut() {
-                Some(h) if h.text.is_empty() => h.text = kept.unwrap_or_default(),
-                Some(_) => {}
-                None => {
-                    if let Some(text) = kept {
-                        composer.keep_text(id, text);
-                    }
-                }
-            }
             if let Some(handoff) = handoff {
                 composer.adopt(handoff, cx);
             }
+            composer.keep_text(id, kept.unwrap_or_default());
             composer.want(target, cx);
         });
         pane

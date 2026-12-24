@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"runtime/pprof"
 	"strings"
 	"testing"
 	"time"
@@ -50,10 +51,37 @@ func startDelivery(t *testing.T, call func(context.Context, string, VendorInput)
 	t.Helper()
 	out := make(chan error, 1)
 	supervise.Go(t.Context(), "test-delivery-"+id, func(ctx context.Context) error {
-		out <- call(ctx, testAppPrincipal, VendorInput{CommandID: id, SessionID: queueSessionID, Text: text})
+		// The label is inherited by the goroutine of the delivery's operation.
+		pprof.Do(ctx, pprof.Labels(deliveryLabel, t.Name()+id), func(ctx context.Context) {
+			out <- call(ctx, testAppPrincipal, VendorInput{CommandID: id, SessionID: queueSessionID, Text: text})
+		})
 		return nil
 	})
 	return out
+}
+
+const deliveryLabel = "delivery"
+
+// awaitBlockedOnActor waits until the delivery's operation is blocked handing
+// its command to the busy actor, which is when its actor wait is being timed.
+func awaitBlockedOnActor(t *testing.T, id string) {
+	t.Helper()
+	label := fmt.Sprintf("%q:%q", deliveryLabel, t.Name()+id)
+	testutil.Spin(t, "the delivery blocked on the actor", func() bool {
+		var profile strings.Builder
+		if err := pprof.Lookup("goroutine").WriteTo(&profile, 1); err != nil {
+			t.Fatal(err)
+		}
+		for block := range strings.SplitSeq(profile.String(), "\n\n") {
+			_, stack, labelled := strings.Cut(block, label)
+			_, frames, _ := strings.Cut(stack, "\n")
+			top, _, _ := strings.Cut(frames, "\n")
+			if labelled && strings.Contains(top, "(*vendorSessionActor).submit") {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // TestASendAndASteerBehindASlowStartSnapshotStillSucceed: the send waits for
@@ -67,10 +95,8 @@ func TestASendAndASteerBehindASlowStartSnapshotStillSucceed(t *testing.T) {
 	if err := h.clock.BlockUntilArmed(t.Context(), VendorAnswerLimit); err != nil {
 		t.Fatal(err)
 	}
-	armed := h.clock.Pending()
 	steer := startDelivery(t, h.svc.Steer, "c-steer", "and this")
-	// The steer arms its operation's bound and its caller's wait.
-	testutil.Spin(t, "the steer waiting for its operation", func() bool { return h.clock.Pending() >= armed+2 })
+	awaitBlockedOnActor(t, "c-steer")
 	h.clock.Advance(slowDelivery)
 	close(port.release)
 	if err := testutil.Await(t, send); err != nil {

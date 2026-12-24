@@ -1,6 +1,9 @@
 //! A pane dropped while a write is in flight: its answer, its failure and the text typed for it, the bounds on what is
 //! kept, and the app being told that a draft opened its session. Run on the GPUI test context.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use fugue_hostlink::{Command, ComposerCommand, ComposerUpdate, LinkState, RowsCommand, Update, Write};
 use gpui::TestAppContext;
 
@@ -341,14 +344,13 @@ fn a_draft_closed_before_its_start_answered_still_repeats_it(cx: &mut TestAppCon
     assert_eq!(starts.count(), 1);
 }
 
-/// The session is on screen when the hand-off arrives, and leaves it while the send is still on the way.
 #[gpui::test]
 fn text_held_back_from_a_pane_that_is_dropped_comes_back_once(cx: &mut TestAppContext) {
-    for (typed, result, expected) in [
-        ("", Err(failure("unavailable")), "first"),
-        ("more", Err(failure("unavailable")), "more\nfirst"),
-        ("", Ok(()), ""),
-        ("more", Ok(()), "more"),
+    for (typed, result, back) in [
+        ("", Err(failure("unavailable")), Some("first")),
+        ("more", Err(failure("unavailable")), Some("first")),
+        ("", Ok(()), None),
+        ("more", Ok(()), None),
     ] {
         let mut l = linked(cx);
         show(&l, &["n"], cx);
@@ -358,12 +360,34 @@ fn text_held_back_from_a_pane_that_is_dropped_comes_back_once(cx: &mut TestAppCo
         show(&l, &["b"], cx);
         cx.update(|cx| l.store.update(cx, |s, _| s.keep_session_text("n", typed.into())));
         show(&l, &["n"], cx);
+        assert_eq!(restored(&l, "n", cx).0.as_deref(), Some(typed), "{typed}");
+        let restores = Rc::new(RefCell::new(Vec::new()));
+        let seen = restores.clone();
+        cx.update(|cx| {
+            let composer = l.store.read(cx).pane("n").map(|pane| pane.composer.clone()).unwrap_or_else(|| panic!("a pane"));
+            cx.subscribe(&composer, move |_, event: &ComposerEvent, _| {
+                if let ComposerEvent::Restore { text, .. } = event {
+                    seen.borrow_mut().push(text.clone());
+                }
+            })
+            .detach();
+        });
         apply(&l, written("n", result), cx);
-        assert_eq!(restored(&l, "n", cx).0.as_deref(), Some(expected), "{typed}");
+        assert_eq!(restores.borrow().first().map(String::as_str), back, "{typed}");
     }
 }
 
-/// A hand-off never replaces what is already stored for its session: held back text is not typed text.
+#[gpui::test]
+fn text_kept_for_a_session_is_not_thrown_away_when_its_hand_off_has_text(cx: &mut TestAppContext) {
+    let l = linked(cx);
+    let mut handoff = late_hand_off("n");
+    handoff.retry = None;
+    cx.update(|cx| l.store.update(cx, |s, cx| s.panes.hand_off(handoff, cx)));
+    cx.update(|cx| l.store.update(cx, |s, _| s.keep_session_text("n", "more".into())));
+    show(&l, &["n"], cx);
+    assert_eq!(restored(&l, "n", cx).0.as_deref(), Some("more\nfirst"));
+}
+
 #[gpui::test]
 fn a_hand_off_does_not_overwrite_the_sessions_stored_draft(cx: &mut TestAppContext) {
     let l = linked(cx);

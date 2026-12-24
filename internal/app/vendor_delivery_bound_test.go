@@ -325,7 +325,7 @@ func TestADeliveryTheVendorNeverAnswersStopsTheSession(t *testing.T) {
 			h.clock.Advance(VendorAnswerLimit)
 			requireCode(t, testutil.Await(t, first), errcode.DeadlineExceeded)
 			h.clock.Advance(VendorDeliveryLimit)
-			requireCode(t, testutil.Await(t, startDelivery(t, deliver, "c-silent", promptC)), errcode.VendorSessionState)
+			requireCode(t, testutil.Await(t, startDelivery(t, deliver, "c-silent", promptC)), errcode.VendorDeliveryUnknown)
 			testutil.Spin(t, "the actor gone", func() bool { return h.svc.sessions.actor(queueSessionID) == nil })
 			view, err := h.svc.view(t.Context(), queueSessionID)
 			if err != nil || !isStoppedState(view.State) {

@@ -115,15 +115,14 @@ impl ComposerState {
 
     /// The inputs the text was held back from are going away: it is kept like typed text, and the write is a normal one.
     pub(crate) fn unhold(&mut self) {
+        let mut held = Vec::new();
         for (key, write) in self.inflight.iter_mut().filter(|(_, w)| w.held_back) {
             write.held_back = false;
-            self.stash.insert(key.clone(), write.text.clone());
+            held.push((key.clone(), write.text.clone()));
         }
-    }
-
-    /// Text of `session_id` is kept out of its input while its send is on the way.
-    fn holds_back(&self, session_id: &str) -> bool {
-        self.inflight.get(session_id).is_some_and(|w| w.held_back)
+        for (key, text) in held {
+            self.stash_held(&key, text);
+        }
     }
 
     /// Repeats by itself the first send a draft's composer handed on for `session_id`. The call is taken whether it
@@ -165,9 +164,7 @@ impl ComposerStore {
         let key = handoff.session_id.clone();
         let handed = handoff.text.clone();
         let (text, command) = self.state.adopt(handoff);
-        if !self.state.holds_back(&key) {
-            keep_handed(&key, &handed, cx);
-        }
+        keep_handed(&key, &handed, cx);
         if let Some(text) = text {
             cx.emit(ComposerEvent::Restore { key, text });
         }
