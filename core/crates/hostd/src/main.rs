@@ -124,13 +124,13 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     // Before host.json: a host that cannot serve the transcripts never announces itself.
     let transcripts = open_transcripts(&store, &vault, &hub, &logger).await?;
     let secrets = secrets::open(&store, &vault, &hub, &logger, transcripts.mask()).map_err(|e| format!("open the secrets: {e}"))?;
-    let env = std::env::vars_os().collect();
+    let env: Vec<_> = std::env::vars_os().collect();
     let ports = accounts::Ports {
         state: Arc::clone(&state),
         hub: Arc::clone(&hub),
         logger: Arc::clone(&logger),
         redactor: transcripts.mask(),
-        env,
+        env: env.clone(),
     };
     let accounts = accounts::open(ports).map_err(|e| format!("open the vendor accounts: {e}"))?;
     let vendors = vendor::open(vendor::Host {
@@ -141,6 +141,9 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         transcripts: &transcripts,
         hub: &hub,
         logger: &logger,
+        processes: accounts.processes().clone(),
+        accounts: accounts.registry(),
+        env,
     })
     .await?;
     let hf = HostFile {
@@ -155,8 +158,17 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
     logger.log(LogLevel::Info, "fugue-hostd started");
 
-    let core =
-        Arc::new(Core { state: Arc::clone(&state), logger: Arc::clone(&logger), hub, store, vault, transcripts, secrets, accounts, vendors });
+    let core = Arc::new(Core {
+        state: Arc::clone(&state),
+        logger: Arc::clone(&logger),
+        hub,
+        store,
+        vault,
+        transcripts,
+        secrets,
+        accounts,
+        vendors,
+    });
     let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
     let router = host::routes(router, &core);
     let router = vault_service::routes(router, &core);

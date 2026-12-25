@@ -338,3 +338,6 @@ fn content_is_written_as_go_writes_it() {
     }
     assert!(content::decode(Kind::UserMessage, br#"{"Text":1}"#).is_err());
 }
+
+#[path = "transcript_values.rs"]
+mod values;

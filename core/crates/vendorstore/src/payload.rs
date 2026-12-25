@@ -53,6 +53,22 @@ pub(crate) fn write_as(
         return Err(invalid("payload limit exceeded"));
     }
     reserve(conn, session, data.len() as i64)?;
+    let envelope = seal(conn, context, session, id, kind, data, now)?;
+    statement::execute(conn, INSERT_PAYLOAD, params![id, session, kind, data.len() as i64, envelope]).map_err(sql("store the payload"))?;
+    Ok(())
+}
+
+/// The sealed bytes of a payload `id` of the session, drawing the session's key for the first
+/// one. Nothing but that key is stored.
+pub(crate) fn seal(
+    conn: &Connection,
+    context: &Context,
+    session: &str,
+    id: &str,
+    kind: &str,
+    data: &[u8],
+    now: &str,
+) -> Result<Vec<u8>, Error> {
     let wrapped: Option<Vec<u8>> =
         statement::query_row(conn, SESSION_KEY, [session], |row| row.get(0)).optional().map_err(sql("read the session key"))?;
     #[cfg(test)]
@@ -66,8 +82,13 @@ pub(crate) fn write_as(
             key
         }
     };
-    let envelope = seal_payload(random, binding(session, id, kind, KEY_ID), key.reveal(), data).map_err(unavailable)?;
-    statement::execute(conn, INSERT_PAYLOAD, params![id, session, kind, data.len() as i64, envelope]).map_err(sql("store the payload"))?;
+    seal_payload(random, binding(session, id, kind, KEY_ID), key.reveal(), data).map_err(unavailable)
+}
+
+/// Stores bytes [`seal`] made, which needs no unlocked vault.
+pub(crate) fn store_sealed(conn: &Connection, session: &str, id: &str, kind: &str, size: usize, envelope: &[u8]) -> Result<(), Error> {
+    reserve(conn, session, size as i64)?;
+    statement::execute(conn, INSERT_PAYLOAD, params![id, session, kind, size as i64, envelope]).map_err(sql("store the payload"))?;
     Ok(())
 }
 

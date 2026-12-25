@@ -244,6 +244,13 @@ impl Transcripts {
         Ok(epoch)
     }
 
+    /// Whether a text masked under `masked` in the unlock `epoch` may still be sent, asked when
+    /// it is.
+    fn sendable(&self, epoch: Snapshot, masked: u64) -> Arc<dyn Fn() -> bool + Send + Sync> {
+        let (vault, mask) = (self.vault.clone(), Arc::clone(&self.mask));
+        Arc::new(move || vault.snapshot() == epoch && mask.generation() == masked)
+    }
+
     /// Whether nothing locked the vault since `epoch`.
     fn still(&self, epoch: &Snapshot) -> bool {
         self.vault.snapshot() == *epoch

@@ -136,6 +136,10 @@ impl Monitor {
     /// reads it whole, and new processes are still swept at the same rate.
     pub(crate) fn sweep_table(&self, run: &mut Loop, table: &str, members: &[Arc<Tracker>], joined: bool) {
         let Some(first) = members.first() else { return };
+        if joined {
+            // A new tree has been told nothing: its first sweep reads everything.
+            run.sweepers.remove(table);
+        }
         let sweeper = run.sweepers.entry(table.to_owned()).or_insert_with(|| Arc::clone(&first.table).sweeper());
         let now = Instant::now();
         let guarded = members.iter().any(|member| !member.stop_only);

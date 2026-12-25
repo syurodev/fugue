@@ -19,6 +19,7 @@ use crate::stdin::Stdin;
 use crate::tracker::Tracker;
 
 /// What holds the tree together.
+#[derive(Clone)]
 pub(crate) enum Containment {
     Scope(Arc<Scope>),
     Tracked(Arc<Tracker>),

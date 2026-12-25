@@ -9,12 +9,13 @@ use std::time::SystemTime;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
-use fugue_transcript::{fit_storage, Content, Delta, DeltaCoalescer, DeltaSink, Item, Kind, Metadata, Redactor, View as Shown, ViewKind};
+use fugue_transcript::{fit_storage, Content, Delta, DeltaCoalescer, DeltaSink, Item, Kind, Metadata, View as Shown, ViewKind};
 use fugue_vault::sealing::MAX_PAYLOAD_PLAINTEXT_BYTES;
 use fugue_vendorstore::{Event as StoreEvent, Item as StoreItem, ItemMetadata};
 
 use super::content::{self, View};
 use super::encode::encode;
+use super::mask::Noted;
 use super::{topics, wire, Transcripts};
 use crate::events::Event;
 
@@ -29,6 +30,8 @@ pub(super) struct LiveView {
     pub(super) kind: Kind,
     pub(super) arrival: u64,
     pub(super) arrived_at: SystemTime,
+    /// The generation of the protected values it was masked under.
+    masked: u64,
 }
 
 #[derive(Default)]
@@ -59,12 +62,13 @@ impl SessionLive {
         drop(held);
     }
 
-    pub(super) fn views(&self) -> HashMap<String, LiveView> {
+    /// The views masked with the protected values of `generation`.
+    pub(super) fn views(&self, generation: u64) -> HashMap<String, LiveView> {
         let held = self.held();
         held.views
             .iter()
             // A completed item's durable state supersedes an older view.
-            .filter(|(id, live)| live.revision >= held.completed.get(*id).copied().unwrap_or(0))
+            .filter(|(id, live)| live.masked == generation && live.revision >= held.completed.get(*id).copied().unwrap_or(0))
             .map(|(id, live)| (id.clone(), live.clone()))
             .collect()
     }
@@ -84,7 +88,7 @@ impl SessionLive {
         }
     }
 
-    fn publisher(&self) -> Option<Arc<DeltaCoalescer>> {
+    pub(super) fn publisher(&self) -> Option<Arc<DeltaCoalescer>> {
         self.held().publisher.clone()
     }
 
@@ -100,26 +104,19 @@ struct Sink {
     session: String,
     /// The lock count the publisher started under.
     locks: u64,
+    noted: Arc<Noted>,
 }
 
 impl DeltaSink for Sink {
     fn publish(&self, delta: Delta) {
         if let (Some(service), Some(live)) = (self.service.upgrade(), self.live.upgrade()) {
-            service.publish_delta(&self.session, &live, self.locks, delta);
+            service.publish_delta(&self.session, &live, (self.locks, self.noted.take()), delta);
         }
     }
 }
 
-struct Masked(Arc<Transcripts>);
-
-impl Redactor for Masked {
-    fn redact<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
-        self.0.mask.redact(text)
-    }
-}
-
 impl Transcripts {
-    fn publish_delta(&self, session: &str, live: &SessionLive, locks: u64, delta: Delta) {
+    fn publish_delta(&self, session: &str, live: &SessionLive, (locks, masked): (u64, u64), delta: Delta) {
         let Some(epoch) = self.epoch() else { return };
         {
             let mut held = live.held();
@@ -135,14 +132,12 @@ impl Transcripts {
             let now = self.clock.now();
             let (arrival, arrived_at) = held.views.get(&delta.item_id).map_or((next, now), |old| (old.arrival, old.arrived_at));
             held.arrivals = held.arrivals.max(arrival);
-            let entry = LiveView { view: delta.view.clone(), revision: delta.base_revision, kind: delta.kind, arrival, arrived_at };
+            let view = delta.view.clone();
+            let entry = LiveView { view, revision: delta.base_revision, kind: delta.kind, arrival, arrived_at, masked };
             held.views.insert(delta.item_id.clone(), entry);
         }
         let payload = wire::delta(&delta.item_id, delta.base_revision, delta.kind, View::from(delta.view));
-        let vault = self.vault.clone();
-        let event = Event::new(topics::DELTA_EVENT, payload)
-            .latest_for_key(&delta.item_id)
-            .guarded(Arc::new(move || vault.snapshot() == epoch), None);
+        let event = Event::new(topics::DELTA_EVENT, payload).latest_for_key(&delta.item_id).guarded(self.sendable(epoch, masked), None);
         if self.hub.publish(&topics::delta_topic(session), event).is_err() {
             self.logger.log(crate::config::LogLevel::Warn, "the transcript delta publish failed");
         }
@@ -151,13 +146,16 @@ impl Transcripts {
     /// The delta topic's snapshot, from memory alone.
     pub(super) fn delta_snapshot(&self, live: &SessionLive) -> Vec<u8> {
         let Some(epoch) = self.epoch() else { return wire::delta_snapshot(true, Vec::new()) };
-        let mut views: Vec<(String, LiveView)> = live.views().into_iter().collect();
+        let generation = self.mask.generation();
+        let mut views: Vec<(String, LiveView)> = live.views(generation).into_iter().collect();
         views.sort_by_key(|(_, live)| live.arrival);
         let items = views.into_iter().map(|(id, live)| wire::delta_of(&id, live.revision, live.kind, View::from(live.view))).collect();
-        if self.still(&epoch) {
-            wire::delta_snapshot(false, items)
-        } else {
+        if !self.still(&epoch) {
             wire::delta_snapshot(true, Vec::new())
+        } else if self.mask.generation() != generation {
+            wire::delta_snapshot(false, Vec::new())
+        } else {
+            wire::delta_snapshot(false, items)
         }
     }
 
@@ -176,9 +174,9 @@ impl Transcripts {
             }
             if held.publisher.is_none() {
                 let locks = self.locks.load(Ordering::Acquire);
-                let sink = Sink { service: Arc::downgrade(self), live: Arc::downgrade(&live), session: session.to_owned(), locks };
-                let mask = Arc::new(Masked(Arc::clone(self)));
-                match DeltaCoalescer::new(&self.supervisor, Arc::new(sink), mask) {
+                let (noted, service) = (Arc::new(Noted::new(Arc::clone(&self.mask))), Arc::downgrade(self));
+                let sink = Sink { service, live: Arc::downgrade(&live), session: session.to_owned(), locks, noted: Arc::clone(&noted) };
+                match DeltaCoalescer::new(&self.supervisor, Arc::new(sink), noted) {
                     Ok(publisher) => held.publisher = Some(Arc::new(publisher)),
                     Err(_) => self.logger.log(crate::config::LogLevel::Warn, "a transcript publisher did not start"),
                 }
@@ -259,12 +257,11 @@ impl Transcripts {
         let committed = self.store.stored_item(session, id).await?;
         let at = u64::try_from(at).map_err(|_| Error::new(Code::Internal, "negative vendor sequence"))?;
         // The journal is committed: without the protected values the event goes out without a view.
-        let view = self
-            .read_epoch()
-            .await
-            .unwrap_or_default()
+        let epoch = self.read_epoch().await.unwrap_or_default();
+        let masked = self.mask.generation();
+        let view = epoch
             .zip(content)
-            .map(|(epoch, content)| (content::item_view(content, Kind::parse(&committed.kind), self.mask.as_ref()), epoch));
+            .map(|(epoch, content)| (content::item_view(content, Kind::parse(&committed.kind), self.mask.as_ref()), (epoch, masked)));
         let event = self.item_event(&committed, at, view.filter(|(view, _)| !view.is_empty()))?;
         // The journal is committed: a failed publish is the topic owner's fault, not the caller's.
         if self.hub.publish(&topics::topic(session), event).is_err() {

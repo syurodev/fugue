@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use fugue_platform::clock::{Clock, FakeClock};
 use fugue_platform::errcode::{Code, Error};
 use fugue_vendor_contract::{
-    AccountHome, AccountVendor, Accounts, Adapter, CheckOutcome, LoginState, Probe, RateLimit, Session, Spawned, StartSpec, Window,
+    AccountHome, AccountVendor, Accounts, Adapter, CheckOutcome, LoginState, Probe, RateLimit, Session, Spawning, StartSpec, Window,
 };
 use futures::future::BoxFuture;
 use tokio::sync::Notify;
@@ -63,8 +63,12 @@ impl Adapter for Fake {
         })
     }
 
-    fn start<'a>(&'a self, _: &'a StartSpec, _: Spawned) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {
+    fn start<'a>(&'a self, _: &'a StartSpec, _: Spawning) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {
         Box::pin(async { Err(Error::new(Code::Internal, "a check starts no session")) })
+    }
+
+    fn shutdown(&self, _: Duration) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
     }
 }
 

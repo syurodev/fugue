@@ -11,7 +11,7 @@ use fugue_vendor_contract::{
 use fugue_vendorstore::Session as Record;
 use tokio::time::Instant;
 
-use super::command::{digest, ANSWER_LIMIT};
+use super::command::{digest, hex, sha256, ANSWER_LIMIT};
 use super::deliver::Claim;
 use super::failure::{self, public, safe, state_refused, Failed};
 use super::finish::lost_run;
@@ -94,7 +94,7 @@ impl VendorSessions {
             return Err(Failed::new(Code::VendorInvalidProfile, "resume uses the session's stored handle"));
         }
         profile.validate()?;
-        let canonical = ["resume", session, &workspace_id, &root_name, &profile.model, &profile.effort];
+        let canonical = ["resume", session, &workspace_id, &root_name, &profile.model, &profile.effort, &profile.permission_mode];
         let service = Arc::clone(self);
         let (id, workspace, root, mode) = (session.to_owned(), workspace_id.clone(), root_name.clone(), profile.permission_mode.clone());
         let work = async move {
@@ -115,7 +115,11 @@ impl VendorSessions {
             origin: InputOrigin::User,
             attachments: native_attachments(&attachments),
         };
-        let canonical = ["send", &session_id, &text];
+        let files: Vec<String> = attachments.iter().map(|file| hex(&sha256(&file.data))).collect();
+        let mut canonical = vec!["send", &session_id, &text];
+        for (file, data) in attachments.iter().zip(&files) {
+            canonical.extend([file.name.as_str(), file.media_type.as_str(), data.as_str()]);
+        }
         let claim = Claim::new(command_id, digest(&canonical));
         let (service, id) = (Arc::clone(self), session_id.clone());
         let work = async move { service.deliver(&id, input, claim).await.map(|()| None) };

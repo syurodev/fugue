@@ -12,11 +12,12 @@ use fugue_process::{Identity, Reason, StopProof, StopStatus};
 use fugue_transcript::{Content, TurnDiffMetadata};
 use fugue_vendor_contract::{
     turn_not_running, AccountHome, Adapter, CloseReason, Decision, Events, ExitStatus, Input, Observation, PeerOwner, Probe, Session,
-    Spawned, StartSpec, TurnRef,
+    Spawning, StartSpec, TurnRef,
 };
 use futures::future::BoxFuture;
 use futures::FutureExt;
 use tokio::sync::{mpsc, Notify, Semaphore};
+use tokio_util::sync::CancellationToken;
 
 use crate::services::vendor::TurnSnapshots;
 
@@ -55,6 +56,10 @@ pub(super) struct Vendor {
     pub(super) interrupts: AtomicUsize,
     pub(super) interrupted: Notify,
     pub(super) resolved: Notify,
+    /// Holds a start in its probe, before anything is spawned.
+    pub(super) probe_gate: Gate,
+    /// Holds a start at its spawn, before the process is registered.
+    pub(super) spawn_gate: Gate,
     /// Holds a start after its process is registered.
     pub(super) start_gate: Gate,
     /// Holds a send after the vendor took the turn.
@@ -69,7 +74,18 @@ pub(super) struct Vendor {
     pub(super) events_dropped: AtomicBool,
     /// The process id the next peer owner claims.
     pub(super) pid: Mutex<i32>,
-    turns: AtomicUsize,
+    /// What a close proves, when it is not an empty tree.
+    pub(super) close_proof: Mutex<Option<StopProof>>,
+    /// Holds a close after the session stopped taking interrupts.
+    pub(super) close_gate: Gate,
+    /// The sessions closed so far.
+    pub(super) closes: AtomicUsize,
+    /// An interrupt fails as a vendor that does not stop.
+    pub(super) interrupt_fails: AtomicBool,
+    /// The next send panics.
+    pub(super) send_panics: AtomicBool,
+    /// The turns named so far.
+    pub(super) turns: AtomicUsize,
 }
 
 impl Vendor {
@@ -91,7 +107,8 @@ pub(super) struct FakeAdapter(pub(super) Arc<Vendor>);
 
 struct Owner {
     pid: i32,
-    closed: Arc<AtomicBool>,
+    /// The tree was read as empty.
+    empty: Arc<AtomicBool>,
 }
 
 impl PeerOwner for Owner {
@@ -101,11 +118,11 @@ impl PeerOwner for Owner {
     }
 
     fn owns_pid(&self, pid: i32) -> Result<bool, Error> {
-        Ok(pid == self.pid && !self.closed.load(Ordering::SeqCst))
+        Ok(pid == self.pid && !self.empty.load(Ordering::SeqCst))
     }
 
     fn tree_empty(&self) -> Result<bool, Error> {
-        Ok(self.closed.load(Ordering::SeqCst))
+        Ok(self.empty.load(Ordering::SeqCst))
     }
 }
 
@@ -114,16 +131,19 @@ impl Adapter for FakeAdapter {
         async {}.boxed()
     }
 
-    fn probe<'a>(&'a self, _home: &'a AccountHome) -> BoxFuture<'a, Result<Probe, Error>> {
+    fn probe<'a>(&'a self, _home: &'a AccountHome, _cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>> {
         async { Ok(Probe::default()) }.boxed()
     }
 
-    fn start<'a>(&'a self, spec: &'a StartSpec, spawned: Spawned) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {
+    fn start<'a>(&'a self, spec: &'a StartSpec, spawning: Spawning) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {
         async move {
             let vendor = Arc::clone(&self.0);
             vendor.specs.lock().unwrap().push(spec.clone());
-            let closed = Arc::new(AtomicBool::new(false));
-            let owner = Arc::new(Owner { pid: *vendor.pid.lock().unwrap(), closed: Arc::clone(&closed) });
+            vendor.probe_gate.pass().await;
+            let spawned = spawning();
+            vendor.spawn_gate.pass().await;
+            let empty = Arc::new(AtomicBool::new(false));
+            let owner = Arc::new(Owner { pid: *vendor.pid.lock().unwrap(), empty });
             spawned(Arc::clone(&owner) as Arc<dyn PeerOwner>);
             vendor.start_gate.pass().await;
             let (output, receiver) = mpsc::unbounded_channel();
@@ -133,7 +153,7 @@ impl Adapter for FakeAdapter {
             let session = FakeSession {
                 vendor,
                 owner,
-                closed,
+                closing: AtomicBool::new(false),
                 running: Mutex::default(),
                 events: Mutex::new(Some(events)),
                 // Closed by `close`, so that a held send ends with the process.
@@ -175,7 +195,7 @@ impl Events for FakeEvents {
 struct FakeSession {
     vendor: Arc<Vendor>,
     owner: Arc<Owner>,
-    closed: Arc<AtomicBool>,
+    closing: AtomicBool,
     running: Mutex<Option<String>>,
     events: Mutex<Option<FakeEvents>>,
     gone: Semaphore,
@@ -193,6 +213,7 @@ impl Session for FakeSession {
     fn send(&self, input: Input) -> BoxFuture<'_, Result<TurnRef, Error>> {
         async move {
             self.vendor.sent.lock().unwrap().push(input.text);
+            assert!(!self.vendor.send_panics.swap(false, Ordering::SeqCst), "a send that panics");
             if let Some(text) = self.vendor.send_error.lock().unwrap().clone() {
                 return Err(Error::new(Code::Internal, text));
             }
@@ -210,7 +231,11 @@ impl Session for FakeSession {
         async move {
             self.vendor.interrupts.fetch_add(1, Ordering::SeqCst);
             self.vendor.interrupted.notify_one();
-            if self.running.lock().unwrap().as_ref() == Some(&turn.id) {
+            if self.closing.load(Ordering::SeqCst) {
+                Err(fugue_vendor_contract::session_closed())
+            } else if self.vendor.interrupt_fails.load(Ordering::SeqCst) {
+                Err(Error::new(Code::Internal, "the vendor did not stop"))
+            } else if self.running.lock().unwrap().as_ref() == Some(&turn.id) {
                 Ok(())
             } else {
                 Err(turn_not_running())
@@ -234,10 +259,15 @@ impl Session for FakeSession {
 
     fn close(&self, _reason: CloseReason) -> BoxFuture<'_, Result<StopProof, Error>> {
         async move {
-            self.closed.store(true, Ordering::SeqCst);
+            self.closing.store(true, Ordering::SeqCst);
+            self.vendor.close_gate.pass().await;
             self.gone.close();
             self.vendor.output.lock().unwrap().take();
-            Ok(StopProof { status: StopStatus::Proved, reason: Reason::CgroupEmpty })
+            let proof =
+                self.vendor.close_proof.lock().unwrap().unwrap_or(StopProof { status: StopStatus::Proved, reason: Reason::CgroupEmpty });
+            self.owner.empty.store(proof.status == StopStatus::Proved, Ordering::SeqCst);
+            self.vendor.closes.fetch_add(1, Ordering::SeqCst);
+            Ok(proof)
         }
         .boxed()
     }

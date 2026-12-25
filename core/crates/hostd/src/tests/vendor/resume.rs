@@ -5,7 +5,6 @@ use fugue_vendorstore::Session;
 
 use super::*;
 
-const HANDLE: &str = "0197a3b0-0000-7000-8000-00000000abcd";
 /// No process and no group has it, so nothing can be signalled.
 const NO_PID: i64 = 2_147_483_600;
 

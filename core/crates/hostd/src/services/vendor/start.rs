@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use fugue_platform::errcode::Code;
-use fugue_vendor_contract::{CloseReason, Events, Session, StartSpec};
+use fugue_transcript::{Item, Metadata};
+use fugue_vendor_contract::{CloseReason, Events, Session, Spawned, Spawning, StartSpec};
 use fugue_vendorstore::Session as Record;
 
 use super::actor::Actor;
@@ -168,7 +169,7 @@ impl VendorSessions {
         }
         // Without them only the frames of a subagent resumed after this are lost.
         match self.transcripts.subagent_items(&info.id, RESUME_SUBAGENTS).await {
-            Ok(items) => spec.subagents = items,
+            Ok(items) => spec.subagents = as_settled(items),
             Err(err) => self.log(LogLevel::Warn, &format!("resume: the stored subagents could not be read code={}", err.code())),
         }
         let stored_turns = spec.subagents.iter().map(|item| item.turn_id.clone()).collect();
@@ -181,14 +182,18 @@ impl VendorSessions {
             return Err(state_refused());
         }
         let _slot = self.reserve(&info).await?;
-        // Held over the spawn: a peer check waits until the processes are registered.
-        let spawning = self.owners.spawning();
         let registered = Arc::new(Mutex::new(None));
-        let key = Arc::clone(&registered);
-        let spawned = Box::new(move |owner| {
-            *key.lock().unwrap_or_else(PoisonError::into_inner) = Some(spawning.register(owner));
+        let (owners, key) = (Arc::clone(&self.owners), Arc::clone(&registered));
+        // Held from the spawn on, not over the probe before it: a peer check waits until the
+        // processes are registered.
+        let spawning: Spawning = Box::new(move || {
+            let held = owners.spawning();
+            let spawned: Spawned = Box::new(move |owner| {
+                *key.lock().unwrap_or_else(PoisonError::into_inner) = Some(held.register(owner));
+            });
+            spawned
         });
-        let started = tokio::time::timeout(SPAWN_LIMIT, self.adapter.start(&spec, spawned)).await;
+        let started = tokio::time::timeout(SPAWN_LIMIT, self.adapter.start(&spec, spawning)).await;
         let key = *registered.lock().unwrap_or_else(PoisonError::into_inner);
         let settle = |installed| {
             if let Some(key) = key {
@@ -268,9 +273,23 @@ impl VendorSessions {
             // A turn the store holds must not be started again, so it counts as closed.
             actor.closed_turns.clone_from(stored_turns);
         }
-        tokio::spawn(actor.run(commands, signals, events));
+        tokio::spawn(actor.supervised(commands, signals, events));
         Ok(live)
     }
+}
+
+/// The stored subagents as the resume's settle will leave them. The spec is built before the new
+/// actor writes that settle, and the adapter continues from the status and revision it writes.
+fn as_settled(mut items: Vec<Item>) -> Vec<Item> {
+    for item in &mut items {
+        if let Some(Metadata::Subagent(meta)) = &mut item.metadata {
+            if matches!(meta.status.as_str(), "pending" | "running") {
+                "unknown".clone_into(&mut meta.status);
+                item.revision += 1;
+            }
+        }
+    }
+    items
 }
 
 /// Whether a session in `state` has no live process.

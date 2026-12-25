@@ -192,7 +192,7 @@ func TestRustContractNormalisesTheVolatileValuesOfASession(t *testing.T) {
 		keyCreatedAt: "2025-12-25T08:00:00Z", keyProcessPID: 0, keyProcessToken: "", keyTimeLabel: "soon",
 		keySessionID: "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
 	}}))
-	want := `[{"createdAt":"<instant>","recorded_at":"<instant>","process_pid":"<vendor pid>",` +
+	want := `[{"createdAt":"<observed>","recorded_at":"<instant>","process_pid":"<vendor pid>",` +
 		`"process_start_token":"<start token>","timeLabel":"<time label>","timeFull":"<full time>",` +
 		`"session_id":"<id:1>","itemId":"<id:1>-usage","turn_id":"<id:2>","footer":"fake-model · <duration>"},` +
 		`{"createdAt":"2025-12-25T08:00:00Z","process_pid":0,"process_start_token":"","timeLabel":"soon",` +

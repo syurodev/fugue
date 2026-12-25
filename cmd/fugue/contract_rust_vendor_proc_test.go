@@ -62,10 +62,11 @@ func contractVendorStart() (linger func()) {
 		return linger
 	}
 	// A vendor that ignores being asked to end: only SIGKILL ends it. It ends by
-	// itself after the hang budget, so a failed test leaves nothing behind.
+	// itself after twice the hang budget, so that no test sees it gone for that
+	// reason, and a failed one leaves nothing behind.
 	signal.Ignore(os.Interrupt, syscall.SIGTERM)
 	linger = func() {
-		ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*testutil.HangTimeout)
 		defer cancel()
 		<-ctx.Done()
 	}
@@ -203,9 +204,64 @@ func vendorHost(t *testing.T, flag string) (*proc, scratch, vendorsv1connect.Ven
 	return p, s, vendorsv1connect.NewVendorServiceClient(hc, probeBaseURL)
 }
 
-// stopAndRequireGone ends the host as a service manager does and requires that
-// the vendor, which ignores SIGINT and SIGTERM, is gone when the host is.
-func stopAndRequireGone(t *testing.T, p *proc, s scratch) {
+// stopAndRequireGone ends the host as a service manager does, with one SIGTERM or
+// with a second one while it drains, and requires that the vendor, which
+// ignores SIGINT and SIGTERM, is gone when the host is.
+func stopAndRequireGone(t *testing.T, p *proc, s scratch, signals int) {
+	t.Helper()
+	pid := runningVendor(t, s)
+	t.Cleanup(func() {
+		// A failed run must not leave this stubborn vendor of its own behind.
+		if !t.Failed() {
+			return
+		}
+		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+			t.Logf("kill the vendor left behind: %v", err)
+		}
+	})
+	terminate(t, p)
+	if signals > 1 {
+		testutil.Poll(t, "the host to drain", func() bool { return hostLogged(s.dataDir, "stop signal; draining") })
+		terminate(t, p)
+	}
+	if code := exitCodeOf(t, p); code != exitOK {
+		t.Errorf("the host exited %d: %s", code, p.stderr.String())
+	}
+	if signals == 1 {
+		// The host waited for the stop: nothing is left when it exits.
+		if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+			t.Errorf("the vendor outlived the host: %v", err)
+		}
+		return
+	}
+	// Killed on the way out and reaped by whoever inherits it.
+	testutil.Poll(t, "the vendor to be gone", func() bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) })
+}
+
+func terminate(t *testing.T, p *proc) {
+	t.Helper()
+	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal the host: %v", err)
+	}
+}
+
+// hostLogged says whether a log of the host of dataDir holds text.
+func hostLogged(dataDir, text string) bool {
+	logs, err := filepath.Glob(filepath.Join(dataDir, "logs", "host-*.log"))
+	if err != nil {
+		return false
+	}
+	for _, name := range logs {
+		raw, err := os.ReadFile(filepath.Clean(name))
+		if err == nil && strings.Contains(string(raw), text) {
+			return true
+		}
+	}
+	return false
+}
+
+// runningVendor is the process id of the vendor that published it.
+func runningVendor(t *testing.T, s scratch) int {
 	t.Helper()
 	var pid int
 	testutil.Poll(t, "the vendor to run", func() bool {
@@ -220,15 +276,7 @@ func stopAndRequireGone(t *testing.T, p *proc, s scratch) {
 	if err := syscall.Kill(pid, 0); err != nil {
 		t.Fatalf("the vendor does not run: %v", err)
 	}
-	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatalf("signal the host: %v", err)
-	}
-	if code := exitCodeOf(t, p); code != exitOK {
-		t.Errorf("the host exited %d: %s", code, p.stderr.String())
-	}
-	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Errorf("the vendor outlived the host: %v", err)
-	}
+	return pid
 }
 
 // requireStoredAsHostStop reads the one session as the Go host would.
@@ -247,36 +295,40 @@ func requireStoredAsHostStop(t *testing.T, dataDir string) {
 
 func TestRustContractHostStopLeavesNoVendorProcess(t *testing.T) {
 	t.Parallel()
-	t.Run("a running turn", func(t *testing.T) {
-		t.Parallel()
-		p, s, vendors := vendorHost(t, flagStubborn)
-		started, err := vendors.StartSession(t.Context(), connect.NewRequest(
-			startOf("start-1", vendorsv1.Vendor_VENDOR_CLAUDE, contractWorkspace)))
-		if err != nil {
-			t.Fatalf("start: %v", err)
-		}
-		send := &vendorsv1.SendRequest{CommandId: "send-1", SessionId: started.Msg.GetSession().GetSessionId(), Text: contractHold}
-		if _, err := vendors.Send(t.Context(), connect.NewRequest(send)); err != nil {
-			t.Fatalf("send: %v", err)
-		}
-		stopAndRequireGone(t, p, s)
-		requireStoredAsHostStop(t, s.dataDir)
-	})
-	t.Run("a start that has not answered", func(t *testing.T) {
-		t.Parallel()
-		p, s, vendors := vendorHost(t, flagStubbornStart)
-		ctx, cancel := context.WithTimeout(t.Context(), testutil.HangTimeout)
-		defer cancel()
-		refused := make(chan error, 1)
-		supervise.Go(ctx, "test.start-in-flight", func(ctx context.Context) error {
-			_, err := vendors.StartSession(ctx, connect.NewRequest(
+	for name, signals := range map[string]int{"one signal": 1, "a second signal": 2} {
+		t.Run(name+"/a running turn", func(t *testing.T) {
+			t.Parallel()
+			p, s, vendors := vendorHost(t, flagStubborn)
+			started, err := vendors.StartSession(t.Context(), connect.NewRequest(
 				startOf("start-1", vendorsv1.Vendor_VENDOR_CLAUDE, contractWorkspace)))
-			refused <- err
-			return nil
+			if err != nil {
+				t.Fatalf("start: %v", err)
+			}
+			send := &vendorsv1.SendRequest{CommandId: "send-1", SessionId: started.Msg.GetSession().GetSessionId(), Text: contractHold}
+			if _, err := vendors.Send(t.Context(), connect.NewRequest(send)); err != nil {
+				t.Fatalf("send: %v", err)
+			}
+			stopAndRequireGone(t, p, s, signals)
+			if signals == 1 {
+				requireStoredAsHostStop(t, s.dataDir)
+			}
 		})
-		stopAndRequireGone(t, p, s)
-		if err := <-refused; err == nil {
-			t.Error("the start of a stopped host succeeded")
-		}
-	})
+		t.Run(name+"/a start that has not answered", func(t *testing.T) {
+			t.Parallel()
+			p, s, vendors := vendorHost(t, flagStubbornStart)
+			ctx, cancel := context.WithTimeout(t.Context(), testutil.HangTimeout)
+			defer cancel()
+			refused := make(chan error, 1)
+			supervise.Go(ctx, "test.start-in-flight", func(ctx context.Context) error {
+				_, err := vendors.StartSession(ctx, connect.NewRequest(
+					startOf("start-1", vendorsv1.Vendor_VENDOR_CLAUDE, contractWorkspace)))
+				refused <- err
+				return nil
+			})
+			stopAndRequireGone(t, p, s, signals)
+			if err := <-refused; err == nil {
+				t.Error("the start of a stopped host succeeded")
+			}
+		})
+	}
 }

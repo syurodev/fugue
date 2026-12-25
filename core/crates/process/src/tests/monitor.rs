@@ -128,6 +128,25 @@ async fn settled_processes_are_reread_on_an_interval_for_guarded_trees() {
     }
 }
 
+/// A tree that joins has been told nothing, so a table with no new process is still read for it.
+#[tokio::test]
+async fn a_tree_that_joins_is_read_for_also_where_nothing_was_forked() {
+    let (_dir, root) = fake_proc();
+    write(&root.join("stat"), "processes 5\n");
+    stat(&root, 10, 1);
+    stat(&root, 11, 10);
+    let (host, _) = host_with(false);
+    let mut run = Loop::default();
+    let table = Arc::new(Procfs::new(&root));
+    let first = Tracker::new(10, &token(10), table.clone(), false);
+    host.0.monitor.add(first);
+    host.0.monitor.tick(&mut run, None);
+    let second = Tracker::new(10, &token(10), table, false);
+    host.0.monitor.add(second.clone());
+    host.0.monitor.tick(&mut run, None);
+    assert!(second.tracked().contains_key(&11));
+}
+
 #[tokio::test]
 async fn a_sweep_failure_is_told_once_per_run_of_failures() {
     let (host, events) = host_with(false);

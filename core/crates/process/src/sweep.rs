@@ -71,7 +71,8 @@ pub(crate) fn read_settled(table: &dyn Listed) -> io::Result<Vec<Entry>> {
 /// kernel reuses a pid only after going round the whole pid space. Everything that answers a
 /// question about a tree (peer check, stop, empty check) reads the whole table instead.
 ///
-/// With everything settled and no fork since, the listing is skipped too.
+/// With everything settled and no fork since, the listing is skipped too, and so is a reread when
+/// no process was created since the last read of them all: it could find nothing new.
 pub(crate) struct ListingSweeper<T> {
     source: Arc<T>,
     seen: HashSet<i32>,
@@ -79,23 +80,26 @@ pub(crate) struct ListingSweeper<T> {
     kernel: HashSet<i32>,
     forked: Option<u64>,
     quiet: bool,
+    /// The fork count at the last read of every process.
+    whole: Option<u64>,
 }
 
 impl<T: Listed> ListingSweeper<T> {
     pub(crate) fn new(source: Arc<T>) -> Self {
-        Self { source, seen: HashSet::new(), kernel: HashSet::new(), forked: None, quiet: false }
+        Self { source, seen: HashSet::new(), kernel: HashSet::new(), forked: None, quiet: false, whole: None }
     }
 }
 
 impl<T: Listed> Sweeper for ListingSweeper<T> {
     fn sweep(&mut self, reread: bool) -> io::Result<SweepResult> {
+        // Counted before the listing: a fork during it is read next time.
+        let forked = self.source.forks();
         // Forgotten before the listing, so a sweep that fails does not lose the request.
-        if reread {
+        if reread && !(self.quiet && forked.is_some() && forked == self.whole) {
             self.seen.clear();
             self.quiet = false;
         }
-        // Counted before the listing: a fork during it is read next time.
-        let forked = self.source.forks();
+        let everything = self.seen.is_empty();
         if forked.is_some() && self.quiet && forked == self.forked {
             return Ok(SweepResult::Unchanged);
         }
@@ -124,6 +128,9 @@ impl<T: Listed> Sweeper for ListingSweeper<T> {
         self.quiet = !unread && entries.iter().all(|entry| next.contains(&entry.pid));
         self.seen = next;
         self.forked = forked;
+        if everything && !unread {
+            self.whole = forked;
+        }
         Ok(SweepResult::Partial { entries, listed })
     }
 }

@@ -14,6 +14,7 @@ mod cgroup_walk;
 mod env;
 mod error;
 mod host;
+mod kill;
 mod launch;
 mod leader;
 mod leaders;

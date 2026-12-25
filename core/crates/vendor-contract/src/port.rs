@@ -192,15 +192,18 @@ pub trait PeerOwner: Send + Sync {
 
 /// Told the owner as soon as the session process has spawned, before the handshake.
 pub type Spawned = Box<dyn FnOnce(Arc<dyn PeerOwner>) + Send>;
+/// Called right before the session process is spawned, not while the CLI is still probed: the
+/// host waits from here until the returned callback has the owner, or is dropped.
+pub type Spawning = Box<dyn FnOnce() -> Spawned + Send>;
 
 /// The port every vendor CLI implements. The adapter never writes storage.
 pub trait Adapter: Send + Sync {
     /// Runs the vendor's own version and login status commands. Cancelling `cancel` kills them at
     /// once and ends the call: await it rather than drop it, so that nothing outlives the caller.
     fn probe<'a>(&'a self, home: &'a AccountHome, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>>;
-    /// Spawns one session process. `spawned` runs once the process exists, also when the start
-    /// fails later; it does not run when nothing was spawned.
-    fn start<'a>(&'a self, spec: &'a StartSpec, spawned: Spawned) -> BoxFuture<'a, Result<Box<dyn Session>, Error>>;
+    /// Spawns one session process. What `spawning` returns runs once the process exists, also
+    /// when the start fails later; it does not run when nothing was spawned.
+    fn start<'a>(&'a self, spec: &'a StartSpec, spawning: Spawning) -> BoxFuture<'a, Result<Box<dyn Session>, Error>>;
     /// Stops every session process this adapter started, also one whose start has not answered,
     /// and returns once each stop has ended. The graceful part is cut at `kill_after`: what is
     /// left is killed. Nothing starts afterwards.

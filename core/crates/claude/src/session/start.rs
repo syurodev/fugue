@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_process::{Env, Identity, Interrupt, Options, Process, ProcessHost, StopProof};
-use fugue_vendor_contract::{handshake_timeout, ExitStatus, PeerOwner, Session, SlashCommand, Spawned, StartSpec};
+use fugue_vendor_contract::{handshake_timeout, ExitStatus, PeerOwner, Session, SlashCommand, Spawning, StartSpec};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 
@@ -59,7 +59,7 @@ async fn spawn(host: &ProcessHost, options: Options) -> Result<Process, Error> {
 impl ClaudeSession {
     /// Spawns the CLI and waits for its handshake: the initialize answer or `system/init`,
     /// whichever comes first. On any failure the tree is stopped.
-    pub(super) async fn start(adapter: ClaudeAdapter, spec: StartSpec, spawned: Option<Spawned>) -> Result<Self, Error> {
+    pub(super) async fn start(adapter: ClaudeAdapter, spec: StartSpec, spawning: Option<Spawning>) -> Result<Self, Error> {
         if !spec.cwd.is_absolute() {
             return Err(Error::new(Code::InvalidArgument, "claude: the working directory must be absolute"));
         }
@@ -88,6 +88,7 @@ impl ClaudeSession {
             on_escalation: config.on_escalation.clone(),
             ..Options::default()
         };
+        let spawned = spawning.map(|spawning| spawning());
         let process = spawn(&config.processes, options).await?;
         let lines = process.take_stdout().ok_or_else(|| Error::new(Code::Internal, "claude stdout is not available"))?;
 

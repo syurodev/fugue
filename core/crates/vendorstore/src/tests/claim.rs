@@ -51,3 +51,25 @@ async fn a_locked_vault_claims_nothing() {
     assert!(fixture.vendor.claim_command("s", "not-a-key", DIGEST.to_vec()).await.is_err());
     fixture.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_released_claim_can_be_made_again_also_released_while_locked() {
+    let dir = TempDir::new();
+    let fixture = fixture(&dir).await;
+    fixture.session("s").await;
+    let release = fixture.vendor.claim_command("s", KEY, DIGEST.to_vec()).await.unwrap();
+    fixture.vault.lock();
+    fixture.vendor.release_command(release).await.unwrap();
+    fixture.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
+    let claim = fixture.vendor.command_claim(KEY).await.unwrap().unwrap();
+    assert!(claim.released && !claim.delivered);
+    assert_eq!(claim.digest.reveal(), DIGEST);
+    // Once again, and only once until that one is released too.
+    let second = fixture.vendor.claim_command("s", KEY, DIGEST.to_vec()).await.unwrap();
+    assert!(!fixture.vendor.command_claim(KEY).await.unwrap().unwrap().released);
+    let third = fixture.vendor.claim_command("s", KEY, DIGEST.to_vec()).await.unwrap_err();
+    assert_eq!(refusal_of(&third), Some(Refusal::CommandClaimed));
+    fixture.vendor.release_command(second).await.unwrap();
+    fixture.vendor.claim_command("s", KEY, DIGEST.to_vec()).await.unwrap();
+    fixture.shutdown().await;
+}

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use fugue_platform::errcode::Code;
-use fugue_vendor_contract::{CloseReason, Session};
+use fugue_vendor_contract::{Adapter, CloseReason, Session};
 use futures::FutureExt;
 
 use super::session::{config, input, open, spec, until, written, Dir};
@@ -33,6 +33,36 @@ async fn a_refused_initialize_fails_without_the_vendor_text() {
     assert!(told.try_recv().unwrap() > 1);
     assert_eq!(error.code(), Code::FailedPrecondition);
     assert!(!format!("{error} {error:?}").contains("vendor-secret-text"));
+}
+
+/// The host holds its peer checks from this call until the process is registered, so it must
+/// not come before the probe, which may take long.
+#[tokio::test]
+async fn the_host_is_told_of_the_spawn_after_the_probe() {
+    let dir = Dir::new();
+    let (bin, home) = (dir.0.join("bin"), dir.0.join("turn"));
+    std::fs::create_dir(&bin).unwrap();
+    std::fs::create_dir(&home).unwrap();
+    let fake = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/fake-claude.sh");
+    std::os::unix::fs::symlink(fake, bin.join("claude")).unwrap();
+    let mut config = config(&dir);
+    config.binary = std::path::PathBuf::new();
+    let mut path = bin.into_os_string();
+    path.push(":");
+    path.push(std::env::var_os("PATH").unwrap_or_default());
+    config.host_env[0].1 = path;
+    let mut start = spec(&dir, "turn");
+    start.home.config_dir = home.to_string_lossy().into_owned();
+
+    let (tell, told) = std::sync::mpsc::channel();
+    let probed = home.join("probed");
+    let spawning: fugue_vendor_contract::Spawning = Box::new(move || {
+        let _ = tell.send(probed.exists());
+        Box::new(|_| {})
+    });
+    let session = Adapter::start(&ClaudeAdapter::new(config), &start, spawning).await.unwrap();
+    assert!(told.try_recv().unwrap(), "told of the spawn before the probe");
+    session.close(CloseReason::UserRequest).await.unwrap();
 }
 
 #[tokio::test]

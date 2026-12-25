@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use fugue_platform::errcode::Error;
 use fugue_process::StopProof;
-use fugue_vendor_contract::{turn_not_running, CloseReason, Input, Session, TurnRef};
+use fugue_vendor_contract::{session_closed, turn_not_running, CloseReason, Input, Session, TurnRef};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use super::deliver::Claim;
@@ -48,8 +48,6 @@ pub(super) struct Gate {
     pub(super) turn: Option<String>,
     /// A message is being prepared or handed to the vendor.
     pub(super) sending: bool,
-    /// The message passed the last check before the vendor: a stop can no longer hold it back.
-    pub(super) handed_over: bool,
     /// The user stopped the message before its turn was known.
     pub(super) stop_requested: bool,
     /// The turn the user asked to stop: its end is recorded as interrupted.
@@ -124,8 +122,10 @@ impl Live {
         tokio::spawn(async move {
             let id = TurnRef { id: turn };
             let Err(err) = session.interrupt(&id).await else { return };
-            // A turn that ended by itself needs nothing: its end is on the way.
-            if err.to_string() != turn_not_running().to_string() {
+            // A turn that ended by itself needs nothing: its end is on the way. Nor does one of a
+            // session that is closing, whose close records it.
+            let told = err.to_string();
+            if told != turn_not_running().to_string() && told != session_closed().to_string() {
                 let _ = signals.send(Signal::InterruptFailed { turn: id.id }).await;
             }
         });

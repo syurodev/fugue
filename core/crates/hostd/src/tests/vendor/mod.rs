@@ -4,8 +4,12 @@
 mod delivery;
 mod end;
 mod fake;
+mod faults;
+mod once;
+mod peers;
 mod resume;
 mod stop;
+mod turns;
 
 use std::fs;
 use std::os::unix::fs::DirBuilderExt;
@@ -20,6 +24,7 @@ use fugue_platform::redact::Secret;
 use fugue_secretstore::{Scope, SecretStore};
 use fugue_storage::{db_error, Store};
 use fugue_vault::{SqlKeyringStore, Vault};
+use fugue_vendor_contract::{AccountVendor, Accounts};
 use fugue_vendorstore::{Config, RecordedEvent, VendorStore};
 use fugue_workspace::{Paths, RootSpec, Workspaces};
 
@@ -34,6 +39,8 @@ const KEYRING: &str = include_str!("../../../../../../internal/vault/testdata/ke
 const PASSWORD: &str = "master-pw";
 /// A value the secret store holds, which must never leave the host.
 const SECRET: &str = "hunter2-stored-token";
+/// The vendor's own name for a conversation.
+const HANDLE: &str = "0197a3b0-0000-7000-8000-00000000abcd";
 
 struct Data {
     dir: PathBuf,
@@ -83,6 +90,7 @@ struct Host {
     data: Data,
     vendor: Arc<Vendor>,
     snapshots: Arc<HeldSnapshots>,
+    accounts: Arc<Accounts>,
     transcripts: Arc<Transcripts>,
     hub: Arc<EventHub>,
     service: Arc<VendorSessions>,
@@ -113,6 +121,8 @@ impl Host {
         let transcripts = Transcripts::open(ports).await.unwrap();
         let snapshots = Arc::new(HeldSnapshots::default());
         let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
+        let claude = AccountVendor { name: "claude".to_owned(), direct_quota: true };
+        let accounts = Arc::new(Accounts::new(Arc::clone(&clock), &[claude]));
         let ports = Ports {
             store: Arc::clone(&data.store),
             vault: data.vault.clone(),
@@ -124,10 +134,11 @@ impl Host {
             ids,
             snapshots: Arc::clone(&snapshots) as Arc<dyn TurnSnapshots>,
             relay: Arc::new(RefuseAll),
+            accounts: Arc::clone(&accounts),
             crash_point: None,
         };
         let service = VendorSessions::open(ports).await.unwrap();
-        Self { data, vendor, snapshots, transcripts, hub, service }
+        Self { data, vendor, snapshots, accounts, transcripts, hub, service }
     }
 
     /// The host goes without a word, as after a crash, and another one starts over its data.
@@ -135,6 +146,26 @@ impl Host {
         let Self { data, vendor, transcripts, service, .. } = self;
         drop((service, transcripts));
         Self::over(data, vendor).await
+    }
+
+    /// A crash and a new host with a vendor of its own. The old vendor is returned and must be
+    /// held: its output ending would let the dead host's actor go on writing.
+    async fn crashed(self) -> (Self, Arc<Vendor>) {
+        let Self { data, vendor, transcripts, service, .. } = self;
+        drop((service, transcripts));
+        (Self::over(data, Arc::default()).await, vendor)
+    }
+
+    /// The vendor reports the handle a resume needs.
+    async fn report_handle(&self, session: &str) {
+        let init = fugue_vendor_contract::Init { session_id: HANDLE.to_owned(), ..Default::default() };
+        self.vendor.emit(fugue_vendor_contract::Observation { init: Some(init), ..Default::default() });
+        loop {
+            if self.transcripts.records().snapshot(session).await.unwrap().resume_handle == HANDLE {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
     }
 
     fn target(&self) -> ops::Target {
@@ -162,7 +193,10 @@ impl Host {
                 return found;
             }
             let woken = tokio::time::timeout(Duration::from_secs(30), topic.next()).await;
-            assert!(woken.is_ok(), "the event never came");
+            if woken.is_err() {
+                let seen: Vec<_> = self.journal(session).await.into_iter().map(|event| (event.kind, event.metadata.state)).collect();
+                panic!("the event never came; journal={seen:?} log={}", self.log());
+            }
         }
     }
 
@@ -200,6 +234,13 @@ fn freeze_time() -> std::sync::mpsc::Sender<()> {
 fn completed(turn: &str) -> fugue_vendor_contract::Observation {
     let end = fugue_vendor_contract::TurnEnd { turn_id: turn.to_owned(), outcome: "completed".to_owned(), ..Default::default() };
     fugue_vendor_contract::Observation { turn_end: Some(end), ..Default::default() }
+}
+
+/// Lets every task that can run do so; with a single-threaded runtime that is all of them.
+async fn run_others() {
+    for _ in 0..64 {
+        tokio::task::yield_now().await;
+    }
 }
 
 /// An event of `kind`.

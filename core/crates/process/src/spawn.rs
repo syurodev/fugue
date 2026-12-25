@@ -225,6 +225,9 @@ impl ProcessHost {
         };
         // Declared after `unowned`, so it drops while the child is not reaped.
         let listed = self.listed(pid);
+        if let Some(unit) = &launch.unit {
+            listed.ask(options.paths.clone(), unit.clone());
+        }
         let stdin = Stdin::new(child.stdin.take(), options.frame_tap.clone());
         let stdout = child.stdout.take().map(OutputPipe::new).ok_or_else(|| Kind::StartFailed.because("no stdout pipe"))?;
         let stderr = stderr_output(self, child, &options)?;
@@ -249,6 +252,7 @@ impl ProcessHost {
                 return Err(err);
             }
         };
+        listed.contain(contained.containment.clone());
         let (tracker, mut guard) = match &contained.containment {
             Containment::Tracked(tracker) => (Some(Arc::clone(tracker)), ScopeGuard(None)),
             Containment::Scope(scope) => (None, ScopeGuard(Some(Arc::clone(scope)))),

@@ -19,7 +19,18 @@ use crate::config::LogLevel;
 const VENDOR_TURN: &str = "vendor-";
 
 impl Actor {
+    /// Tells the session's account what was seen of its quota and its sign-in, before anything is
+    /// stored, so that a storage failure loses neither.
+    fn observe_account(&self, observation: &Observation) {
+        let (accounts, vendor, account) = (&self.host.accounts, &self.info.vendor, &self.info.account_id);
+        if let Some(limit) = &observation.quota {
+            accounts.observe_quota(vendor, account, limit);
+        }
+        accounts.observe_failure(vendor, account, observation.account_failure());
+    }
+
     pub(super) async fn observe(&mut self, observation: Observation) -> Result<(), Fault> {
+        self.observe_account(&observation);
         self.observe_activity(observation.activity, observation.subagent);
         self.sync_slash_commands(observation.init.as_ref()).await?;
         self.persist_init(observation.init.as_ref()).await?;
@@ -31,10 +42,9 @@ impl Actor {
         self.persist_updates(observation.updates).await?;
         // The partial is taken and dropped here: a handle kept past this observation would make
         // the adapter copy the whole live text on every delta.
+        // The transcript service keeps nothing of it while the vault is locked.
         if let Some(partial) = observation.partial {
-            if self.unlocked() {
-                self.host.transcripts.stream_item(&self.info.id, &partial.item_id, 0, ViewKind::Text, partial.kind, &partial.text);
-            }
+            self.host.transcripts.stream_item(&self.info.id, &partial.item_id, 0, ViewKind::Text, partial.kind, &partial.text);
         }
         if let Some(request) = observation.server_request {
             self.ensure_vendor_turn(&request.turn_id).await?;
@@ -172,9 +182,10 @@ impl Actor {
         self.turns.insert(turn.to_owned());
         self.log(LogLevel::Info, &format!("vendor turn started turn_id={turn}"));
         let baseline = self.baseline().await;
+        // A vendor turn is transcript data: it changes no state, and the vendor may open one in
+        // any state its process lives in, also while the session waits for the vault.
         self.track(turn, baseline);
-        // Only checks that a vendor turn may start in this state: the state stays.
-        self.next_state(FactKind::VendorTurn, None).map(drop)
+        Ok(())
     }
 
     async fn persist_turn_end(&mut self, end: TurnEnd) -> Result<(), Fault> {

@@ -40,13 +40,23 @@ pub(super) struct Commands<T> {
     state: Arc<Mutex<State<T>>>,
 }
 
-pub(super) fn sha256(text: &str) -> [u8; 32] {
-    Sha256::digest(text.as_bytes()).into()
+pub(super) fn sha256(data: impl AsRef<[u8]>) -> [u8; 32] {
+    Sha256::digest(data.as_ref()).into()
 }
 
-/// The digest of a command's meaning: only it is kept, never the text.
+pub(super) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The digest of a command's meaning: only it is kept, never the text. Each part carries its
+/// length, so that no text reads as another split of the parts.
 pub(super) fn digest(canonical: &[&str]) -> [u8; 32] {
-    sha256(&canonical.join("\0"))
+    let mut hash = Sha256::new();
+    for part in canonical {
+        hash.update((part.len() as u64).to_le_bytes());
+        hash.update(part.as_bytes());
+    }
+    hash.finalize().into()
 }
 
 fn lock<T>(state: &Mutex<State<T>>) -> MutexGuard<'_, State<T>> {
@@ -127,4 +137,17 @@ fn evict<T>(state: &mut State<T>) {
         }
         true
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_call_is_answered_under_the_client_timeout_while_its_work_goes_on() {
+        let commands: Commands<()> = Commands::new();
+        let run = commands.run("c", &["x"], Duration::from_secs(60), std::future::pending());
+        let answered = tokio::time::timeout(Duration::from_secs(29), run).await;
+        assert!(matches!(answered, Ok(Ok(None))), "the client gives up after 30 seconds");
+    }
 }

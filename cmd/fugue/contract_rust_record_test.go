@@ -130,6 +130,12 @@ func (v *volatile) field(name string, value any) (any, bool) {
 	case keyVersion, keyVersionJSON:
 		return "<version>", text == v.version
 	}
+	return v.stored(name, value, text)
+}
+
+// stored is the volatile values of what a host keeps: accounts, secrets and
+// sessions.
+func (v *volatile) stored(name string, value any, text string) (any, bool) {
 	if out, ok := v.account(name, text); ok {
 		return out, true
 	}
@@ -185,15 +191,16 @@ const (
 )
 
 // sessionField is the volatile values of a vendor session: when it happened and
-// which process ran it. Times are not numbered: one host may stamp two rows in
-// the same instant where the other does not.
+// which process ran it. Its times are not numbered: one host may stamp two rows
+// in the same instant where the other does not. A time that account or secret
+// knows by its name is replaced there.
 func (v *volatile) sessionField(name string, value any) (any, bool) {
 	text, isText := value.(string)
 	if !isText {
 		text = ""
 	}
 	switch name {
-	case keyCreatedAt, keyUpdatedAt, keyCreatedAtJSON, keyUpdatedAtJSON, keyRecordedAt:
+	case keyRecordedAt:
 		_, ok := v.instant("session", text)
 		return "<instant>", ok
 	case keyTimeLabel:

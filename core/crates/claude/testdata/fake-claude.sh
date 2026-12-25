@@ -3,7 +3,10 @@
 # It calls no model and reads no configuration; what it is given is recorded in its working
 # directory.
 case "$1" in
---version) echo '2.1.331 (Claude Code)'; exit 0 ;;
+--version)
+  # A test that gives a real configuration directory learns that the probe ran.
+  if [ -d "$CLAUDE_CONFIG_DIR" ]; then : > "$CLAUDE_CONFIG_DIR/probed"; fi
+  echo '2.1.331 (Claude Code)'; exit 0 ;;
 auth) echo '{"loggedIn":true}'; exit 0 ;;
 esac
 scenario=${CLAUDE_CONFIG_DIR##*/}

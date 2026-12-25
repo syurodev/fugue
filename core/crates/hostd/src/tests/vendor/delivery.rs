@@ -1,6 +1,8 @@
 //! Delivering a message: once per command id, no false timeout, never to a locked vault, and
 //! nothing of the vendor's error text outward.
 
+use std::sync::atomic::Ordering;
+
 use fugue_platform::errcode::Code;
 
 use super::*;
@@ -94,6 +96,31 @@ async fn a_vendor_that_never_answers_ends_as_unknown_and_nothing_is_resent() {
     assert_eq!(outcome.code, Code::VendorDeliveryUnknown);
     assert_eq!(host.vendor.sent(), ["hello"]);
     assert_eq!(host.state(&session).await, "closed");
+    drop(frozen);
+    tokio::time::resume();
+    host.stop().await;
+}
+
+// One thread: the paused clock needs it.
+#[tokio::test]
+async fn a_delivery_is_given_up_after_two_minutes_and_not_before() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    let frozen = freeze_time();
+    host.vendor.send_gate.hold();
+    let (service, id) = (Arc::clone(&host.service), session.clone());
+    let sending = tokio::spawn(async move {
+        let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new() };
+        service.send_command("send-1", message).await
+    });
+    host.vendor.send_gate.entered.notified().await;
+    tokio::time::advance(Duration::from_secs(119)).await;
+    run_others().await;
+    assert_eq!(host.vendor.closes.load(Ordering::SeqCst), 0);
+    tokio::time::advance(Duration::from_secs(2)).await;
+    run_others().await;
+    assert!(host.vendor.closes.load(Ordering::SeqCst) > 0);
+    let _ = sending.await.unwrap();
     drop(frozen);
     tokio::time::resume();
     host.stop().await;

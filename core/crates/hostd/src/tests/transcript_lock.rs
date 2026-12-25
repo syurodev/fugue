@@ -120,6 +120,17 @@ impl Masker for Held {
     }
 }
 
+/// Text kept from a locked vault could be published by the flush after the next unlock.
+#[tokio::test]
+async fn live_text_that_arrives_while_locked_is_not_held() {
+    let host = Host::start().await;
+    host.vault.lock();
+    host.service.stream_item("s", "said", 0, ViewKind::Text, Kind::AssistantMessage, "locked words");
+    let live = host.service.live_of("s").unwrap();
+    assert!(live.publisher().is_none() && live.views(host.service.mask.generation()).is_empty());
+    host.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_delta_masked_across_a_lock_and_an_unlock_never_lands() {
     let (entered, inside) = mpsc::channel();
@@ -133,7 +144,7 @@ async fn a_delta_masked_across_a_lock_and_an_unlock_never_lands() {
     release.send(()).unwrap();
     // Waits for the publisher that the lock stopped.
     host.service.close(DEADLINE).await.unwrap();
-    assert!(host.service.live_of("s").unwrap().views().is_empty());
+    assert!(host.service.live_of("s").unwrap().views(1).is_empty());
     host.vault.shutdown(DEADLINE).await.unwrap();
     host.store.close(DEADLINE).await.unwrap();
     let _ = fs::remove_dir_all(&host.dir);

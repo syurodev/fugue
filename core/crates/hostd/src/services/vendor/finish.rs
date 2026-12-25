@@ -149,6 +149,11 @@ impl Actor {
         self.state = next;
         self.vault_interrupt = None;
         self.close_turn(turn);
+        // The vault may have been unlocked while the turn was still ending: that change found
+        // nothing waiting, and no other one follows.
+        if self.unlocked() {
+            self.transition(FactKind::Unlocked, None).await?;
+        }
         Ok(())
     }
 
@@ -321,6 +326,12 @@ impl Actor {
         self.log(LogLevel::Error, &line);
         let proof = self.live.session.close(CloseReason::HostStop).await;
         self.note_stop(&proof);
+        // A write may have committed and still failed here, after it: the journal is asked, or
+        // nothing below would be accepted.
+        match self.host.transcripts.records().snapshot(&self.info.id).await {
+            Ok(stored) => self.sequence = stored.last_sequence,
+            Err(err) => self.log(LogLevel::Warn, &format!("the journal of the failed session was not read error_code={}", err.code())),
+        }
         let mut open = self.turns.clone();
         open.extend(self.live.gate().turn.take());
         for turn in open {
@@ -342,7 +353,7 @@ impl Actor {
     }
 
     async fn record_failure(&mut self, proof: Result<StopProof, Error>) -> Result<(), Fault> {
-        let proved = proof.is_ok_and(|proof| proof.status == StopStatus::Proved);
+        let proved = tree_gone(&proof);
         let mut exited = Event::new(PROCESS_EXITED);
         status(proved).clone_into(&mut exited.stop_proof);
         self.append(exited).await?;

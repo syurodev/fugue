@@ -7,11 +7,11 @@ use std::time::Duration;
 use fugue_platform::errcode::Code;
 use fugue_transcript::{Content, Kind, Metadata, UserMessageContent, UserMessageMetadata};
 use fugue_vendor_contract::{session_closed, CloseReason, FactKind, Input, InputOrigin, SessionState, TurnRef};
-use fugue_vendorstore::{refusal_of, Event, Refusal, VendorStore};
+use fugue_vendorstore::{refusal_of, Event, Refusal, Release, VendorStore};
 use tokio::time::Instant;
 
 use super::actor::{Actor, Fault};
-use super::command::sha256;
+use super::command::{hex, sha256};
 use super::failure::{claimed_unknown, command_conflict, public, safe, state_refused, Failed};
 use crate::config::LogLevel;
 
@@ -31,27 +31,29 @@ pub(super) struct Claim {
 
 impl Claim {
     pub(super) fn new(command_id: &str, digest: [u8; 32]) -> Self {
-        let key = sha256(command_id).iter().map(|byte| format!("{byte:02x}")).collect();
+        let key = hex(&sha256(command_id));
         Self { key, digest }
     }
 
-    /// What the store knows of the command: `false` when it was never handed to a vendor, `true`
-    /// when it was delivered and recorded. Anything else is refused.
+    /// What the store knows of the command: `false` when it was never handed to a vendor (no
+    /// claim, or a released one), `true` when it was delivered and recorded. Anything else is
+    /// refused.
     pub(super) async fn delivered(&self, records: &VendorStore, session: &str) -> Result<bool, Failed> {
         let Some(claim) = records.command_claim(&self.key).await.map_err(|err| public(&err))? else { return Ok(false) };
         if claim.session_id != session || claim.digest.reveal().as_slice() != self.digest {
             return Err(command_conflict());
         }
-        if claim.delivered {
-            Ok(true)
-        } else {
-            Err(claimed_unknown())
+        match (claim.delivered, claim.released) {
+            (true, _) => Ok(true),
+            (false, true) => Ok(false),
+            (false, false) => Err(claimed_unknown()),
         }
     }
 
-    async fn take(&self, records: &VendorStore, session: &str) -> Result<(), Failed> {
+    /// Claims the command for the session. The store refuses a locked vault in the same step.
+    async fn take(&self, records: &VendorStore, session: &str) -> Result<Release, Failed> {
         match records.claim_command(session, &self.key, self.digest.to_vec()).await {
-            Ok(()) => Ok(()),
+            Ok(release) => Ok(release),
             Err(err) if refusal_of(&err) == Some(Refusal::CommandClaimed) => {
                 // Another attempt claimed it since the lookup.
                 self.delivered(records, session).await?;
@@ -74,12 +76,12 @@ impl Actor {
         }
         {
             let mut gate = self.live.gate();
-            (gate.sending, gate.handed_over, gate.stop_requested) = (true, false, false);
+            (gate.sending, gate.stop_requested) = (true, false);
         }
         let outcome = self.start_turn(input, claim).await;
         {
             let mut gate = self.live.gate();
-            (gate.sending, gate.handed_over, gate.stop_requested) = (false, false, false);
+            (gate.sending, gate.stop_requested) = (false, false);
         }
         outcome
     }
@@ -151,22 +153,23 @@ impl Actor {
         if self.live.gate().stop_requested {
             return Ok(Err(stopped()));
         }
-        if let Err(locked) = self.require_vault() {
-            return Ok(Err(locked));
-        }
         // Claimed before the vendor sees it: a crash from here on answers a retry "unknown".
-        if let Err(refused) = claim.take(self.host.transcripts.records(), &self.info.id).await {
-            return Ok(Err(refused));
-        }
-        if let Err(locked) = self.require_vault() {
-            return Ok(Err(locked));
-        }
-        {
-            let mut gate = self.live.gate();
-            if gate.stop_requested {
-                return Ok(Err(stopped()));
+        let release = match claim.take(self.host.transcripts.records(), &self.info.id).await {
+            Ok(release) => release,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        // Asked again: the vault may have locked, or the user stopped, while the claim was
+        // written. Nothing has reached the vendor, so the command is released.
+        let held = match self.require_vault() {
+            Err(locked) => Some(locked),
+            Ok(()) => self.live.gate().stop_requested.then(stopped),
+        };
+        if let Some(held) = held {
+            if self.host.transcripts.records().release_command(release).await.is_err() {
+                // A retry is then answered "unknown", which sends nothing.
+                self.log(LogLevel::Warn, "a held back vendor command was not released");
             }
-            gate.handed_over = true;
+            return Ok(Err(held));
         }
         let session = Arc::clone(&self.live.session);
         let sending = session.send(input);

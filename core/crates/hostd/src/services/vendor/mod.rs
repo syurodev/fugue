@@ -39,7 +39,7 @@ use fugue_platform::errcode::Error;
 use fugue_platform::ids::IdGenerator;
 use fugue_storage::Store;
 use fugue_vault::{State as VaultState, Vault};
-use fugue_vendor_contract::{Adapter, CloseReason, PeerOwner};
+use fugue_vendor_contract::{Accounts, Adapter, CloseReason, PeerOwner};
 use fugue_vendorstore::Session as Record;
 use fugue_workspace::Workspaces;
 
@@ -73,6 +73,8 @@ pub(super) struct Ports {
     pub(crate) ids: Arc<dyn IdGenerator>,
     pub(crate) snapshots: Arc<dyn TurnSnapshots>,
     pub(crate) relay: Arc<dyn RequestRelay>,
+    /// Told what a session learns about its account.
+    pub(crate) accounts: Arc<Accounts>,
     /// The hook of the crash recovery tests.
     pub(crate) crash_point: Option<String>,
 }
@@ -95,6 +97,7 @@ pub(crate) struct VendorSessions {
     ids: Arc<dyn IdGenerator>,
     snapshots: Arc<dyn TurnSnapshots>,
     relay: Arc<dyn RequestRelay>,
+    accounts: Arc<Accounts>,
     crash_point: Option<String>,
     registry: Mutex<Registry>,
     /// One slot is counted and reserved at a time.
@@ -110,7 +113,7 @@ impl VendorSessions {
     /// Detaches what the previous host left, ends its processes and registers the topic. It runs
     /// before the host serves anyone.
     pub(super) async fn open(ports: Ports) -> Result<Arc<Self>, Error> {
-        let Ports { store, vault, transcripts, hub, logger, adapter, workspaces, ids, snapshots, relay, crash_point } = ports;
+        let Ports { store, vault, transcripts, hub, logger, adapter, workspaces, ids, snapshots, relay, accounts, crash_point } = ports;
         let service = Arc::new(Self {
             store,
             vault,
@@ -121,6 +124,7 @@ impl VendorSessions {
             ids,
             snapshots,
             relay,
+            accounts,
             crash_point,
             registry: Mutex::default(),
             reserving: tokio::sync::Mutex::default(),

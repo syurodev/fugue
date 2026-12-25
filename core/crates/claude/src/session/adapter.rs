@@ -12,7 +12,7 @@ use fugue_process::{Options, Process, ProcessHost, ReadError};
 use fugue_transcript::Redactor;
 use fugue_vendor_contract::{
     format_version, probe_login, resolve_binary, run_command, start_login, AccountHome, Adapter, Command, LoginRun, Model, PeerOwner,
-    Probe, Session, Spawned, StartSpec, DEFAULT_LISTING_TIMEOUT, DEFAULT_PROBE_TIMEOUT, VERSION_OUTPUT_LIMIT,
+    Probe, Session, Spawned, Spawning, StartSpec, DEFAULT_LISTING_TIMEOUT, DEFAULT_PROBE_TIMEOUT, VERSION_OUTPUT_LIMIT,
 };
 use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
@@ -191,11 +191,11 @@ impl Adapter for ClaudeAdapter {
         Box::pin(self.probe_home(home, cancel))
     }
 
-    fn start<'a>(&'a self, spec: &'a StartSpec, spawned: Spawned) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {
+    fn start<'a>(&'a self, spec: &'a StartSpec, spawning: Spawning) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {
         let (adapter, spec) = (self.clone(), spec.clone());
         Box::pin(async move {
             // On its own task: a dropped start finishes, and dropping its session stops the tree.
-            let session = super::shared::detached(ClaudeSession::start(adapter, spec, Some(spawned))).await?;
+            let session = super::shared::detached(ClaudeSession::start(adapter, spec, Some(spawning))).await?;
             Ok(Box::new(session) as Box<dyn Session>)
         })
     }
@@ -212,7 +212,8 @@ impl ClaudeAdapter {
         spec: &StartSpec,
         spawned: impl FnOnce(Arc<dyn PeerOwner>) + Send + 'static,
     ) -> Result<ClaudeSession, Error> {
-        super::shared::detached(ClaudeSession::start(self.clone(), spec.clone(), Some(Box::new(spawned)))).await
+        let spawning: Spawning = Box::new(move || Box::new(spawned) as Spawned);
+        super::shared::detached(ClaudeSession::start(self.clone(), spec.clone(), Some(spawning))).await
     }
 
     /// [`Adapter::start`] with the concrete session, which also has the live controls.

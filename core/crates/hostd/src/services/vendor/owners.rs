@@ -50,16 +50,27 @@ impl Owners {
 
     /// The session of `key` is installed or gone; a tree not known to be empty stays refused.
     pub(super) fn settle(&self, key: u64, installed: bool) {
-        let Some(owner) = self.state().pending.remove(&key) else { return };
-        if !installed {
-            self.retain(owner);
+        {
+            // Retained in the same step: a check in between must find it in one of the two.
+            let mut state = self.state();
+            let Some(owner) = state.pending.remove(&key) else { return };
+            if !installed {
+                state.retained.push(owner);
+            }
         }
+        self.prune();
     }
 
     pub(super) fn retain(&self, owner: Arc<dyn PeerOwner>) {
-        if !matches!(owner.tree_empty(), Ok(true)) {
-            self.state().retained.push(owner);
-        }
+        self.state().retained.push(owner);
+        self.prune();
+    }
+
+    /// Forgets the retained trees that are verified empty. The trees are read outside the lock.
+    fn prune(&self) {
+        let retained = self.state().retained.clone();
+        let empty: Vec<_> = retained.into_iter().filter(|owner| matches!(owner.tree_empty(), Ok(true))).collect();
+        self.state().retained.retain(|owner| !empty.iter().any(|gone| Arc::ptr_eq(gone, owner)));
     }
 
     /// Whether `pid` belongs to a vendor tree, among the registered owners and `live`. A tree
@@ -116,5 +127,48 @@ impl Drop for Spawning {
         if self.open {
             self.owners.spawning.send_modify(|count| *count -= 1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use fugue_process::Identity;
+
+    use super::*;
+
+    /// Looks, while its tree is read, whether the registry still knows any owner.
+    struct Looking {
+        owners: Arc<Owners>,
+        missed: AtomicBool,
+    }
+
+    impl PeerOwner for Looking {
+        fn identity(&self) -> Identity {
+            Identity::default()
+        }
+
+        fn owns_pid(&self, _pid: i32) -> Result<bool, Error> {
+            Ok(false)
+        }
+
+        fn tree_empty(&self) -> Result<bool, Error> {
+            let state = self.owners.state();
+            if state.pending.is_empty() && state.retained.is_empty() {
+                self.missed.store(true, Ordering::SeqCst);
+            }
+            Ok(false)
+        }
+    }
+
+    #[test]
+    fn an_owner_is_never_out_of_the_registry_while_its_tree_is_read() {
+        let owners = Owners::new();
+        let owner = Arc::new(Looking { owners: Arc::clone(&owners), missed: AtomicBool::new(false) });
+        let key = owners.spawning().register(Arc::clone(&owner) as Arc<dyn PeerOwner>);
+        owners.settle(key, false);
+        assert!(!owner.missed.load(Ordering::SeqCst));
+        assert_eq!(owners.state().retained.len(), 1);
     }
 }

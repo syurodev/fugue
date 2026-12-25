@@ -3,6 +3,7 @@
 //! `vendor_session_actor.go`.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -11,6 +12,7 @@ use fugue_transcript::{Content, Metadata, NoticeContent, NoticeMetadata};
 use fugue_vault::State as VaultState;
 use fugue_vendor_contract::{transition, Activity, Events, Fact, FactKind, SessionState, SlashCommand, State, WaitingReason};
 use fugue_vendorstore::{Event, Session as Record};
+use futures::FutureExt;
 use tokio::sync::mpsc;
 
 use super::failure::{public, vault_locked, Failed};
@@ -113,14 +115,19 @@ impl Actor {
         }
     }
 
+    /// Runs the session to its end and then leaves the registry, also when the run panicked: the
+    /// process is stopped, the failure recorded, and the queued commands dropped, which answers
+    /// their callers.
+    pub(super) async fn supervised(mut self, commands: mpsc::Receiver<Command>, signals: mpsc::Receiver<Signal>, events: Box<dyn Events>) {
+        if AssertUnwindSafe(self.run(commands, signals, events)).catch_unwind().await.is_err() {
+            self.fail(Fault { op: "panic", kind: String::new(), code: Code::Internal, silent: false }).await;
+        }
+        self.retire().await;
+    }
+
     /// Runs until the session ended. Dropping `events` would stop the session, so it is held for
     /// as long.
-    pub(super) async fn run(
-        mut self,
-        mut commands: mpsc::Receiver<Command>,
-        mut signals: mpsc::Receiver<Signal>,
-        mut events: Box<dyn Events>,
-    ) {
+    async fn run(&mut self, mut commands: mpsc::Receiver<Command>, mut signals: mpsc::Receiver<Signal>, mut events: Box<dyn Events>) {
         let mut vault = self.host.vault.observe();
         let (mut ended, mut observed) = (false, true);
         while !self.finished {
@@ -155,7 +162,6 @@ impl Actor {
                 }
             }
         }
-        self.retire().await;
     }
 
     /// Leaves the registry. What a stop could not prove is checked and remembered first, so that
