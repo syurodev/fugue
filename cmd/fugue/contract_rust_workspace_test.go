@@ -164,16 +164,17 @@ func runWorkspaceLife(h *contractHost) {
 	updated := contractCall(h, "update", r.client.UpdateWorkspaceConfig, renamed)
 	h.record("updated", r.events.next())
 	hash := updated.GetWorkspace().GetConfigHash()
+	const newName = "renamed"
 	contractCall(h, "delete by a wrong name", r.client.DeleteWorkspace,
 		&workspacev1.DeleteWorkspaceRequest{Id: w.GetId(), ExpectedHash: hash, ConfirmName: "w"})
 	contractCall(h, "delete", r.client.DeleteWorkspace,
-		&workspacev1.DeleteWorkspaceRequest{Id: w.GetId(), ExpectedHash: hash, ConfirmName: "renamed"})
+		&workspacev1.DeleteWorkspaceRequest{Id: w.GetId(), ExpectedHash: hash, ConfirmName: newName})
 	h.record("deleted", r.events.next())
 	contractCall(h, "get the deleted one", r.client.GetWorkspace, &workspacev1.GetWorkspaceRequest{Id: w.GetId()})
 	contractCall(h, "delete the deleted one", r.client.DeleteWorkspace,
-		&workspacev1.DeleteWorkspaceRequest{Id: w.GetId(), ExpectedHash: hash, ConfirmName: "renamed"})
+		&workspacev1.DeleteWorkspaceRequest{Id: w.GetId(), ExpectedHash: hash, ConfirmName: newName})
 	contractCall(h, "delete an unknown one", r.client.DeleteWorkspace,
-		&workspacev1.DeleteWorkspaceRequest{Id: "0198f000-0000-7000-8000-000000000000", ExpectedHash: hash, ConfirmName: "renamed"})
+		&workspacev1.DeleteWorkspaceRequest{Id: "0198f000-0000-7000-8000-000000000000", ExpectedHash: hash, ConfirmName: newName})
 }
 
 func validate(r *workspaceRun) {

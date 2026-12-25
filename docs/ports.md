@@ -173,11 +173,12 @@ Differences from the Go host:
   the Go host writes null after a root came back.
 - The open files are also looked at every two seconds while one is open, so a lost notification costs a late event.
   Notifications that are reported lost make every file be read again, at most once a second.
-- A call that reads or changes a workspace runs on a thread of its own, under the lock of that workspace. When the files
-  do not answer in 30 seconds (two minutes for a delete) the caller gets `deadline_exceeded`; the thread cannot be
-  stopped, finishes when the file system answers, and publishes what it changed. A list then gives that workspace as it
-  was last read, waiting at most 5 seconds for it, and `SetOpenFiles` leaves its files out. The Go host waits with no
-  bound.
+- The file system work of a call runs on a blocking thread, never on the storage thread: one call at a time loads or
+  changes a workspace, and four file calls of it run beside each other. When the files do not answer in 30 seconds (two
+  minutes for a delete) the caller gets `deadline_exceeded`; the thread cannot be stopped, finishes when the file system
+  answers, and publishes what it changed. A list waits 5 seconds and then gives that workspace as it was last read, or
+  leaves it out if this host never read it; `SetOpenFiles` leaves its files out. There are 32 such threads: that many
+  stuck at once would hold up every workspace. The Go host waits with no bound.
 - The lists of Quick open have no watcher of their own: they follow the watched directories and the saves of this host,
   and can otherwise be up to 30 seconds old. A search nobody waits for any more stops.
 - Files of the runtime directory are not read through a root above it.

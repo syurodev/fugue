@@ -64,7 +64,8 @@ operators, and input fed to a shell or interpreter. In addition:
   way is refused even if it ends inside, as is an absolute target that reaches the root by another
   spelling. Only a regular file is opened.
 - Protected directories are compared by device and inode, so another spelling of one is still
-  protected. Nothing in the data directory or the runtime directory (the sockets and the host's files) is read through a root that contains it, listed or searched.
+  protected. Nothing in the data directory or the runtime directory (the sockets and the host's files) is
+  read, listed or searched through a root that contains it.
 - A root marked invalid on load is refused by every file call. An open file is re-resolved inside its
   root on each poll, and is dropped when its root is revoked.
 - Images are never served from a Fugue directory, also through a root that contains one.
@@ -112,9 +113,9 @@ The Rust host asks about more commands than the Go host, including ordinary ones
 grouping. A root whose files are links that leave and return stops resolving.
 
 A requirement for the host port: these crates authorize nothing. The service decides who may call, runs
-lifecycle calls on blocking threads, one at a time for a workspace, with each database step
-inside `Store::call` (no file system work runs there), wires the policy hook to the session grants, drives the watcher
-and timers, and calls `OpenFiles::retain_roots` after a configuration change.
+lifecycle calls on blocking threads, one at a time for a workspace, with each database step inside
+`Store::call` (no file system work runs there), wires the policy hook to the session grants, drives the
+watcher and timers, and calls `OpenFiles::retain_roots` after a configuration change.
 
 ## Alternatives considered
 
