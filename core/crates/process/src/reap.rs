@@ -133,27 +133,42 @@ fn vanished(identity: &Identity, procfs: &Procfs, searched: bool) -> Option<Reas
     (searched && !still_runs(procfs, identity.pid, &identity.start_token)).then_some(Reason::ScopeRemoved)
 }
 
-async fn reap_recorded(identity: &Identity, options: &ReapOptions, table: Arc<dyn Table>, earlier_boot: bool) -> ReapOutcome {
+/// The answer for a recorded leader that does not run. A setsid child may outlive it and cannot
+/// be found from here (FUG-589), so nothing is signalled and nothing is proved.
+fn leader_missing(table: &dyn Table, pid: i32, token: &str, earlier_boot: bool) -> ReapOutcome {
+    if earlier_boot {
+        return done(StopProof::proved(Reason::BootChanged));
+    }
+    // A pid is not reused while its old group has members, so a new holder's group is not ours.
+    let grouped = group_has_members(pid) && !matches!(table.start_token(pid), Ok(now) if now != token);
+    let reason = if grouped { Reason::GroupNotEmpty } else { Reason::LeaderGone };
+    let mut outcome = failed(reason, Kind::LeaderGone.because(format_args!("pid {pid}")));
+    outcome.leader_confirmed_gone = !grouped;
+    outcome
+}
+
+fn unreadable(pid: i32) -> ReapOutcome {
+    failed(Reason::ProcessUnreadable, Kind::Unreadable.because(format_args!("pid {pid}")))
+}
+
+pub(crate) async fn reap_recorded(identity: &Identity, options: &ReapOptions, table: Arc<dyn Table>, earlier_boot: bool) -> ReapOutcome {
     let Identity { pid, start_token: token, .. } = identity;
     let pid = *pid;
     match recorded(&*table, pid, token) {
-        Err(_) => return failed(Reason::ProcessUnreadable, Kind::Unreadable.because(format_args!("pid {pid}"))),
+        Err(_) => return unreadable(pid),
         Ok(true) => {}
-        Ok(false) if earlier_boot => return done(StopProof::proved(Reason::BootChanged)),
-        // A setsid child may outlive the leader and cannot be found from here (FUG-589), so
-        // nothing is signalled and nothing is proved.
-        Ok(false) => {
-            let grouped = group_has_members(pid);
-            let reason = if grouped { Reason::GroupNotEmpty } else { Reason::LeaderGone };
-            let mut outcome = failed(reason, Kind::LeaderGone.because(format_args!("pid {pid}")));
-            outcome.leader_confirmed_gone = !grouped;
-            return outcome;
-        }
+        Ok(false) => return leader_missing(&*table, pid, token, earlier_boot),
     }
     let tracker = Tracker::new(pid, token, Arc::clone(&table), true);
     // Not this host's child: its group is taken only while a tracked process is in it.
+    tracker.leader_held.store(false, Ordering::Release);
     tracker.leader_exited.store(true, Ordering::Release);
-    let _ = tracker.snapshot();
+    // Nothing is signalled before the tree was read with its leader in it: killing the leader
+    // first would cut a setsid child off for good.
+    let Ok(by_pid) = tracker.snapshot() else { return unreadable(pid) };
+    if by_pid.get(&pid).is_none_or(|entry| &entry.token != token) {
+        return leader_missing(&*table, pid, token, earlier_boot);
+    }
     // One by one, never by group number: the leader is not this host's to keep unreaped.
     let verify = || recorded(&*table, pid, token) == Ok(true);
     let mut refused = signal_verified(pid, Sig::KILL, verify).err();
@@ -165,7 +180,9 @@ async fn reap_recorded(identity: &Identity, options: &ReapOptions, table: Arc<dy
     let gone = wait_for(options.kill_wait, || {
         // What was forked while the others were killed is found by this read.
         let _ = tracker.signal(Sig::KILL);
-        table.start_token(pid).ok().as_ref() != Some(token) && !tracker.group_survives() && !tracker.has_live_descendants()
+        let now = table.start_token(pid);
+        let reused = matches!(&now, Ok(now) if now != token);
+        now.ok().as_ref() != Some(token) && (reused || !tracker.group_occupied()) && !tracker.has_live_descendants()
     })
     .await;
     done(StopProof::unknown(if gone { Reason::GroupEmpty } else { Reason::GroupNotEmpty }))

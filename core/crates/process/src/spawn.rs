@@ -7,7 +7,6 @@ use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use fugue_platform::errcode::Error;
-use rustix::process::{waitid, Pid, WaitId, WaitIdOptions};
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
 use tokio::time::Instant;
@@ -17,7 +16,7 @@ use crate::cgroup::{verify, Scope};
 use crate::error::Kind;
 use crate::host::{Event, ProcessHost};
 use crate::launch::{prepare, Launch};
-use crate::leader::{Leader, Unowned};
+use crate::leader::{self, Leader, Unowned};
 use crate::options::{Options, Stream};
 use crate::pipe::OutputPipe;
 use crate::process::{Containment, Process, StderrOutput};
@@ -83,20 +82,19 @@ async fn identify(options: &Options, pid: i32) -> Option<(Arc<dyn Table>, String
     Some((procfs, token))
 }
 
-/// How the child ended, if it did, leaving it unreaped. `Some(0)` is a clean exit; a signal is
-/// its number plus 128.
-fn exited(pid: i32) -> Option<i32> {
-    let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-    let status = waitid(WaitId::Pid(Pid::from_raw(pid)?), options).ok()??;
-    status.exit_status().or_else(|| status.terminating_signal().map(|signal| signal + 128))
+/// What one look learned: the scope, or how the child ended without one. The exit is read first,
+/// so a child that ends between the two reads is seen in its scope by the next look.
+pub(crate) fn look<T>(ended: impl FnOnce() -> Option<i32>, verify: impl FnOnce() -> Option<T>) -> Option<Result<T, i32>> {
+    let ended = ended();
+    verify().map(Ok).or_else(|| ended.map(Err))
 }
 
 /// The scope the kernel moved the child into, or `None` once it ended or time ran out unseen.
 async fn verify_scope(options: &Options, pid: i32, unit: &str) -> Result<Option<Scope>, Error> {
     let paths = &options.paths;
-    let seen =
-        poll_for(VERIFY_TIMEOUT, || verify(paths.cgroup_root(), paths.proc_root(), pid, unit).map(Ok).or_else(|| exited(pid).map(Err)))
-            .await;
+    // A signal reads as its number plus 128.
+    let code = || leader::ended(pid).map(|exit| exit.code.unwrap_or_else(|| exit.signal.unwrap_or_default() + 128));
+    let seen = poll_for(VERIFY_TIMEOUT, || look(code, || verify(paths.cgroup_root(), paths.proc_root(), pid, unit))).await;
     match seen {
         Some(Ok(scope)) => Ok(Some(scope)),
         // systemd-run exits so when it cannot make the unit, for one because the scope of the
@@ -238,11 +236,17 @@ impl ProcessHost {
         let (frames, stderr_bytes, sealed) = (lines.frame_counter(), Arc::clone(&stderr.bytes), stdin.clone());
         let monitor = Arc::clone(&self.0.monitor);
         let refused = tracker.clone();
-        let started_leader = Leader::start(&self.0.supervisor, pid, unowned, move |exit| {
+        let (holding, releasing) = (tracker.clone(), tracker.clone());
+        // A scope is the truth about its tree, so its leader is never held.
+        let holds = move || holding.as_ref().is_some_and(|tracker| tracker.group_occupied());
+        let before_reap = move || {
+            if let Some(tracker) = releasing {
+                tracker.leader_held.store(false, Ordering::Release);
+            }
+        };
+        let started_leader = Leader::start(&self.0.supervisor, pid, unowned, holds, before_reap, move |exit| {
             sealed.seal();
             if let Some(tracker) = tracker {
-                // While the group is surely still the leader's: what is in it is recorded.
-                let _ = tracker.snapshot();
                 tracker.leader_exited.store(true, Ordering::Release);
                 monitor.release(&tracker);
             }
@@ -261,6 +265,7 @@ impl ProcessHost {
             Err(err) => {
                 // The dropped task killed the child; its tree must not stay swept for ever.
                 if let Some(tracker) = refused {
+                    tracker.leader_held.store(false, Ordering::Release);
                     tracker.leader_exited.store(true, Ordering::Release);
                     self.0.monitor.release(&tracker);
                 }

@@ -1,15 +1,23 @@
 //! The task that owns the spawned child. It alone reaps it, so a signal it sends by pid can never
-//! reach a reused one.
+//! reach a reused one. It sees the exit without reaping, and keeps the child unreaped while the
+//! tree asks for it: the pid, which is the group's number, then stays this host's.
 
-use std::os::unix::process::ExitStatusExt;
+use std::time::Duration;
 
 use fugue_platform::errcode::Error;
 use fugue_platform::supervise::Supervisor;
 use rustix::io::Errno;
+use rustix::process::{waitid, Pid, WaitId, WaitIdOptions};
 use tokio::process::Child;
+use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio::time::sleep;
 
+use crate::error::Kind;
 use crate::signal::{signal_group, signal_own_child, Sig};
+
+/// How often a held child is asked for again; a stop asks at once.
+const HELD_CHECK: Duration = Duration::from_secs(1);
 
 /// How the leader ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -31,9 +39,17 @@ pub(crate) struct Signalled {
     pub leader: Result<(), Errno>,
 }
 
-struct Request {
-    signal: Sig,
-    reply: oneshot::Sender<Signalled>,
+enum Request {
+    Signal(Sig, oneshot::Sender<Signalled>),
+    /// Reap now if the child need not be held.
+    Release(oneshot::Sender<()>),
+}
+
+/// How the child ended, if it did, leaving it unreaped.
+pub(crate) fn ended(pid: i32) -> Option<Exit> {
+    let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    let status = waitid(WaitId::Pid(Pid::from_raw(pid)?), options).ok()??;
+    Some(Exit { code: status.exit_status(), signal: status.terminating_signal() })
 }
 
 /// A child that is killed, with its group, unless the task that waits for it took it over: a
@@ -64,36 +80,65 @@ pub(crate) struct Leader {
 }
 
 impl Leader {
-    /// Starts the waiting task. `on_exit` runs after the reap and before anyone sees the exit.
+    /// Starts the waiting task. After the exit the child stays unreaped as long as `holds`
+    /// says so; `before_reap` runs right before its pid is given back. `on_exit` runs before
+    /// anyone sees the exit, and a child that need not be held is reaped by then.
     pub(crate) fn start(
         supervisor: &Supervisor,
         pid: i32,
         mut unowned: Unowned,
+        mut holds: impl FnMut() -> bool + Send + 'static,
+        before_reap: impl FnOnce() + Send + 'static,
         on_exit: impl FnOnce(Exit) + Send + 'static,
     ) -> Result<Self, Error> {
         let (exited, exit) = watch::channel(None);
         let (requests, mut received) = mpsc::unbounded_channel::<Request>();
+        // Listening from before the first look, so no exit is missed.
+        let mut child_ended = signal(SignalKind::child()).map_err(|err| Kind::StartFailed.because(err.kind()))?;
         supervisor.spawn("process.wait", move |shutdown| async move {
+            // Dropped on every way out, which reaps an exited child or leaves it to the runtime.
             let Some(mut child) = unowned.0.take() else { return Ok(()) };
-            let status = loop {
-                tokio::select! {
-                    // At shutdown the child is dropped unreaped; the runtime reaps it later.
-                    () = shutdown.cancelled() => return Ok(()),
-                    status = child.wait() => break status,
-                    Some(request) = received.recv() => {
-                        // Not reaped: nothing polled `wait` to completion, so the pid is ours.
-                        let signalled = Signalled {
-                            group: signal_group(pid, request.signal),
-                            leader: signal_own_child(pid, request.signal),
-                        };
-                        let _ = request.reply.send(signalled);
+            let (mut status, mut before_reap, mut on_exit, mut asked) = (None, Some(before_reap), Some(on_exit), None);
+            loop {
+                status = status.or_else(|| ended(pid));
+                if let Some(status) = status {
+                    let free = !holds();
+                    if free {
+                        if let Some(before_reap) = before_reap.take() {
+                            before_reap();
+                        }
+                        let _ = child.wait().await;
+                    }
+                    if let Some(on_exit) = on_exit.take() {
+                        on_exit(status);
+                        exited.send_replace(Some(status));
+                    }
+                    if free {
+                        // A request that is waiting sees the channel close, which answers it.
+                        return Ok(());
                     }
                 }
-            };
-            let status = status.map(|status| Exit { code: status.code(), signal: status.signal() }).unwrap_or_default();
-            on_exit(status);
-            exited.send_replace(Some(status));
-            Ok(())
+                // Answered also while the leader runs: a stop that could not end it must not wait.
+                if let Some(asked) = asked.take() {
+                    let _: Result<(), ()> = oneshot::Sender::send(asked, ());
+                }
+                tokio::select! {
+                    () = shutdown.cancelled() => return Ok(()),
+                    _ = child_ended.recv(), if status.is_none() => {}
+                    () = sleep(HELD_CHECK), if status.is_some() => {}
+                    Some(request) = received.recv() => match request {
+                        Request::Signal(signal, reply) => {
+                            // Not reaped: only this task reaps, so the pid is ours.
+                            let signalled = Signalled {
+                                group: signal_group(pid, signal),
+                                leader: signal_own_child(pid, signal),
+                            };
+                            let _ = reply.send(signalled);
+                        }
+                        Request::Release(reply) => asked = Some(reply),
+                    }
+                }
+            }
         })?;
         Ok(Self { pid, exit, requests })
     }
@@ -112,14 +157,21 @@ impl Leader {
     /// Signals the leader and its group while it is unreaped. After that the number may be
     /// another process's, so nothing is signalled by it: members are signalled one by one.
     pub(crate) async fn signal(&self, signal: Sig) -> Signalled {
-        if self.exit().is_none() {
-            let (reply, received) = oneshot::channel();
-            if self.requests.send(Request { signal, reply }).is_ok() {
-                if let Ok(signalled) = received.await {
-                    return signalled;
-                }
+        let (reply, received) = oneshot::channel();
+        if self.requests.send(Request::Signal(signal, reply)).is_ok() {
+            if let Ok(signalled) = received.await {
+                return signalled;
             }
         }
         Signalled { group: Ok(()), leader: Ok(()) }
+    }
+
+    /// Has a held child reaped now if nothing needs it any more.
+    pub(crate) async fn release_if_empty(&self) {
+        let (reply, received) = oneshot::channel();
+        if self.requests.send(Request::Release(reply)).is_ok() {
+            // An error is a task that already reaped and ended.
+            let _ = received.await;
+        }
     }
 }

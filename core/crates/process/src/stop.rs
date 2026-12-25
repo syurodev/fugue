@@ -43,6 +43,7 @@ impl Process {
         if self.settle_pipes().await && !matches!(reason, Reason::KillFailed | Reason::GroupNotEmpty) {
             reason = Reason::PipeHeldOpen;
         }
+        self.leader.release_if_empty().await;
         // A tree with survivors stays swept until it is seen empty.
         if let Containment::Tracked(tracker) = &self.containment {
             self.host.0.monitor.release(tracker);

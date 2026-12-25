@@ -137,8 +137,9 @@ pub struct ReapOutcome {
 }
 
 impl ReapOutcome {
-    /// Whether the recorded tree is confirmed gone: the only answer on which a caller may let the
-    /// session run again.
+    /// Whether the recorded tree is confirmed gone. This is the only proof; a `leader_gone`
+    /// outcome is not one, and [`ReapOutcome::leader_confirmed_gone`] is there for the caller's
+    /// own decision about it.
     pub fn tree_confirmed_gone(&self) -> bool {
         self.error.is_none() && self.proof.tree_confirmed_gone()
     }

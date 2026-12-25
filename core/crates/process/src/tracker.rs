@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rustix::io::Errno;
 
-use crate::signal::{group_has_members, signal_verified, Sig};
+use crate::signal::{signal_verified, Sig};
 use crate::table::{index, recorded, still_runs, Entry, SweepResult, Table, TokenError};
 
 #[derive(Default)]
@@ -26,6 +26,8 @@ pub(crate) struct Tracker {
     state: Mutex<State>,
     pub(crate) stop_only: bool,
     pub(crate) leader_exited: AtomicBool,
+    /// The leader is this host's child and not reaped, so its group number is this tree's.
+    pub(crate) leader_held: AtomicBool,
 }
 
 /// One read of the table, ordered against the others. While one is open the tree does not end:
@@ -47,7 +49,14 @@ impl Tracker {
         if leader > 1 && !token.is_empty() {
             state.tracked.insert(leader, token.to_owned());
         }
-        Arc::new(Self { leader, table, state: Mutex::new(state), stop_only, leader_exited: AtomicBool::new(false) })
+        Arc::new(Self {
+            leader,
+            table,
+            state: Mutex::new(state),
+            stop_only,
+            leader_exited: AtomicBool::new(false),
+            leader_held: AtomicBool::new(true),
+        })
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -97,11 +106,11 @@ impl Tracker {
     }
 
     /// Adds what descends from the tracked processes. Members of the leader's group are taken
-    /// too, while the group is surely the leader's: it is not reaped yet, or a tracked process
+    /// too, while the group is surely the leader's: the leader is held unreaped, or a tracked process
     /// is in the group now. Otherwise the number may name a foreign group.
     fn adopt(&self, tracked: &mut HashMap<i32, String>, by_pid: &HashMap<i32, Entry>) {
         let candidates = || by_pid.values().any(|entry| entry.pgid == self.leader && !tracked.contains_key(&entry.pid));
-        let by_group = !self.leader_exited.load(Ordering::Acquire)
+        let by_group = self.leader_held.load(Ordering::Acquire)
             || (candidates()
                 && self
                     .table
@@ -110,15 +119,16 @@ impl Tracker {
         merge_descendants(tracked, self.leader, by_group, by_pid);
     }
 
-    /// Whether the leader's group may still hold members of this tree. It only keeps the tree
-    /// from being called gone; nothing is signalled by it. A group is foreign when another
-    /// process now holds the leader's number.
+    /// Whether the table lists a process of the leader's group other than the leader. A table
+    /// that cannot be read says it may.
+    pub(crate) fn group_occupied(&self) -> bool {
+        self.table.scan().map_or(true, |now| now.iter().any(|entry| entry.pgid == self.leader && entry.pid != self.leader))
+    }
+
+    /// Whether the held leader's group has members. Once the leader is reaped, which happens
+    /// only for an empty group, the number says nothing about this tree.
     pub(crate) fn group_survives(&self) -> bool {
-        if !group_has_members(self.leader) {
-            return false;
-        }
-        let state = self.lock();
-        !matches!(self.table.start_token(self.leader), Ok(now) if state.tracked.get(&self.leader) != Some(&now))
+        self.leader_held.load(Ordering::Acquire) && self.group_occupied()
     }
 
     /// Adds the leader's current token to a partial read that names the leader as a parent or a
@@ -144,12 +154,16 @@ impl Tracker {
     /// Whether the tree is verified empty: the leader was reaped, its group has no member, no
     /// tracked process is alive and no read is in flight. An unreadable process counts as alive.
     pub(crate) fn ended(&self) -> bool {
-        if !self.leader_exited.load(Ordering::Acquire) || self.group_survives() {
+        if !self.leader_exited.load(Ordering::Acquire) {
             return false;
         }
         let state = self.lock();
-        // The leader was reaped; whatever holds its pid now is not it.
-        state.reading == 0 && state.tracked.iter().all(|(&pid, token)| pid == self.leader || !still_runs(&*self.table, pid, token))
+        // Whatever holds the leader's pid is the leader itself, exited, or not of this tree.
+        let dead =
+            state.reading == 0 && state.tracked.iter().all(|(&pid, token)| pid == self.leader || !still_runs(&*self.table, pid, token));
+        drop(state);
+        // Asked last: it reads the whole table.
+        dead && !self.group_survives()
     }
 
     /// Whether a tracked record is of a process that may run. A process the listing left out,

@@ -345,9 +345,13 @@ Changed:
 - One `ProcessHost` replaces `SystemdProbe` and the clock option. The API is async; `Process::stop` takes a `CancellationToken`.
   The crate logs nothing: it reports `Event` values that carry no argument, environment or output.
 - A bare program name is looked up in the search path the host passes in. The environment of a child is always cleared first.
-- A group is signalled by its number only while its leader is unreaped. Afterwards members are signalled one by one, and the
-  tracker takes group members only while a tracked process is in the group; a scope never looks at the group. Reap kills the
-  verified leader and each member, never the group. A group number that another process now holds is not counted.
+- A group is signalled by its number only while its leader is unreaped. The exit of a leader is seen without reaping it
+  (`SIGCHLD` and `waitid` with `WNOWAIT`), and an uncontained leader stays unreaped while the table lists another process of its
+  group, so what such a group forks later is still tracked and stopped; it is reaped once there is none, which is asked every
+  second and by a stop. A contained leader is reaped at its exit, and a scope never looks at the group.
+- Reap signals nothing until it read the table with the recorded leader in it, then kills the leader and each member, never the
+  group; there it takes group members only while a tracked process is in the group. A group whose number another process now
+  holds is not ours.
 - A scope is the one cgroup that was verified, held open: once it is removed, or another directory has its name (the next run
   of the session), it is empty and nothing there is signalled.
 - A recorded process with no scope unit that is gone is not confirmed gone: Go reports it as an identity mismatch, which its

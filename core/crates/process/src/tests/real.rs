@@ -45,10 +45,16 @@ async fn a_daemon_forked_after_the_start_stays_owned() {
     assert!(!proc.tree_empty().unwrap());
     assert_eq!(host.0.monitor.members(), 1);
 
+    // Killed before its setsid it would stay a zombie of the leader's group until reaped.
+    let pid = rustix::process::Pid::from_raw(daemon.pid).unwrap();
+    until(|| rustix::process::getpgid(Some(pid)) == Ok(pid)).await;
     daemon.kill();
     daemon.gone().await;
-    host.0.monitor.tick(&mut run, None);
-    assert_eq!(host.0.monitor.members(), 0);
+    until(|| {
+        host.0.monitor.tick(&mut run, None);
+        host.0.monitor.members() == 0
+    })
+    .await;
     assert!(proc.tree_empty().unwrap());
 }
 

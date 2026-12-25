@@ -226,6 +226,7 @@ fn a_group_is_taken_only_while_it_is_surely_the_leaders() {
     let (_dir, root) = fake_proc();
     let tracker = Tracker::new(LEADER, "boot:1", Arc::new(Procfs::new(&root)), false);
     tracker.leader_exited.store(true, std::sync::atomic::Ordering::Release);
+    tracker.leader_held.store(false, std::sync::atomic::Ordering::Release);
     stat_in(&root, 500, LEADER);
     tracker.snapshot().unwrap();
     assert!(!tracker.tracked().contains_key(&500));
