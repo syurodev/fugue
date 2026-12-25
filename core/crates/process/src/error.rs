@@ -13,6 +13,8 @@ pub enum Kind {
     NotExecutable,
     /// The launch failed.
     StartFailed,
+    /// Reading the output of the process failed.
+    ReadFailed,
     /// An output frame is over the size limit.
     FrameTooLarge,
     /// A line to write holds a newline inside it.
@@ -32,7 +34,7 @@ impl Kind {
         match self {
             Self::BinaryNotFound => Code::NotFound,
             Self::NotExecutable => Code::PermissionDenied,
-            Self::StartFailed => Code::Internal,
+            Self::StartFailed | Self::ReadFailed => Code::Internal,
             Self::FrameTooLarge => Code::FrameTooLarge,
             Self::InvalidFrame => Code::InvalidArgument,
             Self::StdinClosed | Self::IdentityMismatch | Self::LeaderGone => Code::FailedPrecondition,
@@ -45,6 +47,7 @@ impl Kind {
             Self::BinaryNotFound => "process binary not found",
             Self::NotExecutable => "binary is not executable",
             Self::StartFailed => "process start failed",
+            Self::ReadFailed => "read process output",
             Self::FrameTooLarge => "frame exceeds the size limit",
             Self::InvalidFrame => "process: line contains interior newline",
             Self::StdinClosed => "process stdin is closed",

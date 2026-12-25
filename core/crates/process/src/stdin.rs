@@ -66,8 +66,9 @@ impl Stdin {
     async fn write(&self, payload: &[u8], tail: &[u8]) -> Result<(), Error> {
         let closed = &self.0.closed;
         let work = async {
-            let mut sink = self.0.sink.lock().await;
-            let Some(sink) = sink.as_mut().filter(|_| !closed.is_cancelled()) else {
+            let mut slot = self.0.sink.lock().await;
+            // Taken out while it is written: a write that fails or is dropped closes the pipe.
+            let Some(mut sink) = slot.take().filter(|_| !closed.is_cancelled()) else {
                 return Err(Kind::StdinClosed.error());
             };
             let mut poison = Poison(Some(closed));
@@ -81,6 +82,7 @@ impl Stdin {
             let written: std::io::Result<()> = written;
             written.map_err(|_| Kind::StdinClosed.error())?;
             poison.0 = None;
+            *slot = Some(sink);
             if let Some(tap) = &self.0.tap {
                 tap.tap(Stream::Stdin, payload);
             }

@@ -88,7 +88,10 @@ pub async fn reap(identity: &Identity, options: &ReapOptions) -> ReapOutcome {
     }
     let procfs = Arc::new(Procfs::new(paths.proc_root()));
     let booted = procfs.boot_id().ok().and_then(|now| Some(token_boot_id(&identity.start_token)? != now));
-    reap_recorded(identity, options, procfs, booted == Some(true)).await
+    if booted == Some(true) {
+        return done(StopProof::proved(Reason::BootChanged));
+    }
+    reap_recorded(identity, options, procfs, false).await
 }
 
 async fn reap_scope(identity: &Identity, options: &ReapOptions) -> ReapOutcome {

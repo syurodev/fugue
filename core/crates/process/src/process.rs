@@ -1,5 +1,6 @@
 //! A spawned process.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use fugue_platform::errcode::Error;
@@ -51,6 +52,8 @@ pub struct Process {
     pub(crate) containment: Containment,
     pub(crate) uncontained: Option<Reason>,
     pub(crate) stopping: tokio::sync::Mutex<()>,
+    /// A stop closed a pipe that was held open: later ones must not take that for its end.
+    pub(crate) pipe_held: AtomicBool,
 }
 
 fn taken(lines: &Lines) -> Option<LineReader<OutputPipe>> {
@@ -85,6 +88,7 @@ impl Process {
             containment,
             uncontained,
             stopping: tokio::sync::Mutex::new(()),
+            pipe_held: AtomicBool::new(false),
         }
     }
 

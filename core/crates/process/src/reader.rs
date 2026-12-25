@@ -130,7 +130,7 @@ impl<R: AsyncRead + Unpin> LineReader<R> {
 
     async fn fill(&mut self) -> Result<(), ReadError> {
         let read = self.inner.read(&mut self.chunk).await;
-        let read = read.map_err(|err| ReadError::Failed(Kind::StartFailed.because(format_args!("read stream: {}", err.kind()))))?;
+        let read = read.map_err(|err| ReadError::Failed(Kind::ReadFailed.because(err.kind())))?;
         self.start = 0;
         self.end = read;
         self.ended = read == 0;

@@ -173,7 +173,9 @@ pub(crate) fn verify(cgroup_root: &Path, proc_root: &Path, pid: i32, unit: &str)
     if !rel.strip_prefix(&manager).is_some_and(|below| below.starts_with('/')) {
         return None;
     }
-    Scope::open(unit.to_owned(), cgroup_root, proc_root, rel.to_owned()).ok()
+    let scope = Scope::open(unit.to_owned(), cgroup_root, proc_root, rel.to_owned()).ok()?;
+    // Asked again of the directory that was opened: the path may name another one by now.
+    (scope.holds(pid) == Ok(true)).then_some(scope)
 }
 
 /// Opens what a walk found, and whether none was lost. One removed since the walk held no

@@ -18,6 +18,7 @@ use crate::host::{Event, ProcessHost};
 use crate::launch::{prepare, Launch};
 use crate::leader::{self, Leader, State, Unowned};
 use crate::options::{Options, Stream};
+use crate::paths::Paths;
 use crate::pipe::OutputPipe;
 use crate::process::{Containment, Process, StderrOutput};
 use crate::procfs::Procfs;
@@ -115,6 +116,20 @@ impl Drop for ScopeGuard {
     fn drop(&mut self) {
         if let Some(scope) = self.0.take() {
             let _ = scope.kill(0);
+        }
+    }
+}
+
+/// Kills the scope of a spawn that is dropped while its scope is still being verified: a child
+/// that already left the group is reached through nothing else.
+struct Unverified<'a>(Option<(Paths, i32, &'a str)>);
+
+impl Drop for Unverified<'_> {
+    fn drop(&mut self) {
+        if let Some((paths, pid, unit)) = self.0.take() {
+            if let Some(scope) = verify(paths.cgroup_root(), paths.proc_root(), pid, unit) {
+                let _ = scope.kill(0);
+            }
         }
     }
 }
@@ -225,6 +240,8 @@ impl ProcessHost {
         let report = Arc::clone(&self.0.report);
         report(Event::Spawned { session_id: options.session_id.clone(), pid });
 
+        // Declared after `unowned`, so it drops while the child is not reaped.
+        let mut unverified = Unverified(launch.unit.as_deref().map(|unit| (options.paths.clone(), pid, unit)));
         let contained = match contain(self, &options, pid, launch.unit.as_deref()).await {
             Ok(contained) => contained,
             Err(err) => {
@@ -277,6 +294,7 @@ impl ProcessHost {
             }
         };
         guard.0 = None;
+        unverified.0 = None;
         Ok(Process::new(
             self.clone(),
             options,

@@ -11,6 +11,7 @@ mod real;
 mod reap;
 mod review;
 mod stop;
+mod stray;
 pub(crate) mod support;
 mod sweep;
 mod walk;

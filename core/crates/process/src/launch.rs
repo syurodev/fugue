@@ -48,6 +48,8 @@ fn executable(path: &Path) -> Result<(), Error> {
 pub(crate) fn resolve(program: &OsStr, search_path: &OsStr, cwd: Option<&Path>) -> Result<PathBuf, Error> {
     if program.as_encoded_bytes().contains(&b'/') {
         let path = cwd.map_or_else(|| PathBuf::from(program), |cwd| cwd.join(program));
+        // The child has its own working directory, which a relative path would be taken from again.
+        let path = std::path::absolute(path).map_err(|err| Kind::BinaryNotFound.because(err.kind()))?;
         executable(&path)?;
         return Ok(path);
     }

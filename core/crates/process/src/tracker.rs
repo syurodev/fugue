@@ -117,7 +117,10 @@ impl Tracker {
                     .table
                     .scan()
                     .is_ok_and(|now| now.iter().any(|entry| entry.pgid == self.leader && tracked.get(&entry.pid) == Some(&entry.token))));
-        merge_descendants(tracked, self.leader, by_group, by_pid);
+        // A parent whose pid now holds another process takes nothing with it; a dead one still does.
+        let table = &*self.table;
+        let reused = |pid: i32, token: &str| matches!(table.start_token(pid), Ok(now) if now != token);
+        merge_descendants(tracked, self.leader, by_group, by_pid, reused);
     }
 
     /// Whether the table lists a process of the leader's group other than the leader. A table
@@ -239,7 +242,13 @@ impl Tracker {
     }
 }
 
-fn merge_descendants(tracked: &mut HashMap<i32, String>, leader: i32, by_group: bool, by_pid: &HashMap<i32, Entry>) {
+fn merge_descendants(
+    tracked: &mut HashMap<i32, String>,
+    leader: i32,
+    by_group: bool,
+    by_pid: &HashMap<i32, Entry>,
+    reused: impl Fn(i32, &str) -> bool,
+) {
     let leader_reused = by_pid.get(&leader).is_some_and(|now| match tracked.get(&leader) {
         Some(token) => token != &now.token,
         None => {
@@ -255,7 +264,8 @@ fn merge_descendants(tracked: &mut HashMap<i32, String>, leader: i32, by_group: 
             if tracked.contains_key(&entry.pid) || (leader_reused && (entry.pgid == leader || entry.ppid == leader)) {
                 continue;
             }
-            if (by_group && entry.pgid == leader && leader > 1) || tracked.contains_key(&entry.ppid) {
+            if (by_group && entry.pgid == leader && leader > 1) || tracked.get(&entry.ppid).is_some_and(|token| !reused(entry.ppid, token))
+            {
                 tracked.insert(entry.pid, entry.token.clone());
                 added = true;
             }

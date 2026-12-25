@@ -1,6 +1,7 @@
 //! The bounded escalation of vendor-runtime §8: protocol interrupt, `SIGINT`, `SIGTERM`,
 //! `SIGKILL` (or `cgroup.kill`), then the output pipes.
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
@@ -40,7 +41,9 @@ impl Process {
         }
         let mut outcome = StopOutcome { proof: StopProof::unknown(Reason::GroupEmpty), interrupt_error: None, kill_error: None };
         let mut reason = self.escalate(cancel, &mut outcome).await;
-        if self.settle_pipes().await && !matches!(reason, Reason::KillFailed | Reason::GroupNotEmpty) {
+        if (self.settle_pipes().await || self.pipe_held.load(Ordering::Acquire))
+            && !matches!(reason, Reason::KillFailed | Reason::GroupNotEmpty)
+        {
             reason = Reason::PipeHeldOpen;
         }
         self.leader.release_if_empty().await;
@@ -250,6 +253,7 @@ impl Process {
         if timeout(self.options.timeouts.pipes, ended).await.is_ok() {
             return false;
         }
+        self.pipe_held.store(true, Ordering::Release);
         if !self.stdout.ended().is_cancelled() {
             self.stdout.close();
         }

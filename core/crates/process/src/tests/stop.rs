@@ -162,6 +162,9 @@ async fn escaped_holds_pipes(redirect: &str) {
     let mut stdout = proc.take_stdout().unwrap();
     let grandchild = Owned::new(pid_line(&mut stdout, "GRANDCHILD ").await);
     assert_eq!(line(&mut stdout).await, "READY");
+    // Until its setsid it is in the leader's group, where the stop would reach it.
+    let pid = rustix::process::Pid::from_raw(grandchild.pid);
+    until(|| rustix::process::getpgid(pid).ok() == pid).await;
     let proc = Arc::new(proc);
     let stopping = background(&proc);
     assert_eq!(steps.recv().await, Some("sigint"));
@@ -170,6 +173,9 @@ async fn escaped_holds_pipes(redirect: &str) {
     assert_eq!(outcome.proof, StopProof { status: StopStatus::Unknown, reason: Reason::PipeHeldOpen });
     assert!(!outcome.proof.tree_confirmed_gone());
     assert!(grandchild.alive(), "it is outside what the host tracked, so it is not signalled");
+    // The pipes the first stop closed are not taken for their end.
+    let again = drive(background(&proc)).await;
+    assert_eq!(again.proof, outcome.proof);
     // The consumer's next read ends instead of hanging.
     assert!(stdout.read_line().await.is_err());
 }

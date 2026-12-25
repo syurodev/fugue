@@ -119,7 +119,7 @@ pub struct StopOutcome {
 }
 
 impl StopOutcome {
-    /// Whether nothing failed.
+    /// No step reported an error. It says nothing about the tree: ask `proof.tree_confirmed_gone()`.
     pub fn is_clean(&self) -> bool {
         self.interrupt_error.is_none() && self.kill_error.is_none()
     }
