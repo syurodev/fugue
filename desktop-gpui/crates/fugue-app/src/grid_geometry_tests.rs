@@ -328,3 +328,6 @@ fn a_body_that_fills_its_width_is_centred_and_never_starts_left_of_the_room() {
     assert_eq!(body_left(1200.0, 1000.0, None), 100.0);
     assert_eq!(body_left(500.0, 1000.0, None), 0.0);
 }
+
+#[path = "grid_geometry_sidebar_tests.rs"]
+mod sidebar;
