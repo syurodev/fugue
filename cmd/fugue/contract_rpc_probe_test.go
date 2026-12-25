@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -43,8 +42,6 @@ const (
 	probeShutdown  = probeService + "Shutdown"
 	probeStream    = probeService + "Stream"
 	probeBaseURL   = "http://fugue"
-	probeRustHost  = "rust"
-	probeGoHost    = "go"
 	contentType    = "Content-Type"
 	protoType      = "application/proto"
 	// The Go host's Subscribe frame cap, and the Stream rate that asks for one message past it.
@@ -73,24 +70,20 @@ type rustProbe struct {
 func startRustProbe(t *testing.T, bin string) *rustProbe {
 	t.Helper()
 	sock := filepath.Join(shortTempDir(t, "fg-pr"), "s")
-	cmd := exec.CommandContext(t.Context(), bin)
+	cmd := procCommand(t, bin)
 	cmd.Env = append(os.Environ(), "FUGUE_PROBE_SOCKET="+sock)
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatalf("stdout pipe: %v", err)
-	}
 	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start rpc_probe: %v", err)
-	}
+	out, started := pipeStdout(t, cmd)
+	process := startProc(t, cmd)
+	started()
 	p := &rustProbe{sock: sock, pid: cmd.Process.Pid, lines: make(chan string, 4), done: make(chan error, 1)}
 	supervise.Go(t.Context(), "test.rpc-probe-wait", func(context.Context) error {
 		scanner := bufio.NewScanner(out)
 		for scanner.Scan() {
 			p.lines <- scanner.Text()
 		}
-		// Wait closes the pipe, so the scan must finish first.
-		p.done <- errors.Join(scanner.Err(), cmd.Wait())
+		<-process.exited
+		p.done <- errors.Join(scanner.Err(), process.err)
 		return nil
 	})
 	ready := make(chan error, 1)

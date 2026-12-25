@@ -137,8 +137,8 @@ func drillAssertRefusesToAppend(t *testing.T, build hostBuild, dataDir, fugueHom
 	select {
 	case err := <-done:
 		var exitErr *exec.ExitError
-		if !errors.As(err, &exitErr) || exitErr.ExitCode() != exitFailure {
-			t.Fatalf("older build on newer data = %v, want exit code %d", err, exitFailure)
+		if !errors.As(err, &exitErr) || exitErr.ExitCode() != client.ExitStoreUnsupported {
+			t.Fatalf("older build on newer data = %v, want exit code %d", err, client.ExitStoreUnsupported)
 		}
 		if wantCode != "" && !strings.Contains(err.Error(), wantCode) {
 			t.Fatalf("older build error = %v, want typed code %s", err, wantCode)

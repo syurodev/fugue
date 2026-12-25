@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -34,7 +33,7 @@ const (
 
 func TestRustRPCTransport(t *testing.T) {
 	t.Parallel()
-	bin := testutil.BuildCoreExample(t, filepath.Join("..", "..", "core"), "fugue-rpc", "rpc_probe", false)
+	bin := coreBinary(t, "examples", "rpc_probe")
 	t.Run("message limits match Go", func(t *testing.T) {
 		t.Parallel()
 		assertProbeMessageLimits(t, bin)

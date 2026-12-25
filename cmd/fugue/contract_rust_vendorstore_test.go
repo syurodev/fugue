@@ -14,7 +14,6 @@ import (
 	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/platform/errcode"
 	"github.com/syurodev/fugue/internal/platform/redact"
-	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
 	"github.com/syurodev/fugue/internal/vault"
 	"github.com/syurodev/fugue/internal/vendorstore"
@@ -305,7 +304,7 @@ func rustView(t *testing.T, bin, dataDir string) any {
 
 func TestRustVendorStoreWritesTheRowsGoWritesAndEachReadsTheOther(t *testing.T) {
 	t.Parallel()
-	bin := testutil.BuildCoreExample(t, filepath.Join("..", "..", "core"), "fugue-vendorstore", "vendorstore_probe", false)
+	bin := coreBinary(t, "examples", "vendorstore_probe")
 	goDir, rustDir := filepath.Join(t.TempDir(), "Fugue"), filepath.Join(t.TempDir(), "Fugue")
 	for _, dir := range []string{goDir, rustDir} {
 		db := openGoStore(t, dir)
