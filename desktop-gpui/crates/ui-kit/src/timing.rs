@@ -40,6 +40,21 @@ impl Opening {
     }
 }
 
+/// The times of a slot that changes module (`module_switch.rs`).
+#[derive(Clone, Copy)]
+pub(crate) struct ModuleSwitch {
+    /// How long what leaves takes to fade.
+    pub(crate) leave: Duration,
+    /// How long what arrives waits after the press, and how long it then takes to fade in and arrive.
+    pub(crate) wait: Duration,
+    pub(crate) arrive: Duration,
+}
+
+impl ModuleSwitch {
+    pub(crate) const ROLE: Self =
+        Self { leave: Duration::from_millis(90), wait: Duration::from_millis(60), arrive: Duration::from_millis(180) };
+}
+
 /// The duration and easing of a value that a `Tween` takes after its target.
 #[derive(Clone, Copy)]
 pub struct Follow {

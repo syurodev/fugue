@@ -60,6 +60,7 @@ impl AppFrame {
             // After this frame: a slot whose module changed now is laid out by then, so its field can take focus.
             cx.defer_in(window, |this, window, cx| this.focus_active_slot(window, cx));
         }
+        self.switches.retain(|id, _| self.grid.slot(*id).is_some());
         let area = measure(self.area_bounds.clone());
         let body: AnyElement = match self.render_moving(window, cx) {
             Some(moving) => moving,
@@ -108,6 +109,7 @@ impl AppFrame {
         let mut header = self.slot_header(slot, cx);
         header.drag = caps.draggable.then(|| SlotDrag { id, icon: header.icon, title: header.title.clone() });
         let body = self.slot_body(slot, window, cx);
+        let body = self.switched(id, &mut header.swap, body, window, cx);
         let body = match fit {
             Some(fit) => fit.body(body),
             None => body,

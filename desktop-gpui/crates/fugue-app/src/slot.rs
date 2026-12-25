@@ -13,7 +13,8 @@ use ui_kit::{icon_button, island, lucide, ButtonKind, ControlSize, Tokens, ICON_
 
 use crate::frame::AppFrame;
 use crate::grid_drag::{SlotDrag, SlotGhost};
-use ui_kit::px;
+use crate::module_switch::HeaderSwap;
+use ui_kit::{px, screen_px};
 
 /// How much faster the workspace name shrinks than the session title when a slot is narrow (the title keeps its room).
 const SUBTITLE_SHRINK: f32 = 8.0;
@@ -30,6 +31,8 @@ pub struct SlotHeader {
     pub extra: Option<AnyElement>,
     /// Set when the header may start a slot drag (not while maximized, not for a lone slot).
     pub drag: Option<SlotDrag>,
+    /// Set while the slot changes module: the old icon and names fade out under the new ones.
+    pub(crate) swap: Option<HeaderSwap>,
 }
 
 /// What the model allows for one slot, read once so the header and its menus agree.
@@ -109,10 +112,38 @@ fn split_item(label: &'static str, enabled: bool, frame: &WeakEntity<AppFrame>, 
     })
 }
 
+/// A header's icon, title and subtitle in a row.
+fn title_row(icon: Lucide, title: SharedString, subtitle: SharedString, cx: &App) -> Div {
+    let t = Tokens::of(cx);
+    let (fg, subtle) = (t.fg, t.fg_subtle);
+    let mut under = div().truncate().text_size(px(11.0)).text_color(subtle).child(subtitle);
+    // In a narrow slot the workspace name gives way first, so the session's title stays readable.
+    under.style().flex_shrink = Some(SUBTITLE_SHRINK);
+    h_flex()
+        .gap_2()
+        .items_center()
+        .min_w_0()
+        .child(lucide(icon, ICON_SM, cx))
+        .child(div().truncate().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child(title))
+        .child(under)
+}
+
+/// `title_row`, or during a switch the new one on its way in over the old one fading out. Laid out the same either way.
+fn names(icon: Lucide, title: SharedString, subtitle: SharedString, swap: Option<HeaderSwap>, cx: &App) -> Div {
+    let new = title_row(icon, title, subtitle, cx).debug_selector(|| "slot-title".into());
+    let room = div().relative().flex_1().min_w_0();
+    let Some(swap) = swap else { return room.child(new) };
+    let new = new.relative().top(screen_px(f32::from(swap.at.shift))).opacity(swap.at.arriving);
+    let gone = swap
+        .gone
+        .map(|(icon, title, subtitle)| title_row(icon, title, subtitle, cx).absolute().left_0().right_0().opacity(swap.at.leaving));
+    room.children(gone).child(new)
+}
+
 /// The header's four actions, then the slot's island around the header and `body`.
 pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, frame: &WeakEntity<AppFrame>, cx: &App) -> Div {
     let t = Tokens::of(cx);
-    let (fg, subtle, border) = (t.fg, t.fg_subtle, t.border_subtle);
+    let border = t.border_subtle;
     let key = id.get();
 
     let split =
@@ -191,14 +222,7 @@ pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, fr
                         cx.new(|_| SlotGhost::new(drag, grab))
                     })
                 })
-                .child(lucide(header.icon, ICON_SM, cx))
-                .child(div().truncate().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child(header.title))
-                .child({
-                    // In a narrow slot the workspace name gives way first, so the session's title stays readable.
-                    let mut subtitle = div().truncate().text_size(px(11.0)).text_color(subtle).child(header.subtitle);
-                    subtitle.style().flex_shrink = Some(SUBTITLE_SHRINK);
-                    subtitle
-                }),
+                .child(names(header.icon, header.title, header.subtitle, header.swap, cx)),
         )
         .child(
             h_flex()

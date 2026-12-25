@@ -24,6 +24,7 @@ impl AppFrame {
         // A focus request made just before the lock must not fire after the unlock.
         self.focus_request = false;
         self.slot_motion = None;
+        self.switches.clear();
         self.reveal.cover();
         // The vault is not unlocked: only the title bar and the gate are drawn. No rail, sidebar or slot exists
         // to click, and no module view is built or asked to open.
