@@ -189,7 +189,17 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
     logger.log(LogLevel::Info, "fugue-hostd started");
 
-    let core = Arc::new(Core { state: Arc::clone(&state), logger: Arc::clone(&logger), hub, store, vault, transcripts, secrets, accounts, workspaces });
+    let core = Arc::new(Core {
+        state: Arc::clone(&state),
+        logger: Arc::clone(&logger),
+        hub,
+        store,
+        vault,
+        transcripts,
+        secrets,
+        accounts,
+        workspaces,
+    });
     let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
     let router = host::routes(router, &core);
     let router = vault_service::routes(router, &core);
