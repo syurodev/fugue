@@ -1,0 +1,120 @@
+//! "May this file be attached?", answered before its bytes leave the client, with the limits the
+//! send-time check enforces.
+
+use crate::attachment::{
+    kind_of_media_type, sanitize_attachment_name, AttachmentKind, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_TOTAL_BYTES,
+    MAX_INLINE_TEXT_BYTES,
+};
+use crate::port::Capability;
+
+/// The refusal when the vendor could not be probed.
+pub const ATTACHMENT_UNAVAILABLE: &str = "The vendor could not be checked right now. Try again in a moment.";
+
+/// What a client knows about one file before it reads it.
+#[derive(Debug, Clone, Default)]
+#[allow(missing_docs)]
+pub struct AttachmentCandidate {
+    pub name: String,
+    pub media_type: String,
+    pub size: i64,
+}
+
+/// The host's reading of one candidate; `error` is empty when it is accepted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub struct AttachmentVerdict {
+    pub name: String,
+    pub media_type: String,
+    pub kind: AttachmentKind,
+    pub error: String,
+}
+
+const TEXT_EXTENSIONS: &[&str] = &[
+    "txt", "md", "markdown", "json", "yaml", "yml", "toml", "xml", "csv", "log", "ts", "tsx", "js", "jsx", "mjs", "cjs", "go", "py", "rs",
+    "java", "c", "h", "cpp", "hpp", "sh", "zsh", "bash", "sql", "css", "html", "proto", "graphql", "diff", "patch",
+];
+
+const TEXT_ALIASES: &[&str] =
+    &["application/json", "application/xml", "application/javascript", "application/typescript", "application/x-yaml", "application/toml"];
+
+/// Lowercased, without parameters; structured-text aliases and untyped text files are text.
+pub fn normalize_media_type(file_name: &str, raw: &str) -> String {
+    let media = raw.split(';').next().unwrap_or_default().trim().to_lowercase();
+    if kind_of_media_type(&media) != AttachmentKind::Unknown {
+        return media;
+    }
+    let extension = || file_name.rsplit('/').next().and_then(|base| base.rsplit_once('.')).map_or("", |(_, ext)| ext).to_lowercase();
+    let untyped = media.is_empty() || media == "application/octet-stream";
+    if TEXT_ALIASES.contains(&media.as_str()) || (untyped && TEXT_EXTENSIONS.contains(&extension().as_str())) {
+        return "text/plain".to_owned();
+    }
+    media
+}
+
+/// A byte count as B, KB or MB.
+pub fn format_attachment_size(bytes: i64) -> String {
+    if bytes < 1 << 10 {
+        format!("{bytes} B")
+    } else if bytes < 1 << 20 {
+        format!("{} KB", (bytes + 512) >> 10)
+    } else {
+        format!("{:.1} MB", bytes as f64 / f64::from(1 << 20))
+    }
+}
+
+fn limit(bytes: usize) -> String {
+    format_attachment_size(i64::try_from(bytes).unwrap_or(i64::MAX))
+}
+
+fn verdict(candidate: &AttachmentCandidate) -> AttachmentVerdict {
+    let name = sanitize_attachment_name(&candidate.name);
+    let media_type = normalize_media_type(&name, &candidate.media_type);
+    let kind = kind_of_media_type(&media_type);
+    AttachmentVerdict { name, media_type, kind, error: String::new() }
+}
+
+fn refusal(v: &AttachmentVerdict, size: i64, accepted: usize, total: i64, capability: &Capability) -> String {
+    let name = &v.name;
+    let over = |bytes: usize| u64::try_from(size).is_ok_and(|s| s > bytes as u64);
+    if accepted >= MAX_ATTACHMENTS {
+        format!("You can attach at most {MAX_ATTACHMENTS} files per prompt.")
+    } else if size <= 0 {
+        format!("\"{name}\" is empty.")
+    } else if v.kind == AttachmentKind::Unknown {
+        format!("\"{name}\" has an unsupported file type.")
+    } else if v.kind == AttachmentKind::Image && !capability.image_input {
+        "This vendor does not support image attachments.".to_owned()
+    } else if v.kind == AttachmentKind::Pdf && !capability.file_input {
+        "This vendor does not support PDF attachments.".to_owned()
+    } else if v.kind == AttachmentKind::Text && over(MAX_INLINE_TEXT_BYTES) {
+        format!("\"{name}\" exceeds the {} text attachment limit.", limit(MAX_INLINE_TEXT_BYTES))
+    } else if over(MAX_ATTACHMENT_BYTES) {
+        format!("\"{name}\" exceeds the {} file size limit.", limit(MAX_ATTACHMENT_BYTES))
+    } else if total.saturating_add(size) > MAX_ATTACHMENT_TOTAL_BYTES as i64 {
+        format!("Total attachments exceed the {} turn limit.", limit(MAX_ATTACHMENT_TOTAL_BYTES))
+    } else {
+        String::new()
+    }
+}
+
+/// Judges the files in order; an accepted one counts against the limits of the later ones.
+pub fn check_candidates(files: &[AttachmentCandidate], capability: &Capability) -> Vec<AttachmentVerdict> {
+    let (mut accepted, mut total) = (0, 0_i64);
+    files
+        .iter()
+        .map(|file| {
+            let mut v = verdict(file);
+            v.error = refusal(&v, file.size, accepted, total, capability);
+            if v.error.is_empty() {
+                accepted += 1;
+                total = total.saturating_add(file.size);
+            }
+            v
+        })
+        .collect()
+}
+
+/// Refuses every file with [`ATTACHMENT_UNAVAILABLE`].
+pub fn unavailable_verdicts(files: &[AttachmentCandidate]) -> Vec<AttachmentVerdict> {
+    files.iter().map(|file| AttachmentVerdict { error: ATTACHMENT_UNAVAILABLE.to_owned(), ..verdict(file) }).collect()
+}

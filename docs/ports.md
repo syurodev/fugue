@@ -376,3 +376,64 @@ Changed:
   followed by another.
 
 Not carried over: Windows.
+
+## `internal/vendor` to `core/crates/vendor-contract` (FUG-617)
+
+| | |
+| --- | --- |
+| Original | `internal/vendor/*.go` in this repository (frozen Go core) |
+| Wire and storage format | The wire values of states, facts, effects, account states and composer actions; the layout of an extra account home under `<data dir>/vendor-homes/` |
+| Vector tests | `internal/vendor/rust_parity_test.go` writes `internal/vendor/testdata/rust_vectors.json`; `src/tests/parity.rs` reads it |
+
+Scope: what Claude sessions use. The vendor boundary (`Adapter`, `Session`) is general, so the other vendors plug in later.
+The crate is not named `vendor`: the structure rules skip directories of that name, as Go does.
+
+Changed:
+
+- The registry holds at most 256 accounts. Vendor text in an `Observation` has no `Debug` output.
+- A command future that is dropped still stops its process tree. The output cap counts the newline of every line.
+- Login output is relayed through a bounded channel; a line that does not fit while the reader is away is dropped.
+
+Not carried over: the listing runner of the other vendors, the protocol frame logger.
+
+## `internal/vendoradapter/claude` (protocol half) to `core/crates/claude` (FUG-617)
+
+| | |
+| --- | --- |
+| Original | `internal/vendoradapter/claude/*.go`: the normalizer, the written frames, the control answers and the title rules |
+| Wire and storage format | The stream-json lines read from and written to the Claude Code CLI; written lines are byte for byte those of Go |
+| Vector tests | The recorded sessions and goldens in `testdata/`; `rust_parity_test.go` writes `testdata/rust/vectors.json` from `scenarios.json` and `testdata/system/`; `src/tests/{golden,parity}.rs` read them |
+
+The process half (launch, settings, MCP wiring, permission round trips, resume) is FUG-618. Its seam is the `vendor` traits and
+`Normalizer::{register_send, control_answer, take_control_answer, unacknowledged_answer, seed_subagents, close}`, plus
+`Titler`, which decides and leaves the sending to the session.
+
+Changed (the CLI's output is untrusted; each of these is stricter than Go or fixes it):
+
+- A frame is refused past 8 MiB or 128 levels of nesting. Ids longer than 256 bytes are not used; labels are cut.
+- Every table is bounded: tracked items (count and bytes), streamed text, running hooks, pending inputs, unsupported kinds
+  (further kinds share one row), subagent links and nesting depth, unanswered requests (64).
+- Field names are matched exactly; Go's decoder also takes another case.
+- A lone UTF-16 surrogate in a string is replaced, not refused.
+- What is held for later frames is also bounded in bytes. Hook output is cut at 64 KiB, a subagent's name at 256 bytes and its
+  description at 4 KiB (Go keeps them whole). Hooks finished before the first turn (4 MiB), ended subagents kept for a resume
+  (8 MiB) and control answer payloads (8 MiB) evict the oldest. A control answer payload over 4 MiB is routed but not kept, so
+  `take_control_answer` returns nothing for it. The subagent runs own at most 4096 nested calls together, and only a tracked
+  item gets a run or an owner. Pending sends and steers (256) evict the oldest.
+- A list cut at its cap says so: a `too_many_blocks` notice for message blocks and tool results. A `commands_changed` frame
+  reads at most 1024 names and 1024 terminal names.
+- Cleartext fields of an observation (metadata, init, commands, quota names, request summary and questions, title, activity,
+  errors) pass the redactor, and a value over its cap is masked before it is cut. Item content and live partial text do not:
+  they are the protected payloads of the sealed store and the redacting transcript views (a part of one that this crate cuts is
+  masked first). An AskUserQuestion option label the redactor changes gets a stand-in key that is no label of that question,
+  translated back in the answer.
+- A request's `detail` (a tool's input, a dialog) is relayed verbatim, as in Go and as `AGENTS.md` requires: a mask could hide
+  part of the command the user approves. It has its own type, `RequestDetail`, which prints nothing; what the host may do
+  with it is the host port's requirement (hold it in memory only, never store or log it).
+- A request that reuses an id forgets what the earlier request left (suggestions, questions). Go keeps them, so an answer
+  could carry another request's `updatedPermissions`.
+- `permission_suggestions: null` offers no session grant; Go offers one whose answer then grants nothing.
+- A link of a notice is kept only as a plain `https` address with an ASCII host and no user info.
+- A stored plan keeps its revision (Go records the update and keeps the old row).
+- The announced command list is not edited afterwards; Go's `system/init` observation shares it and a later frame changes it.
+- `Normalizer::control_answer` forgets the request. Refusing a second answer is the session's job (FUG-618).

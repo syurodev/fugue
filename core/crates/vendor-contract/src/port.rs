@@ -1,0 +1,240 @@
+//! The adapter and session ports, what crosses them and the input rules every adapter shares. The
+//! process half of an adapter implements these (FUG-618 for Claude).
+
+use std::fmt;
+
+use fugue_platform::errcode::{Code, Error};
+use fugue_platform::redact::Secret;
+use fugue_process::StopProof;
+use futures::future::BoxFuture;
+
+use crate::attachment::Attachment;
+use crate::controls::{EffortSwitch, ModeCapability};
+
+/// What a probe can say about the vendor login without reading vendor credential files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(missing_docs)]
+pub enum LoginState {
+    #[default]
+    Unknown,
+    LoggedIn,
+    LoggedOut,
+}
+
+impl LoginState {
+    /// The wire value.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::LoggedIn => "logged_in",
+            Self::LoggedOut => "logged_out",
+        }
+    }
+}
+
+/// The adapter's declared contract: UI and policy rely only on what is declared here.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub struct Capability {
+    pub per_request_approval: bool,
+    pub block_all_tool_calls: bool,
+    pub interrupt: bool,
+    pub steer: bool,
+    pub resume: bool,
+    pub partial_deltas: bool,
+    pub vendor_slash_commands: bool,
+    pub direct_quota: bool,
+    pub model_list: bool,
+    pub effort: bool,
+    pub image_input: bool,
+    pub file_input: bool,
+    pub mode: ModeCapability,
+    pub effort_switch: Option<EffortSwitch>,
+    /// Empty means all of Fugue's levels.
+    pub effort_levels: Vec<String>,
+    pub live_model_switch: bool,
+    pub context_usage: bool,
+    pub live_mcp_control: bool,
+    pub background_task_control: bool,
+}
+
+/// What a probe learned. `path` is the binary the probe ran, so that the spawn runs that file.
+#[derive(Debug, Clone, Default)]
+#[allow(missing_docs)]
+pub struct Probe {
+    pub path: std::path::PathBuf,
+    pub version: String,
+    pub login: LoginState,
+    pub capability: Capability,
+}
+
+/// The vendor account to run: the default home when `config_dir` is empty.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AccountHome {
+    /// `CLAUDE_CONFIG_DIR` or `CODEX_HOME` of an extra account.
+    pub config_dir: String,
+}
+
+/// Who initiated a prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(missing_docs)]
+pub enum InputOrigin {
+    #[default]
+    Unset,
+    User,
+    Fugue,
+}
+
+/// One user input: a message, or a slash command when it starts with `/`.
+#[derive(Clone, Default)]
+#[allow(missing_docs)]
+pub struct Input {
+    pub text: String,
+    pub origin: InputOrigin,
+    /// The images and PDFs the adapter carries itself; text files are already inlined.
+    pub attachments: Vec<Attachment>,
+}
+
+/// A running turn.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub struct TurnRef {
+    pub id: String,
+}
+
+/// The user's answer to a relayed request.
+#[derive(Clone, Default)]
+#[allow(missing_docs)]
+pub struct Decision {
+    pub allow: bool,
+    pub message: String,
+    pub answers: std::collections::BTreeMap<String, Vec<String>>,
+    pub cancelled: bool,
+    /// The host never obtained a decision: the vendor gets a fixed error.
+    pub failed: bool,
+    /// With `allow`: grant the tool for the rest of the vendor session.
+    pub allow_session: bool,
+}
+
+/// Why a session is closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub enum CloseReason {
+    UserRequest,
+    HostStop,
+    ActorFailure,
+    VendorExit,
+}
+
+impl CloseReason {
+    /// The wire value.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::UserRequest => "user_request",
+            Self::HostStop => "host_stop",
+            Self::ActorFailure => "actor_failure",
+            Self::VendorExit => "vendor_exit",
+        }
+    }
+}
+
+/// How a session process ended. The tail is raw vendor stderr: redact and bound it before use.
+#[derive(Clone, Default)]
+#[allow(missing_docs)]
+pub struct ExitStatus {
+    pub code: Option<i32>,
+    pub stderr_tail: Secret<Vec<u8>>,
+}
+
+/// What a session needs to be started. The process half adds nothing secret to argv.
+#[derive(Clone, Default)]
+#[allow(missing_docs)]
+pub struct StartSpec {
+    pub session_id: String,
+    pub cwd: std::path::PathBuf,
+    pub home: AccountHome,
+    pub model: String,
+    pub effort: String,
+    pub resume_session_id: String,
+    pub permission_mode: String,
+    pub has_title: bool,
+    /// The stored subagent items of a resumed session, decrypted: memory only.
+    pub subagents: Vec<fugue_transcript::Item>,
+    /// Reaches the vendor process as [`SESSION_TOKEN_ENV`] only.
+    pub session_token: Secret<String>,
+    /// `fugue mcp-bridge`: the binary and the host socket, host values only.
+    pub bridge_binary: String,
+    pub bridge_socket: String,
+    pub bridge_pre_approved: Vec<String>,
+    pub memory_max: String,
+    pub cpu_weight: u32,
+}
+
+/// The one variable that carries the session token into a vendor process.
+pub const SESSION_TOKEN_ENV: &str = "FUGUE_SESSION_TOKEN";
+
+/// The port every vendor CLI implements. The adapter never writes storage.
+pub trait Adapter: Send + Sync {
+    /// Runs the vendor's own version and login status commands.
+    fn probe<'a>(&'a self, home: &'a AccountHome) -> BoxFuture<'a, Result<Probe, Error>>;
+    /// Spawns one session process.
+    fn start<'a>(&'a self, spec: &'a StartSpec) -> BoxFuture<'a, Result<Box<dyn Session>, Error>>;
+}
+
+/// One running vendor session.
+pub trait Session: Send + Sync {
+    /// Delivers one message or slash command and returns the turn.
+    fn send(&self, input: Input) -> BoxFuture<'_, Result<TurnRef, Error>>;
+    /// Stops the turn.
+    fn interrupt<'a>(&'a self, turn: &'a TurnRef) -> BoxFuture<'a, Result<(), Error>>;
+    /// Sends a message while the turn runs.
+    fn steer<'a>(&'a self, turn: &'a TurnRef, input: Input) -> BoxFuture<'a, Result<(), Error>>;
+    /// Answers a relayed request.
+    fn resolve<'a>(&'a self, request_id: &'a str, decision: Decision) -> BoxFuture<'a, Result<(), Error>>;
+    /// Stops the process tree and returns its proof.
+    fn close(&self, reason: CloseReason) -> BoxFuture<'_, Result<StopProof, Error>>;
+}
+
+/// Declares the fixed refusals.
+macro_rules! refusals {
+    ($($(#[$doc:meta])* $name:ident => $code:ident, $text:literal;)+) => {
+        $($(#[$doc])* pub fn $name() -> Error { Error::new(Code::$code, $text) })+
+    };
+}
+
+refusals! {
+    /// An operation the capability contract does not offer.
+    unsupported => FailedPrecondition, "the vendor adapter does not support this operation";
+    /// The `/fugue:` namespace never reaches a vendor.
+    fugue_command => InvalidArgument, "the /fugue: command namespace never reaches a vendor";
+    /// A turn is already running: turns are never queued implicitly.
+    busy => FailedPrecondition, "vendor session has an active turn in progress";
+    /// The session process is closed.
+    session_closed => FailedPrecondition, "vendor session is closed";
+    /// The turn is not running.
+    turn_not_running => FailedPrecondition, "turn is not currently active";
+    /// No `system/init` within the handshake budget.
+    handshake_timeout => DeadlineExceeded, "vendor session handshake timed out waiting for system/init";
+}
+
+/// Whether the text addresses Fugue's `/fugue:` namespace, whatever space leads it.
+pub fn is_fugue_command(text: &str) -> bool {
+    text.trim_start().starts_with("/fugue:")
+}
+
+/// The rules of every input: not a Fugue command, and not empty.
+pub fn validate_input(input: &Input) -> Result<(), Error> {
+    if is_fugue_command(&input.text) {
+        return Err(fugue_command());
+    }
+    if input.text.trim().is_empty() && input.attachments.is_empty() {
+        return Err(Error::new(Code::InvalidArgument, "vendor input text is empty"));
+    }
+    Ok(())
+}
+
+impl fmt::Debug for Input {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Input").field("origin", &self.origin).finish_non_exhaustive()
+    }
+}

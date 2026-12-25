@@ -1,0 +1,292 @@
+//! user frames: replayed sends and steers, tool results, the compaction summary, the interrupt
+//! echo and the output of a local slash command; and the compaction boundary they follow.
+
+use fugue_transcript::{Content, FileChangeContent, FileChangeMetadata, Item, Kind, Metadata, NoticeContent, NoticeMetadata};
+use fugue_vendor_contract::{Observation, Update};
+use serde_json::value::RawValue;
+
+use super::system::DENIED;
+use super::tools::{FAILED, SUCCEEDED};
+use super::{notice_text, records, revise, updates, Envelope, Frame, Normalizer, INFO, WARNING};
+use crate::limits::{safe_id, MAX_BLOCKS};
+use crate::redact::cut;
+use crate::wire::{self, Obj, Read};
+
+const COMPACTED: &str = "Context compacted";
+/// The summary kept in memory; the views cut further.
+const MAX_SUMMARY_BYTES: usize = 64 * 1024;
+const INTERRUPT_MARKER: &str = "[Request interrupted by user]";
+
+pub(super) struct ToolResult<'a> {
+    pub(super) tool_use_id: String,
+    pub(super) content: Option<&'a RawValue>,
+    pub(super) is_error: bool,
+}
+
+struct User<'a> {
+    uuid: String,
+    replay: bool,
+    synthetic: bool,
+    content: Option<&'a RawValue>,
+    /// The result says the tool only launched a background agent.
+    receipt: bool,
+}
+
+fn read<'a>(body: &Obj<'a>) -> Read<User<'a>> {
+    let message = body.obj("message")?;
+    message.str("role")?;
+    let receipt = || -> Read<bool> {
+        let shape = body.obj("tool_use_result")?;
+        let (is_async, status) = (shape.bool("isAsync")?, shape.str("status")?);
+        Ok(is_async || status == "async_launched")
+    };
+    Ok(User {
+        uuid: body.str("uuid")?,
+        replay: body.bool("isReplay")?,
+        synthetic: body.bool("isSynthetic")?,
+        content: message.raw("content"),
+        receipt: receipt().unwrap_or(false),
+    })
+}
+
+/// Only the tool_result blocks; anything else unreadable is none. The flag says that blocks over
+/// the cap were left out.
+pub(super) fn tool_results(content: Option<&RawValue>) -> (Vec<ToolResult<'_>>, bool) {
+    let read = |raw| -> Read<Vec<ToolResult<'_>>> {
+        wire::objects(raw)?
+            .into_iter()
+            .map(|b| Ok(ToolResult { tool_use_id: b.str("tool_use_id")?, content: b.get("content"), is_error: b.bool("is_error")? }))
+            .collect()
+    };
+    let mut blocks = content.and_then(|raw| read(raw).ok()).unwrap_or_default();
+    blocks.retain(|b| !b.tool_use_id.is_empty());
+    let cut = blocks.len() > MAX_BLOCKS;
+    blocks.truncate(MAX_BLOCKS);
+    (blocks, cut)
+}
+
+/// `(type, text)` of each block of an array content.
+fn parts(raw: &RawValue) -> Read<Vec<(String, String)>> {
+    wire::objects(raw)?.into_iter().map(|p| Ok((p.str("type")?, p.str("text")?))).collect()
+}
+
+/// A result's content: a bare string or text blocks.
+pub(super) fn result_text(content: Option<&RawValue>) -> String {
+    let Some(raw) = content else { return String::new() };
+    wire::string(raw)
+        .unwrap_or_else(|_| parts(raw).map(|p| p.into_iter().map(|(_, text)| text).collect::<Vec<_>>().join("\n")).unwrap_or_default())
+}
+
+/// The texts of a message that holds nothing but text.
+fn user_texts(content: Option<&RawValue>) -> Option<Vec<String>> {
+    let raw = content?;
+    if raw.get() == "null" {
+        return Some(vec![String::new()]);
+    }
+    if let Ok(text) = wire::string(raw) {
+        return Some(vec![text]);
+    }
+    let parts = parts(raw).ok()?;
+    parts.into_iter().map(|(kind, text)| (kind == "text").then_some(text)).collect()
+}
+
+fn is_interrupt_echo(content: Option<&RawValue>) -> bool {
+    content.and_then(|raw| parts(raw).ok()).is_some_and(|p| matches!(&p[..], [(kind, text)] if kind == "text" && text == INTERRUPT_MARKER))
+}
+
+/// One bare string wrapped in the stdout tags; a content array, which is how the user's own text is
+/// sent, never matches.
+fn local_output(content: Option<&RawValue>) -> Option<String> {
+    let text = wire::string(content?).ok()?;
+    let body = text.trim().strip_prefix("<local-command-stdout>")?.strip_suffix("</local-command-stdout>")?;
+    Some(body.to_owned())
+}
+
+/// The file_change item of a successful Edit, Write or MultiEdit, from the recorded input.
+fn file_change(item: &Item, is_error: bool) -> Option<Item> {
+    let (Some(Metadata::ToolCall(meta)), Some(Content::ToolCall(content))) = (&item.metadata, &item.content) else { return None };
+    if is_error || !matches!(meta.tool_name.as_str(), "Edit" | "Write" | "MultiEdit") {
+        return None;
+    }
+    let change = crate::diff::file_change(&meta.tool_name, &content.input)?;
+    let metadata =
+        FileChangeMetadata { change: change.change.to_owned(), added: change.added, removed: change.removed, ..Default::default() };
+    let content = FileChangeContent { path: change.path, old_path: String::new(), diff: change.diff };
+    Some(Item {
+        id: format!("{}-file", item.id),
+        session_id: item.session_id.clone(),
+        turn_id: item.turn_id.clone(),
+        kind: Kind::FileChange,
+        raw_ref: item.raw_ref.clone(),
+        metadata: Some(Metadata::FileChange(metadata)),
+        content: Some(Content::FileChange(content)),
+        ..Item::default()
+    })
+}
+
+impl Normalizer {
+    pub(super) fn user(&mut self, frame: &Frame<'_>) -> Observation {
+        let Ok(user) = read(&frame.body) else { return self.unsupported(&frame.env, &frame.env.label()) };
+        if is_interrupt_echo(user.content) {
+            return Observation::default();
+        }
+        if let Some(output) = local_output(user.content) {
+            return self.local_command_echo(&frame.env, &output);
+        }
+        if user.synthetic {
+            return self.compact_summary(&frame.env, user.content);
+        }
+        if user.replay {
+            return self.replay(&frame.env, &user.uuid);
+        }
+        let (results, dropped) = tool_results(user.content);
+        if results.is_empty() {
+            return self.unsupported(&frame.env, &frame.env.label());
+        }
+        let mut observation = Observation::default();
+        for result in &results {
+            let mapped = self.tool_result(&frame.env, result, user.receipt);
+            observation.records.extend(mapped.records);
+            observation.updates.extend(mapped.updates);
+        }
+        if dropped {
+            let mapped = self.unsupported(&frame.env, "user/too_many_blocks");
+            observation.records.extend(mapped.records);
+            observation.updates.extend(mapped.updates);
+        }
+        observation
+    }
+
+    fn replay(&mut self, env: &Envelope, uuid: &str) -> Observation {
+        if let Some(turn) = self.send_turns.take(uuid) {
+            if self.vendor_turn.is_empty() {
+                return Observation::default();
+            }
+            self.vendor_turn.clear();
+            let content = NoticeContent { text: "send absorbed into vendor turn".to_owned(), ..Default::default() };
+            let mut item = self.notice(env, INFO, "absorbed_into_vendor_turn", content);
+            item.turn_id = turn;
+            return records(vec![item]);
+        }
+        let Some(target) = self.steer_turns.take(uuid) else { return Observation::default() };
+        let finished = self.turn_finished.contains(&target);
+        if !self.steer_turns.values().any(|t| *t == target) {
+            self.turn_finished.remove(&target);
+        }
+        if !finished || !safe_id(uuid) {
+            return Observation::default();
+        }
+        self.vendor_turn = format!("vendor-{uuid}");
+        let content = NoticeContent { text: "vendor opened separate turn for late steer".to_owned(), ..Default::default() };
+        records(vec![self.notice(env, INFO, "late_steer", content)])
+    }
+
+    /// Resolves the pending item of a tool_use id.
+    fn tool_result(&mut self, env: &Envelope, result: &ToolResult<'_>, receipt: bool) -> Observation {
+        let id = &result.tool_use_id;
+        let Some(kind) = self.items.get(id).map(|item| item.kind) else {
+            if self.released.has(id) {
+                return Observation::default();
+            }
+            return self.unsupported(env, "user/tool_result");
+        };
+        let output = result_text(result.content);
+        match kind {
+            Kind::Subagent => updates(self.subagent_result(id, result.is_error, receipt, output).into_iter().collect()),
+            Kind::ToolCall => {
+                let update = self.tool_update(id, result.is_error, output);
+                let records = self.items.get(id).and_then(|item| file_change(item, result.is_error)).into_iter().collect();
+                self.release_tool_call(id);
+                Observation { records, updates: update.into_iter().collect(), ..Observation::default() }
+            }
+            _ => Observation::default(),
+        }
+    }
+
+    pub(super) fn tool_update(&mut self, id: &str, is_error: bool, output: String) -> Option<Update> {
+        self.update(id, |item| {
+            // A denial keeps its status: the CLI refused to run the tool.
+            if let Some(Metadata::ToolCall(meta)) = &mut item.metadata {
+                if meta.status != DENIED {
+                    meta.status = if is_error { FAILED } else { SUCCEEDED }.to_owned();
+                }
+            }
+            if let Some(Content::ToolCall(content)) = &mut item.content {
+                if !output.is_empty() {
+                    content.output = output;
+                }
+            }
+        })
+    }
+
+    pub(super) fn file_change_of(&self, id: &str, is_error: bool) -> Option<Item> {
+        self.items.get(id).and_then(|item| file_change(item, is_error))
+    }
+
+    /// The running "compacting" notice becomes the compacted row: one row per compaction.
+    pub(super) fn compact_boundary(&mut self, frame: &Frame<'_>) -> Observation {
+        let read = frame.body.obj("compact_metadata").and_then(|m| m.int("pre_tokens"));
+        let Ok(tokens) = read else { return self.unsupported(&frame.env, "system/compact_boundary") };
+        let headline = if tokens > 0 { format!("{COMPACTED} ({tokens} tokens before)") } else { COMPACTED.to_owned() };
+        if self.status.as_ref().is_some_and(|(_, status)| status == "compacting") {
+            if let Some((mut item, _)) = self.status.take() {
+                let update = revise(&mut item, |next| {
+                    next.metadata = Some(Metadata::Notice(notice_metadata(INFO, "compacted")));
+                    next.content = Some(notice_text(headline));
+                });
+                self.compacted = Some(item);
+                return updates(vec![update]);
+            }
+        }
+        let item = self.notice(&frame.env, INFO, "compacted", NoticeContent { text: headline, ..Default::default() });
+        self.compacted = Some(item.clone());
+        records(vec![item])
+    }
+
+    /// A compacting notice the stream never finished must not run forever.
+    pub(super) fn abandoned_compaction(&mut self) -> Vec<Update> {
+        match self.status.take() {
+            Some((mut item, status)) if status == "compacting" => vec![revise(&mut item, |next| {
+                next.metadata = Some(Metadata::Notice(notice_metadata(WARNING, "compact_failed")));
+                next.content = Some(notice_text("Compaction did not finish"));
+            })],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The CLI's own summary becomes the body of this turn's compacted notice.
+    fn compact_summary(&mut self, env: &Envelope, content: Option<&RawValue>) -> Observation {
+        let Some(texts) = user_texts(content) else { return self.unsupported(env, &env.label()) };
+        let joined = texts.join("\n");
+        let summary = cut(self.redactor.as_ref(), &joined, MAX_SUMMARY_BYTES);
+        let turn = self.current_turn();
+        if let Some(item) = self.compacted.as_mut().filter(|item| item.turn_id == turn) {
+            let headline = match &item.content {
+                Some(Content::Notice(c)) => c.text.split("\n\n").next().unwrap_or(COMPACTED).to_owned(),
+                _ => COMPACTED.to_owned(),
+            };
+            let text = format!("{headline}\n\n{summary}");
+            return updates(vec![revise(item, |next| next.content = Some(notice_text(text)))]);
+        }
+        let text = format!("{COMPACTED}\n\n{summary}");
+        let item = self.notice(env, INFO, "compacted", NoticeContent { text, ..Default::default() });
+        self.compacted = Some(item.clone());
+        records(vec![item])
+    }
+
+    /// The echo of a local command's output; after a compaction of this turn it only repeats it.
+    fn local_command_echo(&mut self, env: &Envelope, output: &str) -> Observation {
+        if self.compacted.as_ref().is_some_and(|item| item.turn_id == self.active_turn_id()) {
+            return Observation::default();
+        }
+        let text = crate::vendor_text::sanitize(self.redactor.as_ref(), output);
+        if text.is_empty() {
+            return Observation::default();
+        }
+        self.system_notice(env, INFO, "local_command_output", text)
+    }
+}
+
+fn notice_metadata(level: &str, code: &str) -> NoticeMetadata {
+    NoticeMetadata { level: level.to_owned(), code: code.to_owned(), ..NoticeMetadata::default() }
+}

@@ -464,6 +464,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "fugue-claude"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "fugue-platform",
+ "fugue-process",
+ "fugue-transcript",
+ "fugue-vendor-contract",
+ "proptest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fugue-crypto"
 version = "0.0.0"
 dependencies = [
@@ -611,6 +625,21 @@ dependencies = [
  "tokio",
  "tokio-util",
  "zeroize",
+]
+
+[[package]]
+name = "fugue-vendor-contract"
+version = "0.0.0"
+dependencies = [
+ "fugue-platform",
+ "fugue-process",
+ "fugue-transcript",
+ "futures",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

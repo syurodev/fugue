@@ -187,7 +187,7 @@ func corePathFilter() []string {
 		".cargo/**",
 		// Ported to core/, whose tests also read their migrations and testdata,
 		// and the Go host and tests the core job compares it with (FUG-615).
-		"cmd/fugue/*.go", "internal/**/*.go", "internal/**/*.sql", "internal/vault/testdata/**", "internal/crypto/testdata/**", "internal/transcript/testdata/**", "pkg/**/*.go", "go.*",
+		"cmd/fugue/*.go", "internal/**/*.go", "internal/**/*.sql", "internal/vault/testdata/**", "internal/crypto/testdata/**", "internal/transcript/testdata/**", "internal/vendor/testdata/**", "internal/vendoradapter/claude/testdata/**", "pkg/**/*.go", "go.*",
 		taskfile, prCI,
 	}
 }

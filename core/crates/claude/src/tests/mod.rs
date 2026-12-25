@@ -1,0 +1,38 @@
+use std::borrow::Cow;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use fugue_transcript::Redactor;
+
+use crate::Normalizer;
+
+mod controls;
+mod golden;
+mod parity;
+mod review;
+mod security;
+
+struct Plain;
+
+impl Redactor for Plain {
+    fn redact<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        Cow::Borrowed(text)
+    }
+}
+
+fn normalizer() -> Normalizer {
+    Normalizer::new("session-1", Arc::new(Plain))
+}
+
+/// The Go tests' recorded frames, the vectors of this crate.
+fn testdata(path: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../internal/vendoradapter/claude/testdata").join(path)
+}
+
+fn read(path: &str) -> String {
+    let path = testdata(path);
+    match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) => panic!("read {}: {error}", path.display()),
+    }
+}
