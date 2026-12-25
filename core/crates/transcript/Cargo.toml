@@ -1,0 +1,21 @@
+[package]
+name = "fugue-transcript"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+fugue-platform.workspace = true
+fugue-urlpolicy.workspace = true
+# The general categories are Go's `unicode.IsUpper`, `IsLower` and `IsDigit`.
+regex = { workspace = true, features = ["unicode-gencat"] }
+tokio.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

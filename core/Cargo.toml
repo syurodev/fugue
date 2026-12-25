@@ -13,6 +13,8 @@ members = [
     "crates/vault",
     "crates/storage",
     "crates/vendorstore",
+    "crates/urlpolicy",
+    "crates/transcript",
 ]
 
 [workspace.package]
@@ -27,6 +29,7 @@ fugue-platform = { path = "crates/platform" }
 fugue-crypto = { path = "crates/crypto" }
 fugue-storage = { path = "crates/storage" }
 fugue-vault = { path = "crates/vault" }
+fugue-urlpolicy = { path = "crates/urlpolicy" }
 
 # RPC & protobuf boundary (isolated to crates/rpc and crates/proto).
 # Upgrade connectrpc, buffa or hyper only through a ticket that re-runs the transport suite:

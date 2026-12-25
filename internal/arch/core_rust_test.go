@@ -15,34 +15,38 @@ import (
 // Directory names under core/crates/ omit the fugue- prefix:
 // rpc (fugue-rpc), proto (fugue-proto), hostd (fugue-hostd), mcp-bridge (fugue-mcp-bridge),
 // platform (fugue-platform), crypto (fugue-crypto), storage (fugue-storage), vault (fugue-vault),
-// vendorstore (fugue-vendorstore).
+// vendorstore (fugue-vendorstore), urlpolicy (fugue-urlpolicy), transcript (fugue-transcript).
 
 const (
-	coreRoot      = "core"
-	coreCratesDir = coreRoot + "/crates/"
-	coreRPC       = "rpc"
-	coreProto     = "proto"
-	coreHostd     = "hostd"
-	coreMCPBridge = "mcp-bridge"
-	corePlatform  = "platform"
-	coreCrypto    = "crypto"
-	coreStorage   = "storage"
-	coreVault     = "vault"
-	coreVendor    = "vendorstore"
-	coreFileLimit = 400
+	coreRoot       = "core"
+	coreCratesDir  = coreRoot + "/crates/"
+	coreRPC        = "rpc"
+	coreProto      = "proto"
+	coreHostd      = "hostd"
+	coreMCPBridge  = "mcp-bridge"
+	corePlatform   = "platform"
+	coreCrypto     = "crypto"
+	coreStorage    = "storage"
+	coreVault      = "vault"
+	coreVendor     = "vendorstore"
+	coreURLPolicy  = "urlpolicy"
+	coreTranscript = "transcript"
+	coreFileLimit  = 400
 )
 
 func coreCrateTable() map[string][]string {
 	return map[string][]string{
-		coreRPC:       {},
-		coreProto:     {},
-		corePlatform:  {},
-		coreCrypto:    {corePlatform},
-		coreStorage:   {corePlatform},
-		coreVault:     {corePlatform, coreCrypto, coreStorage},
-		coreVendor:    {corePlatform, coreStorage, coreVault},
-		coreHostd:     {coreRPC, coreProto, corePlatform, coreStorage},
-		coreMCPBridge: {coreRPC, coreProto, corePlatform},
+		coreRPC:        {},
+		coreProto:      {},
+		corePlatform:   {},
+		coreCrypto:     {corePlatform},
+		coreStorage:    {corePlatform},
+		coreVault:      {corePlatform, coreCrypto, coreStorage},
+		coreVendor:     {corePlatform, coreStorage, coreVault},
+		coreURLPolicy:  {},
+		coreTranscript: {corePlatform, coreURLPolicy},
+		coreHostd:      {coreRPC, coreProto, corePlatform, coreStorage},
+		coreMCPBridge:  {coreRPC, coreProto, corePlatform},
 	}
 }
 

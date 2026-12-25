@@ -527,6 +527,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "fugue-transcript"
+version = "0.0.0"
+dependencies = [
+ "fugue-platform",
+ "fugue-urlpolicy",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "fugue-urlpolicy"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fugue-vault"
 version = "0.0.0"
 dependencies = [

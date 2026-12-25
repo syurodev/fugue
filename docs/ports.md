@@ -89,6 +89,34 @@ Changed (behaviour changes are recorded in ADR 0009):
 - Appends are group committed (FUG-563).
 - Errors are `errcode` errors with the Go codes; `refusal_of` tells apart what Go tells apart with its sentinel errors.
 
+## `internal/urlpolicy` to `core/crates/urlpolicy` (FUG-619)
+
+| | |
+| --- | --- |
+| Original | `internal/urlpolicy` of this repository |
+| Stored format | None |
+| Vector tests | `core/crates/urlpolicy/testdata/parity.json`, written and checked by `TestURLPolicyVectorsForTheRustPortAreCurrent`: `every_url_vector_matches_go_or_is_stricter_as_recorded`, `every_address_vector_matches_go` |
+
+Changed: the Rust policy refuses some addresses the Go host accepts, never the reverse (ADR 0010). URL
+reading is the part of Go's `net/url` the policy uses, ported with it.
+
+## `internal/transcript` to `core/crates/transcript` (FUG-619)
+
+| | |
+| --- | --- |
+| Original | `internal/transcript` of this repository |
+| Stored format | None: the store is not part of this port |
+| Vector tests | `core/crates/transcript/testdata/{rows,detail,text}.json`, written and checked by `TestRowVectorsForTheRustPortAreCurrent`, `TestDetailVectorsForTheRustPortAreCurrent` and `TestTextVectorsForTheRustPortAreCurrent`: `rows_and_subagents_match_the_go_host`, `opened_details_match_the_go_host`, `text_readers_match_the_go_host`; `internal/transcript/testdata/format_duration.json`: `durations_match_the_shared_table` |
+
+Changed:
+
+- Differences in behaviour are in ADR 0010.
+- The delta publisher paces on `tokio::time` and runs as a task of the platform supervisor.
+- The time zone of row labels is an injected `Zone`; without one, the labels are in UTC, as in Go.
+- What the shared readers already know of other vendors and features stays, so they plug in later: the
+  `team_proposal` and `task_link` item kinds, the `codex` and `agy` names and the `agy` worker chip.
+  Nothing else of Codex, agy, Teams, database, API client, SSH, ArgoCD or the native harness is ported.
+
 ## `internal/vault` (F1.2)
 
 | | |
