@@ -24,7 +24,8 @@ dropped by its caller before it has happened, and a derivation whose caller is g
 - A setup whose caller is gone before the keyring is stored stores nothing (`canceled`): the recovery key
   could never be shown. A window remains: a caller that goes away during `create`, or after it and before it
   reads the result, leaves a stored keyring whose recovery key is lost. The Master Password still opens it.
-  The host must not tie a setup to the life of a client connection.
+  The host awaits a setup in the request's own future and never spawns it: a disconnect then drops the
+  future, which is how the vault sees that the caller is gone.
 - The one-attempt rule and the backoff are part of the vault, not of the host service above it.
 - The store creates a keyring and never replaces one. A setup that finds a keyring in a vault that
   believed it had none moves it to locked.

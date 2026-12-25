@@ -125,6 +125,8 @@ For the SQL store and the host:
 - Read `retry_after_seconds` from an error before wrapping it.
 - Answer a setup or unlock from `snapshot()`, not from `Ok(())`.
 - Call `Vault::shutdown` before closing the store.
+- Await `setup` in the request's own future and never spawn it, so a disconnect drops it and nothing is stored.
+  Test a real disconnect during setup.
 
 ## `internal/storage` (F1.3)
 
