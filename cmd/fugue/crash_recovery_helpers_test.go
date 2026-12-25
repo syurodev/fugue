@@ -88,7 +88,7 @@ func serveCrashSubprocess(cfg config.Config, exe string) int {
 		if tErr := teardownSocket(sock); tErr != nil {
 			return exitFailure
 		}
-		return exitFailure
+		return startupExitCode(err)
 	}
 	if err := srv.Start(ctx, hp.Runtime()); err != nil {
 		if tErr := teardownHost(hp, cfg.DataDir, sock); tErr != nil {

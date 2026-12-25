@@ -50,6 +50,11 @@ func coreJobTestStep(t *testing.T, repo fs.FS) ([]string, *regexp.Regexp) {
 	return strings.Fields(step[1]), regexp.MustCompile(step[2])
 }
 
+// buildsCore reports whether source builds a core binary, by either builder.
+func buildsCore(source string) bool {
+	return strings.Contains(source, "testutil."+"BuildCore") || strings.Contains(source, "core"+"Binary(")
+}
+
 // coreBuildingTests maps each Go test file that builds a core binary to its source.
 func coreBuildingTests(t *testing.T, repo fs.FS) map[string]string {
 	t.Helper()
@@ -68,7 +73,7 @@ func coreBuildingTests(t *testing.T, repo fs.FS) map[string]string {
 		if err != nil {
 			return fmt.Errorf("read %s: %w", file, err)
 		}
-		if strings.Contains(string(source), "testutil."+"BuildCore") {
+		if buildsCore(string(source)) {
 			found[file] = string(source)
 		}
 		return nil
@@ -86,11 +91,12 @@ func TestCoreBuildingTestsAreFoundAtAnyDepth(t *testing.T) {
 	call := &fstest.MapFile{Data: []byte("testutil." + "BuildCore(t, dir, pkg)")}
 	found := coreBuildingTests(t, fstest.MapFS{
 		"cmd/a/a_test.go":                 call,
+		"cmd/b/b_test.go":                 {Data: []byte("core" + "Binary(t, name)")},
 		"internal/a/b/c/c_test.go":        call,
 		"internal/a/testdata/d/d_test.go": call,
 		"internal/a/a.go":                 call,
 	})
-	if got := slices.Sorted(maps.Keys(found)); !slices.Equal(got, []string{"cmd/a/a_test.go", "internal/a/b/c/c_test.go"}) {
+	if got := slices.Sorted(maps.Keys(found)); !slices.Equal(got, []string{"cmd/a/a_test.go", "cmd/b/b_test.go", "internal/a/b/c/c_test.go"}) {
 		t.Fatalf("found %v", got)
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -11,7 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -28,63 +28,41 @@ import (
 
 func buildStorageProbe(t *testing.T) string {
 	t.Helper()
-	return testutil.BuildCoreExample(t, filepath.Join("..", "..", "core"), "fugue-storage", "storage_probe", false)
+	return coreBinary(t, "examples", "storage_probe")
 }
 
 func probeCommand(t *testing.T, bin, dataDir string, args ...string) *exec.Cmd {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), bin)
-	cmd.Args = append(append(cmd.Args, dataDir), args...)
-	return cmd
+	return procCommand(t, bin, append([]string{dataDir}, args...)...)
 }
 
 // probeOnce runs the probe on dataDir to its end.
 func probeOnce(t *testing.T, bin, dataDir string) (string, error) {
 	t.Helper()
+	var out testutil.SyncBuffer
 	cmd := probeCommand(t, bin, dataDir)
-	type result struct {
-		out []byte
-		err error
-	}
-	got := probeAwait(t, func() result {
-		out, err := cmd.CombinedOutput()
-		return result{out, err}
-	})
-	return string(got.out), got.err
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := startProc(t, cmd).wait(t)
+	return out.String(), err
 }
 
 type storageProbe struct {
-	cmd *exec.Cmd
-	// wait reaps the probe once; a later call returns the first result.
-	wait   func() error
+	proc   *proc
 	stdin  io.WriteCloser
 	stdout *bufio.Reader
-	stderr strings.Builder
 }
 
 // startStorageProbe starts a probe of the core on dataDir; args follow it.
 func startStorageProbe(t *testing.T, bin, dataDir string, args ...string) *storageProbe {
 	t.Helper()
-	p := &storageProbe{cmd: probeCommand(t, bin, dataDir, args...)}
-	stdin, err := p.cmd.StdinPipe()
+	cmd := probeCommand(t, bin, dataDir, args...)
+	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatalf("StdinPipe: %v", err)
 	}
-	stdout, err := p.cmd.StdoutPipe()
-	if err != nil {
-		t.Fatalf("StdoutPipe: %v", err)
-	}
-	p.stdin, p.stdout, p.cmd.Stderr = stdin, bufio.NewReader(stdout), &p.stderr
-	if err := p.cmd.Start(); err != nil {
-		t.Fatalf("start storage_probe: %v", err)
-	}
-	p.wait = sync.OnceValue(p.cmd.Wait)
-	// t.Context is done before cleanups run, so a probe left running is killed; reap it.
-	t.Cleanup(func() {
-		if err := p.wait(); err != nil {
-			t.Logf("storage_probe at cleanup: %v", err)
-		}
-	})
+	stdout, started := pipeStdout(t, cmd)
+	p := &storageProbe{proc: startProc(t, cmd), stdin: stdin, stdout: bufio.NewReader(stdout)}
+	started()
 	return p
 }
 
@@ -99,7 +77,7 @@ func (p *storageProbe) line(t *testing.T) string {
 		return result{line, err}
 	})
 	if got.err != nil {
-		t.Fatalf("storage_probe ended: %v, %v: %s", got.err, probeAwait(t, p.wait), p.stderr.String())
+		t.Fatalf("storage_probe ended: %v, %v: %s", got.err, p.proc.wait(t), p.proc.stderr.String())
 	}
 	return strings.TrimSpace(got.line)
 }
@@ -129,8 +107,8 @@ func (p *storageProbe) close(t *testing.T) {
 	if err := p.stdin.Close(); err != nil {
 		t.Fatalf("close stdin: %v", err)
 	}
-	if err := probeAwait(t, p.wait); err != nil {
-		t.Fatalf("storage_probe: %v: %s", err, p.stderr.String())
+	if err := p.proc.wait(t); err != nil {
+		t.Fatalf("storage_probe: %v: %s", err, p.proc.stderr.String())
 	}
 }
 
@@ -192,20 +170,15 @@ func findGoEntries(t *testing.T, store *storage.Store, word string) []string {
 // queryStrings returns the single text column of query.
 func queryStrings(t *testing.T, store *storage.Store, query string) []string {
 	t.Helper()
-	rows, err := store.DB().QueryContext(t.Context(), query)
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	var out []string
-	for rows.Next() {
-		var value string
-		if err := rows.Scan(&value); err != nil {
-			t.Fatalf("scan: %v", err)
+	rows := collect(t)(store.DB().QueryContext(t.Context(), query))
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if len(row) != 1 {
+			t.Fatalf("query: %d columns, want 1", len(row))
 		}
-		out = append(out, value)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		t.Fatalf("rows: %v", err)
+		for _, value := range row {
+			out = append(out, fmt.Sprint(value))
+		}
 	}
 	return out
 }
@@ -314,10 +287,10 @@ func TestRustStorageAndTheGoHostExcludeEachOther(t *testing.T) {
 		t.Fatalf("AcquireLock beside the Rust store = %v, want %v", lockErr, storage.ErrDataDirLocked)
 	}
 	// A crash releases the lock.
-	if err := probe.cmd.Process.Kill(); err != nil {
+	if err := probe.proc.cmd.Process.Kill(); err != nil {
 		t.Fatalf("kill storage_probe: %v", err)
 	}
-	if err := probeAwait(t, probe.wait); err == nil {
+	if err := probe.proc.wait(t); err == nil {
 		t.Fatal("a killed storage_probe exited cleanly")
 	}
 	if got := openGoStore(t, dataDir).Incarnation().LockGeneration; got != 3 {

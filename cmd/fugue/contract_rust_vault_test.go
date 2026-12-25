@@ -9,7 +9,6 @@ import (
 	"github.com/syurodev/fugue/internal/platform/ids"
 	"github.com/syurodev/fugue/internal/platform/redact"
 	"github.com/syurodev/fugue/internal/storage"
-	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
 	"github.com/syurodev/fugue/internal/vault"
 )
@@ -19,7 +18,7 @@ import (
 
 func buildVaultProbe(t *testing.T) string {
 	t.Helper()
-	return testutil.BuildCoreExample(t, filepath.Join("..", "..", "core"), "fugue-vault", "vault_probe", false)
+	return coreBinary(t, "examples", "vault_probe")
 }
 
 func goVault(t *testing.T, store *storage.Store) *vault.Service {

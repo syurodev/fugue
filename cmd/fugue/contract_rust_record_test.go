@@ -1,0 +1,263 @@
+package main
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/syurodev/fugue/internal/testutil"
+)
+
+// What a case observes of one host, and how the observations of the two are
+// compared. Everything is compared as it is, but for the volatile values that
+// normalise lists.
+
+// observation is one step of a case on one host.
+type observation struct {
+	Step  string
+	Value any
+}
+
+// The fields of an observation of an RPC.
+const (
+	fieldMessage = "message"
+	fieldCode    = "code"
+	fieldDetails = "details"
+	fieldUnknown = "unknownFields"
+	fieldEnd     = "end"
+)
+
+// seededIncarnation is the incarnation of the migrated database template both
+// hosts start from.
+const seededIncarnation = "template-1"
+
+// volatile holds the values of one host that differ between runs.
+type volatile struct {
+	pid             int
+	socket, version string
+	// since is when the case started; a host's instants lie between it and now.
+	since time.Time
+	// seen numbers incarnations and instants in the order they appear, so that
+	// two of them are equal for one host only if they are for the other.
+	seen map[string][]string
+}
+
+func (v *volatile) ordinal(what, value string) string {
+	if v.seen == nil {
+		v.seen = map[string][]string{}
+	}
+	at := slices.Index(v.seen[what], value)
+	if at < 0 {
+		at = len(v.seen[what])
+		v.seen[what] = append(v.seen[what], value)
+	}
+	return "<" + what + ":" + strconv.Itoa(at+1) + ">"
+}
+
+// The fields and columns that hold volatile values.
+const (
+	keyIncarnation   = "incarnationId"
+	keyIncarnationDB = "incarnation_id"
+	keyAcquiredAt    = "acquired_at"
+	keyStartedAt     = "startedAt"
+	keyStartedAtJSON = "started_at"
+	keyPID           = "pid"
+	keySocket        = "socketPath"
+	keySocketJSON    = "socket_path"
+	keyVersion       = "hostVersion"
+	keyVersionJSON   = "host_version"
+)
+
+// field is the list of volatile values: by the name of a field or column, each
+// replaced only when it is what it should be. Anything else, an empty or a
+// foreign value, stays and shows in the comparison.
+func (v *volatile) field(name string, value any) (any, bool) {
+	text, isText := value.(string)
+	switch name {
+	case keyIncarnation, keyIncarnationDB:
+		// The incarnation the database was seeded with stays as it is.
+		if isText && text != "" && text != seededIncarnation {
+			return v.ordinal("incarnation", text), true
+		}
+	case keyStartedAt, keyStartedAtJSON:
+		return v.instant("time", text)
+	case keyAcquiredAt:
+		// Numbered apart: a case may or may not have shown a start time.
+		return v.instant("acquired", text)
+	case keyPID:
+		if number, ok := value.(json.Number); ok && number.String() == strconv.Itoa(v.pid) {
+			return "<pid>", true
+		}
+	case keySocket, keySocketJSON:
+		return "<socket>", text == v.socket
+	case keyVersion, keyVersionJSON:
+		return "<version>", text == v.version
+	}
+	return nil, false
+}
+
+// instant replaces a UTC time, in the Z form, from the time of the case. Any
+// other, the epoch of the seeded rows included, stays.
+func (v *volatile) instant(what, text string) (any, bool) {
+	at, err := time.Parse(time.RFC3339Nano, text)
+	if err != nil || !strings.HasSuffix(text, "Z") || at.Before(v.since) || at.After(testutil.OSClock().Now()) {
+		return nil, false
+	}
+	return v.ordinal(what, at.UTC().Format(time.RFC3339Nano)), true
+}
+
+// normalise applies field through a decoded JSON value. The bytes of an event
+// stream that hold JSON are opened, so that they compare as JSON.
+func (v *volatile) normalise(name string, value any) any {
+	if out, ok := v.field(name, value); ok {
+		return out
+	}
+	switch typed := value.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		// In key order, so that ordinals do not depend on map iteration.
+		for _, key := range slices.Sorted(maps.Keys(typed)) {
+			out[key] = v.normalise(key, typed[key])
+		}
+		return out
+	case []any:
+		out := make([]any, len(typed))
+		for i := range typed {
+			out[i] = v.normalise(name, typed[i])
+		}
+		return out
+	case string:
+		if name == "state" || name == "payload" {
+			return v.opened(typed)
+		}
+	}
+	return value
+}
+
+func (v *volatile) opened(text string) any {
+	raw, err := base64.StdEncoding.DecodeString(text)
+	if err != nil {
+		return text
+	}
+	out, err := decodeJSON(raw)
+	if err != nil {
+		return text
+	}
+	return map[string]any{"json": v.normalise("", out)}
+}
+
+// decoded is any value as decoded JSON.
+func decoded(t *testing.T, value any) any {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("encode an observation: %v", err)
+	}
+	out, err := decodeJSON(raw)
+	if err != nil {
+		t.Fatalf("decode an observation: %v", err)
+	}
+	return out
+}
+
+var errTrailingJSON = errors.New("data after the JSON value")
+
+// decodeJSON keeps numbers as written, so that large integers that differ do
+// not compare equal.
+func decodeJSON(raw []byte) (any, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var out any
+	if err := decoder.Decode(&out); err != nil {
+		return nil, fmt.Errorf("decode JSON: %w", err)
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, errTrailingJSON
+	}
+	return out, nil
+}
+
+// messageJSON is a protobuf message as decoded JSON. A field the message does
+// not set is absent.
+func messageJSON(t *testing.T, m proto.Message) any {
+	t.Helper()
+	raw, err := protojson.Marshal(m)
+	if err != nil {
+		t.Fatalf("encode a message: %v", err)
+	}
+	return decoded(t, json.RawMessage(raw))
+}
+
+// unknownFields is what m and the messages in it carry that this side has no
+// field for. protojson drops it, so it is compared on its own.
+func unknownFields(m protoreflect.Message) []string {
+	var out []string
+	if raw := m.GetUnknown(); len(raw) > 0 {
+		out = append(out, fmt.Sprintf("%s:%x", m.Descriptor().FullName(), []byte(raw)))
+	}
+	m.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		switch {
+		case field.Message() == nil || field.IsMap():
+		case field.IsList():
+			for i := range value.List().Len() {
+				out = append(out, unknownFields(value.List().Get(i).Message())...)
+			}
+		default:
+			out = append(out, unknownFields(value.Message())...)
+		}
+		return true
+	})
+	return out
+}
+
+// answer is the observation of an RPC that returned m.
+func answer(t *testing.T, m proto.Message) map[string]any {
+	t.Helper()
+	out := map[string]any{fieldMessage: messageJSON(t, m)}
+	if unknown := unknownFields(m.ProtoReflect()); len(unknown) > 0 {
+		out[fieldUnknown] = unknown
+	}
+	return out
+}
+
+// refusal is the observation of an RPC that failed: its code, message and
+// typed details.
+func refusal(t *testing.T, err error) map[string]any {
+	t.Helper()
+	var failed *connect.Error
+	if !errors.As(err, &failed) {
+		t.Fatalf("not an RPC error: %v", err)
+	}
+	details := make([]any, 0, len(failed.Details()))
+	for _, detail := range failed.Details() {
+		value, derr := detail.Value()
+		if derr != nil {
+			t.Fatalf("decode the error detail %s: %v", detail.Type(), derr)
+		}
+		entry := answer(t, value)
+		entry["type"] = detail.Type()
+		details = append(details, entry)
+	}
+	return map[string]any{fieldCode: failed.Code().String(), fieldMessage: failed.Message(), fieldDetails: details}
+}
+
+func unmarshalInto(t *testing.T, raw []byte, into any) {
+	t.Helper()
+	if err := json.Unmarshal(raw, into); err != nil {
+		t.Fatalf("decode %q: %v", raw, err)
+	}
+}

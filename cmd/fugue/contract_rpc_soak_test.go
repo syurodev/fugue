@@ -62,11 +62,28 @@ func rssKiB(t *testing.T, pid int) int {
 	return 0
 }
 
+// buildReleaseProbe builds rpc_probe with optimisations, capped at four jobs.
+func buildReleaseProbe(t *testing.T) string {
+	t.Helper()
+	core, err := filepath.Abs(filepath.Join("..", "..", "core"))
+	if err != nil {
+		t.Fatalf("core directory: %v", err)
+	}
+	target := filepath.Join(core, "target")
+	cmd := procCommand(t, "cargo", "build", "--locked", "-p", "fugue-rpc", "--example", "rpc_probe",
+		"--target-dir", target, "--release", "-j", "4")
+	cmd.Dir = core
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("cargo build rpc_probe: %v\n%s", err, out)
+	}
+	return filepath.Join(target, "release", "examples", "rpc_probe")
+}
+
 // TestRustRPCSoak runs the three checks one after the other, so none shares the
 // CPU with another.
 func TestRustRPCSoak(t *testing.T) {
 	t.Parallel()
-	bin := testutil.BuildCoreExample(t, filepath.Join("..", "..", "core"), "fugue-rpc", "rpc_probe", true)
+	bin := buildReleaseProbe(t)
 	soakSlowHandshake(t, bin)
 	soakNeverReads(t, bin)
 	soakStreaming(t, bin)
