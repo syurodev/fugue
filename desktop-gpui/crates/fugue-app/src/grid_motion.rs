@@ -77,6 +77,8 @@ pub(crate) struct Fit {
     now: Rect,
     height: Height,
     session: bool,
+    /// All it shows stands in its middle (an Empty slot), so its middle stays in the middle of the frame.
+    centred: bool,
     scale: f32,
 }
 
@@ -97,7 +99,11 @@ impl Fit {
             (true, false) => Height::Top,
             (true, true) => Height::Bottom,
         };
-        Self { laid, now, height, session, scale }
+        Self { laid, now, height, session, centred: false, scale }
+    }
+
+    fn of_kind(self, kind: SlotKind) -> Self {
+        Self { centred: kind == SlotKind::Empty, ..self }
     }
 
     pub(crate) fn body(self, body: AnyElement) -> AnyElement {
@@ -108,6 +114,8 @@ impl Fit {
         // Only the Session says how wide its rows get. The list's gutters count as part of its column: the widest row
         // keeps them, as it does in a narrow slot.
         let column = self.session.then(|| f32::from(px(READING_COLUMN + 2.0 * GUTTER)));
+        // A column of no width: `body_left` then keeps the middle in the middle, whichever way the room goes.
+        let column = column.or(self.centred.then_some(0.0));
         let left = body_left(self.now.w - 2.0 * border, width, column);
         let held = div().absolute().flex().flex_col().w(screen_px(width)).left(screen_px(left));
         let held = match self.height {
@@ -261,7 +269,7 @@ impl AppFrame {
                 None => self.grid.slot(piece.id).map(|slot| {
                     let laid = moving.target(piece.id).unwrap_or(shown.rect);
                     let session = self.draft_slot != Some(slot.id) && self.slot_views(slot.id).is_some();
-                    let fit = Fit::new(laid, shown.rect, piece.keeps_height(), session, window.scale_factor());
+                    let fit = Fit::new(laid, shown.rect, piece.keeps_height(), session, window.scale_factor()).of_kind(slot.kind);
                     self.render_slot(slot, Some(fit), window, cx)
                 }),
             };
@@ -302,7 +310,8 @@ impl AppFrame {
         let header = SlotHeader { icon: kept.icon, title: kept.title.clone(), subtitle: kept.subtitle.clone(), extra, drag: None };
         let session = matches!(kept.content, Content::Session { .. });
         let body = self.closed_body(kept, window, cx);
-        let body = Fit::new(kept.laid, now, true, session, window.scale_factor()).body(body);
+        let fit = Fit::new(kept.laid, now, true, session, window.scale_factor()).of_kind(kept.slot.kind);
+        let body = fit.body(body);
         let island = slot::slot(id, header, kept.caps, body, &cx.entity().downgrade(), cx);
         // The id of the live slot, so what the body keeps by element id (a scroll place) stays.
         let wrapped = div().id(("slot", id.get() as usize)).relative().flex().flex_col().size_full().child(island);

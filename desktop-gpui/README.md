@@ -369,8 +369,8 @@ reversal goes on from where it is, and under reduced motion panels and lines onl
 
 **Layout changes and module switches** (approved by the owner 2026-12-25 on a mock). A layout change made with the
 pointer (split, close, maximize, preset, move, sidebar) and a module switch may move; the same from the keyboard or the
-Command Palette is instant. The slot changes move (FUG-634, below); the sidebar and the module switch follow (FUG-638,
-FUG-639).
+Command Palette is instant. The slot changes (FUG-634) and the sidebar (FUG-639) move, below; the module switch
+follows (FUG-638).
 
 **Slots that move (FUG-634).** The model changes at once; only the drawn rectangles follow. A split grows the new slot
 from the edge it splits, and a close folds the slot into the boundary between its neighbours (or the outer edge) while
@@ -384,7 +384,8 @@ one) is drawn over the others, so a move across columns passes over the slot it 
 
 - A slot's body is laid out at the width it ends at, so its text wraps once. A Session's reading column (`READING_COLUMN`)
   starts where it would in a slot at rest as wide as the moving frame, so it does not jump on the first frame and the start
-  of a line is never cut off; any other body is centred and never starts left of the frame. In a slot that stays, the
+  of a line is never cut off; an Empty slot's choices stay in the middle of the frame, and any other body is centred and
+  never starts left of it. In a slot that stays, the
   body is as tall
   as the frame, as under a gutter drag. A new or closed slot keeps its whole size and is clipped, a closed Session held to
   the bottom. The header follows the frame.
@@ -393,6 +394,21 @@ one) is drawn over the others, so a move across columns passes over the slot it 
 - A closed slot keeps its views until it has folded away. It takes no press, wheel, drop or focus, is not drawn twice if
   what it showed opens elsewhere, and goes on showing the text, lines and chips it had. The vault gate drops it in the same
   frame. A window that draws no frame drops it from a timer, after one to two spans of the movement.
+
+**The sidebar (FUG-639).** A press on the title bar's button or on the Sessions rail item slides the sidebar out from
+under the rail and back, with the same 280 ms, curve and 180 ms fade; the menu, the shortcut and the Command Palette
+stay instant. The sidebar keeps its own width and is clipped at the left edge of the area it shares with the grid, so
+it never shows past the rail. The grid's room is the rest of that area: both widths are known before the first frame,
+and the slots are laid out once, at the final one.
+
+- A slot change and a sidebar change share one movement and one clock. Either of them starts a new one from what is
+  drawn: a split while the sidebar leaves takes the sidebar on from where it is, a slot still folding goes on folding
+  as the sidebar moves, and a second press turns the sidebar round. A keyboard or palette change, a resize or a gutter
+  ends all of it at once.
+- While it leaves it takes no press or wheel, and the keyboard goes to the active slot and cannot come back. Its
+  filter, scroll place and selection are kept. A card hanging from a row is shut first.
+- Because the width is the final one from the first frame, a body that wraps at its width (a narrow Session, an Empty
+  slot's buttons) wraps as it will at the end, and is clipped or leaves room until the frame gets there.
 
 **Arrivals and waiting (FUG-574).** Opacity only, set from the time since the thing arrived
 (`ui-kit/src/appear.rs`): the element is a plain `div` before, during and after, frames are asked for only while it is
