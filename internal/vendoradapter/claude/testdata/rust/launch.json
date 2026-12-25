@@ -1,7 +1,7 @@
 {
  "host_env": [
   "PATH=/opt/tools",
-  "HOME=/home/u",
+  "HOME=/home/REDACTED",
   "USER=u",
   "LOGNAME=u",
   "LANG=C.UTF-8",
@@ -54,7 +54,7 @@
    ],
    "env": [
     "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1",
-    "HOME=/home/u",
+    "HOME=/home/REDACTED",
     "LANG=C.UTF-8",
     "LOGNAME=u",
     "PATH=/opt/tools",
@@ -69,7 +69,7 @@
    "model": "claude-opus-4-6[1m]",
    "effort": "xhigh",
    "mode": "plan",
-   "resume": "018e3a24-7ef5-7000-8000-000000000001",
+   "resume": "RESUME_ID",
    "bridge_binary": "",
    "bridge_socket": "",
    "pre_approved": null,
@@ -90,7 +90,7 @@
     "--effort",
     "xhigh",
     "--resume",
-    "018e3a24-7ef5-7000-8000-000000000001",
+    "RESUME_ID",
     "--permission-prompt-tool",
     "stdio"
    ],
@@ -98,7 +98,7 @@
     "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1",
     "CLAUDE_CONFIG_DIR=/homes/work",
     "FUGUE_SESSION_TOKEN=token-value",
-    "HOME=/home/u",
+    "HOME=/home/REDACTED",
     "LANG=C.UTF-8",
     "LOGNAME=u",
     "PATH=/opt/tools",
@@ -136,7 +136,7 @@
    ],
    "env": [
     "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1",
-    "HOME=/home/u",
+    "HOME=/home/REDACTED",
     "LANG=C.UTF-8",
     "LOGNAME=u",
     "PATH=/opt/tools",
@@ -180,7 +180,7 @@
    ],
    "env": [
     "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1",
-    "HOME=/home/u",
+    "HOME=/home/REDACTED",
     "LANG=C.UTF-8",
     "LOGNAME=u",
     "PATH=/opt/tools",
@@ -218,7 +218,7 @@
    ],
    "env": [
     "CLAUDE_CODE_FORWARD_SUBAGENT_TEXT=1",
-    "HOME=/home/u",
+    "HOME=/home/REDACTED",
     "LANG=C.UTF-8",
     "LOGNAME=u",
     "PATH=/opt/tools",
@@ -377,7 +377,7 @@
    "model": "",
    "effort": "",
    "mode": "",
-   "resume": "018E3A24-7EF5-7000-8000-000000000001",
+   "resume": "RESUME_ID_UPPER",
    "bridge_binary": "",
    "bridge_socket": "",
    "pre_approved": null,

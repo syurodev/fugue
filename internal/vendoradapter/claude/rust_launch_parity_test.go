@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -39,15 +40,21 @@ type rustLaunch struct {
 	Cases   []rustLaunchCase `json:"cases"`
 }
 
+// The resume ids are made up. The committed file names them by placeholder, because a fixture
+// carries no UUID (TestFixturesContainNoHostIdentity); the Rust test puts them back.
+const (
+	rustResumeID      = "018e3a24-7ef5-7000-8000-000000000001"
+	rustResumeIDUpper = "018E3A24-7EF5-7000-8000-000000000001"
+)
+
 func rustLaunchInputs() []rustLaunchCase {
-	const uuid = "018e3a24-7ef5-7000-8000-000000000001"
 	bridge := func(c rustLaunchCase) rustLaunchCase {
 		c.BridgeBinary, c.BridgeSocket = "/opt/fugue <1>/fugue", "/run/fugue/a&b.sock"
 		return c
 	}
 	return []rustLaunchCase{
 		{Name: "bare"},
-		{Name: "profile", Model: "claude-opus-4-6[1m]", Effort: "xhigh", Mode: modePlan, Resume: uuid, ConfigDir: "/homes/work", Token: "token-value"},
+		{Name: "profile", Model: "claude-opus-4-6[1m]", Effort: "xhigh", Mode: modePlan, Resume: rustResumeID, ConfigDir: "/homes/work", Token: "token-value"},
 		bridge(rustLaunchCase{Name: "bridge"}),
 		bridge(rustLaunchCase{Name: "bridge_pre_approved", PreApproved: []string{"team_status", "Task2"}}),
 		{Name: "pre_approved_without_bridge", PreApproved: []string{"team_status"}},
@@ -60,7 +67,7 @@ func rustLaunchInputs() []rustLaunchCase {
 		{Name: "mode_bypass", Mode: "bypassPermissions"},
 		{Name: "resume_path", Resume: "../x"},
 		{Name: "resume_flag", Resume: "--add-dir=/"},
-		{Name: "resume_upper", Resume: "018E3A24-7EF5-7000-8000-000000000001"},
+		{Name: "resume_upper", Resume: rustResumeIDUpper},
 		bridge(rustLaunchCase{Name: "pre_approved_pattern", PreApproved: []string{"team_*"}}),
 		bridge(rustLaunchCase{Name: "pre_approved_empty", PreApproved: []string{""}}),
 		{Name: "bridge_relative", BridgeBinary: "not-absolute", BridgeSocket: "/run/s"},
@@ -72,7 +79,7 @@ func TestLaunchVectorsForTheRustPortAreCurrent(t *testing.T) {
 	t.Parallel()
 	got := rustLaunch{
 		HostEnv: []string{
-			"PATH=/opt/tools", "HOME=/home/u", "USER=u", "LOGNAME=u", "LANG=C.UTF-8", "TERM=xterm",
+			"PATH=/opt/tools", "HOME=/home/REDACTED", "USER=u", "LOGNAME=u", "LANG=C.UTF-8", "TERM=xterm",
 			"ANTHROPIC_API_KEY=k", "CLAUDE_CONFIG_DIR=/host/claude", "FUGUE_SESSION_TOKEN=host", "SHELL=/bin/sh",
 		},
 	}
@@ -101,6 +108,7 @@ func TestLaunchVectorsForTheRustPortAreCurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	encoded = []byte(strings.NewReplacer(rustResumeID, "RESUME_ID", rustResumeIDUpper, "RESUME_ID_UPPER").Replace(string(encoded)))
 	path := filepath.Join("testdata", "rust", "launch.json")
 	if goldensRequested() {
 		if writeErr := os.WriteFile(path, append(encoded, '\n'), 0o600); writeErr != nil {

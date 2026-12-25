@@ -40,7 +40,11 @@ fn strings(argv: Vec<OsString>) -> Vec<String> {
 
 #[test]
 fn argv_and_environment_match_the_go_host() {
-    let vectors: Vectors = serde_json::from_str(&read("rust/launch.json")).unwrap();
+    // The file names the made-up resume ids by placeholder.
+    let text = read("rust/launch.json")
+        .replace("RESUME_ID_UPPER", "018E3A24-7EF5-7000-8000-000000000001")
+        .replace("RESUME_ID", "018e3a24-7ef5-7000-8000-000000000001");
+    let vectors: Vectors = serde_json::from_str(&text).unwrap();
     let host: Vec<(OsString, OsString)> =
         vectors.host_env.iter().map(|e| e.split_once('=').unwrap()).map(|(k, v)| (k.into(), v.into())).collect();
     assert_eq!(strings(listing_argv("/bin/claude".as_ref()).unwrap()), vectors.listing);

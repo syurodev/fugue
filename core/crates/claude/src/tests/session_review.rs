@@ -58,7 +58,7 @@ async fn a_session_dropped_off_the_runtime_is_stopped() {
     let owner = session.peer_owner();
     std::thread::spawn(move || drop(session)).join().unwrap();
     let ended = async { while events.recv().await.is_some() {} };
-    tokio::time::timeout(Duration::from_secs(20), ended).await.expect("the CLI was left running");
+    assert!(tokio::time::timeout(Duration::from_secs(20), ended).await.is_ok(), "the CLI was left running");
     assert!(owner.tree_empty().unwrap());
 }
 
