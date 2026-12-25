@@ -165,10 +165,12 @@ impl BoundUnixServer {
         refusals.flush(hooks.as_ref());
         let _ = conn_shutdown_tx.send(true);
 
-        if !force {
-            let drain = async { while tasks.join_next().await.is_some() {} };
-            let _ = tokio::time::timeout(self.config.drain_timeout(), drain).await;
-        }
+        // A forced shutdown waits only for what is already answered to be written: cutting a
+        // connection at once can lose the reply to the request that asked for the shutdown, and its
+        // client then sees a broken pipe instead of an answer.
+        let patience = if force { FORCED_FLUSH.min(self.config.drain_timeout()) } else { self.config.drain_timeout() };
+        let drain = async { while tasks.join_next().await.is_some() {} };
+        let _ = tokio::time::timeout(patience, drain).await;
         tasks.abort_all();
         drop(streams_alive);
         // A handler that blocks its thread holds its task past the abort: an HTTP/1.1 one the
@@ -182,6 +184,9 @@ impl BoundUnixServer {
             .map_err(|_| RpcError::new(ErrorCode::Unavailable, "a request handler outlived the drain"))
     }
 }
+
+/// What a forced shutdown gives each connection to take its answers and close.
+const FORCED_FLUSH: Duration = Duration::from_millis(500);
 
 /// How long a full server waits for a connection that is ending before it refuses one.
 const ROOM_GRACE: Duration = Duration::from_millis(50);
