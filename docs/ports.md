@@ -60,6 +60,20 @@ Changed:
 - The `Bytes` and `string` twins of the Go API are one function each; `DefaultKDFParams` is not exported.
 - Argon2id runs its lanes one after another, so a derivation takes longer than in Go.
 
+## `internal/storage` to `core/crates/storage` (FUG-603)
+
+| | |
+| --- | --- |
+| Original | `internal/storage` of this repository; `internal/storage/migrations/*.sql` stays the one source for both hosts |
+| Stored format | Unchanged: `fugue.db`, `fugue.lock`, `schema_migrations`, `exec_host` |
+| Vector tests | Both hosts on one data directory, in `cmd/fugue/contract_rust_storage_test.go`: `TestRustStorageOpensWhatTheGoHostWrote`, `TestRustStorageCreatesTheSchemaTheGoHostCreates`, `TestRustStorageAndTheGoHostExcludeEachOther`, `TestRustStorageRefusesASchemaNewerThanItsOwn` |
+
+Changed:
+
+- Opening is stricter than in Go (ADR 0008).
+- One thread owns the connection and the data directory lock, so the lock outlives every running query.
+- `CurrentHostIncarnation` is not carried over: only Go tests call it. `vault.SQLKeyringStore` belongs to the vault port.
+
 ## `internal/vault` (F1.2)
 
 | | |
