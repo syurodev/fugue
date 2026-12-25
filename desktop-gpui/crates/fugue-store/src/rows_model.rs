@@ -181,12 +181,12 @@ impl RowsState {
         self.locked
     }
 
-    /// Whether a group or fold shows its lines: what the user chose, else the host's `open_by_default`.
     /// When the user last opened or closed `key`.
     pub fn pressed(&self, key: &str) -> Option<crate::Press> {
         self.presses.get(key)
     }
 
+    /// Whether a group or fold shows its lines: what the user chose, else the host's `open_by_default`.
     pub fn is_open(&self, key: &str, default: bool) -> bool {
         self.open.get(key).copied().unwrap_or(default)
     }
