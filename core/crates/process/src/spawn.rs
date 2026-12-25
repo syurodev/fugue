@@ -245,6 +245,8 @@ impl ProcessHost {
         let contained = match contain(self, &options, pid, launch.unit.as_deref()).await {
             Ok(contained) => contained,
             Err(err) => {
+                // Before the reap: afterwards the guard finds no process under this pid.
+                drop(unverified);
                 abandon(&mut unowned).await;
                 return Err(err);
             }
