@@ -198,21 +198,16 @@ impl AppFrame {
         }
     }
 
-    /// Cuts the slots this change closed off from the keyboard and from their stores, and takes the keyboard out of the
-    /// ones it fades.
+    /// Cuts the slots this change closed off from the keyboard and from their stores. The ones it fades behind a
+    /// maximized slot lose the keyboard in `render_grid`, as on every other path.
     fn silence(&mut self, moving: &mut SlotMotion, window: &mut Window, cx: &mut Context<Self>) {
         for piece in &mut moving.pieces {
-            if piece.veiled && self.slot_focus.get(&piece.id).is_some_and(|focus| focus.handle.contains_focused(window, cx)) {
-                window.blur(cx);
-                // On to the active slot, which is in front.
-                self.focus_request = true;
-            }
             let Some((_, kept)) = piece.gone.as_mut() else { continue };
             if kept.deaf.is_some() {
                 continue;
             }
             // Where focus lands today when its slot closes: nowhere.
-            if self.slot_focus.get(&piece.id).is_some_and(|focus| focus.handle.contains_focused(window, cx)) {
+            if self.slot_holds_focus(piece.id, window, cx) {
                 window.blur(cx);
             }
             let handle = cx.focus_handle();
