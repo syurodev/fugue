@@ -32,7 +32,10 @@ host in a worse state than it needs.
 
 - The case and letter tables are those of the Rust toolchain and `regex`, not of the Go host. For a
   character one of them knows and the other does not, the two may still differ: a key that is
-  refused here because the character is assigned as something other than a letter or digit, or a
-  name whose upper case differs.
-- A redaction already running when the vault locks finishes with the values it started with, and
-  holds them until it returns. Making the lock wait for scans would delay the wipe of the key.
+  refused here because the character is assigned as something other than a letter or digit, a
+  name whose upper case differs, or a camel-case split next to a letter that is new in Unicode 17
+  (`x\u{A7CE}Key=`).
+- Plaintext can outlive the lock call in work already running: a redaction finishes with the
+  values it started with, and a detector being built (by a rebuild or for a one-time value) holds
+  its values until it is done and discarded. Making the lock wait for them would delay the wipe
+  of the key.

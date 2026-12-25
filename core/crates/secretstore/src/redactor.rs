@@ -1,8 +1,9 @@
 //! Masks the stored values and the one-time values in text the host shows or keeps. The detectors
 //! over them are dropped, inside the lock call, when the vault locks: from then on token shapes
-//! and assignments are still masked, which need nothing protected. One exception: a
-//! [`Redactor::redact`] already running finishes with the values it started with, and holds them
-//! until it returns.
+//! and assignments are still masked, which need nothing protected. Plaintext can outlive the lock
+//! call in work already running: a [`Redactor::redact`] finishes with the values it started with,
+//! and a detector being built, by [`Redactor::rebuild`] or [`Redactor::add_ephemeral`], holds
+//! its values until it is done and discarded.
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
@@ -135,7 +136,7 @@ impl Redactor {
     }
 
     /// Masks a one-time value, such as a typed secret answer, from this call on, whatever the
-    /// vault's state. The next lock call drops it.
+    /// vault's state. It is dropped the next time the vault goes from unlocked to locked.
     pub fn add_ephemeral(&self, value: Secret<Vec<u8>>) {
         if value.reveal().len() < KNOWN_VALUE_MIN_BYTES {
             return;

@@ -1,5 +1,8 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::future::Future;
+use std::pin::pin;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Waker};
 use std::time::Duration;
 
 use fugue_platform::errcode::{expose, Code};
@@ -141,4 +144,20 @@ async fn writes_are_bounded_and_close_waits_for_them() {
     assert_eq!(published.lock().unwrap().len(), MAX_WRITES);
     let closed = (Code::Canceled, "the secret service is closed".to_owned());
     assert_eq!(refused(service.put(Caller::App, put("late", "0123456789")).await), closed);
+}
+
+/// A close that comes while a write is about to start waits for it.
+#[tokio::test]
+async fn close_waits_for_a_write_that_is_about_to_start() {
+    let f = Fixture::unlocked().await;
+    let (service, published) = service_without_order(&f);
+    let waited = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&waited);
+    *service.starting.lock().unwrap() = Some(Box::new(move |service| {
+        let close = pin!(service.close(Duration::from_secs(600)));
+        seen.store(close.poll(&mut Context::from_waker(Waker::noop())).is_pending(), Ordering::SeqCst);
+    }));
+    service.put(Caller::App, put("c1", "0123456789")).await.unwrap();
+    assert!(waited.load(Ordering::SeqCst), "close ended before the write started");
+    assert_eq!(published.lock().unwrap().len(), 1);
 }

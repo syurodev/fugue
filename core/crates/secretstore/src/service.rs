@@ -2,6 +2,7 @@
 
 use std::collections::hash_map::RandomState;
 use std::collections::VecDeque;
+use std::future::Future;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -10,7 +11,8 @@ use fugue_platform::clock::rfc3339_utc;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use serde::Serialize;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::Semaphore;
+use tokio::task::JoinHandle;
 use tokio_util::task::TaskTracker;
 
 use crate::name::Scope;
@@ -177,7 +179,7 @@ impl Dedup {
 }
 
 type Publish = Box<dyn Fn(u64, &'static str, Vec<u8>) + Send + Sync>;
-type Mutated = Box<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
+type Mutated = Box<dyn Fn() -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
 /// The service of the secret store.
 pub struct SecretService {
@@ -188,7 +190,13 @@ pub struct SecretService {
     /// The writes under way. Each runs on its own, so that it outlives its caller.
     writes: TaskTracker,
     slots: Arc<Semaphore>,
+    /// Runs between the last check and the start of a write.
+    #[cfg(test)]
+    pub(crate) starting: Mutex<Option<Hook>>,
 }
+
+#[cfg(test)]
+type Hook = Box<dyn Fn(&SecretService) + Send + Sync>;
 
 fn require_app(caller: Caller) -> Result<(), Error> {
     if caller != Caller::App {
@@ -228,7 +236,7 @@ impl SecretService {
         mutated: impl Fn() -> M + Send + Sync + 'static,
     ) -> Self
     where
-        M: std::future::Future<Output = ()> + Send + 'static,
+        M: Future<Output = ()> + Send + 'static,
     {
         Self {
             store,
@@ -237,6 +245,8 @@ impl SecretService {
             dedup: Mutex::default(),
             writes: TaskTracker::new(),
             slots: Arc::new(Semaphore::new(MAX_WRITES)),
+            #[cfg(test)]
+            starting: Mutex::default(),
         }
     }
 
@@ -253,10 +263,26 @@ impl SecretService {
         self.writes.len()
     }
 
-    /// Taken before the task starts, so that the tasks are bounded.
-    async fn slot(&self) -> Result<OwnedSemaphorePermit, Error> {
-        let slot = Arc::clone(&self.slots).acquire_owned().await;
-        slot.map_err(|_| Error::new(Code::Canceled, "the secret service is closed"))
+    /// Starts `work` as a task of its own, once one of the slots is free.
+    async fn start<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = Result<T, Error>> + Send + 'static,
+    ) -> Result<JoinHandle<Result<T, Error>>, Error> {
+        let closed = || Error::new(Code::Canceled, "the secret service is closed");
+        let slot = Arc::clone(&self.slots).acquire_owned().await.map_err(|_| closed())?;
+        // Counted before the last check, so that a `close` from here on waits for the task.
+        let _starting = self.writes.token();
+        if self.slots.is_closed() {
+            return Err(closed());
+        }
+        #[cfg(test)]
+        if let Some(hook) = self.starting.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+            hook(self);
+        }
+        Ok(self.writes.spawn(async move {
+            let _slot = slot;
+            work.await
+        }))
     }
 
     fn dedup(&self) -> std::sync::MutexGuard<'_, Dedup> {
@@ -300,16 +326,14 @@ impl SecretService {
         let this = Arc::clone(self);
         // A task of its own: a caller that goes away leaves no committed secret unmasked or
         // unannounced.
-        let slot = self.slot().await?;
-        let work = self.writes.spawn(async move {
-            let _slot = slot;
+        let work = self.start(async move {
             let (meta, sequence) = this.store.put(scope, &name, &description, value).await.map_err(wrap("put secret"))?;
             this.dedup().remember(command_id, print, Answer::Put(meta.clone()));
             (this.mutated)().await;
             this.announce(sequence, "secret_put", &meta);
             Ok(meta)
         });
-        work.await.map_err(|e| Error::wrap(Code::Internal, "put secret", e))?
+        work.await?.await.map_err(|e| Error::wrap(Code::Internal, "put secret", e))?
     }
 
     /// Deletes a secret by id.
@@ -321,16 +345,14 @@ impl SecretService {
             return Ok(true);
         }
         let this = Arc::clone(self);
-        let slot = self.slot().await?;
-        let work = self.writes.spawn(async move {
-            let _slot = slot;
+        let work = self.start(async move {
             let (meta, sequence) = this.store.delete(&secret_id).await.map_err(wrap("delete secret"))?;
             this.dedup().remember(command_id, print, Answer::Deleted);
             (this.mutated)().await;
             this.announce(sequence, "secret_deleted", &meta);
             Ok(true)
         });
-        work.await.map_err(|e| Error::wrap(Code::Internal, "delete secret", e))?
+        work.await?.await.map_err(|e| Error::wrap(Code::Internal, "delete secret", e))?
     }
 
     fn announce(&self, sequence: u64, kind: &'static str, meta: &Meta) {
