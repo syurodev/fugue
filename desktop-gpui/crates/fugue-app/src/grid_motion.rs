@@ -206,7 +206,7 @@ impl AppFrame {
             if kept.deaf.is_some() {
                 continue;
             }
-            // Where focus lands today when its slot closes: nowhere.
+            // The slot is still drawn while it folds, so the keyboard is taken here; `recover_focus` then moves it on.
             if self.slot_holds_focus(piece.id, window, cx) {
                 window.blur(cx);
             }

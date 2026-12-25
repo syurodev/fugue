@@ -207,6 +207,7 @@ impl AppFrame {
             _theme_subscriptions: theme_subscriptions,
         };
         frame.watch_layout(cx);
+        cx.on_focus_lost(window, Self::recover_focus).detach();
         // A window that closes frees its id, so the other windows' New window button may turn on.
         cx.on_release(|this, cx| {
             // What was typed for a session no other window shows is kept, as when a slot is switched.
