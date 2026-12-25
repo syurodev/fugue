@@ -33,38 +33,106 @@ async fn a_lock_during_a_payload_read_is_reported_as_the_lock() {
     fixture.shutdown().await;
 }
 
+/// A store whose vault keeps its keyring in a second one, so that a hook on the storage thread can
+/// unlock it: an unlock cannot read the store whose thread it blocks.
+struct Relockable {
+    fixture: Fixture,
+    keyring: Fixture,
+    _dirs: (TempDir, TempDir),
+}
+
+impl Relockable {
+    async fn new() -> Self {
+        let (dir, keys) = (TempDir::new(), TempDir::new());
+        let keyring = open(keys.path(), Config::default()).await;
+        let store = Arc::new(Store::open(dir.path(), &SystemClock, &Sequence::new("host")).unwrap());
+        let vault = keyring.vault.clone();
+        let clock = Arc::new(FakeClock::new(UNIX_EPOCH));
+        let vendor = VendorStore::new(Arc::clone(&store), vault.clone(), clock, Arc::new(OsRandom), Config::default()).unwrap();
+        let fixture = Fixture { vendor: Arc::new(vendor), store, vault };
+        Self { fixture, keyring, _dirs: (dir, keys) }
+    }
+
+    /// The next key use finds the vault unlocked, but in a later epoch.
+    fn relock_at_next_key_use(&self) {
+        let vault = self.fixture.vault.clone();
+        let once = AtomicBool::new(true);
+        self.fixture.vendor.context.probe.set_key_hook(move || {
+            if once.swap(false, Ordering::SeqCst) {
+                vault.lock();
+                let vault = vault.clone();
+                std::thread::spawn(move || {
+                    let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+                    runtime.block_on(vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec()))).unwrap();
+                })
+                .join()
+                .unwrap();
+            }
+        });
+    }
+
+    async fn shutdown(self) {
+        self.fixture.vendor.close(DEADLINE).await.unwrap();
+        self.fixture.store.close(DEADLINE).await.unwrap();
+        self.keyring.shutdown().await;
+    }
+}
+
 /// The vault is unlocked again by the time the plaintext is ready, but not in the epoch the read
-/// started in. The keyring lives in a second store: an unlock cannot read the one whose thread
-/// the hook runs on.
+/// started in.
 #[tokio::test]
 async fn a_payload_is_released_only_in_the_epoch_the_read_started_in() {
-    let (dir, keys) = (TempDir::new(), TempDir::new());
-    let keyring = open(keys.path(), Config::default()).await;
-    let store = Arc::new(Store::open(dir.path(), &SystemClock, &Sequence::new("host")).unwrap());
-    let vault = keyring.vault.clone();
-    let clock = Arc::new(FakeClock::new(UNIX_EPOCH));
-    let vendor = VendorStore::new(Arc::clone(&store), vault.clone(), clock, Arc::new(OsRandom), Config::default()).unwrap();
-    let fixture = Fixture { vendor: Arc::new(vendor), store, vault: vault.clone() };
-    let id = payload_of(&fixture, "a", b"secret").await;
-    let once = AtomicBool::new(true);
-    fixture.vendor.context.probe.set_key_hook(move || {
-        if once.swap(false, Ordering::SeqCst) {
-            vault.lock();
-            let vault = vault.clone();
-            std::thread::spawn(move || {
-                let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
-                runtime.block_on(vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec()))).unwrap();
-            })
-            .join()
-            .unwrap();
-        }
-    });
+    let relockable = Relockable::new().await;
+    let fixture = &relockable.fixture;
+    let id = payload_of(fixture, "a", b"secret").await;
+    relockable.relock_at_next_key_use();
     let refused = fixture.vendor.open_payload("a", &id).await.unwrap_err();
     assert_eq!(refusal_of(&refused), Some(Refusal::VaultLocked));
     assert_eq!(fixture.vendor.open_payload("a", &id).await.unwrap().reveal(), b"secret");
-    fixture.vendor.close(DEADLINE).await.unwrap();
-    fixture.store.close(DEADLINE).await.unwrap();
-    keyring.shutdown().await;
+    relockable.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_corrupt_envelope_is_not_reported_as_a_lock_when_the_epoch_changed() {
+    let relockable = Relockable::new().await;
+    let fixture = &relockable.fixture;
+    let id = payload_of(fixture, "a", b"secret").await;
+    assert!(fixture.execute("DROP TRIGGER vendor_payloads_no_update; UPDATE vendor_payloads SET envelope=x'7b7d'").await);
+    relockable.relock_at_next_key_use();
+    let refused = fixture.vendor.open_payload("a", &id).await.unwrap_err();
+    assert_eq!(refusal_of(&refused), None, "{refused}");
+    relockable.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_failing_payload_write_is_not_reported_as_a_lock_when_the_epoch_changed() {
+    for action in ["ABORT", "ROLLBACK"] {
+        let relockable = Relockable::new().await;
+        let fixture = &relockable.fixture;
+        fixture.session("a").await;
+        fixture.session("b").await;
+        let trigger = format!("CREATE TRIGGER test_fail BEFORE INSERT ON vendor_payloads BEGIN SELECT RAISE({action},'test'); END");
+        fixture.store.call(move |conn| conn.execute_batch(&trigger).map_err(|err| db_error("add the trigger", err))).await.unwrap();
+        relockable.relock_at_next_key_use();
+        let held = fixture.hold_storage().await;
+        let tasks = [("a", sealed(b"secret")), ("b", plain())].map(|(session, event)| {
+            let vendor = Arc::clone(&fixture.vendor);
+            tokio::spawn(async move { vendor.append(session, 1, event).await })
+        });
+        tokio::task::yield_now().await;
+        held.release().await;
+        let [protected, neighbour] = tasks;
+        let (protected, neighbour) = (protected.await.unwrap(), neighbour.await.unwrap());
+        let mut failures = vec![protected.unwrap_err()];
+        match action {
+            "ABORT" => assert_eq!(neighbour.unwrap(), 2),
+            _ => failures.push(neighbour.unwrap_err()),
+        }
+        for err in failures {
+            assert!(refusal_of(&err).is_none() && !err.to_string().contains("vault is locked"), "{action}: {err}");
+        }
+        relockable.shutdown().await;
+    }
 }
 
 /// The purge's COMMIT fails, so whether it happened is unknown and only the barrier in memory

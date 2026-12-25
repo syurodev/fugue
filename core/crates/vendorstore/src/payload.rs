@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use fugue_platform::errcode::Error;
+use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_storage::rusqlite::{params, Connection, OptionalExtension};
 use fugue_vault::sealing::{
@@ -38,9 +38,9 @@ pub(crate) fn write(conn: &Connection, context: &Context, session: &str, kind: &
     context.probe.before_key_use();
     let random = context.random.as_ref();
     let key = match wrapped {
-        Some(wrapped) => unwrap_session_key(&context.vault, KEY_RECORD, session, KEY_ID, &wrapped).map_err(unavailable)?,
+        Some(wrapped) => unwrap_session_key(&context.vault, KEY_RECORD, session, KEY_ID, &wrapped).map_err(vault_failure)?,
         None => {
-            let (key, candidate) = generate_session_key(&context.vault, random, KEY_RECORD, session, KEY_ID).map_err(unavailable)?;
+            let (key, candidate) = generate_session_key(&context.vault, random, KEY_RECORD, session, KEY_ID).map_err(vault_failure)?;
             statement::execute(conn, INSERT_KEY, params![session, candidate.wrapped_key, now]).map_err(sql("store the session key"))?;
             key
         }
@@ -55,6 +55,16 @@ pub(crate) fn write(conn: &Connection, context: &Context, session: &str, kind: &
     let envelope = seal_payload(random, binding(session, &id, kind, KEY_ID), key.reveal(), data).map_err(unavailable)?;
     statement::execute(conn, INSERT_PAYLOAD, params![id, session, kind, data.len() as i64, envelope]).map_err(sql("store the payload"))?;
     Ok(id)
+}
+
+/// The vault reports a lock, and nothing else here, as a failed precondition: that is told as what
+/// it is, and every other failure as it is.
+fn vault_failure(err: Error) -> Error {
+    if refusal_of(&err).is_none() && err.code() == Code::FailedPrecondition {
+        unavailable(Refusal::VaultLocked.error())
+    } else {
+        unavailable(err)
+    }
 }
 
 fn binding<'a>(session: &'a str, payload_id: &'a str, kind: &'a str, key_id: &'a str) -> PayloadBinding<'a> {
@@ -106,12 +116,5 @@ pub(crate) fn read(conn: &Connection, context: &Context, session: &str, id: &str
         })?;
         Ok(plaintext)
     };
-    opened().map_err(|err: Error| {
-        // A lock while the payload was being opened is told as what it is.
-        if refusal_of(&err).is_none() && context.vault.snapshot() != epoch {
-            unavailable(Refusal::VaultLocked.error())
-        } else {
-            unavailable(err)
-        }
-    })
+    opened().map_err(vault_failure)
 }

@@ -6,7 +6,7 @@ use fugue_storage::rusqlite::{Connection, Transaction, TransactionBehavior};
 use fugue_vault::{Snapshot, State};
 
 use crate::append;
-use crate::error::{refusal_of, sql, unavailable, Refusal};
+use crate::error::{sql, unavailable, Refusal};
 use crate::statement::{self, CACHED_STATEMENTS};
 use crate::store::Context;
 use crate::types::Event;
@@ -79,15 +79,7 @@ fn attempt(conn: &mut Connection, context: &Context, requests: &[Pending], epoch
             outcomes.push(Err(refusal));
             continue;
         }
-        let outcome = in_savepoint(&tx, context, request).map_err(|err| {
-            // A lock while the request was sealing is told as what it is.
-            let relocked = protected(request) && epoch != Some(&context.vault.snapshot());
-            if relocked && refusal_of(&err).is_none() {
-                locked()
-            } else {
-                err
-            }
-        });
+        let outcome = in_savepoint(&tx, context, request);
         // Some SQLite failures roll the whole transaction back. Going on would commit the
         // following requests one by one and lose the earlier ones.
         if tx.is_autocommit() {
