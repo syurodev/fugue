@@ -205,3 +205,27 @@ async fn a_host_that_stops_waits_for_a_change_that_runs() {
     assert_eq!(kept.unwrap(), "ask");
     assert_eq!(fx.get(caller, &created.id).await.unwrap_err().message(), "internal error");
 }
+
+#[tokio::test]
+async fn files_of_a_workspace_that_hangs_are_left_out_of_a_set_and_no_other_is() {
+    let fx = Fixture::waiting("plan-hang", Duration::from_secs(3));
+    let caller = fx.connect(1);
+    let (one, two) = fx.two(caller).await;
+    // The second workspace loads, and then its files do not answer.
+    let mut stuck = fx.hang.arm(&two.id, 1);
+    let set = tokio::spawn(Arc::clone(&fx.host).set_open_files(caller, open(&[&one, &two])));
+    stuck.reached().await;
+    // It holds no place among the file calls of the first.
+    let free = || {
+        // Held together, so that each takes another place.
+        let held: [_; 4] = std::array::from_fn(|_| fx.host.work.try_hold(&one.id, Lane::Files));
+        held.iter().flatten().count()
+    };
+    let all_free = async {
+        while free() < 4 {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(2), all_free).await.unwrap();
+    assert_eq!(set.await.unwrap().unwrap().watched, 1);
+}

@@ -7,7 +7,7 @@ use toml_edit::{ImDocument, Item, TableLike, Value};
 use crate::Error;
 
 /// One step from the top of a file to the value at fault.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Step {
     Key(String),
     Index(usize),
@@ -59,6 +59,13 @@ impl<'a> Node<'a> {
             Self::Value(value) => value.as_array().and_then(|array| array.get(index)).map(Node::Value),
             _ => None,
         }
+    }
+}
+
+/// A key may hold what was typed where it does not belong, a password among them: not printed.
+impl std::fmt::Debug for Step {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Step")
     }
 }
 

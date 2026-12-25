@@ -70,6 +70,18 @@ impl Workspaces {
         Ok((raw, layer))
     }
 
+    /// [`save`] of a record that names a new accepted copy. When it fails the copy `before`, which
+    /// the record still names, is put back: without it nothing of the workspace would read.
+    pub(super) fn save_accepted(&self, db: &impl Records, was: &Record, now: &Record, before: &[u8]) -> Result<()> {
+        let saved = save(db, was, now);
+        // Another writer's record names its own copy.
+        if saved.as_ref().is_err_and(|error| !matches!(error.kind, Kind::ConfigChanged | Kind::NotFound)) {
+            // When this fails too, reads answer that the configuration is not confirmed.
+            let _unrestored = self.write_accepted(&now.id, before);
+        }
+        saved
+    }
+
     pub(super) fn write_accepted(&self, id: &str, content: &[u8]) -> Result<()> {
         let dir = self.paths.accepted_dir(id);
         permissions::create_dirs(&dir)?;
@@ -169,9 +181,9 @@ impl Workspaces {
             let text = session("model", &over.model) + &session("effort", &over.effort);
             config::decode(Tier::Session, text.as_bytes(), &self.home)?;
         }
-        let Inputs { mut record, disk, accepted, global, .. } = self.inputs(db, id)?;
+        let Inputs { mut record, disk, accepted, accepted_bytes, global } = self.inputs(db, id)?;
         let hash = config::hash(&disk);
-        let active = self.reconcile(db, &mut record, &disk, &hash, accepted, global.as_ref())?;
+        let active = self.reconcile(db, &mut record, &disk, &hash, (accepted, &accepted_bytes), global.as_ref())?;
         let config = self.effective(id, global.as_ref(), &active.layer, over);
         Ok((self.build(db, record, hash, config, active)?, disk))
     }
@@ -183,7 +195,7 @@ impl Workspaces {
         record: &mut Record,
         disk: &[u8],
         hash: &str,
-        accepted: Layer,
+        (accepted, accepted_bytes): (Layer, &[u8]),
         global: Option<&Layer>,
     ) -> Result<Active> {
         let was = record.clone();
@@ -210,13 +222,16 @@ impl Workspaces {
             return Ok(Active { layer: accepted, pending: true, diffs, error: None });
         }
         if hash == record.accepted_hash {
+            // An edit taken back by hand, or a rejection that did not reach the record: a stale
+            // hash there would refuse every change.
+            seen(record)?;
             return Ok(Active { layer, pending: false, diffs: Vec::new(), error: None });
         }
         self.write_accepted(&record.id, disk)?;
         record.config_revision += 1;
         record.config_hash = hash.to_owned();
         record.accepted_hash = hash.to_owned();
-        save(db, &was, record)?;
+        self.save_accepted(db, &was, record, accepted_bytes)?;
         Ok(Active { layer, pending: false, diffs: Vec::new(), error: None })
     }
 

@@ -56,17 +56,17 @@ fn a_directory_that_was_removed_is_watched_again_though_it_looks_the_same() {
     signal.listen_for(HashSet::new(), HashSet::from([dir.clone()]));
     let wanted = HashMap::from([(dir.clone(), identity(&dir).unwrap())]);
     let mut watches = Watches::default();
-    assert!(watches.follow(&wanted, &HashSet::new(), &signal));
-    assert!(!watches.follow(&wanted, &HashSet::new(), &signal));
+    assert!(!watches.follow(&wanted, &HashSet::new(), &signal).is_empty());
+    assert!(watches.follow(&wanted, &HashSet::new(), &signal).is_empty());
 
     signal.record(event(EventKind::Remove(RemoveKind::Folder), dir.to_str().unwrap()));
     let dead = signal.take().replaced;
     // The same identity, as a directory made again may have.
-    assert!(watches.follow(&wanted, &dead, &signal));
+    assert!(!watches.follow(&wanted, &dead, &signal).is_empty());
     assert_eq!(watches.watched(), HashSet::from([dir.clone()]));
 
     // Another identity is another directory, whatever was reported.
     let other = HashMap::from([(dir.clone(), (0, 0))]);
-    assert!(watches.follow(&other, &HashSet::new(), &signal));
+    assert!(!watches.follow(&other, &HashSet::new(), &signal).is_empty());
     let _ = fs::remove_dir_all(&dir);
 }

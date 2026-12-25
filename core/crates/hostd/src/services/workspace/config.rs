@@ -156,13 +156,15 @@ impl WorkspaceHost {
         let workspace: pb::Workspace = self
             .on_workspace(req.workspace_id, move |host, db, id| {
                 let running = match host.patches.begin(&req.command_id, request).map_err(|error| crate::errors::rpc_error(&error))? {
-                    Begun::Done(changed) => return host.answer(db, caller, &changed),
+                    // As the first attempt answered: what is there now belongs to later changes.
+                    Begun::Done((changed, answered)) => return answered.map_or_else(|| host.answer(db, caller, &changed), Ok),
                     Begun::Run(running) => running,
                 };
                 let changed = host.model.patch_config(db, id, &req.expected_hash, &patches(asked)).map_err(refused)?;
                 host.changed("config_changed", &changed);
-                running.done(changed.clone());
-                host.answer(db, caller, &changed)
+                let answered = host.answer(db, caller, &changed);
+                running.done((changed, answered.as_ref().ok().cloned()));
+                answered
             })
             .await??;
         Ok(pb::PatchWorkspaceConfigResponse { workspace: workspace.into(), ..Default::default() })

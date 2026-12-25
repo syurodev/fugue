@@ -54,9 +54,13 @@ async fn a_file_is_read_again_once_its_directory_is_watched() {
     }
     assert!(looker.watched().is_empty());
 
-    fs::write(fx.repo().join("a"), "22").unwrap();
+    // The same size and time, as a copy that keeps them leaves: only the content tells.
+    let path = fx.repo().join("a");
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    fs::write(&path, "2").unwrap();
+    fs::File::options().write(true).open(&path).unwrap().set_modified(modified).unwrap();
     looker.step(&fx.host, false);
-    assert_eq!(change(&fx, &mut looker, &mut events, "a").await["version"], hash(b"22"));
+    assert_eq!(change(&fx, &mut looker, &mut events, "a").await["version"], hash(b"2"));
 }
 
 #[tokio::test]
@@ -84,11 +88,18 @@ async fn losses_close_together_are_made_up_once() {
 
     fx.host.watch.signal.lose();
     looker.step(&fx.host, false);
+    // However long this test is held up, no interval has passed since that rescan.
+    looker.rescanned = Some(Instant::now() + Duration::from_secs(3600));
     fx.host.watch.signal.lose();
     looker.step(&fx.host, false);
-
     // The second waits.
     assert!(fx.host.watch.signal.take().lost);
+
+    // Once an interval has passed it is made up.
+    looker.rescanned = Instant::now().checked_sub(RESCAN_APART);
+    fx.host.watch.signal.lose();
+    looker.step(&fx.host, false);
+    assert!(!fx.host.watch.signal.take().lost);
 }
 
 #[tokio::test]

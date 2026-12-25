@@ -46,6 +46,11 @@ impl std::fmt::Debug for FileChange {
     }
 }
 
+/// Where the file is, once its links are resolved.
+fn directory(watched: &Watched) -> Option<PathBuf> {
+    watched.resolved.clone().unwrap_or_else(|| watched.place.written()).parent().map(Path::to_path_buf)
+}
+
 #[derive(Default)]
 pub struct OpenFiles {
     /// Keyed by connection and window.
@@ -125,11 +130,11 @@ impl OpenFiles {
     pub fn apply_set(&mut self, owner: &str, window: &str, plan: Plan) -> Result<usize> {
         let Plan { ordered, fresh } = plan;
         let key = (owner.to_owned(), window.to_owned());
+        let count = ordered.len();
         let union: BTreeSet<&OpenFileRef> = self.sets.iter().filter(|(k, _)| **k != key).flat_map(|(_, set)| set).chain(&ordered).collect();
-        if union.len() > OPEN_FILES_MAX || (self.sets.len() >= OPEN_SETS_MAX && !self.sets.contains_key(&key)) {
+        if union.len() > OPEN_FILES_MAX || (count > 0 && self.sets.len() >= OPEN_SETS_MAX && !self.sets.contains_key(&key)) {
             return Err(too_many());
         }
-        let count = ordered.len();
         match count {
             0 => drop(self.sets.remove(&key)),
             _ => drop(self.sets.insert(key, ordered)),
@@ -156,6 +161,11 @@ impl OpenFiles {
         }
         self.prune();
         Ok(count)
+    }
+
+    /// How many files the window's set holds.
+    pub fn count(&self, owner: &str, window: &str) -> usize {
+        self.sets.get(&(owner.to_owned(), window.to_owned())).map_or(0, Vec::len)
     }
 
     fn prune(&mut self) {
@@ -209,11 +219,13 @@ impl OpenFiles {
     /// The directories to watch for the files of the workspace `id`: where each file is once the
     /// links inside its root are resolved.
     pub fn directories(&self, id: &str) -> BTreeSet<PathBuf> {
-        self.watched
-            .iter()
-            .filter(|(file, _)| file.workspace_id == id)
-            .filter_map(|(_, w)| w.resolved.clone().unwrap_or_else(|| w.place.written()).parent().map(Path::to_path_buf))
-            .collect()
+        self.watched.iter().filter(|(file, _)| file.workspace_id == id).filter_map(|(_, w)| directory(w)).collect()
+    }
+
+    /// Marks the files of `directories`, which were not watched until now, to be read again.
+    pub fn mark_within(&mut self, directories: &HashSet<PathBuf>) {
+        let within = self.watched.values_mut().filter(|w| directory(w).is_some_and(|d| directories.contains(&d)));
+        within.for_each(|w| w.dirty = true);
     }
 
     /// The paths a notification can name an open file by.

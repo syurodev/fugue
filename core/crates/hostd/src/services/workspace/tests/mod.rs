@@ -374,6 +374,12 @@ async fn a_patch_is_applied_once_for_one_command() {
     // The hash is stale by now: only the memory of the command answers.
     let again = Arc::clone(&fx.host).patch(caller, request("c1", "ask")).await.unwrap();
     assert_eq!(first.workspace.as_option(), again.workspace.as_option());
+    // Also after a later change, whose bytes are not put beside the older hash.
+    let mut later = request("c3", "auto");
+    later.expected_hash = first.workspace.config_hash.clone();
+    Arc::clone(&fx.host).patch(caller, later).await.unwrap();
+    let replayed = Arc::clone(&fx.host).patch(caller, request("c1", "ask")).await.unwrap();
+    assert_eq!(first.workspace.as_option(), replayed.workspace.as_option());
     let other = Arc::clone(&fx.host).patch(caller, request("c1", "auto")).await.unwrap_err();
     assert_eq!(other.message(), "command_id was already used for a different command");
     let stale = Arc::clone(&fx.host).patch(caller, request("c2", "auto")).await.unwrap_err();

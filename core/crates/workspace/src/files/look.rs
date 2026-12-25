@@ -123,7 +123,16 @@ pub(super) struct Fresh {
 }
 
 /// A window's set as [`OpenFiles::plan`] read it.
+#[derive(Default)]
 pub struct Plan {
     pub(super) ordered: Vec<OpenFileRef>,
     pub(super) fresh: HashMap<OpenFileRef, Fresh>,
+}
+
+impl Plan {
+    /// Adds what was read for other files of the same set, those of another workspace.
+    pub fn add(&mut self, other: Self) {
+        self.ordered.extend(other.ordered);
+        self.fresh.extend(other.fresh);
+    }
 }

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use fugue_platform::errcode::Code;
 use fugue_proto::generated::fugue::workspace::v1 as pb;
 use fugue_rpc::{ConnectionId, RpcResult};
-use fugue_workspace::files::{FileIndex, FindResult, OpenFileRef, OpenFiles, OPEN_FILES_MAX};
+use fugue_workspace::files::{FileIndex, FindResult, OpenFileRef, OpenFiles, Plan, OPEN_FILES_MAX};
 use fugue_workspace::{Workspace, Workspaces};
 use tokio::time::Instant;
 
@@ -163,30 +163,42 @@ impl WorkspaceHost {
             }
         }
         files.retain(|file| !silent.contains(&file.workspace_id));
-        let lane = workspaces.first().map(|workspace| workspace.id.clone()).unwrap_or_default();
-        let host = Arc::clone(&self);
-        // Read and taken in by one thread, so a caller that goes away leaves no half of it.
-        let watched = self
-            .work
-            .run(&lane, Lane::Files, self.wait, move || {
-                let known = lock(&host.watch.open).known();
-                workspaces.iter().for_each(|workspace| (host.probe)(&workspace.id));
-                let plan = OpenFiles::plan(&host.model, &workspaces, &files, &known)?;
-                let owner = caller.conn.0.to_string();
-                let mut open = lock(&host.watch.open);
-                host.watch.settle(&mut open);
-                let watched = open.apply_set(&owner, &req.window_id, plan);
-                // A root may have gone while the set was read.
-                host.watch.settle(&mut open);
-                // The connection may have closed while its files were read.
-                if host.state.require_leased(caller.conn).is_err() {
-                    open.drop_owner(&owner);
-                }
-                host.watch.signal.wake.notify_one();
-                watched
-            })
-            .await?
-            .map_err(refused)?;
+        // Each workspace's files are read in its own lane: one that does not answer takes no place
+        // of another, and only its files are left out.
+        let known = Arc::new(lock(&self.watch.open).known());
+        let reads = workspaces.into_iter().map(|workspace| {
+            let named: Vec<OpenFileRef> = files.iter().filter(|file| file.workspace_id == workspace.id).cloned().collect();
+            let (host, known, work) = (Arc::clone(&self), Arc::clone(&known), &self.work);
+            let wait = self.wait;
+            async move {
+                let id = workspace.id.clone();
+                let read = move || {
+                    (host.probe)(&workspace.id);
+                    OpenFiles::plan(&host.model, std::slice::from_ref(&workspace), &named, &known)
+                };
+                work.try_run(&id, Lane::Files, wait, read).await
+            }
+        });
+        let mut plan = Plan::default();
+        for read in futures::future::join_all(reads).await {
+            if let Some(read) = read? {
+                plan.add(read.map_err(refused)?);
+            }
+        }
+        // All is read before anything is taken in: a caller that goes away leaves no half of it.
+        let owner = caller.conn.0.to_string();
+        let mut open = lock(&self.watch.open);
+        self.watch.settle(&mut open);
+        let applied = open.apply_set(&owner, &req.window_id, plan);
+        // A root may have gone while the set was read.
+        self.watch.settle(&mut open);
+        // The connection may have closed while its files were read.
+        if self.state.require_leased(caller.conn).is_err() {
+            open.drop_owner(&owner);
+        }
+        let watched = applied.map(|_| open.count(&owner, &req.window_id)).map_err(refused)?;
+        drop(open);
+        self.watch.signal.wake.notify_one();
         Ok(pb::SetOpenFilesResponse { watched: i32::try_from(watched).unwrap_or(i32::MAX), ..Default::default() })
     }
 }

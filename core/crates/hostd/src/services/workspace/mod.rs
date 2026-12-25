@@ -30,6 +30,7 @@ use fugue_platform::clock::Clock;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::IdGenerator;
 use fugue_platform::supervise::Supervisor;
+use fugue_proto::generated::fugue::workspace::v1 as pb;
 use fugue_rpc::{CallContext, ConnectionId, RpcResult};
 use fugue_storage::Store;
 use fugue_workspace::config::PolicyDiff;
@@ -85,7 +86,7 @@ pub(crate) struct WorkspaceHost {
     state: Arc<HostState>,
     model: Arc<Workspaces>,
     shown: Mutex<HashMap<u64, BTreeMap<String, Shown>>>,
-    patches: Commands<Workspace>,
+    patches: Commands<(Workspace, Option<pb::Workspace>)>,
     writes: Commands<FileStamp>,
     work: Work,
     wait: Duration,

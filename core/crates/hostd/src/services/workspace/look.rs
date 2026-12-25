@@ -131,10 +131,8 @@ impl Looker {
         };
         let added = self.watches.follow(&wanted, &pending.replaced, &watch.signal);
         let mut open = lock(&watch.open);
-        // A file may have changed before its directory was watched.
-        if added {
-            open.check_all();
-        }
+        // A file may have changed before its directory was watched, and kept its size and time.
+        open.mark_within(&added);
         self.start(host, &mut open, everything);
         !open.is_empty()
     }

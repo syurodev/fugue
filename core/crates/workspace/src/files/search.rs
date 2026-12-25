@@ -200,6 +200,8 @@ impl FileIndex {
         };
         let listable = fsys::open_canonical_dir(root.as_ref())
             .ok()
+            // A root may itself be below one of them.
+            .filter(|chain| chain.iter().all(|dir| fsys::identity_of(dir.as_fd()).is_ok_and(|id| !walk.unreadable.contains(&id))))
             .and_then(|mut chain| chain.pop())
             .and_then(|dir| fsys::open_dir_at(dir.as_fd(), ".".as_ref()).ok());
         if let Some(dir) = listable {

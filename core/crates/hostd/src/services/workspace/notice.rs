@@ -115,10 +115,15 @@ impl Watches {
     /// identity, or one of `dead`, since a new directory can get the identity of the removed one.
     /// Returns whether a watch was added. A directory that cannot be watched is left to the
     /// safety poll.
-    pub(super) fn follow(&mut self, wanted: &HashMap<PathBuf, (u64, u64)>, dead: &HashSet<PathBuf>, signal: &Arc<Signal>) -> bool {
+    pub(super) fn follow(
+        &mut self,
+        wanted: &HashMap<PathBuf, (u64, u64)>,
+        dead: &HashSet<PathBuf>,
+        signal: &Arc<Signal>,
+    ) -> HashSet<PathBuf> {
         if wanted.is_empty() {
             *self = Self::default();
-            return false;
+            return HashSet::new();
         }
         if self.watcher.is_none() {
             let heard = Arc::clone(signal);
@@ -127,7 +132,7 @@ impl Watches {
             self.directories.clear();
         }
         let Some(watcher) = &mut self.watcher else {
-            return false;
+            return HashSet::new();
         };
         self.directories.retain(|path, seen| {
             let keep = wanted.get(path) == Some(seen) && !dead.contains(path);
@@ -137,11 +142,11 @@ impl Watches {
             }
             keep
         });
-        let mut added = false;
+        let mut added = HashSet::new();
         for (path, found) in wanted {
             if !self.directories.contains_key(path) && watcher.watch(path, RecursiveMode::NonRecursive).is_ok() {
                 self.directories.insert(path.clone(), *found);
-                added = true;
+                added.insert(path.clone());
             }
         }
         added

@@ -172,6 +172,7 @@ Differences from the Go host:
 - An effective configuration with `checks = []` reads `Checks` as null, and `missing_roots` of a workspace is `[]` where
   the Go host writes null after a root came back.
 - The open files are also looked at every two seconds while one is open, so a lost notification costs a late event.
+  That look compares size and time, as in Go: a write that keeps both is seen through its notification only.
   Notifications that are reported lost make every file be read again, at most once a second.
 - The file system work of a call runs on a blocking thread, never on the storage thread: one call at a time loads or
   changes a workspace, and four file calls of it run beside each other. When the files do not answer in 30 seconds (two
@@ -182,6 +183,12 @@ Differences from the Go host:
 - The lists of Quick open have no watcher of their own: they follow the watched directories and the saves of this host,
   and can otherwise be up to 30 seconds old. A search nobody waits for any more stops.
 - Files of the runtime directory are not read through a root above it.
+- An edit of `fugue.toml` taken back by hand, or a rejection whose record was not saved, leaves later changes possible:
+  the stored hash follows the file again. The Go host keeps the stale hash and refuses every change.
+- A change whose record cannot be saved puts the accepted copy back. A process that dies between the two writes still
+  leaves them apart, as the Go host does.
+- A retried `PatchWorkspaceConfig` answers what the first attempt answered. The Go host reads the file again, and can
+  put the bytes of a later change beside the older hash.
 - `DeleteWorkspace` announces `deleted` when the record is gone, before the directories are removed.
 - A file call takes the roots as they are when it starts; a root that is removed while it runs does not stop it, as in Go.
 

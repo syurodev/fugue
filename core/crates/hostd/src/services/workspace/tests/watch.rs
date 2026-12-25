@@ -101,10 +101,14 @@ async fn a_lost_notification_is_made_up_by_reading_every_file() {
     let mut events = fx.subscribe(WORKSPACE_FILES).await;
     Arc::clone(&fx.host).set_open_files(caller, files(&workspace, "w1", &["a"])).await.unwrap();
 
+    // Watched, and then deaf: the write below is not reported.
+    let mut looker = Looker::default();
+    look(&fx, &mut looker, false).await;
+    looker.deafen();
+
     // Same size and time: a look at those two sees nothing.
     fs::write(&file, "new").unwrap();
     restamp();
-    let mut looker = Looker::default();
     look(&fx, &mut looker, true).await;
     assert!(quiet(&mut events).await);
 
@@ -163,7 +167,8 @@ async fn a_root_removed_while_a_set_is_read_is_not_watched() {
     Arc::clone(&fx.host).remove_root(caller, request).await.unwrap();
 
     drop(stuck);
-    set.await.unwrap().unwrap();
+    // Read, and dropped when the roots were settled: it is not counted.
+    assert_eq!(set.await.unwrap().unwrap().watched, 0);
 
     assert!(!watching(&fx));
 }

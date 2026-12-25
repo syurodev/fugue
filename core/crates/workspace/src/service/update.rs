@@ -73,7 +73,7 @@ impl Workspaces {
 
     /// Checks `content`, writes it if it is not on disk yet, and records it as accepted.
     fn commit(&self, db: &impl Records, inputs: Inputs, content: &[u8], write: bool, checked: Option<Vec<Root>>) -> Result<Workspace> {
-        let Inputs { mut record, accepted, global, .. } = inputs;
+        let Inputs { mut record, accepted, accepted_bytes, global, .. } = inputs;
         let mut layer: Layer = config::decode(Tier::Workspace, content, &self.home)?;
         self.spell_roots(&mut layer);
         let roots = match checked {
@@ -107,7 +107,7 @@ impl Workspaces {
         record.config_hash = hash.clone();
         record.accepted_hash = hash;
         record.policy_revision += i64::from(widened);
-        save(db, &was, &record)?;
+        self.save_accepted(db, &was, &record, &accepted_bytes)?;
         // Before anything else can fail: the new policy is stored, so old grants must end.
         if widened {
             (self.policy_changed)(&record.id);
