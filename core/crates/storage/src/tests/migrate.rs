@@ -99,6 +99,8 @@ fn a_failing_migration_leaves_nothing_behind_and_its_statements_out_of_the_error
     assert_eq!(left, 0);
 }
 
+// A connection of its own, to see the database as another program would.
+#[allow(clippy::disallowed_methods)]
 #[tokio::test]
 async fn opening_a_newer_database_records_no_incarnation() {
     let dir = TempDir::new();

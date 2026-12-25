@@ -83,7 +83,9 @@ fn check_private_dir_meta(path: &Path, meta: &fs::Metadata, expected_uid: u32) -
     if meta.uid() != expected_uid {
         return Err(RpcError::new(ErrorCode::PermissionDenied, "socket directory is not owned by the current user"));
     }
-    let perm = meta.mode() & 0o7777;
+    // The permission bits only, as the Go host compares: a directory under a setgid parent
+    // inherits that bit.
+    let perm = meta.mode() & 0o777;
     if perm != SOCKET_DIR_MODE {
         return Err(RpcError::new(
             ErrorCode::PermissionDenied,
@@ -169,6 +171,21 @@ mod tests {
         assert_eq!(wrong_uid.code(), ErrorCode::PermissionDenied);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_directory_that_inherits_the_setgid_bit_is_private() {
+        let uid = current_euid().unwrap();
+        let parent = unique_temp_dir("setgid");
+        DirBuilder::new().mode(0o700).create(&parent).unwrap();
+        fs::set_permissions(&parent, fs::Permissions::from_mode(0o2700)).unwrap();
+
+        let dir = parent.join("child");
+        verify_private_dir(&dir, uid, true).unwrap();
+        verify_private_dir(&dir, uid, false).unwrap();
+        assert_eq!(fs::metadata(&dir).unwrap().mode() & 0o777, 0o700);
+
+        let _ = fs::remove_dir_all(&parent);
     }
 
     #[test]

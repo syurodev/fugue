@@ -6,6 +6,14 @@ allow-unwrap-in-tests = true
 disallowed-methods = [
     { path = "std::panic::set_hook", reason = "call fugue_platform::panics::install" },
     { path = "std::panic::take_hook", reason = "only fugue_platform::panics::install sets the hook" },
+    # A connection opened elsewhere skips the trust checks, the pragmas and the data directory
+    # lock (FUG-603).
+    { path = "rusqlite::Connection::open", reason = "use fugue_storage::Store", allow-invalid = true },
+    { path = "rusqlite::Connection::open_with_flags", reason = "use fugue_storage::Store", allow-invalid = true },
+    { path = "rusqlite::Connection::open_with_flags_and_vfs", reason = "use fugue_storage::Store", allow-invalid = true },
+    { path = "rusqlite::Connection::open_in_memory", reason = "use fugue_storage::Store", allow-invalid = true },
+    { path = "rusqlite::Connection::open_in_memory_with_flags", reason = "use fugue_storage::Store", allow-invalid = true },
+    { path = "rusqlite::Connection::open_in_memory_with_flags_and_vfs", reason = "use fugue_storage::Store", allow-invalid = true },
 ]
 # A JoinError prints the panic value too. errcode::Error::wrap replaces one; an error type of ours
 # that forwards it (`#[error(transparent)]`) would not be seen (FUG-600).

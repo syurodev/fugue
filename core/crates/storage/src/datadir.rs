@@ -9,9 +9,11 @@ use std::path::{Path, PathBuf};
 
 use fugue_platform::errcode::{Code, Error};
 use rustix::fs::{fchmod, fstat, fstatfs, openat, statat, AtFlags, FileType, Mode, OFlags, Stat, CWD};
+use rustix::io::Errno;
 
 const DIR_MODE: u32 = 0o700;
 const FILE_MODE: u32 = 0o600;
+const NOT_REGULAR: &str = "is not a regular file";
 
 pub(crate) struct DataDir {
     path: PathBuf,
@@ -45,6 +47,7 @@ impl DataDir {
         if stat.st_uid != euid() {
             return Err(refused(&path, "is not owned by the current user"));
         }
+        // As the Go host compares: the setgid bit a directory inherits is not a permission.
         if permissions(&stat) != DIR_MODE {
             return Err(refused(&path, "must have mode 700"));
         }
@@ -63,7 +66,11 @@ impl DataDir {
         // NONBLOCK: a FIFO planted under the name must fail the type check, not stall the open.
         let flags = OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
         let mode = Mode::from_raw_mode(FILE_MODE as _);
-        let fd = openat(&self.fd, name, flags, mode).map_err(|err| io_error("open", &path, err))?;
+        let fd = openat(&self.fd, name, flags, mode).map_err(|err| match err {
+            // A symlink, and a directory opened for writing.
+            Errno::LOOP | Errno::ISDIR => refused(&path, NOT_REGULAR),
+            err => io_error("open", &path, err),
+        })?;
         let stat = fstat(&fd).map_err(|err| io_error("stat", &path, err))?;
         self.check_file(name, &stat)?;
         fchmod(&fd, mode).map_err(|err| io_error("restrict the permissions of", &path, err))?;
@@ -75,14 +82,22 @@ impl DataDir {
     pub(crate) fn inspect(&self, name: &str) -> Result<Option<Stat>, Error> {
         match statat(&self.fd, name, AtFlags::SYMLINK_NOFOLLOW) {
             Ok(stat) => self.check_file(name, &stat).map(|()| Some(stat)),
-            Err(rustix::io::Errno::NOENT) => Ok(None),
+            Err(Errno::NOENT) => Ok(None),
             Err(err) => Err(io_error("inspect", &self.path.join(name), err)),
         }
     }
 
+    /// What the path of `name` names now, by the whole path as SQLite resolves it, not through
+    /// the held directory.
+    pub(crate) fn identity_by_path(&self, name: &str) -> Result<(u64, u64), Error> {
+        let path = self.path.join(name);
+        let stat = statat(CWD, &path, AtFlags::SYMLINK_NOFOLLOW).map_err(|err| io_error("inspect", &path, err))?;
+        Ok(identity(&stat))
+    }
+
     fn check_file(&self, name: &str, stat: &Stat) -> Result<(), Error> {
         if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
-            return Err(refused(&self.path.join(name), "is not a regular file"));
+            return Err(refused(&self.path.join(name), NOT_REGULAR));
         }
         if stat.st_uid != euid() {
             return Err(refused(&self.path.join(name), "is not owned by the current user"));
@@ -91,13 +106,19 @@ impl DataDir {
     }
 }
 
+/// Device and inode.
+#[allow(clippy::useless_conversion, clippy::unnecessary_cast)] // Their widths differ on macOS.
+pub(crate) fn identity(stat: &Stat) -> (u64, u64) {
+    (stat.st_dev as u64, stat.st_ino as u64)
+}
+
 fn euid() -> u32 {
     rustix::process::geteuid().as_raw()
 }
 
 #[allow(clippy::useless_conversion)] // `st_mode` is 16 bits wide on macOS.
 fn permissions(stat: &Stat) -> u32 {
-    u32::from(stat.st_mode) & 0o7777
+    u32::from(stat.st_mode) & 0o777
 }
 
 fn network_refusal(path: &Path, name: &str) -> Error {

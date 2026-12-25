@@ -46,7 +46,7 @@ fn a_symlinked_database_or_journal_is_refused_and_its_target_left_alone() {
         symlink(&target, dir.join(name)).unwrap();
 
         let lock = DirLock::acquire(dir.path()).unwrap();
-        assert!(db::open(lock.dir()).is_err(), "{name}");
+        assert_eq!(db::open(lock.dir()).err().unwrap().code(), Code::FailedPrecondition, "{name}");
         assert_eq!(fs::read(&target).unwrap(), b"keep", "{name}");
         assert_eq!(mode(&target), 0o644, "{name}");
     }
@@ -80,6 +80,8 @@ fn any_other_durability_setting_fails_closed() {
     }
 }
 
+// A connection of its own, to see the database as another program would.
+#[allow(clippy::disallowed_methods)]
 #[test]
 fn an_error_of_the_driver_keeps_only_the_result_code() {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
@@ -89,4 +91,28 @@ fn an_error_of_the_driver_keeps_only_the_result_code() {
         let text = format!("{err} {err:?}");
         assert!(!text.contains("sentinel") && text.contains("sqlite result code"), "{text}");
     }
+}
+
+#[test]
+fn a_directory_in_the_place_of_a_file_is_refused() {
+    for name in [DB_FILE_NAME, "fugue.db-journal"] {
+        let dir = TempDir::new();
+        let lock = DirLock::acquire(dir.path()).unwrap();
+        fs::create_dir(dir.join(name)).unwrap();
+        assert_eq!(db::open(lock.dir()).err().unwrap().code(), Code::FailedPrecondition, "{name}");
+    }
+}
+
+#[test]
+fn a_directory_swapped_after_the_lock_is_refused() {
+    let base = TempDir::new();
+    let (dir, moved) = (base.join("data"), base.join("moved"));
+    let lock = DirLock::acquire(&dir).unwrap();
+    fs::rename(&dir, &moved).unwrap();
+    // What SQLite reaches by path is now another database than the one checked.
+    let other = DirLock::acquire(&dir).unwrap();
+    db::open(other.dir()).unwrap();
+
+    let err = db::open(lock.dir()).err().unwrap();
+    assert!(err.code() == Code::FailedPrecondition && err.to_string().contains("replaced"), "{err}");
 }

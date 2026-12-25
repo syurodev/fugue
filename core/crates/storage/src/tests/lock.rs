@@ -53,12 +53,12 @@ fn a_lock_file_that_is_not_a_regular_file_is_refused() {
     fs::write(&target, b"keep").unwrap();
     fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).unwrap();
     symlink(&target, base.join(LOCK_FILE_NAME)).unwrap();
-    assert!(DirLock::acquire(base.path()).is_err());
+    assert_eq!(DirLock::acquire(base.path()).err().unwrap().code(), Code::FailedPrecondition);
     assert_eq!(mode(&target), 0o644);
 
     fs::remove_file(base.join(LOCK_FILE_NAME)).unwrap();
     fs::create_dir(base.join(LOCK_FILE_NAME)).unwrap();
-    assert!(DirLock::acquire(base.path()).is_err());
+    assert_eq!(DirLock::acquire(base.path()).err().unwrap().code(), Code::FailedPrecondition);
 }
 
 #[test]
@@ -93,4 +93,14 @@ fn the_network_filesystems_of_the_go_host_are_known() {
         assert!(is_network_filesystem_name(name), "{name}");
     }
     assert!(!is_network_filesystem_name("ext4") && !is_network_filesystem_name("apfs"));
+}
+
+#[test]
+fn a_directory_that_inherits_the_setgid_bit_is_private() {
+    let base = TempDir::new();
+    fs::set_permissions(base.path(), fs::Permissions::from_mode(0o2700)).unwrap();
+    let dir = base.join("data");
+    DirLock::acquire(&dir).unwrap();
+    assert_eq!(mode(&dir) & 0o777, 0o700);
+    DirLock::acquire(&dir).unwrap();
 }

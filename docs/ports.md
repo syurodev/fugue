@@ -71,6 +71,8 @@ Changed:
 Changed:
 
 - Opening is stricter than in Go (ADR 0008).
+- A queued call runs and may commit after its caller is gone, where Go cancels it with the context; a
+  dropped or timed out call has an unknown outcome (ADR 0008).
 - One thread owns the connection and the data directory lock, so the lock outlives every running query.
 - `CurrentHostIncarnation` is not carried over: only Go tests call it. `vault.SQLKeyringStore` belongs to the vault port.
 

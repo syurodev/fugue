@@ -5,7 +5,7 @@ use std::time::Duration;
 use fugue_platform::errcode::{Code, Error};
 use rusqlite::{Connection, OpenFlags};
 
-use crate::datadir::DataDir;
+use crate::datadir::{identity, DataDir};
 use crate::error::db_error;
 use crate::DB_FILE_NAME;
 
@@ -14,6 +14,8 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const SYNCHRONOUS_FULL: i64 = 2;
 
 /// Opens the database of `dir`, which the caller has locked.
+// The one place the database is opened (`clippy.toml`).
+#[allow(clippy::disallowed_methods)]
 pub(crate) fn open(dir: &DataDir) -> Result<Connection, Error> {
     // The descriptor is closed here, before SQLite takes its own locks on the file.
     let (_, checked) = dir.open_private_file(DB_FILE_NAME)?;
@@ -25,9 +27,10 @@ pub(crate) fn open(dir: &DataDir) -> Result<Connection, Error> {
         | OpenFlags::SQLITE_OPEN_NO_MUTEX
         | OpenFlags::SQLITE_OPEN_EXRESCODE;
     let conn = Connection::open_with_flags(dir.path().join(DB_FILE_NAME), flags).map_err(|err| db_error("open the database", err))?;
-    // SQLite opens by path: make sure the path still names the file that was checked.
-    let opened = dir.inspect(DB_FILE_NAME)?;
-    if opened.map(|now| (now.st_dev, now.st_ino)) != Some((checked.st_dev, checked.st_ino)) {
+    // SQLite opened by path: the path must still name the file that was checked. It is resolved
+    // again from the root, so a directory swapped for another shows. A swap that is undone before
+    // this look still passes: only a descriptor SQLite opened from would rule that out.
+    if dir.identity_by_path(DB_FILE_NAME)? != identity(&checked) {
         return Err(Error::new(Code::FailedPrecondition, "the database file was replaced while it was opened"));
     }
     configure(&conn)?;

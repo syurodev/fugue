@@ -3,7 +3,7 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -11,24 +11,27 @@ use fugue_platform::clock::Clock;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::IdGenerator;
 use rusqlite::Connection;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch, Semaphore};
 
 use crate::host::{self, HostIncarnation};
 use crate::lock::DirLock;
 use crate::{db, migrate};
 
-/// Calls that may wait for the thread; further callers wait for a place.
+/// Calls that may be queued or running; further callers wait for a place.
 const QUEUE: usize = 64;
 
 /// A queued call. It returns whether the connection may still be used.
-type Job = Box<dyn FnOnce(&mut Connection) -> bool + Send>;
+pub(crate) type Job = Box<dyn FnOnce(&mut Connection) -> bool + Send>;
 
 /// The store of one host process.
 pub struct Store {
     data_dir: PathBuf,
     incarnation: HostIncarnation,
     /// `None` once [`Store::close`] was called.
-    jobs: Mutex<Option<mpsc::Sender<Job>>>,
+    jobs: Mutex<Option<mpsc::UnboundedSender<Job>>>,
+    /// Bounds the queue. A place is taken before a job is sent and travels with it, so a caller
+    /// that waits for one holds no sender.
+    places: Arc<Semaphore>,
     /// Closes when the thread has closed the database and released the lock.
     done: watch::Receiver<()>,
 }
@@ -42,7 +45,7 @@ impl Store {
         migrate::run(&mut conn, clock, &migrate::built_in()?)?;
         let incarnation = host::acquire(&mut conn, clock, ids)?;
         let data_dir = lock.data_dir().to_path_buf();
-        let (jobs, queue) = mpsc::channel(QUEUE);
+        let (jobs, queue) = mpsc::unbounded_channel();
         let (finished, done) = watch::channel(());
         thread::Builder::new()
             .name("storage".to_owned())
@@ -53,7 +56,8 @@ impl Store {
                 drop(finished);
             })
             .map_err(|err| Error::wrap(Code::Internal, "start the storage thread", err))?;
-        Ok(Self { data_dir, incarnation, jobs: Mutex::new(Some(jobs)), done })
+        let places = Arc::new(Semaphore::new(QUEUE));
+        Ok(Self { data_dir, incarnation, jobs: Mutex::new(Some(jobs)), places, done })
     }
 
     /// The canonical data directory.
@@ -68,7 +72,11 @@ impl Store {
 
     /// Runs `work` on the database and returns its result. Once queued it runs to its end even if
     /// this future is dropped, and [`Store::close`] waits for it. A transaction `work` leaves
-    /// open is rolled back. A closed store is `unavailable`.
+    /// open is rolled back. A closed store is `unavailable`. So is one whose connection could not
+    /// roll back: it keeps the directory lock until it is closed or dropped.
+    ///
+    /// A caller that stops waiting does not cancel a queued call: it runs and may commit, so the
+    /// outcome of a dropped or timed out call is unknown.
     pub async fn call<T, F>(&self, work: F) -> Result<T, Error>
     where
         T: Send + 'static,
@@ -84,11 +92,18 @@ impl Store {
             let _ = reply.send(outcome);
             usable
         });
-        let jobs = self.jobs.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let jobs = jobs.ok_or_else(closed)?;
-        jobs.send(job).await.map_err(|_| closed())?;
-        drop(jobs);
+        self.submit(job).await?;
         result.await.map_err(|_| closed())?
+    }
+
+    pub(crate) async fn submit(&self, job: Job) -> Result<(), Error> {
+        let place = Arc::clone(&self.places).acquire_owned().await.map_err(|_| closed())?;
+        let job: Job = Box::new(move |conn| {
+            let _place = place;
+            job(conn)
+        });
+        let jobs = self.jobs.lock().unwrap_or_else(PoisonError::into_inner);
+        jobs.as_ref().and_then(|jobs| jobs.send(job).ok()).ok_or_else(closed)
     }
 
     /// Refuses new calls and waits up to `deadline` for the queued ones, the database to close and
@@ -96,6 +111,7 @@ impl Store {
     /// held; closing again waits for it.
     pub async fn close(&self, deadline: Duration) -> Result<(), Error> {
         self.jobs.lock().unwrap_or_else(PoisonError::into_inner).take();
+        self.places.close();
         let mut done = self.done.clone();
         // `changed` only returns an error here: nothing is ever sent.
         tokio::time::timeout(deadline, async move { while done.changed().await.is_ok() {} })
@@ -109,11 +125,15 @@ fn closed() -> Error {
 }
 
 /// Runs calls until every sender is gone and the queue is empty. A connection that could not roll
-/// back is given up: the calls still queued are dropped, and their callers see a closed store.
-fn serve(mut conn: Connection, mut queue: mpsc::Receiver<Job>) {
+/// back is closed, and the calls queued then and later are dropped unrun, so their callers see a
+/// closed store. It returns, and the lock is released, only when the store lets go of the queue.
+fn serve(mut conn: Connection, mut queue: mpsc::UnboundedReceiver<Job>) {
     while let Some(job) = queue.blocking_recv() {
-        if !job(&mut conn) {
-            return;
+        // A panic outside the call's own guard leaves the connection in an unknown state.
+        if !catch_unwind(AssertUnwindSafe(|| job(&mut conn))).unwrap_or(false) {
+            break;
         }
     }
+    drop(conn);
+    while queue.blocking_recv().is_some() {}
 }

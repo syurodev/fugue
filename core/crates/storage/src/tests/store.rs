@@ -141,3 +141,45 @@ async fn dropping_the_store_does_not_release_the_lock_under_a_running_call() {
     release.send(()).unwrap();
     assert!(end.await.is_err());
 }
+
+#[tokio::test]
+async fn a_connection_that_is_given_up_refuses_calls_and_keeps_the_lock() {
+    for unusable in [|_: &mut Connection| false, |_: &mut Connection| -> bool { std::panic::panic_any("job") }] {
+        let dir = TempDir::new();
+        let store = Store::open(dir.path(), &clock(), &ids()).unwrap();
+        store.submit(Box::new(unusable)).await.unwrap();
+        for _ in 0..3 {
+            assert_eq!(store.call(count).await.unwrap_err().code(), Code::Unavailable);
+        }
+        assert!(DirLock::acquire(dir.path()).is_err(), "the lock was released while the store lives");
+        store.close(LONG).await.unwrap();
+        DirLock::acquire(dir.path()).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_call_waiting_for_a_place_does_not_hold_up_close() {
+    let dir = TempDir::new();
+    let store = Arc::new(Store::open(dir.path(), &clock(), &ids()).unwrap());
+    let (release, released) = mpsc::channel::<()>();
+    store
+        .submit(Box::new(move |_| {
+            let _ = released.recv();
+            true
+        }))
+        .await
+        .unwrap();
+    for _ in 1..64 {
+        store.submit(Box::new(|_| true)).await.unwrap();
+    }
+    let mut waiting = std::pin::pin!(store.call(count));
+    // Polled once, then left alone.
+    tokio::select! {
+        biased;
+        _ = &mut waiting => panic!("the queue is full"),
+        () = std::future::ready(()) => {}
+    }
+    release.send(()).unwrap();
+    store.close(LONG).await.unwrap();
+    assert_eq!(waiting.await.unwrap_err().code(), Code::Unavailable);
+}

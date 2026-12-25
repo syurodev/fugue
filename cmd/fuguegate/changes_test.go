@@ -173,6 +173,8 @@ func TestChangeScopeSkipsGoJobsAndPicksFuzzPackages(t *testing.T) {
 		{"gpui client only", []string{gpuiMain, "desktop-gpui/Cargo.lock", "desktop-gpui/README.md"}, changeScope{rust: true}},
 		{"contract tests of the Rust host run the core job", []string{"cmd/fugue/contract_rust_test.go", "cmd/fugue/contract_rpc_test.go"}, changeScope{code: true, platform: true, core: true}},
 		{"the bridge test and the core builder run the core job", []string{"internal/hostapi/bridge_rust_test.go", "internal/testutil/corebuild.go"}, changeScope{code: true, platform: true, core: true}},
+		{"a new migration runs the core job", []string{"internal/storage/migrations/9999_new.sql"}, changeScope{code: true, platform: true, core: true}},
+		{"the Go data directory lock runs the core job", []string{"internal/storage/lock.go"}, changeScope{code: true, platform: true, core: true}},
 		{"core rust only", []string{"core/crates/rpc/src/lib.rs", "core/Cargo.lock"}, changeScope{core: true}},
 		{"gpui client with docs", []string{gpuiMain, "docs/adr/0004-desktop-gpui.md"}, changeScope{rust: true}},
 		{"Go file under gpui is Go", []string{"desktop-gpui/x/main.go"}, changeScope{code: true, platform: true, rust: true}},
