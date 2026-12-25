@@ -4,6 +4,7 @@
 
 use fugue_store::{Direction, GridModel, Preset, SlotId, SlotKind, Split};
 use gpui::{App, Context, Window};
+use gpui_component::WindowExt as _;
 
 use crate::frame::AppFrame;
 
@@ -77,6 +78,18 @@ impl AppFrame {
         if let Some(handle) = primary.or_else(|| self.slot_focus.get(&active).map(|f| f.handle.clone())) {
             handle.focus(window, cx);
         }
+    }
+
+    /// What had the keyboard is not drawn any more (its slot closed or was cut by a preset, or the host dropped its
+    /// session), so no key would reach the grid: the active slot takes it. A field that is still drawn loses nothing.
+    pub(crate) fn recover_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // After this frame, which GPUI does not redraw for focus moved while it tells of the loss. By then a dialog or
+        // sheet has taken the keyboard back for itself, and the vault gate may be up: neither is overridden.
+        cx.defer_in(window, |this, window, cx| {
+            if !this.gated(cx) && !window.has_active_dialog(cx) && !window.has_active_sheet(cx) {
+                this.focus_active_slot(window, cx);
+            }
+        });
     }
 
     pub(crate) fn slot_holds_focus(&self, id: SlotId, window: &Window, cx: &App) -> bool {

@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use fugue_store::{GridModel, SessionStore, Split};
+use fugue_store::{GridModel, Preset, SessionStore, SlotKind, Split};
 use gpui::prelude::*;
 use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext};
 use gpui_component::Root;
@@ -28,11 +28,17 @@ fn split_beside_the_caret(cx: &mut TestAppContext) -> (Entity<AppFrame>, SlotId,
     });
     let frame = frame.unwrap();
     cx.run_until_parked();
-    let writing = frame.update_in(cx, |frame, window, cx| {
-        frame.focus_active_slot(window, cx);
-        frame.grid.active()
+    let writing = frame.update(cx, |frame, cx| {
+        let writing = frame.grid.active();
+        assert!(frame.grid.set_session(writing, sample_data::ACTIVE_SESSION_ID));
+        frame.grid_changed(cx);
+        writing
     });
     cx.run_until_parked();
+    frame.update_in(cx, |frame, window, cx| frame.focus_active_slot(window, cx));
+    cx.run_until_parked();
+    let composer = frame.read_with(cx, |frame, cx| frame.slot_composer(writing).unwrap().read(cx).input_focus(cx));
+    assert!(cx.update(|window, _| composer.is_focused(window)), "the caret is not in the composer");
     frame.update(cx, |frame, cx| frame.split_slot(writing, Split::Right, cx));
     cx.run_until_parked();
     assert!(holds_focus(&frame, writing, cx), "the split moved the caret");
@@ -91,6 +97,142 @@ fn a_field_outside_the_slots_keeps_the_focus(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(shortcuts::MAXIMIZE.keys);
     assert!(maximized(&frame, cx).is_some());
     assert!(cx.update(|window, _| filter.is_focused(window)));
+}
+
+/// What closing the slot with the caret leaves behind: the maximize key still reaches the frame, from the active slot.
+fn assert_the_keys_reach_the_active_slot(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) {
+    let active = frame.read_with(cx, |frame, _| frame.grid.active());
+    cx.simulate_keystrokes(shortcuts::MAXIMIZE.keys);
+    assert_eq!(maximized(frame, cx), Some(active), "the grid key reached nothing");
+    assert!(holds_focus(frame, active, cx), "the focus is not in the active slot");
+}
+
+/// The frame of `split_beside_the_caret` with a third slot, so a close leaves two to maximize between.
+fn three_slots(cx: &mut TestAppContext) -> (Entity<AppFrame>, SlotId, &mut VisualTestContext) {
+    let (frame, writing, cx) = split_beside_the_caret(cx);
+    let active = frame.read_with(cx, |frame, _| frame.grid.active());
+    frame.update(cx, |frame, cx| frame.split_slot(active, Split::Down, cx));
+    cx.run_until_parked();
+    assert!(holds_focus(&frame, writing, cx), "the split moved the caret");
+    (frame, writing, cx)
+}
+
+#[gpui::test]
+fn closing_the_slot_with_the_caret_moves_it_to_the_active_one(cx: &mut TestAppContext) {
+    let (frame, writing, cx) = three_slots(cx);
+    frame.update(cx, |frame, cx| frame.close_slot(writing, cx));
+    cx.run_until_parked();
+    assert_the_keys_reach_the_active_slot(&frame, cx);
+}
+
+#[gpui::test]
+fn a_close_with_the_pointer_moves_the_caret_while_the_slot_folds(cx: &mut TestAppContext) {
+    let (frame, writing, cx) = three_slots(cx);
+    let closed = frame.read_with(cx, |frame, cx| frame.slot_composer(writing).unwrap().read(cx).input_focus(cx));
+    frame.update_in(cx, |frame, window, cx| {
+        frame.travel(true, writing, window, cx, |frame, cx| frame.close_slot(writing, cx));
+        assert!(frame.slot_motion.is_some(), "the slots do not move");
+    });
+    cx.run_until_parked();
+    assert!(frame.read_with(cx, |frame, _| frame.slot_motion.is_some()), "the slot is not folding any more");
+    // The folding slot still draws its composer, which must not take the keyboard back. Only an active window tells a
+    // slot that focus came into it.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    cx.update(|window, cx| closed.focus(window, cx));
+    cx.run_until_parked();
+    assert!(!cx.update(|window, _| closed.is_focused(window)));
+    assert_the_keys_reach_the_active_slot(&frame, cx);
+}
+
+#[gpui::test]
+fn the_palette_close_moves_the_caret_too(cx: &mut TestAppContext) {
+    let (frame, _, cx) = three_slots(cx);
+    // The palette closes the active slot, so the caret goes into that one first.
+    frame.update(cx, |frame, cx| frame.focus_nth(2, cx));
+    cx.run_until_parked();
+    let writing = frame.read_with(cx, |frame, _| frame.grid.active());
+    assert!(holds_focus(&frame, writing, cx));
+    frame.update_in(cx, |frame, window, cx| frame.open_palette(crate::palette_list::Mode::Commands, window, cx));
+    cx.run_until_parked();
+    cx.simulate_input("close slot");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(frame.read_with(cx, |frame, _| frame.grid.slot(writing).is_none()), "the palette did not close the slot");
+    assert_the_keys_reach_the_active_slot(&frame, cx);
+}
+
+#[gpui::test]
+fn a_preset_that_drops_the_slot_with_the_caret_moves_it(cx: &mut TestAppContext) {
+    let (frame, writing, cx) = split_beside_the_caret(cx);
+    // A preset keeps the active slot when it shows a module, so the one with the caret is cut.
+    frame.update(cx, |frame, cx| {
+        frame.grid.open_kind(frame.grid.active(), SlotKind::Inbox);
+        frame.grid_changed(cx);
+    });
+    cx.run_until_parked();
+    assert!(holds_focus(&frame, writing, cx), "opening a module moved the caret");
+    frame.update(cx, |frame, cx| frame.apply_preset(Preset::OneUp, cx));
+    cx.run_until_parked();
+    assert!(frame.read_with(cx, |frame, _| frame.grid.slot(writing).is_none()));
+    let active = frame.read_with(cx, |frame, _| frame.grid.active());
+    cx.simulate_keystrokes(focus_first_slot());
+    assert!(holds_focus(&frame, active, cx));
+}
+
+#[gpui::test]
+fn closing_the_only_slot_keeps_the_keys_working(cx: &mut TestAppContext) {
+    let (frame, writing, cx) = split_beside_the_caret(cx);
+    let other = frame.read_with(cx, |frame, _| frame.grid.active());
+    frame.update(cx, |frame, cx| frame.close_slot(other, cx));
+    cx.run_until_parked();
+    assert!(holds_focus(&frame, writing, cx));
+    frame.update(cx, |frame, cx| frame.close_slot(writing, cx));
+    cx.run_until_parked();
+    assert!(holds_focus(&frame, writing, cx), "the focus left the empty slot");
+}
+
+#[gpui::test]
+fn a_session_the_host_drops_leaves_the_focus_in_its_slot(cx: &mut TestAppContext) {
+    let (frame, writing, cx) = split_beside_the_caret(cx);
+    frame.update(cx, |frame, cx| frame.focus_nth(0, cx));
+    cx.run_until_parked();
+    frame.update(cx, |frame, cx| frame.sessions_gone(&[sample_data::ACTIVE_SESSION_ID.to_owned()], cx));
+    cx.run_until_parked();
+    assert!(holds_focus(&frame, writing, cx));
+}
+
+#[gpui::test]
+fn a_field_outside_the_slots_keeps_the_focus_through_a_close(cx: &mut TestAppContext) {
+    let (frame, writing, cx) = three_slots(cx);
+    let filter = frame.read_with(cx, |frame, cx| frame.filter.read(cx).focus_handle(cx));
+    cx.update(|window, cx| filter.focus(window, cx));
+    cx.run_until_parked();
+    frame.update(cx, |frame, cx| frame.close_slot(writing, cx));
+    cx.run_until_parked();
+    assert!(cx.update(|window, _| filter.is_focused(window)));
+}
+
+#[gpui::test]
+fn a_dialog_that_is_up_keeps_the_keyboard(cx: &mut TestAppContext) {
+    let (frame, _, cx) = split_beside_the_caret(cx);
+    frame.update_in(cx, |frame, window, cx| frame.open_palette(crate::palette_list::Mode::Commands, window, cx));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.blur(cx));
+    cx.run_until_parked();
+    let slots: Vec<SlotId> = frame.read_with(cx, |frame, _| frame.grid.slots().iter().map(|slot| slot.id).collect());
+    assert!(slots.into_iter().all(|id| !holds_focus(&frame, id, cx)), "a slot took the keyboard from the dialog");
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx) && window.focused(cx).is_some()));
+    cx.simulate_keystrokes("escape");
+}
+
+fn focus_first_slot() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "cmd-1"
+    } else {
+        "ctrl-1"
+    }
 }
 
 #[test]
