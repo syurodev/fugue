@@ -14,7 +14,8 @@ import (
 //
 // Directory names under core/crates/ omit the fugue- prefix:
 // rpc (fugue-rpc), proto (fugue-proto), hostd (fugue-hostd), mcp-bridge (fugue-mcp-bridge),
-// platform (fugue-platform), crypto (fugue-crypto), storage (fugue-storage), vault (fugue-vault).
+// platform (fugue-platform), crypto (fugue-crypto), storage (fugue-storage), vault (fugue-vault),
+// vendorstore (fugue-vendorstore).
 
 const (
 	coreRoot      = "core"
@@ -27,6 +28,7 @@ const (
 	coreCrypto    = "crypto"
 	coreStorage   = "storage"
 	coreVault     = "vault"
+	coreVendor    = "vendorstore"
 	coreFileLimit = 400
 )
 
@@ -38,6 +40,7 @@ func coreCrateTable() map[string][]string {
 		coreCrypto:    {corePlatform},
 		coreStorage:   {corePlatform},
 		coreVault:     {corePlatform, coreCrypto, coreStorage},
+		coreVendor:    {corePlatform, coreStorage, coreVault},
 		coreHostd:     {coreRPC, coreProto, corePlatform, coreStorage},
 		coreMCPBridge: {coreRPC, coreProto, corePlatform},
 	}

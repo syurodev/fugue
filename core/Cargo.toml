@@ -12,6 +12,7 @@ members = [
     "crates/crypto",
     "crates/vault",
     "crates/storage",
+    "crates/vendorstore",
 ]
 
 [workspace.package]
@@ -25,6 +26,7 @@ fugue-proto = { path = "crates/proto" }
 fugue-platform = { path = "crates/platform" }
 fugue-crypto = { path = "crates/crypto" }
 fugue-storage = { path = "crates/storage" }
+fugue-vault = { path = "crates/vault" }
 
 # RPC & protobuf boundary (isolated to crates/rpc and crates/proto).
 # Upgrade connectrpc, buffa or hyper only through a ticket that re-runs the transport suite:
@@ -88,6 +90,9 @@ poly1305 = { version = "=0.8.0", features = ["zeroize"] }
 # the Go host embeds. 0.41 is the first line without RUSTSEC-2026-0459.
 rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled"] }
 include_dir = { version = "=0.7.4", default-features = false }
+
+# Property tests of `crates/vendorstore` (dev only): no forking, no timeouts.
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -31,10 +31,10 @@ func buildStorageProbe(t *testing.T) string {
 	return testutil.BuildCoreExample(t, filepath.Join("..", "..", "core"), "fugue-storage", "storage_probe", false)
 }
 
-func probeCommand(t *testing.T, bin, dataDir string) *exec.Cmd {
+func probeCommand(t *testing.T, bin, dataDir string, args ...string) *exec.Cmd {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), bin)
-	cmd.Args = append(cmd.Args, dataDir)
+	cmd.Args = append(append(cmd.Args, dataDir), args...)
 	return cmd
 }
 
@@ -62,9 +62,10 @@ type storageProbe struct {
 	stderr strings.Builder
 }
 
-func startStorageProbe(t *testing.T, bin, dataDir string) *storageProbe {
+// startStorageProbe starts a probe of the core on dataDir; args follow it.
+func startStorageProbe(t *testing.T, bin, dataDir string, args ...string) *storageProbe {
 	t.Helper()
-	p := &storageProbe{cmd: probeCommand(t, bin, dataDir)}
+	p := &storageProbe{cmd: probeCommand(t, bin, dataDir, args...)}
 	stdin, err := p.cmd.StdinPipe()
 	if err != nil {
 		t.Fatalf("StdinPipe: %v", err)
