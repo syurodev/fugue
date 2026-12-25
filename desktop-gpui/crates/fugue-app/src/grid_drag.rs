@@ -109,15 +109,14 @@ impl AppFrame {
     }
 
     /// The drag ended on `target`: drop where the highlight was, if it was on this slot.
-    pub(crate) fn drop_on(&mut self, dragged: SlotId, target: SlotId, cx: &mut Context<Self>) {
+    pub(crate) fn drop_on(&mut self, dragged: SlotId, target: SlotId, window: &mut Window, cx: &mut Context<Self>) {
         let hover = self.slot_drop.take().filter(|(at, _)| *at == target);
         if let Some((_, zone)) = hover {
-            if !self.gated(cx) && self.grid.drop_slot(dragged, target, zone) {
-                self.focus_request = true;
-                // A swap places both.
-                let other = (zone == DropZone::Center).then_some(target);
-                self.ease_in([Some(dragged), other].into_iter().flatten(), cx);
-            }
+            self.travel(true, dragged, window, cx, |this, cx| {
+                if !this.gated(cx) && this.grid.drop_slot(dragged, target, zone) {
+                    this.focus_request = true;
+                }
+            });
         }
         self.grid_changed(cx);
     }

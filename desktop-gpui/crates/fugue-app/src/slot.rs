@@ -89,19 +89,14 @@ fn item(
     label: &'static str,
     enabled: bool,
     frame: &WeakEntity<AppFrame>,
-    f: fn(&mut AppFrame, SlotId, &mut Context<AppFrame>) -> Option<SlotId>,
+    f: fn(&mut AppFrame, SlotId, &mut Context<AppFrame>),
     id: SlotId,
 ) -> PopupMenuItem {
     let frame = frame.clone();
     PopupMenuItem::new(label).disabled(!enabled).on_click(move |_, window, cx| {
         // A menu is also worked with the keyboard, and that change stays instant.
         let pointer = !window.last_input_was_keyboard();
-        act(&frame, cx, |this, cx| {
-            let placed = f(this, id, cx);
-            if pointer {
-                this.ease_in(placed, cx);
-            }
-        })
+        act(&frame, cx, |this, cx| this.travel(pointer, id, window, cx, |this, cx| f(this, id, cx)))
     })
 }
 
@@ -110,7 +105,7 @@ fn split_item(label: &'static str, enabled: bool, frame: &WeakEntity<AppFrame>, 
     let frame = frame.clone();
     PopupMenuItem::new(label).disabled(!enabled).on_click(move |_, window, cx| {
         let pointer = !window.last_input_was_keyboard();
-        act(&frame, cx, |this, cx| this.travel(pointer, window, cx, |this, cx| this.split_slot(id, split, cx)))
+        act(&frame, cx, |this, cx| this.travel(pointer, id, window, cx, |this, cx| this.split_slot(id, split, cx)))
     })
 }
 
@@ -139,7 +134,10 @@ pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, fr
     let (max_icon, max_label) = if caps.maximized { (Lucide::Minimize2, "Restore") } else { (Lucide::Maximize2, "Maximize") };
     let maximize = icon_button(format!("slot-{key}-maximize"), ButtonKind::Ghost, max_icon, max_label, ControlSize::Compact, cx, {
         let frame = frame.clone();
-        move |_, _, cx| act(&frame, cx, |this, cx| this.toggle_maximize(id, cx))
+        move |_, window, cx| {
+            let pointer = !window.last_input_was_keyboard();
+            act(&frame, cx, |this, cx| this.travel(pointer, id, window, cx, |this, cx| this.toggle_maximize(id, cx)))
+        }
     })
     .disabled(!caps.maximize);
 
@@ -163,7 +161,7 @@ pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, fr
         move |_, window, cx| {
             // The button is also worked with the keyboard, and that close stays instant.
             let pointer = !window.last_input_was_keyboard();
-            act(&frame, cx, |this, cx| this.travel(pointer, window, cx, |this, cx| this.close_slot(id, cx)))
+            act(&frame, cx, |this, cx| this.travel(pointer, id, window, cx, |this, cx| this.close_slot(id, cx)))
         }
     })
     .disabled(!caps.close);

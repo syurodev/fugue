@@ -1,5 +1,5 @@
 //! The slot grid on screen: columns and rows with a 4px gap, one island per slot, and the gutters between them
-//! that resize the weights when dragged. While a slot is maximized the others are not drawn; their views stay in
+//! that resize the weights when dragged. While a slot is maximized the others are not drawn at rest; their views stay in
 //! the frame, so their scroll position and drafts are kept.
 
 use std::cell::Cell;
@@ -53,13 +53,10 @@ impl AppFrame {
         }
         let tracker = self.grid_bounds.clone();
         let measure = canvas(move |bounds, _, _| tracker.set(bounds), |_, _, _, _| {}).absolute().size_full();
-        let body: AnyElement = match self.grid.maximized().and_then(|id| self.grid.slot(id)) {
-            Some(slot) => {
-                self.slot_motion = None;
-                self.render_slot(slot, None, window, cx)
-            }
-            None => match self.render_moving(window, cx) {
-                Some(moving) => moving,
+        let body: AnyElement = match self.render_moving(window, cx) {
+            Some(moving) => moving,
+            None => match self.grid.maximized().and_then(|id| self.grid.slot(id)) {
+                Some(slot) => self.render_slot(slot, None, window, cx),
                 None => self.render_columns(window, cx),
             },
         };
@@ -115,10 +112,10 @@ impl AppFrame {
                 let dragged = event.drag(cx).id;
                 this.drag_over(dragged, id, event.bounds, event.event.position, cx);
             }))
-            .on_drop(cx.listener(move |this, drag: &SlotDrag, _, cx| this.drop_on(drag.id, id, cx)))
+            .on_drop(cx.listener(move |this, drag: &SlotDrag, window, cx| this.drop_on(drag.id, id, window, cx)))
             .child(island)
             .children(highlight);
-        self.eased(id, wrapped, window, cx).into_any_element()
+        wrapped.into_any_element()
     }
 
     /// The gap between two slots, wide enough to show and to grab; dragging it moves the boundary under the pointer.

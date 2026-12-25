@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use fugue_store::{GridModel, Split};
+use fugue_store::{Direction, GridModel, Preset, Split};
 
 use super::*;
 
@@ -8,26 +8,32 @@ const W: f32 = 1004.0;
 const H: f32 = 604.0;
 const GAP: f32 = 4.0;
 
-fn rects(grid: &GridModel) -> Layout {
-    slot_rects(grid.columns(), W, H, GAP, 1.0)
+fn stand(grid: &GridModel) -> Stand {
+    Stand::of(grid.columns(), grid.maximized(), W, H, GAP, 1.0)
 }
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect { x, y, w, h }
 }
 
-/// The movement of one operation on `grid`, taken over from `previous`, with `kept` cloned for every slot.
+/// The movement of one operation on `grid` led by the slot then active, taken over from `previous`, with `kept`
+/// cloned for every slot.
 fn moving<K: Clone>(
     grid: &mut GridModel,
     previous: Option<Moving<(), K>>,
     kept: K,
     operation: impl FnOnce(&mut GridModel),
 ) -> Moving<(), K> {
-    let (before, before_rects) = (grid.columns().to_vec(), rects(grid));
-    let keep = before_rects.iter().map(|(id, _)| (*id, kept.clone())).collect();
+    let (before, before_stand) = (grid.columns().to_vec(), stand(grid));
+    let keep = before_stand.rects.iter().map(|(id, _)| (*id, kept.clone())).collect();
     operation(grid);
-    let change = Change { before: &before, before_rects: &before_rects, after: grid.columns(), after_rects: rects(grid), gap: GAP };
+    let (after, after_stand, lead) = (grid.columns(), stand(grid), grid.active());
+    let change = Change { before: &before, before_stand: &before_stand, after, after_stand, gap: GAP, lead };
     Moving::new((), previous, change, keep)
+}
+
+fn alpha(shown: &[Shown], id: SlotId) -> Option<f32> {
+    shown.iter().find(|s| s.id == id).map(|s| s.alpha)
 }
 
 fn at(shown: &[Shown], id: SlotId) -> Rect {
@@ -173,11 +179,11 @@ fn the_gate_or_another_layout_drops_what_a_closed_slot_kept() {
         let close = moving(&mut grid, None, Rc::clone(&kept), |g| {
             g.close(c);
         });
-        let layout = rects(&grid);
+        let layout = stand(&grid);
         let mut held = Some(close);
         assert!(current(&mut held, false, &layout).is_some());
         assert_eq!(Rc::strong_count(&kept), 2, "only the closed slot keeps anything");
-        let other = slot_rects(grid.columns(), W - 100.0, H, GAP, 1.0);
+        let other = Stand::of(grid.columns(), None, W - 100.0, H, GAP, 1.0);
         assert!(current(&mut held, gated, if gated { &layout } else { &other }).is_none());
         assert_eq!(Rc::strong_count(&kept), 1);
     }
@@ -202,6 +208,102 @@ fn only_a_new_or_closed_slot_keeps_its_height_and_a_new_one_keeps_it_through_a_s
         g.close(third);
     });
     assert_eq!((keeps(&closed, third), keeps(&closed, first)), (Some(true), Some(false)));
+}
+
+#[test]
+fn a_maximized_slot_grows_over_the_others_which_fade_where_they_are() {
+    let (mut grid, [a, b, c]) = three();
+    let grow = moving(&mut grid, None, (), |g| {
+        g.toggle_maximize(b);
+    });
+    let (start, end) = (grow.frame(0.0, 0.0, GAP), grow.frame(1.0, 1.0, GAP));
+    assert_eq!(at(&end, b), rect(0.0, 0.0, W, H));
+    for id in [a, c] {
+        assert_eq!(at(&end, id), at(&start, id));
+        assert_eq!((alpha(&start, id), alpha(&end, id)), (Some(1.0), Some(0.0)));
+    }
+    assert_eq!(end.last().map(|s| s.id), Some(b), "the grown slot is drawn over the others");
+    let veiled = |m: &Moving<(), ()>| m.pieces.iter().filter(|p| p.veiled).map(|p| p.id).collect::<Vec<_>>();
+    assert_eq!(veiled(&grow), [a, c]);
+
+    let back = moving(&mut grid, None, (), |g| {
+        g.toggle_maximize(b);
+    });
+    let (start, end) = (back.frame(0.0, 0.0, GAP), back.frame(1.0, 1.0, GAP));
+    assert_eq!(at(&start, b), rect(0.0, 0.0, W, H));
+    assert_eq!(at(&end, b), slot_rects(grid.columns(), W, H, GAP, 1.0)[1].1);
+    for id in [a, c] {
+        assert_eq!((alpha(&start, id), alpha(&end, id)), (Some(0.0), Some(1.0)));
+    }
+    assert_eq!(veiled(&back), [a, c]);
+}
+
+#[test]
+fn a_preset_folds_the_slots_it_drops_and_grows_the_ones_it_adds() {
+    let (mut grid, _) = three();
+    let before: Vec<SlotId> = grid.slots().iter().map(|s| s.id).collect();
+    let preset = moving(&mut grid, None, (), |g| g.apply_preset(Preset::TwoByTwo));
+    let after: Vec<SlotId> = grid.slots().iter().map(|s| s.id).collect();
+    let end = preset.frame(1.0, 1.0, GAP);
+    for (id, target) in slot_rects(grid.columns(), W, H, GAP, 1.0) {
+        assert_eq!((at(&end, id), alpha(&end, id)), (target, Some(1.0)));
+    }
+    for id in before.iter().filter(|id| !after.contains(id)) {
+        assert_eq!(alpha(&end, *id), Some(0.0));
+    }
+    let start = preset.frame(0.0, 0.0, GAP);
+    for id in after.iter().filter(|id| !before.contains(id)) {
+        assert_eq!(alpha(&start, *id), Some(0.0));
+    }
+}
+
+#[test]
+fn a_move_across_columns_takes_the_moved_slot_over_the_one_it_swaps_with() {
+    let (mut grid, [a, b, _]) = three();
+    grid.focus(a);
+    let from = stand(&grid);
+    let across = moving(&mut grid, None, (), |g| {
+        g.move_slot(a, Direction::Right);
+    });
+    let (start, end) = (across.frame(0.0, 0.0, GAP), across.frame(1.0, 1.0, GAP));
+    assert_eq!(at(&start, a), from.rects[0].1);
+    assert_eq!((at(&end, a), at(&end, b)), (from.rects[1].1, from.rects[0].1));
+    assert_eq!(across.frame(0.5, 0.5, GAP).last().map(|s| s.id), Some(a));
+}
+
+#[test]
+fn a_maximize_half_way_turns_round_from_what_is_drawn() {
+    let (mut grid, [a, b, c]) = three();
+    let mut grow = moving(&mut grid, None, (), |g| {
+        g.toggle_maximize(b);
+    });
+    grow.drawn = grow.frame(0.5, 0.5, GAP);
+    let half = grow.drawn.clone();
+    let back = moving(&mut grid, Some(grow), (), |g| {
+        g.toggle_maximize(b);
+    });
+    let start = back.frame(0.0, 0.0, GAP);
+    for id in [a, b, c] {
+        assert_eq!((at(&start, id), alpha(&start, id)), (at(&half, id), alpha(&half, id)));
+    }
+    assert!(back.pieces.iter().all(|p| p.veiled == (p.id != b)));
+}
+
+#[test]
+fn the_gate_drops_every_piece_of_a_maximize_and_of_a_close() {
+    let kept = Rc::new(());
+    let (mut grid, [_, b, c]) = three();
+    let close = moving(&mut grid, None, Rc::clone(&kept), |g| {
+        g.close(c);
+    });
+    let grow = moving(&mut grid, Some(close), Rc::clone(&kept), |g| {
+        g.toggle_maximize(b);
+    });
+    assert_eq!((grow.pieces.len(), Rc::strong_count(&kept)), (3, 2), "the closed slot is still on its way");
+    let layout = stand(&grid);
+    let mut held = Some(grow);
+    assert!(current(&mut held, true, &layout).is_none() && held.is_none());
+    assert_eq!(Rc::strong_count(&kept), 1);
 }
 
 #[test]

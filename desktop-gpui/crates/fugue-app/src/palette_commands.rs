@@ -139,9 +139,7 @@ pub(crate) static COMMANDS: [CommandSpec; 22] = [
         keywords: "arrange preset single",
         shortcut: None,
         enabled: ready,
-        run: |frame, cx| {
-            frame.apply_preset(Preset::OneUp, cx);
-        },
+        run: |frame, cx| frame.apply_preset(Preset::OneUp, cx),
     },
     CommandSpec {
         id: "layout-2up",
@@ -151,9 +149,7 @@ pub(crate) static COMMANDS: [CommandSpec; 22] = [
         keywords: "arrange preset two columns",
         shortcut: None,
         enabled: ready,
-        run: |frame, cx| {
-            frame.apply_preset(Preset::TwoUp, cx);
-        },
+        run: |frame, cx| frame.apply_preset(Preset::TwoUp, cx),
     },
     CommandSpec {
         id: "layout-2x2",
@@ -163,9 +159,7 @@ pub(crate) static COMMANDS: [CommandSpec; 22] = [
         keywords: "arrange preset grid four 2x2",
         shortcut: None,
         enabled: ready,
-        run: |frame, cx| {
-            frame.apply_preset(Preset::TwoByTwo, cx);
-        },
+        run: |frame, cx| frame.apply_preset(Preset::TwoByTwo, cx),
     },
     CommandSpec {
         id: "toggle-sidebar",

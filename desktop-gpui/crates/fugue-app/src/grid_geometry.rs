@@ -3,7 +3,8 @@
 //!
 //! A change takes each slot from the rectangle it is drawn at to the one the model gives it now. A slot that is new
 //! starts folded into a boundary between its neighbours, and one that was closed ends folded into one (`Fold`); both
-//! are a rectangle of minus one gap on that axis, so every gap stays one gap wide while the others give way.
+//! are a rectangle of minus one gap on that axis, so every gap stays one gap wide while the others give way. A
+//! maximized slot takes the whole grid and the others fade where they are.
 
 use fugue_store::{GridColumn, SlotId};
 
@@ -56,6 +57,32 @@ pub(crate) fn slot_rects(columns: &[GridColumn], width: f32, height: f32, gap: f
         x += w + gap;
     }
     layout
+}
+
+/// Where a layout puts the slots and which of them shows: while one is maximized it has the whole grid, and the others
+/// keep their own places, unseen.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Stand {
+    pub(crate) rects: Layout,
+    maximized: Option<SlotId>,
+}
+
+impl Stand {
+    pub(crate) fn of(columns: &[GridColumn], maximized: Option<SlotId>, width: f32, height: f32, gap: f32, scale: f32) -> Self {
+        let mut rects = slot_rects(columns, width, height, gap, scale);
+        for (_, rect) in rects.iter_mut().filter(|(id, _)| Some(*id) == maximized) {
+            *rect = Rect { x: 0.0, y: 0.0, w: on_device(width, scale), h: on_device(height, scale) };
+        }
+        Self { rects, maximized }
+    }
+
+    fn alpha(&self, id: SlotId) -> f32 {
+        if self.maximized.is_some_and(|front| front != id) {
+            0.0
+        } else {
+            1.0
+        }
+    }
 }
 
 /// Where a body `laid` wide starts, from the left of a frame now `now` wide: centred across it, but no further left
@@ -120,6 +147,8 @@ pub(crate) struct Piece<K> {
     from_alpha: f32,
     /// It came with a change that is still on its way: it never stood at a size of its own.
     pub(crate) born: bool,
+    /// A maximize or a restore is fading it where it stands: it takes no input.
+    pub(crate) veiled: bool,
     pub(crate) gone: Option<(Fold, K)>,
 }
 
@@ -127,19 +156,22 @@ pub(crate) struct Piece<K> {
 pub(crate) struct Moving<C, K> {
     pub(crate) clock: C,
     /// The layout this movement leads to. Any other layout ends it.
-    targets: Layout,
+    targets: Stand,
+    /// The slot the user acted on: it is drawn over the others.
+    pub(crate) lead: SlotId,
     pub(crate) pieces: Vec<Piece<K>>,
     /// What the last frame drew, which the next change starts from.
     pub(crate) drawn: Vec<Shown>,
 }
 
-/// The two ends of a change: the layout before and after it, as the model's columns and as rectangles.
+/// The two ends of a change: the layout before and after it, as the model's columns and as what stands where.
 pub(crate) struct Change<'a> {
     pub(crate) before: &'a [GridColumn],
-    pub(crate) before_rects: &'a [(SlotId, Rect)],
+    pub(crate) before_stand: &'a Stand,
     pub(crate) after: &'a [GridColumn],
-    pub(crate) after_rects: Layout,
+    pub(crate) after_stand: Stand,
     pub(crate) gap: f32,
+    pub(crate) lead: SlotId,
 }
 
 impl<K> Piece<K> {
@@ -154,25 +186,36 @@ impl<C, K> Moving<C, K> {
     /// The movement of `change`, taken over from the one still on its way (`previous`, which leads to the layout before
     /// the change). `kept` holds, for every slot of the layout before, what to draw if the change closed it.
     pub(crate) fn new(clock: C, previous: Option<Self>, change: Change<'_>, kept: Vec<(SlotId, K)>) -> Self {
-        let Change { before, before_rects, after, after_rects, gap } = change;
+        let Change { before, before_stand, after, after_stand, gap, lead } = change;
+        let before_rects = &before_stand.rects;
         let (drawn, carried) = match previous {
             Some(previous) => (previous.drawn, previous.pieces),
-            None => (before_rects.iter().map(|(id, rect)| Shown { id: *id, rect: *rect, alpha: 1.0 }).collect(), Vec::new()),
+            None => {
+                let at_rest = before_rects.iter().map(|(id, rect)| Shown { id: *id, rect: *rect, alpha: before_stand.alpha(*id) });
+                (at_rest.collect(), Vec::new())
+            }
         };
         let shown = |id: SlotId| drawn.iter().find(|s| s.id == id).copied();
-        let stays = |id: SlotId| find(&after_rects, id).is_some();
+        let stays = |id: SlotId| find(&after_stand.rects, id).is_some();
         let born: Vec<SlotId> = carried.iter().filter(|p| p.born).map(|p| p.id).collect();
         let mut pieces = Vec::new();
         // Closed by an earlier change and still folding: it goes on from where it is.
         for piece in carried {
             if let (Some((fold, kept)), Some(at)) = (piece.gone, shown(piece.id)) {
-                pieces.push(Piece { id: piece.id, from: at.rect, from_alpha: at.alpha, born: false, gone: Some((fold, kept)) });
+                pieces.push(Piece {
+                    id: piece.id,
+                    from: at.rect,
+                    from_alpha: at.alpha,
+                    born: false,
+                    veiled: false,
+                    gone: Some((fold, kept)),
+                });
             }
         }
         for (id, kept) in kept {
             if let Some(at) = shown(id).filter(|_| !stays(id)) {
                 let fold = Fold::of(before, id, stays);
-                pieces.push(Piece { id, from: at.rect, from_alpha: at.alpha, born: false, gone: Some((fold, kept)) });
+                pieces.push(Piece { id, from: at.rect, from_alpha: at.alpha, born: false, veiled: false, gone: Some((fold, kept)) });
             }
         }
         // A fold whose neighbour has closed since moves on to that neighbour's own.
@@ -184,27 +227,30 @@ impl<C, K> Moving<C, K> {
             }
         }
         let existing: Layout = before_rects.iter().filter_map(|(id, _)| shown(*id).map(|s| (*id, s.rect))).collect();
-        for (id, target) in &after_rects {
+        for (id, target) in &after_stand.rects {
             let (from, from_alpha) = match shown(*id) {
                 Some(at) => (at.rect, at.alpha),
                 None => (Fold::of(after, *id, |i| find(&existing, i).is_some()).rect(*target, &existing, gap), 0.0),
             };
             let born = born.contains(id) || shown(*id).is_none();
-            pieces.push(Piece { id: *id, from, from_alpha, born, gone: None });
+            // A new slot fades in by itself and is not veiled for it.
+            let veiled = after_stand.alpha(*id) < 1.0 || (!born && from_alpha < 1.0);
+            pieces.push(Piece { id: *id, from, from_alpha, born, veiled, gone: None });
         }
-        let mut moving = Self { clock, targets: after_rects, pieces, drawn: Vec::new() };
+        pieces.sort_by_key(|piece| piece.id == lead);
+        let mut moving = Self { clock, targets: after_stand, lead, pieces, drawn: Vec::new() };
         moving.drawn = moving.frame(0.0, 0.0, gap);
         moving
     }
 
-    /// Every piece `place` of the way and `fade` of the fade, the closed ones first.
+    /// Every piece `place` of the way and `fade` of the fade, in the order they are drawn: the lead last.
     pub(crate) fn frame(&self, place: f32, fade: f32, gap: f32) -> Vec<Shown> {
         self.pieces
             .iter()
             .map(|piece| {
                 let (to, to_alpha) = match &piece.gone {
-                    Some((fold, _)) => (fold.rect(piece.from, &self.targets, gap), 0.0),
-                    None => (find(&self.targets, piece.id).unwrap_or(piece.from), 1.0),
+                    Some((fold, _)) => (fold.rect(piece.from, &self.targets.rects, gap), 0.0),
+                    None => (self.target(piece.id).unwrap_or(piece.from), self.targets.alpha(piece.id)),
                 };
                 let alpha = piece.from_alpha + (to_alpha - piece.from_alpha) * fade;
                 Shown { id: piece.id, rect: piece.from.towards(to, place), alpha }
@@ -213,18 +259,14 @@ impl<C, K> Moving<C, K> {
     }
 
     pub(crate) fn target(&self, id: SlotId) -> Option<Rect> {
-        find(&self.targets, id)
+        find(&self.targets.rects, id)
     }
 }
 
 /// The movement that still holds: none behind the vault gate, and none once the layout is not the one it leads to
 /// (a change from the keyboard, a gutter, a resize of the window). Ending it drops everything it kept, at once.
-pub(crate) fn current<'a, C, K>(
-    moving: &'a mut Option<Moving<C, K>>,
-    gated: bool,
-    layout: &[(SlotId, Rect)],
-) -> Option<&'a mut Moving<C, K>> {
-    if moving.as_ref().is_some_and(|m| gated || m.targets != layout) {
+pub(crate) fn current<'a, C, K>(moving: &'a mut Option<Moving<C, K>>, gated: bool, layout: &Stand) -> Option<&'a mut Moving<C, K>> {
+    if moving.as_ref().is_some_and(|m| gated || m.targets != *layout) {
         *moving = None;
     }
     moving.as_mut()

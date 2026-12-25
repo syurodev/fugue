@@ -9,7 +9,6 @@
 mod composer_storage;
 mod frame;
 mod grid_drag;
-mod grid_ease;
 mod grid_geometry;
 mod grid_keys;
 mod grid_motion;

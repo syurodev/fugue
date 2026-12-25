@@ -104,8 +104,6 @@ pub struct AppFrame {
     pub(crate) arrival: Option<(String, Arrival)>,
     /// The window's saved slot layout (`layout_restore.rs`).
     pub(crate) layout: Entity<LayoutStore>,
-    /// Slots the pointer just placed, and when (`grid_ease.rs`).
-    pub(crate) placed: HashMap<SlotId, Instant>,
     /// The layout change on its way, with what its closed slots still draw (`grid_motion.rs`).
     pub(crate) slot_motion: Option<SlotMotion>,
     perf: Option<Rc<RefCell<Perf>>>,
@@ -203,7 +201,6 @@ impl AppFrame {
             draft_composer,
             arrival: None,
             layout,
-            placed: HashMap::new(),
             slot_motion: None,
             tree,
             perf: Perf::from_env(launched, fugue_store::window_pool_index(window_id).unwrap_or(0)),
