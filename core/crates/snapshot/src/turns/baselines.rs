@@ -1,0 +1,145 @@
+//! The content the files a turn changed had when it started, for the File | Diff view: bounded per
+//! turn and per session, in memory only.
+
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+use fugue_workspace::files::{editable_text, FILE_READ_MAX_BYTES};
+use zeroize::Zeroizing;
+
+use crate::blobs::Blob;
+use crate::diff::{Change, ChangeKind};
+
+/// The largest file whose start-of-turn content is kept: the editor's own limit.
+pub const BASELINE_FILE_CAP: u64 = FILE_READ_MAX_BYTES as u64;
+pub(crate) const FILES_PER_TURN: usize = 16;
+const SESSION_BYTES: usize = 4 << 20;
+const SESSION_FILES: usize = 64;
+
+/// What the host knows of the start of the turn that last changed a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BaselineStatus {
+    Available,
+    TooLarge,
+    None,
+}
+
+impl BaselineStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Available => "available",
+            Self::TooLarge => "too_large",
+            Self::None => "none",
+        }
+    }
+}
+
+/// The answer of `ReadTurnBaseline`. Its `Debug` shows no content.
+#[derive(Clone, PartialEq, Eq)]
+pub struct BaselineView {
+    pub status: BaselineStatus,
+    pub turn_id: String,
+    pub content: String,
+    pub file_existed: bool,
+}
+
+impl std::fmt::Debug for BaselineView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BaselineView").field("status", &self.status).field("file_existed", &self.file_existed).finish_non_exhaustive()
+    }
+}
+
+/// One file's baseline.
+pub(crate) struct Entry {
+    pub(crate) turn: String,
+    pub(crate) text: Zeroizing<String>,
+    pub(crate) existed: bool,
+    pub(crate) too_large: bool,
+}
+
+/// The files of a turn worth keeping, in the order of the diff: text files that were modified
+/// (their content is read) or added (the baseline is empty).
+pub(crate) fn candidates(changes: &[Change]) -> impl Iterator<Item = &Change> {
+    changes.iter().filter(|c| !c.binary() && c.kind != ChangeKind::Deleted).take(FILES_PER_TURN)
+}
+
+/// The entry of a file the turn created: its baseline is empty.
+pub(crate) fn added(turn: &str) -> Entry {
+    Entry { turn: turn.to_owned(), text: Zeroizing::default(), existed: false, too_large: false }
+}
+
+/// The entry of a modified file from what the start tree holds; none for a file that is not text.
+pub(crate) fn modified(turn: &str, blob: Option<&Blob>) -> Option<Entry> {
+    let mut entry = Entry { turn: turn.to_owned(), text: Zeroizing::default(), existed: true, too_large: false };
+    match blob? {
+        Blob::TooLarge => entry.too_large = true,
+        Blob::Missing => return None,
+        Blob::Content(raw) => {
+            let text = std::str::from_utf8(raw).ok().filter(|text| !text.contains('\0'))?;
+            entry.text = Zeroizing::new(editable_text(text));
+        }
+    }
+    Some(entry)
+}
+
+/// The entries of one turn's `kept` changes, in the order the Go host records them: the added
+/// files, then the modified ones.
+pub(crate) fn records(turn: &str, kept: &[&Change], blobs: &HashMap<Vec<u8>, Blob>) -> Vec<(Vec<u8>, Entry)> {
+    let new = kept.iter().filter(|c| c.kind == ChangeKind::Added).map(|c| (c.path.clone(), added(turn)));
+    let changed = kept.iter().filter(|c| c.kind == ChangeKind::Modified);
+    new.chain(changed.filter_map(|c| modified(turn, blobs.get(&c.path)).map(|entry| (c.path.clone(), entry)))).collect()
+}
+
+#[derive(Default)]
+struct Session {
+    files: HashMap<PathBuf, Entry>,
+    /// The keys of `files`, those of the oldest turn first.
+    order: VecDeque<PathBuf>,
+    bytes: usize,
+}
+
+/// The baselines of every session of the host.
+#[derive(Default)]
+pub(crate) struct Baselines(Mutex<HashMap<String, Session>>);
+
+impl Baselines {
+    /// Records what one turn started with; a file changed again replaces its older entry, and the
+    /// oldest go when the session is over its bounds.
+    pub(crate) fn put(&self, session: &str, entries: Vec<(PathBuf, Entry)>) {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = all.entry(session.to_owned()).or_default();
+        for (path, entry) in entries {
+            if let Some(old) = held.files.remove(&path) {
+                held.bytes -= old.text.len();
+                held.order.retain(|key| key != &path);
+            }
+            held.bytes += entry.text.len();
+            held.order.push_back(path.clone());
+            held.files.insert(path, entry);
+        }
+        while held.bytes > SESSION_BYTES || held.order.len() > SESSION_FILES {
+            let Some(oldest) = held.order.pop_front() else { break };
+            held.bytes -= held.files.remove(&oldest).map_or(0, |entry| entry.text.len());
+        }
+    }
+
+    /// The baseline of the file at `path`, canonical and absolute.
+    pub(crate) fn view(&self, session: &str, path: &Path) -> BaselineView {
+        let all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut view = BaselineView { status: BaselineStatus::None, turn_id: String::new(), content: String::new(), file_existed: false };
+        let Some(entry) = all.get(session).and_then(|held| held.files.get(path)) else { return view };
+        view.turn_id.clone_from(&entry.turn);
+        if entry.too_large {
+            (view.status, view.file_existed) = (BaselineStatus::TooLarge, true);
+        } else {
+            (view.status, view.file_existed) = (BaselineStatus::Available, entry.existed);
+            view.content = entry.text.to_string();
+        }
+        view
+    }
+
+    pub(crate) fn drop_session(&self, session: &str) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).remove(session);
+    }
+}

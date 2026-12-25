@@ -819,6 +819,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "fugue-snapshot"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "fugue-platform",
+ "fugue-secrets",
+ "fugue-transcript",
+ "fugue-workspace",
+ "futures",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "fugue-storage"
 version = "0.0.0"
 dependencies = [
