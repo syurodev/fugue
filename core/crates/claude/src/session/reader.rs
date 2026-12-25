@@ -1,0 +1,162 @@
+//! The one reader of the CLI's stdout. It reads to the end of the stream on every path, or a stop
+//! would report the pipe as held open.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use fugue_platform::errcode::{Code, Error};
+use fugue_process::{LineReader, OutputPipe, ReadError};
+use fugue_vendor_contract::{session_closed, Observation};
+use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
+
+use super::events::Cursor;
+use super::shared::{lock, Answer, Phase, Shared};
+use crate::TITLE_ID_PREFIX;
+
+/// How long a title generation may take.
+const TITLE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Tells the start that the CLI is ready, or why it is not.
+pub(super) struct Handshake {
+    pub(super) init_id: String,
+    pub(super) ready: Option<oneshot::Sender<Result<(), Error>>>,
+}
+
+impl Handshake {
+    fn tell(&mut self, result: Result<(), Error>) {
+        if let Some(ready) = self.ready.take() {
+            let _ = ready.send(result);
+        }
+    }
+}
+
+pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, mut handshake: Handshake) {
+    let done = shared.reader_done.clone().drop_guard();
+    let mut cursor = Cursor::default();
+    let end = loop {
+        let line = match lines.read_line().await {
+            Ok(line) => line,
+            Err(end) => break end,
+        };
+        if shared.closing.is_cancelled() {
+            continue;
+        }
+        // A line that is no frame is dropped; the stream goes on.
+        let Ok(observation) = lock(&shared.normalizer).normalize(&line) else { continue };
+        route(&shared, &observation, &mut handshake);
+        if let Some(queued) = cursor.queue(observation) {
+            shared.publish(queued).await;
+        }
+    };
+
+    let too_large = matches!(end, ReadError::TooLarge);
+    {
+        let mut state = shared.state();
+        state.frame_too_large |= too_large;
+        state.phase = Phase::Closed;
+        state.end_turn();
+        // Dropping the senders ends every wait for an answer.
+        state.waiters.clear();
+        state.pending.clear();
+        handshake.tell(Err(if too_large {
+            state.closed_error()
+        } else {
+            Error::new(Code::Internal, "claude session failed before the handshake")
+        }));
+    }
+    let observation = {
+        let mut normalizer = lock(&shared.normalizer);
+        normalizer.close();
+        normalizer.finish()
+    };
+    if let Some(queued) = cursor.queue(observation) {
+        shared.publish(queued).await;
+    }
+    lock(&shared.events).take();
+    // The rest of an unreadable stream means nothing: the stop order ends it, while it is read to
+    // the end so that the pipe is not reported as held.
+    if too_large {
+        let stopping = CancellationToken::new();
+        let drain = async { while !matches!(lines.read_line().await, Err(ReadError::End | ReadError::Failed(_))) {} };
+        tokio::join!(shared.process.stop(&stopping), drain);
+    }
+    drop(done);
+}
+
+/// Feeds the session state from one observation, before the host is told of it.
+fn route(shared: &Arc<Shared>, observation: &Observation, handshake: &mut Handshake) {
+    // Taken as soon as it is routed, with or without a waiter.
+    let payload = observation.control_response.as_ref().and_then(|r| lock(&shared.normalizer).take_control_answer(&r.request_id));
+    let mut state = shared.state();
+    if !observation.permission_mode.is_empty() {
+        state.mode.clone_from(&observation.permission_mode);
+    }
+    if observation.init.is_some() {
+        if state.phase == Phase::Starting {
+            state.phase = Phase::Ready;
+        }
+        handshake.tell(Ok(()));
+    }
+    if let Some(request) = &observation.server_request {
+        state.pending.insert(&request.request_id);
+    }
+    if !observation.cancelled_request_id.is_empty() {
+        state.pending.remove(&observation.cancelled_request_id);
+        if let Some(echo) = state.echoes.remove(&observation.cancelled_request_id) {
+            echo.cancel();
+        }
+    }
+    if let Some(response) = &observation.control_response {
+        if let Some(echo) = state.echoes.remove(&response.request_id) {
+            echo.cancel();
+        }
+        if response.request_id == handshake.init_id {
+            if response.subtype != "success" {
+                // The vendor's own error text stays out of the error.
+                handshake.tell(Err(Error::new(Code::FailedPrecondition, "claude rejected the initialize control request")));
+            } else {
+                if state.phase == Phase::Starting {
+                    state.phase = Phase::Ready;
+                }
+                handshake.tell(Ok(()));
+            }
+        } else if let Some(waiter) = state.waiters.remove(&response.request_id) {
+            let answer = Answer { response: response.clone(), mode: observation.permission_mode.clone(), payload };
+            let _ = waiter.send(answer);
+        }
+    }
+    if let Some(end) = &observation.turn_end {
+        if state.phase == Phase::Running && end.turn_id == state.turn {
+            state.phase = Phase::Ready;
+            state.end_turn();
+        }
+    }
+    drop(state);
+    let title = lock(&shared.titler).observe(observation);
+    if let Some(request) = title {
+        generate_title(shared, request);
+    }
+}
+
+/// Asks the CLI for a session title on its own task; it never holds up a prompt or a turn.
+pub(super) fn generate_title(shared: &Arc<Shared>, request: crate::TitleRequest) {
+    let shared = Arc::clone(shared);
+    tokio::spawn(async move {
+        let title = ask_title(&shared, &request.description).await.ok().flatten();
+        let published = lock(&shared.titler).answered(request.epoch, title.as_deref());
+        if let Some(title) = published {
+            let observation = Observation { title, ..Observation::default() };
+            if let Some(queued) = Cursor::default().queue(observation) {
+                shared.publish(queued).await;
+            }
+        }
+    });
+}
+
+async fn ask_title(shared: &Arc<Shared>, description: &str) -> Result<Option<String>, Error> {
+    let request = crate::ControlRequest::GenerateSessionTitle { description, persist: true };
+    let answer = shared.request(TITLE_ID_PREFIX, &request, TITLE_TIMEOUT, "session title request").await?;
+    let payload = answer.payload.ok_or_else(session_closed)?;
+    crate::title_answer(payload.reveal(), shared.redactor.as_ref())
+}

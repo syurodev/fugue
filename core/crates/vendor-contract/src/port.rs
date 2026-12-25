@@ -10,6 +10,7 @@ use futures::future::BoxFuture;
 
 use crate::attachment::Attachment;
 use crate::controls::{EffortSwitch, ModeCapability};
+use crate::observation::Observation;
 
 /// What a probe can say about the vendor login without reading vendor credential files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -193,6 +194,15 @@ pub trait Session: Send + Sync {
     fn resolve<'a>(&'a self, request_id: &'a str, decision: Decision) -> BoxFuture<'a, Result<(), Error>>;
     /// Stops the process tree and returns its proof.
     fn close(&self, reason: CloseReason) -> BoxFuture<'_, Result<StopProof, Error>>;
+    /// The observations, once: the host reads them until they end, or the session stops reading
+    /// its vendor.
+    fn take_events(&self) -> Option<Box<dyn Events>>;
+}
+
+/// The observations of one session, in order.
+pub trait Events: Send {
+    /// The next one; `None` once the vendor's output ended.
+    fn next(&mut self) -> BoxFuture<'_, Option<Observation>>;
 }
 
 /// Declares the fixed refusals.

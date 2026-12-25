@@ -1,0 +1,208 @@
+//! Turns and the answers to the CLI's requests: send, steer, interrupt, resolve and close.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use fugue_platform::errcode::{Code, Error};
+use fugue_process::StopProof;
+use fugue_vendor_contract::{
+    busy, require_native, turn_not_running, validate_input, CloseReason, Decision, Events, Input, Session, TurnRef,
+};
+use futures::future::BoxFuture;
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+
+use super::events::Cursor;
+use super::shared::{detached, lock, Phase, Shared};
+use super::start::{begin_stop, ClaudeSession};
+use crate::{capability, control_request, user_message, ControlRequest, INTERRUPT_ID_PREFIX};
+
+/// How long a turn has to end after an interrupt before the session is stopped.
+const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long an answer may stay without the CLI's echo before the session says so.
+const ECHO_TIMEOUT: Duration = Duration::from_secs(5);
+
+fn check(input: &Input) -> Result<(), Error> {
+    validate_input(input)?;
+    require_native(&input.attachments, &capability())
+}
+
+async fn send(shared: Arc<Shared>, input: Input) -> Result<TurnRef, Error> {
+    let (turn, uuid) = (shared.new_id()?, shared.new_id()?);
+    let line = user_message(&uuid, &input.text, &input.attachments)?;
+    let one = shared.write.lock().await;
+    {
+        let mut state = shared.state();
+        match state.phase {
+            Phase::Closed => return Err(state.closed_error()),
+            Phase::Ready => {}
+            _ => return Err(busy()),
+        }
+        state.phase = Phase::Running;
+        state.turn.clone_from(&turn);
+        state.turn_done = CancellationToken::new();
+        let mut normalizer = lock(&shared.normalizer);
+        normalizer.begin_turn(&turn);
+        normalizer.register_send(&turn, &uuid);
+    }
+    if let Err(error) = shared.process.write_line(&line).await {
+        let mut state = shared.state();
+        let mut normalizer = lock(&shared.normalizer);
+        normalizer.unregister_send(&uuid);
+        if state.phase == Phase::Running && state.turn == turn {
+            state.phase = Phase::Ready;
+            state.end_turn();
+            normalizer.rollback_turn();
+        }
+        drop((normalizer, state));
+        return Err(shared.write_error(error));
+    }
+    drop(one);
+    let title = lock(&shared.titler).prompt_sent(&input.text);
+    if let Some(request) = title {
+        super::reader::generate_title(&shared, request);
+    }
+    Ok(TurnRef { id: turn })
+}
+
+async fn steer(shared: Arc<Shared>, turn: TurnRef, input: Input) -> Result<(), Error> {
+    let uuid = shared.new_id()?;
+    let line = user_message(&uuid, &input.text, &input.attachments)?;
+    let _one = shared.write.lock().await;
+    {
+        let state = shared.state();
+        if state.phase == Phase::Closed {
+            return Err(state.closed_error());
+        }
+        if state.phase != Phase::Running || state.turn != turn.id {
+            return Err(turn_not_running());
+        }
+        lock(&shared.normalizer).register_steer(&turn.id, &uuid);
+    }
+    shared.process.write_line(&line).await.map_err(|error| {
+        lock(&shared.normalizer).unregister_steer(&uuid);
+        shared.write_error(error)
+    })
+}
+
+impl Shared {
+    /// The token that is cancelled when `turn` ends; an error when it is not the running one.
+    pub(super) fn running(&self, turn: &TurnRef) -> Result<CancellationToken, Error> {
+        let state = self.state();
+        match state.phase {
+            Phase::Closed => Err(state.closed_error()),
+            Phase::Running if state.turn == turn.id => Ok(state.turn_done.clone()),
+            _ => Err(turn_not_running()),
+        }
+    }
+}
+
+/// Stops the session because a turn did not stop, and says so.
+async fn escalate(shared: &Arc<Shared>) -> Error {
+    begin_stop(shared);
+    shared.stopped.cancelled().await;
+    Error::new(Code::DeadlineExceeded, "turn interrupt timed out; session stopped")
+}
+
+async fn interrupt(shared: Arc<Shared>, turn: TurnRef) -> Result<(), Error> {
+    let line = control_request(&format!("{INTERRUPT_ID_PREFIX}{}", turn.id), &ControlRequest::Interrupt { cancel_queued: false })?;
+    shared.running(&turn)?;
+    let deadline = Instant::now() + INTERRUPT_TIMEOUT;
+    let Ok(one) = tokio::time::timeout_at(deadline, shared.write.lock()).await else { return Err(escalate(&shared).await) };
+    let done = shared.running(&turn)?;
+    let written = tokio::time::timeout_at(deadline, shared.process.write_line(&line)).await;
+    drop(one);
+    match written {
+        Err(_) => return Err(escalate(&shared).await),
+        Ok(Err(_)) => {
+            begin_stop(&shared);
+            shared.stopped.cancelled().await;
+            return Err(Error::new(Code::Internal, "write interrupt control message"));
+        }
+        Ok(Ok(())) => {}
+    }
+    match tokio::time::timeout_at(deadline, done.cancelled()).await {
+        Ok(()) => Ok(()),
+        Err(_) => Err(escalate(&shared).await),
+    }
+}
+
+/// Writes the user's decision on a pending request, at most once.
+async fn resolve(shared: Arc<Shared>, request_id: String, decision: Decision) -> Result<(), Error> {
+    let (line, echo) = {
+        let mut state = shared.state();
+        if state.phase == Phase::Closed {
+            return Err(state.closed_error());
+        }
+        if state.answered.contains(&request_id) {
+            return Err(Error::new(Code::FailedPrecondition, "claude control request already answered"));
+        }
+        if !state.pending.remove(&request_id) {
+            return Err(Error::new(Code::FailedPrecondition, "claude control request is not pending"));
+        }
+        state.answered.insert(&request_id);
+        let line = lock(&shared.normalizer).control_answer(&request_id, &decision)?;
+        // The CLI echoes an accepted answer and not an error answer.
+        let echo = (!decision.failed && !decision.cancelled).then(CancellationToken::new);
+        if let Some(echo) = &echo {
+            state.echoes.insert(request_id.clone(), echo.clone());
+        }
+        (line, echo)
+    };
+    if let Err(error) = shared.write_line(line).await {
+        shared.state().echoes.remove(&request_id);
+        return Err(error);
+    }
+    if let Some(echo) = echo {
+        tokio::spawn(watch_echo(shared, request_id, echo));
+    }
+    Ok(())
+}
+
+/// An answer the CLI never acknowledges is a hung session the user must be able to see.
+async fn watch_echo(shared: Arc<Shared>, request_id: String, echo: CancellationToken) {
+    tokio::select! {
+        biased;
+        () = echo.cancelled() => {}
+        () = shared.closing.cancelled() => {}
+        () = tokio::time::sleep(ECHO_TIMEOUT) => {
+            shared.state().echoes.remove(&request_id);
+            let observation = lock(&shared.normalizer).unacknowledged_answer(&request_id);
+            if let Some(queued) = Cursor::default().queue(observation) {
+                shared.publish(queued).await;
+            }
+        }
+    }
+}
+
+impl Session for ClaudeSession {
+    fn send(&self, input: Input) -> BoxFuture<'_, Result<TurnRef, Error>> {
+        Box::pin(async move {
+            check(&input)?;
+            detached(send(Arc::clone(&self.shared), input)).await
+        })
+    }
+
+    fn interrupt<'a>(&'a self, turn: &'a TurnRef) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(detached(interrupt(Arc::clone(&self.shared), turn.clone())))
+    }
+
+    fn steer<'a>(&'a self, turn: &'a TurnRef, input: Input) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(async move {
+            check(&input)?;
+            detached(steer(Arc::clone(&self.shared), turn.clone(), input)).await
+        })
+    }
+
+    fn resolve<'a>(&'a self, request_id: &'a str, decision: Decision) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(detached(resolve(Arc::clone(&self.shared), request_id.to_owned(), decision)))
+    }
+
+    fn close(&self, _reason: CloseReason) -> BoxFuture<'_, Result<StopProof, Error>> {
+        Box::pin(async move { self.stop().await.ok_or_else(|| Error::new(Code::Internal, "claude session stop failed")) })
+    }
+
+    fn take_events(&self) -> Option<Box<dyn Events>> {
+        self.events().map(|events| Box::new(events) as Box<dyn Events>)
+    }
+}

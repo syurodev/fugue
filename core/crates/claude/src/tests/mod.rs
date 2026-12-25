@@ -8,9 +8,12 @@ use crate::Normalizer;
 
 mod controls;
 mod golden;
+mod launch;
 mod parity;
 mod review;
 mod security;
+mod session;
+mod session_faults;
 
 struct Plain;
 

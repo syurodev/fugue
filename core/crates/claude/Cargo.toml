@@ -10,12 +10,16 @@ fugue-process.workspace = true
 fugue-transcript.workspace = true
 fugue-vendor-contract.workspace = true
 base64.workspace = true
+futures.workspace = true
 serde.workspace = true
 # `raw_value` keeps a tool input byte for byte, as it is stored.
 serde_json = { workspace = true, features = ["raw_value"] }
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+tokio-util.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
 
 [lints]
 workspace = true
