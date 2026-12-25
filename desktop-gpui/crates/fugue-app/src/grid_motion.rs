@@ -15,7 +15,7 @@ use fugue_store::{Slot, SlotId, SlotKind};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, Entity, SharedString, Task, Window};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{px, screen_px, Travel};
+use ui_kit::{px, screen_px, Travel, GUTTER};
 
 use crate::frame::{AppFrame, SlotFocus};
 use crate::grid_geometry::{body_left, current, on_device, Change, Moving, Rect, Shown, Stand};
@@ -100,7 +100,8 @@ impl Fit {
         let width = (self.laid.w - 2.0 * border).max(0.0);
         let height = (self.laid.h - 2.0 * border - on_device(f32::from(px(HEADER_H)), self.scale)).max(0.0);
         // Only the Session says how wide its rows get; any other body is taken to fill its width.
-        let slack = if self.session { ((width - f32::from(px(READING_COLUMN))) / 2.0).max(0.0) } else { 0.0 };
+        // The list's gutters are not part of the margin: the widest row keeps them, as it does in a narrow slot.
+        let slack = if self.session { ((width - f32::from(px(READING_COLUMN + 2.0 * GUTTER))) / 2.0).max(0.0) } else { 0.0 };
         let left = body_left(self.now.w, self.laid.w, slack);
         let held = div().absolute().flex().flex_col().w(screen_px(width)).left(screen_px(left));
         let held = match self.height {
