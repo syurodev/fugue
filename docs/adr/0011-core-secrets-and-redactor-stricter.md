@@ -21,3 +21,18 @@ host in a worse state than it needs.
   is not UTF-8 masks whole characters.
 - The detector has no list of allowed keys or paths. Nothing in the Go host sets one, so a port of
   it would be an untested way to stop masking.
+- A stored row that does not open is left out of the known values, and the rebuild installs the
+  others before it reports the error. The Go host gives up on the whole set.
+- A vendor session can read neither the `secrets` snapshot nor its changes.
+- Secret writes are tracked, at most 32 at once, and the host can wait for them at shutdown.
+- A key of a `KEY=value` line may hold characters this Unicode version does not assign, and its
+  name counts with and without the camel-case split.
+
+## Consequences
+
+- The case and letter tables are those of the Rust toolchain and `regex`, not of the Go host. For a
+  character one of them knows and the other does not, the two may still differ: a key that is
+  refused here because the character is assigned as something other than a letter or digit, or a
+  name whose upper case differs.
+- A redaction already running when the vault locks finishes with the values it started with, and
+  holds them until it returns. Making the lock wait for scans would delay the wipe of the key.

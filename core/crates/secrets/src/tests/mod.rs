@@ -3,7 +3,8 @@
 use fugue_platform::redact::Secret;
 use serde::Deserialize;
 
-use crate::{mask, Detector, Finding, Kind, KnownValue};
+use crate::known::Automaton;
+use crate::{find, mask, Detector, Finding, Kind, KnownValue};
 
 #[derive(Deserialize)]
 struct Span {
@@ -115,4 +116,45 @@ fn a_detector_prints_nothing_of_its_values() {
     let detector = Detector::new(std::slice::from_ref(&value));
     assert_eq!(format!("{detector:?}"), "Detector");
     assert_eq!(detector.redact("a test-value-123 b"), "a [secret:vault] b");
+}
+
+/// U+0378 is unassigned: a Go host with newer tables may know such a character as a letter.
+#[test]
+fn a_key_with_a_character_unknown_here_is_still_a_key() {
+    assert_eq!(find("TOKEN_\u{378}=abcdefgh1234").len(), 1);
+}
+
+/// The camel-case split turns `passWord` into `PASS_WORD`.
+#[test]
+fn a_name_counts_without_the_camel_case_split_too() {
+    assert_eq!(find("passWord=abcdefgh1234").len(), 1);
+}
+
+/// Every end of a match, against a search value by value.
+#[test]
+fn the_automaton_finds_what_a_plain_search_finds() {
+    let mut state = 7_u32;
+    let mut next = move |below: u32| {
+        state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (state >> 16) % below
+    };
+    let mut word = |len: u32| (0..len).map(|_| char::from(b'a' + u8::try_from(next(3)).unwrap())).collect::<String>();
+    for round in 0..200 {
+        let values: Vec<String> = (0..6).map(|i| word(1 + (round + i) % 9)).collect();
+        let text = word(120);
+        let mut found = Vec::new();
+        let automaton = Automaton::new(values.iter().map(|v| (v.as_bytes(), Kind::Vault)).collect());
+        automaton.find(&text, &mut |f| found.push((f.start, f.end)));
+        let longest = |end: usize| values.iter().filter(|v| text[..end].ends_with(v.as_str())).map(String::len).max();
+        let expected: Vec<_> = (1..=text.len()).filter_map(|end| longest(end).map(|len| (end - len, end))).collect();
+        assert_eq!(found, expected, "{values:?} {text}");
+    }
+}
+
+#[test]
+fn a_known_value_byte_costs_at_most_sixteen_bytes() {
+    let values: Vec<Vec<u8>> = (0..64_u32).map(|i| i.to_string().bytes().cycle().take(4096).collect()).collect();
+    let total: usize = values.iter().map(Vec::len).sum();
+    let automaton = Automaton::new(values.iter().map(|v| (v.as_slice(), Kind::Vault)).collect());
+    assert!(automaton.heap_bytes() <= 16 * total, "{} for {total}", automaton.heap_bytes());
 }

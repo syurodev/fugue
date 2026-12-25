@@ -37,7 +37,7 @@ async fn command(line: &str, vault: &Vault, secrets: &SecretStore, out: &mut imp
                 let opened = secrets.open(Owner::User, &meta.secret_id).await?;
                 writeln!(out, "secret {} {}", meta.name, String::from_utf8_lossy(opened.reveal())).map_err(io)?;
             }
-            writeln!(out, "known {}", secrets.known_values().await?.len()).map_err(io)?;
+            writeln!(out, "known {}", secrets.known_values().await?.values.len()).map_err(io)?;
         }
         (Some("changes"), None, None) => {
             let changes = secrets.changes_since(0).await;

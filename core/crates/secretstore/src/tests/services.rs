@@ -1,10 +1,12 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use fugue_platform::errcode::Code;
+use fugue_platform::errcode::{expose, Code};
 
-use super::{refused, value, Fixture};
-use crate::{Caller, PutSecret, Redactor, Scope, SecretService};
+use super::{refused, start, value, Fixture};
+use crate::service::MAX_WRITES;
+use crate::{Caller, ChangesError, PutSecret, Scope, SecretService};
 
 type Published = Arc<Mutex<Vec<(u64, &'static str, String)>>>;
 
@@ -21,6 +23,13 @@ fn service(f: &Fixture) -> (Arc<SecretService>, Published, Arc<AtomicUsize>) {
         },
     );
     (Arc::new(service), published, mutations)
+}
+
+fn service_without_order(f: &Fixture) -> (Arc<SecretService>, Published) {
+    let published = Published::default();
+    let events = Arc::clone(&published);
+    let publish = move |seq, kind, payload| events.lock().unwrap().push((seq, kind, String::from_utf8(payload).unwrap()));
+    (Arc::new(SecretService::new(f.secrets.clone(), publish, || async {})), published)
 }
 
 fn put(command: &str, secret: &str) -> PutSecret {
@@ -71,7 +80,7 @@ async fn the_snapshot_holds_metadata_only_as_the_go_host_writes_it() {
     let f = Fixture::unlocked().await;
     let (service, _, _) = service(&f);
     service.put(Caller::App, put("c1", "0123456789")).await.unwrap();
-    let snapshot = service.snapshot().await.unwrap();
+    let snapshot = service.snapshot(Caller::Local).await.unwrap();
     let text = String::from_utf8(snapshot.payload().unwrap()).unwrap();
     assert_eq!(
         text,
@@ -100,49 +109,36 @@ async fn a_dropped_put_is_still_masked_and_announced() {
 }
 
 #[tokio::test]
-async fn the_redactor_masks_stored_values_until_the_vault_locks() {
+async fn a_session_reads_nothing_of_the_topic() {
     let f = Fixture::unlocked().await;
-    f.put("api", "stored-value-42").await;
-    let redactor = Redactor::new(f.secrets.clone());
-    let text = "see stored-value-42 and one-time-value";
-    assert_eq!(redactor.redact(text), text);
-    redactor.rebuild().await.unwrap();
-    redactor.add_ephemeral(value("one-time-value")).await.unwrap();
-    let masked = redactor.redact(text);
-    assert!(!masked.contains("stored-value-42") && !masked.contains("one-time-value"), "{masked}");
-
-    let generation = redactor.generation();
-    f.vault.lock();
-    // Inside the lock call, with no rebuild.
-    assert_eq!(redactor.redact(text), text);
-    assert!(redactor.generation() > generation);
-    redactor.rebuild().await.unwrap();
-    redactor.add_ephemeral(value("one-time-value")).await.unwrap();
-    assert_eq!(redactor.redact(text), text);
-    f.unlock().await;
-    redactor.rebuild().await.unwrap();
-    let masked = redactor.redact(text);
-    assert!(!masked.contains("stored-value-42") && masked.contains("one-time-value"), "{masked}");
+    let (service, _, _) = service(&f);
+    let denied = (Code::PermissionDenied, "a session may not read the secret store".to_owned());
+    assert_eq!(refused(service.snapshot(Caller::Session).await), denied);
+    let Err(ChangesError::Failed(err)) = service.changes_since(Caller::Session, 0).await else { panic!("a session read the changes") };
+    assert_eq!(expose(&err), denied);
+    for caller in [Caller::App, Caller::Local] {
+        service.snapshot(caller).await.unwrap();
+        service.changes_since(caller, 0).await.unwrap();
+    }
 }
 
 #[tokio::test]
-async fn the_redactor_task_rebuilds_at_each_unlock() {
-    let f = Fixture::locked(true).await;
-    let redactor = Arc::new(Redactor::new(f.secrets.clone()));
-    let cancel = tokio_util::sync::CancellationToken::new();
-    let task = {
-        let (redactor, cancel) = (Arc::clone(&redactor), cancel.clone());
-        tokio::spawn(async move { redactor.run(cancel, |_| {}).await })
-    };
-    f.unlock().await;
-    f.put("api", "stored-value-42").await;
-    f.vault.lock();
-    let before = redactor.generation();
-    f.unlock().await;
-    while redactor.generation() == before {
-        tokio::task::yield_now().await;
+async fn writes_are_bounded_and_close_waits_for_them() {
+    let f = Fixture::unlocked().await;
+    let (service, published) = service_without_order(&f);
+    let release = f.hold_storage().await;
+    let mut puts: Vec<_> = (0..MAX_WRITES + 3).map(|i| Box::pin(service.put(Caller::App, put(&format!("c{i}"), "0123456789")))).collect();
+    for one in &mut puts {
+        assert!(!start(one.as_mut()).await);
     }
-    assert!(!redactor.redact("stored-value-42").contains("stored-value-42"));
-    cancel.cancel();
-    task.await.unwrap();
+    assert_eq!(service.writing(), MAX_WRITES);
+    // The callers go away: what started still runs, what waited does not.
+    drop(puts);
+    let mut close = Box::pin(service.close(Duration::from_secs(600)));
+    assert!(!start(close.as_mut()).await);
+    release.send(()).unwrap();
+    close.await.unwrap();
+    assert_eq!(published.lock().unwrap().len(), MAX_WRITES);
+    let closed = (Code::Canceled, "the secret service is closed".to_owned());
+    assert_eq!(refused(service.put(Caller::App, put("late", "0123456789")).await), closed);
 }

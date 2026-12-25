@@ -20,7 +20,7 @@ mod store;
 pub use name::{validate_name, validate_owned_name, validate_public_name, validate_scope, Owner, Scope};
 pub use redactor::Redactor;
 pub use service::{event_payload, Caller, Change, PutSecret, SecretService, Snapshot};
-pub use store::{ChangesError, Meta, SecretStore, KNOWN_VALUE_MIN_BYTES};
+pub use store::{ChangesError, KnownValues, Meta, SecretStore, KNOWN_VALUE_MIN_BYTES};
 
 #[cfg(test)]
 mod tests;

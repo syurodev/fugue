@@ -12,6 +12,7 @@ struct Classes {
     upper: Option<Regex>,
     lower: Option<Regex>,
     digit: Option<Regex>,
+    unassigned: Option<Regex>,
 }
 
 static CLASSES: LazyLock<Classes> = LazyLock::new(|| Classes {
@@ -19,9 +20,14 @@ static CLASSES: LazyLock<Classes> = LazyLock::new(|| Classes {
     upper: Regex::new(r"^\p{Lu}$").ok(),
     lower: Regex::new(r"^\p{Ll}$").ok(),
     digit: Regex::new(r"^\p{Nd}$").ok(),
+    unassigned: Regex::new(r"^\p{Cn}$").ok(),
 });
 
-fn is(class: &Option<Regex>, c: char) -> bool {
+/// `ascii` answers for an ASCII character, which spares it the regex.
+fn is(class: &Option<Regex>, ascii: fn(&char) -> bool, c: char) -> bool {
+    if c.is_ascii() {
+        return ascii(&c);
+    }
     class.as_ref().is_some_and(|re| re.is_match(c.encode_utf8(&mut [0; 4])))
 }
 
@@ -50,10 +56,11 @@ fn normalize(name: &str) -> String {
     let chars: Vec<char> = name.chars().collect();
     let c = &*CLASSES;
     for (i, &r) in chars.iter().enumerate() {
-        if i > 0 && is(&c.upper, r) {
+        if i > 0 && is(&c.upper, char::is_ascii_uppercase, r) {
             let prev = chars[i - 1];
-            let before_word = chars.get(i + 1).is_some_and(|&n| is(&c.lower, n)) && is(&c.upper, prev);
-            if is(&c.lower, prev) || is(&c.digit, prev) || before_word {
+            let before_word = chars.get(i + 1).is_some_and(|&n| is(&c.lower, char::is_ascii_lowercase, n))
+                && is(&c.upper, char::is_ascii_uppercase, prev);
+            if is(&c.lower, char::is_ascii_lowercase, prev) || is(&c.digit, char::is_ascii_digit, prev) || before_word {
                 out.push('_');
             }
         }
@@ -67,8 +74,13 @@ fn normalize(name: &str) -> String {
     out
 }
 
+/// Go's Unicode tables may be newer than the ones here, which would split a word elsewhere: the
+/// name counts with and without the camel-case split.
 pub(crate) fn sensitive_name(name: &str) -> bool {
-    let name = normalize(name);
+    names_secret(&normalize(name)) || names_secret(&name.to_uppercase())
+}
+
+fn names_secret(name: &str) -> bool {
     ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "PRIVATE"].iter().any(|part| name.contains(part))
         || name.ends_with("_KEY")
         || name.starts_with("AWS_")
@@ -129,9 +141,16 @@ fn quoted(value: &str, quote: u8) -> Option<usize> {
     None
 }
 
+/// A character that is unassigned here counts: the Go host may know it as a letter.
 fn valid_key(key: &str) -> bool {
     let c = &*CLASSES;
-    !key.is_empty() && key.char_indices().all(|(i, r)| r == '_' || is(&c.letter, r) || (i > 0 && is(&c.digit, r)))
+    let part = |i: usize, r: char| {
+        r == '_'
+            || is(&c.letter, char::is_ascii_alphabetic, r)
+            || (i > 0 && is(&c.digit, char::is_ascii_digit, r))
+            || (!r.is_ascii() && is(&c.unassigned, |_| false, r))
+    };
+    !key.is_empty() && key.char_indices().all(|(i, r)| part(i, r))
 }
 
 /// Values that are plainly not a secret: short, code, placeholders.

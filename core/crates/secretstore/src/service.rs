@@ -4,17 +4,22 @@ use std::collections::hash_map::RandomState;
 use std::collections::VecDeque;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use fugue_platform::clock::rfc3339_utc;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use serde::Serialize;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio_util::task::TaskTracker;
 
 use crate::name::Scope;
 use crate::store::{ChangesError, Meta, SecretStore};
 
 /// The commands whose answers are remembered.
 const DEDUP_CAPACITY: usize = 1024;
+/// Writes that run at once; a further caller waits before its own starts.
+pub(crate) const MAX_WRITES: usize = 32;
 /// A command id longer than this is refused: the memory of them is bounded.
 const MAX_COMMAND_ID_BYTES: usize = 128;
 
@@ -180,11 +185,22 @@ pub struct SecretService {
     publish: Publish,
     mutated: Mutated,
     dedup: Mutex<Dedup>,
+    /// The writes under way. Each runs on its own, so that it outlives its caller.
+    writes: TaskTracker,
+    slots: Arc<Semaphore>,
 }
 
 fn require_app(caller: Caller) -> Result<(), Error> {
     if caller != Caller::App {
         return Err(Error::new(Code::PermissionDenied, "only the app client may access the secret store"));
+    }
+    Ok(())
+}
+
+/// What the `secrets` topic shows is for the clients of this machine, not for a vendor session.
+fn require_client(caller: Caller) -> Result<(), Error> {
+    if caller == Caller::Session {
+        return Err(Error::new(Code::PermissionDenied, "a session may not read the secret store"));
     }
     Ok(())
 }
@@ -214,7 +230,33 @@ impl SecretService {
     where
         M: std::future::Future<Output = ()> + Send + 'static,
     {
-        Self { store, publish: Box::new(publish), mutated: Box::new(move || Box::pin(mutated())), dedup: Mutex::default() }
+        Self {
+            store,
+            publish: Box::new(publish),
+            mutated: Box::new(move || Box::pin(mutated())),
+            dedup: Mutex::default(),
+            writes: TaskTracker::new(),
+            slots: Arc::new(Semaphore::new(MAX_WRITES)),
+        }
+    }
+
+    /// Refuses further writes and waits up to `deadline` for those under way.
+    pub async fn close(&self, deadline: Duration) -> Result<(), Error> {
+        self.slots.close();
+        self.writes.close();
+        let waited = tokio::time::timeout(deadline, self.writes.wait()).await;
+        waited.map_err(|_| Error::new(Code::DeadlineExceeded, "secret writes did not end in time"))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn writing(&self) -> usize {
+        self.writes.len()
+    }
+
+    /// Taken before the task starts, so that the tasks are bounded.
+    async fn slot(&self) -> Result<OwnedSemaphorePermit, Error> {
+        let slot = Arc::clone(&self.slots).acquire_owned().await;
+        slot.map_err(|_| Error::new(Code::Canceled, "the secret service is closed"))
     }
 
     fn dedup(&self) -> std::sync::MutexGuard<'_, Dedup> {
@@ -228,12 +270,14 @@ impl SecretService {
     }
 
     /// The `secrets` topic snapshot.
-    pub async fn snapshot(&self) -> Result<Snapshot, Error> {
+    pub async fn snapshot(&self, caller: Caller) -> Result<Snapshot, Error> {
+        require_client(caller)?;
         self.store.snapshot().await.map_err(wrap("read secret snapshot"))
     }
 
     /// The `secrets` topic catch-up.
-    pub async fn changes_since(&self, after: u64) -> Result<Vec<Change>, ChangesError> {
+    pub async fn changes_since(&self, caller: Caller, after: u64) -> Result<Vec<Change>, ChangesError> {
+        require_client(caller).map_err(ChangesError::Failed)?;
         self.store.changes_since(after).await
     }
 
@@ -256,7 +300,9 @@ impl SecretService {
         let this = Arc::clone(self);
         // A task of its own: a caller that goes away leaves no committed secret unmasked or
         // unannounced.
-        let work = tokio::spawn(async move {
+        let slot = self.slot().await?;
+        let work = self.writes.spawn(async move {
+            let _slot = slot;
             let (meta, sequence) = this.store.put(scope, &name, &description, value).await.map_err(wrap("put secret"))?;
             this.dedup().remember(command_id, print, Answer::Put(meta.clone()));
             (this.mutated)().await;
@@ -275,7 +321,9 @@ impl SecretService {
             return Ok(true);
         }
         let this = Arc::clone(self);
-        let work = tokio::spawn(async move {
+        let slot = self.slot().await?;
+        let work = self.writes.spawn(async move {
+            let _slot = slot;
             let (meta, sequence) = this.store.delete(&secret_id).await.map_err(wrap("delete secret"))?;
             this.dedup().remember(command_id, print, Answer::Deleted);
             (this.mutated)().await;

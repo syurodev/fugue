@@ -74,6 +74,25 @@ fn not_found() -> Error {
     Error::new(Code::StoreRecordNotFound, "secret not found")
 }
 
+/// What [`SecretStore::known_values`] read.
+#[derive(Default)]
+pub struct KnownValues {
+    /// The values of the rows that opened.
+    pub values: Vec<KnownValue>,
+    /// The first row that did not.
+    pub failed: Option<Error>,
+}
+
+fn open_row(vault: &Vault, row: &Row<'_>) -> Result<Secret<Vec<u8>>, Error> {
+    let failed = |e| db_error("read secret record", e);
+    let id: String = row.get(0).map_err(failed)?;
+    let scope = Scope { kind: row.get(1).map_err(failed)?, id: row.get(2).map_err(failed)? };
+    let record_type = record_type(&scope, &row.get::<_, String>(3).map_err(failed)?);
+    let key_id: String = row.get(4).map_err(failed)?;
+    let sealed: Vec<u8> = row.get(5).map_err(failed)?;
+    vault.open_record(RecordBinding { record_type: &record_type, record_id: &id, key_id: &key_id }, &sealed)
+}
+
 /// The store of `secret_records` and `secret_events`.
 #[derive(Clone)]
 pub struct SecretStore {
@@ -281,10 +300,11 @@ impl SecretStore {
             .await
     }
 
-    /// Every stored value of at least eight bytes, for the redactor; none while locked.
-    pub async fn known_values(&self) -> Result<Vec<KnownValue>, Error> {
+    /// Every stored value of at least eight bytes, for the redactor; none while locked. A row
+    /// that does not open is left out, so that it cannot unmask the others.
+    pub async fn known_values(&self) -> Result<KnownValues, Error> {
         if self.vault.snapshot().state != State::Unlocked {
-            return Ok(Vec::new());
+            return Ok(KnownValues::default());
         }
         let vault = self.vault.clone();
         self.store
@@ -294,22 +314,18 @@ impl SecretStore {
                     .prepare("SELECT secret_id, scope_kind, scope_id, name, key_id, sealed_value FROM secret_records")
                     .map_err(failed)?;
                 let mut rows = statement.query([]).map_err(failed)?;
-                let mut out = Vec::new();
+                let mut out = KnownValues::default();
                 while let Some(row) = rows.next().map_err(failed)? {
-                    let id: String = row.get(0).map_err(failed)?;
-                    let scope = Scope { kind: row.get(1).map_err(failed)?, id: row.get(2).map_err(failed)? };
-                    let record_type = record_type(&scope, &row.get::<_, String>(3).map_err(failed)?);
-                    let key_id: String = row.get(4).map_err(failed)?;
-                    let sealed: Vec<u8> = row.get(5).map_err(failed)?;
-                    let binding = RecordBinding { record_type: &record_type, record_id: &id, key_id: &key_id };
-                    match vault.open_record(binding, &sealed) {
+                    match open_row(&vault, row) {
                         Ok(value) if value.reveal().len() >= KNOWN_VALUE_MIN_BYTES => {
-                            out.push(KnownValue { value, kind: Kind::Vault, key: String::new() });
+                            out.values.push(KnownValue { value, kind: Kind::Vault, key: String::new() });
                         }
                         Ok(_) => {}
                         // Locked half way: nothing, not a part.
-                        Err(_) if vault.snapshot().state != State::Unlocked => return Ok(Vec::new()),
-                        Err(e) => return Err(Error::wrap(e.code(), "open secret for known values", e)),
+                        Err(_) if vault.snapshot().state != State::Unlocked => return Ok(KnownValues::default()),
+                        Err(e) => {
+                            out.failed.get_or_insert(Error::wrap(e.code(), "open secret for known values", e));
+                        }
                     }
                 }
                 Ok(out)

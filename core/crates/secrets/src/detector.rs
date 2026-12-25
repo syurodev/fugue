@@ -94,28 +94,32 @@ impl Detector {
     /// A detector over the values it may protect: at least eight characters, of kind `env`,
     /// `credential` or `vault`.
     pub fn new(values: &[KnownValue]) -> Self {
-        let mut known = Automaton::default();
-        for v in values.iter().filter(|v| v.usable()) {
-            known.insert(v.value.reveal(), v.kind);
-        }
-        known.build();
-        Self { known }
+        let values = values.iter().filter(|v| v.usable()).map(|v| (v.value.reveal().as_slice(), v.kind));
+        Self { known: Automaton::new(values.collect()) }
     }
 
     /// Ordered spans that do not overlap. Known values win over patterns, which win over
     /// assignments; overlapping matches are joined under the highest of them.
     pub fn find(&self, text: &str) -> Vec<Finding> {
-        let mut candidates = Vec::new();
-        self.known.find(text, &mut |finding| candidates.push(Candidate { finding, priority: 3 }));
-        patterns::find(text, &mut |finding| candidates.push(Candidate { finding, priority: 2 }));
-        assignments::find(text, &mut |finding| candidates.push(Candidate { finding, priority: 1 }));
-        select(candidates)
+        find_all(&[self], text)
     }
 
     /// `text` with every finding masked.
     pub fn redact(&self, text: &str) -> String {
         mask(text, &self.find(text))
     }
+}
+
+/// As [`Detector::find`] over the known values of every detector at once. Masking with one and
+/// then another would leave the part of a value that overlaps a value of the first.
+pub fn find_all(detectors: &[&Detector], text: &str) -> Vec<Finding> {
+    let mut candidates = Vec::new();
+    for detector in detectors {
+        detector.known.find(text, &mut |finding| candidates.push(Candidate { finding, priority: 3 }));
+    }
+    patterns::find(text, &mut |finding| candidates.push(Candidate { finding, priority: 2 }));
+    assignments::find(text, &mut |finding| candidates.push(Candidate { finding, priority: 1 }));
+    select(candidates)
 }
 
 impl fmt::Debug for Detector {

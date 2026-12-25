@@ -13,7 +13,7 @@ mod known;
 mod patterns;
 mod selection;
 
-pub use detector::{mask, Detector, Finding, Kind, KnownValue};
+pub use detector::{find_all, mask, Detector, Finding, Kind, KnownValue};
 
 /// Detects patterns and assignments, without a known-value set.
 pub fn find(text: &str) -> Vec<Finding> {

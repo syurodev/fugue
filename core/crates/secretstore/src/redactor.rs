@@ -1,13 +1,15 @@
-//! Masks the stored values in text the host shows or keeps. The detector over them is built while
-//! the vault is unlocked and dropped, inside the lock call, when it locks: from then on token
-//! shapes and assignments are still masked, which need nothing protected.
+//! Masks the stored values and the one-time values in text the host shows or keeps. The detectors
+//! over them are dropped, inside the lock call, when the vault locks: from then on token shapes
+//! and assignments are still masked, which need nothing protected. One exception: a
+//! [`Redactor::redact`] already running finishes with the values it started with, and holds them
+//! until it returns.
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use fugue_platform::errcode::Error;
+use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_secrets::{Detector, Kind, KnownValue};
 use fugue_vault::{LockGuardId, State, Vault};
@@ -20,14 +22,19 @@ const MAX_EPHEMERAL: usize = 256;
 
 #[derive(Default)]
 struct Held {
-    detector: Arc<Detector>,
+    /// Over the stored values.
+    stored: Arc<Detector>,
+    /// Over `ephemeral`.
+    once: Arc<Detector>,
     ephemeral: VecDeque<KnownValue>,
+    /// Counts the lock calls, so that a detector built across one is not installed.
+    drops: u64,
 }
 
 #[derive(Default)]
 struct Shared {
     held: Mutex<Held>,
-    /// Moves whenever the detector is replaced: a view redacted under an older one is stale.
+    /// Moves whenever a detector is replaced: a view redacted under an older one is stale.
     generation: AtomicU64,
 }
 
@@ -36,13 +43,23 @@ impl Shared {
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn drop_values(&self) {
-        let mut held = self.held();
-        held.detector = Arc::default();
-        held.ephemeral.clear();
+    fn changed(&self) {
         self.generation.fetch_add(1, Ordering::Release);
     }
+
+    fn drop_values(&self) {
+        let old = {
+            let mut held = self.held();
+            held.drops += 1;
+            self.changed();
+            (std::mem::take(&mut held.stored), std::mem::take(&mut held.once), std::mem::take(&mut held.ephemeral))
+        };
+        drop(old);
+    }
 }
+
+#[cfg(test)]
+type Hook = Arc<dyn Fn() + Send + Sync>;
 
 /// The redactor over the secret store.
 pub struct Redactor {
@@ -51,6 +68,11 @@ pub struct Redactor {
     guard: LockGuardId,
     /// One rebuild at a time, so that an older read never replaces a newer one.
     rebuild: tokio::sync::Mutex<()>,
+    /// The same for the one-time values.
+    adding: Mutex<()>,
+    /// Runs while a rebuild builds its detector.
+    #[cfg(test)]
+    pub(crate) building: Mutex<Option<Hook>>,
 }
 
 impl Redactor {
@@ -63,58 +85,88 @@ impl Redactor {
                 guarded.drop_values();
             }
         });
-        Self { shared, store, guard, rebuild: tokio::sync::Mutex::default() }
+        Self {
+            shared,
+            store,
+            guard,
+            rebuild: tokio::sync::Mutex::default(),
+            adding: Mutex::default(),
+            #[cfg(test)]
+            building: Mutex::default(),
+        }
     }
 
     fn vault(&self) -> &Vault {
         self.store.vault()
     }
 
-    /// Reads the stored values and replaces the detector. It installs nothing when the vault
-    /// locked meanwhile. A failed read keeps the previous detector.
+    /// Reads the stored values and replaces their detector. It installs nothing when the vault
+    /// locked meanwhile. A failed read keeps the previous detector; a row that does not open is
+    /// an error after the others are installed.
     pub async fn rebuild(&self) -> Result<(), Error> {
         let _one = self.rebuild.lock().await;
         let epoch = self.vault().snapshot();
         if epoch.state != State::Unlocked {
             return Ok(());
         }
-        let mut values = self.store.known_values().await?;
-        let installed = self.vault().with_unlocked(&epoch, || {
+        let known = self.store.known_values().await?;
+        let values = known.values;
+        #[cfg(test)]
+        let hook = self.building.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        // Seconds for a full store: not on the runtime's thread and not under the vault's lock.
+        let built = tokio::task::spawn_blocking(move || {
+            let detector = Arc::new(Detector::new(&values));
+            #[cfg(test)]
+            if let Some(hook) = hook {
+                hook();
+            }
+            detector
+        })
+        .await
+        .map_err(|e| Error::wrap(Code::Internal, "build the secret detector", e))?;
+        // Locked since the read: the guard has dropped the values and this one is dropped too.
+        let replaced = self.vault().with_unlocked(&epoch, || {
             let mut held = self.shared.held();
-            values.extend(held.ephemeral.iter().cloned());
-            held.detector = Arc::new(Detector::new(&values));
-            self.shared.generation.fetch_add(1, Ordering::Release);
-            Ok(())
+            self.shared.changed();
+            Ok(std::mem::replace(&mut held.stored, built))
         });
-        // Locked since the read: the guard has dropped the values and this read is dropped too.
-        drop(installed);
-        Ok(())
+        drop(replaced);
+        known.failed.map_or(Ok(()), Err)
     }
 
-    /// Masks a one-time value from now on. Nothing is kept while locked.
-    pub async fn add_ephemeral(&self, value: Secret<Vec<u8>>) -> Result<(), Error> {
+    /// Masks a one-time value, such as a typed secret answer, from this call on, whatever the
+    /// vault's state. The next lock call drops it.
+    pub fn add_ephemeral(&self, value: Secret<Vec<u8>>) {
         if value.reveal().len() < KNOWN_VALUE_MIN_BYTES {
-            return Ok(());
+            return;
         }
-        let epoch = self.vault().snapshot();
-        let added = self.vault().with_unlocked(&epoch, || {
+        let _one = self.adding.lock().unwrap_or_else(PoisonError::into_inner);
+        let (values, drops) = {
             let mut held = self.shared.held();
             if held.ephemeral.len() >= MAX_EPHEMERAL {
                 held.ephemeral.pop_front();
             }
             held.ephemeral.push_back(KnownValue { value, kind: Kind::Vault, key: String::new() });
-            Ok(())
-        });
-        if added.is_ok() {
-            self.rebuild().await?;
-        }
-        Ok(())
+            (held.ephemeral.iter().cloned().collect::<Vec<_>>(), held.drops)
+        };
+        let built = Arc::new(Detector::new(&values));
+        let replaced = {
+            let mut held = self.shared.held();
+            (held.drops == drops).then(|| {
+                self.shared.changed();
+                std::mem::replace(&mut held.once, built)
+            })
+        };
+        drop(replaced);
     }
 
     /// `text` with every finding masked.
     pub fn redact<'a>(&self, text: &'a str) -> Cow<'a, str> {
-        let detector = Arc::clone(&self.shared.held().detector);
-        let findings = detector.find(text);
+        let (stored, once) = {
+            let held = self.shared.held();
+            (Arc::clone(&held.stored), Arc::clone(&held.once))
+        };
+        let findings = fugue_secrets::find_all(&[&stored, &once], text);
         if findings.is_empty() {
             Cow::Borrowed(text)
         } else {

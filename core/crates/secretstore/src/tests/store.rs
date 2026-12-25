@@ -1,6 +1,6 @@
 use fugue_platform::errcode::Code;
 
-use super::{refused, value, Fixture};
+use super::{refused, start, value, Fixture};
 use crate::{ChangesError, Owner, Scope};
 
 #[tokio::test]
@@ -21,7 +21,7 @@ async fn a_value_is_sealed_listed_without_it_and_opened_only_unlocked() {
     assert_eq!(refused(f.secrets.open(Owner::User, &meta.secret_id).await), locked);
     assert_eq!(refused(f.secrets.put(Scope::global(), "api", "", value("x")).await), locked);
     assert_eq!(refused(f.secrets.delete(&meta.secret_id).await), locked);
-    assert!(f.secrets.known_values().await.unwrap().is_empty());
+    assert!(f.secrets.known_values().await.unwrap().values.is_empty());
 }
 
 #[tokio::test]
@@ -76,7 +76,7 @@ async fn a_row_moved_to_another_name_or_scope_does_not_open() {
         f.run(statement).await;
         let id = if statement.contains("secret_id") { "other" } else { &id };
         assert!(f.secrets.open(Owner::User, id).await.is_err(), "{statement}");
-        assert!(f.secrets.known_values().await.is_err(), "{statement}");
+        assert!(f.secrets.known_values().await.unwrap().failed.is_some(), "{statement}");
     }
 }
 
@@ -93,9 +93,9 @@ async fn an_owned_record_is_out_of_reach_of_the_public_calls() {
     assert_eq!(refused(f.secrets.delete_owned(Owner::User, &owned.secret_id).await).0, Code::InvalidArgument);
     assert_eq!(refused(f.secrets.put_owned(Owner::User, Scope::global(), "api", "", value("x")).await).0, Code::InvalidArgument);
     assert_eq!(refused(f.secrets.put_owned(Owner::Ssh, Scope::global(), "database.x", "", value("x")).await).0, Code::SecretsInvalidName);
-    assert_eq!(f.secrets.known_values().await.unwrap().len(), 1);
+    assert_eq!(f.secrets.known_values().await.unwrap().values.len(), 1);
     f.secrets.delete_owned(Owner::Ssh, &owned.secret_id).await.unwrap();
-    assert!(f.secrets.known_values().await.unwrap().is_empty());
+    assert!(f.secrets.known_values().await.unwrap().values.is_empty());
 }
 
 #[tokio::test]
@@ -142,4 +142,33 @@ async fn the_journal_keeps_4096_rows_and_says_when_a_cursor_fell_off() {
     assert_eq!(f.secrets.changes_since(0).await.unwrap().len(), 4096);
     assert_eq!(f.secrets.changes_since(2).await.unwrap().len(), 4096);
     assert!(matches!(f.secrets.changes_since(1).await, Err(ChangesError::TooOld)));
+}
+
+/// A lock while a write is queued ends its epoch, even when the vault is unlocked again before
+/// the write runs.
+#[tokio::test]
+async fn a_put_does_not_commit_in_a_later_unlock() {
+    let f = Fixture::unlocked().await;
+    let release = f.hold_storage().await;
+    let mut put = Box::pin(f.secrets.put(Scope::global(), "api", "", value("0123456789")));
+    assert!(!start(put.as_mut()).await);
+    f.vault.lock();
+    f.unlock().await;
+    release.send(()).unwrap();
+    assert_eq!(refused(put.await), (Code::FailedPrecondition, "vault is locked".to_owned()));
+    assert!(f.secrets.list(None).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_delete_does_not_commit_in_a_later_unlock() {
+    let f = Fixture::unlocked().await;
+    let id = f.put("api", "0123456789").await;
+    let release = f.hold_storage().await;
+    let mut delete = Box::pin(f.secrets.delete(&id));
+    assert!(!start(delete.as_mut()).await);
+    f.vault.lock();
+    f.unlock().await;
+    release.send(()).unwrap();
+    assert_eq!(refused(delete.await), (Code::FailedPrecondition, "vault is locked".to_owned()));
+    assert_eq!(f.secrets.list(None).await.unwrap().len(), 1);
 }
