@@ -3,7 +3,7 @@
 use std::os::unix::process::CommandExt;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use fugue_platform::errcode::Error;
@@ -216,16 +216,15 @@ impl ProcessHost {
     /// started.
     pub async fn spawn(&self, options: Options) -> Result<Process, Error> {
         let launch = prepare(self, &options).await?;
-        let child = {
-            let mut command = command(&launch, &options);
-            let _one = self.0.spawning.lock().unwrap_or_else(PoisonError::into_inner);
-            command.spawn().map_err(|err| Kind::StartFailed.because(err.kind()))?
-        };
+        let mut command = command(&launch, &options);
+        let child = self.fork(|| command.spawn())?;
         let pid = child.id().and_then(|pid| i32::try_from(pid).ok()).filter(|pid| *pid > 1);
         let mut unowned = Unowned(Some(child));
         let (Some(pid), Some(child)) = (pid, unowned.0.as_mut()) else {
             return Err(Kind::StartFailed.because("no process id"));
         };
+        // Declared after `unowned`, so it drops while the child is not reaped.
+        let listed = self.listed(pid);
         let stdin = Stdin::new(child.stdin.take(), options.frame_tap.clone());
         let stdout = child.stdout.take().map(OutputPipe::new).ok_or_else(|| Kind::StartFailed.because("no stdout pipe"))?;
         let stderr = stderr_output(self, child, &options)?;
@@ -240,7 +239,6 @@ impl ProcessHost {
         let report = Arc::clone(&self.0.report);
         report(Event::Spawned { session_id: options.session_id.clone(), pid });
 
-        // Declared after `unowned`, so it drops while the child is not reaped.
         let mut unverified = Unverified(launch.unit.as_deref().map(|unit| (options.paths.clone(), pid, unit)));
         let contained = match contain(self, &options, pid, launch.unit.as_deref()).await {
             Ok(contained) => contained,
@@ -263,6 +261,7 @@ impl ProcessHost {
         // A scope is the truth about its tree, so its leader is never held.
         let holds = move || holding.as_ref().is_some_and(|tracker| tracker.group_occupied());
         let before_reap = move || {
+            drop(listed);
             if let Some(tracker) = releasing {
                 tracker.leader_held.store(false, Ordering::Release);
             }

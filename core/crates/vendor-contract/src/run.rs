@@ -1,7 +1,8 @@
 //! The bounded runners of a vendor CLI's own commands (version, login status, listing, login).
 //! Every command runs under the process supervisor, with the environment the caller built, a
 //! capped output and a stop of the whole tree on every path. Its output is untrusted and is
-//! neither logged nor kept beyond the result.
+//! neither logged nor kept beyond the result. A stop whose caller cancels it kills the tree at
+//! once, with no graceful step.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -110,36 +111,37 @@ async fn collect(mut lines: LineReader<OutputPipe>, limit: usize) -> Option<Stri
     }
 }
 
-async fn stop(name: &str, process: &Process) -> Result<(), Error> {
-    let outcome = process.stop(&CancellationToken::new()).await;
+async fn stop(name: &str, process: &Process, cancel: &CancellationToken) -> Result<(), Error> {
+    let outcome = process.stop(cancel).await;
     match outcome.kill_error {
         Some(cause) => Err(Error::wrap(Code::Internal, format!("stop the {name} command"), cause)),
         None => Ok(()),
     }
 }
 
-/// Stops the tree of a command whose caller went away.
-struct StopOnDrop(Option<Arc<Process>>);
+/// Stops the tree of a command whose caller went away; the host's shutdown waits for that stop.
+struct StopOnDrop(ProcessHost, Option<Arc<Process>>);
 
 impl StopOnDrop {
-    async fn stop(mut self, name: &str) -> Result<(), Error> {
-        let Some(process) = self.0.clone() else { return Ok(()) };
-        let stopped = stop(name, &process).await;
-        self.0 = None;
+    async fn stop(mut self, name: &str, cancel: &CancellationToken) -> Result<(), Error> {
+        let Some(process) = self.1.clone() else { return Ok(()) };
+        let stopped = stop(name, &process, cancel).await;
+        self.1 = None;
         stopped
     }
 }
 
 impl Drop for StopOnDrop {
     fn drop(&mut self) {
-        if let (Some(process), Ok(runtime)) = (self.0.take(), tokio::runtime::Handle::try_current()) {
-            runtime.spawn(async move { process.stop(&CancellationToken::new()).await });
+        if let Some(process) = self.1.take() {
+            self.0.stop_detached(process);
         }
     }
 }
 
 /// Runs one command to its end with nothing on stdin. A timeout or a cancel is a typed error, and
-/// the tree is stopped before the call returns. A future dropped half way still stops it.
+/// the tree is stopped before the call returns; a cancel kills it at once. A command cancelled
+/// already is not started. A future dropped half way still stops it.
 pub async fn run_command(
     host: &ProcessHost,
     command: &Command,
@@ -150,8 +152,12 @@ pub async fn run_command(
     if command.path.as_os_str().is_empty() || command.name.is_empty() || limit == 0 {
         return Err(Error::new(Code::InvalidArgument, "the command runner needs a vendor name, a binary path and an output limit"));
     }
+    let canceled = || Error::new(Code::Canceled, format!("{} command was canceled", command.name));
+    if cancel.is_cancelled() {
+        return Err(canceled());
+    }
     let process = Arc::new(host.spawn(command.options(limit)).await?);
-    let guard = StopOnDrop(Some(Arc::clone(&process)));
+    let guard = StopOnDrop(host.clone(), Some(Arc::clone(&process)));
     process.close_stdin().await;
     let read = async {
         let lines = process.take_stdout()?;
@@ -161,11 +167,15 @@ pub async fn run_command(
     let ended = tokio::select! {
         read = tokio::time::timeout(timeout, read) => read,
         () = cancel.cancelled() => {
-            guard.stop(command.name).await?;
-            return Err(Error::new(Code::Canceled, format!("{} command was canceled", command.name)));
+            guard.stop(command.name, cancel).await?;
+            return Err(canceled());
         }
     };
-    guard.stop(command.name).await?;
+    guard.stop(command.name, cancel).await?;
+    // A cancel that arrived while the tree was stopped is still a cancel.
+    if cancel.is_cancelled() {
+        return Err(canceled());
+    }
     match ended {
         Err(_) => Err(Error::new(Code::DeadlineExceeded, format!("{} command timed out", command.name))),
         Ok(None) => Ok(CommandResult::default()),
@@ -191,6 +201,7 @@ pub async fn probe_login(
 /// One running login command. The lines it prints are relayed to the client verbatim and are never
 /// logged or parsed for a decision: only the status command says whether a login succeeded.
 pub struct LoginRun {
+    host: ProcessHost,
     process: Arc<Process>,
     lines: Option<tokio::sync::mpsc::Receiver<Secret<String>>>,
 }
@@ -205,13 +216,18 @@ pub async fn start_login(host: &ProcessHost, command: &Command) -> Result<LoginR
     let process = Arc::new(host.spawn(options).await?);
     let (send, lines) = tokio::sync::mpsc::channel(LOGIN_LINE_BUFFER);
     for reader in [process.take_stdout(), process.take_stderr()].into_iter().flatten() {
-        tokio::spawn(pump(reader, send.clone(), Arc::clone(&process)));
+        tokio::spawn(pump(reader, send.clone(), host.clone(), Arc::clone(&process)));
     }
-    Ok(LoginRun { process, lines: Some(lines) })
+    Ok(LoginRun { host: host.clone(), process, lines: Some(lines) })
 }
 
 /// Relays one stream; an unreadable one stops the child, which must not block on a full pipe.
-async fn pump(mut reader: LineReader<OutputPipe>, send: tokio::sync::mpsc::Sender<Secret<String>>, process: Arc<Process>) {
+async fn pump(
+    mut reader: LineReader<OutputPipe>,
+    send: tokio::sync::mpsc::Sender<Secret<String>>,
+    host: ProcessHost,
+    process: Arc<Process>,
+) {
     loop {
         match reader.read_line().await {
             Ok(line) => {
@@ -219,7 +235,7 @@ async fn pump(mut reader: LineReader<OutputPipe>, send: tokio::sync::mpsc::Sende
             }
             Err(ReadError::End) => return,
             Err(_) => {
-                process.stop(&CancellationToken::new()).await;
+                process.stop(host.closing()).await;
                 return;
             }
         }
@@ -248,14 +264,14 @@ impl LoginRun {
         self.process.wait().await.and_then(|exit| exit.code)
     }
 
-    /// Stops the process group.
-    pub async fn stop(&self) -> Result<(), Error> {
-        stop("login", &self.process).await
+    /// Stops the process group; `cancel` cuts the graceful steps to a kill.
+    pub async fn stop(&self, cancel: &CancellationToken) -> Result<(), Error> {
+        stop("login", &self.process, cancel).await
     }
 }
 
 impl Drop for LoginRun {
     fn drop(&mut self) {
-        drop(StopOnDrop(Some(Arc::clone(&self.process))));
+        self.host.stop_detached(Arc::clone(&self.process));
     }
 }

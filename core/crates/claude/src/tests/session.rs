@@ -209,7 +209,7 @@ async fn probe_and_listing_run_the_cli_and_stop_it() {
     let dir = Dir::new();
     let adapter = ClaudeAdapter::new(config(&dir));
     let home = AccountHome { config_dir: "/nonexistent/turn".to_owned() };
-    let probe = adapter.probe(&home).await.unwrap();
+    let probe = adapter.probe(&home, &tokio_util::sync::CancellationToken::new()).await.unwrap();
     assert_eq!(probe.version, "2.1.331");
     let models = adapter.list_models(&home).await.unwrap();
     assert_eq!(models.len(), 1);

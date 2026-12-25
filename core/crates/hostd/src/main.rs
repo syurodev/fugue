@@ -34,7 +34,7 @@ use discovery::{remove_host_file, write_host_file, HostFile};
 use events::EventHub;
 use hooks::HostHooks;
 use log::HostLogger;
-use services::{host, transcript, vault as vault_service, Core};
+use services::{accounts, host, secrets, transcript, vault as vault_service, Core};
 use state::HostState;
 use stop::{abandon, watch_stop, STOP_DEADLINE};
 
@@ -123,6 +123,16 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     host_topic::register(&hub, &state).map_err(|e| format!("register the host topics: {e}"))?;
     // Before host.json: a host that cannot serve the transcripts never announces itself.
     let transcripts = open_transcripts(&store, &vault, &hub, &logger).await?;
+    let secrets = secrets::open(&store, &vault, &hub, &logger, transcripts.mask()).map_err(|e| format!("open the secrets: {e}"))?;
+    let env = std::env::vars_os().collect();
+    let ports = accounts::Ports {
+        state: Arc::clone(&state),
+        hub: Arc::clone(&hub),
+        logger: Arc::clone(&logger),
+        redactor: transcripts.mask(),
+        env,
+    };
+    let accounts = accounts::open(ports).map_err(|e| format!("open the vendor accounts: {e}"))?;
     let hf = HostFile {
         pid: std::process::id(),
         started_at: state.started_at_rfc3339.clone(),
@@ -135,11 +145,13 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
     logger.log(LogLevel::Info, "fugue-hostd started");
 
-    let core = Arc::new(Core { state: Arc::clone(&state), logger: Arc::clone(&logger), hub, store, vault, transcripts });
+    let core = Arc::new(Core { state: Arc::clone(&state), logger: Arc::clone(&logger), hub, store, vault, transcripts, secrets, accounts });
     let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
     let router = host::routes(router, &core);
     let router = vault_service::routes(router, &core);
     let router = transcript::routes(router, &core, &core.transcripts);
+    let router = secrets::routes(router, &core).map_err(|e| format!("route the secrets: {e}"))?;
+    let router = accounts::routes(router, &core);
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)));
     let serve_res = bound.serve(router, shutdown_rx, hooks).await;
 
@@ -147,7 +159,14 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     if let Err(err) = &serve_res {
         // A handler may still be writing: exit with the directory lock held, so the next host
         // cannot take it before this process and its threads are gone.
-        abandon(&logger, &format!("serve failed: {err}"));
+        abandon(&state, &logger, &format!("serve failed: {err}"));
+    }
+    // The logins and checks first: they have processes to stop. Then what writes through the store.
+    if let Err(err) = core.accounts.close(CLOSE_DEADLINE).await {
+        logger.log(LogLevel::Warn, &format!("close the vendor accounts: {err}"));
+    }
+    if let Err(err) = core.secrets.close(CLOSE_DEADLINE).await {
+        logger.log(LogLevel::Warn, &format!("close the secrets: {err}"));
     }
     // The vendor store first: it seals through the vault. Then the vault, which reads through the store.
     if let Err(err) = core.transcripts.close(CLOSE_DEADLINE).await {
@@ -157,7 +176,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         logger.log(LogLevel::Warn, &format!("close the vault: {err}"));
     }
     if let Err(err) = core.store.close(CLOSE_DEADLINE).await {
-        abandon(&logger, &format!("close the store: {err}"));
+        abandon(&state, &logger, &format!("close the store: {err}"));
     }
     logger.log(LogLevel::Info, "fugue-hostd stopped");
     Ok(stop_code.load(Ordering::Acquire))

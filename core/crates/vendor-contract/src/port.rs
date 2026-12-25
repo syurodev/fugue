@@ -8,6 +8,7 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_process::{Identity, StopProof};
 use futures::future::BoxFuture;
+use tokio_util::sync::CancellationToken;
 
 use crate::attachment::Attachment;
 use crate::controls::{EffortSwitch, ModeCapability};
@@ -193,8 +194,9 @@ pub type Spawned = Box<dyn FnOnce(Arc<dyn PeerOwner>) + Send>;
 
 /// The port every vendor CLI implements. The adapter never writes storage.
 pub trait Adapter: Send + Sync {
-    /// Runs the vendor's own version and login status commands.
-    fn probe<'a>(&'a self, home: &'a AccountHome) -> BoxFuture<'a, Result<Probe, Error>>;
+    /// Runs the vendor's own version and login status commands. Cancelling `cancel` kills them at
+    /// once and ends the call: await it rather than drop it, so that nothing outlives the caller.
+    fn probe<'a>(&'a self, home: &'a AccountHome, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>>;
     /// Spawns one session process. `spawned` runs once the process exists, also when the start
     /// fails later; it does not run when nothing was spawned.
     fn start<'a>(&'a self, spec: &'a StartSpec, spawned: Spawned) -> BoxFuture<'a, Result<Box<dyn Session>, Error>>;

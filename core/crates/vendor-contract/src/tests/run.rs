@@ -58,7 +58,7 @@ async fn a_login_relays_lines_and_takes_the_code_on_stdin() {
     assert_eq!(login.next_line().await.unwrap().reveal(), "got abc");
     assert!(login.next_line().await.is_none());
     assert_eq!(login.wait().await, Some(0));
-    login.stop().await.unwrap();
+    login.stop(&CancellationToken::new()).await.unwrap();
 }
 
 #[tokio::test]
@@ -69,7 +69,7 @@ async fn taken_lines_are_read_while_the_run_is_waited_for_and_stopped() {
     assert!(login.take_lines().is_none() && login.next_line().await.is_none());
     let read = async {
         assert_eq!(lines.recv().await.unwrap().reveal(), "ready");
-        login.stop().await.unwrap();
+        login.stop(&CancellationToken::new()).await.unwrap();
         assert!(lines.recv().await.is_none());
     };
     tokio::join!(read, login.wait());

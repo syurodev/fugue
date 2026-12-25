@@ -654,7 +654,10 @@ dependencies = [
 name = "fugue-hostd"
 version = "0.0.0"
 dependencies = [
+ "fugue-claude",
+ "fugue-login",
  "fugue-platform",
+ "fugue-process",
  "fugue-proto",
  "fugue-remoteimage",
  "fugue-rpc",
@@ -663,6 +666,7 @@ dependencies = [
  "fugue-transcript",
  "fugue-urlpolicy",
  "fugue-vault",
+ "fugue-vendor-contract",
  "fugue-vendorstore",
  "futures",
  "jiff 1.1.1",
@@ -679,6 +683,17 @@ dependencies = [
  "base64 0.22.1",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "fugue-login"
+version = "0.0.0"
+dependencies = [
+ "fugue-platform",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

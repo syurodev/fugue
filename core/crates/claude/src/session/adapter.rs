@@ -66,12 +66,12 @@ pub struct ClaudeAdapter {
 }
 
 /// Stops the listing process, also when the caller goes away.
-struct StopOnDrop(Option<Arc<Process>>);
+struct StopOnDrop(ProcessHost, Option<Arc<Process>>);
 
 impl Drop for StopOnDrop {
     fn drop(&mut self) {
-        if let (Some(process), Ok(runtime)) = (self.0.take(), tokio::runtime::Handle::try_current()) {
-            runtime.spawn(async move { process.stop(&CancellationToken::new()).await });
+        if let Some(process) = self.1.take() {
+            self.0.stop_detached(process);
         }
     }
 }
@@ -90,7 +90,7 @@ impl ClaudeAdapter {
         if self.config.binary.is_absolute() {
             return self.resolve();
         }
-        Ok(self.probe_home(home).await?.path)
+        Ok(self.probe_home(home, self.config.processes.closing()).await?.path)
     }
 
     fn command(&self, path: PathBuf, args: &[&str], home: &AccountHome) -> Result<Command, Error> {
@@ -106,20 +106,23 @@ impl ClaudeAdapter {
         })
     }
 
-    async fn probe_home(&self, home: &AccountHome) -> Result<Probe, Error> {
+    async fn probe_home(&self, home: &AccountHome, cancel: &CancellationToken) -> Result<Probe, Error> {
         let path = self.resolve()?;
-        let cancel = CancellationToken::new();
         let version = self.command(path.clone(), &["--version"], home)?;
-        let result = run_command(&self.config.processes, &version, VERSION_OUTPUT_LIMIT, DEFAULT_PROBE_TIMEOUT, &cancel).await?;
+        let result = run_command(&self.config.processes, &version, VERSION_OUTPUT_LIMIT, DEFAULT_PROBE_TIMEOUT, cancel).await?;
         let version = if result.ran && result.exit_code == 0 { format_version(&result.stdout) } else { String::new() };
         let status = self.command(path.clone(), &LOGIN_STATUS_ARGS, home)?;
-        let login = probe_login(&self.config.processes, &status, classify_login, &cancel).await?;
+        let login = probe_login(&self.config.processes, &status, classify_login, cancel).await?;
         Ok(Probe { path, version, login, capability: capability() })
     }
 
-    /// Runs `claude auth login`; the CLI prints its URL and takes a pasted code.
-    pub async fn login(&self, home: &AccountHome) -> Result<LoginRun, Error> {
-        let path = self.start_binary(home).await?;
+    /// Runs `claude auth login`; the CLI prints its URL and takes a pasted code. Cancelling
+    /// `cancel` while the binary is looked at kills that look, and nothing is started.
+    pub async fn login(&self, home: &AccountHome, cancel: &CancellationToken) -> Result<LoginRun, Error> {
+        let path = if self.config.binary.is_absolute() { self.resolve()? } else { self.probe_home(home, cancel).await?.path };
+        if cancel.is_cancelled() {
+            return Err(Error::new(Code::Canceled, "the claude login was canceled"));
+        }
         let command = self.command(path, &LOGIN_ARGS, home)?;
         start_login(&self.config.processes, &command).await
     }
@@ -153,7 +156,7 @@ impl ClaudeAdapter {
             ..Options::default()
         };
         let process = Arc::new(self.config.processes.spawn(options).await?);
-        let mut guard = StopOnDrop(Some(Arc::clone(&process)));
+        let mut guard = StopOnDrop(self.config.processes.clone(), Some(Arc::clone(&process)));
         let listing = async {
             process.write_line(&initialize).await?;
             let mut lines = process.take_stdout().ok_or_else(|| Error::new(Code::Internal, "claude listing has no stdout"))?;
@@ -175,15 +178,15 @@ impl ClaudeAdapter {
             .await
             .unwrap_or_else(|_| Err(Error::new(Code::DeadlineExceeded, "claude model listing timed out")));
         process.close_stdin().await;
-        process.stop(&CancellationToken::new()).await;
-        guard.0 = None;
+        process.stop(self.config.processes.closing()).await;
+        guard.1 = None;
         listed
     }
 }
 
 impl Adapter for ClaudeAdapter {
-    fn probe<'a>(&'a self, home: &'a AccountHome) -> BoxFuture<'a, Result<Probe, Error>> {
-        Box::pin(self.probe_home(home))
+    fn probe<'a>(&'a self, home: &'a AccountHome, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>> {
+        Box::pin(self.probe_home(home, cancel))
     }
 
     fn start<'a>(&'a self, spec: &'a StartSpec, spawned: Spawned) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {

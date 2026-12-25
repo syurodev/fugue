@@ -133,6 +133,11 @@ impl Transcripts {
         Ok(())
     }
 
+    /// The redactor every text of this host goes through.
+    pub(crate) fn mask(&self) -> Arc<dyn Masker> {
+        Arc::clone(&self.mask)
+    }
+
     /// Ends the publishers and closes the vendor store. Call before the vault shuts down.
     pub(crate) async fn close(&self, deadline: Duration) -> Result<(), Error> {
         self.stop.cancel();

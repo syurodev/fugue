@@ -22,6 +22,7 @@ members = [
     "crates/claude",
     "crates/secrets",
     "crates/secretstore",
+    "crates/login",
     "crates/shellrules",
     "crates/workspace",
 ]
@@ -45,6 +46,8 @@ fugue-vendor-contract = { path = "crates/vendor-contract" }
 fugue-secrets = { path = "crates/secrets" }
 fugue-shellrules = { path = "crates/shellrules" }
 fugue-secretstore = { path = "crates/secretstore" }
+fugue-login = { path = "crates/login" }
+fugue-claude = { path = "crates/claude" }
 fugue-remoteimage = { path = "crates/remoteimage" }
 fugue-vendorstore = { path = "crates/vendorstore" }
 

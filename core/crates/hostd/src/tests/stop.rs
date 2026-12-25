@@ -32,6 +32,11 @@ fn logger(dir: &std::path::Path) -> Arc<HostLogger> {
     Arc::new(HostLogger::open(dir, current_euid().unwrap(), LogLevel::Info).unwrap())
 }
 
+/// Written by what a forced exit runs first.
+fn killed_marker(logger: &HostLogger) -> PathBuf {
+    logger.path().parent().and_then(std::path::Path::parent).unwrap().join("killed")
+}
+
 /// The host's runtime, server and stop thread, with one handler that blocks its thread as a plain
 /// sleep or a stuck disk does.
 fn serve_and_block(mode: &str) -> ! {
@@ -40,6 +45,8 @@ fn serve_and_block(mode: &str) -> ! {
     crate::build_runtime().unwrap().block_on(async {
         let (shutdown, seen) = ShutdownHandle::new();
         let state = HostState::for_test(shutdown);
+        let marker = killed_marker(&logger);
+        state.on_forced_exit(move || std::fs::write(&marker, "").unwrap());
         let limit = if mode.starts_with("deadline") { Duration::from_millis(500) } else { BLOCK };
         watch_stop(Arc::clone(&state), Arc::clone(&logger), limit).unwrap();
         let socket = dir.join("s.sock");
@@ -116,7 +123,9 @@ fn stop_a_blocked_host(mode: &str, signals: &[&str]) -> Option<i32> {
         assert!(Command::new("kill").args([*sig, &child.id().to_string()]).status().unwrap().success());
     }
     let code = exit_code(child);
-    let _ = std::fs::remove_dir_all(log.parent().and_then(std::path::Path::parent).unwrap());
+    let dir = log.parent().and_then(std::path::Path::parent).unwrap();
+    assert!(dir.join("killed").exists(), "{mode}: the forced exit left the vendor processes");
+    let _ = std::fs::remove_dir_all(dir);
     code
 }
 
@@ -148,7 +157,11 @@ fn a_blocked_handler_does_not_hold_off_a_stop() {
 #[test]
 fn abandoning_with_a_full_stderr_exits() {
     if std::env::var_os(CHILD).is_some() {
-        abandon(&logger(&private_dir("full")), "serve failed");
+        let dir = private_dir("full");
+        let state = HostState::for_test(ShutdownHandle::new().0);
+        let marker = dir.join("killed");
+        state.on_forced_exit(move || std::fs::write(&marker, "").unwrap());
+        abandon(&state, &logger(&dir), "serve failed");
     }
     // Both ends share what the child gets, so fill it before the child has it.
     let (_reader, mut writer) = UnixStream::pair().unwrap();
@@ -159,6 +172,8 @@ fn abandoning_with_a_full_stderr_exits() {
     let child = spawn_child("abandoning_with_a_full_stderr", "abandon", Stdio::from(OwnedFd::from(writer)));
     let id = child.id();
     let code = exit_code(child);
-    let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("fgs-full-{id}")));
+    let dir = std::env::temp_dir().join(format!("fgs-full-{id}"));
+    assert!(dir.join("killed").exists(), "abandoning left the vendor processes");
+    let _ = std::fs::remove_dir_all(dir);
     assert_eq!(code, Some(1));
 }

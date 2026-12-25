@@ -1,6 +1,6 @@
 //! A lock that lands while a response is being masked: nothing masked after it leaves.
 
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::OnceLock;
 
@@ -171,5 +171,92 @@ async fn a_failed_read_of_the_values_stays_failed_when_a_one_time_value_is_added
     assert!(read.await.is_err(), "nothing was installed");
     assert_eq!(mask.redact("plain"), "[withheld]");
     blocker.join().unwrap().unwrap();
+    host.stop().await;
+}
+
+/// Learns the value while a response is being masked, as after a secret is stored: once armed,
+/// the first text that holds it goes out as it is, and it is masked from the next such text on.
+#[derive(Default)]
+struct Learns {
+    armed: AtomicBool,
+    known: AtomicBool,
+    first: Mutex<Option<String>>,
+    /// Never settles: each look finds another change.
+    restless: AtomicBool,
+    generation: AtomicU64,
+}
+
+impl Learns {
+    fn forget(&self) {
+        *self.first.lock().unwrap() = None;
+        self.known.store(false, Ordering::Release);
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        self.armed.store(true, Ordering::Release);
+    }
+}
+
+impl Redactor for Learns {
+    fn redact<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        if !text.contains(VALUE) {
+            return Cow::Borrowed(text);
+        }
+        if self.armed.load(Ordering::Acquire) {
+            let mut first = self.first.lock().unwrap();
+            if first.get_or_insert_with(|| text.to_owned()) == text {
+                return Cow::Borrowed(text);
+            }
+            self.armed.store(false, Ordering::Release);
+            self.known.store(true, Ordering::Release);
+            self.generation.fetch_add(1, Ordering::AcqRel);
+        }
+        match self.known.load(Ordering::Acquire) {
+            true => Cow::Owned(text.replace(VALUE, "[redacted]")),
+            false => Cow::Borrowed(text),
+        }
+    }
+}
+
+impl Masker for Learns {
+    fn generation(&self) -> u64 {
+        match self.restless.load(Ordering::Acquire) {
+            true => self.generation.fetch_add(1, Ordering::AcqRel),
+            false => self.generation.load(Ordering::Acquire),
+        }
+    }
+
+    // The second mask of the row projection would hide what this test looks for.
+    fn again<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        Cow::Borrowed(text)
+    }
+}
+
+#[tokio::test]
+async fn a_value_learned_during_a_read_leaves_nothing_masked_without_it() {
+    let mask = Arc::new(Learns::default());
+    let host = Host::start_with(None, Some(Arc::clone(&mask) as Arc<dyn Masker>)).await;
+    let at = host.turn().await;
+    let at = item(&host, at, "one", Kind::AssistantMessage, ItemMetadata::default(), r#"{"Text":"hunter2 one"}"#).await;
+    let at = item(&host, at, "two", Kind::AssistantMessage, ItemMetadata::default(), r#"{"Text":"hunter2 two"}"#).await;
+    // Open items are what a topic snapshot carries views of.
+    let running = || ItemMetadata { tool: "Bash".to_owned(), status: "running".to_owned(), ..ItemMetadata::default() };
+    let command = |output: &str| format!(r#"{{"Title":"Bash","Input":"ls","Output":"hunter2 {output}"}}"#);
+    let at = item(&host, at, "three", Kind::ToolCall, running(), &command("three")).await;
+    item(&host, at, "four", Kind::ToolCall, running(), &command("four")).await;
+
+    macro_rules! read_while_learning {
+        ($read:expr) => {{
+            mask.forget();
+            let response = $read.await;
+            assert!(!mask.armed.load(Ordering::Acquire), "the value was learned during the read");
+            assert!(holds(&response, "[redacted]") && !holds(&response, VALUE));
+        }};
+    }
+    read_while_learning!(async { host.service.page("s", 0, 0).await.unwrap() });
+    read_while_learning!(async { host.service.rows(&rows_request()).await.unwrap() });
+    read_while_learning!(async { host.service.clone().snapshot_of("s").await.0 });
+
+    mask.restless.store(true, Ordering::Release);
+    assert_eq!(host.service.page("s", 0, 0).await.unwrap_err().code(), Code::Unavailable);
+    assert_eq!(host.service.rows(&rows_request()).await.unwrap_err().code(), Code::Unavailable);
     host.stop().await;
 }

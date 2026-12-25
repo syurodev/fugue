@@ -21,6 +21,12 @@ pub(crate) trait Masker: Redactor + Send + Sync {
         async { Ok(()) }.boxed()
     }
 
+    /// Reads the protected values again after one of them changed. After an error, everything is
+    /// withheld until a read succeeds.
+    fn reread(&self) -> BoxFuture<'_, Result<(), Error>> {
+        async { Ok(()) }.boxed()
+    }
+
     /// The second mask over a string that the projection built from masked text, which may have
     /// decoded an escape (ADR 0010).
     fn again<'a>(&self, text: &'a str) -> Cow<'a, str> {
@@ -63,6 +69,22 @@ impl Protected {
         if self.covers(&now) {
             return Ok(());
         }
+        self.read(now).await
+    }
+
+    /// The stored values changed: the earlier read of this unlock no longer counts.
+    async fn reread_values(&self) -> Result<(), Error> {
+        let _one = self.reading.lock().await;
+        let read = self.read(self.vault.snapshot()).await;
+        if read.is_err() {
+            *self.read_in.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            self.reads.fetch_add(1, Ordering::Release);
+        }
+        read
+    }
+
+    /// Reads the values of the unlock `now`; the caller holds `reading`.
+    async fn read(&self, now: Snapshot) -> Result<(), Error> {
         let before = self.values.installs();
         let read = self.values.rebuild().await;
         // Locked meanwhile: the next read looks again.
@@ -99,5 +121,9 @@ impl Masker for Protected {
 
     fn ready(&self) -> BoxFuture<'_, Result<(), Error>> {
         self.read_values().boxed()
+    }
+
+    fn reread(&self) -> BoxFuture<'_, Result<(), Error>> {
+        self.reread_values().boxed()
     }
 }

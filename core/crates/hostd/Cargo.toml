@@ -9,7 +9,10 @@ name = "fugue-hostd"
 path = "src/main.rs"
 
 [dependencies]
+fugue-claude.workspace = true
+fugue-login.workspace = true
 fugue-platform.workspace = true
+fugue-process.workspace = true
 fugue-proto.workspace = true
 fugue-remoteimage.workspace = true
 fugue-rpc.workspace = true
@@ -18,6 +21,7 @@ fugue-storage.workspace = true
 fugue-transcript.workspace = true
 fugue-urlpolicy.workspace = true
 fugue-vault.workspace = true
+fugue-vendor-contract.workspace = true
 fugue-vendorstore.workspace = true
 futures.workspace = true
 jiff.workspace = true
@@ -27,7 +31,7 @@ tokio.workspace = true
 tokio-util.workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true
