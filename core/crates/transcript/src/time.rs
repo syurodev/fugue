@@ -90,8 +90,8 @@ fn offset(text: &[u8]) -> Option<i64> {
     }
 }
 
-/// A stored RFC 3339 timestamp; `None` for an unreadable one, which the projection treats as
-/// unknown.
+/// A stored RFC 3339 timestamp; `None` for an unreadable one and for the zero time of the Go host
+/// (the first instant of year 1), which the projection treats as unknown.
 pub fn parse_row_time(text: &str) -> Option<SystemTime> {
     let bytes = text.as_bytes();
     let field = |from: usize, to: usize| bytes.get(from..to).and_then(digits);
@@ -120,6 +120,9 @@ pub fn parse_row_time(text: &str) -> Option<SystemTime> {
         rest = fraction.get(length..)?;
     }
     let secs = days * DAY + hour * 3600 + minute * 60 + second - offset(rest)?;
+    if nanos == 0 && secs == days_from_civil(1, 1, 1) * DAY {
+        return None;
+    }
     let whole = Duration::from_secs(secs.unsigned_abs());
     let base = if secs < 0 { UNIX_EPOCH.checked_sub(whole) } else { UNIX_EPOCH.checked_add(whole) };
     base?.checked_add(Duration::from_nanos(u64::from(nanos)))

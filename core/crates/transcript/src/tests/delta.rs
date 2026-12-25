@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 
+use fugue_platform::errcode::Code;
 use fugue_platform::supervise::Supervisor;
 use tokio::sync::Notify;
 use tokio::time::{Duration, Instant};
@@ -47,11 +48,33 @@ impl Sink {
     }
 }
 
+fn coalescer_under(parent: &CancellationToken, sink: Arc<dyn DeltaSink>) -> (DeltaCoalescer, Supervisor) {
+    let supervisor = Supervisor::new(parent, NonZeroUsize::MIN, |_, _| {});
+    let deltas = DeltaCoalescer::new(&supervisor, sink, Arc::new(Mask)).unwrap();
+    (deltas, supervisor)
+}
+
 fn coalescer() -> (DeltaCoalescer, Arc<Sink>, Supervisor) {
-    let supervisor = Supervisor::new(&CancellationToken::new(), NonZeroUsize::MIN, |_, _| {});
     let sink = Arc::new(Sink::default());
-    let deltas = DeltaCoalescer::new(&supervisor, sink.clone(), Arc::new(Mask)).unwrap();
+    let (deltas, supervisor) = coalescer_under(&CancellationToken::new(), sink.clone());
     (deltas, sink, supervisor)
+}
+
+/// Lets five seconds of the paused clock pass, a publishing period at a time.
+async fn pass_five_seconds() {
+    for _ in 0..150 {
+        tokio::time::advance(Duration::from_millis(34)).await;
+    }
+}
+
+fn say_many(deltas: &DeltaCoalescer, count: usize) {
+    for i in 0..count {
+        say(deltas, &i.to_string(), 0, Kind::AssistantMessage, "value");
+    }
+}
+
+fn published(sink: &Sink) -> usize {
+    sink.read(<[_]>::len)
 }
 
 fn say(deltas: &DeltaCoalescer, id: &str, base: u64, kind: Kind, text: &str) {
@@ -118,4 +141,85 @@ async fn keeps_a_bounded_number_of_pending_items() {
     }
     deltas.close().await.unwrap();
     sink.read(|events| assert!(events.len() == 1024 && events[0].0.item_id == "476"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_close_that_was_given_up_on_can_be_repeated() {
+    let (deltas, sink, _supervisor) = coalescer();
+    say_many(&deltas, 30);
+    assert!(tokio::time::timeout(Duration::from_millis(100), deltas.close()).await.is_err());
+    deltas.close().await.unwrap();
+    assert_eq!(published(&sink), 30);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_drop_after_a_given_up_close_stops_publishing() {
+    let (deltas, sink, _supervisor) = coalescer();
+    say_many(&deltas, 300);
+    assert!(tokio::time::timeout(Duration::from_millis(100), deltas.close()).await.is_err());
+    drop(deltas);
+    let at_drop = published(&sink);
+    pass_five_seconds().await;
+    assert!(at_drop < 10 && published(&sink) == at_drop, "{at_drop} then {}", published(&sink));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_drop_without_a_close_stops_publishing() {
+    let (deltas, sink, _supervisor) = coalescer();
+    say_many(&deltas, 300);
+    sink.wait(3).await;
+    drop(deltas);
+    let at_drop = published(&sink);
+    pass_five_seconds().await;
+    assert_eq!(published(&sink), at_drop);
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_close_of_a_stopped_publisher_fails() {
+    let parent = CancellationToken::new();
+    let (deltas, _supervisor) = coalescer_under(&parent, Arc::new(Sink::default()));
+    parent.cancel();
+    for _ in 0..2 {
+        assert_eq!(deltas.close().await.unwrap_err().code(), Code::Canceled);
+    }
+}
+
+struct Broken;
+
+impl DeltaSink for Broken {
+    fn publish(&self, _: Delta) {
+        panic!("the sink is broken");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn every_close_of_a_panicked_publisher_fails() {
+    let (deltas, _supervisor) = coalescer_under(&CancellationToken::new(), Arc::new(Broken));
+    say_many(&deltas, 1);
+    for _ in 0..2 {
+        assert_eq!(deltas.close().await.unwrap_err().code(), Code::Internal);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_highest_completed_revision_counts() {
+    let (deltas, sink, _supervisor) = coalescer();
+    deltas.complete("one", 5);
+    deltas.complete("one", 2);
+    say(&deltas, "one", 3, Kind::AssistantMessage, "stale");
+    say(&deltas, "marker", 0, Kind::AssistantMessage, "marker");
+    deltas.close().await.unwrap();
+    sink.read(|events| assert!(events.len() == 1 && events[0].0.item_id == "marker"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_item_completed_long_ago_still_refuses_a_stale_view() {
+    let (deltas, sink, _supervisor) = coalescer();
+    deltas.complete("first", 1);
+    for i in 1..(1 << 16) {
+        deltas.complete(&i.to_string(), 1);
+    }
+    say(&deltas, "first", 0, Kind::AssistantMessage, "stale");
+    deltas.close().await.unwrap();
+    assert_eq!(published(&sink), 0);
 }

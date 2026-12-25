@@ -66,7 +66,7 @@ impl Builder<'_> {
         let text = std::mem::take(&mut self.text);
         let output = self.preview(&text);
         self.text = text;
-        self.d.fetched = Some(FetchedBody { url: self.spec.url.clone(), output });
+        self.d.fetched = Some(FetchedBody { url: self.redact(&self.spec.url), output });
         true
     }
 
@@ -74,7 +74,7 @@ impl Builder<'_> {
         if self.text.is_empty() {
             return false;
         }
-        let fallback = first(&[&self.spec.path, &self.item.view.title]);
+        let fallback = self.redact(&first(&[&self.spec.path, &self.item.view.title]));
         let (shown, omitted) = cut_text(self.work(), self.byte_cap(), self.line_cap());
         // A diff of this many lines is read as text, and costs no more than its text.
         if shown.bytes().filter(|&b| b == b'\n').count() > MAX_DIFF_LINES {

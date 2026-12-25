@@ -35,13 +35,17 @@ pub(crate) fn has_unsafe_url_char(raw: &str) -> bool {
 }
 
 fn is_bidi_control(c: char) -> bool {
-    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    matches!(c, '\u{61c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
-/// The characters that change how text reads without showing: the bidi overrides and isolates, the
-/// direction marks and the zero-width characters.
+/// The characters that change how text reads without showing: the bidi controls, the direction marks,
+/// the zero-width and other format characters, the line and paragraph separators, the blank fillers,
+/// the variation selectors and the tags.
 pub fn is_invisible_rune(c: char) -> bool {
-    is_bidi_control(c) || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}')
+    is_bidi_control(c)
+        || matches!(c, '\u{ad}' | '\u{115f}'..='\u{1160}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{2029}')
+        || matches!(c, '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}')
+        || matches!(c, '\u{e0000}'..='\u{e0fff}')
 }
 
 fn blocked_host(host: &[u8]) -> bool {

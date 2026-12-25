@@ -13,7 +13,7 @@ use crate::view::FileSummary;
 
 pub(crate) fn go_time<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<SystemTime>, D::Error> {
     let text = String::deserialize(deserializer)?;
-    Ok(parse_row_time(&text).filter(|_| !text.starts_with("0001-01-01T00:00:00")))
+    Ok(parse_row_time(&text))
 }
 
 pub(crate) fn kind<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Kind, D::Error> {

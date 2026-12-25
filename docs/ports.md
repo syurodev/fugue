@@ -112,7 +112,7 @@ Changed:
 
 - Differences in behaviour are in ADR 0010.
 - The delta publisher paces on `tokio::time` and runs as a task of the platform supervisor.
-- The time zone of row labels is an injected `Zone`; without one, rows carry no time label.
+- The time zone of row labels is an injected `Zone`; without one, the labels are in UTC, as in Go.
 - What the shared readers already know of other vendors and features stays, so they plug in later: the
   `team_proposal` and `task_link` item kinds, the `codex` and `agy` names and the `agy` worker chip.
   Nothing else of Codex, agy, Teams, database, API client, SSH, ArgoCD or the native harness is ported.

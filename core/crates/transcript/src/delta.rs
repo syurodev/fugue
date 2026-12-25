@@ -59,12 +59,16 @@ struct State {
     completed: HashMap<String, u64>,
     completed_order: VecDeque<String>,
     closing: bool,
+    /// How the publisher failed; `None` while it runs and after it ends well.
+    failure: Option<Code>,
 }
 
 #[derive(Default)]
 struct Shared {
     state: Mutex<State>,
     wake: Notify,
+    /// Cancelled when the publisher has ended: nothing is published after.
+    ended: CancellationToken,
 }
 
 impl Shared {
@@ -73,19 +77,42 @@ impl Shared {
     }
 }
 
+/// Says how the publisher ended, however it did: returned, failed, panicked or was dropped.
+struct Ending {
+    shared: Arc<Shared>,
+    outcome: Option<Result<(), Code>>,
+}
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        let failure = match self.outcome {
+            Some(outcome) => outcome.err(),
+            None if std::thread::panicking() => Some(Code::Internal),
+            None => Some(Code::Canceled),
+        };
+        self.shared.state().failure = failure;
+        self.shared.ended.cancel();
+    }
+}
+
 /// Publishes the views of one session.
 pub struct DeltaCoalescer {
     shared: Arc<Shared>,
-    task: tokio::sync::Mutex<Option<Task>>,
+    task: Task,
 }
 
 impl DeltaCoalescer {
     /// Starts the publisher as a task of `supervisor`.
     pub fn new(supervisor: &Supervisor, sink: Arc<dyn DeltaSink>, redactor: Arc<dyn Redactor>) -> Result<Self, Error> {
         let shared = Arc::new(Shared::default());
-        let publisher = Arc::clone(&shared);
-        let task = supervisor.spawn("transcript-deltas", move |stop| run(publisher, stop, sink, redactor))?;
-        Ok(Self { shared, task: tokio::sync::Mutex::new(Some(task)) })
+        let ending = Ending { shared: Arc::clone(&shared), outcome: None };
+        let task = supervisor.spawn("transcript-deltas", move |stop| async move {
+            let mut ending = ending;
+            let result = run(Arc::clone(&ending.shared), stop, sink, redactor).await;
+            ending.outcome = Some(result.as_ref().map(drop).map_err(Error::code));
+            result
+        })?;
+        Ok(Self { shared, task })
     }
 
     /// Replaces an item's pending content.
@@ -128,14 +155,16 @@ impl DeltaCoalescer {
         }
     }
 
-    /// Publishes what is pending, at the same pace, and waits for the publisher.
+    /// Publishes what is pending, at the same pace, and waits for the publisher. A close that is
+    /// given up on changes nothing: the next one waits again. A publisher that failed makes every
+    /// close fail with its code.
     pub async fn close(&self) -> Result<(), Error> {
         self.shared.state().closing = true;
         self.shared.wake.notify_one();
-        let mut task = self.task.lock().await;
-        match task.take() {
-            Some(task) => task.wait().await,
+        self.shared.ended.cancelled().await;
+        match self.shared.state().failure {
             None => Ok(()),
+            Some(code) => Err(Error::new(code, "transcript publisher failed")),
         }
     }
 }
@@ -143,9 +172,7 @@ impl DeltaCoalescer {
 /// Dropping the coalescer without closing it stops the publisher and discards what is pending.
 impl Drop for DeltaCoalescer {
     fn drop(&mut self) {
-        if let Some(task) = self.task.get_mut() {
-            task.stop();
-        }
+        self.task.stop();
     }
 }
 
@@ -156,6 +183,9 @@ fn stopped() -> Error {
 async fn run(shared: Arc<Shared>, stop: CancellationToken, sink: Arc<dyn DeltaSink>, redactor: Arc<dyn Redactor>) -> Result<(), Error> {
     let mut last: Option<Instant> = None;
     loop {
+        if stop.is_cancelled() {
+            return Err(stopped());
+        }
         let (pending, closing) = {
             let state = shared.state();
             (!state.order.is_empty(), state.closing)
@@ -165,12 +195,14 @@ async fn run(shared: Arc<Shared>, stop: CancellationToken, sink: Arc<dyn DeltaSi
                 return Ok(());
             }
             tokio::select! {
+                biased;
                 () = stop.cancelled() => return Err(stopped()),
                 () = shared.wake.notified() => continue,
             }
         }
         if let Some(last) = last {
             tokio::select! {
+                biased;
                 () = stop.cancelled() => return Err(stopped()),
                 () = tokio::time::sleep_until(last + PACE) => {}
             }

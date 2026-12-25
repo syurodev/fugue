@@ -36,12 +36,34 @@ impl Redactor for Mask {
     }
 }
 
+/// What the Go host answers.
+fn as_go(case: &Value) -> Value {
+    whole(&case["want"])
+}
+
+/// The Go host does not mask the address of a fetched page; this one does (ADR 0010), and the size
+/// of the answer counts the masked address.
+fn masked_url(case: &Value) -> Value {
+    let mut want = as_go(case);
+    if case["in"]["redact"] != true {
+        return want;
+    }
+    let Some(Value::String(url)) = want.pointer_mut("/detail/fetched/url") else { return want };
+    let masked = url.replace("SECRET", "[redacted]");
+    let grown = masked.len() - url.len();
+    *url = masked;
+    if let Some(size) = want.pointer_mut("/size").filter(|_| grown > 0) {
+        *size = Value::from(size.as_u64().unwrap() + grown as u64);
+    }
+    want
+}
+
 /// Runs every case of a vector file and reports the first cases that differ.
-fn check(file: &str, run: impl Fn(&Value) -> Value) {
+fn check(file: &str, expected: impl Fn(&Value) -> Value, run: impl Fn(&Value) -> Value) {
     let cases: Vec<Value> = serde_json::from_str(file).unwrap();
     let mut failures = Vec::new();
     for (index, case) in cases.iter().enumerate() {
-        let want = whole(&case["want"]);
+        let want = expected(case);
         let got = whole(&run(&rust_input(&case["in"])));
         if let Some(at) = difference(&want, &got, "want") {
             failures.push(format!("case {index} ({}): {at}", case["in"]["reader"]));
@@ -105,7 +127,7 @@ fn rows_case(input: &Value) -> Value {
 
 #[test]
 fn rows_and_subagents_match_the_go_host() {
-    check(include_str!("../../testdata/rows.json"), rows_case);
+    check(include_str!("../../testdata/rows.json"), as_go, rows_case);
 }
 
 fn unhex(text: &str) -> Vec<u8> {
@@ -149,7 +171,7 @@ fn detail_case(input: &Value) -> Value {
 
 #[test]
 fn opened_details_match_the_go_host() {
-    check(include_str!("../../testdata/detail.json"), detail_case);
+    check(include_str!("../../testdata/detail.json"), masked_url, detail_case);
 }
 
 fn time_value(at: SystemTime) -> Value {
@@ -251,5 +273,5 @@ fn durations_match_the_shared_table() {
 
 #[test]
 fn text_readers_match_the_go_host() {
-    check(include_str!("../../testdata/text.json"), text_case);
+    check(include_str!("../../testdata/text.json"), as_go, text_case);
 }
