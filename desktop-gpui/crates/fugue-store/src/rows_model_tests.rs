@@ -358,6 +358,18 @@ fn a_group_is_open_by_the_hosts_default_until_the_user_chooses() {
 }
 
 #[test]
+fn only_what_the_user_opened_or_closed_counts_as_pressed_and_another_session_forgets_it() {
+    let mut s = ready();
+    assert!(s.is_open("work:w1", true) && s.pressed("work:w1").is_none(), "the host's own default is no press");
+    s.toggle("work:w1", true);
+    assert!(s.pressed("work:w1").is_some_and(|(_, before)| before.is_none()));
+    s.toggle("work:w1", true);
+    assert!(s.pressed("work:w1").is_some_and(|(_, before)| before.is_some()), "a second press knows the first");
+    s.select(Some("other".to_owned()));
+    assert!(s.pressed("work:w1").is_none());
+}
+
+#[test]
 fn rows_naming_an_item_are_found_through_group_entries() {
     let s = ready();
     assert_eq!(s.rows_naming(&["w2".to_owned()]), vec![2]);

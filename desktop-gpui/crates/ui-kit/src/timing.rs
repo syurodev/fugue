@@ -54,6 +54,10 @@ impl Follow {
     pub const THUMB: Self = Self::ms(160);
     /// One icon of a button giving way to another.
     pub const ICON_SWAP: Self = Self::ms(140);
+    /// A small change of state (FUG-637): a chevron's turn, a status dot's colour, Copy and its tick.
+    pub const STATE: Self = Self::ms(120);
+    /// A badge that comes and goes.
+    pub const BADGE: Self = Self::ms(180);
 
     const fn ms(length: u64) -> Self {
         Self { length: Duration::from_millis(length), ease: ease_in_out }

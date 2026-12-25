@@ -372,6 +372,14 @@ pointer (split, close, maximize, preset, move, sidebar) and a module switch may 
 Command Palette is instant. The slot changes (FUG-634) and the sidebar (FUG-639) move, below; the module switch
 follows (FUG-638).
 
+**Small changes of state (FUG-637; `ui-kit/src/state_change.rs`).** A chevron turns in 120 ms (`Follow::STATE`) and what
+it opened in the transcript fades in over `duration_normal`; closing removes it at once, and no height moves. A status
+dot in the session tree and the Copy button's tick change over 120 ms, and the rail's Inbox dot comes and goes over
+180 ms (`Follow::BADGE`). Chevrons and fades play only after a press: the store keeps each press by the row's key, so a
+row scrolled back, a list shown again or a group the host opens is drawn as it ends up. A second press turns the chevron
+back from where it is. From the keyboard, and under reduced motion, a chevron does not turn and nothing fades in; the
+dots follow the host either way (at once under reduced motion). None of this loops.
+
 **Slots that move (FUG-634).** The model changes at once; only the drawn rectangles follow. A split grows the new slot
 from the edge it splits, and a close folds the slot into the boundary between its neighbours (or the outer edge) while
 they take the room: 280 ms (`Opening::FRAME`, the Kit's `easing_move`), the new or closed slot fading over

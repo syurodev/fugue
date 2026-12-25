@@ -11,7 +11,9 @@
 //! Owner: the Kit layer (FUG-449). Callers: none yet.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::Instant;
 
 use gpui::prelude::*;
 use gpui::{
@@ -23,6 +25,7 @@ use gpui_component::Theme;
 
 use crate::list_model::{ListEvent, ListKey, ListModel, ListRow, Rows};
 use crate::px;
+use crate::state_change::{next_press, Press};
 use crate::theme::{Tokens, ROW_H, TEXT_BODY};
 use crate::virtual_list_row::{row_element, Frame, ROW_GAP};
 use crate::virtual_list_sticky::after_list;
@@ -52,6 +55,8 @@ pub struct VirtualList {
     surface: fn(&Tokens) -> Hsla,
     /// The row to bring into view while the list is laid out.
     reveal: Rc<RefCell<Option<SharedString>>>,
+    /// When each row was last folded or unfolded, for its chevron.
+    presses: Rc<RefCell<HashMap<SharedString, Press>>>,
     header_height: Rc<Cell<Pixels>>,
     /// The width the guessed heights were last given at.
     guessed_at: Rc<Cell<Pixels>>,
@@ -100,6 +105,7 @@ impl VirtualList {
             sticky: false,
             surface: |t| t.canvas_bg,
             reveal: Rc::default(),
+            presses: Rc::default(),
             header_height: Rc::default(),
             guessed_at: Rc::default(),
         }
@@ -203,6 +209,11 @@ impl VirtualList {
 
     fn emit(&mut self, events: Vec<ListEvent>, cx: &mut Context<Self>) {
         for event in events {
+            if let ListEvent::Toggle { key, .. } = &event {
+                let mut presses = self.presses.borrow_mut();
+                let press = next_press(presses.get(key).copied(), Instant::now());
+                presses.insert(key.clone(), press);
+            }
             cx.emit(event);
         }
         cx.notify();
@@ -241,6 +252,7 @@ impl Render for VirtualList {
             list: cx.weak_entity(),
             focus: self.focus.clone(),
             reveal: self.reveal.clone(),
+            presses: self.presses.clone(),
             sticky: self.sticky,
             header_height: self.header_height.clone(),
             guessed_at: self.guessed_at.clone(),

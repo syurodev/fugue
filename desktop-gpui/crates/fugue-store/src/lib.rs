@@ -93,6 +93,7 @@ mod login_urls;
 mod message_actions;
 mod preferences;
 mod preferences_model;
+mod presses;
 mod prompt_templates;
 mod requester;
 mod row_motion;
@@ -194,6 +195,7 @@ pub use message_actions::{
 };
 pub use preferences::{PreferencesEvent, PreferencesStore};
 pub use preferences_model::PreferencesState;
+pub use presses::Press;
 pub use prompt_templates::{default_template_title, PromptTemplate};
 pub use row_motion::{last_user_row, Anchor, Fade, RowEnter, Target as AnchorTarget, ENTER_MS};
 pub use rows_model::{Change, ItemRec, Phase as TranscriptPhase, Read as RowsRead, RowsState, Splice, TextRec};

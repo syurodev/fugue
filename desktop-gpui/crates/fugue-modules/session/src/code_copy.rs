@@ -10,7 +10,7 @@ use gpui_component::text::TextViewStyle;
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::Transcript;
-use ui_kit::{icon_button, px, ButtonKind, ControlSize, Tokens, ACTION_REST_OPACITY, LINE_CAPTION, TEXT_CAPTION};
+use ui_kit::{px, swap_icon_button, ButtonKind, ControlSize, Tokens, ACTION_REST_OPACITY, LINE_CAPTION, TEXT_CAPTION};
 
 /// The host sends no wording of its own for copying a code block, so the button is named here.
 const COPY_NAME: &str = "Copy code";
@@ -46,10 +46,10 @@ pub fn header(copy: &CodeCopy, place: String, language: Option<SharedString>, co
     let t = Tokens::of(cx);
     let key = SharedString::from(format!("code-copy:{}:{place}", copy.owner));
     let copied = copy.transcript.upgrade().is_some_and(|transcript| transcript.read(cx).is_copied(&key));
-    let (icon, name) = match (copied, copy.copied_label.is_empty()) {
-        (false, _) => (Lucide::Copy, SharedString::from(COPY_NAME)),
-        (true, true) => (Lucide::Check, SharedString::from(COPIED_NAME)),
-        (true, false) => (Lucide::Check, copy.copied_label.clone()),
+    let name = match (copied, copy.copied_label.is_empty()) {
+        (false, _) => SharedString::from(COPY_NAME),
+        (true, true) => SharedString::from(COPIED_NAME),
+        (true, false) => copy.copied_label.clone(),
     };
     // A live region, so a screen reader announces "Copied" without moving the focus.
     let confirmation = copied.then(|| {
@@ -63,9 +63,17 @@ pub fn header(copy: &CodeCopy, place: String, language: Option<SharedString>, co
         .filter(|lang| !copied && !lang.is_empty())
         .map(|lang| div().text_size(px(TEXT_CAPTION)).line_height(px(LINE_CAPTION)).text_color(t.fg_muted).child(lang));
     let (transcript, copy_key) = (copy.transcript.clone(), key.clone());
-    let button = icon_button(ElementId::from(key), ButtonKind::Ghost, icon, name, ControlSize::Compact, cx, move |_, _, cx| {
-        transcript.update(cx, |t, cx| t.copy_text(&copy_key, code.to_string(), cx)).ok();
-    })
+    let button = swap_icon_button(
+        ElementId::from(key),
+        ButtonKind::Ghost,
+        (Lucide::Copy, Lucide::Check, copied),
+        name,
+        ControlSize::Compact,
+        cx,
+        move |_, _, cx| {
+            transcript.update(cx, |t, cx| t.copy_text(&copy_key, code.to_string(), cx)).ok();
+        },
+    )
     .opacity(if copied { 1.0 } else { ACTION_REST_OPACITY })
     .group_hover(copy.group(), |s| s.opacity(1.0))
     .focus_visible(|s| s.opacity(1.0));

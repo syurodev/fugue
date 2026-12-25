@@ -7,7 +7,7 @@ use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{tool_default_open, tool_toggle_key, TranscriptRowSpec};
-use ui_kit::{icon_slot, pill, pressable, running_dot, tabular_figures, Tokens, LINE_QUIET, TEXT_SM};
+use ui_kit::{chevron_slot, icon_slot, pill, pressable, running_dot, tabular_figures, unfold, Tokens, LINE_QUIET, TEXT_SM};
 
 use crate::trow::Ctx;
 use crate::trow_detail;
@@ -79,11 +79,8 @@ pub fn line(item_id: &str, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
     }
     let label_color = if spec.running { t.fg } else { t.fg_muted };
     let open = spec.opens && ctx.state.tool_is_open(item_id);
-    let lead = if spec.opens {
-        icon_slot(if open { Lucide::ChevronDown } else { Lucide::ChevronRight }, false, cx)
-    } else {
-        icon_slot(icon(&spec.verb), spec.running, cx)
-    };
+    let press = ctx.state.pressed(&tool_toggle_key(item_id));
+    let lead = if spec.opens { chevron_slot(open, press) } else { icon_slot(icon(&spec.verb), spec.running, cx) };
     let mut row = h_flex().min_h(px(LINE_QUIET)).px_1().gap_2().items_center().child(lead).child(
         div()
             .flex_shrink_0()
@@ -113,7 +110,7 @@ pub fn line(item_id: &str, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
         Some(controls) => h_flex().w_full().min_w_0().gap_2().items_center().child(trigger).child(controls).into_any_element(),
         None => trigger.into_any_element(),
     };
-    let detail = open.then(|| trow_detail::render(item_id, ctx, cx));
+    let detail = open.then(|| unfold(trow_detail::render(item_id, ctx, cx), press));
     Some(v_flex().w_full().min_w_0().child(header).children(detail).into_any_element())
 }
 
@@ -136,14 +133,14 @@ pub fn line_with_children(
     if !nested_label.is_empty() {
         let key = format!("nested:{item_id}");
         let open = ctx.state.is_open(&key, nested_open_by_default);
-        let chevron = if open { Lucide::ChevronDown } else { Lucide::ChevronRight };
+        let press = ctx.state.pressed(&key);
         let trigger = h_flex()
             .id(ElementId::from(SharedString::from(key.clone())))
             .min_h(px(LINE_QUIET))
             .px_1()
             .gap_2()
             .items_center()
-            .child(icon_slot(chevron, false, cx))
+            .child(chevron_slot(open, press))
             .child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(nested_label.to_owned())));
         let trigger = pressable(trigger, ctx.toggler(&key, nested_open_by_default), cx);
         let body = open.then(|| {
@@ -153,7 +150,15 @@ pub fn line_with_children(
         return Some(
             v_flex()
                 .child(head)
-                .child(v_flex().ml_3().pl_2().border_l_1().border_color(t.border_subtle).child(trigger).children(body))
+                .child(
+                    v_flex()
+                        .ml_3()
+                        .pl_2()
+                        .border_l_1()
+                        .border_color(t.border_subtle)
+                        .child(trigger)
+                        .children(body.map(|body| unfold(body, press))),
+                )
                 .into_any_element(),
         );
     }

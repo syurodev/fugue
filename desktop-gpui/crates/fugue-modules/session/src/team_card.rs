@@ -230,7 +230,7 @@ impl TeamCard {
     fn row_behind(&self, cx: &App) -> Option<AnyElement> {
         let rows = self.sessions.read(cx).tree().rows();
         let row = rows.iter().find(|row| row.session_id() == Some(&self.lead))?;
-        let look = RowLook { selected: false, cursor: false, quiet: true };
+        let look = RowLook { selected: false, cursor: false, quiet: true, press: None };
         Some(row_element(row, look, Box::new(|_, _, _| {}), Box::new(|_, _, _| {}), cx))
     }
 }

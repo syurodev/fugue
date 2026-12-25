@@ -12,7 +12,7 @@ use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{copy_source, has_actions, TranscriptMessageText, TranscriptRowRecord};
 use ui_kit::{
-    hover_caption, icon_button, tabular_figures, ButtonKind, ControlSize, Tokens, ACTION_REST_OPACITY, LINE_CAPTION, TEXT_CAPTION,
+    hover_caption, swap_icon_button, tabular_figures, ButtonKind, ControlSize, Tokens, ACTION_REST_OPACITY, LINE_CAPTION, TEXT_CAPTION,
 };
 
 use crate::trow::Ctx;
@@ -49,16 +49,18 @@ fn copy_button(
     ctx: &Ctx,
     cx: &App,
 ) -> AnyElement {
-    let (icon, label) = if copied { (Lucide::Check, &words.copied_label) } else { (Lucide::Copy, &words.copy_label) };
+    let label = if copied { &words.copied_label } else { &words.copy_label };
     // A host that sent no confirmation wording still gets the copy label as the accessible name.
     let name = if label.is_empty() { words.copy_label.clone() } else { label.clone() };
     let press = ctx.copy(&row.item_id);
     let id = ElementId::from(SharedString::from(format!("copy:{}", row.item_id)));
-    icon_button(id, ButtonKind::Ghost, icon, name, ControlSize::Compact, cx, move |_, _, cx| press(cx))
-        .opacity(if copied { 1.0 } else { ACTION_REST_OPACITY })
-        .group_hover(group.clone(), |s| s.opacity(1.0))
-        .focus_visible(|s| s.opacity(1.0))
-        .into_any_element()
+    swap_icon_button(id, ButtonKind::Ghost, (Lucide::Copy, Lucide::Check, copied), name, ControlSize::Compact, cx, move |_, _, cx| {
+        press(cx)
+    })
+    .opacity(if copied { 1.0 } else { ACTION_REST_OPACITY })
+    .group_hover(group.clone(), |s| s.opacity(1.0))
+    .focus_visible(|s| s.opacity(1.0))
+    .into_any_element()
 }
 
 /// The line under message `row`, or `None` while it streams or when the host sent neither a time nor a copy label.

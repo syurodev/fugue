@@ -264,6 +264,11 @@ impl TreeState {
         }
     }
 
+    /// When the user last folded or unfolded the row of `key`.
+    pub fn pressed(&self, key: &str) -> Option<crate::Press> {
+        self.presses.get(key)
+    }
+
     /// The chevron of the row with this key.
     pub fn toggle_key(&mut self, key: &str) -> Vec<Read> {
         self.cursor = Some(key.to_owned());
@@ -276,6 +281,7 @@ impl TreeState {
 
     /// The chevron of a row: fold or unfold it.
     pub fn toggle_row(&mut self, row: &Row) -> Vec<Read> {
+        self.presses.press(&row.key, std::time::Instant::now());
         match &row.kind {
             RowKind::ClosedFold { workspace_id, .. } => self.toggle_closed(workspace_id),
             RowKind::Workspace { .. } | RowKind::Branch { .. } | RowKind::Lead { .. } => {

@@ -59,8 +59,16 @@ fn revealing_a_workspace_unfolds_it_and_moves_the_cursor_there() {
     state.toggle_fold("w:w1");
     assert!(!state.rows().iter().any(|r| r.session_id() == Some("lone")), "folded: its sessions are not rows");
     assert!(state.reveal_workspace("w1"));
+    assert!(state.pressed("w:w1").is_none(), "unfolding it for the user is no press of its chevron");
     assert!(state.rows().iter().any(|r| r.session_id() == Some("lone")));
     assert_eq!(state.cursor(), Some("w:w1"));
+}
+
+#[test]
+fn a_chevron_press_is_remembered_by_the_rows_key() {
+    let mut state = loaded();
+    state.toggle_key("w:w1");
+    assert!(state.pressed("w:w1").is_some());
 }
 
 #[test]
