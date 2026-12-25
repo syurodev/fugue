@@ -43,6 +43,7 @@ impl AppFrame {
             subtitle: SharedString::default(),
             extra: None,
             drag: None,
+            swap: None,
         };
         match kind {
             SlotKind::Accounts => {
@@ -264,7 +265,9 @@ impl AppFrame {
             let open = self.grid.is_open(kind) && kind != SlotKind::Session;
             let look = if open { ButtonKind::Ghost } else { ButtonKind::Secondary };
             let button = labeled_icon_button(format!("slot-{}-open-{label}", id.get()), label, look, icon, ControlSize::Default, cx)
-                .on_click(cx.listener(move |this, _, _, cx| this.open_kind_in(id, kind, cx)));
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.travel_press(window, cx, |this, cx| this.open_kind_in(id, kind, cx))),
+                );
             if open {
                 button.tooltip("Already open: focuses it")
             } else {

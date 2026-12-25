@@ -1,17 +1,17 @@
 //! Narrow left icon rail. Mirrors `desktop/src/renderer/frame/LeftRail.tsx`.
 
 use gpui::prelude::*;
-use gpui::{div, Context, IntoElement, SharedString};
+use gpui::{div, Context, IntoElement, SharedString, Window};
 use gpui_component::{v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use ui_kit::{icon_button, presence, ButtonKind, ControlSize, Tokens, RADIUS_CONTROL};
+use ui_kit::{icon_button, presence, sliding_wash, ButtonKind, ControlSize, Tokens, RADIUS_CONTROL};
 
 use fugue_store::SlotKind;
 
 use crate::frame::AppFrame;
 use crate::modules::{in_rail, press, Section};
-use ui_kit::px;
+use ui_kit::{px, screen_px};
 
 /// Wide enough for a compact icon button with a few pixels either side.
 pub const RAIL_WIDTH: f32 = 40.0;
@@ -51,6 +51,11 @@ fn target(id: &str) -> Option<SlotKind> {
     }
 }
 
+/// Where the item of `kind` stands in the rail, counted from the top; none for a kind with no item.
+pub(crate) fn rail_place(kind: SlotKind) -> Option<usize> {
+    ITEMS.into_iter().filter_map(|item| target(item.0).filter(|m| in_rail(*m))).position(|module| module == kind)
+}
+
 impl AppFrame {
     /// A rail item, or the palette command that stands for it (`modules::press` says what happens).
     pub(crate) fn rail_pressed(&mut self, kind: SlotKind, cx: &mut Context<Self>) {
@@ -70,7 +75,7 @@ impl AppFrame {
         cx.notify();
     }
 
-    pub fn render_rail(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn render_rail(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Tokens::of(cx);
         let (app_bg, warning, selected) = (t.app_bg, t.status_warning, t.selected_wash);
         let current = self.grid.active_kind();
@@ -79,7 +84,12 @@ impl AppFrame {
         // An item with no module is left out until it has one (FUG-573).
         let modules = ITEMS.into_iter().filter_map(|item| target(item.0).filter(|m| in_rail(*m)).map(|module| (item, module)));
         let files = self.sidebar_open && self.section == Section::Files;
-        let top = v_flex().items_center().gap_1().children(modules.map(|((id, icon, label, counts), module)| {
+        // The wash of the slot's module slides between the items; the Files item marks a sidebar section and keeps its own.
+        let side = px(ControlSize::Compact.height());
+        let pitch = side + screen_px(f32::from(window.rem_size()) / 4.0);
+        let wash = rail_place(current).filter(|_| current != SlotKind::File).map(|place| pitch * place as f32);
+        let wash = sliding_wash("rail-wash", wash, self.wash_slides.take(), (side, px(RADIUS_CONTROL)), selected);
+        let top = v_flex().relative().items_center().gap_1().child(wash).children(modules.map(|((id, icon, label, counts), module)| {
             // The Inbox's dot and its tooltip count are the host's real pending count.
             let label: SharedString =
                 if id == "rail-inbox" && pending > 0 { format!("{label} ({pending} pending)").into() } else { label.into() };
@@ -92,7 +102,7 @@ impl AppFrame {
                 cx,
                 cx.listener(move |this, _, window, cx| this.travel_press(window, cx, |this, cx| this.rail_pressed(module, cx))),
             );
-            let marked = if module == SlotKind::File { files } else { module == current };
+            let marked = module == SlotKind::File && files;
             div()
                 .relative()
                 .rounded(px(RADIUS_CONTROL))

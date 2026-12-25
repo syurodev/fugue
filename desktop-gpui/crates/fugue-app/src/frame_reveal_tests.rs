@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use fugue_store::{LinkState, SessionStore, Split, WINDOW_IDS};
+use fugue_store::{LinkState, SessionStore, SlotKind, Split, WINDOW_IDS};
 use gpui::{point, Entity, Modifiers, TestAppContext, VisualTestContext};
 use gpui_component::Root;
 
@@ -177,6 +177,26 @@ fn a_lock_right_after_an_unlock_shows_the_gate_and_the_next_unlock_fades_again(c
     // From the start again, not from where the first fade would have been.
     advance(90, cx);
     assert!(frames(cx) > 0);
+}
+
+#[gpui::test]
+fn a_lock_in_the_middle_of_a_module_switch_drops_it(cx: &mut TestAppContext) {
+    let (store, frame, cx) = locked(cx);
+    vault(&store, "unlocked", cx);
+    settle(cx);
+    let slot = active(&frame, cx);
+    for kind in [SlotKind::Vault, SlotKind::Accounts] {
+        frame.update_in(cx, |frame, window, cx| {
+            frame.travel(true, slot, window, cx, |frame, cx| frame.open_kind_in(slot, kind, cx));
+        });
+        cx.run_until_parked();
+    }
+    assert!(frame.read_with(cx, |frame, _| frame.switches.get(&slot).is_some_and(|s| s.leaving.is_some())), "nothing leaves");
+    // Told to the store only: no frame has been drawn since.
+    vault(&store, "locked", cx);
+    assert!(frame.read_with(cx, |frame, _| frame.switches.is_empty()));
+    frames(cx);
+    assert_eq!(frames(cx), 0);
 }
 
 #[gpui::test]

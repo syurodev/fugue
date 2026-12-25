@@ -15,18 +15,18 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use fugue_module_session::{Composer, SubagentsSlotView, TranscriptView, READING_COLUMN};
-use fugue_store::{Slot, SlotId, SlotKind};
+use fugue_module_session::READING_COLUMN;
+use fugue_store::{SlotId, SlotKind};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Context, Entity, SharedString, Task, Window};
-use gpui_kit_assets::IconName as Lucide;
+use gpui::{div, AnyElement, Context, Task, Window};
 use ui_kit::{px, screen_px, Travel, GUTTER};
 
-use crate::frame::{AppFrame, SlotFocus};
+use crate::frame::AppFrame;
 use crate::grid_geometry::{body_left, current, on_device, Change, Moving, Rect, Shown, Side, Stand};
 use crate::grid_view::GAP;
+use crate::kept::{Content, Kept};
 use crate::sidebar::sidebar_width;
-use crate::slot::{self, SlotCaps, SlotHeader, HEADER_H};
+use crate::slot::{self, SlotHeader, HEADER_H};
 
 pub(crate) type SlotMotion = Moving<Clock, Kept>;
 
@@ -40,34 +40,6 @@ pub(crate) struct Clock {
 
 /// The island's border on each side: GPUI's `border_1`, which the text size does not scale.
 const BORDER: f32 = 1.0;
-
-/// What a closed slot draws while it folds away, taken before the change that closed it.
-pub(crate) struct Kept {
-    slot: Slot,
-    icon: Lucide,
-    title: SharedString,
-    subtitle: SharedString,
-    caps: SlotCaps,
-    content: Content,
-    /// The rectangle its body was laid out at, which it keeps.
-    laid: Rect,
-    /// Set once it is closed: focus that finds its way into it is dropped.
-    deaf: Option<SlotFocus>,
-}
-
-enum Content {
-    Session {
-        id: String,
-        transcript: Entity<TranscriptView>,
-        composer: Entity<Composer>,
-    },
-    Draft {
-        workspace: String,
-    },
-    Subagents(Option<Entity<SubagentsSlotView>>),
-    /// The view its kind names: one entity of the window, or a placeholder.
-    Module,
-}
 
 /// How a body sits in the frame that moves over it: as wide as `laid`, placed across it by `body_left`, so only its
 /// empty margin or its right side is cut off while the room is on its way.
@@ -138,7 +110,7 @@ impl AppFrame {
         cx: &mut Context<Self>,
         change: impl FnOnce(&mut Self, &mut Context<Self>),
     ) {
-        if !pointer || cx.reduce_motion() || self.gated(cx) || self.area_bounds.get().size.width <= screen_px(0.0) {
+        if !pointer || self.gated(cx) || self.area_bounds.get().size.width <= screen_px(0.0) {
             change(self, cx);
             return;
         }
@@ -150,6 +122,11 @@ impl AppFrame {
         });
         let kept: Vec<_> = kept.collect();
         change(self, cx);
+        let kept = self.start_switches(kept, window, cx);
+        // A switch only fades under reduced motion; nothing travels.
+        if cx.reduce_motion() {
+            return;
+        }
         let after_stand = self.stand(window);
         if after_stand == before_stand {
             return;
@@ -169,6 +146,7 @@ impl AppFrame {
     /// `travel` for a button, which the keyboard works too: that change stays instant. The active slot leads.
     pub(crate) fn travel_press(&mut self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&mut Self, &mut Context<Self>)) {
         let pointer = !window.last_input_was_keyboard();
+        self.wash_slides.set(pointer);
         let lead = self.grid.active();
         self.travel(pointer, lead, window, cx, change);
     }
@@ -196,54 +174,16 @@ impl AppFrame {
         Clock { travel: Travel::default(), drew, _expiry: expiry }
     }
 
-    fn keep(&self, slot: Slot, laid: Rect, cx: &App) -> Kept {
-        let header = self.slot_header(slot, cx);
-        let content = match slot.kind {
-            SlotKind::Session if self.draft_slot == Some(slot.id) => Content::Draft { workspace: self.draft_workspace_name(cx) },
-            SlotKind::Session => match (self.grid.session_in(slot.id), self.slot_views(slot.id)) {
-                (Some(id), Some(views)) => {
-                    Content::Session { id: id.to_owned(), transcript: views.transcript.clone(), composer: views.composer.clone() }
-                }
-                _ => Content::Module,
-            },
-            SlotKind::Subagents => {
-                let views = self.subagents_session.as_deref().and_then(|id| self.session_views.get(id));
-                Content::Subagents(views.map(|views| views.subagents.clone()))
-            }
-            _ => Content::Module,
-        };
-        Kept {
-            slot,
-            icon: header.icon,
-            title: header.title,
-            subtitle: header.subtitle,
-            caps: SlotCaps::of(&self.grid, slot.id),
-            content,
-            laid,
-            deaf: None,
-        }
-    }
-
     /// Cuts the slots this change closed off from the keyboard and from their stores. The ones it fades behind a
     /// maximized slot lose the keyboard in `render_area`, as on every other path.
     fn silence(&mut self, moving: &mut SlotMotion, window: &mut Window, cx: &mut Context<Self>) {
         for piece in &mut moving.pieces {
             let Some((_, kept)) = piece.gone.as_mut() else { continue };
-            if kept.deaf.is_some() {
-                continue;
-            }
             // The slot is still drawn while it folds, so the keyboard is taken here; `recover_focus` then moves it on.
-            if self.slot_holds_focus(piece.id, window, cx) {
+            if kept.deaf.is_none() && self.slot_holds_focus(piece.id, window, cx) {
                 window.blur(cx);
             }
-            let handle = cx.focus_handle();
-            let _subscription = cx.on_focus_in(&handle, window, |_, window, cx| window.blur(cx));
-            kept.deaf = Some(SlotFocus { handle, _subscription });
-            if let Content::Session { id, composer, .. } = &kept.content {
-                if !self.grid.shown_sessions().contains(id) {
-                    composer.update(cx, |composer, cx| composer.retire(cx));
-                }
-            }
+            self.deafen(kept, window, cx);
         }
     }
 
@@ -307,7 +247,8 @@ impl AppFrame {
             }
             _ => None,
         };
-        let header = SlotHeader { icon: kept.icon, title: kept.title.clone(), subtitle: kept.subtitle.clone(), extra, drag: None };
+        let header =
+            SlotHeader { icon: kept.icon, title: kept.title.clone(), subtitle: kept.subtitle.clone(), extra, drag: None, swap: None };
         let session = matches!(kept.content, Content::Session { .. });
         let body = self.closed_body(kept, window, cx);
         let fit = Fit::new(kept.laid, now, true, session, window.scale_factor()).of_kind(kept.slot.kind);
@@ -317,27 +258,6 @@ impl AppFrame {
         let wrapped = div().id(("slot", id.get() as usize)).relative().flex().flex_col().size_full().child(island);
         let wrapped = wrapped.when_some(kept.deaf.as_ref(), |el, deaf| el.track_focus(&deaf.handle));
         wrapped.child(div().absolute().inset_0().occlude()).into_any_element()
-    }
-
-    /// What a closed slot held. Nothing when another slot draws it by now: a view is never drawn twice.
-    fn closed_body(&mut self, kept: &Kept, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let elsewhere = match &kept.content {
-            Content::Session { id, .. } => self.grid.slot_showing(id).is_some(),
-            Content::Draft { .. } => self.draft_slot.is_some(),
-            _ => !kept.slot.kind.can_repeat() && self.grid.is_open(kept.slot.kind),
-        };
-        if elsewhere {
-            return div().into_any_element();
-        }
-        match &kept.content {
-            Content::Session { transcript, composer, .. } => {
-                self.session_column(kept.slot.id, transcript.clone(), composer, window, cx).into_any_element()
-            }
-            Content::Draft { workspace } => self.draft_body(workspace.clone(), cx).into_any_element(),
-            Content::Subagents(Some(view)) => div().flex_1().min_h_0().child(view.clone()).into_any_element(),
-            Content::Subagents(None) => div().into_any_element(),
-            Content::Module => self.slot_body(kept.slot, window, cx),
-        }
     }
 }
 

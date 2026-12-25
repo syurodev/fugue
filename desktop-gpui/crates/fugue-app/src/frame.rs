@@ -1,7 +1,7 @@
 //! The app frame: the view that lays out the title bar, the rail, the sidebar island and the slot islands,
 //! and reads everything it shows from the session store.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -26,6 +26,7 @@ use crate::grid_keys::{
 use crate::grid_motion::SlotMotion;
 use crate::grid_view::GridBounds;
 use crate::host_start::HostStart;
+use crate::module_switch::Switch;
 use crate::modules::{has_view, Section};
 use crate::perf::{self, Perf};
 use crate::session_views::SessionViews;
@@ -110,6 +111,11 @@ pub struct AppFrame {
     pub(crate) layout: Entity<LayoutStore>,
     /// The layout change on its way, with what its closed slots still draw (`grid_motion.rs`).
     pub(crate) slot_motion: Option<SlotMotion>,
+    /// The slots whose module is changing, with the picture of what leaves (`module_switch.rs`).
+    pub(crate) switches: HashMap<SlotId, Switch>,
+    pub(crate) switch_number: u64,
+    /// Set by a button press: the next frame slides the rail's wash to the active item instead of moving it at once.
+    pub(crate) wash_slides: Cell<bool>,
     /// The rail, sidebar and slots fade in when a gate this window drew goes away; a window that drew none shows them
     /// at once (FUG-636).
     pub(crate) reveal: Reveal,
@@ -136,6 +142,7 @@ impl AppFrame {
             if this.gated(cx) {
                 // A lock keeps nothing of a closed slot, whether or not the window is drawn again.
                 this.slot_motion = None;
+                this.switches.clear();
             }
             this.adopt_first_session(cx);
             this.try_restore(cx);
@@ -211,6 +218,9 @@ impl AppFrame {
             arrival: None,
             layout,
             slot_motion: None,
+            switches: HashMap::new(),
+            switch_number: 0,
+            wash_slides: Cell::new(false),
             reveal: Reveal::default(),
             tree,
             perf: Perf::from_env(launched, fugue_store::window_pool_index(window_id).unwrap_or(0)),
@@ -351,7 +361,7 @@ impl Render for AppFrame {
             .gap_1()
             .px_1()
             .pb_1()
-            .child(self.render_rail(cx))
+            .child(self.render_rail(window, cx))
             .child(self.render_area(window, cx));
         // Opacity only: the rail, sidebar and slots stand where they belong, and take focus and clicks, from the start.
         let body = self.reveal.show(body, window, cx);
