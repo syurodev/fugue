@@ -58,6 +58,12 @@ pub(crate) fn slot_rects(columns: &[GridColumn], width: f32, height: f32, gap: f
     layout
 }
 
+/// Where a body `laid` wide starts, from the left of a frame now `now` wide: centred across it, but no further left
+/// than `slack`, the empty margin the body has beside its widest row, so the start of a line is never cut off.
+pub(crate) fn body_left(now: f32, laid: f32, slack: f32) -> f32 {
+    ((now - laid) / 2.0).max(-slack).round()
+}
+
 /// The boundary a slot comes out of or goes into: along the columns when its whole column is new or goes, else along
 /// the rows of its column.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -10,7 +10,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use fugue_module_session::{Composer, SubagentsSlotView, TranscriptView};
+use fugue_module_session::{Composer, SubagentsSlotView, TranscriptView, READING_COLUMN};
 use fugue_store::{Slot, SlotId, SlotKind};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, Entity, SharedString, Task, Window};
@@ -18,7 +18,7 @@ use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{px, screen_px, Travel};
 
 use crate::frame::{AppFrame, SlotFocus};
-use crate::grid_geometry::{current, on_device, slot_rects, Change, Moving, Rect, Shown};
+use crate::grid_geometry::{body_left, current, on_device, slot_rects, Change, Moving, Rect, Shown};
 use crate::grid_view::GAP;
 use crate::slot::{self, SlotCaps, SlotHeader, HEADER_H};
 
@@ -63,13 +63,14 @@ enum Content {
     Module,
 }
 
-/// How a body sits in the frame that moves over it: as wide as `laid`, centred across but never starting left of the
-/// frame, so only its right side is cut off while the room is on its way.
+/// How a body sits in the frame that moves over it: as wide as `laid` and centred across (`body_left`), so only what
+/// is beyond its widest row, or else its right side, is cut off while the room is on its way.
 #[derive(Clone, Copy)]
 pub(crate) struct Fit {
     laid: Rect,
     now: Rect,
     height: Height,
+    session: bool,
     scale: f32,
 }
 
@@ -90,7 +91,7 @@ impl Fit {
             (true, false) => Height::Top,
             (true, true) => Height::Bottom,
         };
-        Self { laid, now, height, scale }
+        Self { laid, now, height, session, scale }
     }
 
     pub(crate) fn body(self, body: AnyElement) -> AnyElement {
@@ -98,7 +99,9 @@ impl Fit {
         let border = on_device(BORDER, self.scale).max(1.0 / self.scale);
         let width = (self.laid.w - 2.0 * border).max(0.0);
         let height = (self.laid.h - 2.0 * border - on_device(f32::from(px(HEADER_H)), self.scale)).max(0.0);
-        let left = ((self.now.w - self.laid.w) / 2.0).max(0.0).round();
+        // Only the Session says how wide its rows get; any other body is taken to fill its width.
+        let slack = if self.session { ((width - f32::from(px(READING_COLUMN))) / 2.0).max(0.0) } else { 0.0 };
+        let left = body_left(self.now.w, self.laid.w, slack);
         let held = div().absolute().flex().flex_col().w(screen_px(width)).left(screen_px(left));
         let held = match self.height {
             Height::Frames => held.top_0().bottom_0(),

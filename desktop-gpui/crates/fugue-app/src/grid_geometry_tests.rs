@@ -203,3 +203,11 @@ fn only_a_new_or_closed_slot_keeps_its_height_and_a_new_one_keeps_it_through_a_s
     });
     assert_eq!((keeps(&closed, third), keeps(&closed, first)), (Some(true), Some(false)));
 }
+
+#[test]
+fn a_body_starts_left_of_its_frame_only_by_its_empty_margin() {
+    assert_eq!(body_left(1200.0, 1000.0, 0.0), 100.0);
+    assert_eq!(body_left(500.0, 1000.0, 0.0), 0.0);
+    assert_eq!(body_left(900.0, 1000.0, 90.0), -50.0);
+    assert_eq!(body_left(500.0, 1000.0, 90.0), -90.0);
+}
