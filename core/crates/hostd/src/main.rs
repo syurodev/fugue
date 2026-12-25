@@ -129,6 +129,8 @@ fn open_workspaces(
         runtime_dir,
         clock,
         ids,
+        wait: workspace::WAIT,
+        probe: Arc::new(|_| {}),
         // The grants of the sessions are the session runtime's, which is not here yet.
         policy_changed: Arc::new(|_| {}),
     };

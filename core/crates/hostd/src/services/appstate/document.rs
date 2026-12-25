@@ -11,6 +11,8 @@ use serde_json::value::RawValue;
 
 pub(super) const LAYOUT_MAX_BYTES: usize = 64 * 1024;
 pub(super) const PREFERENCES_MAX_BYTES: usize = 16 * 1024;
+/// The most objects and arrays inside each other that Go's decoder reads.
+const DEPTH_MAX: usize = 10_000;
 
 fn invalid() -> Error {
     Error::new(Code::AppStateInvalidDocument, "the document is not valid JSON with an integer schema_version >= 1")
@@ -20,6 +22,9 @@ pub(super) fn validate(raw: &[u8], limit: usize, too_large: &'static str) -> Res
     if raw.len() > limit {
         return Err(Error::new(Code::AppStateTooLarge, too_large));
     }
+    if deeper_than(raw, DEPTH_MAX) {
+        return Err(invalid());
+    }
     let envelope: Envelope<'_> = serde_json::from_slice(raw).map_err(|_| invalid())?;
     // A number only: Go refuses a quoted one, and reads no fraction or exponent.
     let version = envelope.0.map(RawValue::get);
@@ -28,6 +33,22 @@ pub(super) fn validate(raw: &[u8], limit: usize, too_large: &'static str) -> Res
         Some(n) if n >= 1 => Ok(()),
         _ => Err(invalid()),
     }
+}
+
+/// Whether more than `max` brackets outside strings are open at once.
+fn deeper_than(raw: &[u8], max: usize) -> bool {
+    let (mut depth, mut quoted, mut escaped) = (0_usize, false, false);
+    raw.iter().any(|byte| {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' if quoted => escaped = true,
+            b'"' => quoted = !quoted,
+            b'[' | b'{' if !quoted => depth += 1,
+            b']' | b'}' if !quoted => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth > max
+    })
 }
 
 struct Envelope<'a>(Option<&'a RawValue>);
@@ -136,6 +157,16 @@ mod tests {
         ] {
             assert_eq!(check(bad), Err(Code::AppStateInvalidDocument), "{bad}");
         }
+    }
+
+    #[test]
+    fn nesting_past_what_go_reads_is_refused() {
+        // The document itself is one level.
+        let nested = |levels: usize| format!(r#"{{"schema_version":1,"n":"[[","s":{}{}}}"#, "[".repeat(levels), "]".repeat(levels));
+        assert_eq!(check(&nested(DEPTH_MAX - 1)), Ok(()));
+        assert_eq!(check(&nested(DEPTH_MAX)), Err(Code::AppStateInvalidDocument));
+        // Brackets in a string, also after an escaped quote, open nothing.
+        assert_eq!(check(&format!(r#"{{"schema_version":1,"s":"\"{}"}}"#, "[".repeat(DEPTH_MAX + 1))), Ok(()));
     }
 
     #[test]

@@ -85,6 +85,11 @@ impl Error {
         Self { kind, message, key: None, version: None, position: None, trail: Vec::new(), unknown: false }
     }
 
+    /// What a [`crate::Records`] answers when the database cannot be reached.
+    pub fn unreached() -> Self {
+        Self::new(Kind::WriteFailed, "the workspace table could not be reached")
+    }
+
     pub fn message(&self) -> &'static str {
         self.message
     }

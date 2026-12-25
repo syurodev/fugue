@@ -3,7 +3,7 @@
 use std::fs;
 use std::os::unix::fs::{symlink, DirBuilderExt};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use fugue_platform::clock::{Clock, SystemClock};
@@ -12,10 +12,16 @@ use fugue_proto::generated::fugue::workspace::v1 as pb;
 use fugue_rpc::{ConnectionId, ShutdownHandle};
 use fugue_storage::Store;
 use sha2::{Digest, Sha256};
+use tokio::sync::oneshot;
 
 use super::*;
 use crate::events::Subscription;
 use crate::state::ClientKind;
+
+mod gate;
+mod hang;
+
+use self::gate::Hang;
 
 /// Only ends a test that would hang.
 pub(super) const BOUND: Duration = Duration::from_secs(30);
@@ -33,10 +39,16 @@ pub(super) struct Fixture {
     pub(super) host: Arc<WorkspaceHost>,
     /// The workspaces whose policy changed.
     pub(super) policy: Arc<Mutex<Vec<String>>>,
+    pub(super) hang: Arc<Hang>,
 }
 
 impl Fixture {
     pub(super) fn new(name: &str) -> Self {
+        Self::waiting(name, WAIT)
+    }
+
+    /// [`Fixture::new`] whose callers wait `wait` for the files of a workspace.
+    pub(super) fn waiting(name: &str, wait: Duration) -> Self {
         let dir = std::env::temp_dir().join(format!("fugue-hostd-ws-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         for sub in ["data", "home", "run", "repo"] {
@@ -51,6 +63,8 @@ impl Fixture {
         let state = HostState::new(handle, Arc::clone(&hub));
         let policy = Arc::new(Mutex::new(Vec::new()));
         let told = Arc::clone(&policy);
+        let hang = Arc::new(Hang::default());
+        let touched = Arc::clone(&hang);
         let setup = Setup {
             fugue_home: None,
             user_home: dir.join("home"),
@@ -58,10 +72,12 @@ impl Fixture {
             runtime_dir: dir.join("run"),
             clock,
             ids,
+            wait,
+            probe: Arc::new(move |id| touched.touched(id)),
             policy_changed: Arc::new(move |id| lock(&told).push(id.to_owned())),
         };
         let host = WorkspaceHost::open(setup, Arc::clone(&store), Arc::clone(&hub), Arc::clone(&state), |_, _| {}).unwrap();
-        Self { dir, state, hub, store, host, policy }
+        Self { dir, state, hub, store, host, policy, hang }
     }
 
     pub(super) fn connect(&self, conn: u64) -> Caller {
@@ -258,12 +274,27 @@ async fn a_change_is_made_and_announced_though_the_caller_went_away() {
     let fx = Fixture::new("gone");
     let caller = fx.connect(1);
     let mut events = fx.subscribe(WORKSPACES).await;
+    // The ID of a new workspace is not known beforehand: the storage thread is what waits.
+    let (reached, stopped) = oneshot::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let store = Arc::clone(&fx.store);
+    let holder = tokio::spawn(async move {
+        store
+            .call(move |_| {
+                let _told = reached.send(());
+                let _released = released.recv();
+                Ok(())
+            })
+            .await
+    });
+    stopped.await.unwrap();
     let request = pb::CreateWorkspaceRequest { name: "w".to_owned(), ..Default::default() };
     let mut call = Box::pin(Arc::clone(&fx.host).create(caller, request));
-
-    // Polled once, which hands the job to the storage thread, then dropped.
+    // Its thread is started, and cannot end while the storage thread waits.
     assert!(futures::poll!(&mut call).is_pending());
     drop(call);
+    drop(release);
+    holder.await.unwrap().unwrap();
 
     let (kind, summary) = next(&mut events).await;
     assert_eq!((kind, &summary["name"]), ("created", &serde_json::json!("w")));
@@ -347,27 +378,4 @@ async fn a_patch_is_applied_once_for_one_command() {
     assert_eq!(other.message(), "command_id was already used for a different command");
     let stale = Arc::clone(&fx.host).patch(caller, request("c2", "auto")).await.unwrap_err();
     assert_eq!(stale.message(), "workspace configuration changed since it was reviewed");
-}
-
-#[tokio::test]
-async fn the_host_stops_with_files_watched() {
-    let fx = Fixture::new("stop");
-    let caller = fx.connect(1);
-    let workspace = fx.with_repo(caller).await;
-    fs::write(fx.repo().join("a"), "1").unwrap();
-    let request = pb::SetOpenFilesRequest {
-        window_id: "w1".to_owned(),
-        files: vec![pb::OpenFile {
-            workspace_id: workspace.id.clone(),
-            root_name: "repo".to_owned(),
-            path: "a".to_owned(),
-            ..Default::default()
-        }],
-        ..Default::default()
-    };
-    assert_eq!(Arc::clone(&fx.host).set_open_files(caller, request).await.unwrap().watched, 1);
-
-    fx.host.close(BOUND).await.unwrap();
-    assert_eq!(fx.host.supervisor.running(), 0);
-    fx.store.close(BOUND).await.unwrap();
 }

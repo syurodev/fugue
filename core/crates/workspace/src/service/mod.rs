@@ -14,7 +14,6 @@ use std::sync::Arc;
 
 use fugue_platform::clock::{rfc3339_utc, Clock};
 use fugue_platform::ids::IdGenerator;
-use fugue_storage::rusqlite::Connection;
 
 use crate::config::{self, EffectiveConfig, PolicyDiff, Tier};
 use crate::files::PathLocks;
@@ -23,7 +22,8 @@ use crate::root::{missing_names, validate_root};
 use crate::workspacemd::workspace_md;
 use crate::{Error, Kind, Paths, Result, Root, RootSpec};
 
-pub use store::Record;
+pub use delete::Removal;
+pub use store::{Record, Records};
 
 /// A loaded workspace. `config` is what applies now: an edit that waits for confirmation is not
 /// in it. It has no `Debug`: it holds paths and command lines.
@@ -52,6 +52,10 @@ pub struct Workspace {
 /// called right after the change is stored and must not block.
 pub type PolicyChanged = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// Called with a workspace ID before its files are touched. Tests of the host block in it to
+/// stand for a file system that does not answer.
+pub type Probe = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// The workspaces of one host.
 pub struct Workspaces {
     pub(crate) paths: Paths,
@@ -61,6 +65,7 @@ pub struct Workspaces {
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) ids: Arc<dyn IdGenerator>,
     pub(crate) policy_changed: PolicyChanged,
+    pub(crate) probe: Probe,
     pub(crate) locks: PathLocks,
 }
 
@@ -79,8 +84,16 @@ impl Workspaces {
             clock,
             ids,
             policy_changed,
+            probe: Arc::new(|_| {}),
             locks: PathLocks::default(),
         }
+    }
+
+    /// [`Workspaces::new`] that tells `probe` before the files of a workspace are touched.
+    #[must_use]
+    pub fn probed_by(mut self, probe: Probe) -> Self {
+        self.probe = probe;
+        self
     }
 
     pub fn paths(&self) -> &Paths {
@@ -100,7 +113,7 @@ impl Workspaces {
 
     /// Creates the directory of a new workspace, its `fugue.toml`, the accepted copy and the
     /// record.
-    pub fn create(&self, db: &Connection, name: &str, specs: &[RootSpec]) -> Result<Workspace> {
+    pub fn create(&self, db: &impl Records, name: &str, specs: &[RootSpec]) -> Result<Workspace> {
         if name.is_empty() || !config::is_printable_name(name) {
             return Err(Error::new(Kind::RootInvalid, "a workspace name must have 1 to 200 printable characters and no '`'"));
         }
@@ -110,6 +123,7 @@ impl Workspaces {
         // Refuses, among others, a name that holds a secret, before anything is made.
         config::decode(Tier::Workspace, &content, &self.home)?;
 
+        (self.probe)(&id);
         permissions::create_dirs(&self.paths.workspaces_dir)?;
         permissions::create_dirs(&self.paths.scratch_dir(&id))?;
         let dir = self.paths.workspace_dir(&id);
@@ -119,18 +133,16 @@ impl Workspaces {
         self.write_accepted(&id, &content)?;
 
         let hash = config::hash(&content);
-        store::insert(
-            db,
-            &Record {
-                id: id.clone(),
-                config_revision: 1,
-                policy_revision: 1,
-                config_hash: hash.clone(),
-                accepted_hash: hash,
-                missing_roots: missing_names(&roots),
-                created_at: rfc3339_utc(self.clock.now()),
-            },
-        )?;
+        let record = Record {
+            id: id.clone(),
+            config_revision: 1,
+            policy_revision: 1,
+            config_hash: hash.clone(),
+            accepted_hash: hash,
+            missing_roots: missing_names(&roots),
+            created_at: rfc3339_utc(self.clock.now()),
+        };
+        db.run(move |db| store::insert(db, &record))?;
         self.get(db, &id)
     }
 
@@ -149,13 +161,18 @@ impl Workspaces {
         Ok(roots)
     }
 
+    /// The IDs of every workspace, oldest first. It reads the database only.
+    pub fn ids(&self, db: &impl Records) -> Result<Vec<String>> {
+        db.run(|db| Ok(store::list(db)?.into_iter().map(|record| record.id).collect()))
+    }
+
     /// Every workspace, oldest first.
-    pub fn list(&self, db: &Connection) -> Result<Vec<Workspace>> {
-        store::list(db)?.iter().map(|record| self.get(db, &record.id)).collect()
+    pub fn list(&self, db: &impl Records) -> Result<Vec<Workspace>> {
+        self.ids(db)?.iter().map(|id| self.get(db, id)).collect()
     }
 
     /// The canonical directory a vendor session starts in.
-    pub fn session_cwd(&self, db: &Connection, id: &str, root_name: &str) -> Result<PathBuf> {
+    pub fn session_cwd(&self, db: &impl Records, id: &str, root_name: &str) -> Result<PathBuf> {
         let workspace = self.get(db, id)?;
         if let Some(err) = workspace.config_error {
             return Err(err);
@@ -177,7 +194,8 @@ impl Workspaces {
             if !missing.contains(&root.name) {
                 missing.push(root.name.clone());
             }
-            store::set_missing(db, id, &missing)?;
+            let id = id.to_owned();
+            db.run(move |db| store::set_missing(db, &id, &missing))?;
             return Err(Error::new(Kind::RootMissing, "the root is missing on disk"));
         }
         Ok(PathBuf::from(&root.path))

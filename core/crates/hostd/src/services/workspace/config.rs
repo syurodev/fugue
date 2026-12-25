@@ -11,7 +11,8 @@ use serde_json::Value;
 
 use super::errors::{refused, said};
 use super::lifecycle::{too_large, CONFIG_MAX_BYTES};
-use super::{effective, lock, Caller, WorkspaceHost};
+use super::work::{Begun, Lane};
+use super::{effective, Caller, WorkspaceHost};
 use crate::services::dedup::{fingerprint, Fingerprint};
 
 const PATCHES_MAX: usize = 64;
@@ -98,8 +99,8 @@ impl WorkspaceHost {
         _: Caller,
         req: pb::GetEffectiveConfigRequest,
     ) -> RpcResult<pb::GetEffectiveConfigResponse> {
-        self.on_store(move |host, db| {
-            let workspace = host.model.get(db, &req.id).map_err(refused)?;
+        self.on_workspace(req.id, move |host, db, id| {
+            let workspace = host.model.get(db, id).map_err(refused)?;
             host.watch.note(&workspace);
             if workspace.pending_confirmation {
                 host.publish("pending_confirmation", &workspace);
@@ -110,7 +111,7 @@ impl WorkspaceHost {
                 .map_err(|_| said(Code::Internal, "encode effective workspace configuration"))?;
             Ok(response)
         })
-        .await
+        .await?
     }
 
     /// Reads a file without writing it. Every file that does not read gives one issue, also when
@@ -120,7 +121,8 @@ impl WorkspaceHost {
             return Err(too_large());
         }
         let issues = self
-            .blocking(move |_| match validate_config(Tier::Workspace, &req.raw_toml) {
+            .work
+            .run("", Lane::Files, self.wait, move || match validate_config(Tier::Workspace, &req.raw_toml) {
                 Ok(()) => Ok(Vec::new()),
                 Err(error) if error.kind == Kind::ConfigInvalid => {
                     let (line, column) = error.position.unwrap_or_default();
@@ -152,17 +154,17 @@ impl WorkspaceHost {
         }
         let request = patch_fingerprint(&req.workspace_id, &req.expected_hash, &asked);
         let workspace: pb::Workspace = self
-            .on_store(move |host, db| {
-                let replayed = lock(&host.patches).replay(&req.command_id, &request).map_err(|error| crate::errors::rpc_error(&error))?;
-                if let Some(changed) = replayed {
-                    return host.answer(db, caller, &changed);
-                }
-                let changed = host.model.patch_config(db, &req.workspace_id, &req.expected_hash, &patches(asked)).map_err(refused)?;
+            .on_workspace(req.workspace_id, move |host, db, id| {
+                let running = match host.patches.begin(&req.command_id, request).map_err(|error| crate::errors::rpc_error(&error))? {
+                    Begun::Done(changed) => return host.answer(db, caller, &changed),
+                    Begun::Run(running) => running,
+                };
+                let changed = host.model.patch_config(db, id, &req.expected_hash, &patches(asked)).map_err(refused)?;
                 host.changed("config_changed", &changed);
-                lock(&host.patches).save(&req.command_id, request, changed.clone());
+                running.done(changed.clone());
                 host.answer(db, caller, &changed)
             })
-            .await?;
+            .await??;
         Ok(pb::PatchWorkspaceConfigResponse { workspace: workspace.into(), ..Default::default() })
     }
 }

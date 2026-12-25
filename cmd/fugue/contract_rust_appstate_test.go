@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	appstatev1 "github.com/syurodev/fugue/pkg/pb/fugue/appstate/v1"
 	"github.com/syurodev/fugue/pkg/pb/fugue/appstate/v1/appstatev1connect"
@@ -26,6 +27,7 @@ func appstateCases() []contractCase {
 		{name: "the app state", run: runAppState},
 		{name: "the most saved windows", run: runMostWindows},
 		{name: "app state calls a client may not make", run: runAppStateRefused, gaps: appStateTopicGaps()},
+		{name: "a document nested as deep as is read", run: runDeepDocument},
 	}
 }
 
@@ -83,6 +85,22 @@ func runMostWindows(h *contractHost) {
 		contractCall(h, "put "+n, client.PutWindow, &appstatev1.PutWindowRequest{
 			CommandId: "c" + n, WindowId: fmt.Sprintf("0198f000-0000-7000-8000-%012d", i), Layout: []byte(`{"schema_version":1}`),
 		})
+	}
+}
+
+// runDeepDocument saves a document at the most levels Go's decoder reads, and one past it.
+func runDeepDocument(h *contractHost) {
+	conn := h.join(hostv1.ClientKind_CLIENT_KIND_APP)
+	client := appstatev1connect.NewAppStateServiceClient(conn.hc, probeBaseURL)
+	// The document itself is one of the 10,000 levels.
+	for _, tc := range []struct {
+		step, command string
+		levels        int
+	}{{"put at the limit", "c1", 9999}, {"put past the limit", "c2", 10000}} {
+		layout := `{"schema_version":1,"slots":` + strings.Repeat("[", tc.levels) + strings.Repeat("]", tc.levels) + "}"
+		response := contractCall(h, tc.step, client.PutWindow,
+			&appstatev1.PutWindowRequest{CommandId: tc.command, WindowId: windowOne, Layout: []byte(layout)})
+		h.record(tc.step+" revision", response.GetRevision())
 	}
 }
 

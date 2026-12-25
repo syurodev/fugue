@@ -2,9 +2,10 @@
 //! the workspace model of `fugue_workspace`: the port of the workspace half of `internal/app` and
 //! `internal/hostapi`. The model authorizes nothing; who may call is decided here.
 //!
-//! A lifecycle call is one job on the storage thread: it reads, changes and publishes there, so
-//! the events leave in the order of the changes and a caller that goes away loses none. File
-//! calls run on blocking threads, a bounded number at a time.
+//! Every call that reads or changes a workspace runs on a blocking thread, under the lock of
+//! that workspace, and reaches the database one short step at a time: a file system that hangs
+//! holds up its own workspace only. The thread publishes what it changed, so the events of a
+//! workspace leave in the order of its changes and a caller that goes away loses none.
 //!
 //! Callers: `main` and `hooks`.
 
@@ -13,9 +14,12 @@ mod effective;
 mod errors;
 mod files;
 mod lifecycle;
+mod look;
+mod notice;
 mod routes;
 mod view;
 mod watch;
+mod work;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -27,15 +31,13 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::IdGenerator;
 use fugue_platform::supervise::Supervisor;
 use fugue_rpc::{CallContext, ConnectionId, RpcResult};
-use fugue_storage::rusqlite::Connection;
 use fugue_storage::Store;
 use fugue_workspace::config::PolicyDiff;
 use fugue_workspace::files::FileStamp;
-use fugue_workspace::{Paths, Workspace, Workspaces};
-use tokio::sync::Semaphore;
+use fugue_workspace::{Kind, Paths, Probe, Workspace, Workspaces};
 use tokio_util::sync::CancellationToken;
 
-use super::dedup::Dedup;
+use self::work::{Commands, Lane, Table, Work};
 use crate::events::{Event, EventHub, DEFAULT_RING_CAP};
 use crate::state::{ClientKind, HostState};
 
@@ -43,8 +45,10 @@ pub(crate) use routes::routes;
 
 const WORKSPACES: &str = "workspaces";
 const WORKSPACE_FILES: &str = "workspace_files";
-/// Blocking file calls that run at once.
-const FILE_CALLS: usize = 8;
+/// How long a call waits for the files of its workspace.
+pub(crate) const WAIT: Duration = Duration::from_secs(30);
+/// How long a list waits for one workspace before it gives it as it was last seen.
+const LIST_WAIT: Duration = Duration::from_secs(5);
 const PATCH_DEDUP_CAP: usize = 128;
 const WRITE_DEDUP_CAP: usize = 128;
 /// Shown changes remembered for one connection.
@@ -59,7 +63,12 @@ pub(crate) struct Setup {
     pub(crate) runtime_dir: PathBuf,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) ids: Arc<dyn IdGenerator>,
-    /// Told on the storage thread that the policy of a workspace changed, so that the grants of
+    /// How long a call waits for the files of its workspace: [`WAIT`].
+    pub(crate) wait: Duration,
+    /// Told the workspace before its files are touched, on the thread that touches them. Tests
+    /// block in it to stand for a file system that does not answer.
+    pub(crate) probe: Probe,
+    /// Told on the thread that made the change that the policy of a workspace changed, so that the grants of
     /// its sessions end. It must not block.
     pub(crate) policy_changed: Arc<dyn Fn(&str) + Send + Sync>,
 }
@@ -76,11 +85,11 @@ pub(crate) struct WorkspaceHost {
     state: Arc<HostState>,
     model: Arc<Workspaces>,
     shown: Mutex<HashMap<u64, BTreeMap<String, Shown>>>,
-    /// Locked only on the storage thread.
-    patches: Mutex<Dedup<Workspace>>,
-    /// Held from the lookup to the save of one write, on a blocking thread.
-    writes: Arc<tokio::sync::Mutex<Dedup<FileStamp>>>,
-    busy: Arc<Semaphore>,
+    patches: Commands<Workspace>,
+    writes: Commands<FileStamp>,
+    work: Work,
+    wait: Duration,
+    probe: Probe,
     watch: watch::Watch,
     supervisor: Supervisor,
 }
@@ -101,7 +110,8 @@ impl WorkspaceHost {
     ) -> Result<Arc<Self>, Error> {
         let paths =
             Paths::resolve(setup.fugue_home.as_deref(), &setup.user_home, &setup.data_dir, &setup.runtime_dir).map_err(Error::from)?;
-        let model = Arc::new(Workspaces::new(paths, &setup.user_home, setup.clock, setup.ids, setup.policy_changed));
+        let model = Workspaces::new(paths, &setup.user_home, setup.clock, setup.ids, setup.policy_changed);
+        let model = Arc::new(model.probed_by(Arc::clone(&setup.probe)));
         let tasks = std::num::NonZeroUsize::MIN;
         let host = Arc::new(Self {
             store,
@@ -109,15 +119,17 @@ impl WorkspaceHost {
             state,
             model,
             shown: Mutex::new(HashMap::new()),
-            patches: Mutex::new(Dedup::new(PATCH_DEDUP_CAP)),
-            writes: Arc::new(tokio::sync::Mutex::new(Dedup::new(WRITE_DEDUP_CAP))),
-            busy: Arc::new(Semaphore::new(FILE_CALLS)),
+            patches: Commands::new(PATCH_DEDUP_CAP),
+            writes: Commands::new(WRITE_DEDUP_CAP),
+            work: Work::new(),
+            wait: setup.wait,
+            probe: setup.probe,
             watch: watch::Watch::new(),
             supervisor: Supervisor::new(&CancellationToken::new(), tasks, report),
         });
         host.register_topics()?;
         let watched = Arc::downgrade(&host);
-        host.supervisor.spawn("workspace.watch", move |stop| watch::run(watched, stop))?;
+        host.supervisor.spawn("workspace.watch", move |stop| look::run(watched, stop))?;
         Ok(host)
     }
 
@@ -136,18 +148,21 @@ impl WorkspaceHost {
 
     /// The snapshot of the `workspaces` topic.
     async fn summaries(self: &Arc<Self>) -> Result<Vec<u8>, Error> {
-        let host = Arc::clone(self);
-        self.store
-            .call(move |db| {
-                let all = host.model.list(db)?;
-                view::payload(&all.iter().map(view::Summary::of).collect::<Vec<_>>())
-            })
-            .await
+        let all = self.all().await.map_err(Error::from)?;
+        view::payload(&all.iter().map(|workspace| view::Summary::of(workspace)).collect::<Vec<_>>())
     }
 
-    /// Stops the watcher and waits for it.
+    /// Waits for the changes that run, then stops the watcher. Called before the store closes.
     pub(crate) async fn close(&self, deadline: Duration) -> Result<(), Error> {
-        self.supervisor.shutdown(deadline).await
+        let drained = self.work.drain(deadline).await;
+        self.supervisor.shutdown(deadline).await?;
+        drained.then_some(()).ok_or_else(|| Error::new(Code::DeadlineExceeded, "a workspace change is still running"))
+    }
+
+    /// Stops the watcher alone, so that a test drives the looks by hand.
+    #[cfg(test)]
+    async fn stop_looking(&self) {
+        self.supervisor.shutdown(WAIT).await.unwrap();
     }
 
     /// Forgets what a closed connection was shown and had open. Called after its lease is gone,
@@ -157,27 +172,61 @@ impl WorkspaceHost {
         self.watch.disconnected(conn);
     }
 
-    /// Runs `work` on the storage thread, to its end even if the caller goes away.
-    async fn on_store<T: Send + 'static>(
+    /// Runs `work` alone for the workspace `id` on a blocking thread, to its end even if the
+    /// caller goes away. `None` when the caller stopped waiting.
+    async fn try_on_workspace<T: Send + 'static>(
         self: &Arc<Self>,
-        work: impl FnOnce(&Self, &Connection) -> RpcResult<T> + Send + 'static,
-    ) -> RpcResult<T> {
-        let host = Arc::clone(self);
-        self.store.call(move |db| Ok(work(&host, db))).await.map_err(|err| crate::errors::rpc_error(&err))?
+        id: String,
+        wait: Duration,
+        work: impl FnOnce(&Self, &Table, &str) -> T + Send + 'static,
+    ) -> RpcResult<Option<T>> {
+        let (host, table) = (Arc::clone(self), Table::new(&self.store));
+        let key = id.clone();
+        self.work.try_run(&key, Lane::Change, wait, move || work(&host, &table, &id)).await
     }
 
-    /// Runs `work` on a blocking thread, to its end even if the caller goes away.
-    async fn blocking<T: Send + 'static>(self: &Arc<Self>, work: impl FnOnce(&Self) -> T + Send + 'static) -> RpcResult<T> {
-        let lost = || crate::errors::rpc_error(&Error::new(Code::Internal, "workspace operation failed"));
-        // Moved into the thread: a caller that goes away does not free it early.
-        let permit = Arc::clone(&self.busy).acquire_owned().await.map_err(|_| lost())?;
-        let host = Arc::clone(self);
-        tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            work(&host)
+    /// [`WorkspaceHost::try_on_workspace`] whose caller waits for the usual time.
+    async fn on_workspace<T: Send + 'static>(
+        self: &Arc<Self>,
+        id: String,
+        work: impl FnOnce(&Self, &Table, &str) -> T + Send + 'static,
+    ) -> RpcResult<T> {
+        self.try_on_workspace(id, self.wait, work).await?.ok_or_else(work::too_long)
+    }
+
+    /// The workspace `id` as it is now, `None` when its files do not answer soon.
+    async fn try_load(self: &Arc<Self>, id: String) -> RpcResult<Option<fugue_workspace::Result<Workspace>>> {
+        self.try_on_workspace(id, self.wait.min(LIST_WAIT), |host, table, id| {
+            let workspace = host.model.get(table, id)?;
+            host.watch.note(&workspace);
+            Ok(workspace)
         })
         .await
-        .map_err(|_| lost())
+    }
+
+    /// The IDs of every workspace.
+    async fn ids(&self) -> fugue_workspace::Result<Vec<String>> {
+        let model = Arc::clone(&self.model);
+        let unreached = |_| fugue_workspace::Error::unreached();
+        self.store.call(move |db| Ok(model.ids(db))).await.map_err(unreached)?
+    }
+
+    /// Every workspace, oldest first. One whose files do not answer is given as it was last
+    /// seen, or left out if it never was.
+    async fn all(self: &Arc<Self>) -> fugue_workspace::Result<Vec<Arc<Workspace>>> {
+        let ids = self.ids().await?;
+        let loads = futures::future::join_all(ids.iter().map(|id| self.try_load(id.clone()))).await;
+        let mut all = Vec::with_capacity(ids.len());
+        for (id, load) in ids.iter().zip(loads) {
+            match load.map_err(|_| fugue_workspace::Error::unreached())? {
+                Some(Ok(workspace)) => all.push(Arc::new(workspace)),
+                // Deleted since the IDs were read.
+                Some(Err(err)) if err.kind == Kind::NotFound && !self.ids().await?.contains(id) => {}
+                Some(Err(err)) => return Err(err),
+                None => all.extend(self.watch.seen(id)),
+            }
+        }
+        Ok(all)
     }
 
     fn publish(&self, kind: &'static str, workspace: &Workspace) {

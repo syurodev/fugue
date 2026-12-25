@@ -3,9 +3,7 @@
 
 use std::os::fd::OwnedFd;
 
-use fugue_storage::rusqlite::Connection;
-
-use super::{permissions, store, Record, Workspace, Workspaces};
+use super::{permissions, store, Record, Records, Workspace, Workspaces};
 use crate::config::{self, EffectiveConfig, Layer, PolicyDiff, SessionOverride, Tier};
 use crate::paths::{clean, expand_home};
 use crate::root::{missing_names, resolve_root_path, validate_root};
@@ -26,6 +24,11 @@ struct Active {
     pending: bool,
     diffs: Vec<PolicyDiff>,
     error: Option<Error>,
+}
+
+pub(super) fn save(db: &impl Records, was: &Record, now: &Record) -> Result<()> {
+    let (was, now) = (was.clone(), now.clone());
+    db.run(move |db| store::update(db, &was, &now))
 }
 
 fn unconfirmed() -> Error {
@@ -126,9 +129,11 @@ impl Workspaces {
         Err(Error::new(Kind::ConfigUnconfirmed, "confirm or reject the pending configuration change first"))
     }
 
-    pub(super) fn inputs(&self, db: &Connection, id: &str) -> Result<Inputs> {
+    pub(super) fn inputs(&self, db: &impl Records, id: &str) -> Result<Inputs> {
         plain_id(id)?;
-        let record = store::get(db, id)?;
+        let asked = id.to_owned();
+        let record = db.run(move |db| store::get(db, &asked))?;
+        (self.probe)(id);
         let dir = permissions::check(&self.paths, id)?;
         let (accepted_bytes, accepted) = self.accepted_copy(id, &record.accepted_hash)?;
         let global = self.global_layer()?;
@@ -141,21 +146,21 @@ impl Workspaces {
     }
 
     /// The workspace as it applies now.
-    pub fn get(&self, db: &Connection, id: &str) -> Result<Workspace> {
+    pub fn get(&self, db: &impl Records, id: &str) -> Result<Workspace> {
         self.load(db, id, None)
     }
 
     /// [`Workspaces::get`] with the bytes of `fugue.toml` its [`Workspace::config_hash`] is of.
-    pub fn get_with_config(&self, db: &Connection, id: &str) -> Result<(Workspace, Vec<u8>)> {
+    pub fn get_with_config(&self, db: &impl Records, id: &str) -> Result<(Workspace, Vec<u8>)> {
         self.load_from(db, id, None)
     }
 
     /// [`Workspaces::get`] with the model and effort of one session.
-    pub fn load(&self, db: &Connection, id: &str, over: Option<&SessionOverride>) -> Result<Workspace> {
+    pub fn load(&self, db: &impl Records, id: &str, over: Option<&SessionOverride>) -> Result<Workspace> {
         self.load_from(db, id, over).map(|(workspace, _)| workspace)
     }
 
-    fn load_from(&self, db: &Connection, id: &str, over: Option<&SessionOverride>) -> Result<(Workspace, Vec<u8>)> {
+    fn load_from(&self, db: &impl Records, id: &str, over: Option<&SessionOverride>) -> Result<(Workspace, Vec<u8>)> {
         if let Some(over) = over {
             let session = |key: &str, value: &str| match value.is_empty() {
                 true => String::new(),
@@ -174,19 +179,20 @@ impl Workspaces {
     /// Compares the file on disk with what was accepted and records what it finds.
     fn reconcile(
         &self,
-        db: &Connection,
+        db: &impl Records,
         record: &mut Record,
         disk: &[u8],
         hash: &str,
         accepted: Layer,
         global: Option<&Layer>,
     ) -> Result<Active> {
+        let was = record.clone();
         // The hash the client is shown is stored, so that it can reject or replace the file.
         let seen = |record: &mut Record| match record.config_hash == hash {
             true => Ok(()),
             false => {
                 record.config_hash = hash.to_owned();
-                store::update(db, record)
+                save(db, &was, record)
             }
         };
         let mut layer = match config::decode(Tier::Workspace, disk, &self.home) {
@@ -210,11 +216,11 @@ impl Workspaces {
         record.config_revision += 1;
         record.config_hash = hash.to_owned();
         record.accepted_hash = hash.to_owned();
-        store::update(db, record)?;
+        save(db, &was, record)?;
         Ok(Active { layer, pending: false, diffs: Vec::new(), error: None })
     }
 
-    fn build(&self, db: &Connection, record: Record, hash: String, config: EffectiveConfig, active: Active) -> Result<Workspace> {
+    fn build(&self, db: &impl Records, record: Record, hash: String, config: EffectiveConfig, active: Active) -> Result<Workspace> {
         let mut roots = config.roots.clone();
         let mut valid: Vec<Root> = Vec::with_capacity(roots.len());
         let mut invalid = std::collections::BTreeMap::new();
@@ -229,7 +235,8 @@ impl Workspaces {
         }
         let missing = missing_names(&valid);
         if missing != record.missing_roots {
-            store::set_missing(db, &record.id, &missing)?;
+            let (id, missing) = (record.id.clone(), missing.clone());
+            db.run(move |db| store::set_missing(db, &id, &missing))?;
         }
         Ok(Workspace {
             name: config.name.clone(),

@@ -5,13 +5,14 @@ use std::os::unix::fs::symlink;
 use std::time::SystemTime;
 
 use fugue_proto::generated::fugue::workspace::v1 as pb;
-use notify::event::{AccessKind, AccessMode, Flag};
 
+use super::super::look::Looker;
 use super::super::tests::{hash, next, Fixture, BOUND};
+use super::super::WORKSPACE_FILES;
 use super::*;
 use crate::events::Subscription;
 
-fn files(workspace: &pb::Workspace, window: &str, paths: &[&str]) -> pb::SetOpenFilesRequest {
+pub(crate) fn files(workspace: &pb::Workspace, window: &str, paths: &[&str]) -> pb::SetOpenFilesRequest {
     let files = paths
         .iter()
         .map(|path| pb::OpenFile {
@@ -28,9 +29,13 @@ fn watching(fx: &Fixture) -> bool {
     !lock(&fx.host.watch.open).is_empty()
 }
 
-/// Drives one look by hand, as the task does, once the task is stopped.
-fn look(fx: &Fixture, looking: &mut Looking, everything: bool) {
-    fx.host.look(looking, everything);
+/// Drives the looks by hand, as the task does, once the task is stopped: until none runs.
+pub(crate) async fn look(fx: &Fixture, looker: &mut Looker, everything: bool) {
+    looker.step(&fx.host, everything);
+    while looker.looking() > 0 {
+        tokio::time::timeout(BOUND, fx.host.watch.signal.wake.notified()).await.unwrap();
+        looker.step(&fx.host, false);
+    }
 }
 
 async fn quiet(events: &mut Subscription) -> bool {
@@ -45,31 +50,6 @@ fn a_path_is_cleaned_as_go_cleans_it() {
     {
         assert_eq!(clean(path), cleaned, "{path}");
     }
-}
-
-#[test]
-fn reading_wakes_nothing_and_lost_notifications_are_remembered() {
-    let signal = Signal::default();
-    let access = |kind| notify::Event::new(EventKind::Access(kind)).add_path("/a".into());
-    // Looking at a file opens it: heeding that would look for ever.
-    signal.record(Ok(access(AccessKind::Open(AccessMode::Any))));
-    assert!(lock(&signal.pending).paths.is_empty());
-    signal.record(Ok(access(AccessKind::Close(AccessMode::Write))));
-    assert_eq!(lock(&signal.pending).paths.len(), 1);
-    assert!(!lock(&signal.pending).lost);
-
-    for failure in [Ok(notify::Event::new(EventKind::Other).set_flag(Flag::Rescan)), Err(notify::Error::generic("gone"))] {
-        lock(&signal.pending).lost = false;
-        signal.record(failure);
-        assert!(lock(&signal.pending).lost);
-    }
-
-    *lock(&signal.pending) = Pending::default();
-    for at in 0..=PENDING_MAX {
-        signal.record(Ok(notify::Event::new(EventKind::Any).add_path(format!("/{at}").into())));
-    }
-    let pending = lock(&signal.pending);
-    assert!(pending.lost && pending.paths.is_empty());
 }
 
 #[tokio::test]
@@ -117,20 +97,19 @@ async fn a_lost_notification_is_made_up_by_reading_every_file() {
     let restamp = || fs::File::options().write(true).open(&file).unwrap().set_modified(stamp).unwrap();
     restamp();
     // By hand from here, so that only what this test reports is heard.
-    fx.host.close(BOUND).await.unwrap();
+    fx.host.stop_looking().await;
     let mut events = fx.subscribe(WORKSPACE_FILES).await;
     Arc::clone(&fx.host).set_open_files(caller, files(&workspace, "w1", &["a"])).await.unwrap();
 
     // Same size and time: a look at those two sees nothing.
     fs::write(&file, "new").unwrap();
     restamp();
-    let mut looking = Looking::default();
-    lock(&fx.host.watch.signal.pending).paths.clear();
-    look(&fx, &mut looking, true);
+    let mut looker = Looker::default();
+    look(&fx, &mut looker, true).await;
     assert!(quiet(&mut events).await);
 
-    fx.host.watch.signal.record(Ok(notify::Event::new(EventKind::Other).set_flag(Flag::Rescan)));
-    look(&fx, &mut looking, false);
+    fx.host.watch.signal.lose();
+    look(&fx, &mut looker, false).await;
     assert_eq!(next(&mut events).await.1["version"], hash(b"new"));
 }
 
@@ -140,13 +119,13 @@ async fn a_closed_connection_and_a_removed_root_stop_being_watched() {
     let (first, second) = (fx.connect(1), fx.connect(2));
     let workspace = fx.with_repo(first).await;
     fs::write(fx.repo().join("a"), "1").unwrap();
-    fx.host.close(BOUND).await.unwrap();
+    fx.host.stop_looking().await;
     let open = |caller| Arc::clone(&fx.host).set_open_files(caller, files(&workspace, "w1", &["a"]));
-    let mut looking = Looking::default();
+    let mut looker = Looker::default();
 
     open(first).await.unwrap();
     fx.close(first);
-    look(&fx, &mut looking, true);
+    look(&fx, &mut looker, true).await;
     assert!(!watching(&fx));
     // A set that lands after its connection closed is not kept.
     let _ = open(first).await;
@@ -160,7 +139,7 @@ async fn a_closed_connection_and_a_removed_root_stop_being_watched() {
         ..Default::default()
     };
     Arc::clone(&fx.host).remove_root(second, request).await.unwrap();
-    look(&fx, &mut looking, true);
+    look(&fx, &mut looker, true).await;
     assert!(!watching(&fx));
 }
 
@@ -170,14 +149,11 @@ async fn a_root_removed_while_a_set_is_read_is_not_watched() {
     let caller = fx.connect(1);
     let workspace = fx.with_repo(caller).await;
     fs::write(fx.repo().join("a"), "1").unwrap();
-    fx.host.close(BOUND).await.unwrap();
-    // No blocking call runs until these are given back.
-    let held = Arc::clone(&fx.host.busy).acquire_many_owned(8).await.unwrap();
-    let mut set = Box::pin(Arc::clone(&fx.host).set_open_files(caller, files(&workspace, "w1", &["a"])));
-    assert!(futures::poll!(&mut set).is_pending());
-    // The set has its workspaces once this job, queued after its own, is done.
-    fx.store.call(|_| Ok(())).await.unwrap();
-    assert!(futures::poll!(&mut set).is_pending());
+    fx.host.stop_looking().await;
+    // The set's thread stops with its workspace read and its files not.
+    let mut stuck = fx.hang.arm(&workspace.id, 1);
+    let set = tokio::spawn(Arc::clone(&fx.host).set_open_files(caller, files(&workspace, "w1", &["a"])));
+    stuck.reached().await;
     let request = pb::RemoveRootRequest {
         id: workspace.id.clone(),
         name: "repo".to_owned(),
@@ -186,8 +162,8 @@ async fn a_root_removed_while_a_set_is_read_is_not_watched() {
     };
     Arc::clone(&fx.host).remove_root(caller, request).await.unwrap();
 
-    drop(held);
-    set.await.unwrap();
+    drop(stuck);
+    set.await.unwrap().unwrap();
 
     assert!(!watching(&fx));
 }
@@ -247,21 +223,24 @@ async fn a_save_is_made_though_the_caller_went_away() {
     let fx = Fixture::new("save-gone");
     let caller = fx.connect(1);
     let workspace = fx.with_repo(caller).await;
-    fs::write(fx.repo().join("a"), "0").unwrap();
-    let base = hash(b"0");
-    let request = save(&workspace, "c1", &base, "1");
-    let held = Arc::clone(&fx.host.writes).lock_owned().await;
-    let mut call = Box::pin(Arc::clone(&fx.host).write_file(caller, request.clone()));
-    assert!(futures::poll!(&mut call).is_pending());
-    drop(held);
-    // Now it has the turn and hands the save to a thread.
-    assert!(futures::poll!(&mut call).is_pending());
-    drop(call);
+    let file = fx.repo().join("a");
+    fs::write(&file, "0").unwrap();
+    let request = save(&workspace, "c1", &hash(b"0"), "1");
+    // The save's thread stops while it loads the workspace, before it writes.
+    let mut stuck = fx.hang.arm(&workspace.id, 0);
+    let call = tokio::spawn(Arc::clone(&fx.host).write_file(caller, request.clone()));
+    stuck.reached().await;
+    call.abort();
+    assert!(call.await.unwrap_err().is_cancelled());
+    drop(stuck);
 
-    // The next save waits for the first to end.
+    // Runs once the save's thread gave the workspace back.
+    fx.host.on_workspace(workspace.id.clone(), |_, _, _| ()).await.unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "1");
+    fs::write(&file, "by hand").unwrap();
     let again = Arc::clone(&fx.host).write_file(caller, request).await.unwrap();
     assert_eq!(again.version, hash(b"1"));
-    assert_eq!(fs::read_to_string(fx.repo().join("a")).unwrap(), "1");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "by hand");
 }
 
 #[tokio::test]
@@ -314,4 +293,27 @@ async fn no_file_call_leaves_a_root_through_a_link() {
     let refused = Arc::clone(&fx.host).write_file(caller, write).await.unwrap_err();
     assert_eq!(refused.message(), "the path is outside the workspace root");
     assert_eq!(fs::read_to_string(fx.dir.join("outside/a")).unwrap(), "hunter2");
+}
+
+#[tokio::test]
+async fn the_host_stops_with_files_watched() {
+    let fx = Fixture::new("stop");
+    let caller = fx.connect(1);
+    let workspace = fx.with_repo(caller).await;
+    fs::write(fx.repo().join("a"), "1").unwrap();
+    let request = pb::SetOpenFilesRequest {
+        window_id: "w1".to_owned(),
+        files: vec![pb::OpenFile {
+            workspace_id: workspace.id.clone(),
+            root_name: "repo".to_owned(),
+            path: "a".to_owned(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    assert_eq!(Arc::clone(&fx.host).set_open_files(caller, request).await.unwrap().watched, 1);
+
+    fx.host.close(BOUND).await.unwrap();
+    assert_eq!(fx.host.supervisor.running(), 0);
+    fx.store.close(BOUND).await.unwrap();
 }

@@ -138,7 +138,8 @@ Changed: the Rust rules ask about lines the Go host lets pass, never the reverse
 Changed:
 
 - Differences in behaviour are in ADR 0012.
-- Calls are synchronous. Lifecycle calls take the database connection, to run inside `Store::call`.
+- Calls are synchronous. Lifecycle calls reach the database through `Records`, one short step at a time; the file
+  system work runs outside it.
 - The file watcher and its timers stay with the host: `OpenFiles` and `FileIndex` keep the state.
 
 Not ported: creating query files, the API collection files, resolving and classifying language server
@@ -160,6 +161,8 @@ Differences from the Go host:
   service and still gives them every saved layout and the preferences on the topic.
 - `ConfirmWorkspaceConfig` accepts the changes that an answer on the same connection showed for that hash. A
   confirmation of a policy change that was never sent is refused; the Go host works the changes out again while it confirms.
+  What was shown is remembered for the connection, not for a window: the app has one connection, so a window can confirm
+  what another of its windows was shown.
 - A list in a policy diff is written with each item quoted.
 - `fugue.toml` is written as the Go host writes it. When the roots cannot be replaced in place, the whole file is written
   anew, and its layout then differs.
@@ -169,9 +172,16 @@ Differences from the Go host:
 - An effective configuration with `checks = []` reads `Checks` as null, and `missing_roots` of a workspace is `[]` where
   the Go host writes null after a root came back.
 - The open files are also looked at every two seconds while one is open, so a lost notification costs a late event.
-  Notifications that are reported lost make every file be read again.
+  Notifications that are reported lost make every file be read again, at most once a second.
+- A call that reads or changes a workspace runs on a thread of its own, under the lock of that workspace. When the files
+  do not answer in 30 seconds (two minutes for a delete) the caller gets `deadline_exceeded`; the thread cannot be
+  stopped, finishes when the file system answers, and publishes what it changed. A list then gives that workspace as it
+  was last read, waiting at most 5 seconds for it, and `SetOpenFiles` leaves its files out. The Go host waits with no
+  bound.
 - The lists of Quick open have no watcher of their own: they follow the watched directories and the saves of this host,
-  and can otherwise be up to 30 seconds old.
+  and can otherwise be up to 30 seconds old. A search nobody waits for any more stops.
+- Files of the runtime directory are not read through a root above it.
+- `DeleteWorkspace` announces `deleted` when the record is gone, before the directories are removed.
 - A file call takes the roots as they are when it starts; a root that is removed while it runs does not stop it, as in Go.
 
 ## `internal/imagehdr` and `internal/remoteimage` to `core/crates/imagehdr` and `core/crates/remoteimage` (FUG-620)

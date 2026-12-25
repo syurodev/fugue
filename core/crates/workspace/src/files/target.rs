@@ -62,13 +62,14 @@ impl Workspaces {
         dirs
     }
 
-    pub(super) fn data_dirs(&self) -> Vec<Identity> {
-        fsys::path_identity(&self.paths.data_dir).into_iter().collect()
+    /// The data and runtime directories.
+    pub(super) fn unreadable_dirs(&self) -> Vec<Identity> {
+        [&self.paths.data_dir, &self.paths.runtime_dir].into_iter().filter_map(|dir| fsys::path_identity(dir)).collect()
     }
 
-    /// Nothing of the data directory is ever read through a root that holds it.
+    /// Nothing of the data or runtime directory is ever read through a root that holds it.
     pub(super) fn readable(&self, place: &Place) -> Result<()> {
-        if !place.identified() || place.passes_through(&self.data_dirs()) {
+        if !place.identified() || place.passes_through(&self.unreadable_dirs()) {
             return Err(Error::new(Kind::PathDenied, "the path is inside a Fugue directory"));
         }
         Ok(())

@@ -1,28 +1,36 @@
 //! Reading, listing, saving and finding the files of the roots, and the image and baseline calls.
-//! The model confines every path to a root at use; here a call only gets its workspace and runs on
-//! a blocking thread.
+//! The model confines every path to a root at use; here a call only gets its workspace and runs in
+//! a lane of it on a blocking thread.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
-use fugue_platform::errcode::{Code, Error};
+use fugue_platform::errcode::Code;
 use fugue_proto::generated::fugue::workspace::v1 as pb;
-use fugue_rpc::RpcResult;
+use fugue_rpc::{RpcError, RpcResult};
 use fugue_workspace::files::{LocalContent, OpenFileRef};
 use fugue_workspace::Workspace;
 
 use super::errors::{refused, said};
+use super::work::{Begun, Lane};
 use super::{watch, Caller, WorkspaceHost};
 use crate::errors::rpc_error;
 use crate::services::dedup::fingerprint;
 
-/// How long a save waits for the storage thread to give it its workspace.
-const LOAD_DEADLINE: Duration = Duration::from_secs(30);
 const QUERY_MAX_BYTES: usize = 256;
 
 /// A count as the API carries it. Files are capped far below the limit.
 fn wire(n: impl TryInto<i64>) -> i64 {
     n.try_into().unwrap_or(i64::MAX)
+}
+
+/// Tells the thread of a call that its caller is gone.
+struct Abandoned(Arc<AtomicBool>);
+
+impl Drop for Abandoned {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
 }
 
 fn bounds(start_line: i64, end_line: i64) -> RpcResult<()> {
@@ -35,22 +43,28 @@ fn bounds(start_line: i64, end_line: i64) -> RpcResult<()> {
 impl WorkspaceHost {
     /// The workspace as it is now.
     async fn current(self: &Arc<Self>, id: String) -> RpcResult<Workspace> {
-        self.on_store(move |host, db| {
-            let workspace = host.model.get(db, &id).map_err(refused)?;
+        self.on_workspace(id, |host, db, id| {
+            let workspace = host.model.get(db, id).map_err(refused)?;
             host.watch.note(&workspace);
             Ok(workspace)
         })
-        .await
+        .await?
     }
 
-    /// Runs `work` on the workspace `id` on a blocking thread.
+    /// Runs `work` on the workspace `id` in `lane`.
     async fn with_workspace<T: Send + 'static>(
         self: &Arc<Self>,
         id: String,
+        lane: Lane,
         work: impl FnOnce(&Self, &Workspace) -> fugue_workspace::Result<T> + Send + 'static,
     ) -> RpcResult<T> {
-        let workspace = self.current(id).await?;
-        self.blocking(move |host| work(host, &workspace)).await?.map_err(refused)
+        let workspace = self.current(id.clone()).await?;
+        let host = Arc::clone(self);
+        let done = self.work.run(&id, lane, self.wait, move || {
+            (host.probe)(&workspace.id);
+            work(&host, &workspace)
+        });
+        done.await?.map_err(refused)
     }
 
     pub(super) async fn read_file(
@@ -60,7 +74,7 @@ impl WorkspaceHost {
     ) -> RpcResult<pb::ReadWorkspaceFileResponse> {
         bounds(req.start_line, req.end_line)?;
         let read = self
-            .with_workspace(req.workspace_id, move |host, ws| {
+            .with_workspace(req.workspace_id, Lane::Files, move |host, ws| {
                 host.model.read_file(ws, &req.root_name, &req.path, req.start_line, req.end_line)
             })
             .await?;
@@ -82,7 +96,8 @@ impl WorkspaceHost {
     }
 
     pub(super) async fn list_dir(self: Arc<Self>, _: Caller, req: pb::ListWorkspaceDirRequest) -> RpcResult<pb::ListWorkspaceDirResponse> {
-        let entries = self.with_workspace(req.workspace_id, move |host, ws| host.model.list_dir(ws, &req.root_name, &req.path)).await?;
+        let entries =
+            self.with_workspace(req.workspace_id, Lane::Files, move |host, ws| host.model.list_dir(ws, &req.root_name, &req.path)).await?;
         let entries = entries
             .into_iter()
             .map(|entry| pb::DirEntry {
@@ -97,8 +112,9 @@ impl WorkspaceHost {
     }
 
     pub(super) async fn read_image(self: Arc<Self>, _: Caller, req: pb::ReadLocalImageRequest) -> RpcResult<pb::ReadLocalImageResponse> {
-        let image =
-            self.with_workspace(req.workspace_id, move |host, ws| host.model.read_local_image(ws, &req.root_name, &req.path)).await?;
+        let image = self
+            .with_workspace(req.workspace_id, Lane::Files, move |host, ws| host.model.read_local_image(ws, &req.root_name, &req.path))
+            .await?;
         // Both sides are capped far below `i32`.
         let side = |n: u32| i32::try_from(n).unwrap_or(i32::MAX);
         Ok(pb::ReadLocalImageResponse {
@@ -113,7 +129,7 @@ impl WorkspaceHost {
     pub(super) async fn read_local_file(self: Arc<Self>, _: Caller, req: pb::ReadLocalFileRequest) -> RpcResult<pb::ReadLocalFileResponse> {
         bounds(req.start_line, req.end_line)?;
         let file = self
-            .with_workspace(req.workspace_id, move |host, ws| {
+            .with_workspace(req.workspace_id, Lane::Files, move |host, ws| {
                 host.model.read_local_file(ws, &req.root_name, &req.path, req.start_line, req.end_line)
             })
             .await?;
@@ -148,25 +164,21 @@ impl WorkspaceHost {
         }
         let parts = [&req.workspace_id, &req.root_name, &req.path, &req.base_version, &req.content];
         let request = fingerprint(&parts.map(String::as_bytes));
-        // Held to the end of the write, so a retry waits for the first attempt.
-        let mut writes = Arc::clone(&self.writes).lock_owned().await;
+        // In the change lane: a retry waits for the first attempt, and the root that is written
+        // to is the one of now.
         let stamp = self
-            .blocking(move |host| {
-                if let Some(stamp) = writes.replay(&req.command_id, &request).map_err(|error| rpc_error(&error))? {
-                    return Ok(stamp);
-                }
-                let store = Arc::clone(&host.store);
-                let (model, id) = (Arc::clone(&host.model), req.workspace_id.clone());
-                // Read after the wait, so a root changed while this save queued is seen.
-                let workspace = store
-                    .call_blocking(LOAD_DEADLINE, move |db| Ok(model.get(db, &id)))
-                    .map_err(|error| rpc_error(&Error::new(error.code(), "workspace operation failed")))?
-                    .map_err(refused)?;
+            .on_workspace(req.workspace_id, move |host, db, id| {
+                let running = match host.writes.begin(&req.command_id, request).map_err(|error| rpc_error(&error))? {
+                    Begun::Done(stamp) => return Ok(stamp),
+                    Begun::Run(running) => running,
+                };
+                let workspace = host.model.get(db, id).map_err(refused)?;
                 let stamp =
                     host.model.write_file(&workspace, &req.root_name, &req.path, &req.base_version, &req.content).map_err(refused)?;
-                writes.save(&req.command_id, request, stamp.clone());
-                host.watch.saved(&OpenFileRef { workspace_id: req.workspace_id, root_name: req.root_name, path: watch::clean(&req.path) });
-                Ok(stamp)
+                running.done(stamp.clone());
+                let path = watch::clean(&req.path);
+                host.watch.saved(OpenFileRef { workspace_id: id.to_owned(), root_name: req.root_name, path });
+                Ok::<_, RpcError>(stamp)
             })
             .await??;
         Ok(pb::WriteWorkspaceFileResponse {
@@ -186,7 +198,12 @@ impl WorkspaceHost {
         let Some(limit) = limit else {
             return Err(said(Code::InvalidArgument, "limit must not be negative and query is at most 256 bytes"));
         };
-        let found = self.with_workspace(req.workspace_id, move |host, ws| host.watch.find(&host.model, ws, &req.query, limit)).await?;
+        // Set when this future is dropped, so that a search nobody waits for gives its lane back.
+        let abandoned = Abandoned(Arc::new(AtomicBool::new(false)));
+        let stop = Arc::clone(&abandoned.0);
+        let found = self
+            .with_workspace(req.workspace_id, Lane::Search, move |host, ws| host.watch.find(&host.model, ws, &req.query, limit, &stop))
+            .await?;
         let files = found
             .matches
             .into_iter()
@@ -205,7 +222,7 @@ impl WorkspaceHost {
         if req.session_id.is_empty() {
             return Err(said(Code::InvalidArgument, "session_id is required"));
         }
-        self.with_workspace(req.workspace_id, move |host, ws| host.model.resolve_path(ws, &req.root_name, &req.path)).await?;
+        self.with_workspace(req.workspace_id, Lane::Files, move |host, ws| host.model.resolve_path(ws, &req.root_name, &req.path)).await?;
         Ok(pb::ReadTurnBaselineResponse { status: "none".to_owned(), ..Default::default() })
     }
 }

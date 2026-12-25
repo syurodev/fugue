@@ -170,6 +170,10 @@ func runWorkspaceLife(h *contractHost) {
 		&workspacev1.DeleteWorkspaceRequest{Id: w.GetId(), ExpectedHash: hash, ConfirmName: "renamed"})
 	h.record("deleted", r.events.next())
 	contractCall(h, "get the deleted one", r.client.GetWorkspace, &workspacev1.GetWorkspaceRequest{Id: w.GetId()})
+	contractCall(h, "delete the deleted one", r.client.DeleteWorkspace,
+		&workspacev1.DeleteWorkspaceRequest{Id: w.GetId(), ExpectedHash: hash, ConfirmName: "renamed"})
+	contractCall(h, "delete an unknown one", r.client.DeleteWorkspace,
+		&workspacev1.DeleteWorkspaceRequest{Id: "0198f000-0000-7000-8000-000000000000", ExpectedHash: hash, ConfirmName: "renamed"})
 }
 
 func validate(r *workspaceRun) {
@@ -295,6 +299,14 @@ func runWorkspaceRefused(h *contractHost) {
 	contractCall(h, "list", client.ListWorkspaces, &workspacev1.ListWorkspacesRequest{})
 	contractCall(h, "read a file", client.ReadWorkspaceFile, &workspacev1.ReadWorkspaceFileRequest{WorkspaceId: "w"})
 	contractCall(h, "set open files", client.SetOpenFiles, &workspacev1.SetOpenFilesRequest{WindowId: "w1"})
+	contractCall(h, "list a directory", client.ListWorkspaceDir, &workspacev1.ListWorkspaceDirRequest{WorkspaceId: "w"})
+	contractCall(h, "read an image", client.ReadLocalImage, &workspacev1.ReadLocalImageRequest{WorkspaceId: "w"})
+	contractCall(h, "read a local file", client.ReadLocalFile, &workspacev1.ReadLocalFileRequest{WorkspaceId: "w", Path: "/etc/hostname"})
+	contractCall(h, "write a file", client.WriteWorkspaceFile,
+		&workspacev1.WriteWorkspaceFileRequest{CommandId: "c", WorkspaceId: "w", Path: "a", BaseVersion: "0"})
+	contractCall(h, "find files", client.FindWorkspaceFiles, &workspacev1.FindWorkspaceFilesRequest{WorkspaceId: "w"})
+	contractCall(h, "read a baseline", client.ReadTurnBaseline,
+		&workspacev1.ReadTurnBaselineRequest{WorkspaceId: "w", SessionId: "s", Path: "a"})
 	contractCall(h, "patch", client.PatchWorkspaceConfig, &workspacev1.PatchWorkspaceConfigRequest{CommandId: "c"})
 	stream := contractOpen(h, cli.host.Subscribe, &hostv1.SubscribeRequest{Topic: "workspace_files"})
 	h.record("subscribe to the open files", stream.next())
