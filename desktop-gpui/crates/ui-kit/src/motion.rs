@@ -24,6 +24,9 @@ const ACTIVITY_GAP: f32 = 3.0;
 const ACTIVITY_LIFT: f32 = 3.0;
 /// One round of the three hops. A loop, not a transition, so it has no role in `timing.rs`.
 const ACTIVITY_PERIOD: Duration = Duration::from_millis(1200);
+/// The frames of one round: 20 a second. A hop lifts 3 px in 480 ms, at most 19.6 px/s, so at this rate no frame moves
+/// a dot more than one of them.
+const ACTIVITY_STEPS: usize = 24;
 /// The share of a round between one dot's hop and the next, and the share a hop lasts.
 const ACTIVITY_STAGGER: f32 = 0.15;
 const ACTIVITY_AIR: f32 = 0.4;
@@ -43,6 +46,10 @@ pub const ACTIVITY_W: f32 = 3.0 * ACTIVITY_DOT + 2.0 * ACTIVITY_GAP;
 
 /// Three dots that hop in turn, the mark of something at work. With `moving` off they stand still and no animation
 /// is built, so it asks for no frames. The room taken is the same either way.
+///
+/// Every mark steps on the same instants of the app's clock, so several on screen share their frames. A cap on the rate
+/// (`with_max_fps`) does not align them, and under Xvfb a cap of 20 drew 16 a second, as each wait starts at a frame
+/// and ends at a later one.
 pub fn activity_dots(id: impl Into<ElementId>, color: Hsla, moving: bool) -> AnyElement {
     let room = div().relative().flex_shrink_0().w(px(ACTIVITY_W)).h(px(ACTIVITY_DOT + 2.0 * ACTIVITY_LIFT));
     let draw = move |room: Div, t: f32| {
@@ -57,7 +64,8 @@ pub fn activity_dots(id: impl Into<ElementId>, color: Hsla, moving: bool) -> Any
         }))
     };
     if moving {
-        room.with_animation(id, Animation::new(ACTIVITY_PERIOD).repeat(), draw).into_any_element()
+        let animation = Animation::new(ACTIVITY_PERIOD).repeat_synced().with_steps(ACTIVITY_STEPS);
+        room.with_animation(id, animation, draw).into_any_element()
     } else {
         draw(room, 0.0).into_any_element()
     }
