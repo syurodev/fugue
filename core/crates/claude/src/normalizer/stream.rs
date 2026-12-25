@@ -22,6 +22,8 @@ pub(super) struct Streams {
     blocks: HashMap<(String, i64), Block>,
     ordinals: HashMap<(String, Kind2), u64>,
     bytes: usize,
+    /// The item id of the block the last frame started.
+    started: Option<String>,
 }
 
 /// The two block types that stream.
@@ -100,6 +102,12 @@ fn read<'a>(body: &Obj<'a>) -> Read<Event<'a>> {
 }
 
 impl Normalizer {
+    /// The item whose live text the last frame started anew, once: what was sent of an earlier
+    /// stream under this id does not count for it.
+    pub fn take_started_stream(&mut self) -> Option<String> {
+        self.streams.started.take()
+    }
+
     pub(super) fn stream(&mut self, frame: &Frame<'_>) -> Observation {
         let event = match read(&frame.body) {
             Ok(event) if !event.kind.is_empty() => event,
@@ -133,6 +141,7 @@ impl Normalizer {
         let ordinal = streams.ordinals.entry((key.0.clone(), kind)).or_insert(0);
         *ordinal += 1;
         let block = Block { id: text_item_id(&key.0, kind, *ordinal), kind: kind.item(), text: Arc::default() };
+        streams.started = Some(block.id.clone());
         streams.remove(&key);
         streams.blocks.insert(key, block);
     }

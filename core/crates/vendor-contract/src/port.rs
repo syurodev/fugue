@@ -2,14 +2,16 @@
 //! process half of an adapter implements these (FUG-618 for Claude).
 
 use std::fmt;
+use std::sync::Arc;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
-use fugue_process::StopProof;
+use fugue_process::{Identity, StopProof};
 use futures::future::BoxFuture;
 
 use crate::attachment::Attachment;
 use crate::controls::{EffortSwitch, ModeCapability};
+use crate::observation::Observation;
 
 /// What a probe can say about the vendor login without reading vendor credential files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -173,12 +175,29 @@ pub struct StartSpec {
 /// The one variable that carries the session token into a vendor process.
 pub const SESSION_TOKEN_ENV: &str = "FUGUE_SESSION_TOKEN";
 
+/// Which processes belong to one vendor session, known from the spawn on. The host refuses those
+/// processes as clients of its API, also while the session is still starting: hooks and MCP servers
+/// run before the handshake is over. Keeping it does not keep the session alive.
+pub trait PeerOwner: Send + Sync {
+    /// What a later host start needs to reap this tree.
+    fn identity(&self) -> Identity;
+    /// Whether `pid` belongs to the session's tree; an unreadable tree is an error and the caller
+    /// refuses.
+    fn owns_pid(&self, pid: i32) -> Result<bool, Error>;
+    /// Whether the containment is verified to hold no live process.
+    fn tree_empty(&self) -> Result<bool, Error>;
+}
+
+/// Told the owner as soon as the session process has spawned, before the handshake.
+pub type Spawned = Box<dyn FnOnce(Arc<dyn PeerOwner>) + Send>;
+
 /// The port every vendor CLI implements. The adapter never writes storage.
 pub trait Adapter: Send + Sync {
     /// Runs the vendor's own version and login status commands.
     fn probe<'a>(&'a self, home: &'a AccountHome) -> BoxFuture<'a, Result<Probe, Error>>;
-    /// Spawns one session process.
-    fn start<'a>(&'a self, spec: &'a StartSpec) -> BoxFuture<'a, Result<Box<dyn Session>, Error>>;
+    /// Spawns one session process. `spawned` runs once the process exists, also when the start
+    /// fails later; it does not run when nothing was spawned.
+    fn start<'a>(&'a self, spec: &'a StartSpec, spawned: Spawned) -> BoxFuture<'a, Result<Box<dyn Session>, Error>>;
 }
 
 /// One running vendor session.
@@ -193,6 +212,17 @@ pub trait Session: Send + Sync {
     fn resolve<'a>(&'a self, request_id: &'a str, decision: Decision) -> BoxFuture<'a, Result<(), Error>>;
     /// Stops the process tree and returns its proof.
     fn close(&self, reason: CloseReason) -> BoxFuture<'_, Result<StopProof, Error>>;
+    /// Which processes are this session's.
+    fn peer_owner(&self) -> Arc<dyn PeerOwner>;
+    /// The observations, once: the host reads them until they end, or the session stops reading
+    /// its vendor. A request of the vendor travels only here, so dropping them stops the session.
+    fn take_events(&self) -> Option<Box<dyn Events>>;
+}
+
+/// The observations of one session, in order.
+pub trait Events: Send {
+    /// The next one; `None` once the vendor's output ended.
+    fn next(&mut self) -> BoxFuture<'_, Option<Observation>>;
 }
 
 /// Declares the fixed refusals.

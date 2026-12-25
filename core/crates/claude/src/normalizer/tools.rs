@@ -74,7 +74,7 @@ impl Normalizer {
             _ => return self.unsupported(&frame.env, &frame.env.label()),
         };
         // Output with no turn open, after a background task, gets a vendor turn of its own.
-        if self.sent && self.active_turn_id().is_empty() && crate::outbound::is_uuid(&frame.env.uuid) {
+        if self.sent && self.active_turn_id().is_empty() && fugue_platform::ids::is_uuid(&frame.env.uuid) {
             self.vendor_turn = format!("vendor-{}", frame.env.uuid);
         }
         let mut observation = Observation::default();

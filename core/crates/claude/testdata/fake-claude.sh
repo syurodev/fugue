@@ -1,0 +1,87 @@
+#!/bin/sh
+# A fake Claude CLI for the session tests. The scenario is the last part of CLAUDE_CONFIG_DIR.
+# It calls no model and reads no configuration; what it is given is recorded in its working
+# directory.
+case "$1" in
+--version) echo '2.1.331 (Claude Code)'; exit 0 ;;
+auth) echo '{"loggedIn":true}'; exit 0 ;;
+esac
+scenario=${CLAUDE_CONFIG_DIR##*/}
+printf '%s\n' "$@" > argv.txt
+env > env.txt
+
+say() { printf '%s\n' "$1"; }
+respond() { say '{"type":"control_response","response":{"subtype":"'"$1"'","request_id":"'"$id"'"'"$2"'}}'; }
+ok() { respond success ',"response":'"${1:-{\}}"; }
+result() { say '{"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s"}'; }
+
+if [ "$scenario" = silent ]; then
+  while read -r line; do :; done
+  exit 0
+fi
+
+effort=medium
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> stdin.jsonl
+  # Only control lines are cut apart: a long user line would take for ever.
+  case "$line" in
+  '{"type":"control_'*)
+    id=${line#*\"request_id\":\"}
+    id=${id%%\"*} ;;
+  esac
+  case "$line" in
+  *'"subtype":"initialize"'*)
+    if [ "$scenario" = reject ]; then
+      respond error ',"error":"vendor-secret-text"'
+    else
+      ok '{"commands":[],"models":[{"value":"default","displayName":"Default"}]}'
+    fi ;;
+  *'"type":"user"'*)
+    case "$scenario" in
+    ask | ask-mute)
+      say '{"type":"control_request","request_id":"cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu_1","input":{"command":"rm -rf build"},"permission_suggestions":[{"type":"addRules","destination":"projectSettings"}]}}' ;;
+    hang | twice) ;;
+    restart)
+      for text in 'first ' 'second-TEXT'; do
+        say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}'
+        say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"'"$text"'"}}}'
+        say '{"type":"stream_event","api_message_id":"m1","event":{"type":"message_stop"}}'
+      done
+      result ;;
+    flood) head -c 9000000 /dev/zero | tr '\0' a; echo ;;
+    *)
+      say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}'
+      say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hel"}}}'
+      say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"lo"}}}'
+      say '{"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"hello"}]}}'
+      result ;;
+    esac ;;
+  *'"type":"control_response"'*)
+    if [ "$scenario" = ask ]; then
+      respond success ''
+      result
+    fi ;;
+  *'"subtype":"interrupt"'*)
+    case "$scenario" in
+    hang) ;;
+    twice) ok; result ;;
+    *) result ;;
+    esac ;;
+  *'"subtype":"set_permission_mode"'*)
+    mode=${line#*\"mode\":\"}
+    ok '{"mode":"'"${mode%%\"*}"'"}' ;;
+  *'"subtype":"set_model"'*)
+    if [ "$scenario" = controls ]; then ok; else respond error ',"error":"vendor-secret-text"'; fi ;;
+  *'"subtype":"apply_flag_settings"'*)
+    case "$line" in
+    *'"effortLevel":"high"'*) effort=high ;;
+    *'"effortLevel":"medium"'*) effort=medium ;;
+    esac
+    ok ;;
+  *'"subtype":"get_settings"'*) ok '{"applied":{"effort":"'"$effort"'"}}' ;;
+  *'"subtype":"get_context_usage"'*) ok '{"model":"opus","totalTokens":10,"rawMaxTokens":100}' ;;
+  *'"subtype":"mcp_status"'*) ok '{"mcpServers":[{"name":"fugue","status":"connected"}]}' ;;
+  *'"subtype":"stop_task"'*) ok ;;
+  *'"subtype":"generate_session_title"'*) ok '{"title":"A fake title"}' ;;
+  esac
+done

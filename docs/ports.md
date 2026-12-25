@@ -453,3 +453,35 @@ Not carried over:
 
 - `Options.AllowKeys`, `AllowPaths` and `FindIn` of the detector, and `Finding.Key`: no production code uses them.
 - `ListOwnedSecrets`, which only tests call. The services of SSH, database and ArgoCD secrets use `put_owned`, `open` and `delete_owned` when they are ported.
+
+## `internal/vendoradapter/claude` (process half) to `core/crates/claude` (FUG-618)
+
+| | |
+| --- | --- |
+| Original | `start.go`, `session.go`, `reader.go`, `control.go`, `control_frames.go`, `mcp.go`, `bridge.go`, `mode.go`, `effort.go`, `tasks.go`, `probe.go`, `models.go`, `login.go` and the session half of `title.go` and `inbound.go` |
+| Stored format | None. No configuration file of the user or the project is written |
+| Vector tests | `internal/vendoradapter/claude/testdata/rust/launch.json`, written and checked by `TestLaunchVectorsForTheRustPortAreCurrent`: `argv_and_environment_match_the_go_host`; the written frames are covered by the protocol vectors (FUG-617). Session behaviour: `core/crates/claude/src/tests/session*.rs` against `testdata/fake-claude.sh` |
+
+Changed:
+
+- A start is refused when the working directory is not absolute, where Go would run in the host's.
+- Only a request that was relayed and is still pending (at most 64) can be answered. Go writes an
+  answer for any id it has not answered yet.
+- A rejected initialize request fails without the CLI's error text, which Go puts in the error.
+- The write of an interrupt is inside its 10 second budget.
+- A spawn that fails to start is retried once after 200 ms.
+- A caller that stops waiting does not cut a line, a stop or a start short: they run on their own tasks.
+- The session logs nothing, and the protocol trace (`FrameTap`) is not wired.
+- The queue carries the appended part of a live text and the reading side puts it together.
+- The vendor contract's `Session` hands out its observations through `take_events`, and dropping them stops the session,
+  because a request of the CLI travels only there.
+- `Adapter::start` takes the callback that Go passes as `StartSpec.OnSpawned`; the `PeerOwner` it receives also gives the
+  process identity and `tree_empty`.
+- Each queued interrupt has its own request id. Go uses one id per turn, so of two calls at once only one gets the answer.
+- A stream that starts again under an item id is sent from its start.
+- A resume session id must be a canonical lowercase UUID, as in Go.
+- Go calls `Stop` on an oversized frame without reading stdout to the end; this reads it while the tree stops, so that the
+  pipe is not reported as held.
+
+No request of the CLI is answered by the adapter itself, so no command rule is consulted here: every
+permission is asked. The rules of `internal/shellrules` belong to Fugue's own tools.

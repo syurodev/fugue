@@ -1,0 +1,232 @@
+//! Spawning a session process, the handshake and the stop.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use fugue_platform::errcode::{Code, Error};
+use fugue_process::{Env, Identity, Interrupt, Options, Process, ProcessHost, StopProof};
+use fugue_vendor_contract::{handshake_timeout, ExitStatus, PeerOwner, Session, SlashCommand, Spawned, StartSpec};
+use tokio::runtime::Handle;
+use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
+
+use super::adapter::ClaudeAdapter;
+use super::events::ClaudeEvents;
+use super::launch::{session_argv, session_env};
+use super::reader::{self, Handshake};
+use super::shared::{lock, Shared, State};
+use crate::{control_request, ControlRequest, Normalizer, Titler, INITIALIZE_ID_PREFIX};
+
+/// Observations buffered for a host that is behind; then the reader waits.
+const EVENT_BUFFER: usize = 256;
+/// The pause before the one retry of a spawn whose scope was not free yet.
+const RESPAWN_PAUSE: Duration = Duration::from_millis(200);
+const STOP_INTERRUPT_ID: &str = "req-stop-interrupt";
+
+/// One running Claude Code session. Dropping it stops the process tree.
+pub struct ClaudeSession {
+    pub(super) shared: Arc<Shared>,
+    events: Mutex<Option<ClaudeEvents>>,
+}
+
+/// The protocol interrupt of the stop order. It is skipped while a write holds the lock, so that a
+/// CLI that reads nothing cannot hold the stop up.
+fn stop_interrupt(write: Arc<tokio::sync::Mutex<()>>) -> Interrupt {
+    Arc::new(move |stdin| {
+        let write = Arc::clone(&write);
+        Box::pin(async move {
+            let Ok(_one) = write.try_lock() else { return Ok(()) };
+            let line = control_request(STOP_INTERRUPT_ID, &ControlRequest::Interrupt { cancel_queued: false })?;
+            match stdin.write_line(&line).await {
+                Err(error) if fugue_process::kind_of(&error) != Some(fugue_process::Kind::StdinClosed) => Err(error),
+                _ => Ok(()),
+            }
+        })
+    })
+}
+
+/// A stop of the previous process of this session may still hold its scope for a moment: one
+/// retry.
+async fn spawn(host: &ProcessHost, options: Options) -> Result<Process, Error> {
+    match host.spawn(options.clone()).await {
+        Err(error) if fugue_process::kind_of(&error) == Some(fugue_process::Kind::StartFailed) => {
+            tokio::time::sleep(RESPAWN_PAUSE).await;
+            host.spawn(options).await
+        }
+        result => result,
+    }
+}
+
+impl ClaudeSession {
+    /// Spawns the CLI and waits for its handshake: the initialize answer or `system/init`,
+    /// whichever comes first. On any failure the tree is stopped.
+    pub(super) async fn start(adapter: ClaudeAdapter, spec: StartSpec, spawned: Option<Spawned>) -> Result<Self, Error> {
+        if !spec.cwd.is_absolute() {
+            return Err(Error::new(Code::InvalidArgument, "claude: the working directory must be absolute"));
+        }
+        let config = &adapter.config;
+        let binary = adapter.start_binary(&spec.home).await?;
+        let argv = session_argv(&binary, &spec)?;
+        let env: Env = session_env(&config.host_env, &spec);
+        let init_id = format!(
+            "{INITIALIZE_ID_PREFIX}{}",
+            config.ids.new_id().map_err(|_| Error::new(Code::Internal, "generate initialize request id"))?
+        );
+        let initialize = control_request(&init_id, &ControlRequest::Initialize)?;
+
+        let write = Arc::new(tokio::sync::Mutex::new(()));
+        let options = Options {
+            argv,
+            cwd: Some(spec.cwd.clone()),
+            env,
+            session_id: spec.session_id.clone(),
+            xdg_runtime_dir: config.xdg_runtime_dir.clone(),
+            memory_max: spec.memory_max.clone(),
+            cpu_weight: spec.cpu_weight,
+            interrupt: Some(stop_interrupt(Arc::clone(&write))),
+            on_escalation: config.on_escalation.clone(),
+            ..Options::default()
+        };
+        let process = spawn(&config.processes, options).await?;
+        let lines = process.take_stdout().ok_or_else(|| Error::new(Code::Internal, "claude stdout is not available"))?;
+
+        let mut normalizer = Normalizer::new(&spec.session_id, Arc::clone(&config.redactor));
+        normalizer.seed_subagents(&spec.subagents);
+        let (send, receive) = mpsc::channel(EVENT_BUFFER);
+        let state = State { effort: spec.effort.clone(), ..State::default() };
+        let shared = Arc::new(Shared::new(
+            process,
+            Arc::clone(&config.ids),
+            Arc::clone(&config.redactor),
+            normalizer,
+            write,
+            state,
+            Titler::new(spec.has_title),
+            send,
+            Handle::current(),
+        ));
+        // Held from here on: every early return, and a dropped start, stops the tree.
+        let events = ClaudeEvents::new(receive, Arc::downgrade(&shared));
+        let session = Self { shared, events: Mutex::new(Some(events)) };
+        if let Some(spawned) = spawned {
+            spawned(session.peer_owner());
+        }
+        let (ready, handshake) = oneshot::channel();
+        let budget = config.handshake_timeout;
+        tokio::spawn(reader::run(Arc::clone(&session.shared), lines, Handshake { init_id, ready: Some(ready) }));
+
+        let ready = async {
+            session.shared.write_line(initialize).await?;
+            handshake.await.unwrap_or_else(|_| Err(Error::new(Code::Internal, "claude session failed before the handshake")))
+        };
+        let result = tokio::time::timeout(budget, ready).await.unwrap_or_else(|_| Err(handshake_timeout()));
+        let result = match result {
+            Ok(()) => session.apply_start_mode(&spec.permission_mode).await,
+            error => error,
+        };
+        match result {
+            Ok(()) => Ok(session),
+            Err(error) => {
+                session.stop().await;
+                Err(error)
+            }
+        }
+    }
+
+    async fn apply_start_mode(&self, mode: &str) -> Result<(), Error> {
+        if mode.is_empty() || self.permission_mode() == mode {
+            return Ok(());
+        }
+        self.set_permission_mode(mode).await.map(drop)
+    }
+
+    /// Closes stdin and runs the stop order, once; every call gets the same proof. The work goes on
+    /// when a caller stops waiting.
+    pub(super) async fn stop(&self) -> Option<StopProof> {
+        begin_stop(&self.shared);
+        self.shared.stopped.cancelled().await;
+        *lock(&self.shared.proof)
+    }
+
+    /// The observations, once.
+    pub fn events(&self) -> Option<ClaudeEvents> {
+        lock(&self.events).take()
+    }
+
+    /// The vendor's latest slash command list.
+    pub fn slash_commands(&self) -> Vec<SlashCommand> {
+        lock(&self.shared.normalizer).slash_commands()
+    }
+
+    pub fn pid(&self) -> i32 {
+        self.shared.process.pid()
+    }
+
+    /// What a later host start needs to reap this tree.
+    pub fn identity(&self) -> Identity {
+        PeerOwner::identity(self.shared.as_ref())
+    }
+
+    /// Whether `pid` belongs to this session's tree; an unreadable tree is an error and the caller
+    /// refuses.
+    pub fn owns_pid(&self, pid: i32) -> Result<bool, Error> {
+        self.shared.process.owns_pid(pid)
+    }
+
+    /// Whether the containment is verified to hold no live process.
+    pub fn tree_empty(&self) -> Result<bool, Error> {
+        self.shared.process.tree_empty()
+    }
+
+    /// How the process ended. The tail is raw vendor stderr: redact and bound it before use.
+    pub fn exit_status(&self) -> ExitStatus {
+        let code = self.shared.process.exit().and_then(|exit| exit.code);
+        ExitStatus { code, stderr_tail: fugue_platform::redact::Secret::new(self.shared.process.stderr_ring().tail()) }
+    }
+}
+
+impl PeerOwner for Shared {
+    fn identity(&self) -> Identity {
+        self.process.identity().clone()
+    }
+
+    fn owns_pid(&self, pid: i32) -> Result<bool, Error> {
+        self.process.owns_pid(pid)
+    }
+
+    fn tree_empty(&self) -> Result<bool, Error> {
+        self.process.tree_empty()
+    }
+}
+
+/// Starts the stop of a session, if nothing has. It runs on the session's runtime, so any thread
+/// may ask.
+pub(super) fn begin_stop(shared: &Arc<Shared>) {
+    {
+        let mut state = shared.state();
+        if shared.closing.is_cancelled() {
+            return;
+        }
+        shared.closing.cancel();
+        state.phase = super::shared::Phase::Closed;
+        state.end_turn();
+        state.waiters.clear();
+    }
+    lock(&shared.normalizer).close();
+    let shared = Arc::clone(shared);
+    // Made outside the task: a runtime that is gone drops the task unrun, and `close` must still return.
+    let done = shared.stopped.clone().drop_guard();
+    shared.runtime.clone().spawn(async move {
+        shared.process.close_stdin().await;
+        let outcome = shared.process.stop(&CancellationToken::new()).await;
+        *lock(&shared.proof) = Some(outcome.proof);
+        shared.reader_done.cancelled().await;
+        drop(done);
+    });
+}
+
+impl Drop for ClaudeSession {
+    fn drop(&mut self) {
+        begin_stop(&self.shared);
+    }
+}
