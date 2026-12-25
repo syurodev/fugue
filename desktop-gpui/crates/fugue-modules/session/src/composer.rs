@@ -29,6 +29,7 @@ use crate::composer_pills::Pills;
 use crate::composer_row::RowMotion;
 use crate::composer_status::StatusUi;
 use crate::composer_tray::{TrayKey, TrayRow};
+use crate::stopped_banner::BannerMotion;
 
 pub(crate) const PLACEHOLDER: &str = "Message Fugue, / for commands";
 pub(crate) const MAX_ROWS: usize = 8;
@@ -45,6 +46,8 @@ pub struct Composer {
     /// The `/` and `@` menus (FUG-579).
     pub(crate) menu: CaretMenu,
     pub(crate) held: Retained<TrayKey, TrayRow>,
+    /// The stopped banner and its failure line as drawn, the departing ones included (`stopped_banner.rs`).
+    pub(crate) banner: BannerMotion,
     pub(crate) motion: RowMotion,
     pub(crate) files: FileViews,
     /// The field's history, Escape and height, and the prompt library (FUG-581).
@@ -166,6 +169,7 @@ impl Composer {
             }
         });
         let on_change = cx.observe_in(&store, window, |this, _, window, cx| {
+            this.follow_banner(cx);
             this.sync(window, cx);
             this.panels.agent_view = None;
             // What the target lets the menus ask about may have just arrived.
@@ -185,6 +189,7 @@ impl Composer {
             panels,
             menu: CaretMenu::default(),
             held: Retained::default(),
+            banner: BannerMotion::default(),
             motion: RowMotion::default(),
             files: FileViews::default(),
             keys: InputKeys::default(),

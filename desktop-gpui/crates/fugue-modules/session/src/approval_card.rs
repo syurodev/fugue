@@ -33,18 +33,22 @@ fn kind_of(emphasis: Emphasis) -> ButtonKind {
     }
 }
 
-fn action_button(entry: &ApprovalEntry, action: &CardAction, store: &Entity<ApprovalsStore>) -> AnyElement {
-    let id = SharedString::from(format!("approval-{}-{}", entry.request.request_id, action.id));
-    let (store, request_id, action_id) = (store.clone(), entry.request.request_id.clone(), action.id.clone());
+/// `store` is `None` for a card that is leaving: its buttons are off and hold nothing to press.
+fn action_button(entry: &ApprovalEntry, action: &CardAction, store: Option<&Entity<ApprovalsStore>>) -> AnyElement {
+    let id = SharedString::from(format!("approval-{}-{}-{}", entry.request.request_id, entry.request.incarnation, action.id));
     let mut b = button(id, SharedString::from(action.label.clone()), kind_of(action.emphasis), ControlSize::Compact)
         // Every button of a card is off while a click is in flight, so a double click sends one answer.
-        .disabled(entry.busy())
-        .tab_stop(false)
-        .on_click(move |_, _, cx| store.update(cx, |s, cx| s.answer(&request_id, &action_id, cx)));
-    if !action.explanation.is_empty() {
+        .disabled(entry.busy() || store.is_none())
+        .tab_stop(false);
+    if let Some(store) = store {
+        let (store, request_id, action_id) = (store.clone(), entry.request.request_id.clone(), action.id.clone());
+        b = b.on_click(move |_, _, cx| store.update(cx, |s, cx| s.answer(&request_id, &action_id, cx)));
+    }
+    if !action.explanation.is_empty() && store.is_some() {
         b = b.tooltip(SharedString::from(action.explanation.clone()));
     }
-    b.into_any_element()
+    let selector = format!("approval-{}-{}", entry.request.request_id, action.id);
+    div().debug_selector(move || selector).child(b).into_any_element()
 }
 
 /// What opens the Inbox on this request.
@@ -55,9 +59,14 @@ pub type OpenInbox = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 pub fn read_only(entry: &ApprovalEntry, open: Option<OpenInbox>, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let card = &entry.request.card;
-    let link = open.filter(|_| card.kind == CardKind::Question).map(|open| {
-        button(format!("approval-inbox-{}", entry.request.request_id), "Answer in Inbox", ButtonKind::Secondary, ControlSize::Compact)
-            .on_click(move |event, window, cx| open(event, window, cx))
+    // Without `open` the row is leaving: its link stands as it was and answers nothing.
+    let link = (card.kind == CardKind::Question).then(|| {
+        let id = format!("approval-inbox-{}", entry.request.request_id);
+        let link = button(id, "Answer in Inbox", ButtonKind::Secondary, ControlSize::Compact);
+        match open {
+            Some(open) => link.on_click(move |event, window, cx| open(event, window, cx)),
+            None => link.disabled(true).tab_stop(false),
+        }
     });
     h_flex()
         .w_full()
@@ -157,8 +166,9 @@ fn scope_lines(card: &fugue_store::ApprovalCard, t: &Tokens) -> Vec<AnyElement> 
 
 /// The full approval card of a confirm request. With `max_h` the card is at most that tall: the title, the warnings, the
 /// wording, the preview and the scope lines are one body that scrolls, and only the action row and the failure are a footer
-/// that never shrinks, so the buttons are always in view (FUG-420). `None` lays it out freely (the Inbox).
-pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, max_h: Option<gpui::Pixels>, cx: &App) -> AnyElement {
+/// that never shrinks, so the buttons are always in view (FUG-420). `None` lays it out freely (the Inbox). With `live`
+/// false the card is on its way out and answers nothing.
+pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, max_h: Option<gpui::Pixels>, live: bool, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let request = &entry.request;
     let card = &request.card;
@@ -188,8 +198,8 @@ pub fn card(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, max_h: Option
     if !card.summary.is_empty() {
         head = head.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.summary.clone())));
     }
-    head = head.children(approval_preview::preview(entry, store, capped, cx)).children(warnings);
-    let buttons = card.actions.iter().map(|a| action_button(entry, a, store));
+    head = head.children(approval_preview::preview(entry, live.then_some(store), capped, cx)).children(warnings);
+    let buttons = card.actions.iter().map(|a| action_button(entry, a, live.then_some(store)));
     let mut row = h_flex().w_full().gap_2().flex_wrap().items_center().children(buttons);
     if entry.busy() {
         row = row.child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(card.answering_label.clone())));

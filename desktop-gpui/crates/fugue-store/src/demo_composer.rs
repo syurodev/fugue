@@ -269,6 +269,16 @@ impl ComposerStore {
         cx.notify();
     }
 
+    /// The demo only: the shown session is now stopped and resumable, or running. For the view tests and the screenshots,
+    /// which have no host.
+    pub fn demo_set_stopped(&mut self, stopped: bool, cx: &mut Context<Self>) {
+        let crate::composer_model::Target::Session(id) = self.state.target().clone() else { return };
+        let answer = if stopped { crate::demo_stopped::answer() } else { SessionComposer::default() };
+        let seq = self.state.host_seq + 1;
+        self.state.on_state(seq, &id, Ok(answer));
+        cx.notify();
+    }
+
     /// The demo's stopped session (`FUGUE_DEMO_STOPPED`, see `demo_stopped.rs`): the composer of a shown session is answered as a
     /// host would for a detached one, and `pending` presses Resume, which no host answers.
     pub(crate) fn demo_stopped(&mut self, cx: &mut Context<Self>) {

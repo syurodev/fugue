@@ -9,6 +9,7 @@ mod agent_rows;
 mod alerts;
 mod approval_card;
 mod approval_preview;
+mod approval_tail;
 mod card_parts;
 mod card_shell;
 mod code_copy;

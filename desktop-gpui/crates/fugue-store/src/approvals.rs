@@ -14,13 +14,15 @@ pub struct ApprovalsStore {
     state: ApprovalsState,
     /// `None` in demo mode: nothing is sent.
     host: Option<Handle>,
+    /// How many times the vault locked: a view that sees it move drops what it keeps of departed cards.
+    locks: u64,
 }
 
 impl ApprovalsStore {
     pub fn new(host: Option<Handle>) -> Self {
         let mut state = ApprovalsState::default();
         state.set_loaded(host.is_none());
-        Self { state, host }
+        Self { state, host, locks: 0 }
     }
 
     /// Reads the list again after a failed first read.
@@ -95,12 +97,18 @@ impl ApprovalsStore {
 
     /// The vault locked: every draft drops its typed values, picks and save requests.
     pub fn vault_locked(&mut self, cx: &mut Context<Self>) {
+        self.locks += 1;
         for id in self.state.all().map(|e| e.request.request_id.clone()).collect::<Vec<_>>() {
             if let Some(draft) = self.state.draft_mut(&id) {
                 draft.on_vault_locked();
             }
         }
         cx.notify();
+    }
+
+    /// Changes each time the vault locks.
+    pub fn locks(&self) -> u64 {
+        self.locks
     }
 
     /// How many requests wait for the user.

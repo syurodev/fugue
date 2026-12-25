@@ -62,11 +62,12 @@ pub struct Banner {
     message: SharedString,
     action: Option<BannerAction>,
     trailing: Option<AnyElement>,
+    inert: bool,
 }
 
 impl Banner {
     pub fn new(tone: BannerTone, message: impl Into<SharedString>) -> Self {
-        Self { tone, icon: None, title: None, message: message.into(), action: None, trailing: None }
+        Self { tone, icon: None, title: None, message: message.into(), action: None, trailing: None, inert: false }
     }
 
     pub fn icon(mut self, icon: Lucide) -> Self {
@@ -86,6 +87,12 @@ impl Banner {
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.action = Some(BannerAction { id: id.into(), label: label.into(), on_click: Box::new(on_click) });
+        self
+    }
+
+    /// With `inert` the banner's `action` is drawn as it is but takes no press and no key: for a banner that is leaving.
+    pub fn inert(mut self, inert: bool) -> Self {
+        self.inert = inert;
         self
     }
 
@@ -141,7 +148,8 @@ impl RenderOnce for Banner {
                 .border_color(pair.fg.opacity(0.35))
                 .accessibility_label(action.label.clone())
                 .child(div().text_size(px(TEXT_SM)).font_weight(FontWeight::MEDIUM).text_color(pair.fg).child(action.label))
-                .on_click(move |event, window, cx| on_click(event, window, cx));
+                .tab_stop(!self.inert)
+                .when(!self.inert, |el| el.on_click(move |event, window, cx| on_click(event, window, cx)));
             row = row.child(div().flex_shrink_0().self_center().child(btn));
         }
 

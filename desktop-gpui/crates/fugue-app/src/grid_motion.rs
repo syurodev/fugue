@@ -331,7 +331,7 @@ impl AppFrame {
         }
         match &kept.content {
             Content::Session { transcript, composer, .. } => {
-                self.session_column(kept.slot.id, transcript.clone(), composer, cx).into_any_element()
+                self.session_column(kept.slot.id, transcript.clone(), composer, window, cx).into_any_element()
             }
             Content::Draft { workspace } => self.draft_body(workspace.clone(), cx).into_any_element(),
             Content::Subagents(Some(view)) => div().flex_1().min_h_0().child(view.clone()).into_any_element(),

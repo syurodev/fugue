@@ -100,7 +100,7 @@ impl InboxSlotView {
         let body = match entry.request.card.kind {
             CardKind::Question => self.question_card(entry, cx),
             CardKind::TeamProposal | CardKind::Unknown => self.proposal_card(entry, cx),
-            CardKind::Confirm | CardKind::Select => approval_card::card(entry, &self.approvals, None, cx),
+            CardKind::Confirm | CardKind::Select => approval_card::card(entry, &self.approvals, None, true, cx),
         };
         let focused = self.focus.as_deref() == Some(entry.request.request_id.as_str());
         let crumb = self

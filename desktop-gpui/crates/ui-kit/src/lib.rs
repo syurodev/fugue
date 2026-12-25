@@ -78,7 +78,7 @@ pub use panel::{
 };
 pub use path_field::{PathField, PathFieldEvent};
 pub use plain_text::{copy_exactly, plain_text, PlainText};
-pub use reveal::{content_alpha, fold, shape_at, surface_alpha, Held, Retained, Tween};
+pub use reveal::{content_alpha, fade_in_place, fold, fold_room, shape_at, surface_alpha, Held, Retained, Tween};
 pub use rows::{
     hover_caption, icon_slot, panel_pressable, pressable, running_dot, status_dot, tabular_figures, ACTION_REST_OPACITY, COLUMN,
     COMPOSER_GAP, COMPOSER_MAX_W, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET, LINE_SM,

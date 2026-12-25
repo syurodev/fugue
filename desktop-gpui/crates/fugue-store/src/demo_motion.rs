@@ -86,6 +86,13 @@ impl SessionStore {
         self.approvals.update(cx, |approvals, cx| approvals.apply(update, cx));
     }
 
+    /// The demo only: the host's list of pending requests is now these, all of `session_id`. For the view tests and the
+    /// screenshots, which have no host.
+    pub fn demo_pending(&mut self, seq: u64, session_id: &str, numbers: &[usize], cx: &mut Context<Self>) {
+        let requests: Vec<_> = numbers.iter().map(|n| request(*n, session_id)).collect();
+        self.demo_answer(seq, &requests, cx);
+    }
+
     pub(crate) fn demo_motion(&mut self, selected: &str, cx: &mut Context<Self>) {
         self.tree.set_listed(false);
         self.approvals.update(cx, |approvals, cx| approvals.demo_loaded(false, cx));
