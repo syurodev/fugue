@@ -8,8 +8,9 @@ use crate::{row_diff, row_markdown, row_plain, row_tool, row_user};
 use fugue_store::{Item, Kind, Transcript};
 use ui_kit::px;
 
-/// The transcript column stays readable on a wide window instead of stretching edge to edge.
-const COLUMN_MAX: f32 = 820.0;
+/// The transcript column stays readable on a wide window instead of stretching edge to edge. Nothing a Session draws is
+/// wider, which tells the frame how much of a moving slot's body is empty margin.
+pub const READING_COLUMN: f32 = 820.0;
 
 pub fn render(
     item: &Item,
@@ -29,5 +30,5 @@ pub fn render(
     };
     // Tool rows sit close together as a group; prose and blocks get air above them.
     let top = if matches!(item.kind, Kind::Tool(_)) { 2.0 } else { 16.0 };
-    div().w_full().pt(px(top)).flex().justify_center().child(div().w_full().max_w(px(COLUMN_MAX)).child(body)).into_any_element()
+    div().w_full().pt(px(top)).flex().justify_center().child(div().w_full().max_w(px(READING_COLUMN)).child(body)).into_any_element()
 }

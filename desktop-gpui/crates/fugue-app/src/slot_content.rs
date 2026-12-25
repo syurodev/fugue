@@ -3,10 +3,10 @@
 //! the host is not reachable).
 
 use fugue_module_accounts::refresh_action;
-use fugue_module_session::{centered, docked, drop_zone, header_resume, stopped_banner};
+use fugue_module_session::{centered, docked, drop_zone, header_resume, stopped_banner, Composer, TranscriptView};
 use fugue_store::{Slot, SlotId, SlotKind};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Context, Div, IntoElement, SharedString, Window};
+use gpui::{div, AnyElement, App, Context, Div, Entity, IntoElement, SharedString, Window};
 use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{labeled_icon_button, Banner, BannerTone, ButtonKind, ControlSize, EmptyState};
@@ -136,9 +136,8 @@ impl AppFrame {
 
     fn session_body(&self, slot: SlotId, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // A new session has no transcript: its composer stands in the middle, under the workspace's name.
-        if let Some(workspace) = self.window_state.read(cx).draft().filter(|_| self.draft_slot == Some(slot)) {
-            let name = self.store.read(cx).tree().workspaces().iter().find(|ws| ws.id == workspace).map(|ws| ws.name.clone());
-            let body = div().flex_1().min_h_0().child(centered(DRAFT_TITLE, name.unwrap_or_default(), &self.draft_composer, cx));
+        if self.window_state.read(cx).draft().is_some() && self.draft_slot == Some(slot) {
+            let body = self.draft_body(self.draft_workspace_name(cx), cx);
             return drop_zone(&self.draft_composer, body, window, cx);
         }
         // A Session slot shows the session the grid gave it; with none there is nothing to read or write.
@@ -155,6 +154,31 @@ impl AppFrame {
                 .into_any_element();
         };
         let (transcript, composer) = (views.transcript.clone(), views.composer.clone());
+        let body = self.session_column(slot, transcript, &composer, cx);
+        drop_zone(&composer, body, window, cx)
+    }
+
+    /// The name of the workspace a new session is being written for, empty without one.
+    pub(crate) fn draft_workspace_name(&self, cx: &App) -> String {
+        let workspace = self.window_state.read(cx).draft();
+        let tree = self.store.read(cx).tree();
+        let found = workspace.and_then(|id| tree.workspaces().iter().find(|ws| ws.id == id));
+        found.map(|ws| ws.name.clone()).unwrap_or_default()
+    }
+
+    /// The composer of a new session under its question.
+    pub(crate) fn draft_body(&self, workspace: String, cx: &mut Context<Self>) -> Div {
+        div().flex_1().min_h_0().child(centered(DRAFT_TITLE, workspace, &self.draft_composer, cx))
+    }
+
+    /// A session's transcript over its composer.
+    pub(crate) fn session_column(
+        &self,
+        slot: SlotId,
+        transcript: Entity<TranscriptView>,
+        composer: &Entity<Composer>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         // The banner sits between the transcript and the composer, in the flow: the transcript gives up its height and the
         // composer does not move.
         let new_like = cx.listener({
@@ -166,8 +190,8 @@ impl AppFrame {
                 }
             }
         });
-        let banner = stopped_banner(&composer, new_like, cx);
-        let body = div()
+        let banner = stopped_banner(composer, new_like, cx);
+        div()
             .flex()
             .flex_col()
             .flex_1()
@@ -175,8 +199,7 @@ impl AppFrame {
             .children(self.follow_refused_banner(slot, cx))
             .child(div().flex_1().min_h_0().child(transcript))
             .children(banner)
-            .child(docked(&composer));
-        drop_zone(&composer, body, window, cx)
+            .child(docked(composer))
     }
 
     fn subagents_body(&self) -> AnyElement {

@@ -175,7 +175,9 @@ impl Composer {
         let store = self.store.read(cx);
         let (live, rows) = (store.is_live(), tray_rows(store.state(), store.state().key().and_then(|key| store.typed_text(&key))));
         let busy = store.state().busy();
-        self.held.update(rows);
+        if !self.retired {
+            self.held.update(rows);
+        }
         let shown: Vec<_> =
             self.held.sample(window, cx).into_iter().map(|(held, u)| (held.value.clone(), u, held.natural.clone(), held.present)).collect();
         if shown.is_empty() {

@@ -6,14 +6,12 @@ use fugue_store::{Direction, Preset, SlotId, SlotKind, Split};
 use gpui::{Context, Window};
 
 use crate::frame::AppFrame;
-use crate::grid_ease::{newly_placed, places};
 
 impl AppFrame {
-    /// Returns the new slot, so a split made with the pointer can fade it in.
-    pub(crate) fn split_slot(&mut self, id: SlotId, split: Split, cx: &mut Context<Self>) -> Option<SlotId> {
-        let new = (!self.gated(cx)).then(|| self.grid.split(id, split)).flatten()?;
-        self.grid_changed(cx);
-        Some(new)
+    pub(crate) fn split_slot(&mut self, id: SlotId, split: Split, cx: &mut Context<Self>) {
+        if !self.gated(cx) && self.grid.split(id, split).is_some() {
+            self.grid_changed(cx);
+        }
     }
 
     pub(crate) fn toggle_maximize(&mut self, id: SlotId, cx: &mut Context<Self>) {
@@ -22,21 +20,16 @@ impl AppFrame {
         }
     }
 
-    /// Returns the slot that moved.
-    pub(crate) fn move_slot(&mut self, id: SlotId, direction: Direction, cx: &mut Context<Self>) -> Option<SlotId> {
-        let moved = !self.gated(cx) && self.grid.move_slot(id, direction);
-        moved.then(|| {
+    pub(crate) fn move_slot(&mut self, id: SlotId, direction: Direction, cx: &mut Context<Self>) {
+        if !self.gated(cx) && self.grid.move_slot(id, direction) {
             self.grid_changed(cx);
-            id
-        })
+        }
     }
 
-    pub(crate) fn make_main(&mut self, id: SlotId, cx: &mut Context<Self>) -> Option<SlotId> {
-        let moved = !self.gated(cx) && self.grid.make_main(id);
-        moved.then(|| {
+    pub(crate) fn make_main(&mut self, id: SlotId, cx: &mut Context<Self>) {
+        if !self.gated(cx) && self.grid.make_main(id) {
             self.grid_changed(cx);
-            id
-        })
+        }
     }
 
     pub(crate) fn close_slot(&mut self, id: SlotId, cx: &mut Context<Self>) {
@@ -45,16 +38,11 @@ impl AppFrame {
         }
     }
 
-    /// Returns the slots the preset put somewhere new.
-    pub(crate) fn apply_preset(&mut self, preset: Preset, cx: &mut Context<Self>) -> Vec<SlotId> {
-        if self.gated(cx) {
-            return Vec::new();
+    pub(crate) fn apply_preset(&mut self, preset: Preset, cx: &mut Context<Self>) {
+        if !self.gated(cx) {
+            self.grid.apply_preset(preset);
+            self.grid_changed(cx);
         }
-        let before = places(&self.grid);
-        self.grid.apply_preset(preset);
-        let after = places(&self.grid);
-        self.grid_changed(cx);
-        newly_placed(&before, &after)
     }
 
     /// Makes `id` the active slot: a click or focus inside it.

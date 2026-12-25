@@ -361,7 +361,7 @@ reversal goes on from where it is, and under reduced motion panels and lines onl
 - takes the duration of a morph or a tween from the table in `ui-kit/src/timing.rs`, by role: `Opening` (what opens and
   closes) and `Follow` (a value after its target, with its easing). For these two a module can only name a role; a new
   duration is a new role there. The Kit's `theme().motion_tokens()` are what its own components use, and Fugue reads one
-  of them, `duration_normal` (180 ms), for the fade of a placed slot and of a placeholder (`fade_time`). The row fade's
+  of them, `duration_normal` (180 ms), for the fade of a slot that moves and of a placeholder (`fade_time`). The row fade's
   timing is a rule of `fugue-store/src/row_motion.rs` (160 ms, linear, 60 ms apart);
 - is brief, cancellable, never the only carrier of meaning, and only where it helps on something not used constantly;
 - is never added to virtual-list rows' layout, the data grid, the log view, streaming text, keyboard-driven slot
@@ -369,10 +369,32 @@ reversal goes on from where it is, and under reduced motion panels and lines onl
 
 **Layout changes and module switches** (approved by the owner 2026-12-25 on a mock). A layout change made with the
 pointer (split, close, maximize, preset, move, sidebar) and a module switch may move; the same from the keyboard or the
-Command Palette is instant. This permits the movement and does not describe it: it arrives with FUG-634, FUG-638 and
-FUG-639.
+Command Palette is instant. The slot changes move (FUG-634, below); the sidebar and the module switch follow (FUG-638,
+FUG-639).
 
-**Arrivals, waiting and placed slots (FUG-574).** Opacity only, set from the time since the thing arrived
+**Slots that move (FUG-634).** The model changes at once; only the drawn rectangles follow. A split grows the new slot
+from the edge it splits, and a close folds the slot into the boundary between its neighbours (or the outer edge) while
+they take the room: 280 ms (`Opening::FRAME`, the Kit's `easing_move`), the new or closed slot fading over
+`duration_normal`. A move, make main, a layout preset and a drop made with the pointer carry each slot to its new place
+the same way. A maximize grows the slot to the whole grid and a restore shrinks it back; the others fade where they are
+over `duration_normal` and take no input until the change arrives. The slot the user acted on (for a preset, the active
+one) is drawn over the others, so a move across columns passes over the slot it trades places with.
+`fugue-app/src/grid_geometry.rs` holds the rectangles (pure, tested), `grid_motion.rs` draws them and
+`ui-kit/src/travel.rs` is the one clock. At rest the grid is the flex layout again and no frame is asked for.
+
+- A slot's body is laid out at the width it ends at, so its text wraps once. A Session's reading column (`READING_COLUMN`)
+  starts where it would in a slot at rest as wide as the moving frame, so it does not jump on the first frame and the start
+  of a line is never cut off; any other body is centred and never starts left of the frame. In a slot that stays, the
+  body is as tall
+  as the frame, as under a gutter drag. A new or closed slot keeps its whole size and is clipped, a closed Session held to
+  the bottom. The header follows the frame.
+- A second change starts from what is drawn. A layout change from the keyboard or the palette, a resize or a gutter ends the
+  movement at once; reduced motion never starts one.
+- A closed slot keeps its views until it has folded away. It takes no press, wheel, drop or focus, is not drawn twice if
+  what it showed opens elsewhere, and goes on showing the text, lines and chips it had. The vault gate drops it in the same
+  frame. A window that draws no frame drops it from a timer, after one to two spans of the movement.
+
+**Arrivals and waiting (FUG-574).** Opacity only, set from the time since the thing arrived
 (`ui-kit/src/appear.rs`): the element is a plain `div` before, during and after, frames are asked for only while it is
 below 1, and reduced motion draws it as is.
 
@@ -382,8 +404,6 @@ below 1, and reduced motion draws it as is.
 - A view waiting for the host (session tree, transcript, Inbox, Accounts, the vault and its secrets, subagents,
   Settings) shows a placeholder only if it is still waiting after 300 ms. The wait is a timer, and the placeholder does
   not loop.
-- A slot placed with the pointer (a split, a move, a layout preset from a menu, a drop) fades in over
-  `duration_normal`. The same change from the keyboard or the Command Palette is instant.
 - `FUGUE_DEMO=1 FUGUE_DEMO_MOTION=1` plays it: an 8 s wait, then sessions and requests arrive every 3 s.
 
 The Kit's own components (dialog, tooltip, notification, tabs, switch, checkbox, the Select dropdown, spinners) animate by

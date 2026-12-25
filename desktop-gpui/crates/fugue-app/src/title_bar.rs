@@ -79,10 +79,8 @@ impl AppFrame {
                             let pointer = !window.last_input_was_keyboard();
                             frame
                                 .update(cx, |this, cx| {
-                                    let placed = this.apply_preset(preset, cx);
-                                    if pointer {
-                                        this.ease_in(placed, cx);
-                                    }
+                                    let active = this.grid.active();
+                                    this.travel(pointer, active, window, cx, |this, cx| this.apply_preset(preset, cx));
                                 })
                                 .ok();
                         }))

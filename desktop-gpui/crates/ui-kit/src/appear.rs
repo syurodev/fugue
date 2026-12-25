@@ -1,5 +1,5 @@
-//! Things that come into view by opacity alone (FUG-574): a row or card that arrives in a list, a slot the pointer
-//! placed, and the placeholder of a view that waits for the host.
+//! Things that come into view by opacity alone (FUG-574): a row or card that arrives in a list, and the placeholder of
+//! a view that waits for the host.
 //!
 //! The opacity is worked out from the time since the thing arrived and set on a plain `div` that is always there, so
 //! the element tree, and with it focus and element state, is the same during and after the fade. Frames are asked for

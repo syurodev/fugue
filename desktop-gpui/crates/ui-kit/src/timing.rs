@@ -28,6 +28,8 @@ impl Opening {
     pub const CARET_MENU: Self = Self::ms(160, 120);
     /// The light on a place that files are dragged over.
     pub const DROP_HIGHLIGHT: Self = Self::ms(160, 120);
+    /// A slot on its way to another place in the grid (`travel.rs`). It only ever goes forward.
+    pub(crate) const FRAME: Self = Self::ms(280, 280);
     /// The box of a new session on its way to its docked place. It only ever goes that way.
     pub const GLIDE: Self = Self::ms(420, 420);
 

@@ -195,10 +195,12 @@ impl Composer {
         let busy = state.busy();
         let files = state.attached().iter().filter(|f| f.state() != FileState::Checking).map(|f| (f.id, Chip::of(f)));
         let chips: Vec<(u64, Chip)> = files.chain(state.pastes().iter().map(|p| (p.id, Chip::pasted(p)))).collect();
-        let present = !chips.is_empty();
-        self.files.chips.update(chips);
+        if !self.retired {
+            self.files.chips.update(chips);
+        }
         let shown: Vec<(Chip, f32, bool)> =
             self.files.chips.sample(window, cx).into_iter().map(|(held, u)| (held.value.clone(), u, held.present)).collect();
+        let present = shown.iter().any(|(_, _, here)| *here);
         let strip = self.files.strip.progress(present, window, cx);
         self.release_thumbs(shown.iter().filter_map(|(c, _, _)| c.thumb.clone()).collect(), window, cx);
         self.files.focus.retain(|id, _| shown.iter().any(|(c, _, _)| c.id == *id));

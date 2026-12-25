@@ -56,7 +56,9 @@ pub struct Composer {
     pub(crate) pills: Option<Pills>,
     /// The way down from the middle of a new session, while it lasts.
     pub(crate) gliding: Option<Gliding>,
-    _subscriptions: Vec<Subscription>,
+    listening: Vec<Subscription>,
+    /// The slot is closing: the lines and chips stay as last drawn (`retire`).
+    pub(crate) retired: bool,
     /// A new session's title, while this composer stands in the middle of the slot.
     pub(crate) heading: Option<Heading>,
 }
@@ -80,6 +82,16 @@ impl Composer {
     /// The text the input holds now, for the app to keep when this composer's session is no longer shown.
     pub fn text(&self, cx: &App) -> String {
         self.input.read(cx).value().to_string()
+    }
+
+    /// The view of a session whose slot is closing: it is drawn until the slot has folded away, so it stops listening
+    /// to its store here, when it would have been dropped, and closes what stands over it. The store lets go of the
+    /// session's files and failure at once; the view goes on showing the lines and chips it last drew.
+    pub fn retire(&mut self, cx: &mut Context<Self>) {
+        self.retired = true;
+        self.listening.clear();
+        self.panels.reset(cx);
+        self.menu = CaretMenu::default();
     }
 
     /// The keyboard shortcut: the agent panel opens, or what is open closes.
@@ -181,7 +193,8 @@ impl Composer {
             pills: None,
             gliding: None,
             heading: None,
-            _subscriptions: subscriptions,
+            listening: subscriptions,
+            retired: false,
         };
         this.sync(window, cx);
         this
