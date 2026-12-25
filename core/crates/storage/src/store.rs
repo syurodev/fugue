@@ -1,0 +1,119 @@
+//! The open store: one thread that owns the connection and the data directory lock and runs the
+//! queries in the order they arrive, as the Go host's single connection does.
+
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use fugue_platform::clock::Clock;
+use fugue_platform::errcode::{Code, Error};
+use fugue_platform::ids::IdGenerator;
+use rusqlite::Connection;
+use tokio::sync::{mpsc, oneshot, watch};
+
+use crate::host::{self, HostIncarnation};
+use crate::lock::DirLock;
+use crate::{db, migrate};
+
+/// Calls that may wait for the thread; further callers wait for a place.
+const QUEUE: usize = 64;
+
+/// A queued call. It returns whether the connection may still be used.
+type Job = Box<dyn FnOnce(&mut Connection) -> bool + Send>;
+
+/// The store of one host process.
+pub struct Store {
+    data_dir: PathBuf,
+    incarnation: HostIncarnation,
+    /// `None` once [`Store::close`] was called.
+    jobs: Mutex<Option<mpsc::Sender<Job>>>,
+    /// Closes when the thread has closed the database and released the lock.
+    done: watch::Receiver<()>,
+}
+
+impl Store {
+    /// Locks `data_dir`, opens `fugue.db`, applies the pending migrations and records a new host
+    /// incarnation. It blocks, so it belongs to the start of the host.
+    pub fn open(data_dir: &Path, clock: &dyn Clock, ids: &dyn IdGenerator) -> Result<Self, Error> {
+        let lock = DirLock::acquire(data_dir)?;
+        let mut conn = db::open(lock.dir())?;
+        migrate::run(&mut conn, clock, &migrate::built_in()?)?;
+        let incarnation = host::acquire(&mut conn, clock, ids)?;
+        let data_dir = lock.data_dir().to_path_buf();
+        let (jobs, queue) = mpsc::channel(QUEUE);
+        let (finished, done) = watch::channel(());
+        thread::Builder::new()
+            .name("storage".to_owned())
+            .spawn(move || {
+                serve(conn, queue);
+                // Only now: the database is closed, so another host may have the directory.
+                drop(lock);
+                drop(finished);
+            })
+            .map_err(|err| Error::wrap(Code::Internal, "start the storage thread", err))?;
+        Ok(Self { data_dir, incarnation, jobs: Mutex::new(Some(jobs)), done })
+    }
+
+    /// The canonical data directory.
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// The incarnation this store recorded when it opened.
+    pub fn incarnation(&self) -> &HostIncarnation {
+        &self.incarnation
+    }
+
+    /// Runs `work` on the database and returns its result. Once queued it runs to its end even if
+    /// this future is dropped, and [`Store::close`] waits for it. A transaction `work` leaves
+    /// open is rolled back. A closed store is `unavailable`.
+    pub async fn call<T, F>(&self, work: F) -> Result<T, Error>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Connection) -> Result<T, Error> + Send + 'static,
+    {
+        let (reply, result) = oneshot::channel();
+        let job: Job = Box::new(move |conn| {
+            // The panic value may hold a secret and is dropped with the payload.
+            let outcome =
+                catch_unwind(AssertUnwindSafe(|| work(conn))).unwrap_or_else(|_| Err(Error::new(Code::Internal, "storage call panicked")));
+            let usable = conn.is_autocommit() || conn.execute_batch("ROLLBACK").is_ok();
+            // The caller may be gone.
+            let _ = reply.send(outcome);
+            usable
+        });
+        let jobs = self.jobs.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let jobs = jobs.ok_or_else(closed)?;
+        jobs.send(job).await.map_err(|_| closed())?;
+        drop(jobs);
+        result.await.map_err(|_| closed())?
+    }
+
+    /// Refuses new calls and waits up to `deadline` for the queued ones, the database to close and
+    /// the lock to be released. On `deadline_exceeded` a call is still running and the lock stays
+    /// held; closing again waits for it.
+    pub async fn close(&self, deadline: Duration) -> Result<(), Error> {
+        self.jobs.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let mut done = self.done.clone();
+        // `changed` only returns an error here: nothing is ever sent.
+        tokio::time::timeout(deadline, async move { while done.changed().await.is_ok() {} })
+            .await
+            .map_err(|_| Error::new(Code::DeadlineExceeded, "a storage call is still running"))
+    }
+}
+
+fn closed() -> Error {
+    Error::new(Code::Unavailable, "the store is closed")
+}
+
+/// Runs calls until every sender is gone and the queue is empty. A connection that could not roll
+/// back is given up: the calls still queued are dropped, and their callers see a closed store.
+fn serve(mut conn: Connection, mut queue: mpsc::Receiver<Job>) {
+    while let Some(job) = queue.blocking_recv() {
+        if !job(&mut conn) {
+            return;
+        }
+    }
+}

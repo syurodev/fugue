@@ -5,10 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use fugue_platform::clock::rfc3339_utc;
 use fugue_rpc::{ConnectionId, ErrorCode, RpcError, RpcResult, ShutdownHandle};
 use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
-
-use crate::discovery::format_rfc3339_utc;
 
 /// Current Host API version served by `fugue-hostd`.
 pub const API_VERSION_V1: &str = "v1";
@@ -73,7 +72,7 @@ impl HostState {
             supported_api_versions: vec![API_VERSION_V1.to_string()],
             started_at_secs: i64::try_from(dur.as_secs()).unwrap_or(i64::MAX),
             started_at_nanos: i32::try_from(dur.subsec_nanos()).unwrap_or(0),
-            started_at_rfc3339: format_rfc3339_utc(now),
+            started_at_rfc3339: rfc3339_utc(now),
             conns: Mutex::new(HashMap::new()),
             last_app_activity: Mutex::new(None),
             heavy_slot: Arc::new(Semaphore::new(1)),

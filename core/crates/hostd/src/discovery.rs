@@ -5,7 +5,6 @@ use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -70,44 +69,10 @@ pub fn remove_host_file(data_dir: &Path) -> io::Result<()> {
     }
 }
 
-/// Formats `SystemTime` as UTC RFC 3339 (`YYYY-MM-DDTHH:MM:SS.nnnnnnnnnZ`).
-pub fn format_rfc3339_utc(time: SystemTime) -> String {
-    let dur = time.duration_since(UNIX_EPOCH).unwrap_or_default();
-    let total_secs = dur.as_secs();
-    let nanos = dur.subsec_nanos();
-    let days = (total_secs / 86_400) as i64;
-    let sod = total_secs % 86_400;
-    let (year, month, day) = civil_from_days(days);
-    let hour = sod / 3_600;
-    let min = (sod % 3_600) / 60;
-    let sec = sod % 60;
-    if nanos == 0 {
-        format!("{year:04}-{month:02}-{day:02}T{hour:02}:{min:02}:{sec:02}Z")
-    } else {
-        format!("{year:04}-{month:02}-{day:02}T{hour:02}:{min:02}:{sec:02}.{nanos:09}Z")
-    }
-}
-
-/// Converts Unix days since 1970-01-01 to proleptic Gregorian `(year, month, day)`.
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = if m <= 2 { y + 1 } else { y };
-    (year, m as u32, d as u32)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::MetadataExt;
-    use std::time::Duration;
 
     #[test]
     fn write_and_remove_host_file_atomically() {
@@ -117,7 +82,7 @@ mod tests {
 
         let hf = HostFile {
             pid: 4242,
-            started_at: format_rfc3339_utc(UNIX_EPOCH + Duration::from_secs(1_700_000_000)),
+            started_at: "2023-11-14T22:13:20Z".to_string(),
             socket_path: "/tmp/test/fugue.sock".to_string(),
             api_versions: vec!["v1".to_string()],
             host_version: "0.0.0".to_string(),
@@ -134,11 +99,5 @@ mod tests {
         remove_host_file(&dir).unwrap();
         assert!(!path.exists());
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn formats_known_utc_timestamps() {
-        assert_eq!(format_rfc3339_utc(UNIX_EPOCH), "1970-01-01T00:00:00Z");
-        assert_eq!(format_rfc3339_utc(UNIX_EPOCH + Duration::from_secs(1_700_000_000)), "2023-11-14T22:13:20Z");
     }
 }

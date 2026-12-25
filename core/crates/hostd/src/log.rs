@@ -9,10 +9,10 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::SystemTime;
 
+use fugue_platform::clock::rfc3339_utc;
 use fugue_rpc::verify_private_dir;
 
 use crate::config::LogLevel;
-use crate::discovery::format_rfc3339_utc;
 
 /// Maximum number of rotated `host-<n>.log` files retained on disk.
 pub const MAX_HOST_LOGS: usize = 5;
@@ -76,7 +76,7 @@ impl HostLogger {
         if level < self.min_level {
             return;
         }
-        let ts = format_rfc3339_utc(SystemTime::now());
+        let ts = rfc3339_utc(SystemTime::now());
         let safe_msg = sanitize_log_line(message);
         if let Ok(mut file) = self.file.lock() {
             let _ = writeln!(file, "{ts} level={} msg={safe_msg}", level.as_str());
