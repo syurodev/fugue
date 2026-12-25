@@ -67,10 +67,8 @@ impl AppFrame {
     pub(crate) fn sessions_gone(&mut self, ids: &[String], cx: &mut Context<Self>) {
         let mut cleared = false;
         for id in ids {
-            if let Some(slot) = self.grid.slot_showing(id) {
-                self.grid.clear_session(slot);
-                cleared = true;
-            }
+            cleared |= self.grid.slot_showing(id).is_some();
+            self.grid.forget_session(id);
         }
         if cleared {
             self.grid_changed(cx);
@@ -195,7 +193,7 @@ impl AppFrame {
     }
 
     /// The rail's Sessions button: the active slot if it is a Session slot, else the first Session slot, else a Session
-    /// slot in place of the active one.
+    /// slot in place of the active one, on the session that slot showed last.
     pub(crate) fn open_session_module(&mut self, cx: &mut Context<Self>) {
         if self.gated(cx) {
             return;
@@ -210,7 +208,14 @@ impl AppFrame {
                 self.grid.open_kind(self.grid.active(), SlotKind::Session);
             }
         }
+        let recalled = self.grid.active_session().map(str::to_owned);
         self.focus_request = true;
         self.grid_changed(cx);
+        // The windows together follow as many sessions as they may, so the grid went back: Sessions opens without it.
+        if let Some(session) = recalled.filter(|_| self.grid.active_kind() != SlotKind::Session) {
+            self.grid.forget_session(&session);
+            self.grid.open_kind(self.grid.active(), SlotKind::Session);
+            self.grid_changed(cx);
+        }
     }
 }

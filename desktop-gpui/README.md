@@ -82,6 +82,9 @@ Session slot (none when the active slot is something else).
 - Cmd/Ctrl+click: beside the active slot (first Empty slot, else a split to the right); at the grid's limits nothing changes.
 - New session draws the draft in the active Session slot, or in a Session slot made as above; the slot shows the
   new session once the draft starts it. Closing a Session slot stops showing its session.
+- A slot that changes module keeps its session aside (`GridModel::left`) and shows it again when it goes back to Sessions
+  (FUG-653). It is not followed meanwhile, goes when the slot is closed, and is not saved with the layout. Shown in another
+  slot by then, or one too many for the link, it is not shown and the slot has its placeholder.
 - A refusal by the link (more than 6 sessions) shows a warning banner in the active slot. This is defence in depth:
   the grid caps at 6 slots, so the guard cannot fire today, and if it ever does the grid is not rolled back.
 - Every shown session is pinned in the sidebar's tree reads, which keeps a closed shown session listed. A typed filter

@@ -258,3 +258,95 @@ fn grid_sessions_a_quiet_placement_does_not_take_an_empty_active_slot() {
     assert_eq!(grid.active(), second);
     check(&grid);
 }
+
+#[test]
+fn grid_sessions_a_slot_returns_to_the_session_it_left() {
+    let mut grid = with_sessions(&["a"]);
+    let slot = grid.active();
+    for kind in [SlotKind::Inbox, SlotKind::Accounts, SlotKind::Vault] {
+        assert_eq!(grid.open_kind(slot, kind), Opened::Opened(slot));
+        check(&grid);
+        assert!(grid.shown_sessions().is_empty(), "a session is followed while no slot shows it");
+    }
+    assert_eq!(grid.open_kind(slot, SlotKind::Session), Opened::Opened(slot));
+    check(&grid);
+    assert_eq!(grid.session_in(slot), Some("a"));
+    // It returns to the last one it showed, not to the first.
+    assert_eq!(grid.place_session("b", SessionOpening::Plain), Placed::Replaced(slot));
+    grid.open_kind(slot, SlotKind::Inbox);
+    grid.open_kind(slot, SlotKind::Session);
+    assert_eq!(grid.session_in(slot), Some("b"));
+    // A slot that showed none returns to none.
+    grid.clear_session(slot);
+    grid.open_kind(slot, SlotKind::Inbox);
+    grid.open_kind(slot, SlotKind::Session);
+    assert_eq!(grid.session_in(slot), None);
+    check(&grid);
+}
+
+#[test]
+fn grid_sessions_a_left_session_moves_with_its_slot() {
+    let mut grid = with_sessions(&["a", "b"]);
+    let [sa, sb] = [0, 1].map(|i| grid.slots()[i].id);
+    grid.open_kind(sa, SlotKind::Inbox);
+    assert!(grid.move_slot(sa, Direction::Right));
+    grid.apply_preset(Preset::TwoByTwo);
+    check(&grid);
+    grid.open_kind(sa, SlotKind::Session);
+    check(&grid);
+    assert_eq!((grid.session_in(sa), grid.session_in(sb)), (Some("a"), Some("b")));
+}
+
+#[test]
+fn grid_sessions_a_left_session_shown_elsewhere_is_not_shown_twice() {
+    let mut grid = with_sessions(&["a"]);
+    let slot = grid.active();
+    grid.open_kind(slot, SlotKind::Inbox);
+    let Placed::Opened(other) = grid.place_session("a", SessionOpening::Beside) else { panic!("not placed") };
+    grid.open_kind(slot, SlotKind::Session);
+    check(&grid);
+    assert_eq!((grid.session_in(slot), grid.session_in(other)), (None, Some("a")));
+}
+
+#[test]
+fn grid_sessions_a_closed_or_forgotten_session_does_not_come_back() {
+    // The last slot stays as an Empty one with the same id.
+    let mut grid = with_sessions(&["a"]);
+    let slot = grid.active();
+    grid.open_kind(slot, SlotKind::Inbox);
+    assert!(grid.close(slot));
+    check(&grid);
+    grid.open_kind(slot, SlotKind::Session);
+    assert_eq!(grid.session_in(slot), None);
+
+    assert!(grid.set_session(slot, "a") && grid.close(slot));
+    grid.open_kind(slot, SlotKind::Session);
+    assert_eq!(grid.session_in(slot), None);
+
+    assert!(grid.set_session(slot, "a"));
+    grid.open_kind(slot, SlotKind::Inbox);
+    grid.forget_session("a");
+    grid.open_kind(slot, SlotKind::Session);
+    assert_eq!(grid.session_in(slot), None);
+    check(&grid);
+}
+
+#[test]
+fn grid_sessions_another_session_placed_in_the_slot_replaces_the_left_one() {
+    // A full grid, so the click takes the active slot itself.
+    let mut grid = with_sessions(&["a"]);
+    let slot = grid.active();
+    for split in [Split::Down, Split::Right, Split::Right, Split::Down, Split::Down] {
+        let at =
+            if split == Split::Down { grid.slots().into_iter().find(|s| grid.can_split(s.id, split)).unwrap().id } else { grid.active() };
+        let fresh = grid.split(at, split).unwrap();
+        grid.open_kind(fresh, SlotKind::Session);
+    }
+    assert!(grid.focus(slot));
+    grid.open_kind(slot, SlotKind::Inbox);
+    assert_eq!(grid.place_session("z", SessionOpening::Plain), Placed::Opened(slot));
+    check(&grid);
+    grid.open_kind(slot, SlotKind::Inbox);
+    grid.open_kind(slot, SlotKind::Session);
+    assert_eq!(grid.session_in(slot), Some("z"));
+}

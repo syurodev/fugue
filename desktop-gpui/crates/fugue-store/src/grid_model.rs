@@ -25,6 +25,8 @@ pub struct GridModel {
     next_id: u32,
     /// The session each Session slot shows; a Session slot without an entry shows none (`grid_sessions.rs`).
     sessions: HashMap<SlotId, String>,
+    /// The session a slot showed before it changed module, for when it is a Session slot again (`grid_sessions.rs`).
+    left: HashMap<SlotId, String>,
     /// What each File and Memory slot holds; shared, so a copy of the grid copies no tab (`grid_payload.rs`).
     payloads: HashMap<SlotId, Arc<SlotPayload>>,
 }
@@ -45,6 +47,7 @@ impl GridModel {
             maximized: None,
             next_id: 2,
             sessions: HashMap::new(),
+            left: HashMap::new(),
             payloads: HashMap::new(),
         }
     }
@@ -333,6 +336,7 @@ impl GridModel {
         if let Some((c, r)) = self.position(target) {
             self.columns[c].rows[r].slot.kind = kind;
         }
+        self.recall_session(target);
         self.prune_sessions();
         self.activate(target);
         Opened::Opened(target)

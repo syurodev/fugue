@@ -120,7 +120,7 @@ impl GridModel {
             return None;
         }
         normalize_columns(&mut columns);
-        let mut grid = Self { columns, active: SlotId(1), maximized: None, next_id: next, sessions, payloads };
+        let mut grid = Self { columns, active: SlotId(1), maximized: None, next_id: next, sessions, left: HashMap::new(), payloads };
         let slots = grid.slots();
         let maximized = snapshot.maximized.and_then(|i| slots.get(i)).map(|s| s.id);
         grid.active = maximized.or_else(|| slots.get(snapshot.active).map(|s| s.id)).unwrap_or(slots[0].id);
@@ -156,6 +156,10 @@ impl GridModel {
             "a slot that is not a Session slot shows a session",
         )?;
         rule(self.sessions.keys().all(|id| ids.contains(id)), "a session is kept for a slot that is gone")?;
+        rule(
+            self.left.keys().all(|id| slots.iter().any(|s| s.id == *id && !matches!(s.kind, SlotKind::Session | SlotKind::Empty))),
+            "a left session is kept for a slot that is gone, empty or a Session slot",
+        )?;
         self.payloads_consistent()
     }
 }

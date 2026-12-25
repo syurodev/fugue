@@ -195,7 +195,7 @@ impl LayoutStore {
                 } else {
                     self.settings_pane = restored.settings_pane.clone();
                 }
-                Some(restored)
+                Some(*restored)
             }
             Decoded::Default | Decoded::HigherSchema => None,
         }
