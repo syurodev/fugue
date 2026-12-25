@@ -62,6 +62,17 @@ async fn a_session_dropped_off_the_runtime_is_stopped() {
     assert!(owner.tree_empty().unwrap());
 }
 
+#[test]
+fn close_returns_when_the_runtime_of_the_session_is_gone() {
+    let dir = Dir::new();
+    let runtime = || tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let first = runtime();
+    let (session, _events) = first.block_on(open(&dir, "turn"));
+    drop(first);
+    let closed = runtime().block_on(async { tokio::time::timeout(Duration::from_secs(20), session.close(CloseReason::UserRequest)).await });
+    assert_eq!(closed.unwrap().unwrap_err().code(), Code::Internal);
+}
+
 #[tokio::test]
 async fn dropping_the_events_stops_the_session_so_that_no_request_waits_unseen() {
     let dir = Dir::new();

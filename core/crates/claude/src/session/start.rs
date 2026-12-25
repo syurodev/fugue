@@ -214,8 +214,9 @@ pub(super) fn begin_stop(shared: &Arc<Shared>) {
     }
     lock(&shared.normalizer).close();
     let shared = Arc::clone(shared);
+    // Made outside the task: a runtime that is gone drops the task unrun, and `close` must still return.
+    let done = shared.stopped.clone().drop_guard();
     shared.runtime.clone().spawn(async move {
-        let done = shared.stopped.clone().drop_guard();
         shared.process.close_stdin().await;
         let outcome = shared.process.stop(&CancellationToken::new()).await;
         *lock(&shared.proof) = Some(outcome.proof);
