@@ -290,6 +290,7 @@ func turnBaselineVectors() []turnBaselineVector {
 	return out
 }
 
+// A directory inside another is left out: there the port counts them as one (ADR 0014).
 func turnOverlapVectors() []turnOverlapOp {
 	const opBegin, opEnd, opEndSession = "begin", "end", "endSession"
 	ops := []turnOverlapOp{
@@ -298,7 +299,7 @@ func turnOverlapVectors() []turnOverlapOp {
 		{Op: opEnd, Dir: "/w", Session: "a", Turn: "1"},
 		{Op: opBegin, Dir: "/w/.", Session: "b", Turn: "1"},
 		{Op: opBegin, Dir: "/other", Session: "c", Turn: "1"},
-		{Op: opBegin, Dir: "/w/sub", Session: "d", Turn: "1"},
+		{Op: opBegin, Dir: "/wsub", Session: "d", Turn: "1"},
 		{Op: opEnd, Dir: "/w", Session: "a", Turn: "2"},
 		{Op: opEnd, Dir: "/w", Session: "b", Turn: "1"},
 		{Op: opEnd, Dir: "/other", Session: "c", Turn: "1"},
@@ -307,7 +308,7 @@ func turnOverlapVectors() []turnOverlapOp {
 		{Op: opEndSession, Session: "a"},
 		{Op: opEnd, Dir: "/w", Session: "a", Turn: "3"},
 		{Op: opEnd, Dir: "/w", Session: "b", Turn: "2"},
-		{Op: opEnd, Dir: "/w/sub", Session: "d", Turn: "1"},
+		{Op: opEnd, Dir: "/wsub", Session: "d", Turn: "1"},
 	}
 	registry := newTurnOverlaps()
 	for i := range ops {

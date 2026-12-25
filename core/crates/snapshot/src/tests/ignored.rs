@@ -133,7 +133,7 @@ async fn a_git_file_that_points_elsewhere_is_not_followed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn only_a_plain_global_excludes_setting_is_read() {
     let fx = Fixture::new();
-    write(&fx.home, ".gitconfig", "[include]\n\tpath = more\n[core]\n\texcludesfile = ~/mine\n");
+    write(&fx.home, ".gitconfig", "[core]\n\texcludesfile = ~/mine\n[include]\n\tpath = more\n");
     write(&fx.home, "more", "[core]\n\texcludesfile = ~/theirs\n");
     write(&fx.home, "mine", "private\n");
     write(&fx.home, "theirs", "a\n");

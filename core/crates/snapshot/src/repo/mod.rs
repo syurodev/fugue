@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use sha2::{Digest, Sha256};
 
 pub use capture::Captured;
-pub(crate) use capture::Context;
+pub(crate) use capture::{Cancel, Context};
 #[cfg(test)]
 pub(crate) use plan::{listing, refused, Candidate, Scanner};
 #[cfg(test)]

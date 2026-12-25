@@ -231,6 +231,9 @@ impl Outer {
         let raw = context.git.query(self.target(lease), "check-ignore", &args, &input, max).await?;
         let skip = if self.enclosing.prefix.is_empty() { 0 } else { 1 };
         let records = raw.split(|b| *b == 0).filter(|record| !record.is_empty());
-        Ok(records.filter_map(|record| record.strip_prefix(root.as_slice())).map(|rest| rest.get(skip..).unwrap_or_default().to_vec()).collect())
+        Ok(records
+            .filter_map(|record| record.strip_prefix(root.as_slice()))
+            .map(|rest| rest.get(skip..).unwrap_or_default().to_vec())
+            .collect())
     }
 }

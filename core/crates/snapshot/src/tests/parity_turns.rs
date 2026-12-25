@@ -85,7 +85,8 @@ struct Item {
 #[derive(Deserialize)]
 struct Mask {
     kind: String,
-    value: Vec<char>,
+    /// Code points, so that no made-up value reads as a key in the file.
+    value: Vec<u32>,
     mask: String,
 }
 
@@ -207,7 +208,8 @@ fn masked_values_are_the_go_hosts() {
     for want in vectors().masks {
         let kind = if want.kind == "private-key" { Kind::PrivateKey } else { Kind::Assigned };
         assert_eq!(kind.as_str(), want.kind);
-        assert_eq!(mask_value(kind, &want.value.iter().collect::<String>()), want.mask);
+        let value: String = want.value.into_iter().map(|point| char::from_u32(point).unwrap()).collect();
+        assert_eq!(mask_value(kind, &value), want.mask);
     }
 }
 

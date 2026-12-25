@@ -65,6 +65,11 @@ pub(crate) fn listing(raw: &[u8]) -> Listing<'_> {
     out
 }
 
+/// Whether `path` is one of `dirs` or inside one.
+pub(crate) fn is_below(path: &[u8], dirs: &[Vec<u8>]) -> bool {
+    dirs.iter().any(|dir| path.strip_prefix(dir.as_slice()).is_some_and(|rest| rest.is_empty() || rest.starts_with(b"/")))
+}
+
 /// `.git` as the file systems of other systems spell it, which git refuses in a tree.
 fn is_dot_git(name: &[u8]) -> bool {
     let bare: Vec<u8> = String::from_utf8_lossy(name)
@@ -101,6 +106,8 @@ pub(crate) struct Scanner<'a> {
     pub(crate) tracked: &'a HashSet<Vec<u8>>,
     /// The paths the rules of the enclosing repository ignore, none of them tracked.
     pub(crate) ignored: &'a HashSet<Vec<u8>>,
+    /// The directories that are recorded on their own.
+    pub(crate) below: &'a [Vec<u8>],
     pub(crate) cancel: &'a AtomicBool,
 }
 
@@ -110,11 +117,13 @@ impl Scanner<'_> {
         let mut removed: HashSet<&[u8]> = HashSet::new();
         for &path in &listing.cached {
             self.live()?;
-            let dropped = if self.denied(path) {
-                Some(SkipReason::Excluded)
-            } else {
-                self.ignored.contains(path).then_some(SkipReason::Ignored)
-            };
+            // Another directory of the call records it: it left this one, and nothing is said.
+            if is_below(path, self.below) {
+                removed.insert(path);
+                continue;
+            }
+            let dropped =
+                if self.denied(path) { Some(SkipReason::Excluded) } else { self.ignored.contains(path).then_some(SkipReason::Ignored) };
             if let Some(reason) = dropped {
                 removed.insert(path);
                 // A file that is gone as well was deleted, whatever hides its name now.
@@ -135,14 +144,14 @@ impl Scanner<'_> {
         }
         for &(path, directory) in &listing.others {
             self.live()?;
-            if !self.ignored.contains(path) {
+            if !self.ignored.contains(path) && !is_below(path, self.below) {
                 self.candidate(path, directory, &mut plan);
             }
         }
         for path in unlisted {
             self.live()?;
             // One that is gone from the disk is not a file to record.
-            if !matches!(self.tree.lookup(path), Entry::Missing | Entry::Dir) {
+            if !is_below(path, self.below) && !matches!(self.tree.lookup(path), Entry::Missing | Entry::Dir) {
                 self.candidate(path, false, &mut plan);
             }
         }
@@ -153,7 +162,8 @@ impl Scanner<'_> {
 
     /// The files the user tracks that git did not name here: a rule or the deny list hides them.
     fn unlisted(&self, listing: &Listing<'_>) -> Vec<&[u8]> {
-        if self.tracked.is_empty() {
+        // The usual case, told without building the set: the index holds every tracked file.
+        if listing.cached.iter().filter(|path| self.tracked.contains(**path)).count() == self.tracked.len() {
             return Vec::new();
         }
         let named: HashSet<&[u8]> = listing.paths().collect();

@@ -610,16 +610,17 @@ Stricter than the Go host, or different:
 - What is ignored or hidden, what `partial` means and how damage is mended differ as
   [ADR 0014](adr/0014-core-turn-snapshots-stricter.md) says.
 
-The same as the Go host, and worth knowing: a directory that is a git repository of its own inside a
-project is skipped, so a session whose working directory only holds repositories gets no diff for them.
+As in the Go host, a snapshot does not see into a directory that is a git repository of its own. The
+host records such a repository by passing it as one more directory, which `nested_repositories` finds.
 
 Not ported: restore, the tool and safety snapshots, the snapshot record store, the activity log and the
 porcelain reader, which only the native harness uses.
 
 Not hosted yet. The host has to: locate git and build one `Turns` over a `snapshots` directory of the data
-directory, with the data directory protected; call `warm` when a session starts, `begin` before a turn's
-input is delivered, `discard` when the delivery fails, `track` once the turn exists, `end` when it ends
-(recording the `turn_diff` item, then the notice), `baseline` for `ReadTurnBaseline` with a canonical path
-inside the session's directory, `release_session` when a session ends, and `maintain` at start and now and
-then.
+directory, with the data directory protected; pass canonical paths, the session's directory and the
+repositories inside it; call `warm` when a session starts, `begin` before a turn's input is delivered,
+`discard` when the delivery fails, `track` once the turn exists, `end` when it ends (recording the
+`turn_diff` item, then the notice, and that the scan was incomplete when `scan_incomplete` says so),
+`baseline` for `ReadTurnBaseline` with a canonical path inside the session's directory, `release_session`
+when a session ends, and `maintain` at start and now and then.
 

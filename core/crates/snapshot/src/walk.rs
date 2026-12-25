@@ -2,28 +2,25 @@
 //! hold every snapshot to its cap, so it is refused first; the directories that are repositories of
 //! their own are noted. No link is followed into a directory and no file is read but a `.git` file.
 
-use std::collections::VecDeque;
-use std::ffi::OsStr;
+use std::ffi::{CStr, CString, OsStr};
 use std::io::Read;
-use std::os::fd::OwnedFd;
+use std::os::fd::{BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rustix::fs::{statat, AtFlags, Dir, FileType};
+use rustix::fs::{openat, statat, AtFlags, Dir, FileType, Mode};
 
 use crate::error::{self, Result};
-use crate::safefs::Tree;
+use crate::safefs::{dir_flags, Tree};
 
 /// The most bytes read of a `.git` file.
 const MAX_POINTER: u64 = 4096;
 
 /// A directory below the root with a `.git` of its own.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Repository {
     pub(crate) path: Vec<u8>,
-    /// Another working tree of a repository that is kept elsewhere.
-    pub(crate) worktree: bool,
 }
 
 /// What a walk found, the shallow directories first.
@@ -40,6 +37,8 @@ pub(crate) struct Bounds {
     pub(crate) entries: usize,
     pub(crate) depth: usize,
     pub(crate) repositories: usize,
+    /// Fail on a special file where git reads its rules.
+    pub(crate) refuse_special: bool,
 }
 
 fn refused() -> error::Error {
@@ -72,8 +71,9 @@ pub(crate) fn pointer(holder: &Path, raw: &[u8]) -> Option<PathBuf> {
     (!target.is_empty()).then(|| holder.join(OsStr::from_bytes(target)))
 }
 
-/// Checks the `.git` entry of `dir` and says whether it is a linked working tree.
-fn git_entry(tree: &Tree, root: &Path, dir: &[u8], kind: FileType) -> Result<bool> {
+/// Checks the `.git` entry of `dir`. `None` when it names no repository, and else whether it is a
+/// linked working tree.
+fn git_entry(tree: &Tree, root: &Path, dir: &[u8], kind: FileType) -> Result<Option<bool>> {
     let holder = root.join(OsStr::from_bytes(dir));
     let dot = joined(dir, b".git");
     let target = match kind {
@@ -84,7 +84,7 @@ fn git_entry(tree: &Tree, root: &Path, dir: &[u8], kind: FileType) -> Result<boo
             let read = tree.open_regular(&dot).and_then(|file| file.take(MAX_POINTER).read_to_end(&mut raw));
             match read.ok().and_then(|_| pointer(&holder, &raw)) {
                 Some(target) => target,
-                None => return Ok(false),
+                None => return Ok(None),
             }
         }
         _ => return Err(refused()),
@@ -92,33 +92,54 @@ fn git_entry(tree: &Tree, root: &Path, dir: &[u8], kind: FileType) -> Result<boo
     plain(&target)?;
     plain(&target.join("HEAD"))?;
     plain(&target.join("commondir"))?;
-    Ok(target.join("commondir").is_file())
+    Ok(target.join("HEAD").is_file().then(|| target.join("commondir").is_file()))
+}
+
+fn level(path: &[u8]) -> usize {
+    path.iter().filter(|b| **b == b'/').count()
 }
 
 struct Walker<'a> {
     tree: &'a Tree,
     root: &'a Path,
     bounds: Bounds,
-    queue: VecDeque<(Vec<u8>, usize)>,
     found: Found,
+    /// The entries read so far.
+    seen: usize,
 }
 
 impl Walker<'_> {
-    fn entry(&mut self, prune: &dyn Fn(&[u8]) -> bool, at: &OwnedFd, dir: &[u8], depth: usize, name: &[u8], kind: FileType) -> Result<()> {
-        match name {
-            b".git" if !dir.is_empty() => {
-                let worktree = git_entry(self.tree, self.root, dir, kind)?;
-                if self.found.repositories.len() < self.bounds.repositories {
-                    self.found.repositories.push(Repository { path: dir.to_vec(), worktree });
-                } else {
-                    self.found.truncated = true;
+    /// What was found, the shallow ones first and cut to the bound.
+    fn ordered(mut self) -> Found {
+        let found = &mut self.found;
+        found.repositories.sort_by(|a, b| (level(&a.path), &a.path).cmp(&(level(&b.path), &b.path)));
+        if found.repositories.len() > self.bounds.repositories {
+            found.repositories.truncate(self.bounds.repositories);
+            found.truncated = true;
+        }
+        self.found
+    }
+
+    /// What is at `name`, and for a directory to go into, its name.
+    fn entry(&mut self, at: BorrowedFd<'_>, dir: &[u8], name: &CStr, kind: FileType) -> Result<bool> {
+        let bytes = name.to_bytes();
+        match bytes {
+            // A search follows no link, also not to what would make a directory a repository.
+            b".git" if !dir.is_empty() && (self.bounds.refuse_special || kind != FileType::Symlink) => {
+                let entry = git_entry(self.tree, self.root, dir, kind);
+                let Some(worktree) = (if self.bounds.refuse_special { entry? } else { entry.unwrap_or_default() }) else {
+                    return Ok(false);
+                };
+                // A search does not take linked working trees, so they do not count.
+                if self.bounds.refuse_special || !worktree {
+                    self.found.repositories.push(Repository { path: dir.to_vec() });
                 }
-                return Ok(());
+                return Ok(false);
             }
-            b".gitignore" | b".gitattributes" => match kind {
+            b".gitignore" | b".gitattributes" if self.bounds.refuse_special => match kind {
                 FileType::RegularFile | FileType::Directory => {}
                 FileType::Symlink => {
-                    let target = statat(at, OsStr::from_bytes(name), AtFlags::empty());
+                    let target = statat(at, name, AtFlags::empty());
                     let odd = |raw: u32| !matches!(FileType::from_raw_mode(raw), FileType::RegularFile | FileType::Directory);
                     if target.is_ok_and(|stat| odd(stat.st_mode)) {
                         return Err(refused());
@@ -128,15 +149,52 @@ impl Walker<'_> {
             },
             _ => {}
         }
-        if kind == FileType::Directory && name != b".git" {
-            let child = joined(dir, name);
-            if !prune(&child) {
-                if depth < self.bounds.depth {
-                    self.queue.push_back((child, depth + 1));
-                } else {
-                    self.found.truncated = true;
-                }
+        Ok(kind == FileType::Directory && bytes != b".git")
+    }
+
+    /// Walks the directory open as `at`, then those below it, each opened from its parent.
+    fn visit(&mut self, at: OwnedFd, dir: &[u8], depth: usize, prune: &dyn Fn(&[u8]) -> bool, cancel: &AtomicBool) -> Result<()> {
+        // A directory that cannot be read is one git cannot read either.
+        let Ok(mut entries) = Dir::new(at) else { return Ok(()) };
+        let mut inside: Vec<CString> = Vec::new();
+        while let Some(entry) = entries.read() {
+            let Ok(entry) = entry else { continue };
+            if cancel.load(Ordering::Relaxed) {
+                return Err(error::unavailable("the snapshot was stopped"));
             }
+            let name = entry.file_name();
+            if matches!(name.to_bytes(), b"." | b"..") {
+                continue;
+            }
+            self.seen += 1;
+            if self.seen > self.bounds.entries {
+                self.found.truncated = true;
+                return Ok(());
+            }
+            let at = entries.fd().map_err(|_| error::internal("a directory was lost"))?;
+            let kind = match entry.file_type() {
+                FileType::Unknown => match statat(at, name, AtFlags::SYMLINK_NOFOLLOW) {
+                    Ok(stat) => FileType::from_raw_mode(stat.st_mode),
+                    Err(_) => continue,
+                },
+                known => known,
+            };
+            if self.entry(at, dir, name, kind)? {
+                inside.push(name.to_owned());
+            }
+        }
+        for name in inside {
+            let child = joined(dir, name.to_bytes());
+            if prune(&child) {
+                continue;
+            }
+            if depth >= self.bounds.depth {
+                self.found.truncated = true;
+                continue;
+            }
+            let Ok(at) = entries.fd() else { continue };
+            let Ok(below) = openat(at, name.as_c_str(), dir_flags(), Mode::empty()) else { continue };
+            self.visit(below, &child, depth + 1, prune, cancel)?;
         }
         Ok(())
     }
@@ -144,34 +202,9 @@ impl Walker<'_> {
 
 /// Walks the tree at `root`, not entering what `prune` names.
 pub(crate) fn walk(tree: &Tree, root: &Path, prune: &dyn Fn(&[u8]) -> bool, bounds: Bounds, cancel: &AtomicBool) -> Result<Found> {
-    let mut walker = Walker { tree, root, bounds, queue: VecDeque::from([(Vec::new(), 0)]), found: Found::default() };
-    let mut seen = 0;
-    while let Some((dir, depth)) = walker.queue.pop_front() {
-        // A directory that cannot be opened is one git cannot read either.
-        let Ok(at) = tree.open_dir(&dir) else { continue };
-        let Ok(entries) = Dir::read_from(&at) else { continue };
-        for entry in entries.filter_map(std::result::Result::ok) {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(error::unavailable("the snapshot was stopped"));
-            }
-            let name = entry.file_name().to_bytes();
-            if name == b"." || name == b".." {
-                continue;
-            }
-            seen += 1;
-            if seen > bounds.entries {
-                walker.found.truncated = true;
-                return Ok(walker.found);
-            }
-            let kind = match entry.file_type() {
-                FileType::Unknown => match statat(&at, entry.file_name(), AtFlags::SYMLINK_NOFOLLOW) {
-                    Ok(stat) => FileType::from_raw_mode(stat.st_mode),
-                    Err(_) => continue,
-                },
-                known => known,
-            };
-            walker.entry(prune, &at, &dir, depth, name, kind)?;
-        }
+    let mut walker = Walker { tree, root, bounds, found: Found::default(), seen: 0 };
+    if let Ok(top) = tree.open_dir(b"") {
+        walker.visit(top, b"", 0, prune, cancel)?;
     }
-    Ok(walker.found)
+    Ok(walker.ordered())
 }

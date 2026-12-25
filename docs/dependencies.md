@@ -165,7 +165,8 @@ Not taken for `crates/shellrules` and `crates/workspace` (FUG-624):
 | `jiff` | `=1.1.1` | Unlicense OR MIT | The host time zone behind the clock labels of `crates/hostd` transcript rows (`std`, `tz-system`, `tzdb-zoneinfo` only: no bundled zone data). Already in the lock file through `rmcp`. Released 2026-12-09, no RustSec advisory. Compared: `chrono` (would be a second date library), reading `/etc/localtime` by hand | pending `gate-change-approved` | FUG-620 |
 
 `crates/snapshot` (FUG-622) declares no crate of its own: it uses the workspace's `tokio` (`process`
-for the git it runs), `rustix` (`fs`: no-follow opens of the work tree; `process`: process groups),
+for the git it runs), `rustix` (`fs`: no-follow opens and the walk of the work tree, the lock of a clean-up; `process`: process
+groups),
 `sha2` (the directory key), `futures` and `zeroize`, and in tests `serde`, `serde_json` and `base64`.
 Pending `gate-change-approved` for these uses. Snapshots, diffs and added lines come from the installed
 `git`, as in the Go host. Not taken:

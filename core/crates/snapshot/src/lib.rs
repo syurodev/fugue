@@ -17,6 +17,7 @@
 mod added;
 mod blobs;
 mod diff;
+mod discover;
 mod error;
 mod exclude;
 mod git;
@@ -29,6 +30,7 @@ mod text;
 mod turns;
 mod walk;
 
+pub use discover::{NestedBounds, NestedRepositories};
 pub use error::{Error, Result};
 pub use git::{locate, Availability, HostEnv, LocateOptions, MIN_GIT_VERSION};
 pub use limits::Limits;

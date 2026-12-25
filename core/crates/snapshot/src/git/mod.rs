@@ -207,7 +207,8 @@ impl Git {
     ) -> Result<(Vec<u8>, Vec<u8>)> {
         let command = self.command(target, &[], verb, args);
         let mut running = Self::launch(command, verb, Stdio::null(), Stdio::piped(), target.lease)?;
-        let mut stderr = running.child.as_mut().and_then(|child| child.stderr.take()).ok_or_else(|| error::internal("git has no stderr"))?;
+        let mut stderr =
+            running.child.as_mut().and_then(|child| child.stderr.take()).ok_or_else(|| error::internal("git has no stderr"))?;
         let warnings = async {
             let mut kept = Vec::new();
             // What is over the bound is read and dropped, so that git does not wait for a reader.

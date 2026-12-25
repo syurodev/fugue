@@ -41,6 +41,16 @@ hostile input, and it can hold secrets that the user's git ignores. The Go host 
   nothing. No attribute of the tree can hide a file's lines from the scan.
 - The whole end of a turn has one time cap.
 
+### Repositories inside a session's directory
+
+- The host finds them with `Turns::nested_repositories` (submodules included; linked working trees,
+  bare repositories, links and denied directories left out; bounded in depth and number) and passes
+  each as a directory of its own. The outer directory leaves out what is below another directory of
+  the call, so nothing is reported twice. The Go host skips such a repository.
+- A directory and one inside it count as one for the overlap of sessions.
+- The files listed and the baselines kept are shared over the directories, and the bound of
+  directories worked on at once is the host's, not one call's.
+
 ### Robustness
 
 - A FIFO or a device where git reads its rules is refused before git runs, and a directory that used a

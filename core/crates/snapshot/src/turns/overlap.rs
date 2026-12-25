@@ -41,14 +41,15 @@ impl Overlaps {
         let mut open = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let own = Turn { session: session.to_owned(), turn: turn.to_owned() };
         for dir in keys {
-            let turns = open.entry(dir).or_default();
             let mut met = false;
-            for (other, overlapped) in turns.iter_mut() {
+            // A directory and one inside it hold the same files.
+            let shared = open.iter_mut().filter(|(at, _)| at.starts_with(&dir) || dir.starts_with(at));
+            for (other, overlapped) in shared.flat_map(|(_, turns)| turns.iter_mut()) {
                 if other.session != session {
                     (*overlapped, met) = (true, true);
                 }
             }
-            turns.insert(own.clone(), met);
+            open.entry(dir).or_default().insert(own.clone(), met);
         }
     }
 

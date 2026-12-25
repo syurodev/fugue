@@ -7,6 +7,7 @@ mod edges;
 mod hostile;
 mod ignored;
 mod missed;
+mod nested;
 // The vectors hold names that are not UTF-8, which only Linux file systems take.
 #[cfg(target_os = "linux")]
 mod parity;
@@ -153,7 +154,7 @@ impl Engine {
 
     pub(crate) async fn try_snap(&self) -> crate::error::Result<Captured> {
         let id = format!("cp{}", self.taken.fetch_add(1, Ordering::Relaxed));
-        self.repo.capture(&self.context, &id, Slot::Before).await
+        self.repo.capture(&self.context, &id, Slot::Before, &[]).await
     }
 
     pub(crate) async fn snap(&self) -> Captured {

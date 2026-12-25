@@ -10,7 +10,7 @@ use futures::future::join_all;
 use tokio::time::{timeout_at, Instant};
 
 use super::baselines::{records, FILES_PER_TURN};
-use super::item::{turn_diff_item, unavailable};
+use super::item::{shared_fairly, shares, turn_diff_item, unavailable};
 use super::scan::Collector;
 use super::{candidates, Overlaps, Pin, Root, Started, Turns, BASELINE_FILE_CAP};
 use crate::added::AddedScan;
@@ -68,9 +68,8 @@ fn is_ignore_file(path: &[u8]) -> bool {
 /// recorded changed for another reason than the files (a rule, a repository that came or went)
 /// the result is counted short.
 fn honest(changes: Vec<Change>, start: &Captured, end: &Captured) -> (Vec<Change>, usize) {
-    let before: Vec<&[u8]> = unrecorded(&start.skipped, &[SkipReason::TooLarge, SkipReason::Unreadable, SkipReason::Refused])
-        .chain(start.nested.iter().map(Vec::as_slice))
-        .collect();
+    let missed = [SkipReason::TooLarge, SkipReason::Unreadable, SkipReason::Refused, SkipReason::NestedRepo];
+    let before: Vec<&[u8]> = unrecorded(&start.skipped, &missed).chain(start.nested.iter().map(Vec::as_slice)).collect();
     let hidden = [SkipReason::TooLarge, SkipReason::Ignored, SkipReason::Excluded];
     let after: HashSet<&[u8]> = unrecorded(&end.skipped, &hidden).collect();
     let rules_changed = start.rules != end.rules || changes.iter().any(|change| is_ignore_file(&change.path));
@@ -93,7 +92,7 @@ fn honest(changes: Vec<Change>, start: &Captured, end: &Captured) -> (Vec<Change
 impl Turns {
     async fn end_root(&self, context: &Context, id: &str, started: &Started, deadline: Instant) -> Result<Ended> {
         let repo = Arc::clone(&started.repo);
-        let end = self.capture_one(context, &repo, id, Slot::After, Some(deadline)).await?;
+        let end = self.capture_one(context, &repo, id, Slot::After, &started.below, Some(deadline)).await?;
         let lease = repo.lock().await?;
         let changes = repo.diff(context, &lease, &started.start.tree, &end.tree).await?;
         let (changes, skipped) = honest(changes, &started.start, &end);
@@ -151,11 +150,11 @@ impl Turns {
             return failed();
         }
         let skipped = missing + roots.iter().map(|root| root.skipped).sum::<usize>();
-        let all: Vec<Change> = roots
+        let groups = roots
             .iter()
-            .flat_map(|root| root.changes.iter().map(|change| Change { path: prefixed(&root.label, &change.path), ..change.clone() }))
+            .map(|root| root.changes.iter().map(|change| Change { path: prefixed(&root.label, &change.path), ..change.clone() }).collect())
             .collect();
-        let (metadata, content) = turn_diff_item(&all, skipped);
+        let (metadata, content) = turn_diff_item(&shared_fairly(groups), skipped);
         let (notice, finished) = self.scan(context, &roots, deadline).await;
         self.keep_baselines(context, session, turn, &roots, deadline).await;
         TurnEnd { metadata, content, notice, scan_incomplete: !finished || skipped > 0 }
@@ -194,10 +193,9 @@ impl Turns {
     async fn keep_baselines(&self, context: &Context, session: &str, turn: &str, roots: &[Ended], deadline: Instant) {
         let work = async {
             let mut entries = Vec::new();
-            let mut left = FILES_PER_TURN;
-            for root in roots {
-                let kept: Vec<&Change> = candidates(&root.changes).take(left).collect();
-                left -= kept.len();
+            let counts: Vec<usize> = roots.iter().map(|root| candidates(&root.changes).count()).collect();
+            for (root, share) in roots.iter().zip(shares(&counts, FILES_PER_TURN)) {
+                let kept: Vec<&Change> = candidates(&root.changes).take(share).collect();
                 let changed: Vec<Vec<u8>> = kept.iter().filter(|c| c.kind == ChangeKind::Modified).map(|c| c.path.clone()).collect();
                 let blobs = if changed.is_empty() {
                     Default::default()
@@ -206,12 +204,25 @@ impl Turns {
                     root.repo.blobs(context, &lease, &root.before, &changed, BASELINE_FILE_CAP).await?
                 };
                 let below = |path: Vec<u8>| root.repo.work_tree.join(std::ffi::OsStr::from_bytes(&path));
-                entries.extend(records(turn, &kept, &blobs).into_iter().map(|(path, entry)| (below(path), entry)));
+                entries.push(records(turn, &kept, &blobs).into_iter().map(|(path, entry)| (below(path), entry)).collect());
             }
-            Ok::<_, error::Error>(entries)
+            Ok::<_, error::Error>(interleaved(entries))
         };
         if let Ok(Ok(entries)) = timeout_at(deadline, work).await {
             self.baselines.put(session, entries);
+        }
+    }
+}
+
+/// One of each list in turn: what a session cannot hold then leaves every directory alike.
+fn interleaved<T>(lists: Vec<Vec<T>>) -> Vec<T> {
+    let mut lists: Vec<_> = lists.into_iter().map(Vec::into_iter).collect();
+    let mut out = Vec::new();
+    loop {
+        let before = out.len();
+        out.extend(lists.iter_mut().filter_map(Iterator::next));
+        if out.len() == before {
+            return out;
         }
     }
 }

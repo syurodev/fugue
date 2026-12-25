@@ -2604,7 +2604,7 @@
   },
   {
    "op": "begin",
-   "dir": "/w/sub",
+   "dir": "/wsub",
    "session": "d",
    "turn": "1",
    "met": false,
@@ -2676,7 +2676,7 @@
   },
   {
    "op": "end",
-   "dir": "/w/sub",
+   "dir": "/wsub",
    "session": "d",
    "turn": "1",
    "met": false,

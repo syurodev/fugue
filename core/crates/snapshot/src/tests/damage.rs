@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::Ordering;
 
 use fugue_platform::errcode::Code;
 use fugue_transcript::{TURN_DIFF_COMPLETE, TURN_DIFF_UNAVAILABLE};
@@ -54,6 +55,8 @@ async fn an_empty_object_is_mended_by_the_turn_after_the_one_that_meets_it() {
     let id = turns.begin("s", &fx.roots()).await.unwrap();
     write(&fx.tree, "a", "3\n");
     assert_eq!(turns.end("s", "t", Some(&id)).await.metadata.status, TURN_DIFF_UNAVAILABLE);
+    // The damaged content comes back: without a new shadow it could never be compared again.
+    write(&fx.tree, "a", "2\n");
     works(&turns, &fx, "4\n").await;
 }
 
@@ -160,6 +163,29 @@ async fn a_path_that_changes_type_under_the_scan_is_taken_on_the_second_try() {
     let mut config = fx.config(Limits::default()).await;
     config.git = crate::git::Availability::at(&program);
     let engine = super::Engine::new(crate::store::Store::new(config), &fx.tree).await;
+    // Turns hold it, so it may not be replaced: only the second try can help.
+    engine.repo.holds.fetch_add(2, Ordering::Relaxed);
     let taken = engine.snap().await;
     assert_eq!(engine.paths(&taken.tree), ["f/g"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_git_did_not_take_is_counted() {
+    let fx = Fixture::new();
+    write(&fx.tree, "a", "1\n");
+    write(&fx.tree, "victim", "1\n");
+    let real = std::env::split_paths(&std::env::var_os("PATH").unwrap()).map(|dir| dir.join("git")).find(|git| git.is_file());
+    let program = fx.temp.0.join("git");
+    // As a git that passes over a name with a warning and succeeds.
+    let body = format!(
+        "case \"$*\" in\n*update-index*--add*) sed -z '/^victim$/d' | '{git}' \"$@\";;\n*) exec '{git}' \"$@\";;\nesac",
+        git = real.unwrap().display(),
+    );
+    script(&program, &body);
+    let mut config = fx.config(Limits::default()).await;
+    config.git = crate::git::Availability::at(&program);
+    let engine = super::Engine::new(crate::store::Store::new(config), &fx.tree).await;
+    let taken = engine.snap().await;
+    assert_eq!(engine.paths(&taken.tree), ["a"]);
+    assert_eq!(taken.skipped.len(), 1);
 }

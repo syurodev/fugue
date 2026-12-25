@@ -51,6 +51,10 @@ impl Store {
         &self.limits
     }
 
+    pub(crate) fn protected(&self) -> &Arc<Protected> {
+        &self.protected
+    }
+
     pub(crate) fn dir(&self) -> &Path {
         &self.dir
     }

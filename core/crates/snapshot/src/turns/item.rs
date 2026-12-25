@@ -33,6 +33,33 @@ fn verb(kind: ChangeKind) -> &'static str {
     }
 }
 
+/// How many of each of `sizes` fit in `room`: an even share each, and what a small one does not
+/// use goes to the others.
+pub(crate) fn shares(sizes: &[usize], room: usize) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..sizes.len()).collect();
+    order.sort_by_key(|at| sizes[*at]);
+    let mut out = vec![0; sizes.len()];
+    let mut left = room;
+    for (done, at) in order.into_iter().enumerate() {
+        out[at] = sizes[at].min(left / (sizes.len() - done));
+        left -= out[at];
+    }
+    out
+}
+
+/// The changes of several directories as one list whose first [`MAX_DIFF_FILES`] are a fair share
+/// of each, so the item does not list the first directory only.
+pub(crate) fn shared_fairly(groups: Vec<Vec<Change>>) -> Vec<Change> {
+    let sizes: Vec<usize> = groups.iter().map(Vec::len).collect();
+    let (mut first, mut rest) = (Vec::new(), Vec::new());
+    for (mut group, share) in groups.into_iter().zip(shares(&sizes, MAX_DIFF_FILES)) {
+        rest.extend(group.split_off(share));
+        first.append(&mut group);
+    }
+    first.append(&mut rest);
+    first
+}
+
 /// The item of `changes`. `skipped` counts what the snapshots left out; whatever is left out makes
 /// the item partial. There is no content when there is nothing to list.
 pub fn turn_diff_item(changes: &[Change], skipped: usize) -> (TurnDiffMetadata, Option<TurnDiffContent>) {

@@ -37,7 +37,7 @@ pub(crate) struct Tree {
     dirs: Mutex<HashMap<Vec<u8>, Parent>>,
 }
 
-fn dir_flags() -> OFlags {
+pub(crate) fn dir_flags() -> OFlags {
     OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
 }
 

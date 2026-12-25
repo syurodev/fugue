@@ -11,8 +11,8 @@ use std::sync::{Arc, PoisonError};
 
 use fugue_platform::errcode::Code;
 
-use super::outer::Outer;
-use super::plan::{listing, Plan, Scanner};
+use super::outer::{Outer, Tracked};
+use super::plan::{is_below, listing, Plan, Scanner};
 use super::write::{Write, MAX_LISTING};
 use super::{Repo, Slot};
 use crate::error::{self, Result};
@@ -71,6 +71,22 @@ fn mendable(err: &error::Error) -> bool {
     matches!(err.code(), Code::Unavailable | Code::Internal)
 }
 
+/// What one call of [`Repo::capture`] was asked for.
+struct Asked<'a> {
+    tree: &'a Arc<Tree>,
+    id: &'a str,
+    slot: Slot,
+    below: Arc<[Vec<u8>]>,
+}
+
+/// What is known before the plan is made.
+struct Known {
+    raw: Vec<u8>,
+    tracked: Tracked,
+    ignored: HashSet<Vec<u8>>,
+    below: Arc<[Vec<u8>]>,
+}
+
 /// The directories `ls-files` could not open, from its warnings.
 fn unopened(warnings: &[u8]) -> impl Iterator<Item = &[u8]> {
     warnings.split(|b| *b == b'\n').filter_map(|line| {
@@ -81,8 +97,9 @@ fn unopened(warnings: &[u8]) -> impl Iterator<Item = &[u8]> {
 }
 
 impl Repo {
-    /// Records the work tree and keeps the tree under `id`/`slot`.
-    pub(crate) async fn capture(self: &Arc<Self>, context: &Context, id: &str, slot: Slot) -> Result<Captured> {
+    /// Records the work tree and keeps the tree under `id`/`slot`. The directories `below`, which
+    /// are recorded on their own, are left out.
+    pub(crate) async fn capture(self: &Arc<Self>, context: &Context, id: &str, slot: Slot, below: &[Vec<u8>]) -> Result<Captured> {
         let lease = self.lock().await?;
         // Checked where it is used: the directory may have become a link since it was named.
         if std::fs::canonicalize(&self.work_tree).ok().as_ref() != Some(&self.work_tree) {
@@ -96,15 +113,16 @@ impl Repo {
         if self.suspect.load(Ordering::Acquire) && replaceable() {
             self.discard()?;
         }
-        let mut result = self.attempt(context, &lease, &tree, id, slot).await;
+        let asked = Asked { tree: &tree, id, slot, below: below.into() };
+        let mut result = self.attempt(context, &lease, &asked).await;
         if result.as_ref().is_err_and(mendable) {
             // A path may have changed its type under the scan.
             self.forget_tree();
-            result = self.attempt(context, &lease, &tree, id, slot).await;
+            result = self.attempt(context, &lease, &asked).await;
         }
         if result.as_ref().is_err_and(mendable) && replaceable() {
             self.discard()?;
-            result = self.attempt(context, &lease, &tree, id, slot).await;
+            result = self.attempt(context, &lease, &asked).await;
         }
         if result.is_ok() {
             self.settled();
@@ -112,22 +130,24 @@ impl Repo {
         self.judge(result)
     }
 
-    async fn attempt(self: &Arc<Self>, context: &Context, lease: &Lease, tree: &Arc<Tree>, id: &str, slot: Slot) -> Result<Captured> {
+    async fn attempt(self: &Arc<Self>, context: &Context, lease: &Lease, asked: &Asked<'_>) -> Result<Captured> {
+        let Asked { tree, id, slot, ref below } = *asked;
         self.ensure(&context.git, lease).await?;
         let cancel = Cancel::new();
         // Before git runs: what would hold it is refused here.
-        let found = self.walk(context, tree, &cancel).await?;
+        let found = self.walk(context, tree, below, &cancel).await?;
         let outer = Outer::read(context, lease, &self.git_dir, &self.work_tree, &self.index_cache).await?;
-        let (raw, warnings) = self.list(context, lease).await?;
+        let (raw, warnings) = self.list(context, lease, below).await?;
         let ignored = {
             let listed = listing(&raw);
             let asked: Vec<&[u8]> = listed
                 .paths()
-                .filter(|path| !outer.tracked.contains(*path) && !is_denied(path) && tree.reachable(path))
+                .filter(|path| !outer.tracked.contains(*path) && !is_denied(path) && !is_below(path, below) && tree.reachable(path))
                 .collect();
             outer.check(context, lease, &asked).await?
         };
-        let (plan, ignored_entries) = self.plan(context, tree, raw, Arc::clone(&outer.tracked), ignored, &cancel).await?;
+        let known = Known { raw, tracked: Arc::clone(&outer.tracked), ignored, below: Arc::clone(below) };
+        let (plan, ignored_entries) = self.plan(context, tree, known, &cancel).await?;
         let mut skipped = plan.skipped;
         let plan = Plan { skipped: Vec::new(), ..plan };
         let write = Write { context, lease, tree, id, slot };
@@ -145,8 +165,10 @@ impl Repo {
             // clean-up.
             let _ = self.collect_garbage(context, lease).await;
         }
+        // A walk that its bound cut short (a very large ignored directory) does not make the snapshot
+        // incomplete: git names the repositories it meets itself.
         let nested = found.repositories.into_iter().map(|repository| repository.path).collect();
-        Ok(Captured { tree: written, skipped, nested, rules: outer.hash, incomplete: outer.incomplete || found.truncated })
+        Ok(Captured { tree: written, skipped, nested, rules: outer.hash, incomplete: outer.incomplete })
     }
 
     /// Passes `result` on, and marks the repository when its failure may come of damage, so that the
@@ -165,20 +187,22 @@ impl Repo {
         context.git.run_holding(self.target(lease), "prune", &["--expire=now"], lock.share()?).await
     }
 
-    async fn walk(&self, context: &Context, tree: &Arc<Tree>, cancel: &Cancel) -> Result<Found> {
+    async fn walk(&self, context: &Context, tree: &Arc<Tree>, below: &Arc<[Vec<u8>]>, cancel: &Cancel) -> Result<Found> {
         let (tree, cancel, root) = (Arc::clone(tree), Arc::clone(&cancel.0), self.work_tree.clone());
-        let protected = Arc::clone(&context.protected);
-        let bounds = Bounds { entries: context.limits.max_files.saturating_mul(2), depth: MAX_DEPTH, repositories: MAX_REPOSITORIES };
+        let (protected, below) = (Arc::clone(&context.protected), Arc::clone(below));
+        let entries = context.limits.max_files.saturating_mul(2);
+        let bounds = Bounds { entries, depth: MAX_DEPTH, repositories: MAX_REPOSITORIES, refuse_special: true };
         let job = tokio::task::spawn_blocking(move || {
-            let prune = |dir: &[u8]| is_denied(dir) || protected.covers(&root.join(OsStr::from_bytes(dir)));
+            let prune = |dir: &[u8]| is_denied(dir) || is_below(dir, &below) || protected.covers(&root.join(OsStr::from_bytes(dir)));
             walk(&tree, &root, &prune, bounds, &cancel)
         });
         job.await.map_err(|_| error::internal("the scan of the project stopped"))?
     }
 
-    async fn list(&self, context: &Context, lease: &Lease) -> Result<(Vec<u8>, Vec<u8>)> {
-        let below = context.protected.below(&self.work_tree);
-        let patterns = patterns(&context.limits.extra_excludes, &below);
+    async fn list(&self, context: &Context, lease: &Lease, below: &[Vec<u8>]) -> Result<(Vec<u8>, Vec<u8>)> {
+        let mut left_out = context.protected.below(&self.work_tree);
+        left_out.extend_from_slice(below);
+        let patterns = patterns(&context.limits.extra_excludes, &left_out);
         let flags = ["-z", "-t", "--cached", "--others", "--modified", "--deleted", "--exclude-standard"];
         let mut args: Vec<&OsStr> = flags.iter().map(OsStr::new).collect();
         for pattern in &patterns {
@@ -189,15 +213,7 @@ impl Repo {
     }
 
     /// The plan, and whether it drops an entry because it is now ignored.
-    async fn plan(
-        &self,
-        context: &Context,
-        tree: &Arc<Tree>,
-        raw: Vec<u8>,
-        tracked: super::outer::Tracked,
-        ignored: HashSet<Vec<u8>>,
-        cancel: &Cancel,
-    ) -> Result<(Plan, bool)> {
+    async fn plan(&self, context: &Context, tree: &Arc<Tree>, known: Known, cancel: &Cancel) -> Result<(Plan, bool)> {
         let (tree, cancel, context, work_tree) = (Arc::clone(tree), Arc::clone(&cancel.0), context.clone(), self.work_tree.clone());
         let job = tokio::task::spawn_blocking(move || {
             let scanner = Scanner {
@@ -205,11 +221,12 @@ impl Repo {
                 work_tree: &work_tree,
                 limits: &context.limits,
                 protected: &context.protected,
-                tracked: &tracked,
-                ignored: &ignored,
+                tracked: &known.tracked,
+                ignored: &known.ignored,
+                below: &known.below,
                 cancel: &cancel,
             };
-            let plan = scanner.plan(&listing(&raw))?;
+            let plan = scanner.plan(&listing(&known.raw))?;
             let dropped = plan.skipped.iter().any(|skip| skip.reason == SkipReason::Ignored);
             Ok((plan, dropped))
         });

@@ -74,6 +74,15 @@ async fn a_session_directory_that_is_a_link_is_refused() {
     symlink(&other, &fx.tree).unwrap();
     assert_eq!(turns.begin("s", &fx.roots()).await.unwrap_err().code(), Code::InvalidArgument);
     assert_eq!(engine.try_snap().await.unwrap_err().code(), Code::Unavailable);
+
+    // A directory above it that became a link leads elsewhere just as well.
+    let (above, elsewhere) = (fx.temp.0.join("above"), fx.temp.0.join("elsewhere"));
+    write(&above, "work/a", "1\n");
+    write(&elsewhere, "work/f", "1\n");
+    let engine = Engine::new(Store::new(fx.config(Limits::default()).await), &above.join("work")).await;
+    std::fs::remove_dir_all(&above).unwrap();
+    symlink(&elsewhere, &above).unwrap();
+    assert_eq!(engine.try_snap().await.unwrap_err().code(), Code::Unavailable);
 }
 
 fn modes(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -167,7 +176,7 @@ async fn a_stopped_scan_stops() {
     let fx = Fixture::new();
     let tree = Tree::open(&fx.tree).unwrap();
     let cancel = AtomicBool::new(true);
-    let bounds = crate::walk::Bounds { entries: 10, depth: 2, repositories: 2 };
+    let bounds = crate::walk::Bounds { entries: 10, depth: 2, repositories: 2, refuse_special: true };
     write(&fx.tree, "a", "1\n");
     let found = crate::walk::walk(&tree, &fx.tree, &|_| false, bounds, &cancel);
     assert_eq!(found.err().map(|err| err.code()), Some(Code::Unavailable));
@@ -180,6 +189,7 @@ async fn a_stopped_scan_stops() {
         protected: &protected,
         tracked: &none,
         ignored: &none,
+        below: &[],
         cancel: &cancel,
     };
     assert_eq!(scanner.plan(&crate::repo::listing(raw)).err().map(|err| err.code()), Some(Code::Unavailable));

@@ -9,6 +9,7 @@ mod overlap;
 mod scan;
 
 use std::collections::{HashMap, HashSet};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -61,6 +62,8 @@ struct Started {
     label: String,
     repo: Arc<Repo>,
     start: Captured,
+    /// The other directories of the call that are inside this one.
+    below: Vec<Vec<u8>>,
 }
 
 /// The snapshot of one turn's start. Dropping it releases its refs, so nothing keeps the trees.
@@ -160,18 +163,20 @@ impl Turns {
             }
         }
         let id = pin.id.as_str();
+        let inside: Vec<Vec<Vec<u8>>> = jobs.iter().map(|(_, repo)| below(&repo.work_tree, &jobs)).collect();
         // All are under way at once and the permits set the pace, so one slow directory does not
         // hold back what is queued behind a finished one.
         let captures: Vec<_> = jobs
             .into_iter()
-            .map(|(label, repo)| async move {
-                let captured = self.capture_one(context, &repo, id, Slot::Before, deadline).await;
-                (label, repo, captured)
+            .zip(inside)
+            .map(|((label, repo), below)| async move {
+                let captured = self.capture_one(context, &repo, id, Slot::Before, &below, deadline).await;
+                (label, repo, below, captured)
             })
             .collect();
-        for (label, repo, captured) in join_all(captures).await {
+        for (label, repo, below, captured) in join_all(captures).await {
             match captured {
-                Ok(start) => pin.roots.push(Started { label, repo, start }),
+                Ok(start) => pin.roots.push(Started { label, repo, start, below }),
                 Err(err) => {
                     pin.missing += 1;
                     failure.get_or_insert(err);
@@ -189,6 +194,7 @@ impl Turns {
         repo: &Arc<Repo>,
         id: &str,
         slot: Slot,
+        below: &[Vec<u8>],
         deadline: Option<Instant>,
     ) -> Result<Captured> {
         if deadline.is_some() && self.backoff.holds(&repo.work_tree, self.clock.now()) {
@@ -198,7 +204,7 @@ impl Turns {
         let work = async {
             let _slot = self.slots.acquire().await.map_err(|_| error::internal("the snapshots are closed"))?;
             started = Some(Instant::now());
-            repo.capture(context, id, slot).await
+            repo.capture(context, id, slot, below).await
         };
         let captured = match deadline {
             Some(deadline) => timeout_at(deadline, work).await.unwrap_or_else(|_| Err(error::timed_out("the turn snapshot"))),
@@ -280,6 +286,11 @@ impl Turns {
         self.baselines.view(session, path)
     }
 
+    #[cfg(test)]
+    pub(crate) fn slots(&self) -> &Semaphore {
+        &self.slots
+    }
+
     /// The turn snapshots held now.
     pub fn held(&self) -> usize {
         self.pins().len()
@@ -309,6 +320,12 @@ impl Turns {
         ids.extend(pins.keys().cloned());
         ids
     }
+}
+
+/// The directories of `all` that are inside `dir`, relative to it.
+fn below(dir: &Path, all: &[(String, Arc<Repo>)]) -> Vec<Vec<u8>> {
+    let inside = all.iter().filter_map(|(_, repo)| repo.work_tree.strip_prefix(dir).ok());
+    inside.map(|rel| rel.as_os_str().as_bytes().to_vec()).filter(|rel| !rel.is_empty()).collect()
 }
 
 /// Takes out the oldest snapshots of a session over its quota.
