@@ -392,6 +392,10 @@ layout menus) have no motion, and none is added: they are used often, and the Ki
 they close, so a fade out would take a patched copy. Its Select dropdown fades in only, for the same reason. Inline
 banners and the transcript's approval card appear at once.
 
+A loop that runs for as long as work does caps its own frames: the activity dots step 20 times a second on one shared
+clock (`Animation::repeat_synced().with_steps`), so any number of them asks for the same 20 frames. The Kit's spinner
+and shimmer take no cap and draw at the screen's rate.
+
 ![a row mid-fade, dark](shots/motion-row-fade-dark.png)
 ![a row mid-fade, light](shots/motion-row-fade-light.png)
 ![the same rows with reduced motion, dark](shots/motion-row-reduced-dark.png)
