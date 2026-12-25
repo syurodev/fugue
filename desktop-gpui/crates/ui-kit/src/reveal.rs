@@ -8,13 +8,14 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{canvas, div, AnyElement, App, Pixels, Window};
 use gpui_base::motion::{Transition, TransitionState};
 
 use crate::morph::{ease_in_out, ramp, Morph};
-use crate::timing::{Follow, Opening};
+use crate::timing::{Follow, Opening, REDUCED_FADE};
 
 /// The share of the progress by which a surface has its full size.
 const GROWN_AT: f32 = 0.75;
@@ -71,9 +72,23 @@ impl Tween {
     }
 }
 
+/// The share of its height that a folding block has at progress `u`, for the room around it that has to go with it.
+pub fn fold_room(u: f32, cx: &App) -> f32 {
+    ease_in_out(shape_at(u, cx))
+}
+
 /// `content` at fold progress `u`. `natural` keeps its height as last laid out; `settled` lets it size itself.
 pub fn fold(content: impl IntoElement, u: f32, natural: &Rc<Cell<Pixels>>, cx: &App) -> AnyElement {
-    let shape = ease_in_out(shape_at(u, cx));
+    framed(content, fold_room(u, cx), content_alpha(u, cx), natural)
+}
+
+/// `content` in its full room from the first frame, at opacity `u`: it fades in and nothing in it moves. The elements
+/// are those of `fold`, so a block that leaves later folds from where it stood.
+pub fn fade_in_place(content: impl IntoElement, u: f32, natural: &Rc<Cell<Pixels>>) -> AnyElement {
+    framed(content, 1.0, u, natural)
+}
+
+fn framed(content: impl IntoElement, shape: f32, alpha: f32, natural: &Rc<Cell<Pixels>>) -> AnyElement {
     let measured = Rc::clone(natural);
     let measure = canvas(
         move |bounds, window, _| {
@@ -88,7 +103,7 @@ pub fn fold(content: impl IntoElement, u: f32, natural: &Rc<Cell<Pixels>>, cx: &
     .left_0()
     .size_full();
     let inner = div().relative().w_full().flex_shrink_0().child(content).child(measure);
-    let outer = div().w_full().flex().flex_col().overflow_hidden().opacity(content_alpha(u, cx)).child(inner);
+    let outer = div().w_full().flex().flex_col().overflow_hidden().opacity(alpha).child(inner);
     if shape >= 1.0 {
         outer.into_any_element()
     } else {
@@ -110,11 +125,19 @@ pub struct Held<K, V> {
 /// has folded away.
 pub struct Retained<K, V> {
     rows: Vec<Held<K, V>>,
+    opening: Opening,
 }
 
 impl<K, V> Default for Retained<K, V> {
     fn default() -> Self {
-        Self { rows: Vec::new() }
+        Self::lasting(Opening::FOLD)
+    }
+}
+
+impl<K, V> Retained<K, V> {
+    /// A list whose rows take the time of `opening`.
+    pub fn lasting(opening: Opening) -> Self {
+        Self { rows: Vec::new(), opening }
     }
 }
 
@@ -133,7 +156,7 @@ impl<K: PartialEq, V> Retained<K, V> {
             });
             rows.push(match held {
                 Some(row) => Held { value, present: true, ..row },
-                None => Held { key, value, present: true, natural: Rc::default(), morph: Morph::lasting(Opening::FOLD) },
+                None => Held { key, value, present: true, natural: Rc::default(), morph: Morph::lasting(self.opening) },
             });
         }
         // What is left in `old` is gone: each goes back right after the row that stood before it.
@@ -154,11 +177,28 @@ impl<K: PartialEq, V> Retained<K, V> {
     }
 
     /// Takes the rows as already open: nothing folds in or out.
-    pub(crate) fn seed(&mut self, current: Vec<(K, V)>) {
+    pub fn seed(&mut self, current: Vec<(K, V)>) {
+        let opening = self.opening;
         self.rows = current
             .into_iter()
-            .map(|(key, value)| Held { key, value, present: true, natural: Rc::default(), morph: Morph::settled(Opening::FOLD) })
+            .map(|(key, value)| Held { key, value, present: true, natural: Rc::default(), morph: Morph::settled(opening) })
             .collect();
+    }
+
+    /// The keys of the rows held, the departing ones included.
+    pub fn keys(&self) -> impl Iterator<Item = &K> {
+        self.rows.iter().map(|row| &row.key)
+    }
+
+    /// Drops the rows whose key `keep` refuses, at once.
+    pub fn retain(&mut self, keep: impl Fn(&K) -> bool) {
+        self.rows.retain(|row| keep(&row.key));
+    }
+
+    /// How long after a row has gone it is surely folded away. An owner drops it then by a timer, so what it shows is
+    /// not kept by a window that draws no frame.
+    pub fn expiry(&self) -> Duration {
+        self.opening.close.max(REDUCED_FADE) * 2
     }
 
     /// Each row with its fold progress this frame. Rows that have folded away are dropped.

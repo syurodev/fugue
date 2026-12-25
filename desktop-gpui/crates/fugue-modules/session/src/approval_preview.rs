@@ -67,7 +67,7 @@ fn not_shown(entry: &ApprovalEntry) -> Option<String> {
 /// The preview, and "Show full" with what it opens, when the host gave a full input. With `fit` (a card with a height cap,
 /// FUG-420) the preview is a bounded scroll box too, like the full input, so neither grows past `FULL_MAX_H` in a card whose
 /// body scrolls; without it the preview is drawn whole, as the Inbox draws it.
-pub fn preview(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, fit: bool, cx: &App) -> Option<AnyElement> {
+pub fn preview(entry: &ApprovalEntry, store: Option<&Entity<ApprovalsStore>>, fit: bool, cx: &App) -> Option<AnyElement> {
     let request_id = &entry.request.request_id;
     let p = &entry.request.card.preview;
     let mut col = v_flex().w_full().gap_2();
@@ -88,9 +88,14 @@ pub fn preview(entry: &ApprovalEntry, store: &Entity<ApprovalsStore>, fit: bool,
             (false, 1) => "Show full (+1 field)".to_owned(),
             (false, n) => format!("Show full (+{n} fields)"),
         };
-        let (store, id) = (store.clone(), request_id.clone());
-        let toggle = button(format!("approval-full-{request_id}"), label, ButtonKind::Ghost, ControlSize::Compact)
-            .on_click(move |_, _, cx| store.update(cx, |s, cx| s.toggle_full(&id, cx)));
+        let toggle = button(format!("approval-full-{request_id}"), label, ButtonKind::Ghost, ControlSize::Compact);
+        let toggle = match store {
+            Some(store) => {
+                let (store, id) = (store.clone(), request_id.clone());
+                toggle.on_click(move |_, _, cx| store.update(cx, |s, cx| s.toggle_full(&id, cx)))
+            }
+            None => toggle.tab_stop(false),
+        };
         col = col.child(h_flex().child(toggle));
         if entry.expanded {
             let area = scroll_y(format!("approval-full-text-{request_id}"), px(FULL_MAX_H)).child(SharedString::from(full.clone()));

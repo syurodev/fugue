@@ -440,7 +440,16 @@ The Kit's own components (dialog, tooltip, notification, tabs, switch, checkbox,
 themselves and honour the flag; do not wrap them again. Its popover and popup menu (the slot and
 layout menus) have no motion, and none is added: they are used often, and the Kit drops them from the tree in the frame
 they close, so a fade out would take a patched copy. Its Select dropdown fades in only, for the same reason. Inline
-banners and the transcript's approval card appear at once.
+banners appear at once, except the stopped banner below.
+
+**Approval cards and the stopped banner (FUG-635)**, in 180 ms (`Opening::NOTICE`). A card in the transcript takes its
+whole room in the first frame and only fades in, so no button moves under the pointer; one the host no longer lists
+fades and folds away, and the next takes its place. The stopped banner and its failure line fold both ways, and the
+composer does not move. What was already there when a session is opened shows at once. What is leaving is drawn as it
+last was, takes no press or key and sends nothing; a locked vault or another session drops it at once, and a timer drops
+it where no frame is drawn. A card that arrives or goes moves every card of its session, so each ignores clicks for
+`MOVE_GUARD`. Under reduced motion both only fade. The Inbox's cards are unchanged. The views are
+`approval_tail.rs` and `stopped_banner.rs`.
 
 A loop that runs for as long as work does caps its own frames: the activity dots step 20 times a second on one shared
 clock (`Animation::repeat_synced().with_steps`), so any number of them asks for the same 20 frames. The Kit's spinner

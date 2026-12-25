@@ -8,9 +8,10 @@
 
 use std::time::{Duration, Instant};
 
-use fugue_hostlink::{AnswerSpec, ApprovalRequest, ApprovalsCommand, Pending, QuestionsKey, QuestionsSpec, RpcFailure, SecretText};
+use fugue_hostlink::{AnswerSpec, ApprovalRequest, ApprovalsCommand, Pending, QuestionsSpec, RpcFailure, SecretText};
 
 use crate::approvals_draft::Draft;
+use crate::approvals_sent::{Key, Sent};
 use crate::failure_codes::is_transient;
 
 /// A card whose position just changed ignores clicks for this long: the pointer was aimed at what stood there a moment ago
@@ -50,31 +51,6 @@ pub struct Entry {
     moved_at: Option<Instant>,
 }
 
-/// An answer on its way: its command id, and what makes it the same call as another (`None`: it is never repeated).
-#[derive(Clone, Debug)]
-struct Sent {
-    command_id: String,
-    key: Option<Key>,
-}
-
-/// What makes two answers the same call: everything but the command id.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Key {
-    Click { request_id: String, incarnation: String, outcome: String, option_id: Option<String> },
-    Form(QuestionsKey),
-}
-
-impl Key {
-    fn of(spec: &AnswerSpec) -> Self {
-        Self::Click {
-            request_id: spec.request_id.clone(),
-            incarnation: spec.incarnation.clone(),
-            outcome: spec.outcome.clone(),
-            option_id: spec.option_id.clone(),
-        }
-    }
-}
-
 impl Entry {
     fn new(request: ApprovalRequest) -> Self {
         let draft = Draft::new(&request.card.questions);
@@ -86,6 +62,11 @@ impl Entry {
         self.phase = Phase::Inflight;
         self.error = None;
         self.inflight = Some(sent);
+    }
+
+    /// What a view keeps to draw a card that is leaving: nothing typed for it and no call to repeat.
+    pub fn snapshot(&self) -> Self {
+        Self { draft: Draft::new(&[]), retry: None, inflight: None, ..self.clone() }
     }
 
     /// True while the buttons are off: a click is in flight or the host took it and the card has not gone yet.
@@ -225,6 +206,9 @@ impl ApprovalsState {
     fn merge(&mut self, seq: u64, requests: Vec<ApprovalRequest>) {
         let mut old: Vec<Option<Entry>> = std::mem::take(&mut self.entries).into_iter().map(Some).collect();
         let mut changed = old.len() != requests.len();
+        // The sessions that gained or lost a card. Their cards stand in one region that keeps its bottom edge, so each
+        // of them moves, the ones above the change included.
+        let mut reshaped: Vec<String> = Vec::new();
         let now = self.now;
         // The first place where a card was added, moved or changed: it and every card after it may sit under a pointer that
         // aimed at something else, and each ignores clicks for a moment.
@@ -237,6 +221,7 @@ impl ApprovalsState {
             let Some((at, mut entry)) = found.and_then(|at| old[at].take().map(|e| (at, e))) else {
                 changed = true;
                 dirty_from.get_or_insert(i);
+                reshaped.push(request.session_id.clone());
                 next.push(Entry::new(request));
                 continue;
             };
@@ -256,10 +241,15 @@ impl ApprovalsState {
             }
             next.push(entry);
         }
-        // A removal shows as the cards after it moving up, so it is caught by the position check above.
+        // A removal shows in a list of all requests as the cards after it moving up, which the position check above
+        // catches; in a session's region it moves the cards on either side of it.
+        reshaped.extend(old.into_iter().flatten().map(|gone| gone.request.session_id));
         if self.loaded {
-            if let Some(from) = dirty_from {
-                next.iter_mut().skip(from).for_each(|e| e.moved_at = now);
+            let from = dirty_from.unwrap_or(next.len());
+            for (i, entry) in next.iter_mut().enumerate() {
+                if i >= from || reshaped.contains(&entry.request.session_id) {
+                    entry.moved_at = now;
+                }
             }
         }
         // The first list is news even when it is empty: the placeholder gives way.

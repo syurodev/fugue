@@ -358,6 +358,10 @@ impl Controls {
         *self = Self { session_id, live, running, locked, model: std::mem::take(&mut self.model), ..Self::default() };
     }
 
+    pub(crate) fn locked(&self) -> bool {
+        self.locked
+    }
+
     /// The vault's state, told on every vault update. Locking wipes what was read and the sign-in; an unlock makes
     /// what was refused for a locked vault worth asking again.
     pub(crate) fn vault(&mut self, locked: bool) {

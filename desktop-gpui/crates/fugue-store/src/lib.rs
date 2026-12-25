@@ -14,6 +14,7 @@ mod approvals_draft;
 mod approvals_model;
 #[cfg(test)]
 mod approvals_question_tests;
+mod approvals_sent;
 #[cfg(test)]
 mod approvals_tests;
 mod approvals_words;

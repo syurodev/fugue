@@ -79,6 +79,11 @@ impl ComposerStore {
         self.requester
     }
 
+    /// The vault is locked, as last told.
+    pub fn vault_locked(&self) -> bool {
+        self.controls.locked()
+    }
+
     pub fn state(&self) -> &ComposerState {
         &self.state
     }

@@ -154,6 +154,9 @@ impl SessionStore {
                 self.vault.update(cx, |v, cx| v.apply(update, cx));
                 let locked = self.vault.read(cx).state().phase == crate::VaultPhase::Locked;
                 self.panes.set_vault_locked(locked, cx);
+                if locked {
+                    self.approvals.update(cx, |a, cx| a.vault_locked(cx));
+                }
                 // The vault opening is what lets the first session open.
                 self.select_first_if_none(cx);
             }

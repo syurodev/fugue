@@ -24,6 +24,8 @@ impl Opening {
     pub const SURFACE: Self = Self::ms(300, 220);
     /// A line, chip or tab that folds in and out.
     pub const FOLD: Self = Self::ms(240, 200);
+    /// A block of the page that folds in or away (an approval card, the stopped banner): the Kit's normal duration.
+    pub const NOTICE: Self = Self::ms(180, 180);
     /// The menu at the caret: it appears while typing, so it is quick.
     pub const CARET_MENU: Self = Self::ms(160, 120);
     /// The light on a place that files are dragged over.

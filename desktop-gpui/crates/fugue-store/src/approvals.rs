@@ -2,8 +2,6 @@
 //! answers back in (FUG-416). The transcript view observes it and never sees the hostlink. The rules are in
 //! `approvals_model.rs`, the wording of a failure in `approvals_words.rs`.
 
-use std::time::Instant;
-
 use fugue_hostlink::{approvals_refused, ApprovalsCommand, ApprovalsUpdate, Command, Handle, SecretText};
 use gpui::Context;
 
@@ -14,13 +12,15 @@ pub struct ApprovalsStore {
     state: ApprovalsState,
     /// `None` in demo mode: nothing is sent.
     host: Option<Handle>,
+    /// How many times the vault locked: a view that sees it move drops what it keeps of departed cards.
+    locks: u64,
 }
 
 impl ApprovalsStore {
     pub fn new(host: Option<Handle>) -> Self {
         let mut state = ApprovalsState::default();
         state.set_loaded(host.is_none());
-        Self { state, host }
+        Self { state, host, locks: 0 }
     }
 
     /// Reads the list again after a failed first read.
@@ -58,7 +58,7 @@ impl ApprovalsStore {
 
     /// A click on one of a card's buttons.
     pub fn answer(&mut self, request_id: &str, action_id: &str, cx: &mut Context<Self>) {
-        self.state.tick(Instant::now());
+        self.state.tick(cx.background_executor().now());
         if let Some(command) = self.state.answer(request_id, action_id, &Self::fresh()) {
             self.send_all(vec![command], cx);
         }
@@ -74,7 +74,7 @@ impl ApprovalsStore {
         read_secret: impl FnMut(&str, &gpui::App) -> SecretText,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.state.tick(Instant::now());
+        self.state.tick(cx.background_executor().now());
         let mut read_secret = read_secret;
         let command = self.state.submit(request_id, &Self::fresh(), listed, |question| read_secret(question, cx));
         let sent = command.is_some();
@@ -95,12 +95,18 @@ impl ApprovalsStore {
 
     /// The vault locked: every draft drops its typed values, picks and save requests.
     pub fn vault_locked(&mut self, cx: &mut Context<Self>) {
+        self.locks += 1;
         for id in self.state.all().map(|e| e.request.request_id.clone()).collect::<Vec<_>>() {
             if let Some(draft) = self.state.draft_mut(&id) {
                 draft.on_vault_locked();
             }
         }
         cx.notify();
+    }
+
+    /// Changes each time the vault locks.
+    pub fn locks(&self) -> u64 {
+        self.locks
     }
 
     /// How many requests wait for the user.
@@ -126,7 +132,7 @@ impl ApprovalsStore {
     }
 
     pub fn apply(&mut self, update: ApprovalsUpdate, cx: &mut Context<Self>) {
-        self.state.tick(Instant::now());
+        self.state.tick(cx.background_executor().now());
         let (commands, redraw) = match update {
             // A read that changed nothing a card draws redraws nothing: the transcript view is not notified.
             ApprovalsUpdate::Pending { seq, result } => {

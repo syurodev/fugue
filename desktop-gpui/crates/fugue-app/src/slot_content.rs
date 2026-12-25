@@ -154,7 +154,7 @@ impl AppFrame {
                 .into_any_element();
         };
         let (transcript, composer) = (views.transcript.clone(), views.composer.clone());
-        let body = self.session_column(slot, transcript, &composer, cx);
+        let body = self.session_column(slot, transcript, &composer, window, cx);
         drop_zone(&composer, body, window, cx)
     }
 
@@ -177,6 +177,7 @@ impl AppFrame {
         slot: SlotId,
         transcript: Entity<TranscriptView>,
         composer: &Entity<Composer>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         // The banner sits between the transcript and the composer, in the flow: the transcript gives up its height and the
@@ -190,7 +191,7 @@ impl AppFrame {
                 }
             }
         });
-        let banner = stopped_banner(composer, new_like, cx);
+        let banner = stopped_banner(composer, new_like, window, cx);
         div()
             .flex()
             .flex_col()

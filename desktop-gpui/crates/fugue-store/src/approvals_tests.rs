@@ -4,6 +4,8 @@
 use fugue_hostlink::pb::interaction as pb;
 use fugue_hostlink::{AnswerSpec, ApprovalRequest, ApprovalsCommand, Pending, RpcFailure};
 
+use std::time::{Duration, Instant};
+
 use crate::approvals_model::{ApprovalsState, Phase};
 
 fn wire(request_id: &str, session_id: &str, actions: &[(&str, &str, Option<&str>)]) -> pb::PendingRequest {
@@ -306,4 +308,32 @@ fn the_list_is_waited_for_until_it_answers_or_fails() {
     state.on_pending(2, pending(vec![]));
     assert!(state.loaded() && !state.failed());
     assert!(state.take_changed(), "an empty first list redraws, so the placeholder gives way");
+}
+
+#[test]
+fn a_card_gained_or_lost_guards_every_card_of_its_session_and_no_other() {
+    let t0 = Instant::now();
+    let mut state = ApprovalsState::default();
+    state.tick(t0);
+    state.signal();
+    state.on_pending(1, pending(vec![confirm("a", "s1"), confirm("x", "s2"), confirm("b", "s1")]));
+    // "b", the lower card, is answered: "a" slides down into its place, though its place in the list did not change.
+    state.tick(t0 + Duration::from_secs(1));
+    state.signal();
+    state.on_pending(2, pending(vec![confirm("a", "s1"), confirm("x", "s2")]));
+    assert!(state.is_guarded("a") && !state.is_guarded("x"));
+    assert!(state.answer("a", "deny", "c1").is_none());
+    // A card that arrives below pushes "a" up.
+    state.tick(t0 + Duration::from_secs(5));
+    state.signal();
+    state.on_pending(3, pending(vec![confirm("a", "s1"), confirm("x", "s2"), confirm("c", "s1")]));
+    assert!(state.is_guarded("a") && state.is_guarded("c") && !state.is_guarded("x"));
+}
+
+#[test]
+fn the_snapshot_of_a_card_that_leaves_keeps_what_it_shows_and_nothing_to_send_again() {
+    let mut state = loaded(vec![confirm("a", "s1")]);
+    state.answer("a", "deny", "c1");
+    let kept = state.entry("a").unwrap().snapshot();
+    assert_eq!((kept.request.request_id.as_str(), kept.phase), ("a", Phase::Inflight));
 }
