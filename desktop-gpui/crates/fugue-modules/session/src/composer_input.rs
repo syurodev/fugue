@@ -10,7 +10,7 @@ use gpui::{actions, App, ClipboardItem, Context, KeyBinding, KeyUpEvent, Pixels,
 use gpui_component::input::{Escape, MoveDown, MoveUp};
 
 use fugue_store::{History, HistoryKey, MenuKey};
-use ui_kit::{px, Tween};
+use ui_kit::{px, Follow, Tween};
 
 use crate::composer::{Composer, MAX_ROWS};
 use crate::composer_panels::{Kind, KINDS};
@@ -56,7 +56,7 @@ impl Default for InputKeys {
             history: History::default(),
             escape_held: false,
             expanded: false,
-            grow: Tween::new(220),
+            grow: Tween::new(Follow::RESIZE),
             rows: 1,
             field_w: Rc::default(),
             placeholder: "",

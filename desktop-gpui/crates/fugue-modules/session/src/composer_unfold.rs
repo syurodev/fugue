@@ -12,7 +12,7 @@ use gpui::prelude::*;
 use gpui::{canvas, div, AnyElement, Bounds, Context, Div, Pixels, SharedString, Window};
 use gpui_component::h_flex;
 
-use ui_kit::{px, wrapped_lines, Tokens, Tween, COMPOSER_BUTTON, TEXT_BODY};
+use ui_kit::{px, wrapped_lines, Follow, Tokens, Tween, COMPOSER_BUTTON, TEXT_BODY};
 
 use crate::composer::{Composer, MAX_ROWS, PLACEHOLDER};
 use crate::composer_row::{expand_shown, BUTTON_GAP};
@@ -45,7 +45,7 @@ pub(crate) struct Unfold {
 impl Default for Unfold {
     fn default() -> Self {
         Self {
-            progress: Tween::out(200),
+            progress: Tween::new(Follow::KEYSTROKE),
             height: Height::default(),
             drawn_h: Rc::default(),
             field_h: Rc::default(),

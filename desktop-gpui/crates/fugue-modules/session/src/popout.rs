@@ -13,7 +13,7 @@ use gpui::{
 use gpui_component::FocusTrapElement;
 
 use ui_kit::{
-    content_alpha, morph_bounds, panel_shadow, px, screen_px, shape_at, surface_alpha, Morph, Tokens, RADIUS_CONTROL, RADIUS_PANEL,
+    content_alpha, morph_bounds, panel_shadow, px, screen_px, shape_at, surface_alpha, Morph, Opening, Tokens, RADIUS_CONTROL, RADIUS_PANEL,
 };
 
 /// The key context of an open panel; Escape and the arrows are bound in it.
@@ -25,8 +25,6 @@ pub(crate) const MARGIN: f32 = 8.0;
 const TOP_RESERVE: f32 = 48.0;
 /// With less than this free above the composer, the panel covers it.
 const MIN_ROOM: f32 = 300.0;
-/// How long a panel takes to open and to close.
-const DURATION_MS: (u64, u64) = (300, 220);
 
 pub(crate) struct Popout {
     pub(crate) open: bool,
@@ -41,7 +39,7 @@ pub(crate) struct Popout {
 
 impl Popout {
     pub(crate) fn new(cx: &mut App) -> Self {
-        let morph = Morph::lasting(DURATION_MS.0, DURATION_MS.1);
+        let morph = Morph::lasting(Opening::SURFACE);
         Self { open: false, morph, anchor: Rc::default(), focus: cx.focus_handle(), scroll: ScrollHandle::new() }
     }
 

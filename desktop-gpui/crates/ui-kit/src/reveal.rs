@@ -8,18 +8,16 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{canvas, div, AnyElement, App, Pixels, Window};
 use gpui_base::motion::{Transition, TransitionState};
 
-use crate::morph::{ease_in_out, ease_out, ramp, Morph};
+use crate::morph::{ease_in_out, ramp, Morph};
+use crate::timing::{Follow, Opening};
 
 /// The share of the progress by which a surface has its full size.
 const GROWN_AT: f32 = 0.75;
-/// Fold durations, open and close.
-const FOLD_MS: (u64, u64) = (240, 200);
 
 /// The linear progress the geometry runs on: full from `GROWN_AT` on, so closing shrinks only after the content has gone.
 pub fn shape_at(u: f32, cx: &App) -> f32 {
@@ -55,22 +53,16 @@ pub fn surface_alpha(u: f32, cx: &App) -> f32 {
 /// takes the target as it is.
 pub struct Tween {
     state: TransitionState<f32>,
-    length: Duration,
-    ease: fn(f32) -> f32,
+    follow: Follow,
 }
 
 impl Tween {
-    pub fn new(ms: u64) -> Self {
-        Self { state: TransitionState::default(), length: Duration::from_millis(ms), ease: ease_in_out }
-    }
-
-    /// One that starts fast and lands gently: for what follows the user's own keystroke.
-    pub fn out(ms: u64) -> Self {
-        Self { ease: ease_out, ..Self::new(ms) }
+    pub fn new(follow: Follow) -> Self {
+        Self { state: TransitionState::default(), follow }
     }
 
     pub fn value(&self, target: f32, window: &mut Window, cx: &mut App) -> f32 {
-        self.state.sample(target, Transition::new(self.length).ease(self.ease), window, cx).value
+        self.state.sample(target, Transition::new(self.follow.length).ease(self.follow.ease), window, cx).value
     }
 
     /// Forgets where it was, so the next value is taken as it is.
@@ -141,7 +133,7 @@ impl<K: PartialEq, V> Retained<K, V> {
             });
             rows.push(match held {
                 Some(row) => Held { value, present: true, ..row },
-                None => Held { key, value, present: true, natural: Rc::default(), morph: Morph::lasting(FOLD_MS.0, FOLD_MS.1) },
+                None => Held { key, value, present: true, natural: Rc::default(), morph: Morph::lasting(Opening::FOLD) },
             });
         }
         // What is left in `old` is gone: each goes back right after the row that stood before it.
@@ -165,7 +157,7 @@ impl<K: PartialEq, V> Retained<K, V> {
     pub(crate) fn seed(&mut self, current: Vec<(K, V)>) {
         self.rows = current
             .into_iter()
-            .map(|(key, value)| Held { key, value, present: true, natural: Rc::default(), morph: Morph::settled(FOLD_MS.0, FOLD_MS.1) })
+            .map(|(key, value)| Held { key, value, present: true, natural: Rc::default(), morph: Morph::settled(Opening::FOLD) })
             .collect();
     }
 

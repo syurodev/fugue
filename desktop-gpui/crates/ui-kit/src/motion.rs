@@ -2,8 +2,8 @@
 //! the whole crate) and its helpers live here and in `morph.rs`; the Kit's own components animate by themselves and are not wrapped.
 //!
 //! Every helper here goes through GPUI's animation element, which draws the final state and schedules no
-//! frames while `App::reduce_motion` is set. A new helper keeps to that. Durations and easings for new motion
-//! are the Kit's `theme().motion_tokens()`; this crate defines no second set.
+//! frames while `App::reduce_motion` is set. A new helper keeps to that. How long Fugue's own morphs and tweens
+//! take is in `timing.rs`.
 
 use std::f32::consts::PI;
 use std::time::Duration;
@@ -22,7 +22,7 @@ pub fn fade_in(element: Div, id: impl Into<ElementId>, length: Duration, opacity
 const ACTIVITY_DOT: f32 = 4.0;
 const ACTIVITY_GAP: f32 = 3.0;
 const ACTIVITY_LIFT: f32 = 3.0;
-/// One round of the three hops. A loop, not a transition, so none of the Kit's durations fits it.
+/// One round of the three hops. A loop, not a transition, so it has no role in `timing.rs`.
 const ACTIVITY_PERIOD: Duration = Duration::from_millis(1200);
 /// The share of a round between one dot's hop and the next, and the share a hop lasts.
 const ACTIVITY_STAGGER: f32 = 0.15;

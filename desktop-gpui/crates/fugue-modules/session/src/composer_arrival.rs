@@ -5,12 +5,9 @@
 use gpui::prelude::*;
 use gpui::{div, relative, AnyElement, Context, Div, Pixels, SharedString, Window};
 
-use ui_kit::{glide, px, ramp, Morph, Tokens, TEXT_BODY};
+use ui_kit::{glide, px, ramp, Morph, Opening, Tokens, TEXT_BODY};
 
 use crate::composer::Composer;
-
-/// How long the glide takes.
-const GLIDE_MS: u64 = 420;
 
 /// Where a composer that leaves the middle of a new session starts from.
 #[derive(Clone, Debug)]
@@ -31,7 +28,7 @@ impl Composer {
     /// Starts the way down from where `arrival` says the draft's composer stood.
     pub fn arrive(&mut self, arrival: Arrival, title: impl Into<SharedString>, cx: &mut Context<Self>) {
         if !cx.reduce_motion() {
-            self.gliding = Some(Gliding { arrival, title: title.into(), morph: Morph::lasting(GLIDE_MS, GLIDE_MS) });
+            self.gliding = Some(Gliding { arrival, title: title.into(), morph: Morph::lasting(Opening::GLIDE) });
             cx.notify();
         }
     }

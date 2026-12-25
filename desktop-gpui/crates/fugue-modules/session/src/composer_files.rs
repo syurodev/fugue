@@ -17,8 +17,8 @@ use gpui_kit_assets::IconName as Lucide;
 use fugue_store::{Attached, FileKind, FileState, Paste, Picked};
 use ui_kit::{
     attachment_chip, content_alpha, ease_in_out, fold, icon_button, lucide, px, scrollbar_for, shape_at, size_label, ButtonKind, ChipFace,
-    ControlSize, Morph, Retained, Tokens, ATTACHMENT_CHIP_W, ATTACHMENT_GAP, ATTACHMENT_STRIP_MAX_H, ICON_MD, RADIUS_ISLAND, RADIUS_MD,
-    TEXT_BODY,
+    ControlSize, Morph, Opening, Retained, Tokens, ATTACHMENT_CHIP_W, ATTACHMENT_GAP, ATTACHMENT_STRIP_MAX_H, ICON_MD, RADIUS_ISLAND,
+    RADIUS_MD, TEXT_BODY,
 };
 
 use crate::composer::Composer;
@@ -89,14 +89,14 @@ impl Default for FileViews {
     fn default() -> Self {
         Self {
             chips: Retained::default(),
-            strip: Morph::lasting(240, 200),
+            strip: Morph::lasting(Opening::FOLD),
             natural: Rc::default(),
             scroll: ScrollHandle::new(),
             focus: HashMap::new(),
             focused: None,
             drawn: Vec::new(),
             over: false,
-            highlight: Morph::lasting(160, 120),
+            highlight: Morph::lasting(Opening::DROP_HIGHLIGHT),
         }
     }
 }
@@ -105,7 +105,7 @@ impl FileViews {
     /// What was folding belongs to the target left.
     pub(crate) fn reset(&mut self) {
         self.chips.clear();
-        self.strip = Morph::lasting(240, 200);
+        self.strip = Morph::lasting(Opening::FOLD);
         self.natural = Rc::default();
     }
 }

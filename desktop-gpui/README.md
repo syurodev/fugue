@@ -358,12 +358,19 @@ reversal goes on from where it is, and under reduced motion panels and lines onl
 - is built only in `crates/ui-kit` (`internal/arch` fails an animation or a frame request anywhere else); its helpers
   live in `ui-kit/src/motion.rs` and `morph.rs`, and every
   helper draws the final state with no frames under reduced motion;
-- takes its durations and easings from the Kit's `theme().motion_tokens()` (`duration_fast` 120 ms, `duration_normal`
-  180 ms, `duration_slow` 280 ms, `easing_enter`, `easing_exit`, `easing_move`); Fugue defines no second set. The row fade's
+- takes the duration of a morph or a tween from the table in `ui-kit/src/timing.rs`, by role: `Opening` (what opens and
+  closes) and `Follow` (a value after its target, with its easing). For these two a module can only name a role; a new
+  duration is a new role there. The Kit's `theme().motion_tokens()` are what its own components use, and Fugue reads one
+  of them, `duration_normal` (180 ms), for the fade of a placed slot and of a placeholder (`fade_time`). The row fade's
   timing is a rule of `fugue-store/src/row_motion.rs` (160 ms, linear, 60 ms apart);
 - is brief, cancellable, never the only carrier of meaning, and only where it helps on something not used constantly;
 - is never added to virtual-list rows' layout, the data grid, the log view, streaming text, keyboard-driven slot
-  focus, split or maximize, or the opening of the Command Palette and Quick Open.
+  focus, or the opening of the Command Palette and Quick Open.
+
+**Layout changes and module switches** (approved by the owner 2026-12-25 on a mock). A layout change made with the
+pointer (split, close, maximize, preset, move, sidebar) and a module switch may move; the same from the keyboard or the
+Command Palette is instant. This permits the movement and does not describe it: it arrives with FUG-634, FUG-638 and
+FUG-639.
 
 **Arrivals, waiting and placed slots (FUG-574).** Opacity only, set from the time since the thing arrived
 (`ui-kit/src/appear.rs`): the element is a plain `div` before, during and after, frames are asked for only while it is

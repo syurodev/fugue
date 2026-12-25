@@ -13,7 +13,7 @@ use gpui::{
 use gpui_component::input::{InputEvent, InputState};
 
 use fugue_store::VendorKind;
-use ui_kit::{px, SliderState, Tween};
+use ui_kit::{px, Follow, SliderState, Tween};
 
 use crate::composer::Composer;
 use crate::composer_add::next_enabled;
@@ -153,8 +153,8 @@ impl Panels {
             effort,
             effort_focus: cx.focus_handle().tab_stop(true),
             effort_preview: None,
-            effort_thumb: Tween::new(160),
-            height: Tween::new(220),
+            effort_thumb: Tween::new(Follow::THUMB),
+            height: Tween::new(Follow::RESIZE),
             composer: Rc::default(),
         };
         (panels, vec![on_search, on_custom, on_effort])
