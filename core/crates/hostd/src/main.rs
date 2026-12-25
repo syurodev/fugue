@@ -13,6 +13,7 @@ mod services;
 mod state;
 mod stop;
 
+use std::future::Future;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -44,6 +45,17 @@ const WORKER_THREADS: usize = 4;
 const REQUEST_MAX_BYTES: usize = 64 * 1024;
 /// How long the vault and the store may take to finish what is in flight at shutdown.
 const CLOSE_DEADLINE: Duration = Duration::from_secs(5);
+
+/// How long the exit waits for a blocking task still running, such as an image fetch.
+const BLOCKING_GRACE: Duration = Duration::from_millis(500);
+
+/// Runs `host` to its end, then stops the runtime. Dropping a runtime instead would wait for its
+/// blocking tasks, which by then have nobody to answer.
+fn run_to_exit<T>(runtime: tokio::runtime::Runtime, host: impl Future<Output = T>) -> T {
+    let outcome = runtime.block_on(host);
+    runtime.shutdown_timeout(BLOCKING_GRACE);
+    outcome
+}
 
 /// Writes one line to stderr. A closed stderr is ignored: `eprintln!` would panic.
 fn report(message: impl std::fmt::Display) {
@@ -108,6 +120,8 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     vault_service::register_topic(&hub, &vault).map_err(|e| format!("register the vault topic: {e}"))?;
     let state = HostState::new(shutdown_handle.clone(), Arc::clone(&hub));
     host_topic::register(&hub, &state).map_err(|e| format!("register the host topics: {e}"))?;
+    // Before host.json: a host that cannot serve the transcripts never announces itself.
+    let transcripts = open_transcripts(&store, &vault, &hub, &logger).await?;
     let hf = HostFile {
         pid: std::process::id(),
         started_at: state.started_at_rfc3339.clone(),
@@ -120,7 +134,6 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
     logger.log(LogLevel::Info, "fugue-hostd started");
 
-    let transcripts = open_transcripts(&store, &vault, &hub, &logger).await?;
     let core = Arc::new(Core { state: Arc::clone(&state), logger: Arc::clone(&logger), hub, store, vault, transcripts });
     let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
     let router = host::routes(router, &core);
@@ -169,7 +182,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match runtime.block_on(run_daemon(config)) {
+    match run_to_exit(runtime, run_daemon(config)) {
         Ok(code) => ExitCode::from(code),
         Err(err) => {
             report(err);
@@ -185,5 +198,52 @@ mod tests {
     #[test]
     fn the_runtime_has_a_fixed_number_of_workers() {
         assert_eq!(build_runtime().unwrap().metrics().num_workers(), WORKER_THREADS);
+    }
+
+    #[test]
+    fn a_host_that_cannot_open_the_transcripts_is_never_announced() {
+        use std::os::unix::fs::DirBuilderExt;
+        let dir = std::env::temp_dir().join(format!("fugue-hostd-unannounced-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let runtime = build_runtime().unwrap();
+        runtime.block_on(async {
+            let ids = UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom));
+            let store = Store::open(&dir, &SystemClock, &ids).unwrap();
+            store
+                .call(|conn| {
+                    conn.execute("ALTER TABLE vendor_sessions RENAME TO vendor_sessions_gone", [])
+                        .map_err(|err| fugue_storage::db_error("break the sessions table", err))
+                })
+                .await
+                .unwrap();
+            store.close(CLOSE_DEADLINE).await.unwrap();
+        });
+        let data_dir = dir.to_str().unwrap().to_owned();
+        let cfg = Config::from_env(|key| (key == config::ENV_DATA_DIR).then(|| data_dir.clone())).unwrap();
+
+        let refused = runtime.block_on(run_daemon(cfg)).unwrap_err();
+
+        assert!(refused.contains("open the transcripts"), "{refused}");
+        assert!(!dir.join("host.json").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_exit_does_not_wait_for_a_blocking_task() {
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        let (ended, end) = std::sync::mpsc::channel();
+        run_to_exit(build_runtime().unwrap(), async move {
+            let (entered, running) = tokio::sync::oneshot::channel();
+            tokio::task::spawn_blocking(move || {
+                let _ = entered.send(());
+                // Held until the test releases it; the bound only ends a run that waits for it.
+                let released = blocked.recv_timeout(Duration::from_secs(30)).is_ok();
+                let _ = ended.send(released);
+            });
+            running.await.unwrap();
+        });
+        release.send(()).unwrap();
+        assert!(end.recv().unwrap(), "the exit waited for the blocking task");
     }
 }

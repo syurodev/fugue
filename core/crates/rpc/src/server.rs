@@ -37,7 +37,8 @@ impl ShutdownHandle {
         (Self { tx }, rx)
     }
 
-    /// Triggers shutdown. Subsequent calls are idempotent; `force = true` skips waiting for drain.
+    /// Triggers shutdown. Subsequent calls are idempotent. `force = true` does not wait for the
+    /// drain: connections still get up to `FORCED_FLUSH` (500 ms) to write the replies in hand.
     pub fn trigger(&self, force: bool) {
         let _ = self.tx.send_if_modified(|cur| match *cur {
             Some(true) => false,

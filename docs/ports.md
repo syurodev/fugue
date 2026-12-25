@@ -543,4 +543,8 @@ the Go host:
 - A forced shutdown waits up to 500 ms for replies already written before it cuts their connections.
 - No vendor session runs in this host yet, so nothing calls the write path (recording items, streaming, registering the topics
   of a new session); topics are registered for the sessions the store holds at start.
+- Required before this host runs vendor sessions: call `VendorStore::recover()` at start, before the first client is served.
+  The Go host does so (`initVendor`): after `RecoverTeams`, `Recover` detaches unfinished sessions and marks their open turns
+  unknown without replay, then the leftover process trees of the previous host are reaped and a session whose tree could not
+  be reaped is held. `fugue-hostd` calls none of it yet, so a stored session keeps the state it was left in.
 - Who may read is decided by the connection lease. The Go host also checks that the caller is not a vendor process.

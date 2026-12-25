@@ -64,6 +64,7 @@ impl Net {
             .http_status_as_error(false)
             .max_idle_connections(0)
             .max_idle_connections_per_host(0)
+            .timeout_global(Some(ports.timeout))
             .timeout_connect(Some(CONNECT_TIMEOUT))
             .user_agent(USER_AGENT)
             .accept(ACCEPT)
@@ -78,12 +79,18 @@ impl Net {
     pub(crate) fn download(&self, url: &str) -> Result<Vec<u8>, Error> {
         let deadline = Instant::now() + self.timeout;
         let mut url = url.to_owned();
-        for _ in 0..=MAX_REDIRECTS {
+        for hop in 0..=MAX_REDIRECTS {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return Err(too_slow());
             }
-            let request = self.agent.get(&url).config().timeout_global(Some(left)).build();
+            let mut request = self.agent.get(&url);
+            // A request with its own configuration cannot fill the agent's TLS cache, so it would
+            // load the roots again every time. Only a redirect hop needs one, for what is left of
+            // the timeout; it reuses what the first hop cached.
+            if hop > 0 {
+                request = request.config().timeout_global(Some(left)).build();
+            }
             let mut response = request.call().map_err(|err| failure(&err))?;
             let status = response.status().as_u16();
             if matches!(status, 301 | 302 | 303 | 307 | 308) {
