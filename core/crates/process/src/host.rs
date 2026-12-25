@@ -1,11 +1,11 @@
 //! What one host shares between its spawns: the supervised tasks, the descendant sweep and the
 //! answer of the scope probe.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
@@ -14,10 +14,9 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::launch::Expansion;
-use crate::leader::{look_at, State};
+use crate::leaders::Leaders;
 use crate::monitor::Monitor;
 use crate::process::Process;
-use crate::signal::{signal_group, signal_own_child, Sig};
 
 /// Two tasks per process (wait and stderr) and the sweep.
 const MAX_TASKS: usize = 1024;
@@ -70,30 +69,15 @@ pub(crate) struct Inner {
     pub supervisor: Arc<Supervisor>,
     pub monitor: Arc<Monitor>,
     pub probes: Mutex<HashMap<ProbeKey, Expansion>>,
-    /// One spawn at a time: where pipes cannot be made close-on-exec at once (macOS), a child
-    /// forked by another spawn would keep them.
-    pub spawning: Mutex<()>,
     /// The host's `PATH`, where a bare program name is looked up.
     pub search_path: OsString,
     pub report: Report,
-    /// The leaders this host has not reaped, so whose pid and group number are still theirs.
-    leaders: Mutex<HashSet<i32>>,
-    /// Cancelled once the host closes: a stop given it kills its tree at once.
-    closing: CancellationToken,
+    pub leaders: Leaders,
+    /// Cancelled once the host closes: nothing more starts, and a stop given it kills its tree at
+    /// once.
+    pub closing: CancellationToken,
     /// The stops made for dropped handles, which the shutdown waits for.
     stops: TaskTracker,
-}
-
-/// A leader on the list of the unreaped; dropping it takes it off, before the pid is given back.
-pub(crate) struct Listed {
-    host: ProcessHost,
-    pid: i32,
-}
-
-impl Drop for Listed {
-    fn drop(&mut self) {
-        self.host.leaders().remove(&self.pid);
-    }
 }
 
 /// The process supervision of one host.
@@ -113,22 +97,13 @@ impl ProcessHost {
         let swept = Arc::clone(&report);
         let warn = move |table: &str| swept(Event::SweepFailed { table: table.to_owned() });
         let monitor = Monitor::new(Arc::clone(&supervisor), warn, periodic);
-        let (probes, spawning, leaders) = (Mutex::default(), Mutex::default(), Mutex::default());
+        let (probes, leaders) = (Mutex::default(), Leaders::default());
         let (closing, stops) = (CancellationToken::new(), TaskTracker::new());
-        Self(Arc::new(Inner { supervisor, monitor, probes, spawning, search_path, report, leaders, closing, stops }))
+        Self(Arc::new(Inner { supervisor, monitor, probes, search_path, report, leaders, closing, stops }))
     }
 
-    fn leaders(&self) -> MutexGuard<'_, HashSet<i32>> {
-        self.0.leaders.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub(crate) fn list(&self, pid: i32) -> Listed {
-        self.leaders().insert(pid);
-        Listed { host: self.clone(), pid }
-    }
-
-    /// Cancelled by [`ProcessHost::shutdown`] or by whoever closes the host before it. A stop
-    /// given this token kills its tree at once.
+    /// Cancelled by [`ProcessHost::shutdown`] and [`ProcessHost::kill_now`]. Once it is, every
+    /// spawn is refused, and a stop given this token kills its tree at once.
     pub fn closing(&self) -> &CancellationToken {
         &self.0.closing
     }
@@ -139,20 +114,6 @@ impl ProcessHost {
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             let closing = self.0.closing.clone();
             self.0.stops.spawn_on(async move { process.stop(&closing).await }, &runtime);
-        }
-    }
-
-    /// Sends `SIGKILL` to the group of every unreaped leader and returns, with no wait and no
-    /// runtime: for a host that is about to exit without stopping anything. A process that left its
-    /// leader's group is not reached.
-    pub fn kill_now(&self) {
-        // Held over the signals: a leader is taken off the list before its pid is given back.
-        let leaders = self.leaders();
-        for &pid in leaders.iter() {
-            if look_at(pid) != State::Lost {
-                let _ = signal_group(pid, Sig::KILL);
-                let _ = signal_own_child(pid, Sig::KILL);
-            }
         }
     }
 

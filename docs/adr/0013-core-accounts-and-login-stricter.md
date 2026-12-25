@@ -43,16 +43,20 @@ host in a worse state than it needs. The secret store and redactor are ADR 0011.
 - A host that closes kills every login and check at once and waits until they are gone, also a login
   being cancelled and a check started for a caller that left.
 - An exit that does not close (a second stop signal, the stop deadline, a failed server) first sends
-  `SIGKILL` to the process group of every CLI still running, and does not wait. A process that left
-  its group is not reached, and a host ended by a signal it does not handle, `SIGKILL` among them,
-  stops nothing.
+  `SIGKILL` to the process group of every CLI still running, and does not wait for them to end.
+  Nothing is started after that. A CLI being forked at that moment is waited for, for at most one
+  second; one that takes longer is not reached if the host is gone before the fork returns. Also not
+  reached is a process that left its group, and a host ended by a signal it does not handle,
+  `SIGKILL` among them, stops nothing.
 
 ### Secrets
 
 - A change is masked in text written after it before it is answered. A repeat of a command that is
-  under way waits for the first and gets its answer, after the masking; it never runs a second time,
-  so it cannot bring back a value that a later command replaced. The Go host remembers a command
-  before it masks, and so may answer a repeat before the value is masked.
+  under way waits for the first and gets its answer, after the masking; it does not run while the
+  first is under way or after the first has answered, so it cannot bring back a value that a later
+  command replaced. One case is left: a first that ends with no answer, by a panic after its write,
+  frees the command, and a repeat then runs it again. The Go host remembers a command before it
+  masks, and so may answer a repeat before the value is masked.
 - A transcript response of several items is built again when a protected value changes while it is
   built, and is refused as unavailable after three such builds. The Go host returns it as built.
 - When the values cannot be read again after a change, the change is still answered, and everything

@@ -55,14 +55,16 @@ pub(crate) enum Claimed {
 pub(crate) struct Running(watch::Receiver<Option<Outcome>>);
 
 impl Running {
-    /// The answer of the first. `None` when that one never ran, so that the command is free again.
+    /// The answer of the first. `None` when that one ended with no answer, so that the command is
+    /// free again.
     pub(crate) async fn answer(mut self) -> Option<Result<Answer, Error>> {
         let outcome = self.0.wait_for(Option::is_some).await.ok()?.clone()?;
         Some(outcome.map_err(|(code, message)| Error::new(code, message)))
     }
 }
 
-/// The right to run one command. Dropped without [`Claim::settle`], nothing ran under it.
+/// The right to run one command. Dropped without [`Claim::settle`] the command is free again: it
+/// did not start, or it panicked, possibly after its write.
 pub(crate) struct Claim {
     memory: Arc<Mutex<Memory>>,
     command_id: String,
