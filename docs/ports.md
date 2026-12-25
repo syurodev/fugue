@@ -76,6 +76,19 @@ Changed:
 - One thread owns the connection and the data directory lock, so the lock outlives every running query.
 - `CurrentHostIncarnation` is not carried over: only Go tests call it. `vault.SQLKeyringStore` belongs to the vault port.
 
+## `internal/vendorstore` to `core/crates/vendorstore` (FUG-604)
+
+| | |
+| --- | --- |
+| Original | `internal/vendorstore` of this repository, without the team tables (`team_*.go`, `teams.go`) |
+| Stored format | Unchanged: the `vendor_*` tables, the event and item metadata JSON as Go writes it, sealed payloads and session keys |
+| Vector tests | Both hosts on the same operations, then each on the other's data directory, in `cmd/fugue/contract_rust_vendorstore_test.go`: `TestRustVendorStoreWritesTheRowsGoWritesAndEachReadsTheOther`. The crash, vault-lock, purge and trigger cases are in `core/crates/vendorstore/src/tests` |
+
+Changed (behaviour changes are recorded in ADR 0009):
+
+- Appends are group committed (FUG-563).
+- Errors are `errcode` errors with the Go codes; `refusal_of` tells apart what Go tells apart with its sentinel errors.
+
 ## `internal/vault` (F1.2)
 
 | | |

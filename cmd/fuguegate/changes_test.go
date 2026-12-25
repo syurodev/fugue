@@ -177,6 +177,7 @@ func TestChangeScopeSkipsGoJobsAndPicksFuzzPackages(t *testing.T) {
 		{"the Go data directory lock runs the core job", []string{"internal/storage/lock.go"}, changeScope{code: true, platform: true, core: true}},
 		{"the Go vault runs the core job", []string{"internal/vault/sql_store.go"}, changeScope{code: true, platform: true, core: true}},
 		{"the Go crypto runs the core job", []string{"internal/crypto/keyring.go"}, changeScope{code: true, platform: true, core: true}},
+		{"the Go vendor store runs the core job", []string{"internal/vendorstore/events.go"}, changeScope{code: true, platform: true, core: true}},
 		{"the cheap vault fixture runs the core job", []string{"internal/testutil/cheapvault/cheapvault.go"}, changeScope{code: true, platform: true, core: true}},
 		{"core rust only", []string{"core/crates/rpc/src/lib.rs", "core/Cargo.lock"}, changeScope{core: true}},
 		{"gpui client with docs", []string{gpuiMain, "docs/adr/0004-desktop-gpui.md"}, changeScope{rust: true}},
