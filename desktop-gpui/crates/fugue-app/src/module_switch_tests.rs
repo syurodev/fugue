@@ -270,3 +270,76 @@ fn the_new_module_takes_clicks_from_the_first_frame(cx: &mut TestAppContext) {
     });
     assert!(composed, "no click reached the new composer");
 }
+
+/// What the last frame of `slot`'s switch drew of its header, checked to move and fade with the body; and whether it had
+/// old names.
+fn header_with_body(frame: &Entity<AppFrame>, slot: SlotId, cx: &mut VisualTestContext) -> (ui_kit::SwapAt, bool) {
+    let (body, header) = frame.read_with(cx, |frame, _| frame.switches.get(&slot).and_then(|switch| switch.drawn).unwrap());
+    let (header, old) = header.unwrap();
+    assert_eq!(header, body);
+    (body, old)
+}
+
+#[gpui::test]
+fn the_header_comes_in_with_the_body(cx: &mut TestAppContext) {
+    let (frame, slot, cx) = demo(cx);
+    click("rail-inbox", cx);
+    let mut at = 0;
+    let mut moved = Vec::new();
+    for ms in [100, 200] {
+        advance(ms - at, cx);
+        at = ms;
+        frames(cx);
+        let (body, old) = header_with_body(&frame, slot, cx);
+        assert!(!old, "what left is still named at {ms} ms");
+        assert!(body.arriving > 0.0 && body.arriving < 1.0 && f32::from(body.shift) != 0.0, "{body:?}");
+        moved.push((cx.debug_bounds("slot-title").unwrap(), body.shift));
+    }
+    advance(100, cx);
+    frames(cx);
+    assert_eq!(switch(&frame, slot, cx), None);
+    let rest = cx.debug_bounds("slot-title").unwrap();
+    for (title, shift) in moved {
+        assert_eq!((title.size, title.origin.x), (rest.size, rest.origin.x), "the title is laid out another way");
+        assert!((f32::from(title.origin.y - shift - rest.origin.y)).abs() < 1.0, "{title:?} {shift:?} {rest:?}");
+    }
+}
+
+#[gpui::test]
+fn a_header_that_turns_back_starts_where_the_body_does(cx: &mut TestAppContext) {
+    let (frame, slot, cx) = demo(cx);
+    click("rail-inbox", cx);
+    advance(300, cx);
+    frames(cx);
+    click("rail-accounts", cx);
+    advance(45, cx);
+    frames(cx);
+    click("rail-inbox", cx);
+    frames(cx);
+    let (body, old) = header_with_body(&frame, slot, cx);
+    assert!(!old);
+    assert!((body.arriving - 0.5).abs() < 0.01, "{body:?}");
+}
+
+#[gpui::test]
+fn a_leaving_module_opened_in_another_slot_is_drawn_only_there(cx: &mut TestAppContext) {
+    let (frame, slot, cx) = demo(cx);
+    click("rail-accounts", cx);
+    advance(300, cx);
+    frames(cx);
+    click("rail-vault", cx);
+    advance(30, cx);
+    frames(cx);
+    assert_eq!(switch(&frame, slot, cx), Some((SlotKind::Vault, Some(SlotKind::Accounts))));
+    let other = frame.update(cx, |frame, cx| {
+        let other = frame.grid.split(slot, Split::Right).unwrap();
+        frame.grid.open_kind(other, SlotKind::Accounts);
+        frame.grid_changed(cx);
+        other
+    });
+    cx.run_until_parked();
+    frames(cx);
+    assert_eq!(kind(&frame, other, cx), SlotKind::Accounts);
+    assert_eq!(switch(&frame, slot, cx), Some((SlotKind::Vault, None)));
+    assert!(!header_with_body(&frame, slot, cx).1);
+}

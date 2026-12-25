@@ -128,13 +128,16 @@ fn title_row(icon: Lucide, title: SharedString, subtitle: SharedString, cx: &App
         .child(under)
 }
 
-/// `title_row`, or during a switch the old one fading out under the new one on its way in.
+/// `title_row`, or during a switch the new one on its way in over the old one fading out. Laid out the same either way.
 fn names(icon: Lucide, title: SharedString, subtitle: SharedString, swap: Option<HeaderSwap>, cx: &App) -> Div {
-    let new = title_row(icon, title, subtitle, cx);
-    let Some(old) = swap else { return new.flex_1() };
-    let new = new.relative().top(screen_px(f32::from(old.at.shift))).opacity(old.at.arriving);
-    let gone = title_row(old.icon, old.title, old.subtitle, cx).absolute().left_0().right_0().opacity(old.at.leaving);
-    div().relative().flex_1().min_w_0().child(gone).child(new)
+    let new = title_row(icon, title, subtitle, cx).debug_selector(|| "slot-title".into());
+    let room = div().relative().flex_1().min_w_0();
+    let Some(swap) = swap else { return room.child(new) };
+    let new = new.relative().top(screen_px(f32::from(swap.at.shift))).opacity(swap.at.arriving);
+    let gone = swap
+        .gone
+        .map(|(icon, title, subtitle)| title_row(icon, title, subtitle, cx).absolute().left_0().right_0().opacity(swap.at.leaving));
+    room.children(gone).child(new)
 }
 
 /// The header's four actions, then the slot's island around the header and `body`.

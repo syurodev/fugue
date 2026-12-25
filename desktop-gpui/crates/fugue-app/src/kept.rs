@@ -7,11 +7,10 @@ use fugue_store::{Slot, SlotKind};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, Entity, FocusHandle, SharedString, Window};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::SwapAt;
 
 use crate::frame::{AppFrame, SlotFocus};
 use crate::grid_geometry::Rect;
-use crate::module_switch::{HeaderSwap, Shows};
+use crate::module_switch::Shows;
 use crate::slot::SlotCaps;
 
 /// What a closed slot draws while it folds away, and a slot that changes module while the old one fades, taken before
@@ -42,8 +41,8 @@ impl Kept {
         Shows { kind: self.slot.kind, session, draft: matches!(self.content, Content::Draft { .. }) }
     }
 
-    pub(crate) fn header_swap(&self, at: SwapAt) -> HeaderSwap {
-        HeaderSwap { icon: self.icon, title: self.title.clone(), subtitle: self.subtitle.clone(), at }
+    pub(crate) fn header_names(&self) -> (Lucide, SharedString, SharedString) {
+        (self.icon, self.title.clone(), self.subtitle.clone())
     }
 
     pub(crate) fn deaf_handle(&self) -> Option<&FocusHandle> {
@@ -110,14 +109,18 @@ impl AppFrame {
         }
     }
 
-    /// What a closed slot held. Nothing when another slot draws it by now: a view is never drawn twice.
-    pub(crate) fn closed_body(&mut self, kept: &Kept, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let elsewhere = match &kept.content {
+    /// Whether another slot draws what was kept by now: a view is never drawn twice.
+    pub(crate) fn drawn_elsewhere(&self, kept: &Kept) -> bool {
+        match &kept.content {
             Content::Session { id, .. } => self.grid.slot_showing(id).is_some(),
             Content::Draft { .. } => self.draft_slot.is_some(),
             _ => !kept.slot.kind.can_repeat() && self.grid.is_open(kept.slot.kind),
-        };
-        if elsewhere {
+        }
+    }
+
+    /// What a closed slot held. Nothing when another slot draws it by now.
+    pub(crate) fn closed_body(&mut self, kept: &Kept, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.drawn_elsewhere(kept) {
             return div().into_any_element();
         }
         match &kept.content {

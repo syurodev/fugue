@@ -33,14 +33,15 @@ pub(crate) struct Switch {
     number: u64,
     /// A window that draws no frame must not keep the picture, so a timer drops it too.
     _expiry: Task<()>,
+    /// What the last frame drew: the body, and the header with whether it had old names.
+    #[cfg(test)]
+    drawn: Option<(SwapAt, Option<(SwapAt, bool)>)>,
 }
 
-/// The header of what leaves, over the new one.
+/// The header on its way in, for as long as the body is, and the old names while they leave.
 pub(crate) struct HeaderSwap {
-    pub(crate) icon: Lucide,
-    pub(crate) title: SharedString,
-    pub(crate) subtitle: SharedString,
     pub(crate) at: SwapAt,
+    pub(crate) gone: Option<(Lucide, SharedString, SharedString)>,
 }
 
 impl AppFrame {
@@ -97,7 +98,16 @@ impl AppFrame {
             })
             .ok();
         });
-        self.switches.insert(id, Switch { shows, leaving, swap, number, _expiry: expiry });
+        let switch = Switch {
+            shows,
+            leaving,
+            swap,
+            number,
+            _expiry: expiry,
+            #[cfg(test)]
+            drawn: None,
+        };
+        self.switches.insert(id, switch);
     }
 
     /// `body` as slot `id` draws it: under a switch, over the picture of what leaves; the header's parts for it go into
@@ -110,14 +120,21 @@ impl AppFrame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let Some(switch) = self.switches.remove(&id) else { return body };
+        let Some(mut switch) = self.switches.remove(&id) else { return body };
         // The keyboard stays instant, and what is asked for by another way than a switch shows as it is.
         if window.last_input_was_keyboard() || self.shows(id).as_ref() != Some(&switch.shows) {
             return body;
         }
         let Some(at) = switch.swap.at(window, cx) else { return body };
-        let under = switch.leaving.as_ref().filter(|_| at.leaving > 0.0).map(|kept| {
-            *header = Some(kept.header_swap(at));
+        // A view that another slot draws by now is gone from this one for good.
+        switch.leaving = switch.leaving.filter(|kept| !self.drawn_elsewhere(kept));
+        let leaving = switch.leaving.as_ref().filter(|_| at.leaving > 0.0);
+        *header = Some(HeaderSwap { at, gone: leaving.map(Kept::header_names) });
+        #[cfg(test)]
+        {
+            switch.drawn = Some((at, header.as_ref().map(|header| (header.at, header.gone.is_some()))));
+        }
+        let under = leaving.map(|kept| {
             let picture = self.closed_body(kept, window, cx);
             let held = div().absolute().inset_0().flex().flex_col().opacity(at.leaving).child(picture);
             let held = held.when_some(kept.deaf_handle(), |el, handle| el.track_focus(handle));
