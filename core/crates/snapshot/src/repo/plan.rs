@@ -1,6 +1,7 @@
 //! From one `git ls-files` answer to the changes the shadow index needs: what to drop, what to
 //! read again, what is new and what is left out. Only paths git reports as changed are looked at;
-//! nothing is opened through a link.
+//! nothing is opened through a link. A file the user's git tracks is recorded whatever a rule or
+//! the deny list says.
 
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -32,18 +33,29 @@ pub(crate) struct Plan {
     pub(crate) kept: usize,
 }
 
-struct Listing<'a> {
+pub(crate) struct Listing<'a> {
     cached: Vec<&'a [u8]>,
     changed: HashSet<&'a [u8]>,
-    others: Vec<&'a [u8]>,
+    /// The untracked names, a directory without its slash and marked.
+    others: Vec<(&'a [u8], bool)>,
 }
 
-fn listing(raw: &[u8]) -> Listing<'_> {
+impl<'a> Listing<'a> {
+    /// Every path named, in the index or not.
+    pub(crate) fn paths(&self) -> impl Iterator<Item = &'a [u8]> + '_ {
+        self.cached.iter().copied().chain(self.others.iter().map(|(path, _)| *path))
+    }
+}
+
+pub(crate) fn listing(raw: &[u8]) -> Listing<'_> {
     let mut out = Listing { cached: Vec::new(), changed: HashSet::new(), others: Vec::new() };
     for record in raw.split(|b| *b == 0) {
         let [tag, b' ', path @ ..] = record else { continue };
         match tag {
-            b'?' => out.others.push(path),
+            b'?' => match path.strip_suffix(b"/") {
+                Some(dir) => out.others.push((dir, true)),
+                None => out.others.push((path, false)),
+            },
             b'C' | b'R' => {
                 out.changed.insert(path);
             }
@@ -53,24 +65,62 @@ fn listing(raw: &[u8]) -> Listing<'_> {
     out
 }
 
+/// `.git` as the file systems of other systems spell it, which git refuses in a tree.
+fn is_dot_git(name: &[u8]) -> bool {
+    let bare: Vec<u8> = String::from_utf8_lossy(name)
+        .chars()
+        .filter(|c| !matches!(*c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}'))
+        .collect::<String>()
+        .into_bytes();
+    [&b".git"[..], b"git~1"].iter().any(|base| {
+        let Some(rest) = bare.get(..base.len()).filter(|head| head.eq_ignore_ascii_case(base)).map(|_| &bare[base.len()..]) else {
+            return false;
+        };
+        rest.iter().take_while(|b| **b != b':').all(|b| matches!(b, b'.' | b' '))
+    })
+}
+
+fn is_dot_gitmodules(name: &[u8]) -> bool {
+    let end = name.iter().rposition(|b| !matches!(b, b'.' | b' ')).map_or(0, |at| at + 1);
+    let name = name[..end].to_ascii_lowercase();
+    name == b".gitmodules" || name.starts_with(b"gitmod~") || name.starts_with(b"gi7eba~")
+}
+
+/// Whether git would refuse to put the name in a tree.
+pub(crate) fn refused(path: &[u8], symlink: bool) -> bool {
+    let bad = |part: &[u8]| part.is_empty() || part == b"." || part == b".." || part.split(|b| *b == b'\\').any(is_dot_git);
+    path.split(|b| *b == b'/').any(bad) || (symlink && path.split(|b| *b == b'/').next_back().is_some_and(is_dot_gitmodules))
+}
+
 pub(crate) struct Scanner<'a> {
     pub(crate) tree: &'a Tree,
     pub(crate) work_tree: &'a Path,
     pub(crate) limits: &'a Limits,
     pub(crate) protected: &'a Protected,
+    /// What the user's index tracks.
+    pub(crate) tracked: &'a HashSet<Vec<u8>>,
+    /// The paths the rules of the enclosing repository ignore, none of them tracked.
+    pub(crate) ignored: &'a HashSet<Vec<u8>>,
     pub(crate) cancel: &'a AtomicBool,
 }
 
 impl Scanner<'_> {
-    pub(crate) fn plan(&self, raw: &[u8]) -> Result<Plan> {
-        let listing = listing(raw);
+    pub(crate) fn plan(&self, listing: &Listing<'_>) -> Result<Plan> {
         let mut plan = Plan { tracked: listing.cached.len(), ..Plan::default() };
         let mut removed: HashSet<&[u8]> = HashSet::new();
         for &path in &listing.cached {
             self.live()?;
-            if self.denied(path) {
+            let dropped = if self.denied(path) {
+                Some(SkipReason::Excluded)
+            } else {
+                self.ignored.contains(path).then_some(SkipReason::Ignored)
+            };
+            if let Some(reason) = dropped {
                 removed.insert(path);
-                plan.skipped.push(Skip { path: path.to_vec(), reason: SkipReason::Excluded, bytes: 0 });
+                // A file that is gone as well was deleted, whatever hides its name now.
+                if self.tree.lookup(path) != Entry::Missing {
+                    plan.skipped.push(Skip { path: path.to_vec(), reason, bytes: 0 });
+                }
             } else if listing.changed.contains(path) {
                 self.changed(path, &mut plan, &mut removed);
             } else if !self.tree.reachable(path) {
@@ -79,16 +129,37 @@ impl Scanner<'_> {
             }
         }
         plan.kept = listing.cached.len() - removed.len();
-        if plan.kept + listing.others.len() > self.limits.max_files {
+        let unlisted = self.unlisted(listing);
+        if plan.kept + listing.others.len() + unlisted.len() > self.limits.max_files {
             return Err(error::too_large("the project exceeds the file ceiling"));
         }
-        for &path in &listing.others {
+        for &(path, directory) in &listing.others {
             self.live()?;
-            self.candidate(path, &mut plan);
+            if !self.ignored.contains(path) {
+                self.candidate(path, directory, &mut plan);
+            }
+        }
+        for path in unlisted {
+            self.live()?;
+            // One that is gone from the disk is not a file to record.
+            if !matches!(self.tree.lookup(path), Entry::Missing | Entry::Dir) {
+                self.candidate(path, false, &mut plan);
+            }
         }
         plan.refresh.retain(|path| !removed.contains(path.as_slice()));
         plan.remove = listing.cached.iter().filter(|path| removed.contains(*path)).map(|path| path.to_vec()).collect();
         Ok(plan)
+    }
+
+    /// The files the user tracks that git did not name here: a rule or the deny list hides them.
+    fn unlisted(&self, listing: &Listing<'_>) -> Vec<&[u8]> {
+        if self.tracked.is_empty() {
+            return Vec::new();
+        }
+        let named: HashSet<&[u8]> = listing.paths().collect();
+        let mut out: Vec<&[u8]> = self.tracked.iter().map(Vec::as_slice).filter(|path| !named.contains(path)).collect();
+        out.sort_unstable();
+        out
     }
 
     fn live(&self) -> Result<()> {
@@ -99,10 +170,10 @@ impl Scanner<'_> {
     }
 
     fn denied(&self, path: &[u8]) -> bool {
-        is_denied(path) || self.protected.covers(&self.work_tree.join(OsStr::from_bytes(path)))
+        (is_denied(path) && !self.tracked.contains(path)) || self.protected.covers(&self.work_tree.join(OsStr::from_bytes(path)))
     }
 
-    /// A tracked file git sees as changed or gone.
+    /// A file of the index git sees as changed or gone.
     fn changed<'p>(&self, path: &'p [u8], plan: &mut Plan, removed: &mut HashSet<&'p [u8]>) {
         match self.tree.lookup(path) {
             Entry::Regular { size, .. } if size > self.limits.max_file_bytes => {
@@ -121,8 +192,8 @@ impl Scanner<'_> {
         }
     }
 
-    fn candidate(&self, raw: &[u8], plan: &mut Plan) {
-        let path = raw.strip_suffix(b"/").unwrap_or(raw);
+    /// A path to add. Git ends the name of a directory with a slash: `directory` says it did.
+    fn candidate(&self, path: &[u8], directory: bool, plan: &mut Plan) {
         if path.is_empty() {
             return;
         }
@@ -141,7 +212,7 @@ impl Scanner<'_> {
             Entry::Other => return,
             Entry::Regular { size, .. } if size > self.limits.max_file_bytes => return skip(SkipReason::TooLarge, size),
             // A name git ended with a slash is a directory, whatever is there now.
-            _ if raw.ends_with(b"/") => return,
+            _ if directory => return,
             Entry::Regular { exec, .. } => {
                 if exec {
                     "100755"
@@ -151,6 +222,10 @@ impl Scanner<'_> {
             }
             Entry::Symlink => "120000",
         };
+        // One name git refuses would stop a whole import.
+        if refused(path, mode == "120000") {
+            return skip(SkipReason::Refused, 0);
+        }
         plan.add.push(Candidate { path: path.to_vec(), mode });
     }
 }

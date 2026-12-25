@@ -42,9 +42,10 @@ type turnItemVector struct {
 	Content  bool                        `json:"content"`
 }
 
+// Value is kept as code points: as text or base64 the made-up values read as keys to a scanner.
 type turnMaskVector struct {
 	Kind  string `json:"kind"`
-	Value []byte `json:"value"`
+	Value []rune `json:"value"`
 	Mask  string `json:"mask"`
 }
 
@@ -198,7 +199,7 @@ func turnMaskVectors() []turnMaskVector {
 	out := make([]turnMaskVector, 0, len(values)*len(kinds))
 	for _, value := range values {
 		for _, kind := range kinds {
-			out = append(out, turnMaskVector{Kind: kind, Value: []byte(value), Mask: maskValue(kind, value)})
+			out = append(out, turnMaskVector{Kind: kind, Value: []rune(value), Mask: maskValue(kind, value)})
 		}
 	}
 	return out

@@ -604,8 +604,11 @@ Stricter than the Go host, or different:
 - A turn takes a list of directories, worked on several at a time under one cap. Paths carry the
   directory's label when it has one. A directory that cannot be recorded makes the item partial.
 - Maintenance keeps no records: it keeps the refs of the snapshots the process holds, drops the others,
-  repacks and prunes, and removes a shadow repository whose project is gone, that was idle for the
-  retention or that is over its size ceiling. The Go host never calls its `Maintain`.
+  repacks and prunes what changed, and removes a shadow repository whose project is gone, that was idle
+  for the retention or that is over its size ceiling also once packed. The Go host never calls its
+  `Maintain`.
+- What is ignored or hidden, what `partial` means and how damage is mended differ as
+  [ADR 0014](adr/0014-core-turn-snapshots-stricter.md) says.
 
 The same as the Go host, and worth knowing: a directory that is a git repository of its own inside a
 project is skipped, so a session whose working directory only holds repositories gets no diff for them.

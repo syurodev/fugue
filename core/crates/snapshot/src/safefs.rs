@@ -104,16 +104,22 @@ impl Tree {
         }
     }
 
-    /// The open directory that holds `rel`, reached one name at a time, and the last name.
-    fn holder<'a>(&self, rel: &'a [u8]) -> io::Result<(OwnedFd, &'a [u8])> {
-        let (dir, name) = split(rel);
+    /// The open directory at `rel` (the root for an empty one), reached one name at a time.
+    pub(crate) fn open_dir(&self, rel: &[u8]) -> io::Result<OwnedFd> {
         let mut at = self.root.as_fd().try_clone_to_owned()?;
-        for part in dir.split(|b| *b == b'/').filter(|part| !part.is_empty()) {
+        for part in rel.split(|b| *b == b'/').filter(|part| !part.is_empty()) {
             if part == b".." || part == b"." {
                 return Err(io::ErrorKind::InvalidInput.into());
             }
             at = fs::openat(&at, OsStr::from_bytes(part), dir_flags(), Mode::empty())?;
         }
+        Ok(at)
+    }
+
+    /// The open directory that holds `rel` and the last name.
+    fn holder<'a>(&self, rel: &'a [u8]) -> io::Result<(OwnedFd, &'a [u8])> {
+        let (dir, name) = split(rel);
+        let at = self.open_dir(dir)?;
         if name.is_empty() || name == b".." || name == b"." {
             return Err(io::ErrorKind::InvalidInput.into());
         }

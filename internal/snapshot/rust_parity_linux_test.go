@@ -115,9 +115,10 @@ func parityScenarios() []parityScenario {
 			[]parityOp{put("with space", "s\n"), put("ünïcode/é.txt", "u\n"), put(`quo"te`, "q\n"), put(`back\slash`, "b\n"), put("tab\tname", "t\n"), put("new\nline", "n\n"), put(`"leading`, "l\n"), put("-dash", "d\n"), put(":colon", "c\n"), put("ctl\x01", "c\n"), put("latin1-\xe9", "e\n")},
 			[]parityOp{put("with space", "s2\n"), put("new\nline", "n2\n"), del("latin1-\xe9"), put("ctl\x01", "c2\n")},
 		)},
+		// No rule of the second step covers a file of the first: there the port drops it (ADR 0014).
 		{Name: "ignored", Steps: steps(
 			[]parityOp{put(".gitignore", "*.log\n/private/\n!keep.log\n"), put("a.log", "l\n"), put("keep.log", "k\n"), put("private/s", "s\n"), put("node_modules/x.js", "x\n"), put("src/build", "a file named build\n"), put("src/.DS_Store", "d\n"), put("target/o", "o\n"), put("src/main.rs", "fn main() {}\n")},
-			[]parityOp{put("a.log", "l2\n"), put("node_modules/y.js", "y\n"), put("src/main.rs", "fn main() { }\n"), put(".gitignore", "*.log\n*.rs\n")},
+			[]parityOp{put("a.log", "l2\n"), put("node_modules/y.js", "y\n"), put("src/main.rs", "fn main() { }\n"), put(".gitignore", "*.log\n!keep.log\n*.tmp\n")},
 		)},
 		{Name: "replaced", Steps: steps(
 			[]parityOp{put("file", "f\n"), put("dir/a", "a\n"), put("dir/b", "b\n"), put("toLink", "t\n"), {Op: opLink, Path: []byte("link"), Data: []byte("file")}, {Op: opLink, Path: []byte("outside"), Data: []byte("/etc/hostname")}},

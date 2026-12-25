@@ -227,13 +227,18 @@ async fn a_cap_that_is_hit_stops_git_and_its_children_and_gives_no_diff() {
     write(&fx.tree, "a", "1\n");
     let git = stuck_git(&fx.temp);
     let limits = Limits { turn_cap: Duration::from_secs(3), ..Limits::default() };
-    let (turns, _) = fx.turns_with(stuck_config(&fx, &git, limits).await).await;
+    let (turns, clock) = fx.turns_with(stuck_config(&fx, &git, limits).await).await;
 
     let watch = git.watch();
     let err = turns.begin("s", &[Root::single(&slow)]).await.unwrap_err();
     assert_eq!(err.code(), Code::DeadlineExceeded);
     watch.gone().await;
     assert_eq!(turns.held(), 0);
+
+    // Left alone for a while: the next send does not pay the cap again.
+    let err = turns.begin("s", &[Root::single(&slow)]).await.unwrap_err();
+    assert_eq!(err.code(), Code::Unavailable);
+    clock.advance(Duration::from_secs(61));
 
     // With another directory in the call, that one is recorded and the turn says partial.
     let watch = git.watch();

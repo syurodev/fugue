@@ -683,10 +683,10 @@
      {
       "op": "write",
       "path": "LmdpdGlnbm9yZQ==",
-      "data": "Ki5sb2cKKi5ycwo="
+      "data": "Ki5sb2cKIWtlZXAubG9nCioudG1wCg=="
      }
     ],
-    "tree": "78a3777edf322857651f94b6a398ca89f5d8d9f5",
+    "tree": "90dd9f28c8b2937364868d2055e715f209b18c60",
     "skipped": [
      {
       "path": "c3JjL2J1aWxk",
@@ -700,7 +700,7 @@
       "kind": "modified",
       "mode": "100644",
       "added": 1,
-      "removed": 2
+      "removed": 1
      },
      {
       "path": "cHJpdmF0ZS9z",
@@ -720,9 +720,9 @@
     "lines": [
      {
       "path": "LmdpdGlnbm9yZQ==",
-      "number": 2,
-      "text": "Ki5ycw==",
-      "len": 4
+      "number": 3,
+      "text": "Ki50bXA=",
+      "len": 5
      },
      {
       "path": "cHJpdmF0ZS9z",
@@ -737,7 +737,7 @@
       "len": 13
      }
     ],
-    "bytes": 18,
+    "bytes": 19,
     "binary": 0,
     "truncated": false
    }

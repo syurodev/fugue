@@ -1,16 +1,21 @@
 //! Clean-up: refs no snapshot holds are dropped and what they kept is pruned; a shadow repository
-//! whose project is gone, that nobody used for the retention, or that is over its disk ceiling is
-//! removed. Nothing runs on its own: the host calls it.
+//! whose project is gone, that nobody used for the retention, or that stays over its disk ceiling
+//! when packed is removed. Nothing runs on its own: the host calls it.
 
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
 
 use crate::error::{self, Result};
-use crate::git::{Lease, Target};
-use crate::repo::{remove_if_there, Context, Repo, IMPORT_REF, PROJECT_FILE, REF_PREFIX};
+use crate::git::Lease;
+use crate::repo::{remove_if_there, replace, Context, Repo, IMPORT_REF, PROJECT_FILE, REF_PREFIX};
 use crate::turns::Turns;
+
+/// Written after a repository was packed: what did not change since is not packed again.
+const PACKED_STAMP: &str = "fugue-packed";
 
 /// What one run cleaned up. The names are shadow directory keys.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -50,9 +55,42 @@ fn checkpoints(git_dir: &Path) -> Vec<String> {
     entries.filter_map(std::result::Result::ok).filter_map(|entry| entry.file_name().into_string().ok()).collect()
 }
 
+fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|meta| meta.modified()).ok()
+}
+
 /// When a capture or a release last touched the repository.
-fn last_used(git_dir: &Path) -> Option<std::time::SystemTime> {
-    std::fs::metadata(git_dir.join(REF_PREFIX)).or_else(|_| std::fs::metadata(git_dir)).and_then(|meta| meta.modified()).ok()
+fn last_used(git_dir: &Path) -> Option<SystemTime> {
+    modified(&git_dir.join(REF_PREFIX)).or_else(|| modified(git_dir))
+}
+
+/// What the disk says of one shadow repository.
+struct Facts {
+    checkpoints: Vec<String>,
+    last_used: Option<SystemTime>,
+    size: u64,
+    /// Something was written since it was last packed.
+    changed: bool,
+}
+
+fn facts(git_dir: &Path) -> Facts {
+    let packed = modified(&git_dir.join(PACKED_STAMP));
+    let newer = |name: &str| modified(&git_dir.join(name)) > packed;
+    Facts {
+        checkpoints: checkpoints(git_dir),
+        last_used: last_used(git_dir),
+        size: size(git_dir),
+        changed: packed.is_none() || newer("index") || newer(REF_PREFIX) || git_dir.join(IMPORT_REF).exists(),
+    }
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(work).await.map_err(|_| error::internal("the clean-up stopped"))
+}
+
+async fn looked_at(git_dir: &Path) -> Result<Facts> {
+    let dir = git_dir.to_path_buf();
+    blocking(move || facts(&dir)).await
 }
 
 impl Turns {
@@ -70,28 +108,43 @@ impl Turns {
             if !is_key(&key) || !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
                 continue;
             }
-            let git_dir = entry.path();
-            let work_tree = marker(&git_dir);
-            let repo = self.store.entry(key.clone(), work_tree.clone().unwrap_or_default());
-            let lease = repo.lock().await?;
-            let live = self.live_ids();
-            let held = checkpoints(&git_dir).iter().any(|id| live.contains(id));
-            let limits = self.store.limits();
-            let idle =
-                last_used(&git_dir).and_then(|used| self.clock.now().duration_since(used).ok()).is_some_and(|age| age > limits.retention);
-            let gone = work_tree.is_none_or(|tree| !tree.is_dir());
-            if !held && (gone || idle || size(&git_dir) > limits.max_project_bytes) {
-                repo.forget_tree();
-                if std::fs::remove_dir_all(&git_dir).is_ok() {
-                    report.removed.push(key);
-                }
-            } else if sweep(&repo, &context, &lease, &live).await.is_ok() {
-                report.packed.push(key);
-            }
+            // One that cannot be worked on now, such as one an earlier host still cleans, waits.
+            let _ = self.maintain_one(&context, key, &entry.path(), &mut report).await;
         }
         report.removed.sort();
         report.packed.sort();
         Ok(report)
+    }
+
+    async fn maintain_one(&self, context: &Context, key: String, git_dir: &Path, report: &mut MaintenanceReport) -> Result<()> {
+        let work_tree = marker(git_dir);
+        let repo = self.store.entry(key.clone(), work_tree.clone().unwrap_or_default());
+        let lease = repo.lock().await?;
+        let live = self.live_ids();
+        let found = looked_at(git_dir).await?;
+        let held = found.checkpoints.iter().any(|id| live.contains(id));
+        let limits = self.store.limits();
+        let idle = found.last_used.and_then(|used| self.clock.now().duration_since(used).ok()).is_some_and(|age| age > limits.retention);
+        let gone = work_tree.is_none_or(|tree| !tree.is_dir());
+        let mut remove = !held && (gone || idle);
+        if !remove {
+            let over = found.size > limits.max_project_bytes;
+            let stale = found.changed || over || found.checkpoints.iter().any(|id| !live.contains(id));
+            if stale {
+                sweep(&repo, context, &lease, &live).await?;
+                // Packing may be all it needed; starting over costs a whole cold snapshot.
+                remove = !held && over && looked_at(git_dir).await?.size > limits.max_project_bytes;
+                if !remove {
+                    report.packed.push(key.clone());
+                }
+            }
+        }
+        if remove {
+            let gone = Arc::clone(&repo);
+            blocking(move || gone.discard()).await??;
+            report.removed.push(key);
+        }
+        Ok(())
     }
 }
 
@@ -105,8 +158,6 @@ async fn sweep(repo: &Repo, context: &Context, lease: &Lease, live: &HashSet<Str
     }
     remove_if_there(&repo.git_dir.join(IMPORT_REF))?;
     repo.forget_tree();
-    let target = Target { git_dir: &repo.git_dir, work_tree: None, lease: Some(lease) };
-    context.git.run(target, "repack", &["-adq"], None, 1 << 20).await?;
-    context.git.run(target, "prune", &["--expire=now"], None, 1 << 20).await?;
-    Ok(())
+    repo.collect_garbage(context, lease).await?;
+    replace(&repo.git_dir.join(PACKED_STAMP), b"")
 }

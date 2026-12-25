@@ -1,6 +1,7 @@
 //! The snapshots around the turns of a session: one before a turn's input reaches the vendor, one
 //! when the turn ends. The Rust port of the turn diff code of `internal/app`.
 
+mod backoff;
 mod baselines;
 mod end;
 mod item;
@@ -9,13 +10,15 @@ mod scan;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use fugue_platform::clock::Clock;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::IdGenerator;
-use futures::stream::{self, StreamExt};
+use futures::future::join_all;
+use tokio::sync::Semaphore;
 use tokio::time::{timeout_at, Instant};
 
 use baselines::candidates;
@@ -32,10 +35,10 @@ pub(crate) mod internals {
 }
 pub use scan::MAX_LISTED_FINDINGS;
 
+use backoff::Backoff;
 use baselines::Baselines;
 
 use crate::error::{self, Result};
-use crate::limits::Skip;
 use crate::repo::{Captured, Context, Repo, Slot};
 use crate::store::Store;
 
@@ -57,8 +60,7 @@ impl Root {
 struct Started {
     label: String,
     repo: Arc<Repo>,
-    tree: String,
-    skipped: Vec<Skip>,
+    start: Captured,
 }
 
 /// The snapshot of one turn's start. Dropping it releases its refs, so nothing keeps the trees.
@@ -76,6 +78,7 @@ struct Pin {
 impl Drop for Pin {
     fn drop(&mut self) {
         for repo in &self.holders {
+            repo.holds.fetch_sub(1, Ordering::AcqRel);
             // A ref left behind is swept by the next maintenance.
             let _ = repo.drop_checkpoint(&self.id);
         }
@@ -103,11 +106,16 @@ pub struct Turns {
     pending: Pending,
     overlaps: Overlaps,
     baselines: Baselines,
+    /// The directories worked on at once, over all calls.
+    slots: Semaphore,
+    backoff: Backoff,
 }
 
 impl Turns {
     pub fn new(store: Store, ids: Arc<dyn IdGenerator>, clock: Arc<dyn Clock>) -> Self {
         Self {
+            slots: Semaphore::new(store.limits().concurrency.max(1)),
+            backoff: Backoff::default(),
             store,
             ids,
             clock,
@@ -141,6 +149,7 @@ impl Turns {
         for root in roots {
             match self.store.repo(&root.path) {
                 Ok(repo) => {
+                    repo.holds.fetch_add(1, Ordering::AcqRel);
                     pin.holders.push(Arc::clone(&repo));
                     jobs.push((root.label.clone(), repo));
                 }
@@ -151,18 +160,18 @@ impl Turns {
             }
         }
         let id = pin.id.as_str();
-        let captures = jobs.into_iter().map(|(label, repo)| async move {
-            let work = repo.capture(context, id, Slot::Before);
-            let captured: Result<Captured> = match deadline {
-                Some(deadline) => timeout_at(deadline, work).await.unwrap_or_else(|_| Err(error::timed_out("the turn snapshot"))),
-                None => work.await,
-            };
-            (label, repo, captured)
-        });
-        let mut captures = stream::iter(captures).buffered(self.store.limits().concurrency);
-        while let Some((label, repo, captured)) = captures.next().await {
+        // All are under way at once and the permits set the pace, so one slow directory does not
+        // hold back what is queued behind a finished one.
+        let captures: Vec<_> = jobs
+            .into_iter()
+            .map(|(label, repo)| async move {
+                let captured = self.capture_one(context, &repo, id, Slot::Before, deadline).await;
+                (label, repo, captured)
+            })
+            .collect();
+        for (label, repo, captured) in join_all(captures).await {
             match captured {
-                Ok(Captured { tree, skipped }) => pin.roots.push(Started { label, repo, tree, skipped }),
+                Ok(start) => pin.roots.push(Started { label, repo, start }),
                 Err(err) => {
                     pin.missing += 1;
                     failure.get_or_insert(err);
@@ -170,6 +179,40 @@ impl Turns {
             }
         }
         failure
+    }
+
+    /// One snapshot, in its turn and by `deadline`. A directory that used a whole cap is left
+    /// alone for a while, so that it does not cost every turn that long.
+    async fn capture_one(
+        &self,
+        context: &Context,
+        repo: &Arc<Repo>,
+        id: &str,
+        slot: Slot,
+        deadline: Option<Instant>,
+    ) -> Result<Captured> {
+        if deadline.is_some() && self.backoff.holds(&repo.work_tree, self.clock.now()) {
+            return Err(error::unavailable("the directory was too slow a moment ago"));
+        }
+        let mut started = None;
+        let work = async {
+            let _slot = self.slots.acquire().await.map_err(|_| error::internal("the snapshots are closed"))?;
+            started = Some(Instant::now());
+            repo.capture(context, id, slot).await
+        };
+        let captured = match deadline {
+            Some(deadline) => timeout_at(deadline, work).await.unwrap_or_else(|_| Err(error::timed_out("the turn snapshot"))),
+            None => work.await,
+        };
+        let cap: Duration = self.store.limits().turn_cap;
+        match &captured {
+            Ok(_) => self.backoff.clear(&repo.work_tree),
+            Err(err) if err.code() == Code::DeadlineExceeded && started.is_some_and(|at| at.elapsed() >= cap / 2) => {
+                self.backoff.strike(&repo.work_tree, self.clock.now());
+            }
+            Err(_) => {}
+        }
+        captured
     }
 
     fn pin(&self, id: String, session: &str) -> Pin {

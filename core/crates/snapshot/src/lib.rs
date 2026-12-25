@@ -27,6 +27,7 @@ mod safefs;
 mod store;
 mod text;
 mod turns;
+mod walk;
 
 pub use error::{Error, Result};
 pub use git::{locate, Availability, HostEnv, LocateOptions, MIN_GIT_VERSION};

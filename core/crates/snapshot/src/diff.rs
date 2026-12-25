@@ -120,6 +120,7 @@ impl Repo {
             return Ok(Vec::new());
         }
         let args = ["-r", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "--raw", "--numstat", from, to];
-        parse(&context.git.run(self.target(lease), "diff-tree", &args, None, MAX_OUTPUT).await?)
+        let raw = self.judge(context.git.run(self.target(lease), "diff-tree", &args, None, MAX_OUTPUT).await)?;
+        self.judge(parse(&raw))
     }
 }

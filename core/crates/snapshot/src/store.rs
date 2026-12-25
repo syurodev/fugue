@@ -70,12 +70,18 @@ impl Store {
             attributes,
             timeout: self.limits.git_timeout,
         };
-        Ok(Context { git, limits: Arc::clone(&self.limits), protected: Arc::clone(&self.protected) })
+        let home = self.env.home.as_ref().and_then(|home| std::fs::canonicalize(home).ok());
+        Ok(Context { git, limits: Arc::clone(&self.limits), protected: Arc::clone(&self.protected), home })
     }
 
-    /// The repository of one work tree. A tree inside a protected directory is refused.
+    /// The repository of one work tree. A tree inside a protected directory is refused, and so is a
+    /// path that is not the canonical one: a session's directory that became a link must not take
+    /// the snapshot elsewhere.
     pub(crate) fn repo(&self, work_tree: &Path) -> Result<Arc<Repo>> {
         let (key, real) = project_key(work_tree)?;
+        if real != work_tree {
+            return Err(error::invalid("the project path is not canonical"));
+        }
         if self.protected.covers(&real) {
             return Err(error::invalid("the project is inside a protected directory"));
         }

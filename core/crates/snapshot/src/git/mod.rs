@@ -75,6 +75,11 @@ pub(crate) struct Running {
 }
 
 impl Running {
+    #[cfg(test)]
+    pub(crate) fn id(&self) -> Option<u32> {
+        self.child.as_ref().and_then(Child::id)
+    }
+
     pub(crate) fn stdin(&mut self) -> Result<ChildStdin> {
         self.child.as_mut().and_then(|child| child.stdin.take()).ok_or_else(|| error::internal("git has no stdin"))
     }
@@ -84,11 +89,16 @@ impl Running {
     }
 
     /// Waits for the end of the command; a failure names the verb and the exit code only.
-    pub(crate) async fn finish(mut self) -> Result<()> {
+    pub(crate) async fn finish(self) -> Result<()> {
+        self.finish_accepting(0).await
+    }
+
+    /// [`Running::finish`] for a verb that says something with the exit code `also`.
+    async fn finish_accepting(mut self, also: i32) -> Result<()> {
         let Some(child) = self.child.as_mut() else { return Err(error::internal("git already ended")) };
         let status = child.wait().await.map_err(|err| error::io("wait for git", &err))?;
         self.child = None;
-        if status.success() {
+        if status.success() || status.code() == Some(also) {
             return Ok(());
         }
         let code = status.code().map_or_else(|| "a signal".to_owned(), |code| format!("exit {code}"));
@@ -144,9 +154,12 @@ impl Git {
 
     /// Starts `command`. Its standard error is dropped: it can repeat what git read.
     pub(crate) fn start(command: Command, verb: &'static str, stdin: bool, lease: Option<&Lease>) -> Result<Running> {
-        let mut command = command;
-        command.stdin(if stdin { Stdio::piped() } else { Stdio::null() });
-        command.stdout(Stdio::piped()).stderr(Stdio::null());
+        let stdin = if stdin { Stdio::piped() } else { Stdio::null() };
+        Self::launch(command, verb, stdin, Stdio::null(), lease)
+    }
+
+    fn launch(mut command: Command, verb: &'static str, stdin: Stdio, stderr: Stdio, lease: Option<&Lease>) -> Result<Running> {
+        command.stdin(stdin).stdout(Stdio::piped()).stderr(stderr);
         command.process_group(0).kill_on_drop(true);
         let child = command.spawn().map_err(|err| error::io("start git", &err))?;
         Ok(Running { child: Some(child), lease: lease.cloned(), verb })
@@ -174,7 +187,48 @@ impl Git {
         max: usize,
     ) -> Result<Vec<u8>> {
         let command = self.command(target, &[], verb, args);
-        within(self.timeout, "git", collect(Self::start(command, verb, input.is_some(), target.lease)?, input, max)).await
+        within(self.timeout, "git", collect(Self::start(command, verb, input.is_some(), target.lease)?, input, max, 0)).await
+    }
+
+    /// [`Git::run`] with input for a verb that exits 1 to say that there is nothing.
+    pub(crate) async fn query(&self, target: Target<'_>, verb: &'static str, args: &[&str], input: &[u8], max: usize) -> Result<Vec<u8>> {
+        let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
+        let command = self.command(target, &[], verb, &args);
+        within(self.timeout, "git", collect(Self::start(command, verb, true, target.lease)?, Some(input), max, 1)).await
+    }
+
+    /// [`Git::output`] that also gives the warnings, which name paths and so must not be logged.
+    pub(crate) async fn output_noting(
+        &self,
+        target: Target<'_>,
+        verb: &'static str,
+        args: &[&OsStr],
+        max: usize,
+    ) -> Result<(Vec<u8>, Vec<u8>)> {
+        let command = self.command(target, &[], verb, args);
+        let mut running = Self::launch(command, verb, Stdio::null(), Stdio::piped(), target.lease)?;
+        let mut stderr = running.child.as_mut().and_then(|child| child.stderr.take()).ok_or_else(|| error::internal("git has no stderr"))?;
+        let warnings = async {
+            let mut kept = Vec::new();
+            // What is over the bound is read and dropped, so that git does not wait for a reader.
+            let read = (&mut stderr).take(MAX_WARNINGS).read_to_end(&mut kept).await;
+            let rest = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await;
+            read.and(rest).map(|_| kept).map_err(|err| error::io("read from git", &err))
+        };
+        let both = async {
+            let (out, warnings) = tokio::join!(collect(running, None, max, 0), warnings);
+            Ok((out?, warnings?))
+        };
+        within(self.timeout, "git", both).await
+    }
+
+    /// Runs a verb that removes objects, holding `lock` as its standard input: the lock lasts as
+    /// long as the process, also when the host that started it is gone.
+    pub(crate) async fn run_holding(&self, target: Target<'_>, verb: &'static str, args: &[&str], lock: std::fs::File) -> Result<()> {
+        let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
+        let command = self.command(target, &[], verb, &args);
+        let running = Self::launch(command, verb, Stdio::from(lock), Stdio::null(), target.lease)?;
+        within(self.timeout, "git", collect(running, None, 1 << 20, 0)).await.map(drop)
     }
 
     /// [`Git::output`] with arguments that are plain text.
@@ -196,7 +250,10 @@ pub(crate) async fn within<T>(limit: Duration, what: &'static str, work: impl st
     tokio::time::timeout(limit, work).await.unwrap_or_else(|_| Err(error::timed_out(what)))
 }
 
-async fn collect(mut running: Running, input: Option<&[u8]>, max: usize) -> Result<Vec<u8>> {
+/// The most bytes of warnings looked at.
+const MAX_WARNINGS: u64 = 1 << 20;
+
+async fn collect(mut running: Running, input: Option<&[u8]>, max: usize, also: i32) -> Result<Vec<u8>> {
     let stdin = match input {
         Some(_) => Some(running.stdin()?),
         None => None,
@@ -219,7 +276,7 @@ async fn collect(mut running: Running, input: Option<&[u8]>, max: usize) -> Resu
     if out.len() > max {
         return Err(error::too_large("git wrote more than its bound"));
     }
-    running.finish().await?;
+    running.finish_accepting(also).await?;
     Ok(out)
 }
 

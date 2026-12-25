@@ -371,62 +371,202 @@
  "masks": [
   {
    "kind": "assigned",
-   "value": "",
+   "value": [],
    "mask": ""
   },
   {
    "kind": "private-key",
-   "value": "",
+   "value": [],
    "mask": ""
   },
   {
    "kind": "assigned",
-   "value": "YWJjZGVmZ2hpams=",
+   "value": [
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107
+   ],
    "mask": ""
   },
   {
    "kind": "private-key",
-   "value": "YWJjZGVmZ2hpams=",
+   "value": [
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107
+   ],
    "mask": ""
   },
   {
    "kind": "assigned",
-   "value": "YWJjZGVmZ2hpamts",
+   "value": [
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108
+   ],
    "mask": "abcd…kl"
   },
   {
    "kind": "private-key",
-   "value": "YWJjZGVmZ2hpamts",
+   "value": [
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108
+   ],
    "mask": ""
   },
   {
    "kind": "assigned",
-   "value": "YWJjZGVmZ2hpamtsbW5vcA==",
+   "value": [
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110,
+    111,
+    112
+   ],
    "mask": "abcd…op"
   },
   {
    "kind": "private-key",
-   "value": "YWJjZGVmZ2hpamtsbW5vcA==",
+   "value": [
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110,
+    111,
+    112
+   ],
    "mask": ""
   },
   {
    "kind": "assigned",
-   "value": "w6nDqMOqw6vDoMOiw6TDrsOvw7TDtsO5w7vDvA==",
+   "value": [
+    233,
+    232,
+    234,
+    235,
+    224,
+    226,
+    228,
+    238,
+    239,
+    244,
+    246,
+    249,
+    251,
+    252
+   ],
    "mask": "éèêë…ûü"
   },
   {
    "kind": "private-key",
-   "value": "w6nDqMOqw6vDoMOiw6TDrsOvw7TDtsO5w7vDvA==",
+   "value": [
+    233,
+    232,
+    234,
+    235,
+    224,
+    226,
+    228,
+    238,
+    239,
+    244,
+    246,
+    249,
+    251,
+    252
+   ],
    "mask": ""
   },
   {
    "kind": "assigned",
-   "value": "8J+YgPCfmIHwn5iC8J+ko/CfmIPwn5iE8J+YhfCfmIbwn5iJ8J+YivCfmIvwn5iO",
+   "value": [
+    128512,
+    128513,
+    128514,
+    129315,
+    128515,
+    128516,
+    128517,
+    128518,
+    128521,
+    128522,
+    128523,
+    128526
+   ],
    "mask": "😀😁😂🤣…😋😎"
   },
   {
    "kind": "private-key",
-   "value": "8J+YgPCfmIHwn5iC8J+ko/CfmIPwn5iE8J+YhfCfmIbwn5iJ8J+YivCfmIvwn5iO",
+   "value": [
+    128512,
+    128513,
+    128514,
+    129315,
+    128515,
+    128516,
+    128517,
+    128518,
+    128521,
+    128522,
+    128523,
+    128526
+   ],
    "mask": ""
   }
  ],

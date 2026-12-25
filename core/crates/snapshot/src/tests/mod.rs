@@ -1,8 +1,12 @@
 //! Shared test support: temporary directories, an engine whose environment points into them, and
 //! helpers to shape a work tree. No test reads the user's home or git configuration.
 
+mod bounds;
+mod damage;
 mod edges;
 mod hostile;
+mod ignored;
+mod missed;
 // The vectors hold names that are not UTF-8, which only Linux file systems take.
 #[cfg(target_os = "linux")]
 mod parity;
@@ -198,6 +202,17 @@ pub(crate) fn script(path: &Path, body: &str) {
         .unwrap();
     shell.stdin.take().unwrap().write_all(format!("#!/bin/sh\n{body}\n").as_bytes()).unwrap();
     assert!(shell.wait().unwrap().success());
+}
+
+/// Whether any object of a shadow repository holds `needle`.
+pub(crate) fn held(shadow: &Path, needle: &str) -> bool {
+    let all = git(shadow, &["--git-dir=.", "cat-file", "--batch-all-objects", "--batch"]);
+    all.windows(needle.len()).any(|window| window == needle.as_bytes())
+}
+
+/// The shadow repository of `tree` under the data directory `data`.
+pub(crate) fn shadow(data: &Path, tree: &Path) -> PathBuf {
+    data.join("snapshots").join(crate::repo::project_key(tree).unwrap().0)
 }
 
 pub(crate) fn named(changes: &[Change]) -> Vec<(String, &'static str)> {

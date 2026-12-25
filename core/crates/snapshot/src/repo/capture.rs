@@ -1,25 +1,39 @@
-//! One snapshot of one directory: ask git what changed, bring the shadow index up to date, write
-//! the tree and keep it under a ref.
+//! One snapshot of one directory: ask git what changed, apply the user's own ignore rules, bring
+//! the shadow index up to date, write the tree and keep it under a ref. A shadow repository that is
+//! damaged is made anew when no turn needs what it holds.
 
+use std::collections::HashSet;
 use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
 
-use super::import::{fast_import, Import};
-use super::plan::{Candidate, Plan, Scanner};
-use super::{Repo, Slot, IMPORT_REF};
+use fugue_platform::errcode::Code;
+
+use super::outer::Outer;
+use super::plan::{listing, Plan, Scanner};
+use super::write::{Write, MAX_LISTING};
+use super::{Repo, Slot};
 use crate::error::{self, Result};
-use crate::exclude::{patterns, Protected};
-use crate::git::{within, Git, Lease};
+use crate::exclude::{is_denied, patterns, Protected};
+use crate::git::{Git, Lease};
 use crate::limits::{Limits, Skip, SkipReason};
 use crate::safefs::Tree;
+use crate::walk::{walk, Bounds, Found};
 
 /// The outcome of one snapshot.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Captured {
     /// The git tree of the directory.
     pub tree: String,
     pub skipped: Vec<Skip>,
+    /// The directories that are repositories of their own, relative to the work tree.
+    pub(crate) nested: Vec<Vec<u8>>,
+    /// Changes when an ignore rule from outside the tree does.
+    pub(crate) rules: [u8; 32],
+    /// What the user's git tracks or ignores here could not be told.
+    pub incomplete: bool,
 }
 
 /// What every snapshot of one call shares.
@@ -28,13 +42,13 @@ pub(crate) struct Context {
     pub(crate) git: Git,
     pub(crate) limits: Arc<Limits>,
     pub(crate) protected: Arc<Protected>,
+    /// The user's home directory, canonical.
+    pub(crate) home: Option<PathBuf>,
 }
 
-/// The bound of a listing: far above what the file ceiling allows.
-const MAX_LISTING: usize = 256 << 20;
-/// From this many new files on, a cold or a large capture streams them into one pack.
-const IMPORT_COLD: usize = 256;
-const IMPORT_INCREMENTAL: usize = 2000;
+/// The most levels of directories looked through.
+const MAX_DEPTH: usize = 64;
+const MAX_REPOSITORIES: usize = 1024;
 
 /// Set when the call is dropped, so that work on a blocking thread ends too.
 pub(crate) struct Cancel(pub(crate) Arc<AtomicBool>);
@@ -51,47 +65,118 @@ impl Drop for Cancel {
     }
 }
 
-pub(crate) fn imports(tracked: usize, new: usize) -> bool {
-    new >= IMPORT_COLD && (tracked == 0 || new >= IMPORT_INCREMENTAL || new > tracked)
+/// Whether a failure is one a second try, or a new shadow repository, may mend: not a cap that was
+/// hit and not a refusal.
+fn mendable(err: &error::Error) -> bool {
+    matches!(err.code(), Code::Unavailable | Code::Internal)
 }
 
-fn nul_joined<'a>(paths: impl Iterator<Item = &'a [u8]>) -> Vec<u8> {
-    let mut out = Vec::new();
-    for path in paths {
-        out.extend_from_slice(path);
-        out.push(0);
-    }
-    out
-}
-
-fn oid(raw: &[u8]) -> Result<String> {
-    let text = String::from_utf8_lossy(raw).trim().to_owned();
-    let plain = matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_hexdigit());
-    plain.then_some(text).ok_or_else(|| error::internal("git returned no tree hash"))
+/// The directories `ls-files` could not open, from its warnings.
+fn unopened(warnings: &[u8]) -> impl Iterator<Item = &[u8]> {
+    warnings.split(|b| *b == b'\n').filter_map(|line| {
+        let rest = line.strip_prefix(b"warning: could not open directory '")?;
+        let end = rest.windows(3).rposition(|at| at == b"': ")?;
+        Some(rest[..end].strip_suffix(b"/").unwrap_or(&rest[..end]))
+    })
 }
 
 impl Repo {
     /// Records the work tree and keeps the tree under `id`/`slot`.
     pub(crate) async fn capture(self: &Arc<Self>, context: &Context, id: &str, slot: Slot) -> Result<Captured> {
         let lease = self.lock().await?;
-        self.ensure(&context.git, &lease).await?;
-        let cancel = Cancel::new();
-        let listing = self.list(context, &lease).await?;
+        // Checked where it is used: the directory may have become a link since it was named.
+        if std::fs::canonicalize(&self.work_tree).ok().as_ref() != Some(&self.work_tree) {
+            return Err(error::unavailable("the project moved"));
+        }
         let tree = Arc::new(Tree::open(&self.work_tree).map_err(|err| error::io("open the project", &err))?);
-        let plan = self.plan(context, &tree, listing, &cancel).await?;
-        let mut skipped = plan.skipped;
-        let plan = Plan { skipped: Vec::new(), ..plan };
-        let written = if imports(plan.tracked, plan.add.len()) {
-            self.import(context, &lease, &tree, plan, id, slot, &cancel).await?
-        } else {
-            self.update(context, &lease, &tree, plan, id, slot).await?
-        };
-        skipped.extend(written.skipped);
-        *self.last_tree.lock().unwrap_or_else(PoisonError::into_inner) = Some(written.tree.clone());
-        Ok(Captured { tree: written.tree, skipped })
+        // Only the start of a turn may replace a shadow repository, and only when no other turn
+        // holds a snapshot in it.
+        let replaceable = || slot == Slot::Before && self.holds.load(Ordering::Acquire) <= 1;
+        self.unsettled();
+        if self.suspect.load(Ordering::Acquire) && replaceable() {
+            self.discard()?;
+        }
+        let mut result = self.attempt(context, &lease, &tree, id, slot).await;
+        if result.as_ref().is_err_and(mendable) {
+            // A path may have changed its type under the scan.
+            self.forget_tree();
+            result = self.attempt(context, &lease, &tree, id, slot).await;
+        }
+        if result.as_ref().is_err_and(mendable) && replaceable() {
+            self.discard()?;
+            result = self.attempt(context, &lease, &tree, id, slot).await;
+        }
+        if result.is_ok() {
+            self.settled();
+        }
+        self.judge(result)
     }
 
-    async fn list(&self, context: &Context, lease: &Lease) -> Result<Vec<u8>> {
+    async fn attempt(self: &Arc<Self>, context: &Context, lease: &Lease, tree: &Arc<Tree>, id: &str, slot: Slot) -> Result<Captured> {
+        self.ensure(&context.git, lease).await?;
+        let cancel = Cancel::new();
+        // Before git runs: what would hold it is refused here.
+        let found = self.walk(context, tree, &cancel).await?;
+        let outer = Outer::read(context, lease, &self.git_dir, &self.work_tree, &self.index_cache).await?;
+        let (raw, warnings) = self.list(context, lease).await?;
+        let ignored = {
+            let listed = listing(&raw);
+            let asked: Vec<&[u8]> = listed
+                .paths()
+                .filter(|path| !outer.tracked.contains(*path) && !is_denied(path) && tree.reachable(path))
+                .collect();
+            outer.check(context, lease, &asked).await?
+        };
+        let (plan, ignored_entries) = self.plan(context, tree, raw, Arc::clone(&outer.tracked), ignored, &cancel).await?;
+        let mut skipped = plan.skipped;
+        let plan = Plan { skipped: Vec::new(), ..plan };
+        let write = Write { context, lease, tree, id, slot };
+        let (written, lost) = self.write(write, plan, &cancel).await?;
+        skipped.extend(lost);
+        for dir in unopened(&warnings) {
+            let known = |skip: &Skip| skip.path.starts_with(dir);
+            if !is_denied(dir) && !skipped.iter().any(known) {
+                skipped.push(Skip { path: dir.to_vec(), reason: SkipReason::Unreadable, bytes: 0 });
+            }
+        }
+        *self.last_tree.lock().unwrap_or_else(PoisonError::into_inner) = Some(written.clone());
+        if ignored_entries {
+            // What the files held must not stay in the shadow. A failure is left to the next
+            // clean-up.
+            let _ = self.collect_garbage(context, lease).await;
+        }
+        let nested = found.repositories.into_iter().map(|repository| repository.path).collect();
+        Ok(Captured { tree: written, skipped, nested, rules: outer.hash, incomplete: outer.incomplete || found.truncated })
+    }
+
+    /// Passes `result` on, and marks the repository when its failure may come of damage, so that the
+    /// next start of a turn replaces it.
+    pub(crate) fn judge<T>(&self, result: Result<T>) -> Result<T> {
+        if result.as_ref().is_err_and(mendable) {
+            self.suspect.store(true, Ordering::Release);
+        }
+        result
+    }
+
+    /// Packs what the refs and the index reach and removes the rest.
+    pub(crate) async fn collect_garbage(&self, context: &Context, lease: &Lease) -> Result<()> {
+        let Some(lock) = self.removal_lock()? else { return Ok(()) };
+        context.git.run_holding(self.target(lease), "repack", &["-adq"], lock.share()?).await?;
+        context.git.run_holding(self.target(lease), "prune", &["--expire=now"], lock.share()?).await
+    }
+
+    async fn walk(&self, context: &Context, tree: &Arc<Tree>, cancel: &Cancel) -> Result<Found> {
+        let (tree, cancel, root) = (Arc::clone(tree), Arc::clone(&cancel.0), self.work_tree.clone());
+        let protected = Arc::clone(&context.protected);
+        let bounds = Bounds { entries: context.limits.max_files.saturating_mul(2), depth: MAX_DEPTH, repositories: MAX_REPOSITORIES };
+        let job = tokio::task::spawn_blocking(move || {
+            let prune = |dir: &[u8]| is_denied(dir) || protected.covers(&root.join(OsStr::from_bytes(dir)));
+            walk(&tree, &root, &prune, bounds, &cancel)
+        });
+        job.await.map_err(|_| error::internal("the scan of the project stopped"))?
+    }
+
+    async fn list(&self, context: &Context, lease: &Lease) -> Result<(Vec<u8>, Vec<u8>)> {
         let below = context.protected.below(&self.work_tree);
         let patterns = patterns(&context.limits.extra_excludes, &below);
         let flags = ["-z", "-t", "--cached", "--others", "--modified", "--deleted", "--exclude-standard"];
@@ -100,90 +185,34 @@ impl Repo {
             args.push(OsStr::new("-x"));
             args.push(pattern);
         }
-        context.git.output(self.target(lease), "ls-files", &args, None, MAX_LISTING).await
+        context.git.output_noting(self.target(lease), "ls-files", &args, MAX_LISTING).await
     }
 
-    async fn plan(&self, context: &Context, tree: &Arc<Tree>, listing: Vec<u8>, cancel: &Cancel) -> Result<Plan> {
+    /// The plan, and whether it drops an entry because it is now ignored.
+    async fn plan(
+        &self,
+        context: &Context,
+        tree: &Arc<Tree>,
+        raw: Vec<u8>,
+        tracked: super::outer::Tracked,
+        ignored: HashSet<Vec<u8>>,
+        cancel: &Cancel,
+    ) -> Result<(Plan, bool)> {
         let (tree, cancel, context, work_tree) = (Arc::clone(tree), Arc::clone(&cancel.0), context.clone(), self.work_tree.clone());
         let job = tokio::task::spawn_blocking(move || {
-            let scanner =
-                Scanner { tree: &tree, work_tree: &work_tree, limits: &context.limits, protected: &context.protected, cancel: &cancel };
-            scanner.plan(&listing)
+            let scanner = Scanner {
+                tree: &tree,
+                work_tree: &work_tree,
+                limits: &context.limits,
+                protected: &context.protected,
+                tracked: &tracked,
+                ignored: &ignored,
+                cancel: &cancel,
+            };
+            let plan = scanner.plan(&listing(&raw))?;
+            let dropped = plan.skipped.iter().any(|skip| skip.reason == SkipReason::Ignored);
+            Ok((plan, dropped))
         });
         job.await.map_err(|_| error::internal("the scan of the project stopped"))?
     }
-
-    async fn index(&self, context: &Context, lease: &Lease, mode: &[&str], paths: Vec<u8>) -> Result<()> {
-        if paths.is_empty() {
-            return Ok(());
-        }
-        self.forget_tree();
-        let mut args = vec!["-z"];
-        args.extend_from_slice(mode);
-        args.push("--stdin");
-        context.git.run(self.target(lease), "update-index", &args, Some(&paths), 1 << 20).await.map(drop)
-    }
-
-    async fn write_tree(&self, context: &Context, lease: &Lease) -> Result<String> {
-        oid(&context.git.run(self.target(lease), "write-tree", &[], None, 1024).await?)
-    }
-
-    /// The few changes of an ordinary turn, through `update-index`.
-    async fn update(&self, context: &Context, lease: &Lease, tree: &Arc<Tree>, plan: Plan, id: &str, slot: Slot) -> Result<Captured> {
-        // `update-index` stops at a file it cannot open, so those are left out here.
-        let (readable, skipped) = readable(tree, plan.add).await?;
-        self.index(context, lease, &["--force-remove"], nul_joined(plan.remove.iter().map(Vec::as_slice))).await?;
-        let changed = plan.refresh.iter().map(Vec::as_slice).chain(readable.iter().map(|new| new.path.as_slice()));
-        self.index(context, lease, &["--add", "--remove"], nul_joined(changed)).await?;
-        let known = self.last_tree.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let written = match known {
-            Some(tree) => tree,
-            None => self.write_tree(context, lease).await?,
-        };
-        self.write_ref(id, slot, &written)?;
-        Ok(Captured { tree: written, skipped })
-    }
-
-    /// Many new files at once: `fast-import` writes them into one pack.
-    #[allow(clippy::too_many_arguments)]
-    async fn import(
-        &self,
-        context: &Context,
-        lease: &Lease,
-        tree: &Arc<Tree>,
-        plan: Plan,
-        id: &str,
-        slot: Slot,
-        cancel: &Cancel,
-    ) -> Result<Captured> {
-        self.index(context, lease, &["--force-remove"], nul_joined(plan.remove.iter().map(Vec::as_slice))).await?;
-        self.index(context, lease, &["--add", "--remove"], nul_joined(plan.refresh.iter().map(Vec::as_slice))).await?;
-        let base = if plan.kept > 0 { Some(self.write_tree(context, lease).await?) } else { None };
-        self.forget_tree();
-        let import = Import { repo: self, context, lease, tree, cancel: &cancel.0 };
-        let skipped = within(context.git.timeout, "git fast-import", fast_import(import, base.as_deref(), plan.add)).await?;
-        let spec = format!("{IMPORT_REF}^{{tree}}");
-        let written = oid(&context.git.run(self.target(lease), "rev-parse", &["--verify", &spec], None, 1024).await?)?;
-        self.write_ref(id, slot, &written)?;
-        super::remove_if_there(&self.git_dir.join(IMPORT_REF))?;
-        // `-m` keeps what the index knows of the files it already held, so only new ones are read.
-        let read: &[&str] = if plan.kept > 0 { &["-m", &written] } else { &[&written] };
-        context.git.run(self.target(lease), "read-tree", read, None, 1024).await?;
-        context.git.run(self.target(lease), "update-index", &["-q", "--refresh"], None, 1 << 20).await?;
-        Ok(Captured { tree: written, skipped })
-    }
-}
-
-/// The new files that can be opened, and the others as skipped.
-async fn readable(tree: &Arc<Tree>, add: Vec<Candidate>) -> Result<(Vec<Candidate>, Vec<Skip>)> {
-    if add.is_empty() {
-        return Ok((add, Vec::new()));
-    }
-    let tree = Arc::clone(tree);
-    let job = tokio::task::spawn_blocking(move || {
-        let (kept, lost): (Vec<_>, Vec<_>) = add.into_iter().partition(|new| new.mode == "120000" || tree.open_regular(&new.path).is_ok());
-        let skipped = lost.into_iter().map(|new| Skip { path: new.path, reason: SkipReason::Unreadable, bytes: 0 }).collect();
-        (kept, skipped)
-    });
-    job.await.map_err(|_| error::internal("the scan of the project stopped"))
 }

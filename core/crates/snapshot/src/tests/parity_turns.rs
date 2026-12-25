@@ -85,8 +85,7 @@ struct Item {
 #[derive(Deserialize)]
 struct Mask {
     kind: String,
-    #[serde(deserialize_with = "bytes")]
-    value: Vec<u8>,
+    value: Vec<char>,
     mask: String,
 }
 
@@ -208,7 +207,7 @@ fn masked_values_are_the_go_hosts() {
     for want in vectors().masks {
         let kind = if want.kind == "private-key" { Kind::PrivateKey } else { Kind::Assigned };
         assert_eq!(kind.as_str(), want.kind);
-        assert_eq!(mask_value(kind, &String::from_utf8(want.value).unwrap()), want.mask);
+        assert_eq!(mask_value(kind, &want.value.iter().collect::<String>()), want.mask);
     }
 }
 

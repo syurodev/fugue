@@ -60,15 +60,13 @@ pub(crate) fn is_denied(rel: &[u8]) -> bool {
 pub(crate) struct Protected(Vec<PathBuf>);
 
 impl Protected {
-    /// Each directory as written and as its links resolve.
+    /// Each directory as written and as its links resolve, also for one that does not exist yet.
     pub(crate) fn new(dirs: &[PathBuf]) -> Self {
         let mut all = Vec::with_capacity(dirs.len() * 2);
         for dir in dirs {
             all.push(dir.clone());
-            if let Ok(real) = std::fs::canonicalize(dir) {
-                if &real != dir {
-                    all.push(real);
-                }
+            if let Some(real) = resolved(dir).filter(|real| real != dir) {
+                all.push(real);
             }
         }
         Self(all)
@@ -84,6 +82,14 @@ impl Protected {
         let below = self.0.iter().filter_map(|dir| dir.strip_prefix(tree).ok());
         below.map(|rel| rel.as_os_str().as_bytes().to_vec()).filter(|rel| !rel.is_empty()).collect()
     }
+}
+
+/// `dir` with the links of its nearest existing parent resolved.
+fn resolved(dir: &Path) -> Option<PathBuf> {
+    dir.ancestors().find_map(|parent| {
+        let real = std::fs::canonicalize(parent).ok()?;
+        Some(real.join(dir.strip_prefix(parent).ok()?))
+    })
 }
 
 /// `path` with the characters gitignore gives a meaning escaped, anchored at the work tree.

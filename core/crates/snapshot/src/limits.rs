@@ -60,6 +60,10 @@ pub enum SkipReason {
     Excluded,
     /// The file could not be read.
     Unreadable,
+    /// An ignore rule now covers a file that was recorded before.
+    Ignored,
+    /// Git does not take the name.
+    Refused,
 }
 
 impl SkipReason {
@@ -71,6 +75,8 @@ impl SkipReason {
             Self::NestedRepo => "nested_repo",
             Self::Excluded => "excluded",
             Self::Unreadable => "unreadable",
+            Self::Ignored => "ignored",
+            Self::Refused => "refused",
         }
     }
 }

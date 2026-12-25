@@ -32,6 +32,21 @@ pub(crate) struct Collector {
     files: HashSet<String>,
 }
 
+/// A name with its control and direction characters escaped, so that it stays one line and reads
+/// as it is.
+fn shown(path: &str) -> String {
+    let hidden = |c: char| c.is_control() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let mut out = String::with_capacity(path.len());
+    for c in path.chars() {
+        if hidden(c) {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// At most the first four and last two characters of a value of twelve or more, and nothing of a
 /// shorter one or of a private key.
 pub(crate) fn mask_value(kind: Kind, value: &str) -> String {
@@ -73,7 +88,7 @@ impl Collector {
         let files = self.files.len();
         let mut text = format!("Possible secrets in lines added this turn: {} in {files} files. Values are masked.\n", self.total);
         for hit in &self.listed {
-            text.push_str(&format!("- {} {}:{}", hit.kind, hit.path, hit.line));
+            text.push_str(&format!("- {} {}:{}", hit.kind, shown(&hit.path), hit.line));
             if !hit.mask.is_empty() {
                 text.push(' ');
                 text.push_str(&hit.mask);

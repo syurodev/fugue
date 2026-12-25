@@ -98,7 +98,7 @@ impl Repo {
         let mut out = HashMap::with_capacity(paths.len());
         let mut named = Vec::with_capacity(paths.len());
         for path in paths {
-            if path.is_empty() || path.starts_with(b"../") || path.contains(&b'\n') || path.contains(&0) {
+            if path.is_empty() || path.starts_with(b"../") || path.iter().any(|b| matches!(b, b'\n' | b'\r' | 0)) {
                 out.insert(path.clone(), Blob::Missing);
                 continue;
             }
@@ -110,7 +110,7 @@ impl Repo {
             return Ok(out);
         }
         let input = lines(named.iter().map(|(_, spec)| spec));
-        let checked = context.git.run(self.target(lease), "cat-file", &["--batch-check"], Some(&input), 1 << 20).await?;
+        let checked = self.judge(context.git.run(self.target(lease), "cat-file", &["--batch-check"], Some(&input), 1 << 20).await)?;
         let mut read = Vec::new();
         let mut total = 0;
         for ((path, spec), size) in named.iter().zip(sizes(&checked, named.len())?) {
@@ -128,7 +128,7 @@ impl Repo {
         }
         let input = lines(read.iter().map(|(_, spec)| *spec));
         let bound = usize::try_from(total).map_err(|_| error::too_large("the files are too large to read"))?;
-        let raw = Zeroizing::new(context.git.run(self.target(lease), "cat-file", &["--batch"], Some(&input), bound).await?);
+        let raw = Zeroizing::new(self.judge(context.git.run(self.target(lease), "cat-file", &["--batch"], Some(&input), bound).await)?);
         for ((path, _), blob) in read.iter().zip(batch(&raw, read.len())?) {
             out.insert((*path).clone(), blob);
         }

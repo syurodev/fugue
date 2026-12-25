@@ -200,7 +200,7 @@ impl Repo {
             return Ok(());
         }
         let args = ["-r", "-p", "-U0", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--no-prefix", from, to];
-        within(context.git.timeout, "git diff-tree", async {
+        let scanned = within(context.git.timeout, "git diff-tree", async {
             let mut git = context.git.spawn(self.target(lease), &[], "diff-tree", &args, false)?;
             parse(git.stdout()?, max_bytes, scan, visit).await?;
             // A scan that stopped early leaves git writing to nobody: dropping it kills it.
@@ -209,6 +209,7 @@ impl Repo {
             }
             git.finish().await
         })
-        .await
+        .await;
+        self.judge(scanned)
     }
 }
