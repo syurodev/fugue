@@ -16,7 +16,7 @@ use crate::cgroup::{verify, Scope};
 use crate::error::Kind;
 use crate::host::{Event, ProcessHost};
 use crate::launch::{prepare, Launch};
-use crate::leader::{self, Leader, Unowned};
+use crate::leader::{self, Leader, State, Unowned};
 use crate::options::{Options, Stream};
 use crate::pipe::OutputPipe;
 use crate::process::{Containment, Process, StderrOutput};
@@ -93,7 +93,11 @@ pub(crate) fn look<T>(ended: impl FnOnce() -> Option<i32>, verify: impl FnOnce()
 async fn verify_scope(options: &Options, pid: i32, unit: &str) -> Result<Option<Scope>, Error> {
     let paths = &options.paths;
     // A signal reads as its number plus 128.
-    let code = || leader::ended(pid).map(|exit| exit.code.unwrap_or_else(|| exit.signal.unwrap_or_default() + 128));
+    let code = || match leader::look_at(pid) {
+        State::Running => None,
+        State::Ended(exit) => Some(exit.code.unwrap_or_else(|| exit.signal.unwrap_or_default() + 128)),
+        State::Lost => Some(0),
+    };
     let seen = poll_for(VERIFY_TIMEOUT, || look(code, || verify(paths.cgroup_root(), paths.proc_root(), pid, unit))).await;
     match seen {
         Some(Ok(scope)) => Ok(Some(scope)),

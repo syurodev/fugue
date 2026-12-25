@@ -258,3 +258,8 @@ pub(crate) async fn drive<T>(task: tokio::task::JoinHandle<T>) -> T {
     #[allow(clippy::disallowed_types)]
     task.await.unwrap()
 }
+
+/// Whether `pid` is still a process, a zombie included.
+pub(crate) fn unreaped(pid: i32) -> bool {
+    rustix::process::test_kill_process(rustix::process::Pid::from_raw(pid).unwrap()) != Err(rustix::io::Errno::SRCH)
+}

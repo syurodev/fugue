@@ -45,11 +45,23 @@ enum Request {
     Release(oneshot::Sender<()>),
 }
 
-/// How the child ended, if it did, leaving it unreaped.
-pub(crate) fn ended(pid: i32) -> Option<Exit> {
+/// What a look at a child found. It leaves the child unreaped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum State {
+    Running,
+    Ended(Exit),
+    /// Something else reaped it: how it ended is unknown, and its pid is free.
+    Lost,
+}
+
+pub(crate) fn look_at(pid: i32) -> State {
     let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-    let status = waitid(WaitId::Pid(Pid::from_raw(pid)?), options).ok()??;
-    Some(Exit { code: status.exit_status(), signal: status.terminating_signal() })
+    let Some(pid) = Pid::from_raw(pid) else { return State::Running };
+    match waitid(WaitId::Pid(pid), options) {
+        Ok(Some(status)) => State::Ended(Exit { code: status.exit_status(), signal: status.terminating_signal() }),
+        Err(Errno::CHILD) => State::Lost,
+        Ok(None) | Err(_) => State::Running,
+    }
 }
 
 /// A child that is killed, with its group, unless the task that waits for it took it over: a
@@ -100,9 +112,16 @@ impl Leader {
             let Some(mut child) = unowned.0.take() else { return Ok(()) };
             let (mut status, mut before_reap, mut on_exit, mut asked) = (None, Some(before_reap), Some(on_exit), None);
             loop {
-                status = status.or_else(|| ended(pid));
+                let now = look_at(pid);
+                let lost = now == State::Lost;
+                status = status.or(match now {
+                    State::Running => None,
+                    State::Ended(exit) => Some(exit),
+                    State::Lost => Some(Exit::default()),
+                });
                 if let Some(status) = status {
-                    let free = !holds();
+                    // A lost child is not ours to hold, and `before_reap` ends signals by its number.
+                    let free = lost || !holds();
                     if free {
                         if let Some(before_reap) = before_reap.take() {
                             before_reap();
@@ -127,6 +146,8 @@ impl Leader {
                     _ = child_ended.recv(), if status.is_none() => {}
                     () = sleep(HELD_CHECK), if status.is_some() => {}
                     Some(request) = received.recv() => match request {
+                        // A dropped reply reads as nothing left to signal.
+                        Request::Signal(..) if look_at(pid) == State::Lost => {}
                         Request::Signal(signal, reply) => {
                             // Not reaped: only this task reaps, so the pid is ours.
                             let signalled = Signalled {

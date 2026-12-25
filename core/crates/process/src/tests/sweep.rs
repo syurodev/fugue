@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use super::support::{write, TempDir};
 use crate::procfs::Procfs;
-use crate::sweep::Sweeper;
+use crate::sweep::{read_settled, Listed, Read, Sweeper};
 use crate::table::{SweepResult, Table};
 use crate::tracker::Tracker;
 
@@ -270,4 +270,51 @@ fn a_tree_is_not_gone_while_another_read_is_unapplied() {
     assert!(!tracker.is_empty().unwrap());
     drop(sweeping);
     assert!(!tracker.has_live_descendants());
+}
+
+/// Each listing holds what the last did and `born` more. A pid in `gone` is not there to be read.
+struct Changing {
+    listings: std::sync::atomic::AtomicI32,
+    born: i32,
+    gone: fn(i32) -> bool,
+}
+
+impl Listed for Changing {
+    fn list(&self) -> io::Result<Vec<i32>> {
+        let listing = self.listings.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok((0..=listing * self.born).map(|pid| pid + 10).collect())
+    }
+    fn read(&self, pid: i32) -> io::Result<Option<Read>> {
+        let entry = crate::table::Entry { pid, ppid: 1, pgid: 10, token: "t".to_owned() };
+        Ok((!(self.gone)(pid)).then_some(Read { entry, kernel_thread: false }))
+    }
+    fn forks(&self) -> Option<u64> {
+        None
+    }
+}
+
+fn settled(born: i32, gone: fn(i32) -> bool) -> (io::Result<Vec<i32>>, i32) {
+    let table = Changing { listings: 0.into(), born, gone };
+    let pids = read_settled(&table).map(|entries| entries.iter().map(|entry| entry.pid).collect());
+    (pids, table.listings.into_inner())
+}
+
+/// The parent is listed, forks and exits before it is read: its child is in the next listing only.
+#[test]
+fn a_child_of_a_process_that_vanished_is_read() {
+    let (pids, _) = settled(1, |pid| pid == 10);
+    assert_eq!(pids.unwrap(), [11]);
+}
+
+#[test]
+fn processes_that_keep_starting_do_not_keep_a_read_unsettled() {
+    let (pids, listings) = settled(3, |_| false);
+    assert_eq!((pids.unwrap(), listings), (vec![10], 1));
+}
+
+#[test]
+fn a_read_that_loses_a_process_every_time_gives_up() {
+    let (pids, listings) = settled(1, |_| true);
+    assert!(pids.is_err());
+    assert_eq!(listings, 16);
 }

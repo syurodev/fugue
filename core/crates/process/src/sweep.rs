@@ -39,6 +39,32 @@ pub(crate) trait Listed: Send + Sync {
     fn forks(&self) -> Option<u64>;
 }
 
+/// How many reads of new processes may each lose one before a read of the table gives up.
+const SETTLE_ROUNDS: usize = 16;
+
+/// Reads every process, so that none is missed for having been forked while the table was read.
+/// A process that was listed and is gone by its read may have left a child the listing does not
+/// hold, so the table is listed again and what is new is read. It is settled once every new
+/// process was read: a busy machine that only starts processes does not keep it unsettled.
+pub(crate) fn read_settled(table: &dyn Listed) -> io::Result<Vec<Entry>> {
+    let (mut seen, mut entries) = (HashSet::new(), Vec::new());
+    for _ in 0..SETTLE_ROUNDS {
+        let mut lost = false;
+        for pid in table.list()? {
+            if seen.insert(pid) {
+                match table.read(pid)? {
+                    Some(read) => entries.push(read.entry),
+                    None => lost = true,
+                }
+            }
+        }
+        if !lost {
+            return Ok(entries);
+        }
+    }
+    Err(io::Error::other("the process table did not settle"))
+}
+
 /// Listing costs a tenth of reading every process, so it reads only the processes it has not
 /// settled yet. That is sound for discovering descendants: a settled process that is not one of
 /// them cannot become one, because a process is only ever re-parented to an ancestor, and the

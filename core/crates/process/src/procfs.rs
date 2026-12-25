@@ -10,7 +10,7 @@ use rustix::fs::{open, openat, Mode, OFlags};
 use rustix::io::Errno;
 
 use crate::procstat::{linux_token, parse_stat, Stat};
-use crate::sweep::{Listed, ListingSweeper, Read, Sweeper};
+use crate::sweep::{read_settled, Listed, ListingSweeper, Read, Sweeper};
 use crate::table::{Entry, Table, TokenError};
 
 /// Holds a whole stat line: 52 numeric fields and a command name of at most 64 bytes.
@@ -115,13 +115,7 @@ impl Table for Procfs {
 
     fn scan(&self) -> io::Result<Vec<Entry>> {
         self.boot_id()?;
-        let mut entries = Vec::new();
-        for pid in self.list()? {
-            if let Some(read) = Listed::read(self, pid)? {
-                entries.push(read.entry);
-            }
-        }
-        Ok(entries)
+        read_settled(self)
     }
 
     fn start_token(&self, pid: i32) -> Result<String, TokenError> {

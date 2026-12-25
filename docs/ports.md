@@ -347,7 +347,8 @@ Changed:
 - A bare program name is looked up in the search path the host passes in. The environment of a child is always cleared first.
 - A group is signalled by its number only while its leader is unreaped. The exit of a leader is seen without reaping it
   (`SIGCHLD` and `waitid` with `WNOWAIT`), and an uncontained leader stays unreaped while the table lists another process of its
-  group, so what such a group forks later is still tracked and stopped; it is reaped once there is none, which is asked every
+  group, so what such a group forks later is still tracked and stopped; a read of the whole table lists again while a listed
+  process is gone before it is read, and fails after 16 such rounds, so a child forked during the read is not missed; it is reaped once there is none, which is asked every
   second and by a stop. A contained leader is reaped at its exit, and a scope never looks at the group.
 - Reap signals nothing until it read the table with the recorded leader in it, then kills the leader and each member, never the
   group; there it takes group members only while a tracked process is in the group. A group whose number another process now

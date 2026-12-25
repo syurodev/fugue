@@ -2,6 +2,7 @@
 //! fake vendor, and it is found by the pid that vendor printed; nothing is found by name.
 
 mod contained;
+mod held;
 mod io;
 mod monitor;
 mod parity;

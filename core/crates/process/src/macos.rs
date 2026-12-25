@@ -9,7 +9,7 @@ use libproc::processes::{pids_by_type, ProcFilter};
 use rustix::io::Errno;
 use rustix::process::{test_kill_process, Pid};
 
-use crate::sweep::{Listed, ListingSweeper, Read, Sweeper};
+use crate::sweep::{read_settled, Listed, ListingSweeper, Read, Sweeper};
 use crate::table::{Entry, Table, TokenError};
 
 /// `SZOMB` and `P_WEXIT` of XNU: a zombie, or a process tearing itself down after `SIGKILL`,
@@ -82,13 +82,7 @@ impl Table for Sysctl {
     }
 
     fn scan(&self) -> io::Result<Vec<Entry>> {
-        let mut entries = Vec::new();
-        for pid in self.list()? {
-            if let Some(read) = Listed::read(self, pid)? {
-                entries.push(read.entry);
-            }
-        }
-        Ok(entries)
+        read_settled(self)
     }
 
     fn start_token(&self, pid: i32) -> Result<String, TokenError> {

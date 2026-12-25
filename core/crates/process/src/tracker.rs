@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rustix::io::Errno;
+use rustix::process::{getpgid, Pid};
 
 use crate::signal::{signal_verified, Sig};
 use crate::table::{index, recorded, still_runs, Entry, SweepResult, Table, TokenError};
@@ -122,6 +123,13 @@ impl Tracker {
     /// Whether the table lists a process of the leader's group other than the leader. A table
     /// that cannot be read says it may.
     pub(crate) fn group_occupied(&self) -> bool {
+        // A tracked member answers without reading the whole table.
+        let member = |pid: i32| {
+            Pid::from_raw(pid).is_some_and(|pid| getpgid(Some(pid)).is_ok_and(|group| group.as_raw_nonzero().get() == self.leader))
+        };
+        if self.lock().tracked.iter().any(|(&pid, token)| pid != self.leader && member(pid) && still_runs(&*self.table, pid, token)) {
+            return true;
+        }
         self.table.scan().map_or(true, |now| now.iter().any(|entry| entry.pgid == self.leader && entry.pid != self.leader))
     }
 
