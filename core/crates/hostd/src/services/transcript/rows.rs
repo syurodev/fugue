@@ -9,7 +9,7 @@ use fugue_proto::generated::fugue::transcript::v1::{
 };
 use fugue_transcript::{parse_row_time, project, Kind, ProjectOptions, Projection, RowItem};
 use fugue_urlpolicy::Kind as ImageKind;
-use fugue_vendorstore::{refusal_of, Refusal, StoredItem};
+use fugue_vendorstore::{refusal_of, Refusal, Session, StoredItem};
 
 use super::window::{Cursor, Window};
 use super::wire_rows::{self, Out};
@@ -143,7 +143,7 @@ impl Transcripts {
     }
 
     /// Remembers the remote images a response shows, so their reads need no scan.
-    fn record_images(&self, session: &str, projection: &Projection) {
+    pub(super) fn record_images(&self, session: &str, projection: &Projection) {
         let found = projection.order.iter().filter_map(|at| projection.specs.get(&at.id)?.annotations.as_ref());
         for image in found.flat_map(|annotations| &annotations.images) {
             if image.kind == ImageKind::Remote.as_str() && image.allowed {
@@ -152,8 +152,7 @@ impl Transcripts {
         }
     }
 
-    pub(super) fn projected(&self, session: &str, projection: &Projection) -> (Vec<TranscriptRowRecord>, Vec<TranscriptRowItem>) {
-        self.record_images(session, projection);
+    pub(super) fn projected(&self, projection: &Projection) -> (Vec<TranscriptRowRecord>, Vec<TranscriptRowItem>) {
         let out = Out(self.mask.as_ref());
         let rows = projection.rows.iter().map(|row| wire_rows::record(&out, row)).collect();
         let item =
@@ -172,27 +171,38 @@ impl Transcripts {
             turn_of: request.turn_of_sequence,
         };
         let window = self.read_window(session, cursor).await?;
-        let mut opened = None;
+        // The response is masked while it is built, so the vault is looked at once it is whole: a
+        // lock drops the protected values, and what was masked after it is thrown away.
         if let Some(epoch) = self.read_epoch().await? {
-            match self.input(session, &window, false).await {
-                Ok(input) => opened = self.still(&epoch).then_some(input),
+            match self.rows_of(session, &row, &window, false).await {
+                Ok((response, projection)) if self.still(&epoch) => {
+                    self.record_images(session, &projection);
+                    return Ok(response);
+                }
+                Ok(_) => {}
                 Err(err) if locked_meanwhile(&err) => {}
                 Err(err) => return Err(err),
             }
         }
-        // A vault that locked while the window was read: everything is built again, locked.
-        let (items, mut options) = match opened {
-            Some(input) => input,
-            None => self.input(session, &window, true).await?,
-        };
+        Ok(self.rows_of(session, &row, &window, true).await?.0)
+    }
+
+    async fn rows_of(
+        &self,
+        session: &str,
+        row: &Session,
+        window: &Window,
+        locked: bool,
+    ) -> Result<(TranscriptRowsResponse, Projection), Error> {
+        let (items, mut options) = self.input(session, window, locked).await?;
         options.running = window.at_tail && matches!(row.state.as_str(), "running" | "awaiting_approval");
         options.multi_agent_commands = multi_agent_commands(&row.vendor);
         options.zone = Some(self.zone.clone());
-        options.vendor = row.vendor;
+        options.vendor.clone_from(&row.vendor);
         let projection = project(&items, &options);
-        let (rows, projected) = self.projected(session, &projection);
+        let (rows, projected) = self.projected(&projection);
         let seq = |item: Option<&StoredItem>| item.map_or(0, |item| u64::try_from(item.sequence).unwrap_or(0));
-        Ok(TranscriptRowsResponse {
+        let response = TranscriptRowsResponse {
             rows,
             items: projected,
             has_more: window.has_more,
@@ -202,6 +212,7 @@ impl Transcripts {
             end_sequence: seq(window.items.last()),
             partial_turn: window.partial,
             ..Default::default()
-        })
+        };
+        Ok((response, projection))
     }
 }

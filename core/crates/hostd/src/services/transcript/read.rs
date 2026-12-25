@@ -8,8 +8,9 @@ use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::transcript::v1::{
-    ReadRemoteImageRequest, ReadRemoteImageResponse, TranscriptItemDetailRequest, TranscriptItemRequest, TranscriptItemResponse,
-    TranscriptPageRequest, TranscriptPageResponse, TranscriptRowsRequest, TranscriptSubagentRowsRequest, TranscriptSubagentsRequest,
+    ReadRemoteImageRequest, ReadRemoteImageResponse, TranscriptItemDetailRequest, TranscriptItemDetailResponse, TranscriptItemRequest,
+    TranscriptItemResponse, TranscriptPageRequest, TranscriptPageResponse, TranscriptRowsRequest, TranscriptSubagentRowsRequest,
+    TranscriptSubagentsRequest,
 };
 use fugue_remoteimage::Image;
 use fugue_rpc::{CallContext, RpcResult, RpcRouter};
@@ -143,11 +144,12 @@ impl Transcripts {
     }
 
     /// What the row of one item shows when it opens.
-    pub(super) async fn item_detail(&self, session: &str, id: &str, full: bool) -> Result<(String, u64, Detail), Error> {
+    pub(super) async fn item_detail(&self, session: &str, id: &str, full: bool) -> Result<TranscriptItemDetailResponse, Error> {
         let row = self.store.snapshot(session).await.map_err(session_error)?;
         let stored = self.store.stored_item(session, id).await.map_err(item_error)?;
         let revision = u64::try_from(stored.revision).map_err(|_| Error::new(Code::Internal, "negative vendor item revision"))?;
-        let locked = || Ok((stored.id.clone(), revision, Detail::locked()));
+        let answer = |detail| wire_detail::response(stored.id.clone(), revision, detail, self.mask.as_ref());
+        let locked = || Ok(answer(Detail::locked()));
         let Some(epoch) = self.read_epoch().await? else { return locked() };
         let content = match self.opened(session, &stored).await {
             Ok(Some(content)) => content,
@@ -173,11 +175,12 @@ impl Transcripts {
             redactor: Some(redactor),
             budget: 0,
         };
-        let detail = build_detail(&source);
+        // The wire form masks once more, so the vault is looked at after it.
+        let response = build_detail(&source).map(answer);
         if !self.still(&epoch) {
             return locked();
         }
-        Ok((stored.id.clone(), revision, detail.ok_or_else(not_openable)?))
+        response.ok_or_else(not_openable)
     }
 
     /// Whether one of the newest messages of the session shows `src` as a remote, allowed image.
@@ -282,8 +285,7 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, service: &Arc<Transcri
     });
     let router = unary!(router, "TranscriptSubagentRows", UNARY_LIMIT, TranscriptSubagentRowsRequest, |s, req| s.subagent_rows(&req).await);
     let router = unary!(router, "TranscriptItemDetail", UNARY_LIMIT, TranscriptItemDetailRequest, |s, req| {
-        let (id, revision, detail) = s.item_detail(&req.session_id, &req.item_id, req.full).await?;
-        Ok(wire_detail::response(id, revision, detail, s.mask.as_ref()))
+        s.item_detail(&req.session_id, &req.item_id, req.full).await
     });
     unary!(router, "ReadRemoteImage", IMAGE_LIMIT, ReadRemoteImageRequest, |s, req| {
         let image = s.remote_image(&req.session_id, &req.src).await?;

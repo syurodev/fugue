@@ -22,7 +22,7 @@ mod zone;
 
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
@@ -58,6 +58,8 @@ pub(crate) struct Transcripts {
     sessions: Mutex<HashMap<String, Arc<live::SessionLive>>>,
     /// Set by the vault guard before it empties the sessions.
     locked: AtomicBool,
+    /// Counts the locks: what a publisher masked before one never lands after it.
+    locks: AtomicU64,
     supervisor: Supervisor,
     stop: CancellationToken,
 }
@@ -95,6 +97,7 @@ impl Transcripts {
             verdicts: cache::Verdicts::default(),
             sessions: Mutex::default(),
             locked: AtomicBool::new(true),
+            locks: AtomicU64::new(0),
             supervisor,
             stop,
         });
@@ -149,6 +152,8 @@ impl Transcripts {
         if !locked {
             return;
         }
+        // Before the sessions are emptied, so that a publisher that lands later sees it.
+        self.locks.fetch_add(1, Ordering::Release);
         // Decrypted views never outlive the unlock that read them.
         self.views.clear();
         for (session, live) in self.sessions().iter() {

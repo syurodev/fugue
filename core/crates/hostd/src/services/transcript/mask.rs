@@ -31,7 +31,7 @@ pub(crate) trait Masker: Redactor + Send + Sync {
 /// The redactor over the secret store. The values are read after each unlock, and until they are
 /// every text is withheld: the detectors alone would let a stored value through.
 pub(crate) struct Protected {
-    values: SecretRedactor,
+    pub(super) values: SecretRedactor,
     vault: Vault,
     /// The unlock the values were last read in.
     read_in: Mutex<Option<Snapshot>>,
@@ -63,16 +63,16 @@ impl Protected {
         if self.covers(&now) {
             return Ok(());
         }
-        let before = self.values.generation();
+        let before = self.values.installs();
         let read = self.values.rebuild().await;
         // Locked meanwhile: the next read looks again.
         if self.vault.snapshot() != now {
             return Ok(());
         }
-        // A row that does not open is reported after the other values are in place, which moves the
-        // generation. A store that could not be read moves nothing, and nothing is shown.
+        // A row that does not open is reported after the other values are installed. A store that
+        // could not be read installs nothing, and nothing is shown.
         if let Err(err) = read {
-            if self.values.generation() == before {
+            if self.values.installs() == before {
                 return Err(err);
             }
         }

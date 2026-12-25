@@ -65,11 +65,12 @@ struct Host {
 
 impl Host {
     async fn start() -> Self {
-        Self::start_with(None).await
+        Self::start_with(None, None).await
     }
 
-    /// The host with the redactor over the secret store, which holds `value`, when one is given.
-    async fn start_with(value: Option<&str>) -> Self {
+    /// The host with `fixed` as its masker, or else the redactor over the secret store, which
+    /// holds `value`, when one is given.
+    async fn start_with(value: Option<&str>, fixed: Option<Arc<dyn Masker>>) -> Self {
         static DIRS: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!("fugue-hostd-tx-{}-{}", std::process::id(), DIRS.fetch_add(1, Ordering::Relaxed)));
         let _ = fs::remove_dir_all(&dir);
@@ -100,7 +101,7 @@ impl Host {
         let hub = EventHub::new("boot".to_owned());
         let logger = Arc::new(HostLogger::open(&dir, fugue_rpc::current_euid().unwrap(), LogLevel::Info).unwrap());
         let mask: Arc<dyn Masker> = match value {
-            None => Arc::new(Mask),
+            None => fixed.unwrap_or_else(|| Arc::new(Mask)),
             Some(value) => {
                 let secrets = SecretStore::new(Arc::clone(&store), vault.clone(), Arc::clone(&clock), Arc::new(Sequence::new("secret")));
                 secrets.put(Scope::global(), "token", "", Secret::new(value.as_bytes().to_vec())).await.unwrap();
@@ -164,8 +165,7 @@ async fn a_secret_written_with_an_escape_never_leaves_the_host() {
     let rows = host.service.rows(&rows_request()).await.unwrap();
     assert!(holds(&rows, "[redacted]"), "the command reached the row");
     assert!(!holds(&rows, "hunter2"));
-    let (id, revision, detail) = host.service.item_detail("s", "call", true).await.unwrap();
-    let detail = wire_detail::response(id, revision, detail, host.service.mask.as_ref());
+    let detail = host.service.item_detail("s", "call", true).await.unwrap();
     assert!(holds(&detail, "[redacted]"));
     assert!(!holds(&detail, "hunter2"));
     let runs = host.service.subagents("s", 0).await.unwrap();
@@ -193,8 +193,8 @@ async fn a_locked_vault_gives_metadata_only() {
     assert!(!holds(&page, "the plan") && !holds(&page, "listing"));
     let item = host.service.item("s", "said").await.unwrap();
     assert!(!holds(&item, "the plan"));
-    let (_, _, detail) = host.service.item_detail("s", "call", false).await.unwrap();
-    assert!(detail.locked && !detail.has_body());
+    let detail = host.service.item_detail("s", "call", false).await.unwrap();
+    assert!(detail.content_locked && !holds(&detail, "listing"));
     let (snapshot, _) = host.service.clone().snapshot_of("s").await;
     assert!(snapshot.content_locked && !holds(&snapshot, "the plan"));
     let image = host.service.remote_image("s", "https://example.com/a.png").await.map(drop).unwrap_err();
@@ -207,7 +207,7 @@ const STORED: &str = "plum-orchard-seven";
 
 #[tokio::test]
 async fn a_stored_value_is_masked_from_the_first_read_after_each_unlock() {
-    let host = Host::start_with(Some(STORED)).await;
+    let host = Host::start_with(Some(STORED), None).await;
     let at = host.turn().await;
     host.item(at, "said", Kind::AssistantMessage, &format!(r#"{{"Text":"the value is {STORED}, said"}}"#)).await;
     for _ in 0..2 {
@@ -313,6 +313,9 @@ async fn a_lock_takes_the_text_back_from_queued_events() {
     assert!(durable.next().await.is_none() && durable.resync_required());
     host.stop().await;
 }
+
+#[path = "transcript_lock.rs"]
+mod lock;
 
 #[test]
 fn content_is_written_as_go_writes_it() {

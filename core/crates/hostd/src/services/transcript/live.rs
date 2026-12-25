@@ -101,12 +101,14 @@ struct Sink {
     service: Weak<Transcripts>,
     live: Weak<SessionLive>,
     session: String,
+    /// The lock count the publisher started under.
+    locks: u64,
 }
 
 impl DeltaSink for Sink {
     fn publish(&self, delta: Delta) {
         if let (Some(service), Some(live)) = (self.service.upgrade(), self.live.upgrade()) {
-            service.publish_delta(&self.session, &live, delta);
+            service.publish_delta(&self.session, &live, self.locks, delta);
         }
     }
 }
@@ -120,12 +122,16 @@ impl Redactor for Masked {
 }
 
 impl Transcripts {
-    fn publish_delta(&self, session: &str, live: &SessionLive, delta: Delta) {
+    fn publish_delta(&self, session: &str, live: &SessionLive, locks: u64, delta: Delta) {
         let Some(epoch) = self.epoch() else { return };
         {
             let mut held = live.held();
-            // The guard sets the flag before it empties the session, so a view cannot land after.
-            if self.locked.load(Ordering::Acquire) || delta.base_revision < held.completed.get(&delta.item_id).copied().unwrap_or(0) {
+            // The guard sets the flag and counts the lock before it empties the session, so a view
+            // cannot land after, even one masked across a lock and an unlock.
+            if self.locked.load(Ordering::Acquire)
+                || self.locks.load(Ordering::Acquire) != locks
+                || delta.base_revision < held.completed.get(&delta.item_id).copied().unwrap_or(0)
+            {
                 return;
             }
             let next = held.arrivals + 1;
@@ -172,7 +178,8 @@ impl Transcripts {
                 return;
             }
             if held.publisher.is_none() {
-                let sink = Sink { service: Arc::downgrade(self), live: Arc::downgrade(&live), session: session.to_owned() };
+                let locks = self.locks.load(Ordering::Acquire);
+                let sink = Sink { service: Arc::downgrade(self), live: Arc::downgrade(&live), session: session.to_owned(), locks };
                 let mask = Arc::new(Masked(Arc::clone(self)));
                 match DeltaCoalescer::new(&self.supervisor, Arc::new(sink), mask) {
                     Ok(publisher) => held.publisher = Some(Arc::new(publisher)),

@@ -89,38 +89,45 @@ fn run_message(out: &Out<'_>, run: &SubagentRun, vendor: &str) -> pb::Transcript
 }
 
 impl Transcripts {
-    /// The items of `stored`, locked when the vault is or becomes so while they are read.
-    async fn guarded_items(&self, session: &str, stored: &[StoredItem]) -> Result<Vec<RowItem>, Error> {
+    /// What `build` makes of the items of `stored`. It masks as it goes, so the vault is looked at
+    /// once it is done: after a lock, or a vault locked already, it is made of locked items.
+    async fn made_of<T>(&self, session: &str, stored: &[StoredItem], build: impl Fn(&[RowItem]) -> Result<T, Error>) -> Result<T, Error> {
         if let Some(epoch) = self.read_epoch().await? {
             match self.row_items(session, stored, false).await {
-                Ok(items) if self.still(&epoch) => return Ok(items),
-                Ok(_) => {}
+                Ok(items) => {
+                    let made = build(&items);
+                    if self.still(&epoch) {
+                        return made;
+                    }
+                }
                 Err(err) if locked_meanwhile(&err) => {}
                 Err(err) => return Err(err),
             }
         }
-        self.row_items(session, stored, true).await
+        build(&self.row_items(session, stored, true).await?)
     }
 
     pub(super) async fn subagents(&self, session: &str, fallback: i64) -> Result<pb::TranscriptSubagentsResponse, Error> {
         let row = self.store.snapshot(session).await.map_err(session_error)?;
         let stored = self.store.subagent_related(session, RELATED_CAP).await?;
-        let items = self.guarded_items(session, &stored).await?;
-        let view = extract_subagents(&items, fallback);
-        let out = Out(self.mask.as_ref());
-        Ok(pb::TranscriptSubagentsResponse {
-            runs: view.runs.iter().map(|run| run_message(&out, run, &row.vendor)).collect(),
-            total: view.total,
-            active_count: view.active_count,
-            failed_count: view.failed,
-            headline: out.text(&view.headline),
-            tooltip: out.text(&view.tooltip),
-            aria_label: out.text(&view.aria_label),
-            overflow: view.overflow,
-            overflow_label: out.text(&view.overflow_label),
-            wording: wording().into(),
-            ..Default::default()
-        })
+        let response = |items: &[RowItem]| {
+            let view = extract_subagents(items, fallback);
+            let out = Out(self.mask.as_ref());
+            Ok(pb::TranscriptSubagentsResponse {
+                runs: view.runs.iter().map(|run| run_message(&out, run, &row.vendor)).collect(),
+                total: view.total,
+                active_count: view.active_count,
+                failed_count: view.failed,
+                headline: out.text(&view.headline),
+                tooltip: out.text(&view.tooltip),
+                aria_label: out.text(&view.aria_label),
+                overflow: view.overflow,
+                overflow_label: out.text(&view.overflow_label),
+                wording: wording().into(),
+                ..Default::default()
+            })
+        };
+        self.made_of(session, &stored, response).await
     }
 
     pub(super) async fn subagent_rows(
@@ -134,20 +141,24 @@ impl Transcripts {
         let limit = if asked == 0 { WINDOW_CAP } else { asked };
         let missing = || Error::new(Code::TranscriptItemNotFound, "the subagent run does not exist in this session");
         let stored = self.store.subagent_run(session, run, request.before_sequence, limit).await?.ok_or_else(missing)?;
-        let items = self.guarded_items(session, &stored.items).await?;
-        let view = extract_subagents(&items, 0);
         let page = SubagentPage { older: request.before_sequence > 0, more: stored.truncated };
-        let projection = view.transcript(run, Some(self.zone.clone()), page).ok_or_else(missing)?;
-        let (rows, projected) = self.projected(session, &projection);
-        let children = stored.items.iter().filter(|item| item.id != run).map(|item| item.sequence);
-        let oldest = children.min().unwrap_or(0);
-        Ok(pb::TranscriptSubagentRowsResponse {
-            rows,
-            items: projected,
-            has_more: stored.truncated,
-            next_before_sequence: if stored.truncated { i64::try_from(u64_of(oldest)).unwrap_or(0) } else { 0 },
-            wording: wording().into(),
-            ..Default::default()
-        })
+        let oldest = stored.items.iter().filter(|item| item.id != run).map(|item| item.sequence).min().unwrap_or(0);
+        let response = |items: &[RowItem]| {
+            let view = extract_subagents(items, 0);
+            let projection = view.transcript(run, Some(self.zone.clone()), page).ok_or_else(missing)?;
+            let (rows, projected) = self.projected(&projection);
+            let response = pb::TranscriptSubagentRowsResponse {
+                rows,
+                items: projected,
+                has_more: stored.truncated,
+                next_before_sequence: if stored.truncated { i64::try_from(u64_of(oldest)).unwrap_or(0) } else { 0 },
+                wording: wording().into(),
+                ..Default::default()
+            };
+            Ok((response, projection))
+        };
+        let (response, projection) = self.made_of(session, &stored.items, response).await?;
+        self.record_images(session, &projection);
+        Ok(response)
     }
 }
