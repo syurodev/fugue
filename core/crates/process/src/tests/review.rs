@@ -194,7 +194,8 @@ async fn a_spawn_that_fails_after_the_scope_was_verified_kills_it() {
     let kill = roots.scope_dir("fugue-vendor-sess-guard.scope").join("cgroup.kill");
     write(&kill, "0");
     let host = host();
-    host.shutdown(Duration::from_secs(5)).await.unwrap();
+    // Only the tasks end: a host that was shut down as a whole starts nothing.
+    host.0.supervisor.shutdown(Duration::from_secs(5)).await.unwrap();
     let mut options = roots.vendor("sess-guard", SLEEP, "");
     // Without the drain task the first one the host refuses is that of the wait.
     options.stderr_lines = true;
