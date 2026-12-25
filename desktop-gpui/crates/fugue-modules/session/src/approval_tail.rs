@@ -113,7 +113,6 @@ impl ApprovalTail {
     }
 
     /// The region, or nothing while it has no card, pending or folding away.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn render(
         &mut self,
         session: Option<&str>,

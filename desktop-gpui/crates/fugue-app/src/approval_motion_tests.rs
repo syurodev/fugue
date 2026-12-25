@@ -48,7 +48,7 @@ fn open<'a>(cx: &'a mut TestAppContext, numbers: &[usize], reduced: bool) -> (Sh
     draw(cx);
     draw(cx);
     // The cards of this first list are guarded like any new one; a test's clicks come after that.
-    std::thread::sleep(MOVE_GUARD);
+    pass(guard_ms(), cx);
     (shown.unwrap(), cx)
 }
 
@@ -72,6 +72,10 @@ fn open_frame(cx: &mut TestAppContext) -> (Entity<AppFrame>, &mut VisualTestCont
     });
     draw(cx);
     (frame, cx)
+}
+
+fn guard_ms() -> u64 {
+    MOVE_GUARD.as_millis() as u64
 }
 
 fn draw(cx: &mut VisualTestContext) {
@@ -149,22 +153,29 @@ fn under_reduced_motion_a_leaving_card_fades_without_folding(cx: &mut TestAppCon
 
 #[gpui::test]
 fn a_double_click_sends_one_answer_and_a_leaving_card_takes_none(cx: &mut TestAppContext) {
-    let (shown, cx) = open(cx, &[1, 2], false);
-    let allow = bounds("approval-demo-request-2-allowed", cx).unwrap().center();
+    // Three cards, so the line that counts them stays and the card above lands exactly where the answered one stood.
+    let (shown, cx) = open(cx, &[1, 2, 3], false);
+    cx.simulate_resize(gpui::size(screen_px(900.0), screen_px(1400.0)));
+    draw(cx);
+    let allow = bounds("approval-demo-request-3-allowed", cx).unwrap().center();
     press(allow, cx);
-    assert_eq!(phase(&shown, 2, cx), Some(ApprovalPhase::Inflight));
+    assert_eq!(phase(&shown, 3, cx), Some(ApprovalPhase::Inflight));
     press(allow, cx);
-    assert_eq!(phase(&shown, 1, cx), Some(ApprovalPhase::Idle));
-    // The host accepts: the lower card leaves, and the one above slides down over the place that was pressed.
-    pend(&shown, 2, &[1], cx);
+    assert_eq!(phase(&shown, 2, cx), Some(ApprovalPhase::Idle));
+    // The host accepts: the lower card leaves, and those above slide down over the place that was pressed. The fold takes
+    // 180 ms of the guard's 300.
+    pend(&shown, 2, &[1, 2], cx);
     press(allow, cx);
-    pass(400, cx);
-    assert_eq!(bounds(SECOND, cx), None);
+    assert_eq!(phase(&shown, 2, cx), Some(ApprovalPhase::Idle), "a click on the leaving card answered another");
+    pass(200, cx);
+    assert_eq!(bounds("approval-row-demo-request-3", cx), None);
+    assert!(bounds("approval-demo-request-2-allowed", cx).unwrap().contains(&allow), "no button slid under the pointer");
     press(allow, cx);
-    assert_eq!(phase(&shown, 1, cx), Some(ApprovalPhase::Idle), "a click meant for the folded card answered another");
-    std::thread::sleep(MOVE_GUARD);
-    press(bounds("approval-demo-request-1-allowed", cx).unwrap().center(), cx);
-    assert_eq!(phase(&shown, 1, cx), Some(ApprovalPhase::Inflight), "the card left behind takes clicks again");
+    assert_eq!(phase(&shown, 2, cx), Some(ApprovalPhase::Idle), "a click meant for the folded card answered another");
+    // Once the guard is over the same place answers the card that stands there now.
+    pass(guard_ms() - 200, cx);
+    press(allow, cx);
+    assert_eq!(phase(&shown, 2, cx), Some(ApprovalPhase::Inflight), "the card left behind takes clicks again");
 }
 
 #[gpui::test]

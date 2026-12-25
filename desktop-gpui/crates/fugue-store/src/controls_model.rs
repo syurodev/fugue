@@ -358,12 +358,12 @@ impl Controls {
         *self = Self { session_id, live, running, locked, model: std::mem::take(&mut self.model), ..Self::default() };
     }
 
-    /// The vault's state, told on every vault update. Locking wipes what was read and the sign-in; an unlock makes
-    /// what was refused for a locked vault worth asking again.
     pub(crate) fn locked(&self) -> bool {
         self.locked
     }
 
+    /// The vault's state, told on every vault update. Locking wipes what was read and the sign-in; an unlock makes
+    /// what was refused for a locked vault worth asking again.
     pub(crate) fn vault(&mut self, locked: bool) {
         let refused = |f: &Option<ControlFailure>| f.as_ref().is_some_and(|f| f.code == "vendor.vault_locked");
         let again = if locked { !self.locked } else { self.locked || refused(&self.usage.failure) || refused(&self.mcp.failure) };

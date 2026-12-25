@@ -2,8 +2,6 @@
 //! answers back in (FUG-416). The transcript view observes it and never sees the hostlink. The rules are in
 //! `approvals_model.rs`, the wording of a failure in `approvals_words.rs`.
 
-use std::time::Instant;
-
 use fugue_hostlink::{approvals_refused, ApprovalsCommand, ApprovalsUpdate, Command, Handle, SecretText};
 use gpui::Context;
 
@@ -60,7 +58,7 @@ impl ApprovalsStore {
 
     /// A click on one of a card's buttons.
     pub fn answer(&mut self, request_id: &str, action_id: &str, cx: &mut Context<Self>) {
-        self.state.tick(Instant::now());
+        self.state.tick(cx.background_executor().now());
         if let Some(command) = self.state.answer(request_id, action_id, &Self::fresh()) {
             self.send_all(vec![command], cx);
         }
@@ -76,7 +74,7 @@ impl ApprovalsStore {
         read_secret: impl FnMut(&str, &gpui::App) -> SecretText,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.state.tick(Instant::now());
+        self.state.tick(cx.background_executor().now());
         let mut read_secret = read_secret;
         let command = self.state.submit(request_id, &Self::fresh(), listed, |question| read_secret(question, cx));
         let sent = command.is_some();
@@ -134,7 +132,7 @@ impl ApprovalsStore {
     }
 
     pub fn apply(&mut self, update: ApprovalsUpdate, cx: &mut Context<Self>) {
-        self.state.tick(Instant::now());
+        self.state.tick(cx.background_executor().now());
         let (commands, redraw) = match update {
             // A read that changed nothing a card draws redraws nothing: the transcript view is not notified.
             ApprovalsUpdate::Pending { seq, result } => {
