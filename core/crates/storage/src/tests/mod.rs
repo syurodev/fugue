@@ -42,7 +42,8 @@ impl Drop for TempDir {
 }
 
 pub(crate) fn mode(path: &Path) -> u32 {
-    fs::metadata(path).unwrap().mode() & 0o7777
+    // Permission bits only: a setgid TMPDIR passes its bit down to every directory made in it.
+    fs::metadata(path).unwrap().mode() & 0o777
 }
 
 pub(crate) fn clock() -> FakeClock {

@@ -101,6 +101,6 @@ fn a_directory_that_inherits_the_setgid_bit_is_private() {
     fs::set_permissions(base.path(), fs::Permissions::from_mode(0o2700)).unwrap();
     let dir = base.join("data");
     DirLock::acquire(&dir).unwrap();
-    assert_eq!(mode(&dir) & 0o777, 0o700);
+    assert_eq!(mode(&dir), 0o700);
     DirLock::acquire(&dir).unwrap();
 }

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -37,8 +38,25 @@ func probeCommand(t *testing.T, bin, dataDir string) *exec.Cmd {
 	return cmd
 }
 
+// probeOnce runs the probe on dataDir to its end.
+func probeOnce(t *testing.T, bin, dataDir string) (string, error) {
+	t.Helper()
+	cmd := probeCommand(t, bin, dataDir)
+	type result struct {
+		out []byte
+		err error
+	}
+	got := probeAwait(t, func() result {
+		out, err := cmd.CombinedOutput()
+		return result{out, err}
+	})
+	return string(got.out), got.err
+}
+
 type storageProbe struct {
-	cmd    *exec.Cmd
+	cmd *exec.Cmd
+	// wait reaps the probe once; a later call returns the first result.
+	wait   func() error
 	stdin  io.WriteCloser
 	stdout *bufio.Reader
 	stderr strings.Builder
@@ -59,17 +77,30 @@ func startStorageProbe(t *testing.T, bin, dataDir string) *storageProbe {
 	if err := p.cmd.Start(); err != nil {
 		t.Fatalf("start storage_probe: %v", err)
 	}
+	p.wait = sync.OnceValue(p.cmd.Wait)
+	// t.Context is done before cleanups run, so a probe left running is killed; reap it.
+	t.Cleanup(func() {
+		if err := p.wait(); err != nil {
+			t.Logf("storage_probe at cleanup: %v", err)
+		}
+	})
 	return p
 }
 
 func (p *storageProbe) line(t *testing.T) string {
 	t.Helper()
-	line, err := p.stdout.ReadString('\n')
-	if err != nil {
-		waitErr := p.cmd.Wait()
-		t.Fatalf("storage_probe ended: %v, %v: %s", err, waitErr, p.stderr.String())
+	type result struct {
+		line string
+		err  error
 	}
-	return strings.TrimSpace(line)
+	got := probeAwait(t, func() result {
+		line, err := p.stdout.ReadString('\n')
+		return result{line, err}
+	})
+	if got.err != nil {
+		t.Fatalf("storage_probe ended: %v, %v: %s", got.err, probeAwait(t, p.wait), p.stderr.String())
+	}
+	return strings.TrimSpace(got.line)
 }
 
 func (p *storageProbe) generation(t *testing.T, want uint64) {
@@ -97,7 +128,7 @@ func (p *storageProbe) close(t *testing.T) {
 	if err := p.stdin.Close(); err != nil {
 		t.Fatalf("close stdin: %v", err)
 	}
-	if err := p.cmd.Wait(); err != nil {
+	if err := probeAwait(t, p.wait); err != nil {
 		t.Fatalf("storage_probe: %v: %s", err, p.stderr.String())
 	}
 }
@@ -270,8 +301,8 @@ func TestRustStorageAndTheGoHostExcludeEachOther(t *testing.T) {
 	bin, dataDir := buildStorageProbe(t), filepath.Join(t.TempDir(), "Fugue")
 
 	held := openGoStore(t, dataDir)
-	out, err := probeCommand(t, bin, dataDir).CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "already locked") {
+	out, err := probeOnce(t, bin, dataDir)
+	if err == nil || !strings.Contains(out, "already locked") {
 		t.Fatalf("storage_probe beside the Go host = %v: %s", err, out)
 	}
 	closeGoStore(t, held)
@@ -285,7 +316,7 @@ func TestRustStorageAndTheGoHostExcludeEachOther(t *testing.T) {
 	if err := probe.cmd.Process.Kill(); err != nil {
 		t.Fatalf("kill storage_probe: %v", err)
 	}
-	if err := probe.cmd.Wait(); err == nil {
+	if err := probeAwait(t, probe.wait); err == nil {
 		t.Fatal("a killed storage_probe exited cleanly")
 	}
 	if got := openGoStore(t, dataDir).Incarnation().LockGeneration; got != 3 {
@@ -308,8 +339,8 @@ func TestRustStorageRefusesASchemaNewerThanItsOwn(t *testing.T) {
 	}
 	closeGoStore(t, first)
 
-	out, err := probeCommand(t, bin, dataDir).CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "failed_precondition") || !strings.Contains(string(out), "schema is not supported") {
+	out, err := probeOnce(t, bin, dataDir)
+	if err == nil || !strings.Contains(out, "failed_precondition") || !strings.Contains(out, "schema is not supported") {
 		t.Fatalf("storage_probe on a newer schema = %v: %s", err, out)
 	}
 	db, err := storage.OpenDataDir(t.Context(), dataDir)
