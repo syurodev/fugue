@@ -8,6 +8,7 @@
 
 mod composer_storage;
 mod frame;
+mod frame_gate;
 mod grid_drag;
 mod grid_geometry;
 mod grid_keys;

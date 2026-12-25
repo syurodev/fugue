@@ -1,0 +1,32 @@
+//! What the app's tests tell a store that gates like a live one: no link thread stands behind it, so its commands go
+//! nowhere and only these calls move the vault and the link. `fugue-app` may not depend on `fugue-hostlink`, which
+//! is why the reports are made here. Compiled only with the `test-support` feature.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use fugue_hostlink::{Handle, LinkState, Update, VaultStatus, VaultUpdate};
+use gpui::Context;
+
+use crate::store::SessionStore;
+
+impl SessionStore {
+    /// A store that follows a host, so the vault gates it. Its vault is not read yet and its link is down.
+    pub fn unconnected(cx: &mut Context<Self>) -> Self {
+        Self::linked(Handle::closed(), None, cx)
+    }
+
+    /// The link moved, as the link thread reports it.
+    pub fn report_link(&mut self, link: LinkState, cx: &mut Context<Self>) {
+        self.apply(Update::Link(link), cx);
+    }
+
+    /// The answer to a read of the vault status: `locked`, `unlocked`, `not_configured`, or a word the app does not
+    /// know.
+    pub fn report_vault(&mut self, state: &str, cx: &mut Context<Self>) {
+        // Each answer is newer than the last, or the store drops it.
+        static SEQ: AtomicU64 = AtomicU64::new(1);
+        let status = VaultStatus { state: state.into(), ..Default::default() };
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        self.apply(Update::Vault(VaultUpdate::Status { seq, result: Ok(status) }), cx);
+    }
+}

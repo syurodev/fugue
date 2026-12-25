@@ -1,5 +1,5 @@
-//! Things that come into view by opacity alone (FUG-574): a row or card that arrives in a list, and the placeholder of
-//! a view that waits for the host.
+//! Things that come into view by opacity alone (FUG-574): a row or card that arrives in a list, the placeholder of
+//! a view that waits for the host, and a surface whose cover goes away (FUG-636).
 //!
 //! The opacity is worked out from the time since the thing arrived and set on a plain `div` that is always there, so
 //! the element tree, and with it focus and element state, is the same during and after the fade. Frames are asked for
@@ -42,6 +42,33 @@ pub fn appear<E: Styled>(element: E, elapsed: Duration, delay: Duration, rise: D
         element.opacity(alpha)
     } else {
         element
+    }
+}
+
+/// A surface that fades in when what covered it goes away (FUG-636). Its owner says when it is covered and draws the
+/// cover in its place; the first `show` after that starts the fade. One that was never covered shows at once.
+#[derive(Default)]
+pub struct Reveal {
+    covered: bool,
+    since: Option<Instant>,
+}
+
+impl Reveal {
+    /// The cover is drawn instead of the surface. A fade on its way ends with it.
+    pub fn cover(&mut self) {
+        *self = Self { covered: true, since: None };
+    }
+
+    /// `element`, the surface, as it looks this frame. The fade is timed by the executor's clock.
+    pub fn show<E: Styled>(&mut self, element: E, window: &mut Window, cx: &App) -> E {
+        let now = cx.background_executor().now();
+        if std::mem::take(&mut self.covered) {
+            self.since = Some(now);
+        }
+        match self.since {
+            Some(since) => appear(element, now.duration_since(since), Duration::ZERO, fade_time(cx), window, cx),
+            None => element,
+        }
     }
 }
 

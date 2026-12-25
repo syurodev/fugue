@@ -8,6 +8,8 @@ publish.workspace = true
 # Sample data for the screenshots of the app (`cargo run -p fugue-app --features shots`); never part of a normal build.
 [features]
 shots = []
+# A store that gates like a live one with no link behind it, for the tests of the app.
+test-support = []
 
 [dependencies]
 fugue-hostlink.workspace = true

@@ -18,7 +18,7 @@ use gpui::prelude::*;
 use gpui::{div, App, Context, Div, Entity, FocusHandle, IntoElement, Render, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{h_flex, v_flex};
-use ui_kit::Tokens;
+use ui_kit::{Reveal, Tokens};
 
 use crate::grid_keys::{
     CancelSlotDrag, FocusSlot1, FocusSlot2, FocusSlot3, FocusSlot4, FocusSlot5, FocusSlot6, ToggleAgentPanel, ToggleMaximize, KEY_CONTEXT,
@@ -80,7 +80,7 @@ pub struct AppFrame {
     /// While a slot is dragged: the slot under the pointer and the zone the drop would take, only when the model allows it.
     pub(crate) slot_drop: Option<(SlotId, DropZone)>,
     /// Where the grid's keys are routed: the frame's root, so they work with focus anywhere inside the window.
-    focus: FocusHandle,
+    pub(crate) focus: FocusHandle,
     /// Set when the user opened or focused a slot by a command: the next frame moves the window's focus into it.
     pub(crate) focus_request: bool,
     pub(crate) accounts: Entity<AccountsView>,
@@ -110,6 +110,9 @@ pub struct AppFrame {
     pub(crate) layout: Entity<LayoutStore>,
     /// The layout change on its way, with what its closed slots still draw (`grid_motion.rs`).
     pub(crate) slot_motion: Option<SlotMotion>,
+    /// The rail, sidebar and slots fade in when a gate this window drew goes away; a window that drew none shows them
+    /// at once (FUG-636).
+    pub(crate) reveal: Reveal,
     perf: Option<Rc<RefCell<Perf>>>,
     /// The OS appearance and stored-theme observers (`theme.rs`).
     _theme_subscriptions: Vec<Subscription>,
@@ -208,6 +211,7 @@ impl AppFrame {
             arrival: None,
             layout,
             slot_motion: None,
+            reveal: Reveal::default(),
             tree,
             perf: Perf::from_env(launched, fugue_store::window_pool_index(window_id).unwrap_or(0)),
             _theme_subscriptions: theme_subscriptions,
@@ -293,14 +297,6 @@ impl AppFrame {
         self.open_with(Place::Beside, SlotKind::Inbox, focus, true, cx);
     }
 
-    /// True while the vault stands in front of the app: a real host whose vault is not known to be unlocked. It
-    /// does not look at the connection, so a lost link with a locked or unread vault is still closed; the gate
-    /// draws the link-state screen in its own place while the link is down.
-    pub(crate) fn gated(&self, cx: &App) -> bool {
-        let store = self.store.read(cx);
-        store.is_live() && store.vault_blocks(cx)
-    }
-
     /// The workspace a new secret can be scoped to: the active slot's session's, else the first one that has an id.
     fn vault_workspace(&self, cx: &App) -> Option<(String, String)> {
         let store = self.store.read(cx);
@@ -331,7 +327,7 @@ impl AppFrame {
 
     /// The window's content with the perf probe. The window's border and shadow are `Root`'s alone: a second one
     /// stops the pointer's moves before the text selection sees them, so a drag selects nothing (FUG-610).
-    fn surface(&self, frame: impl IntoElement) -> Div {
+    pub(crate) fn surface(&self, frame: impl IntoElement) -> Div {
         div().relative().size_full().child(frame).children(self.perf.as_ref().map(perf::probe))
     }
 }
@@ -345,25 +341,7 @@ impl Render for AppFrame {
         let gated = self.gated(cx);
         ui_kit::bar_overlays(gated, window, cx);
         if gated {
-            // A focus request made just before the lock must not fire after the unlock.
-            self.focus_request = false;
-            self.slot_motion = None;
-            // The vault is not unlocked: only the title bar and the gate are drawn. No rail, sidebar or slot exists
-            // to click, and no module view is built or asked to open.
-            // While the link is down the gate is replaced by the link-state screen, so the vault form is not drawn
-            // over a connection that cannot carry it, and nothing of the app shows through.
-            let content = self.render_link_state(cx).unwrap_or_else(|| self.vault_gate.clone().into_any_element());
-            let island = ui_kit::island(cx).flex_1().min_w_0().child(content);
-            let body = h_flex().items_stretch().flex_1().min_h_0().px_1().pb_1().child(island);
-            // Cmd/Ctrl+K works behind the gate too (it lists only what works there); Cmd/Ctrl+P opens the same list, because Quick Open is not offered there.
-            let frame = crate::palette::frame_actions(v_flex().size_full(), cx)
-                .track_focus(&self.focus)
-                .bg(app_bg)
-                .text_color(fg)
-                .text_size(px(13.0))
-                .child(self.render_title_bar(cx))
-                .child(body);
-            return self.surface(frame);
+            return self.render_gate(cx);
         }
 
         let body = h_flex()
@@ -375,6 +353,8 @@ impl Render for AppFrame {
             .pb_1()
             .child(self.render_rail(cx))
             .child(self.render_area(window, cx));
+        // Opacity only: the rail, sidebar and slots stand where they belong, and take focus and clicks, from the start.
+        let body = self.reveal.show(body, window, cx);
 
         let frame = crate::palette::frame_actions(v_flex().size_full(), cx)
             .track_focus(&self.focus)
@@ -396,3 +376,7 @@ impl Render for AppFrame {
         self.surface(frame)
     }
 }
+
+#[cfg(test)]
+#[path = "frame_reveal_tests.rs"]
+mod reveal_tests;
