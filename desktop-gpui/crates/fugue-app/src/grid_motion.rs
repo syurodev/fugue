@@ -64,8 +64,8 @@ enum Content {
     Module,
 }
 
-/// How a body sits in the frame that moves over it: as wide as `laid` and centred across (`body_left`), so only what
-/// is beyond its widest row, or else its right side, is cut off while the room is on its way.
+/// How a body sits in the frame that moves over it: as wide as `laid`, placed across it by `body_left`, so only its
+/// empty margin or its right side is cut off while the room is on its way.
 #[derive(Clone, Copy)]
 pub(crate) struct Fit {
     laid: Rect,
@@ -100,10 +100,10 @@ impl Fit {
         let border = on_device(BORDER, self.scale).max(1.0 / self.scale);
         let width = (self.laid.w - 2.0 * border).max(0.0);
         let height = (self.laid.h - 2.0 * border - on_device(f32::from(px(HEADER_H)), self.scale)).max(0.0);
-        // Only the Session says how wide its rows get; any other body is taken to fill its width.
-        // The list's gutters are not part of the margin: the widest row keeps them, as it does in a narrow slot.
-        let slack = if self.session { ((width - f32::from(px(READING_COLUMN + 2.0 * GUTTER))) / 2.0).max(0.0) } else { 0.0 };
-        let left = body_left(self.now.w, self.laid.w, slack);
+        // Only the Session says how wide its rows get. The list's gutters count as part of its column: the widest row
+        // keeps them, as it does in a narrow slot.
+        let column = self.session.then(|| f32::from(px(READING_COLUMN + 2.0 * GUTTER)));
+        let left = body_left(self.now.w - 2.0 * border, width, column);
         let held = div().absolute().flex().flex_col().w(screen_px(width)).left(screen_px(left));
         let held = match self.height {
             Height::Frames => held.top_0().bottom_0(),

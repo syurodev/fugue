@@ -310,9 +310,21 @@ fn the_gate_drops_every_piece_of_a_maximize_and_of_a_close() {
 }
 
 #[test]
-fn a_body_starts_left_of_its_frame_only_by_its_empty_margin() {
-    assert_eq!(body_left(1200.0, 1000.0, 0.0), 100.0);
-    assert_eq!(body_left(500.0, 1000.0, 0.0), 0.0);
-    assert_eq!(body_left(900.0, 1000.0, 90.0), -50.0);
-    assert_eq!(body_left(500.0, 1000.0, 90.0), -90.0);
+fn a_reading_column_goes_from_where_it_stood_to_where_it_ends() {
+    let column = Some(800.0);
+    // Where the rows start on screen: the body's place and the margin it was laid out with.
+    let rows = |now: f32, laid: f32| body_left(now, laid, column) + ((laid - 800.0) / 2.0).max(0.0);
+    for (from, to) in [(1000.0, 500.0), (500.0, 1000.0), (1400.0, 1000.0), (700.0, 500.0)] {
+        assert_eq!(rows(from, to), rows(from, from), "no jump on the first frame of {from} to {to}");
+        assert_eq!(body_left(to, to, column), 0.0);
+        let way: Vec<f32> = (0..=10).map(|i| rows(from + (to - from) * i as f32 / 10.0, to)).collect();
+        assert!(way.is_sorted() || way.iter().rev().is_sorted(), "one way only: {way:?}");
+        assert!(way.iter().all(|left| *left >= 0.0), "no line loses its start: {way:?}");
+    }
+}
+
+#[test]
+fn a_body_that_fills_its_width_is_centred_and_never_starts_left_of_the_room() {
+    assert_eq!(body_left(1200.0, 1000.0, None), 100.0);
+    assert_eq!(body_left(500.0, 1000.0, None), 0.0);
 }

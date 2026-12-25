@@ -85,10 +85,18 @@ impl Stand {
     }
 }
 
-/// Where a body `laid` wide starts, from the left of a frame now `now` wide: centred across it, but no further left
-/// than `slack`, the empty margin the body has beside its widest row, so the start of a line is never cut off.
-pub(crate) fn body_left(now: f32, laid: f32, slack: f32) -> f32 {
-    ((now - laid) / 2.0).max(-slack).round()
+/// Where a body `laid` wide starts, from the left of a room now `now` wide. A body whose rows get no wider than `column`
+/// keeps them where a body at rest in that room has them, so they start where they stood, whether the room grows or
+/// shrinks, and no line loses its start. Any other body fills its width: it is centred, but never starts left of the room.
+pub(crate) fn body_left(now: f32, laid: f32, column: Option<f32>) -> f32 {
+    let left = match column {
+        Some(column) => {
+            let margin = |room: f32| ((room - column) / 2.0).max(0.0);
+            margin(now) - margin(laid)
+        }
+        None => ((now - laid) / 2.0).max(0.0),
+    };
+    left.round()
 }
 
 /// The boundary a slot comes out of or goes into: along the columns when its whole column is new or goes, else along
