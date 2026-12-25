@@ -57,6 +57,8 @@ pub struct Composer {
     /// The way down from the middle of a new session, while it lasts.
     pub(crate) gliding: Option<Gliding>,
     listening: Vec<Subscription>,
+    /// The slot is closing: the lines and chips stay as last drawn (`retire`).
+    pub(crate) retired: bool,
     /// A new session's title, while this composer stands in the middle of the slot.
     pub(crate) heading: Option<Heading>,
 }
@@ -83,8 +85,10 @@ impl Composer {
     }
 
     /// The view of a session whose slot is closing: it is drawn until the slot has folded away, so it stops listening
-    /// to its store here, when it would have been dropped, and closes what stands over it.
+    /// to its store here, when it would have been dropped, and closes what stands over it. The store lets go of the
+    /// session's files and failure at once; the view goes on showing the lines and chips it last drew.
     pub fn retire(&mut self, cx: &mut Context<Self>) {
+        self.retired = true;
         self.listening.clear();
         self.panels.reset(cx);
         self.menu = CaretMenu::default();
@@ -190,6 +194,7 @@ impl Composer {
             gliding: None,
             heading: None,
             listening: subscriptions,
+            retired: false,
         };
         this.sync(window, cx);
         this

@@ -182,3 +182,24 @@ fn the_gate_or_another_layout_drops_what_a_closed_slot_kept() {
         assert_eq!(Rc::strong_count(&kept), 1);
     }
 }
+
+#[test]
+fn only_a_new_or_closed_slot_keeps_its_height_and_a_new_one_keeps_it_through_a_second_change() {
+    let mut grid = GridModel::new();
+    let first = grid.active();
+    let split = moving(&mut grid, None, (), |g| {
+        g.split(first, Split::Down);
+    });
+    let second = grid.active();
+    let keeps = |m: &Moving<(), ()>, id| m.pieces.iter().find(|p| p.id == id).map(Piece::keeps_height);
+    assert_eq!((keeps(&split, first), keeps(&split, second)), (Some(false), Some(true)));
+    let again = moving(&mut grid, Some(split), (), |g| {
+        g.split(first, Split::Right);
+    });
+    let third = grid.active();
+    assert_eq!((keeps(&again, first), keeps(&again, second), keeps(&again, third)), (Some(false), Some(true), Some(true)));
+    let closed = moving(&mut grid, Some(again), (), |g| {
+        g.close(third);
+    });
+    assert_eq!((keeps(&closed, third), keeps(&closed, first)), (Some(true), Some(false)));
+}

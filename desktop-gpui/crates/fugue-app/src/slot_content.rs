@@ -136,9 +136,8 @@ impl AppFrame {
 
     fn session_body(&self, slot: SlotId, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // A new session has no transcript: its composer stands in the middle, under the workspace's name.
-        if let Some(workspace) = self.window_state.read(cx).draft().filter(|_| self.draft_slot == Some(slot)) {
-            let name = self.store.read(cx).tree().workspaces().iter().find(|ws| ws.id == workspace).map(|ws| ws.name.clone());
-            let body = self.draft_body(name.unwrap_or_default(), cx);
+        if self.window_state.read(cx).draft().is_some() && self.draft_slot == Some(slot) {
+            let body = self.draft_body(self.draft_workspace_name(cx), cx);
             return drop_zone(&self.draft_composer, body, window, cx);
         }
         // A Session slot shows the session the grid gave it; with none there is nothing to read or write.
@@ -157,6 +156,14 @@ impl AppFrame {
         let (transcript, composer) = (views.transcript.clone(), views.composer.clone());
         let body = self.session_column(slot, transcript, &composer, cx);
         drop_zone(&composer, body, window, cx)
+    }
+
+    /// The name of the workspace a new session is being written for, empty without one.
+    pub(crate) fn draft_workspace_name(&self, cx: &App) -> String {
+        let workspace = self.window_state.read(cx).draft();
+        let tree = self.store.read(cx).tree();
+        let found = workspace.and_then(|id| tree.workspaces().iter().find(|ws| ws.id == id));
+        found.map(|ws| ws.name.clone()).unwrap_or_default()
     }
 
     /// The composer of a new session under its question.

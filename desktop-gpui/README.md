@@ -378,12 +378,15 @@ they take the room: 280 ms (`Opening::FRAME`, the Kit's `easing_move`), the new 
 `duration_normal`. `fugue-app/src/grid_geometry.rs` holds the rectangles (pure, tested), `grid_motion.rs` draws them and
 `ui-kit/src/travel.rs` is the one clock. At rest the grid is the flex layout again and no frame is asked for.
 
-- A slot's body is laid out once, at the size it ends at, centred across the moving frame and clipped by it; a Session is
-  held to the bottom. The header follows the frame.
+- A slot's body is laid out at the width it ends at, so its text wraps once, and centred across the moving frame but
+  never left of it: only the right side is cut off while the room is on its way. In a slot that stays, the body is as tall
+  as the frame, as under a gutter drag. A new or closed slot keeps its whole size and is clipped, a closed Session held to
+  the bottom. The header follows the frame.
 - A second change starts from what is drawn. A change from the keyboard or the palette, a resize or a gutter ends the
   movement at once; reduced motion never starts one.
 - A closed slot keeps its views until it has folded away. It takes no press, wheel, drop or focus, is not drawn twice if
-  what it showed opens elsewhere, and the vault gate drops it in the same frame.
+  what it showed opens elsewhere, and goes on showing the text, lines and chips it had. The vault gate drops it in the same
+  frame. A window that draws no frame drops it from a timer, after one to two spans of the movement.
 
 **Arrivals, waiting and placed slots (FUG-574).** Opacity only, set from the time since the thing arrived
 (`ui-kit/src/appear.rs`): the element is a plain `div` before, during and after, frames are asked for only while it is

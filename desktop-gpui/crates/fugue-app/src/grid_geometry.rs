@@ -29,13 +29,17 @@ fn find(layout: &[(SlotId, Rect)], id: SlotId) -> Option<Rect> {
     layout.iter().find(|(at, _)| *at == id).map(|(_, rect)| *rect)
 }
 
+/// `v` on a whole device pixel, ties going down as GPUI's do (`round_half_toward_zero`); no length here is negative.
+pub(crate) fn on_device(v: f32, scale: f32) -> f32 {
+    (v * scale - 0.5).ceil() / scale
+}
+
 /// Where the model puts every slot in a grid of `width` by `height`: the columns and their rows share the room left by
 /// the gaps in proportion to their weights, which is what the flex layout of the grid at rest does. Edges land on whole
 /// device pixels (`scale` of them to one of the grid's), as the layout engine rounds them, so a movement ends exactly
 /// where the grid at rest stands and no text wraps again there.
 pub(crate) fn slot_rects(columns: &[GridColumn], width: f32, height: f32, gap: f32, scale: f32) -> Layout {
-    // Ties go down, as GPUI's do (`round_half_toward_zero`); no coordinate here is negative.
-    let snap = |v: f32| (v * scale - 0.5).ceil() / scale;
+    let snap = |v: f32| on_device(v, scale);
     let share = |room: f32, count: usize, total: f32| (room - gap * count.saturating_sub(1) as f32).max(0.0) / total.max(f32::EPSILON);
     let unit_x = share(width, columns.len(), columns.iter().map(|c| c.weight).sum());
     let mut layout = Vec::new();
@@ -108,6 +112,8 @@ pub(crate) struct Piece<K> {
     pub(crate) id: SlotId,
     pub(crate) from: Rect,
     from_alpha: f32,
+    /// It came with a change that is still on its way: it never stood at a size of its own.
+    pub(crate) born: bool,
     pub(crate) gone: Option<(Fold, K)>,
 }
 
@@ -130,6 +136,14 @@ pub(crate) struct Change<'a> {
     pub(crate) gap: f32,
 }
 
+impl<K> Piece<K> {
+    /// Whether its body keeps the whole size it was laid out at, to be clipped: a new or closed slot is not squeezed
+    /// into a few pixels. A slot that stays has a body as tall as its frame.
+    pub(crate) fn keeps_height(&self) -> bool {
+        self.born || self.gone.is_some()
+    }
+}
+
 impl<C, K> Moving<C, K> {
     /// The movement of `change`, taken over from the one still on its way (`previous`, which leads to the layout before
     /// the change). `kept` holds, for every slot of the layout before, what to draw if the change closed it.
@@ -141,17 +155,18 @@ impl<C, K> Moving<C, K> {
         };
         let shown = |id: SlotId| drawn.iter().find(|s| s.id == id).copied();
         let stays = |id: SlotId| find(&after_rects, id).is_some();
+        let born: Vec<SlotId> = carried.iter().filter(|p| p.born).map(|p| p.id).collect();
         let mut pieces = Vec::new();
         // Closed by an earlier change and still folding: it goes on from where it is.
         for piece in carried {
             if let (Some((fold, kept)), Some(at)) = (piece.gone, shown(piece.id)) {
-                pieces.push(Piece { id: piece.id, from: at.rect, from_alpha: at.alpha, gone: Some((fold, kept)) });
+                pieces.push(Piece { id: piece.id, from: at.rect, from_alpha: at.alpha, born: false, gone: Some((fold, kept)) });
             }
         }
         for (id, kept) in kept {
             if let Some(at) = shown(id).filter(|_| !stays(id)) {
                 let fold = Fold::of(before, id, stays);
-                pieces.push(Piece { id, from: at.rect, from_alpha: at.alpha, gone: Some((fold, kept)) });
+                pieces.push(Piece { id, from: at.rect, from_alpha: at.alpha, born: false, gone: Some((fold, kept)) });
             }
         }
         // A fold whose neighbour has closed since moves on to that neighbour's own.
@@ -168,7 +183,8 @@ impl<C, K> Moving<C, K> {
                 Some(at) => (at.rect, at.alpha),
                 None => (Fold::of(after, *id, |i| find(&existing, i).is_some()).rect(*target, &existing, gap), 0.0),
             };
-            pieces.push(Piece { id: *id, from, from_alpha, gone: None });
+            let born = born.contains(id) || shown(*id).is_none();
+            pieces.push(Piece { id: *id, from, from_alpha, born, gone: None });
         }
         let mut moving = Self { clock, targets: after_rects, pieces, drawn: Vec::new() };
         moving.drawn = moving.frame(0.0, 0.0, gap);

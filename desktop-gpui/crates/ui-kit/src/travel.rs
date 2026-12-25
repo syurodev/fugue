@@ -2,6 +2,8 @@
 //! the layout puts them. One clock per change; a second change starts a new one from what is drawn at that instant.
 //! The owner keeps the rectangles, this only says how far along they are, and asks for frames only until they arrive.
 
+use std::time::Duration;
+
 use gpui::{App, Window};
 use gpui_component::ActiveTheme as _;
 
@@ -27,6 +29,9 @@ impl Default for Travel {
 }
 
 impl Travel {
+    /// How long a change is on its way once its first frame is drawn.
+    pub const SPAN: Duration = Opening::FRAME.open;
+
     /// Where the change stands this frame, the first call being its start. `None` once it has arrived, and under
     /// reduced motion, where positions are final at once.
     pub fn at(&self, window: &mut Window, cx: &mut App) -> Option<TravelAt> {

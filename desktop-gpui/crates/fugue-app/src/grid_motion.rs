@@ -3,22 +3,34 @@
 //! grid is the flex layout of `grid_view.rs` again. Only the pointer's paths call `travel`, so a change from the
 //! keyboard or the Command Palette is instant, and it ends whatever was still moving.
 //!
-//! A slot's body is laid out once, at the size it ends at, and clipped by the frame that moves over it. A closed slot
-//! keeps what it drew until it has folded away: it takes no pointer, no focus and no drop, and the vault gate drops it.
+//! A slot's body is laid out at the width it ends at, so its text wraps once. In a slot that stays, the body is as tall
+//! as the frame that moves over it, as under a gutter drag; a new or closed slot keeps its whole size and is clipped. A
+//! closed slot keeps what it drew until it has folded away: it takes no pointer, no focus and no drop, and the vault gate drops it.
+
+use std::cell::Cell;
+use std::rc::Rc;
 
 use fugue_module_session::{Composer, SubagentsSlotView, TranscriptView};
 use fugue_store::{Slot, SlotId, SlotKind};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Context, Entity, SharedString, Window};
+use gpui::{div, AnyElement, App, Context, Entity, SharedString, Task, Window};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{px, screen_px, Travel};
 
 use crate::frame::{AppFrame, SlotFocus};
-use crate::grid_geometry::{current, slot_rects, Change, Moving, Rect, Shown};
+use crate::grid_geometry::{current, on_device, slot_rects, Change, Moving, Rect, Shown};
 use crate::grid_view::GAP;
 use crate::slot::{self, SlotCaps, SlotHeader, HEADER_H};
 
-pub(crate) type SlotMotion = Moving<Travel, Kept>;
+pub(crate) type SlotMotion = Moving<Clock, Kept>;
+
+/// The one clock of a movement, and what ends the movement when no frame is drawn to do it.
+pub(crate) struct Clock {
+    travel: Travel,
+    /// Set by every frame of the movement; the first span has it from the start.
+    drew: Rc<Cell<bool>>,
+    _expiry: Task<()>,
+}
 
 /// The island's border on each side: GPUI's `border_1`, which the text size does not scale.
 const BORDER: f32 = 1.0;
@@ -51,22 +63,48 @@ enum Content {
     Module,
 }
 
-/// How a body sits in the frame that moves over it: laid out at `laid`, centred across, and held to the bottom (a
-/// Session, so its composer stays put) or to the top.
+/// How a body sits in the frame that moves over it: as wide as `laid`, centred across but never starting left of the
+/// frame, so only its right side is cut off while the room is on its way.
 #[derive(Clone, Copy)]
 pub(crate) struct Fit {
     laid: Rect,
     now: Rect,
-    bottom: bool,
+    height: Height,
+    scale: f32,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Height {
+    /// The frame's, at each step.
+    Frames,
+    /// The one `laid` gives, held to the frame's top.
+    Top,
+    /// The same, held to its bottom (a Session, so its composer stays put).
+    Bottom,
 }
 
 impl Fit {
+    fn new(laid: Rect, now: Rect, whole: bool, session: bool, scale: f32) -> Self {
+        let height = match (whole, session) {
+            (false, _) => Height::Frames,
+            (true, false) => Height::Top,
+            (true, true) => Height::Bottom,
+        };
+        Self { laid, now, height, scale }
+    }
+
     pub(crate) fn body(self, body: AnyElement) -> AnyElement {
-        let width = (self.laid.w - 2.0 * BORDER).max(0.0);
-        let height = (self.laid.h - 2.0 * BORDER - f32::from(px(HEADER_H))).max(0.0);
-        let held = div().absolute().flex().flex_col().w(screen_px(width)).h(screen_px(height));
-        let held = held.left(screen_px(((self.now.w.max(0.0) - self.laid.w) / 2.0).round()));
-        let held = if self.bottom { held.bottom_0() } else { held.top_0() };
+        // As the layout engine gives them: a stroke is at least one device pixel, and lengths land on whole ones.
+        let border = on_device(BORDER, self.scale).max(1.0 / self.scale);
+        let width = (self.laid.w - 2.0 * border).max(0.0);
+        let height = (self.laid.h - 2.0 * border - on_device(f32::from(px(HEADER_H)), self.scale)).max(0.0);
+        let left = ((self.now.w - self.laid.w) / 2.0).max(0.0).round();
+        let held = div().absolute().flex().flex_col().w(screen_px(width)).left(screen_px(left));
+        let held = match self.height {
+            Height::Frames => held.top_0().bottom_0(),
+            Height::Top => held.top_0().h(screen_px(height)),
+            Height::Bottom => held.bottom_0().h(screen_px(height)),
+        };
         div().flex_1().min_h_0().relative().overflow_hidden().child(held.child(body)).into_any_element()
     }
 }
@@ -101,18 +139,29 @@ impl AppFrame {
         current(&mut self.slot_motion, false, &before_rects);
         let previous = self.slot_motion.take();
         let change = Change { before: &before, before_rects: &before_rects, after: self.grid.columns(), after_rects, gap };
-        let mut moving = Moving::new(Travel::default(), previous, change, kept);
+        let mut moving = Moving::new(Self::clock(window, cx), previous, change, kept);
         self.silence(&mut moving, window, cx);
         self.slot_motion = Some(moving);
+    }
+
+    /// A hidden window draws no frame, and nothing of a closed slot may wait for one: a movement that has drawn nothing
+    /// for a whole span of its own is dropped. One that draws late is left to its clock, and no frame is asked for.
+    fn clock(window: &mut Window, cx: &mut Context<Self>) -> Clock {
+        let drew = Rc::new(Cell::new(true));
+        let seen = drew.clone();
+        let expiry = cx.spawn_in(window, async move |this, cx| {
+            while seen.replace(false) {
+                cx.background_executor().timer(Travel::SPAN).await;
+            }
+            this.update(cx, |this, _| this.slot_motion = None).ok();
+        });
+        Clock { travel: Travel::default(), drew, _expiry: expiry }
     }
 
     fn keep(&self, slot: Slot, laid: Rect, cx: &App) -> Kept {
         let header = self.slot_header(slot, cx);
         let content = match slot.kind {
-            SlotKind::Session if self.draft_slot == Some(slot.id) => {
-                let draft = self.window_state.read(cx).draft_composer().read(cx).state().draft();
-                Content::Draft { workspace: draft.map(|d| d.workspace_name.clone()).unwrap_or_default() }
-            }
+            SlotKind::Session if self.draft_slot == Some(slot.id) => Content::Draft { workspace: self.draft_workspace_name(cx) },
             SlotKind::Session => match (self.grid.session_in(slot.id), self.slot_views(slot.id)) {
                 (Some(id), Some(views)) => {
                     Content::Session { id: id.to_owned(), transcript: views.transcript.clone(), composer: views.composer.clone() }
@@ -167,7 +216,8 @@ impl AppFrame {
         current(&mut self.slot_motion, false, &layout)?;
         // Taken out while it draws; dropped, with all it kept, once it has arrived.
         let mut moving = self.slot_motion.take()?;
-        let at = moving.clock.at(window, cx)?;
+        let at = moving.clock.travel.at(window, cx)?;
+        moving.clock.drew.set(true);
         moving.drawn = moving.frame(at.place, at.fade, gap);
         let mut stage = div().relative().size_full();
         for (piece, shown) in moving.pieces.iter().zip(&moving.drawn) {
@@ -175,8 +225,9 @@ impl AppFrame {
                 Some((_, kept)) => Some(self.closed_slot(kept, shown.rect, window, cx)),
                 None => self.grid.slot(piece.id).map(|slot| {
                     let laid = moving.target(piece.id).unwrap_or(shown.rect);
-                    let bottom = self.draft_slot != Some(slot.id) && self.slot_views(slot.id).is_some();
-                    self.render_slot(slot, Some(Fit { laid, now: shown.rect, bottom }), window, cx)
+                    let session = self.draft_slot != Some(slot.id) && self.slot_views(slot.id).is_some();
+                    let fit = Fit::new(laid, shown.rect, piece.keeps_height(), session, window.scale_factor());
+                    self.render_slot(slot, Some(fit), window, cx)
                 }),
             };
             stage = stage.children(element.map(|element| placed(*shown, element)));
@@ -196,9 +247,9 @@ impl AppFrame {
             _ => None,
         };
         let header = SlotHeader { icon: kept.icon, title: kept.title.clone(), subtitle: kept.subtitle.clone(), extra, drag: None };
-        let bottom = matches!(kept.content, Content::Session { .. });
+        let session = matches!(kept.content, Content::Session { .. });
         let body = self.closed_body(kept, window, cx);
-        let body = Fit { laid: kept.laid, now, bottom }.body(body);
+        let body = Fit::new(kept.laid, now, true, session, window.scale_factor()).body(body);
         let island = slot::slot(id, header, kept.caps, body, &cx.entity().downgrade(), cx);
         // The id of the live slot, so what the body keeps by element id (a scroll place) stays.
         let wrapped = div().id(("slot", id.get() as usize)).relative().flex().flex_col().size_full().child(island);
