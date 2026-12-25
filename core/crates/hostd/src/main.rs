@@ -5,7 +5,6 @@
 mod config;
 mod discovery;
 mod hooks;
-mod lock;
 mod log;
 mod service;
 mod state;
@@ -18,11 +17,11 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, ShutdownHandle, UnixServerBuilder};
+use fugue_storage::DirLock;
 
 use config::{parse_abs_path, Config, LogLevel};
 use discovery::{remove_host_file, write_host_file, HostFile};
 use hooks::HostHooks;
-use lock::DirLock;
 use log::HostLogger;
 use service::build_host_router;
 use state::HostState;
@@ -65,7 +64,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     };
     let euid = current_euid().map_err(|e| format!("determine effective uid: {e}"))?;
     verify_private_dir(&data_dir, euid, true).map_err(|e| format!("verify data directory: {e}"))?;
-    let _lock = DirLock::acquire(&data_dir, euid).map_err(|e| e.to_string())?;
+    let _lock = DirLock::acquire(&data_dir).map_err(|e| e.to_string())?;
     let logger = Arc::new(HostLogger::open(&data_dir, euid, cfg.log_level).map_err(|e| format!("open host log: {e}"))?);
     let socket_path = cfg.resolve_socket_path(&data_dir).map_err(|e| e.to_string())?;
     let server_cfg = UnixServerBuilder::new().socket_path(&socket_path).build().map_err(|e| format!("socket config: {e}"))?;

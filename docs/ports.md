@@ -60,6 +60,22 @@ Changed:
 - The `Bytes` and `string` twins of the Go API are one function each; `DefaultKDFParams` is not exported.
 - Argon2id runs its lanes one after another, so a derivation takes longer than in Go.
 
+## `internal/storage` to `core/crates/storage` (FUG-603)
+
+| | |
+| --- | --- |
+| Original | `internal/storage` of this repository; `internal/storage/migrations/*.sql` stays the one source for both hosts |
+| Stored format | Unchanged: `fugue.db`, `fugue.lock`, `schema_migrations`, `exec_host` |
+| Vector tests | Both hosts on one data directory, in `cmd/fugue/contract_rust_storage_test.go`: `TestRustStorageOpensWhatTheGoHostWrote`, `TestRustStorageCreatesTheSchemaTheGoHostCreates`, `TestRustStorageAndTheGoHostExcludeEachOther`, `TestRustStorageRefusesASchemaNewerThanItsOwn` |
+
+Changed:
+
+- Opening is stricter than in Go (ADR 0008).
+- A queued call runs and may commit after its caller is gone, where Go cancels it with the context; a
+  dropped or timed out call has an unknown outcome (ADR 0008).
+- One thread owns the connection and the data directory lock, so the lock outlives every running query.
+- `CurrentHostIncarnation` is not carried over: only Go tests call it. `vault.SQLKeyringStore` belongs to the vault port.
+
 ## `internal/vault` (F1.2)
 
 | | |
@@ -107,8 +123,10 @@ Port to Rust approved by the owner on 2026-12-24 (rule 7).
 
 Changed (behaviour changes are recorded in ADR 0007):
 
-- The keyring store moves the stored bytes (`load`, `create`); the vault parses them. The SQL store over `vault_meta`
-  comes with the storage crate, and the in-memory store is test code.
+- The keyring store moves the stored bytes (`load`, `create`); the vault parses them. `SqlKeyringStore` keeps them in
+  `vault_meta` through the storage crate (FUG-603), in the row and form Go reads (`TestRustVaultUnlocksTheKeyringTheGoHostStored`,
+  `TestRustVaultKeyringUnlocksInTheGoHost`), and the in-memory store is test code. It never replaces a row,
+  where Go's `Save` upserts, and reads at most 64 KiB.
 - A subscription is a `tokio::sync::watch` channel: it keeps the latest snapshot, and a gap in revisions replaces
   Go's lagging flag and `Resync`.
 - Passwords, keys and plaintext are `redact::Secret`, taken by value, in place of the `string` and byte-slice twins.
@@ -117,16 +135,17 @@ Changed (behaviour changes are recorded in ADR 0007):
 
 For the SQL store and the host:
 
-- `Vault::new` calls `load` on the calling thread. The store must not `block_on` there if that is a runtime thread.
+- `Vault::new` calls `load` on the calling thread, which `SqlKeyringStore` blocks without the async runtime.
 - A storage job calls `with_unlocked` around its commit. Never wait for storage inside `with_unlocked` or in a
   lock guard.
-- `create` is a plain `INSERT` into `vault_meta`; a conflict is `already_exists`, and it returns `Ok` only after
-  the commit.
 - Read `retry_after_seconds` from an error before wrapping it.
 - Answer a setup or unlock from `snapshot()`, not from `Ok(())`.
 - Call `Vault::shutdown` before closing the store.
+- Never call the SQL store from inside a storage job: it would wait for the thread it runs on.
 - Await `setup` in the request's own future and never spawn it, so a disconnect drops it and nothing is stored.
-  Test a real disconnect during setup.
+  Test a real disconnect during setup. `SqlKeyringStore` also refuses the insert (`canceled`) when the caller
+  left while it waited for the storage thread; only one that leaves during the insert or before reading the
+  result leaves a keyring behind.
 
 ## `internal/storage` (F1.3)
 

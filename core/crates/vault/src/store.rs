@@ -1,5 +1,7 @@
 //! The persistence boundary of the vault.
 
+use std::sync::Weak;
+
 use fugue_platform::errcode::Error;
 
 /// Persists the one vault keyring, as the JSON it is stored as: the wrapped data key and the KDF
@@ -19,5 +21,9 @@ pub trait KeyringStore: Send + Sync {
 
     /// Stores the first keyring. It must never replace one that exists: that would lose every
     /// record sealed under it. An existing keyring is `already_exists`.
-    fn create(&self, keyring: &[u8]) -> Result<(), Error>;
+    ///
+    /// `caller` is dead once nobody waits for the setup, and so for its recovery key. A store that
+    /// makes the write wait checks it last, right before writing: then it stores nothing and is
+    /// `canceled`.
+    fn create(&self, keyring: &[u8], caller: &Weak<()>) -> Result<(), Error>;
 }

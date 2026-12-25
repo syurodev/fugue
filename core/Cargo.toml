@@ -11,6 +11,7 @@ members = [
     "crates/platform",
     "crates/crypto",
     "crates/vault",
+    "crates/storage",
 ]
 
 [workspace.package]
@@ -23,6 +24,7 @@ fugue-rpc = { path = "crates/rpc" }
 fugue-proto = { path = "crates/proto" }
 fugue-platform = { path = "crates/platform" }
 fugue-crypto = { path = "crates/crypto" }
+fugue-storage = { path = "crates/storage" }
 
 # RPC & protobuf boundary (isolated to crates/rpc and crates/proto).
 # Upgrade connectrpc, buffa or hyper only through a ticket that re-runs the transport suite:
@@ -81,6 +83,11 @@ regex = { version = "=1.13.2", default-features = false, features = ["std", "uni
 argon2 = { version = "=0.5.3", default-features = false, features = ["alloc", "zeroize"] }
 chacha20poly1305 = { version = "=0.10.1", default-features = false, features = ["alloc"] }
 poly1305 = { version = "=0.8.0", features = ["zeroize"] }
+
+# Storage crate (`crates/storage`): SQLite built from source (with FTS5) and the SQL migrations
+# the Go host embeds. 0.41 is the first line without RUSTSEC-2026-0459.
+rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled"] }
+include_dir = { version = "=0.7.4", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

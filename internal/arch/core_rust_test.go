@@ -14,7 +14,7 @@ import (
 //
 // Directory names under core/crates/ omit the fugue- prefix:
 // rpc (fugue-rpc), proto (fugue-proto), hostd (fugue-hostd), mcp-bridge (fugue-mcp-bridge),
-// platform (fugue-platform), crypto (fugue-crypto), vault (fugue-vault).
+// platform (fugue-platform), crypto (fugue-crypto), storage (fugue-storage), vault (fugue-vault).
 
 const (
 	coreRoot      = "core"
@@ -25,6 +25,7 @@ const (
 	coreMCPBridge = "mcp-bridge"
 	corePlatform  = "platform"
 	coreCrypto    = "crypto"
+	coreStorage   = "storage"
 	coreVault     = "vault"
 	coreFileLimit = 400
 )
@@ -35,8 +36,9 @@ func coreCrateTable() map[string][]string {
 		coreProto:     {},
 		corePlatform:  {},
 		coreCrypto:    {corePlatform},
-		coreVault:     {corePlatform, coreCrypto},
-		coreHostd:     {coreRPC, coreProto, corePlatform},
+		coreStorage:   {corePlatform},
+		coreVault:     {corePlatform, coreCrypto, coreStorage},
+		coreHostd:     {coreRPC, coreProto, corePlatform, coreStorage},
 		coreMCPBridge: {coreRPC, coreProto, corePlatform},
 	}
 }
@@ -44,6 +46,7 @@ func coreCrateTable() map[string][]string {
 var (
 	coreRPCDepName  = regexp.MustCompile(`\b(connectrpc[_-]build|connectrpc|buffa[_-]types|buffa|hyper[_-]util|hyper|http[_-]body[_-]util)\b`)
 	coreRMCPDepName = regexp.MustCompile(`\brmcp\b`)
+	coreSQLiteName  = regexp.MustCompile(`\b(rusqlite|libsqlite3[_-]sys)\b`)
 	coreUnsafeWord  = regexp.MustCompile(`\bunsafe\b`)
 	coreUnwrapCall  = regexp.MustCompile(`\.unwrap\s*\(`)
 	coreExpectCall  = regexp.MustCompile(`\.expect\s*\(`)
@@ -161,8 +164,12 @@ func coreRustGraphViolations(r repo) ([]string, error) {
 func coreDepIsolationProblems(c gpuiCrate) []string {
 	allowRPC := c.id == coreRPC || c.id == coreProto
 	allowRMCP := c.id == coreMCPBridge
+	allowSQLite := c.id == coreStorage
 	var out []string
 	for _, dep := range c.deps {
+		if !allowSQLite && coreSQLiteName.MatchString(dep.pkg) {
+			out = append(out, coreCratesDir+c.id+"/Cargo.toml: "+c.id+" may not depend on "+dep.pkg)
+		}
 		if !allowRPC && coreRPCDepName.MatchString(dep.pkg) {
 			out = append(out, coreCratesDir+c.id+"/Cargo.toml: "+c.id+" may not depend on "+dep.pkg)
 		}
@@ -190,7 +197,8 @@ func coreFileIsolationProblems(file, crateID, src string) []string {
 	return out
 }
 
-// coreRustIsolationViolations isolates connectrpc/buffa/hyper to rpc/proto and rmcp to mcp-bridge.
+// coreRustIsolationViolations isolates connectrpc/buffa/hyper to rpc/proto, rmcp to mcp-bridge and
+// the SQLite crates to storage, which re-exports rusqlite.
 func coreRustIsolationViolations(r repo) ([]string, error) {
 	crates, err := coreCrates(r)
 	if err != nil {
@@ -453,6 +461,8 @@ func coreRustRules() []gpuiRule {
 			"core/crates/hostd/Cargo.toml: hostd may not depend on hyper",
 			"core/crates/hostd/Cargo.toml: hostd may not depend on hyper-util",
 			"core/crates/hostd/Cargo.toml: hostd may not depend on http-body-util",
+			"core/crates/hostd/Cargo.toml: hostd may not depend on rusqlite",
+			"core/crates/hostd/Cargo.toml: hostd may not depend on libsqlite3-sys",
 			"core/crates/hostd/src/main.rs:2: connectrpc/buffa/hyper referenced outside crates/rpc or crates/proto",
 			"core/crates/hostd/src/main.rs:3: rmcp referenced outside crates/mcp-bridge",
 			"core/crates/hostd/src/main.rs:4: connectrpc/buffa/hyper referenced outside crates/rpc or crates/proto",
