@@ -72,15 +72,17 @@ func (v *volatile) ordinal(what, value string) string {
 const (
 	keyIncarnation   = "incarnationId"
 	keyIncarnationDB = "incarnation_id"
-	keyAcquiredAt    = "acquired_at"
-	keyStartedAt     = "startedAt"
-	keyStartedAtJSON = "started_at"
-	keyPID           = "pid"
-	keySocket        = "socketPath"
-	keySocketJSON    = "socket_path"
-	keyVersion       = "hostVersion"
-	keyVersionJSON   = "host_version"
-	keyPayload       = "payload"
+	// keyVaultIncarnation names one run of a host's vault.
+	keyVaultIncarnation = "incarnation"
+	keyAcquiredAt       = "acquired_at"
+	keyStartedAt        = "startedAt"
+	keyStartedAtJSON    = "started_at"
+	keyPID              = "pid"
+	keySocket           = "socketPath"
+	keySocketJSON       = "socket_path"
+	keyVersion          = "hostVersion"
+	keyVersionJSON      = "host_version"
+	keyPayload          = "payload"
 )
 
 // markerPID stands for the pid of the host under test.
@@ -96,6 +98,10 @@ func (v *volatile) field(name string, value any) (any, bool) {
 		// The incarnation the database was seeded with stays as it is.
 		if isText && text != "" && text != seededIncarnation {
 			return v.ordinal("incarnation", text), true
+		}
+	case keyVaultIncarnation:
+		if isText && text != "" {
+			return v.ordinal("vault", text), true
 		}
 	case keyStartedAt, keyStartedAtJSON:
 		return v.instant("time", text)

@@ -38,6 +38,8 @@ type contractCase struct {
 	hostConfig string
 	// deepDataDir puts the socket in the runtime directory.
 	deepDataDir bool
+	// seed writes to the data directory before the host starts.
+	seed func(t *testing.T, dataDir string)
 	run         func(h *contractHost)
 	gaps        []contractGap
 }
@@ -47,6 +49,7 @@ func contractCases() []contractCase {
 	cases = append(cases, helloCases()...)
 	cases = append(cases, lifecycleCases()...)
 	cases = append(cases, subscribeCases()...)
+	cases = append(cases, vaultCases()...)
 	cases = append(cases, heavySlotCases()...)
 	cases = append(cases, clientCases()...)
 	return append(cases, processCases()...)
@@ -115,6 +118,9 @@ func runContractCase(t *testing.T, kind string, c contractCase) []observation {
 	s := newScratch(t, kind, c.hostConfig)
 	if c.deepDataDir {
 		s.deepDataDir(t)
+	}
+	if c.seed != nil {
+		c.seed(t, s.dataDir)
 	}
 	version := hostVersion(t, kind)
 	seeded := storedRows(t, s.dataDir)

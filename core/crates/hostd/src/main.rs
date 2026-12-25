@@ -31,7 +31,7 @@ use discovery::{remove_host_file, write_host_file, HostFile};
 use events::EventHub;
 use hooks::HostHooks;
 use log::HostLogger;
-use services::{host, Core};
+use services::{host, vault as vault_service, Core};
 use state::HostState;
 use stop::{abandon, watch_stop, STOP_DEADLINE};
 
@@ -89,6 +89,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
 
     let (shutdown_handle, shutdown_rx) = ShutdownHandle::new();
     let hub = EventHub::new(store.incarnation().incarnation_id.clone());
+    vault_service::register_topic(&hub, &vault).map_err(|e| format!("register the vault topic: {e}"))?;
     let state = HostState::new(shutdown_handle.clone(), Arc::clone(&hub));
     host_topic::register(&hub, &state).map_err(|e| format!("register the host topics: {e}"))?;
     let hf = HostFile {
@@ -106,6 +107,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let core = Arc::new(Core { state: Arc::clone(&state), logger: Arc::clone(&logger), hub, store, vault });
     let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
     let router = host::routes(router, &core);
+    let router = vault_service::routes(router, &core);
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)));
     let serve_res = bound.serve(router, shutdown_rx, hooks).await;
 

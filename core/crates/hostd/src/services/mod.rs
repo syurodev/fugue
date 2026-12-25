@@ -10,6 +10,7 @@ use crate::log::HostLogger;
 use crate::state::HostState;
 
 pub(crate) mod host;
+pub(crate) mod vault;
 
 /// What the services share. It lives as long as the host.
 pub(crate) struct Core {
@@ -18,6 +19,5 @@ pub(crate) struct Core {
     pub(crate) hub: Arc<EventHub>,
     #[allow(dead_code)]
     pub(crate) store: Arc<Store>,
-    #[allow(dead_code)]
     pub(crate) vault: Vault,
 }

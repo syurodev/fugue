@@ -60,6 +60,13 @@ impl Vault {
         self.shared.throttle.retry_after()
     }
 
+    /// [`Vault::retry_after`] as a function of its own, for a lock guard: a guard must not own a
+    /// [`Vault`].
+    pub fn retry_after_reader(&self) -> impl Fn() -> u64 + Send + Sync + 'static {
+        let throttle = Arc::clone(&self.shared.throttle);
+        move || throttle.retry_after()
+    }
+
     async fn open(&self, opener: Opener, secret: Secret<Vec<u8>>) -> Result<(), Error> {
         self.running()?;
         let locks = self.shared.lifecycle().locks;
