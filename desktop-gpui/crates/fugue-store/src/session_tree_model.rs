@@ -79,6 +79,7 @@ pub struct TreeState {
     pub(crate) seen: Vec<String>,
     /// Row keys the user folded; absent means open.
     pub(crate) collapsed: HashSet<String>,
+    pub(crate) presses: crate::presses::Presses,
     /// The typed filter, trimmed. The host applies it.
     pub(crate) query: String,
     /// The row the keyboard stands on, by key, so a read does not move it.

@@ -32,6 +32,7 @@ mod rows;
 mod scale;
 mod scroll;
 mod section;
+mod state_change;
 mod step_slider;
 mod system_open;
 mod tab_face;
@@ -57,8 +58,8 @@ pub use composer::{
 };
 pub use context_menu::{is_menu_key, ContextMenu};
 pub use controls::{
-    button, checkbox, icon_button, labeled_icon_button, search_input, select, switch, text_input, textarea, ButtonKind, ControlSize,
-    CONTROL_H, CONTROL_H_COMPACT,
+    button, checkbox, icon_button, labeled_icon_button, search_input, select, swap_icon_button, switch, text_input, textarea, ButtonKind,
+    ControlSize, CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use dialog::{open_dialog, DialogSpec};
 pub use dialogs::{pick_new_path, pick_paths, Dialog, PickKind, PickOptions};
@@ -86,6 +87,7 @@ pub use rows::{
 pub use scale::{px, scale, screen_px, set_scale};
 pub use scroll::{centered_scroll, scroll_y, scrollbar_for};
 pub use section::{EmptyState, SectionCard, SettingRow};
+pub use state_change::{chevron_slot, presence, state_dot, unfold, Chevron, Press};
 pub use step_slider::{step_slider, Steps, STEP_SLIDER_H};
 pub use system_open::{open_approved, reveal, HostApproval, LocalPath};
 pub use tab_model::{ClosableTab, TabHistory};

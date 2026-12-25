@@ -4,10 +4,9 @@
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Div, ElementId, SharedString, Stateful};
 use gpui_component::{h_flex, v_flex};
-use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{TranscriptGroupEntry, TranscriptRowRecord};
-use ui_kit::{icon_slot, pill, pressable, running_dot, Tokens, LINE_QUIET, TEXT_SM};
+use ui_kit::{chevron_slot, pill, pressable, running_dot, unfold, Press, Tokens, LINE_QUIET, TEXT_SM};
 
 use crate::trow::Ctx;
 use crate::trow_line::{line, line_with_children};
@@ -16,15 +15,14 @@ use ui_kit::px;
 /// A header that opens and closes what is under it: the chevron sits in the icon slot, every line's own place.
 fn trigger(
     id: impl Into<ElementId>,
-    open: bool,
+    (open, press): (bool, Option<Press>),
     running: bool,
     title: SharedString,
     on_toggle: impl Fn(&mut App) + 'static,
     cx: &App,
 ) -> Stateful<Div> {
     let t = Tokens::of(cx);
-    let chevron = if open { Lucide::ChevronDown } else { Lucide::ChevronRight };
-    let head = h_flex().id(id).min_h(px(LINE_QUIET)).px_1().gap_2().items_center().child(icon_slot(chevron, false, cx)).child(
+    let head = h_flex().id(id).min_h(px(LINE_QUIET)).px_1().gap_2().items_center().child(chevron_slot(open, press)).child(
         div()
             .min_w_0()
             .overflow_hidden()
@@ -41,21 +39,24 @@ fn trigger(
 fn fold(group_key: &str, entry: &TranscriptGroupEntry, ctx: &Ctx, cx: &App) -> AnyElement {
     let key = format!("{group_key}/{}", entry.key);
     let open = ctx.state.is_open(&key, false);
-    let head = trigger(SharedString::from(format!("fold:{key}")), open, false, entry.label.clone().into(), ctx.toggler(&key, false), cx);
+    let press = ctx.state.pressed(&key);
+    let head =
+        trigger(SharedString::from(format!("fold:{key}")), (open, press), false, entry.label.clone().into(), ctx.toggler(&key, false), cx);
     let t = Tokens::of(cx);
     let members = open.then(|| {
         v_flex().ml_3().pl_2().border_l_1().border_color(t.border_subtle).children(entry.item_ids.iter().filter_map(|id| line(id, ctx, cx)))
     });
-    v_flex().child(head).children(members).into_any_element()
+    v_flex().child(head).children(members.map(|members| unfold(members, press))).into_any_element()
 }
 
 pub fn group(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
     let group = row.group.as_ref()?;
     let open = ctx.state.is_open(&row.key, group.open_by_default);
     let t = Tokens::of(cx);
+    let press = ctx.state.pressed(&row.key);
     let mut head = trigger(
         SharedString::from(format!("work:{}", row.key)),
-        open,
+        (open, press),
         group.running,
         group.header.clone().into(),
         ctx.toggler(&row.key, group.open_by_default),
@@ -74,5 +75,5 @@ pub fn group(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
         });
         v_flex().ml_3().pl_2().border_l_1().border_color(t.border_subtle).children(lines)
     });
-    Some(v_flex().w_full().child(head).children(entries).into_any_element())
+    Some(v_flex().w_full().child(head).children(entries.map(|entries| unfold(entries, press))).into_any_element())
 }

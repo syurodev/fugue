@@ -1,6 +1,7 @@
 //! One row of the virtual list: what every list looks alike in. The caller draws the content.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::prelude::*;
@@ -9,13 +10,12 @@ use gpui::{
     Window,
 };
 use gpui_component::h_flex;
-use gpui_kit_assets::IconName as Lucide;
 
 use crate::list_model::{ListRow, Rows};
 use crate::px;
+use crate::state_change::{Chevron, Press};
 use crate::theme::{Tokens, RADIUS_ROW, ROW_H};
 use crate::virtual_list::{RenderRow, RowState, VirtualList};
-use crate::widgets::lucide;
 
 /// Vertical gap between rows, as in the session tree.
 pub(crate) const ROW_GAP: f32 = 2.0;
@@ -36,6 +36,7 @@ pub(crate) struct Frame {
     pub list: WeakEntity<VirtualList>,
     pub focus: FocusHandle,
     pub reveal: Rc<RefCell<Option<SharedString>>>,
+    pub presses: Rc<RefCell<HashMap<SharedString, Press>>>,
     pub sticky: bool,
     pub header_height: Rc<Cell<Pixels>>,
     pub guessed_at: Rc<Cell<Pixels>>,
@@ -78,13 +79,13 @@ fn reveal_probe(frame: &Frame, ix: usize, key: SharedString) -> impl IntoElement
 }
 
 /// A chevron that folds the row, or the same room left empty where other rows have one.
-fn chevron(frame: &Frame, row: &ListRow, stuck: bool, cx: &App) -> Option<AnyElement> {
+fn chevron(frame: &Frame, row: &ListRow, stuck: bool) -> Option<AnyElement> {
     let Some(open) = row.expanded else {
         let spaced = !row.group && frame.rows.has_expandable_items();
         return spaced.then(|| div().w(px(CHEVRON)).flex_shrink_0().into_any_element());
     };
     let (list, focus, key) = (frame.list.clone(), frame.focus.clone(), row.key.clone());
-    let icon = if open { Lucide::ChevronDown } else { Lucide::ChevronRight };
+    let press = frame.presses.borrow().get(&row.key).copied();
     Some(
         div()
             .id("chevron")
@@ -92,7 +93,7 @@ fn chevron(frame: &Frame, row: &ListRow, stuck: bool, cx: &App) -> Option<AnyEle
             .aria_label(if open { "Collapse" } else { "Expand" })
             .flex_shrink_0()
             .cursor_pointer()
-            .child(lucide(icon, CHEVRON, cx))
+            .child(Chevron::new(open, press, CHEVRON))
             // A header folds on a click anywhere. On an item a press folds and stops, so the row does not also act.
             .when(!row.group && !stuck, |el| {
                 el.on_mouse_down(MouseButton::Left, move |_, window, cx| {
@@ -139,7 +140,7 @@ fn chrome(frame: &Frame, row: &ListRow, selected: bool, stuck: bool, content: An
                     .ok();
             })
         })
-        .children(chevron(frame, row, stuck, cx))
+        .children(chevron(frame, row, stuck))
         .child(div().flex_1().min_w_0().child(content))
         .into_any_element()
 }

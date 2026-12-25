@@ -10,7 +10,7 @@ use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{tool_default_open, tool_toggle_key, ItemRec};
 use ui_kit::px;
-use ui_kit::{icon_slot, pressable, Tokens, LINE_QUIET, TEXT_SM};
+use ui_kit::{chevron_slot, icon_slot, pressable, unfold, Tokens, LINE_QUIET, TEXT_SM};
 
 use crate::trow::{Ctx, OpenRunFn};
 use crate::trow_detail;
@@ -19,9 +19,10 @@ pub fn line(item_id: &str, item: &ItemRec, open_run: OpenRunFn, ctx: &Ctx, cx: &
     let t = Tokens::of(cx);
     let spec = Arc::clone(&item.spec);
     let open = spec.opens && ctx.state.tool_is_open(item_id);
+    let press = ctx.state.pressed(&tool_toggle_key(item_id));
     let lead = if spec.opens {
         let key = tool_toggle_key(item_id);
-        let chevron = icon_slot(if open { Lucide::ChevronDown } else { Lucide::ChevronRight }, false, cx);
+        let chevron = chevron_slot(open, press);
         let toggle = div().id(ElementId::from(SharedString::from(key.clone()))).flex_shrink_0().child(chevron);
         pressable(toggle, ctx.toggler(&key, tool_default_open(item)), cx).into_any_element()
     } else {
@@ -47,6 +48,6 @@ pub fn line(item_id: &str, item: &ItemRec, open_run: OpenRunFn, ctx: &Ctx, cx: &
         move |cx| open_run(run.clone(), cx),
         cx,
     ));
-    let detail = open.then(|| trow_detail::render(item_id, ctx, cx));
+    let detail = open.then(|| unfold(trow_detail::render(item_id, ctx, cx), press));
     v_flex().w_full().min_w_0().child(header).children(detail).into_any_element()
 }

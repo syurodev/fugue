@@ -10,7 +10,7 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::px;
-use ui_kit::{lucide, pill, status_dot, Tokens, ICON_SM, RADIUS_ROW, ROW_H, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{lucide, pill, state_dot, Chevron, Press, Tokens, ICON_SM, RADIUS_ROW, ROW_H, TEXT_BODY, TEXT_CAPTION, TEXT_SM};
 
 /// A click on the row.
 pub type OnRow = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -28,6 +28,8 @@ pub struct RowLook {
     pub cursor: bool,
     /// No tooltip: a card hangs on this row, and the tooltip would come up over it.
     pub quiet: bool,
+    /// When the user last folded or unfolded the row.
+    pub press: Option<Press>,
 }
 
 /// What a member is called: its role, else its title.
@@ -80,7 +82,7 @@ pub(crate) fn mark_letter(vendor: VendorKind) -> Option<&'static str> {
 }
 
 /// The dot before a status line: one colour per state, and the same colour for the same state everywhere.
-fn dot(state: RowState, cx: &App) -> AnyElement {
+fn dot(key: &str, state: RowState, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     let color = match state {
         RowState::Ready => t.status_success,
@@ -89,10 +91,10 @@ fn dot(state: RowState, cx: &App) -> AnyElement {
         RowState::Failed => t.status_danger,
         RowState::Closed | RowState::Unknown => t.fg_subtle,
     };
-    status_dot(color).into_any_element()
+    state_dot(SharedString::from(format!("dot:{key}")), state as u8, color).into_any_element()
 }
 
-fn status_line(state: RowState, text: impl Into<SharedString>, cx: &App) -> AnyElement {
+fn status_line(key: &str, state: RowState, text: impl Into<SharedString>, cx: &App) -> AnyElement {
     let t = Tokens::of(cx);
     h_flex()
         .gap_1()
@@ -100,7 +102,7 @@ fn status_line(state: RowState, text: impl Into<SharedString>, cx: &App) -> AnyE
         .min_w_0()
         .text_size(px(TEXT_CAPTION))
         .text_color(t.fg_muted)
-        .child(dot(state, cx))
+        .child(dot(key, state, cx))
         .child(div().truncate().child(text.into()))
         .into_any_element()
 }
@@ -186,20 +188,20 @@ fn parts(row: &Row, cx: &App) -> Parts {
             plain(
                 lucide(Lucide::Users, ICON_SM, cx).into_any_element(),
                 session.title.clone().into(),
-                Some(status_line(*combined, line, cx)),
+                Some(status_line(&row.key, *combined, line, cx)),
                 chip(session, cx),
             )
         }
         RowKind::Member(session) => plain(
             vendor_mark(session.vendor, cx),
             member_name(session).to_owned().into(),
-            Some(status_line(session.state, member_line(session), cx)),
+            Some(status_line(&row.key, session.state, member_line(session), cx)),
             chip(session, cx),
         ),
         RowKind::Session(session) | RowKind::Closed(session) => plain(
             lucide(Lucide::Bot, ICON_SM, cx).into_any_element(),
             session.title.clone().into(),
-            Some(status_line(session.state, session.status_line.clone(), cx)),
+            Some(status_line(&row.key, session.state, session.status_line.clone(), cx)),
             chip(session, cx),
         ),
         RowKind::ClosedFold { count, .. } => Parts {
@@ -241,7 +243,7 @@ pub fn row_element(row: &Row, look: RowLook, on_row: OnRow, on_chevron: OnChevro
             .id(SharedString::from(format!("chev-{}", row.key)))
             .flex_shrink_0()
             .cursor_pointer()
-            .child(lucide(if open { Lucide::ChevronDown } else { Lucide::ChevronRight }, CHEVRON, cx))
+            .child(Chevron::new(open, look.press, CHEVRON))
             // A press here folds the row and stops there, so the row behind it does not also act.
             .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                 cx.stop_propagation();

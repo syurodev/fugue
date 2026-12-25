@@ -286,6 +286,7 @@ impl Render for SessionTreeView {
                         selected: selected.as_deref().is_some_and(|s| row.session_id() == Some(s)),
                         cursor: focused && cursor_key.as_deref() == Some(row.key.as_str()),
                         quiet: carded.is_some() && lead_of(row) == carded.as_deref(),
+                        press: state.tree().pressed(&row.key),
                     };
                     let key = row.key.clone();
                     let row_store = store_weak.clone();

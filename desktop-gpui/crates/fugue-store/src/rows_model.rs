@@ -137,6 +137,7 @@ pub struct RowsState {
     /// Item ids whose delta already asked for a tail read.
     asked: HashSet<String>,
     open: HashMap<String, bool>,
+    presses: crate::presses::Presses,
     locked: bool,
     pub(super) details: crate::detail_model::DetailCache,
     pub(super) images: crate::image_cache::ImageCache,
@@ -180,6 +181,11 @@ impl RowsState {
         self.locked
     }
 
+    /// When the user last opened or closed `key`.
+    pub fn pressed(&self, key: &str) -> Option<crate::Press> {
+        self.presses.get(key)
+    }
+
     /// Whether a group or fold shows its lines: what the user chose, else the host's `open_by_default`.
     pub fn is_open(&self, key: &str, default: bool) -> bool {
         self.open.get(key).copied().unwrap_or(default)
@@ -187,6 +193,7 @@ impl RowsState {
 
     /// Flips a group, fold or thought; opening a thought may need a read, so the reads are returned.
     pub fn toggle(&mut self, key: &str, default: bool) -> Vec<Read> {
+        self.presses.press(key, std::time::Instant::now());
         self.flip(key, default);
         self.pump()
     }

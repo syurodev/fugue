@@ -17,6 +17,7 @@ use gpui_component::{ActiveTheme as _, Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::px;
+use crate::state_change::SwapIcon;
 use crate::theme::{Tokens, RADIUS_CONTROL};
 use crate::widgets::{lucide, ICON_MD, ICON_SM};
 use gpui::Entity;
@@ -123,18 +124,37 @@ pub fn icon_button(
     cx: &App,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
+    square_button(id.into(), k, label.into(), size, cx, on_click).icon(Icon::new(name).with_size(Size::Size(px(size.icon()))))
+}
+
+/// `icon_button` that shows `from`, or `to` while `swapped`; the two cross-fade (FUG-637).
+pub fn swap_icon_button(
+    id: impl Into<ElementId>,
+    k: ButtonKind,
+    (from, to, swapped): (Lucide, Lucide, bool),
+    label: impl Into<SharedString>,
+    size: ControlSize,
+    cx: &App,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
+    let id: ElementId = id.into();
+    let icon = SwapIcon { id: ElementId::from(SharedString::from(format!("swap:{id}"))), from, to, swapped, size: size.icon() };
+    square_button(id, k, label.into(), size, cx, on_click).child(icon)
+}
+
+/// The square button both are, without its icon.
+fn square_button(
+    id: ElementId,
+    k: ButtonKind,
+    label: SharedString,
+    size: ControlSize,
+    cx: &App,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
     let side = px(size.height());
-    let label: SharedString = label.into();
     let button = Button::new(id);
     let button = if k == ButtonKind::Ghost { muted_ghost(button, cx) } else { kind(button, k) };
-    button
-        .icon(Icon::new(name).with_size(Size::Size(px(size.icon()))))
-        .w(side)
-        .h(side)
-        .rounded(px(RADIUS_CONTROL))
-        .accessibility_label(label.clone())
-        .tooltip(label)
-        .on_click(on_click)
+    button.w(side).h(side).rounded(px(RADIUS_CONTROL)).accessibility_label(label.clone()).tooltip(label).on_click(on_click)
 }
 
 /// The Kit's ghost button with a muted foreground. The Kit's ghost variant has no slot for that colour, so this is a

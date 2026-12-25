@@ -8,7 +8,10 @@ use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{RowDetail, RowsState, TranscriptRowRecord, TranscriptRowSpec};
-use ui_kit::{icon_slot, pill, plain_text, pressable, running_dot, Tokens, LINE_CAPTION, LINE_QUIET, RADIUS_SM, TEXT_CAPTION, TEXT_SM};
+use ui_kit::{
+    chevron_slot, icon_slot, pill, plain_text, pressable, running_dot, unfold, Tokens, LINE_CAPTION, LINE_QUIET, RADIUS_SM, TEXT_CAPTION,
+    TEXT_SM,
+};
 
 use crate::trow::Ctx;
 use crate::trow_elapsed::ElapsedLabel;
@@ -92,8 +95,9 @@ fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
     let open = q.key.as_ref().is_some_and(|k| ctx.state.is_open(k, q.open_default));
     // An openable line carries its chevron in the icon slot, as a group header does; a running one adds the dot after
     // the title. A line that cannot open keeps its own icon (or the dot while it runs).
+    let press = q.key.as_ref().and_then(|k| ctx.state.pressed(k));
     let lead = match q.key {
-        Some(_) => icon_slot(if open { Lucide::ChevronDown } else { Lucide::ChevronRight }, false, cx),
+        Some(_) => chevron_slot(open, press),
         None => icon_slot(q.icon, q.running, cx),
     };
     let mut line = h_flex().min_h(px(LINE_QUIET)).px_1().gap_2().items_center().child(lead);
@@ -166,8 +170,8 @@ fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
         .rounded(px(RADIUS_SM))
         .when_some(tint, |el, bg| el.bg(bg).px_1())
         .child(line)
-        .children(detail)
-        .children(under)
+        .children(detail.map(|detail| unfold(detail, press)))
+        .children(under.map(|under| unfold(under, press)))
         .into_any_element()
 }
 
@@ -352,5 +356,5 @@ fn turn_diff(
             .map(|text| div().text_size(px(TEXT_CAPTION)).text_color(t.fg_subtle).child(SharedString::from(text.to_owned())));
         v_flex().ml_6().pl_2().border_l_1().border_color(t.border_subtle).children(rows).children(note)
     });
-    v_flex().w_full().child(head).children(list).into_any_element()
+    v_flex().w_full().child(head).children(list.map(|list| unfold(list, ctx.state.pressed(&key)))).into_any_element()
 }
