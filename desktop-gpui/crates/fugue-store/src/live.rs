@@ -90,6 +90,13 @@ impl Transcript {
         live.send(reads);
     }
 
+    /// Reads the older page now, wherever the view is (the scripted demo).
+    pub(crate) fn request_older(&mut self) {
+        let Some(live) = self.live.as_mut() else { return };
+        let reads = live.rows.request_older();
+        live.send(reads);
+    }
+
     /// "Show more" on a message the host cut: its whole text is read, and the row is measured again when it arrives.
     pub fn show_more(&mut self, item_id: &str) {
         let Some(live) = self.live.as_mut() else { return };

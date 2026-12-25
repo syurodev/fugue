@@ -43,7 +43,7 @@ pub(crate) fn row(id: &str, kind: &str, footer: &str) -> TranscriptRowRecord {
 }
 
 /// A thought row: its label, and the text it opens to (none for a redacted one).
-fn thought(id: &str, sequence: u64, label: &str, text: &str, redacted: bool, streaming: bool) -> TranscriptRowItem {
+pub(crate) fn thought(id: &str, sequence: u64, label: &str, text: &str, redacted: bool, streaming: bool) -> TranscriptRowItem {
     let opens = !redacted && !text.is_empty();
     let detail = TranscriptReasoningRow { label: label.into(), opens, redacted, open_by_default: streaming };
     TranscriptRowItem {
