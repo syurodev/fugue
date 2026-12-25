@@ -1,7 +1,8 @@
 //! The slot grid on its way from one layout to the next (FUG-634): a split grows from its edge, a close folds into
-//! its neighbours, a move, a preset or a drop carries the slots to their places and a maximize grows one over the rest. The model changes at once and only the drawn rectangles follow (`grid_geometry.rs`); at rest the
-//! grid is the flex layout of `grid_view.rs` again. Only the pointer's paths call `travel`, so a change from the
-//! keyboard or the Command Palette is instant, and it ends whatever was still moving.
+//! its neighbours, a move, a preset or a drop carries the slots to their places and a maximize grows one over the rest.
+//! The model changes at once and only the drawn rectangles follow (`grid_geometry.rs`); at rest the grid is the flex
+//! layout of `grid_view.rs` again. Only the pointer's paths call `travel`, so a change from the keyboard or the Command
+//! Palette is instant, and it ends whatever was still moving.
 //!
 //! A slot's body is laid out at the width it ends at, so its text wraps once. In a slot that stays, the body is as tall
 //! as the frame that moves over it, as under a gutter drag; a new or closed slot keeps its whole size and is clipped. A

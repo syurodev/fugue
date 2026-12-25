@@ -378,7 +378,8 @@ they take the room: 280 ms (`Opening::FRAME`, the Kit's `easing_move`), the new 
 `duration_normal`. A move, make main, a layout preset and a drop made with the pointer carry each slot to its new place
 the same way. A maximize grows the slot to the whole grid and a restore shrinks it back; the others fade where they are
 over `duration_normal` and take no input until the change arrives. The slot the user acted on (for a preset, the active
-one) is drawn over the others, so a move across columns passes over the slot it trades places with. `fugue-app/src/grid_geometry.rs` holds the rectangles (pure, tested), `grid_motion.rs` draws them and
+one) is drawn over the others, so a move across columns passes over the slot it trades places with.
+`fugue-app/src/grid_geometry.rs` holds the rectangles (pure, tested), `grid_motion.rs` draws them and
 `ui-kit/src/travel.rs` is the one clock. At rest the grid is the flex layout again and no frame is asked for.
 
 - A slot's body is laid out at the width it ends at, so its text wraps once, and centred across the moving frame. It

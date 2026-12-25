@@ -240,20 +240,23 @@ fn a_maximized_slot_grows_over_the_others_which_fade_where_they_are() {
 
 #[test]
 fn a_preset_folds_the_slots_it_drops_and_grows_the_ones_it_adds() {
-    let (mut grid, _) = three();
-    let before: Vec<SlotId> = grid.slots().iter().map(|s| s.id).collect();
-    let preset = moving(&mut grid, None, (), |g| g.apply_preset(Preset::TwoByTwo));
-    let after: Vec<SlotId> = grid.slots().iter().map(|s| s.id).collect();
-    let end = preset.frame(1.0, 1.0, GAP);
-    for (id, target) in slot_rects(grid.columns(), W, H, GAP, 1.0) {
-        assert_eq!((at(&end, id), alpha(&end, id)), (target, Some(1.0)));
-    }
-    for id in before.iter().filter(|id| !after.contains(id)) {
-        assert_eq!(alpha(&end, *id), Some(0.0));
-    }
-    let start = preset.frame(0.0, 0.0, GAP);
-    for id in after.iter().filter(|id| !before.contains(id)) {
-        assert_eq!(alpha(&start, *id), Some(0.0));
+    for (preset, dropped, added) in [(Preset::TwoUp, 1, 0), (Preset::TwoByTwo, 0, 1)] {
+        let (mut grid, before) = three();
+        let change = moving(&mut grid, None, (), |g| g.apply_preset(preset));
+        let after: Vec<SlotId> = grid.slots().iter().map(|s| s.id).collect();
+        let (start, end) = (change.frame(0.0, 0.0, GAP), change.frame(1.0, 1.0, GAP));
+        for (id, target) in slot_rects(grid.columns(), W, H, GAP, 1.0) {
+            assert_eq!((at(&end, id), alpha(&end, id)), (target, Some(1.0)));
+        }
+        let gone: Vec<SlotId> = before.into_iter().filter(|id| !after.contains(id)).collect();
+        let new: Vec<SlotId> = after.iter().copied().filter(|id| !before.contains(id)).collect();
+        assert_eq!((gone.len(), new.len()), (dropped, added));
+        for id in gone {
+            assert_eq!((at(&end, id).w, alpha(&end, id)), (-GAP, Some(0.0)));
+        }
+        for id in new {
+            assert_eq!((at(&start, id).h, alpha(&start, id)), (-GAP, Some(0.0)));
+        }
     }
 }
 
