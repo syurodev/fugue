@@ -6,10 +6,10 @@ use fugue_store::{Direction, GridModel, SlotId, SlotKind, Split};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, Div, FontWeight, SharedString, WeakEntity};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_component::{h_flex, Disableable as _};
+use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 
-use ui_kit::{icon_button, island, lucide, ButtonKind, ControlSize, Tokens, ICON_SM};
+use ui_kit::{icon_button, lucide, ButtonKind, ControlSize, Tokens, ICON_SM};
 
 use crate::frame::AppFrame;
 use crate::grid_drag::{SlotDrag, SlotGhost};
@@ -140,7 +140,7 @@ fn names(icon: Lucide, title: SharedString, subtitle: SharedString, swap: Option
     room.children(gone).child(new)
 }
 
-/// The header's four actions, then the slot's island around the header and `body`.
+/// The header's four actions, then what stands on the slot's island: the header and `body`.
 pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, frame: &WeakEntity<AppFrame>, cx: &App) -> Div {
     let t = Tokens::of(cx);
     let border = t.border_subtle;
@@ -236,6 +236,5 @@ pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, fr
                 .child(close),
         );
 
-    // The active slot draws no ring (owner, 2026-12-21): every island keeps the same quiet border.
-    island(cx).flex_1().min_w_0().child(head).child(body)
+    v_flex().size_full().min_h_0().child(head).child(body)
 }

@@ -19,7 +19,7 @@ use fugue_module_session::READING_COLUMN;
 use fugue_store::{SlotId, SlotKind};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, Context, Task, Window};
-use ui_kit::{px, screen_px, Travel, GUTTER};
+use ui_kit::{island, px, screen_px, Travel, GUTTER};
 
 use crate::frame::AppFrame;
 use crate::grid_geometry::{body_left, current, on_device, Change, Moving, Rect, Shown, Side, Stand};
@@ -253,7 +253,8 @@ impl AppFrame {
         let body = self.closed_body(kept, window, cx);
         let fit = Fit::new(kept.laid, now, true, session, window.scale_factor()).of_kind(kept.slot.kind);
         let body = fit.body(body);
-        let island = slot::slot(id, header, kept.caps, body, &cx.entity().downgrade(), cx);
+        let content = slot::slot(id, header, kept.caps, body, &cx.entity().downgrade(), cx);
+        let island = island(cx).flex_1().min_w_0().child(self.reveal.content(content));
         // The id of the live slot, so what the body keeps by element id (a scroll place) stays.
         let wrapped = div().id(("slot", id.get() as usize)).relative().flex().flex_col().size_full().child(island);
         let wrapped = wrapped.when_some(kept.deaf.as_ref(), |el, deaf| el.track_focus(&deaf.handle));

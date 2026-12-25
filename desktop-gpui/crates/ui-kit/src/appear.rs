@@ -36,37 +36,56 @@ pub fn fade_time(cx: &App) -> Duration {
 
 /// `element` as it looks `elapsed` after it arrived. It asks for the next frame while it is still rising.
 pub fn appear<E: Styled>(element: E, elapsed: Duration, delay: Duration, rise: Duration, window: &mut Window, cx: &App) -> E {
-    let alpha = if cx.reduce_motion() { 1.0 } else { fade_alpha(elapsed, delay, rise) };
+    let alpha = rising_alpha(elapsed, delay, rise, window, cx);
     if alpha < 1.0 {
-        window.request_animation_frame();
         element.opacity(alpha)
     } else {
         element
     }
 }
 
+/// `fade_alpha`, or 1 under reduced motion. It asks for the next frame while it is below 1.
+fn rising_alpha(elapsed: Duration, delay: Duration, rise: Duration, window: &mut Window, cx: &App) -> f32 {
+    let alpha = if cx.reduce_motion() { 1.0 } else { fade_alpha(elapsed, delay, rise) };
+    if alpha < 1.0 {
+        window.request_animation_frame();
+    }
+    alpha
+}
+
 /// A surface that fades in when what covered it goes away (FUG-636). Its owner says when it is covered and draws the
-/// cover in its place; the first `show` after that starts the fade. One that was never covered shows at once.
+/// cover in its place; the first `frame` after that starts the fade. One that was never covered shows at once.
+///
+/// The cover is a panel like the ones it covers, so the surface puts its panels up solid and gives `content` what is
+/// on them: a panel that faded in too would show the window's darker ground through it, a dark blink.
 #[derive(Default)]
 pub struct Reveal {
     covered: bool,
     since: Option<Instant>,
+    /// The opacity of the content in this frame, below 1 while it fades in.
+    alpha: Option<f32>,
 }
 
 impl Reveal {
     /// The cover is drawn instead of the surface. A fade on its way ends with it.
     pub fn cover(&mut self) {
-        *self = Self { covered: true, since: None };
+        *self = Self { covered: true, since: None, alpha: None };
     }
 
-    /// `element`, the surface, as it looks this frame. The fade is timed by the executor's clock.
-    pub fn show<E: Styled>(&mut self, element: E, window: &mut Window, cx: &App) -> E {
+    /// Called once a frame, before any `content`. The fade is timed by the executor's clock.
+    pub fn frame(&mut self, window: &mut Window, cx: &App) {
         let now = cx.background_executor().now();
         if std::mem::take(&mut self.covered) {
             self.since = Some(now);
         }
-        match self.since {
-            Some(since) => appear(element, now.duration_since(since), Duration::ZERO, fade_time(cx), window, cx),
+        let alpha = self.since.map(|since| rising_alpha(now.duration_since(since), Duration::ZERO, fade_time(cx), window, cx));
+        self.alpha = alpha.filter(|alpha| *alpha < 1.0);
+    }
+
+    /// `element`, something on a panel of the surface, as it looks this frame.
+    pub fn content<E: Styled>(&self, element: E) -> E {
+        match self.alpha {
+            Some(alpha) => element.opacity(alpha),
             None => element,
         }
     }

@@ -11,7 +11,7 @@ use gpui::{
     canvas, div, AnyElement, Bounds, Context, DragMoveEvent, Empty, IntoElement, MouseDownEvent, Pixels, Point, Render, Stateful, Window,
 };
 use gpui_component::{h_flex, v_flex};
-use ui_kit::Tokens;
+use ui_kit::{island, Tokens};
 
 use crate::frame::AppFrame;
 use crate::grid_drag::SlotDrag;
@@ -115,7 +115,9 @@ impl AppFrame {
             None => body,
         };
         let handle = self.slot_focus.get(&id).map(|f| f.handle.clone());
-        let island = slot::slot(id, header, caps, body, &cx.entity().downgrade(), cx);
+        let content = slot::slot(id, header, caps, body, &cx.entity().downgrade(), cx);
+        // The active slot draws no ring (owner, 2026-12-21): every island keeps the same quiet border.
+        let island = island(cx).flex_1().min_w_0().child(self.reveal.content(content));
         let highlight = self.drop_highlight(id, cx);
         let wrapped = div()
             .id(("slot", id.get() as usize))

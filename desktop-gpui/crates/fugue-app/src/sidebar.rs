@@ -76,13 +76,12 @@ impl AppFrame {
             )
             .child(search_input(&self.filter, ControlSize::Compact, cx));
 
+        let content = v_flex().size_full().min_h_0().child(header).child(toolbar).child(self.tree.clone());
         island(cx)
             .w(sidebar_width(window))
             .flex_shrink_0()
             // Anything in the sidebar holds the focus under this handle, which a hidden sidebar gives up.
             .track_focus(&self.sidebar_focus)
-            .child(header)
-            .child(toolbar)
-            .child(self.tree.clone())
+            .child(self.reveal.content(content))
     }
 }

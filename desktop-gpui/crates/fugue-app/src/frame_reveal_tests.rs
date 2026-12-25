@@ -132,6 +132,25 @@ fn the_app_fades_in_when_the_gate_goes_and_then_asks_for_no_frame(cx: &mut TestA
     assert_eq!(frames(cx), 0);
 }
 
+/// The opacity the frame gives what is on its panels, `None` for solid.
+fn content_alpha(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Option<f32> {
+    frame.read_with(cx, |frame, _| frame.reveal.content(gpui::div()).style().opacity)
+}
+
+#[gpui::test]
+fn what_is_on_the_panels_rises_from_nothing_to_solid(cx: &mut TestAppContext) {
+    let (store, frame, cx) = locked(cx);
+    assert_eq!(content_alpha(&frame, cx), None);
+    vault(&store, "unlocked", cx);
+    assert_eq!(content_alpha(&frame, cx), Some(0.0));
+    advance(90, cx);
+    frames(cx);
+    let half = content_alpha(&frame, cx).unwrap();
+    assert!(half > 0.2 && half < 0.8, "{half}");
+    settle(cx);
+    assert_eq!(content_alpha(&frame, cx), None);
+}
+
 #[gpui::test]
 fn a_click_and_the_focus_work_on_the_first_frame(cx: &mut TestAppContext) {
     let (store, frame, cx) = locked(cx);

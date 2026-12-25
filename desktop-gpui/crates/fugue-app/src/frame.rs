@@ -354,6 +354,8 @@ impl Render for AppFrame {
             return self.render_gate(cx);
         }
 
+        // Opacity only: the rail, sidebar and slots stand where they belong, and take focus and clicks, from the start.
+        self.reveal.frame(window, cx);
         let body = h_flex()
             .items_stretch()
             .flex_1()
@@ -363,8 +365,6 @@ impl Render for AppFrame {
             .pb_1()
             .child(self.render_rail(window, cx))
             .child(self.render_area(window, cx));
-        // Opacity only: the rail, sidebar and slots stand where they belong, and take focus and clicks, from the start.
-        let body = self.reveal.show(body, window, cx);
 
         let frame = crate::palette::frame_actions(v_flex().size_full(), cx)
             .track_focus(&self.focus)
