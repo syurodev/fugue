@@ -432,8 +432,9 @@ and the slots are laid out once, at the final one.
 - Because the width is the final one from the first frame, a body that wraps at its width (a narrow Session, an Empty
   slot's buttons) wraps as it will at the end, and is clipped or leaves room until the frame gets there.
 
-**The unlock (FUG-636).** When the vault gate goes, the rail, sidebar and slots fade in over `duration_normal`
-(`Reveal` in `ui-kit/src/appear.rs`). Opacity only: everything is laid out where it belongs and takes focus and clicks
+**The unlock (FUG-636).** When the vault gate goes, the rail and what is on the sidebar and the slots fade in over
+`duration_normal` (`Reveal` in `ui-kit/src/appear.rs`). The panels themselves are solid from the first frame, like the
+gate's: one that faded in too would show the darker window through it, a dark blink. Opacity only: everything is laid out where it belongs and takes focus and clicks
 from the first frame. Locking does not move: the gate, or the link screen, is drawn in the same frame, also half way
 through the fade, and nothing of the app is built behind it. A window fades only for a gate it drew itself, the loading
 one included, so a window opened on a vault that is already unlocked shows at once. Reduced motion draws it as is.

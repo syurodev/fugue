@@ -136,6 +136,7 @@ impl AppFrame {
             cx.listener(|_, _, _, cx| crate::settings_window::open_settings(cx)),
         )
         .disabled(!live);
-        v_flex().w(px(RAIL_WIDTH)).flex_shrink_0().h_full().py_1().items_center().justify_between().child(top).child(settings)
+        let rail = v_flex().w(px(RAIL_WIDTH)).flex_shrink_0().h_full().py_1().items_center().justify_between();
+        self.reveal.content(rail.child(top).child(settings))
     }
 }
