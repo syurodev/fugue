@@ -3,7 +3,7 @@
 //! `desktop/src/renderer/frame/Sidebar.tsx` and the Kit's `SidebarShell`.
 
 use gpui::prelude::*;
-use gpui::{div, Context, Div, FontWeight, IntoElement, Window};
+use gpui::{div, Context, Div, FontWeight, IntoElement, Pixels, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{button, icon_button, island, lucide, no_click, search_input, ButtonKind, ControlSize, Tokens, ICON_SM};
@@ -15,6 +15,11 @@ use ui_kit::px;
 pub const SIDEBAR_WIDTH: f32 = 260.0;
 /// The most of the window the sidebar takes: at a large text size the slots keep the larger share.
 const SIDEBAR_SHARE: f32 = 0.3;
+
+/// The width the sidebar has in this window, which it keeps while it slides.
+pub(crate) fn sidebar_width(window: &Window) -> Pixels {
+    px(SIDEBAR_WIDTH).min(window.viewport_size().width * SIDEBAR_SHARE)
+}
 
 impl AppFrame {
     /// The sidebar's filter is the app's (the host filters the one tree every window draws): a window whose input does not show
@@ -72,8 +77,10 @@ impl AppFrame {
             .child(search_input(&self.filter, ControlSize::Compact, cx));
 
         island(cx)
-            .w(px(SIDEBAR_WIDTH).min(window.viewport_size().width * SIDEBAR_SHARE))
+            .w(sidebar_width(window))
             .flex_shrink_0()
+            // Anything in the sidebar holds the focus under this handle, which a hidden sidebar gives up.
+            .track_focus(&self.sidebar_focus)
             .child(header)
             .child(toolbar)
             .child(self.tree.clone())

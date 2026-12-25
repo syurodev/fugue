@@ -1,7 +1,10 @@
 //! The slot grid as rectangles, and the way from one layout to the next (FUG-634). Pure: the model and the size of
 //! the grid go in, rectangles come out, so every rule of the movement is checked without a window.
 //!
-//! A change takes each slot from the rectangle it is drawn at to the one the model gives it now. A slot that is new
+//! A change takes each slot from the rectangle it is drawn at to the one the model gives it now. Rectangles are in the
+//! area right of the rail, which the sidebar and the grid share and which a sidebar movement does not resize: the grid
+//! starts `left` into it (`Stand::beside`), so the sidebar's room is one more thing a change moves, and the sidebar's
+//! place is that of the grid's left edge (`Side`). A slot that is new
 //! starts folded into a boundary between its neighbours, and one that was closed ends folded into one (`Fold`); both
 //! are a rectangle of minus one gap on that axis, so every gap stays one gap wide while the others give way. A
 //! maximized slot takes the whole grid and the others fade where they are.
@@ -65,6 +68,8 @@ pub(crate) fn slot_rects(columns: &[GridColumn], width: f32, height: f32, gap: f
 pub(crate) struct Stand {
     pub(crate) rects: Layout,
     maximized: Option<SlotId>,
+    /// Where the grid starts: the room the sidebar and its gap take, none while it is hidden.
+    pub(crate) left: f32,
 }
 
 impl Stand {
@@ -73,7 +78,21 @@ impl Stand {
         for (_, rect) in rects.iter_mut().filter(|(id, _)| Some(*id) == maximized) {
             *rect = Rect { x: 0.0, y: 0.0, w: on_device(width, scale), h: on_device(height, scale) };
         }
-        Self { rects, maximized }
+        Self { rects, maximized, left: 0.0 }
+    }
+
+    /// The same layout in a grid that starts `left` into the area, after the sidebar.
+    pub(crate) fn beside(mut self, left: f32) -> Self {
+        for (_, rect) in &mut self.rects {
+            rect.x += left;
+        }
+        self.left = left;
+        self
+    }
+
+    /// The sidebar as it stands at rest in this layout.
+    fn side(&self) -> Side {
+        Side { left: self.left, alpha: if self.left > 0.0 { 1.0 } else { 0.0 } }
     }
 
     fn alpha(&self, id: SlotId) -> f32 {
@@ -126,11 +145,11 @@ impl Fold {
         }
     }
 
-    /// The folded rectangle in the layout `other`; `own` gives what the fold leaves as it is.
-    fn rect(&self, own: Rect, other: &[(SlotId, Rect)], gap: f32) -> Rect {
+    /// The folded rectangle in the layout `other`, whose grid starts at `left`; `own` gives what the fold leaves as it is.
+    fn rect(&self, own: Rect, other: &[(SlotId, Rect)], gap: f32, left: f32) -> Rect {
         let prev = self.prev.and_then(|id| find(other, id));
         if self.across {
-            let x = prev.map_or(0.0, |r| r.x + r.w + gap);
+            let x = prev.map_or(left, |r| r.x + r.w + gap);
             Rect { x, w: -gap, ..own }
         } else {
             let y = prev.map_or(0.0, |r| r.y + r.h + gap);
@@ -138,6 +157,14 @@ impl Fold {
             Rect { x: column.x, w: column.w, y, h: -gap }
         }
     }
+}
+
+/// The sidebar as drawn in a frame of a change: where the grid starts, a gap past the sidebar's right edge, and how
+/// much of the sidebar shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Side {
+    pub(crate) left: f32,
+    pub(crate) alpha: f32,
 }
 
 /// One slot as drawn in a frame of a change.
@@ -170,6 +197,8 @@ pub(crate) struct Moving<C, K> {
     pub(crate) pieces: Vec<Piece<K>>,
     /// What the last frame drew, which the next change starts from.
     pub(crate) drawn: Vec<Shown>,
+    side_from: Side,
+    pub(crate) side_drawn: Side,
 }
 
 /// The two ends of a change: the layout before and after it, as the model's columns and as what stands where.
@@ -196,11 +225,11 @@ impl<C, K> Moving<C, K> {
     pub(crate) fn new(clock: C, previous: Option<Self>, change: Change<'_>, kept: Vec<(SlotId, K)>) -> Self {
         let Change { before, before_stand, after, after_stand, gap, lead } = change;
         let before_rects = &before_stand.rects;
-        let (drawn, carried) = match previous {
-            Some(previous) => (previous.drawn, previous.pieces),
+        let (drawn, carried, side) = match previous {
+            Some(previous) => (previous.drawn, previous.pieces, previous.side_drawn),
             None => {
                 let at_rest = before_rects.iter().map(|(id, rect)| Shown { id: *id, rect: *rect, alpha: before_stand.alpha(*id) });
-                (at_rest.collect(), Vec::new())
+                (at_rest.collect(), Vec::new(), before_stand.side())
             }
         };
         let shown = |id: SlotId| drawn.iter().find(|s| s.id == id).copied();
@@ -238,7 +267,7 @@ impl<C, K> Moving<C, K> {
         for (id, target) in &after_stand.rects {
             let (from, from_alpha) = match shown(*id) {
                 Some(at) => (at.rect, at.alpha),
-                None => (Fold::of(after, *id, |i| find(&existing, i).is_some()).rect(*target, &existing, gap), 0.0),
+                None => (Fold::of(after, *id, |i| find(&existing, i).is_some()).rect(*target, &existing, gap, side.left), 0.0),
             };
             let born = born.contains(id) || shown(*id).is_none();
             // A new slot fades in by itself and is not veiled for it.
@@ -246,7 +275,7 @@ impl<C, K> Moving<C, K> {
             pieces.push(Piece { id: *id, from, from_alpha, born, veiled, gone: None });
         }
         pieces.sort_by_key(|piece| piece.id == lead);
-        let mut moving = Self { clock, targets: after_stand, lead, pieces, drawn: Vec::new() };
+        let mut moving = Self { clock, targets: after_stand, lead, pieces, drawn: Vec::new(), side_from: side, side_drawn: side };
         moving.drawn = moving.frame(0.0, 0.0, gap);
         moving
     }
@@ -257,13 +286,24 @@ impl<C, K> Moving<C, K> {
             .iter()
             .map(|piece| {
                 let (to, to_alpha) = match &piece.gone {
-                    Some((fold, _)) => (fold.rect(piece.from, &self.targets.rects, gap), 0.0),
+                    Some((fold, _)) => (fold.rect(piece.from, &self.targets.rects, gap, self.targets.left), 0.0),
                     None => (self.target(piece.id).unwrap_or(piece.from), self.targets.alpha(piece.id)),
                 };
                 let alpha = piece.from_alpha + (to_alpha - piece.from_alpha) * fade;
                 Shown { id: piece.id, rect: piece.from.towards(to, place), alpha }
             })
             .collect()
+    }
+
+    /// The sidebar `place` of the way and `fade` of the fade.
+    pub(crate) fn side(&self, place: f32, fade: f32) -> Side {
+        let (from, to) = (self.side_from, self.targets.side());
+        Side { left: from.left + (to.left - from.left) * place, alpha: from.alpha + (to.alpha - from.alpha) * fade }
+    }
+
+    /// Whether the sidebar shows anywhere along this movement.
+    pub(crate) fn shows_side(&self) -> bool {
+        self.side_from.left > 0.0 || self.targets.left > 0.0
     }
 
     pub(crate) fn target(&self, id: SlotId) -> Option<Rect> {

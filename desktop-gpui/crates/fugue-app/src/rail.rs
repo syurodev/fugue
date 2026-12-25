@@ -91,22 +91,28 @@ impl AppFrame {
                 label,
                 ControlSize::Compact,
                 cx,
-                cx.listener(move |this, _, _, cx| this.rail_pressed(module, cx)),
+                cx.listener(move |this, _, window, cx| this.travel_press(window, cx, |this, cx| this.rail_pressed(module, cx))),
             );
             let marked = if module == SlotKind::File { files } else { module == current };
-            div().relative().rounded(px(RADIUS_CONTROL)).when(marked, |el| el.bg(selected)).child(button).when(dot, |el| {
-                // `ring-2 ring-app-bg` in Electron: a 6px dot with a 2px app-bg halo.
-                el.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .right_0()
-                        .size(px(10.0))
-                        .rounded_full()
-                        .bg(app_bg)
-                        .child(div().m(px(2.0)).size(px(6.0)).rounded_full().bg(warning)),
-                )
-            })
+            div()
+                .relative()
+                .rounded(px(RADIUS_CONTROL))
+                .debug_selector(move || id.into())
+                .when(marked, |el| el.bg(selected))
+                .child(button)
+                .when(dot, |el| {
+                    // `ring-2 ring-app-bg` in Electron: a 6px dot with a 2px app-bg halo.
+                    el.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .right_0()
+                            .size(px(10.0))
+                            .rounded_full()
+                            .bg(app_bg)
+                            .child(div().m(px(2.0)).size(px(6.0)).rounded_full().bg(warning)),
+                    )
+                })
         }));
 
         // Settings opens only on a live host with the vault unlocked; the window refuses otherwise, and the button

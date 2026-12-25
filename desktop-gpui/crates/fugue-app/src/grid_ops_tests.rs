@@ -246,3 +246,108 @@ fn only_a_slot_behind_the_maximized_one_is_hidden() {
     assert!(!hides(&grid, |id| id == second), "the maximized slot is drawn");
     assert!(!hides(&grid, |_| false), "the focus is outside the slots");
 }
+
+/// Presses the element marked `selector` with the pointer.
+fn click(selector: &'static str, cx: &mut VisualTestContext) {
+    let at = cx.debug_bounds(selector).unwrap().center();
+    cx.simulate_click(at, gpui::Modifiers::none());
+    cx.run_until_parked();
+}
+
+/// The frame of `split_beside_the_caret` in an active window, with the caret in the sidebar's filter and text in it.
+fn typing_in_the_filter(cx: &mut TestAppContext) -> (Entity<AppFrame>, gpui::FocusHandle, &mut VisualTestContext) {
+    let (frame, _, cx) = split_beside_the_caret(cx);
+    // Only an active window tells the sidebar that focus came into it.
+    cx.update(|window, _| window.activate_window());
+    let filter = frame.read_with(cx, |frame, cx| frame.filter.read(cx).focus_handle(cx));
+    cx.update(|window, cx| filter.focus(window, cx));
+    cx.run_until_parked();
+    cx.simulate_input("fug");
+    cx.run_until_parked();
+    (frame, filter, cx)
+}
+
+fn sidebar(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> (bool, bool) {
+    frame.read_with(cx, |frame, _| (frame.sidebar_open, frame.slot_motion.is_some()))
+}
+
+#[gpui::test]
+fn a_press_slides_the_sidebar_away_and_the_caret_leaves_its_filter_for_good(cx: &mut TestAppContext) {
+    for button in ["sidebar-toggle", "rail-sessions"] {
+        let (frame, filter, cx) = typing_in_the_filter(cx);
+        // The rail hides the sidebar only while the Session is the active module, which the new slot takes on here.
+        frame.update(cx, |frame, cx| frame.open_kind(SlotKind::Session, cx));
+        cx.update(|window, cx| filter.focus(window, cx));
+        cx.run_until_parked();
+        click(button, cx);
+        assert_eq!(sidebar(&frame, cx), (false, true), "{button}");
+        assert!(!cx.update(|window, _| filter.is_focused(window)), "{button}: the leaving sidebar kept the caret");
+        let active = frame.read_with(cx, |frame, _| frame.grid.active());
+        assert!(holds_focus(&frame, active, cx), "{button}: the caret did not go to the active slot");
+        cx.update(|window, cx| filter.focus(window, cx));
+        cx.run_until_parked();
+        assert!(!cx.update(|window, _| filter.is_focused(window)), "{button}: the leaving sidebar took the caret back");
+    }
+}
+
+#[gpui::test]
+fn a_second_press_turns_the_sidebar_round_and_keeps_its_filter(cx: &mut TestAppContext) {
+    let (frame, _, cx) = typing_in_the_filter(cx);
+    click("sidebar-toggle", cx);
+    let drawn = frame.read_with(cx, |frame, _| frame.slot_motion.as_ref().unwrap().side_drawn);
+    click("sidebar-toggle", cx);
+    assert_eq!(sidebar(&frame, cx), (true, true));
+    frame.read_with(cx, |frame, cx| {
+        let back = frame.slot_motion.as_ref().unwrap();
+        assert_eq!(back.side(0.0, 0.0), drawn, "it did not go on from where it was drawn");
+        assert_eq!(frame.filter.read(cx).value(), "fug");
+    });
+}
+
+#[gpui::test]
+fn the_sidebar_is_instant_from_the_keyboard_and_the_palette(cx: &mut TestAppContext) {
+    let (frame, _, cx) = typing_in_the_filter(cx);
+    click("sidebar-toggle", cx);
+    let command = palette_commands::COMMANDS.iter().find(|c| c.id == "toggle-sidebar").unwrap();
+    // Over a movement on its way, too: the command ends it.
+    frame.update(cx, |frame, cx| (command.run)(frame, cx));
+    cx.run_until_parked();
+    assert_eq!(sidebar(&frame, cx), (true, false), "the palette");
+    cx.simulate_keystrokes("right");
+    frame.update_in(cx, |frame, window, cx| frame.travel_press(window, cx, |frame, cx| frame.toggle_sidebar(cx)));
+    cx.run_until_parked();
+    assert_eq!(sidebar(&frame, cx), (false, false), "a button worked with the keyboard");
+}
+
+#[gpui::test]
+fn under_reduced_motion_the_sidebar_does_not_travel(cx: &mut TestAppContext) {
+    let (frame, filter, cx) = typing_in_the_filter(cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    click("sidebar-toggle", cx);
+    assert_eq!(sidebar(&frame, cx), (false, false));
+    assert!(!cx.update(|window, _| filter.is_focused(window)));
+    let active = frame.read_with(cx, |frame, _| frame.grid.active());
+    assert!(holds_focus(&frame, active, cx));
+}
+
+#[gpui::test]
+fn the_movement_ends_where_the_layout_at_rest_stands(cx: &mut TestAppContext) {
+    let (frame, _, cx) = split_beside_the_caret(cx);
+    for open in [false, true] {
+        click("sidebar-toggle", cx);
+        let aimed = frame.update_in(cx, |frame, window, _| {
+            assert_eq!(frame.sidebar_open, open);
+            let aimed = frame.stand(window);
+            // Ended here, as arriving does, so that the flex layout is what gets measured next.
+            frame.slot_motion = None;
+            aimed
+        });
+        frame.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        frame.read_with(cx, |frame, _| {
+            let (area, grid) = (frame.area_bounds.get(), frame.grid_bounds.get());
+            assert_eq!(f32::from(grid.origin.x - area.origin.x), aimed.left, "open: {open}");
+            assert_eq!(f32::from(grid.size.width + grid.origin.x - area.origin.x), f32::from(area.size.width), "open: {open}");
+        });
+    }
+}

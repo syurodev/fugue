@@ -45,8 +45,14 @@ impl Render for NoGhost {
 /// Where the grid was last laid out, which the gutters need to turn a pointer position into a weight.
 pub(crate) type GridBounds = Rc<Cell<Bounds<Pixels>>>;
 
+/// Records where the element it is a child of was laid out.
+fn measure(into: GridBounds) -> impl IntoElement {
+    canvas(move |bounds, _, _| into.set(bounds), |_, _, _, _| {}).absolute().size_full()
+}
+
 impl AppFrame {
-    pub(crate) fn render_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The area right of the rail: the sidebar and the slot grid, or the two on their way.
+    pub(crate) fn render_area(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_slot_focus(window, cx);
         // Read from the last frame, which still drew the slot this change hides.
         let hidden = hides(&self.grid, |id| self.slot_holds_focus(id, window, cx));
@@ -54,16 +60,23 @@ impl AppFrame {
             // After this frame: a slot whose module changed now is laid out by then, so its field can take focus.
             cx.defer_in(window, |this, window, cx| this.focus_active_slot(window, cx));
         }
-        let tracker = self.grid_bounds.clone();
-        let measure = canvas(move |bounds, _, _| tracker.set(bounds), |_, _, _, _| {}).absolute().size_full();
+        let area = measure(self.area_bounds.clone());
         let body: AnyElement = match self.render_moving(window, cx) {
             Some(moving) => moving,
-            None => match self.grid.maximized().and_then(|id| self.grid.slot(id)) {
-                Some(slot) => self.render_slot(slot, None, window, cx),
-                None => self.render_columns(window, cx),
-            },
+            None => self.render_resting(window, cx),
         };
-        div().relative().flex().flex_1().min_w_0().child(measure).child(body)
+        div().relative().flex().flex_1().min_w_0().child(area).child(body)
+    }
+
+    /// The sidebar, when it is open, and the slots in the flex layout.
+    fn render_resting(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let sidebar = self.sidebar_open.then(|| self.render_sidebar(window, cx).into_any_element());
+        let grid = match self.grid.maximized().and_then(|id| self.grid.slot(id)) {
+            Some(slot) => self.render_slot(slot, None, window, cx),
+            None => self.render_columns(window, cx),
+        };
+        let grid = div().relative().flex().flex_1().min_w_0().child(measure(self.grid_bounds.clone())).child(grid);
+        h_flex().size_full().items_stretch().gap_1().children(sidebar).child(grid).into_any_element()
     }
 
     fn render_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

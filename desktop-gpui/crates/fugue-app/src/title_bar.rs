@@ -31,12 +31,14 @@ impl AppFrame {
             toggle_label,
             ControlSize::Compact,
             cx,
-            cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)),
+            cx.listener(|this, _, window, cx| this.travel_press(window, cx, |this, cx| this.toggle_sidebar(cx))),
         );
         let left = h_flex()
             .gap_1()
             .items_center()
-            .when(!gated, |el| el.child(div().w(px(RAIL_WIDTH)).flex().justify_center().child(toggle)))
+            .when(!gated, |el| {
+                el.child(div().w(px(RAIL_WIDTH)).flex().justify_center().debug_selector(|| "sidebar-toggle".into()).child(toggle))
+            })
             .child(div().text_size(px(12.0)).font_weight(gpui::FontWeight::MEDIUM).text_color(muted).child(self.breadcrumb(cx)));
 
         let right = h_flex()

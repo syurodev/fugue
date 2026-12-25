@@ -72,6 +72,10 @@ pub struct AppFrame {
     /// The grid as it was when the store last took its sessions; a change the store refuses is taken back to it.
     pub(crate) grid_accepted: GridModel,
     pub(crate) grid_bounds: GridBounds,
+    /// The area right of the rail, which the sidebar and the grid share (`grid_motion.rs`).
+    pub(crate) area_bounds: GridBounds,
+    /// Tracked by the sidebar's island: what is focused under it is in the sidebar.
+    pub(crate) sidebar_focus: FocusHandle,
     pub(crate) slot_focus: HashMap<SlotId, SlotFocus>,
     /// While a slot is dragged: the slot under the pointer and the zone the drop would take, only when the model allows it.
     pub(crate) slot_drop: Option<(SlotId, DropZone)>,
@@ -182,6 +186,8 @@ impl AppFrame {
             grid: GridModel::new(),
             grid_accepted: GridModel::new(),
             grid_bounds: GridBounds::default(),
+            area_bounds: GridBounds::default(),
+            sidebar_focus: cx.focus_handle(),
             slot_focus: HashMap::new(),
             slot_drop: None,
             focus: cx.focus_handle(),
@@ -207,6 +213,13 @@ impl AppFrame {
             _theme_subscriptions: theme_subscriptions,
         };
         frame.watch_layout(cx);
+        // A sidebar that is sliding out is still drawn: nothing gets the keyboard back into it.
+        cx.on_focus_in(&frame.sidebar_focus, window, |this, window, cx| {
+            if !this.sidebar_open {
+                window.blur(cx);
+            }
+        })
+        .detach();
         cx.on_focus_lost(window, Self::recover_focus).detach();
         // A window that closes frees its id, so the other windows' New window button may turn on.
         cx.on_release(|this, cx| {
@@ -353,15 +366,15 @@ impl Render for AppFrame {
             return self.surface(frame);
         }
 
-        let body = h_flex().items_stretch().flex_1().min_h_0().gap_1().px_1().pb_1().child(self.render_rail(cx)).child(
-            h_flex()
-                .items_stretch()
-                .flex_1()
-                .min_w_0()
-                .gap_1()
-                .when(self.sidebar_open, |el| el.child(self.render_sidebar(window, cx)))
-                .child(self.render_grid(window, cx)),
-        );
+        let body = h_flex()
+            .items_stretch()
+            .flex_1()
+            .min_h_0()
+            .gap_1()
+            .px_1()
+            .pb_1()
+            .child(self.render_rail(cx))
+            .child(self.render_area(window, cx));
 
         let frame = crate::palette::frame_actions(v_flex().size_full(), cx)
             .track_focus(&self.focus)

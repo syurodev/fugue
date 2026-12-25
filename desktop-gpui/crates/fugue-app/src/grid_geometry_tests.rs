@@ -327,4 +327,9 @@ fn a_reading_column_goes_from_where_it_stood_to_where_it_ends() {
 fn a_body_that_fills_its_width_is_centred_and_never_starts_left_of_the_room() {
     assert_eq!(body_left(1200.0, 1000.0, None), 100.0);
     assert_eq!(body_left(500.0, 1000.0, None), 0.0);
+    // A column of no width is what stands in the middle: it stays there as the room grows too.
+    assert_eq!(body_left(500.0, 1000.0, Some(0.0)), -250.0);
 }
+
+#[path = "grid_geometry_sidebar_tests.rs"]
+mod sidebar;

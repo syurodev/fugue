@@ -4,6 +4,10 @@
 //! layout of `grid_view.rs` again. Only the pointer's paths call `travel`, so a change from the keyboard or the Command
 //! Palette is instant, and it ends whatever was still moving.
 //!
+//! The sidebar moves with them (FUG-639): the area right of the rail is the stage, the sidebar keeps its own width in it
+//! and is clipped at its left edge, and the grid's room is the rest. A slot change and a sidebar change share the one
+//! movement, so either of them takes both on from where they are drawn.
+//!
 //! A slot's body is laid out at the width it ends at, so its text wraps once. In a slot that stays, the body is as tall
 //! as the frame that moves over it, as under a gutter drag; a new or closed slot keeps its whole size and is clipped. A
 //! closed slot keeps what it drew until it has folded away: it takes no pointer, no focus and no drop, and the vault gate drops it.
@@ -19,8 +23,9 @@ use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{px, screen_px, Travel, GUTTER};
 
 use crate::frame::{AppFrame, SlotFocus};
-use crate::grid_geometry::{body_left, current, on_device, Change, Moving, Rect, Shown, Stand};
+use crate::grid_geometry::{body_left, current, on_device, Change, Moving, Rect, Shown, Side, Stand};
 use crate::grid_view::GAP;
+use crate::sidebar::sidebar_width;
 use crate::slot::{self, SlotCaps, SlotHeader, HEADER_H};
 
 pub(crate) type SlotMotion = Moving<Clock, Kept>;
@@ -72,6 +77,8 @@ pub(crate) struct Fit {
     now: Rect,
     height: Height,
     session: bool,
+    /// All it shows stands in its middle (an Empty slot), so its middle stays in the middle of the frame.
+    centred: bool,
     scale: f32,
 }
 
@@ -92,7 +99,11 @@ impl Fit {
             (true, false) => Height::Top,
             (true, true) => Height::Bottom,
         };
-        Self { laid, now, height, session, scale }
+        Self { laid, now, height, session, centred: false, scale }
+    }
+
+    fn of_kind(self, kind: SlotKind) -> Self {
+        Self { centred: kind == SlotKind::Empty, ..self }
     }
 
     pub(crate) fn body(self, body: AnyElement) -> AnyElement {
@@ -103,6 +114,8 @@ impl Fit {
         // Only the Session says how wide its rows get. The list's gutters count as part of its column: the widest row
         // keeps them, as it does in a narrow slot.
         let column = self.session.then(|| f32::from(px(READING_COLUMN + 2.0 * GUTTER)));
+        // A column of no width: `body_left` then keeps the middle in the middle, whichever way the room goes.
+        let column = column.or(self.centred.then_some(0.0));
         let left = body_left(self.now.w - 2.0 * border, width, column);
         let held = div().absolute().flex().flex_col().w(screen_px(width)).left(screen_px(left));
         let held = match self.height {
@@ -125,7 +138,7 @@ impl AppFrame {
         cx: &mut Context<Self>,
         change: impl FnOnce(&mut Self, &mut Context<Self>),
     ) {
-        if !pointer || cx.reduce_motion() || self.gated(cx) || self.grid_bounds.get().size.width <= screen_px(0.0) {
+        if !pointer || cx.reduce_motion() || self.gated(cx) || self.area_bounds.get().size.width <= screen_px(0.0) {
             change(self, cx);
             return;
         }
@@ -146,14 +159,27 @@ impl AppFrame {
         let change = Change { before: &before, before_stand: &before_stand, after: self.grid.columns(), after_stand, gap, lead };
         let mut moving = Moving::new(Self::clock(window, cx), previous, change, kept);
         self.silence(&mut moving, window, cx);
+        // A sidebar on its way out is still drawn, so the keyboard is taken here too; `sidebar_focus` keeps it out.
+        if !self.sidebar_open && self.sidebar_focus.contains_focused(window, cx) {
+            window.blur(cx);
+        }
         self.slot_motion = Some(moving);
     }
 
-    /// Where the model has the slots in the grid as it was last laid out.
-    fn stand(&self, window: &Window) -> Stand {
-        let size = self.grid_bounds.get().size;
+    /// `travel` for a button, which the keyboard works too: that change stays instant. The active slot leads.
+    pub(crate) fn travel_press(&mut self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&mut Self, &mut Context<Self>)) {
+        let pointer = !window.last_input_was_keyboard();
+        let lead = self.grid.active();
+        self.travel(pointer, lead, window, cx, change);
+    }
+
+    /// Where the model has the slots in the area as it was last laid out, beside the sidebar when it is open. Both widths
+    /// come from the area, which the sidebar does not resize, so the grid's final width is known on the first frame.
+    pub(crate) fn stand(&self, window: &Window) -> Stand {
+        let size = self.area_bounds.get().size;
         let (width, height, gap) = (f32::from(size.width), f32::from(size.height), f32::from(px(GAP)));
-        Stand::of(self.grid.columns(), self.grid.maximized(), width, height, gap, window.scale_factor())
+        let left = if self.sidebar_open { sidebar_room(window) } else { 0.0 };
+        Stand::of(self.grid.columns(), self.grid.maximized(), width - left, height, gap, window.scale_factor()).beside(left)
     }
 
     /// A hidden window draws no frame, and nothing of a closed slot may wait for one: a movement that has drawn nothing
@@ -199,7 +225,7 @@ impl AppFrame {
     }
 
     /// Cuts the slots this change closed off from the keyboard and from their stores. The ones it fades behind a
-    /// maximized slot lose the keyboard in `render_grid`, as on every other path.
+    /// maximized slot lose the keyboard in `render_area`, as on every other path.
     fn silence(&mut self, moving: &mut SlotMotion, window: &mut Window, cx: &mut Context<Self>) {
         for piece in &mut moving.pieces {
             let Some((_, kept)) = piece.gone.as_mut() else { continue };
@@ -231,14 +257,19 @@ impl AppFrame {
         let at = moving.clock.travel.at(window, cx)?;
         moving.clock.drew.set(true);
         moving.drawn = moving.frame(at.place, at.fade, gap);
-        let mut stage = div().relative().size_full();
+        moving.side_drawn = moving.side(at.place, at.fade);
+        // The clip: what slides left of the area is gone, so the sidebar never shows past the rail.
+        let mut stage = div().relative().size_full().overflow_hidden();
+        if moving.shows_side() {
+            stage = stage.child(self.moving_sidebar(moving.side_drawn, window, cx));
+        }
         for (piece, shown) in moving.pieces.iter().zip(&moving.drawn) {
             let element = match &piece.gone {
                 Some((_, kept)) => Some(self.closed_slot(kept, shown.rect, window, cx)),
                 None => self.grid.slot(piece.id).map(|slot| {
                     let laid = moving.target(piece.id).unwrap_or(shown.rect);
                     let session = self.draft_slot != Some(slot.id) && self.slot_views(slot.id).is_some();
-                    let fit = Fit::new(laid, shown.rect, piece.keeps_height(), session, window.scale_factor());
+                    let fit = Fit::new(laid, shown.rect, piece.keeps_height(), session, window.scale_factor()).of_kind(slot.kind);
                     self.render_slot(slot, Some(fit), window, cx)
                 }),
             };
@@ -247,6 +278,23 @@ impl AppFrame {
         }
         self.slot_motion = Some(moving);
         Some(stage.into_any_element())
+    }
+
+    /// The sidebar at its own width, its right edge a gap before the grid's left one. On its way out it takes no input.
+    fn moving_sidebar(&mut self, side: Side, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let width = on_device(f32::from(sidebar_width(window)), window.scale_factor());
+        let sidebar = self.render_sidebar(window, cx).into_any_element();
+        div()
+            .absolute()
+            .flex()
+            .flex_col()
+            .top_0()
+            .bottom_0()
+            .left(screen_px(side.left - sidebar_room(window)))
+            .w(screen_px(width))
+            .opacity(side.alpha)
+            .child(sidebar)
+            .when(!self.sidebar_open, |el| el.child(div().absolute().inset_0().occlude()))
     }
 
     /// A closed slot as it folds away: the same island, under a cover that takes every press, wheel and drop.
@@ -262,7 +310,8 @@ impl AppFrame {
         let header = SlotHeader { icon: kept.icon, title: kept.title.clone(), subtitle: kept.subtitle.clone(), extra, drag: None };
         let session = matches!(kept.content, Content::Session { .. });
         let body = self.closed_body(kept, window, cx);
-        let body = Fit::new(kept.laid, now, true, session, window.scale_factor()).body(body);
+        let fit = Fit::new(kept.laid, now, true, session, window.scale_factor()).of_kind(kept.slot.kind);
+        let body = fit.body(body);
         let island = slot::slot(id, header, kept.caps, body, &cx.entity().downgrade(), cx);
         // The id of the live slot, so what the body keeps by element id (a scroll place) stays.
         let wrapped = div().id(("slot", id.get() as usize)).relative().flex().flex_col().size_full().child(island);
@@ -290,6 +339,13 @@ impl AppFrame {
             Content::Module => self.slot_body(kept.slot, window, cx),
         }
     }
+}
+
+/// The room the open sidebar takes from the grid: its width and the row's `gap_1` after it (a quarter of a rem, which
+/// is not the grid's `GAP`), where the flex layout at rest puts the grid's left edge.
+fn sidebar_room(window: &Window) -> f32 {
+    let gap = f32::from(window.rem_size()) / 4.0;
+    on_device(f32::from(sidebar_width(window)) + gap, window.scale_factor())
 }
 
 /// `element` at its rectangle of this frame. The lead takes the pointer from what it passes over, and a veiled slot
