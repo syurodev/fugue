@@ -1,0 +1,176 @@
+//! The Go host's own output for hand-written frames, decisions and requests (vectors.json, made by
+//! `rust_parity_test.go`).
+
+use std::collections::BTreeMap;
+
+use fugue_vendor_contract::{Attachment, Decision, ServerRequest, ServerRequestKind};
+use serde_json::{json, Value};
+
+use super::golden::{canonical, steps};
+use super::{normalizer, read};
+use crate::{control_request, user_message, ControlRequest};
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+struct Answer {
+    request_id: String,
+    allow: bool,
+    message: String,
+    answers: Option<BTreeMap<String, Vec<String>>>,
+    cancelled: bool,
+    failed: bool,
+    allow_session: bool,
+}
+
+fn vectors() -> Value {
+    serde_json::from_str(&read("rust/vectors.json")).unwrap()
+}
+
+/// The request under the Go field names, with what Go omits left out.
+fn request(r: &ServerRequest) -> Value {
+    let kind = match r.kind {
+        ServerRequestKind::Confirm => "confirm",
+        ServerRequestKind::Question => "question",
+    };
+    let list = |items: Vec<Value>| if items.is_empty() { Value::Null } else { Value::Array(items) };
+    let mut out = json!({"RequestID": r.request_id, "TurnID": r.turn_id, "ItemID": r.item_id, "Method": r.method, "Kind": kind,
+        "Summary": r.summary, "Detail": r.detail, "Options": list(r.options.iter().map(|o| json!(o)).collect()),
+        "QuestionOptions": null, "AllowFreeText": r.allow_free_text});
+    if !r.option_details.is_empty() {
+        let details = r.option_details.iter().map(|o| {
+            let mut detail = json!({"id": o.id, "name": o.name});
+            if !o.kind.is_empty() {
+                detail["kind"] = json!(o.kind);
+            }
+            detail
+        });
+        out["OptionDetails"] = list(details.collect());
+    }
+    if !r.questions.is_empty() {
+        let questions = r.questions.iter().map(|q| {
+            let options = q.options.iter().map(|o| json!({"Key": o.key, "Label": o.label, "Description": o.description})).collect();
+            json!({"ID": q.id, "Header": q.header, "Question": q.question, "Options": list(options), "Secret": q.secret,
+                "MultiSelect": q.multi_select})
+        });
+        out["Questions"] = list(questions.collect());
+    }
+    out
+}
+
+/// Drops what has no counterpart here and names every empty list the same way.
+fn prune(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            map.remove("ExpiresAt");
+            map.values_mut().for_each(prune);
+        }
+        Value::Array(list) if list.is_empty() => *value = Value::Null,
+        Value::Array(list) => list.iter_mut().for_each(prune),
+        _ => {}
+    }
+}
+
+#[test]
+fn scenarios_normalize_and_answer_as_go_does() {
+    let vectors = vectors();
+    let scenarios = vectors["scenarios"].as_array().unwrap();
+    assert!(scenarios.len() > 30);
+    let mut failed = Vec::new();
+    for scenario in scenarios {
+        let name = scenario["name"].as_str().unwrap();
+        let mut n = normalizer();
+        n.begin_turn("turn-1");
+        let (mut got, mut requests) = (Vec::new(), Vec::new());
+        for (at, line) in scenario["lines"].as_array().unwrap().iter().enumerate() {
+            let o = n.normalize(line.as_str().unwrap().as_bytes()).unwrap();
+            o.records.iter().for_each(|r| r.validate().unwrap());
+            steps(&o, at + 1, &mut got);
+            requests.extend(o.server_request.as_ref().map(request));
+        }
+        let answers: Vec<Answer> = serde_json::from_value(scenario["answers"].clone()).unwrap_or_default();
+        let wrote: Vec<Value> = answers
+            .into_iter()
+            .map(|a| {
+                let decision = Decision {
+                    allow: a.allow,
+                    message: a.message,
+                    answers: a.answers.unwrap_or_default(),
+                    cancelled: a.cancelled,
+                    failed: a.failed,
+                    allow_session: a.allow_session,
+                };
+                json!(String::from_utf8(n.control_answer(&a.request_id, &decision).unwrap()).unwrap())
+            })
+            .collect();
+        let mut pairs = [
+            ("steps", scenario["steps"].clone(), Value::Array(got)),
+            ("requests", scenario["requests"].clone(), Value::Array(requests)),
+            ("wrote", scenario["wrote"].clone(), Value::Array(wrote)),
+        ];
+        for (what, want, got) in &mut pairs {
+            for value in [&mut *want, &mut *got] {
+                canonical(what, value);
+                prune(value);
+                // A nil list of steps and an empty one are the same.
+                if value.as_array().is_some_and(Vec::is_empty) {
+                    *value = Value::Null;
+                }
+            }
+            if want != got {
+                let empty = Vec::new();
+                let (w, g) = (want.as_array().unwrap_or(&empty), got.as_array().unwrap_or(&empty));
+                let at = w.iter().zip(g).position(|(a, b)| a != b).unwrap_or(w.len().min(g.len()));
+                let cut = |v: Option<&Value>| v.map(|v| v.to_string().chars().take(700).collect::<String>());
+                failed.push(format!(
+                    "{name} {what} [{at}] of {}/{}\n want {:?}\n got  {:?}",
+                    w.len(),
+                    g.len(),
+                    cut(w.get(at)),
+                    cut(g.get(at))
+                ));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{} differences\n{}", failed.len(), failed.join("\n"));
+}
+
+#[test]
+fn written_frames_match_go_byte_for_byte() {
+    let text = "a <b> & \"c\" \u{2028}\n\u{e9}";
+    let files = [
+        Attachment { name: "p.png".into(), media_type: "image/webp".into(), data: vec![0, 1, 2, 250] },
+        Attachment { name: "d.pdf".into(), media_type: "application/pdf".into(), data: b"%PDF-".to_vec() },
+    ];
+    use ControlRequest as C;
+    let controls = [
+        ("interrupt", "req-interrupt-turn-1", C::Interrupt { cancel_queued: false }),
+        ("interrupt_queued", "req-interrupt-1", C::Interrupt { cancel_queued: true }),
+        ("mode", "req-mode-1", C::SetPermissionMode { mode: "plan" }),
+        ("model", "req-model-1", C::SetModel { model: "opus[1m]" }),
+        ("model_default", "req-model-2", C::SetModel { model: "" }),
+        ("usage", "req-usage-1", C::GetContextUsage),
+        ("cancel_async", "req-task-1", C::CancelAsyncMessage { uuid: "u" }),
+        ("stop_task", "req-task-2", C::StopTask { task_id: "t<1>" }),
+        ("background", "req-task-3", C::BackgroundTasks { tool_use_id: "toolu" }),
+        ("title", "req-title-1", C::GenerateSessionTitle { description: text, persist: true }),
+        ("effort", "req-effort-1", C::ApplyFlagSettings(Some("high"))),
+        ("effort_default", "req-effort-2", C::ApplyFlagSettings(None)),
+        ("settings", "req-effort-3", C::GetSettings),
+        ("mcp_status", "req-mcp-1", C::McpStatus),
+        ("mcp_reconnect", "req-mcp-2", C::McpReconnect { name: "s" }),
+        ("mcp_toggle", "req-mcp-3", C::McpToggle { name: "s", enabled: false }),
+        ("mcp_authenticate", "req-mcp-4", C::McpAuthenticate { name: "s" }),
+        ("mcp_callback", "req-mcp-5", C::McpOauthCallbackUrl { name: "s", callback_url: "http://h/?a=1&b=2" }),
+        ("initialize", "req-init-1", C::Initialize),
+    ];
+    let mut got: BTreeMap<&str, Vec<u8>> = controls.iter().map(|(name, id, r)| (*name, control_request(id, r).unwrap())).collect();
+    got.insert("user_empty_text", user_message("", "", &files[..1]).unwrap());
+    got.insert("user_no_content", user_message("u0", "", &[]).unwrap());
+    got.insert("user_with_content", user_message("u1", text, &files).unwrap());
+    let want = vectors();
+    let want = want["frames"].as_object().unwrap();
+    assert_eq!(want.len(), got.len());
+    for (name, bytes) in got {
+        assert_eq!(String::from_utf8(bytes).unwrap(), want[name].as_str().unwrap(), "{name}");
+    }
+}

@@ -1,0 +1,85 @@
+//! The live state of the running turn: never a transcript item and never stored.
+
+use fugue_transcript::NoticeContent;
+use fugue_vendor_contract::Observation;
+
+use super::{Envelope, Frame, Normalizer, WARNING};
+use crate::limits::{prefix, MAX_ID_BYTES};
+
+impl Normalizer {
+    pub(super) fn command_lifecycle(&mut self, frame: &Frame<'_>) -> Observation {
+        let Ok(state) = frame.body.str("state") else { return self.unsupported(&frame.env, "command_lifecycle") };
+        match state.as_str() {
+            "queued" => self.activity.name = "queued".to_owned(),
+            "started" => self.end_activity("queued"),
+            "completed" | "cancelled" | "discarded" => self.reset_activity(),
+            "refused" => {
+                self.reset_activity();
+                // The vendor's own wording is never copied.
+                return self.system_notice(&frame.env, WARNING, "status", "Claude did not accept this message");
+            }
+            other => {
+                let label = format!("command_lifecycle/{other}");
+                return self.unsupported(&frame.env, &label);
+            }
+        }
+        Observation::default()
+    }
+
+    fn end_activity(&mut self, name: &str) {
+        if self.activity.name == name {
+            self.activity.name.clear();
+        }
+    }
+
+    pub(super) fn permission_check(&mut self, frame: &Frame<'_>) -> Observation {
+        let label = "system/permission_check_status";
+        let Ok(status) = frame.body.str("status") else { return self.unsupported(&frame.env, label) };
+        match status.as_str() {
+            "checking" => self.activity.name = "checking_permission".to_owned(),
+            "done" => self.end_activity("checking_permission"),
+            other => {
+                let label = format!("{label}/{}", prefix(other, MAX_ID_BYTES));
+                return self.unsupported(&frame.env, &label);
+            }
+        }
+        Observation::default()
+    }
+
+    /// The increment is added; when only the running total is sent, the larger value wins.
+    pub(super) fn thinking_tokens(&mut self, frame: &Frame<'_>) -> Observation {
+        let body = &frame.body;
+        let read = body.int("estimated_tokens").and_then(|total| Ok((total, body.int("estimated_tokens_delta")?)));
+        let Ok((total, delta)) = read else { return self.unsupported(&frame.env, "system/thinking_tokens") };
+        if delta > 0 {
+            self.activity.thinking_tokens = self.activity.thinking_tokens.saturating_add(delta);
+        } else if total > self.activity.thinking_tokens {
+            self.activity.thinking_tokens = total;
+        }
+        Observation::default()
+    }
+
+    /// Output from the model ends a requesting or status activity; `queued` ends on `started`.
+    pub(super) fn clear_activity_on_output(&mut self, env: &Envelope) {
+        if matches!(env.kind.as_str(), "assistant" | "user" | "stream_event") {
+            self.status = None;
+            if self.activity.name != "queued" {
+                self.activity.name.clear();
+            }
+        }
+    }
+
+    /// Attaches the activity when it differs from the one last reported.
+    pub(super) fn report_activity(&mut self, observation: &mut Observation) {
+        if self.activity != self.reported {
+            self.reported.clone_from(&self.activity);
+            observation.activity = Some(self.activity.clone());
+        }
+    }
+
+    pub(super) fn conversation_reset(&mut self, env: &Envelope) -> Observation {
+        self.reset_activity();
+        let content = NoticeContent { text: "Conversation reset".to_owned(), ..NoticeContent::default() };
+        super::records(vec![self.notice(env, super::INFO, "conversation_reset", content)])
+    }
+}

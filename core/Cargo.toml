@@ -17,6 +17,7 @@ members = [
     "crates/transcript",
     "crates/process",
     "crates/vendor-contract",
+    "crates/claude",
 ]
 
 [workspace.package]
