@@ -437,3 +437,19 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
 - A stored plan keeps its revision (Go records the update and keeps the old row).
 - The announced command list is not edited afterwards; Go's `system/init` observation shares it and a later frame changes it.
 - `Normalizer::control_answer` forgets the request. Refusing a second answer is the session's job (FUG-618).
+
+## `internal/secrets` and `internal/secretstore` to `core/` (FUG-640)
+
+| | |
+| --- | --- |
+| Original | `internal/secrets`, `internal/secretstore` and `internal/app/{secret_service,secret_topic,transcript_redactor}.go` in this repository (frozen Go core) |
+| Crates | `secrets` (the detector), `secretstore` (the store, its service and the redactor) |
+| Wire and storage format | Tables `secret_records` and `secret_events`, their record bindings, the `secrets` topic payloads and the error codes and messages |
+| Vector tests | `internal/secrets/rust_parity_test.go` writes `core/crates/secrets/testdata/vectors.json`; `cmd/fugue/contract_rust_secrets_test.go` has each host open what the other wrote |
+
+Changed: ADR 0011.
+
+Not carried over:
+
+- `Options.AllowKeys`, `AllowPaths` and `FindIn` of the detector, and `Finding.Key`: no production code uses them.
+- `ListOwnedSecrets`, which only tests call. The services of SSH, database and ArgoCD secrets use `put_owned`, `open` and `delete_owned` when they are ported.

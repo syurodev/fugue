@@ -581,6 +581,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "fugue-secrets"
+version = "0.0.0"
+dependencies = [
+ "fugue-platform",
+ "regex",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "fugue-secretstore"
+version = "0.0.0"
+dependencies = [
+ "fugue-platform",
+ "fugue-secrets",
+ "fugue-storage",
+ "fugue-vault",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "fugue-storage"
 version = "0.0.0"
 dependencies = [

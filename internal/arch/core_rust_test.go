@@ -16,7 +16,8 @@ import (
 // rpc (fugue-rpc), proto (fugue-proto), hostd (fugue-hostd), mcp-bridge (fugue-mcp-bridge),
 // platform (fugue-platform), crypto (fugue-crypto), storage (fugue-storage), vault (fugue-vault),
 // vendorstore (fugue-vendorstore), urlpolicy (fugue-urlpolicy), transcript (fugue-transcript),
-// process (fugue-process), vendor-contract (fugue-vendor-contract), claude (fugue-claude).
+// process (fugue-process), vendor-contract (fugue-vendor-contract), claude (fugue-claude),
+// secrets (fugue-secrets), secretstore (fugue-secretstore).
 
 const (
 	coreRoot       = "core"
@@ -35,6 +36,8 @@ const (
 	coreProcess    = "process"
 	coreVendorPort = "vendor-contract"
 	coreClaude     = "claude"
+	coreSecrets    = "secrets"
+	coreSecStore   = "secretstore"
 	coreFileLimit  = 400
 )
 
@@ -52,6 +55,8 @@ func coreCrateTable() map[string][]string {
 		coreProcess:    {corePlatform},
 		coreVendorPort: {corePlatform, coreProcess, coreTranscript},
 		coreClaude:     {corePlatform, coreProcess, coreTranscript, coreVendorPort},
+		coreSecrets:    {corePlatform},
+		coreSecStore:   {corePlatform, coreSecrets, coreStorage, coreVault},
 		coreHostd:      {coreRPC, coreProto, corePlatform, coreStorage},
 		coreMCPBridge:  {coreRPC, coreProto, corePlatform},
 	}
