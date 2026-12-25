@@ -79,9 +79,9 @@ impl Stop {
         let mut signalled = false;
         let mut deadline = None;
         loop {
-            let code = tokio::select! {
-                _ = self.interrupt.recv() => EXIT_INTERRUPTED,
-                _ = self.terminate.recv() => 0,
+            let (code, reason) = tokio::select! {
+                _ = self.interrupt.recv() => (EXIT_INTERRUPTED, "interrupt"),
+                _ = self.terminate.recv() => (0, "terminated"),
                 _ = shutdown.wait_for(|stop| *stop), if deadline.is_none() => {
                     deadline = Some(Instant::now() + limit);
                     continue;
@@ -97,7 +97,7 @@ impl Stop {
             signalled = true;
             first.store(code, Ordering::Release);
             logger.log(LogLevel::Info, "stop signal; draining");
-            state.trigger_shutdown(false);
+            state.trigger_shutdown(false, reason);
         }
     }
 }

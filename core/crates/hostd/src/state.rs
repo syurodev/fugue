@@ -1,18 +1,21 @@
 //! Shared in-memory state for `fugue-hostd`: leases, incarnation, heavy slot and shutdown coordination.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fugue_platform::clock::rfc3339_utc;
-use fugue_rpc::{ConnectionId, ErrorCode, RpcError, RpcResult, ShutdownHandle};
+use fugue_platform::errcode::{Code, Error};
+use fugue_rpc::{ConnectionId, RpcResult, ShutdownHandle};
 use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
+
+use crate::errors::rpc_error;
+use crate::events::EventHub;
+use crate::host_topic;
 
 /// Current Host API version served by `fugue-hostd`.
 pub const API_VERSION_V1: &str = "v1";
-
-static INCARNATION_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// Negotiated client principal kind matching `fugue.host.v1.ClientKind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -55,19 +58,19 @@ pub struct HostState {
     shutdown: ShutdownHandle,
     stream_end_tx: watch::Sender<bool>,
     stream_end_rx: watch::Receiver<bool>,
+    draining: AtomicBool,
+    hub: Arc<EventHub>,
 }
 
 impl HostState {
     /// Initializes host state for a new daemon incarnation.
-    pub fn new(shutdown: ShutdownHandle) -> Arc<Self> {
+    pub(crate) fn new(shutdown: ShutdownHandle, hub: Arc<EventHub>) -> Arc<Self> {
         let now = SystemTime::now();
         let dur = now.duration_since(UNIX_EPOCH).unwrap_or_default();
-        let seq = INCARNATION_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let incarnation_id = format!("rust-{}-{}-{seq}", std::process::id(), dur.as_nanos());
         let (stream_end_tx, stream_end_rx) = watch::channel(false);
 
         Arc::new(Self {
-            incarnation_id,
+            incarnation_id: hub.incarnation().to_string(),
             host_version: env!("CARGO_PKG_VERSION").to_string(),
             supported_api_versions: vec![API_VERSION_V1.to_string()],
             started_at_secs: i64::try_from(dur.as_secs()).unwrap_or(i64::MAX),
@@ -79,7 +82,15 @@ impl HostState {
             shutdown,
             stream_end_tx,
             stream_end_rx,
+            draining: AtomicBool::new(false),
+            hub,
         })
+    }
+
+    /// A state with a hub of its own and no topic.
+    #[cfg(test)]
+    pub(crate) fn for_test(shutdown: ShutdownHandle) -> Arc<Self> {
+        Self::new(shutdown, EventHub::new("test".to_string()))
     }
 
     /// Negotiates the highest common API version from the client's supported list.
@@ -104,13 +115,13 @@ impl HostState {
     pub fn begin_hello(&self, conn_id: ConnectionId) -> RpcResult<()> {
         self.advance(conn_id, ConnPhase::Acquiring, |phase| match phase {
             ConnPhase::Open => Ok(()),
-            _ => Err(RpcError::new(ErrorCode::FailedPrecondition, "this connection already negotiated a hello")),
+            _ => Err(refused(Code::FailedPrecondition, "this connection already negotiated a hello")),
         })
     }
 
     fn advance(&self, conn_id: ConnectionId, to: ConnPhase, check: impl FnOnce(ConnPhase) -> RpcResult<()>) -> RpcResult<()> {
-        let mut conns = self.conns.lock().map_err(|_| RpcError::new(ErrorCode::Internal, "connection state lock poisoned"))?;
-        let phase = conns.get_mut(&conn_id).ok_or_else(|| RpcError::new(ErrorCode::Unavailable, "the connection is closed"))?;
+        let mut conns = self.conns.lock().map_err(|_| refused(Code::Internal, "connection state lock poisoned"))?;
+        let phase = conns.get_mut(&conn_id).ok_or_else(|| refused(Code::Unavailable, "the connection is closed"))?;
         check(*phase)?;
         *phase = to;
         Ok(())
@@ -128,6 +139,7 @@ impl HostState {
     /// Completes hello negotiation and records the client lease.
     pub fn lease_hello(&self, conn_id: ConnectionId, kind: ClientKind) -> RpcResult<()> {
         self.advance(conn_id, ConnPhase::Leased(kind), |_| Ok(()))?;
+        self.publish_clients();
         if matches!(kind, ClientKind::App | ClientKind::AppBackground) {
             if let Ok(mut last) = self.last_app_activity.lock() {
                 *last = Some(SystemTime::now());
@@ -138,10 +150,10 @@ impl HostState {
 
     /// Ensures the connection completed `Hello` before calling any other RPC.
     pub fn require_leased(&self, conn_id: ConnectionId) -> RpcResult<ClientKind> {
-        let conns = self.conns.lock().map_err(|_| RpcError::new(ErrorCode::Internal, "connection state lock poisoned"))?;
+        let conns = self.conns.lock().map_err(|_| refused(Code::Internal, "connection state lock poisoned"))?;
         match conns.get(&conn_id) {
             Some(ConnPhase::Leased(kind)) => Ok(*kind),
-            _ => Err(RpcError::new(ErrorCode::PermissionDenied, "call hello before any other rpc")),
+            _ => Err(refused(Code::PermissionDenied, "call hello before any other rpc")),
         }
     }
 
@@ -153,14 +165,18 @@ impl HostState {
 
     /// Releases a connection's lease when the underlying socket closes.
     pub fn release_conn(&self, conn_id: ConnectionId) {
-        let released_app = match self.conns.lock() {
+        let (released, released_app) = match self.conns.lock() {
             Ok(mut conns) => {
-                let was_app = matches!(conns.remove(&conn_id), Some(ConnPhase::Leased(ClientKind::App | ClientKind::AppBackground)));
+                let phase = conns.remove(&conn_id);
+                let was_app = matches!(phase, Some(ConnPhase::Leased(ClientKind::App | ClientKind::AppBackground)));
                 let remaining_app = conns.values().any(|p| matches!(p, ConnPhase::Leased(ClientKind::App | ClientKind::AppBackground)));
-                was_app && !remaining_app
+                (matches!(phase, Some(ConnPhase::Leased(_))), was_app && !remaining_app)
             }
-            Err(_) => false,
+            Err(_) => (false, false),
         };
+        if released {
+            self.publish_clients();
+        }
         if released_app {
             if let Ok(mut last) = self.last_app_activity.lock() {
                 *last = Some(SystemTime::now());
@@ -168,23 +184,22 @@ impl HostState {
         }
     }
 
+    /// Whether a drain has begun.
+    pub(crate) fn is_draining(&self) -> bool {
+        self.draining.load(Ordering::Acquire)
+    }
+
+    /// Publishes the lease counts. They are read and sent under one lock, so that an older count
+    /// never follows a newer one.
+    fn publish_clients(&self) {
+        if let Ok(conns) = self.conns.lock() {
+            host_topic::publish_clients(&self.hub, count(&conns), self.is_draining());
+        }
+    }
+
     /// Counts currently leased connections grouped by client kind.
     pub fn client_counts(&self) -> ClientCounts {
-        let mut counts = ClientCounts::default();
-        if let Ok(conns) = self.conns.lock() {
-            for phase in conns.values() {
-                if let ConnPhase::Leased(kind) = phase {
-                    match kind {
-                        ClientKind::Tui => counts.tui += 1,
-                        ClientKind::Cli => counts.cli += 1,
-                        ClientKind::App => counts.app += 1,
-                        ClientKind::AppBackground => counts.app_background += 1,
-                    }
-                    counts.total += 1;
-                }
-            }
-        }
-        counts
+        self.conns.lock().map(|conns| count(&conns)).unwrap_or_default()
     }
 
     /// Returns a receiver that resolves to `true` when streams must end for shutdown.
@@ -192,8 +207,13 @@ impl HostState {
         self.stream_end_rx.clone()
     }
 
-    /// Signals all open streams to end cleanly and triggers server graceful shutdown.
-    pub fn trigger_shutdown(&self, force: bool) {
+    /// Tells the host topic once that the host drains, ends the open streams cleanly and starts
+    /// the server's shutdown.
+    pub fn trigger_shutdown(&self, force: bool, reason: &str) {
+        if !self.draining.swap(true, Ordering::AcqRel) {
+            host_topic::publish_draining(&self.hub, reason);
+        }
+        self.hub.end_streams();
         let _ = self.stream_end_tx.send(true);
         self.shutdown.trigger(force);
     }
@@ -214,85 +234,26 @@ impl HostState {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+fn refused(code: Code, message: &'static str) -> fugue_rpc::RpcError {
+    rpc_error(&Error::new(code, message))
+}
 
-    #[test]
-    fn hello_lease_lifecycle_and_counts() {
-        let (handle, _rx) = ShutdownHandle::new();
-        let state = HostState::new(handle);
-        let c1 = ConnectionId(1);
-        let c2 = ConnectionId(2);
-        state.open_conn(c1);
-        state.open_conn(c2);
-
-        assert_eq!(state.require_leased(c1).unwrap_err().code(), ErrorCode::PermissionDenied);
-        state.begin_hello(c1).unwrap();
-        assert_eq!(state.begin_hello(c1).unwrap_err().code(), ErrorCode::FailedPrecondition);
-        state.fail_hello(c1);
-        state.begin_hello(c1).unwrap();
-        assert!(state.last_app_activity().is_none());
-        state.lease_hello(c1, ClientKind::App).unwrap();
-        let after_lease = state.last_app_activity().unwrap();
-        state.begin_hello(c2).unwrap();
-        state.lease_hello(c2, ClientKind::Cli).unwrap();
-
-        let counts = state.client_counts();
-        assert_eq!(counts.app, 1);
-        assert_eq!(counts.cli, 1);
-        assert_eq!(counts.total, 2);
-
-        state.release_conn(c1);
-        let after_disconnect = state.last_app_activity().unwrap();
-        assert!(after_disconnect >= after_lease);
-        assert_eq!(state.client_counts().total, 1);
-        assert_eq!(state.require_leased(c1).unwrap_err().code(), ErrorCode::PermissionDenied);
-    }
-
-    #[test]
-    fn negotiates_v1_or_returns_none() {
-        let (handle, _rx) = ShutdownHandle::new();
-        let state = HostState::new(handle);
-        assert_eq!(state.negotiate_version(&["v1".to_string()]).as_deref(), Some("v1"));
-        assert_eq!(state.negotiate_version(&["v9".to_string()]), None);
-    }
-
-    #[test]
-    fn a_hello_outliving_its_connection_leaves_no_lease() {
-        let (handle, _rx) = ShutdownHandle::new();
-        let state = HostState::new(handle);
-        let id = ConnectionId(1);
-        state.open_conn(id);
-        state.begin_hello(id).unwrap();
-        state.release_conn(id);
-        assert_eq!(state.lease_hello(id, ClientKind::Cli).unwrap_err().code(), ErrorCode::Unavailable);
-        assert_eq!(state.begin_hello(id).unwrap_err().code(), ErrorCode::Unavailable);
-        assert!(state.require_leased(id).is_err());
-        assert_eq!(state.client_counts().total, 0);
-    }
-
-    /// The release and the wake-up for the shutdown race across threads.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn a_slot_freed_by_shutdown_is_not_granted_to_a_waiter() {
-        for round in 0..4000 {
-            let (handle, _rx) = ShutdownHandle::new();
-            let state = HostState::new(handle);
-            let held = state.acquire_heavy_slot().await.unwrap();
-            let waiters: Vec<_> = (0..4)
-                .map(|_| {
-                    let state = Arc::clone(&state);
-                    tokio::spawn(async move { state.acquire_heavy_slot().await.is_some() })
-                })
-                .collect();
-            for _ in 0..round % 8 {
-                tokio::task::yield_now().await;
+fn count(conns: &HashMap<ConnectionId, ConnPhase>) -> ClientCounts {
+    let mut counts = ClientCounts::default();
+    for phase in conns.values() {
+        if let ConnPhase::Leased(kind) = phase {
+            match kind {
+                ClientKind::Tui => counts.tui += 1,
+                ClientKind::Cli => counts.cli += 1,
+                ClientKind::App => counts.app += 1,
+                ClientKind::AppBackground => counts.app_background += 1,
             }
-            state.trigger_shutdown(false);
-            drop(held);
-            for waiter in waiters {
-                assert!(!waiter.await.unwrap(), "round {round}: the slot was granted after shutdown started");
-            }
+            counts.total += 1;
         }
     }
+    counts
 }
+
+#[cfg(test)]
+#[path = "tests/state.rs"]
+mod tests;

@@ -4,9 +4,12 @@
 
 mod config;
 mod discovery;
+mod errors;
+mod events;
 mod hooks;
+mod host_topic;
 mod log;
-mod service;
+mod services;
 mod state;
 mod stop;
 
@@ -15,21 +18,31 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::Duration;
 
-use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, ShutdownHandle, UnixServerBuilder};
-use fugue_storage::DirLock;
+use fugue_platform::clock::SystemClock;
+use fugue_platform::ids::{OsRandom, UuidV7};
+use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, RpcRouter, ShutdownHandle, UnixServerBuilder};
+use fugue_storage::Store;
+use fugue_vault::{SqlKeyringStore, Vault};
 
 use config::{parse_abs_path, Config, LogLevel};
 use discovery::{remove_host_file, write_host_file, HostFile};
+use events::EventHub;
 use hooks::HostHooks;
 use log::HostLogger;
-use service::build_host_router;
+use services::{host, Core};
 use state::HostState;
 use stop::{abandon, watch_stop, STOP_DEADLINE};
 
 /// The host serves a handful of local clients; more threads would only raise what a flood of
 /// requests can make it hold at once.
 const WORKER_THREADS: usize = 4;
+/// A request is a few short fields, and `Hello` is read before any lease. A service whose requests
+/// are larger raises it for its own methods.
+const REQUEST_MAX_BYTES: usize = 64 * 1024;
+/// How long the vault and the store may take to finish what is in flight at shutdown.
+const CLOSE_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Writes one line to stderr. A closed stderr is ignored: `eprintln!` would panic.
 fn report(message: impl std::fmt::Display) {
@@ -64,14 +77,20 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     };
     let euid = current_euid().map_err(|e| format!("determine effective uid: {e}"))?;
     verify_private_dir(&data_dir, euid, true).map_err(|e| format!("verify data directory: {e}"))?;
-    let _lock = DirLock::acquire(&data_dir).map_err(|e| e.to_string())?;
+    // Locks the data directory until the process is gone or the store is closed.
+    let ids = UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom));
+    let store = Arc::new(Store::open(&data_dir, &SystemClock, &ids).map_err(|e| e.to_string())?);
+    let vault = Vault::new(SqlKeyringStore::new(Arc::clone(&store)), &ids, Arc::new(OsRandom), Arc::new(SystemClock))
+        .map_err(|e| format!("open the vault: {e}"))?;
     let logger = Arc::new(HostLogger::open(&data_dir, euid, cfg.log_level).map_err(|e| format!("open host log: {e}"))?);
     let socket_path = cfg.resolve_socket_path(&data_dir).map_err(|e| e.to_string())?;
     let server_cfg = UnixServerBuilder::new().socket_path(&socket_path).build().map_err(|e| format!("socket config: {e}"))?;
     let bound = BoundUnixServer::bind(server_cfg).map_err(|e| format!("bind socket: {e}"))?;
 
     let (shutdown_handle, shutdown_rx) = ShutdownHandle::new();
-    let state = HostState::new(shutdown_handle.clone());
+    let hub = EventHub::new(store.incarnation().incarnation_id.clone());
+    let state = HostState::new(shutdown_handle.clone(), Arc::clone(&hub));
+    host_topic::register(&hub, &state).map_err(|e| format!("register the host topics: {e}"))?;
     let hf = HostFile {
         pid: std::process::id(),
         started_at: state.started_at_rfc3339.clone(),
@@ -84,7 +103,9 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
     logger.log(LogLevel::Info, "fugue-hostd started");
 
-    let router = build_host_router(Arc::clone(&state), Arc::clone(&logger));
+    let core = Arc::new(Core { state: Arc::clone(&state), logger: Arc::clone(&logger), hub, store, vault });
+    let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
+    let router = host::routes(router, &core);
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)));
     let serve_res = bound.serve(router, shutdown_rx, hooks).await;
 
@@ -93,6 +114,13 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         // A handler may still be writing: exit with the directory lock held, so the next host
         // cannot take it before this process and its threads are gone.
         abandon(&logger, &format!("serve failed: {err}"));
+    }
+    // The vault first: it reads through the store.
+    if let Err(err) = core.vault.shutdown(CLOSE_DEADLINE).await {
+        logger.log(LogLevel::Warn, &format!("close the vault: {err}"));
+    }
+    if let Err(err) = core.store.close(CLOSE_DEADLINE).await {
+        abandon(&logger, &format!("close the store: {err}"));
     }
     logger.log(LogLevel::Info, "fugue-hostd stopped");
     Ok(stop_code.load(Ordering::Acquire))

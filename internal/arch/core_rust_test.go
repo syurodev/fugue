@@ -62,7 +62,7 @@ func coreCrateTable() map[string][]string {
 		coreSecStore:   {corePlatform, coreSecrets, coreStorage, coreVault},
 		coreShellRules: {},
 		coreWorkspace:  {corePlatform, coreStorage, coreShellRules, coreSecrets},
-		coreHostd:      {coreRPC, coreProto, corePlatform, coreStorage},
+		coreHostd:      {coreRPC, coreProto, corePlatform, coreStorage, coreVault},
 		coreMCPBridge:  {coreRPC, coreProto, corePlatform},
 	}
 }

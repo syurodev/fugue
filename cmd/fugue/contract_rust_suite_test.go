@@ -55,17 +55,18 @@ func contractCases() []contractCase {
 // The rows a host changed while it started, and while the case ran.
 const stepStartupRows, stepCaseRows = "startup rows", "case rows"
 
-// startupGaps is the difference of every case: the Go host records its
-// incarnation when it starts, fugue-hostd does not open the database.
+// startupGaps is the difference of every case: only the Go host sets up the
+// vendor tables when it starts.
 func startupGaps() []contractGap {
-	return []contractGap{{step: stepStartupRows, goWant: goStartupRows, rustWant: `[]`}}
+	return []contractGap{{step: stepStartupRows, goWant: goStartupRows, rustWant: "[" + hostRows + "]"}}
 }
 
-// goStartupRows: the seeded exec_host row is replaced by the host's own.
-const goStartupRows = `[{"table":"exec_host","removed":{"acquired_at":"1970-01-01T00:00:00Z","incarnation_id":"template-1",` +
+// hostRows: the seeded exec_host row is replaced by the host's own.
+const hostRows = `{"table":"exec_host","removed":{"acquired_at":"1970-01-01T00:00:00Z","incarnation_id":"template-1",` +
 	`"lock_generation":1,"singleton":1}},{"table":"exec_host","added":{"acquired_at":"<acquired:1>",` +
-	`"incarnation_id":"<incarnation:1>","lock_generation":2,"singleton":1}},` +
-	`{"table":"sqlite_sequence","added":{"name":"vendor_session_changes","seq":0}}]`
+	`"incarnation_id":"<incarnation:1>","lock_generation":2,"singleton":1}}`
+
+const goStartupRows = "[" + hostRows + `,{"table":"sqlite_sequence","added":{"name":"vendor_session_changes","seq":0}}]`
 
 // contractHost is a running host of one case.
 type contractHost struct {

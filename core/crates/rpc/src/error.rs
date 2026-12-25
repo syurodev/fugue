@@ -26,6 +26,8 @@ pub enum ErrorCode {
     Unimplemented,
     Internal,
     Unavailable,
+    Canceled,
+    DeadlineExceeded,
 }
 
 impl ErrorCode {
@@ -42,6 +44,8 @@ impl ErrorCode {
             Self::Unimplemented => "unimplemented",
             Self::Internal => "internal",
             Self::Unavailable => "unavailable",
+            Self::Canceled => "canceled",
+            Self::DeadlineExceeded => "deadline_exceeded",
         }
     }
 
@@ -58,6 +62,8 @@ impl ErrorCode {
             Self::Unimplemented => connectrpc::error::ErrorCode::Unimplemented,
             Self::Internal => connectrpc::error::ErrorCode::Internal,
             Self::Unavailable => connectrpc::error::ErrorCode::Unavailable,
+            Self::Canceled => connectrpc::error::ErrorCode::Canceled,
+            Self::DeadlineExceeded => connectrpc::error::ErrorCode::DeadlineExceeded,
         }
     }
 }

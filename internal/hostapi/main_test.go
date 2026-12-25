@@ -1,6 +1,7 @@
 package hostapi
 
 import (
+	"flag"
 	"io"
 	"os"
 	"testing"
@@ -19,6 +20,7 @@ func TestMain(m *testing.M) {
 	if playFakeVendor(os.Args) {
 		os.Exit(0)
 	}
+	flag.Bool("update", false, "rewrite the vectors the Rust port reads")
 	goleak.VerifyTestMain(cleaningMain{m})
 }
 

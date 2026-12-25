@@ -13,6 +13,7 @@ fugue-platform.workspace = true
 fugue-proto.workspace = true
 fugue-rpc.workspace = true
 fugue-storage.workspace = true
+fugue-vault.workspace = true
 futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -39,7 +39,7 @@ fn serve_and_block(mode: &str) -> ! {
     let logger = logger(&dir);
     crate::build_runtime().unwrap().block_on(async {
         let (shutdown, seen) = ShutdownHandle::new();
-        let state = HostState::new(shutdown);
+        let state = HostState::for_test(shutdown);
         let limit = if mode.starts_with("deadline") { Duration::from_millis(500) } else { BLOCK };
         watch_stop(Arc::clone(&state), Arc::clone(&logger), limit).unwrap();
         let socket = dir.join("s.sock");
@@ -50,7 +50,7 @@ fn serve_and_block(mode: &str) -> ! {
             async move {
                 if by_rpc {
                     // What the Shutdown RPC does.
-                    state.trigger_shutdown(false);
+                    state.trigger_shutdown(false, "shutdown");
                 }
                 println!("\nblocked {}", log.display());
                 std::thread::sleep(BLOCK);

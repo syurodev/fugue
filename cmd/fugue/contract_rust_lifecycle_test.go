@@ -79,29 +79,11 @@ const privateFile = `"-rw-------"`
 // The step of a Shutdown call and the command id of a drain.
 const stepShutdown, drainCommand = "shutdown", "contract-shutdown"
 
-// What the Go host shows a subscriber of its topic around a drain.
-const (
-	goDrainSnapshot = `{"message":{"snapshot":{"incarnationId":"<incarnation:1>","sequence":"3","state":{"json":` +
-		`{"clients":{"App":0,"AppBackground":0,"CLI":3,"TUI":0,"Total":3},"draining":false}}}}}`
-	goDrainRest = `[{"message":{"event":{"sequence":"4","type":"host.draining","payload":{"json":{"reason":"shutdown"}}}}},` +
-		`{"message":{"end":{}}},{"end":"clean"}]`
-)
-
 func lifecycleCases() []contractCase {
 	return append([]contractCase{
-		{name: "shutdown drains", hostConfig: oneHeavySlot, run: runShutdownDrain, gaps: hostdLogs(stepExitFiles,
-			contractGap{
-				step:     "queued slot after shutdown",
-				goWant:   "[" + goRefusal("unavailable", "host is shutting down") + "]",
-				rustWant: "[" + rustRefusal("unavailable", "host is shutting down") + "]",
-			},
-			contractGap{step: "subscription", goWant: goDrainSnapshot, rustWant: emptySnapshot},
-			contractGap{step: "subscription after shutdown", goWant: goDrainRest, rustWant: bareEnd},
-		)},
+		{name: "shutdown drains", hostConfig: oneHeavySlot, run: runShutdownDrain, gaps: hostdLogs(stepExitFiles)},
 		{name: "forced shutdown", run: runShutdownForce, gaps: hostdLogs(stepExitFiles)},
-		{name: "shutdown without a command id", run: runShutdownID(""), gaps: []contractGap{
-			noDetails("shutdown", "invalid_argument"),
-		}},
+		{name: "shutdown without a command id", run: runShutdownID("")},
 		{name: "discovery files of a running host", run: runDiscovery, gaps: hostdLogs("files")},
 		// Each host names the socket it moves out of a deep data directory by
 		// a hash of its own: Go by SHA-256, fugue-hostd by FNV-1a.
@@ -121,7 +103,7 @@ func commandIDCases() []contractCase {
 		{"with a control character", "a\nb", "command_id must not contain control characters"},
 	} {
 		cases = append(cases, contractCase{name: "shutdown with a command id " + id.name, run: runShutdownID(id.value), gaps: []contractGap{
-			{step: "shutdown", goWant: `{"message":{}}`, rustWant: rustRefusal("invalid_argument", id.refusal)},
+			{step: "shutdown", goWant: `{"message":{}}`, rustWant: goRefusal("invalid_argument", id.refusal)},
 		}})
 	}
 	return cases

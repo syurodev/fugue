@@ -502,6 +502,7 @@ dependencies = [
  "fugue-proto",
  "fugue-rpc",
  "fugue-storage",
+ "fugue-vault",
  "futures",
  "serde",
  "serde_json",

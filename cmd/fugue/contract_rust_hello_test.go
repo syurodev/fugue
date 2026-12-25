@@ -13,39 +13,25 @@ import (
 func helloCases() []contractCase {
 	return []contractCase{
 		{name: "hello of every client kind", run: runHelloKinds},
-		{name: "a second hello on one connection", run: runHelloTwice, gaps: []contractGap{
-			noDetails("second hello", "failed_precondition"),
-		}},
+		{name: "a second hello on one connection", run: runHelloTwice},
 		{name: "hello refusals", run: runHelloRefusals, gaps: helloRefusalGaps()},
-		{name: "rpcs before hello", run: runBeforeHello, gaps: beforeHelloGaps()},
+		{name: "rpcs before hello", run: runBeforeHello},
 		{name: "status counts fall as a client leaves", run: runClientLeaves},
 	}
-}
-
-// noDetails is the gap of every refusal but unsupported_version: the Go host
-// attaches fugue.host.v1.ErrorDetail to each, fugue-hostd does not, so a
-// client reads no public code from it.
-func noDetails(step, code string) contractGap {
-	return contractGap{step: step, field: fieldDetails, goWant: goDetail(code), rustWant: "[]"}
 }
 
 func goDetail(code string) string {
 	return `[{"message":{"code":"` + code + `"},"type":"fugue.host.v1.ErrorDetail"}]`
 }
 
-// goRefusal and rustRefusal are a whole refusal of each host, for a step they
-// answer differently and for a stream step.
+// goRefusal is a whole refusal as either host words it, and bareRefusal one of
+// fugue-hostd's transport, which carries no detail.
 func goRefusal(code, message string) string {
 	return `{"code":"` + code + `","message":"` + message + `","details":` + goDetail(code) + `}`
 }
 
-func rustRefusal(code, message string) string {
+func bareRefusal(code, message string) string {
 	return `{"code":"` + code + `","message":"` + message + `","details":[]}`
-}
-
-// stepDetails is noDetails for a stream step, which is the whole refusal.
-func stepDetails(step, code, message string) contractGap {
-	return contractGap{step: step, goWant: goRefusal(code, message), rustWant: rustRefusal(code, message)}
 }
 
 func contractKinds() []hostv1.ClientKind {
@@ -94,8 +80,6 @@ func runHelloRefusals(h *contractHost) {
 func helloRefusalGaps() []contractGap {
 	const unsupported = "unsupported Host API version"
 	return []contractGap{
-		noDetails("no client kind", "invalid_argument"),
-		noDetails("unknown client kind", "invalid_argument"),
 		{step: "unsupported version", field: fieldMessage, goWant: `"the host supports v1"`, rustWant: `"` + unsupported + `"`},
 		{step: "no versions", field: fieldMessage, goWant: `"the host supports v1"`, rustWant: `"` + unsupported + `"`},
 		// fugue-hostd does not parse a version: one it does not serve is unsupported.
@@ -108,11 +92,11 @@ func helloRefusalGaps() []contractGap {
 		// fugue-hostd bounds the list and the request; the Go host does neither.
 		{
 			step: "65 versions", goWant: helloAccepted,
-			rustWant: rustRefusal("invalid_argument", "supported_api_versions exceeds maximum length"),
+			rustWant: goRefusal("invalid_argument", "supported_api_versions exceeds maximum length"),
 		},
 		{
 			step: "hello over 64 KiB", goWant: helloAccepted,
-			rustWant: rustRefusal("resource_exhausted", "request body size exceeds limit 65541"),
+			rustWant: bareRefusal("resource_exhausted", "request body size exceeds limit 65541"),
 		},
 	}
 }
@@ -127,14 +111,6 @@ func runBeforeHello(h *contractHost) {
 	h.record("subscribe", subscribed.next())
 	slot := contractOpen(h, conn.host.AcquireHeavySlot, &hostv1.AcquireHeavySlotRequest{})
 	h.record("heavy slot", slot.next())
-}
-
-func beforeHelloGaps() []contractGap {
-	const denied, message = "permission_denied", "call hello before any other rpc"
-	return []contractGap{
-		noDetails("status", denied), noDetails("shutdown", denied),
-		stepDetails("subscribe", denied, message), stepDetails("heavy slot", denied, message),
-	}
 }
 
 func runClientLeaves(h *contractHost) {
