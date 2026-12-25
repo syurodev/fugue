@@ -11,6 +11,7 @@ use fugue_platform::redact::Secret;
 use fugue_process::{Process, StopProof};
 use fugue_transcript::Redactor;
 use fugue_vendor_contract::{session_closed, ControlResponse};
+use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -143,6 +144,8 @@ pub(super) struct Shared {
     /// Cancelled once the tree is stopped and `proof` is set.
     pub(super) stopped: CancellationToken,
     pub(super) proof: Mutex<Option<StopProof>>,
+    /// Where the stop order runs, whichever thread asks for it.
+    pub(super) runtime: Handle,
 }
 
 impl Shared {
@@ -156,6 +159,7 @@ impl Shared {
         state: State,
         titler: Titler,
         events: mpsc::Sender<Queued>,
+        runtime: Handle,
     ) -> Self {
         Self {
             process,
@@ -171,6 +175,7 @@ impl Shared {
             reader_done: CancellationToken::new(),
             stopped: CancellationToken::new(),
             proof: Mutex::new(None),
+            runtime,
         }
     }
 }

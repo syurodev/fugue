@@ -473,7 +473,15 @@ Changed:
 - A caller that stops waiting does not cut a line, a stop or a start short: they run on their own tasks.
 - The session logs nothing, and the protocol trace (`FrameTap`) is not wired.
 - The queue carries the appended part of a live text and the reading side puts it together.
-- The vendor contract's `Session` hands out its observations through `take_events`.
+- The vendor contract's `Session` hands out its observations through `take_events`, and dropping them stops the session,
+  because a request of the CLI travels only there.
+- `Adapter::start` takes the callback that Go passes as `StartSpec.OnSpawned`; the `PeerOwner` it receives also gives the
+  process identity and `tree_empty`.
+- Each queued interrupt has its own request id. Go uses one id per turn, so of two calls at once only one gets the answer.
+- A stream that starts again under an item id is sent from its start.
+- A resume session id must be a canonical lowercase UUID, as in Go.
+- Go calls `Stop` on an oversized frame without reading stdout to the end; this reads it while the tree stops, so that the
+  pipe is not reported as held.
 
 No request of the CLI is answered by the adapter itself, so no command rule is consulted here: every
 permission is asked. The rules of `internal/shellrules` belong to Fugue's own tools.

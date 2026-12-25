@@ -25,8 +25,8 @@ async fn a_refused_initialize_fails_without_the_vendor_text() {
     let dir = Dir::new();
     let (tell, told) = std::sync::mpsc::channel();
     let started = ClaudeAdapter::new(config(&dir))
-        .open_recorded(&spec(&dir, "reject"), move |identity| {
-            let _ = tell.send(identity.pid);
+        .open_recorded(&spec(&dir, "reject"), move |owner| {
+            let _ = tell.send(owner.identity().pid);
         })
         .await;
     let Err(error) = started else { panic!("the start succeeded") };

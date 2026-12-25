@@ -60,6 +60,7 @@ func rustLaunchInputs() []rustLaunchCase {
 		{Name: "mode_bypass", Mode: "bypassPermissions"},
 		{Name: "resume_path", Resume: "../x"},
 		{Name: "resume_flag", Resume: "--add-dir=/"},
+		{Name: "resume_upper", Resume: "018E3A24-7EF5-7000-8000-000000000001"},
 		bridge(rustLaunchCase{Name: "pre_approved_pattern", PreApproved: []string{"team_*"}}),
 		bridge(rustLaunchCase{Name: "pre_approved_empty", PreApproved: []string{""}}),
 		{Name: "bridge_relative", BridgeBinary: "not-absolute", BridgeSocket: "/run/s"},

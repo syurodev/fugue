@@ -3,12 +3,15 @@
 //! would be copied in full for every further delta.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use fugue_transcript::Kind;
 use fugue_vendor_contract::{Events, Observation, Partial};
 use futures::future::BoxFuture;
 use tokio::sync::mpsc;
+
+use super::shared::Shared;
+use super::start::begin_stop;
 
 /// Live texts put together at once; the normalizer streams no more blocks than this.
 const MAX_LIVE: usize = 256;
@@ -31,6 +34,12 @@ pub(super) struct Queued {
 pub(super) struct Cursor(HashMap<String, usize>);
 
 impl Cursor {
+    /// A stream that starts under `item_id` has sent nothing yet, whatever one before it under the
+    /// same id sent.
+    pub(super) fn forget(&mut self, item_id: &str) {
+        self.0.remove(item_id);
+    }
+
     /// Takes the live text out of `observation`, dropping the normalizer's handle. `None` when
     /// nothing is left to tell.
     pub(super) fn queue(&mut self, mut observation: Observation) -> Option<Queued> {
@@ -56,14 +65,24 @@ impl Cursor {
 }
 
 /// The observations of one session, in the order of the CLI's output. It ends when the stream does.
+/// Dropping it stops the session: nobody would see a request of the CLI, and its turn would hang.
 pub struct ClaudeEvents {
     receiver: mpsc::Receiver<Queued>,
     live: HashMap<String, Arc<String>>,
+    session: Weak<Shared>,
+}
+
+impl Drop for ClaudeEvents {
+    fn drop(&mut self) {
+        if let Some(shared) = self.session.upgrade() {
+            begin_stop(&shared);
+        }
+    }
 }
 
 impl ClaudeEvents {
-    pub(super) fn new(receiver: mpsc::Receiver<Queued>) -> Self {
-        Self { receiver, live: HashMap::new() }
+    pub(super) fn new(receiver: mpsc::Receiver<Queued>, session: Weak<Shared>) -> Self {
+        Self { receiver, live: HashMap::new(), session }
     }
 
     /// The next observation. Drop its `partial` before the next call, or the live text is copied.

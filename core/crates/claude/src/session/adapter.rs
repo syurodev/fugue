@@ -8,11 +8,11 @@ use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::IdGenerator;
-use fugue_process::{Identity, Options, Process, ProcessHost, ReadError};
+use fugue_process::{Options, Process, ProcessHost, ReadError};
 use fugue_transcript::Redactor;
 use fugue_vendor_contract::{
-    format_version, probe_login, resolve_binary, run_command, start_login, AccountHome, Adapter, Command, LoginRun, Model, Probe, Session,
-    StartSpec, DEFAULT_LISTING_TIMEOUT, DEFAULT_PROBE_TIMEOUT, VERSION_OUTPUT_LIMIT,
+    format_version, probe_login, resolve_binary, run_command, start_login, AccountHome, Adapter, Command, LoginRun, Model, PeerOwner,
+    Probe, Session, Spawned, StartSpec, DEFAULT_LISTING_TIMEOUT, DEFAULT_PROBE_TIMEOUT, VERSION_OUTPUT_LIMIT,
 };
 use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
@@ -186,19 +186,23 @@ impl Adapter for ClaudeAdapter {
         Box::pin(self.probe_home(home))
     }
 
-    fn start<'a>(&'a self, spec: &'a StartSpec) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {
+    fn start<'a>(&'a self, spec: &'a StartSpec, spawned: Spawned) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {
         let (adapter, spec) = (self.clone(), spec.clone());
         Box::pin(async move {
             // On its own task: a dropped start finishes, and dropping its session stops the tree.
-            let session = super::shared::detached(ClaudeSession::start(adapter, spec, None)).await?;
+            let session = super::shared::detached(ClaudeSession::start(adapter, spec, Some(spawned))).await?;
             Ok(Box::new(session) as Box<dyn Session>)
         })
     }
 }
 
 impl ClaudeAdapter {
-    /// [`ClaudeAdapter::open`] that is told the process identity before the handshake.
-    pub async fn open_recorded(&self, spec: &StartSpec, spawned: impl FnOnce(Identity) + Send + 'static) -> Result<ClaudeSession, Error> {
+    /// [`ClaudeAdapter::open`] that is told the session's processes before the handshake.
+    pub async fn open_recorded(
+        &self,
+        spec: &StartSpec,
+        spawned: impl FnOnce(Arc<dyn PeerOwner>) + Send + 'static,
+    ) -> Result<ClaudeSession, Error> {
         super::shared::detached(ClaudeSession::start(self.clone(), spec.clone(), Some(Box::new(spawned)))).await
     }
 

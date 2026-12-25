@@ -40,7 +40,14 @@ while IFS= read -r line; do
     case "$scenario" in
     ask | ask-mute)
       say '{"type":"control_request","request_id":"cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu_1","input":{"command":"rm -rf build"},"permission_suggestions":[{"type":"addRules","destination":"projectSettings"}]}}' ;;
-    hang) ;;
+    hang | twice) ;;
+    restart)
+      for text in 'first ' 'second-TEXT'; do
+        say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}'
+        say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"'"$text"'"}}}'
+        say '{"type":"stream_event","api_message_id":"m1","event":{"type":"message_stop"}}'
+      done
+      result ;;
     flood) head -c 9000000 /dev/zero | tr '\0' a; echo ;;
     *)
       say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}'
@@ -55,7 +62,11 @@ while IFS= read -r line; do
       result
     fi ;;
   *'"subtype":"interrupt"'*)
-    [ "$scenario" = hang ] || result ;;
+    case "$scenario" in
+    hang) ;;
+    twice) ok; result ;;
+    *) result ;;
+    esac ;;
   *'"subtype":"set_permission_mode"'*)
     mode=${line#*\"mode\":\"}
     ok '{"mode":"'"${mode%%\"*}"'"}' ;;

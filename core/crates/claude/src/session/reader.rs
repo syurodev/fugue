@@ -43,7 +43,14 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
             continue;
         }
         // A line that is no frame is dropped; the stream goes on.
-        let Ok(observation) = lock(&shared.normalizer).normalize(&line) else { continue };
+        let (observation, started) = {
+            let mut normalizer = lock(&shared.normalizer);
+            let Ok(observation) = normalizer.normalize(&line) else { continue };
+            (observation, normalizer.take_started_stream())
+        };
+        if let Some(item_id) = started {
+            cursor.forget(&item_id);
+        }
         route(&shared, &observation, &mut handshake);
         if let Some(queued) = cursor.queue(observation) {
             shared.publish(queued).await;

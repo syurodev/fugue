@@ -25,11 +25,6 @@ pub const EFFORT_ID_PREFIX: &str = "req-effort-";
 /// Prefix of the MCP controls.
 pub const MCP_ID_PREFIX: &str = "req-mcp-";
 
-/// Whether `id` is a canonical UUID.
-pub fn is_uuid(id: &str) -> bool {
-    id.len() == 36 && id.bytes().enumerate().all(|(at, b)| if matches!(at, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() })
-}
-
 #[derive(Serialize)]
 struct FlagSettings<'a> {
     #[serde(rename = "effortLevel")]

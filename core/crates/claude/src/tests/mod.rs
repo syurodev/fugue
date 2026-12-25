@@ -14,6 +14,7 @@ mod review;
 mod security;
 mod session;
 mod session_faults;
+mod session_review;
 
 struct Plain;
 

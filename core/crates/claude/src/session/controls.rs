@@ -164,7 +164,8 @@ impl ClaudeSession {
     /// error here; unlike an interrupt it does not stop the session.
     pub async fn interrupt_cancel_queued(&self, turn: &TurnRef) -> Result<InterruptReceipt, Error> {
         let done = self.shared.running(turn)?;
-        let id = format!("{INTERRUPT_ID_PREFIX}{}", turn.id);
+        // A fresh suffix: two calls for one turn each wait for their own answer.
+        let id = format!("{INTERRUPT_ID_PREFIX}{}-{}", turn.id, self.shared.new_id()?);
         let request = ControlRequest::Interrupt { cancel_queued: true };
         let answer = self.shared.ask(id, &request, INTERRUPT_TIMEOUT, "queued interrupt").await?;
         if answer.response.subtype != "success" {

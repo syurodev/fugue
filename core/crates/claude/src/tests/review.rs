@@ -321,3 +321,15 @@ fn a_changed_list_reads_no_more_terminal_names_than_the_cap() {
     let names: Vec<String> = n.slash_commands().into_iter().map(|c| c.name).collect();
     assert_eq!(names, ["keep"]);
 }
+
+#[test]
+fn an_uppercase_frame_uuid_opens_no_vendor_turn() {
+    let mut n = masked();
+    n.begin_turn("turn-1");
+    feed(&mut n, &json!({"type": "result", "subtype": "success", "is_error": false, "result": "ok", "session_id": "s"}));
+    let message = json!({"id": "m9", "role": "assistant", "content": [{"type": "text", "text": "later"}]});
+    let frame = json!({"type": "assistant", "uuid": "018E3A24-7EF5-7000-8000-000000000002", "message": message});
+    let observation = feed(&mut n, &frame);
+    assert!(!observation.records.is_empty());
+    assert!(observation.records.iter().all(|item| !item.turn_id.starts_with("vendor-")));
+}

@@ -373,6 +373,22 @@
    "stricter_in_rust": false
   },
   {
+   "name": "resume_upper",
+   "model": "",
+   "effort": "",
+   "mode": "",
+   "resume": "018E3A24-7EF5-7000-8000-000000000001",
+   "bridge_binary": "",
+   "bridge_socket": "",
+   "pre_approved": null,
+   "token": "",
+   "config_dir": "",
+   "argv": null,
+   "env": null,
+   "refused": true,
+   "stricter_in_rust": false
+  },
+  {
    "name": "pre_approved_pattern",
    "model": "",
    "effort": "",

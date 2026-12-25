@@ -120,7 +120,7 @@ pub fn validate_effort(effort: &str) -> Result<(), Error> {
 
 /// Empty, or the UUID of a vendor session.
 pub fn validate_resume_session_id(id: &str) -> Result<(), Error> {
-    require(id.is_empty() || crate::outbound::is_uuid(id), "claude: invalid resume session id parameter")
+    require(id.is_empty() || fugue_platform::ids::is_uuid(id), "claude: invalid resume session id parameter")
 }
 
 fn hygienic(text: &str, max: usize) -> bool {
