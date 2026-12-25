@@ -30,7 +30,7 @@ func TestConnectCodesForTheRustPortAreCurrent(t *testing.T) {
 	}
 	got = append(got, '\n')
 	if f := flag.Lookup("update"); f != nil && f.Value.String() == "true" {
-		if err := os.WriteFile(connectVectorFile, got, 0o600); err != nil {
+		if err = os.WriteFile(connectVectorFile, got, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		return

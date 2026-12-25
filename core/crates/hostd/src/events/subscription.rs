@@ -117,11 +117,13 @@ impl Subscription {
     pub(crate) async fn next(&mut self) -> Option<Event> {
         loop {
             while let Some(event) = self.pop() {
-                if event.live {
-                    return Some(event);
-                }
-                if event.seq > self.last_sent {
+                if !event.live {
+                    if event.seq <= self.last_sent {
+                        continue;
+                    }
                     self.last_sent = event.seq;
+                }
+                if let Some(event) = event.sendable() {
                     return Some(event);
                 }
             }

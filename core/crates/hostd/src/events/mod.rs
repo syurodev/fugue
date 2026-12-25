@@ -35,29 +35,52 @@ pub(crate) struct Event {
     pub(crate) seq: u64,
     key: Option<Arc<str>>,
     live: bool,
+    guard: Option<Guard>,
+}
+
+/// Looked at when the event is taken to be sent, not when it was published.
+#[derive(Clone)]
+struct Guard {
+    open: Arc<Open>,
+    /// What goes out instead once `open` says no; nothing when `None`.
+    closed: Option<Arc<[u8]>>,
 }
 
 impl Event {
     pub(crate) fn new(kind: &'static str, payload: impl Into<Arc<[u8]>>) -> Self {
-        Self { kind, payload: payload.into(), seq: 0, key: None, live: false }
+        Self { kind, payload: payload.into(), seq: 0, key: None, live: false, guard: None }
+    }
+
+    /// The payload leaves only while `open` holds; after that `closed` does, or nothing.
+    pub(crate) fn guarded(mut self, open: Arc<Open>, closed: Option<Arc<[u8]>>) -> Self {
+        self.guard = Some(Guard { open, closed });
+        self
+    }
+
+    /// The event as it may be sent now.
+    fn sendable(mut self) -> Option<Self> {
+        if let Some(guard) = self.guard.take() {
+            if !(guard.open)() {
+                self.payload = guard.closed?;
+            }
+        }
+        Some(self)
     }
 
     /// Marks a delta that carries the full latest state of `key`.
-    #[allow(dead_code)]
     pub(crate) fn latest_for_key(mut self, key: &str) -> Self {
         self.key = Some(key.into());
         self
     }
 
     /// Sets the committed sequence of a durable topic's event.
-    #[allow(dead_code)]
     pub(crate) fn at(mut self, seq: u64) -> Self {
         self.seq = seq;
         self
     }
 
     fn bytes(&self) -> usize {
-        self.payload.len()
+        self.payload.len() + self.guard.as_ref().and_then(|guard| guard.closed.as_ref()).map_or(0, |closed| closed.len())
     }
 
     /// Whether `self` may take the place of `older` at the tail of a queue.
@@ -74,6 +97,9 @@ pub(crate) trait DurableTopic: Send + Sync {
     /// more than the owner will hold in memory: the subscriber then gets a snapshot.
     fn since(&self, seq: u64) -> BoxFuture<'_, Result<Option<Vec<Event>>, Error>>;
 }
+
+/// Whether what an event carries may still leave the host.
+pub(crate) type Open = dyn Fn() -> bool + Send + Sync;
 
 type SnapshotFn = dyn Fn() -> Result<Vec<u8>, Error> + Send + Sync;
 
@@ -121,7 +147,6 @@ impl EventHub {
         self.topics.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn register_durable(&self, name: &str, source: Arc<dyn DurableTopic>) -> Result<(), Error> {
         self.register(name, Source::Durable(source))
     }
@@ -183,6 +208,14 @@ impl EventHub {
                 event.live = true;
                 offer_all(&topic.subscribers, &event);
             }
+        }
+    }
+
+    /// Forgets the catch-up ring of an ephemeral topic: a client that resumes gets a snapshot.
+    pub(crate) fn clear_ring(&self, name: &str) {
+        if let Some(Source::Ephemeral { ring, ring_bytes, .. }) = self.topics().by_name.get_mut(name).map(|topic| &mut topic.source) {
+            ring.clear();
+            *ring_bytes = 0;
         }
     }
 

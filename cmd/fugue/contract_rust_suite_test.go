@@ -40,8 +40,11 @@ type contractCase struct {
 	deepDataDir bool
 	// seed writes to the data directory before the host starts.
 	seed func(t *testing.T, dataDir string)
-	run         func(h *contractHost)
-	gaps        []contractGap
+	run  func(h *contractHost)
+	gaps []contractGap
+	// seededTables marks a seed that already created the vendor tables, so the
+	// hosts change the same rows when they start.
+	seededTables bool
 }
 
 func contractCases() []contractCase {
@@ -50,6 +53,7 @@ func contractCases() []contractCase {
 	cases = append(cases, lifecycleCases()...)
 	cases = append(cases, subscribeCases()...)
 	cases = append(cases, vaultCases()...)
+	cases = append(cases, transcriptCases()...)
 	cases = append(cases, heavySlotCases()...)
 	cases = append(cases, clientCases()...)
 	return append(cases, processCases()...)
@@ -96,12 +100,16 @@ func TestHostServiceContractParity(t *testing.T) {
 			t.Parallel()
 			seen := map[string][]observation{}
 			for _, kind := range []string{probeGoHost, probeRustHost} {
-				t.Run(kind, func(t *testing.T) { seen[kind] = runContractCase(t, kind, c) })
+				t.Run(kind, func(t *testing.T) { seen[kind] = runContractCase(t, kind, &c) })
 			}
 			if t.Failed() {
 				return
 			}
-			for _, problem := range contractDiff(seen[probeGoHost], seen[probeRustHost], append(startupGaps(), c.gaps...)) {
+			gaps := c.gaps
+			if !c.seededTables {
+				gaps = append(startupGaps(), gaps...)
+			}
+			for _, problem := range contractDiff(seen[probeGoHost], seen[probeRustHost], gaps) {
 				t.Error(problem)
 			}
 		})
@@ -109,7 +117,7 @@ func TestHostServiceContractParity(t *testing.T) {
 }
 
 // runContractCase runs c on a fresh host of kind and returns what it showed.
-func runContractCase(t *testing.T, kind string, c contractCase) []observation {
+func runContractCase(t *testing.T, kind string, c *contractCase) []observation {
 	t.Helper()
 	// The build is not part of the time a case has.
 	coreBinary(t, "fugue-hostd")

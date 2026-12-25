@@ -1,0 +1,259 @@
+use std::borrow::Cow;
+use std::fs;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use fugue_platform::clock::{Clock, FakeClock, SystemClock};
+use fugue_platform::errcode::Code;
+use fugue_platform::ids::{OsRandom, Sequence};
+use fugue_platform::redact::Secret;
+use fugue_proto::generated::fugue::transcript::v1 as pb;
+use fugue_rpc::{decode_message, encode_message, RpcMessage};
+use fugue_storage::{db_error, Store};
+use fugue_transcript::{Kind, Redactor, ViewKind};
+use fugue_vault::{SqlKeyringStore, Vault};
+use fugue_vendorstore::{Config, Event as StoreEvent, Item, ItemMetadata, Session, VendorStore};
+
+use super::content;
+use super::encode::encode;
+use super::*;
+use crate::config::LogLevel;
+use crate::events::EventHub;
+
+const DEADLINE: Duration = Duration::from_secs(10);
+/// The minimum-cost keyring of the Go host's tests, so that an unlock does not take long.
+const KEYRING: &str = include_str!("../../../../../internal/vault/testdata/keyring-cheap.json");
+const PASSWORD: &str = "master-pw";
+
+/// Masks one value, as the redactor over the secret store masks what it holds.
+struct Mask;
+
+impl Redactor for Mask {
+    fn redact<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        if text.contains("hunter2") {
+            Cow::Owned(text.replace("hunter2", "[redacted]"))
+        } else {
+            Cow::Borrowed(text)
+        }
+    }
+}
+
+impl Masker for Mask {
+    fn generation(&self) -> u64 {
+        1
+    }
+}
+
+impl Transcripts {
+    async fn snapshot_of(self: Arc<Self>, session: &str) -> (pb::TranscriptSnapshot, u64) {
+        let mut subscription = self.hub.subscribe(&format!("transcript:{session}"), None).await.unwrap();
+        let (state, at) = subscription.take_snapshot().unwrap();
+        (decode_message::<pb::TranscriptSnapshot>(&state).unwrap(), at)
+    }
+}
+
+struct Host {
+    dir: PathBuf,
+    service: Arc<Transcripts>,
+    vault: Vault,
+    store: Arc<Store>,
+}
+
+impl Host {
+    async fn start() -> Self {
+        static DIRS: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!("fugue-hostd-tx-{}-{}", std::process::id(), DIRS.fetch_add(1, Ordering::Relaxed)));
+        let _ = fs::remove_dir_all(&dir);
+        fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let store = Arc::new(Store::open(&dir, &SystemClock, &Sequence::new("host")).unwrap());
+        store
+            .call(|conn| {
+                conn.execute("INSERT INTO vault_meta (id, data) VALUES ('keyring', ?)", [KEYRING.as_bytes()])
+                    .map_err(|err| db_error("seed the keyring", err))
+            })
+            .await
+            .unwrap();
+        let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(UNIX_EPOCH + Duration::from_secs(1_793_613_600)));
+        let keyring = SqlKeyringStore::new(Arc::clone(&store));
+        let vault = Vault::new(keyring, &Sequence::new("vault"), Arc::new(OsRandom), Arc::clone(&clock)).unwrap();
+        vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
+        let records =
+            VendorStore::new(Arc::clone(&store), vault.clone(), Arc::clone(&clock), Arc::new(OsRandom), Config::default()).unwrap();
+        let session = Session {
+            id: "s".to_owned(),
+            vendor: "claude".to_owned(),
+            account_id: "account".to_owned(),
+            role: "lead".to_owned(),
+            state: "starting".to_owned(),
+            ..Session::default()
+        };
+        records.create_session(session).await.unwrap();
+        let hub = EventHub::new("boot".to_owned());
+        let logger = Arc::new(HostLogger::open(&dir, fugue_rpc::current_euid().unwrap(), LogLevel::Info).unwrap());
+        let ports = Ports { store: records, vault: vault.clone(), mask: Arc::new(Mask), clock, hub, logger };
+        let service = Transcripts::open(ports).await.unwrap();
+        Self { dir, service, vault, store }
+    }
+
+    /// Stores one item through the write path.
+    async fn item(&self, expected: i64, id: &str, kind: Kind, json: &str) -> i64 {
+        let content = content::decode(kind, json.as_bytes()).unwrap().unwrap();
+        let item = Item {
+            id: id.to_owned(),
+            turn_id: "t".to_owned(),
+            kind: kind.as_str().to_owned(),
+            content: Some(Secret::new(encode(&content).into_bytes())),
+            metadata: match kind {
+                Kind::ToolCall => ItemMetadata { tool: "Bash".to_owned(), status: "succeeded".to_owned(), ..ItemMetadata::default() },
+                _ => ItemMetadata::default(),
+            },
+            ..Item::default()
+        };
+        let event = StoreEvent { item: Some(item), ..StoreEvent::new("TranscriptItemRecorded") };
+        self.service.store.append("s", expected, event).await.unwrap()
+    }
+
+    async fn turn(&self) -> i64 {
+        let event = StoreEvent { turn_id: "t".to_owned(), ..StoreEvent::new("VendorTurnStarted") };
+        let at = self.service.store.snapshot("s").await.unwrap().last_sequence;
+        self.service.store.append("s", at, event).await.unwrap()
+    }
+
+    async fn stop(self) {
+        self.service.close(DEADLINE).await.unwrap();
+        self.vault.shutdown(DEADLINE).await.unwrap();
+        self.store.close(DEADLINE).await.unwrap();
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn holds(message: &impl RpcMessage, needle: &str) -> bool {
+    encode_message(message).windows(needle.len()).any(|window| window == needle.as_bytes())
+}
+
+fn rows_request() -> pb::TranscriptRowsRequest {
+    pb::TranscriptRowsRequest { session_id: "s".to_owned(), ..Default::default() }
+}
+
+/// A command whose stored input writes the secret with a JSON escape, which the stored redaction
+/// cannot see and the row projection decodes.
+const ESCAPED: &str = r#"{"Title":"Bash","Input":"{\"command\":\"echo \\u0068unter2\"}","Output":"token hunter2"}"#;
+
+#[tokio::test]
+async fn a_secret_written_with_an_escape_never_leaves_the_host() {
+    let host = Host::start().await;
+    let at = host.turn().await;
+    host.item(at, "call", Kind::ToolCall, ESCAPED).await;
+    let rows = host.service.rows(&rows_request()).await.unwrap();
+    assert!(holds(&rows, "[redacted]"), "the command reached the row");
+    assert!(!holds(&rows, "hunter2"));
+    let (id, revision, detail) = host.service.item_detail("s", "call", true).await.unwrap();
+    let detail = wire_detail::response(id, revision, detail, host.service.mask.as_ref());
+    assert!(holds(&detail, "[redacted]"));
+    assert!(!holds(&detail, "hunter2"));
+    let runs = host.service.subagents("s", 0).await.unwrap();
+    assert!(!holds(&runs, "hunter2"));
+    host.stop().await;
+}
+
+#[tokio::test]
+async fn a_locked_vault_gives_metadata_only() {
+    let host = Host::start().await;
+    let at = host.turn().await;
+    let at = host.item(at, "said", Kind::AssistantMessage, r#"{"Text":"the plan"}"#).await;
+    host.item(at, "call", Kind::ToolCall, r#"{"Title":"Bash","Input":"ls","Output":"listing"}"#).await;
+    let open = host.service.rows(&rows_request()).await.unwrap();
+    assert!(holds(&open, "the plan"));
+    let (snapshot, _) = host.service.clone().snapshot_of("s").await;
+    assert!(!snapshot.content_locked);
+
+    host.vault.lock();
+    let locked = host.service.rows(&rows_request()).await.unwrap();
+    assert_eq!(locked.items.len(), open.items.len());
+    assert!(!holds(&locked, "the plan") && !holds(&locked, "listing"));
+    let page = host.service.page("s", 0, 0).await.unwrap();
+    assert!(page.entries.iter().all(|entry| entry.content_locked));
+    assert!(!holds(&page, "the plan") && !holds(&page, "listing"));
+    let item = host.service.item("s", "said").await.unwrap();
+    assert!(!holds(&item, "the plan"));
+    let (_, _, detail) = host.service.item_detail("s", "call", false).await.unwrap();
+    assert!(detail.locked && !detail.has_body());
+    let (snapshot, _) = host.service.clone().snapshot_of("s").await;
+    assert!(snapshot.content_locked && !holds(&snapshot, "the plan"));
+    let image = host.service.remote_image("s", "https://example.com/a.png").await.map(drop).unwrap_err();
+    assert_eq!(image.code(), Code::VendorVaultLocked);
+    host.stop().await;
+}
+
+#[tokio::test]
+async fn refusals_carry_the_go_codes() {
+    let host = Host::start().await;
+    assert_eq!(host.service.page("none", 0, 0).await.unwrap_err().code(), Code::TranscriptSessionNotFound);
+    assert_eq!(host.service.page("s", -1, 0).await.unwrap_err().code(), Code::InvalidArgument);
+    assert_eq!(host.service.item("s", "none").await.unwrap_err().code(), Code::TranscriptItemNotFound);
+    let image = host.service.remote_image("s", "https://example.com/a.png").await.map(drop).unwrap_err();
+    assert_eq!(image.code(), Code::ImageRemoteNotInSession);
+    let request = pb::TranscriptRowsRequest { turn_of_sequence: 9, ..rows_request() };
+    assert_eq!(host.service.rows(&request).await.unwrap_err().code(), Code::TranscriptItemNotFound);
+    host.stop().await;
+}
+
+#[tokio::test]
+async fn a_lock_takes_the_text_back_from_queued_events() {
+    let host = Host::start().await;
+    let service = Arc::clone(&host.service);
+    let hub = Arc::clone(&service.hub);
+    let mut durable = hub.subscribe("transcript:s", None).await.unwrap();
+    let mut deltas = hub.subscribe("transcript-delta:s", None).await.unwrap();
+    let at = host.turn().await;
+    service.publish_committed("s", at).await.unwrap();
+    assert_eq!(durable.next().await.unwrap().kind, topics::STATE_EVENT);
+
+    service.stream_item("s", "said", 0, ViewKind::Text, Kind::AssistantMessage, "a draft with hunter2".to_owned());
+    let delta = deltas.next().await.unwrap();
+    let delta = decode_message::<pb::TranscriptDelta>(&delta.payload).unwrap();
+    assert_eq!(delta.view.text, "a draft with [redacted]");
+    let rows = service.rows(&rows_request()).await.unwrap();
+    assert!(holds(&rows, "a draft with [redacted]"), "the live item is a row");
+
+    let content = fugue_transcript::Content::AssistantMessage(fugue_transcript::AssistantMessageContent { text: "final".to_owned() });
+    let item = fugue_transcript::Item {
+        id: "said".to_owned(),
+        session_id: "s".to_owned(),
+        turn_id: "t".to_owned(),
+        kind: Kind::AssistantMessage,
+        content: Some(content),
+        metadata: Some(fugue_transcript::Metadata::AssistantMessage(Default::default())),
+        ..Default::default()
+    };
+    service.record_item("s", at, &item, b"{}").await.unwrap();
+    // Queued while unlocked, sent after the lock.
+    host.vault.lock();
+    let event = durable.next().await.unwrap();
+    let event = decode_message::<pb::TranscriptItemEvent>(&event.payload).unwrap();
+    assert_eq!(event.item_id, "said");
+    assert!(!event.view.is_set());
+
+    let mut late = hub.subscribe("transcript-delta:s", None).await.unwrap();
+    let (state, _) = late.take_snapshot().unwrap();
+    let state = decode_message::<pb::TranscriptDeltaSnapshot>(&state).unwrap();
+    assert!(state.content_locked && state.items.is_empty());
+
+    service.unregister_session("s");
+    assert!(durable.next().await.is_none() && durable.resync_required());
+    host.stop().await;
+}
+
+#[test]
+fn content_is_written_as_go_writes_it() {
+    let stored = r#"{"Text":"a \u003cb\u003e \u0026 \u2028","Attachments":null}"#;
+    let content = content::decode(Kind::UserMessage, stored.as_bytes()).unwrap().unwrap();
+    assert_eq!(encode(&content), stored);
+    let notice = r#"{"Text":"x","Hook":"h","ExitCode":0}"#;
+    let content = content::decode(Kind::Notice, notice.as_bytes()).unwrap().unwrap();
+    assert_eq!(encode(&content), notice);
+    assert!(content::decode(Kind::UserMessage, br#"{"Text":1}"#).is_err());
+}

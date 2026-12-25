@@ -20,18 +20,19 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
-use fugue_platform::clock::SystemClock;
+use fugue_platform::clock::{Clock, SystemClock};
 use fugue_platform::ids::{OsRandom, UuidV7};
 use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, RpcRouter, ShutdownHandle, UnixServerBuilder};
 use fugue_storage::Store;
 use fugue_vault::{SqlKeyringStore, Vault};
+use fugue_vendorstore::VendorStore;
 
 use config::{parse_abs_path, Config, LogLevel};
 use discovery::{remove_host_file, write_host_file, HostFile};
 use events::EventHub;
 use hooks::HostHooks;
 use log::HostLogger;
-use services::{host, vault as vault_service, Core};
+use services::{host, transcript, vault as vault_service, Core};
 use state::HostState;
 use stop::{abandon, watch_stop, STOP_DEADLINE};
 
@@ -70,6 +71,21 @@ fn default_data_dir() -> Result<PathBuf, String> {
     Err("cannot determine data directory; set SYNX_FUGUE_DATA_DIR".to_string())
 }
 
+async fn open_transcripts(
+    store: &Arc<Store>,
+    vault: &Vault,
+    hub: &Arc<EventHub>,
+    logger: &Arc<HostLogger>,
+) -> Result<Arc<transcript::Transcripts>, String> {
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let records = VendorStore::new(Arc::clone(store), vault.clone(), Arc::clone(&clock), Arc::new(OsRandom), Default::default())
+        .map_err(|e| format!("open the vendor store: {e}"))?;
+    // TODO(FUG-620): replace with the redactor over the secret store, which FUG-640 adds.
+    let mask = Arc::new(transcript::Withheld);
+    let ports = transcript::Ports { store: records, vault: vault.clone(), mask, clock, hub: Arc::clone(hub), logger: Arc::clone(logger) };
+    transcript::Transcripts::open(ports).await.map_err(|e| format!("open the transcripts: {e}"))
+}
+
 async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let data_dir = match cfg.data_dir.clone() {
         Some(dir) => dir,
@@ -104,10 +120,12 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
     logger.log(LogLevel::Info, "fugue-hostd started");
 
-    let core = Arc::new(Core { state: Arc::clone(&state), logger: Arc::clone(&logger), hub, store, vault });
+    let transcripts = open_transcripts(&store, &vault, &hub, &logger).await?;
+    let core = Arc::new(Core { state: Arc::clone(&state), logger: Arc::clone(&logger), hub, store, vault, transcripts });
     let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
     let router = host::routes(router, &core);
     let router = vault_service::routes(router, &core);
+    let router = transcript::routes(router, &core, &core.transcripts);
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)));
     let serve_res = bound.serve(router, shutdown_rx, hooks).await;
 
@@ -117,7 +135,10 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         // cannot take it before this process and its threads are gone.
         abandon(&logger, &format!("serve failed: {err}"));
     }
-    // The vault first: it reads through the store.
+    // The vendor store first: it seals through the vault. Then the vault, which reads through the store.
+    if let Err(err) = core.transcripts.close(CLOSE_DEADLINE).await {
+        logger.log(LogLevel::Warn, &format!("close the transcripts: {err}"));
+    }
     if let Err(err) = core.vault.shutdown(CLOSE_DEADLINE).await {
         logger.log(LogLevel::Warn, &format!("close the vault: {err}"));
     }

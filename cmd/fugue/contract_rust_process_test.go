@@ -183,19 +183,16 @@ func assertHeldLock(t *testing.T) {
 	}
 }
 
-// assertNewerSchema pins that the Go host refuses a database from a newer
-// Fugue and that fugue-hostd, which does not open it, serves.
+// assertNewerSchema pins that both hosts refuse a database from a newer Fugue:
+// the Go host with its own code, fugue-hostd with the general failure.
 func assertNewerSchema(t *testing.T) {
 	t.Helper()
-	for _, kind := range []string{probeGoHost, probeRustHost} {
+	for kind, want := range map[string]int{probeGoHost: client.ExitStoreUnsupported, probeRustHost: exitFailure} {
 		t.Run(kind, func(t *testing.T) {
 			s := newScratch(t, kind, "")
 			seedNewerSchema(t, t.Context(), s.dataDir)
-			host := spawnHost(t, kind, s)
-			if kind == probeRustHost {
-				awaitServing(t, host, s.dataDir)
-			} else if code := exitCodeOf(t, host); code != client.ExitStoreUnsupported {
-				t.Errorf("exit code %d on a newer schema, want %d", code, client.ExitStoreUnsupported)
+			if code := exitCodeOf(t, spawnHost(t, kind, s)); code != want {
+				t.Errorf("exit code %d on a newer schema, want %d", code, want)
 			}
 		})
 	}

@@ -159,6 +159,11 @@ Not taken for `crates/shellrules` and `crates/workspace` (FUG-624):
   the protected-directory checks need.
 - `notify`: the host port wires the watcher.
 
+| `ureq` | `=3.5.2` | MIT OR Apache-2.0 | The blocking HTTP/1.1 client of `crates/remoteimage` (`rustls-no-provider`, `platform-verifier`; no cookies, no gzip). Its resolver is replaceable, so only checked addresses are connected to. Released 2026-11-12, no RustSec advisory. Compared: `reqwest` and `hyper` with a connector (hyper is isolated to `crates/rpc`; more code to bound), `attohttpc` (no resolver hook), a hand-written client | pending `gate-change-approved` | FUG-620 |
+| `rustls` | `=0.23.49` | Apache-2.0 OR ISC OR MIT | TLS of `crates/remoteimage` with the `aws-lc-rs` provider, rustls's default, which has the post-quantum key exchange the Go host offers (`std`, `tls12`; builds C, adds `aws-lc-sys`, ISC and OpenSSL-style licences); brings `rustls-platform-verifier` for the system trust roots, as the Go host uses them. Compared: the `ring` provider (deprecated in this release: no post-quantum), `native-tls` (OpenSSL at run time) | pending `gate-change-approved` | FUG-620 |
+| `rcgen` | `=0.14.10` | MIT OR Apache-2.0 | Dev only: the certificate of the loopback TLS server in the tests of `crates/remoteimage`, so no private key is committed. Not the weeks-old 0.14.11 and 0.14.12 | pending `gate-change-approved` | FUG-620 |
+| `jiff` | `=1.1.1` | Unlicense OR MIT | The host time zone behind the clock labels of `crates/hostd` transcript rows (`std`, `tz-system`, `tzdb-zoneinfo` only: no bundled zone data). Already in the lock file through `rmcp`. Released 2026-12-09, no RustSec advisory. Compared: `chrono` (would be a second date library), reading `/etc/localtime` by hand | pending `gate-change-approved` | FUG-620 |
+
 Not taken for `crates/urlpolicy` and `crates/transcript` (FUG-619), which declare no crate of their own
 beyond `regex`, the workspace's `tokio`, `tokio-util` and, in tests, `serde` and `serde_json`:
 
