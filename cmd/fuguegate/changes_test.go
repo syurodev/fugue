@@ -66,7 +66,7 @@ func TestChangeScope(t *testing.T) {
 		{"unix test suffix", []string{"internal/x/lock_unix_test.go"}, changeScope{code: true, platform: true}},
 		{"other suffix", []string{"internal/x/socket_other.go"}, changeScope{code: true, platform: true}},
 		{"os before arch", []string{"internal/x/sys_linux_amd64.go"}, changeScope{code: true, platform: true}},
-		{"process tree", []string{"internal/process/stop.go"}, changeScope{code: true, platform: true}},
+		{"process tree", []string{"internal/process/stop.go"}, changeScope{code: true, platform: true, core: true}},
 		{"host api", []string{"internal/hostapi/README.md"}, changeScope{}},
 		{"host api code", []string{"internal/hostapi/server.go"}, changeScope{code: true, platform: true}},
 		{"entry point", []string{"cmd/fugue/serve.go"}, changeScope{code: true, platform: true}},
