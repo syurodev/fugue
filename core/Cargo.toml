@@ -20,6 +20,8 @@ members = [
     "crates/claude",
     "crates/secrets",
     "crates/secretstore",
+    "crates/shellrules",
+    "crates/workspace",
 ]
 
 [workspace.package]
@@ -39,6 +41,7 @@ fugue-transcript = { path = "crates/transcript" }
 fugue-process = { path = "crates/process" }
 fugue-vendor-contract = { path = "crates/vendor-contract" }
 fugue-secrets = { path = "crates/secrets" }
+fugue-shellrules = { path = "crates/shellrules" }
 
 # RPC & protobuf boundary (isolated to crates/rpc and crates/proto).
 # Upgrade connectrpc, buffa or hyper only through a ticket that re-runs the transport suite:
@@ -108,6 +111,11 @@ include_dir = { version = "=0.7.4", default-features = false }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 # Process crate (`crates/process`), macOS only: the process table.
 libproc = "=0.15.0"
+
+# Workspace crate (`crates/workspace`). TOML 1.0, as the Go host reads it; 1.x of the crate
+# accepts TOML 1.1. SHA-256 for the content versions, on the digest line the crypto crate uses.
+toml = { version = "=0.8.23", default-features = false, features = ["parse", "display"] }
+sha2 = { version = "=0.10.9", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

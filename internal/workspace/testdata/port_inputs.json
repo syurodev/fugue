@@ -1,0 +1,470 @@
+{
+ "formats": [
+  "",
+  "a",
+  "a\n",
+  "a\n\n",
+  "a\r\nb\r\n",
+  "a\r\nb\n",
+  "﻿a\n",
+  "﻿",
+  "\n",
+  "\r\n",
+  "a\rb",
+  "é\n"
+ ],
+ "global": [
+  "",
+  "name = \"a\"",
+  "[policy]\napproval_mode=\"full\"",
+  "[env]\nkeep=[\"A\"]",
+  "[redact]\nallow_keys=[\"a\"]",
+  "[host]\nworkspaces_dir=\"/w\"",
+  "[host]\nworkspaces_dir=\"w\"",
+  "[host]\nsnapshot_disk=\"1 GiB\"",
+  "[host]\nsnapshot_disk=\"1GiB\"",
+  "[host]\nmax_sessions=0",
+  "[host]\nprompt_pacing_min_seconds=20",
+  "[host]\naccount_strategy=\"best\"",
+  "[host.extra_accounts]\nclaude=[\"work\"]",
+  "[host.extra_accounts]\nclaude=[\"default\"]",
+  "[host]\nnope=1",
+  "[[roles]]\nname=\"r\"\nvendor=\"claude\"\npermission=\"write\"",
+  "[workitems.jira]\nsites=[\"a.atlassian.net\"]",
+  "[workitems.jira]\nsites=[\"a.net/x\"]",
+  "[workitems.jira]\nprojects=[\"AB\"]",
+  "[workitems.jira]\nprojects=[\"a\"]",
+  "[workitems.jira]\nmine_jql=\" \"",
+  "[[workitems.jira.mcp_tools]]\nmatch=\"x\"\nkey_input=\"k\"",
+  "[files]\nexclude=[\"x\"]"
+ ],
+ "ignore_paths": [
+  "a",
+  "x",
+  "x ",
+  "#x",
+  "build",
+  "src/build",
+  "docs/a.md",
+  "docs/sub/a.md",
+  "tmp",
+  "a/tmp",
+  "a/b",
+  "a/c/d/b",
+  "keep.log",
+  "app.log",
+  "src/app.log",
+  "1x",
+  "bx",
+  "ax",
+  "abc",
+  "[",
+  "node_modules",
+  "node_modules/x",
+  "fooXbar",
+  "foo/bar",
+  "a&b",
+  "a-b",
+  ".git",
+  "a/.git/config"
+ ],
+ "ignore_rules": [
+  "",
+  "a",
+  "*.log",
+  "/build",
+  "build/",
+  "docs/*.md",
+  "**/tmp",
+  "a/**",
+  "a/**/b",
+  "!keep.log\n*.log",
+  "*.log\n!keep.log",
+  "[0-9]*",
+  "[!a]x",
+  "\\#x",
+  "# comment\nx ",
+  "x\\ ",
+  "a?c",
+  "[",
+  "node_modules/\n!node_modules/x",
+  "foo**bar",
+  "a[&&]b",
+  "a[--z]"
+ ],
+ "languages": [
+  "a.go",
+  "a.TS",
+  "a.tsx",
+  "Dockerfile",
+  "dockerfile.dev",
+  "Makefile",
+  "go.mod",
+  "a/go.sum",
+  "a.rs",
+  "a",
+  ".bashrc",
+  "a.zsh",
+  "a.mdx",
+  "a.yml",
+  " a.py ",
+  "a.hpp"
+ ],
+ "names": [
+  "",
+  "a",
+  "ab",
+  "abc",
+  "bx",
+  "ax",
+  "*",
+  "a/b",
+  "a/b/c",
+  "prod-eu",
+  "x.db.internal",
+  "été",
+  "é"
+ ],
+ "patches": [
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "name",
+     "kind": "set",
+     "value": "b \"q\" \\"
+    }
+   ]
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "policy.approval_mode",
+     "kind": "set",
+     "value": "ask"
+    }
+   ]
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "policy.shell_allow",
+     "kind": "set",
+     "value": [
+      "git status"
+     ]
+    }
+   ]
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "policy.shell_allow",
+     "kind": "delete"
+    }
+   ]
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "policy.approval_mode",
+     "kind": "delete"
+    },
+    {
+     "key": "policy.shell_allow",
+     "kind": "delete"
+    }
+   ]
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "policy.language_servers",
+     "kind": "set",
+     "value": "deny"
+    }
+   ]
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "session.teams",
+     "kind": "set",
+     "value": false
+    },
+    {
+     "key": "tasks.key_prefix",
+     "kind": "set",
+     "value": "AB"
+    }
+   ]
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "teams.task_max_turns",
+     "kind": "int",
+     "value": 7
+    }
+   ]
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "policy.env_tags",
+     "kind": "tags",
+     "value": [
+      [
+       "p-*",
+       "prod"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "profiles.fast.model",
+     "kind": "set",
+     "value": "m"
+    }
+   ]
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "roots.name",
+     "kind": "set",
+     "value": "x"
+    }
+   ]
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "policy.nope",
+     "kind": "set",
+     "value": "x"
+    }
+   ]
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "name",
+     "kind": "set",
+     "value": "two\nlines"
+    }
+   ]
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "session.teams",
+     "kind": "set",
+     "value": "yes"
+    }
+   ]
+  },
+  {
+   "toml": "",
+   "patches": [
+    {
+     "key": "name",
+     "kind": "set",
+     "value": "n"
+    },
+    {
+     "key": "env.keep",
+     "kind": "set",
+     "value": [
+      "PATH"
+     ]
+    }
+   ]
+  },
+  {
+   "toml": "[policy]\n",
+   "patches": [
+    {
+     "key": "policy.sandbox_profile",
+     "kind": "set",
+     "value": "read-only"
+    },
+    {
+     "key": "name",
+     "kind": "set",
+     "value": "n"
+    }
+   ]
+  },
+  {
+   "toml": "name = \"a\"\r\n[policy]\r\nshell_ask = []\r\n",
+   "patches": [
+    {
+     "key": "policy.shell_ask",
+     "kind": "set",
+     "value": [
+      "x"
+     ]
+    }
+   ]
+  },
+  {
+   "toml": "policy.approval_mode = \"auto\"\n",
+   "patches": [
+    {
+     "key": "policy.approval_mode",
+     "kind": "set",
+     "value": "plan"
+    }
+   ]
+  },
+  {
+   "toml": "not toml [",
+   "patches": [
+    {
+     "key": "name",
+     "kind": "set",
+     "value": "n"
+    }
+   ]
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": null
+  }
+ ],
+ "patterns": [
+  "*",
+  "a*",
+  "*b",
+  "a?c",
+  "[a-c]x",
+  "[^a]x",
+  "\\*",
+  "a/*",
+  "*/b",
+  "[",
+  "a[",
+  "[]a]",
+  "[a-]",
+  "a\\",
+  "**",
+  "prod-*",
+  "*.db.internal",
+  "é*",
+  "[é-ê]"
+ ],
+ "queries": [
+  "",
+  "main",
+  "srv go",
+  "MG",
+  "a b",
+  "go",
+  "ma.go",
+  "é",
+  "readme",
+  "x y z"
+ ],
+ "score_paths": [
+  "main.go",
+  "internal/server/main.go",
+  "internal/server/server.go",
+  "README.md",
+  "docs/readme",
+  "a/b/c/d.txt",
+  "pkg/MainGate.ts",
+  "été/é.txt",
+  "go.mod",
+  ".env"
+ ],
+ "secrets": [
+  "",
+  "main",
+  "/home/u/project",
+  "AKIAIOSFODNN7EXAMPLE",
+  "xAKIAIOSFODNN7EXAMPLE",
+  "ghp_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+  "sk-b2b2b2b2b2b2b2b2b2b2b2b2",
+  "xoxb-1234567890-abc",
+  "eyJhbGciOi.eyJzdWIiOi.c2lnbmF0dXJl",
+  "token = not-a-real-one",
+  "password: example-only",
+  "PASSWORD=changeme",
+  "apiKey = 'fake-value'",
+  "api_key: \"fake-value\",",
+  "secretName = $VALUE",
+  "token = 1234",
+  "token = 12345678",
+  "aws_region = eu-west-1",
+  "export AWS_PROFILE_NAME=not-a-value",
+  "monkey = banana",
+  "private = true",
+  "key = value",
+  "credential = xxxxxxxx",
+  "name = a b c token",
+  "DATABASE_URL = postgres://h/db"
+ ],
+ "session": [
+  "",
+  "model=\"opus\"",
+  "effort=\"max\"",
+  "effort=\"most\"",
+  "model=\" \"",
+  "name=\"a\""
+ ],
+ "workspace": [
+  "",
+  "name = \"a\"",
+  "nope = 1",
+  "name = 1",
+  "[[roots]]\nname=\"a\"\npath=\"/x\"\naccess=\"rw\"",
+  "[[roots]]\nextra=1",
+  "roots = [[\"a\", \"/x\", \"rw\"]]",
+  "[policy]\napproval_mode=\"auto\"",
+  "[policy]\napproval_mode=\"yolo\"",
+  "[policy]\nsandbox_profile=\"full-access\"",
+  "[policy]\nshell_ask=[\"a\"]\nshell_ask_add=[\"b\"]",
+  "[policy]\nshell_allow=[\" \"]",
+  "[policy]\nenv_tags=[{match=\"prod-*\",tag=\"prod\"}]",
+  "[policy]\nenv_tags=[{match=\"[\",tag=\"prod\"}]",
+  "[policy]\nenv_tags=[{match=\"x\",tag=\"Bad Tag\"}]",
+  "[policy]\nlanguage_servers=\"maybe\"",
+  "[env]\nkeep=[\"PATH\"]",
+  "[env]\nkeep=[\"API_KEY\"]",
+  "[env]\nkeep_add=[\"lower\"]",
+  "[redact]\nallow_paths=[\"[\"]",
+  "[files]\nexclude=[\"dist/\"]",
+  "[session]\nscratch_dir=\"/\"",
+  "[session]\nscratch_dir=\"rel\"",
+  "[session]\nteams=false",
+  "[session]\nmodel=\"x\"",
+  "[teams]\ntask_max_turns=0",
+  "[teams]\nteam_max_agents=64",
+  "[tasks]\nkey_prefix=\"ABC\"",
+  "[tasks]\nkey_prefix=\"abc\"",
+  "[[roles]]\nname=\"r\"\nvendor=\"claude\"\npermission=\"read\"",
+  "[[roles]]\nname=\"r\"\nvendor=\"x\"\npermission=\"read\"",
+  "[profiles.fast]\nvendor=\"codex\"\neffort=\"low\"",
+  "[profiles.fast]\neffort=\"huge\"",
+  "[host]\nmax_sessions=1",
+  "name = \"AKIAIOSFODNN7EXAMPLE\"",
+  "[policy]\nshell_allow=[\"deploy --token=not-a-real-one\"]"
+ ]
+}
