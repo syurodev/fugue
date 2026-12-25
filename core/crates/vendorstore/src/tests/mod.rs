@@ -1,6 +1,9 @@
 //! The stores, the fixtures and the hooks the tests share.
 
+mod batching;
 mod crash;
+mod guards;
+mod isolation;
 mod reads;
 mod safety;
 mod writer;
@@ -34,12 +37,25 @@ type Hook = Box<dyn FnMut() -> Result<(), Error> + Send>;
 pub(crate) struct Probe {
     commits: AtomicU64,
     hook: Mutex<Option<Hook>>,
+    key_hook: Mutex<Option<Box<dyn FnMut() + Send>>>,
 }
 
 impl Probe {
     /// Runs on the storage thread right before a commit.
     pub(crate) fn before_commit(&self) -> Result<(), Error> {
         self.hook.lock().unwrap_or_else(PoisonError::into_inner).as_mut().map_or(Ok(()), |hook| hook())
+    }
+
+    /// Runs on the storage thread after a payload call took its vault epoch and before it uses a
+    /// key.
+    pub(crate) fn before_key_use(&self) {
+        if let Some(hook) = self.key_hook.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+            hook();
+        }
+    }
+
+    pub(crate) fn set_key_hook(&self, hook: impl FnMut() + Send + 'static) {
+        *self.key_hook.lock().unwrap() = Some(Box::new(hook));
     }
 
     pub(crate) fn committed(&self) {

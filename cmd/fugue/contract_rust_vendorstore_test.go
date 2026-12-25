@@ -103,7 +103,7 @@ func itemOps() []vendorOp {
 			vendorItem(recorded, "cost", vendorstore.KindUsage, 0,
 				&vendorstore.ItemMetadata{InputTokens: 10, OutputTokens: 3, CacheTokens: 1, Cost: 1.5e-7}, ""),
 			vendorItem(recorded, "quota", vendorstore.KindQuota, 0,
-				&vendorstore.ItemMetadata{Account: "a", Window: "5h", Used: 0.1, ResetAt: "2026-12-25T10:00:00Z"}, ""),
+				&vendorstore.ItemMetadata{Account: "a", Window: "5h", Used: 1.1408639999999999, ResetAt: "2026-12-25T10:00:00Z"}, ""),
 			vendorItem(recorded, "ask", vendorstore.KindApproval, 0,
 				&vendorstore.ItemMetadata{RequestKind: "exec"}, "ask"),
 			vendorItem(recorded, "note", vendorstore.KindNotice, 0, &vendorstore.ItemMetadata{

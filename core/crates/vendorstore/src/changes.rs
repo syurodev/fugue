@@ -7,6 +7,7 @@ use fugue_storage::rusqlite::{params, Connection};
 
 use crate::error::{invalid, sql, unavailable, Refusal};
 use crate::session::{self, sessions_in_order};
+use crate::statement;
 use crate::store::{Context, VendorStore};
 use crate::types::Session;
 
@@ -42,6 +43,13 @@ pub struct SessionChange {
     pub effort: String,
 }
 
+pub(crate) const RECORD: &str =
+    "INSERT INTO vendor_session_changes(session_id,kind,state,waiting_reason,recorded_at,permission_mode,effort)
+     VALUES (?1,?2,?3,?4,?5,COALESCE((SELECT permission_mode FROM vendor_sessions WHERE session_id=?1),''),
+         COALESCE((SELECT effort FROM vendor_sessions WHERE session_id=?1),''))";
+pub(crate) const PRUNE: &str = "DELETE FROM vendor_session_changes WHERE seq IN (
+     SELECT seq FROM vendor_session_changes ORDER BY seq DESC LIMIT -1 OFFSET ?)";
+
 pub(crate) fn record(
     conn: &Connection,
     context: &Context,
@@ -51,24 +59,14 @@ pub(crate) fn record(
     waiting_reason: &str,
     now: &str,
 ) -> Result<(), Error> {
-    conn.execute(
-        "INSERT INTO vendor_session_changes(session_id,kind,state,waiting_reason,recorded_at,permission_mode,effort)
-         VALUES (?1,?2,?3,?4,?5,COALESCE((SELECT permission_mode FROM vendor_sessions WHERE session_id=?1),''),
-             COALESCE((SELECT effort FROM vendor_sessions WHERE session_id=?1),''))",
-        params![session, kind.as_str(), state, waiting_reason, now],
-    )
-    .map_err(sql("record the session change"))?;
+    statement::execute(conn, RECORD, params![session, kind.as_str(), state, waiting_reason, now])
+        .map_err(sql("record the session change"))?;
     prune(conn, context.change_retention)
 }
 
 /// Every insert prunes in its own transaction, so the journal never exceeds its bound.
 pub(crate) fn prune(conn: &Connection, retention: usize) -> Result<(), Error> {
-    conn.execute(
-        "DELETE FROM vendor_session_changes WHERE seq IN (
-             SELECT seq FROM vendor_session_changes ORDER BY seq DESC LIMIT -1 OFFSET ?)",
-        [i64::try_from(retention).unwrap_or(i64::MAX)],
-    )
-    .map_err(sql("prune the session changes"))?;
+    statement::execute(conn, PRUNE, [i64::try_from(retention).unwrap_or(i64::MAX)]).map_err(sql("prune the session changes"))?;
     Ok(())
 }
 

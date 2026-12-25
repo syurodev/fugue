@@ -7,6 +7,7 @@ use crate::error::{sql, Refusal};
 use crate::metadata::EventMetadata;
 use crate::payload;
 use crate::project;
+use crate::statement;
 use crate::store::Context;
 use crate::types::Event;
 use crate::writer::Pending;
@@ -20,14 +21,19 @@ pub(crate) struct Sealed {
     pub(crate) raw: String,
 }
 
+pub(crate) const ADVANCE: &str = "UPDATE vendor_sessions SET last_sequence = last_sequence + 1, updated_at = ?
+     WHERE session_id = ? AND last_sequence = ? AND (state <> 'closed' OR ?)";
+pub(crate) const STORED_STATE: &str = "SELECT state FROM vendor_sessions WHERE session_id=?";
+pub(crate) const PURGE_BARRIER: &str = "SELECT EXISTS(SELECT 1 FROM vendor_purges WHERE session_id=?)";
+pub(crate) const INSERT_EVENT: &str = "INSERT INTO vendor_events(session_id,sequence,event_type,recorded_at,payload_id,metadata)
+     VALUES (?,?,?,?,?,?)";
+
 pub(crate) fn apply(conn: &Connection, context: &Context, request: &Pending) -> Result<i64, Error> {
     let session = request.session_id.as_str();
     let now = context.now();
     let mut sequence = request.expected;
     for event in &request.events {
-        // A closed session accepts one event only: the resume that starts a new process on it.
-        let reopens = event.kind == "VendorSessionStateChanged" && event.state == "starting";
-        advance(conn, session, sequence, &now, reopens)?;
+        advance(conn, session, sequence, &now, project::resumes(event))?;
         sequence += 1;
         write_rows(conn, context, session, sequence, event, &now)?;
     }
@@ -35,13 +41,7 @@ pub(crate) fn apply(conn: &Connection, context: &Context, request: &Pending) -> 
 }
 
 fn advance(conn: &Connection, session: &str, expected: i64, now: &str, reopens: bool) -> Result<(), Error> {
-    let changed = conn
-        .execute(
-            "UPDATE vendor_sessions SET last_sequence = last_sequence + 1, updated_at = ?
-             WHERE session_id = ? AND last_sequence = ? AND (state <> 'closed' OR ?)",
-            params![now, session, expected, reopens],
-        )
-        .map_err(sql("advance the sequence"))?;
+    let changed = statement::execute(conn, ADVANCE, params![now, session, expected, reopens]).map_err(sql("advance the sequence"))?;
     if changed == 1 {
         return Ok(());
     }
@@ -51,10 +51,8 @@ fn advance(conn: &Connection, session: &str, expected: i64, now: &str, reopens: 
 
 /// Why a guarded session update touched no row, so that callers retry only a real conflict.
 pub(crate) fn missed_update(conn: &Connection, session: &str) -> Result<Error, Error> {
-    let state: Option<String> = conn
-        .query_row("SELECT state FROM vendor_sessions WHERE session_id=?", [session], |row| row.get(0))
-        .optional()
-        .map_err(sql("classify the update"))?;
+    let state: Option<String> =
+        statement::query_row(conn, STORED_STATE, [session], |row| row.get(0)).optional().map_err(sql("classify the update"))?;
     Ok(match state.as_deref() {
         None => Refusal::SessionNotFound,
         Some("closed") => Refusal::SessionClosed,
@@ -64,9 +62,7 @@ pub(crate) fn missed_update(conn: &Connection, session: &str) -> Result<Error, E
 }
 
 pub(crate) fn reject_purged(conn: &Connection, session: &str) -> Result<(), Error> {
-    let purged: bool = conn
-        .query_row("SELECT EXISTS(SELECT 1 FROM vendor_purges WHERE session_id=?)", [session], |row| row.get(0))
-        .map_err(sql("read the purge barrier"))?;
+    let purged: bool = statement::query_row(conn, PURGE_BARRIER, [session], |row| row.get(0)).map_err(sql("read the purge barrier"))?;
     if purged {
         return Err(Refusal::Purged.error());
     }
@@ -75,6 +71,11 @@ pub(crate) fn reject_purged(conn: &Connection, session: &str) -> Result<(), Erro
 
 fn write_rows(conn: &Connection, context: &Context, session: &str, sequence: i64, event: &Event, now: &str) -> Result<(), Error> {
     reject_purged(conn, session)?;
+    // A resume moves a closed row to starting before anything is sealed: the row accepts no other
+    // write while closed, the payload count included. Go seals first and fails such a resume.
+    if project::resumes(event) {
+        project::project_state(conn, context, session, event, now)?;
+    }
     let write = |kind, data: Option<&[u8]>| match data {
         Some(data) => payload::write(conn, context, session, kind, data, now),
         None => Ok(String::new()),
@@ -88,9 +89,9 @@ fn write_rows(conn: &Connection, context: &Context, session: &str, sequence: i64
         content: write("content", item.and_then(|item| item.content.as_ref()).map(|data| data.reveal().as_slice()))?,
         raw: write("raw", item.and_then(|item| item.raw.as_ref()).map(|data| data.reveal().as_slice()))?,
     };
-    conn.execute(
-        "INSERT INTO vendor_events(session_id,sequence,event_type,recorded_at,payload_id,metadata)
-         VALUES (?,?,?,?,?,?)",
+    statement::execute(
+        conn,
+        INSERT_EVENT,
         params![session, sequence, event.kind, now, nullable(&sealed.payload), event_metadata(event, &sealed).to_json()?],
     )
     .map_err(sql("append the event"))?;

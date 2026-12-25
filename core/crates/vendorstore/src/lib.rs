@@ -26,6 +26,7 @@ mod purge;
 mod read;
 mod rows;
 mod session;
+mod statement;
 mod store;
 mod types;
 mod validate;

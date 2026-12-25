@@ -7,12 +7,17 @@ use fugue_vault::{Snapshot, State};
 
 use crate::append;
 use crate::error::{refusal_of, sql, unavailable, Refusal};
+use crate::statement::{self, CACHED_STATEMENTS};
 use crate::store::Context;
 use crate::types::Event;
 use crate::writer::Pending;
 
 /// What each request of a batch gets, in order.
 type Outcomes = Vec<Result<i64, Error>>;
+
+pub(crate) const SAVEPOINT: &str = "SAVEPOINT request";
+pub(crate) const RELEASE: &str = "RELEASE request";
+const ROLLBACK_TO: &str = "ROLLBACK TO request";
 
 /// The vault locked between the start of the batch and its commit, which therefore did not happen.
 struct Relocked;
@@ -23,6 +28,7 @@ pub(crate) fn commit(conn: &mut Connection, context: &Context, mut requests: Vec
     if requests.is_empty() {
         return;
     }
+    conn.set_prepared_statement_cache_capacity(CACHED_STATEMENTS);
     let epoch = context.vault.snapshot();
     let outcomes = match attempt(conn, context, &requests, Some(&epoch)) {
         Ok(outcomes) => outcomes,
@@ -129,11 +135,11 @@ fn commit_unlocked(context: &Context, epoch: &Snapshot, tx: Transaction<'_>) -> 
 
 /// Runs one request so that its failure undoes it alone.
 fn in_savepoint(conn: &Connection, context: &Context, request: &Pending) -> Result<i64, Error> {
-    conn.execute_batch("SAVEPOINT request").map_err(sql("open a savepoint"))?;
+    statement::execute(conn, SAVEPOINT, []).map_err(sql("open a savepoint"))?;
     let outcome = append::apply(conn, context, request);
-    let end = if outcome.is_ok() { "RELEASE request" } else { "ROLLBACK TO request; RELEASE request" };
+    let end: &[&str] = if outcome.is_ok() { &[RELEASE] } else { &[ROLLBACK_TO, RELEASE] };
     if !conn.is_autocommit() {
-        if let Err(err) = conn.execute_batch(end) {
+        if let Err(err) = end.iter().try_for_each(|sql| statement::execute(conn, sql, []).map(drop)) {
             // What the request wrote cannot be told apart any more: give up the transaction.
             let _ = conn.execute_batch("ROLLBACK");
             return Err(sql("close a savepoint")(err));

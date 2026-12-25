@@ -166,3 +166,19 @@ fn numbers_are_written_as_go_writes_them() {
     }
     assert!(crate::metadata::go_float(f64::NAN).is_err());
 }
+
+/// A cost the default JSON float parser reads back one unit off.
+#[tokio::test]
+async fn a_stored_cost_reads_back_exactly() {
+    const COST: f64 = 1.140_863_999_999_999_9;
+    let dir = TempDir::new();
+    let fixture = fixture(&dir).await;
+    fixture.session("a").await;
+    let usage = item("u", "usage", ItemMetadata { cost: COST, ..ItemMetadata::default() });
+    fixture.vendor.append_batch("a", 1, vec![turn("t"), usage]).await.unwrap();
+    let stored = fixture.vendor.stored_item("a", "u").await.unwrap();
+    assert_eq!(stored.metadata.cost.to_bits(), COST.to_bits());
+    let events = fixture.vendor.events_since("a", 2, 1).await.unwrap();
+    assert_eq!(events[0].metadata.item_metadata.as_ref().unwrap().cost.to_bits(), COST.to_bits());
+    fixture.shutdown().await;
+}

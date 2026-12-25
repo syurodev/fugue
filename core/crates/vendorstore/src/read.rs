@@ -3,6 +3,7 @@
 use fugue_platform::errcode::Error;
 use fugue_platform::redact::Secret;
 use fugue_storage::rusqlite::{params, Connection, Params, Row};
+use serde::de::DeserializeOwned;
 
 use crate::error::{invalid, sql, unavailable, Refusal};
 use crate::payload;
@@ -47,6 +48,11 @@ pub(crate) const NEWEST_BEFORE: &str = newest!("AND sequence<?3");
 pub(crate) const NEWEST_FROM: &str = newest!("AND sequence>=?3");
 pub(crate) const NEWEST_BETWEEN: &str = newest!("AND sequence>=?3 AND sequence<?4");
 
+/// The parser's own error quotes the stored value, so it is dropped.
+fn decoded<T: DeserializeOwned>(metadata: &str) -> Result<T, Error> {
+    serde_json::from_str(metadata).map_err(|_| unavailable("stored metadata is not valid"))
+}
+
 fn scan_item(row: &Row<'_>) -> Result<(String, StoredItem), fugue_storage::rusqlite::Error> {
     let item = StoredItem {
         id: row.get(0)?,
@@ -71,7 +77,7 @@ pub(crate) fn items(conn: &Connection, statement: &str, values: impl Params) -> 
     let rows = statement.query_map(values, scan_item).map_err(&failed)?;
     rows.map(|row| {
         let (metadata, mut item) = row.map_err(&failed)?;
-        item.metadata = serde_json::from_str(&metadata).map_err(unavailable)?;
+        item.metadata = decoded(&metadata)?;
         Ok(item)
     })
     .collect()
@@ -120,7 +126,7 @@ fn events_since(conn: &Connection, session: &str, after: i64, limit: usize) -> R
         .map_err(&failed)?;
     rows.map(|row| {
         let (metadata, mut event) = row.map_err(&failed)?;
-        event.metadata = serde_json::from_str(&metadata).map_err(unavailable)?;
+        event.metadata = decoded(&metadata)?;
         Ok(event)
     })
     .collect()

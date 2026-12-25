@@ -3,6 +3,7 @@
 
 use fugue_platform::errcode::Error;
 use fugue_platform::ids::is_uuid;
+use fugue_vault::sealing::MAX_PAYLOAD_PLAINTEXT_BYTES;
 
 use crate::error::invalid;
 use crate::types::{Event, Item, Session};
@@ -61,6 +62,8 @@ pub(crate) fn event(event: &mut Event) -> Result<(), Error> {
         item_event(&event.kind, item)?;
     }
     permission_mode(&event.permission_mode)?;
+    let fits = event.plaintexts().all(|data| data.len() <= MAX_PAYLOAD_PLAINTEXT_BYTES);
+    require(fits, "payload limit exceeded")?;
     title(event.title.reveal())
 }
 

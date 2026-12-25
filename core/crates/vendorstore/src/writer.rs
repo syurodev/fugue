@@ -2,6 +2,7 @@
 //! thread is free; a lone append is committed at once.
 
 use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,6 +19,9 @@ use crate::validate;
 
 /// Appends that may wait; further callers wait for a place. Also the largest batch.
 pub(crate) const QUEUE: usize = 64;
+/// A batch takes no further request once it holds this much plaintext: the storage thread, and a
+/// vault lock waiting for the commit, are held for as long as the batch takes.
+const MAX_BATCH_BYTES: usize = 8 << 20;
 
 /// One queued append. Its events are normalised and valid.
 pub(crate) struct Pending {
@@ -27,7 +31,15 @@ pub(crate) struct Pending {
     pub(crate) reply: oneshot::Sender<Result<i64, Error>>,
 }
 
+impl Pending {
+    fn plaintext_bytes(&self) -> usize {
+        self.events.iter().map(Event::plaintext_bytes).sum()
+    }
+}
+
 pub(crate) struct Writer {
+    /// Set as soon as a close starts, before the task has closed the queue.
+    closing: AtomicBool,
     queue: mpsc::Sender<Pending>,
     supervisor: Supervisor,
 }
@@ -39,10 +51,11 @@ impl Writer {
         let supervisor = Supervisor::new(&CancellationToken::new(), NonZeroUsize::MIN, |_, _| {});
         // The task is stopped through the supervisor, so its handle is not kept.
         supervisor.spawn("vendor-writer", move |stop| write(store, context, waiting, stop))?;
-        Ok(Self { queue, supervisor })
+        Ok(Self { closing: AtomicBool::new(false), queue, supervisor })
     }
 
     pub(crate) async fn close(&self, deadline: Duration) -> Result<(), Error> {
+        self.closing.store(true, Ordering::SeqCst);
         self.supervisor.shutdown(deadline).await
     }
 }
@@ -68,11 +81,13 @@ async fn write(store: Arc<Store>, context: Arc<Context>, waiting: mpsc::Receiver
         // A call that fails drops the requests, and their callers are told.
         let _ = store
             .call(move |conn| {
+                let mut bytes = first.plaintext_bytes();
                 let mut requests = vec![first];
                 // Only this task locks the queue otherwise, and it is waiting for this call.
                 if let Ok(mut queue) = queued.try_lock() {
-                    while requests.len() < QUEUE {
+                    while requests.len() < QUEUE && bytes < MAX_BATCH_BYTES {
                         let Ok(next) = queue.try_recv() else { break };
+                        bytes += next.plaintext_bytes();
                         requests.push(next);
                     }
                 }
@@ -101,7 +116,11 @@ impl VendorStore {
         events.iter_mut().try_for_each(validate::event)?;
         let (reply, outcome) = oneshot::channel();
         let pending = Pending { session_id: session_id.to_owned(), expected, events, reply };
-        self.writer.queue.send(pending).await.map_err(|_| Error::new(Code::Unavailable, "the vendor store is closed"))?;
+        let closed = || Error::new(Code::Unavailable, "the vendor store is closed");
+        if self.writer.closing.load(Ordering::SeqCst) {
+            return Err(closed());
+        }
+        self.writer.queue.send(pending).await.map_err(|_| closed())?;
         outcome.await.map_err(|_| Error::new(Code::Unavailable, "the append did not report its outcome"))?
     }
 }

@@ -75,6 +75,17 @@ impl Event {
         Self { kind: kind.to_owned(), ..Self::default() }
     }
 
+    /// The plaintexts the event has to seal.
+    pub(crate) fn plaintexts(&self) -> impl Iterator<Item = &[u8]> {
+        let item = self.item.as_ref();
+        let parts = [self.payload.as_ref(), item.and_then(|item| item.content.as_ref()), item.and_then(|item| item.raw.as_ref())];
+        parts.into_iter().flatten().map(|data| data.reveal().as_slice()).chain([self.title.reveal().as_bytes()])
+    }
+
+    pub(crate) fn plaintext_bytes(&self) -> usize {
+        self.plaintexts().map(<[u8]>::len).sum()
+    }
+
     /// Whether the event carries anything that is sealed.
     pub(crate) fn is_protected(&self) -> bool {
         self.payload.is_some()

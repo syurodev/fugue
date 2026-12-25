@@ -17,6 +17,12 @@ Tables, rows and sealed bytes are unchanged. `fugue-vendorstore` differs:
 - appends wait in a queue of 64. When the storage thread is free it takes what is queued and writes it in
   one `BEGIN IMMEDIATE` transaction, with a savepoint per request, so a refused request is undone alone.
   There is no timer. No request is answered before the commit;
+- a batch takes no further request once it holds 8 MiB of plaintext, which bounds how long the storage
+  thread, and a vault lock waiting for the commit, are held. A payload over the size limit is refused
+  before it is queued;
+- a resume (`VendorSessionStateChanged` to `starting`) writes the state before it seals anything, so it
+  may carry a payload, a title or an item. Go seals first: the row of a closed session refuses the
+  payload count and the resume always fails. No current producer sends one;
 - a batch commits under the vault epoch read at its start when it holds a protected request. If the vault
   locked in between, nothing of that attempt is committed; the batch is written again without the
   protected requests, which fail closed;
