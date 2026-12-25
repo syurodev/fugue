@@ -2,8 +2,8 @@
 //! Every one is a no-op behind the vault gate (no layout changes while the app is locked), and redraws only
 //! when the model changed.
 
-use fugue_store::{Direction, Preset, SlotId, SlotKind, Split};
-use gpui::{Context, Window};
+use fugue_store::{Direction, GridModel, Preset, SlotId, SlotKind, Split};
+use gpui::{App, Context, Window};
 
 use crate::frame::AppFrame;
 
@@ -78,4 +78,18 @@ impl AppFrame {
             handle.focus(window, cx);
         }
     }
+
+    pub(crate) fn slot_holds_focus(&self, id: SlotId, window: &Window, cx: &App) -> bool {
+        self.slot_focus.get(&id).is_some_and(|focus| focus.handle.contains_focused(window, cx))
+    }
 }
+
+/// Whether the slot that holds the focus, as `holds_focus` tells, is behind the maximized one. Keys pressed there would
+/// reach nothing, not even the one that restores the grid.
+pub(crate) fn hides(grid: &GridModel, holds_focus: impl Fn(SlotId) -> bool) -> bool {
+    grid.maximized().is_some_and(|front| grid.slots().iter().any(|slot| slot.id != front && holds_focus(slot.id)))
+}
+
+#[cfg(test)]
+#[path = "grid_ops_tests.rs"]
+mod tests;

@@ -16,6 +16,7 @@ use ui_kit::Tokens;
 use crate::frame::AppFrame;
 use crate::grid_drag::SlotDrag;
 use crate::grid_motion::Fit;
+use crate::grid_ops::hides;
 use crate::slot::{self, SlotCaps};
 use ui_kit::px;
 
@@ -47,7 +48,9 @@ pub(crate) type GridBounds = Rc<Cell<Bounds<Pixels>>>;
 impl AppFrame {
     pub(crate) fn render_grid(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_slot_focus(window, cx);
-        if std::mem::take(&mut self.focus_request) {
+        // Read from the last frame, which still drew the slot this change hides.
+        let hidden = hides(&self.grid, |id| self.slot_holds_focus(id, window, cx));
+        if std::mem::take(&mut self.focus_request) || hidden {
             // After this frame: a slot whose module changed now is laid out by then, so its field can take focus.
             cx.defer_in(window, |this, window, cx| this.focus_active_slot(window, cx));
         }
