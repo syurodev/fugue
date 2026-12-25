@@ -1,10 +1,9 @@
 //! `fugue.secrets.v1` behind its checks: who calls, replayed commands, and the `secrets` topic.
 
-use std::collections::hash_map::RandomState;
-use std::collections::VecDeque;
 use std::future::Future;
-use std::hash::{BuildHasher, Hash, Hasher};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
+#[cfg(test)]
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use fugue_platform::clock::rfc3339_utc;
@@ -15,11 +14,10 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
 use tokio_util::task::TaskTracker;
 
+use crate::dedup::{Answer, Claimed, Dedup, Fingerprint};
 use crate::name::Scope;
 use crate::store::{value_size, ChangesError, Meta, SecretStore, MAX_VALUE_BYTES};
 
-/// The commands whose answers are remembered.
-const DEDUP_CAPACITY: usize = 1024;
 /// Writes that run at once; a further caller waits before its own starts.
 pub(crate) const MAX_WRITES: usize = 32;
 /// A command id longer than this is refused: the memory of them is bounded.
@@ -132,52 +130,6 @@ pub struct PutSecret {
     pub value: Secret<Vec<u8>>,
 }
 
-#[derive(Clone)]
-enum Answer {
-    Put(Meta),
-    Deleted,
-}
-
-type Fingerprint = [u64; 2];
-
-#[derive(Default)]
-struct Dedup {
-    /// The keys of the fingerprints, random for each run of the host.
-    keys: [RandomState; 2],
-    /// Oldest first.
-    entries: VecDeque<(String, Fingerprint, Answer)>,
-}
-
-impl Dedup {
-    /// What tells a replayed command from a different one, without keeping the value. Each part
-    /// is prefixed with its length.
-    fn fingerprint(&self, parts: &[&[u8]]) -> Fingerprint {
-        self.keys.each_ref().map(|key| {
-            let mut hash = key.build_hasher();
-            parts.iter().for_each(|part| part.hash(&mut hash));
-            hash.finish()
-        })
-    }
-
-    fn replay(&self, command_id: &str, fingerprint: &Fingerprint) -> Result<Option<Answer>, Error> {
-        match self.entries.iter().find(|e| e.0 == command_id) {
-            None => Ok(None),
-            Some((_, held, answer)) if held == fingerprint => Ok(Some(answer.clone())),
-            Some(_) => Err(Error::new(Code::InvalidArgument, "command_id was already used for a different secret command")),
-        }
-    }
-
-    fn remember(&mut self, command_id: String, fingerprint: Fingerprint, answer: Answer) {
-        if self.entries.iter().any(|e| e.0 == command_id) {
-            return;
-        }
-        if self.entries.len() >= DEDUP_CAPACITY {
-            self.entries.pop_front();
-        }
-        self.entries.push_back((command_id, fingerprint, answer));
-    }
-}
-
 type Publish = Box<dyn Fn(u64, &'static str, Vec<u8>) + Send + Sync>;
 type Mutated = Box<dyn Fn() -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
@@ -186,7 +138,7 @@ pub struct SecretService {
     store: SecretStore,
     publish: Publish,
     mutated: Mutated,
-    dedup: Mutex<Dedup>,
+    dedup: Dedup,
     /// The writes under way. Each runs on its own, so that it outlives its caller.
     writes: TaskTracker,
     slots: Arc<Semaphore>,
@@ -242,7 +194,7 @@ impl SecretService {
             store,
             publish: Box::new(publish),
             mutated: Box::new(move || Box::pin(mutated())),
-            dedup: Mutex::default(),
+            dedup: Dedup::default(),
             writes: TaskTracker::new(),
             slots: Arc::new(Semaphore::new(MAX_WRITES)),
             #[cfg(test)]
@@ -285,8 +237,44 @@ impl SecretService {
         }))
     }
 
-    fn dedup(&self) -> std::sync::MutexGuard<'_, Dedup> {
-        self.dedup.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Runs `write` once per command id, on a task of its own: a caller that goes away leaves no
+    /// committed secret unmasked or unannounced. A repeat waits for the first and gets its
+    /// answer, which is given only once the value is masked.
+    async fn once<W>(
+        self: &Arc<Self>,
+        command_id: &str,
+        print: Fingerprint,
+        what: &'static str,
+        write: impl FnOnce(Arc<Self>) -> W,
+    ) -> Result<Answer, Error>
+    where
+        W: Future<Output = Result<(Answer, u64, &'static str, Meta), Error>> + Send + 'static,
+    {
+        let claim = loop {
+            match self.dedup.claim(command_id, print)? {
+                Claimed::Answered(answer) => return Ok(answer),
+                Claimed::Running(first) => {
+                    if let Some(answer) = first.answer().await {
+                        return answer;
+                    }
+                }
+                Claimed::Ours(claim) => break claim,
+            }
+        };
+        let (this, write) = (Arc::clone(self), write(Arc::clone(self)));
+        let work = self.start(async move {
+            let written = match write.await {
+                Ok((answer, sequence, kind, meta)) => {
+                    (this.mutated)().await;
+                    this.announce(sequence, kind, &meta);
+                    Ok(answer)
+                }
+                Err(error) => Err(wrap(what)(error)),
+            };
+            claim.settle(&written);
+            written
+        });
+        work.await?.await.map_err(|e| Error::wrap(Code::Internal, what, e))?
     }
 
     /// Metadata of the user secrets; works while locked.
@@ -316,7 +304,7 @@ impl SecretService {
         if value.reveal().len() > MAX_VALUE_BYTES {
             return Err(value_size());
         }
-        let print = self.dedup().fingerprint(&[
+        let print = self.dedup.fingerprint(&[
             b"put",
             scope.kind.as_bytes(),
             scope.id.as_bytes(),
@@ -324,40 +312,28 @@ impl SecretService {
             description.as_bytes(),
             value.reveal(),
         ]);
-        if let Some(Answer::Put(meta)) = self.dedup().replay(&command_id, &print)? {
-            return Ok(meta);
-        }
-        let this = Arc::clone(self);
-        // A task of its own: a caller that goes away leaves no committed secret unmasked or
-        // unannounced.
-        let work = self.start(async move {
-            let (meta, sequence) = this.store.put(scope, &name, &description, value).await.map_err(wrap("put secret"))?;
-            // Remembered only once the value is masked: a repeat must not be answered before.
-            (this.mutated)().await;
-            this.dedup().remember(command_id, print, Answer::Put(meta.clone()));
-            this.announce(sequence, "secret_put", &meta);
-            Ok(meta)
+        let answer = self.once(&command_id, print, "put secret", |this| async move {
+            let (meta, sequence) = this.store.put(scope, &name, &description, value).await?;
+            Ok((Answer::Put(meta.clone()), sequence, "secret_put", meta))
         });
-        work.await?.await.map_err(|e| Error::wrap(Code::Internal, "put secret", e))?
+        match answer.await? {
+            Answer::Put(meta) => Ok(meta),
+            // Unreachable: the fingerprint tells a put from a delete.
+            Answer::Deleted => Err(Error::new(Code::Internal, "put secret")),
+        }
     }
 
     /// Deletes a secret by id.
     pub async fn delete(self: &Arc<Self>, caller: Caller, command_id: String, secret_id: String) -> Result<bool, Error> {
         require_app(caller)?;
         require_command(&command_id)?;
-        let print = self.dedup().fingerprint(&[b"delete", secret_id.as_bytes()]);
-        if let Some(Answer::Deleted) = self.dedup().replay(&command_id, &print)? {
-            return Ok(true);
-        }
-        let this = Arc::clone(self);
-        let work = self.start(async move {
-            let (meta, sequence) = this.store.delete(&secret_id).await.map_err(wrap("delete secret"))?;
-            (this.mutated)().await;
-            this.dedup().remember(command_id, print, Answer::Deleted);
-            this.announce(sequence, "secret_deleted", &meta);
-            Ok(true)
-        });
-        work.await?.await.map_err(|e| Error::wrap(Code::Internal, "delete secret", e))?
+        let print = self.dedup.fingerprint(&[b"delete", secret_id.as_bytes()]);
+        self.once(&command_id, print, "delete secret", |this| async move {
+            let (meta, sequence) = this.store.delete(&secret_id).await?;
+            Ok((Answer::Deleted, sequence, "secret_deleted", meta))
+        })
+        .await?;
+        Ok(true)
     }
 
     fn announce(&self, sequence: u64, kind: &'static str, meta: &Meta) {

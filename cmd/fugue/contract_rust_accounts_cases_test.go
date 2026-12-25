@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -110,6 +112,55 @@ func (r *loginRig) code(step, command, login, code string) {
 	})
 }
 
+// snapshotOf is an observation of a topic's first message, the snapshot in it
+// and the snapshot's state.
+func snapshotOf(t *testing.T, observed any) (whole, snapshot map[string]any, state []byte) {
+	t.Helper()
+	// Encoded once, so that the state can be found in it.
+	whole, ok := decoded(t, observed).(map[string]any)
+	var message map[string]any
+	if ok {
+		message, ok = whole[fieldMessage].(map[string]any)
+	}
+	if ok {
+		snapshot, ok = message["snapshot"].(map[string]any)
+	}
+	var text string
+	if ok {
+		text, ok = snapshot["state"].(string)
+	}
+	if !ok {
+		t.Fatalf("not a snapshot: %v", observed)
+	}
+	state, err := base64.StdEncoding.DecodeString(text)
+	if err != nil {
+		t.Fatalf("the snapshot's state: %v", err)
+	}
+	return whole, snapshot, state
+}
+
+// claudeQuota leaves only the claude account in the snapshot of the quota
+// topic: the Go host has the other vendors too.
+func claudeQuota(t *testing.T, observed any) any {
+	t.Helper()
+	out, snapshot, raw := snapshotOf(t, observed)
+	var held struct {
+		Accounts []map[string]any `json:"accounts"`
+	}
+	unmarshalInto(t, raw, &held)
+	name := strings.ToLower(strings.TrimPrefix(claude.String(), "VENDOR_"))
+	held.Accounts = slices.DeleteFunc(held.Accounts, func(a map[string]any) bool { return a["vendor"] != name })
+	if len(held.Accounts) != 1 {
+		t.Fatalf("the quota snapshot holds no claude account: %v", observed)
+	}
+	raw, err := json.Marshal(held)
+	if err != nil {
+		t.Fatalf("encode the quota snapshot: %v", err)
+	}
+	snapshot["state"] = base64.StdEncoding.EncodeToString(raw)
+	return out
+}
+
 // claudeOf picks the one account both hosts have.
 func claudeOf(t *testing.T, accounts []*accountsv1.Account) proto.Message {
 	t.Helper()
@@ -149,8 +200,7 @@ func (r *loginRig) check(step string) {
 func runAccountLogin(h *contractHost) {
 	rig := h.loginRig()
 	quota := contractOpen(h, rig.conn.host.Subscribe, &hostv1.SubscribeRequest{Topic: "quota"})
-	// The snapshot holds every vendor's account: the list compares it.
-	quota.next()
+	h.record("quota snapshot", claudeQuota(h.t, quota.next()))
 	listed := rig.list("before a check")
 	vendors := make([]string, 0, len(listed))
 	for _, a := range listed {

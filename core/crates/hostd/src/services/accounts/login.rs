@@ -8,6 +8,7 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::IdGenerator;
 use fugue_platform::redact::Secret;
 use fugue_vendor_contract::{AccountHome, LoginRun, LoginState as VendorLogin};
+use tokio_util::sync::CancellationToken;
 
 use super::check::Checks;
 use super::view::{go_escape, go_json};
@@ -42,8 +43,8 @@ impl LoginControl for Run {
         Box::pin(self.0.wait())
     }
 
-    fn stop(&self) -> BoxFuture<'_, Result<(), Error>> {
-        Box::pin(self.0.stop())
+    fn stop<'a>(&'a self, stopping: &'a CancellationToken) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(self.0.stop(stopping))
     }
 }
 
@@ -56,9 +57,9 @@ impl LoginVendor for ClaudeLogin {
         false
     }
 
-    fn start(&self) -> BoxFuture<'_, Result<Started, Error>> {
-        Box::pin(async {
-            let mut run = self.adapter.login(&AccountHome::default()).await?;
+    fn start<'a>(&'a self, stopping: &'a CancellationToken) -> BoxFuture<'a, Result<Started, Error>> {
+        Box::pin(async move {
+            let mut run = self.adapter.login(&AccountHome::default(), stopping).await?;
             let lines = run.take_lines().ok_or_else(|| Error::new(Code::Internal, "the login output is already taken"))?;
             Ok(Started { lines, control: Arc::new(Run(run)) })
         })
@@ -66,8 +67,8 @@ impl LoginVendor for ClaudeLogin {
 
     /// A probe of its own, not a shared one: one that began before the login ended knows nothing
     /// of it.
-    fn logged_in(&self) -> BoxFuture<'_, bool> {
-        Box::pin(async { self.checks.probe(CLAUDE).await.1 == VendorLogin::LoggedIn })
+    fn logged_in<'a>(&'a self, stopping: &'a CancellationToken) -> BoxFuture<'a, bool> {
+        Box::pin(async move { self.checks.probe(CLAUDE, stopping).await.1 == VendorLogin::LoggedIn })
     }
 }
 

@@ -32,6 +32,7 @@ use crate::state::HostState;
 
 mod accounts_rpc;
 mod secrets_rpc;
+mod shutdown;
 mod vault_rpc;
 
 pub(super) const DEADLINE: Duration = Duration::from_secs(20);
@@ -141,9 +142,14 @@ impl Host {
         let secrets = secrets::open(&store, &vault_of_host, &hub, &logger, transcripts.mask()).unwrap();
         let env = [("PATH", "bin"), ("HOME", "home")];
         let env: Vec<(OsString, OsString)> = env.map(|(name, at)| (name.into(), dir.join(at).into_os_string())).into();
-        let accounts =
-            accounts::open(accounts::Ports { hub: Arc::clone(&hub), logger: Arc::clone(&logger), redactor: transcripts.mask(), env })
-                .unwrap();
+        let ports = accounts::Ports {
+            state: Arc::clone(&state),
+            hub: Arc::clone(&hub),
+            logger: Arc::clone(&logger),
+            redactor: transcripts.mask(),
+            env,
+        };
+        let accounts = accounts::open(ports).unwrap();
         let core = Arc::new(Core {
             state: Arc::clone(&state),
             logger: Arc::clone(&logger),
@@ -200,10 +206,17 @@ impl Host {
         fs::read_to_string(self.core.logger.path()).unwrap()
     }
 
-    pub(super) async fn stop(mut self) {
+    /// Ends the server, as a stop signal does before the services are closed.
+    pub(super) async fn drain(&mut self) {
         self.shutdown.trigger(true);
         self.server.take().unwrap().await.unwrap();
-        self.core.accounts.close(DEADLINE).await.unwrap();
+    }
+
+    pub(super) async fn stop(mut self) {
+        if self.server.is_some() {
+            self.drain().await;
+            self.core.accounts.close(DEADLINE).await.unwrap();
+        }
         self.core.secrets.close(DEADLINE).await.unwrap();
         self.core.transcripts.close(DEADLINE).await.unwrap();
         self.core.vault.shutdown(DEADLINE).await.unwrap();

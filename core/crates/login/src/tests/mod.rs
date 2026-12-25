@@ -8,7 +8,8 @@ use std::time::Duration;
 use fugue_platform::errcode::{expose, Code, Error};
 use fugue_platform::ids::Sequence;
 use fugue_platform::redact::Secret;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, watch, Notify};
+use tokio_util::sync::CancellationToken;
 
 use crate::{BoxFuture, Caller, Config, LoginControl, LoginService, LoginState, LoginVendor, Progress, Started};
 
@@ -24,6 +25,11 @@ pub(crate) struct Child {
     pub(crate) written: Mutex<Vec<String>>,
     pub(crate) stops: AtomicUsize,
     pub(crate) closed_stdin: AtomicBool,
+    /// A write that has taken its code and then waits for `release`.
+    pub(crate) slow_stdin: AtomicBool,
+    pub(crate) release: Notify,
+    /// Whether the last stop was told to kill at once.
+    pub(crate) killed: AtomicBool,
     exit: watch::Sender<Option<Option<i32>>>,
     pub(crate) lines: Mutex<Option<mpsc::Sender<Secret<String>>>>,
 }
@@ -48,6 +54,9 @@ impl LoginControl for Child {
                 return Err(Error::new(Code::FailedPrecondition, "stdin is closed"));
             }
             self.written.lock().unwrap().push(code.reveal().clone());
+            if self.slow_stdin.load(Ordering::SeqCst) {
+                self.release.notified().await;
+            }
             Ok(())
         })
     }
@@ -57,7 +66,8 @@ impl LoginControl for Child {
         Box::pin(async move { exit.wait_for(Option::is_some).await.ok().and_then(|held| *held).flatten() })
     }
 
-    fn stop(&self) -> BoxFuture<'_, Result<(), Error>> {
+    fn stop<'a>(&'a self, stopping: &'a CancellationToken) -> BoxFuture<'a, Result<(), Error>> {
+        self.killed.store(stopping.is_cancelled(), Ordering::SeqCst);
         self.stops.fetch_add(1, Ordering::SeqCst);
         self.end(None);
         Box::pin(async { Ok(()) })
@@ -71,11 +81,23 @@ pub(crate) struct Fake {
     pub(crate) refuses_to_start: AtomicBool,
     pub(crate) no_code: AtomicBool,
     pub(crate) terminal: AtomicBool,
+    /// The start, or the status check, lasts until the host stops.
+    pub(crate) slow_start: AtomicBool,
+    pub(crate) slow_status: AtomicBool,
+    /// Calls that waited for the host to stop and then ended by themselves.
+    pub(crate) ended: AtomicUsize,
 }
 
 impl Fake {
     pub(crate) fn child(&self) -> Arc<Child> {
         Arc::clone(self.children.lock().unwrap().back().unwrap())
+    }
+
+    /// Takes a moment after the stop, as killing a process does.
+    async fn ends_at_the_stop(&self, stopping: &CancellationToken) {
+        stopping.cancelled().await;
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        self.ended.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -88,8 +110,12 @@ impl LoginVendor for Fake {
         self.terminal.load(Ordering::SeqCst)
     }
 
-    fn start(&self) -> BoxFuture<'_, Result<Started, Error>> {
+    fn start<'a>(&'a self, stopping: &'a CancellationToken) -> BoxFuture<'a, Result<Started, Error>> {
         Box::pin(async {
+            if self.slow_start.load(Ordering::SeqCst) {
+                self.ends_at_the_stop(stopping).await;
+                return Err(Error::new(Code::Canceled, "the start was canceled"));
+            }
             if self.refuses_to_start.load(Ordering::SeqCst) {
                 return Err(Error::new(Code::NotFound, "claude binary not found"));
             }
@@ -98,6 +124,9 @@ impl LoginVendor for Fake {
                 written: Mutex::default(),
                 stops: AtomicUsize::new(0),
                 closed_stdin: AtomicBool::new(false),
+                slow_stdin: AtomicBool::new(false),
+                release: Notify::new(),
+                killed: AtomicBool::new(false),
                 exit: watch::Sender::new(None),
                 lines: Mutex::new(Some(send)),
             });
@@ -106,8 +135,14 @@ impl LoginVendor for Fake {
         })
     }
 
-    fn logged_in(&self) -> BoxFuture<'_, bool> {
-        Box::pin(async { self.logged_in.load(Ordering::SeqCst) })
+    fn logged_in<'a>(&'a self, stopping: &'a CancellationToken) -> BoxFuture<'a, bool> {
+        Box::pin(async {
+            if self.slow_status.load(Ordering::SeqCst) {
+                self.ends_at_the_stop(stopping).await;
+                return false;
+            }
+            self.logged_in.load(Ordering::SeqCst)
+        })
     }
 }
 

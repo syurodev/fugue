@@ -1,6 +1,7 @@
 package main
 
 import (
+	"testing"
 	"time"
 
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
@@ -56,6 +57,9 @@ func runSecretLife(h *contractHost) {
 	contractCall(h, "replace", client.PutSecret, put("c2", "value-two-1234"))
 	h.record("replace event", stream.next())
 	contractCall(h, stepList, client.ListSecrets, &secretsv1.ListSecretsRequest{})
+	held := contractOpen(h, conn.host.Subscribe, &hostv1.SubscribeRequest{Topic: secretTopic})
+	h.record("snapshot with a secret", storedTimes(h.t, held.next()))
+	held.cancel()
 
 	remove := &secretsv1.DeleteSecretRequest{CommandId: "d1", SecretId: stored.GetSecret().GetSecretId()}
 	contractCall(h, "delete", client.DeleteSecret, remove)
@@ -72,6 +76,31 @@ func runSecretLife(h *contractHost) {
 	h.record("resumed again", resumed.next())
 	resumed.cancel()
 	stream.cancel()
+}
+
+// storedTimes checks that each row of a secrets snapshot writes its times as
+// Go writes a whole millisecond: the comparison replaces the times, format and
+// all.
+func storedTimes(t *testing.T, observed any) any {
+	t.Helper()
+	_, _, raw := snapshotOf(t, observed)
+	var rows struct {
+		Secrets []struct {
+			Created string `json:"created_at"`
+			Updated string `json:"updated_at"`
+		} `json:"secrets"`
+	}
+	unmarshalInto(t, raw, &rows)
+	if len(rows.Secrets) != 1 {
+		t.Fatalf("the secrets snapshot holds %d rows, want 1", len(rows.Secrets))
+	}
+	for _, text := range []string{rows.Secrets[0].Created, rows.Secrets[0].Updated} {
+		at, err := time.Parse(time.RFC3339Nano, text)
+		if err != nil || at.UTC().Truncate(time.Millisecond).Format(time.RFC3339Nano) != text {
+			t.Fatalf("a secrets snapshot writes the time %q", text)
+		}
+	}
+	return observed
 }
 
 func runLockedSecrets(h *contractHost) {

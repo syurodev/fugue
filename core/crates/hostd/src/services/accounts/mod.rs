@@ -39,13 +39,15 @@ use crate::config::LogLevel;
 use crate::errors::rpc_error;
 use crate::events::EventHub;
 use crate::log::HostLogger;
-use crate::state::ClientKind;
+use crate::state::{ClientKind, HostState};
 
 const SERVICE: &str = "fugue.accounts.v1.AccountService";
 const CLAUDE: &str = "claude";
 
 /// What the host gives the vendor accounts.
 pub(crate) struct Ports {
+    /// Told what to kill when the host exits without closing.
+    pub(crate) state: Arc<HostState>,
     pub(crate) hub: Arc<EventHub>,
     pub(crate) logger: Arc<HostLogger>,
     /// The redactor of the adapter's sessions.
@@ -79,10 +81,12 @@ fn process_host(env: &[(OsString, OsString)], logger: &Arc<HostLogger>) -> Proce
 
 /// Registers the two topics. Nothing is run until a call asks for it.
 pub(crate) fn open(ports: Ports) -> Result<Arc<VendorAccounts>, Error> {
-    let Ports { hub, logger, redactor, env } = ports;
+    let Ports { state, hub, logger, redactor, env } = ports;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let processes = process_host(&env, &logger);
+    let running = processes.clone();
+    state.on_forced_exit(move || running.kill_now());
     let mut config = ClaudeConfig::new(processes.clone(), redactor, Arc::clone(&ids));
     config.xdg_runtime_dir = variable(&env, "XDG_RUNTIME_DIR").to_string_lossy().into_owned();
     config.host_env = env;
@@ -105,14 +109,15 @@ impl VendorAccounts {
         &self.registry
     }
 
-    /// Stops every login and check and their processes.
+    /// Stops every login and check and kills their processes, waiting until they are gone.
     pub(crate) async fn close(&self, deadline: Duration) -> Result<(), Error> {
         self.stop.cancel();
         self.tasks.close();
         let late = |what: &'static str| Error::new(Code::DeadlineExceeded, what);
         let logins = tokio::time::timeout(deadline, self.logins.close()).await.map_err(|_| late("the logins did not stop in time"));
         let tasks = tokio::time::timeout(deadline, self.tasks.wait()).await.map_err(|_| late("the account tasks did not stop in time"));
-        // Last: it kills what is left.
+        // Last: it waits for the stops made for dropped handles. It signals nothing else, so the
+        // two above must have stopped their own.
         let processes = self.processes.shutdown(deadline).await;
         logins.and(tasks).and(processes)
     }

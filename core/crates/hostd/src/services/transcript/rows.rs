@@ -11,6 +11,7 @@ use fugue_transcript::{parse_row_time, project, Kind, ProjectOptions, Projection
 use fugue_urlpolicy::Kind as ImageKind;
 use fugue_vendorstore::{refusal_of, Refusal, Session, StoredItem};
 
+use super::read::{values_changing, MASK_ATTEMPTS};
 use super::window::{Cursor, Window};
 use super::wire_rows::{self, Out};
 use super::{locked_meanwhile, not_negative, session_error, Transcripts};
@@ -41,6 +42,17 @@ impl Transcripts {
     /// The stored items as the projection reads them, with what streams over them. Locked items
     /// carry no view and nothing is decrypted.
     pub(super) async fn row_items(&self, session: &str, stored: &[StoredItem], locked: bool) -> Result<Vec<RowItem>, Error> {
+        let mut generation = self.mask.generation();
+        for _ in 0..MASK_ATTEMPTS {
+            let items = self.row_items_once(session, stored, locked).await?;
+            if locked || self.masked_alike(&mut generation) {
+                return Ok(items);
+            }
+        }
+        Err(values_changing())
+    }
+
+    async fn row_items_once(&self, session: &str, stored: &[StoredItem], locked: bool) -> Result<Vec<RowItem>, Error> {
         let live = if locked { HashMap::new() } else { self.live_of(session).map(|live| live.views()).unwrap_or_default() };
         let mut items = Vec::with_capacity(stored.len());
         for stored in stored {

@@ -241,6 +241,7 @@ impl ProcessHost {
         report(Event::Spawned { session_id: options.session_id.clone(), pid });
 
         // Declared after `unowned`, so it drops while the child is not reaped.
+        let listed = self.list(pid);
         let mut unverified = Unverified(launch.unit.as_deref().map(|unit| (options.paths.clone(), pid, unit)));
         let contained = match contain(self, &options, pid, launch.unit.as_deref()).await {
             Ok(contained) => contained,
@@ -263,6 +264,7 @@ impl ProcessHost {
         // A scope is the truth about its tree, so its leader is never held.
         let holds = move || holding.as_ref().is_some_and(|tracker| tracker.group_occupied());
         let before_reap = move || {
+            drop(listed);
             if let Some(tracker) = releasing {
                 tracker.leader_held.store(false, Ordering::Release);
             }

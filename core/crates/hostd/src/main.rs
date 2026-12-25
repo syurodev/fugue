@@ -125,7 +125,13 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let transcripts = open_transcripts(&store, &vault, &hub, &logger).await?;
     let secrets = secrets::open(&store, &vault, &hub, &logger, transcripts.mask()).map_err(|e| format!("open the secrets: {e}"))?;
     let env = std::env::vars_os().collect();
-    let ports = accounts::Ports { hub: Arc::clone(&hub), logger: Arc::clone(&logger), redactor: transcripts.mask(), env };
+    let ports = accounts::Ports {
+        state: Arc::clone(&state),
+        hub: Arc::clone(&hub),
+        logger: Arc::clone(&logger),
+        redactor: transcripts.mask(),
+        env,
+    };
     let accounts = accounts::open(ports).map_err(|e| format!("open the vendor accounts: {e}"))?;
     let hf = HostFile {
         pid: std::process::id(),
@@ -153,7 +159,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     if let Err(err) = &serve_res {
         // A handler may still be writing: exit with the directory lock held, so the next host
         // cannot take it before this process and its threads are gone.
-        abandon(&logger, &format!("serve failed: {err}"));
+        abandon(&state, &logger, &format!("serve failed: {err}"));
     }
     // The logins and checks first: they have processes to stop. Then what writes through the store.
     if let Err(err) = core.accounts.close(CLOSE_DEADLINE).await {
@@ -170,7 +176,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         logger.log(LogLevel::Warn, &format!("close the vault: {err}"));
     }
     if let Err(err) = core.store.close(CLOSE_DEADLINE).await {
-        abandon(&logger, &format!("close the store: {err}"));
+        abandon(&state, &logger, &format!("close the store: {err}"));
     }
     logger.log(LogLevel::Info, "fugue-hostd stopped");
     Ok(stop_code.load(Ordering::Acquire))

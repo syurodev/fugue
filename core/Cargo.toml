@@ -22,7 +22,6 @@ members = [
     "crates/claude",
     "crates/secrets",
     "crates/secretstore",
-    "crates/credentials",
     "crates/login",
     "crates/shellrules",
     "crates/workspace",

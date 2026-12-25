@@ -13,15 +13,15 @@ use crate::events::{Event, Subscription};
 
 const CODE: &str = "canary-code-8b12";
 
-fn start_request(vendor: Vendor) -> pb::StartLoginRequest {
+pub(super) fn start_request(vendor: Vendor) -> pb::StartLoginRequest {
     pb::StartLoginRequest { vendor: vendor.into(), ..Default::default() }
 }
 
-fn cancel_request(vendor: Vendor) -> pb::CancelLoginRequest {
+pub(super) fn cancel_request(vendor: Vendor) -> pb::CancelLoginRequest {
     pb::CancelLoginRequest { vendor: vendor.into(), ..Default::default() }
 }
 
-fn code_request(command: &str, login_id: &str, code: &str) -> pb::SubmitLoginCodeRequest {
+pub(super) fn code_request(command: &str, login_id: &str, code: &str) -> pb::SubmitLoginCodeRequest {
     pb::SubmitLoginCodeRequest {
         command_id: command.to_owned(),
         login_id: login_id.to_owned(),
@@ -49,14 +49,14 @@ fn text(event: &Event) -> String {
     String::from_utf8(event.payload.to_vec()).unwrap()
 }
 
-async fn login_events(host: &Host) -> Subscription {
+pub(super) async fn login_events(host: &Host) -> Subscription {
     let mut events = host.core.hub.subscribe("login", None).await.unwrap();
     events.take_snapshot().unwrap();
     events
 }
 
 /// The events until the login in `state`, as one text.
-async fn reach(events: &mut Subscription, state: &str) -> String {
+pub(super) async fn reach(events: &mut Subscription, state: &str) -> String {
     let mut seen = String::new();
     loop {
         let payload = text(&next(events).await);
@@ -68,20 +68,20 @@ async fn reach(events: &mut Subscription, state: &str) -> String {
 }
 
 /// Whether a process of this test's host still exists; a reaped one does not.
-fn alive(pid: &str) -> bool {
+pub(super) fn alive(pid: &str) -> bool {
     Command::new("kill").args(["-0", pid]).stderr(Stdio::null()).status().unwrap().success()
 }
 
-/// The process of the running login, once the fake has written it down.
-async fn login_pid(host: &Host) -> String {
-    let file = host.path("home/login.pid");
-    until("the login process", || fs::read_to_string(&file).is_ok_and(|pid| pid.ends_with('\n'))).await;
+/// The process of a fake command, once it has written its id down.
+pub(super) async fn pid_in(host: &Host, file: &str) -> String {
+    let file = host.path(file);
+    until("the fake command", || fs::read_to_string(&file).is_ok_and(|pid| pid.ends_with('\n'))).await;
     let pid = fs::read_to_string(&file).unwrap().trim().to_owned();
     assert!(alive(&pid));
     pid
 }
 
-fn pipe(host: &Host, name: &str) {
+pub(super) fn pipe(host: &Host, name: &str) {
     assert!(Command::new("mkfifo").arg(host.path(name)).status().unwrap().success());
 }
 
@@ -160,7 +160,7 @@ async fn a_cancelled_login_and_a_stopping_host_leave_no_process() {
     let mut events = login_events(&host).await;
 
     app.start_login(start_request(Vendor::VENDOR_CLAUDE)).await.unwrap();
-    let pid = login_pid(&host).await;
+    let pid = pid_in(&host, "home/login.pid").await;
     assert_eq!(refusal(app.start_login(start_request(Vendor::VENDOR_CLAUDE)).await).0, "already_exists");
     app.cancel_login(cancel_request(Vendor::VENDOR_CLAUDE)).await.unwrap();
     reach(&mut events, "cancelled").await;
@@ -170,7 +170,7 @@ async fn a_cancelled_login_and_a_stopping_host_leave_no_process() {
 
     fs::remove_file(host.path("home/login.pid")).unwrap();
     app.start_login(start_request(Vendor::VENDOR_CLAUDE)).await.unwrap();
-    let pid = login_pid(&host).await;
+    let pid = pid_in(&host, "home/login.pid").await;
     host.core.accounts.close(DEADLINE).await.unwrap();
     assert!(!alive(&pid), "the host left the login running");
     host.stop().await;
@@ -187,17 +187,14 @@ async fn a_login_whose_caller_leaves_before_the_answer_is_stopped() {
     let call = tokio::spawn(async move { leaving.start_login(start_request(Vendor::VENDOR_CLAUDE)).await });
     let runs = host.path("home/status-runs");
     until("the status command", || runs.exists()).await;
+    let looking = pid_in(&host, "home/status.pid").await;
     call.abort();
     assert!(call.await.unwrap_err().is_cancelled());
-    // The dropped connection is released once the host saw it go.
-    until("the release of the connection", || host.core.state.client_counts().total == 0).await;
-    fs::write(host.path("home/status-gate"), "go\n").unwrap();
-
+    // Nothing lets the status command go: the start that nobody waits for kills it.
     reach(&mut events, "cancelled").await;
+    assert!(!alive(&looking), "the look at the CLI went on");
+    assert!(!host.path("home/login.pid").exists(), "the abandoned login was started");
     assert_eq!(String::from_utf8(events_snapshot(&host).await).unwrap(), r#"{"logins":[]}"#);
-    if let Ok(pid) = fs::read_to_string(host.path("home/login.pid")) {
-        until("the end of the abandoned process", || !alive(pid.trim())).await;
-    }
     host.stop().await;
 }
 

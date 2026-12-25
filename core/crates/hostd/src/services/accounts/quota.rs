@@ -33,12 +33,14 @@ impl Publisher {
     fn publish(&self, vendor: &str, id: &str) {
         let (Some(hub), Some(registry)) = (self.hub.upgrade(), self.registry.upgrade()) else { return };
         let mut blocked = self.blocked.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(account) = registry.account(vendor, id) else { return };
+        // Before the account is read: a reset that passes in between then leaves the vendor
+        // marked and an open account published, not the reverse, which nothing would correct.
         if registry.quota_allows(vendor) {
             blocked.remove(vendor);
         } else {
             blocked.insert(vendor.to_owned());
         }
+        let Some(account) = registry.account(vendor, id) else { return };
         let view = View::of(&account);
         let Ok(payload) = go_json(&view) else { return };
         let key = if account.id == DEFAULT_ACCOUNT_ID { account.vendor.clone() } else { format!("{vendor}:{}", account.id) };

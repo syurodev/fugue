@@ -18,29 +18,47 @@ host in a worse state than it needs. The secret store and redactor are ADR 0011.
   account. `fugue-hostd` registers the Claude account only.
 - A login succeeds only when the check run after it says the CLI is signed in. The Go host also
   accepts the last known state when that check fails.
+- A check records nothing when a check begun after it, or a failed turn that asked for a login,
+  already set the account. So a slow check cannot undo a login that ended meanwhile. The Go host
+  records whichever ends last.
 
 ### Login
 
 - A caller that goes away before `StartLogin` has answered stops the login: nobody holds its id. The
   Go host leaves it running.
-- A `command_id` of a login code is at most 128 bytes, because the host keeps it.
+- A cancel that arrives while the CLI is still being started ends the start and reports the login as
+  cancelled. The Go host lets the start finish, then stops the process.
+- The `login` snapshot lists a login once its process has started, because a start that fails
+  publishes nothing. The Go host lists it from the moment the vendor is reserved.
+- The outcome of a login is published before anything of the next login of that vendor. The Go host
+  does not order the two.
+- A `command_id` and a `login_id` of a login code are at most 128 bytes each, because the host
+  keeps them.
 - Writing a pasted code is bounded to 12 seconds, so that a CLI that does not read its stdin cannot
   hold later codes. Codes are written one at a time, and a command is remembered even when its
   caller went away.
 
+### Stopping the host
+
+- A host that closes kills every login and check at once and waits until they are gone, also a login
+  being cancelled and a check started for a caller that left.
+- An exit that does not close (a second stop signal, the stop deadline, a failed server) first sends
+  `SIGKILL` to the process group of every CLI still running, and does not wait. A process that left
+  its group is not reached, and a host ended by a signal it does not handle, `SIGKILL` among them,
+  stops nothing.
+
 ### Secrets
 
-- A change is masked in text written after it before it is answered, and a command is remembered only
-  then, so that a repeat is not answered earlier. The Go host remembers it first.
+- A change is masked in text written after it before it is answered. A repeat of a command that is
+  under way waits for the first and gets its answer, after the masking; it never runs a second time,
+  so it cannot bring back a value that a later command replaced. The Go host remembers a command
+  before it masks, and so may answer a repeat before the value is masked.
+- A transcript response of several items is built again when a protected value changes while it is
+  built, and is refused as unavailable after three such builds. The Go host returns it as built.
 - When the values cannot be read again after a change, the change is still answered, and everything
   the redactor covers is withheld until a read succeeds. The Go host keeps serving with the old
   values.
 - A value over 64 KiB is refused before the command takes a write slot.
-
-### The accounts book
-
-- Refreshing tokens runs in a task of its own: a caller that goes away cannot lose tokens the
-  provider has already rotated.
 
 ## Consequences
 

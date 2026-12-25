@@ -201,3 +201,98 @@ async fn an_oversized_value_is_refused_before_a_write_slot() {
     assert_eq!(refused(service.put(Caller::App, put("c2", &"x".repeat(64 * 1024))).await).0, Code::Canceled);
     assert!(published.lock().unwrap().is_empty());
 }
+
+/// A repeat that comes while the first is still masking runs nothing again, also after a later
+/// command changed the same secret: the first value must not come back.
+#[tokio::test]
+async fn a_repeat_during_the_masking_gets_the_first_answer_and_writes_nothing() {
+    let f = Fixture::unlocked().await;
+    let (masked, entered) = (Arc::new(tokio::sync::Semaphore::new(0)), Arc::new(tokio::sync::Semaphore::new(0)));
+    let (gate, inside) = (Arc::clone(&masked), Arc::clone(&entered));
+    let published = Published::default();
+    let events = Arc::clone(&published);
+    let service = Arc::new(SecretService::new(
+        f.secrets.clone(),
+        move |seq, kind, payload| events.lock().unwrap().push((seq, kind, String::from_utf8(payload).unwrap())),
+        move || {
+            let (gate, inside) = (Arc::clone(&gate), Arc::clone(&inside));
+            async move {
+                inside.add_permits(1);
+                gate.acquire().await.unwrap().forget();
+            }
+        },
+    ));
+    let mut first = Box::pin(service.put(Caller::App, put("c1", "old-value-1")));
+    assert!(!start(first.as_mut()).await);
+    entered.acquire().await.unwrap().forget();
+    // The caller of the first goes away; the command stays claimed.
+    drop(first);
+    let mut repeat = Box::pin(service.put(Caller::App, put("c1", "old-value-1")));
+    assert!(!start(repeat.as_mut()).await);
+    assert_eq!(service.writing(), 1, "the repeat wrote again");
+    let reused = "command_id was already used for a different secret command".to_owned();
+    assert_eq!(refused(service.put(Caller::App, put("c1", "new-value-2")).await), (Code::InvalidArgument, reused));
+    masked.add_permits(1);
+    let meta = repeat.await.unwrap();
+    assert_eq!(published.lock().unwrap().len(), 1, "the repeat wrote again");
+
+    let delete = |command: &str| {
+        let (service, id) = (Arc::clone(&service), meta.secret_id.clone());
+        let command = command.to_owned();
+        async move { service.delete(Caller::App, command, id).await }
+    };
+    let mut gone = Box::pin(delete("c2"));
+    assert!(!start(gone.as_mut()).await);
+    entered.acquire().await.unwrap().forget();
+    let mut again = Box::pin(delete("c2"));
+    assert!(!start(again.as_mut()).await);
+    assert_eq!(service.writing(), 1, "the repeat ran the delete again");
+    masked.add_permits(1);
+    assert!(gone.await.unwrap());
+    assert!(again.await.unwrap(), "the repeat of a delete ran it again");
+    assert_eq!(published.lock().unwrap().len(), 2);
+}
+
+/// What waits on a command that fails gets its failure, and nothing of it is remembered.
+#[tokio::test]
+async fn a_repeat_of_a_command_that_fails_fails_with_it() {
+    let f = Fixture::unlocked().await;
+    let (service, published) = service_without_order(&f);
+    let release = f.hold_storage().await;
+    let mut first = Box::pin(service.delete(Caller::App, "c1".to_owned(), "nothing".to_owned()));
+    let mut repeat = Box::pin(service.delete(Caller::App, "c1".to_owned(), "nothing".to_owned()));
+    assert!(!start(first.as_mut()).await);
+    assert!(!start(repeat.as_mut()).await);
+    assert_eq!(service.writing(), 1);
+    release.send(()).unwrap();
+    let (first, repeat) = (refused(first.await), refused(repeat.await));
+    assert_eq!(first.0, Code::StoreRecordNotFound);
+    assert_eq!(first, repeat);
+    // Run again, so it fails again rather than answering from memory.
+    assert_eq!(refused(service.delete(Caller::App, "c1".to_owned(), "nothing".to_owned()).await), first);
+    assert!(published.lock().unwrap().is_empty());
+}
+
+/// A first caller that goes away before its write began leaves the command to the next.
+#[tokio::test]
+async fn a_repeat_runs_a_command_whose_first_caller_left_before_the_write() {
+    let f = Fixture::unlocked().await;
+    let (service, published) = service_without_order(&f);
+    let release = f.hold_storage().await;
+    let mut held: Vec<_> = (0..MAX_WRITES).map(|i| Box::pin(service.put(Caller::App, put(&format!("h{i}"), "0123456789")))).collect();
+    for one in &mut held {
+        assert!(!start(one.as_mut()).await);
+    }
+    // Both wait: the first for a write slot, the repeat for the first.
+    let mut first = Box::pin(service.put(Caller::App, put("c1", "0123456789")));
+    let mut repeat = Box::pin(service.put(Caller::App, put("c1", "0123456789")));
+    assert!(!start(first.as_mut()).await);
+    assert!(!start(repeat.as_mut()).await);
+    drop(first);
+    release.send(()).unwrap();
+    for one in held {
+        one.await.unwrap();
+    }
+    repeat.await.unwrap();
+    assert_eq!(published.lock().unwrap().len(), MAX_WRITES + 1);
+}

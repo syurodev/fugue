@@ -10,6 +10,7 @@ use fugue_vendorstore::{RecordedEvent, StoredItem};
 use futures::future::BoxFuture;
 use futures::FutureExt;
 
+use super::read::{values_changing, MASK_ATTEMPTS};
 use super::{live, wire, Transcripts};
 use crate::events::{DurableTopic, Event, DEFAULT_RING_CAP};
 
@@ -97,12 +98,24 @@ impl Transcripts {
         let mut epoch = self.read_epoch().await?;
         let mut views = Vec::with_capacity(items.len());
         if epoch.is_some() {
-            for item in &items {
-                match self.stored_view(session, item).await {
-                    Ok(view) => views.push(view),
-                    Err(err) if super::locked_meanwhile(&err) => break,
-                    Err(err) => return Err(err),
+            let mut generation = self.mask.generation();
+            let mut alike = false;
+            for _ in 0..MASK_ATTEMPTS {
+                views.clear();
+                for item in &items {
+                    match self.stored_view(session, item).await {
+                        Ok(view) => views.push(view),
+                        Err(err) if super::locked_meanwhile(&err) => break,
+                        Err(err) => return Err(err),
+                    }
                 }
+                alike = self.masked_alike(&mut generation);
+                if alike {
+                    break;
+                }
+            }
+            if !alike {
+                return Err(values_changing());
             }
         }
         if !epoch.as_ref().is_some_and(|epoch| self.still(epoch)) || views.len() != items.len() {

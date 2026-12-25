@@ -101,13 +101,14 @@ func runVaultSetup(h *contractHost) {
 	if err != nil || len(res.Msg.GetRecoveryKey()) == 0 {
 		h.t.Fatalf("setup on the %s host: %v", h.kind, err)
 	}
-	h.record("set up", res.Msg.GetStatus().GetState())
+	// Without the recovery key, which is random.
+	h.record("set up", answer(h.t, res.Msg.GetStatus()))
 	contractCall(h, "lock", client.Lock, &vaultv1.LockRequest{})
 	recovered, err := client.UnlockWithRecovery(h.context(),
 		connect.NewRequest(&vaultv1.UnlockWithRecoveryRequest{RecoveryKey: res.Msg.GetRecoveryKey()}))
 	if err != nil {
 		h.t.Fatalf("the recovery key of the %s host did not unlock: %v", h.kind, err)
 	}
-	h.record("recovered", recovered.Msg.GetStatus().GetState())
+	h.record("recovered", answer(h.t, recovered.Msg.GetStatus()))
 	setup("again", cheapvault.MasterPassword)
 }

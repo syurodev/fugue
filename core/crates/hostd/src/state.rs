@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fugue_platform::clock::rfc3339_utc;
@@ -60,6 +60,7 @@ pub struct HostState {
     stream_end_rx: watch::Receiver<bool>,
     draining: AtomicBool,
     hub: Arc<EventHub>,
+    forced_exit: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl HostState {
@@ -84,7 +85,22 @@ impl HostState {
             stream_end_rx,
             draining: AtomicBool::new(false),
             hub,
+            forced_exit: OnceLock::new(),
         })
+    }
+
+    /// What must still happen when the process ends without closing its services: it runs on the
+    /// stop thread, so it may neither wait nor need the runtime.
+    pub(crate) fn on_forced_exit(&self, last: impl Fn() + Send + Sync + 'static) {
+        // One service starts processes; a second registration would be a bug with no effect.
+        let _ = self.forced_exit.set(Box::new(last));
+    }
+
+    /// Called before every exit that skips the close of the services.
+    pub(crate) fn before_forced_exit(&self) {
+        if let Some(last) = self.forced_exit.get() {
+            last();
+        }
     }
 
     /// A state with a hub of its own and no topic.

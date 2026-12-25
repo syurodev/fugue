@@ -637,18 +637,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fugue-credentials"
-version = "0.0.0"
-dependencies = [
- "fugue-platform",
- "fugue-storage",
- "fugue-vault",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "fugue-crypto"
 version = "0.0.0"
 dependencies = [

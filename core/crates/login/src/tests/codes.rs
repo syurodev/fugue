@@ -1,4 +1,5 @@
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use fugue_platform::errcode::Code;
 use fugue_platform::redact::Secret;
@@ -62,4 +63,51 @@ async fn a_vendor_that_takes_no_code_is_told_so() {
     let id = h.start().await;
     let result = h.service.submit_code(APP, "c", &id, pasted("x")).await;
     assert_eq!(refused(result), (Code::FailedPrecondition, "vendor login does not accept a pasted code".to_owned()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_cli_that_does_not_read_its_stdin_holds_a_code_for_twelve_seconds() {
+    let mut h = Harness::new();
+    let id = h.start().await;
+    h.vendor.child().slow_stdin.store(true, Ordering::SeqCst);
+    let began = tokio::time::Instant::now();
+    let submit = h.service.submit_code(APP, "c1", &id, pasted("x"));
+    let held = tokio::time::timeout(Duration::from_secs(3600), submit).await.unwrap();
+    assert_eq!(refused(held), (Code::DeadlineExceeded, "write login code to process".to_owned()));
+    assert_eq!(began.elapsed().as_secs(), 12);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_id_over_128_bytes_is_refused_and_not_kept() {
+    let mut h = Harness::new();
+    let id = h.start().await;
+    let (long, longest) = ("c".repeat(129), "c".repeat(128));
+    let command = h.service.submit_code(APP, &long, &id, pasted("x")).await;
+    assert_eq!(refused(command), (Code::InvalidArgument, "command_id is too long".to_owned()));
+    let login = h.service.submit_code(APP, "c1", &long, pasted("x")).await;
+    assert_eq!(refused(login), (Code::InvalidArgument, "login_id is too long".to_owned()));
+    // Nothing was kept for c1.
+    h.service.submit_code(APP, "c1", &id, pasted("x")).await.unwrap();
+    h.service.submit_code(APP, &longest, &id, pasted("x")).await.unwrap();
+    let unknown = h.service.submit_code(APP, "c2", &longest, pasted("x")).await;
+    assert_eq!(refused(unknown).0, Code::FailedPrecondition);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_code_whose_caller_goes_away_is_remembered_and_not_written_again() {
+    let mut h = Harness::new();
+    let id = h.start().await;
+    let child = h.vendor.child();
+    child.slow_stdin.store(true, Ordering::SeqCst);
+    {
+        let submit = std::pin::pin!(h.service.submit_code(APP, "c1", &id, pasted("x")));
+        // Gone once the write is under way.
+        let gone = tokio::time::timeout(Duration::from_millis(1), submit).await;
+        assert!(gone.is_err());
+    }
+    assert_eq!(child.written.lock().unwrap().len(), 1);
+    child.release.notify_one();
+    child.slow_stdin.store(false, Ordering::SeqCst);
+    h.service.submit_code(APP, "c1", &id, pasted("x")).await.unwrap();
+    assert_eq!(child.written.lock().unwrap().len(), 1);
 }

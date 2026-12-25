@@ -50,6 +50,8 @@ pub(crate) struct Shared {
     pub(crate) report: Box<dyn Fn(&Error) + Send + Sync>,
     pub(crate) shutdown: CancellationToken,
     running: Mutex<HashMap<String, Arc<Slot>>>,
+    /// Held while a login ends and frees its slot, and while one first announces itself.
+    order: Mutex<()>,
 }
 
 impl Shared {
@@ -59,6 +61,12 @@ impl Shared {
 
     pub(crate) fn announce(&self, progress: &Progress) {
         (self.publish)(progress);
+    }
+
+    /// Keeps the outcome of one login ahead of everything about the next of its vendor: clients
+    /// replace a login by its vendor. Taken before `running`, never after.
+    pub(crate) fn ordered(&self) -> MutexGuard<'_, ()> {
+        self.order.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(crate) fn release(&self, slot: &Arc<Slot>) {
@@ -127,7 +135,8 @@ impl LoginService {
         publish: Publish,
         report: Box<dyn Fn(&Error) + Send + Sync>,
     ) -> Self {
-        let shared = Shared { config, publish, report, shutdown: CancellationToken::new(), running: Mutex::default() };
+        let shared =
+            Shared { config, publish, report, shutdown: CancellationToken::new(), running: Mutex::default(), order: Mutex::default() };
         Self { shared: Arc::new(shared), vendors, ids, tasks: TaskTracker::new(), codes: Arc::default() }
     }
 
@@ -172,16 +181,40 @@ impl LoginService {
         // The task owns the slot from here: a caller that goes away strands nothing.
         self.tasks.spawn(async move {
             let _release = Release(Arc::clone(&shared), Arc::clone(&slot));
-            let started = tokio::select! {
-                () = shared.shutdown.cancelled() => Err(Error::new(Code::Unavailable, "the host is stopping")),
-                started = vendor.start() => started,
+            // Awaited also after a cancel or the shutdown: dropping it would leave what it
+            // started to nobody.
+            let stopping = shared.shutdown.child_token();
+            let started = {
+                let mut start = vendor.start(&stopping);
+                tokio::select! {
+                    started = &mut start => started,
+                    () = slot.cancel.cancelled() => {
+                        stopping.cancel();
+                        start.await
+                    }
+                }
             };
+            let started = started.map_err(|error| match shared.shutdown.is_cancelled() {
+                true => Error::new(Code::Unavailable, "the host is stopping"),
+                false => error,
+            });
             match started {
                 Ok(Started { lines, control }) => {
-                    slot.held().control = Some(Arc::clone(&control));
-                    shared.announce(&slot.progress(LoginState::Started));
+                    {
+                        let _order = shared.ordered();
+                        slot.held().control = Some(Arc::clone(&control));
+                        shared.announce(&slot.progress(LoginState::Started));
+                    }
                     let _ = answer.send(Ok(()));
                     follow(shared, slot, vendor, control, lines).await;
+                }
+                // Cancelled while it started: an outcome like any other, for who asked for the
+                // login and who asked to end it.
+                Err(_) if slot.cancel.is_cancelled() && !shared.shutdown.is_cancelled() => {
+                    let _order = shared.ordered();
+                    shared.release(&slot);
+                    shared.announce(&slot.progress(LoginState::Cancelled));
+                    let _ = answer.send(Ok(()));
                 }
                 Err(error) => {
                     shared.release(&slot);
@@ -211,11 +244,14 @@ impl LoginService {
         if command_id.is_empty() {
             return Err(Error::new(Code::InvalidArgument, "command_id is required"));
         }
-        if command_id.len() > code::MAX_COMMAND_ID_BYTES {
+        if command_id.len() > code::MAX_ID_BYTES {
             return Err(Error::new(Code::InvalidArgument, "command_id is too long"));
         }
         if login_id.is_empty() {
             return Err(Error::new(Code::InvalidArgument, "login_id is required"));
+        }
+        if login_id.len() > code::MAX_ID_BYTES {
+            return Err(Error::new(Code::InvalidArgument, "login_id is too long"));
         }
         code::validate(&pasted)?;
         let (shared, codes) = (Arc::clone(&self.shared), Arc::clone(&self.codes));
@@ -241,7 +277,8 @@ impl LoginService {
         struct Wire {
             logins: Vec<Progress>,
         }
-        let mut logins: Vec<Progress> = self.shared.running().values().map(|slot| slot.running()).collect();
+        // One whose CLI is still being started has announced nothing, and may never.
+        let mut logins: Vec<Progress> = self.shared.running().values().filter_map(|slot| slot.running()).collect();
         logins.sort_by(|a, b| a.vendor.cmp(&b.vendor));
         serde_json::to_vec(&Wire { logins }).map_err(|e| Error::wrap(Code::Internal, "marshal the login topic snapshot", e))
     }

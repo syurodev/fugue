@@ -25,6 +25,8 @@ pub(super) struct Record {
     pub(super) check_failed: bool,
     pub(super) check_outcome: CheckOutcome,
     pub(super) extra_ignored: &'static str,
+    /// The [`super::Began`] of what last set the login.
+    pub(super) newest: u64,
 }
 
 impl Record {
@@ -43,6 +45,7 @@ impl Record {
             check_failed: false,
             check_outcome: CheckOutcome::None,
             extra_ignored: "",
+            newest: 0,
         }
     }
 

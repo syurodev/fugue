@@ -11,8 +11,9 @@ use tokio::time::Instant;
 const MAX_CODE_BYTES: usize = 1024;
 const CAPACITY: usize = 1024;
 const TTL: Duration = Duration::from_secs(10 * 60);
-/// A command id longer than this is refused: the memory of them is bounded.
-pub(crate) const MAX_COMMAND_ID_BYTES: usize = 128;
+/// A command id or a login id longer than this is refused: both are kept, so the memory of the
+/// commands is bounded.
+pub(crate) const MAX_ID_BYTES: usize = 128;
 
 /// Printable ASCII, at most 1 KiB, so that it is one line of stdin.
 pub(crate) fn validate(code: &Secret<String>) -> Result<(), Error> {

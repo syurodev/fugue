@@ -56,11 +56,12 @@ impl Slot {
         Progress { vendor: self.vendor.clone(), login_id: self.id.clone(), state, prompt: self.held().prompt.clone() }
     }
 
-    /// The snapshot's view of a login that may still run.
-    pub(crate) fn running(&self) -> Progress {
+    /// The snapshot's view of a login that may still run; `None` until its process started.
+    pub(crate) fn running(&self) -> Option<Progress> {
         let held = self.held();
-        let state = if held.control.is_some() && !held.prompt.is_empty() { LoginState::Waiting } else { LoginState::Started };
-        Progress { vendor: self.vendor.clone(), login_id: self.id.clone(), state, prompt: held.prompt.clone() }
+        held.control.as_ref()?;
+        let state = if held.prompt.is_empty() { LoginState::Started } else { LoginState::Waiting };
+        Some(Progress { vendor: self.vendor.clone(), login_id: self.id.clone(), state, prompt: held.prompt.clone() })
     }
 }
 
@@ -102,10 +103,11 @@ async fn wait(shared: &Shared, slot: &Slot, control: &dyn LoginControl, mut line
     }
 }
 
-/// Stops the tree and waits for the process, both within the cancel limit.
+/// Stops the tree and waits for the process, both within the cancel limit. The host's shutdown
+/// kills it at once: its deadline is shorter than the graceful steps.
 async fn stop(shared: &Shared, control: &dyn LoginControl) {
     let stopped = tokio::time::timeout(shared.config.stop_limit, async {
-        let stopped = control.stop().await;
+        let stopped = control.stop(&shared.shutdown).await;
         control.exit().await;
         stopped
     });
@@ -129,10 +131,12 @@ pub(crate) async fn follow(
 ) {
     let state = match wait(&shared, &slot, control.as_ref(), lines).await {
         // An exit code alone is never success.
-        End::Exit(Some(0)) => tokio::select! {
-            () = shared.shutdown.cancelled() => None,
-            logged_in = vendor.logged_in() => Some(if logged_in { LoginState::Succeeded } else { LoginState::Failed }),
-        },
+        End::Exit(Some(0)) => {
+            // Awaited also at shutdown, which ends the check.
+            let logged_in = vendor.logged_in(&shared.shutdown).await;
+            let outcome = if logged_in { LoginState::Succeeded } else { LoginState::Failed };
+            (!shared.shutdown.is_cancelled()).then_some(outcome)
+        }
         End::Exit(_) => Some(LoginState::Failed),
         End::Stop(state) => {
             stop(&shared, control.as_ref()).await;
@@ -144,6 +148,7 @@ pub(crate) async fn follow(
         }
     };
     // Free first: a client that reacts to the outcome with another login finds the slot free.
+    let _order = shared.ordered();
     shared.release(&slot);
     if let Some(state) = state {
         shared.announce(&slot.progress(state));

@@ -42,6 +42,14 @@ fn not_openable() -> Error {
     Error::new(Code::TranscriptItemNotOpenable, "the transcript item has no detail to open")
 }
 
+/// How often a response of several items is built before a change of a protected value under each
+/// build refuses it.
+pub(super) const MASK_ATTEMPTS: usize = 3;
+
+pub(super) fn values_changing() -> Error {
+    Error::new(Code::Unavailable, "the protected values kept changing; read again")
+}
+
 /// A thought the vendor redacted: its payload is a signature, never text.
 fn hides_text(item: &StoredItem) -> bool {
     Kind::parse(&item.kind) == Kind::Reasoning && item.metadata.reasoning_state == "redacted"
@@ -83,15 +91,27 @@ impl Transcripts {
     /// then nothing decrypted leaves.
     async fn views_of(&self, session: &str, items: &[StoredItem]) -> Result<Option<Vec<View>>, Error> {
         let Some(epoch) = self.read_epoch().await? else { return Ok(None) };
-        let mut views = Vec::with_capacity(items.len());
-        for item in items {
-            match self.cached_view(session, item).await {
-                Ok(view) => views.push(view),
-                Err(err) if locked_meanwhile(&err) => return Ok(None),
-                Err(err) => return Err(err),
+        let mut generation = self.mask.generation();
+        for _ in 0..MASK_ATTEMPTS {
+            let mut views = Vec::with_capacity(items.len());
+            for item in items {
+                match self.cached_view(session, item).await {
+                    Ok(view) => views.push(view),
+                    Err(err) if locked_meanwhile(&err) => return Ok(None),
+                    Err(err) => return Err(err),
+                }
+            }
+            if self.masked_alike(&mut generation) {
+                return Ok(self.still(&epoch).then_some(views));
             }
         }
-        Ok(self.still(&epoch).then_some(views))
+        Err(values_changing())
+    }
+
+    /// Whether no protected value changed since `generation`, so that the views built since were
+    /// all masked with the values of now. `generation` moves on for the next attempt.
+    pub(super) fn masked_alike(&self, generation: &mut u64) -> bool {
+        std::mem::replace(generation, self.mask.generation()) == *generation
     }
 
     pub(super) async fn page(&self, session: &str, before: i64, limit: usize) -> Result<TranscriptPageResponse, Error> {

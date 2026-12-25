@@ -11,6 +11,7 @@
 //! written, is never returned over the Host API, and is opened only while the vault is unlocked.
 //! Authorization is here: every service call takes the [`Caller`].
 
+mod dedup;
 mod name;
 mod redactor;
 mod rows;

@@ -55,7 +55,7 @@ impl Checks {
         let (checks, name) = (Arc::clone(self), vendor.to_owned());
         // Spawned under the lock, so it cannot leave the map before it is in it.
         let task = self.tasks.spawn(async move {
-            let (outcome, _) = checks.probe(&name).await;
+            let (outcome, _) = checks.probe(&name, &checks.stop).await;
             checks.flights().remove(&name);
             outcome
         });
@@ -64,29 +64,37 @@ impl Checks {
         flight
     }
 
-    /// Probes the vendor's default account and records the result. The login is `unknown` unless
-    /// this probe learned it.
-    pub(super) async fn probe(&self, vendor: &str) -> (CheckOutcome, LoginState) {
+    /// Probes the vendor's default account and records the result, unless something newer was
+    /// recorded since it began. The login is `unknown` unless this probe learned it. Cancelling
+    /// `stopping` kills the CLI, records nothing and returns once it is gone.
+    pub(super) async fn probe(&self, vendor: &str, stopping: &CancellationToken) -> (CheckOutcome, LoginState) {
         let Some(adapter) = self.adapters.get(vendor) else { return (CheckOutcome::Failed, LoginState::Unknown) };
-        let home = AccountHome::default();
-        let probed = tokio::select! {
-            () = self.stop.cancelled() => return (CheckOutcome::Failed, LoginState::Unknown),
-            probed = tokio::time::timeout(CHECK_LIMIT, adapter.probe(&home)) => probed,
-        };
+        let (home, began) = (AccountHome::default(), self.registry.begin_check());
+        let cancel = stopping.child_token();
+        let mut probe = adapter.probe(&home, &cancel);
+        let probed = tokio::time::timeout(CHECK_LIMIT, &mut probe).await;
+        if probed.is_err() {
+            // Killed and awaited, not dropped.
+            cancel.cancel();
+            let _ = probe.await;
+        }
+        if stopping.is_cancelled() {
+            return (CheckOutcome::Failed, LoginState::Unknown);
+        }
         let code = match probed {
             Ok(Ok(probe)) => {
-                self.registry.observe_login(vendor, "", probe.login);
+                self.registry.observe_login(vendor, "", began, probe.login);
                 return (CheckOutcome::Ok, probe.login);
             }
             Ok(Err(error)) => error.code(),
             Err(_) => Code::DeadlineExceeded,
         };
         if code == Code::NotFound {
-            self.registry.observe_cli_missing(vendor);
+            self.registry.observe_cli_missing(vendor, began);
             return (CheckOutcome::NotInstalled, LoginState::Unknown);
         }
         let outcome = if code == Code::DeadlineExceeded { CheckOutcome::TimedOut } else { CheckOutcome::Failed };
-        self.registry.observe_check_failed(vendor, outcome);
+        self.registry.observe_check_failed(vendor, began, outcome);
         self.logger.log(LogLevel::Warn, &format!("vendor check failed: {vendor}: {code}"));
         (outcome, LoginState::Unknown)
     }

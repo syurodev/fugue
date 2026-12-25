@@ -21,7 +21,7 @@ import (
 // workspace (fugue-workspace).
 // secrets (fugue-secrets), secretstore (fugue-secretstore).
 // process (fugue-process), imagehdr (fugue-imagehdr), remoteimage (fugue-remoteimage),
-// credentials (fugue-credentials), login (fugue-login).
+// login (fugue-login).
 
 const (
 	coreRoot       = "core"
@@ -46,7 +46,6 @@ const (
 	coreWorkspace  = "workspace"
 	coreImageHdr   = "imagehdr"
 	coreImageProxy = "remoteimage"
-	coreCreds      = "credentials"
 	coreLogin      = "login"
 	coreFileLimit  = 400
 )
@@ -70,7 +69,6 @@ func coreCrateTable() map[string][]string {
 		coreShellRules: {},
 		coreWorkspace:  {corePlatform, coreStorage, coreShellRules, coreSecrets},
 		coreHostd:      {coreRPC, coreProto, corePlatform, coreStorage, coreVault, coreVendor, coreTranscript, coreURLPolicy, coreImageProxy, coreSecStore, coreLogin, coreClaude, coreProcess, coreVendorPort},
-		coreCreds:      {corePlatform, coreStorage, coreVault},
 		coreLogin:      {corePlatform},
 		coreMCPBridge:  {coreRPC, coreProto, corePlatform},
 		coreImageHdr:   {},

@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use fugue_platform::clock::FakeClock;
+use fugue_platform::clock::{Clock, FakeClock};
 use fugue_platform::errcode::{Code, Error};
 use fugue_vendor_contract::{
     AccountHome, AccountVendor, Accounts, Adapter, CheckOutcome, LoginState, Probe, RateLimit, Session, Spawned, StartSpec, Window,
@@ -25,6 +25,8 @@ use crate::log::HostLogger;
 enum Answer {
     /// Answers once released.
     Held(Arc<Notify>),
+    Stale(Arc<Notify>),
+    /// Lasts until canceled.
     Never,
     Fails(Code),
 }
@@ -32,18 +34,32 @@ enum Answer {
 struct Fake {
     answer: Answer,
     probes: AtomicUsize,
+    /// The probes that saw their cancel and ended by themselves.
+    killed: AtomicUsize,
 }
 
 impl Adapter for Fake {
-    fn probe<'a>(&'a self, _: &'a AccountHome) -> BoxFuture<'a, Result<Probe, Error>> {
-        self.probes.fetch_add(1, Ordering::SeqCst);
-        Box::pin(async {
+    fn probe<'a>(&'a self, _: &'a AccountHome, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>> {
+        let first = self.probes.fetch_add(1, Ordering::SeqCst) == 0;
+        Box::pin(async move {
+            let mut login = LoginState::LoggedIn;
             match &self.answer {
                 Answer::Held(release) => release.notified().await,
-                Answer::Never => std::future::pending().await,
+                // The first answers late that nobody is logged in; the next answers at once.
+                Answer::Stale(release) => {
+                    if first {
+                        release.notified().await;
+                        login = LoginState::LoggedOut;
+                    }
+                }
+                Answer::Never => {
+                    cancel.cancelled().await;
+                    self.killed.fetch_add(1, Ordering::SeqCst);
+                    return Err(Error::new(Code::Canceled, "the probe was canceled"));
+                }
                 Answer::Fails(code) => return Err(Error::new(*code, "the CLI refused")),
             }
-            Ok(Probe { path: "claude".into(), version: "1".to_owned(), login: LoginState::LoggedIn, capability: Default::default() })
+            Ok(Probe { path: "claude".into(), version: "1".to_owned(), login, capability: Default::default() })
         })
     }
 
@@ -86,7 +102,7 @@ struct Rig {
 fn rig(answer: Answer) -> Rig {
     let clock = Arc::new(FakeClock::new(UNIX_EPOCH + Duration::from_secs(1_793_613_600)));
     let (registry, (dir, logger)) = (registry(&clock), logger());
-    let fake = Arc::new(Fake { answer, probes: AtomicUsize::new(0) });
+    let fake = Arc::new(Fake { answer, probes: AtomicUsize::new(0), killed: AtomicUsize::new(0) });
     let adapters = HashMap::from([("claude".to_owned(), Arc::clone(&fake) as Arc<dyn Adapter>)]);
     let stop = CancellationToken::new();
     let checks = Checks::new(adapters, Arc::clone(&registry), logger, TaskTracker::new(), stop.clone());
@@ -118,13 +134,14 @@ async fn a_stalled_cli_is_a_timed_out_check() {
     assert_eq!(rig.checks.shared("claude").await, CheckOutcome::TimedOut);
     assert_eq!(began.elapsed().as_secs(), 10);
     assert_eq!(recorded(&rig.registry), CheckOutcome::TimedOut);
+    assert_eq!(rig.fake.killed.load(Ordering::SeqCst), 1, "the probe was dropped, not ended");
 }
 
 #[tokio::test]
 async fn a_failed_probe_is_recorded_and_teaches_no_login() {
     for (code, outcome) in [(Code::NotFound, CheckOutcome::NotInstalled), (Code::Internal, CheckOutcome::Failed)] {
         let rig = rig(Answer::Fails(code));
-        assert_eq!(rig.checks.probe("claude").await, (outcome, LoginState::Unknown));
+        assert_eq!(rig.checks.probe("claude", &rig.stop).await, (outcome, LoginState::Unknown));
         assert_eq!(recorded(&rig.registry), outcome);
     }
 }
@@ -133,9 +150,25 @@ async fn a_failed_probe_is_recorded_and_teaches_no_login() {
 async fn closing_ends_a_check_under_way() {
     let rig = rig(Answer::Never);
     let check = rig.checks.shared("claude");
+    // Let the probe start: one never started has nothing to end.
+    tokio::task::yield_now().await;
     rig.stop.cancel();
     assert_eq!(check.await, CheckOutcome::Failed);
     assert_eq!(recorded(&rig.registry), CheckOutcome::None);
+    assert_eq!(rig.fake.killed.load(Ordering::SeqCst), 1, "the probe was dropped, not ended");
+}
+
+#[tokio::test]
+async fn a_check_begun_before_a_newer_one_does_not_overwrite_its_login() {
+    let release = Arc::new(Notify::new());
+    let rig = rig(Answer::Stale(Arc::clone(&release)));
+    let shared = rig.checks.shared("claude");
+    tokio::task::yield_now().await;
+    // What a login does once its CLI ended.
+    assert_eq!(rig.checks.probe("claude", &rig.stop).await, (CheckOutcome::Ok, LoginState::LoggedIn));
+    release.notify_one();
+    assert_eq!(shared.await, CheckOutcome::Ok);
+    assert_eq!(rig.registry.account("claude", "").unwrap().login, LoginState::LoggedIn);
 }
 
 async fn next(events: &mut Subscription) -> String {
@@ -187,4 +220,59 @@ async fn a_passed_reset_is_published() {
 #[tokio::test(start_paused = true)]
 async fn a_reset_that_passes_before_the_publisher_waits_is_published() {
     passes_the_reset(false).await;
+}
+
+/// The clock of [`a_reset_that_passes_while_an_account_is_published_is_published_too`]: a minute
+/// passes right after the reading that `left` counts down to.
+struct Jumping {
+    clock: FakeClock,
+    left: AtomicUsize,
+}
+
+impl Clock for Jumping {
+    fn now(&self) -> SystemTime {
+        let now = self.clock.now();
+        let left = self.left.load(Ordering::SeqCst);
+        if left > 0 {
+            self.left.store(left - 1, Ordering::SeqCst);
+        }
+        if left == 1 {
+            self.clock.advance(Duration::from_secs(60));
+        }
+        now
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reset_that_passes_while_an_account_is_published_is_published_too() {
+    let start = UNIX_EPOCH + Duration::from_secs(1_793_613_600);
+    let clock = Arc::new(Jumping { clock: FakeClock::new(start), left: AtomicUsize::new(0) });
+    let claude = AccountVendor { name: "claude".to_owned(), direct_quota: true };
+    let registry = Arc::new(Accounts::new(Arc::clone(&clock) as _, &[claude]));
+    let (_dir, logger) = logger();
+    let hub = EventHub::new("boot".to_owned());
+    let (tasks, stop) = (TaskTracker::new(), CancellationToken::new());
+    quota::open(&hub, &registry, &logger, Arc::clone(&clock) as _, &tasks, stop.clone()).unwrap();
+    let mut events = hub.subscribe("quota", None).await.unwrap();
+    events.take_snapshot().unwrap();
+    // The publisher waits for a change.
+    tokio::time::sleep(Duration::from_millis(1)).await;
+
+    let window = Window {
+        name: "five_hour".to_owned(),
+        utilization: 1.0,
+        resets_at: Some(start + Duration::from_secs(60)),
+        status: "rejected".to_owned(),
+        group: String::new(),
+        label: String::new(),
+    };
+    // The third reading is the first that the publishing makes: the registry reads once to take
+    // the windows, once more inside the publishing for each thing it asks.
+    clock.left.store(2, Ordering::SeqCst);
+    registry.observe_quota("claude", "", &RateLimit { windows: vec![window], complete: true });
+    while next(&mut events).await.contains(r#""state":"paused""#) {}
+
+    stop.cancel();
+    tasks.close();
+    tasks.wait().await;
 }

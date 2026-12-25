@@ -47,7 +47,7 @@ fn state_follows_what_was_observed() {
     });
     let state = || accounts.account(CLAUDE, "").unwrap().state;
     assert_eq!(state(), AccountState::Unknown);
-    accounts.observe_login(CLAUDE, "", LoginState::LoggedIn);
+    accounts.observe_login(CLAUDE, "", accounts.begin_check(), LoginState::LoggedIn);
     assert_eq!(state(), AccountState::Ok);
     accounts.observe_quota(CLAUDE, "", &quota(0.9, now + Duration::from_secs(60), "allowed"));
     assert!(state() == AccountState::Ok && !accounts.quota_allows(CLAUDE));
@@ -61,7 +61,7 @@ fn state_follows_what_was_observed() {
     accounts.observe_failure(CLAUDE, "", FailureClass::Auth);
     assert_eq!(state(), AccountState::NeedsLogin);
     // A check that could not finish keeps what was known.
-    accounts.observe_login(CLAUDE, "", LoginState::Unknown);
+    accounts.observe_login(CLAUDE, "", accounts.begin_check(), LoginState::Unknown);
     assert!(state() == AccountState::NeedsLogin && accounts.account(CLAUDE, "").unwrap().check_failed);
     assert!(changes.load(Ordering::Relaxed) >= 5);
 }
