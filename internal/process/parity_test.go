@@ -66,6 +66,9 @@ func statParity() []statVector {
 		"42 (vendor) Z 1 42 42" + tail,
 		"42 (vendor) Z 1 42 42 0 -1 4194304 100 0 0 0 1 1 0 0 20 0 3 0 98765 1000 100",
 		"42 (vendor) X 1 42 42" + tail,
+		// A process being removed: no thread left, no group.
+		"42 (vendor) Z 0 -1 -1 0 -1 4 0 0 0 0 0 0 0 0 20 0 0 0 98765 0 0",
+		"42 (vendor) X 0 -1 -1 0 -1 4 0 0 0 0 0 0 0 0 20 0 0 0 98765 0 0",
 		"42 (vendor) S 1 42 42 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 0 0",
 		"42 (vendor) S -1 42 42" + tail,
 		"42 (vendor) S 1 42 42",

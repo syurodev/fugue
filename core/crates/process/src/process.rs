@@ -19,7 +19,7 @@ use crate::tracker::Tracker;
 
 /// What holds the tree together.
 pub(crate) enum Containment {
-    Scope(Scope),
+    Scope(Arc<Scope>),
     Tracked(Arc<Tracker>),
 }
 

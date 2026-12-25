@@ -211,3 +211,62 @@ fn ancestry_and_group_membership_decide_ownership() {
     write(&root.join("101/stat"), "101 (other) S 1 101 0 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 9999 0 0\n");
     assert_eq!(tracker.owns(101).unwrap(), Some(false));
 }
+
+fn stat_in(root: &Path, pid: i32, pgid: i32) {
+    let start = 1000 + i64::from(pid);
+    let line = format!("{pid} (vendor) S 1 {pgid} 0 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {start} 0 0\n");
+    write(&root.join(format!("{pid}/stat")), &line);
+}
+
+/// Once the leader is reaped its number may name a foreign group: the group's members are taken
+/// only while a tracked process is in it.
+#[test]
+fn a_group_is_taken_only_while_it_is_surely_the_leaders() {
+    const LEADER: i32 = 1 << 30;
+    let (_dir, root) = fake_proc();
+    let tracker = Tracker::new(LEADER, "boot:1", Arc::new(Procfs::new(&root)), false);
+    tracker.leader_exited.store(true, std::sync::atomic::Ordering::Release);
+    stat_in(&root, 500, LEADER);
+    tracker.snapshot().unwrap();
+    assert!(!tracker.tracked().contains_key(&500));
+    tracker.edit(|tracked| {
+        tracked.insert(501, token(501));
+    });
+    stat_in(&root, 501, LEADER);
+    tracker.snapshot().unwrap();
+    assert!(tracker.tracked().contains_key(&500));
+}
+
+#[test]
+fn a_tracked_process_that_cannot_be_read_is_not_gone() {
+    let (_dir, root) = fake_proc();
+    write(&root.join("10/stat"), "not a stat line\n");
+    let tracker = Tracker::new(1 << 30, "boot:1", Arc::new(Procfs::new(&root)), false);
+    tracker.edit(|tracked| {
+        tracked.insert(10, token(10));
+    });
+    assert!(!tracker.is_empty().unwrap());
+    assert!(tracker.has_live_descendants());
+}
+
+#[test]
+fn a_process_being_removed_reads_as_exited() {
+    let (_dir, root) = fake_proc();
+    for state in ["Z", "X", "R"] {
+        let line = format!("10 (vendor) {state} 0 -1 -1 0 -1 4 0 0 0 0 0 0 0 0 20 0 0 0 1010 0 0\n");
+        write(&root.join("10/stat"), &line);
+        assert_eq!(Procfs::new(&root).start_token(10), Err(crate::table::TokenError::NotLive), "{state}");
+    }
+}
+
+#[test]
+fn a_tree_is_not_gone_while_another_read_is_unapplied() {
+    let (_dir, root) = fake_proc();
+    let tracker = Tracker::new(1 << 30, "boot:1", Arc::new(Procfs::new(&root)), false);
+    assert!(!tracker.has_live_descendants());
+    let sweeping = tracker.begin();
+    assert!(tracker.has_live_descendants());
+    assert!(!tracker.is_empty().unwrap());
+    drop(sweeping);
+    assert!(!tracker.has_live_descendants());
+}

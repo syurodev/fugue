@@ -49,6 +49,14 @@ async fn a_vanished_scope_is_proved_only_on_complete_evidence() {
     let cases: Vec<(&str, String, Setup, StopProof)> = vec![
         ("no directory and no process", same.clone(), nothing, gone),
         ("pid reused", same.clone(), |r| r.stat(PID, "S", 900), gone),
+        (
+            "the process is being removed",
+            same.clone(),
+            |r| {
+                write(&r.proc.join(format!("{PID}/stat")), &format!("{PID} (v) R 0 -1 -1 0 -1 4 0 0 0 0 0 0 0 0 20 0 0 0 500 0\n"));
+            },
+            gone,
+        ),
         ("only a zombie is left", same.clone(), |r| r.stat(PID, "Z", 500), gone),
         ("recorded process still lives", same.clone(), lives, unproved),
         ("process cannot be read", same.clone(), unreadable_stat, unproved),
@@ -80,6 +88,12 @@ async fn a_vanished_scope_is_proved_only_on_complete_evidence() {
         let proved = want.status == StopStatus::Proved;
         assert_eq!(outcome.tree_confirmed_gone(), proved, "{name}");
         assert_eq!(outcome.error.as_ref().and_then(|err| kind_of(err)), (!proved).then_some(Kind::IdentityMismatch), "{name}");
+        // A directory left without permissions would stay in the temporary directory for ever.
+        let locked = roots.cgroup.join(manager_rel()).join("locked.slice");
+        if locked.is_dir() {
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        fs::remove_dir_all(&roots.cgroup).unwrap();
     }
 }
 
@@ -125,6 +139,7 @@ async fn a_dead_leader_with_a_live_setsid_child_is_not_proved_stopped() {
     assert_eq!(outcome.proof, unknown(Reason::LeaderGone));
     assert!(!outcome.tree_confirmed_gone());
     assert_eq!(outcome.error.as_ref().and_then(|err| kind_of(err)), Some(Kind::LeaderGone));
+    assert!(outcome.leader_confirmed_gone);
     assert!(child.alive(), "an unrecorded process is not signalled");
     // After a reboot it is proved.
     let mut earlier = recorded;

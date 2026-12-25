@@ -107,9 +107,7 @@ async fn scoped(host: &ProcessHost, name: &str) -> Option<(crate::Process, Owned
     let mut env = options.env.clone();
     env.set("XDG_RUNTIME_DIR", runtime_dir);
     let paths = &options.paths;
-    if !crate::launch::probe(host, paths.systemd_run(), paths.cgroup_root(), &env).await {
-        return None;
-    }
+    crate::launch::probe(host, paths.systemd_run(), paths.cgroup_root(), &env).await?;
     let proc = host.spawn(options).await.unwrap();
     let owned = Owned::new(proc.pid());
     let mut stdout = proc.take_stdout().unwrap();

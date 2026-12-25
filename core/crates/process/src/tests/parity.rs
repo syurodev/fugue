@@ -7,6 +7,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::cgroup::{unit_name, valid_unit};
+use crate::launch::Expansion;
 use crate::procstat::{cgroup_path_of_unit, events_unpopulated, linux_token, parse_procs, parse_stat, token_boot_id, user_manager_path};
 use crate::{default_allowlist, filter_env, Options, Reason, StopProof, StopStatus};
 
@@ -112,8 +113,13 @@ fn the_launcher_arguments_are_gos() {
         cpu_weight: 100,
         ..Options::default()
     };
-    let args = crate::launch::systemd_args(Path::new("/usr/bin/systemd-run"), "fugue-vendor-s1.scope", &options);
-    assert_eq!(args, vectors().systemd_args.iter().map(OsString::from).collect::<Vec<_>>());
+    let run = Path::new("/usr/bin/systemd-run");
+    let args = crate::launch::systemd_args(run, "fugue-vendor-s1.scope", Expansion::None, Path::new("claude"), &options);
+    let mut want: Vec<OsString> = vectors().systemd_args.iter().map(OsString::from).collect();
+    // The one difference: Go does not collect a failed unit.
+    let after = want.iter().position(|argument| argument == "--quiet").unwrap() + 1;
+    want.insert(after, "--collect".into());
+    assert_eq!(args, want);
 }
 
 #[test]
@@ -154,7 +160,9 @@ fn confirmed_trees_are_gos() {
     for vector in proofs {
         let reason = *reasons.iter().find(|reason| reason.as_str() == vector.reason).unwrap();
         let status = [StopStatus::Proved, StopStatus::Unknown].into_iter().find(|status| status.as_str() == vector.status).unwrap();
-        assert_eq!(StopProof { status, reason }.tree_confirmed_gone(), vector.confirmed, "{}", vector.reason);
+        // The one difference: a stop gives these two only after it saw the tree empty.
+        let seen_empty = matches!(reason, Reason::InterruptFailed | Reason::ContextCanceled);
+        assert_eq!(StopProof { status, reason }.tree_confirmed_gone(), vector.confirmed || seen_empty, "{}", vector.reason);
     }
     assert!(!StopProof::unknown(Reason::LeaderGone).tree_confirmed_gone());
 }

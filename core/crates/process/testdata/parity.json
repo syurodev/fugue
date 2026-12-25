@@ -49,6 +49,22 @@
    "token": ""
   },
   {
+   "line": "42 (vendor) Z 0 -1 -1 0 -1 4 0 0 0 0 0 0 0 0 20 0 0 0 98765 0 0",
+   "result": "not_live",
+   "pid": 0,
+   "ppid": 0,
+   "pgid": 0,
+   "token": ""
+  },
+  {
+   "line": "42 (vendor) X 0 -1 -1 0 -1 4 0 0 0 0 0 0 0 0 20 0 0 0 98765 0 0",
+   "result": "not_live",
+   "pid": 0,
+   "ppid": 0,
+   "pgid": 0,
+   "token": ""
+  },
+  {
    "line": "42 (vendor) S 1 42 42 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 0 0",
    "result": "malformed",
    "pid": 0,

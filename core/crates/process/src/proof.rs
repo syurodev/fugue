@@ -95,7 +95,16 @@ impl StopProof {
     /// Whether the whole tree has exited: proved, or the process group and every tracked
     /// descendant were read as gone (FUG-195).
     pub fn tree_confirmed_gone(&self) -> bool {
-        self.status == StopStatus::Proved || matches!(self.reason, Reason::GroupEmpty | Reason::ScopeUnavailable | Reason::ScopeUnverified)
+        self.status == StopStatus::Proved
+            || matches!(
+                self.reason,
+                Reason::GroupEmpty
+                | Reason::ScopeUnavailable
+                | Reason::ScopeUnverified
+                // A stop gives these two only after it saw the tree empty.
+                | Reason::InterruptFailed
+                | Reason::ContextCanceled
+            )
     }
 }
 
@@ -121,6 +130,10 @@ impl StopOutcome {
 pub struct ReapOutcome {
     pub proof: StopProof,
     pub error: Option<Error>,
+    /// With `leader_gone` only: the recorded leader is confirmed gone and no group of its number
+    /// has members. This proves nothing about descendants and is not a stored proof; what to do
+    /// with it is the caller's decision.
+    pub leader_confirmed_gone: bool,
 }
 
 impl ReapOutcome {

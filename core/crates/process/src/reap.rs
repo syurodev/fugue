@@ -1,6 +1,7 @@
 //! Ending what an earlier host start left behind (vendor-runtime §11, VR-E06). It never runs a
 //! command again.
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use crate::paths::Paths;
 use crate::procfs::Procfs;
 use crate::procstat::token_boot_id;
 use crate::proof::{Identity, ReapOutcome, Reason, StopProof};
-use crate::signal::{group_has_members, signal_group, signal_verified, Sig};
+use crate::signal::{group_has_members, signal_verified, Sig};
 use crate::spawn::POLL;
 use crate::table::{recorded, still_runs, Table};
 use crate::tracker::Tracker;
@@ -32,11 +33,11 @@ impl Default for ReapOptions {
 }
 
 fn done(proof: StopProof) -> ReapOutcome {
-    ReapOutcome { proof, error: None }
+    ReapOutcome { proof, error: None, leader_confirmed_gone: false }
 }
 
 fn failed(reason: Reason, error: Error) -> ReapOutcome {
-    ReapOutcome { proof: StopProof::unknown(reason), error: Some(error) }
+    ReapOutcome { proof: StopProof::unknown(reason), error: Some(error), leader_confirmed_gone: false }
 }
 
 async fn wait_for(limit: Duration, mut check: impl FnMut() -> bool) -> bool {
@@ -81,11 +82,13 @@ pub async fn reap(identity: &Identity, options: &ReapOptions) -> ReapOutcome {
     }
     #[cfg(target_os = "macos")]
     if !paths.uses_procfs() {
-        return reap_recorded(identity, options, Arc::new(crate::macos::Sysctl), None).await;
+        let init = crate::macos::init_start();
+        let earlier_boot = init.is_some_and(|init| crate::procstat::started_before(&identity.start_token, init));
+        return reap_recorded(identity, options, Arc::new(crate::macos::Sysctl), earlier_boot).await;
     }
     let procfs = Arc::new(Procfs::new(paths.proc_root()));
-    let boot_id = procfs.boot_id().ok().map(str::to_owned);
-    reap_recorded(identity, options, procfs, boot_id).await
+    let booted = procfs.boot_id().ok().and_then(|now| Some(token_boot_id(&identity.start_token)? != now));
+    reap_recorded(identity, options, procfs, booted == Some(true)).await
 }
 
 async fn reap_scope(identity: &Identity, options: &ReapOptions) -> ReapOutcome {
@@ -130,37 +133,39 @@ fn vanished(identity: &Identity, procfs: &Procfs, searched: bool) -> Option<Reas
     (searched && !still_runs(procfs, identity.pid, &identity.start_token)).then_some(Reason::ScopeRemoved)
 }
 
-async fn reap_recorded(identity: &Identity, options: &ReapOptions, table: Arc<dyn Table>, boot_id: Option<String>) -> ReapOutcome {
+async fn reap_recorded(identity: &Identity, options: &ReapOptions, table: Arc<dyn Table>, earlier_boot: bool) -> ReapOutcome {
     let Identity { pid, start_token: token, .. } = identity;
     let pid = *pid;
     match recorded(&*table, pid, token) {
         Err(_) => return failed(Reason::ProcessUnreadable, Kind::Unreadable.because(format_args!("pid {pid}"))),
         Ok(true) => {}
+        Ok(false) if earlier_boot => return done(StopProof::proved(Reason::BootChanged)),
+        // A setsid child may outlive the leader and cannot be found from here (FUG-589), so
+        // nothing is signalled and nothing is proved.
         Ok(false) => {
-            let earlier_boot = boot_id.is_some_and(|boot| token_boot_id(token).is_some_and(|recorded| recorded != boot));
-            if earlier_boot {
-                return done(StopProof::proved(Reason::BootChanged));
-            }
-            // A setsid child may outlive the leader and cannot be found from here (FUG-589).
-            return failed(Reason::LeaderGone, Kind::LeaderGone.because(format_args!("pid {pid}")));
+            let grouped = group_has_members(pid);
+            let reason = if grouped { Reason::GroupNotEmpty } else { Reason::LeaderGone };
+            let mut outcome = failed(reason, Kind::LeaderGone.because(format_args!("pid {pid}")));
+            outcome.leader_confirmed_gone = !grouped;
+            return outcome;
         }
     }
     let tracker = Tracker::new(pid, token, Arc::clone(&table), true);
+    // Not this host's child: its group is taken only while a tracked process is in it.
+    tracker.leader_exited.store(true, Ordering::Release);
     let _ = tracker.snapshot();
-    let mut refused = None;
-    // The leader runs, so the group of its pid is the one it was spawned to lead.
-    if group_has_members(pid) {
-        refused = signal_group(pid, Sig::KILL).err().or(refused);
-    }
+    // One by one, never by group number: the leader is not this host's to keep unreaped.
     let verify = || recorded(&*table, pid, token) == Ok(true);
-    refused = signal_verified(pid, Sig::KILL, verify).err().or(refused);
+    let mut refused = signal_verified(pid, Sig::KILL, verify).err();
     refused = tracker.signal(Sig::KILL).err().map(|(_, err)| err).or(refused);
     if let Some(err) = refused {
         let cause = std::io::Error::from(err);
         return failed(Reason::KillFailed, Error::wrap(fugue_platform::errcode::code_of(&cause), "kill reaped tree", cause));
     }
     let gone = wait_for(options.kill_wait, || {
-        table.start_token(pid).ok().as_ref() != Some(token) && !group_has_members(pid) && !tracker.has_live_descendants()
+        // What was forked while the others were killed is found by this read.
+        let _ = tracker.signal(Sig::KILL);
+        table.start_token(pid).ok().as_ref() != Some(token) && !tracker.group_survives() && !tracker.has_live_descendants()
     })
     .await;
     done(StopProof::unknown(if gone { Reason::GroupEmpty } else { Reason::GroupNotEmpty }))

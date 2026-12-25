@@ -8,6 +8,7 @@ mod parity;
 #[cfg(target_os = "linux")]
 mod real;
 mod reap;
+mod review;
 mod stop;
 pub(crate) mod support;
 mod sweep;

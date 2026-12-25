@@ -2,11 +2,14 @@
 
 use std::fs;
 use std::io::{self, Write};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use rustix::fd::OwnedFd;
+use rustix::fs::{openat, Mode, OFlags};
 use rustix::io::Errno;
 
-use crate::cgroup_walk::{find_unit, list_procs, Disk};
+use crate::cgroup_walk::{find_unit, list_procs, read_at, removed, Disk, Held};
 use crate::procstat::{cgroup_path_of_unit, events_unpopulated, user_manager_path};
 use crate::signal::{signal_verified, Sig};
 
@@ -32,9 +35,14 @@ pub(crate) fn unit_name(session_id: &str) -> Option<String> {
 #[cfg(test)]
 pub(crate) type Signaller = Box<dyn Fn(i32, Sig) -> Result<(), Errno> + Send + Sync>;
 
+/// The one cgroup that was verified, held open. The unit name repeats with every run of a
+/// session, so a path alone would reach the next run's cgroup.
 pub(crate) struct Scope {
     pub(crate) unit: String,
     pub(crate) dir: PathBuf,
+    handle: OwnedFd,
+    /// Its device and inode.
+    identity: (u64, u64),
     proc_root: PathBuf,
     /// The path of the scope as `/proc/<pid>/cgroup` spells it.
     rel: String,
@@ -44,21 +52,39 @@ pub(crate) struct Scope {
 }
 
 impl Scope {
-    pub(crate) fn new(unit: String, cgroup_root: &Path, proc_root: &Path, rel: String) -> Self {
-        Self {
+    pub(crate) fn open(unit: String, cgroup_root: &Path, proc_root: &Path, rel: String) -> io::Result<Self> {
+        let dir = cgroup_root.join(&rel);
+        let handle = rustix::fs::open(&dir, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())?;
+        let held = fs::File::from(handle.try_clone()?).metadata()?;
+        Ok(Self {
+            identity: (held.dev(), held.ino()),
             unit,
-            dir: cgroup_root.join(&rel),
+            dir,
+            handle,
             proc_root: proc_root.to_owned(),
             rel,
             #[cfg(test)]
             signaller: std::sync::OnceLock::new(),
+        })
+    }
+
+    /// Whether the verified cgroup is still the one at its path. A removed one had no process,
+    /// and another directory of the name is another run's: in both cases ours is empty.
+    fn current(&self) -> Result<bool, String> {
+        match fs::metadata(&self.dir) {
+            Ok(now) => Ok((now.dev(), now.ino()) == self.identity),
+            Err(err) if matches!(err.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => Ok(false),
+            Err(err) => Err(format!("stat the cgroup: {}", err.kind())),
         }
     }
 
     /// Whether no process is left in the scope or below it. `cgroup.events` covers nested
     /// cgroups; the processes are listed only when it cannot be read.
     pub(crate) fn empty(&self) -> Result<bool, String> {
-        if let Ok(events) = fs::read_to_string(self.dir.join("cgroup.events")) {
+        if !self.current()? {
+            return Ok(true);
+        }
+        if let Ok(events) = read_at(&self.handle, Path::new("cgroup.events")) {
             return Ok(events_unpopulated(&events));
         }
         match self.procs() {
@@ -72,7 +98,7 @@ impl Scope {
     }
 
     pub(crate) fn procs(&self) -> (Vec<i32>, Option<String>) {
-        list_procs(&Disk(&self.dir))
+        list_procs(&Held(&self.handle))
     }
 
     /// Whether the kernel places `pid` in the scope or below it. It lists nothing, so no other
@@ -83,7 +109,10 @@ impl Scope {
         let rel = content.lines().find_map(|line| line.trim().strip_prefix("0::/"));
         match rel {
             Some(rel) if !self.rel.is_empty() => {
-                Ok(rel == self.rel || rel.strip_prefix(&self.rel).is_some_and(|below| below.starts_with('/')))
+                let below = rel == self.rel || rel.strip_prefix(&self.rel).is_some_and(|below| below.starts_with('/'));
+                // Asked after the read: a removed cgroup never comes back, so ours being there
+                // now means the path named ours when the kernel was read.
+                Ok(below && self.current()?)
             }
             _ => Err(format!("no cgroup of pid {pid} to compare with {}", self.unit)),
         }
@@ -115,15 +144,16 @@ impl Scope {
 
     /// Writes `cgroup.kill` (Linux 5.14 and later), or else kills each member.
     pub(crate) fn kill(&self, skip: i32) -> Result<(), (i32, Errno)> {
-        if write_kill(&self.dir).is_ok() {
+        if write_kill(&self.handle).is_ok() {
             return Ok(());
         }
         self.signal(Sig::KILL, skip)
     }
 }
 
-fn write_kill(dir: &Path) -> io::Result<()> {
-    fs::OpenOptions::new().write(true).truncate(true).open(dir.join("cgroup.kill"))?.write_all(b"1")
+fn write_kill(dir: &OwnedFd) -> io::Result<()> {
+    let file = openat(dir, "cgroup.kill", OFlags::WRONLY | OFlags::TRUNC | OFlags::CLOEXEC, Mode::empty())?;
+    fs::File::from(file).write_all(b"1")
 }
 
 fn manager_rel(proc_root: &Path) -> Option<String> {
@@ -143,8 +173,22 @@ pub(crate) fn verify(cgroup_root: &Path, proc_root: &Path, pid: i32, unit: &str)
     if !rel.strip_prefix(&manager).is_some_and(|below| below.starts_with('/')) {
         return None;
     }
-    let scope = Scope::new(unit.to_owned(), cgroup_root, proc_root, rel.to_owned());
-    scope.dir.is_dir().then_some(scope)
+    Scope::open(unit.to_owned(), cgroup_root, proc_root, rel.to_owned()).ok()
+}
+
+/// Opens what a walk found, and whether none was lost. One removed since the walk held no
+/// process and no child: it is gone, not unread.
+pub(crate) fn open_matches<T>(matches: &[PathBuf], mut open: impl FnMut(&Path) -> io::Result<T>) -> (Vec<T>, bool) {
+    let mut complete = true;
+    let mut opened = Vec::new();
+    for at in matches {
+        match open(at) {
+            Ok(found) => opened.push(found),
+            Err(err) if removed(&err) => {}
+            Err(_) => complete = false,
+        }
+    }
+    (opened, complete)
 }
 
 /// The directories named `unit` in the user's systemd manager, and nowhere else, and whether the
@@ -156,11 +200,9 @@ pub(crate) fn search(cgroup_root: &Path, proc_root: &Path, unit: &str) -> (Vec<S
         return (Vec::new(), false);
     }
     let (matches, complete) = find_unit(&Disk(&root), unit);
-    let scopes = matches.iter().filter_map(|at| {
-        let rel = format!("{manager}/{}", at.to_str()?);
-        Some(Scope::new(unit.to_owned(), cgroup_root, proc_root, rel))
+    let (scopes, opened) = open_matches(&matches, |at| {
+        let rel = format!("{manager}/{}", at.to_str().ok_or(io::ErrorKind::InvalidData)?);
+        Scope::open(unit.to_owned(), cgroup_root, proc_root, rel)
     });
-    let scopes: Vec<Scope> = scopes.collect();
-    let complete = complete && scopes.len() == matches.len();
-    (scopes, complete)
+    (scopes, complete && opened)
 }

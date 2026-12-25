@@ -3,10 +3,11 @@
 use std::os::unix::process::CommandExt;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use fugue_platform::errcode::Error;
+use rustix::process::{waitid, Pid, WaitId, WaitIdOptions};
 use tokio::io::AsyncReadExt;
 use tokio::process::{Child, Command};
 use tokio::time::Instant;
@@ -24,7 +25,6 @@ use crate::procfs::Procfs;
 use crate::proof::{Identity, Reason};
 use crate::reader::{LineReader, MAX_FRAME_SIZE};
 use crate::ring::{RingBuffer, STDERR_RING_CAPACITY};
-use crate::signal::{group_has_members, signal_group, Sig};
 use crate::stdin::Stdin;
 use crate::table::Table;
 use crate::tracker::Tracker;
@@ -70,51 +70,67 @@ struct Contained {
     uncontained: Option<Reason>,
 }
 
-/// The table processes are read from without a scope, and the start token of the unreaped child.
+/// The table processes are read from without a scope, and the start token of the child. Read
+/// before anything can reap it, so one that already exited still has its token.
 async fn identify(options: &Options, pid: i32) -> Option<(Arc<dyn Table>, String)> {
     #[cfg(target_os = "macos")]
     if !options.paths.uses_procfs() {
-        let table: Arc<dyn Table> = Arc::new(crate::macos::Sysctl);
-        let token = table.start_token(pid).ok()?;
-        return Some((table, token));
+        let token = crate::macos::child_token(pid)?;
+        return Some((Arc::new(crate::macos::Sysctl), token));
     }
     let procfs = Arc::new(Procfs::new(options.paths.proc_root()));
     let token = poll_for(VERIFY_TIMEOUT, || procfs.child_token(pid)).await?;
     Some((procfs, token))
 }
 
-/// Whether the launcher gave up: `systemd-run` exits at once when it cannot make the unit, for
-/// one because the scope of the session still has processes.
-fn refused(unowned: &mut Unowned, pid: i32) -> bool {
-    let exited = unowned.0.as_mut().and_then(|child| child.try_wait().ok().flatten());
-    if exited.is_none_or(|status| status.success()) {
-        return false;
-    }
-    // Nothing of a refused spawn stays running. The group id is not free while it has members.
-    if group_has_members(pid) {
-        let _ = signal_group(pid, Sig::KILL);
-    }
-    true
+/// How the child ended, if it did, leaving it unreaped. `Some(0)` is a clean exit; a signal is
+/// its number plus 128.
+fn exited(pid: i32) -> Option<i32> {
+    let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+    let status = waitid(WaitId::Pid(Pid::from_raw(pid)?), options).ok()??;
+    status.exit_status().or_else(|| status.terminating_signal().map(|signal| signal + 128))
 }
 
-async fn contain(host: &ProcessHost, options: &Options, pid: i32, unit: Option<&str>, unowned: &mut Unowned) -> Result<Contained, Error> {
+/// The scope the kernel moved the child into, or `None` once it ended or time ran out unseen.
+async fn verify_scope(options: &Options, pid: i32, unit: &str) -> Result<Option<Scope>, Error> {
     let paths = &options.paths;
-    let mut scope: Option<Scope> = None;
+    let seen =
+        poll_for(VERIFY_TIMEOUT, || verify(paths.cgroup_root(), paths.proc_root(), pid, unit).map(Ok).or_else(|| exited(pid).map(Err)))
+            .await;
+    match seen {
+        Some(Ok(scope)) => Ok(Some(scope)),
+        // systemd-run exits so when it cannot make the unit, for one because the scope of the
+        // session still has processes.
+        Some(Err(code @ 1..)) => Err(Kind::StartFailed.because(format_args!("exited with code {code} before the scope was made"))),
+        Some(Err(_)) | None => Ok(None),
+    }
+}
+
+/// Kills the scope of a spawn that does not reach its caller.
+struct ScopeGuard(Option<Arc<Scope>>);
+
+impl Drop for ScopeGuard {
+    fn drop(&mut self) {
+        if let Some(scope) = self.0.take() {
+            let _ = scope.kill(0);
+        }
+    }
+}
+
+async fn contain(host: &ProcessHost, options: &Options, pid: i32, unit: Option<&str>) -> Result<Contained, Error> {
+    let (table, start_token) = identify(options, pid).await.ok_or_else(|| Kind::StartFailed.because("read process start token"))?;
+    let mut scope = None;
     let mut uncontained = None;
     match unit {
         Some(unit) => {
-            scope = poll_for(VERIFY_TIMEOUT, || verify(paths.cgroup_root(), paths.proc_root(), pid, unit)).await;
+            scope = verify_scope(options, pid, unit).await?.map(Arc::new);
             if scope.is_none() {
-                if refused(unowned, pid) {
-                    return Err(Kind::StartFailed.because("systemd-run exited before the scope was made"));
-                }
                 uncontained = Some(Reason::ScopeUnverified);
             }
         }
-        None if paths.uses_procfs() => uncontained = Some(Reason::ScopeUnavailable),
+        None if options.paths.uses_procfs() => uncontained = Some(Reason::ScopeUnavailable),
         None => {}
     }
-    let (table, start_token) = identify(options, pid).await.ok_or_else(|| Kind::StartFailed.because("read process start token"))?;
     let mut identity = Identity { pid, start_token, scope_unit: String::new() };
     let containment = match scope {
         Some(scope) => {
@@ -183,7 +199,11 @@ impl ProcessHost {
     /// started.
     pub async fn spawn(&self, options: Options) -> Result<Process, Error> {
         let launch = prepare(self, &options).await?;
-        let child = command(&launch, &options).spawn().map_err(|err| Kind::StartFailed.because(err.kind()))?;
+        let child = {
+            let mut command = command(&launch, &options);
+            let _one = self.0.spawning.lock().unwrap_or_else(PoisonError::into_inner);
+            command.spawn().map_err(|err| Kind::StartFailed.because(err.kind()))?
+        };
         let pid = child.id().and_then(|pid| i32::try_from(pid).ok()).filter(|pid| *pid > 1);
         let mut unowned = Unowned(Some(child));
         let (Some(pid), Some(child)) = (pid, unowned.0.as_mut()) else {
@@ -203,16 +223,16 @@ impl ProcessHost {
         let report = Arc::clone(&self.0.report);
         report(Event::Spawned { session_id: options.session_id.clone(), pid });
 
-        let contained = match contain(self, &options, pid, launch.unit.as_deref(), &mut unowned).await {
+        let contained = match contain(self, &options, pid, launch.unit.as_deref()).await {
             Ok(contained) => contained,
             Err(err) => {
                 abandon(&mut unowned).await;
                 return Err(err);
             }
         };
-        let tracker = match &contained.containment {
-            Containment::Tracked(tracker) => Some(Arc::clone(tracker)),
-            Containment::Scope(_) => None,
+        let (tracker, mut guard) = match &contained.containment {
+            Containment::Tracked(tracker) => (Some(Arc::clone(tracker)), ScopeGuard(None)),
+            Containment::Scope(scope) => (None, ScopeGuard(Some(Arc::clone(scope)))),
         };
         let (session_id, started) = (options.session_id.clone(), Instant::now());
         let (frames, stderr_bytes, sealed) = (lines.frame_counter(), Arc::clone(&stderr.bytes), stdin.clone());
@@ -221,6 +241,8 @@ impl ProcessHost {
         let started_leader = Leader::start(&self.0.supervisor, pid, unowned, move |exit| {
             sealed.seal();
             if let Some(tracker) = tracker {
+                // While the group is surely still the leader's: what is in it is recorded.
+                let _ = tracker.snapshot();
                 tracker.leader_exited.store(true, Ordering::Release);
                 monitor.release(&tracker);
             }
@@ -245,6 +267,7 @@ impl ProcessHost {
                 return Err(err);
             }
         };
+        guard.0 = None;
         Ok(Process::new(
             self.clone(),
             options,

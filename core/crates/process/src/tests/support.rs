@@ -168,7 +168,11 @@ impl Owned {
 
     /// Waits until the process is gone or a zombie.
     pub(crate) async fn gone(&self) {
-        until(|| !self.alive()).await;
+        until(|| match real_token(self.pid) {
+            Ok(now) => Some(&now) != self.token.as_ref(),
+            Err(err) => err == TokenError::NotLive,
+        })
+        .await;
     }
 }
 

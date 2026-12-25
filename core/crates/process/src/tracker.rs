@@ -74,7 +74,7 @@ impl Tracker {
             state.merged = ticket;
             self.prune(state, |pid, token| by_pid.get(&pid).is_some_and(|entry| entry.token == token));
         }
-        merge_descendants(&mut state.tracked, self.leader, by_pid);
+        self.adopt(&mut state.tracked, by_pid);
     }
 
     /// Records what a periodic read found. A partial one holds only the processes read this
@@ -91,9 +91,34 @@ impl Tracker {
                     self.prune(&mut state, |pid, _| listed.contains(&pid));
                 }
                 let by_pid = index(self.with_leader(entries));
-                merge_descendants(&mut state.tracked, self.leader, &by_pid);
+                self.adopt(&mut state.tracked, &by_pid);
             }
         }
+    }
+
+    /// Adds what descends from the tracked processes. Members of the leader's group are taken
+    /// too, while the group is surely the leader's: it is not reaped yet, or a tracked process
+    /// is in the group now. Otherwise the number may name a foreign group.
+    fn adopt(&self, tracked: &mut HashMap<i32, String>, by_pid: &HashMap<i32, Entry>) {
+        let candidates = || by_pid.values().any(|entry| entry.pgid == self.leader && !tracked.contains_key(&entry.pid));
+        let by_group = !self.leader_exited.load(Ordering::Acquire)
+            || (candidates()
+                && self
+                    .table
+                    .scan()
+                    .is_ok_and(|now| now.iter().any(|entry| entry.pgid == self.leader && tracked.get(&entry.pid) == Some(&entry.token))));
+        merge_descendants(tracked, self.leader, by_group, by_pid);
+    }
+
+    /// Whether the leader's group may still hold members of this tree. It only keeps the tree
+    /// from being called gone; nothing is signalled by it. A group is foreign when another
+    /// process now holds the leader's number.
+    pub(crate) fn group_survives(&self) -> bool {
+        if !group_has_members(self.leader) {
+            return false;
+        }
+        let state = self.lock();
+        !matches!(self.table.start_token(self.leader), Ok(now) if state.tracked.get(&self.leader) != Some(&now))
     }
 
     /// Adds the leader's current token to a partial read that names the leader as a parent or a
@@ -119,7 +144,7 @@ impl Tracker {
     /// Whether the tree is verified empty: the leader was reaped, its group has no member, no
     /// tracked process is alive and no read is in flight. An unreadable process counts as alive.
     pub(crate) fn ended(&self) -> bool {
-        if !self.leader_exited.load(Ordering::Acquire) || group_has_members(self.leader) {
+        if !self.leader_exited.load(Ordering::Acquire) || self.group_survives() {
             return false;
         }
         let state = self.lock();
@@ -127,28 +152,32 @@ impl Tracker {
         state.reading == 0 && state.tracked.iter().all(|(&pid, token)| pid == self.leader || !still_runs(&*self.table, pid, token))
     }
 
-    /// The tracked processes other than the leader that run now, with their tokens. `None` is a
-    /// table that cannot be read.
-    fn live_descendants(self: &Arc<Self>) -> Option<Vec<(i32, String)>> {
-        let by_pid = self.snapshot().ok()?;
-        let state = self.lock();
-        let live = state
-            .tracked
-            .iter()
-            .filter(|&(&pid, token)| pid != self.leader && pid > 1 && by_pid.get(&pid).is_some_and(|entry| &entry.token == token));
-        Some(live.map(|(&pid, token)| (pid, token.clone())).collect())
+    /// Whether a tracked record is of a process that may run. A process the listing left out,
+    /// because it could not be read, is asked again.
+    fn alive(&self, by_pid: &HashMap<i32, Entry>, pid: i32, token: &str) -> bool {
+        by_pid.get(&pid).map_or_else(|| still_runs(&*self.table, pid, token), |entry| entry.token == token)
     }
 
-    /// An unreadable table counts as survivors, so escalation goes on.
+    /// The tracked processes other than the leader that may run, with their tokens, and whether
+    /// another read is unapplied, both under one lock. `None` is a table that cannot be read.
+    fn live_descendants(self: &Arc<Self>) -> Option<(Vec<(i32, String)>, bool)> {
+        let by_pid = self.snapshot().ok()?;
+        let state = self.lock();
+        let live = state.tracked.iter().filter(|&(&pid, token)| pid != self.leader && pid > 1 && self.alive(&by_pid, pid, token));
+        Some((live.map(|(&pid, token)| (pid, token.clone())).collect(), state.reading > 0))
+    }
+
+    /// An unreadable table counts as survivors, so escalation goes on, and so does a read that
+    /// may have seen a child nobody has recorded yet (FUG-589).
     pub(crate) fn has_live_descendants(self: &Arc<Self>) -> bool {
-        self.live_descendants().is_none_or(|live| !live.is_empty())
+        self.live_descendants().is_none_or(|(live, reading)| reading || !live.is_empty())
     }
 
     /// Sends `signal` to every live tracked descendant, verifying each as it is signalled. An
     /// unreadable table gives nothing to signal and does not end the escalation.
     pub(crate) fn signal(self: &Arc<Self>, signal: Sig) -> Result<(), (i32, Errno)> {
         let mut refused = Ok(());
-        for (pid, token) in self.live_descendants().unwrap_or_default() {
+        for (pid, token) in self.live_descendants().map(|(live, _)| live).unwrap_or_default() {
             let verify = || recorded(&*self.table, pid, &token) == Ok(true);
             if let Err(err) = signal_verified(pid, signal, verify) {
                 // XNU answers "not permitted" for a process that just became a zombie.
@@ -165,7 +194,7 @@ impl Tracker {
         let by_pid = self.snapshot()?;
         let state = self.lock();
         let mut tracked = state.tracked.iter().filter(|(pid, _)| **pid > 1);
-        Ok(!tracked.any(|(pid, token)| by_pid.get(pid).is_some_and(|entry| &entry.token == token)))
+        Ok(state.reading == 0 && !tracked.any(|(&pid, token)| self.alive(&by_pid, pid, token)))
     }
 
     /// Whether `pid` is tracked under the start token it has now, after a fresh read, so that a
@@ -188,7 +217,7 @@ impl Tracker {
     }
 }
 
-fn merge_descendants(tracked: &mut HashMap<i32, String>, leader: i32, by_pid: &HashMap<i32, Entry>) {
+fn merge_descendants(tracked: &mut HashMap<i32, String>, leader: i32, by_group: bool, by_pid: &HashMap<i32, Entry>) {
     let leader_reused = by_pid.get(&leader).is_some_and(|now| match tracked.get(&leader) {
         Some(token) => token != &now.token,
         None => {
@@ -204,7 +233,7 @@ fn merge_descendants(tracked: &mut HashMap<i32, String>, leader: i32, by_pid: &H
             if tracked.contains_key(&entry.pid) || (leader_reused && (entry.pgid == leader || entry.ppid == leader)) {
                 continue;
             }
-            if (entry.pgid == leader && leader > 1) || tracked.contains_key(&entry.ppid) {
+            if (by_group && entry.pgid == leader && leader > 1) || tracked.contains_key(&entry.ppid) {
                 tracked.insert(entry.pid, entry.token.clone());
                 added = true;
             }

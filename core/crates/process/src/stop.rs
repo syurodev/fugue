@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 use crate::host::Event;
 use crate::process::{Containment, Process};
 use crate::proof::{Reason, StopOutcome, StopProof};
-use crate::signal::{group_has_members, Sig};
+use crate::signal::Sig;
 use crate::spawn::POLL;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +20,9 @@ enum Waited {
     TimedOut,
     Canceled,
 }
+
+/// How long a failed interrupt waits to see whether the vendor exited.
+const EXIT_GRACE: Duration = Duration::from_millis(100);
 
 /// A refused signal: the pid and the error.
 type Refused = Option<(i32, Errno)>;
@@ -67,12 +70,13 @@ impl Process {
     }
 
     fn tree_gone(&self) -> bool {
-        if self.leader.exit().is_none() || group_has_members(self.pid()) {
+        if self.leader.exit().is_none() {
             return false;
         }
         match &self.containment {
+            // The scope is the truth: the leader's group number says nothing about it.
             Containment::Scope(scope) => scope.is_empty(),
-            Containment::Tracked(tracker) => !tracker.has_live_descendants(),
+            Containment::Tracked(tracker) => !tracker.group_survives() && !tracker.has_live_descendants(),
         }
     }
 
@@ -110,6 +114,10 @@ impl Process {
         }
     }
 
+    async fn exits_within(&self, limit: Duration) -> bool {
+        matches!(timeout(limit, self.leader.wait()).await, Ok(Some(_)))
+    }
+
     /// Tries the protocol interrupt, itself bounded: a child that does not read would hold it.
     async fn interrupt(&self, cancel: &CancellationToken, outcome: &mut StopOutcome) -> bool {
         let Some(interrupt) = &self.options.interrupt else { return false };
@@ -119,8 +127,13 @@ impl Process {
         let call = timeout(self.options.timeouts.interrupt, interrupt(self.stdin()));
         outcome.interrupt_error = tokio::select! {
             () = cancel.cancelled() => Some(Error::new(Code::Canceled, "protocol interrupt canceled")),
+            // A vendor that exited did what an interrupt asks.
+            _ = self.leader.wait() => None,
             result = call => match result {
-                Ok(result) => result.err().map(|err| Error::wrap(err.code(), "protocol interrupt", err)),
+                Ok(Ok(())) => None,
+                // A write fails as the vendor goes, a moment before its exit is seen.
+                Ok(Err(_)) if self.exits_within(EXIT_GRACE).await => None,
+                Ok(Err(err)) => Some(Error::wrap(err.code(), "protocol interrupt", err)),
                 Err(elapsed) => Some(Error::wrap(Code::DeadlineExceeded, "protocol interrupt", elapsed)),
             },
         };

@@ -29,14 +29,17 @@ pub(crate) fn parse_stat(line: &str) -> Option<Stat> {
         return None;
     }
     let number = |index: usize| rest[index].parse::<i32>().ok().filter(|value| *value >= 0);
-    Some(Stat {
-        pid,
-        ppid: number(1)?,
-        pgid: number(2)?,
-        start_time: rest[19].parse().ok().filter(|start| *start > 0)?,
-        live: is_live(rest[0], rest[17]),
-        kernel_thread: rest[6].parse::<u64>().is_ok_and(|flags| flags & PF_KTHREAD != 0),
-    })
+    let kernel_thread = rest[6].parse::<u64>().is_ok_and(|flags| flags & PF_KTHREAD != 0);
+    // Decided first: a process being removed has no thread left and prints `-1` for its group,
+    // which must read as an exit and not as a line that cannot be read.
+    let live = rest[17] != "0" && is_live(rest[0], rest[17]);
+    let (ppid, pgid) = match (number(1), number(2)) {
+        (Some(ppid), Some(pgid)) => (ppid, pgid),
+        _ if !live => (0, 0),
+        _ => return None,
+    };
+    let start_time = rest[19].parse().ok().filter(|start| *start > 0)?;
+    Some(Stat { pid, ppid, pgid, start_time, live, kernel_thread })
 }
 
 /// The state is that of the main thread only: a process whose main thread alone has exited reads
@@ -51,6 +54,14 @@ fn is_live(state: &str, threads: &str) -> bool {
 
 pub(crate) fn linux_token(boot_id: &str, start_time: u64) -> String {
     format!("{boot_id}:{start_time}")
+}
+
+/// Whether a macOS token, `<seconds>.<microseconds>`, names a start before `init`, the start of
+/// pid 1: a process of an earlier boot.
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) fn started_before(token: &str, init: (i64, i64)) -> bool {
+    let parsed = token.split_once('.').and_then(|(secs, micros)| Some((secs.parse().ok()?, micros.parse().ok()?)));
+    parsed.is_some_and(|started: (i64, i64)| started.0 > 0 && started < init)
 }
 
 /// The boot id of a token [`linux_token`] made. Any other spelling is refused: it would match no

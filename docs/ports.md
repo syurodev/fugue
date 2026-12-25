@@ -345,15 +345,28 @@ Changed:
 - One `ProcessHost` replaces `SystemdProbe` and the clock option. The API is async; `Process::stop` takes a `CancellationToken`.
   The crate logs nothing: it reports `Event` values that carry no argument, environment or output.
 - A bare program name is looked up in the search path the host passes in. The environment of a child is always cleared first.
-- A recorded process with no scope unit that is gone is `unknown leader_gone`, a new reason, and is not confirmed gone: Go
-  reports it as an identity mismatch, which its vendor layer forgives although a `setsid` child may live (FUG-589). It is
-  proved `boot_changed` when a Linux token names an earlier boot.
+- A group is signalled by its number only while its leader is unreaped. Afterwards members are signalled one by one, and the
+  tracker takes group members only while a tracked process is in the group; a scope never looks at the group. Reap kills the
+  verified leader and each member, never the group. A group number that another process now holds is not counted.
+- A scope is the one cgroup that was verified, held open: once it is removed, or another directory has its name (the next run
+  of the session), it is empty and nothing there is signalled.
+- A recorded process with no scope unit that is gone is not confirmed gone: Go reports it as an identity mismatch, which its
+  vendor layer forgives although a `setsid` child may live (FUG-589). It is `unknown leader_gone`, a new reason, with
+  `ReapOutcome::leader_confirmed_gone` set, or `group_not_empty` while a group of the leader's number has members. Neither is a
+  proof to store, and whether a session may resume on it is not decided here: that is for the service layer and the owner.
+  It is proved `boot_changed` when a Linux token names an earlier boot, or a macOS start is earlier than that of pid 1.
+- A stop that ends `interrupt_failed` or `context_canceled` saw the tree empty, so it confirms the tree gone; Go's
+  `TreeConfirmedGone` says no. A vendor that exits during the protocol interrupt is no failed interrupt.
 - A leader or a member is signalled only while its identity holds: the leader by the task that has not reaped it, a scope
-  member after the kernel places it in the scope under a pidfd.
-- A tracked tree is not released while a read of the process table is not applied (FUG-589). The periodic reread skips kernel
+  member after the kernel places it in the held scope under a pidfd.
+- A tree is not gone while a read of the process table is not applied (FUG-589), and a tracked process that cannot be read
+  counts as alive. A process being removed, with no thread and group `-1`, reads as exited. The periodic reread skips kernel
   threads, and macOS reads settled processes incrementally like Linux, asking for one pid at a time.
-- The start token of the host's own unreaped child is read even when it already exited, so a fast exit does not fail a spawn.
-  A launcher that exits with an error before its scope is verified does.
+- `systemd-run` gets the checked binary path, `--collect`, and `--expand-environment=no`. One without that option is asked
+  whether it expands, and `$` is written `$$` if it does. Only a successful probe is remembered.
+- The start token is read before anything can reap the child. A contained command that exits with 0 before its scope is seen
+  starts uncontained; any other exit fails the spawn with the code. A spawn that does not reach its caller kills its scope.
+- Spawns are one at a time, so that a child forked meanwhile cannot keep another's pipes (macOS).
 - The protocol interrupt call is bounded. A write to stdin that fails or is abandoned closes stdin, so half a frame is never
   followed by another.
 

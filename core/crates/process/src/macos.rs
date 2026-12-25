@@ -22,17 +22,10 @@ pub(crate) struct Sysctl;
 /// The entry of one process, `None` if it cannot be signalled any more.
 fn entry(pid: i32, kinfo: &KinfoProc) -> Option<Entry> {
     let proc = &kinfo.kp_proc;
-    let start = proc.p_un;
-    if proc.p_pid != pid
-        || proc.p_stat == 0
-        || proc.p_stat == SZOMB
-        || proc.p_flag & P_WEXIT != 0
-        || (start.tv_sec <= 0 && start.tv_usec <= 0)
-    {
+    if proc.p_pid != pid || proc.p_stat == 0 || proc.p_stat == SZOMB || proc.p_flag & P_WEXIT != 0 {
         return None;
     }
-    // The spelling of the Go host: seconds, a dot, microseconds without padding.
-    let token = format!("{}.{}", start.tv_sec, start.tv_usec);
+    let token = token(kinfo)?;
     Some(Entry { pid, ppid: kinfo.kp_eproc.e_ppid, pgid: kinfo.kp_eproc.e_pgid, token })
 }
 
@@ -45,6 +38,24 @@ fn read_entry(pid: i32) -> Result<Option<Entry>, ()> {
             _ => Err(()),
         },
     }
+}
+
+/// The start of pid 1: what started before it belongs to an earlier boot.
+pub(crate) fn init_start() -> Option<(i64, i64)> {
+    let start = kproc_info_raw(1).ok().filter(|kinfo| kinfo.kp_proc.p_pid == 1)?.kp_proc.p_un;
+    Some((start.tv_sec, i64::from(start.tv_usec))).filter(|(secs, _)| *secs > 0)
+}
+
+/// The start token of a child of this host that is not reaped yet, exited or not.
+pub(crate) fn child_token(pid: i32) -> Option<String> {
+    let kinfo = kproc_info_raw(pid).ok().filter(|kinfo| kinfo.kp_proc.p_pid == pid)?;
+    token(&kinfo)
+}
+
+fn token(kinfo: &KinfoProc) -> Option<String> {
+    let start = kinfo.kp_proc.p_un;
+    // The spelling of the Go host: seconds, a dot, microseconds without padding.
+    (start.tv_sec > 0 || start.tv_usec > 0).then(|| format!("{}.{}", start.tv_sec, start.tv_usec))
 }
 
 impl Listed for Sysctl {

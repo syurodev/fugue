@@ -12,6 +12,7 @@ use fugue_platform::errcode::Error;
 use fugue_platform::supervise::Supervisor;
 use tokio_util::sync::CancellationToken;
 
+use crate::launch::Expansion;
 use crate::monitor::Monitor;
 
 /// Two tasks per process (wait and stderr) and the sweep.
@@ -64,7 +65,10 @@ pub(crate) struct ProbeKey {
 pub(crate) struct Inner {
     pub supervisor: Arc<Supervisor>,
     pub monitor: Arc<Monitor>,
-    pub probes: Mutex<HashMap<ProbeKey, bool>>,
+    pub probes: Mutex<HashMap<ProbeKey, Expansion>>,
+    /// One spawn at a time: where pipes cannot be made close-on-exec at once (macOS), a child
+    /// forked by another spawn would keep them.
+    pub spawning: Mutex<()>,
     /// The host's `PATH`, where a bare program name is looked up.
     pub search_path: OsString,
     pub report: Report,
@@ -87,15 +91,15 @@ impl ProcessHost {
         let swept = Arc::clone(&report);
         let warn = move |table: &str| swept(Event::SweepFailed { table: table.to_owned() });
         let monitor = Monitor::new(Arc::clone(&supervisor), warn, periodic);
-        Self(Arc::new(Inner { supervisor, monitor, probes: Mutex::default(), search_path, report }))
+        Self(Arc::new(Inner { supervisor, monitor, probes: Mutex::default(), spawning: Mutex::default(), search_path, report }))
     }
 
-    pub(crate) fn probed(&self, key: &ProbeKey) -> Option<bool> {
+    pub(crate) fn probed(&self, key: &ProbeKey) -> Option<Expansion> {
         self.0.probes.lock().unwrap_or_else(PoisonError::into_inner).get(key).copied()
     }
 
-    pub(crate) fn remember(&self, key: ProbeKey, usable: bool) {
-        self.0.probes.lock().unwrap_or_else(PoisonError::into_inner).insert(key, usable);
+    pub(crate) fn remember(&self, key: ProbeKey, answer: Expansion) {
+        self.0.probes.lock().unwrap_or_else(PoisonError::into_inner).insert(key, answer);
     }
 
     /// Ends the sweep and the tasks. Stop the processes first: this signals nothing.

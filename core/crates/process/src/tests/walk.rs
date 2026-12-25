@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use rustix::io::Errno;
 
+use crate::cgroup::open_matches;
 use crate::cgroup_walk::{find_unit, list_procs, Tree};
 
 #[derive(Default)]
@@ -62,4 +63,15 @@ fn a_listing_keeps_what_it_read_and_says_what_it_did_not() {
     }
     let root = Fake { dirs: vec![("", Ok(vec![]))], procs: vec![("", Err(Errno::OPNOTSUPP))] };
     assert!(list_procs(&root).1.is_some(), "nothing above the root lists its members");
+}
+
+/// systemd removes an emptied scope at any moment, also between the walk and the open.
+#[test]
+fn a_scope_removed_after_the_walk_does_not_make_the_search_incomplete() {
+    let matches = [PathBuf::from("a")];
+    for gone in [Errno::NOENT, Errno::NODEV] {
+        assert_eq!(open_matches::<()>(&matches, |_| Err(gone.into())), (vec![], true), "{gone:?}");
+    }
+    assert_eq!(open_matches::<()>(&matches, |_| Err(Errno::ACCESS.into())), (vec![], false));
+    assert_eq!(open_matches(&matches, |_| Ok(1)), (vec![1], true));
 }

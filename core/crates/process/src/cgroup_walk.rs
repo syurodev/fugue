@@ -1,10 +1,12 @@
 //! Walks of cgroup directories. A part that cannot be read makes the answer incomplete, never
 //! empty.
 
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use rustix::fd::OwnedFd;
+use rustix::fs::{openat, Dir, FileType, Mode, OFlags};
 use rustix::io::Errno;
 
 use crate::procstat::parse_procs;
@@ -37,6 +39,38 @@ impl Tree for Disk<'_> {
 
     fn procs(&self, at: &Path) -> io::Result<String> {
         fs::read_to_string(self.0.join(at).join("cgroup.procs"))
+    }
+}
+
+/// A file below a held directory.
+pub(crate) fn read_at(dir: &OwnedFd, path: &Path) -> io::Result<String> {
+    let file = openat(dir, path, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())?;
+    let mut content = String::new();
+    File::from(file).read_to_string(&mut content)?;
+    Ok(content)
+}
+
+/// The tree below a held directory, whatever its path names now.
+pub(crate) struct Held<'a>(pub &'a OwnedFd);
+
+impl Tree for Held<'_> {
+    fn dirs(&self, at: &Path) -> io::Result<Vec<String>> {
+        let at = if at.as_os_str().is_empty() { Path::new(".") } else { at };
+        let dir = openat(self.0, at, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())?;
+        let mut names = Vec::new();
+        for entry in Dir::new(dir)? {
+            let entry = entry?;
+            let name = entry.file_name().to_bytes();
+            if entry.file_type() == FileType::Directory && name != b"." && name != b".." {
+                names.push(String::from_utf8(name.to_vec()).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?);
+            }
+        }
+        names.sort_unstable();
+        Ok(names)
+    }
+
+    fn procs(&self, at: &Path) -> io::Result<String> {
+        read_at(self.0, &at.join("cgroup.procs"))
     }
 }
 

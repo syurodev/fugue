@@ -9,7 +9,7 @@ use rustix::io::Errno;
 use tokio::process::Child;
 use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::signal::{group_has_members, signal_group, signal_own_child, Sig};
+use crate::signal::{signal_group, signal_own_child, Sig};
 
 /// How the leader ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -109,8 +109,8 @@ impl Leader {
         *exited
     }
 
-    /// Signals the leader and its group while it is unreaped; after that only the group, and only
-    /// while it has members, since an empty group's id is free for reuse as well.
+    /// Signals the leader and its group while it is unreaped. After that the number may be
+    /// another process's, so nothing is signalled by it: members are signalled one by one.
     pub(crate) async fn signal(&self, signal: Sig) -> Signalled {
         if self.exit().is_none() {
             let (reply, received) = oneshot::channel();
@@ -120,7 +120,6 @@ impl Leader {
                 }
             }
         }
-        let group = if group_has_members(self.pid) { signal_group(self.pid, signal) } else { Ok(()) };
-        Signalled { group, leader: Ok(()) }
+        Signalled { group: Ok(()), leader: Ok(()) }
     }
 }

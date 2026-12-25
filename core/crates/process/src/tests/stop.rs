@@ -101,7 +101,7 @@ async fn a_failed_interrupt_is_returned_apart() {
     let mut steps = record_steps(&mut options);
     let (proc, _owned) = ready(&host(), options).await;
     let stopping = background(&proc);
-    assert_eq!(steps.recv().await, Some("interrupt"));
+    assert_eq!(advance_to_next(&mut steps).await, "interrupt");
     assert_eq!(advance_to_next(&mut steps).await, "sigint");
     proc.wait().await.unwrap();
     let outcome = drive(stopping).await;
@@ -118,7 +118,8 @@ async fn a_canceled_stop_kills_at_once() {
     canceled.cancel();
     let outcome = proc.stop(&canceled).await;
     assert_eq!(outcome.proof.reason, Reason::ContextCanceled);
-    assert!(!outcome.proof.tree_confirmed_gone());
+    // It is given only once the tree was seen empty.
+    assert!(outcome.proof.tree_confirmed_gone());
     assert_eq!(steps.recv().await, Some("sigkill"));
     owned.gone().await;
 }
