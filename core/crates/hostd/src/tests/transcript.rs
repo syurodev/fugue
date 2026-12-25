@@ -297,12 +297,19 @@ async fn a_lock_takes_the_text_back_from_queued_events() {
         ..Default::default()
     };
     service.record_item("s", at, &item, b"{}").await.unwrap();
+    let again = service.store.snapshot("s").await.unwrap().last_sequence;
+    let next = fugue_transcript::Item { revision: 1, ..item.clone() };
+    service.update_item("s", again, &item, &next, b"{}").await.unwrap();
     // Queued while unlocked, sent after the lock.
     host.vault.lock();
     let event = durable.next().await.unwrap();
     let event = decode_message::<pb::TranscriptItemEvent>(&event.payload).unwrap();
     assert_eq!(event.item_id, "said");
     assert!(!event.view.is_set());
+    // An update is announced with the sequence of its own commit.
+    let update = decode_message::<pb::TranscriptItemEvent>(&durable.next().await.unwrap().payload).unwrap();
+    assert_eq!(update.sequence, u64::try_from(again + 1).unwrap());
+    assert!(update.sequence > event.sequence);
 
     let mut late = hub.subscribe("transcript-delta:s", None).await.unwrap();
     let (state, _) = late.take_snapshot().unwrap();
@@ -325,5 +332,9 @@ fn content_is_written_as_go_writes_it() {
     let notice = r#"{"Text":"x","Hook":"h","ExitCode":0}"#;
     let content = content::decode(Kind::Notice, notice.as_bytes()).unwrap().unwrap();
     assert_eq!(encode(&content), notice);
+    for diff in [r#"{"Files":[],"Skipped":1}"#, r#"{"Files":null,"Skipped":0}"#] {
+        let content = content::decode(Kind::TurnDiff, diff.as_bytes()).unwrap().unwrap();
+        assert_eq!(encode(&content), diff);
+    }
     assert!(content::decode(Kind::UserMessage, br#"{"Text":1}"#).is_err());
 }

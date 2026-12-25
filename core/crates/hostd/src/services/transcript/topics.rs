@@ -148,10 +148,10 @@ impl Transcripts {
     /// The event of a committed item. With a view it is sent only while the unlock that read it
     /// lasts; after that it goes out without one.
     pub(super) fn item_event(&self, item: &StoredItem, at: u64, view: Option<(super::content::View, Snapshot)>) -> Result<Event, Error> {
-        let bare = wire::item_event(item, None)?;
+        let bare = wire::item_event(item, at, None)?;
         let Some((view, epoch)) = view else { return Ok(Event::new(ITEM_EVENT, bare).at(at)) };
         let vault = self.vault.clone();
-        let full = wire::item_event(item, Some(view))?;
+        let full = wire::item_event(item, at, Some(view))?;
         Ok(Event::new(ITEM_EVENT, full).at(at).guarded(Arc::new(move || vault.snapshot() == epoch), Some(bare.into())))
     }
 }

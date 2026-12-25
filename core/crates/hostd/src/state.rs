@@ -210,11 +210,13 @@ impl HostState {
     /// Tells the host topic once that the host drains, ends the open streams cleanly and starts
     /// the server's shutdown.
     pub fn trigger_shutdown(&self, force: bool, reason: &str) {
+        // Only the first caller ends the streams: a second one could do it before the first has
+        // published, and the news would be lost.
         if !self.draining.swap(true, Ordering::AcqRel) {
             host_topic::publish_draining(&self.hub, reason);
+            self.hub.end_streams();
+            let _ = self.stream_end_tx.send(true);
         }
-        self.hub.end_streams();
-        let _ = self.stream_end_tx.send(true);
         self.shutdown.trigger(force);
     }
 

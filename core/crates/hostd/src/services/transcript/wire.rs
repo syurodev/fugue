@@ -201,13 +201,14 @@ pub(super) fn snapshot(
     })
 }
 
-/// The event of a committed item.
-pub(super) fn item_event(item: &StoredItem, shown: Option<View>) -> Result<Vec<u8>, Error> {
+/// The event of a committed item. `at` is the sequence of the commit, which for an update is not the
+/// sequence the item was first written at.
+pub(super) fn item_event(item: &StoredItem, at: u64, shown: Option<View>) -> Result<Vec<u8>, Error> {
     let mut out = pb::TranscriptItemEvent {
         item_id: item.id.clone(),
         turn_id: item.turn_id.clone(),
         kind: kind(&item.kind).into(),
-        sequence: sequence(item.sequence)?,
+        sequence: at,
         revision: sequence(item.revision)?,
         metadata: metadata(&item.metadata).into(),
         turn_origin: item.turn_origin.clone(),

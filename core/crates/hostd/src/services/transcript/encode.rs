@@ -112,7 +112,8 @@ pub(super) fn encode(content: &Content) -> String {
                     .raw("Removed", &f.removed.to_string())
                     .end()
             };
-            let files = if v.files.is_empty() {
+            // Go writes `null` for no diff at all and `[]` for one whose files were all skipped.
+            let files = if v.files.is_empty() && v.skipped == 0 {
                 "null".to_owned()
             } else {
                 format!("[{}]", v.files.iter().map(file).collect::<Vec<_>>().join(","))
