@@ -6,6 +6,8 @@ use gpui::prelude::*;
 use gpui::{px, Context, Entity};
 use gpui_component::message_scroller::MessageScrollerState;
 
+use crate::hold::{scroll_to, view_of, Hold};
+use crate::row_motion::Top;
 use crate::rows_model::Change;
 use crate::subagents_model::{SubagentsRead, SubagentsState};
 use crate::task_controls::TaskControls;
@@ -16,6 +18,8 @@ pub struct SubagentsStore {
     host: Option<Handle>,
     state: SubagentsState,
     scroller: Entity<MessageScrollerState>,
+    /// The place a press at the end of the list keeps (FUG-644).
+    hold: Hold,
 }
 
 impl SubagentsStore {
@@ -25,7 +29,7 @@ impl SubagentsStore {
         crate::zoomed::remeasure_on_zoom(&scroller, cx);
         let mut state = SubagentsState::default();
         let reads = state.select_session(Some(session_id));
-        let this = Self { host: Some(host), state, scroller };
+        let this = Self { host: Some(host), state, scroller, hold: Hold::default() };
         this.send(reads);
         this
     }
@@ -36,7 +40,7 @@ impl SubagentsStore {
         crate::zoomed::remeasure_on_zoom(&scroller, cx);
         let mut state = SubagentsState::default();
         state.seed(&session_id, crate::demo_subagents::list(), false, TaskControls::default());
-        Self { host: None, state, scroller }
+        Self { host: None, state, scroller, hold: Hold::default() }
     }
 
     pub fn state(&self) -> &SubagentsState {
@@ -55,7 +59,7 @@ impl SubagentsStore {
 
     pub fn seed_detail(&mut self, run_id: &str, page: SubagentRowsPage, cx: &mut Context<Self>) {
         let change = self.state.seed_detail(run_id, page);
-        self.sync_scroller(&change, cx);
+        self.sync_scroller(&change, None, cx);
         cx.notify();
     }
 
@@ -132,9 +136,29 @@ impl SubagentsStore {
     }
 
     pub fn toggle_open(&mut self, key: &str, default: bool, ix: usize, cx: &mut Context<Self>) {
+        let opened = !self.state.detail_rows().is_open(key, default);
         let _ = self.state.detail_rows_mut().toggle(key, default);
-        self.scroller.update(cx, |s, cx| s.remeasure_items(ix..ix + 1, cx));
+        self.hold.toggled(ix, opened, &self.scroller, cx);
         cx.notify();
+    }
+
+    /// As `Transcript::hold_view`, for this list.
+    pub fn hold_view(&mut self, cx: &mut Context<Self>) {
+        self.hold.press_on(&self.scroller, cx);
+    }
+
+    /// As `Transcript::keep_view`, for this list.
+    pub fn keep_view(&mut self, cx: &mut Context<Self>) {
+        self.hold.pin(&self.scroller, cx);
+    }
+
+    /// The row at the top of a view that does not follow the tail, by its key: a running run's rows are read again as
+    /// a whole, so its index says nothing after the answer.
+    fn reading(&mut self, cx: &mut Context<Self>) -> Option<(String, f32)> {
+        self.hold.pin(&self.scroller, cx);
+        let view = view_of(self.scroller.read(cx));
+        let row = self.state.detail_rows().rows().get(view.top.item_ix).filter(|_| !view.following_tail)?;
+        Some((row.key.clone(), view.top.offset))
     }
 
     pub fn apply(&mut self, update: SubagentsUpdate, cx: &mut Context<Self>) {
@@ -144,15 +168,16 @@ impl SubagentsStore {
                 self.send(reads);
             }
             SubagentsUpdate::Rows { session_id, subagent_item_id, before_sequence, tag, result } => {
+                let reading = self.reading(cx);
                 let (change, reads) = self.state.on_rows(&session_id, &subagent_item_id, before_sequence, tag, result);
-                self.sync_scroller(&change, cx);
+                self.sync_scroller(&change, reading, cx);
                 self.send(reads);
             }
         }
         cx.notify();
     }
 
-    fn sync_scroller(&mut self, change: &Change, cx: &mut Context<Self>) {
+    fn sync_scroller(&mut self, change: &Change, reading: Option<(String, f32)>, cx: &mut Context<Self>) {
         let len = self.state.detail_rows().rows().len();
         let active = self.state.selected_run().is_some_and(|r| r.is_active());
         self.scroller.update(cx, |s, cx| {
@@ -165,6 +190,14 @@ impl SubagentsStore {
                 s.prepend(change.prepended, cx);
             }
         });
+        let Some((key, offset)) = reading else { return };
+        let Some(item_ix) = self.state.detail_rows().rows().iter().position(|row| row.key == key) else { return };
+        if change.reset {
+            scroll_to(Top { item_ix, offset }, &self.scroller, cx);
+        }
+        if self.hold.is_held() {
+            self.hold.moved(&self.scroller, cx);
+        }
     }
 
     fn send(&self, reads: Vec<SubagentsRead>) {
@@ -178,5 +211,46 @@ impl SubagentsStore {
             };
             host.send(Command::Subagents(cmd));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use fugue_hostlink::pb::transcript::TranscriptRowRecord;
+    use gpui::TestAppContext;
+
+    use super::*;
+
+    fn page(keys: std::ops::Range<usize>) -> SubagentRowsPage {
+        let rows = keys.map(|n| TranscriptRowRecord { key: format!("k{n}"), r#type: "work".into(), ..Default::default() }).collect();
+        SubagentRowsPage { rows, ..Default::default() }
+    }
+
+    fn answer(store: &mut SubagentsStore, keys: std::ops::Range<usize>, cx: &mut Context<SubagentsStore>) {
+        let reads = store.state.refresh_detail();
+        let Some(SubagentsRead::Rows { session_id, subagent_item_id, before_sequence, tag }) = reads.into_iter().next() else {
+            panic!("no read of the run's rows");
+        };
+        let result = Ok(Box::new(page(keys)));
+        store.apply(SubagentsUpdate::Rows { session_id, subagent_item_id, before_sequence, tag, result }, cx);
+    }
+
+    #[gpui::test]
+    fn a_running_runs_new_rows_leave_a_reader_who_is_not_at_the_end_on_their_row(cx: &mut TestAppContext) {
+        let store = cx.new(|cx| SubagentsStore::demo("s1".into(), cx));
+        store.update(cx, |store, cx| {
+            store.seed_detail("demo-sub-1", page(0..10), cx);
+            assert!(store.state.selected_run().is_some_and(|run| run.is_active()));
+            answer(store, 0..12, cx);
+            assert!(store.scroller.read(cx).is_following_tail());
+            scroll_to(Top { item_ix: 6, offset: 14.0 }, &store.scroller, cx);
+            // The answer starts two rows later: the row being read is the fourth now.
+            answer(store, 2..14, cx);
+            let view = view_of(store.scroller.read(cx));
+            assert_eq!(view, crate::row_motion::View { top: Top { item_ix: 4, offset: 14.0 }, following_tail: false });
+            // The row being read is gone: the end is the only place left.
+            answer(store, 8..20, cx);
+            assert!(store.scroller.read(cx).is_following_tail());
+        });
     }
 }

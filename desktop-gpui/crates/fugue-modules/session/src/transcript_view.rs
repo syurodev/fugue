@@ -5,7 +5,10 @@ use fugue_store::{ApprovalsStore, Transcript, TranscriptPhase};
 use gpui::SharedString;
 use std::cell::Cell;
 use std::rc::Rc;
-use ui_kit::{button, copy_exactly, lucide, waiting, ButtonKind, ControlSize, Tokens, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY};
+use std::sync::Arc;
+use ui_kit::{
+    button, copy_exactly, lucide, waiting, while_selecting, ButtonKind, ControlSize, Tokens, GUTTER, ICON_SM, RADIUS_MD, TEXT_BODY,
+};
 
 use gpui::prelude::*;
 use gpui::{div, Context, Div, Entity, IntoElement, Render, Window};
@@ -107,6 +110,7 @@ fn failed(transcript: Entity<Transcript>, text: &'static str, cx: &gpui::App) ->
 impl Render for TranscriptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let canvas_bg = Tokens::of(cx).canvas_bg;
+        self.transcript.update(cx, |t, cx| t.keep_view(cx));
         let model = self.transcript.read(cx);
         let (message, locked, scroll_state) = (model.message(), model.locked(), model.scroller().clone());
         let session = model.open_session().map(str::to_owned);
@@ -123,6 +127,10 @@ impl Render for TranscriptView {
                 transcript.update(cx, |t, _| t.viewport(key.0));
             });
         }
+        let held = self.transcript.downgrade();
+        let hold: trow::HoldFn = Arc::new(move |cx| {
+            held.update(cx, |t, cx| t.hold_view(cx)).ok();
+        });
         let view = cx.entity().downgrade();
         // Until the first layout has been measured, the window less the chrome around the transcript stands in for it.
         let measured = self.pane_h.get();
@@ -148,6 +156,7 @@ impl Render for TranscriptView {
         let open_run: trow::OpenRunFn = Rc::new(move |id, cx| {
             run_view.update(cx, |_, cx| cx.emit(TranscriptEvent::OpenSubagents(Some(id)))).ok();
         });
+        let row_hold = hold.clone();
         let scroller = MessageScroller::new("transcript", scroll_state, move |ix, _, cx| {
             // A live session draws the host's rows; the synthetic demo draws its flat items.
             let live = this
@@ -164,6 +173,7 @@ impl Render for TranscriptView {
                                     open_inbox: Rc::clone(&open_inbox),
                                     open_run: Some(Rc::clone(&open_run)),
                                     toggle_override: None,
+                                    hold: row_hold.clone(),
                                 },
                                 cx,
                             )
@@ -220,7 +230,7 @@ impl Render for TranscriptView {
             .flex()
             .flex_col()
             .when(locked, |el| el.child(locked_banner(cx)))
-            .child(gpui::div().flex_1().min_h_0().child(body))
+            .child(while_selecting(gpui::div().flex_1().min_h_0(), move |cx| hold(cx)).child(body))
             .children(live_line)
             .children(background)
             .children(tail)

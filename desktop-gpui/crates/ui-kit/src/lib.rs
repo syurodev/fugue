@@ -80,7 +80,7 @@ pub use panel::{
     PANEL_PAD, PANEL_ROW2_H, PANEL_ROW_H, PANEL_TAB_H,
 };
 pub use path_field::{PathField, PathFieldEvent};
-pub use plain_text::{copy_exactly, plain_text, PlainText};
+pub use plain_text::{copy_exactly, plain_text, while_selecting, PlainText};
 pub use reveal::{content_alpha, fade_in_place, fold, fold_room, shape_at, surface_alpha, Held, Retained, Tween};
 pub use rows::{
     hover_caption, icon_slot, panel_pressable, pressable, running_dot, status_dot, tabular_figures, ACTION_REST_OPACITY, COLUMN,

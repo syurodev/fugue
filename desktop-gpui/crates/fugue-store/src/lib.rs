@@ -82,6 +82,7 @@ mod failure_codes;
 mod generator;
 mod grid_model;
 mod grid_types;
+mod hold;
 mod image_cache;
 mod items;
 mod layout;

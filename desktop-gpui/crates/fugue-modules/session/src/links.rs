@@ -78,6 +78,7 @@ pub fn markdown(
     copy: CodeCopy,
     part: usize,
 ) -> TextView {
+    let hold = copy.hold.clone();
     let (for_draw, for_click) = (spec.clone(), spec);
     let allowed = |spec: &Option<Arc<TranscriptRowSpec>>, url: &str| spec.as_deref().is_some_and(|s| is_openable(s, url));
     TextView::markdown(id, source)
@@ -89,6 +90,7 @@ pub fn markdown(
         .link(move |link, _| allowed(&for_draw, &link.url).then(|| link.clone()))
         .on_link_click(move |url, event, _, cx| {
             if allowed(&for_click, url) {
+                hold(cx);
                 open(url, event, cx);
             }
         })

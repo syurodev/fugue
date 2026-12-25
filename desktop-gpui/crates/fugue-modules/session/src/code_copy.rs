@@ -23,6 +23,8 @@ const HEADER_ROOM: f32 = 38.0;
 #[derive(Clone)]
 pub struct CodeCopy {
     pub transcript: WeakEntity<Transcript>,
+    /// Holds the list the message is in when one of its links is pressed.
+    pub hold: crate::trow::HoldFn,
     /// The message the blocks are in; with the block's place in it, the key of its "Copied" state.
     pub owner: SharedString,
     /// The host's "Copied", when it sent one.

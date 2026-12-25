@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gpui::prelude::*;
-use gpui::{transparent_black, App, ElementId, HighlightStyle, SharedString, StyleRefinement, Window};
+use gpui::{transparent_black, App, ElementId, HighlightStyle, MouseButton, MouseMoveEvent, SharedString, StyleRefinement, Window};
 use gpui_base::input::Copy;
 use gpui_base::text::{CodeBlock, TextView, TextViewStyle};
 use gpui_base::TextSelection;
@@ -143,6 +143,23 @@ pub fn copy_exactly<E: InteractiveElement>(element: E) -> E {
             cx.stop_propagation();
         }
     })
+}
+
+/// Calls `on_select` while a drag over `element` selects text, and when the button comes up with text selected (a double
+/// or triple click selects without a drag).
+pub fn while_selecting<E: InteractiveElement>(element: E, on_select: impl Fn(&mut App) + Clone + 'static) -> E {
+    let on_up = on_select.clone();
+    element
+        .on_mouse_move(move |event: &MouseMoveEvent, window, cx| {
+            if event.pressed_button == Some(MouseButton::Left) && TextSelection::has_selection(window, cx) {
+                on_select(cx);
+            }
+        })
+        .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+            if TextSelection::has_selection(window, cx) {
+                on_up(cx);
+            }
+        })
 }
 
 #[cfg(test)]
