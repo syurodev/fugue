@@ -19,11 +19,10 @@ use crate::menu_model::{menu_height, place, step, MenuEntry, MenuItem, Step, MAR
 use crate::morph::{morph_bounds, Morph};
 use crate::reveal::{content_alpha, shape_at, surface_alpha};
 use crate::theme::{Tokens, RADIUS_CONTROL, RADIUS_PANEL, TEXT_SM};
+use crate::timing::Opening;
 use crate::widgets::{lucide, ICON_MD};
 use crate::{overlays, panel_row, panel_shadow, px, screen_px, PANEL_GAP, PANEL_PAD};
 
-/// How long the composer's menus take to open and to close.
-const DURATION_MS: (u64, u64) = (300, 220);
 /// Over the composer's panels and a dialog's layer.
 const PRIORITY: usize = 30;
 
@@ -54,7 +53,7 @@ pub struct ContextMenu {
 
 impl ContextMenu {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let (morph, focus) = (Morph::lasting(DURATION_MS.0, DURATION_MS.1), cx.focus_handle());
+        let (morph, focus) = (Morph::lasting(Opening::SURFACE), cx.focus_handle());
         Self { shown: None, open: false, morph, focus, scroll: ScrollHandle::new() }
     }
 
@@ -83,7 +82,7 @@ impl ContextMenu {
         let pickable: Vec<bool> = entries.iter().map(MenuEntry::pickable).collect();
         // From the keyboard the first row is marked at once; a pointer marks its own.
         let cursor = window.last_input_was_keyboard().then(|| step(&pickable, None, Step::First)).flatten();
-        self.morph = Morph::lasting(DURATION_MS.0, DURATION_MS.1);
+        self.morph = Morph::lasting(Opening::SURFACE);
         self.scroll = ScrollHandle::new();
         let epoch = overlays::epoch(window, cx);
         self.shown = Some(Shown { at, entries: Rc::new(entries), on_pick: Rc::new(on_pick), cursor, back, epoch });

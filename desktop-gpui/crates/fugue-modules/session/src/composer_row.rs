@@ -7,7 +7,7 @@ use gpui_component::h_flex;
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{composer_buttons, ComposerAction, ComposerState, PrimaryButton};
-use ui_kit::{composer_button, composer_primary, px, Tween, COMPOSER_BUTTON};
+use ui_kit::{composer_button, composer_primary, px, Follow, Tween, COMPOSER_BUTTON};
 
 use crate::composer::Composer;
 use crate::composer_panels::Kind;
@@ -28,7 +28,12 @@ pub(crate) struct RowMotion {
 
 impl Default for RowMotion {
     fn default() -> Self {
-        Self { unfold: Unfold::default(), lit: Tween::out(200), stop: Tween::new(220), faces: [0, 1, 2, 3].map(|_| Tween::new(140)) }
+        Self {
+            unfold: Unfold::default(),
+            lit: Tween::new(Follow::KEYSTROKE),
+            stop: Tween::new(Follow::RESIZE),
+            faces: [0, 1, 2, 3].map(|_| Tween::new(Follow::ICON_SWAP)),
+        }
     }
 }
 

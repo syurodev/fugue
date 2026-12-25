@@ -14,12 +14,9 @@ use gpui::{canvas, point, Bounds, Context, Focusable as _, Pixels, ScrollHandle,
 use gpui_component::input::{Enter, IndentInline, MoveDown, MoveEnd, MoveHome, MoveUp};
 
 use fugue_store::{ComposerStore, MenuDecision, MenuKey, MenuState};
-use ui_kit::{px, Morph};
+use ui_kit::{px, Morph, Opening};
 
 use crate::composer::Composer;
-
-/// How long the menu takes to open and to close: it appears while typing, so it is quick.
-const DURATION_MS: (u64, u64) = (160, 120);
 
 pub(crate) struct CaretMenu {
     pub(crate) state: MenuState,
@@ -31,12 +28,7 @@ pub(crate) struct CaretMenu {
 
 impl Default for CaretMenu {
     fn default() -> Self {
-        Self {
-            state: MenuState::default(),
-            morph: Morph::lasting(DURATION_MS.0, DURATION_MS.1),
-            anchor: Rc::default(),
-            scroll: ScrollHandle::new(),
-        }
+        Self { state: MenuState::default(), morph: Morph::lasting(Opening::CARET_MENU), anchor: Rc::default(), scroll: ScrollHandle::new() }
     }
 }
 
