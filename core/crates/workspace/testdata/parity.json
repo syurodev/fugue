@@ -1,0 +1,10341 @@
+{
+ "glob": [
+  {
+   "pattern": "*",
+   "name": "",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "*",
+   "name": "a",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "*",
+   "name": "ab",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "*",
+   "name": "abc",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "*",
+   "name": "bx",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "*",
+   "name": "ax",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "*",
+   "name": "*",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "*",
+   "name": "a/b",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*",
+   "name": "a/b/c",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*",
+   "name": "prod-eu",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "*",
+   "name": "x.db.internal",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "*",
+   "name": "été",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "*",
+   "name": "é",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "a*",
+   "name": "",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a*",
+   "name": "a",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "a*",
+   "name": "ab",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "a*",
+   "name": "abc",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "a*",
+   "name": "bx",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a*",
+   "name": "ax",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "a*",
+   "name": "*",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a*",
+   "name": "a/b",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a*",
+   "name": "a/b/c",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a*",
+   "name": "prod-eu",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a*",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a*",
+   "name": "été",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a*",
+   "name": "é",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*b",
+   "name": "",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*b",
+   "name": "a",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*b",
+   "name": "ab",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "*b",
+   "name": "abc",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*b",
+   "name": "bx",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*b",
+   "name": "ax",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*b",
+   "name": "*",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*b",
+   "name": "a/b",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*b",
+   "name": "a/b/c",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*b",
+   "name": "prod-eu",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*b",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*b",
+   "name": "été",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*b",
+   "name": "é",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a?c",
+   "name": "",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a?c",
+   "name": "a",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a?c",
+   "name": "ab",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a?c",
+   "name": "abc",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "a?c",
+   "name": "bx",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a?c",
+   "name": "ax",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a?c",
+   "name": "*",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a?c",
+   "name": "a/b",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a?c",
+   "name": "a/b/c",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a?c",
+   "name": "prod-eu",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a?c",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a?c",
+   "name": "été",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a?c",
+   "name": "é",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[a-c]x",
+   "name": "",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[a-c]x",
+   "name": "a",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[a-c]x",
+   "name": "ab",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[a-c]x",
+   "name": "abc",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[a-c]x",
+   "name": "bx",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "[a-c]x",
+   "name": "ax",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "[a-c]x",
+   "name": "*",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[a-c]x",
+   "name": "a/b",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[a-c]x",
+   "name": "a/b/c",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[a-c]x",
+   "name": "prod-eu",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[a-c]x",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[a-c]x",
+   "name": "été",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[a-c]x",
+   "name": "é",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[^a]x",
+   "name": "",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[^a]x",
+   "name": "a",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[^a]x",
+   "name": "ab",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[^a]x",
+   "name": "abc",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[^a]x",
+   "name": "bx",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "[^a]x",
+   "name": "ax",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[^a]x",
+   "name": "*",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[^a]x",
+   "name": "a/b",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[^a]x",
+   "name": "a/b/c",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[^a]x",
+   "name": "prod-eu",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[^a]x",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[^a]x",
+   "name": "été",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[^a]x",
+   "name": "é",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "\\*",
+   "name": "",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "\\*",
+   "name": "a",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "\\*",
+   "name": "ab",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "\\*",
+   "name": "abc",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "\\*",
+   "name": "bx",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "\\*",
+   "name": "ax",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "\\*",
+   "name": "*",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "\\*",
+   "name": "a/b",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "\\*",
+   "name": "a/b/c",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "\\*",
+   "name": "prod-eu",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "\\*",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "\\*",
+   "name": "été",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "\\*",
+   "name": "é",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a/*",
+   "name": "",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a/*",
+   "name": "a",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a/*",
+   "name": "ab",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a/*",
+   "name": "abc",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a/*",
+   "name": "bx",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a/*",
+   "name": "ax",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a/*",
+   "name": "*",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a/*",
+   "name": "a/b",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "a/*",
+   "name": "a/b/c",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a/*",
+   "name": "prod-eu",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a/*",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a/*",
+   "name": "été",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "a/*",
+   "name": "é",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*/b",
+   "name": "",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*/b",
+   "name": "a",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*/b",
+   "name": "ab",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*/b",
+   "name": "abc",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*/b",
+   "name": "bx",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*/b",
+   "name": "ax",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*/b",
+   "name": "*",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*/b",
+   "name": "a/b",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "*/b",
+   "name": "a/b/c",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*/b",
+   "name": "prod-eu",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*/b",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*/b",
+   "name": "été",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*/b",
+   "name": "é",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[",
+   "name": "",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[",
+   "name": "a",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[",
+   "name": "ab",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[",
+   "name": "abc",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[",
+   "name": "bx",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[",
+   "name": "ax",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[",
+   "name": "*",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[",
+   "name": "a/b",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[",
+   "name": "a/b/c",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[",
+   "name": "prod-eu",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[",
+   "name": "été",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[",
+   "name": "é",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a[",
+   "name": "",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a[",
+   "name": "a",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a[",
+   "name": "ab",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a[",
+   "name": "abc",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a[",
+   "name": "bx",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a[",
+   "name": "ax",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a[",
+   "name": "*",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a[",
+   "name": "a/b",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a[",
+   "name": "a/b/c",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a[",
+   "name": "prod-eu",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a[",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a[",
+   "name": "été",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a[",
+   "name": "é",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[]a]",
+   "name": "",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[]a]",
+   "name": "a",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[]a]",
+   "name": "ab",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[]a]",
+   "name": "abc",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[]a]",
+   "name": "bx",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[]a]",
+   "name": "ax",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[]a]",
+   "name": "*",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[]a]",
+   "name": "a/b",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[]a]",
+   "name": "a/b/c",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[]a]",
+   "name": "prod-eu",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[]a]",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[]a]",
+   "name": "été",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[]a]",
+   "name": "é",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[a-]",
+   "name": "",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[a-]",
+   "name": "a",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[a-]",
+   "name": "ab",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[a-]",
+   "name": "abc",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[a-]",
+   "name": "bx",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[a-]",
+   "name": "ax",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[a-]",
+   "name": "*",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[a-]",
+   "name": "a/b",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[a-]",
+   "name": "a/b/c",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[a-]",
+   "name": "prod-eu",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[a-]",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[a-]",
+   "name": "été",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "[a-]",
+   "name": "é",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a\\",
+   "name": "",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a\\",
+   "name": "a",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a\\",
+   "name": "ab",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a\\",
+   "name": "abc",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a\\",
+   "name": "bx",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a\\",
+   "name": "ax",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a\\",
+   "name": "*",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a\\",
+   "name": "a/b",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a\\",
+   "name": "a/b/c",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a\\",
+   "name": "prod-eu",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a\\",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a\\",
+   "name": "été",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "a\\",
+   "name": "é",
+   "match": false,
+   "bad": true
+  },
+  {
+   "pattern": "**",
+   "name": "",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "**",
+   "name": "a",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "**",
+   "name": "ab",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "**",
+   "name": "abc",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "**",
+   "name": "bx",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "**",
+   "name": "ax",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "**",
+   "name": "*",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "**",
+   "name": "a/b",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "**",
+   "name": "a/b/c",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "**",
+   "name": "prod-eu",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "**",
+   "name": "x.db.internal",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "**",
+   "name": "été",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "**",
+   "name": "é",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "prod-*",
+   "name": "",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "prod-*",
+   "name": "a",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "prod-*",
+   "name": "ab",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "prod-*",
+   "name": "abc",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "prod-*",
+   "name": "bx",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "prod-*",
+   "name": "ax",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "prod-*",
+   "name": "*",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "prod-*",
+   "name": "a/b",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "prod-*",
+   "name": "a/b/c",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "prod-*",
+   "name": "prod-eu",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "prod-*",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "prod-*",
+   "name": "été",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "prod-*",
+   "name": "é",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*.db.internal",
+   "name": "",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*.db.internal",
+   "name": "a",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*.db.internal",
+   "name": "ab",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*.db.internal",
+   "name": "abc",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*.db.internal",
+   "name": "bx",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*.db.internal",
+   "name": "ax",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*.db.internal",
+   "name": "*",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*.db.internal",
+   "name": "a/b",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*.db.internal",
+   "name": "a/b/c",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*.db.internal",
+   "name": "prod-eu",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*.db.internal",
+   "name": "x.db.internal",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "*.db.internal",
+   "name": "été",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "*.db.internal",
+   "name": "é",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "é*",
+   "name": "",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "é*",
+   "name": "a",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "é*",
+   "name": "ab",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "é*",
+   "name": "abc",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "é*",
+   "name": "bx",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "é*",
+   "name": "ax",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "é*",
+   "name": "*",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "é*",
+   "name": "a/b",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "é*",
+   "name": "a/b/c",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "é*",
+   "name": "prod-eu",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "é*",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "é*",
+   "name": "été",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "é*",
+   "name": "é",
+   "match": true,
+   "bad": false
+  },
+  {
+   "pattern": "[é-ê]",
+   "name": "",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[é-ê]",
+   "name": "a",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[é-ê]",
+   "name": "ab",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[é-ê]",
+   "name": "abc",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[é-ê]",
+   "name": "bx",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[é-ê]",
+   "name": "ax",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[é-ê]",
+   "name": "*",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[é-ê]",
+   "name": "a/b",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[é-ê]",
+   "name": "a/b/c",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[é-ê]",
+   "name": "prod-eu",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[é-ê]",
+   "name": "x.db.internal",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[é-ê]",
+   "name": "été",
+   "match": false,
+   "bad": false
+  },
+  {
+   "pattern": "[é-ê]",
+   "name": "é",
+   "match": true,
+   "bad": false
+  }
+ ],
+ "secret": [
+  {
+   "text": "",
+   "found": false
+  },
+  {
+   "text": "main",
+   "found": false
+  },
+  {
+   "text": "/home/u/project",
+   "found": false
+  },
+  {
+   "text": "AKIAIOSFODNN7EXAMPLE",
+   "found": true
+  },
+  {
+   "text": "xAKIAIOSFODNN7EXAMPLE",
+   "found": false
+  },
+  {
+   "text": "ghp_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "found": true
+  },
+  {
+   "text": "sk-b2b2b2b2b2b2b2b2b2b2b2b2",
+   "found": true
+  },
+  {
+   "text": "xoxb-1234567890-abc",
+   "found": true
+  },
+  {
+   "text": "eyJhbGciOi.eyJzdWIiOi.c2lnbmF0dXJl",
+   "found": true
+  },
+  {
+   "text": "token = not-a-real-one",
+   "found": true
+  },
+  {
+   "text": "password: example-only",
+   "found": true
+  },
+  {
+   "text": "PASSWORD=changeme",
+   "found": false
+  },
+  {
+   "text": "apiKey = 'fake-value'",
+   "found": true
+  },
+  {
+   "text": "api_key: \"fake-value\",",
+   "found": true
+  },
+  {
+   "text": "secretName = $VALUE",
+   "found": false
+  },
+  {
+   "text": "token = 1234",
+   "found": false
+  },
+  {
+   "text": "token = 12345678",
+   "found": true
+  },
+  {
+   "text": "aws_region = eu-west-1",
+   "found": true
+  },
+  {
+   "text": "export AWS_PROFILE_NAME=not-a-value",
+   "found": true
+  },
+  {
+   "text": "monkey = banana",
+   "found": false
+  },
+  {
+   "text": "private = true",
+   "found": false
+  },
+  {
+   "text": "key = value",
+   "found": false
+  },
+  {
+   "text": "credential = xxxxxxxx",
+   "found": false
+  },
+  {
+   "text": "name = a b c token",
+   "found": false
+  },
+  {
+   "text": "DATABASE_URL = postgres://h/db",
+   "found": false
+  }
+ ],
+ "ignore": [
+  {
+   "rules": "",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a",
+   "path": "a",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a",
+   "path": "a",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "*.log",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "*.log",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "*.log",
+   "path": "app.log",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "*.log",
+   "path": "app.log",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "*.log",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "*.log",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "*.log",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "*.log",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "*.log",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "*.log",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "/build",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "build",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "/build",
+   "path": "build",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "/build",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "/build",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "/build",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "/build",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "/build",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "build/",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "build",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "build/",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "src/build",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "build/",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "build/",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "build/",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "build/",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "build/",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "docs/*.md",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "docs/*.md",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "docs/*.md",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "**/tmp",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "tmp",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "**/tmp",
+   "path": "tmp",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "**/tmp",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "**/tmp",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "**/tmp",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "**/tmp",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "**/tmp",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "**/tmp",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "**/tmp",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a/**",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a/**",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a/**",
+   "path": "a/b",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a/**",
+   "path": "a/b",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a/**",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a/**",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a/**",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a/**",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a/**",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a/**",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a/**/b",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "a/b",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a/**/b",
+   "path": "a/b",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a/**/b",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a/**/b",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a/**/b",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a/**/b",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a/**/b",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a/**/b",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a/**/b",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "app.log",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "app.log",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "!keep.log\n*.log",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "app.log",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "app.log",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "*.log\n!keep.log",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "1x",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "1x",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[0-9]*",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "[0-9]*",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "[0-9]*",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "[!a]x",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "#x",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "[!a]x",
+   "path": "#x",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "[!a]x",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "1x",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "[!a]x",
+   "path": "1x",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "[!a]x",
+   "path": "bx",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "[!a]x",
+   "path": "bx",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "[!a]x",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[!a]x",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "[!a]x",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "[!a]x",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "[!a]x",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "\\#x",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "#x",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "\\#x",
+   "path": "#x",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "\\#x",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "\\#x",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "\\#x",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "\\#x",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "\\#x",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "x",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "x",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "# comment\nx ",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "x\\ ",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "x ",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "x\\ ",
+   "path": "x ",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "x\\ ",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "x\\ ",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "x\\ ",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "x\\ ",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "x\\ ",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a?c",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "abc",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a?c",
+   "path": "abc",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a?c",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a?c",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a?c",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a?c",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a?c",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "[",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "[",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "[",
+   "path": "[",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "[",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "[",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "[",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "[",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "[",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "node_modules/\n!node_modules/x",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "foo**bar",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "foo**bar",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "foo**bar",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "foo**bar",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "foo**bar",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "foo**bar",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "foo**bar",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "ax",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "ax",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "a&b",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "a&b",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[&&]b",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a[&&]b",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a[&&]b",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a[--z]",
+   "path": "a",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "a",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "x ",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "x ",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "#x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "#x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "src/build",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "src/build",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "docs/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "docs/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "docs/sub/a.md",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "docs/sub/a.md",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "a/tmp",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "a/tmp",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "a/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "a/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "a/c/d/b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "a/c/d/b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "keep.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "keep.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "src/app.log",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "src/app.log",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "1x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "1x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "bx",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "bx",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "ax",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a[--z]",
+   "path": "ax",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a[--z]",
+   "path": "abc",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "abc",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "[",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "[",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "node_modules",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "node_modules",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "node_modules/x",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "node_modules/x",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "fooXbar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "fooXbar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "foo/bar",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "foo/bar",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "a&b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "a&b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "a-b",
+   "dir": false,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": "a-b",
+   "dir": true,
+   "ignored": false
+  },
+  {
+   "rules": "a[--z]",
+   "path": ".git",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a[--z]",
+   "path": ".git",
+   "dir": true,
+   "ignored": true
+  },
+  {
+   "rules": "a[--z]",
+   "path": "a/.git/config",
+   "dir": false,
+   "ignored": true
+  },
+  {
+   "rules": "a[--z]",
+   "path": "a/.git/config",
+   "dir": true,
+   "ignored": true
+  }
+ ],
+ "score": [
+  {
+   "query": "",
+   "path": "main.go",
+   "score": 0,
+   "match": true
+  },
+  {
+   "query": "",
+   "path": "internal/server/main.go",
+   "score": -2,
+   "match": true
+  },
+  {
+   "query": "",
+   "path": "internal/server/server.go",
+   "score": -2,
+   "match": true
+  },
+  {
+   "query": "",
+   "path": "README.md",
+   "score": 0,
+   "match": true
+  },
+  {
+   "query": "",
+   "path": "docs/readme",
+   "score": -1,
+   "match": true
+  },
+  {
+   "query": "",
+   "path": "a/b/c/d.txt",
+   "score": -3,
+   "match": true
+  },
+  {
+   "query": "",
+   "path": "pkg/MainGate.ts",
+   "score": -1,
+   "match": true
+  },
+  {
+   "query": "",
+   "path": "été/é.txt",
+   "score": -1,
+   "match": true
+  },
+  {
+   "query": "",
+   "path": "go.mod",
+   "score": 0,
+   "match": true
+  },
+  {
+   "query": "",
+   "path": ".env",
+   "score": 0,
+   "match": true
+  },
+  {
+   "query": "main",
+   "path": "main.go",
+   "score": 95,
+   "match": true
+  },
+  {
+   "query": "main",
+   "path": "internal/server/main.go",
+   "score": 95,
+   "match": true
+  },
+  {
+   "query": "main",
+   "path": "internal/server/server.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "main",
+   "path": "README.md",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "main",
+   "path": "docs/readme",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "main",
+   "path": "a/b/c/d.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "main",
+   "path": "pkg/MainGate.ts",
+   "score": 65,
+   "match": true
+  },
+  {
+   "query": "main",
+   "path": "été/é.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "main",
+   "path": "go.mod",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "main",
+   "path": ".env",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "srv go",
+   "path": "main.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "srv go",
+   "path": "internal/server/main.go",
+   "score": 69,
+   "match": true
+  },
+  {
+   "query": "srv go",
+   "path": "internal/server/server.go",
+   "score": 103,
+   "match": true
+  },
+  {
+   "query": "srv go",
+   "path": "README.md",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "srv go",
+   "path": "docs/readme",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "srv go",
+   "path": "a/b/c/d.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "srv go",
+   "path": "pkg/MainGate.ts",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "srv go",
+   "path": "été/é.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "srv go",
+   "path": "go.mod",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "srv go",
+   "path": ".env",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "MG",
+   "path": "main.go",
+   "score": 41,
+   "match": true
+  },
+  {
+   "query": "MG",
+   "path": "internal/server/main.go",
+   "score": 41,
+   "match": true
+  },
+  {
+   "query": "MG",
+   "path": "internal/server/server.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "MG",
+   "path": "README.md",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "MG",
+   "path": "docs/readme",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "MG",
+   "path": "a/b/c/d.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "MG",
+   "path": "pkg/MainGate.ts",
+   "score": 41,
+   "match": true
+  },
+  {
+   "query": "MG",
+   "path": "été/é.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "MG",
+   "path": "go.mod",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "MG",
+   "path": ".env",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "a b",
+   "path": "main.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "a b",
+   "path": "internal/server/main.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "a b",
+   "path": "internal/server/server.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "a b",
+   "path": "README.md",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "a b",
+   "path": "docs/readme",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "a b",
+   "path": "a/b/c/d.txt",
+   "score": 10,
+   "match": true
+  },
+  {
+   "query": "a b",
+   "path": "pkg/MainGate.ts",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "a b",
+   "path": "été/é.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "a b",
+   "path": "go.mod",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "a b",
+   "path": ".env",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "go",
+   "path": "main.go",
+   "score": 57,
+   "match": true
+  },
+  {
+   "query": "go",
+   "path": "internal/server/main.go",
+   "score": 57,
+   "match": true
+  },
+  {
+   "query": "go",
+   "path": "internal/server/server.go",
+   "score": 57,
+   "match": true
+  },
+  {
+   "query": "go",
+   "path": "README.md",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "go",
+   "path": "docs/readme",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "go",
+   "path": "a/b/c/d.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "go",
+   "path": "pkg/MainGate.ts",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "go",
+   "path": "été/é.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "go",
+   "path": "go.mod",
+   "score": 77,
+   "match": true
+  },
+  {
+   "query": "go",
+   "path": ".env",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "ma.go",
+   "path": "main.go",
+   "score": 68,
+   "match": true
+  },
+  {
+   "query": "ma.go",
+   "path": "internal/server/main.go",
+   "score": 68,
+   "match": true
+  },
+  {
+   "query": "ma.go",
+   "path": "internal/server/server.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "ma.go",
+   "path": "README.md",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "ma.go",
+   "path": "docs/readme",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "ma.go",
+   "path": "a/b/c/d.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "ma.go",
+   "path": "pkg/MainGate.ts",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "ma.go",
+   "path": "été/é.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "ma.go",
+   "path": "go.mod",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "ma.go",
+   "path": ".env",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "é",
+   "path": "main.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "é",
+   "path": "internal/server/main.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "é",
+   "path": "internal/server/server.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "é",
+   "path": "README.md",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "é",
+   "path": "docs/readme",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "é",
+   "path": "a/b/c/d.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "é",
+   "path": "pkg/MainGate.ts",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "é",
+   "path": "été/é.txt",
+   "score": 68,
+   "match": true
+  },
+  {
+   "query": "é",
+   "path": "go.mod",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "é",
+   "path": ".env",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "readme",
+   "path": "main.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "readme",
+   "path": "internal/server/main.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "readme",
+   "path": "internal/server/server.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "readme",
+   "path": "README.md",
+   "score": 113,
+   "match": true
+  },
+  {
+   "query": "readme",
+   "path": "docs/readme",
+   "score": 113,
+   "match": true
+  },
+  {
+   "query": "readme",
+   "path": "a/b/c/d.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "readme",
+   "path": "pkg/MainGate.ts",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "readme",
+   "path": "été/é.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "readme",
+   "path": "go.mod",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "readme",
+   "path": ".env",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "x y z",
+   "path": "main.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "x y z",
+   "path": "internal/server/main.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "x y z",
+   "path": "internal/server/server.go",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "x y z",
+   "path": "README.md",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "x y z",
+   "path": "docs/readme",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "x y z",
+   "path": "a/b/c/d.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "x y z",
+   "path": "pkg/MainGate.ts",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "x y z",
+   "path": "été/é.txt",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "x y z",
+   "path": "go.mod",
+   "score": 0,
+   "match": false
+  },
+  {
+   "query": "x y z",
+   "path": ".env",
+   "score": 0,
+   "match": false
+  }
+ ],
+ "language": [
+  [
+   "a.go",
+   "go"
+  ],
+  [
+   "a.TS",
+   "typescript"
+  ],
+  [
+   "a.tsx",
+   "typescript"
+  ],
+  [
+   "Dockerfile",
+   "dockerfile"
+  ],
+  [
+   "dockerfile.dev",
+   "dockerfile"
+  ],
+  [
+   "Makefile",
+   "makefile"
+  ],
+  [
+   "go.mod",
+   "go"
+  ],
+  [
+   "a/go.sum",
+   "go"
+  ],
+  [
+   "a.rs",
+   "rust"
+  ],
+  [
+   "a",
+   "text"
+  ],
+  [
+   ".bashrc",
+   "text"
+  ],
+  [
+   "a.zsh",
+   "bash"
+  ],
+  [
+   "a.mdx",
+   "markdown"
+  ],
+  [
+   "a.yml",
+   "yaml"
+  ],
+  [
+   " a.py ",
+   "python"
+  ],
+  [
+   "a.hpp",
+   "cpp"
+  ]
+ ],
+ "format": [
+  {
+   "raw": "",
+   "text": "",
+   "ending": "lf",
+   "bom": false,
+   "final": false,
+   "edited": "x\ny\nz"
+  },
+  {
+   "raw": "a",
+   "text": "a",
+   "ending": "lf",
+   "bom": false,
+   "final": false,
+   "edited": "x\ny\nz"
+  },
+  {
+   "raw": "a\n",
+   "text": "a",
+   "ending": "lf",
+   "bom": false,
+   "final": true,
+   "edited": "x\ny\nz\n"
+  },
+  {
+   "raw": "a\n\n",
+   "text": "a\n",
+   "ending": "lf",
+   "bom": false,
+   "final": true,
+   "edited": "x\ny\nz\n"
+  },
+  {
+   "raw": "a\r\nb\r\n",
+   "text": "a\nb",
+   "ending": "crlf",
+   "bom": false,
+   "final": true,
+   "edited": "x\r\ny\r\nz\r\n"
+  },
+  {
+   "raw": "a\r\nb\n",
+   "text": "a\r\nb\n",
+   "ending": "mixed",
+   "bom": false,
+   "final": false,
+   "edited": "x\r\ny\nz"
+  },
+  {
+   "raw": "﻿a\n",
+   "text": "a",
+   "ending": "lf",
+   "bom": true,
+   "final": true,
+   "edited": "﻿x\ny\nz\n"
+  },
+  {
+   "raw": "﻿",
+   "text": "",
+   "ending": "lf",
+   "bom": true,
+   "final": false,
+   "edited": "﻿x\ny\nz"
+  },
+  {
+   "raw": "\n",
+   "text": "",
+   "ending": "lf",
+   "bom": false,
+   "final": true,
+   "edited": "x\ny\nz\n"
+  },
+  {
+   "raw": "\r\n",
+   "text": "",
+   "ending": "crlf",
+   "bom": false,
+   "final": true,
+   "edited": "x\r\ny\r\nz\r\n"
+  },
+  {
+   "raw": "a\rb",
+   "text": "a\rb",
+   "ending": "lf",
+   "bom": false,
+   "final": false,
+   "edited": "x\ny\nz"
+  },
+  {
+   "raw": "é\n",
+   "text": "é",
+   "ending": "lf",
+   "bom": false,
+   "final": true,
+   "edited": "x\ny\nz\n"
+  }
+ ],
+ "config": [
+  {
+   "tier": 3,
+   "toml": "",
+   "valid": true
+  },
+  {
+   "tier": 3,
+   "toml": "name = \"a\"",
+   "valid": true
+  },
+  {
+   "tier": 3,
+   "toml": "nope = 1",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "name = 1",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[[roots]]\nname=\"a\"\npath=\"/x\"\naccess=\"rw\"",
+   "valid": true
+  },
+  {
+   "tier": 3,
+   "toml": "[[roots]]\nextra=1",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "roots = [[\"a\", \"/x\", \"rw\"]]",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[policy]\napproval_mode=\"auto\"",
+   "valid": true
+  },
+  {
+   "tier": 3,
+   "toml": "[policy]\napproval_mode=\"yolo\"",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[policy]\nsandbox_profile=\"full-access\"",
+   "valid": true
+  },
+  {
+   "tier": 3,
+   "toml": "[policy]\nshell_ask=[\"a\"]\nshell_ask_add=[\"b\"]",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[policy]\nshell_allow=[\" \"]",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[policy]\nenv_tags=[{match=\"prod-*\",tag=\"prod\"}]",
+   "valid": true
+  },
+  {
+   "tier": 3,
+   "toml": "[policy]\nenv_tags=[{match=\"[\",tag=\"prod\"}]",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[policy]\nenv_tags=[{match=\"x\",tag=\"Bad Tag\"}]",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[policy]\nlanguage_servers=\"maybe\"",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[env]\nkeep=[\"PATH\"]",
+   "valid": true
+  },
+  {
+   "tier": 3,
+   "toml": "[env]\nkeep=[\"API_KEY\"]",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[env]\nkeep_add=[\"lower\"]",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[redact]\nallow_paths=[\"[\"]",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[files]\nexclude=[\"dist/\"]",
+   "valid": true
+  },
+  {
+   "tier": 3,
+   "toml": "[session]\nscratch_dir=\"/\"",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[session]\nscratch_dir=\"rel\"",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[session]\nteams=false",
+   "valid": true
+  },
+  {
+   "tier": 3,
+   "toml": "[session]\nmodel=\"x\"",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[teams]\ntask_max_turns=0",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[teams]\nteam_max_agents=64",
+   "valid": true
+  },
+  {
+   "tier": 3,
+   "toml": "[tasks]\nkey_prefix=\"ABC\"",
+   "valid": true
+  },
+  {
+   "tier": 3,
+   "toml": "[tasks]\nkey_prefix=\"abc\"",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[[roles]]\nname=\"r\"\nvendor=\"claude\"\npermission=\"read\"",
+   "valid": true
+  },
+  {
+   "tier": 3,
+   "toml": "[[roles]]\nname=\"r\"\nvendor=\"x\"\npermission=\"read\"",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[profiles.fast]\nvendor=\"codex\"\neffort=\"low\"",
+   "valid": true
+  },
+  {
+   "tier": 3,
+   "toml": "[profiles.fast]\neffort=\"huge\"",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[host]\nmax_sessions=1",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "name = \"AKIAIOSFODNN7EXAMPLE\"",
+   "valid": false
+  },
+  {
+   "tier": 3,
+   "toml": "[policy]\nshell_allow=[\"deploy --token=not-a-real-one\"]",
+   "valid": true
+  },
+  {
+   "tier": 2,
+   "toml": "",
+   "valid": true
+  },
+  {
+   "tier": 2,
+   "toml": "name = \"a\"",
+   "valid": false
+  },
+  {
+   "tier": 2,
+   "toml": "[policy]\napproval_mode=\"full\"",
+   "valid": false
+  },
+  {
+   "tier": 2,
+   "toml": "[env]\nkeep=[\"A\"]",
+   "valid": false
+  },
+  {
+   "tier": 2,
+   "toml": "[redact]\nallow_keys=[\"a\"]",
+   "valid": false
+  },
+  {
+   "tier": 2,
+   "toml": "[host]\nworkspaces_dir=\"/w\"",
+   "valid": true
+  },
+  {
+   "tier": 2,
+   "toml": "[host]\nworkspaces_dir=\"w\"",
+   "valid": false
+  },
+  {
+   "tier": 2,
+   "toml": "[host]\nsnapshot_disk=\"1 GiB\"",
+   "valid": true
+  },
+  {
+   "tier": 2,
+   "toml": "[host]\nsnapshot_disk=\"1GiB\"",
+   "valid": false
+  },
+  {
+   "tier": 2,
+   "toml": "[host]\nmax_sessions=0",
+   "valid": false
+  },
+  {
+   "tier": 2,
+   "toml": "[host]\nprompt_pacing_min_seconds=20",
+   "valid": false
+  },
+  {
+   "tier": 2,
+   "toml": "[host]\naccount_strategy=\"best\"",
+   "valid": true
+  },
+  {
+   "tier": 2,
+   "toml": "[host.extra_accounts]\nclaude=[\"work\"]",
+   "valid": true
+  },
+  {
+   "tier": 2,
+   "toml": "[host.extra_accounts]\nclaude=[\"default\"]",
+   "valid": false
+  },
+  {
+   "tier": 2,
+   "toml": "[host]\nnope=1",
+   "valid": false
+  },
+  {
+   "tier": 2,
+   "toml": "[[roles]]\nname=\"r\"\nvendor=\"claude\"\npermission=\"write\"",
+   "valid": false
+  },
+  {
+   "tier": 2,
+   "toml": "[workitems.jira]\nsites=[\"a.atlassian.net\"]",
+   "valid": true
+  },
+  {
+   "tier": 2,
+   "toml": "[workitems.jira]\nsites=[\"a.net/x\"]",
+   "valid": false
+  },
+  {
+   "tier": 2,
+   "toml": "[workitems.jira]\nprojects=[\"AB\"]",
+   "valid": true
+  },
+  {
+   "tier": 2,
+   "toml": "[workitems.jira]\nprojects=[\"a\"]",
+   "valid": false
+  },
+  {
+   "tier": 2,
+   "toml": "[workitems.jira]\nmine_jql=\" \"",
+   "valid": false
+  },
+  {
+   "tier": 2,
+   "toml": "[[workitems.jira.mcp_tools]]\nmatch=\"x\"\nkey_input=\"k\"",
+   "valid": true
+  },
+  {
+   "tier": 2,
+   "toml": "[files]\nexclude=[\"x\"]",
+   "valid": false
+  },
+  {
+   "tier": 4,
+   "toml": "",
+   "valid": true
+  },
+  {
+   "tier": 4,
+   "toml": "model=\"opus\"",
+   "valid": true,
+   "model": "opus"
+  },
+  {
+   "tier": 4,
+   "toml": "effort=\"max\"",
+   "valid": true
+  },
+  {
+   "tier": 4,
+   "toml": "effort=\"most\"",
+   "valid": false
+  },
+  {
+   "tier": 4,
+   "toml": "model=\" \"",
+   "valid": false,
+   "model": " "
+  },
+  {
+   "tier": 4,
+   "toml": "name=\"a\"",
+   "valid": false
+  }
+ ],
+ "patch": [
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "name",
+     "kind": "set",
+     "value": "b \"q\" \\"
+    }
+   ],
+   "out": "# head\nname = \"b \\\"q\\\" \\\\\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "ok": true
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "policy.approval_mode",
+     "kind": "set",
+     "value": "ask"
+    }
+   ],
+   "out": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"ask\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "ok": true
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "policy.shell_allow",
+     "kind": "set",
+     "value": [
+      "git status"
+     ]
+    }
+   ],
+   "out": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\"git status\"]\n\n# tail\n",
+   "ok": true
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "policy.shell_allow",
+     "kind": "delete"
+    }
+   ],
+   "out": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\n\n# tail\n",
+   "ok": true
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "policy.approval_mode",
+     "kind": "delete"
+    },
+    {
+     "key": "policy.shell_allow",
+     "kind": "delete"
+    }
+   ],
+   "out": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\n\n# tail\n",
+   "ok": true
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "policy.language_servers",
+     "kind": "set",
+     "value": "deny"
+    }
+   ],
+   "out": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\nlanguage_servers = \"deny\"\n\n# tail\n",
+   "ok": true
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "session.teams",
+     "kind": "set",
+     "value": false
+    },
+    {
+     "key": "tasks.key_prefix",
+     "kind": "set",
+     "value": "AB"
+    }
+   ],
+   "out": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n\n[session]\nteams = false\n\n[tasks]\nkey_prefix = \"AB\"\n",
+   "ok": true
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "teams.task_max_turns",
+     "kind": "int",
+     "value": 7
+    }
+   ],
+   "out": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n\n[teams]\ntask_max_turns = 7\n",
+   "ok": true
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "policy.env_tags",
+     "kind": "tags",
+     "value": [
+      [
+       "p-*",
+       "prod"
+      ]
+     ]
+    }
+   ],
+   "out": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\nenv_tags = [{ match = \"p-*\", tag = \"prod\" }]\n\n# tail\n",
+   "ok": true
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "profiles.fast.model",
+     "kind": "set",
+     "value": "m"
+    }
+   ],
+   "out": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n\n[profiles.fast]\nmodel = \"m\"\n",
+   "ok": true
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "roots.name",
+     "kind": "set",
+     "value": "x"
+    }
+   ],
+   "out": "",
+   "ok": false
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "policy.nope",
+     "kind": "set",
+     "value": "x"
+    }
+   ],
+   "out": "",
+   "ok": false
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "name",
+     "kind": "set",
+     "value": "two\nlines"
+    }
+   ],
+   "out": "",
+   "ok": false
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": [
+    {
+     "key": "session.teams",
+     "kind": "set",
+     "value": "yes"
+    }
+   ],
+   "out": "",
+   "ok": false
+  },
+  {
+   "toml": "",
+   "patches": [
+    {
+     "key": "name",
+     "kind": "set",
+     "value": "n"
+    },
+    {
+     "key": "env.keep",
+     "kind": "set",
+     "value": [
+      "PATH"
+     ]
+    }
+   ],
+   "out": "name = \"n\"\n\n[env]\nkeep = [\"PATH\"]\n",
+   "ok": true
+  },
+  {
+   "toml": "[policy]\n",
+   "patches": [
+    {
+     "key": "policy.sandbox_profile",
+     "kind": "set",
+     "value": "read-only"
+    },
+    {
+     "key": "name",
+     "kind": "set",
+     "value": "n"
+    }
+   ],
+   "out": "name = \"n\"\n[policy]\nsandbox_profile = \"read-only\"\n",
+   "ok": true
+  },
+  {
+   "toml": "name = \"a\"\r\n[policy]\r\nshell_ask = []\r\n",
+   "patches": [
+    {
+     "key": "policy.shell_ask",
+     "kind": "set",
+     "value": [
+      "x"
+     ]
+    }
+   ],
+   "out": "name = \"a\"\n[policy]\nshell_ask = [\"x\"]\n",
+   "ok": true
+  },
+  {
+   "toml": "policy.approval_mode = \"auto\"\n",
+   "patches": [
+    {
+     "key": "policy.approval_mode",
+     "kind": "set",
+     "value": "plan"
+    }
+   ],
+   "out": "policy.approval_mode = \"plan\"\n",
+   "ok": true
+  },
+  {
+   "toml": "not toml [",
+   "patches": [
+    {
+     "key": "name",
+     "kind": "set",
+     "value": "n"
+    }
+   ],
+   "out": "",
+   "ok": false
+  },
+  {
+   "toml": "# head\nname = \"a\" # who\n\n[[roots]]\nname = \"r\"\npath = \"/x\"\naccess = \"rw\"\n\n[policy]\napproval_mode = \"auto\" # mode\nshell_allow = [\n  \"ls\", # one\n]\n\n# tail\n",
+   "patches": null,
+   "out": "",
+   "ok": false
+  }
+ ]
+}

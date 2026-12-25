@@ -117,6 +117,33 @@ Changed:
   `team_proposal` and `task_link` item kinds, the `codex` and `agy` names and the `agy` worker chip.
   Nothing else of Codex, agy, Teams, database, API client, SSH, ArgoCD or the native harness is ported.
 
+## `internal/shellrules` to `core/crates/shellrules` (FUG-624)
+
+| | |
+| --- | --- |
+| Original | `internal/shellrules` of this repository |
+| Stored format | None |
+| Vector tests | Both directions. Go writes `core/crates/shellrules/testdata/parity.json` (`TestParityVectorsAreCurrent`), Rust is never looser and reads plain lines the same (`never_looser_than_go_and_identical_on_plain_lines`). Rust writes `testdata/rust.json`, which Go checks (`TestRustPortIsNeverLooser`) |
+
+Changed: the Rust rules ask about lines the Go host lets pass, never the reverse (ADR 0012).
+
+## `internal/workspace` to `core/crates/workspace` (FUG-624)
+
+| | |
+| --- | --- |
+| Original | `internal/workspace` of this repository |
+| Stored format | Unchanged: the `workspaces` table, `fugue.toml`, the accepted copy, `WORKSPACE.md` |
+| Vector tests | Go writes `core/crates/workspace/testdata/parity.json` (`TestRustParityVectorsAreCurrent`): path patterns, secrets in values, ignore rules, Quick open ranking, language names, line endings, which files are valid, and the bytes of a patched file |
+
+Changed:
+
+- Differences in behaviour are in ADR 0012.
+- Calls are synchronous. Lifecycle calls take the database connection, to run inside `Store::call`.
+- The file watcher and its timers stay with the host: `OpenFiles` and `FileIndex` keep the state.
+
+Not ported: creating query files, the API collection files, resolving and classifying language server
+locations, Windows.
+
 ## `internal/vault` (F1.2)
 
 | | |

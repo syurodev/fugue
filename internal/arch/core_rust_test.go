@@ -17,7 +17,8 @@ import (
 // platform (fugue-platform), crypto (fugue-crypto), storage (fugue-storage), vault (fugue-vault),
 // vendorstore (fugue-vendorstore), urlpolicy (fugue-urlpolicy), transcript (fugue-transcript),
 // process (fugue-process), vendor-contract (fugue-vendor-contract), claude (fugue-claude),
-// secrets (fugue-secrets), secretstore (fugue-secretstore).
+// secrets (fugue-secrets), secretstore (fugue-secretstore), shellrules (fugue-shellrules),
+// workspace (fugue-workspace).
 
 const (
 	coreRoot       = "core"
@@ -38,6 +39,8 @@ const (
 	coreClaude     = "claude"
 	coreSecrets    = "secrets"
 	coreSecStore   = "secretstore"
+	coreShellRules = "shellrules"
+	coreWorkspace  = "workspace"
 	coreFileLimit  = 400
 )
 
@@ -57,6 +60,8 @@ func coreCrateTable() map[string][]string {
 		coreClaude:     {corePlatform, coreProcess, coreTranscript, coreVendorPort},
 		coreSecrets:    {corePlatform},
 		coreSecStore:   {corePlatform, coreSecrets, coreStorage, coreVault},
+		coreShellRules: {},
+		coreWorkspace:  {corePlatform, coreStorage, coreShellRules, coreSecrets},
 		coreHostd:      {coreRPC, coreProto, corePlatform, coreStorage},
 		coreMCPBridge:  {coreRPC, coreProto, corePlatform},
 	}
