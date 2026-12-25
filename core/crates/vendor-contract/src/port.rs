@@ -3,6 +3,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
@@ -12,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::attachment::Attachment;
 use crate::controls::{EffortSwitch, ModeCapability};
-use crate::observation::Observation;
+use crate::observation::{Observation, SlashCommand};
 
 /// What a probe can say about the vendor login without reading vendor credential files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -200,10 +201,31 @@ pub trait Adapter: Send + Sync {
     /// Spawns one session process. `spawned` runs once the process exists, also when the start
     /// fails later; it does not run when nothing was spawned.
     fn start<'a>(&'a self, spec: &'a StartSpec, spawned: Spawned) -> BoxFuture<'a, Result<Box<dyn Session>, Error>>;
+    /// Stops every session process this adapter started, also one whose start has not answered,
+    /// and returns once each stop has ended. The graceful part is cut at `kill_after`: what is
+    /// left is killed. Nothing starts afterwards.
+    fn shutdown(&self, kill_after: Duration) -> BoxFuture<'_, ()>;
 }
 
 /// One running vendor session.
 pub trait Session: Send + Sync {
+    /// The turn the vendor is running, also while its `send` has not returned yet, so that a stop
+    /// can reach it at once.
+    fn running_turn(&self) -> Option<TurnRef> {
+        None
+    }
+    /// The permission mode the vendor last reported as in effect; empty when it has none.
+    fn permission_mode(&self) -> String {
+        String::new()
+    }
+    /// The slash commands the vendor offers in this session.
+    fn slash_commands(&self) -> Vec<SlashCommand> {
+        Vec::new()
+    }
+    /// How the process ended, once it was closed.
+    fn exit_status(&self) -> ExitStatus {
+        ExitStatus::default()
+    }
     /// Delivers one message or slash command and returns the turn.
     fn send(&self, input: Input) -> BoxFuture<'_, Result<TurnRef, Error>>;
     /// Stops the turn.
@@ -223,7 +245,8 @@ pub trait Session: Send + Sync {
 
 /// The observations of one session, in order.
 pub trait Events: Send {
-    /// The next one; `None` once the vendor's output ended.
+    /// The next one; `None` once the vendor's output ended. It is cancel safe: a future dropped
+    /// before it is ready loses no observation.
     fn next(&mut self) -> BoxFuture<'_, Option<Observation>>;
 }
 

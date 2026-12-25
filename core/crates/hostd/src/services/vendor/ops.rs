@@ -1,0 +1,240 @@
+//! The calls of the Host API: each state-changing one runs once per `command_id`, detached from
+//! the caller, and a stop never waits behind a send. The port of `vendor_service.go`.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use fugue_platform::errcode::Code;
+use fugue_vendor_contract::{
+    check_attachments, inline_text, native_attachments, validate_input, Attachment, CloseReason, Input, InputOrigin,
+};
+use fugue_vendorstore::Session as Record;
+use tokio::time::Instant;
+
+use super::command::{digest, ANSWER_LIMIT};
+use super::deliver::Claim;
+use super::failure::{self, public, safe, state_refused, Failed};
+use super::finish::lost_run;
+use super::live::Command;
+use super::recover::Recorded;
+use super::start::{stopped, Profile, CLAUDE, SPAWN_LIMIT};
+use super::view::View;
+use super::VendorSessions;
+use crate::config::LogLevel;
+
+const CLOSE_LIMIT: Duration = Duration::from_secs(30);
+const INTERRUPT_LIMIT: Duration = Duration::from_secs(12);
+/// What Send does before the actor takes the message: a resume and the wait for the actor.
+const INPUT_LIMIT: Duration = SPAWN_LIMIT.saturating_add(ANSWER_LIMIT);
+const HOST_COMMANDS: [&str; 3] = ["/fugue:team", "/fugue:solo", "/fugue:account"];
+const RESUMABLE_BY_SEND: &str = "the vendor session is stopped; resume it to continue";
+
+fn still_running() -> Failed {
+    Failed::new(Code::DeadlineExceeded, "the vendor operation is still running; retry with the same command_id")
+}
+
+/// The `/fugue:` namespace is the host's: it never reaches a vendor.
+fn refuse_host_command(text: &str) -> Result<(), Failed> {
+    let command = text.trim_start();
+    if !command.starts_with("/fugue:") {
+        return Ok(());
+    }
+    if HOST_COMMANDS.contains(&command) {
+        return Err(Failed::new(Code::VendorCommandUnavailable, "the /fugue: command is not available yet"));
+    }
+    Err(Failed::new(Code::VendorUnknownCommand, "the /fugue: command is not available"))
+}
+
+/// One message as a client gave it.
+pub(super) struct Message {
+    pub(super) session_id: String,
+    pub(super) text: String,
+    pub(super) attachments: Vec<Attachment>,
+}
+
+/// What a start or resume request names.
+pub(super) struct Target {
+    pub(super) workspace_id: String,
+    pub(super) root_name: String,
+    pub(super) profile: Profile,
+}
+
+impl VendorSessions {
+    pub(super) fn refused(&self, operation: &str, ids: &str, failed: &Failed) {
+        let line = format!("vendor rpc refused operation={operation} error_code={}{ids}", failed.code);
+        self.log(LogLevel::Warn, &line);
+    }
+
+    pub(super) async fn start_command(self: &Arc<Self>, command_id: &str, vendor: &str, target: Target) -> Result<View, Failed> {
+        if vendor != CLAUDE {
+            return Err(Failed::new(Code::VendorUnsupported, "the vendor is not supported yet"));
+        }
+        let Target { workspace_id, root_name, profile } = target;
+        profile.validate()?;
+        let canonical = [
+            "start",
+            vendor,
+            &workspace_id,
+            &root_name,
+            &profile.model,
+            &profile.effort,
+            &profile.resume_session_id,
+            &profile.permission_mode,
+        ];
+        let service = Arc::clone(self);
+        let (workspace, root, chosen) = (workspace_id.clone(), root_name.clone(), profile.clone());
+        let work = async move { service.start(&workspace, &root, chosen).await.map(Some) };
+        let done = self.commands.run(command_id, &canonical, SPAWN_LIMIT, work).await?;
+        done.flatten().ok_or_else(still_running)
+    }
+
+    pub(super) async fn resume_command(self: &Arc<Self>, command_id: &str, session: &str, target: Target) -> Result<View, Failed> {
+        let Target { workspace_id, root_name, profile } = target;
+        if !profile.resume_session_id.is_empty() {
+            return Err(Failed::new(Code::VendorInvalidProfile, "resume uses the session's stored handle"));
+        }
+        profile.validate()?;
+        let canonical = ["resume", session, &workspace_id, &root_name, &profile.model, &profile.effort];
+        let service = Arc::clone(self);
+        let (id, workspace, root, mode) = (session.to_owned(), workspace_id.clone(), root_name.clone(), profile.permission_mode.clone());
+        let work = async move {
+            let info = service.bound(&id, &workspace, &root).await?;
+            service.resume(info, mode, true).await?;
+            service.view(&id).await.map(Some)
+        };
+        let done = self.commands.run(command_id, &canonical, SPAWN_LIMIT, work).await?;
+        done.flatten().ok_or_else(still_running)
+    }
+
+    pub(super) async fn send_command(self: &Arc<Self>, command_id: &str, message: Message) -> Result<(), Failed> {
+        let Message { session_id, text, attachments } = message;
+        refuse_host_command(&text)?;
+        check_attachments(&attachments).map_err(|err| Failed::keep(&err))?;
+        let input = Input {
+            text: format!("{text}{}", inline_text(&attachments)),
+            origin: InputOrigin::User,
+            attachments: native_attachments(&attachments),
+        };
+        let canonical = ["send", &session_id, &text];
+        let claim = Claim::new(command_id, digest(&canonical));
+        let (service, id) = (Arc::clone(self), session_id.clone());
+        let work = async move { service.deliver(&id, input, claim).await.map(|()| None) };
+        let done = self.commands.run(command_id, &canonical, INPUT_LIMIT, work).await?;
+        done.map(drop).ok_or_else(still_running)
+    }
+
+    /// One delivery: the durable claim first, a resume if the session is stopped, then the actor.
+    async fn deliver(self: &Arc<Self>, session: &str, input: Input, claim: Claim) -> Result<(), Failed> {
+        if !self.unlocked() {
+            return Err(failure::vault_locked());
+        }
+        let records = self.transcripts.records();
+        // Also after the memory of the command is gone, and after a restart.
+        if claim.delivered(records, session).await? {
+            return Ok(());
+        }
+        let started = Instant::now();
+        self.resume_for_send(session).await?;
+        let resumed = started.elapsed();
+        validate_input(&input).map_err(|err| public(&err))?;
+        let sent = match self.live(session) {
+            Some(live) => live.call(|reply| Command::Send { input, claim, reply }).await.unwrap_or_else(|| Err(failure::not_live())),
+            None => Err(failure::not_live()),
+        };
+        let elapsed = started.elapsed();
+        if elapsed >= ANSWER_LIMIT {
+            let line = format!("vendor delivery was slow session_id={session} elapsed_ms={}", elapsed.as_millis());
+            self.log(LogLevel::Warn, &format!("{line} resume_ms={} delivered={}", resumed.as_millis(), sent.is_ok()));
+        }
+        match sent {
+            Err(failed) if failed.code == Code::VendorSessionNotFound => match records.snapshot(session).await {
+                Ok(info) if stopped(&info.state) => Err(Failed::new(Code::VendorSessionState, RESUMABLE_BY_SEND)),
+                _ => Err(failed),
+            },
+            sent => sent,
+        }
+    }
+
+    /// A message to a stopped session starts it again, when nothing is in doubt about it.
+    async fn resume_for_send(self: &Arc<Self>, session: &str) -> Result<(), Failed> {
+        if self.live(session).is_some() {
+            return Ok(());
+        }
+        // A session that cannot be read is left to the delivery, which refuses it.
+        let Ok(info) = self.transcripts.records().snapshot(session).await else { return Ok(()) };
+        if !stopped(&info.state) {
+            return Ok(());
+        }
+        // A team session is its team's to start again.
+        if info.role == "team_manager" || info.role == "member" {
+            return Err(Failed::new(Code::VendorSessionState, RESUMABLE_BY_SEND));
+        }
+        self.resume(info, String::new(), false).await
+    }
+
+    /// Stops the running turn at once; `false` when the stop is still on its way.
+    pub(super) async fn interrupt_command(self: &Arc<Self>, command_id: &str, session: &str) -> Result<bool, Failed> {
+        let (service, id) = (Arc::clone(self), session.to_owned());
+        let work = async move {
+            let live = service.live(&id).ok_or_else(failure::not_live)?;
+            live.interrupt(service.relay.as_ref()).map(|()| None)
+        };
+        let done = self.commands.run(command_id, &["interrupt", session], INTERRUPT_LIMIT, work).await?;
+        Ok(done.is_some())
+    }
+
+    pub(super) async fn close_command(self: &Arc<Self>, command_id: &str, session: &str) -> Result<bool, Failed> {
+        let (service, id) = (Arc::clone(self), session.to_owned());
+        let work = async move { service.close_session(&id).await.map(|()| None) };
+        let done = self.commands.run(command_id, &["close", session], CLOSE_LIMIT, work).await?;
+        Ok(done.is_some())
+    }
+
+    async fn close_session(&self, session: &str) -> Result<(), Failed> {
+        if let Some(live) = self.live(session) {
+            live.request_close(CloseReason::UserRequest);
+            live.wait().await;
+            return Ok(());
+        }
+        // As the Go host: of an unreadable session only the code is told.
+        let info = self.transcripts.records().snapshot(session).await.map_err(|err| public(&safe(&err)))?;
+        match info.state.as_str() {
+            "closed" => Ok(()),
+            "detached" => self.close_stopped(info).await,
+            // No actor and not stopped: only a race with its start.
+            _ => Err(failure::not_live()),
+        }
+    }
+
+    /// Closes a session whose process went already. The transcript and the resume handle stay.
+    async fn close_stopped(&self, info: Record) -> Result<(), Failed> {
+        self.transcripts.register_session(&info.id).map_err(|err| public(&err))?;
+        let recorded = Recorded {
+            session_id: &info.id,
+            pid: info.process_pid,
+            start_token: &info.process_start_token,
+            scope_unit: &info.process_scope_unit,
+        };
+        let doubt = self.reap_recorded(recorded).await;
+        if let Some(doubt) = doubt {
+            self.hold(&info.id, doubt);
+        }
+        let records = self.transcripts.records();
+        let mut events: Vec<_> = records.unsettled_items(&info.id).await.map_err(|err| public(&err))?.into_iter().map(lost_run).collect();
+        let mut closed = fugue_vendorstore::Event::new("VendorSessionClosed");
+        "closed".clone_into(&mut closed.state);
+        CloseReason::UserRequest.as_str().clone_into(&mut closed.close_reason);
+        if doubt.is_none() { "proved" } else { "unknown" }.clone_into(&mut closed.stop_proof);
+        events.push(closed);
+        let mut sequence = info.last_sequence;
+        for event in events {
+            let notify = !event.state.is_empty();
+            sequence = records.append(&info.id, sequence, event).await.map_err(|err| public(&err))?;
+            if notify {
+                self.publish_changes().await;
+            }
+            self.transcripts.publish_committed(&info.id, sequence).await.map_err(|_| state_refused())?;
+        }
+        Ok(())
+    }
+}

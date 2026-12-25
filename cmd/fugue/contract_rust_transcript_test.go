@@ -43,8 +43,8 @@ const (
 func transcriptCases() []contractCase {
 	return []contractCase{
 		{name: "transcript refusals", seed: seedKeyring, run: runTranscriptRefusals},
-		{name: "a locked transcript shows metadata only", seed: seedTranscript, seededTables: true, run: runTranscriptLocked},
-		{name: "a transcript masks a stored secret", seed: seedSecretTranscript, seededTables: true, run: runTranscriptUnlocked},
+		{name: "a locked transcript shows metadata only", seed: seedTranscript, run: runTranscriptLocked},
+		{name: "a transcript masks a stored secret", seed: seedSecretTranscript, run: runTranscriptUnlocked},
 	}
 }
 

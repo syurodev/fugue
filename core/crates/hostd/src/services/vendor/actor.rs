@@ -1,0 +1,331 @@
+//! The actor of one running session: the one writer of its journal. It takes commands, the
+//! vendor's observations, vault changes and stop results one at a time. The port of
+//! `vendor_session_actor.go`.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use fugue_platform::errcode::{Code, Error};
+use fugue_transcript::{Content, Metadata, NoticeContent, NoticeMetadata};
+use fugue_vault::State as VaultState;
+use fugue_vendor_contract::{transition, Activity, Events, Fact, FactKind, SessionState, SlashCommand, State, WaitingReason};
+use fugue_vendorstore::{Event, Session as Record};
+use tokio::sync::mpsc;
+
+use super::failure::{public, vault_locked, Failed};
+use super::live::{Command, Live, Signal};
+use super::recover::Recorded;
+use super::VendorSessions;
+use crate::config::LogLevel;
+
+pub(super) const TURN_ENDED: &str = "VendorTurnEnded";
+pub(super) const STATE_CHANGED: &str = "VendorSessionStateChanged";
+pub(super) const SESSION_CLOSED: &str = "VendorSessionClosed";
+/// The crash hook of the recovery tests, as in the Go host.
+const CRASH_TURN_ACTIVE: &str = "vendor_turn_active";
+const CRASH_EXIT_CODE: i32 = 137;
+
+const LEFTOVER_NOTICE: &str = "resume_leftover";
+const LEFTOVER_TEXT: &str = "The previous vendor process ended, but the host could not confirm that everything it started has ended. \
+     A background command of the previous run may still be working.";
+
+/// A failure that ends the actor: a write it could not make, or a vendor that never answered a
+/// delivery. It carries fixed words and a code only, so it can be logged.
+#[derive(Debug, Clone)]
+pub(super) struct Fault {
+    pub(super) op: &'static str,
+    pub(super) kind: String,
+    pub(super) code: Code,
+    pub(super) silent: bool,
+}
+
+impl Fault {
+    pub(super) fn write(op: &'static str, kind: &str, err: &Error) -> Self {
+        Self { op, kind: kind.to_owned(), code: err.code(), silent: false }
+    }
+
+    pub(super) fn silent() -> Self {
+        Self { op: "deliver", kind: String::new(), code: Code::VendorDeliveryUnknown, silent: true }
+    }
+
+    /// What the caller of the command that failed is told.
+    pub(super) fn answer(&self) -> Failed {
+        if self.silent {
+            return super::failure::delivery_unknown();
+        }
+        public(&Error::new(self.code, "vendor session operation failed"))
+    }
+}
+
+pub(super) struct Actor {
+    pub(super) host: Arc<VendorSessions>,
+    pub(super) live: Arc<Live>,
+    pub(super) info: Record,
+    pub(super) state: State,
+    pub(super) sequence: i64,
+    pub(super) cwd: PathBuf,
+    /// The turns the store holds open.
+    pub(super) turns: BTreeSet<String>,
+    /// Vendor-origin turns that ended: a late item is stored under the closed row, which the
+    /// store would refuse to open again.
+    pub(super) closed_turns: HashSet<String>,
+    /// The turn baseline of each open turn.
+    pub(super) baselines: HashMap<String, Option<String>>,
+    pub(super) slash_commands: Vec<SlashCommand>,
+    /// The title last written and one that waits for an unlocked vault; memory only.
+    pub(super) title: String,
+    pub(super) pending_title: String,
+    /// The turn a vault lock asked the vendor to stop.
+    pub(super) vault_interrupt: Option<String>,
+    pub(super) activity: Activity,
+    /// Set once the session row is written: nothing of the vendor is read before.
+    pub(super) attached: bool,
+    pub(super) finished: bool,
+    pub(super) stop_proved: bool,
+}
+
+impl Actor {
+    pub(super) fn new(host: Arc<VendorSessions>, live: Arc<Live>, info: Record, cwd: PathBuf) -> Self {
+        let state = State {
+            kind: SessionState::parse(&info.state).unwrap_or(SessionState::Starting),
+            reason: WaitingReason::parse(&info.waiting_reason),
+        };
+        let sequence = info.last_sequence.max(1);
+        Self {
+            host,
+            live,
+            info,
+            state,
+            sequence,
+            cwd,
+            turns: BTreeSet::new(),
+            closed_turns: HashSet::new(),
+            baselines: HashMap::new(),
+            slash_commands: Vec::new(),
+            title: String::new(),
+            pending_title: String::new(),
+            vault_interrupt: None,
+            activity: Activity::default(),
+            attached: false,
+            finished: false,
+            stop_proved: false,
+        }
+    }
+
+    /// Runs until the session ended. Dropping `events` would stop the session, so it is held for
+    /// as long.
+    pub(super) async fn run(
+        mut self,
+        mut commands: mpsc::Receiver<Command>,
+        mut signals: mpsc::Receiver<Signal>,
+        mut events: Box<dyn Events>,
+    ) {
+        let mut vault = self.host.vault.observe();
+        let (mut ended, mut observed) = (false, true);
+        while !self.finished {
+            tokio::select! {
+                command = commands.recv() => {
+                    let Some(command) = command else { break };
+                    self.command(command).await;
+                }
+                Some(signal) = signals.recv() => {
+                    let handled = self.signal(signal).await;
+                    self.or_fail(handled).await;
+                }
+                observation = events.next(), if self.attached && !ended => match observation {
+                    // Handled and dropped before the next one is read: it holds the live text.
+                    Some(observation) => {
+                        let handled = self.observe(observation).await;
+                        self.or_fail(handled).await;
+                    }
+                    // After a requested stop the result of that stop is what gets recorded.
+                    None => {
+                        ended = true;
+                        if self.live.close_requested().is_none() {
+                            let handled = self.exited().await;
+                            self.or_fail(handled).await;
+                        }
+                    }
+                },
+                alive = vault.changed(), if self.attached && observed => {
+                    observed = alive;
+                    let handled = self.vault_changed().await;
+                    self.or_fail(handled).await;
+                }
+            }
+        }
+        self.retire().await;
+    }
+
+    /// Leaves the registry. What a stop could not prove is checked and remembered first, so that
+    /// whoever waited for this session finds it.
+    async fn retire(self) {
+        let owner = self.live.session.peer_owner();
+        if !self.stop_proved {
+            let identity = owner.identity();
+            let recorded = Recorded {
+                session_id: &self.info.id,
+                pid: i64::from(identity.pid),
+                start_token: &identity.start_token,
+                scope_unit: &identity.scope_unit,
+            };
+            match self.host.reap_recorded(recorded).await {
+                Some(doubt) => self.host.hold(&self.info.id, doubt),
+                None => {
+                    // A closed row recorded unknown is proved now; any other row stays as it is.
+                    if self.host.transcripts.records().prove_closed_stop(&self.info.id).await.is_err() {
+                        self.log(LogLevel::Warn, "the stop of a closed vendor session was not recorded as proved");
+                    }
+                }
+            }
+        }
+        // Refused as a client until its tree is verified empty.
+        self.host.owners.retain(owner);
+        self.host.release(&self.live);
+        self.host.activity.forget(&self.info.id);
+        self.live.finished();
+    }
+
+    pub(super) async fn or_fail(&mut self, handled: Result<(), Fault>) {
+        if let Err(fault) = handled {
+            self.fail(fault).await;
+        }
+    }
+
+    async fn command(&mut self, command: Command) {
+        let (reply, handled) = match command {
+            Command::Create(reply) => (reply, self.create().await),
+            Command::Resume { leftover, reply } => (reply, self.resume(leftover).await),
+            Command::Ready(reply) => (reply, self.transition(FactKind::Ready, None).await),
+            Command::Send { input, claim, reply } => {
+                let answer = match self.send(input, claim).await {
+                    Ok(answer) => answer,
+                    // The session is recorded as stopped before the caller hears of it.
+                    Err(fault) => {
+                        let answer = Err(fault.answer());
+                        self.fail(fault).await;
+                        answer
+                    }
+                };
+                let _ = reply.send(answer);
+                return;
+            }
+        };
+        match handled {
+            Ok(()) => {
+                let _ = reply.send(Ok(()));
+            }
+            Err(fault) => {
+                let answer = fault.answer();
+                self.fail(fault).await;
+                let _ = reply.send(Err(answer));
+            }
+        }
+    }
+
+    pub(super) fn log(&self, level: LogLevel, message: &str) {
+        self.host.logger.log(level, &format!("{message} session_id={}", self.info.id));
+    }
+
+    pub(super) fn unlocked(&self) -> bool {
+        self.host.vault.snapshot().state == VaultState::Unlocked
+    }
+
+    /// Refuses to hand anything to the vendor once the vault locked.
+    pub(super) fn require_vault(&self) -> Result<(), Failed> {
+        if self.unlocked() {
+            Ok(())
+        } else {
+            Err(vault_locked())
+        }
+    }
+
+    pub(super) fn fugue_turn(&self) -> Option<String> {
+        self.live.gate().turn.clone()
+    }
+
+    pub(super) fn next_state(&self, kind: FactKind, reason: Option<WaitingReason>) -> Result<State, Fault> {
+        let code = if kind == FactKind::TurnFailed { "vendor_failure" } else { "" };
+        transition(self.state, Fact { kind, reason, code }).map(|(next, _)| next).map_err(|err| Fault::write("transition", "", &err))
+    }
+
+    /// A state change event with `next` in it.
+    pub(super) fn state_event(next: State) -> Event {
+        let mut event = Event::new(STATE_CHANGED);
+        next.kind.as_str().clone_into(&mut event.state);
+        next.reason.map_or("", WaitingReason::as_str).clone_into(&mut event.waiting_reason);
+        event
+    }
+
+    pub(super) async fn transition(&mut self, kind: FactKind, reason: Option<WaitingReason>) -> Result<(), Fault> {
+        let next = self.next_state(kind, reason)?;
+        self.append(Self::state_event(next)).await?;
+        self.state = next;
+        Ok(())
+    }
+
+    async fn create(&mut self) -> Result<(), Fault> {
+        let records = self.host.transcripts.records();
+        records.create_session(self.info.clone()).await.map_err(|err| Fault::write("create_session", "", &err))?;
+        self.host.publish_changes().await;
+        self.host.transcripts.register_session(&self.info.id).map_err(|err| Fault::write("register_session", "", &err))?;
+        self.attached = true;
+        self.log_start("fresh");
+        Ok(())
+    }
+
+    async fn resume(&mut self, leftover: bool) -> Result<(), Fault> {
+        let next = self.next_state(FactKind::Resume, None)?;
+        self.host.transcripts.register_session(&self.info.id).map_err(|err| Fault::write("register_session", "", &err))?;
+        let mut starting = Event::new(STATE_CHANGED);
+        SessionState::Starting.as_str().clone_into(&mut starting.state);
+        starting.process_pid = self.info.process_pid;
+        starting.process_start_token = self.info.process_start_token.clone();
+        starting.process_scope_unit = self.info.process_scope_unit.clone();
+        starting.permission_mode = self.info.permission_mode.clone();
+        starting.effort = Some(self.info.effort.clone());
+        self.append(starting).await?;
+        // Before any frame of the new process is read: only the old one's runs are stored as not
+        // ended here.
+        self.settle().await?;
+        self.state = next;
+        if leftover {
+            self.warn_leftover().await?;
+        }
+        self.attached = true;
+        self.log_start("resume");
+        Ok(())
+    }
+
+    /// Tells the user that the previous run may have left a command running.
+    async fn warn_leftover(&mut self) -> Result<(), Fault> {
+        let metadata =
+            NoticeMetadata { level: "warning".to_owned(), code: LEFTOVER_NOTICE.to_owned(), findings: 0, files: 0, scan_incomplete: false };
+        let content = NoticeContent {
+            text: LEFTOVER_TEXT.to_owned(),
+            hook: String::new(),
+            event: String::new(),
+            outcome: String::new(),
+            exit_code: None,
+            link: String::new(),
+        };
+        self.notice(Metadata::Notice(metadata), Content::Notice(content)).await
+    }
+
+    fn log_start(&self, mode: &str) {
+        let info = &self.info;
+        let line = format!(
+            "vendor session started vendor={} account_id={} workspace_id={} root={} mode={mode}",
+            info.vendor, info.account_id, info.workspace_id, info.workspace_root
+        );
+        self.log(LogLevel::Info, &line);
+    }
+
+    /// The crash hook, after a turn is recorded as running.
+    pub(super) fn crash_point(&self) {
+        if self.host.crash_point.as_deref() == Some(CRASH_TURN_ACTIVE) {
+            std::process::exit(CRASH_EXIT_CODE);
+        }
+    }
+}

@@ -34,7 +34,7 @@ use discovery::{remove_host_file, write_host_file, HostFile};
 use events::EventHub;
 use hooks::HostHooks;
 use log::HostLogger;
-use services::{accounts, host, secrets, transcript, vault as vault_service, Core};
+use services::{accounts, host, secrets, transcript, vault as vault_service, vendor, Core};
 use state::HostState;
 use stop::{abandon, watch_stop, STOP_DEADLINE};
 
@@ -133,6 +133,16 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         env,
     };
     let accounts = accounts::open(ports).map_err(|e| format!("open the vendor accounts: {e}"))?;
+    let vendors = vendor::open(vendor::Host {
+        data_dir: &data_dir,
+        crash_point: cfg.crash_point.clone(),
+        store: &store,
+        vault: &vault,
+        transcripts: &transcripts,
+        hub: &hub,
+        logger: &logger,
+    })
+    .await?;
     let hf = HostFile {
         pid: std::process::id(),
         started_at: state.started_at_rfc3339.clone(),
@@ -145,17 +155,29 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
     logger.log(LogLevel::Info, "fugue-hostd started");
 
-    let core = Arc::new(Core { state: Arc::clone(&state), logger: Arc::clone(&logger), hub, store, vault, transcripts, secrets, accounts });
+    let core =
+        Arc::new(Core { state: Arc::clone(&state), logger: Arc::clone(&logger), hub, store, vault, transcripts, secrets, accounts, vendors });
     let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
     let router = host::routes(router, &core);
     let router = vault_service::routes(router, &core);
     let router = transcript::routes(router, &core, &core.transcripts);
     let router = secrets::routes(router, &core).map_err(|e| format!("route the secrets: {e}"))?;
     let router = accounts::routes(router, &core);
+    let router = vendor::routes(router, &core, &core.vendors).map_err(|e| format!("route the vendor sessions: {e}"))?;
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)));
+    // The vendors stop as the drain starts: a request that waits for one ends with it.
+    let (vendors, mut draining) = (Arc::clone(&core.vendors), state.stream_end_rx());
+    tokio::spawn(async move {
+        if draining.wait_for(|draining| *draining).await.is_ok() {
+            vendors.close(vendor::STOP_LIMIT).await;
+        }
+    });
     let serve_res = bound.serve(router, shutdown_rx, hooks).await;
 
     let _ = remove_host_file(&data_dir);
+    // Before anything that ends the process: no vendor outlives the host. Their last events are
+    // also sealed and published by what closes below.
+    core.vendors.close(vendor::STOP_LIMIT).await;
     if let Err(err) = &serve_res {
         // A handler may still be writing: exit with the directory lock held, so the next host
         // cannot take it before this process and its threads are gone.

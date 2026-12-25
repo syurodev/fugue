@@ -50,6 +50,7 @@ fugue-login = { path = "crates/login" }
 fugue-claude = { path = "crates/claude" }
 fugue-remoteimage = { path = "crates/remoteimage" }
 fugue-vendorstore = { path = "crates/vendorstore" }
+fugue-workspace = { path = "crates/workspace" }
 
 # RPC & protobuf boundary (isolated to crates/rpc and crates/proto).
 # Upgrade connectrpc, buffa or hyper only through a ticket that re-runs the transport suite:

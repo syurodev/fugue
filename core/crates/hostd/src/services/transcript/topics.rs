@@ -146,7 +146,6 @@ impl Transcripts {
     }
 
     /// Publishes one committed journal record on the session's durable topic.
-    #[allow(dead_code)]
     pub(crate) async fn publish_committed(&self, session: &str, at: i64) -> Result<(), Error> {
         if at < 1 {
             return Err(Error::new(Code::InvalidArgument, "transcript event sequence must be positive"));

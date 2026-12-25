@@ -1,0 +1,92 @@
+//! Resume after a crash of the host, by what can be confirmed about the old process tree.
+
+use fugue_platform::errcode::Code;
+use fugue_vendorstore::Session;
+
+use super::*;
+
+const HANDLE: &str = "0197a3b0-0000-7000-8000-00000000abcd";
+/// No process and no group has it, so nothing can be signalled.
+const NO_PID: i64 = 2_147_483_600;
+
+/// A session an earlier host left running, with what it recorded of the process.
+async fn left_behind(data: &Data, id: &str, token: &str, scope_unit: &str) {
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let records = VendorStore::new(Arc::clone(&data.store), data.vault.clone(), clock, Arc::new(OsRandom), Config::default()).unwrap();
+    let session = Session {
+        id: id.to_owned(),
+        vendor: "claude".to_owned(),
+        account_id: "default".to_owned(),
+        role: "assistant".to_owned(),
+        state: "starting".to_owned(),
+        workspace_id: data.workspace.clone(),
+        workspace_root: "repo".to_owned(),
+        resume_handle: HANDLE.to_owned(),
+        process_pid: NO_PID,
+        process_start_token: token.to_owned(),
+        process_scope_unit: scope_unit.to_owned(),
+        ..Session::default()
+    };
+    records.create_session(session).await.unwrap();
+}
+
+fn this_boot() -> String {
+    format!("{}:1", fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap().trim())
+}
+
+fn earlier_boot() -> &'static str {
+    "00000000-0000-0000-0000-000000000000:1"
+}
+
+async fn resume(host: &Host, command: &str, session: &str) -> Result<view::View, failure::Failed> {
+    let target = ops::Target { workspace_id: String::new(), root_name: String::new(), profile: start::Profile::default() };
+    host.service.resume_command(command, session, target).await
+}
+
+async fn warned(host: &Host, session: &str) -> bool {
+    let items = host.transcripts.records().transcript(session, 0, 100).await.unwrap();
+    items.iter().any(|item| item.kind == "notice" && item.metadata.code == "resume_leftover")
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tree_confirmed_gone_resumes_without_a_warning() {
+    let data = Data::new().await;
+    left_behind(&data, "s-gone", earlier_boot(), "").await;
+    let host = Host::over(data, Arc::default()).await;
+    assert_eq!(resume(&host, "resume-1", "s-gone").await.unwrap().state, "ready");
+    assert!(!warned(&host, "s-gone").await);
+    assert_eq!(host.vendor.specs.lock().unwrap().last().unwrap().resume_session_id, HANDLE);
+    host.stop().await;
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_leader_confirmed_gone_is_for_the_user_alone_and_with_a_warning() {
+    let data = Data::new().await;
+    left_behind(&data, "s-leader", &this_boot(), "").await;
+    let host = Host::over(data, Arc::default()).await;
+    let listed = host.service.list().await.unwrap().0;
+    assert!(listed.iter().any(|view| view.session_id == "s-leader" && view.resumable && view.resume_block.is_empty()));
+    // A message does not start it by itself.
+    let refused = host.send("send-1", "s-leader", "hello").await.unwrap_err();
+    assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::RESUME_UNPROVED));
+    assert!(host.vendor.specs.lock().unwrap().is_empty());
+    assert_eq!(resume(&host, "resume-1", "s-leader").await.unwrap().state, "ready");
+    assert!(warned(&host, "s-leader").await);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_leader_not_confirmed_gone_is_refused() {
+    let data = Data::new().await;
+    // A scope that cannot be a unit of ours: nothing is read as gone and nothing is signalled.
+    left_behind(&data, "s-unknown", earlier_boot(), "not a unit").await;
+    let host = Host::over(data, Arc::default()).await;
+    let listed = host.service.list().await.unwrap().0;
+    assert!(listed.iter().any(|view| view.session_id == "s-unknown" && !view.resumable && view.resume_block == "stop_unproved"));
+    let refused = resume(&host, "resume-1", "s-unknown").await.unwrap_err();
+    assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::RESUME_UNPROVED));
+    assert!(host.vendor.specs.lock().unwrap().is_empty());
+    host.stop().await;
+}

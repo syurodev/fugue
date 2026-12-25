@@ -126,7 +126,7 @@ async fn a_delta_masked_across_a_lock_and_an_unlock_never_lands() {
     let (release, gate) = mpsc::channel();
     let mask = Arc::new(Held { entered, release: Mutex::new(Some(gate)) });
     let host = Host::start_with(None, Some(mask)).await;
-    host.service.stream_item("s", "said", 0, ViewKind::Text, Kind::AssistantMessage, "a draft".to_owned());
+    host.service.stream_item("s", "said", 0, ViewKind::Text, Kind::AssistantMessage, "a draft");
     inside.recv_timeout(DEADLINE).unwrap();
     host.vault.lock();
     unlock(&host.vault).await;

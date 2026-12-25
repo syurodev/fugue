@@ -668,10 +668,12 @@ dependencies = [
  "fugue-vault",
  "fugue-vendor-contract",
  "fugue-vendorstore",
+ "fugue-workspace",
  "futures",
  "jiff 1.1.1",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "tokio-util",
 ]

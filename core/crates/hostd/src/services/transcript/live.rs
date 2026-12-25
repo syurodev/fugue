@@ -2,9 +2,6 @@
 //! the write path that records items and publishes them. The port of the live half of
 //! `internal/app/transcript.go`, `transcript_topics.go` and `transcript_write.go`.
 
-// No vendor session runs in this host yet: only the tests drive the write path.
-#![allow(dead_code)]
-
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -170,7 +167,7 @@ impl Transcripts {
 
     /// Takes one streaming update of an item. Updates for an unknown session, and every update
     /// while the vault is locked, are dropped.
-    pub(crate) fn stream_item(self: &Arc<Self>, session: &str, item: &str, base: u64, kind: ViewKind, item_kind: Kind, content: String) {
+    pub(crate) fn stream_item(self: &Arc<Self>, session: &str, item: &str, base: u64, kind: ViewKind, item_kind: Kind, content: &str) {
         let Some(live) = self.live_of(session).filter(|_| self.epoch().is_some()) else { return };
         let publisher = {
             let mut held = live.held();
@@ -189,7 +186,7 @@ impl Transcripts {
             held.publisher.clone()
         };
         if let Some(publisher) = publisher {
-            publisher.update(item, base, kind, item_kind, content);
+            publisher.grow(item, base, kind, item_kind, content);
         }
     }
 

@@ -28,6 +28,27 @@ const SESSION_EXISTS: &str = "SELECT 1 FROM vendor_sessions WHERE session_id=?";
 /// Seals `data` under the session's key, drawing one for the first payload, and returns the new
 /// payload's ID.
 pub(crate) fn write(conn: &Connection, context: &Context, session: &str, kind: &str, data: &[u8], now: &str) -> Result<String, Error> {
+    let mut bytes = [0; 16];
+    context.random.as_ref().fill(&mut bytes).map_err(unavailable)?;
+    let mut id = String::with_capacity(2 * bytes.len());
+    // Writing to a String cannot fail.
+    for byte in bytes {
+        let _ = write!(id, "{byte:02x}");
+    }
+    write_as(conn, context, session, &id, kind, data, now)?;
+    Ok(id)
+}
+
+/// [`write`] under an identifier the caller chose; it must be unused.
+pub(crate) fn write_as(
+    conn: &Connection,
+    context: &Context,
+    session: &str,
+    id: &str,
+    kind: &str,
+    data: &[u8],
+    now: &str,
+) -> Result<(), Error> {
     if data.len() > MAX_PAYLOAD_PLAINTEXT_BYTES {
         return Err(invalid("payload limit exceeded"));
     }
@@ -45,21 +66,14 @@ pub(crate) fn write(conn: &Connection, context: &Context, session: &str, kind: &
             key
         }
     };
-    let mut bytes = [0; 16];
-    random.fill(&mut bytes).map_err(unavailable)?;
-    let mut id = String::with_capacity(2 * bytes.len());
-    // Writing to a String cannot fail.
-    for byte in bytes {
-        let _ = write!(id, "{byte:02x}");
-    }
-    let envelope = seal_payload(random, binding(session, &id, kind, KEY_ID), key.reveal(), data).map_err(unavailable)?;
+    let envelope = seal_payload(random, binding(session, id, kind, KEY_ID), key.reveal(), data).map_err(unavailable)?;
     statement::execute(conn, INSERT_PAYLOAD, params![id, session, kind, data.len() as i64, envelope]).map_err(sql("store the payload"))?;
-    Ok(id)
+    Ok(())
 }
 
 /// The vault reports a lock, and nothing else here, as a failed precondition: that is told as what
 /// it is, and every other failure as it is.
-fn vault_failure(err: Error) -> Error {
+pub(crate) fn vault_failure(err: Error) -> Error {
     if refusal_of(&err).is_none() && err.code() == Code::FailedPrecondition {
         unavailable(Refusal::VaultLocked.error())
     } else {

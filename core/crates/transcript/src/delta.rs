@@ -115,6 +115,24 @@ impl DeltaCoalescer {
         Ok(Self { shared, task })
     }
 
+    /// [`DeltaCoalescer::update`] for a text that only grows while it streams: what was appended
+    /// to the pending content is copied, not the whole text for every delta. The text is copied in
+    /// full only when nothing is pending, so at most once for each view that is published.
+    pub fn grow(&self, id: &str, base_revision: u64, kind: ViewKind, item_kind: Kind, text: &str) {
+        let mut state = self.shared.state();
+        if let Some(pending) = state.pending.get_mut(id) {
+            if pending.base_revision == base_revision && pending.kind == kind && continues(&pending.content, text) {
+                let held = pending.content.len();
+                pending.content.push_str(text.get(held..).unwrap_or_default());
+                drop(state);
+                self.shared.wake.notify_one();
+                return;
+            }
+        }
+        drop(state);
+        self.update(id, base_revision, kind, item_kind, text.to_owned());
+    }
+
     /// Replaces an item's pending content.
     pub fn update(&self, id: &str, base_revision: u64, kind: ViewKind, item_kind: Kind, content: String) {
         let mut state = self.shared.state();
@@ -174,6 +192,15 @@ impl Drop for DeltaCoalescer {
     fn drop(&mut self) {
         self.task.stop();
     }
+}
+
+/// How much of the held text is compared to tell that `text` continues it: a stream that started
+/// over under the same item is replaced, not appended to.
+const TAIL: usize = 64;
+
+fn continues(held: &str, text: &str) -> bool {
+    let from = held.len().saturating_sub(TAIL);
+    text.len() >= held.len() && text.is_char_boundary(held.len()) && held.as_bytes().get(from..) == text.as_bytes().get(from..held.len())
 }
 
 fn stopped() -> Error {

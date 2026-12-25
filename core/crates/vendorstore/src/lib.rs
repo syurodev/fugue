@@ -17,6 +17,7 @@
 mod append;
 mod batch;
 mod changes;
+mod claim;
 mod error;
 mod metadata;
 mod overview;
@@ -33,6 +34,7 @@ mod validate;
 mod writer;
 
 pub use changes::{ChangeKind, SessionChange, CHANGE_JOURNAL_RETENTION};
+pub use claim::CommandClaim;
 pub use error::{refusal_of, Refusal};
 pub use metadata::{EventMetadata, ItemMetadata};
 pub use store::{Config, VendorStore};

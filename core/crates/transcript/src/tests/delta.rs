@@ -223,3 +223,24 @@ async fn an_item_completed_long_ago_still_refuses_a_stale_view() {
     deltas.close().await.unwrap();
     assert_eq!(published(&sink), 0);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_grown_text_is_published_whole_and_a_new_stream_replaces_it() {
+    let (deltas, sink, _supervisor) = coalescer();
+    let grow = |text: &str| deltas.grow("one", 0, ViewKind::Text, Kind::AssistantMessage, text);
+    // No await between these, so each batch is one pending item.
+    grow("h\u{e9}");
+    grow("h\u{e9}llo");
+    sink.wait(1).await;
+    assert_eq!(sink.read(|events| events[0].0.view.text.clone()), "h\u{e9}llo");
+    grow("h\u{e9}llo there");
+    // Shorter, then the same length with another ending, then one cut inside a character.
+    grow("over");
+    grow("next");
+    sink.wait(2).await;
+    assert_eq!(sink.read(|events| events[1].0.view.text.clone()), "next");
+    grow("abc");
+    grow("ab\u{e9}");
+    sink.wait(3).await;
+    assert_eq!(sink.read(|events| events[2].0.view.text.clone()), "ab\u{e9}");
+}

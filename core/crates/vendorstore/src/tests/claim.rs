@@ -1,0 +1,53 @@
+//! The command claims: one per command, sealed, durable and removed with its session.
+
+use fugue_platform::redact::Secret;
+
+use super::*;
+use crate::{refusal_of, Refusal};
+
+const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const DIGEST: &[u8] = b"planted-command-digest-51c2";
+
+#[tokio::test]
+async fn a_command_is_claimed_once_across_sessions_and_restarts() {
+    let dir = TempDir::new();
+    let first = fixture(&dir).await;
+    first.session("s").await;
+    first.session("t").await;
+    assert!(first.vendor.command_claim(KEY).await.unwrap().is_none());
+    first.vendor.claim_command("s", KEY, DIGEST.to_vec()).await.unwrap();
+    for session in ["s", "t"] {
+        let again = first.vendor.claim_command(session, KEY, DIGEST.to_vec()).await.unwrap_err();
+        assert_eq!(refusal_of(&again), Some(Refusal::CommandClaimed), "{session}");
+    }
+    let claim = first.vendor.command_claim(KEY).await.unwrap().unwrap();
+    assert_eq!((claim.session_id.as_str(), claim.delivered), ("s", false));
+    assert_eq!(claim.digest.reveal(), DIGEST);
+    // Neither record is an event: the journal and its sequence are untouched.
+    assert_eq!(first.vendor.snapshot("s").await.unwrap().last_sequence, 1);
+    first.vendor.command_delivered("s", KEY).await.unwrap();
+    first.shutdown().await;
+
+    let second = open(dir.path(), Config::default()).await;
+    let claim = second.vendor.command_claim(KEY).await.unwrap().unwrap();
+    assert_eq!((claim.session_id.as_str(), claim.delivered), ("s", true));
+    let database = std::fs::read(dir.path().join(fugue_storage::DB_FILE_NAME)).unwrap();
+    assert!(!database.windows(DIGEST.len()).any(|window| window == DIGEST), "the digest is stored sealed");
+    second.vendor.purge_session("s").await.unwrap();
+    assert!(second.vendor.command_claim(KEY).await.unwrap().is_none());
+    second.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_locked_vault_claims_nothing() {
+    let dir = TempDir::new();
+    let fixture = fixture(&dir).await;
+    fixture.session("s").await;
+    fixture.vault.lock();
+    let refused = fixture.vendor.claim_command("s", KEY, DIGEST.to_vec()).await.unwrap_err();
+    assert_eq!(refusal_of(&refused), Some(Refusal::VaultLocked));
+    fixture.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
+    assert!(fixture.vendor.command_claim(KEY).await.unwrap().is_none());
+    assert!(fixture.vendor.claim_command("s", "not-a-key", DIGEST.to_vec()).await.is_err());
+    fixture.shutdown().await;
+}

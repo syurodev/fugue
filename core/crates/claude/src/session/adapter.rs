@@ -18,6 +18,7 @@ use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
 
 use super::launch::{listing_argv, probe_env, search_path};
+use super::running::Running;
 use super::start::ClaudeSession;
 use crate::{capability, classify_login, control_request, model_listing, ControlRequest, LOGIN_ARGS, LOGIN_STATUS_ARGS};
 
@@ -63,6 +64,7 @@ impl ClaudeConfig {
 #[derive(Clone)]
 pub struct ClaudeAdapter {
     pub(super) config: Arc<ClaudeConfig>,
+    pub(super) running: Arc<Running>,
 }
 
 /// Stops the listing process, also when the caller goes away.
@@ -78,7 +80,7 @@ impl Drop for StopOnDrop {
 
 impl ClaudeAdapter {
     pub fn new(config: ClaudeConfig) -> Self {
-        Self { config: Arc::new(config) }
+        Self { config: Arc::new(config), running: Arc::default() }
     }
 
     fn resolve(&self) -> Result<PathBuf, Error> {
@@ -90,7 +92,7 @@ impl ClaudeAdapter {
         if self.config.binary.is_absolute() {
             return self.resolve();
         }
-        Ok(self.probe_home(home, self.config.processes.closing()).await?.path)
+        Ok(self.probe_home(home, &self.running.closing.child_token()).await?.path)
     }
 
     fn command(&self, path: PathBuf, args: &[&str], home: &AccountHome) -> Result<Command, Error> {
@@ -196,6 +198,10 @@ impl Adapter for ClaudeAdapter {
             let session = super::shared::detached(ClaudeSession::start(adapter, spec, Some(spawned))).await?;
             Ok(Box::new(session) as Box<dyn Session>)
         })
+    }
+
+    fn shutdown(&self, kill_after: Duration) -> BoxFuture<'_, ()> {
+        Box::pin(self.running.shutdown(kill_after))
     }
 }
 

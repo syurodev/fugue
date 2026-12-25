@@ -200,7 +200,6 @@ impl EventHub {
     }
 
     /// Sends a durable topic's subscribers transient state that is not part of its sequence.
-    #[allow(dead_code)]
     pub(crate) fn publish_live(&self, name: &str, mut event: Event) {
         let topics = self.topics();
         if let Some(topic) = topics.by_name.get(name) {
@@ -227,7 +226,6 @@ impl EventHub {
     }
 
     /// Ends a topic's subscribers with `resync_required`.
-    #[allow(dead_code)]
     pub(crate) fn resync(&self, name: &str) -> bool {
         let topics = self.topics();
         topics.by_name.get(name).inspect(|topic| topic.subscribers.iter().for_each(|s| s.resync())).is_some()

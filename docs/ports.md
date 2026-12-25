@@ -544,13 +544,7 @@ the Go host:
   out without its view. A lock also empties the catch-up ring of every delta topic.
 - A resume of a durable topic that is more than 4000 events behind gets a snapshot, not the events.
 - A forced shutdown waits up to 500 ms for replies already written before it cuts their connections.
-- No vendor session runs in this host yet, so nothing calls the write path (recording items, streaming, registering the topics
-  of a new session); topics are registered for the sessions the store holds at start.
-- Required before this host runs vendor sessions: call `VendorStore::recover()` at start, before the first client is served.
-  The Go host does so (`initVendor`): after `RecoverTeams`, `Recover` detaches unfinished sessions and marks their open turns
-  unknown without replay, then the leftover process trees of the previous host are reaped and a session whose tree could not
-  be reaped is held. `fugue-hostd` calls none of it yet, so a stored session keeps the state it was left in.
-- Who may read is decided by the connection lease. The Go host also checks that the caller is not a vendor process.
+- Who may read is decided by the connection lease. A process inside a running vendor's tree is refused at `Hello` (FUG-621).
 
 ## Accounts, secrets and login of `internal/app` to `core/` (FUG-626)
 
@@ -568,9 +562,47 @@ Changed: ADR 0013.
   `park/credentials-crate`.
 - A put answers `updated_at` as stored, in whole milliseconds. The Go host answers it as its clock read it, finer than
   what a list then shows.
-- Who may call is decided by the connection lease. The Go host refuses, at `Hello`, a peer inside the process tree of a
-  vendor session. The Rust host must do so before it runs sessions (FUG-621 does it); until then it runs none.
+- Who may call is decided by the connection lease. As the Go host does, the Rust host refuses, at `Hello`, a peer inside the
+  process tree of a vendor session (FUG-621).
 
 Not carried over, with the vendors and features that need them: the Codex and agy accounts and their logins, the quota
 command of a vendor that has one (agy), extra accounts, `account_picker.go` (which account a team task runs on) and
 resuming team tasks when a quota reopens.
+
+## The vendor session part of `internal/app` to `core/crates/hostd` (FUG-621, part 1)
+
+`fugue.vendors.v1.VendorService` `StartSession`, `ResumeSession`, `Send`, `Interrupt`, `CloseSession` and `ListSessions`, the
+`vendor-sessions` topic, the live transcript writer, recovery at start and the close of live sessions at stop. Every other method
+answers `unimplemented`.
+
+| | |
+| --- | --- |
+| Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations}.go`, `vendor_pacer.go` and `session_topic.go` |
+| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves no vendor process. The rest is in `core/crates/hostd/src/tests/vendor` |
+
+Not served yet: `ProbeVendors`, `Steer`, the queue, the composer, the live controls (permission mode, model, effort, context),
+vendor commands, the idle detach, turn snapshots (`NoSnapshots` records that there is none), branch and worktree, accounts
+other than the machine's own login, approvals and questions (`RefuseAll` answers every request as failed). `ListSessions` has no
+team fields and no `available_permission_modes`.
+
+Differences from the Go host:
+
+- A command id is delivered at most once, also after a restart (FUG-612). Before the vendor sees a message the store holds a
+  claim for its command: two sealed payload rows of the session, named by the digest of the command id, so the schema does not
+  change, the Go host passes over them and purging the session removes them. A retry of a delivered command answers as the first
+  did. A claim without the delivered mark (a crash, a refusal after the claim or a vendor failure) answers
+  `vendor.delivery_unknown`: nothing is sent again.
+- A send that the vendor takes longer than 25 seconds over answers `deadline_exceeded` and carries on, as the Go host does. The
+  25 seconds include the start snapshot, which is cut off at 10 and whose duration is logged (FUG-611).
+- An interrupt does not wait for the actor (FUG-613): a stop asked for while a message is being handed over keeps it back, or
+  reaches the vendor as soon as the turn has a name.
+- A session whose old process leader is confirmed gone, but not its tree, can be resumed by the user alone, and the transcript
+  gets a warning that a background command may still be working. An automatic resume and an unconfirmed leader are refused.
+- The live text of a delta is let go before the next frame is read, and the coalescer copies only what was appended.
+- The notice of a vendor that ended with an error is recorded also when no turn was running.
+- A close records `VendorProcessExited` and then `VendorSessionClosed`, and ends an open turn as interrupted when the tree is
+  proved gone, as unknown otherwise. The Go host has two paths that record it differently.
+
+At a stop of the host the vendors are stopped as the drain starts, also one still in its handshake: stdin is closed and the stop
+order runs, and what is left after 5 seconds is killed. A second stop signal or the stop deadline ends the host at once; the next
+start reaps the processes of the stored sessions, and a vendor that was still starting has no record to reap it by.

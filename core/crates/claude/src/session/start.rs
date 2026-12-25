@@ -8,7 +8,6 @@ use fugue_process::{Env, Identity, Interrupt, Options, Process, ProcessHost, Sto
 use fugue_vendor_contract::{handshake_timeout, ExitStatus, PeerOwner, Session, SlashCommand, Spawned, StartSpec};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
-use tokio_util::sync::CancellationToken;
 
 use super::adapter::ClaudeAdapter;
 use super::events::ClaudeEvents;
@@ -65,6 +64,8 @@ impl ClaudeSession {
             return Err(Error::new(Code::InvalidArgument, "claude: the working directory must be absolute"));
         }
         let config = &adapter.config;
+        // Held until the session is listed: a shutdown waits for it and then stops it.
+        let admitted = adapter.running.admit().await?;
         let binary = adapter.start_binary(&spec.home).await?;
         let argv = session_argv(&binary, &spec)?;
         let env: Env = session_env(&config.host_env, &spec);
@@ -108,6 +109,7 @@ impl ClaudeSession {
         // Held from here on: every early return, and a dropped start, stops the tree.
         let events = ClaudeEvents::new(receive, Arc::downgrade(&shared));
         let session = Self { shared, events: Mutex::new(Some(events)) };
+        admitted.list(&session.shared);
         if let Some(spawned) = spawned {
             spawned(session.peer_owner());
         }
@@ -218,7 +220,7 @@ pub(super) fn begin_stop(shared: &Arc<Shared>) {
     let done = shared.stopped.clone().drop_guard();
     shared.runtime.clone().spawn(async move {
         shared.process.close_stdin().await;
-        let outcome = shared.process.stop(&CancellationToken::new()).await;
+        let outcome = shared.process.stop(&shared.hurry).await;
         *lock(&shared.proof) = Some(outcome.proof);
         shared.reader_done.cancelled().await;
         drop(done);
