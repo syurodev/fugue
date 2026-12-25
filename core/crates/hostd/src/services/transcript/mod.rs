@@ -1,0 +1,215 @@
+//! `fugue.transcript.v1.TranscriptService` and the two topics of each vendor session: reads, rows,
+//! subagent runs, opened details, the images a message shows, and the live updates. The port of
+//! the transcript part of `internal/app`.
+//!
+//! Protected content is read only while the vault is unlocked, the lock is looked at again before
+//! an answer leaves, and every text goes through the [`Masker`].
+
+mod cache;
+mod content;
+mod encode;
+mod live;
+mod mask;
+mod read;
+mod rows;
+mod runs;
+mod topics;
+mod window;
+mod wire;
+mod wire_detail;
+mod wire_rows;
+mod zone;
+
+use std::collections::HashMap;
+use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Duration;
+
+use fugue_platform::clock::Clock;
+use fugue_platform::errcode::{Code, Error};
+use fugue_platform::supervise::Supervisor;
+use fugue_remoteimage::Fetcher;
+use fugue_transcript::Zone;
+use fugue_vault::{Snapshot, State, Vault};
+use fugue_vendorstore::{refusal_of, Refusal, VendorStore};
+use tokio_util::sync::CancellationToken;
+
+use crate::events::EventHub;
+use crate::log::HostLogger;
+
+pub(crate) use mask::{Masker, Protected};
+pub(crate) use read::routes;
+
+/// The most delta publishers that run at once.
+const PUBLISHERS: usize = 1024;
+
+pub(crate) struct Transcripts {
+    store: VendorStore,
+    vault: Vault,
+    mask: Arc<dyn Masker>,
+    images: Fetcher,
+    clock: Arc<dyn Clock>,
+    zone: Arc<dyn Zone>,
+    hub: Arc<EventHub>,
+    logger: Arc<HostLogger>,
+    views: cache::ViewCache,
+    verdicts: cache::Verdicts,
+    sessions: Mutex<HashMap<String, Arc<live::SessionLive>>>,
+    /// Set by the vault guard before it empties the sessions.
+    locked: AtomicBool,
+    /// Counts the locks: what a publisher masked before one never lands after it.
+    locks: AtomicU64,
+    supervisor: Supervisor,
+    stop: CancellationToken,
+}
+
+/// The ports of [`Transcripts::open`].
+pub(crate) struct Ports {
+    pub(crate) store: VendorStore,
+    pub(crate) vault: Vault,
+    pub(crate) mask: Arc<dyn Masker>,
+    pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) hub: Arc<EventHub>,
+    pub(crate) logger: Arc<HostLogger>,
+}
+
+impl Transcripts {
+    /// Registers the lock guard and the topics of every stored session.
+    pub(crate) async fn open(ports: Ports) -> Result<Arc<Self>, Error> {
+        let Ports { store, vault, mask, clock, hub, logger } = ports;
+        let stop = CancellationToken::new();
+        let limit = NonZeroUsize::new(PUBLISHERS).unwrap_or(NonZeroUsize::MIN);
+        let reports = Arc::clone(&logger);
+        let supervisor = Supervisor::new(&stop, limit, move |name, err| {
+            reports.log(crate::config::LogLevel::Warn, &format!("{name}: {}", err.code()));
+        });
+        let service = Arc::new(Self {
+            images: Fetcher::new(Arc::clone(&clock))?,
+            store,
+            vault,
+            mask,
+            clock,
+            zone: Arc::new(zone::Local::system()),
+            hub,
+            logger,
+            views: cache::ViewCache::default(),
+            verdicts: cache::Verdicts::default(),
+            sessions: Mutex::default(),
+            locked: AtomicBool::new(true),
+            locks: AtomicU64::new(0),
+            supervisor,
+            stop,
+        });
+        // The guard holds the service weakly: the vault must not keep itself alive through it.
+        let guarded: Weak<Self> = Arc::downgrade(&service);
+        service.vault.register_lock_guard(move |snapshot| {
+            if let Some(service) = guarded.upgrade() {
+                service.on_vault(snapshot);
+            }
+        });
+        for session in service.store.list_sessions().await? {
+            service.register_session(&session.id)?;
+        }
+        service.read_values_after_unlocks()?;
+        Ok(service)
+    }
+
+    /// Reads the protected values as soon as each unlock happens, so that the first read after it
+    /// does not wait and what streams is not withheld.
+    fn read_values_after_unlocks(&self) -> Result<(), Error> {
+        let (mask, logger, mut changes) = (Arc::clone(&self.mask), Arc::clone(&self.logger), self.vault.observe());
+        self.supervisor.spawn("transcript.protected-values", move |stop| async move {
+            loop {
+                if let Err(err) = mask.ready().await {
+                    logger.log(crate::config::LogLevel::Warn, &format!("read the protected values: {}", err.code()));
+                }
+                tokio::select! {
+                    () = stop.cancelled() => return Ok(()),
+                    alive = changes.changed() => if !alive { return Ok(()) },
+                }
+            }
+        })?;
+        Ok(())
+    }
+
+    /// Ends the publishers and closes the vendor store. Call before the vault shuts down.
+    pub(crate) async fn close(&self, deadline: Duration) -> Result<(), Error> {
+        self.stop.cancel();
+        let publishers = self.supervisor.shutdown(deadline).await;
+        self.store.close(deadline).await?;
+        publishers
+    }
+
+    fn sessions(&self) -> MutexGuard<'_, HashMap<String, Arc<live::SessionLive>>> {
+        self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Runs inside the vault's lock guard: memory only, no waiting.
+    fn on_vault(&self, snapshot: &Snapshot) {
+        let locked = snapshot.state != State::Unlocked;
+        self.locked.store(locked, Ordering::Release);
+        if !locked {
+            return;
+        }
+        // Before the sessions are emptied, so that a publisher that lands later sees it.
+        self.locks.fetch_add(1, Ordering::Release);
+        // Decrypted views never outlive the unlock that read them.
+        self.views.clear();
+        for (session, live) in self.sessions().iter() {
+            live.drop_content();
+            self.hub.clear_ring(&topics::delta_topic(session));
+        }
+    }
+
+    /// The unlocked epoch a read starts in; `None` while the vault is locked or unknown.
+    fn epoch(&self) -> Option<Snapshot> {
+        Some(self.vault.snapshot()).filter(|snapshot| snapshot.state == State::Unlocked)
+    }
+
+    /// [`Transcripts::epoch`] with the protected values of that unlock masked: what a read
+    /// starts with.
+    async fn read_epoch(&self) -> Result<Option<Snapshot>, Error> {
+        let epoch = self.epoch();
+        if epoch.is_some() {
+            self.mask.ready().await?;
+        }
+        Ok(epoch)
+    }
+
+    /// Whether nothing locked the vault since `epoch`.
+    fn still(&self, epoch: &Snapshot) -> bool {
+        self.vault.snapshot() == *epoch
+    }
+}
+
+fn session_error(err: Error) -> Error {
+    match refusal_of(&err) {
+        Some(Refusal::SessionNotFound) => Error::new(Code::TranscriptSessionNotFound, "the transcript session does not exist"),
+        _ => err,
+    }
+}
+
+fn item_error(err: Error) -> Error {
+    match refusal_of(&err) {
+        Some(Refusal::ItemNotFound) => Error::new(Code::TranscriptItemNotFound, "the transcript item does not exist in this session"),
+        _ => err,
+    }
+}
+
+/// Whether a read failed only because the vault locked while it ran.
+fn locked_meanwhile(err: &Error) -> bool {
+    refusal_of(err) == Some(Refusal::VaultLocked)
+}
+
+fn not_negative(before: i64) -> Result<(), Error> {
+    if before < 0 {
+        Err(Error::new(Code::InvalidArgument, "transcript rows cursor and limit must not be negative"))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/transcript.rs"]
+mod tests;

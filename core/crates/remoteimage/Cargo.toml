@@ -1,0 +1,20 @@
+[package]
+name = "fugue-remoteimage"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+fugue-imagehdr = { path = "../imagehdr" }
+fugue-platform = { path = "../platform" }
+fugue-urlpolicy = { path = "../urlpolicy" }
+rustls.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+ureq.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

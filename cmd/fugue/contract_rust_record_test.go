@@ -72,15 +72,17 @@ func (v *volatile) ordinal(what, value string) string {
 const (
 	keyIncarnation   = "incarnationId"
 	keyIncarnationDB = "incarnation_id"
-	keyAcquiredAt    = "acquired_at"
-	keyStartedAt     = "startedAt"
-	keyStartedAtJSON = "started_at"
-	keyPID           = "pid"
-	keySocket        = "socketPath"
-	keySocketJSON    = "socket_path"
-	keyVersion       = "hostVersion"
-	keyVersionJSON   = "host_version"
-	keyPayload       = "payload"
+	// keyVaultIncarnation names one run of a host's vault.
+	keyVaultIncarnation = "incarnation"
+	keyAcquiredAt       = "acquired_at"
+	keyStartedAt        = "startedAt"
+	keyStartedAtJSON    = "started_at"
+	keyPID              = "pid"
+	keySocket           = "socketPath"
+	keySocketJSON       = "socket_path"
+	keyVersion          = "hostVersion"
+	keyVersionJSON      = "host_version"
+	keyPayload          = "payload"
 )
 
 // markerPID stands for the pid of the host under test.
@@ -90,13 +92,14 @@ const markerPID = "<pid>"
 // replaced only when it is what it should be. Anything else, an empty or a
 // foreign value, stays and shows in the comparison.
 func (v *volatile) field(name string, value any) (any, bool) {
-	text, isText := value.(string)
+	// Empty for a value that is no string.
+	text := ""
+	if s, ok := value.(string); ok {
+		text = s
+	}
 	switch name {
-	case keyIncarnation, keyIncarnationDB:
-		// The incarnation the database was seeded with stays as it is.
-		if isText && text != "" && text != seededIncarnation {
-			return v.ordinal("incarnation", text), true
-		}
+	case keyIncarnation, keyIncarnationDB, keyVaultIncarnation:
+		return v.incarnation(name, text)
 	case keyStartedAt, keyStartedAtJSON:
 		return v.instant("time", text)
 	case keyAcquiredAt:
@@ -112,6 +115,19 @@ func (v *volatile) field(name string, value any) (any, bool) {
 		return "<version>", text == v.version
 	}
 	return nil, false
+}
+
+// incarnation numbers a host's or a vault's incarnation. The one the database
+// was seeded with stays as it is.
+func (v *volatile) incarnation(name, text string) (any, bool) {
+	switch {
+	case text == "" || text == seededIncarnation && name != keyVaultIncarnation:
+		return nil, false
+	case name == keyVaultIncarnation:
+		return v.ordinal("vault", text), true
+	default:
+		return v.ordinal("incarnation", text), true
+	}
 }
 
 // instant replaces a UTC time, in the Z form, from the time of the case. Any

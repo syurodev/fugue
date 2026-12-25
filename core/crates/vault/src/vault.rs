@@ -35,7 +35,7 @@ pub struct Vault {
 pub(crate) struct Shared {
     pub(crate) store: Box<dyn KeyringStore>,
     pub(crate) random: Arc<dyn Random>,
-    pub(crate) throttle: Throttle,
+    pub(crate) throttle: Arc<Throttle>,
     pub(crate) work: TaskTracker,
     /// Cancelled by shutdown: no new work, and nobody keeps waiting to start some.
     pub(crate) stop: CancellationToken,
@@ -124,7 +124,7 @@ impl Vault {
         let shared = Shared {
             store: Box::new(store),
             random,
-            throttle: Throttle::new(clock),
+            throttle: Arc::new(Throttle::new(clock)),
             work: TaskTracker::new(),
             stop: CancellationToken::new(),
             attempt: Arc::default(),

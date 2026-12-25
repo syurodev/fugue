@@ -11,12 +11,23 @@ path = "src/main.rs"
 [dependencies]
 fugue-platform.workspace = true
 fugue-proto.workspace = true
+fugue-remoteimage.workspace = true
 fugue-rpc.workspace = true
+fugue-secretstore.workspace = true
 fugue-storage.workspace = true
+fugue-transcript.workspace = true
+fugue-urlpolicy.workspace = true
+fugue-vault.workspace = true
+fugue-vendorstore.workspace = true
 futures.workspace = true
+jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
 
 [lints]
 workspace = true

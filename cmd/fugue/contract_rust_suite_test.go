@@ -38,8 +38,13 @@ type contractCase struct {
 	hostConfig string
 	// deepDataDir puts the socket in the runtime directory.
 	deepDataDir bool
-	run         func(h *contractHost)
-	gaps        []contractGap
+	// seed writes to the data directory before the host starts.
+	seed func(t *testing.T, dataDir string)
+	run  func(h *contractHost)
+	gaps []contractGap
+	// seededTables marks a seed that already created the vendor tables, so the
+	// hosts change the same rows when they start.
+	seededTables bool
 }
 
 func contractCases() []contractCase {
@@ -47,6 +52,8 @@ func contractCases() []contractCase {
 	cases = append(cases, helloCases()...)
 	cases = append(cases, lifecycleCases()...)
 	cases = append(cases, subscribeCases()...)
+	cases = append(cases, vaultCases()...)
+	cases = append(cases, transcriptCases()...)
 	cases = append(cases, heavySlotCases()...)
 	cases = append(cases, clientCases()...)
 	return append(cases, processCases()...)
@@ -55,17 +62,18 @@ func contractCases() []contractCase {
 // The rows a host changed while it started, and while the case ran.
 const stepStartupRows, stepCaseRows = "startup rows", "case rows"
 
-// startupGaps is the difference of every case: the Go host records its
-// incarnation when it starts, fugue-hostd does not open the database.
+// startupGaps is the difference of every case: only the Go host sets up the
+// vendor tables when it starts.
 func startupGaps() []contractGap {
-	return []contractGap{{step: stepStartupRows, goWant: goStartupRows, rustWant: `[]`}}
+	return []contractGap{{step: stepStartupRows, goWant: goStartupRows, rustWant: "[" + hostRows + "]"}}
 }
 
-// goStartupRows: the seeded exec_host row is replaced by the host's own.
-const goStartupRows = `[{"table":"exec_host","removed":{"acquired_at":"1970-01-01T00:00:00Z","incarnation_id":"template-1",` +
+// hostRows: the seeded exec_host row is replaced by the host's own.
+const hostRows = `{"table":"exec_host","removed":{"acquired_at":"1970-01-01T00:00:00Z","incarnation_id":"template-1",` +
 	`"lock_generation":1,"singleton":1}},{"table":"exec_host","added":{"acquired_at":"<acquired:1>",` +
-	`"incarnation_id":"<incarnation:1>","lock_generation":2,"singleton":1}},` +
-	`{"table":"sqlite_sequence","added":{"name":"vendor_session_changes","seq":0}}]`
+	`"incarnation_id":"<incarnation:1>","lock_generation":2,"singleton":1}}`
+
+const goStartupRows = "[" + hostRows + `,{"table":"sqlite_sequence","added":{"name":"vendor_session_changes","seq":0}}]`
 
 // contractHost is a running host of one case.
 type contractHost struct {
@@ -92,12 +100,16 @@ func TestHostServiceContractParity(t *testing.T) {
 			t.Parallel()
 			seen := map[string][]observation{}
 			for _, kind := range []string{probeGoHost, probeRustHost} {
-				t.Run(kind, func(t *testing.T) { seen[kind] = runContractCase(t, kind, c) })
+				t.Run(kind, func(t *testing.T) { seen[kind] = runContractCase(t, kind, &c) })
 			}
 			if t.Failed() {
 				return
 			}
-			for _, problem := range contractDiff(seen[probeGoHost], seen[probeRustHost], append(startupGaps(), c.gaps...)) {
+			gaps := c.gaps
+			if !c.seededTables {
+				gaps = append(startupGaps(), gaps...)
+			}
+			for _, problem := range contractDiff(seen[probeGoHost], seen[probeRustHost], gaps) {
 				t.Error(problem)
 			}
 		})
@@ -105,7 +117,7 @@ func TestHostServiceContractParity(t *testing.T) {
 }
 
 // runContractCase runs c on a fresh host of kind and returns what it showed.
-func runContractCase(t *testing.T, kind string, c contractCase) []observation {
+func runContractCase(t *testing.T, kind string, c *contractCase) []observation {
 	t.Helper()
 	// The build is not part of the time a case has.
 	coreBinary(t, "fugue-hostd")
@@ -114,6 +126,9 @@ func runContractCase(t *testing.T, kind string, c contractCase) []observation {
 	s := newScratch(t, kind, c.hostConfig)
 	if c.deepDataDir {
 		s.deepDataDir(t)
+	}
+	if c.seed != nil {
+		c.seed(t, s.dataDir)
 	}
 	version := hostVersion(t, kind)
 	seeded := storedRows(t, s.dataDir)

@@ -45,6 +45,13 @@ mod tests {
     }
 
     #[test]
+    fn a_passphrase_is_not_printed() {
+        let request = super::generated::fugue::vault::v1::UnlockRequest { passphrase: vec![b'z'; 10], ..Default::default() };
+        let printed = format!("{request:?}");
+        assert!(!printed.contains("122, 122") && !printed.contains("zz"), "{printed}");
+    }
+
+    #[test]
     fn hello_round_trip() {
         let req = HelloRequest {
             client_name: "fugue-test".to_string(),

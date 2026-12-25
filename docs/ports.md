@@ -144,6 +144,21 @@ Changed:
 Not ported: creating query files, the API collection files, resolving and classifying language server
 locations, Windows.
 
+## `internal/imagehdr` and `internal/remoteimage` to `core/crates/imagehdr` and `core/crates/remoteimage` (FUG-620)
+
+| | |
+| --- | --- |
+| Original | `internal/imagehdr` and `internal/remoteimage` of this repository |
+| Stored format | None: the cache is in memory |
+| Vector tests | `core/crates/imagehdr/testdata/vectors.json`, written and checked by `TestVectorsForTheRustImagehdrPortAreCurrent`: `every_header_reads_as_the_go_host_reads_it`. The proxy has its own loopback tests in `core/crates/remoteimage` |
+
+Changed:
+
+- PNG, JPEG and GIF headers are read by hand where Go calls `image.DecodeConfig`.
+- The proxy speaks HTTP/1.1 only; the Go host also speaks HTTP/2.
+- A download that has started finishes into the cache when the caller that asked for it gives up.
+- A turn-away because every fetch slot is taken is not remembered as a failure of the address.
+
 ## `internal/vault` (F1.2)
 
 | | |
@@ -512,3 +527,28 @@ Changed:
 
 No request of the CLI is answered by the adapter itself, so no command rule is consulted here: every
 permission is asked. The rules of `internal/shellrules` belong to Fugue's own tools.
+
+## The transcript part of `internal/app` to `core/crates/hostd` (FUG-620)
+
+`fugue.transcript.v1.TranscriptService` and the `transcript:<session>` and `transcript-delta:<session>` topics. Differences from
+the Go host:
+
+- Every string that the row projection, the subagent extraction and an opened detail return is masked again before it leaves
+  the host (ADR 0010). A text that this changes loses its byte ranges: the terminal spans and the file references.
+- The protected values are masked from the first read after an unlock: a read waits until the redactor over the secret store
+  has read them, and fails when the store cannot be read; a text streamed before that is `[withheld]`. A row that does not
+  open leaves the other values masked. The Go host serves with the token patterns alone until its rebuild is done, or when it
+  fails.
+- Nothing in this host changes a secret yet, so the values are read once an unlock. FUG-626, which serves the secrets, must
+  rebuild the redactor after each change.
+- The vault is looked at again when a queued event is sent: a delta queued before a lock is dropped, and an item event goes
+  out without its view. A lock also empties the catch-up ring of every delta topic.
+- A resume of a durable topic that is more than 4000 events behind gets a snapshot, not the events.
+- A forced shutdown waits up to 500 ms for replies already written before it cuts their connections.
+- No vendor session runs in this host yet, so nothing calls the write path (recording items, streaming, registering the topics
+  of a new session); topics are registered for the sessions the store holds at start.
+- Required before this host runs vendor sessions: call `VendorStore::recover()` at start, before the first client is served.
+  The Go host does so (`initVendor`): after `RecoverTeams`, `Recover` detaches unfinished sessions and marks their open turns
+  unknown without replay, then the leftover process trees of the previous host are reaped and a session whose tree could not
+  be reaped is held. `fugue-hostd` calls none of it yet, so a stored session keeps the state it was left in.
+- Who may read is decided by the connection lease. The Go host also checks that the caller is not a vendor process.

@@ -37,6 +37,8 @@ struct Shared {
     held: Mutex<Held>,
     /// Moves whenever a detector is replaced: a view redacted under an older one is stale.
     generation: AtomicU64,
+    /// Moves only when a rebuild installs the stored values.
+    installs: AtomicU64,
 }
 
 impl Shared {
@@ -129,6 +131,7 @@ impl Redactor {
         let replaced = self.vault().with_unlocked(&epoch, || {
             let mut held = self.shared.held();
             self.shared.changed();
+            self.shared.installs.fetch_add(1, Ordering::Release);
             Ok(std::mem::replace(&mut held.stored, built))
         });
         drop(replaced);
@@ -178,6 +181,12 @@ impl Redactor {
     /// The count of detector replacements.
     pub fn generation(&self) -> u64 {
         self.shared.generation.load(Ordering::Acquire)
+    }
+
+    /// The count of installs of the stored values. A [`Redactor::rebuild`] that read nothing
+    /// does not move it, whatever else moves [`Redactor::generation`].
+    pub fn installs(&self) -> u64 {
+        self.shared.installs.load(Ordering::Acquire)
     }
 
     /// Rebuilds at each unlock until `cancel`. `report` receives a failed rebuild; the next
