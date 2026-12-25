@@ -64,10 +64,20 @@ fn ellipsize(text: &str, limit: usize) -> String {
     text.chars().take(limit.saturating_sub(1)).collect()
 }
 
+/// How much cleaned text is masked before it is cut: far more than any cap, so that the cut never
+/// splits a value the mask would have recognised.
+const MASK_SCAN_CHARS: usize = 64 * 1024;
+
 /// A vendor session title as one line; empty means the session has none.
 pub fn sanitize_title(raw: &str) -> String {
-    let (text, cut) = one_line(raw, MAX_TITLE_CHARS, char::is_control);
-    if cut {
+    sanitize_title_masked(raw, |text| text)
+}
+
+/// [`sanitize_title`] with `mask` applied to the cleaned line before it is cut.
+pub fn sanitize_title_masked(raw: &str, mask: impl FnOnce(String) -> String) -> String {
+    let (text, _) = one_line(raw, MASK_SCAN_CHARS, char::is_control);
+    let text = mask(text);
+    if text.chars().count() > MAX_TITLE_CHARS {
         return ellipsize(&text, MAX_TITLE_CHARS) + "\u{2026}";
     }
     text
@@ -75,8 +85,14 @@ pub fn sanitize_title(raw: &str) -> String {
 
 /// A slash command description as one line without control or format characters.
 pub fn sanitize_description(raw: &str) -> String {
-    let (text, cut) = one_line(raw, MAX_DESCRIPTION_CHARS, |c| c.is_control() || is_format(c));
-    if cut {
+    sanitize_description_masked(raw, |text| text)
+}
+
+/// [`sanitize_description`] with `mask` applied to the cleaned line before it is cut.
+pub fn sanitize_description_masked(raw: &str, mask: impl FnOnce(String) -> String) -> String {
+    let (text, _) = one_line(raw, MASK_SCAN_CHARS, |c| c.is_control() || is_format(c));
+    let text = mask(text);
+    if text.chars().count() > MAX_DESCRIPTION_CHARS {
         return ellipsize(&text, MAX_DESCRIPTION_CHARS).trim_end_matches(' ').to_owned() + "\u{2026}";
     }
     text

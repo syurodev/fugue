@@ -1,6 +1,7 @@
 //! The one place where an observation is masked before it leaves the crate. Every cleartext field
 //! that holds vendor text passes here. Item content and live partial text leave as written: they
-//! are the protected payloads that the sealed store and the redacting transcript views handle.
+//! are the protected payloads that the sealed store and the redacting transcript views handle. A
+//! request's detail leaves as written too: the user approves exactly it.
 //! Routing ids are bounded where they are read, not masked, or nothing could be matched.
 
 use std::borrow::Cow;
@@ -8,10 +9,21 @@ use std::borrow::Cow;
 use fugue_transcript::{Item, Metadata, Redactor};
 use fugue_vendor_contract::{Observation, SlashCommand};
 
+use crate::limits::prefix;
+
 pub(crate) fn mask(redactor: &dyn Redactor, text: &mut String) {
     if let Cow::Owned(masked) = redactor.redact(text) {
         *text = masked;
     }
+}
+
+/// At most `max` bytes of `text`. Text over it is masked before it is cut, because a cut first
+/// could leave half a secret unrecognised.
+pub(crate) fn cut(redactor: &dyn Redactor, text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_owned();
+    }
+    prefix(&redactor.redact(text), max).to_owned()
 }
 
 pub(crate) fn command(redactor: &dyn Redactor, command: &mut SlashCommand) {
@@ -54,7 +66,6 @@ pub(crate) fn observation(redactor: &dyn Redactor, o: &mut Observation) {
     }
     if let Some(request) = &mut o.server_request {
         text(&mut request.summary);
-        text(&mut request.detail);
         for question in &mut request.questions {
             text(&mut question.header);
             text(&mut question.question);

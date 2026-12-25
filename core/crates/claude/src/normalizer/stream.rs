@@ -2,6 +2,7 @@
 //! item will be recorded with. Tool input deltas are dropped.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use fugue_transcript::Kind;
 use fugue_vendor_contract::{Observation, Partial};
@@ -13,7 +14,7 @@ use crate::wire::{Obj, Read};
 struct Block {
     id: String,
     kind: Kind,
-    text: String,
+    text: Arc<String>,
 }
 
 #[derive(Default)]
@@ -84,6 +85,12 @@ fn read<'a>(body: &Obj<'a>) -> Read<Event<'a>> {
     let event = body.obj("event")?;
     let block = event.get("content_block").map(|raw| Obj::parse(raw.get())).transpose()?;
     let delta = event.get("delta").map(|raw| Obj::parse(raw.get())).transpose()?;
+    // Both halves are read as Go decodes them: a field of the wrong type refuses the event.
+    if let Some(block) = &block {
+        for field in ["type", "text", "thinking", "signature", "id", "name"] {
+            block.str(field)?;
+        }
+    }
     if let Some(delta) = &delta {
         for field in ["type", "text", "thinking", "partial_json", "stop_reason"] {
             delta.str(field)?;
@@ -125,7 +132,7 @@ impl Normalizer {
         }
         let ordinal = streams.ordinals.entry((key.0.clone(), kind)).or_insert(0);
         *ordinal += 1;
-        let block = Block { id: text_item_id(&key.0, kind, *ordinal), kind: kind.item(), text: String::new() };
+        let block = Block { id: text_item_id(&key.0, kind, *ordinal), kind: kind.item(), text: Arc::default() };
         streams.remove(&key);
         streams.blocks.insert(key, block);
     }
@@ -144,9 +151,9 @@ impl Normalizer {
             return Observation::default();
         }
         let text = prefix(&text, room);
-        block.text.push_str(text);
+        Arc::make_mut(&mut block.text).push_str(text);
         streams.bytes += text.len();
-        let partial = Partial { item_id: block.id.clone(), kind: block.kind, text: block.text.clone() };
+        let partial = Partial { item_id: block.id.clone(), kind: block.kind, text: Arc::clone(&block.text) };
         Observation { partial: Some(partial), ..Observation::default() }
     }
 }

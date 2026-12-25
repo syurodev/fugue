@@ -3,13 +3,14 @@
 
 use fugue_transcript::{
     AssistantMessageContent, AssistantMessageMetadata, Content, Item, Metadata, PlanContent, PlanMetadata, ReasoningContent,
-    ReasoningMetadata, SubagentContent, SubagentMetadata, ToolCallContent, ToolCallMetadata,
+    ReasoningMetadata, Redactor, SubagentContent, SubagentMetadata, ToolCallContent, ToolCallMetadata,
 };
 use fugue_vendor_contract::Observation;
 
 use super::stream::{text_item_id, Kind2};
 use super::{records, updates, Frame, Normalizer};
-use crate::limits::{prefix, safe_id, MAX_BLOCKS, MAX_ID_BYTES};
+use crate::limits::{safe_id, MAX_BLOCKS, MAX_ID_BYTES, MAX_SUBAGENT_DESCRIPTION};
+use crate::redact::cut;
 use crate::wire::{self, Obj, Read};
 
 pub(super) const PENDING: &str = "pending";
@@ -47,11 +48,10 @@ fn block(block: &Obj<'_>) -> Read<Block> {
     })
 }
 
-pub(super) fn read_message(body: &Obj<'_>) -> Read<Message> {
+pub(super) fn read_message(redactor: &dyn Redactor, body: &Obj<'_>) -> Read<Message> {
     let message = body.obj("message")?;
     message.str("role")?;
-    let mut model = message.str("model")?;
-    model.truncate(model.floor_char_boundary(MAX_ID_BYTES));
+    let model = cut(redactor, &message.str("model")?, MAX_ID_BYTES);
     let raw = message.list("content")?.unwrap_or_default();
     let cut = raw.len() > MAX_BLOCKS;
     let blocks = raw.into_iter().take(MAX_BLOCKS).map(|b| Obj::parse(b.get()).and_then(|b| block(&b))).collect::<Read<_>>()?;
@@ -63,13 +63,13 @@ pub(super) fn is_subagent_tool(name: &str) -> bool {
     name == "Agent" || name == "Task"
 }
 
-pub(super) fn tool_name(name: &str) -> String {
-    prefix(name, MAX_ID_BYTES).to_owned()
+pub(super) fn tool_name(redactor: &dyn Redactor, name: &str) -> String {
+    cut(redactor, name, MAX_ID_BYTES)
 }
 
 impl Normalizer {
     pub(super) fn assistant(&mut self, frame: &Frame<'_>) -> Observation {
-        let message = match read_message(&frame.body) {
+        let message = match read_message(self.redactor.as_ref(), &frame.body) {
             Ok(message) if safe_id(&message.id) => message,
             _ => return self.unsupported(&frame.env, &frame.env.label()),
         };
@@ -138,12 +138,20 @@ impl Normalizer {
         let item = if is_subagent_tool(&block.name) {
             self.subagent_item(block, raw_ref)
         } else {
-            let metadata =
-                ToolCallMetadata { tool_name: tool_name(&block.name), status: PENDING.to_owned(), ..ToolCallMetadata::default() };
+            let metadata = ToolCallMetadata {
+                tool_name: tool_name(self.redactor.as_ref(), &block.name),
+                status: PENDING.to_owned(),
+                ..ToolCallMetadata::default()
+            };
             let content = ToolCallContent { title: block.name.clone(), input: block.input.clone(), output: String::new() };
             self.item(block.id.clone(), self.current_turn(), raw_ref, Metadata::ToolCall(metadata), Content::ToolCall(content))
         };
-        self.items.put(item.clone());
+        // A run is kept only for a tracked item: nothing else could ever release it.
+        if self.items.put(item.clone()) {
+            if let Some(Metadata::Subagent(meta)) = &item.metadata {
+                self.subagents.register(&block.id, meta.background);
+            }
+        }
         records(vec![item])
     }
 
@@ -155,8 +163,9 @@ impl Normalizer {
         // An unreadable input still records the subagent.
         let (name, description, background) = read().unwrap_or_default();
         let metadata = SubagentMetadata { status: PENDING.to_owned(), background, ..SubagentMetadata::default() };
+        let redactor = self.redactor.as_ref();
+        let (name, description) = (cut(redactor, &name, MAX_ID_BYTES), cut(redactor, &description, MAX_SUBAGENT_DESCRIPTION));
         let content = SubagentContent { name, description, result: String::new() };
-        self.subagents.register(&block.id, background);
         self.item(block.id.clone(), self.current_turn(), raw_ref, Metadata::Subagent(metadata), Content::Subagent(content))
     }
 

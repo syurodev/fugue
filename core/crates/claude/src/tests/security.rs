@@ -12,9 +12,9 @@ use serde_json::{json, Value};
 use super::{normalizer, read};
 use crate::Normalizer;
 
-const SECRET: &str = "hunter2secret";
+pub(super) const SECRET: &str = "hunter2secret";
 
-struct Mask;
+pub(super) struct Mask;
 
 impl Redactor for Mask {
     fn redact<'a>(&self, text: &'a str) -> Cow<'a, str> {
@@ -27,7 +27,7 @@ impl Redactor for Mask {
 }
 
 /// Every field of an observation that holds vendor text in the clear.
-fn cleartext(o: &Observation) -> String {
+pub(super) fn cleartext(o: &Observation) -> String {
     let mut out = Vec::new();
     let items = o.records.iter().chain(o.updates.iter().flat_map(|u| [&u.before, &u.after]));
     out.extend(items.filter_map(|i| i.metadata.as_ref()).map(|m| format!("{m:?}")));
@@ -39,7 +39,7 @@ fn cleartext(o: &Observation) -> String {
         out.extend(quota.windows.iter().map(|w| format!("{} {}", w.name, w.status)));
     }
     if let Some(r) = &o.server_request {
-        out.extend([r.summary.clone(), r.detail.clone()]);
+        out.push(r.summary.clone());
         for q in &r.questions {
             out.extend([q.header.clone(), q.question.clone()]);
             out.extend(q.options.iter().map(|o| format!("{} {} {}", o.key, o.label, o.description)));
@@ -137,6 +137,17 @@ fn state_stays_bounded_under_a_flood() {
     let [items, runs, links, events, counters] = n.tracked_counts();
     assert!(items <= 4096 && runs <= 4096 && links <= 4096 && events <= 4096 && counters <= 2048, "{:?}", n.tracked_counts());
     assert_eq!(n.pending_requests(), (64, 64));
+    // The counts above bound entries; these bound what the entries hold, with large values.
+    let big = "x".repeat(100 << 10);
+    for i in 0..200 {
+        let id = format!("big{i}");
+        feed(&mut n, &json!({"type":"assistant","message":{"id":id,"content":[{"type":"tool_use","id":id,"name":"Agent","input":{}}]}}));
+        feed(&mut n, &json!({"type":"system","subtype":"task_started","tool_use_id":id,"task_id":id}));
+        feed(&mut n, &json!({"type":"system","subtype":"task_notification","tool_use_id":id,"status":"completed","summary":big}));
+        feed(&mut n, &json!({"type":"control_response","response":{"request_id":id,"subtype":"success","response":{"mode":big}}}));
+    }
+    let [hooks, resumable, answers, owned] = n.held();
+    assert!(hooks <= 4 << 20 && resumable <= 8 << 20 && answers <= 4 << 20 && owned <= 4096, "{:?}", n.held());
     n.close();
     assert_eq!(n.pending_requests(), (0, 0));
 }

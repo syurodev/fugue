@@ -5,12 +5,12 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_transcript::Redactor;
 use fugue_vendor_contract::{
-    invalid_mode, normalize_efforts, Capability, CommandResult, ContextCategory, ContextUsage, EffortSwitch, InterruptReceipt, LoginState,
-    McpAuth, McpServerStatus, ModeCapability, ModeInfo, ModeSwitch, Model,
+    invalid_mode, normalize_efforts, sanitize_title_masked, Capability, CommandResult, ContextCategory, ContextUsage, EffortSwitch,
+    InterruptReceipt, LoginState, McpAuth, McpServerStatus, ModeCapability, ModeInfo, ModeSwitch, Model,
 };
 
-use crate::limits::{prefix, safe_id, MAX_COMMANDS, MAX_ID_BYTES};
-use crate::redact::mask;
+use crate::limits::{safe_id, MAX_COMMANDS, MAX_ID_BYTES};
+use crate::redact::{cut, mask};
 use crate::wire::{self, Obj, Read};
 
 /// The longest model name.
@@ -152,12 +152,11 @@ pub fn classify_login(result: &CommandResult) -> LoginState {
     }
 }
 
-fn clip(mut text: String) -> String {
-    text.truncate(text.floor_char_boundary(MAX_ID_BYTES));
-    text
+fn clip(redactor: &dyn Redactor, text: &str) -> String {
+    cut(redactor, text, MAX_ID_BYTES)
 }
 
-fn read_usage(payload: &str) -> Read<Option<ContextUsage>> {
+fn read_usage(payload: &str, redactor: &dyn Redactor) -> Read<Option<ContextUsage>> {
     let body = Obj::parse(payload)?;
     let (used, raw_window, max_window) = (body.int("totalTokens")?, body.int("rawMaxTokens")?, body.int("maxTokens")?);
     let mut percentage = body.float("percentage")?;
@@ -165,7 +164,8 @@ fn read_usage(payload: &str) -> Read<Option<ContextUsage>> {
         (body.str("model")?, body.int("autoCompactThreshold")?, body.bool("isAutoCompactEnabled")?);
     let mut categories = Vec::new();
     for row in body.objects("categories")? {
-        let category = ContextCategory { name: clip(row.str("name")?), tokens: row.int("tokens")?, deferred: row.bool("isDeferred")? };
+        let category =
+            ContextCategory { name: clip(redactor, &row.str("name")?), tokens: row.int("tokens")?, deferred: row.bool("isDeferred")? };
         if !category.name.is_empty() && categories.len() < MAX_ROWS {
             categories.push(category);
         }
@@ -178,7 +178,7 @@ fn read_usage(payload: &str) -> Read<Option<ContextUsage>> {
         percentage = (used as f64 / window_tokens as f64 * 100.0).round();
     }
     Ok(Some(ContextUsage {
-        model: clip(model),
+        model: clip(redactor, &model),
         used_tokens: used,
         window_tokens,
         percentage,
@@ -190,7 +190,7 @@ fn read_usage(payload: &str) -> Read<Option<ContextUsage>> {
 
 /// The `/context` breakdown of a get_context_usage answer; `None` when it has no usable numbers.
 pub fn context_usage(payload: &str, redactor: &dyn Redactor) -> Option<ContextUsage> {
-    let mut usage = read_usage(payload).ok().flatten()?;
+    let mut usage = read_usage(payload, redactor).ok().flatten()?;
     mask(redactor, &mut usage.model);
     usage.categories.iter_mut().for_each(|c| mask(redactor, &mut c.name));
     Some(usage)
@@ -227,7 +227,10 @@ pub fn mcp_status(payload: &str, redactor: &dyn Redactor) -> Option<Vec<McpServe
     let read = || -> Read<Vec<McpServerStatus>> {
         let body = Obj::parse(payload)?;
         let list = |key| -> Read<Vec<McpServerStatus>> {
-            body.objects(key)?.iter().map(|s| Ok(McpServerStatus { name: clip(s.str("name")?), status: clip(s.str("status")?) })).collect()
+            body.objects(key)?
+                .iter()
+                .map(|s| Ok(McpServerStatus { name: clip(redactor, &s.str("name")?), status: clip(redactor, &s.str("status")?) }))
+                .collect()
         };
         let (short, long) = (list("servers")?, list("mcpServers")?);
         Ok(if short.is_empty() { long } else { short })
@@ -256,9 +259,12 @@ pub fn title_answer(payload: &str, redactor: &dyn Redactor) -> Result<Option<Str
     let title = Obj::parse(payload)
         .and_then(|body| body.get("title").map(wire::string).transpose())
         .map_err(|_| Error::new(Code::FailedPrecondition, "claude returned no session title"))?;
-    Ok(title.map(|mut title| {
-        mask(redactor, &mut title);
-        title
+    // Cleaned first, so that a hidden character does not split a secret from the mask.
+    Ok(title.map(|title| {
+        sanitize_title_masked(&title, |mut line| {
+            mask(redactor, &mut line);
+            line
+        })
     }))
 }
 
@@ -266,14 +272,14 @@ pub fn title_answer(payload: &str, redactor: &dyn Redactor) -> Result<Option<Str
 pub fn applied_effort(payload: &str, redactor: &dyn Redactor) -> Option<String> {
     let body = Obj::parse(payload).ok()?;
     body.get("applied")?;
-    let mut effort = body.obj("applied").ok()?.str("effort").ok().map(clip)?;
+    let mut effort = clip(redactor, &body.obj("applied").ok()?.str("effort").ok()?);
     mask(redactor, &mut effort);
     Some(effort)
 }
 
-fn model(entry: &Obj<'_>) -> Read<Option<Model>> {
-    let id = clip(entry.str("value")?);
-    let display = clip(entry.str("displayName")?);
+fn model(entry: &Obj<'_>, redactor: &dyn Redactor) -> Read<Option<Model>> {
+    let id = clip(redactor, &entry.str("value")?);
+    let display = clip(redactor, &entry.str("displayName")?);
     let supports = entry.opt_bool("supportsEffort")?;
     let levels = entry.strings("supportedEffortLevels")?;
     if id.is_empty() {
@@ -307,11 +313,18 @@ pub fn model_listing(line: &[u8], request_id: &str, redactor: &dyn Redactor) -> 
         return Some(Err(refused()));
     }
     let entries = response.obj("response").and_then(|inner| inner.objects("models")).ok()?;
-    let mut models: Vec<Model> =
-        entries.iter().map(model).collect::<Read<Vec<_>>>().ok()?.into_iter().flatten().take(MAX_COMMANDS).collect();
+    let mut models: Vec<Model> = entries
+        .iter()
+        .map(|entry| model(entry, redactor))
+        .collect::<Read<Vec<_>>>()
+        .ok()?
+        .into_iter()
+        .flatten()
+        .take(MAX_COMMANDS)
+        .collect();
     for m in &mut models {
         mask(redactor, &mut m.label);
-        m.label = prefix(&m.label, MAX_ID_BYTES).to_owned();
+        m.label = clip(redactor, &m.label);
     }
     Some(Ok(models))
 }

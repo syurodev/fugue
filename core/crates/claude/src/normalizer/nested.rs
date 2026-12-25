@@ -49,11 +49,16 @@ impl Normalizer {
     }
 
     fn nested_assistant(&mut self, frame: &Frame<'_>, parent: &str, observation: &mut Observation) {
-        let Ok(message) = read_message(&frame.body) else { return };
+        let Ok(message) = read_message(self.redactor.as_ref(), &frame.body) else { return };
         if !safe_id(&message.id) {
             return;
         }
         observation.updates.extend(self.subagent_model(&frame.env.parent_tool_use_id, parent, &message.model));
+        if message.cut {
+            let mapped = self.unsupported(&frame.env, "assistant/too_many_blocks");
+            observation.records.extend(mapped.records);
+            observation.updates.extend(mapped.updates);
+        }
         let raw_ref = self.raw_ref(&frame.env);
         let Some(turn) = self.items.get(parent).map(|item| item.turn_id.clone()) else { return };
         for block in &message.blocks {
@@ -65,8 +70,12 @@ impl Normalizer {
             };
             if let Some(mut item) = item {
                 item.turn_id.clone_from(&turn);
-                if item.kind == Kind::ToolCall {
-                    self.items.put(item.clone());
+                // Only a tracked call is owned: an untracked one could never be released.
+                if item.kind == Kind::ToolCall && self.items.put(item.clone()) {
+                    self.subagents.adopt(parent, &item.id);
+                    if matches!(&item.metadata, Some(Metadata::ToolCall(meta)) if is_subagent_tool(&meta.tool_name)) {
+                        self.subagents.set_parent(&item.id, parent);
+                    }
                 }
                 observation.records.push(item);
             }
@@ -93,22 +102,24 @@ impl Normalizer {
             return None;
         }
         let metadata = ToolCallMetadata {
-            tool_name: tool_name(&block.name),
+            tool_name: tool_name(self.redactor.as_ref(), &block.name),
             status: PENDING.to_owned(),
             task_id: parent.to_owned(),
             ..ToolCallMetadata::default()
         };
         let content = ToolCallContent { title: block.name.clone(), input: block.input.clone(), output: String::new() };
-        self.subagents.adopt(parent, &block.id);
-        if is_subagent_tool(&block.name) {
-            self.subagents.set_parent(&block.id, parent);
-        }
         Some(self.item(block.id.clone(), String::new(), raw_ref.to_owned(), Metadata::ToolCall(metadata), Content::ToolCall(content)))
     }
 
     fn nested_user(&mut self, frame: &Frame<'_>, parent: &str, observation: &mut Observation) {
         let Ok(message) = frame.body.obj("message") else { return };
-        for result in tool_results(message.get("content")) {
+        let (results, dropped) = tool_results(message.get("content"));
+        if dropped {
+            let mapped = self.unsupported(&frame.env, "user/too_many_blocks");
+            observation.records.extend(mapped.records);
+            observation.updates.extend(mapped.updates);
+        }
+        for result in results {
             let id = &result.tool_use_id;
             if !self.is_kind(id, Kind::ToolCall) {
                 continue;

@@ -3,12 +3,14 @@
 //! An event it does not map becomes a notice(unsupported_event), never a silent drop.
 
 mod activity;
+mod answer;
 mod control;
 mod hooks;
 mod inbound;
 mod nested;
 mod notices;
 mod result;
+mod runs;
 mod stream;
 mod subagents;
 mod system;
@@ -24,6 +26,7 @@ use fugue_transcript::{Content, Item, Kind, Metadata, NoticeContent, NoticeMetad
 use fugue_vendor_contract::{Activity, Init, Observation, SlashCommand, Update};
 
 use crate::limits::*;
+use crate::redact::cut;
 use crate::tracked::{Items, Recent, Released};
 use crate::wire::{Obj, Read};
 
@@ -76,8 +79,8 @@ pub struct Normalizer {
     vendor_turn: String,
     /// Until the host has sent something, output without a turn is startup output.
     sent: bool,
-    send_turns: HashMap<String, String>,
-    steer_turns: HashMap<String, String>,
+    send_turns: Recent<String>,
+    steer_turns: Recent<String>,
     turn_finished: HashSet<String>,
     items: Items,
     counters: Recent<u64>,
@@ -117,8 +120,8 @@ impl Normalizer {
             previous_turn: String::new(),
             vendor_turn: String::new(),
             sent: false,
-            send_turns: HashMap::new(),
-            steer_turns: HashMap::new(),
+            send_turns: Recent::new(MAX_PENDING_INPUTS),
+            steer_turns: Recent::new(MAX_PENDING_INPUTS),
             turn_finished: HashSet::new(),
             items: Items::default(),
             counters: Recent::new(MAX_MESSAGE_COUNTERS),
@@ -140,7 +143,7 @@ impl Normalizer {
             compacted: None,
             status: None,
             retry: None,
-            control_answers: Recent::new(MAX_CONTROL_ANSWERS),
+            control_answers: Recent::with_budget(MAX_CONTROL_ANSWERS, MAX_CONTROL_ANSWER_BYTES),
             subagents: subagents::Subagents::default(),
             inbound: inbound::Inbound::default(),
             auth_failed: false,
@@ -150,26 +153,25 @@ impl Normalizer {
 
     /// Records the uuid of a message sent for a turn.
     pub fn register_send(&mut self, turn_id: &str, uuid: &str) {
-        if self.send_turns.len() < MAX_PENDING_INPUTS {
-            self.send_turns.insert(uuid.to_owned(), turn_id.to_owned());
-        }
+        self.send_turns.insert(uuid, turn_id.to_owned());
     }
 
     /// Forgets a send whose write failed.
     pub fn unregister_send(&mut self, uuid: &str) {
-        self.send_turns.remove(uuid);
+        self.send_turns.take(uuid);
     }
 
     /// Records the uuid of a message sent into a running turn.
     pub fn register_steer(&mut self, turn_id: &str, uuid: &str) {
-        if self.steer_turns.len() < MAX_PENDING_INPUTS {
-            self.steer_turns.insert(uuid.to_owned(), turn_id.to_owned());
-        }
+        self.steer_turns.insert(uuid, turn_id.to_owned());
+        // A turn whose steers were all evicted awaits none.
+        let pending = &self.steer_turns;
+        self.turn_finished.retain(|turn| pending.values().any(|t| t == turn));
     }
 
     /// Forgets a steer whose write failed.
     pub fn unregister_steer(&mut self, uuid: &str) {
-        self.steer_turns.remove(uuid);
+        self.steer_turns.take(uuid);
     }
 
     /// Activates a turn, right before its message is sent.
@@ -300,7 +302,7 @@ impl Normalizer {
 
     /// At most one notice per (type, subtype, label): a repeat revises it with a count.
     fn unsupported(&mut self, env: &Envelope, label: &str) -> Observation {
-        let label: String = prefix(label, MAX_LABEL_BYTES).chars().filter(|c| !c.is_control()).collect();
+        let label: String = cut(self.redactor.as_ref(), label, MAX_LABEL_BYTES).chars().filter(|c| !c.is_control()).collect();
         let mut key = format!("{}\0{}\0{label}", prefix(&env.kind, MAX_LABEL_BYTES), prefix(&env.subtype, MAX_LABEL_BYTES));
         let mut label = label;
         if !self.unsupported.contains_key(&key) && self.unsupported.len() >= MAX_UNSUPPORTED_KINDS {
@@ -334,6 +336,13 @@ impl Normalizer {
     pub fn tracked_counts(&self) -> [usize; 5] {
         let [runs, links, events] = self.subagents.counts();
         [self.items.len(), runs, links, events, self.counters.len()]
+    }
+
+    /// The bytes held for later frames: finished hooks, ended subagents and control answers; then
+    /// the nested calls owned by subagent runs.
+    #[cfg(test)]
+    pub(crate) fn held(&self) -> [usize; 4] {
+        [self.pending_hook_bytes(), self.subagents.resumable_bytes(), self.control_answers.bytes(), self.subagents.owned()]
     }
 
     fn metadata(&self, id: &str) -> Option<&Metadata> {

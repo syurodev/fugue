@@ -36,6 +36,20 @@ pub(crate) const MAX_RESUMABLE_RESULT: usize = 64 << 10;
 pub(crate) const MAX_INBOUND: usize = 64;
 /// Control answers awaiting their route.
 pub(crate) const MAX_CONTROL_ANSWERS: usize = 64;
+/// Hook output kept per hook.
+pub(crate) const MAX_HOOK_OUTPUT: usize = 64 << 10;
+/// Finished hooks held for the first turn, together.
+pub(crate) const MAX_PENDING_HOOK_BYTES: usize = 4 << 20;
+/// A subagent's description.
+pub(crate) const MAX_SUBAGENT_DESCRIPTION: usize = 4 << 10;
+/// Ended subagents kept for a resume, together.
+pub(crate) const MAX_RESUMABLE_BYTES: usize = 8 << 20;
+/// Nested calls owned by all subagent runs together.
+pub(crate) const MAX_CHILDREN: usize = 4096;
+/// One control answer payload; a larger one is routed but not kept.
+pub(crate) const MAX_CONTROL_ANSWER: usize = 256 << 10;
+/// Control answer payloads awaiting their route, together.
+pub(crate) const MAX_CONTROL_ANSWER_BYTES: usize = 4 << 20;
 /// Slash commands read from one list.
 pub(crate) const MAX_COMMANDS: usize = 1024;
 

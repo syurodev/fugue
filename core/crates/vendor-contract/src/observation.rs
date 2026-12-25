@@ -50,7 +50,7 @@ pub struct Init {
 pub struct Partial {
     pub item_id: String,
     pub kind: Kind,
-    pub text: String,
+    pub text: std::sync::Arc<String>,
 }
 
 /// The turn usage the vendor reports.
@@ -169,6 +169,30 @@ pub struct RequestOption {
     pub kind: String,
 }
 
+/// The payload of a vendor request as the vendor wrote it: what the user is approving. It is not
+/// masked, so that no part of a command is hidden from them, and it never prints.
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct RequestDetail(String);
+
+impl RequestDetail {
+    /// Takes the payload.
+    pub fn new(text: String) -> Self {
+        Self(text)
+    }
+
+    /// The payload. Call it only where it is shown to the user or digested: never for a log, an
+    /// error or a record.
+    pub fn reveal(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for RequestDetail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RequestDetail(..)")
+    }
+}
+
 /// A vendor request relayed to the user and answered by the session.
 #[derive(Clone, PartialEq, Eq)]
 #[allow(missing_docs)]
@@ -180,7 +204,7 @@ pub struct ServerRequest {
     pub method: String,
     pub kind: ServerRequestKind,
     pub summary: String,
-    pub detail: String,
+    pub detail: RequestDetail,
     pub options: Vec<String>,
     pub option_details: Vec<RequestOption>,
     pub questions: Vec<QuestionItem>,

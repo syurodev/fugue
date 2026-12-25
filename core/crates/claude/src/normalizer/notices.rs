@@ -3,10 +3,11 @@
 //! unsupported notice.
 
 use fugue_transcript::{Content, Metadata, NoticeContent, NoticeMetadata};
-use fugue_vendor_contract::{sanitize_title, Observation};
+use fugue_vendor_contract::{sanitize_title_masked, Observation};
 
 use super::{records, updates, Frame, Normalizer, INFO, WARNING};
 use crate::limits::{prefix, MAX_PUBLISHED};
+use crate::redact::mask;
 use crate::wire::{Obj, Read};
 
 const RETRY_TEXT: &str = "Claude is retrying the request";
@@ -127,7 +128,7 @@ impl Normalizer {
             "suggestion" => (INFO, "Claude has a suggestion"),
             _ => (INFO, ""),
         };
-        let mut text = crate::vendor_text::sanitize(&content);
+        let mut text = crate::vendor_text::sanitize(self.redactor.as_ref(), &content);
         if text.is_empty() {
             fallback.clone_into(&mut text);
         }
@@ -139,7 +140,7 @@ impl Normalizer {
 
     pub(super) fn notification(&mut self, frame: &Frame<'_>) -> Observation {
         let Ok(text) = frame.body.str("text") else { return self.unsupported(&frame.env, "system/notification") };
-        let text = crate::vendor_text::sanitize(&text);
+        let text = crate::vendor_text::sanitize(self.redactor.as_ref(), &text);
         if text.is_empty() {
             return Observation::default();
         }
@@ -220,7 +221,11 @@ impl Normalizer {
 
     pub(super) fn title_changed(&mut self, frame: &Frame<'_>) -> Observation {
         let Ok(title) = frame.body.str("title") else { return self.unsupported(&frame.env, "system/session_title_changed") };
-        Observation { title: sanitize_title(&title), ..Observation::default() }
+        let title = sanitize_title_masked(&title, |mut line| {
+            mask(self.redactor.as_ref(), &mut line);
+            line
+        });
+        Observation { title, ..Observation::default() }
     }
 
     /// A finished, failed sign-in is one warning until a frame without an error ends it. The

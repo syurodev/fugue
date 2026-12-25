@@ -415,9 +415,24 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
   (further kinds share one row), subagent links and nesting depth, unanswered requests (64).
 - Field names are matched exactly; Go's decoder also takes another case.
 - A lone UTF-16 surrogate in a string is replaced, not refused.
-- Cleartext fields of an observation (metadata, init, commands, quota names, request card, title, activity, errors) pass the
-  redactor. Item content and live partial text do not: they are the protected payloads of the sealed store and the redacting
-  transcript views. An AskUserQuestion option label the redactor changes gets a stand-in key, translated back in the answer.
+- What is held for later frames is also bounded in bytes. Hook output is cut at 64 KiB, a subagent's name at 256 bytes and its
+  description at 4 KiB (Go keeps them whole). Hooks finished before the first turn (4 MiB), ended subagents kept for a resume
+  (8 MiB) and control answer payloads (4 MiB) evict the oldest. A control answer payload over 256 KiB is routed but not kept, so
+  `take_control_answer` returns nothing for it. The subagent runs own at most 4096 nested calls together, and only a tracked
+  item gets a run or an owner. Pending sends and steers (256) evict the oldest.
+- A list cut at its cap says so: a `too_many_blocks` notice for message blocks and tool results. A `commands_changed` frame
+  reads at most 1024 names and 1024 terminal names.
+- Cleartext fields of an observation (metadata, init, commands, quota names, request summary and questions, title, activity,
+  errors) pass the redactor, and a value over its cap is masked before it is cut. Item content and live partial text do not:
+  they are the protected payloads of the sealed store and the redacting transcript views (a part of one that this crate cuts is
+  masked first). An AskUserQuestion option label the redactor changes gets a stand-in key that is no label of that question,
+  translated back in the answer.
+- A request's `detail` (a tool's input, a dialog) is relayed verbatim, as in Go and as `AGENTS.md` requires: a mask could hide
+  part of the command the user approves. It has its own type, `RequestDetail`, which prints nothing; what the host may do
+  with it is the host port's requirement (hold it in memory only, never store or log it).
+- A request that reuses an id forgets what the earlier request left (suggestions, questions). Go keeps them, so an answer
+  could carry another request's `updatedPermissions`.
+- `permission_suggestions: null` offers no session grant; Go offers one whose answer then grants nothing.
 - A link of a notice is kept only as a plain `https` address with an ASCII host and no user info.
 - A stored plan keeps its revision (Go records the update and keeps the old row).
 - The announced command list is not edited afterwards; Go's `system/init` observation shares it and a later frame changes it.

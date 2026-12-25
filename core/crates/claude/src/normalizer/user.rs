@@ -8,7 +8,8 @@ use serde_json::value::RawValue;
 use super::system::DENIED;
 use super::tools::{FAILED, SUCCEEDED};
 use super::{notice_text, records, revise, updates, Envelope, Frame, Normalizer, INFO, WARNING};
-use crate::limits::{prefix, safe_id};
+use crate::limits::{safe_id, MAX_BLOCKS};
+use crate::redact::cut;
 use crate::wire::{self, Obj, Read};
 
 const COMPACTED: &str = "Context compacted";
@@ -43,13 +44,14 @@ fn read<'a>(body: &Obj<'a>) -> Read<User<'a>> {
         uuid: body.str("uuid")?,
         replay: body.bool("isReplay")?,
         synthetic: body.bool("isSynthetic")?,
-        content: message.get("content"),
+        content: message.raw("content"),
         receipt: receipt().unwrap_or(false),
     })
 }
 
-/// Only the tool_result blocks; anything else unreadable is none.
-pub(super) fn tool_results(content: Option<&RawValue>) -> Vec<ToolResult<'_>> {
+/// Only the tool_result blocks; anything else unreadable is none. The flag says that blocks over
+/// the cap were left out.
+pub(super) fn tool_results(content: Option<&RawValue>) -> (Vec<ToolResult<'_>>, bool) {
     let read = |raw| -> Read<Vec<ToolResult<'_>>> {
         wire::objects(raw)?
             .into_iter()
@@ -58,8 +60,9 @@ pub(super) fn tool_results(content: Option<&RawValue>) -> Vec<ToolResult<'_>> {
     };
     let mut blocks = content.and_then(|raw| read(raw).ok()).unwrap_or_default();
     blocks.retain(|b| !b.tool_use_id.is_empty());
-    blocks.truncate(crate::limits::MAX_BLOCKS);
-    blocks
+    let cut = blocks.len() > MAX_BLOCKS;
+    blocks.truncate(MAX_BLOCKS);
+    (blocks, cut)
 }
 
 /// `(type, text)` of each block of an array content.
@@ -76,7 +79,10 @@ pub(super) fn result_text(content: Option<&RawValue>) -> String {
 
 /// The texts of a message that holds nothing but text.
 fn user_texts(content: Option<&RawValue>) -> Option<Vec<String>> {
-    let Some(raw) = content else { return Some(vec![String::new()]) };
+    let raw = content?;
+    if raw.get() == "null" {
+        return Some(vec![String::new()]);
+    }
     if let Ok(text) = wire::string(raw) {
         return Some(vec![text]);
     }
@@ -133,7 +139,7 @@ impl Normalizer {
         if user.replay {
             return self.replay(&frame.env, &user.uuid);
         }
-        let results = tool_results(user.content);
+        let (results, dropped) = tool_results(user.content);
         if results.is_empty() {
             return self.unsupported(&frame.env, &frame.env.label());
         }
@@ -143,11 +149,16 @@ impl Normalizer {
             observation.records.extend(mapped.records);
             observation.updates.extend(mapped.updates);
         }
+        if dropped {
+            let mapped = self.unsupported(&frame.env, "user/too_many_blocks");
+            observation.records.extend(mapped.records);
+            observation.updates.extend(mapped.updates);
+        }
         observation
     }
 
     fn replay(&mut self, env: &Envelope, uuid: &str) -> Observation {
-        if let Some(turn) = self.send_turns.remove(uuid) {
+        if let Some(turn) = self.send_turns.take(uuid) {
             if self.vendor_turn.is_empty() {
                 return Observation::default();
             }
@@ -157,7 +168,7 @@ impl Normalizer {
             item.turn_id = turn;
             return records(vec![item]);
         }
-        let Some(target) = self.steer_turns.remove(uuid) else { return Observation::default() };
+        let Some(target) = self.steer_turns.take(uuid) else { return Observation::default() };
         let finished = self.turn_finished.contains(&target);
         if !self.steer_turns.values().any(|t| *t == target) {
             self.turn_finished.remove(&target);
@@ -247,7 +258,7 @@ impl Normalizer {
     fn compact_summary(&mut self, env: &Envelope, content: Option<&RawValue>) -> Observation {
         let Some(texts) = user_texts(content) else { return self.unsupported(env, &env.label()) };
         let joined = texts.join("\n");
-        let summary = prefix(&joined, MAX_SUMMARY_BYTES);
+        let summary = cut(self.redactor.as_ref(), &joined, MAX_SUMMARY_BYTES);
         let turn = self.current_turn();
         if let Some(item) = self.compacted.as_mut().filter(|item| item.turn_id == turn) {
             let headline = match &item.content {
@@ -268,7 +279,7 @@ impl Normalizer {
         if self.compacted.as_ref().is_some_and(|item| item.turn_id == self.active_turn_id()) {
             return Observation::default();
         }
-        let text = crate::vendor_text::sanitize(output);
+        let text = crate::vendor_text::sanitize(self.redactor.as_ref(), output);
         if text.is_empty() {
             return Observation::default();
         }

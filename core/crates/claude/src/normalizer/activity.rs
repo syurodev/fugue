@@ -4,7 +4,8 @@ use fugue_transcript::NoticeContent;
 use fugue_vendor_contract::Observation;
 
 use super::{Envelope, Frame, Normalizer, WARNING};
-use crate::limits::{prefix, MAX_ID_BYTES};
+use crate::limits::MAX_ID_BYTES;
+use crate::redact::cut;
 
 impl Normalizer {
     pub(super) fn command_lifecycle(&mut self, frame: &Frame<'_>) -> Observation {
@@ -39,7 +40,7 @@ impl Normalizer {
             "checking" => self.activity.name = "checking_permission".to_owned(),
             "done" => self.end_activity("checking_permission"),
             other => {
-                let label = format!("{label}/{}", prefix(other, MAX_ID_BYTES));
+                let label = format!("{label}/{}", cut(self.redactor.as_ref(), other, MAX_ID_BYTES));
                 return self.unsupported(&frame.env, &label);
             }
         }

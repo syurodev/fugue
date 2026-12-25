@@ -9,43 +9,68 @@ use crate::limits::{MAX_TRACKED_BYTES, MAX_TRACKED_ITEMS};
 /// A map that forgets its oldest key beyond `cap`.
 pub(crate) struct Recent<V> {
     cap: usize,
-    map: HashMap<String, V>,
+    budget: usize,
+    bytes: usize,
+    map: HashMap<String, (V, usize)>,
     order: VecDeque<String>,
 }
 
 impl<V> Recent<V> {
     pub(crate) fn new(cap: usize) -> Self {
-        Self { cap, map: HashMap::new(), order: VecDeque::new() }
+        Self::with_budget(cap, usize::MAX)
+    }
+
+    /// Also bounds the sum of the sizes given to [`Recent::insert_sized`].
+    pub(crate) fn with_budget(cap: usize, budget: usize) -> Self {
+        Self { cap, budget, bytes: 0, map: HashMap::new(), order: VecDeque::new() }
     }
 
     pub(crate) fn insert(&mut self, key: &str, value: V) {
-        if self.map.insert(key.to_owned(), value).is_none() {
-            self.order.push_back(key.to_owned());
-            while self.order.len() > self.cap {
-                if let Some(oldest) = self.order.pop_front() {
-                    self.map.remove(&oldest);
-                }
+        self.insert_sized(key, value, 0);
+    }
+
+    pub(crate) fn insert_sized(&mut self, key: &str, value: V, size: usize) {
+        match self.map.insert(key.to_owned(), (value, size)) {
+            Some((_, old)) => self.bytes -= old,
+            None => self.order.push_back(key.to_owned()),
+        }
+        self.bytes = self.bytes.saturating_add(size);
+        while self.order.len() > self.cap || self.bytes > self.budget {
+            let Some(oldest) = self.order.pop_front() else { break };
+            if let Some((_, old)) = self.map.remove(&oldest) {
+                self.bytes -= old;
             }
         }
     }
 
     pub(crate) fn get_mut(&mut self, key: &str) -> Option<&mut V> {
-        self.map.get_mut(key)
+        self.map.get_mut(key).map(|(value, _)| value)
     }
 
     pub(crate) fn take(&mut self, key: &str) -> Option<V> {
-        let value = self.map.remove(key)?;
+        let (value, size) = self.map.remove(key)?;
+        self.bytes -= size;
         self.order.retain(|k| k != key);
         Some(value)
+    }
+
+    pub(crate) fn values(&self) -> impl Iterator<Item = &V> {
+        self.map.values().map(|(value, _)| value)
     }
 
     pub(crate) fn clear(&mut self) {
         self.map.clear();
         self.order.clear();
+        self.bytes = 0;
     }
 
     pub(crate) fn len(&self) -> usize {
         self.map.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bytes(&self) -> usize {
+        self.bytes
     }
 }
 
@@ -72,14 +97,15 @@ impl Items {
 
     /// Tracks or replaces an item. A new one over a bound is not tracked: a later frame that names
     /// it is reported as unsupported.
-    pub(crate) fn put(&mut self, item: Item) {
+    pub(crate) fn put(&mut self, item: Item) -> bool {
         let added = size(&item);
         let known = self.map.get(&item.id).map(size);
         if known.is_none() && (self.map.len() >= MAX_TRACKED_ITEMS || self.bytes.saturating_add(added) > MAX_TRACKED_BYTES) {
-            return;
+            return false;
         }
         self.bytes = self.bytes.saturating_sub(known.unwrap_or(0)).saturating_add(added);
         self.map.insert(item.id.clone(), item);
+        true
     }
 
     pub(crate) fn remove(&mut self, id: &str) -> Option<Item> {

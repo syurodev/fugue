@@ -2,15 +2,16 @@
 //! the notice of an answer it never acknowledged.
 
 use fugue_platform::redact::Secret;
-use fugue_transcript::{Content, Metadata, NoticeMetadata};
-use fugue_vendor_contract::{sanitize_description, sanitize_label, ControlResponse, Observation};
+use fugue_transcript::{Content, Metadata, NoticeMetadata, Redactor};
+use fugue_vendor_contract::{sanitize_description_masked, sanitize_label, ControlResponse, Observation};
 
 use super::{notice_text, records, system::normalize_mode, Frame, Normalizer, INFO, WARNING};
-use crate::limits::{safe_id, MAX_COMMANDS, MAX_ID_BYTES};
+use crate::limits::{safe_id, MAX_COMMANDS, MAX_CONTROL_ANSWER, MAX_ID_BYTES};
+use crate::redact::{cut, mask};
 use crate::wire::{self, Obj, Read};
 
 /// The name and menu text of each entry of a command list, bounded.
-fn entries(entries: Vec<Obj<'_>>) -> Read<Vec<(String, String)>> {
+fn entries(redactor: &dyn Redactor, entries: Vec<Obj<'_>>) -> Read<Vec<(String, String)>> {
     entries
         .into_iter()
         .take(MAX_COMMANDS)
@@ -22,8 +23,12 @@ fn entries(entries: Vec<Obj<'_>>) -> Read<Vec<(String, String)>> {
                 text = long;
             }
             let name = name.strip_prefix('/').unwrap_or(&name);
-            let name = crate::limits::prefix(name, MAX_ID_BYTES).to_owned();
-            Ok((name, sanitize_description(&text)))
+            let name = cut(redactor, name, MAX_ID_BYTES);
+            let description = sanitize_description_masked(&text, |mut line| {
+                mask(redactor, &mut line);
+                line
+            });
+            Ok((name, description))
         })
         .collect()
 }
@@ -58,12 +63,16 @@ impl Normalizer {
             Ok((answer, response)) if !answer.request_id.is_empty() && safe_id(&answer.request_id) => (answer, response),
             _ => return self.unsupported(&frame.env, "control_response"),
         };
-        answer.subtype.truncate(answer.subtype.floor_char_boundary(MAX_ID_BYTES));
-        answer.error.truncate(answer.error.floor_char_boundary(crate::limits::MAX_RESUMABLE_RESULT));
+        answer.subtype = cut(self.redactor.as_ref(), &answer.subtype, MAX_ID_BYTES);
+        answer.error = cut(self.redactor.as_ref(), &answer.error, crate::limits::MAX_RESUMABLE_RESULT);
         // The raw bytes still route; only a payload of a readable shape is read here.
         let raw = response.get("response");
         if let Some(raw) = raw {
-            self.control_answers.insert(&answer.request_id, raw.get().to_owned());
+            // An answer over the cap is still routed, without its payload.
+            match raw.get().len() {
+                len if len <= MAX_CONTROL_ANSWER => self.control_answers.insert_sized(&answer.request_id, raw.get().to_owned(), len),
+                _ => drop(self.control_answers.take(&answer.request_id)),
+            }
         }
         let payload = raw.and_then(|raw| Obj::parse(raw.get()).ok());
         let mut mode = String::new();
@@ -75,7 +84,7 @@ impl Normalizer {
                 }
             }
         }
-        mode.truncate(mode.floor_char_boundary(MAX_ID_BYTES));
+        let mode = cut(self.redactor.as_ref(), &mode, MAX_ID_BYTES);
         let permission_mode = if answer.subtype == "success" { normalize_mode(mode) } else { String::new() };
         Observation { control_response: Some(answer), permission_mode, ..Observation::default() }
     }
@@ -88,7 +97,7 @@ impl Normalizer {
 
     /// Descriptions of the initialize answer, applied to a list already recorded.
     fn remember_descriptions(&mut self, raw: &serde_json::value::RawValue) {
-        let Ok(list) = wire::objects(raw).and_then(entries) else { return };
+        let Ok(list) = wire::objects(raw).and_then(|list| entries(self.redactor.as_ref(), list)) else { return };
         self.command_descriptions = list.into_iter().filter(|(n, d)| !n.is_empty() && !d.is_empty()).collect();
         let Some(init) = &mut self.init else { return };
         for command in init.slash_commands.iter_mut().filter(|c| c.description.is_empty()) {
@@ -101,7 +110,7 @@ impl Normalizer {
         if let Ok(names) = wire::strings(raw) {
             return Ok(names);
         }
-        let list = entries(wire::objects(raw)?)?;
+        let list = entries(self.redactor.as_ref(), wire::objects(raw)?)?;
         let names: Vec<String> = list.iter().map(|(name, _)| name.clone()).filter(|n| !n.is_empty()).collect();
         // Objects without one name are no command list: they must not empty the menu.
         if names.is_empty() {
@@ -119,14 +128,18 @@ impl Normalizer {
         let label = "system/commands_changed";
         let body = &frame.body;
         let read = body.strings("slash_commands").and_then(|list| Ok((list, body.strings("terminal_slash_commands")?)));
-        let Ok((mut list, terminal)) = read else { return self.unsupported(&frame.env, label) };
+        let Ok((mut list, mut terminal)) = read else { return self.unsupported(&frame.env, label) };
+        if let Some(terminal) = &mut terminal {
+            terminal.truncate(MAX_COMMANDS);
+        }
         if list.is_none() {
             if let Some(raw) = body.get("commands") {
                 let Ok(names) = self.changed_names(raw) else { return self.unsupported(&frame.env, label) };
                 list = Some(names);
             }
         }
-        let Some(list) = list else { return Observation::default() };
+        let Some(mut list) = list else { return Observation::default() };
+        list.truncate(MAX_COMMANDS);
         let commands = self.describe_commands(list, terminal.as_deref().unwrap_or(&self.terminal_commands));
         self.init.get_or_insert_default().slash_commands = commands;
         Observation::default()

@@ -2,11 +2,12 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use fugue_transcript::{Content, Metadata, QuotaContent, QuotaMetadata, UsageContent, UsageMetadata};
+use fugue_transcript::{Content, Metadata, QuotaContent, QuotaMetadata, Redactor, UsageContent, UsageMetadata};
 use fugue_vendor_contract::{sanitize_label, FailureClass, Observation, RateLimit, TurnEnd, UsageData, Window};
 
 use super::{Frame, Normalizer};
-use crate::limits::{prefix, safe_id, MAX_ID_BYTES};
+use crate::limits::{safe_id, MAX_ID_BYTES};
+use crate::redact::cut;
 use crate::wire::{Obj, Read};
 
 struct ResultFrame {
@@ -57,7 +58,7 @@ fn read_window(name: &str, window: &Obj<'_>) -> Read<Window> {
     })
 }
 
-fn read_limit(body: &Obj<'_>) -> Read<Vec<Window>> {
+fn read_limit(redactor: &dyn Redactor, body: &Obj<'_>) -> Read<Vec<Window>> {
     let info = body.obj("rate_limit_info")?;
     let (status, resets_at, kind) = (info.str("status")?, info.int("resetsAt")?, info.str("rateLimitType")?);
     let unified = info.obj("unifiedWindows")?;
@@ -68,11 +69,12 @@ fn read_limit(body: &Obj<'_>) -> Read<Vec<Window>> {
         }
     }
     if windows.is_empty() {
-        let name = if safe_id(&kind) { kind } else { sanitize_label(&kind) };
+        // Masked first: the label form would hide a secret from the mask.
+        let name = if safe_id(&kind) { kind } else { sanitize_label(&redactor.redact(&kind)) };
         windows.push(Window { name, resets_at: unix(resets_at), status, ..Window::default() });
     }
     for window in &mut windows {
-        window.status = prefix(&window.status, MAX_ID_BYTES).to_owned();
+        window.status = cut(redactor, &window.status, MAX_ID_BYTES);
     }
     Ok(windows)
 }
@@ -104,7 +106,7 @@ impl Normalizer {
         };
         if parsed.subtype != "success" || parsed.is_error {
             end.outcome = "failed".to_owned();
-            end.failure_code = prefix(&parsed.subtype, MAX_ID_BYTES).to_owned();
+            end.failure_code = cut(self.redactor.as_ref(), &parsed.subtype, MAX_ID_BYTES);
             end.failure = self.failure_class(parsed.api_error_status);
         }
         // A hook that never answered still ran; it goes ahead of the usage item.
@@ -138,7 +140,7 @@ impl Normalizer {
     }
 
     pub(super) fn rate_limit(&mut self, frame: &Frame<'_>) -> Observation {
-        let Ok(windows) = read_limit(&frame.body) else { return self.unsupported(&frame.env, "rate_limit_event") };
+        let Ok(windows) = read_limit(self.redactor.as_ref(), &frame.body) else { return self.unsupported(&frame.env, "rate_limit_event") };
         let raw_ref = self.raw_ref(&frame.env);
         self.plan_exhausted = windows.iter().any(|w| w.status == "rejected");
         let records = windows

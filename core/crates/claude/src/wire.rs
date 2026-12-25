@@ -105,6 +105,11 @@ impl<'a> Obj<'a> {
         serde_json::from_str::<Option<HashMap<Cow<'a, str>, &'a RawValue>>>(text).map(|m| Self(m.unwrap_or_default())).map_err(|_| Bad)
     }
 
+    /// The field as written, `null` included.
+    pub(crate) fn raw(&self, key: &str) -> Option<&'a RawValue> {
+        self.0.get(key).copied()
+    }
+
     /// The field, unless absent or `null`.
     pub(crate) fn get(&self, key: &str) -> Option<&'a RawValue> {
         self.0.get(key).copied().filter(|raw| raw.get() != "null")

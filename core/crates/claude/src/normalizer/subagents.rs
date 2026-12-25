@@ -3,108 +3,19 @@
 //! launch receipt, and an ended one can be resumed by task id under a new tool_use id. Released
 //! items are remembered so that a late frame is dropped instead of reported.
 
-use std::collections::{HashMap, HashSet};
-
-use fugue_transcript::{Content, Item, Kind, Metadata, SubagentMetadata};
+use fugue_transcript::{Content, Item, Kind, Metadata, Redactor, SubagentMetadata};
 use fugue_vendor_contract::{Activity, Observation, Update};
 
+pub(super) use super::runs::Subagents;
 use super::tools::{FAILED, SUCCEEDED};
 use super::{updates, Frame, Normalizer};
-use crate::limits::{prefix, safe_id, MAX_ID_BYTES, MAX_RESUMABLE, MAX_RESUMABLE_RESULT, MAX_TRACKED_ITEMS};
-use crate::tracked::Recent;
+use crate::limits::{safe_id, MAX_ID_BYTES, MAX_RESUMABLE_RESULT, MAX_SUBAGENT_DESCRIPTION};
+use crate::redact::cut;
 use crate::wire::{Obj, Read};
 
 /// The least run time, by the vendor's own counter, between two progress revisions.
 const PROGRESS_INTERVAL: i64 = 5_000_000_000;
 const RUNNING: &str = "running";
-
-#[derive(Default)]
-struct Run {
-    background: bool,
-    done: bool,
-    /// The vendor duration at the last progress revision.
-    mark: Option<i64>,
-    /// The nested tool calls the run owns.
-    children: HashSet<String>,
-    /// The SendMessage id a resumed run reports under.
-    alias: String,
-    /// What the runs before a resume had counted: the CLI counts each run from zero.
-    base_steps: i64,
-    base_duration: i64,
-}
-
-pub(super) struct Subagents {
-    runs: HashMap<String, Run>,
-    /// Nested subagent tool_use id to the subagent that owns it.
-    parents: HashMap<String, String>,
-    alias: HashMap<String, String>,
-    events: HashMap<String, u64>,
-    resumable: Recent<Item>,
-}
-
-impl Default for Subagents {
-    fn default() -> Self {
-        Self {
-            runs: HashMap::new(),
-            parents: HashMap::new(),
-            alias: HashMap::new(),
-            events: HashMap::new(),
-            resumable: Recent::new(MAX_RESUMABLE),
-        }
-    }
-}
-
-impl Subagents {
-    pub(super) fn register(&mut self, id: &str, background: bool) {
-        if self.runs.len() < MAX_TRACKED_ITEMS {
-            self.runs.insert(id.to_owned(), Run { background, ..Run::default() });
-        }
-    }
-
-    pub(super) fn counts(&self) -> [usize; 3] {
-        [self.runs.len(), self.parents.len(), self.events.len()]
-    }
-
-    fn background(&self) -> u64 {
-        self.runs.values().filter(|r| r.background && !r.done).count() as u64
-    }
-
-    pub(super) fn original<'a>(&'a self, id: &'a str) -> &'a str {
-        self.alias.get(id).map_or(id, String::as_str)
-    }
-
-    pub(super) fn parent(&self, id: &str) -> Option<&str> {
-        self.parents.get(id).map(String::as_str)
-    }
-
-    pub(super) fn set_parent(&mut self, child: &str, parent: &str) {
-        if self.parents.len() < MAX_TRACKED_ITEMS {
-            self.parents.insert(child.to_owned(), parent.to_owned());
-        }
-    }
-
-    pub(super) fn adopt(&mut self, parent: &str, child: &str) {
-        if let Some(run) = self.runs.get_mut(parent) {
-            if run.children.len() < MAX_TRACKED_ITEMS {
-                run.children.insert(child.to_owned());
-            }
-        }
-    }
-
-    pub(super) fn count_event(&mut self, parent: &str) -> u64 {
-        let count = self.events.entry(parent.to_owned()).or_insert(0);
-        *count += 1;
-        *count
-    }
-
-    pub(super) fn clear_events(&mut self) {
-        self.events.clear();
-    }
-
-    pub(super) fn forget_links(&mut self) {
-        self.parents.clear();
-    }
-}
 
 struct TaskFrame {
     task_id: String,
@@ -117,12 +28,9 @@ struct TaskFrame {
     duration: i64,
 }
 
-fn read(body: &Obj<'_>) -> Read<TaskFrame> {
+fn read(redactor: &dyn Redactor, body: &Obj<'_>) -> Read<TaskFrame> {
     let usage = body.obj("usage")?;
-    let clip = |mut s: String, max| {
-        s.truncate(s.floor_char_boundary(max));
-        s
-    };
+    let clip = |s: String, max| cut(redactor, &s, max);
     Ok(TaskFrame {
         task_id: clip(body.str("task_id")?, MAX_ID_BYTES),
         tool_use_id: body.str("tool_use_id")?,
@@ -164,10 +72,17 @@ impl Normalizer {
             return;
         }
         let task = meta.task_id.clone();
+        let redactor = self.redactor.as_ref();
         if let Some(Content::Subagent(content)) = &mut item.content {
-            content.result = prefix(&content.result, MAX_RESUMABLE_RESULT).to_owned();
+            content.name = cut(redactor, &content.name, MAX_ID_BYTES);
+            content.description = cut(redactor, &content.description, MAX_SUBAGENT_DESCRIPTION);
+            content.result = cut(redactor, &content.result, MAX_RESUMABLE_RESULT);
         }
-        self.subagents.resumable.insert(&task, item);
+        let size = match &item.content {
+            Some(Content::Subagent(c)) => c.name.len() + c.description.len() + c.result.len(),
+            _ => 0,
+        };
+        self.subagents.resumable.insert_sized(&task, item, size);
     }
 
     fn revise_subagent(&mut self, id: &str, meta: &SubagentMetadata, result: Option<&str>) -> Option<Update> {
@@ -239,7 +154,10 @@ impl Normalizer {
             Some(Metadata::Subagent(meta)) => (meta.steps, meta.duration),
             _ => (0, 0),
         };
-        self.items.put(item);
+        if !self.items.put(item.clone()) {
+            self.remember(item);
+            return None;
+        }
         // A resumed run is detached from its call: it must outlive the lead's result.
         self.subagents.register(&id, true);
         let run = self.subagents.runs.get_mut(&id)?;
@@ -267,7 +185,7 @@ impl Normalizer {
 
     pub(super) fn task_frame(&mut self, frame: &Frame<'_>) -> Observation {
         let subtype = frame.env.subtype.as_str();
-        let Ok(task) = read(&frame.body) else {
+        let Ok(task) = read(self.redactor.as_ref(), &frame.body) else {
             let label = format!("system/{subtype}");
             return self.unsupported(&frame.env, &label);
         };
@@ -347,9 +265,7 @@ impl Normalizer {
     pub(super) fn release_tool_call(&mut self, id: &str) {
         if let Some(Metadata::ToolCall(meta)) = self.metadata(id) {
             let owner = meta.task_id.clone();
-            if let Some(run) = self.subagents.runs.get_mut(&owner) {
-                run.children.remove(id);
-            }
+            self.subagents.disown(&owner, id);
         }
         self.items.remove(id);
         self.subagents.parents.remove(id);
@@ -358,7 +274,7 @@ impl Normalizer {
 
     /// Forgets a subagent, its run and its nested calls; the item stays in the resume memory.
     fn release_subagent(&mut self, id: &str) {
-        if let Some(run) = self.subagents.runs.remove(id) {
+        if let Some(run) = self.subagents.remove(id) {
             for child in &run.children {
                 self.items.remove(child);
                 self.subagents.parents.remove(child);

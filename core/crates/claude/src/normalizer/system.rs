@@ -4,7 +4,8 @@ use fugue_transcript::{Kind, Metadata, NoticeContent};
 use fugue_vendor_contract::{Init, Observation, SlashCommand};
 
 use super::{records, updates, Frame, Normalizer, INFO};
-use crate::limits::{prefix, MAX_COMMANDS, MAX_ID_BYTES};
+use crate::limits::{MAX_COMMANDS, MAX_ID_BYTES};
+use crate::redact::cut;
 use crate::wire::Read;
 
 pub(super) const DENIED: &str = "denied";
@@ -86,8 +87,8 @@ impl Normalizer {
             self.activity.name = "requesting".to_owned();
             return Observation::default();
         }
-        let status = prefix(&status, MAX_ID_BYTES).to_owned();
-        self.activity.name.clone_from(&status);
+        self.activity.name = cut(self.redactor.as_ref(), &status, MAX_ID_BYTES);
+        let status = cut(self.redactor.as_ref(), &status, MAX_ID_BYTES);
         if let Some((item, open)) = &mut self.status {
             if *open == status {
                 return updates(vec![super::revise(item, |_| {})]);
@@ -115,7 +116,7 @@ impl Normalizer {
         };
         let Ok((mut init, commands, terminal)) = read() else { return self.unsupported(&frame.env, "system/init") };
         for field in [&mut init.version, &mut init.session_id, &mut init.model, &mut init.permission_mode] {
-            field.truncate(field.floor_char_boundary(MAX_ID_BYTES));
+            *field = cut(self.redactor.as_ref(), field, MAX_ID_BYTES);
         }
         let mut terminal = terminal.unwrap_or_default();
         terminal.truncate(MAX_COMMANDS);
@@ -133,7 +134,7 @@ impl Normalizer {
             .take(MAX_COMMANDS)
             .filter(|name| !terminal.contains(name))
             .map(|mut name| {
-                name.truncate(name.floor_char_boundary(MAX_ID_BYTES));
+                name = cut(self.redactor.as_ref(), &name, MAX_ID_BYTES);
                 let description = self.command_descriptions.get(&name).cloned().unwrap_or_default();
                 SlashCommand { name, description }
             })

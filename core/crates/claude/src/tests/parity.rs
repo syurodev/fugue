@@ -34,7 +34,7 @@ fn request(r: &ServerRequest) -> Value {
     };
     let list = |items: Vec<Value>| if items.is_empty() { Value::Null } else { Value::Array(items) };
     let mut out = json!({"RequestID": r.request_id, "TurnID": r.turn_id, "ItemID": r.item_id, "Method": r.method, "Kind": kind,
-        "Summary": r.summary, "Detail": r.detail, "Options": list(r.options.iter().map(|o| json!(o)).collect()),
+        "Summary": r.summary, "Detail": r.detail.reveal(), "Options": list(r.options.iter().map(|o| json!(o)).collect()),
         "QuestionOptions": null, "AllowFreeText": r.allow_free_text});
     if !r.option_details.is_empty() {
         let details = r.option_details.iter().map(|o| {

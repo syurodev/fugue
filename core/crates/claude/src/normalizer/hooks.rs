@@ -1,11 +1,12 @@
 //! hook_started and hook_response become one notice(hook). Its output is vendor data that travels
 //! only in the protected content.
 
-use fugue_transcript::{Content, Item, Metadata, NoticeContent, NoticeMetadata, HOOK_OUTCOME_UNKNOWN, NOTICE_HOOK};
+use fugue_transcript::{Content, Item, Metadata, NoticeContent, NoticeMetadata, Redactor, HOOK_OUTCOME_UNKNOWN, NOTICE_HOOK};
 use fugue_vendor_contract::Observation;
 
 use super::{records, Frame, Normalizer, INFO};
-use crate::limits::{prefix, safe_id, MAX_HOOKS, MAX_ID_BYTES};
+use crate::limits::{safe_id, MAX_HOOKS, MAX_HOOK_OUTPUT, MAX_ID_BYTES, MAX_PENDING_HOOK_BYTES};
+use crate::redact::cut;
 use crate::wire::{Obj, Read};
 
 pub(super) struct HookRun {
@@ -35,15 +36,29 @@ fn read(body: &Obj<'_>) -> Read<Hook> {
             _ => stdout + &stderr,
         };
     }
-    let short = |key| Ok::<_, crate::wire::Bad>(prefix(&body.str(key)?, MAX_ID_BYTES).to_owned());
     Ok(Hook {
         id: body.str("hook_id")?,
-        name: short("hook_name")?,
-        event: short("hook_event")?,
+        name: body.str("hook_name")?,
+        event: body.str("hook_event")?,
         output,
         exit_code: body.opt_int("exit_code")?,
-        outcome: short("outcome")?,
+        outcome: body.str("outcome")?,
     })
+}
+
+fn bounded(redactor: &dyn Redactor, mut hook: Hook) -> Hook {
+    for field in [&mut hook.name, &mut hook.event, &mut hook.outcome] {
+        *field = cut(redactor, field, MAX_ID_BYTES);
+    }
+    hook.output = cut(redactor, &hook.output, MAX_HOOK_OUTPUT);
+    hook
+}
+
+fn held_bytes(item: &Item) -> usize {
+    match &item.content {
+        Some(Content::Notice(c)) => c.text.len() + c.hook.len() + c.event.len() + c.outcome.len(),
+        _ => 0,
+    }
 }
 
 fn first(a: String, b: &str) -> String {
@@ -70,7 +85,7 @@ impl Normalizer {
     pub(super) fn hook_started(&mut self, frame: &Frame<'_>) -> Observation {
         let label = "system/hook_started";
         let hook = match read(&frame.body) {
-            Ok(hook) if !hook.id.is_empty() && safe_id(&hook.id) => hook,
+            Ok(hook) if !hook.id.is_empty() && safe_id(&hook.id) => bounded(self.redactor.as_ref(), hook),
             _ => return self.unsupported(&frame.env, label),
         };
         if self.hooks.len() >= MAX_HOOKS && !self.hooks.contains_key(&hook.id) {
@@ -86,7 +101,7 @@ impl Normalizer {
     /// first send.
     pub(super) fn hook_response(&mut self, frame: &Frame<'_>) -> Observation {
         let hook = match read(&frame.body) {
-            Ok(hook) if !hook.id.is_empty() && safe_id(&hook.id) => hook,
+            Ok(hook) if !hook.id.is_empty() && safe_id(&hook.id) => bounded(self.redactor.as_ref(), hook),
             _ => return self.unsupported(&frame.env, "system/hook_response"),
         };
         let (mut name, mut event, mut turn) = (hook.name, hook.event, self.current_turn());
@@ -99,13 +114,17 @@ impl Normalizer {
             NoticeContent { text: hook.output, hook: name, event, outcome: hook.outcome, exit_code: hook.exit_code, link: String::new() };
         let item = self.hook_item(turn, self.raw_ref(&frame.env), &hook.id, content);
         if item.turn_id.is_empty() {
-            if self.pending_hooks.len() >= MAX_HOOKS {
+            self.pending_hooks.push(item);
+            while self.pending_hooks.len() > MAX_HOOKS || self.pending_hook_bytes() > MAX_PENDING_HOOK_BYTES {
                 self.pending_hooks.remove(0);
             }
-            self.pending_hooks.push(item);
             return Observation::default();
         }
         records(vec![item])
+    }
+
+    pub(super) fn pending_hook_bytes(&self) -> usize {
+        self.pending_hooks.iter().map(held_bytes).sum()
     }
 
     pub(super) fn attach_pending_hooks(&mut self, observation: &mut Observation) {

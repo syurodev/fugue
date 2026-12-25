@@ -2,16 +2,19 @@
 //! and the answer written back. AskUserQuestion is answered with its original questions and the
 //! answers keyed by question text.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{HashMap, HashSet};
 
-use fugue_platform::errcode::{Code, Error};
-use fugue_vendor_contract::{Decision, Observation, QuestionItem, QuestionOption, RequestOption, ServerRequest, ServerRequestKind};
-use serde::Serialize;
+use fugue_platform::errcode::Error;
+use fugue_transcript::Redactor;
+use fugue_vendor_contract::{
+    Decision, Observation, QuestionItem, QuestionOption, RequestDetail, RequestOption, ServerRequest, ServerRequestKind,
+};
 use serde_json::value::RawValue;
 
+use super::answer::answer;
 use super::{Frame, Normalizer};
 use crate::limits::{prefix, safe_id, MAX_ID_BYTES, MAX_INBOUND};
-use crate::redact::mask;
+use crate::redact::{cut, mask};
 use crate::tracked::Recent;
 use crate::wire::{self, Obj, Read};
 
@@ -22,12 +25,12 @@ const MAX_OPTIONS: usize = 20;
 const SESSION_HINT: &str = "Allow for this session, per the vendor's own suggestion";
 
 /// What the answer of one AskUserQuestion needs.
-struct Ask {
+pub(super) struct Ask {
     /// The untouched questions array.
-    questions: String,
-    texts: Vec<String>,
+    pub(super) questions: String,
+    pub(super) texts: Vec<String>,
     /// Per question: an option key that was masked, to the model's own label.
-    masked: Vec<HashMap<String, String>>,
+    pub(super) masked: Vec<HashMap<String, String>>,
 }
 
 pub(super) struct Inbound {
@@ -59,17 +62,17 @@ struct Request<'a> {
     dialog: Option<&'a RawValue>,
 }
 
-fn read<'a>(body: &Obj<'a>) -> Read<Request<'a>> {
+fn read<'a>(redactor: &dyn Redactor, body: &Obj<'a>) -> Read<Request<'a>> {
     let request = body.obj("request")?;
     Ok(Request {
         id: body.str("request_id")?,
         subtype: request.str("subtype")?,
-        tool_name: prefix(&request.str("tool_name")?, MAX_ID_BYTES).to_owned(),
-        input: request.get("input"),
+        tool_name: cut(redactor, &request.str("tool_name")?, MAX_ID_BYTES),
+        input: request.raw("input"),
         tool_use_id: request.str("tool_use_id")?,
         suggestions: request.get("permission_suggestions"),
         interactive: request.bool("requires_user_interaction")?,
-        dialog: request.get("dialog"),
+        dialog: request.raw("dialog"),
     })
 }
 
@@ -126,6 +129,7 @@ impl Normalizer {
             let mut masked = HashMap::new();
             let mut seen: Vec<String> = Vec::new();
             let mut options = Vec::new();
+            let labels: HashSet<String> = question.options.iter().map(|(label, _)| label.clone()).collect();
             for (label, description) in question.options {
                 if label.is_empty() || seen.contains(&label) || options.len() >= MAX_OPTIONS {
                     continue;
@@ -137,7 +141,11 @@ impl Normalizer {
                 let key = if shown == label {
                     label
                 } else {
-                    let key = format!("redacted-{}", options.len() + 1);
+                    // A stand-in must name neither a label of the model nor an earlier stand-in.
+                    let key = (options.len() + 1..)
+                        .map(|n| format!("redacted-{n}"))
+                        .find(|key| !labels.contains(key) && !masked.contains_key(key))
+                        .unwrap_or_default();
                     masked.insert(key.clone(), label);
                     key
                 };
@@ -164,17 +172,18 @@ impl Normalizer {
     }
 
     pub(super) fn inbound_control(&mut self, frame: &Frame<'_>) -> Observation {
-        let request = match read(&frame.body) {
+        let request = match read(self.redactor.as_ref(), &frame.body) {
             Ok(r) if !r.id.is_empty() && safe_id(&r.id) && safe_id(&r.tool_use_id) => r,
             _ => return self.unsupported(&frame.env, "control_request"),
         };
+        // A reused id must not answer with what an earlier request left behind.
+        self.inbound.forget(&request.id);
         match request.subtype.as_str() {
             "can_use_tool" => self.permission_request(frame, request),
             "request_user_dialog" => {
-                let Some(mut subject) = detail(request.dialog) else {
+                let Some(subject) = detail(request.dialog) else {
                     return self.unsupported(&frame.env, "control_request/request_user_dialog");
                 };
-                mask(self.redactor.as_ref(), &mut subject);
                 let card = self.card(request, "request_user_dialog", ServerRequestKind::Question, "Claude asks for input", subject);
                 Observation { server_request: Some(card), ..Observation::default() }
             }
@@ -194,7 +203,7 @@ impl Normalizer {
             method: method.to_owned(),
             kind,
             summary: summary.to_owned(),
-            detail,
+            detail: RequestDetail::new(detail),
             options: Vec::new(),
             option_details: Vec::new(),
             questions: Vec::new(),
@@ -204,10 +213,9 @@ impl Normalizer {
     }
 
     fn permission_request(&mut self, frame: &Frame<'_>, request: Request<'_>) -> Observation {
-        let Some(mut subject) = detail(request.input) else {
+        let Some(subject) = detail(request.input) else {
             return self.unsupported(&frame.env, "control_request/can_use_tool");
         };
-        mask(self.redactor.as_ref(), &mut subject);
         let mut summary = request.tool_name.clone();
         if summary.is_empty() {
             "Claude requests permission".clone_into(&mut summary);
@@ -261,121 +269,4 @@ impl Normalizer {
     pub fn pending_requests(&self) -> (usize, usize) {
         (self.inbound.suggestions.len(), self.inbound.asks.len())
     }
-}
-
-#[derive(Serialize)]
-struct Frame2<'a> {
-    #[serde(rename = "type")]
-    kind: &'static str,
-    response: Body<'a>,
-}
-
-#[derive(Serialize)]
-struct Body<'a> {
-    subtype: &'static str,
-    request_id: &'a str,
-    #[serde(skip_serializing_if = "str::is_empty")]
-    error: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    response: Option<Box<RawValue>>,
-}
-
-#[derive(Serialize)]
-struct Behavior<'a> {
-    behavior: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    answers: Option<&'a BTreeMap<String, Vec<String>>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    message: Option<&'a str>,
-}
-
-#[derive(Serialize)]
-struct Deny<'a> {
-    behavior: &'static str,
-    message: &'a str,
-}
-
-#[derive(Serialize)]
-struct AskAllow<'a> {
-    behavior: &'static str,
-    #[serde(rename = "updatedInput")]
-    updated_input: AskInput<'a>,
-}
-
-#[derive(Serialize)]
-struct AskInput<'a> {
-    questions: &'a RawValue,
-    answers: BTreeMap<&'a str, String>,
-}
-
-#[derive(Serialize)]
-struct Scoped {
-    behavior: &'static str,
-    #[serde(rename = "updatedPermissions")]
-    updated_permissions: Vec<BTreeMap<String, Box<RawValue>>>,
-}
-
-fn internal() -> Error {
-    Error::new(Code::Internal, "encode claude control answer")
-}
-
-fn raw(value: &impl Serialize) -> Result<Box<RawValue>, Error> {
-    let bytes = crate::outbound::encode(value)?;
-    String::from_utf8(bytes).ok().and_then(|text| RawValue::from_string(text).ok()).ok_or_else(internal)
-}
-
-/// The vendor's suggestions with every update scoped to this session, so nothing lands in a
-/// settings file; `None` without readable ones.
-fn scoped(suggestions: &str) -> Result<Option<Box<RawValue>>, Error> {
-    let Ok(updates) = serde_json::from_str::<Vec<Option<BTreeMap<String, Box<RawValue>>>>>(suggestions) else { return Ok(None) };
-    if updates.is_empty() {
-        return Ok(None);
-    }
-    let destination = raw(&"session")?;
-    let updated_permissions = updates
-        .into_iter()
-        .flatten()
-        .map(|mut update| {
-            update.insert("destination".to_owned(), destination.clone());
-            update
-        })
-        .collect();
-    raw(&Scoped { behavior: "allow", updated_permissions }).map(Some)
-}
-
-fn ask_payload(ask: &Ask, answers: &BTreeMap<String, Vec<String>>) -> Result<Box<RawValue>, Error> {
-    let mut by_text = BTreeMap::new();
-    for (at, (text, masked)) in ask.texts.iter().zip(&ask.masked).enumerate() {
-        let Some(values) = answers.get(&format!("q{}", at + 1)).filter(|v| !v.is_empty()) else { continue };
-        let values: Vec<&str> = values.iter().map(|v| masked.get(v).unwrap_or(v).as_str()).collect();
-        by_text.insert(text.as_str(), values.join(", "));
-    }
-    let questions: &RawValue = serde_json::from_str(&ask.questions).map_err(|_| internal())?;
-    raw(&AskAllow { behavior: "allow", updated_input: AskInput { questions, answers: by_text } })
-}
-
-fn answer(id: &str, decision: &Decision, suggestions: Option<&str>, ask: Option<&Ask>) -> Result<Vec<u8>, Error> {
-    let failed = |error| Ok::<_, Error>(("error", error, None));
-    let success = |payload| Ok::<_, Error>(("success", "", Some(payload)));
-    let allow = || raw(&Behavior { behavior: "allow", answers: None, message: None });
-    // A decision the host never obtained is an error, never a choice the user did not make.
-    let (subtype, error, response) = if decision.failed {
-        failed("claude control request failed")?
-    } else if decision.cancelled {
-        failed("the request was cancelled")?
-    } else if !decision.allow {
-        success(raw(&Deny { behavior: "deny", message: &decision.message })?)?
-    } else if let Some(ask) = ask {
-        success(ask_payload(ask, &decision.answers)?)?
-    } else if !decision.answers.is_empty() {
-        success(raw(&Behavior { behavior: "allow", answers: Some(&decision.answers), message: None })?)?
-    } else if decision.allow_session {
-        success(match suggestions.map(scoped).transpose()?.flatten() {
-            Some(payload) => payload,
-            None => allow()?,
-        })?
-    } else {
-        success(allow()?)?
-    };
-    crate::outbound::encode(&Frame2 { kind: "control_response", response: Body { subtype, request_id: id, error, response } })
 }
