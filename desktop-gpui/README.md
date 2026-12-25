@@ -369,8 +369,21 @@ reversal goes on from where it is, and under reduced motion panels and lines onl
 
 **Layout changes and module switches** (approved by the owner 2026-12-25 on a mock). A layout change made with the
 pointer (split, close, maximize, preset, move, sidebar) and a module switch may move; the same from the keyboard or the
-Command Palette is instant. This permits the movement and does not describe it: it arrives with FUG-634, FUG-638 and
-FUG-639.
+Command Palette is instant. Split and close move (FUG-634, below); maximize, presets, moves and drops follow, then
+FUG-638 and FUG-639.
+
+**Slots that move (FUG-634).** The model changes at once; only the drawn rectangles follow. A split grows the new slot
+from the edge it splits, and a close folds the slot into the boundary between its neighbours (or the outer edge) while
+they take the room: 280 ms (`Opening::FRAME`, the Kit's `easing_move`), the new or closed slot fading over
+`duration_normal`. `fugue-app/src/grid_geometry.rs` holds the rectangles (pure, tested), `grid_motion.rs` draws them and
+`ui-kit/src/travel.rs` is the one clock. At rest the grid is the flex layout again and no frame is asked for.
+
+- A slot's body is laid out once, at the size it ends at, centred across the moving frame and clipped by it; a Session is
+  held to the bottom. The header follows the frame.
+- A second change starts from what is drawn. A change from the keyboard or the palette, a resize or a gutter ends the
+  movement at once; reduced motion never starts one.
+- A closed slot keeps its views until it has folded away. It takes no press, wheel, drop or focus, is not drawn twice if
+  what it showed opens elsewhere, and the vault gate drops it in the same frame.
 
 **Arrivals, waiting and placed slots (FUG-574).** Opacity only, set from the time since the thing arrived
 (`ui-kit/src/appear.rs`): the element is a plain `div` before, during and after, frames are asked for only while it is
@@ -382,7 +395,7 @@ below 1, and reduced motion draws it as is.
 - A view waiting for the host (session tree, transcript, Inbox, Accounts, the vault and its secrets, subagents,
   Settings) shows a placeholder only if it is still waiting after 300 ms. The wait is a timer, and the placeholder does
   not loop.
-- A slot placed with the pointer (a split, a move, a layout preset from a menu, a drop) fades in over
+- A slot placed with the pointer (a move, a layout preset from a menu, a drop) fades in over
   `duration_normal`. The same change from the keyboard or the Command Palette is instant.
 - `FUGUE_DEMO=1 FUGUE_DEMO_MOTION=1` plays it: an 8 s wait, then sessions and requests arrive every 3 s.
 

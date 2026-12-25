@@ -1,6 +1,6 @@
-//! A layout change made with the pointer (a menu pick, a split, a drop) fades the slot it placed in (FUG-574). Only
-//! the opacity moves: the slot has its final place and takes clicks and focus from the first frame. A change made with
-//! the keyboard is instant, so only the pointer's paths call in here.
+//! A layout change made with the pointer (a move, a preset, a drop) fades the slot it placed in (FUG-574); splits and
+//! closes move instead (`grid_motion.rs`). Only the opacity moves: the slot has its final place and takes clicks and
+//! focus from the first frame. A change made with the keyboard is instant, so only the pointer's paths call in here.
 
 use std::time::Instant;
 

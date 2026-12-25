@@ -18,6 +18,9 @@ use ui_kit::px;
 /// How much faster the workspace name shrinks than the session title when a slot is narrow (the title keeps its room).
 const SUBTITLE_SHRINK: f32 = 8.0;
 
+/// The height of a slot's header row, its bottom border included.
+pub(crate) const HEADER_H: f32 = 40.0;
+
 /// What a slot header shows; the frame builds it from the slot's kind.
 pub struct SlotHeader {
     pub icon: Lucide,
@@ -102,6 +105,15 @@ fn item(
     })
 }
 
+/// A split from the menu: with the pointer the new slot grows from the edge it splits.
+fn split_item(label: &'static str, enabled: bool, frame: &WeakEntity<AppFrame>, split: Split, id: SlotId) -> PopupMenuItem {
+    let frame = frame.clone();
+    PopupMenuItem::new(label).disabled(!enabled).on_click(move |_, window, cx| {
+        let pointer = !window.last_input_was_keyboard();
+        act(&frame, cx, |this, cx| this.travel(pointer, window, cx, |this, cx| this.split_slot(id, split, cx)))
+    })
+}
+
 /// The header's four actions, then the slot's island around the header and `body`.
 pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, frame: &WeakEntity<AppFrame>, cx: &App) -> Div {
     let t = Tokens::of(cx);
@@ -114,8 +126,13 @@ pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, fr
             .dropdown_menu({
                 let frame = frame.clone();
                 move |menu, _, _| {
-                    menu.item(item("Split right", caps.split_right, &frame, |this, id, cx| this.split_slot(id, Split::Right, cx), id))
-                        .item(item("Split down", caps.split_down, &frame, |this, id, cx| this.split_slot(id, Split::Down, cx), id))
+                    menu.item(split_item("Split right", caps.split_right, &frame, Split::Right, id)).item(split_item(
+                        "Split down",
+                        caps.split_down,
+                        &frame,
+                        Split::Down,
+                        id,
+                    ))
                 }
             });
 
@@ -143,12 +160,16 @@ pub fn slot(id: SlotId, header: SlotHeader, caps: SlotCaps, body: AnyElement, fr
 
     let close = icon_button(format!("slot-{key}-close"), ButtonKind::Ghost, Lucide::X, "Close", ControlSize::Compact, cx, {
         let frame = frame.clone();
-        move |_, _, cx| act(&frame, cx, |this, cx| this.close_slot(id, cx))
+        move |_, window, cx| {
+            // The button is also worked with the keyboard, and that close stays instant.
+            let pointer = !window.last_input_was_keyboard();
+            act(&frame, cx, |this, cx| this.travel(pointer, window, cx, |this, cx| this.close_slot(id, cx)))
+        }
     })
     .disabled(!caps.close);
 
     let head = h_flex()
-        .h(px(40.0))
+        .h(px(HEADER_H))
         .flex_shrink_0()
         .px_4()
         .gap_2()

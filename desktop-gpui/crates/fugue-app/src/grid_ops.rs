@@ -9,11 +9,10 @@ use crate::frame::AppFrame;
 use crate::grid_ease::{newly_placed, places};
 
 impl AppFrame {
-    /// Returns the new slot, so a split made with the pointer can fade it in.
-    pub(crate) fn split_slot(&mut self, id: SlotId, split: Split, cx: &mut Context<Self>) -> Option<SlotId> {
-        let new = (!self.gated(cx)).then(|| self.grid.split(id, split)).flatten()?;
-        self.grid_changed(cx);
-        Some(new)
+    pub(crate) fn split_slot(&mut self, id: SlotId, split: Split, cx: &mut Context<Self>) {
+        if !self.gated(cx) && self.grid.split(id, split).is_some() {
+            self.grid_changed(cx);
+        }
     }
 
     pub(crate) fn toggle_maximize(&mut self, id: SlotId, cx: &mut Context<Self>) {

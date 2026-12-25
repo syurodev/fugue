@@ -15,11 +15,12 @@ use ui_kit::Tokens;
 
 use crate::frame::AppFrame;
 use crate::grid_drag::SlotDrag;
+use crate::grid_motion::Fit;
 use crate::slot::{self, SlotCaps};
 use ui_kit::px;
 
 /// The space between slots, and the width of a gutter.
-const GAP: f32 = 4.0;
+pub(crate) const GAP: f32 = 4.0;
 /// How far a gutter's grab area reaches past its gap on each side.
 const GRAB: f32 = 3.0;
 
@@ -53,8 +54,14 @@ impl AppFrame {
         let tracker = self.grid_bounds.clone();
         let measure = canvas(move |bounds, _, _| tracker.set(bounds), |_, _, _, _| {}).absolute().size_full();
         let body: AnyElement = match self.grid.maximized().and_then(|id| self.grid.slot(id)) {
-            Some(slot) => self.render_slot(slot, window, cx),
-            None => self.render_columns(window, cx),
+            Some(slot) => {
+                self.slot_motion = None;
+                self.render_slot(slot, None, window, cx)
+            }
+            None => match self.render_moving(window, cx) {
+                Some(moving) => moving,
+                None => self.render_columns(window, cx),
+            },
         };
         div().relative().flex().flex_1().min_w_0().child(measure).child(body)
     }
@@ -72,7 +79,7 @@ impl AppFrame {
                 if r > 0 {
                     col = col.child(self.gutter(Gutter { column: c, row: Some(r - 1) }, cx));
                 }
-                let mut slot = div().flex().flex_col().min_h_0().flex_1().child(self.render_slot(cell.slot, window, cx));
+                let mut slot = div().flex().flex_col().min_h_0().flex_1().child(self.render_slot(cell.slot, None, window, cx));
                 slot.style().flex_grow = Some(cell.weight);
                 col = col.child(slot);
             }
@@ -81,12 +88,17 @@ impl AppFrame {
         row.into_any_element()
     }
 
-    fn render_slot(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// `fit` is set while the slot moves: its body keeps the size it ends at.
+    pub(crate) fn render_slot(&mut self, slot: Slot, fit: Option<Fit>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let id = slot.id;
         let caps = SlotCaps::of(&self.grid, id);
         let mut header = self.slot_header(slot, cx);
         header.drag = caps.draggable.then(|| SlotDrag { id, icon: header.icon, title: header.title.clone() });
         let body = self.slot_body(slot, window, cx);
+        let body = match fit {
+            Some(fit) => fit.body(body),
+            None => body,
+        };
         let handle = self.slot_focus.get(&id).map(|f| f.handle.clone());
         let island = slot::slot(id, header, caps, body, &cx.entity().downgrade(), cx);
         let highlight = self.drop_highlight(id, cx);

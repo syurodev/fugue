@@ -109,9 +109,7 @@ pub(crate) static COMMANDS: [CommandSpec; 22] = [
         keywords: "column slot pane",
         shortcut: None,
         enabled: |f| when(f, f.can_split_right, "No room to split right"),
-        run: |frame, cx| {
-            frame.split_slot(active(frame), Split::Right, cx);
-        },
+        run: |frame, cx| frame.split_slot(active(frame), Split::Right, cx),
     },
     CommandSpec {
         id: "close-slot",

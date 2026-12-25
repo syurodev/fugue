@@ -23,6 +23,7 @@ use ui_kit::Tokens;
 use crate::grid_keys::{
     CancelSlotDrag, FocusSlot1, FocusSlot2, FocusSlot3, FocusSlot4, FocusSlot5, FocusSlot6, ToggleAgentPanel, ToggleMaximize, KEY_CONTEXT,
 };
+use crate::grid_motion::SlotMotion;
 use crate::grid_view::GridBounds;
 use crate::host_start::HostStart;
 use crate::modules::{has_view, Section};
@@ -105,6 +106,8 @@ pub struct AppFrame {
     pub(crate) layout: Entity<LayoutStore>,
     /// Slots the pointer just placed, and when (`grid_ease.rs`).
     pub(crate) placed: HashMap<SlotId, Instant>,
+    /// The layout change on its way, with what its closed slots still draw (`grid_motion.rs`).
+    pub(crate) slot_motion: Option<SlotMotion>,
     perf: Option<Rc<RefCell<Perf>>>,
     /// The OS appearance and stored-theme observers (`theme.rs`).
     _theme_subscriptions: Vec<Subscription>,
@@ -125,6 +128,10 @@ impl AppFrame {
         .detach();
         let window_state = cx.new(|cx| WindowState::new(window_id, store.clone(), cx));
         cx.observe_in(&store, window, |this, _, window, cx| {
+            if this.gated(cx) {
+                // A lock keeps nothing of a closed slot, whether or not the window is drawn again.
+                this.slot_motion = None;
+            }
             this.adopt_first_session(cx);
             this.try_restore(cx);
             this.sync_sessions(cx);
@@ -197,6 +204,7 @@ impl AppFrame {
             arrival: None,
             layout,
             placed: HashMap::new(),
+            slot_motion: None,
             tree,
             perf: Perf::from_env(launched, fugue_store::window_pool_index(window_id).unwrap_or(0)),
             _theme_subscriptions: theme_subscriptions,
@@ -328,6 +336,7 @@ impl Render for AppFrame {
         if gated {
             // A focus request made just before the lock must not fire after the unlock.
             self.focus_request = false;
+            self.slot_motion = None;
             // The vault is not unlocked: only the title bar and the gate are drawn. No rail, sidebar or slot exists
             // to click, and no module view is built or asked to open.
             // While the link is down the gate is replaced by the link-state screen, so the vault form is not drawn

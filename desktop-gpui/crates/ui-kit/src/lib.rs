@@ -40,6 +40,7 @@ mod tabs;
 mod text_lines;
 mod theme;
 mod timing;
+mod travel;
 mod virtual_list;
 mod virtual_list_row;
 mod virtual_list_sticky;
@@ -95,5 +96,6 @@ pub use theme::{
     RADIUS_SM, ROW_H, SCROLL_MAX_LIST, SCROLL_MAX_TEXT, TEXT_BODY, TEXT_CAPTION, TEXT_COUNT, TEXT_DISPLAY, TEXT_SM,
 };
 pub use timing::{Follow, Opening};
+pub use travel::{Travel, TravelAt};
 pub use virtual_list::{RenderRow, RowState, VirtualList};
 pub use widgets::{button_glyph, gauge, island, lucide, no_click, panel_card, pill, pill_with_icon, ring, spinner, ICON_MD, ICON_SM};
