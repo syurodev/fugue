@@ -80,7 +80,11 @@ const (
 	keySocketJSON    = "socket_path"
 	keyVersion       = "hostVersion"
 	keyVersionJSON   = "host_version"
+	keyPayload       = "payload"
 )
+
+// markerPID stands for the pid of the host under test.
+const markerPID = "<pid>"
 
 // field is the list of volatile values: by the name of a field or column, each
 // replaced only when it is what it should be. Anything else, an empty or a
@@ -100,7 +104,7 @@ func (v *volatile) field(name string, value any) (any, bool) {
 		return v.instant("acquired", text)
 	case keyPID:
 		if number, ok := value.(json.Number); ok && number.String() == strconv.Itoa(v.pid) {
-			return "<pid>", true
+			return markerPID, true
 		}
 	case keySocket, keySocketJSON:
 		return "<socket>", text == v.socket
@@ -141,7 +145,11 @@ func (v *volatile) normalise(name string, value any) any {
 		}
 		return out
 	case string:
-		if name == "state" || name == "payload" {
+		// A raw value in the shape of a marker must not equal one.
+		if strings.HasPrefix(typed, "<") {
+			return "literal " + typed
+		}
+		if name == "state" || name == keyPayload {
 			return v.opened(typed)
 		}
 	}

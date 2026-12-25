@@ -154,6 +154,9 @@ func TestRustContractNormalisesOnlyWhatItLists(t *testing.T) {
 		// Before the case, after now and not in the Z form: each stays.
 		keyStartedAtJSON: "2025-12-25T08:00:00Z", keyStartedAt: "2999-01-01T00:00:00Z",
 		keyAcquiredAt: "2026-12-25T15:00:00+07:00",
+	}, map[string]any{
+		// Raw values that read like markers.
+		keyVersionJSON: "<version>", keyPID: markerPID, keySocket: "<socket>", "id": "<time:1>", keyPayload: markerPID,
 	}}))
 	want := `[{"acquired_at":"<acquired:1>","incarnation_id":"<incarnation:1>",` +
 		`"host_version":"<version>","id":"x","incarnationId":"<incarnation:1>","pid":"<pid>",` +
@@ -161,7 +164,9 @@ func TestRustContractNormalisesOnlyWhatItLists(t *testing.T) {
 		`{"acquired_at":"1970-01-01T00:00:00Z","incarnation_id":"` + seededIncarnation + `",` +
 		`"host_version":"2","incarnationId":"<incarnation:2>","pid":8,"socketPath":7,` +
 		`"socket_path":"/e/fugue.sock","startedAt":"","started_at":"<time:2>"},` +
-		`{"acquired_at":"2026-12-25T15:00:00+07:00","startedAt":"2999-01-01T00:00:00Z","started_at":"2025-12-25T08:00:00Z"}]`
+		`{"acquired_at":"2026-12-25T15:00:00+07:00","startedAt":"2999-01-01T00:00:00Z","started_at":"2025-12-25T08:00:00Z"},` +
+		`{"host_version":"literal <version>","id":"literal <time:1>","payload":"literal <pid>",` +
+		`"pid":"literal <pid>","socketPath":"literal <socket>"}]`
 	if a, b := canonical(`9007199254740993`), canonical(`9007199254740992`); a == b {
 		t.Fatalf("large integers compare equal: %s", a)
 	}

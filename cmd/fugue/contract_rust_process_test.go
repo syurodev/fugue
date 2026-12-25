@@ -218,6 +218,10 @@ func assertDefaultDataDir(t *testing.T) {
 			dataDir := filepath.Join(configHome, "Fugue")
 			if runtime.GOOS == "darwin" && kind == probeGoHost {
 				dataDir = filepath.Join(home, "Library", "Application Support", "Fugue")
+				// A real home has it; the host creates its own directory only.
+				if err := os.MkdirAll(filepath.Dir(dataDir), 0o700); err != nil {
+					t.Fatalf("make the config directory: %v", err)
+				}
 			}
 			awaitServing(t, spawnHost(t, kind, s), dataDir)
 			if info, err := os.Stat(dataDir); err != nil || info.Mode().Perm() != 0o700 {

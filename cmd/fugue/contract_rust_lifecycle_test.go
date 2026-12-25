@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"hash/fnv"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -105,7 +106,7 @@ func lifecycleCases() []contractCase {
 		// Each host names the socket it moves out of a deep data directory by
 		// a hash of its own: Go by SHA-256, fugue-hostd by FNV-1a.
 		{name: "socket of a data directory too deep for sun_path", deepDataDir: true, run: runDeepDataDir, gaps: []contractGap{
-			{step: "socket", field: columnName, goWant: `"SHA-256 of the data directory"`, rustWant: `"another"`},
+			{step: "socket", field: columnName, goWant: `"SHA-256 of the data directory"`, rustWant: `"FNV-1a of the data directory"`},
 		}},
 	}, commandIDCases()...)
 }
@@ -176,9 +177,16 @@ func runDiscovery(h *contractHost) {
 
 func runDeepDataDir(h *contractHost) {
 	sum := sha256.Sum256([]byte(h.dataDir))
+	fast := fnv.New64a()
+	if _, err := fast.Write([]byte(h.dataDir)); err != nil {
+		h.t.Fatalf("hash the data directory: %v", err)
+	}
 	name := "another"
-	if filepath.Base(h.socket) == "fugue-"+hex.EncodeToString(sum[:])[:12]+".sock" {
+	switch filepath.Base(h.socket) {
+	case "fugue-" + hex.EncodeToString(sum[:])[:12] + ".sock":
 		name = "SHA-256 of the data directory"
+	case "fugue-" + fmt.Sprintf("%016x", fast.Sum64())[:12] + ".sock":
+		name = "FNV-1a of the data directory"
 	}
 	h.record("socket", map[string]any{
 		"under the runtime directory": filepath.Dir(h.socket) == filepath.Join(h.scratch.runtimeDir, "fugue"),

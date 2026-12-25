@@ -55,7 +55,7 @@ func viewEvent(t *testing.T, store *vendorstore.Store, session string, event *ve
 	data := &event.Metadata
 	return map[string]any{
 		keySequence: event.Sequence, "type": event.Type, "recorded_at": event.RecordedAt,
-		"turn_origin": event.TurnOrigin, "payload": openedPayload(t, store, session, event.PayloadID),
+		"turn_origin": event.TurnOrigin, keyPayload: openedPayload(t, store, session, event.PayloadID),
 		"content": openedPayload(t, store, session, data.ContentID),
 		"raw":     openedPayload(t, store, session, data.RawID),
 		"item_id": data.ItemID, keyState: data.State, keyWaitingReason: data.WaitingReason,
