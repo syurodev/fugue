@@ -17,6 +17,7 @@ use crate::table::{Entry, Table, TokenError};
 use crate::tracker::Tracker;
 use crate::{reap, Identity, ProcessHost, ReapOptions, Reason, StopProof, StopStatus};
 
+#[cfg(target_os = "linux")]
 const BACKGROUND: &str = "sleep 1000 >/dev/null 2>&1 & echo \"CHILD $!\"; echo READY; read x; exit 0";
 
 /// A vendor whose leader exits when asked, leaving a shell in its group that forks a child and
@@ -181,9 +182,11 @@ async fn a_leader_that_something_else_reaped_is_not_waited_for_forever() {
     assert!(signalled.group.is_ok() && signalled.leader.is_ok());
 }
 
+#[cfg(target_os = "linux")]
 /// The real table, counting the reads of all of it.
 struct Counted(Procfs, std::sync::atomic::AtomicUsize);
 
+#[cfg(target_os = "linux")]
 impl Table for Counted {
     fn id(&self) -> String {
         "counted".to_owned()
