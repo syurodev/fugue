@@ -143,7 +143,9 @@ For the SQL store and the host:
 - Call `Vault::shutdown` before closing the store.
 - Never call the SQL store from inside a storage job: it would wait for the thread it runs on.
 - Await `setup` in the request's own future and never spawn it, so a disconnect drops it and nothing is stored.
-  Test a real disconnect during setup.
+  Test a real disconnect during setup. `SqlKeyringStore` also refuses the insert (`canceled`) when the caller
+  left while it waited for the storage thread; only one that leaves during the insert or before reading the
+  result leaves a keyring behind.
 
 ## `internal/storage` (F1.3)
 

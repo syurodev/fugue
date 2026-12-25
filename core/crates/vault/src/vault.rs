@@ -219,7 +219,7 @@ mod tests {
             Ok(self.keyring.lock().unwrap().clone())
         }
 
-        fn create(&self, keyring: &[u8]) -> Result<(), Error> {
+        fn create(&self, keyring: &[u8], _caller: &Weak<()>) -> Result<(), Error> {
             self.note();
             *self.keyring.lock().unwrap() = Some(keyring.to_vec());
             Ok(())

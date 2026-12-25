@@ -1,6 +1,6 @@
 //! The keyring in the one row of `vault_meta`, the port of `internal/vault/sql_store.go`.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
@@ -49,12 +49,17 @@ impl KeyringStore for SqlKeyringStore {
         })
     }
 
-    fn create(&self, keyring: &[u8]) -> Result<(), Error> {
+    fn create(&self, keyring: &[u8], caller: &Weak<()>) -> Result<(), Error> {
         check_size(keyring)?;
         let data = keyring.to_vec();
+        let caller = Weak::clone(caller);
         // A statement of its own is its own transaction: it has committed, with
         // `synchronous=FULL`, when `execute` returns.
         self.store.call_blocking(START_DEADLINE, move |conn| {
+            // Asked on the storage thread: the call may have waited in its queue.
+            if caller.strong_count() == 0 {
+                return Err(Error::new(Code::Canceled, "vault setup was abandoned"));
+            }
             match conn.execute("INSERT INTO vault_meta (id, data) VALUES (?1, ?2)", (ROW_ID, data)) {
                 Ok(_) => Ok(()),
                 Err(SqlError::SqliteFailure(failure, _)) if failure.extended_code == ffi::SQLITE_CONSTRAINT_PRIMARYKEY => {

@@ -145,7 +145,7 @@ impl Shared {
         if caller.strong_count() == 0 {
             return Err(Error::new(Code::Canceled, "vault setup was abandoned"));
         }
-        self.store.create(&stored).map_err(|err| match err.code() {
+        self.store.create(&stored, caller).map_err(|err| match err.code() {
             Code::AlreadyExists => self.already_configured(),
             _ => store_error("save the keyring failed", err),
         })?;

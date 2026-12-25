@@ -2,10 +2,10 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::time::Duration;
 
-use fugue_platform::errcode::Code;
+use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::{OsRandom, Sequence};
 use fugue_storage::{DirLock, Store};
 use fugue_vault::{KeyringStore, SqlKeyringStore, State, Vault};
@@ -35,6 +35,67 @@ impl Drop for DataDir {
     }
 }
 
+/// [`KeyringStore::create`] for a caller that stays.
+fn create(keyrings: &SqlKeyringStore, keyring: &[u8]) -> Result<(), Error> {
+    let caller = Arc::new(());
+    keyrings.create(keyring, &Arc::downgrade(&caller))
+}
+
+/// The SQL store with the storage thread held by another call when `create` reaches it.
+struct Busy {
+    keyrings: SqlKeyringStore,
+    store: Arc<Store>,
+    at_create: tokio::sync::mpsc::UnboundedSender<()>,
+    release: Mutex<Option<mpsc::Receiver<()>>>,
+}
+
+impl KeyringStore for Busy {
+    fn load(&self) -> Result<Option<Vec<u8>>, Error> {
+        self.keyrings.load()
+    }
+
+    fn create(&self, keyring: &[u8], caller: &Weak<()>) -> Result<(), Error> {
+        let release = self.release.lock().unwrap().take().unwrap();
+        let store = Arc::clone(&self.store);
+        let (held, holding) = mpsc::channel();
+        std::thread::spawn(move || {
+            store.call_blocking(DEADLINE, move |_| {
+                held.send(()).unwrap();
+                let _ = release.recv();
+                Ok(())
+            })
+        });
+        holding.recv().unwrap();
+        self.at_create.send(()).unwrap();
+        self.keyrings.create(keyring, caller)
+    }
+}
+
+#[tokio::test]
+async fn a_setup_abandoned_while_the_storage_thread_is_busy_stores_nothing() {
+    let dir = DataDir::new();
+    let store = dir.open();
+    let (at_create, mut reached) = tokio::sync::mpsc::unbounded_channel();
+    let (release, released) = mpsc::channel();
+    let busy = Busy {
+        keyrings: SqlKeyringStore::new(Arc::clone(&store)),
+        store: Arc::clone(&store),
+        at_create,
+        release: Mutex::new(Some(released)),
+    };
+    let vault = Vault::new(busy, &Sequence::new("inc"), Arc::new(OsRandom), clock()).unwrap();
+
+    let caller = vault.clone();
+    let setup = tokio::spawn(async move { caller.setup(secret(PASSWORD)).await.map(drop) });
+    reached.recv().await.unwrap();
+    setup.abort();
+    assert!(setup.await.unwrap_err().is_cancelled());
+    release.send(()).unwrap();
+    vault.shutdown(DEADLINE).await.unwrap();
+
+    assert!(SqlKeyringStore::new(store).load().unwrap().is_none(), "the abandoned setup stored a keyring");
+}
+
 fn execute(store: &Store, sql: &'static str) {
     let run = store.call_blocking(DEADLINE, move |conn| {
         conn.execute_batch(sql).unwrap();
@@ -48,8 +109,8 @@ fn it_holds_one_keyring_and_never_replaces_it() {
     let dir = DataDir::new();
     let keyrings = SqlKeyringStore::new(dir.open());
     assert_eq!(keyrings.load().unwrap(), None);
-    keyrings.create(b"first").unwrap();
-    assert_eq!(code(keyrings.create(b"second")), Code::AlreadyExists);
+    create(&keyrings, b"first").unwrap();
+    assert_eq!(code(create(&keyrings, b"second")), Code::AlreadyExists);
     assert_eq!(keyrings.load().unwrap().as_deref(), Some(b"first".as_slice()));
 }
 
@@ -58,7 +119,7 @@ fn a_database_that_cannot_answer_is_never_an_absent_keyring() {
     let dir = DataDir::new();
     let store = dir.open();
     let keyrings = SqlKeyringStore::new(Arc::clone(&store));
-    assert_eq!(code(keyrings.create(&vec![0; 64 * 1024 + 1])), Code::Internal);
+    assert_eq!(code(create(&keyrings, &vec![0; 64 * 1024 + 1])), Code::Internal);
 
     for broken in [
         "INSERT INTO vault_meta (id, data) VALUES ('keyring', zeroblob(65537))",
@@ -68,7 +129,7 @@ fn a_database_that_cannot_answer_is_never_an_absent_keyring() {
         execute(&store, broken);
         assert_eq!(code(keyrings.load()), Code::Internal, "{broken}");
     }
-    assert_eq!(code(keyrings.create(b"first")), Code::Internal);
+    assert_eq!(code(create(&keyrings, b"first")), Code::Internal);
 }
 
 #[tokio::test]
@@ -82,7 +143,7 @@ async fn a_vault_over_it_unlocks_again_after_a_restart() {
 
     let store = dir.open();
     assert_eq!(open(&store).snapshot().state, State::NotConfigured);
-    SqlKeyringStore::new(Arc::clone(&store)).create(records().keyring.as_bytes()).unwrap();
+    create(&SqlKeyringStore::new(Arc::clone(&store)), records().keyring.as_bytes()).unwrap();
     let vault = open(&store);
     vault.unlock(secret(PASSWORD)).await.unwrap();
     // The order of a shutdown: the vault, then the store.

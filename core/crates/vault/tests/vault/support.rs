@@ -1,6 +1,6 @@
 //! The stores, the vectors and the small fixtures.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fugue_platform::clock::{Clock, FakeClock};
@@ -127,7 +127,7 @@ impl KeyringStore for Store {
         }
     }
 
-    fn create(&self, keyring: &[u8]) -> Result<(), Error> {
+    fn create(&self, keyring: &[u8], _caller: &Weak<()>) -> Result<(), Error> {
         if let Some(gate) = self.on_create.lock().unwrap().as_ref() {
             gate.pass();
         }
