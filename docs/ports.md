@@ -559,7 +559,7 @@ the Go host:
 | Original | `internal/app/{secret_service,secret_topic,vault_service,transcript_redactor,accounts_service,login_service,login_code,vendor_check}.go` in this repository (frozen Go core) |
 | Where | `core/crates/hostd/src/services/{secrets,vault,accounts}`; the crate `login` (the login service) |
 | Wire and storage format | `fugue.accounts.v1`, `fugue.secrets.v1` and `VaultService.{Setup,UnlockWithRecovery}`; the `secrets`, `quota` and `login` topic payloads |
-| Vector tests | `cmd/fugue/contract_rust_{secret_cases,accounts_cases,vault_service}_test.go` run the same calls on both hosts; `cmd/fugue/contract_rust_secrets_test.go` has each host open what the other wrote |
+| Vector tests | `cmd/fugue/contract_rust_{secret_cases,accounts_cases,vault_service}_test.go` run the same calls on both hosts; stored secrets are checked between the Go store and the `secretstore_probe` example, not between the hosts, by `cmd/fugue/contract_rust_secrets_test.go` (FUG-640) |
 
 Changed: ADR 0013.
 
