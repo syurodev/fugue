@@ -465,6 +465,74 @@
   "[profiles.fast]\neffort=\"huge\"",
   "[host]\nmax_sessions=1",
   "name = \"AKIAIOSFODNN7EXAMPLE\"",
-  "[policy]\nshell_allow=[\"deploy --token=not-a-real-one\"]"
+  "[policy]\nshell_allow=[\"deploy --token=not-a-real-one\"]",
+  "name = \"a\"\nunknown = 1",
+  "name = \"é\"\n  unknown_option = true",
+  "name = 3",
+  "name = \"a\"\n\n[policy]\napproval_mode = 1",
+  "[policy]\napproval_mode = \"ask\"\nnope = \"x\"",
+  "[[roots]]\nname = \"a\"\npath = \"/a\"\n[[roots]]\nname = \"b\"\npath = 2",
+  "[[roots]]\nname = \"a\"\nmode = \"rw\"",
+  "roots = [{name = \"a\", path = 1}]",
+  "roots = 1",
+  "policy = \"x\"",
+  "[policy]\nshell_allow = [\"a\", 2]",
+  "[policy]\nshell_allow = \"a\"",
+  "policy.nope.deeper = 1",
+  "[nope]\na = 1",
+  "[[nope]]\na = 1",
+  "[session]\nteams = \"yes\"",
+  "[teams]\ntask_max_turns = \"3\"",
+  "[profiles.a]\nvendor = 1",
+  "[profiles.a]\nwhat = 1",
+  "name = \"a\"\nname = \"b\"",
+  "[policy]\n[policy]",
+  "name = \"unterminated",
+  "name = \n",
+  "[policy\napproval_mode = \"ask\"",
+  "name = \"a\"\r\nzzz = 1\r\n",
+  "# é comment\nx = \"é\" y = 1",
+  "name = \"\"\"\nmulti\n\"\"\"\nbad = 1"
+ ],
+ "written": [
+  {
+   "name": "w"
+  },
+  {
+   "name": "it's \"q\" \\ é"
+  },
+  {
+   "name": "plain \\ \" é"
+  },
+  {
+   "name": "w",
+   "roots": [
+    {
+     "name": "repo",
+     "path": "/x y",
+     "access": "rw"
+    }
+   ]
+  },
+  {
+   "name": "w",
+   "roots": [
+    {
+     "name": "a",
+     "path": "/it's/\"q\"\\",
+     "access": "ro"
+    },
+    {
+     "name": "b c",
+     "path": "/tab\there",
+     "access": "rw"
+    },
+    {
+     "name": "é",
+     "path": "/line\nbreak\u0001",
+     "access": "rw"
+    }
+   ]
+  }
  ]
 }

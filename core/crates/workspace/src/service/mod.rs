@@ -185,9 +185,7 @@ impl Workspaces {
 }
 
 /// The `fugue.toml` of a new workspace.
-fn initial_toml(name: &str, roots: &[Root]) -> Result<Vec<u8>> {
-    let mut table = toml::Table::new();
-    table.insert("name".to_owned(), toml::Value::String(name.to_owned()));
-    let head = toml::to_string(&table).map_err(|_| Error::new(Kind::ConfigInvalid, "the configuration could not be written"))?;
+pub(crate) fn initial_toml(name: &str, roots: &[Root]) -> Result<Vec<u8>> {
+    let head = format!("name = {}\n", config::quoted(name));
     config::rewrite_roots(head.as_bytes(), roots)
 }

@@ -15,13 +15,14 @@ mod stop;
 
 use std::future::Future;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
 use fugue_platform::clock::{Clock, SystemClock};
+use fugue_platform::errcode::Error;
 use fugue_platform::ids::{OsRandom, UuidV7};
 use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, RpcRouter, ShutdownHandle, UnixServerBuilder};
 use fugue_secretstore::SecretStore;
@@ -34,6 +35,8 @@ use discovery::{remove_host_file, write_host_file, HostFile};
 use events::EventHub;
 use hooks::HostHooks;
 use log::HostLogger;
+use services::appstate::{self, AppState};
+use services::workspace::{self, WorkspaceHost};
 use services::{accounts, host, secrets, transcript, vault as vault_service, Core};
 use state::HostState;
 use stop::{abandon, watch_stop, STOP_DEADLINE};
@@ -99,6 +102,42 @@ async fn open_transcripts(
     transcript::Transcripts::open(ports).await.map_err(|e| format!("open the transcripts: {e}"))
 }
 
+/// The workspace service. It fails on a directory or a global configuration that cannot be used,
+/// as the Go host does.
+fn open_workspaces(
+    cfg: &Config,
+    data_dir: &Path,
+    store: &Arc<Store>,
+    hub: &Arc<EventHub>,
+    state: &Arc<HostState>,
+    logger: &Arc<HostLogger>,
+) -> Result<Arc<WorkspaceHost>, String> {
+    let user_home = parse_abs_path("HOME", std::env::var("HOME").ok())
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "cannot determine the home directory; set HOME".to_string())?;
+    let runtime_dir = cfg
+        .runtime_dir
+        .clone()
+        .or_else(|| current_euid().ok().map(|uid| std::env::temp_dir().join(format!("fugue-{uid}"))))
+        .ok_or_else(|| "cannot determine the runtime directory".to_string())?;
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
+    let setup = workspace::Setup {
+        fugue_home: std::env::var("SYNX_FUGUE_HOME").ok(),
+        user_home,
+        data_dir: data_dir.to_owned(),
+        runtime_dir,
+        clock,
+        ids,
+        // The grants of the sessions are the session runtime's, which is not here yet.
+        policy_changed: Arc::new(|_| {}),
+    };
+    let reports = Arc::clone(logger);
+    let report = move |task: &'static str, err: &Error| reports.log(LogLevel::Warn, &format!("{task}: {err}"));
+    WorkspaceHost::open(setup, Arc::clone(store), Arc::clone(hub), Arc::clone(state), report)
+        .map_err(|e| format!("open the workspaces: {e}"))
+}
+
 async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let data_dir = match cfg.data_dir.clone() {
         Some(dir) => dir,
@@ -133,6 +172,9 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         env,
     };
     let accounts = accounts::open(ports).map_err(|e| format!("open the vendor accounts: {e}"))?;
+    let workspaces = open_workspaces(&cfg, &data_dir, &store, &hub, &state, &logger)?;
+    let app_state = AppState::open(Arc::clone(&store), Arc::clone(&hub), Arc::new(SystemClock))
+        .map_err(|e| format!("register the app state topic: {e}"))?;
     let hf = HostFile {
         pid: std::process::id(),
         started_at: state.started_at_rfc3339.clone(),
@@ -145,14 +187,17 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
     logger.log(LogLevel::Info, "fugue-hostd started");
 
-    let core = Arc::new(Core { state: Arc::clone(&state), logger: Arc::clone(&logger), hub, store, vault, transcripts, secrets, accounts });
+    let core = Arc::new(Core { state: Arc::clone(&state), logger: Arc::clone(&logger), hub, store, vault, transcripts, secrets, accounts, workspaces });
     let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
     let router = host::routes(router, &core);
     let router = vault_service::routes(router, &core);
     let router = transcript::routes(router, &core, &core.transcripts);
     let router = secrets::routes(router, &core).map_err(|e| format!("route the secrets: {e}"))?;
     let router = accounts::routes(router, &core);
-    let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)));
+    let router = workspace::routes(router, &core, &core.workspaces).map_err(|e| format!("route the workspaces: {e}"))?;
+    let router = appstate::routes(router, &core, &app_state).map_err(|e| format!("route the app state: {e}"))?;
+    let closed = Arc::clone(&core.workspaces);
+    let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)).on_closed(move |id| closed.connection_closed(id)));
     let serve_res = bound.serve(router, shutdown_rx, hooks).await;
 
     let _ = remove_host_file(&data_dir);
@@ -167,6 +212,9 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     }
     if let Err(err) = core.secrets.close(CLOSE_DEADLINE).await {
         logger.log(LogLevel::Warn, &format!("close the secrets: {err}"));
+    }
+    if let Err(err) = core.workspaces.close(CLOSE_DEADLINE).await {
+        logger.log(LogLevel::Warn, &format!("close the workspaces: {err}"));
     }
     // The vendor store first: it seals through the vault. Then the vault, which reads through the store.
     if let Err(err) = core.transcripts.close(CLOSE_DEADLINE).await {

@@ -41,6 +41,7 @@ fugue-storage = { path = "crates/storage" }
 fugue-vault = { path = "crates/vault" }
 fugue-urlpolicy = { path = "crates/urlpolicy" }
 fugue-transcript = { path = "crates/transcript" }
+fugue-workspace = { path = "crates/workspace" }
 fugue-process = { path = "crates/process" }
 fugue-vendor-contract = { path = "crates/vendor-contract" }
 fugue-secrets = { path = "crates/secrets" }
@@ -131,6 +132,10 @@ libproc = "=0.15.0"
 # Workspace crate (`crates/workspace`). TOML 1.0, as the Go host reads it; 1.x of the crate
 # accepts TOML 1.1. SHA-256 for the content versions, on the digest line the crypto crate uses.
 toml = { version = "=0.8.23", default-features = false, features = ["parse", "display"] }
+# Watches the directories of the open files (inotify, FSEvents).
+notify = "=8.2.0"
+# The spans of a configuration file, for the line and column of a fault.
+toml_edit = { version = "=0.22.27", default-features = false, features = ["parse"] }
 sha2 = { version = "=0.10.9", default-features = false }
 
 [workspace.lints.rust]

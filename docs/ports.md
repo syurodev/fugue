@@ -144,6 +144,36 @@ Changed:
 Not ported: creating query files, the API collection files, resolving and classifying language server
 locations, Windows.
 
+## The workspace and app state parts of `internal/app` to `core/crates/hostd` (FUG-625)
+
+`fugue.workspace.v1.WorkspaceService`, `fugue.appstate.v1.AppStateService` and the `workspaces`, `workspace_files` and
+`appstate` topics, with `internal/appstate` for the saved windows and preferences. The contract cases are
+`cmd/fugue/contract_rust_workspace*_test.go` and `contract_rust_appstate_test.go`.
+
+Not served: `CreateWorkspaceFile` answers `unimplemented` (it makes the query files of the database module).
+`ReadTurnBaseline` always answers `none`: this host takes no turn snapshots. Nothing is told that a policy changed, so
+no session grant ends; the session runtime has to set that hook before it runs sessions here.
+
+Differences from the Go host:
+
+- Only the app client may subscribe to the `appstate` topic. The Go host refuses other clients on every method of the
+  service and still gives them every saved layout and the preferences on the topic.
+- `ConfirmWorkspaceConfig` accepts the changes that an answer on the same connection showed for that hash. A
+  confirmation of a policy change that was never sent is refused; the Go host works the changes out again while it confirms.
+- A list in a policy diff is written with each item quoted.
+- `fugue.toml` is written as the Go host writes it. When the roots cannot be replaced in place, the whole file is written
+  anew, and its layout then differs.
+- `ValidateConfig` gives one issue for every file that does not read. The Go host gives none when it knows no key and
+  place. Of several unknown keys, this host names the first of its table in name order, the Go host the first in the file.
+- A request over a size limit is refused with the same code and the words of the RPC layer.
+- An effective configuration with `checks = []` reads `Checks` as null, and `missing_roots` of a workspace is `[]` where
+  the Go host writes null after a root came back.
+- The open files are also looked at every two seconds while one is open, so a lost notification costs a late event.
+  Notifications that are reported lost make every file be read again.
+- The lists of Quick open have no watcher of their own: they follow the watched directories and the saves of this host,
+  and can otherwise be up to 30 seconds old.
+- A file call takes the roots as they are when it starts; a root that is removed while it runs does not stop it, as in Go.
+
 ## `internal/imagehdr` and `internal/remoteimage` to `core/crates/imagehdr` and `core/crates/remoteimage` (FUG-620)
 
 | | |

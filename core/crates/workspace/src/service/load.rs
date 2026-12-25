@@ -145,8 +145,17 @@ impl Workspaces {
         self.load(db, id, None)
     }
 
+    /// [`Workspaces::get`] with the bytes of `fugue.toml` its [`Workspace::config_hash`] is of.
+    pub fn get_with_config(&self, db: &Connection, id: &str) -> Result<(Workspace, Vec<u8>)> {
+        self.load_from(db, id, None)
+    }
+
     /// [`Workspaces::get`] with the model and effort of one session.
     pub fn load(&self, db: &Connection, id: &str, over: Option<&SessionOverride>) -> Result<Workspace> {
+        self.load_from(db, id, over).map(|(workspace, _)| workspace)
+    }
+
+    fn load_from(&self, db: &Connection, id: &str, over: Option<&SessionOverride>) -> Result<(Workspace, Vec<u8>)> {
         if let Some(over) = over {
             let session = |key: &str, value: &str| match value.is_empty() {
                 true => String::new(),
@@ -159,7 +168,7 @@ impl Workspaces {
         let hash = config::hash(&disk);
         let active = self.reconcile(db, &mut record, &disk, &hash, accepted, global.as_ref())?;
         let config = self.effective(id, global.as_ref(), &active.layer, over);
-        self.build(db, record, hash, config, active)
+        Ok((self.build(db, record, hash, config, active)?, disk))
     }
 
     /// Compares the file on disk with what was accepted and records what it finds.

@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use super::locate;
 use super::table::{invalid, Reader};
 use super::types::{EnvTagRule, McpTool, Profile, Role, Tier};
 use crate::{Result, Root};
@@ -191,7 +192,15 @@ fn profiles(r: &mut Reader) -> Result<BTreeMap<String, Profile>> {
 
 pub(super) fn decode(tier: Tier, raw: &[u8]) -> Result<Layer> {
     let syntax = || invalid("", "invalid TOML syntax");
-    let table: toml::Table = std::str::from_utf8(raw).map_err(|_| syntax())?.parse().map_err(|_| syntax())?;
+    let text = std::str::from_utf8(raw).map_err(|_| syntax())?;
+    let table: toml::Table = text.parse().map_err(|_| locate::syntax(text, syntax()))?;
+    layer(tier, table).map_err(|error| match error.unknown {
+        true => locate::place_key(text, error),
+        false => locate::place(text, error),
+    })
+}
+
+fn layer(tier: Tier, table: toml::Table) -> Result<Layer> {
     let mut r = Reader::root(table);
     let mut layer = Layer::default();
     if tier == Tier::Session {

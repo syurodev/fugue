@@ -13,6 +13,8 @@ use crate::{config, Error, Kind, Result};
 
 /// The most files watched for all windows together.
 pub const OPEN_FILES_MAX: usize = 256;
+/// The most windows, of all connections, that have a set.
+const OPEN_SETS_MAX: usize = 64;
 
 /// One open file.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -140,7 +142,7 @@ impl OpenFiles {
             }
         }
         let union: BTreeSet<&OpenFileRef> = self.sets.iter().filter(|(k, _)| **k != key).flat_map(|(_, set)| set).chain(&ordered).collect();
-        if union.len() > OPEN_FILES_MAX {
+        if union.len() > OPEN_FILES_MAX || (self.sets.len() >= OPEN_SETS_MAX && !self.sets.contains_key(&key)) {
             return Err(too_many());
         }
         let count = ordered.len();
@@ -211,6 +213,19 @@ impl OpenFiles {
                 watched.force |= saved;
             }
         }
+    }
+
+    /// This host saved `file`: the next look reports it even if it looks unchanged.
+    pub fn saved(&mut self, file: &OpenFileRef) {
+        if let Some(watched) = self.watched.get_mut(file) {
+            watched.dirty = true;
+            watched.force = true;
+        }
+    }
+
+    /// Notifications were lost: the next look reads every file.
+    pub fn mark_all(&mut self) {
+        self.watched.values_mut().for_each(|watched| watched.dirty = true);
     }
 
     /// The files that changed since the last look: the marked ones, or all of them.

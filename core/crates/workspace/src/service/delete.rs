@@ -49,8 +49,9 @@ impl Workspaces {
     }
 
     /// Deletes the workspace whose configuration is `expected_hash` and whose name is
-    /// `confirm_name`. It returns what was deleted.
-    pub fn delete(&self, db: &Connection, id: &str, expected_hash: &str, confirm_name: &str) -> Result<Workspace> {
+    /// `confirm_name`. An `Err` deleted nothing. An `Ok` says what was deleted, and with it why
+    /// a directory of it is still there when its record went but a tree did not.
+    pub fn delete(&self, db: &Connection, id: &str, expected_hash: &str, confirm_name: &str) -> Result<(Workspace, Option<Error>)> {
         if !is_workspace_id(id) {
             return Err(Error::new(Kind::IdInvalid, "workspace id is invalid"));
         }
@@ -71,10 +72,11 @@ impl Workspaces {
                 .map_err(|_| Error::new(Kind::DeleteFailed, "a workspace directory could not be removed"))?;
         }
         store::delete_expected(db, id, expected_hash)?;
-        for parent in [&accepted, &workspaces] {
-            fsys::remove_tree(parent.as_fd(), id.as_ref(), 0)
-                .map_err(|_| Error::new(Kind::DeleteFailed, "a workspace directory could not be removed"))?;
-        }
-        Ok(workspace)
+        let left = [&accepted, &workspaces]
+            .into_iter()
+            .try_for_each(|parent| fsys::remove_tree(parent.as_fd(), id.as_ref(), 0))
+            .err()
+            .map(|_| Error::new(Kind::DeleteFailed, "a workspace directory could not be removed"));
+        Ok((workspace, left))
     }
 }

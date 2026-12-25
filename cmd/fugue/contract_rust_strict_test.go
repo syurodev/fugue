@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -171,6 +173,35 @@ func TestRustContractNormalisesOnlyWhatItLists(t *testing.T) {
 	if a, b := canonical(`9007199254740993`), canonical(`9007199254740992`); a == b {
 		t.Fatalf("large integers compare equal: %s", a)
 	}
+	if encoded(got) != canonical(want) {
+		t.Fatalf("normalised to\n%s\nwant\n%s", encoded(got), canonical(want))
+	}
+}
+
+// The ids, times and directories of the workspace and app state services.
+func TestRustContractNormalisesWhatAWorkspaceMakes(t *testing.T) {
+	t.Parallel()
+	since := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	values := volatile{since: since, socket: "/s/d/fugue.sock"}
+	// Version 7 identifiers of one second after the case started, and before it.
+	made := func(at time.Time, last string) string {
+		text := fmt.Sprintf("%012x", at.UnixMilli())
+		return text[:8] + "-" + text[8:] + "-7000-8000-00000000000" + last
+	}
+	one, two, old := made(since.Add(time.Second), "1"), made(since.Add(time.Second), "2"), made(since.Add(-time.Second), "3")
+	millis, earlier := since.Add(time.Second).UnixMilli(), since.Add(-time.Second).UnixMilli()
+	given := fmt.Sprintf(`[{"id":%[1]q,"workspaceId":%[2]q,"workspace_id":%[1]q,"createdAt":"2026-01-01T00:00:01Z",`+
+		`"updated_at":%[3]d,"recorded_at":%[3]d,"mtimeNs":"%[3]d000000",`+
+		`"WorkspacesDir":"/s/f/workspaces","ScratchDir":"/s/f/workspaces/%[1]s/scratch"},`+
+		// Older than the case, chosen by the case or elsewhere: each stays.
+		`{"id":%[4]q,"workspaceId":"w","createdAt":"2025-01-01T00:00:00Z","updated_at":%[5]d,`+
+		`"mtime_ns":1,"WorkspacesDir":"/e/f/workspaces","ScratchDir":""}]`, one, two, millis, old, earlier)
+	got := values.normalise("", decoded(t, json.RawMessage(given)))
+	want := fmt.Sprintf(`[{"id":"<id:1>","workspaceId":"<id:2>","workspace_id":"<id:1>","createdAt":"<time:1>",`+
+		`"updated_at":"<millis>","recorded_at":"<millis>","mtimeNs":"<mtime>",`+
+		`"WorkspacesDir":"<home>/workspaces","ScratchDir":"<home>/workspaces/<id:1>/scratch"},`+
+		`{"id":%q,"workspaceId":"w","createdAt":"2025-01-01T00:00:00Z","updated_at":%d,`+
+		`"mtime_ns":1,"WorkspacesDir":"/e/f/workspaces","ScratchDir":""}]`, old, earlier)
 	if encoded(got) != canonical(want) {
 		t.Fatalf("normalised to\n%s\nwant\n%s", encoded(got), canonical(want))
 	}

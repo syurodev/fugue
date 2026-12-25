@@ -2,6 +2,7 @@
 
 use toml::{Table, Value};
 
+use super::locate;
 use super::patch_scan;
 use super::table::invalid;
 use super::types::EnvTagRule;
@@ -16,6 +17,8 @@ pub enum PatchValue {
     Int(i64),
     Strings(Vec<String>),
     EnvTags(Vec<EnvTagRule>),
+    /// A value no field takes, refused as a wrong type when the patch is applied.
+    Unusable,
 }
 
 /// One field to set, or to delete when `value` is `None`.
@@ -90,6 +93,8 @@ fn encode(key: &str, kind: Kind, value: &PatchValue) -> Result<String> {
             let parts: Vec<String> = items.iter().map(|item| quoted(key, item)).collect::<Result<_>>()?;
             Ok(format!("[{}]", parts.join(", ")))
         }
+        // A list of nothing is a list of either.
+        (Kind::EnvTags, PatchValue::Strings(items)) if items.is_empty() => Ok("[]".to_owned()),
         (Kind::EnvTags, PatchValue::EnvTags(rules)) => {
             let parts: Vec<String> = rules
                 .iter()
@@ -133,7 +138,7 @@ fn pruned(mut table: Table) -> Table {
 }
 
 fn parse(raw: &str) -> Result<Table> {
-    raw.parse().map_err(|_| invalid("", "invalid TOML syntax"))
+    raw.parse().map_err(|_| locate::syntax(raw, invalid("", "invalid TOML syntax")))
 }
 
 /// Applies `patches` to `raw`. The result is refused unless it means exactly the old document with

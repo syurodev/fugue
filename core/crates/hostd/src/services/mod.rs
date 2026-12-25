@@ -11,10 +11,14 @@ use crate::log::HostLogger;
 use crate::state::HostState;
 
 pub(crate) mod accounts;
+pub(crate) mod appstate;
+mod dedup;
+mod gojson;
 pub(crate) mod host;
 pub(crate) mod secrets;
 pub(crate) mod transcript;
 pub(crate) mod vault;
+pub(crate) mod workspace;
 
 #[cfg(test)]
 #[path = "../tests/served/mod.rs"]
@@ -31,4 +35,5 @@ pub(crate) struct Core {
     pub(crate) transcripts: Arc<transcript::Transcripts>,
     pub(crate) secrets: Arc<SecretService>,
     pub(crate) accounts: Arc<accounts::VendorAccounts>,
+    pub(crate) workspaces: Arc<workspace::WorkspaceHost>,
 }
