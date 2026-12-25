@@ -1,12 +1,14 @@
 //! What can slip from a spawn, a write, a reap or a sweep.
 
 use std::ffi::OsStr;
+#[cfg(target_os = "linux")]
 use std::fs;
 use std::io;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
 use futures::FutureExt;
 use tokio::io::{AsyncRead, AsyncReadExt, ReadBuf};
 
@@ -18,7 +20,9 @@ use crate::procstat::linux_token;
 use crate::stdin::Stdin;
 use crate::table::{Entry, SweepResult};
 use crate::tracker::Tracker;
-use crate::{kind_of, reap, Event, Identity, Kind, LineReader, ReadError, ReapOptions, Reason, StopProof};
+#[cfg(target_os = "linux")]
+use crate::Event;
+use crate::{kind_of, reap, Identity, Kind, LineReader, ReadError, ReapOptions, Reason, StopProof};
 
 /// The fake launcher reports another cgroup until the test places the child, so the spawn is
 /// dropped while it still verifies.
