@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 use tokio_util::task::TaskTracker;
 
 use crate::name::Scope;
-use crate::store::{ChangesError, Meta, SecretStore};
+use crate::store::{value_size, ChangesError, Meta, SecretStore, MAX_VALUE_BYTES};
 
 /// The commands whose answers are remembered.
 const DEDUP_CAPACITY: usize = 1024;
@@ -312,6 +312,10 @@ impl SecretService {
         require_app(caller)?;
         require_command(&put.command_id)?;
         let PutSecret { command_id, scope, name, description, value } = put;
+        // Before the value is hashed or takes a write slot.
+        if value.reveal().len() > MAX_VALUE_BYTES {
+            return Err(value_size());
+        }
         let print = self.dedup().fingerprint(&[
             b"put",
             scope.kind.as_bytes(),
@@ -328,8 +332,9 @@ impl SecretService {
         // unannounced.
         let work = self.start(async move {
             let (meta, sequence) = this.store.put(scope, &name, &description, value).await.map_err(wrap("put secret"))?;
-            this.dedup().remember(command_id, print, Answer::Put(meta.clone()));
+            // Remembered only once the value is masked: a repeat must not be answered before.
             (this.mutated)().await;
+            this.dedup().remember(command_id, print, Answer::Put(meta.clone()));
             this.announce(sequence, "secret_put", &meta);
             Ok(meta)
         });
@@ -347,8 +352,8 @@ impl SecretService {
         let this = Arc::clone(self);
         let work = self.start(async move {
             let (meta, sequence) = this.store.delete(&secret_id).await.map_err(wrap("delete secret"))?;
-            this.dedup().remember(command_id, print, Answer::Deleted);
             (this.mutated)().await;
+            this.dedup().remember(command_id, print, Answer::Deleted);
             this.announce(sequence, "secret_deleted", &meta);
             Ok(true)
         });

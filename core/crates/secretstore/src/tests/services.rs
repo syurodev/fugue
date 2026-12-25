@@ -161,3 +161,43 @@ async fn close_waits_for_a_write_that_is_about_to_start() {
     assert!(waited.load(Ordering::SeqCst), "close ended before the write started");
     assert_eq!(published.lock().unwrap().len(), 1);
 }
+
+/// The redactor is rebuilt by `mutated`: neither the command nor a repeat of it may be answered
+/// before that ends.
+#[tokio::test]
+async fn a_change_and_its_repeat_wait_for_the_masking() {
+    let f = Fixture::unlocked().await;
+    let (masked, entered) = (Arc::new(tokio::sync::Semaphore::new(0)), Arc::new(tokio::sync::Semaphore::new(0)));
+    let (gate, inside) = (Arc::clone(&masked), Arc::clone(&entered));
+    let service = Arc::new(SecretService::new(
+        f.secrets.clone(),
+        |_, _, _| {},
+        move || {
+            let (gate, inside) = (Arc::clone(&gate), Arc::clone(&inside));
+            async move {
+                inside.add_permits(1);
+                gate.acquire().await.unwrap().forget();
+            }
+        },
+    ));
+    let mut first = Box::pin(service.put(Caller::App, put("c1", "0123456789")));
+    assert!(!start(first.as_mut()).await);
+    entered.acquire().await.unwrap().forget();
+    let mut repeat = Box::pin(service.put(Caller::App, put("c1", "0123456789")));
+    assert!(!start(first.as_mut()).await, "answered before the value was masked");
+    assert!(!start(repeat.as_mut()).await, "a repeat was answered before the value was masked");
+    masked.add_permits(2);
+    assert_eq!(first.await.unwrap().secret_id, repeat.await.unwrap().secret_id);
+}
+
+/// Refused before it is hashed or takes a write slot: a closed service gives out none.
+#[tokio::test]
+async fn an_oversized_value_is_refused_before_a_write_slot() {
+    let f = Fixture::unlocked().await;
+    let (service, published) = service_without_order(&f);
+    service.close(Duration::from_secs(600)).await.unwrap();
+    let too_large = (Code::SecretsValueTooLarge, "secret value must be between 1 byte and 64 KiB".to_owned());
+    assert_eq!(refused(service.put(Caller::App, put("c1", &"x".repeat(64 * 1024 + 1))).await), too_large);
+    assert_eq!(refused(service.put(Caller::App, put("c2", &"x".repeat(64 * 1024))).await).0, Code::Canceled);
+    assert!(published.lock().unwrap().is_empty());
+}

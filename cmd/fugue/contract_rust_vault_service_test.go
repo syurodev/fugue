@@ -3,6 +3,8 @@ package main
 import (
 	"testing"
 
+	"connectrpc.com/connect"
+
 	"github.com/syurodev/fugue/internal/storage"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
 	"github.com/syurodev/fugue/internal/vault"
@@ -11,13 +13,15 @@ import (
 	"github.com/syurodev/fugue/pkg/pb/fugue/vault/v1/vaultv1connect"
 )
 
-// VaultService: status, unlock and lock, and the vault topic. The unlock backoff
+// VaultService: setup, status, unlock, recovery and lock, and the vault topic. The unlock backoff
 // depends on the wall clock and is pinned by the tests of core/crates/vault.
 
 func vaultCases() []contractCase {
 	return []contractCase{
 		{name: "the vault without a keyring", run: runVaultUnconfigured},
 		{name: "the vault is unlocked and locked", seed: seedKeyring, run: runVaultUnlockLock},
+		{name: "the vault is recovered with its key", seed: seedKeyring, run: runVaultRecovery},
+		{name: "the vault is set up", run: runVaultSetup},
 	}
 }
 
@@ -70,4 +74,40 @@ func runVaultUnlockLock(h *contractHost) {
 	contractCall(h, "lock", client.Lock, &vaultv1.LockRequest{})
 	h.record("locked event", events.next())
 	contractCall(h, "lock again", client.Lock, &vaultv1.LockRequest{})
+}
+
+func runVaultRecovery(h *contractHost) {
+	_, client := h.vaultClient()
+	recover := func(step, key string) {
+		contractCall(h, step, client.UnlockWithRecovery, &vaultv1.UnlockWithRecoveryRequest{RecoveryKey: []byte(key)})
+	}
+	recover("a wrong key", "not-the-key")
+	recover("no key", "")
+	recover("the key", cheapvault.RecoveryKey)
+	contractCall(h, "setup over a keyring", client.Setup, &vaultv1.SetupRequest{Passphrase: []byte(cheapvault.MasterPassword)})
+}
+
+// runVaultSetup records no successful setup: its answer holds a random recovery
+// key. The Go and Rust keyrings are compared by contract_rust_vault_test.go and
+// a setup through the Host API is checked here by its effect.
+func runVaultSetup(h *contractHost) {
+	_, client := h.vaultClient()
+	setup := func(step, passphrase string) {
+		contractCall(h, step, client.Setup, &vaultv1.SetupRequest{Passphrase: []byte(passphrase)})
+	}
+	setup("a short passphrase", "short")
+	setup("no passphrase", "")
+	res, err := client.Setup(h.context(), connect.NewRequest(&vaultv1.SetupRequest{Passphrase: []byte(cheapvault.MasterPassword)}))
+	if err != nil || len(res.Msg.GetRecoveryKey()) == 0 {
+		h.t.Fatalf("setup on the %s host: %v", h.kind, err)
+	}
+	h.record("set up", res.Msg.GetStatus().GetState())
+	contractCall(h, "lock", client.Lock, &vaultv1.LockRequest{})
+	recovered, err := client.UnlockWithRecovery(h.context(),
+		connect.NewRequest(&vaultv1.UnlockWithRecoveryRequest{RecoveryKey: res.Msg.GetRecoveryKey()}))
+	if err != nil {
+		h.t.Fatalf("the recovery key of the %s host did not unlock: %v", h.kind, err)
+	}
+	h.record("recovered", recovered.Msg.GetStatus().GetState())
+	setup("again", cheapvault.MasterPassword)
 }

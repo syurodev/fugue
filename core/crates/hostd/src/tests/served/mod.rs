@@ -1,0 +1,223 @@
+//! The secrets, vault and account services over the real socket. The vendor CLI is
+//! `testdata/fake-claude.sh` in a directory of the test, and the host's environment is exactly
+//! what is given here: nothing of this process's is passed on.
+
+use std::ffi::OsString;
+use std::fs;
+use std::os::unix::fs::{symlink, DirBuilderExt};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, UNIX_EPOCH};
+
+use fugue_platform::clock::{Clock, FakeClock, SystemClock};
+use fugue_platform::ids::{OsRandom, Sequence};
+use fugue_proto::generated::fugue::accounts::v1 as accountspb;
+use fugue_proto::generated::fugue::host::v1 as hostpb;
+use fugue_proto::generated::fugue::secrets::v1 as secretspb;
+use fugue_proto::generated::fugue::vault::v1 as vaultpb;
+use fugue_rpc::{BoundUnixServer, CallError, RpcRouter, ShutdownHandle, UnixChannel, UnixServerBuilder};
+use fugue_secretstore::SecretStore;
+use fugue_storage::{db_error, Store};
+use fugue_vault::{SqlKeyringStore, Vault};
+use fugue_vendorstore::VendorStore;
+
+use crate::config::LogLevel;
+use crate::events::EventHub;
+use crate::hooks::HostHooks;
+use crate::log::HostLogger;
+use crate::services::transcript::{Masker, Ports, Protected, Transcripts};
+use crate::services::{accounts, host, secrets, vault, Core};
+use crate::state::HostState;
+
+mod accounts_rpc;
+mod secrets_rpc;
+mod vault_rpc;
+
+pub(super) const DEADLINE: Duration = Duration::from_secs(20);
+/// The minimum-cost keyring of the Go host's tests, so that an unlock does not take long.
+const KEYRING: &str = include_str!("../../../../../../internal/vault/testdata/keyring-cheap.json");
+pub(super) const PASSWORD: &str = "master-pw";
+const MAX_ANSWER: usize = 1 << 20;
+
+/// How the host under test is made.
+#[derive(Default)]
+pub(super) struct Setup {
+    /// Store the cheap keyring before the vault is opened.
+    pub(super) keyring: bool,
+    /// Leave `claude` out of the `PATH`.
+    pub(super) no_cli: bool,
+    /// A vault over this instead of the SQL keyring.
+    pub(super) vault: Option<Vault>,
+}
+
+pub(super) struct Host {
+    dir: PathBuf,
+    pub(super) core: Arc<Core>,
+    socket: PathBuf,
+    shutdown: ShutdownHandle,
+    server: Option<tokio::task::JoinHandle<()>>,
+}
+
+/// One connection to the host.
+pub(super) struct Client(UnixChannel);
+
+macro_rules! calls {
+    ($($method:ident($request:ty) -> $response:ty = $procedure:literal;)+) => {
+        impl Client {
+            $(pub(super) async fn $method(&self, request: $request) -> Result<$response, CallError> {
+                self.0.unary($procedure, request, Some(DEADLINE)).await
+            })+
+        }
+    };
+}
+
+calls! {
+    hello(hostpb::HelloRequest) -> hostpb::HelloResponse = "/fugue.host.v1.HostService/Hello";
+    vault_status(vaultpb::GetStatusRequest) -> vaultpb::GetStatusResponse = "/fugue.vault.v1.VaultService/GetStatus";
+    setup(vaultpb::SetupRequest) -> vaultpb::SetupResponse = "/fugue.vault.v1.VaultService/Setup";
+    unlock(vaultpb::UnlockRequest) -> vaultpb::UnlockResponse = "/fugue.vault.v1.VaultService/Unlock";
+    recover(vaultpb::UnlockWithRecoveryRequest) -> vaultpb::UnlockWithRecoveryResponse = "/fugue.vault.v1.VaultService/UnlockWithRecovery";
+    lock(vaultpb::LockRequest) -> vaultpb::LockResponse = "/fugue.vault.v1.VaultService/Lock";
+    put_secret(secretspb::PutSecretRequest) -> secretspb::PutSecretResponse = "/fugue.secrets.v1.SecretService/PutSecret";
+    list_secrets(secretspb::ListSecretsRequest) -> secretspb::ListSecretsResponse = "/fugue.secrets.v1.SecretService/ListSecrets";
+    delete_secret(secretspb::DeleteSecretRequest) -> secretspb::DeleteSecretResponse = "/fugue.secrets.v1.SecretService/DeleteSecret";
+    list_accounts(accountspb::ListAccountsRequest) -> accountspb::ListAccountsResponse = "/fugue.accounts.v1.AccountService/ListAccounts";
+    check_accounts(accountspb::CheckAccountsRequest) -> accountspb::CheckAccountsResponse = "/fugue.accounts.v1.AccountService/CheckAccounts";
+    start_login(accountspb::StartLoginRequest) -> accountspb::StartLoginResponse = "/fugue.accounts.v1.AccountService/StartLogin";
+    cancel_login(accountspb::CancelLoginRequest) -> accountspb::CancelLoginResponse = "/fugue.accounts.v1.AccountService/CancelLogin";
+    submit_code(accountspb::SubmitLoginCodeRequest) -> accountspb::SubmitLoginCodeResponse =
+        "/fugue.accounts.v1.AccountService/SubmitLoginCode";
+}
+
+impl Host {
+    pub(super) async fn start(setup: Setup) -> Self {
+        static DIRS: AtomicU64 = AtomicU64::new(0);
+        // Short: the socket's path has a limit.
+        let dir = std::env::temp_dir().join(format!("fgs-{}-{}", std::process::id(), DIRS.fetch_add(1, Ordering::Relaxed)));
+        let _ = fs::remove_dir_all(&dir);
+        for name in ["", "data", "home", "bin"] {
+            fs::DirBuilder::new().mode(0o700).create(dir.join(name)).unwrap();
+        }
+        fs::write(dir.join("home/.fake-claude-home"), "").unwrap();
+        if !setup.no_cli {
+            symlink(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/fake-claude.sh"), dir.join("bin/claude")).unwrap();
+        }
+        let store = Arc::new(Store::open(&dir.join("data"), &SystemClock, &Sequence::new("host")).unwrap());
+        if setup.keyring {
+            store
+                .call(|conn| {
+                    conn.execute("INSERT INTO vault_meta (id, data) VALUES ('keyring', ?)", [KEYRING.as_bytes()])
+                        .map_err(|err| db_error("seed the keyring", err))
+                })
+                .await
+                .unwrap();
+        }
+        // Stands still, so that a backoff does not pass while a test looks at it.
+        let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(UNIX_EPOCH + Duration::from_secs(1_793_613_600)));
+        let keyring = SqlKeyringStore::new(Arc::clone(&store));
+        let vault_of_host =
+            setup.vault.unwrap_or_else(|| Vault::new(keyring, &Sequence::new("vault"), Arc::new(OsRandom), Arc::clone(&clock)).unwrap());
+        let logger = Arc::new(HostLogger::open(&dir.join("data"), fugue_rpc::current_euid().unwrap(), LogLevel::Debug).unwrap());
+        let hub = EventHub::new("boot".to_owned());
+        vault::register_topic(&hub, &vault_of_host).unwrap();
+        let (shutdown, shutdown_seen) = ShutdownHandle::new();
+        let state = HostState::new(shutdown.clone(), Arc::clone(&hub));
+
+        let records =
+            VendorStore::new(Arc::clone(&store), vault_of_host.clone(), Arc::clone(&clock), Arc::new(OsRandom), Default::default())
+                .unwrap();
+        let stored = SecretStore::new(Arc::clone(&store), vault_of_host.clone(), Arc::clone(&clock), Arc::new(Sequence::new("mask")));
+        let mask: Arc<dyn Masker> = Arc::new(Protected::new(stored));
+        let ports = Ports {
+            store: records,
+            vault: vault_of_host.clone(),
+            mask,
+            clock: Arc::clone(&clock),
+            hub: Arc::clone(&hub),
+            logger: Arc::clone(&logger),
+        };
+        let transcripts = Transcripts::open(ports).await.unwrap();
+        let secrets = secrets::open(&store, &vault_of_host, &hub, &logger, transcripts.mask()).unwrap();
+        let env = [("PATH", "bin"), ("HOME", "home")];
+        let env: Vec<(OsString, OsString)> = env.map(|(name, at)| (name.into(), dir.join(at).into_os_string())).into();
+        let accounts =
+            accounts::open(accounts::Ports { hub: Arc::clone(&hub), logger: Arc::clone(&logger), redactor: transcripts.mask(), env })
+                .unwrap();
+        let core = Arc::new(Core {
+            state: Arc::clone(&state),
+            logger: Arc::clone(&logger),
+            hub,
+            store,
+            vault: vault_of_host,
+            transcripts,
+            secrets,
+            accounts,
+        });
+        let router = RpcRouter::new().with_default_message_limit(crate::REQUEST_MAX_BYTES);
+        let router = host::routes(router, &core);
+        let router = vault::routes(router, &core);
+        let router = secrets::routes(router, &core).unwrap();
+        let router = accounts::routes(router, &core);
+        let socket = dir.join("data/host.sock");
+        let config = UnixServerBuilder::new().socket_path(&socket).drain_timeout(Duration::from_millis(100)).build().unwrap();
+        let bound = BoundUnixServer::bind(config).unwrap();
+        let hooks = Arc::new(HostHooks::new(state, logger));
+        let server = tokio::spawn(async move { bound.serve(router, shutdown_seen, hooks).await.unwrap() });
+        Self { dir, core, socket, shutdown, server: Some(server) }
+    }
+
+    pub(super) fn path(&self, relative: &str) -> PathBuf {
+        self.dir.join(relative)
+    }
+
+    pub(super) async fn connect(&self) -> Client {
+        Client(UnixChannel::connect(&self.socket, MAX_ANSWER).await.unwrap())
+    }
+
+    pub(super) async fn client(&self, kind: hostpb::ClientKind) -> Client {
+        let client = self.connect().await;
+        let hello = hostpb::HelloRequest {
+            client_name: "served-test".to_owned(),
+            supported_api_versions: vec!["v1".to_owned()],
+            client_kind: kind.into(),
+            ..Default::default()
+        };
+        client.hello(hello).await.unwrap();
+        client
+    }
+
+    pub(super) async fn app(&self) -> Client {
+        self.client(hostpb::ClientKind::CLIENT_KIND_APP).await
+    }
+
+    pub(super) async fn unlock(&self, client: &Client) {
+        let request = vaultpb::UnlockRequest { passphrase: PASSWORD.as_bytes().to_vec(), ..Default::default() };
+        client.unlock(request).await.unwrap();
+    }
+
+    pub(super) fn log(&self) -> String {
+        fs::read_to_string(self.core.logger.path()).unwrap()
+    }
+
+    pub(super) async fn stop(mut self) {
+        self.shutdown.trigger(true);
+        self.server.take().unwrap().await.unwrap();
+        self.core.accounts.close(DEADLINE).await.unwrap();
+        self.core.secrets.close(DEADLINE).await.unwrap();
+        self.core.transcripts.close(DEADLINE).await.unwrap();
+        self.core.vault.shutdown(DEADLINE).await.unwrap();
+        self.core.store.close(DEADLINE).await.unwrap();
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Waits for `done`, which what was asked for brings about shortly.
+pub(super) async fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let waited = tokio::time::timeout(DEADLINE, async {
+        while !done() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    });
+    assert!(waited.await.is_ok(), "{what} did not happen");
+}

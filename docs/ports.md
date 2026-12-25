@@ -539,8 +539,7 @@ the Go host:
   has read them, and fails when the store cannot be read; a text streamed before that is `[withheld]`. A row that does not
   open leaves the other values masked. The Go host serves with the token patterns alone until its rebuild is done, or when it
   fails.
-- Nothing in this host changes a secret yet, so the values are read once an unlock. FUG-626, which serves the secrets, must
-  rebuild the redactor after each change.
+- The values are read again after each change of a secret, before the change is answered (FUG-626, ADR 0013).
 - The vault is looked at again when a queued event is sent: a delta queued before a lock is dropped, and an item event goes
   out without its view. A lock also empties the catch-up ring of every delta topic.
 - A resume of a durable topic that is more than 4000 events behind gets a snapshot, not the events.
@@ -552,3 +551,25 @@ the Go host:
   unknown without replay, then the leftover process trees of the previous host are reaped and a session whose tree could not
   be reaped is held. `fugue-hostd` calls none of it yet, so a stored session keeps the state it was left in.
 - Who may read is decided by the connection lease. The Go host also checks that the caller is not a vendor process.
+
+## Accounts, secrets and login of `internal/app`, and `internal/credentials`, to `core/` (FUG-626)
+
+| | |
+| --- | --- |
+| Original | `internal/app/{secret_service,secret_topic,vault_service,transcript_redactor,accounts_service,login_service,login_code,vendor_check}.go` and `internal/credentials` in this repository (frozen Go core) |
+| Where | `core/crates/hostd/src/services/{secrets,vault,accounts}`; the crates `login` (the login service) and `credentials` (the accounts book and the choice of the next account) |
+| Wire and storage format | `fugue.accounts.v1`, `fugue.secrets.v1` and `VaultService.{Setup,UnlockWithRecovery}`; the `secrets`, `quota` and `login` topic payloads; the table `credential_accounts` and its record bindings |
+| Vector tests | `cmd/fugue/contract_rust_{secret_cases,accounts_cases,vault_service}_test.go` run the same calls on both hosts; `cmd/fugue/contract_rust_secrets_test.go` has each host open what the other wrote; `crates/credentials` reads `internal/credentials/testdata/pick-vectors.json` |
+
+Changed: ADR 0013.
+
+- `crates/credentials` has no caller in `fugue-hostd`: its accounts are those of the model-adapter runtime, which the Rust
+  core does not have yet.
+- A put answers `updated_at` as stored, in whole milliseconds. The Go host answers it as its clock read it, finer than
+  what a list then shows.
+- Who may call is decided by the connection lease. The Go host also checks that the caller is not a vendor process;
+  `fugue-hostd` leases no session.
+
+Not carried over, with the vendors and features that need them: the Codex and agy accounts and their logins, the quota
+command of a vendor that has one (agy), extra accounts, `account_picker.go` (which account a team task runs on) and
+resuming team tasks when a quota reopens.

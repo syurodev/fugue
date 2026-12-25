@@ -49,6 +49,8 @@ func playFakeVendor(args []string) bool {
 		}
 		playFakeVendorTurns(args)
 		return true
+	case "auth":
+		return playFakeClaudeAuth(args)
 	default:
 		return false
 	}

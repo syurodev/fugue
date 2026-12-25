@@ -18,7 +18,7 @@ use crate::rows::{append, select, upsert};
 use crate::service::{Change, Snapshot};
 
 const MAX_DESCRIPTION_BYTES: usize = 256;
-const MAX_VALUE_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_VALUE_BYTES: usize = 64 * 1024;
 /// The shortest stored value the redactor is given.
 pub const KNOWN_VALUE_MIN_BYTES: usize = 8;
 const RECORD_TYPE: &str = "secret_record";
@@ -108,6 +108,10 @@ pub(crate) struct New {
     pub(crate) name: String,
     pub(crate) description: String,
     pub(crate) value: Secret<Vec<u8>>,
+}
+
+pub(crate) fn value_size() -> Error {
+    Error::new(Code::SecretsValueTooLarge, "secret value must be between 1 byte and 64 KiB")
 }
 
 impl SecretStore {
@@ -217,7 +221,7 @@ impl SecretStore {
             return Err(Error::new(Code::InvalidArgument, "secret description must be valid UTF-8 and at most 256 bytes"));
         }
         if new.value.is_empty() || new.value.reveal().len() > MAX_VALUE_BYTES {
-            return Err(Error::new(Code::SecretsValueTooLarge, "secret value must be between 1 byte and 64 KiB"));
+            return Err(value_size());
         }
         self.require_unlocked()?;
         let epoch = self.vault.snapshot();
