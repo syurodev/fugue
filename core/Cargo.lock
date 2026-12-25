@@ -614,6 +614,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "fugue-vendor-contract"
+version = "0.0.0"
+dependencies = [
+ "fugue-platform",
+ "fugue-process",
+ "fugue-transcript",
+ "futures",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "fugue-vendorstore"
 version = "0.0.0"
 dependencies = [
