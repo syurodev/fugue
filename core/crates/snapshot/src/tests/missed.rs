@@ -147,6 +147,31 @@ async fn a_repository_that_appears_during_a_turn_gives_partial() {
     assert_eq!(end.metadata.status, TURN_DIFF_PARTIAL);
 }
 
+/// The walk of a tree is bounded; git still names the repositories it did not reach.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tree_too_large_to_walk_is_still_told_complete_and_its_repositories_are_known() {
+    let small = Limits { max_files: 5, ..Limits::default() };
+    let large = || {
+        let fx = Fixture::new();
+        write(&fx.tree, ".gitignore", "*.log\n");
+        (0..20).for_each(|n| write(&fx.tree, &format!("{n}.log"), "x\n"));
+        write(&fx.tree, "lib/old", "old\n");
+        git(&fx.tree.join("lib"), &["init", "-q"]);
+        fx
+    };
+    let fx = large();
+    let end = turn(&fx, small.clone(), || write(&fx.tree, "a", "1\n")).await;
+    assert_eq!((end.metadata.status.as_str(), skipped(&end)), (TURN_DIFF_PARTIAL, 1));
+    let fx = large();
+    std::fs::remove_dir_all(fx.tree.join("lib/.git")).unwrap();
+    let end = turn(&fx, small.clone(), || write(&fx.tree, "a", "1\n")).await;
+    assert_eq!(end.metadata.status, TURN_DIFF_COMPLETE);
+    let fx = large();
+    let end = turn(&fx, small, || std::fs::remove_dir_all(fx.tree.join("lib/.git")).unwrap()).await;
+    assert_eq!(end.metadata.status, TURN_DIFF_PARTIAL);
+    assert!(files(&end).is_empty(), "{:?}", files(&end));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_binary_attribute_does_not_hide_lines_from_the_scan() {
     let fx = Fixture::new();
