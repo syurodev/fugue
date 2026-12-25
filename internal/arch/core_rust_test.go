@@ -37,7 +37,7 @@ func coreCrateTable() map[string][]string {
 		corePlatform:  {},
 		coreCrypto:    {corePlatform},
 		coreStorage:   {corePlatform},
-		coreVault:     {corePlatform, coreCrypto},
+		coreVault:     {corePlatform, coreCrypto, coreStorage},
 		coreHostd:     {coreRPC, coreProto, corePlatform, coreStorage},
 		coreMCPBridge: {coreRPC, coreProto, corePlatform},
 	}

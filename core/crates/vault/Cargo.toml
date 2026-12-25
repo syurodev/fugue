@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 fugue-crypto.workspace = true
 fugue-platform.workspace = true
+fugue-storage.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 zeroize.workspace = true

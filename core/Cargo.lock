@@ -501,6 +501,7 @@ dependencies = [
  "base64",
  "fugue-crypto",
  "fugue-platform",
+ "fugue-storage",
  "serde",
  "serde_json",
  "tokio",
