@@ -129,6 +129,8 @@ mod stream;
 mod subagents_model;
 mod subagents_store;
 mod task_controls;
+#[cfg(feature = "test-support")]
+mod test_support;
 mod transcript;
 mod transcript_actions;
 mod transcript_prompts;

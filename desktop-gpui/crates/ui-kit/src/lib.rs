@@ -46,7 +46,7 @@ mod virtual_list_row;
 mod virtual_list_sticky;
 mod widgets;
 
-pub use appear::{appear, delayed, fade_alpha, fade_time, waiting, waiting_rows, Delayed};
+pub use appear::{appear, delayed, fade_alpha, fade_time, waiting, waiting_rows, Delayed, Reveal};
 pub use attachment::{attachment_chip, middle, size_label, ChipFace, ATTACHMENT_CHIP_W, ATTACHMENT_GAP, ATTACHMENT_STRIP_MAX_H};
 pub use banner::{Banner, BannerTone};
 pub use clipboard::{clipboard_text, copy_text};
