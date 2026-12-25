@@ -184,7 +184,7 @@ func corePathFilter() []string {
 	return []string{
 		"core/**", "!core/**/*.md",
 		"proto/**/*.proto",
-		".cargo/**", "internal/storage/**", "internal/vault/**", "internal/crypto/**", "internal/vendorstore/**", "internal/testutil/cheapvault/**", "internal/transcript/**", "internal/urlpolicy/**", // Ported to core/.
+		".cargo/**", "internal/storage/**", "internal/vault/**", "internal/crypto/**", "internal/vendorstore/**", "internal/testutil/cheapvault/**", "internal/transcript/**", "internal/urlpolicy/**", "internal/process/**", // Ported to core/.
 		// The Go tests the core job runs, and the helper that builds core binaries for them (FUG-569, FUG-570).
 		"cmd/fugue/contract_r*",
 		"internal/hostapi/bridge_rust_test.go", "internal/testutil/corebuild*.go",

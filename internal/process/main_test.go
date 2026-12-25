@@ -3,6 +3,7 @@ package process
 import (
 	"bufio"
 	"bytes"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -33,6 +34,7 @@ func TestMain(m *testing.M) {
 			return
 		}
 	}
+	flag.Bool("update", false, "rewrite the vectors the Rust port reads")
 	goleak.VerifyTestMain(m)
 }
 

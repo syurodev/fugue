@@ -1,0 +1,574 @@
+{
+ "stat": [
+  {
+   "line": "42 (vendor) S 1 42 42 0 -1 4194304 100 0 0 0 1 1 0 0 20 0 1 0 98765 1000 100",
+   "result": "ok",
+   "pid": 42,
+   "ppid": 1,
+   "pgid": 42,
+   "token": "boot:98765"
+  },
+  {
+   "line": "42 (a) b (c) R 7 8 8 0 -1 4194304 100 0 0 0 1 1 0 0 20 0 1 0 98765 1000 100",
+   "result": "ok",
+   "pid": 42,
+   "ppid": 7,
+   "pgid": 8,
+   "token": "boot:98765"
+  },
+  {
+   "line": "42 (x\ny) D 0 8 8 0 -1 4194304 100 0 0 0 1 1 0 0 20 0 1 0 98765 1000 100",
+   "result": "ok",
+   "pid": 42,
+   "ppid": 0,
+   "pgid": 8,
+   "token": "boot:98765"
+  },
+  {
+   "line": "42 (vendor) Z 1 42 42 0 -1 4194304 100 0 0 0 1 1 0 0 20 0 1 0 98765 1000 100",
+   "result": "not_live",
+   "pid": 0,
+   "ppid": 0,
+   "pgid": 0,
+   "token": ""
+  },
+  {
+   "line": "42 (vendor) Z 1 42 42 0 -1 4194304 100 0 0 0 1 1 0 0 20 0 3 0 98765 1000 100",
+   "result": "ok",
+   "pid": 42,
+   "ppid": 1,
+   "pgid": 42,
+   "token": "boot:98765"
+  },
+  {
+   "line": "42 (vendor) X 1 42 42 0 -1 4194304 100 0 0 0 1 1 0 0 20 0 1 0 98765 1000 100",
+   "result": "not_live",
+   "pid": 0,
+   "ppid": 0,
+   "pgid": 0,
+   "token": ""
+  },
+  {
+   "line": "42 (vendor) S 1 42 42 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 0 0",
+   "result": "malformed",
+   "pid": 0,
+   "ppid": 0,
+   "pgid": 0,
+   "token": ""
+  },
+  {
+   "line": "42 (vendor) S -1 42 42 0 -1 4194304 100 0 0 0 1 1 0 0 20 0 1 0 98765 1000 100",
+   "result": "malformed",
+   "pid": 0,
+   "ppid": 0,
+   "pgid": 0,
+   "token": ""
+  },
+  {
+   "line": "42 (vendor) S 1 42 42",
+   "result": "malformed",
+   "pid": 0,
+   "ppid": 0,
+   "pgid": 0,
+   "token": ""
+  },
+  {
+   "line": "0 (vendor) S 1 42 42 0 -1 4194304 100 0 0 0 1 1 0 0 20 0 1 0 98765 1000 100",
+   "result": "malformed",
+   "pid": 0,
+   "ppid": 0,
+   "pgid": 0,
+   "token": ""
+  },
+  {
+   "line": "(vendor) S 1 42 42 0 -1 4194304 100 0 0 0 1 1 0 0 20 0 1 0 98765 1000 100",
+   "result": "malformed",
+   "pid": 0,
+   "ppid": 0,
+   "pgid": 0,
+   "token": ""
+  },
+  {
+   "line": "42 vendor S 1 42 42 0 -1 4194304 100 0 0 0 1 1 0 0 20 0 1 0 98765 1000 100",
+   "result": "malformed",
+   "pid": 0,
+   "ppid": 0,
+   "pgid": 0,
+   "token": ""
+  },
+  {
+   "line": "42 (vendor)",
+   "result": "malformed",
+   "pid": 0,
+   "ppid": 0,
+   "pgid": 0,
+   "token": ""
+  },
+  {
+   "line": "",
+   "result": "malformed",
+   "pid": 0,
+   "ppid": 0,
+   "pgid": 0,
+   "token": ""
+  }
+ ],
+ "user_manager": [
+  {
+   "input": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/x.scope\n",
+   "output": "user.slice/user-1000.slice/user@1000.service",
+   "ok": true
+  },
+  {
+   "input": "1:name=systemd:/\n0::/user.slice/user-1000.slice/session-1.scope\n",
+   "output": "user.slice/user-1000.slice/user@1000.service",
+   "ok": true
+  },
+  {
+   "input": "0::/system.slice/ssh.service\n",
+   "output": "user.slice/user-1000.slice/user@1000.service",
+   "ok": true
+  },
+  {
+   "input": "0::/\n",
+   "output": "user.slice/user-1000.slice/user@1000.service",
+   "ok": true
+  },
+  {
+   "input": "0::/a/../user@1000.service\n",
+   "output": "user.slice/user-1000.slice/user@1000.service",
+   "ok": true
+  },
+  {
+   "input": "1:cpu:/\n",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "",
+   "output": "",
+   "ok": false
+  }
+ ],
+ "scope_path": [
+  {
+   "input": "0::/user.slice/app.slice/fugue-vendor-s1.scope\n",
+   "output": "user.slice/app.slice/fugue-vendor-s1.scope",
+   "ok": true
+  },
+  {
+   "input": "0::/fugue-vendor-s1.scope/\n",
+   "output": "fugue-vendor-s1.scope",
+   "ok": true
+  },
+  {
+   "input": "0::/user.slice/xfugue-vendor-s1.scope\n",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "0::/user.slice/fugue-vendor-s1.scope/nested\n",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "1:x:/fugue-vendor-s1.scope\n",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "  0::/a/fugue-vendor-s1.scope  \n",
+   "output": "a/fugue-vendor-s1.scope",
+   "ok": true
+  },
+  {
+   "input": "",
+   "output": "",
+   "ok": false
+  }
+ ],
+ "events": [
+  {
+   "input": "populated 0\nfrozen 0\n",
+   "output": "",
+   "ok": true
+  },
+  {
+   "input": "populated 1\nfrozen 0\n",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "  populated   0  ",
+   "output": "",
+   "ok": true
+  },
+  {
+   "input": "populated 00",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "",
+   "output": "",
+   "ok": false
+  }
+ ],
+ "procs": [
+  {
+   "input": "1\n2\n\n 3 \n",
+   "output": "[1,2,3]",
+   "ok": true
+  },
+  {
+   "input": "",
+   "output": "[]",
+   "ok": true
+  },
+  {
+   "input": "0\n",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "-1\n",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "1\nx\n",
+   "output": "",
+   "ok": false
+  }
+ ],
+ "unit_name": [
+  {
+   "input": "abc-DEF_012",
+   "output": "fugue-vendor-abc-DEF_012.scope",
+   "ok": true
+  },
+  {
+   "input": " s 1 ",
+   "output": "fugue-vendor-s-1.scope",
+   "ok": true
+  },
+  {
+   "input": "a/b..c",
+   "output": "fugue-vendor-a-b--c.scope",
+   "ok": true
+  },
+  {
+   "input": "sess-é中",
+   "output": "fugue-vendor-sess---.scope",
+   "ok": true
+  },
+  {
+   "input": "---",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "_",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "   ",
+   "output": "",
+   "ok": false
+  }
+ ],
+ "valid_unit": [
+  {
+   "input": "fugue-vendor-s1.scope",
+   "output": "",
+   "ok": true
+  },
+  {
+   "input": "fugue-vendor-.scope",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "other-s1.scope",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "fugue-vendor-s1.service",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "fugue-vendor-a/b.scope",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "fugue-vendor-a..b.scope",
+   "output": "",
+   "ok": false
+  }
+ ],
+ "boot_id": [
+  {
+   "input": "boot:5",
+   "output": "boot",
+   "ok": true
+  },
+  {
+   "input": "boot:05",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "boot:0",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "boot:",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": ":5",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "boot",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "bo ot:5",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "boot:5 ",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "boot:+5",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "boot:5:6",
+   "output": "",
+   "ok": false
+  },
+  {
+   "input": "boot:18446744073709551615",
+   "output": "boot",
+   "ok": true
+  },
+  {
+   "input": "boot:18446744073709551616",
+   "output": "",
+   "ok": false
+  }
+ ],
+ "systemd_args": [
+  "/usr/bin/systemd-run",
+  "--user",
+  "--scope",
+  "--unit=fugue-vendor-s1.scope",
+  "--quiet",
+  "--property=MemoryMax=2G",
+  "--property=CPUWeight=100",
+  "--",
+  "claude",
+  "--print"
+ ],
+ "env": [
+  {
+   "base": [
+    "PATH=/usr/bin",
+    "HOME=/h",
+    "USER=a",
+    "LOGNAME=a",
+    "LANG=en",
+    "TERM=xterm",
+    "SECRET=x",
+    "NOEQUALS"
+   ],
+   "homes": null,
+   "extras": null,
+   "result": [
+    "HOME=/h",
+    "LANG=en",
+    "LOGNAME=a",
+    "PATH=/usr/bin",
+    "TERM=dumb",
+    "USER=a"
+   ]
+  },
+  {
+   "base": [
+    "PATH=/a",
+    "PATH=/b",
+    "LANG=a=b"
+   ],
+   "homes": {
+    "": "x",
+    "CLAUDE_CONFIG_DIR": "/c",
+    "CODEX_HOME": ""
+   },
+   "extras": [
+    "LANG=C",
+    "TERM=vt100",
+    "EMPTY=",
+    "=x",
+    "BARE"
+   ],
+   "result": [
+    "CLAUDE_CONFIG_DIR=/c",
+    "EMPTY=",
+    "LANG=C",
+    "PATH=/b",
+    "TERM=vt100"
+   ]
+  }
+ ],
+ "proofs": [
+  {
+   "status": "proved",
+   "reason": "cgroup_empty",
+   "confirmed": true
+  },
+  {
+   "status": "proved",
+   "reason": "process_unreadable",
+   "confirmed": true
+  },
+  {
+   "status": "proved",
+   "reason": "scope_removed",
+   "confirmed": true
+  },
+  {
+   "status": "proved",
+   "reason": "boot_changed",
+   "confirmed": true
+  },
+  {
+   "status": "proved",
+   "reason": "scope_unavailable",
+   "confirmed": true
+  },
+  {
+   "status": "proved",
+   "reason": "scope_unverified",
+   "confirmed": true
+  },
+  {
+   "status": "proved",
+   "reason": "group_empty",
+   "confirmed": true
+  },
+  {
+   "status": "proved",
+   "reason": "group_not_empty",
+   "confirmed": true
+  },
+  {
+   "status": "proved",
+   "reason": "context_canceled",
+   "confirmed": true
+  },
+  {
+   "status": "proved",
+   "reason": "interrupt_failed",
+   "confirmed": true
+  },
+  {
+   "status": "proved",
+   "reason": "kill_failed",
+   "confirmed": true
+  },
+  {
+   "status": "proved",
+   "reason": "pipe_held_open",
+   "confirmed": true
+  },
+  {
+   "status": "proved",
+   "reason": "identity_mismatch",
+   "confirmed": true
+  },
+  {
+   "status": "unknown",
+   "reason": "cgroup_empty",
+   "confirmed": false
+  },
+  {
+   "status": "unknown",
+   "reason": "process_unreadable",
+   "confirmed": false
+  },
+  {
+   "status": "unknown",
+   "reason": "scope_removed",
+   "confirmed": false
+  },
+  {
+   "status": "unknown",
+   "reason": "boot_changed",
+   "confirmed": false
+  },
+  {
+   "status": "unknown",
+   "reason": "scope_unavailable",
+   "confirmed": true
+  },
+  {
+   "status": "unknown",
+   "reason": "scope_unverified",
+   "confirmed": true
+  },
+  {
+   "status": "unknown",
+   "reason": "group_empty",
+   "confirmed": true
+  },
+  {
+   "status": "unknown",
+   "reason": "group_not_empty",
+   "confirmed": false
+  },
+  {
+   "status": "unknown",
+   "reason": "context_canceled",
+   "confirmed": false
+  },
+  {
+   "status": "unknown",
+   "reason": "interrupt_failed",
+   "confirmed": false
+  },
+  {
+   "status": "unknown",
+   "reason": "kill_failed",
+   "confirmed": false
+  },
+  {
+   "status": "unknown",
+   "reason": "pipe_held_open",
+   "confirmed": false
+  },
+  {
+   "status": "unknown",
+   "reason": "identity_mismatch",
+   "confirmed": false
+  }
+ ]
+}

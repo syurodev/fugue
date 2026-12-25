@@ -329,3 +329,32 @@ Not carried over:
 - TUI-only, interactive picker, and local client commands (`/init`, `/plan`, `/diff`, `/mention`, `/status`, `/model`, `/approvals`, `/permissions`, `/experimental`, `/skills`, `/fork`, `/rename`, `/new`, `/resume`, `/clear`, `/ps`, `/clean`, `/personality`, `/realtime`, `/settings`, `/apps`, `/logout`, `/quit`, `/exit`, `/feedback`, `/rollout`, `/debug-config`, `/statusline`, `/mcp`): per `vendor-runtime §9`, terminal and TUI commands that do not map to working `app-server` RPCs are omitted rather than synthesised into prompts.
 
 
+
+## `internal/process` to `core/crates/process` (FUG-616)
+
+| | |
+| --- | --- |
+| Original | `internal/process/*.go` in this repository (frozen Go core) |
+| Wire and storage format | The reap record both hosts write and either may reap: pid, start token `<boot_id>:<starttime>` (Linux) or `<sec>.<usec>` (macOS), scope unit `fugue-vendor-<session>.scope`; stop proof status and reason strings |
+| Vector tests | `internal/process/parity_test.go` writes `core/crates/process/testdata/parity.json`; `src/tests/parity.rs` reads it |
+
+Scope: what Claude sessions use. Unix only.
+
+Changed:
+
+- One `ProcessHost` replaces `SystemdProbe` and the clock option. The API is async; `Process::stop` takes a `CancellationToken`.
+  The crate logs nothing: it reports `Event` values that carry no argument, environment or output.
+- A bare program name is looked up in the search path the host passes in. The environment of a child is always cleared first.
+- A recorded process with no scope unit that is gone is `unknown leader_gone`, a new reason, and is not confirmed gone: Go
+  reports it as an identity mismatch, which its vendor layer forgives although a `setsid` child may live (FUG-589). It is
+  proved `boot_changed` when a Linux token names an earlier boot.
+- A leader or a member is signalled only while its identity holds: the leader by the task that has not reaped it, a scope
+  member after the kernel places it in the scope under a pidfd.
+- A tracked tree is not released while a read of the process table is not applied (FUG-589). The periodic reread skips kernel
+  threads, and macOS reads settled processes incrementally like Linux, asking for one pid at a time.
+- The start token of the host's own unreaped child is read even when it already exited, so a fast exit does not fail a spawn.
+  A launcher that exits with an error before its scope is verified does.
+- The protocol interrupt call is bounded. A write to stdin that fails or is abandoned closes stdin, so half a frame is never
+  followed by another.
+
+Not carried over: Windows.

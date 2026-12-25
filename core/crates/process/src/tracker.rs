@@ -1,0 +1,213 @@
+//! The descendants of one uncontained leader, recorded while their parent chain can still be
+//! read, and kept after they re-parent or leave the group.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use rustix::io::Errno;
+
+use crate::signal::{group_has_members, signal_verified, Sig};
+use crate::table::{index, recorded, still_runs, Entry, SweepResult, Table, TokenError};
+
+#[derive(Default)]
+struct State {
+    /// pid to the start token it had when first seen.
+    tracked: HashMap<i32, String>,
+    sequence: u64,
+    merged: u64,
+    /// Reads of the table that started and are not applied yet.
+    reading: usize,
+}
+
+pub(crate) struct Tracker {
+    leader: i32,
+    pub(crate) table: Arc<dyn Table>,
+    state: Mutex<State>,
+    pub(crate) stop_only: bool,
+    pub(crate) leader_exited: AtomicBool,
+}
+
+/// One read of the table, ordered against the others. While one is open the tree does not end:
+/// it may have seen a child nobody has recorded yet (FUG-589).
+pub(crate) struct Scan {
+    tracker: Arc<Tracker>,
+    pub(crate) ticket: u64,
+}
+
+impl Drop for Scan {
+    fn drop(&mut self) {
+        self.tracker.lock().reading -= 1;
+    }
+}
+
+impl Tracker {
+    pub(crate) fn new(leader: i32, token: &str, table: Arc<dyn Table>, stop_only: bool) -> Arc<Self> {
+        let mut state = State::default();
+        if leader > 1 && !token.is_empty() {
+            state.tracked.insert(leader, token.to_owned());
+        }
+        Arc::new(Self { leader, table, state: Mutex::new(state), stop_only, leader_exited: AtomicBool::new(false) })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn begin(self: &Arc<Self>) -> Scan {
+        let mut state = self.lock();
+        state.sequence += 1;
+        state.reading += 1;
+        Scan { tracker: Arc::clone(self), ticket: state.sequence }
+    }
+
+    /// Drops the records whose process exited or whose pid was reused, before ancestry is
+    /// propagated, so a reused pid cannot taint new children. A read with a newer ticket can have
+    /// listed the table earlier than the one that added a record, so a record is dropped only if
+    /// its process is also gone when asked now.
+    fn prune(&self, state: &mut State, present: impl Fn(i32, &str) -> bool) {
+        state.tracked.retain(|&pid, token| pid == self.leader || present(pid, token) || still_runs(&*self.table, pid, token));
+    }
+
+    fn merge_whole(&self, state: &mut State, ticket: u64, by_pid: &HashMap<i32, Entry>) {
+        if ticket > state.merged {
+            state.merged = ticket;
+            self.prune(state, |pid, token| by_pid.get(&pid).is_some_and(|entry| entry.token == token));
+        }
+        merge_descendants(&mut state.tracked, self.leader, by_pid);
+    }
+
+    /// Records what a periodic read found. A partial one holds only the processes read this
+    /// time, so presence in the listing is what keeps a record.
+    pub(crate) fn apply(&self, scan: &Scan, result: &SweepResult) {
+        match result {
+            SweepResult::Unchanged => {}
+            #[cfg(test)]
+            SweepResult::Whole(by_pid) => self.merge_whole(&mut self.lock(), scan.ticket, by_pid),
+            SweepResult::Partial { entries, listed } => {
+                let mut state = self.lock();
+                if scan.ticket > state.merged {
+                    state.merged = scan.ticket;
+                    self.prune(&mut state, |pid, _| listed.contains(&pid));
+                }
+                let by_pid = index(self.with_leader(entries));
+                merge_descendants(&mut state.tracked, self.leader, &by_pid);
+            }
+        }
+    }
+
+    /// Adds the leader's current token to a partial read that names the leader as a parent or a
+    /// group, so a reused leader pid is noticed.
+    fn with_leader(&self, entries: &[Entry]) -> Vec<Entry> {
+        let mut entries = entries.to_vec();
+        if entries.iter().any(|entry| entry.ppid == self.leader || entry.pgid == self.leader) {
+            if let Ok(token) = self.table.start_token(self.leader) {
+                entries.push(Entry { pid: self.leader, ppid: 0, pgid: 0, token });
+            }
+        }
+        entries
+    }
+
+    /// Reads the whole table and records it, returning it indexed.
+    pub(crate) fn snapshot(self: &Arc<Self>) -> std::io::Result<HashMap<i32, Entry>> {
+        let scan = self.begin();
+        let by_pid = index(self.table.scan()?);
+        self.merge_whole(&mut self.lock(), scan.ticket, &by_pid);
+        Ok(by_pid)
+    }
+
+    /// Whether the tree is verified empty: the leader was reaped, its group has no member, no
+    /// tracked process is alive and no read is in flight. An unreadable process counts as alive.
+    pub(crate) fn ended(&self) -> bool {
+        if !self.leader_exited.load(Ordering::Acquire) || group_has_members(self.leader) {
+            return false;
+        }
+        let state = self.lock();
+        // The leader was reaped; whatever holds its pid now is not it.
+        state.reading == 0 && state.tracked.iter().all(|(&pid, token)| pid == self.leader || !still_runs(&*self.table, pid, token))
+    }
+
+    /// The tracked processes other than the leader that run now, with their tokens. `None` is a
+    /// table that cannot be read.
+    fn live_descendants(self: &Arc<Self>) -> Option<Vec<(i32, String)>> {
+        let by_pid = self.snapshot().ok()?;
+        let state = self.lock();
+        let live = state
+            .tracked
+            .iter()
+            .filter(|&(&pid, token)| pid != self.leader && pid > 1 && by_pid.get(&pid).is_some_and(|entry| &entry.token == token));
+        Some(live.map(|(&pid, token)| (pid, token.clone())).collect())
+    }
+
+    /// An unreadable table counts as survivors, so escalation goes on.
+    pub(crate) fn has_live_descendants(self: &Arc<Self>) -> bool {
+        self.live_descendants().is_none_or(|live| !live.is_empty())
+    }
+
+    /// Sends `signal` to every live tracked descendant, verifying each as it is signalled. An
+    /// unreadable table gives nothing to signal and does not end the escalation.
+    pub(crate) fn signal(self: &Arc<Self>, signal: Sig) -> Result<(), (i32, Errno)> {
+        let mut refused = Ok(());
+        for (pid, token) in self.live_descendants().unwrap_or_default() {
+            let verify = || recorded(&*self.table, pid, &token) == Ok(true);
+            if let Err(err) = signal_verified(pid, signal, verify) {
+                // XNU answers "not permitted" for a process that just became a zombie.
+                if !(err == Errno::PERM && self.table.start_token(pid) == Err(TokenError::NotLive)) {
+                    refused = Err((pid, err));
+                }
+            }
+        }
+        refused
+    }
+
+    /// Whether no tracked process is alive, the leader included.
+    pub(crate) fn is_empty(self: &Arc<Self>) -> std::io::Result<bool> {
+        let by_pid = self.snapshot()?;
+        let state = self.lock();
+        let mut tracked = state.tracked.iter().filter(|(pid, _)| **pid > 1);
+        Ok(!tracked.any(|(pid, token)| by_pid.get(pid).is_some_and(|entry| &entry.token == token)))
+    }
+
+    /// Whether `pid` is tracked under the start token it has now, after a fresh read, so that a
+    /// child forked since the last sweep is still reached through its parent chain. `None` is a
+    /// pid the table does not list.
+    pub(crate) fn owns(self: &Arc<Self>, pid: i32) -> std::io::Result<Option<bool>> {
+        let by_pid = self.snapshot()?;
+        let state = self.lock();
+        Ok(by_pid.get(&pid).map(|entry| state.tracked.get(&pid) == Some(&entry.token)))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn tracked(&self) -> HashMap<i32, String> {
+        self.lock().tracked.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn edit(&self, edit: impl FnOnce(&mut HashMap<i32, String>)) {
+        edit(&mut self.lock().tracked);
+    }
+}
+
+fn merge_descendants(tracked: &mut HashMap<i32, String>, leader: i32, by_pid: &HashMap<i32, Entry>) {
+    let leader_reused = by_pid.get(&leader).is_some_and(|now| match tracked.get(&leader) {
+        Some(token) => token != &now.token,
+        None => {
+            tracked.insert(leader, now.token.clone());
+            false
+        }
+    });
+    // Fixed point over parent chains and group membership.
+    let mut added = true;
+    while added {
+        added = false;
+        for entry in by_pid.values() {
+            if tracked.contains_key(&entry.pid) || (leader_reused && (entry.pgid == leader || entry.ppid == leader)) {
+                continue;
+            }
+            if (entry.pgid == leader && leader > 1) || tracked.contains_key(&entry.ppid) {
+                tracked.insert(entry.pid, entry.token.clone());
+                added = true;
+            }
+        }
+    }
+}

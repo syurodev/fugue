@@ -15,6 +15,7 @@ members = [
     "crates/vendorstore",
     "crates/urlpolicy",
     "crates/transcript",
+    "crates/process",
 ]
 
 [workspace.package]
@@ -97,6 +98,8 @@ include_dir = { version = "=0.7.4", default-features = false }
 
 # Property tests of `crates/vendorstore` (dev only): no forking, no timeouts.
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+# Process crate (`crates/process`), macOS only: the process table.
+libproc = "=0.15.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
