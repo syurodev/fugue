@@ -100,6 +100,10 @@ fn the_cache_reconciles_candidates() {
     cache.reject_candidate("s", &wrapper("first"));
     assert_eq!(pending(&cache), None);
 
+    cache.install("s", key(1), Some(wrapper("first")));
+    cache.committed("s", &SessionKey { key_id: "v2".to_owned(), ..wrapper("first") });
+    assert_eq!(pending(&cache), None);
+
     cache.install("s", key(1), None);
     cache.clear();
     assert_eq!(pending(&cache), None);

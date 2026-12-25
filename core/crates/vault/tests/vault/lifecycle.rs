@@ -121,7 +121,7 @@ async fn failed_attempts_back_off_on_the_injected_clock() {
 async fn subscribers_and_guards_see_every_change() {
     let vault = vault_over(Store::cheap());
     let mut events = vault.observe();
-    assert_eq!(*events.borrow_and_update(), vault.snapshot());
+    assert_eq!(events.latest(), vault.snapshot());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let log = |name: &'static str| {
         let seen = seen.clone();
@@ -132,13 +132,19 @@ async fn subscribers_and_guards_see_every_change() {
     seen.lock().unwrap().clear();
 
     vault.unlock(secret(PASSWORD)).await.unwrap();
-    assert_eq!(events.borrow_and_update().state, State::Unlocked);
+    assert!(events.changed().await);
+    // A snapshot the subscriber keeps delays nothing.
+    let kept = events.latest();
+    assert_eq!(kept.state, State::Unlocked);
     vault.remove_lock_guard(first);
     vault.remove_lock_guard(first);
     vault.lock();
     vault.lock();
-    assert_eq!((events.borrow_and_update().revision, state(&vault)), (2, (State::Locked, 2)));
+    assert!(events.changed().await);
+    assert_eq!((events.latest().revision, state(&vault)), (2, (State::Locked, 2)));
     assert_eq!(*seen.lock().unwrap(), [("first", State::Unlocked), ("second", State::Unlocked), ("second", State::Locked)]);
+    drop(vault);
+    assert!(!events.changed().await);
 }
 
 #[tokio::test]
@@ -186,4 +192,31 @@ async fn errors_and_debug_output_carry_no_secret() {
             assert!(!text.contains(secret), "{text}");
         }
     }
+}
+
+#[tokio::test]
+async fn a_create_that_finds_a_keyring_locks() {
+    let store = Store::default();
+    let vault = vault_over(store.clone());
+    store.faults.lock().unwrap().create = Some(Code::AlreadyExists);
+    assert_eq!(code(vault.setup(secret(b"long enough")).await), Code::AlreadyExists);
+    assert_eq!(state(&vault), (State::Locked, 1));
+}
+
+#[tokio::test]
+async fn a_store_that_is_denied_is_not_a_wrong_secret() {
+    let store = Store::default();
+    let vault = vault_over(store.clone());
+    store.faults.lock().unwrap().create = Some(Code::PermissionDenied);
+    assert_eq!(code(vault.setup(secret(b"long enough")).await), Code::Internal);
+    store.faults.lock().unwrap().load = Some(Code::PermissionDenied);
+    assert_eq!(code(vault.setup(secret(b"long enough")).await), Code::Internal);
+
+    let store = Store::cheap();
+    let vault = vault_over(store.clone());
+    store.faults.lock().unwrap().load = Some(Code::PermissionDenied);
+    for _ in 0..4 {
+        assert_eq!(code(vault.unlock(secret(PASSWORD)).await), Code::Internal);
+    }
+    assert_eq!(vault.retry_after(), 0);
 }

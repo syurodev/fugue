@@ -1,9 +1,9 @@
 //! The stores, the vectors and the small fixtures.
 
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use fugue_platform::clock::FakeClock;
+use fugue_platform::clock::{Clock, FakeClock};
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::{OsRandom, Random, Sequence};
 use fugue_platform::redact::Secret;
@@ -147,7 +147,30 @@ pub(crate) fn clock() -> Arc<FakeClock> {
     Arc::new(FakeClock::new(UNIX_EPOCH + Duration::from_secs(1_700_000_000)))
 }
 
-pub(crate) fn vault_with(store: Store, random: Arc<dyn Random>, clock: Arc<FakeClock>) -> Vault {
+/// A clock that can also be set back.
+pub(crate) struct SetClock(Mutex<SystemTime>);
+
+impl SetClock {
+    pub(crate) fn new() -> Arc<Self> {
+        Arc::new(Self(Mutex::new(UNIX_EPOCH + Duration::from_secs(1_700_000_000))))
+    }
+
+    pub(crate) fn forward(&self, seconds: u64) {
+        *self.0.lock().unwrap() += Duration::from_secs(seconds);
+    }
+
+    pub(crate) fn back(&self, seconds: u64) {
+        *self.0.lock().unwrap() -= Duration::from_secs(seconds);
+    }
+}
+
+impl Clock for SetClock {
+    fn now(&self) -> SystemTime {
+        *self.0.lock().unwrap()
+    }
+}
+
+pub(crate) fn vault_with(store: Store, random: Arc<dyn Random>, clock: Arc<dyn Clock>) -> Vault {
     Vault::new(store, &Sequence::new("inc"), random, clock).unwrap()
 }
 

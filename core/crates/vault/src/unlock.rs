@@ -1,6 +1,8 @@
 //! Setup and unlock: the operations that derive a key. Each runs whole on a blocking thread the
 //! vault tracks, so a caller that goes away neither frees the slot early nor escapes the backoff.
 
+use std::sync::{Arc, Weak};
+
 use fugue_crypto::{Keyring, NewKeyring};
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
@@ -22,16 +24,20 @@ enum Opener {
 impl Vault {
     /// Creates the vault on first run and leaves it unlocked. It fails when a keyring exists, so a
     /// Master Password is chosen exactly once. The returned recovery key must be shown to the user
-    /// and is never stored; it is returned even when a lock arrived meanwhile.
+    /// and is never stored; it is returned even when a lock arrived meanwhile. A setup whose
+    /// caller is gone before the keyring is stored stores nothing: nobody would get the key.
     pub async fn setup(&self, master_password: Secret<Vec<u8>>) -> Result<Secret<String>, Error> {
         if master_password.reveal().len() < MIN_MASTER_PASSWORD_BYTES {
             return Err(Error::new(Code::InvalidArgument, "master password is too short"));
         }
         let locks = self.shared.lifecycle().locks;
         let derive = self.shared.derive.clone().lock_owned().await;
+        // Lives as long as this future: the work sees a caller that went away.
+        let caller = Arc::new(());
+        let waiting = Arc::downgrade(&caller);
         self.off_runtime(move |shared| {
             let _derive = derive;
-            shared.setup(locks, master_password.reveal())
+            shared.setup(locks, master_password.reveal(), &waiting)
         })
         .await
     }
@@ -86,24 +92,45 @@ impl Vault {
     }
 }
 
+/// A store's failure. `permission_denied` is what a wrong secret answers, and the host tells the
+/// user so: from a store it is `internal`.
+fn store_error(what: &'static str, err: Error) -> Error {
+    let code = match err.code() {
+        Code::PermissionDenied => Code::Internal,
+        code => code,
+    };
+    Error::wrap(code, what, err)
+}
+
 impl Shared {
     fn load(&self) -> Result<Option<Vec<u8>>, Error> {
-        self.store.load().map_err(|err| Error::wrap(err.code(), "load the keyring failed", err))
+        self.store.load().map_err(|err| store_error("load the keyring failed", err))
     }
 
-    fn setup(&self, locks: u64, master_password: &[u8]) -> Result<Secret<String>, Error> {
+    /// The refusal of a setup over an existing keyring. A vault that believed it had none moves
+    /// to locked: a keyring appeared, or an earlier save failed after it was written.
+    fn already_configured(&self) -> Error {
+        let lifecycle = self.lifecycle();
+        if self.read().snapshot.state == State::NotConfigured {
+            self.transition(&lifecycle, State::Locked, None);
+        }
+        Error::new(Code::AlreadyExists, "vault is already configured")
+    }
+
+    fn setup(&self, locks: u64, master_password: &[u8], caller: &Weak<()>) -> Result<Secret<String>, Error> {
         if self.load()?.is_some() {
-            // A keyring appeared, or an earlier save failed after it was written.
-            let lifecycle = self.lifecycle();
-            if self.read().snapshot.state == State::NotConfigured {
-                self.transition(&lifecycle, State::Locked, None);
-            }
-            return Err(Error::new(Code::AlreadyExists, "vault is already configured"));
+            return Err(self.already_configured());
         }
         let NewKeyring { keyring, data_key, recovery_key } = Keyring::create(self.random.as_ref(), master_password)
             .map_err(|err| Error::wrap(err.code(), "create the keyring failed", err))?;
         let stored = keyring.to_json()?;
-        self.store.create(&stored).map_err(|err| Error::wrap(err.code(), "save the keyring failed", err))?;
+        if caller.strong_count() == 0 {
+            return Err(Error::new(Code::Canceled, "vault setup was abandoned"));
+        }
+        self.store.create(&stored).map_err(|err| match err.code() {
+            Code::AlreadyExists => self.already_configured(),
+            _ => store_error("save the keyring failed", err),
+        })?;
         self.install(locks, data_key);
         self.throttle.reset();
         Ok(recovery_key)

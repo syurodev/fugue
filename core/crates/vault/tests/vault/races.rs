@@ -11,7 +11,7 @@ use crate::support::*;
 async fn a_lock_during_an_unlock_wins_and_does_not_wait_for_it() {
     let store = Store::cheap();
     let vault = vault_over(store.clone());
-    let events = vault.observe();
+    let mut events = vault.observe();
     let mut held = store.gate_load();
     let running = tokio::spawn({
         let vault = vault.clone();
@@ -23,7 +23,7 @@ async fn a_lock_during_an_unlock_wins_and_does_not_wait_for_it() {
     drop(held);
     running.await.map_err(drop).unwrap().unwrap();
     assert_eq!(state(&vault), (State::Locked, 0));
-    assert!(!events.has_changed().unwrap());
+    assert!(tokio::time::timeout(Duration::ZERO, events.changed()).await.is_err());
     assert_eq!(code(vault.seal_record(BINDING, b"x")), Code::FailedPrecondition);
     // A later unlock is not affected.
     vault.unlock(secret(PASSWORD)).await.unwrap();
@@ -104,4 +104,43 @@ async fn a_lock_between_a_read_and_its_publication_refuses_the_result() {
     let plaintext = vault.open_record(BINDING, &sealed).unwrap();
     vault.lock();
     assert_eq!(code(vault.with_unlocked(&epoch, || Ok(plaintext))), Code::FailedPrecondition);
+}
+
+#[tokio::test]
+async fn a_lock_wins_over_an_unlock_still_queued_for_the_derive_slot() {
+    let store = Store::cheap();
+    let vault = vault_over(store.clone());
+    let mut held = store.gate_load();
+    // A setup holds the slot at its load.
+    let setup = tokio::spawn({
+        let vault = vault.clone();
+        async move { vault.setup(secret(b"long enough")).await }
+    });
+    held.entered.recv().await.unwrap();
+    let mut unlock = std::pin::pin!(vault.unlock(secret(PASSWORD)));
+    // Polled once: it is now waiting for the slot.
+    assert!(tokio::time::timeout(Duration::ZERO, unlock.as_mut()).await.is_err());
+    vault.lock();
+    drop(held);
+    unlock.await.unwrap();
+    assert_eq!(code(setup.await.map_err(drop).unwrap()), Code::AlreadyExists);
+    assert_eq!(state(&vault), (State::Locked, 0));
+}
+
+#[tokio::test]
+async fn a_setup_whose_caller_left_stores_nothing() {
+    let store = Store::default();
+    let vault = vault_over(store.clone());
+    let mut held = store.gate_load();
+    let running = tokio::spawn({
+        let vault = vault.clone();
+        async move { vault.setup(secret(b"long enough")).await }
+    });
+    held.entered.recv().await.unwrap();
+    running.abort();
+    assert!(running.await.is_err());
+    drop(held);
+    vault.shutdown(Duration::from_secs(60)).await.unwrap();
+    assert_eq!(store.saved(), None);
+    assert_eq!(state(&vault), (State::NotConfigured, 0));
 }

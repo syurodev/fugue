@@ -18,6 +18,13 @@ dropped by its caller before it has happened, and a derivation whose caller is g
   and the vault ends locked as in Go; subscribers and guards do not see the short unlocked state Go shows.
 - Setup and unlock run whole on a tracked blocking thread. A caller that goes away neither frees the
   attempt slot nor escapes the failure count. `shutdown` locks, refuses new work and drains.
+- After a lock overtakes an unlock, that derivation still holds the attempt slot until it ends: the next
+  attempt meanwhile is `vault.rate_limited` for 1 s. The overtaken unlock returns `Ok` while the vault is
+  locked, so the host answers from `snapshot()`, never from `Ok(())`.
+- A setup whose caller is gone before the keyring is stored stores nothing (`canceled`): the recovery key
+  could never be shown. A window remains: a caller that goes away during `create`, or after it and before it
+  reads the result, leaves a stored keyring whose recovery key is lost. The Master Password still opens it.
+  The host must not tie a setup to the life of a client connection.
 - The one-attempt rule and the backoff are part of the vault, not of the host service above it.
 - The store creates a keyring and never replaces one. A setup that finds a keyring in a vault that
   believed it had none moves it to locked.

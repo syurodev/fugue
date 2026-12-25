@@ -87,8 +87,7 @@ impl Shared {
             inner.snapshot.state = to;
             inner.snapshot.clone()
         };
-        // Sent with `state` released, so that a subscriber holding the borrowed value while it
-        // calls the vault cannot deadlock it; `lifecycle` keeps the order.
+        // `lifecycle`, held by the caller, keeps the publications in order.
         self.events.send_replace(snapshot.clone());
         lifecycle.guards.run(&snapshot);
     }
@@ -178,36 +177,102 @@ impl fmt::Debug for Vault {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Weak;
+    use std::time::Duration;
+
     use fugue_platform::clock::SystemClock;
     use fugue_platform::ids::{OsRandom, Sequence};
 
     use super::*;
 
-    struct Empty;
+    /// A store in memory that notes, at each call, whether the derive slot was held.
+    #[derive(Clone, Default)]
+    struct Probe {
+        keyring: Arc<Mutex<Option<Vec<u8>>>>,
+        vault: Arc<Mutex<Weak<Shared>>>,
+        slot_held: Arc<Mutex<Vec<bool>>>,
+    }
 
-    impl KeyringStore for Empty {
+    impl Probe {
+        fn note(&self) {
+            if let Some(shared) = self.vault.lock().unwrap().upgrade() {
+                self.slot_held.lock().unwrap().push(shared.derive.try_lock().is_err());
+            }
+        }
+    }
+
+    impl KeyringStore for Probe {
         fn load(&self) -> Result<Option<Vec<u8>>, Error> {
-            Ok(None)
+            self.note();
+            Ok(self.keyring.lock().unwrap().clone())
         }
 
-        fn create(&self, _: &[u8]) -> Result<(), Error> {
+        fn create(&self, keyring: &[u8]) -> Result<(), Error> {
+            self.note();
+            *self.keyring.lock().unwrap() = Some(keyring.to_vec());
             Ok(())
         }
     }
 
-    /// Only the inside of the crate can see whether the key is still there.
+    fn vault_over(store: Probe) -> Vault {
+        Vault::new(store, &Sequence::new("inc"), Arc::new(OsRandom), Arc::new(SystemClock)).unwrap()
+    }
+
+    /// A vault made unlocked without a derivation.
+    fn unlocked() -> Vault {
+        let vault = vault_over(Probe::default());
+        vault.shared.transition(&vault.shared.lifecycle(), State::Unlocked, Some(Secret::new(vec![7; 32])));
+        vault
+    }
+
+    /// Only the inside of the crate can see whether the key is still there. A guard of the locked
+    /// state must be refused although it is.
     #[test]
     fn guards_see_the_locked_state_before_the_key_is_wiped() {
-        let vault = Vault::new(Empty, &Sequence::new("inc"), Arc::new(OsRandom), Arc::new(SystemClock)).unwrap();
-        vault.shared.transition(&vault.shared.lifecycle(), State::Unlocked, Some(Secret::new(vec![7; 32])));
+        let vault = unlocked();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let (inside, log) = (Arc::downgrade(&vault.shared), Arc::clone(&seen));
         vault.register_lock_guard(move |snapshot| {
-            let key_held = inside.upgrade().is_some_and(|shared| shared.read().data_key.is_some());
-            log.lock().unwrap().push((snapshot.state, key_held));
+            let Some(shared) = inside.upgrade() else { return };
+            let key_held = shared.read().data_key.is_some();
+            let binding = crate::RecordBinding { record_type: "t", record_id: "r", key_id: "k" };
+            let refused = Vault { shared }.seal_record(binding, b"body").err().map(|err| err.code());
+            log.lock().unwrap().push((snapshot.state, key_held, refused));
         });
         vault.lock();
-        assert_eq!(*seen.lock().unwrap(), [(State::Unlocked, true), (State::Locked, true)]);
+        assert_eq!(*seen.lock().unwrap(), [(State::Unlocked, true, None), (State::Locked, true, Some(Code::FailedPrecondition))]);
+        assert!(vault.shared.read().data_key.is_none());
+    }
+
+    #[test]
+    fn an_action_runs_with_the_state_held() {
+        let vault = unlocked();
+        let held = vault.with_unlocked(&vault.snapshot(), || Ok(vault.shared.state.try_write().is_err()));
+        assert!(held.unwrap());
+    }
+
+    #[tokio::test]
+    async fn setup_and_unlock_hold_the_derive_slot_around_the_store() {
+        let store = Probe::default();
+        let vault = vault_over(store.clone());
+        *store.vault.lock().unwrap() = Arc::downgrade(&vault.shared);
+        vault.setup(Secret::new(b"long enough".to_vec())).await.unwrap();
+        vault.lock();
+        vault.unlock(Secret::new(b"long enough".to_vec())).await.unwrap();
+        assert_eq!(*store.slot_held.lock().unwrap(), [true, true, true]);
+    }
+
+    #[tokio::test]
+    async fn a_lock_wins_over_a_setup_still_queued_for_the_derive_slot() {
+        let vault = vault_over(Probe::default());
+        let slot = vault.shared.derive.clone().lock_owned().await;
+        let mut setup = std::pin::pin!(vault.setup(Secret::new(b"long enough".to_vec())));
+        // Polled once: it is now waiting for the slot.
+        assert!(tokio::time::timeout(Duration::ZERO, setup.as_mut()).await.is_err());
+        vault.lock();
+        drop(slot);
+        setup.await.unwrap();
+        assert_eq!(vault.snapshot().state, State::Locked);
         assert!(vault.shared.read().data_key.is_none());
     }
 }

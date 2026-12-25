@@ -12,3 +12,5 @@ mod races;
 mod sealing;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod throttle;

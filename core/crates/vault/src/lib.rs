@@ -15,7 +15,7 @@ mod throttle;
 mod unlock;
 mod vault;
 
-pub use observe::{LockGuardId, Snapshot, State};
+pub use observe::{LockGuardId, Snapshot, State, Subscription};
 pub use record::{RecordBinding, MAX_RECORD_ENVELOPE_BYTES, MAX_RECORD_PLAINTEXT_BYTES};
 pub use store::KeyringStore;
 pub use throttle::retry_after_seconds;

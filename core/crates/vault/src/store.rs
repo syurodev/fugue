@@ -6,6 +6,10 @@ use fugue_platform::errcode::Error;
 /// parameters, never the data key or the Master Password. The vault parses the bytes, so a store
 /// only moves them.
 ///
+/// A failure is `internal`, `unavailable`, `canceled` or `deadline_exceeded`, plus
+/// `already_exists` from [`KeyringStore::create`]; the vault reports `permission_denied` as
+/// `internal`, because from an unlock it means a wrong secret.
+///
 /// The calls may block: the vault makes them off the async runtime, except the one in
 /// [`crate::Vault::new`].
 pub trait KeyringStore: Send + Sync {

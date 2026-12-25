@@ -113,7 +113,18 @@ Changed (behaviour changes are recorded in ADR 0007):
   Go's lagging flag and `Resync`.
 - Passwords, keys and plaintext are `redact::Secret`, taken by value, in place of the `string` and byte-slice twins.
 - `SealPayload` and `GenerateSessionKey` take the `ids::Random` port. Payload limits are unsigned.
-- Error wrapping keeps the codes; message texts differ.
+- Error wrapping keeps the codes, except that a store's `permission_denied` is `internal`; message texts differ.
+
+For the SQL store and the host:
+
+- `Vault::new` calls `load` on the calling thread. The store must not `block_on` there if that is a runtime thread.
+- A storage job calls `with_unlocked` around its commit. Never wait for storage inside `with_unlocked` or in a
+  lock guard.
+- `create` is a plain `INSERT` into `vault_meta`; a conflict is `already_exists`, and it returns `Ok` only after
+  the commit.
+- Read `retry_after_seconds` from an error before wrapping it.
+- Answer a setup or unlock from `snapshot()`, not from `Ok(())`.
+- Call `Vault::shutdown` before closing the store.
 
 ## `internal/storage` (F1.3)
 

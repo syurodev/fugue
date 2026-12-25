@@ -35,6 +35,25 @@ pub struct Snapshot {
     pub state: State,
 }
 
+/// A subscriber's view of the latest snapshot. It only hands out copies, so nothing a subscriber
+/// holds can delay a lock.
+#[derive(Debug)]
+pub struct Subscription(watch::Receiver<Snapshot>);
+
+impl Subscription {
+    /// The latest snapshot published. An unlocked one is published only once the key is usable.
+    pub fn latest(&self) -> Snapshot {
+        self.0.borrow().clone()
+    }
+
+    /// Waits for a snapshot published since the subscription began or since this last returned.
+    /// The vault keeps only the latest one: a slow subscriber sees a revision gap. `false` once
+    /// the vault is gone and nothing is left to see.
+    pub async fn changed(&mut self) -> bool {
+        self.0.changed().await.is_ok()
+    }
+}
+
 /// Names a registered lock guard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LockGuardId(u64);
@@ -69,12 +88,9 @@ impl Vault {
         self.shared.read().snapshot.clone()
     }
 
-    /// A subscription: its current value is the latest snapshot published, and every later change
-    /// is signalled. The vault keeps only the latest one for a subscriber: a slow one sees a
-    /// revision gap and reads the newest state. An unlocked snapshot is published only once the
-    /// key is usable. Release a borrowed value promptly: it delays the next change.
-    pub fn observe(&self) -> watch::Receiver<Snapshot> {
-        self.shared.events.subscribe()
+    /// Subscribes to the changes from now on.
+    pub fn observe(&self) -> Subscription {
+        Subscription(self.shared.events.subscribe())
     }
 
     /// Installs a synchronous guard and calls it at once with the current snapshot. After that it
