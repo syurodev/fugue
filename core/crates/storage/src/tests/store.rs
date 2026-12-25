@@ -183,3 +183,26 @@ async fn a_call_waiting_for_a_place_does_not_hold_up_close() {
     store.close(LONG).await.unwrap();
     assert_eq!(waiting.await.unwrap_err().code(), Code::Unavailable);
 }
+
+#[tokio::test]
+async fn a_blocking_call_works_on_a_runtime_thread_and_drops_what_never_started() {
+    let dir = TempDir::new();
+    let store = Store::open(dir.path(), &clock(), &ids()).unwrap();
+    store.call_blocking(LONG, |conn| insert(conn, "blocking")).unwrap();
+
+    let (release, released) = mpsc::channel::<()>();
+    store
+        .submit(Box::new(move |_| {
+            let _ = released.recv();
+            true
+        }))
+        .await
+        .unwrap();
+    let err = store.call_blocking(Duration::from_millis(20), |conn| insert(conn, "late")).unwrap_err();
+    assert_eq!(err.code(), Code::DeadlineExceeded);
+    release.send(()).unwrap();
+    assert_eq!(store.call_blocking(LONG, count).unwrap(), 1);
+
+    store.close(LONG).await.unwrap();
+    assert_eq!(store.call_blocking(LONG, count).unwrap_err().code(), Code::Unavailable);
+}

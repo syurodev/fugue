@@ -3,6 +3,8 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
@@ -11,7 +13,7 @@ use fugue_platform::clock::Clock;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::IdGenerator;
 use rusqlite::Connection;
-use tokio::sync::{mpsc, oneshot, watch, Semaphore};
+use tokio::sync::{mpsc, oneshot, watch, OwnedSemaphorePermit, Semaphore};
 
 use crate::host::{self, HostIncarnation};
 use crate::lock::DirLock;
@@ -83,21 +85,53 @@ impl Store {
         F: FnOnce(&mut Connection) -> Result<T, Error> + Send + 'static,
     {
         let (reply, result) = oneshot::channel();
-        let job: Job = Box::new(move |conn| {
-            // The panic value may hold a secret and is dropped with the payload.
-            let outcome =
-                catch_unwind(AssertUnwindSafe(|| work(conn))).unwrap_or_else(|_| Err(Error::new(Code::Internal, "storage call panicked")));
-            let usable = conn.is_autocommit() || conn.execute_batch("ROLLBACK").is_ok();
-            // The caller may be gone.
-            let _ = reply.send(outcome);
-            usable
-        });
-        self.submit(job).await?;
+        // The caller may be gone.
+        self.submit(job(move |outcome| drop(reply.send(outcome)), work)).await?;
         result.await.map_err(|_| closed())?
+    }
+
+    /// [`Store::call`] for a synchronous port, such as the vault's keyring store. It blocks the
+    /// calling thread without the async runtime, so it is safe on any thread but the store's own:
+    /// never call it from inside a call. A full queue is `unavailable`. A call that has not
+    /// started after `deadline` is dropped unrun and is `deadline_exceeded`; one that has started
+    /// is waited for, so its outcome is always known.
+    pub fn call_blocking<T, F>(&self, deadline: Duration, work: F) -> Result<T, Error>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Connection) -> Result<T, Error> + Send + 'static,
+    {
+        let place = Arc::clone(&self.places).try_acquire_owned().map_err(|_| closed_or_full(&self.places))?;
+        // Taken by whichever comes first: the call starting, or the caller giving up.
+        let claimed = Arc::new(AtomicBool::new(false));
+        let taken = Arc::clone(&claimed);
+        let (reply, result) = std::sync::mpsc::sync_channel(1);
+        self.send(
+            place,
+            job(
+                move |outcome| drop(reply.send(outcome)),
+                move |conn| {
+                    if taken.swap(true, Ordering::AcqRel) {
+                        return Err(closed());
+                    }
+                    work(conn)
+                },
+            ),
+        )?;
+        match result.recv_timeout(deadline) {
+            Ok(outcome) => outcome,
+            Err(RecvTimeoutError::Timeout) if !claimed.swap(true, Ordering::AcqRel) => {
+                Err(Error::new(Code::DeadlineExceeded, "the store did not start the call in time"))
+            }
+            Err(_) => result.recv().map_err(|_| closed())?,
+        }
     }
 
     pub(crate) async fn submit(&self, job: Job) -> Result<(), Error> {
         let place = Arc::clone(&self.places).acquire_owned().await.map_err(|_| closed())?;
+        self.send(place, job)
+    }
+
+    fn send(&self, place: OwnedSemaphorePermit, job: Job) -> Result<(), Error> {
         let job: Job = Box::new(move |conn| {
             let _place = place;
             job(conn)
@@ -117,6 +151,29 @@ impl Store {
         tokio::time::timeout(deadline, async move { while done.changed().await.is_ok() {} })
             .await
             .map_err(|_| Error::new(Code::DeadlineExceeded, "a storage call is still running"))
+    }
+}
+
+/// Runs `work` on the connection, hands its outcome to `reply` and rolls back what it left open.
+fn job<T, F>(reply: impl FnOnce(Result<T, Error>) + Send + 'static, work: F) -> Job
+where
+    F: FnOnce(&mut Connection) -> Result<T, Error> + Send + 'static,
+{
+    Box::new(move |conn| {
+        // The panic value may hold a secret and is dropped with the payload.
+        let outcome =
+            catch_unwind(AssertUnwindSafe(|| work(conn))).unwrap_or_else(|_| Err(Error::new(Code::Internal, "storage call panicked")));
+        let usable = conn.is_autocommit() || conn.execute_batch("ROLLBACK").is_ok();
+        reply(outcome);
+        usable
+    })
+}
+
+fn closed_or_full(places: &Semaphore) -> Error {
+    if places.is_closed() {
+        closed()
+    } else {
+        Error::new(Code::Unavailable, "the store is busy")
     }
 }
 
