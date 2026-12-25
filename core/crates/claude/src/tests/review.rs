@@ -100,8 +100,8 @@ fn ended_subagents_and_control_answers_are_bounded_by_bytes() {
         feed(&mut n, &json!({"type":"control_response","response":{"request_id":id,"subtype":"success","response":payload}}));
     }
     let [_, resumable, answers, _] = n.held();
-    assert!(resumable <= 8 << 20 && answers <= 4 << 20, "{:?}", n.held());
-    let huge = json!({"mode": "p".repeat(300 << 10)});
+    assert!(resumable <= 8 << 20 && answers <= 8 << 20, "{:?}", n.held());
+    let huge = json!({"mode": "p".repeat(5 << 20)});
     let routed = feed(&mut n, &json!({"type":"control_response","response":{"request_id":"big","subtype":"success","response":huge}}));
     assert!(routed.control_response.is_some() && n.take_control_answer("big").is_none());
 }

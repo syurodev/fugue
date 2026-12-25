@@ -147,7 +147,7 @@ fn state_stays_bounded_under_a_flood() {
         feed(&mut n, &json!({"type":"control_response","response":{"request_id":id,"subtype":"success","response":{"mode":big}}}));
     }
     let [hooks, resumable, answers, owned] = n.held();
-    assert!(hooks <= 4 << 20 && resumable <= 8 << 20 && answers <= 4 << 20 && owned <= 4096, "{:?}", n.held());
+    assert!(hooks <= 4 << 20 && resumable <= 8 << 20 && answers <= 8 << 20 && owned <= 4096, "{:?}", n.held());
     n.close();
     assert_eq!(n.pending_requests(), (0, 0));
 }

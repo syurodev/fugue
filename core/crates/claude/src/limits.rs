@@ -47,9 +47,9 @@ pub(crate) const MAX_RESUMABLE_BYTES: usize = 8 << 20;
 /// Nested calls owned by all subagent runs together.
 pub(crate) const MAX_CHILDREN: usize = 4096;
 /// One control answer payload; a larger one is routed but not kept.
-pub(crate) const MAX_CONTROL_ANSWER: usize = 256 << 10;
+pub(crate) const MAX_CONTROL_ANSWER: usize = 4 << 20;
 /// Control answer payloads awaiting their route, together.
-pub(crate) const MAX_CONTROL_ANSWER_BYTES: usize = 4 << 20;
+pub(crate) const MAX_CONTROL_ANSWER_BYTES: usize = 8 << 20;
 /// Slash commands read from one list.
 pub(crate) const MAX_COMMANDS: usize = 1024;
 

@@ -50,6 +50,7 @@ pub struct Init {
 pub struct Partial {
     pub item_id: String,
     pub kind: Kind,
+    /// Drop it before the next frame is read: a kept handle makes every further delta copy the text.
     pub text: std::sync::Arc<String>,
 }
 

@@ -417,7 +417,7 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
 - A lone UTF-16 surrogate in a string is replaced, not refused.
 - What is held for later frames is also bounded in bytes. Hook output is cut at 64 KiB, a subagent's name at 256 bytes and its
   description at 4 KiB (Go keeps them whole). Hooks finished before the first turn (4 MiB), ended subagents kept for a resume
-  (8 MiB) and control answer payloads (4 MiB) evict the oldest. A control answer payload over 256 KiB is routed but not kept, so
+  (8 MiB) and control answer payloads (8 MiB) evict the oldest. A control answer payload over 4 MiB is routed but not kept, so
   `take_control_answer` returns nothing for it. The subagent runs own at most 4096 nested calls together, and only a tracked
   item gets a run or an owner. Pending sends and steers (256) evict the oldest.
 - A list cut at its cap says so: a `too_many_blocks` notice for message blocks and tool results. A `commands_changed` frame
