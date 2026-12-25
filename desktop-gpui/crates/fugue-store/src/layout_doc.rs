@@ -55,7 +55,7 @@ pub struct Restored {
 /// What a stored document says to this client.
 #[derive(Debug)]
 pub enum Decoded {
-    Restored(Restored),
+    Restored(Box<Restored>),
     /// Nothing usable: not stored, unreadable, or not a layout this client can read. The default layout stands.
     Default,
     /// Saved by a newer client: shown as the default and never overwritten.
@@ -225,7 +225,7 @@ pub fn decode(bytes: &[u8]) -> Decoded {
     }
     let grid = read_snapshot(&doc).and_then(GridModel::restore);
     let settings_pane = doc.get(KEY_PANE).and_then(Value::as_str).filter(|p| pane_key(p)).map(str::to_owned);
-    grid.map_or(Decoded::Default, |grid| Decoded::Restored(Restored { grid, settings_pane }))
+    grid.map_or(Decoded::Default, |grid| Decoded::Restored(Box::new(Restored { grid, settings_pane })))
 }
 
 #[cfg(test)]

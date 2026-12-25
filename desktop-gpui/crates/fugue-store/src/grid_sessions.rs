@@ -44,12 +44,32 @@ impl GridModel {
         self.sessions.remove(&slot);
     }
 
+    /// `session` is gone from the host: no slot shows it, and none returns to it.
+    pub fn forget_session(&mut self, session: &str) {
+        self.sessions.retain(|_, shown| shown != session);
+        self.left.retain(|_, left| left != session);
+    }
+
+    /// `slot` was opened as another module or as Sessions again: a Session slot shows the session it left, unless
+    /// another slot shows that one by now.
+    pub(super) fn recall_session(&mut self, slot: SlotId) {
+        if self.slot(slot).is_some_and(|s| s.kind == SlotKind::Session) {
+            if let Some(session) = self.left.remove(&slot) {
+                self.set_session(slot, &session);
+            }
+        }
+    }
+
     /// Drops what the slots that are gone, or are not Session slots now, showed, and the payloads with no slot of
-    /// their kind left. Every operation that removes a slot or changes a kind ends here.
+    /// their kind left. A slot that shows another module now keeps its session aside; a closed one, which may stay
+    /// as an Empty slot, does not. Every operation that removes a slot or changes a kind ends here.
     pub(super) fn prune_sessions(&mut self) {
         self.prune_payloads();
-        let live: Vec<SlotId> = self.slots().iter().filter(|s| s.kind == SlotKind::Session).map(|s| s.id).collect();
-        self.sessions.retain(|slot, _| live.contains(slot));
+        let slots = self.slots();
+        let kind = |id: &SlotId| slots.iter().find(|s| s.id == *id).map(|s| s.kind);
+        let away = |id: &SlotId| kind(id).is_some_and(|k| !matches!(k, SlotKind::Session | SlotKind::Empty));
+        self.left.extend(self.sessions.extract_if(|id, _| kind(id) != Some(SlotKind::Session)));
+        self.left.retain(|id, _| away(id));
     }
 
     /// The slot a session that is not shown yet goes to when it opens beside the active one: the first `Empty`

@@ -74,6 +74,10 @@ fn kind(frame: &Entity<AppFrame>, slot: SlotId, cx: &mut VisualTestContext) -> S
     frame.read_with(cx, |frame, _| frame.grid.slot(slot).unwrap().kind)
 }
 
+fn shown(frame: &Entity<AppFrame>, slot: SlotId, cx: &mut VisualTestContext) -> Option<String> {
+    frame.read_with(cx, |frame, _| frame.grid.session_in(slot).map(str::to_owned))
+}
+
 fn holds_focus(frame: &Entity<AppFrame>, slot: SlotId, cx: &mut VisualTestContext) -> bool {
     frame.update_in(cx, |frame, window, cx| frame.slot_holds_focus(slot, window, cx))
 }
@@ -108,15 +112,9 @@ fn back_to_a_transcript_the_old_module_still_leaves(cx: &mut TestAppContext) {
     click("rail-inbox", cx);
     advance(300, cx);
     frames(cx);
-    // What a press would do for a slot that had its session: the module and the session at once.
-    frame.update_in(cx, |frame, window, cx| {
-        frame.travel(true, slot, window, cx, |frame, cx| {
-            frame.grid.open_kind(slot, SlotKind::Session);
-            assert!(frame.grid.set_session(slot, sample_data::ACTIVE_SESSION_ID));
-            frame.grid_changed(cx);
-        });
-    });
-    cx.run_until_parked();
+    // The module and the session it left (FUG-653) come at once.
+    click("rail-sessions", cx);
+    assert_eq!(shown(&frame, slot, cx).as_deref(), Some(sample_data::ACTIVE_SESSION_ID));
     // The session's views are built and the store tells of them while the fade runs: it goes on.
     frame.update_in(cx, |frame, window, cx| frame.sync_session_views(window, cx));
     frame.read_with(cx, |frame, _| frame.store.clone()).update(cx, |_, cx| cx.notify());
@@ -342,4 +340,20 @@ fn a_leaving_module_opened_in_another_slot_is_drawn_only_there(cx: &mut TestAppC
     assert_eq!(kind(&frame, other, cx), SlotKind::Accounts);
     assert_eq!(switch(&frame, slot, cx), Some((SlotKind::Vault, None)));
     assert!(!header_with_body(&frame, slot, cx).1);
+}
+
+#[gpui::test]
+fn sessions_opens_without_the_session_it_left_when_that_is_one_too_many(cx: &mut TestAppContext) {
+    let (frame, slot, cx) = demo(cx);
+    click("rail-inbox", cx);
+    // Another window shows as many sessions as the link follows.
+    let others: Vec<String> = (0..fugue_store::MAX_FOLLOWED).map(|n| format!("other-{n}")).collect();
+    let store = frame.read_with(cx, |frame, _| frame.store.clone());
+    let other = cx.new(|cx| fugue_store::WindowState::new(fugue_store::WINDOW_IDS[1], store.clone(), cx));
+    let key = other.read_with(cx, |window, _| window.key());
+    let taken = store.update(cx, |store, cx| store.show_sessions(key, &others, cx));
+    assert!(taken.is_ok());
+    click("rail-sessions", cx);
+    assert_eq!(kind(&frame, slot, cx), SlotKind::Session);
+    assert_eq!(shown(&frame, slot, cx), None);
 }

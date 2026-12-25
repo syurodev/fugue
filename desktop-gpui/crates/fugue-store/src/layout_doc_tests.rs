@@ -18,7 +18,7 @@ fn grid_with(names: &[&str]) -> GridModel {
 
 fn restored(bytes: &[u8]) -> Restored {
     match decode(bytes) {
-        Decoded::Restored(r) => r,
+        Decoded::Restored(r) => *r,
         other => panic!("not restored: {other:?}"),
     }
 }
