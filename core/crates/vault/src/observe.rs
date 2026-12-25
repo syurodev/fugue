@@ -78,8 +78,13 @@ impl Guards {
 }
 
 fn run_one(guard: &Guard, snapshot: &Snapshot) {
-    // The panic value is dropped: it may hold a secret.
-    drop(catch_unwind(AssertUnwindSafe(|| guard(snapshot))));
+    // The panic value is dropped unread: it may hold a secret. Its destructor is foreign code
+    // too and may panic; what that one throws is leaked, so that nothing unwinds from here.
+    if let Err(value) = catch_unwind(AssertUnwindSafe(|| guard(snapshot))) {
+        if let Err(again) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
+            std::mem::forget(again);
+        }
+    }
 }
 
 impl Vault {

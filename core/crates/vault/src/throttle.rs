@@ -57,8 +57,9 @@ impl Throttle {
     /// The seconds left of the current block, rounded up; 0 when attempts are allowed. A wall
     /// clock set back restarts the block instead of stretching it.
     pub(crate) fn retry_after(&self) -> u64 {
-        let now = self.clock.now();
         let mut failures = self.failures();
+        // Read under the lock: an older reading would look like a clock set back.
+        let now = self.clock.now();
         let Some((since, delay)) = failures.block else { return 0 };
         let elapsed = now.duration_since(since).unwrap_or_else(|_| {
             failures.block = Some((now, delay));
@@ -69,8 +70,8 @@ impl Throttle {
     }
 
     pub(crate) fn record_failure(&self) {
-        let now = self.clock.now();
         let mut failures = self.failures();
+        let now = self.clock.now();
         failures.count = failures.count.saturating_add(1);
         if failures.count < FREE_ATTEMPTS {
             return;
@@ -81,5 +82,38 @@ impl Throttle {
 
     pub(crate) fn reset(&self) {
         *self.failures() = Failures::default();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{OnceLock, Weak};
+
+    use super::*;
+
+    /// Notes whether the failures were locked each time it was read.
+    #[derive(Default)]
+    struct Watching {
+        throttle: OnceLock<Weak<Throttle>>,
+        locked: Mutex<Vec<bool>>,
+    }
+
+    impl Clock for Watching {
+        fn now(&self) -> SystemTime {
+            if let Some(throttle) = self.throttle.get().and_then(Weak::upgrade) {
+                self.locked.lock().unwrap().push(throttle.failures.try_lock().is_err());
+            }
+            SystemTime::UNIX_EPOCH
+        }
+    }
+
+    #[test]
+    fn the_clock_is_read_with_the_failures_held() {
+        let clock = Arc::new(Watching::default());
+        let throttle = Arc::new(Throttle::new(clock.clone()));
+        assert!(clock.throttle.set(Arc::downgrade(&throttle)).is_ok());
+        throttle.record_failure();
+        throttle.retry_after();
+        assert_eq!(*clock.locked.lock().unwrap(), [true, true]);
     }
 }

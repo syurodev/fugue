@@ -9,6 +9,7 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::{IdGenerator, Random};
 use fugue_platform::redact::Secret;
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::observe::{Guards, Snapshot, State};
@@ -36,6 +37,8 @@ pub(crate) struct Shared {
     pub(crate) random: Arc<dyn Random>,
     pub(crate) throttle: Throttle,
     pub(crate) work: TaskTracker,
+    /// Cancelled by shutdown: no new work, and nobody keeps waiting to start some.
+    pub(crate) stop: CancellationToken,
     /// One unlock attempt at a time: a second one is refused, not queued.
     pub(crate) attempt: Arc<tokio::sync::Mutex<()>>,
     /// One key derivation at a time: a stored keyring may ask for 256 MiB.
@@ -49,8 +52,16 @@ pub(crate) struct Shared {
 pub(crate) struct Lifecycle {
     /// Grows with every lock. A key derived for an older one is never installed.
     pub(crate) locks: u64,
-    pub(crate) stopping: bool,
     pub(crate) guards: Guards,
+}
+
+/// Wipes the data key when dropped, so that no unwind out of a lock can skip it.
+struct Wipe<'a>(&'a Shared);
+
+impl Drop for Wipe<'_> {
+    fn drop(&mut self) {
+        self.0.write().data_key = None;
+    }
 }
 
 pub(crate) struct Inner {
@@ -115,6 +126,7 @@ impl Vault {
             random,
             throttle: Throttle::new(clock),
             work: TaskTracker::new(),
+            stop: CancellationToken::new(),
             attempt: Arc::default(),
             derive: Arc::default(),
             lifecycle: Mutex::default(),
@@ -137,8 +149,8 @@ impl Vault {
         if self.shared.read().snapshot.state != State::Unlocked {
             return;
         }
+        let _wipe = Wipe(&self.shared);
         self.shared.transition(lifecycle, State::Locked, None);
-        self.shared.write().data_key = None;
     }
 
     /// Runs `action` only while `expected` still names the current unlocked epoch; a lock waits
@@ -158,7 +170,7 @@ impl Vault {
     pub async fn shutdown(&self, deadline: Duration) -> Result<(), Error> {
         {
             let mut lifecycle = self.shared.lifecycle();
-            lifecycle.stopping = true;
+            self.shared.stop.cancel();
             self.lock_held(&mut lifecycle);
         }
         self.shared.work.close();
@@ -241,6 +253,40 @@ mod tests {
         });
         vault.lock();
         assert_eq!(*seen.lock().unwrap(), [(State::Unlocked, true, None), (State::Locked, true, Some(Code::FailedPrecondition))]);
+        assert!(vault.shared.read().data_key.is_none());
+    }
+
+    /// A panic value whose destructor panics.
+    struct Bomb;
+
+    impl Drop for Bomb {
+        fn drop(&mut self) {
+            std::panic::resume_unwind(Box::new("again"));
+        }
+    }
+
+    #[test]
+    fn a_panic_value_that_panics_when_dropped_stops_neither_guards_nor_the_wipe() {
+        let vault = unlocked();
+        vault.register_lock_guard(|snapshot| {
+            if snapshot.state == State::Locked {
+                std::panic::resume_unwind(Box::new(Bomb));
+            }
+        });
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        vault.register_lock_guard(move |snapshot| log.lock().unwrap().push(snapshot.state));
+        vault.lock();
+        assert_eq!(*seen.lock().unwrap(), [State::Unlocked, State::Locked]);
+        assert!(vault.shared.read().data_key.is_none());
+    }
+
+    #[test]
+    fn a_lock_that_unwinds_still_wipes_the_key() {
+        let vault = unlocked();
+        // The revision overflows in the transition: an unwind that no guard containment sees.
+        vault.shared.write().snapshot.revision = u64::MAX;
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| vault.lock())).is_err());
         assert!(vault.shared.read().data_key.is_none());
     }
 

@@ -7,6 +7,7 @@ use fugue_crypto::{Keyring, NewKeyring};
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use tokio::runtime::Handle;
+use tokio::sync::OwnedMutexGuard;
 
 use crate::observe::State;
 use crate::throttle::rate_limited;
@@ -30,8 +31,9 @@ impl Vault {
         if master_password.reveal().len() < MIN_MASTER_PASSWORD_BYTES {
             return Err(Error::new(Code::InvalidArgument, "master password is too short"));
         }
+        self.running()?;
         let locks = self.shared.lifecycle().locks;
-        let derive = self.shared.derive.clone().lock_owned().await;
+        let derive = self.derive_slot().await?;
         // Lives as long as this future: the work sees a caller that went away.
         let caller = Arc::new(());
         let waiting = Arc::downgrade(&caller);
@@ -59,6 +61,7 @@ impl Vault {
     }
 
     async fn open(&self, opener: Opener, secret: Secret<Vec<u8>>) -> Result<(), Error> {
+        self.running()?;
         let locks = self.shared.lifecycle().locks;
         let Ok(attempt) = self.shared.attempt.clone().try_lock_owned() else {
             return Err(rate_limited(1));
@@ -70,7 +73,7 @@ impl Vault {
         if secret.is_empty() {
             return Err(Error::new(Code::InvalidArgument, "vault secret is required"));
         }
-        let derive = self.shared.derive.clone().lock_owned().await;
+        let derive = self.derive_slot().await?;
         self.off_runtime(move |shared| {
             let _held = (attempt, derive);
             shared.open(locks, opener, secret.reveal())
@@ -78,18 +81,33 @@ impl Vault {
         .await
     }
 
+    fn running(&self) -> Result<(), Error> {
+        if self.shared.stop.is_cancelled() {
+            return Err(shutting_down());
+        }
+        Ok(())
+    }
+
+    /// Waits for the derive slot, or until shutdown: the work holding it may never end.
+    async fn derive_slot(&self) -> Result<OwnedMutexGuard<()>, Error> {
+        let slot = self.shared.derive.clone().lock_owned();
+        self.shared.stop.run_until_cancelled(slot).await.ok_or_else(shutting_down)
+    }
+
     async fn off_runtime<T: Send + 'static>(&self, work: impl FnOnce(&Shared) -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
         let runtime = Handle::try_current().map_err(|_| Error::new(Code::FailedPrecondition, "vault needs an async runtime"))?;
         // Held until the work is spawned, so a shutdown that starts meanwhile waits for it.
         let starting = self.shared.work.token();
-        if self.shared.lifecycle().stopping {
-            return Err(Error::new(Code::Canceled, "vault is shutting down"));
-        }
+        self.running()?;
         let shared = self.shared.clone();
         let running = self.shared.work.spawn_blocking_on(move || work(&shared), &runtime);
         drop(starting);
         running.await.map_err(|err| Error::wrap(Code::Internal, "vault work failed", err))?
     }
+}
+
+fn shutting_down() -> Error {
+    Error::new(Code::Canceled, "vault is shutting down")
 }
 
 /// A store's failure. `permission_denied` is what a wrong secret answers, and the host tells the

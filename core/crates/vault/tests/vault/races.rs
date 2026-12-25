@@ -144,3 +144,44 @@ async fn a_setup_whose_caller_left_stores_nothing() {
     assert_eq!(store.saved(), None);
     assert_eq!(state(&vault), (State::NotConfigured, 0));
 }
+
+#[tokio::test]
+async fn shutdown_ends_the_wait_for_a_derive_slot_that_is_never_freed() {
+    let store = Store::default();
+    let vault = vault_over(store.clone());
+    let mut held = store.gate_create();
+    let running = tokio::spawn({
+        let vault = vault.clone();
+        async move { vault.setup(secret(b"long enough")).await }
+    });
+    held.entered.recv().await.unwrap();
+    let mut setup = std::pin::pin!(vault.setup(secret(b"long enough")));
+    let mut unlock = std::pin::pin!(vault.unlock(secret(PASSWORD)));
+    // Polled once each: both are waiting.
+    assert!(tokio::time::timeout(Duration::ZERO, setup.as_mut()).await.is_err());
+    assert!(tokio::time::timeout(Duration::ZERO, unlock.as_mut()).await.is_err());
+    assert_eq!(code(vault.shutdown(Duration::ZERO).await), Code::DeadlineExceeded);
+
+    assert_eq!(code(tokio::time::timeout(Duration::ZERO, setup).await.unwrap()), Code::Canceled);
+    assert_eq!(code(tokio::time::timeout(Duration::ZERO, unlock).await.unwrap()), Code::Canceled);
+    let late = tokio::time::timeout(Duration::ZERO, vault.setup(secret(b"long enough")));
+    assert_eq!(code(late.await.unwrap()), Code::Canceled);
+    drop(held);
+    running.await.map_err(drop).unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn an_attempt_after_shutdown_is_canceled_not_rate_limited() {
+    let store = Store::cheap();
+    let vault = vault_over(store.clone());
+    let mut held = store.gate_load();
+    let running = tokio::spawn({
+        let vault = vault.clone();
+        async move { vault.unlock(secret(PASSWORD)).await }
+    });
+    held.entered.recv().await.unwrap();
+    assert_eq!(code(vault.shutdown(Duration::ZERO).await), Code::DeadlineExceeded);
+    assert_eq!(code(vault.unlock(secret(PASSWORD)).await), Code::Canceled);
+    drop(held);
+    running.await.map_err(drop).unwrap().unwrap();
+}

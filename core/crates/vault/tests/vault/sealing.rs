@@ -153,3 +153,19 @@ fn limits_do_not_overflow() {
     assert!(exceeds_limit(5, 6, 10));
     assert!(exceeds_limit(u64::MAX, 1, u64::MAX));
 }
+
+struct NoRandom;
+
+impl Random for NoRandom {
+    fn fill(&self, _: &mut [u8]) -> Result<(), RandomError> {
+        Err(RandomError("no entropy".into()))
+    }
+}
+
+#[tokio::test]
+async fn a_locked_vault_refuses_a_session_key_before_asking_for_randomness() {
+    let vault = unlocked().await;
+    assert_eq!(code(generate_session_key(&vault, &NoRandom, "exec.session_key", "s", "v1")), Code::Internal);
+    vault.lock();
+    assert_eq!(code(generate_session_key(&vault, &NoRandom, "exec.session_key", "s", "v1")), Code::FailedPrecondition);
+}

@@ -11,8 +11,9 @@ use fugue_platform::ids::Random;
 use fugue_platform::redact::Secret;
 use zeroize::Zeroizing;
 
+use crate::observe::State;
 use crate::record::RecordBinding;
-use crate::vault::Vault;
+use crate::vault::{locked, Vault};
 
 /// The largest plaintext of one protected payload.
 pub const MAX_PAYLOAD_PLAINTEXT_BYTES: usize = 1 << 20;
@@ -45,6 +46,10 @@ pub fn generate_session_key(
     session_id: &str,
     key_id: &str,
 ) -> Result<(Secret<Vec<u8>>, SessionKey), Error> {
+    // Refused before the random source is asked, as Go does; the seal checks again.
+    if vault.snapshot().state != State::Unlocked {
+        return Err(locked());
+    }
     // Zeroizing from the start, so that every early return wipes it.
     let mut bytes = Zeroizing::new(vec![0; DATA_KEY_BYTES]);
     random.fill(&mut bytes).map_err(|err| Error::wrap(Code::Internal, "generate session key bytes failed", err))?;
