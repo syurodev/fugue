@@ -81,7 +81,7 @@ impl Transcripts {
     /// The views of `items`, or `None` while the vault is locked, locked meanwhile or is unknown:
     /// then nothing decrypted leaves.
     async fn views_of(&self, session: &str, items: &[StoredItem]) -> Result<Option<Vec<View>>, Error> {
-        let Some(epoch) = self.epoch() else { return Ok(None) };
+        let Some(epoch) = self.read_epoch().await? else { return Ok(None) };
         let mut views = Vec::with_capacity(items.len());
         for item in items {
             match self.cached_view(session, item).await {
@@ -118,7 +118,7 @@ impl Transcripts {
         self.store.snapshot(session).await.map_err(session_error)?;
         let stored = self.store.stored_item(session, id).await.map_err(item_error)?;
         let mut read = None;
-        if let Some(epoch) = self.epoch() {
+        if let Some(epoch) = self.read_epoch().await? {
             match self.opened(session, &stored).await {
                 Ok(content) => {
                     let detail = content.map(|content| {
@@ -148,7 +148,7 @@ impl Transcripts {
         let stored = self.store.stored_item(session, id).await.map_err(item_error)?;
         let revision = u64::try_from(stored.revision).map_err(|_| Error::new(Code::Internal, "negative vendor item revision"))?;
         let locked = || Ok((stored.id.clone(), revision, Detail::locked()));
-        let Some(epoch) = self.epoch() else { return locked() };
+        let Some(epoch) = self.read_epoch().await? else { return locked() };
         let content = match self.opened(session, &stored).await {
             Ok(Some(content)) => content,
             Ok(None) => return Err(not_openable()),
@@ -211,7 +211,7 @@ impl Transcripts {
         self.store.snapshot(session).await.map_err(session_error)?;
         let locked = || Error::new(Code::VendorVaultLocked, "the vault is locked; the transcript cannot be read");
         let not_shown = || Error::new(Code::ImageRemoteNotInSession, "the address is not a remote image of this session");
-        let epoch = self.epoch().ok_or_else(locked)?;
+        let epoch = self.read_epoch().await?.ok_or_else(locked)?;
         let class = fugue_urlpolicy::classify_image_src(src);
         if src != src.trim() || class.kind != fugue_urlpolicy::Kind::Remote || !class.allowed {
             return Err(not_shown());

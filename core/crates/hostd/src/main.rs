@@ -24,6 +24,7 @@ use std::time::Duration;
 use fugue_platform::clock::{Clock, SystemClock};
 use fugue_platform::ids::{OsRandom, UuidV7};
 use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, RpcRouter, ShutdownHandle, UnixServerBuilder};
+use fugue_secretstore::SecretStore;
 use fugue_storage::Store;
 use fugue_vault::{SqlKeyringStore, Vault};
 use fugue_vendorstore::VendorStore;
@@ -92,8 +93,8 @@ async fn open_transcripts(
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let records = VendorStore::new(Arc::clone(store), vault.clone(), Arc::clone(&clock), Arc::new(OsRandom), Default::default())
         .map_err(|e| format!("open the vendor store: {e}"))?;
-    // TODO(FUG-620): replace with the redactor over the secret store, which FUG-640 adds.
-    let mask = Arc::new(transcript::Withheld);
+    let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
+    let mask = Arc::new(transcript::Protected::new(SecretStore::new(Arc::clone(store), vault.clone(), Arc::clone(&clock), ids)));
     let ports = transcript::Ports { store: records, vault: vault.clone(), mask, clock, hub: Arc::clone(hub), logger: Arc::clone(logger) };
     transcript::Transcripts::open(ports).await.map_err(|e| format!("open the transcripts: {e}"))
 }

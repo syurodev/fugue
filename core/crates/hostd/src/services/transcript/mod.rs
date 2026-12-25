@@ -38,7 +38,7 @@ use tokio_util::sync::CancellationToken;
 use crate::events::EventHub;
 use crate::log::HostLogger;
 
-pub(crate) use mask::{Masker, Withheld};
+pub(crate) use mask::{Masker, Protected};
 pub(crate) use read::routes;
 
 /// The most delta publishers that run at once.
@@ -108,7 +108,26 @@ impl Transcripts {
         for session in service.store.list_sessions().await? {
             service.register_session(&session.id)?;
         }
+        service.read_values_after_unlocks()?;
         Ok(service)
+    }
+
+    /// Reads the protected values as soon as each unlock happens, so that the first read after it
+    /// does not wait and what streams is not withheld.
+    fn read_values_after_unlocks(&self) -> Result<(), Error> {
+        let (mask, logger, mut changes) = (Arc::clone(&self.mask), Arc::clone(&self.logger), self.vault.observe());
+        self.supervisor.spawn("transcript.protected-values", move |stop| async move {
+            loop {
+                if let Err(err) = mask.ready().await {
+                    logger.log(crate::config::LogLevel::Warn, &format!("read the protected values: {}", err.code()));
+                }
+                tokio::select! {
+                    () = stop.cancelled() => return Ok(()),
+                    alive = changes.changed() => if !alive { return Ok(()) },
+                }
+            }
+        })?;
+        Ok(())
     }
 
     /// Ends the publishers and closes the vendor store. Call before the vault shuts down.
@@ -141,6 +160,16 @@ impl Transcripts {
     /// The unlocked epoch a read starts in; `None` while the vault is locked or unknown.
     fn epoch(&self) -> Option<Snapshot> {
         Some(self.vault.snapshot()).filter(|snapshot| snapshot.state == State::Unlocked)
+    }
+
+    /// [`Transcripts::epoch`] with the protected values of that unlock masked: what a read
+    /// starts with.
+    async fn read_epoch(&self) -> Result<Option<Snapshot>, Error> {
+        let epoch = self.epoch();
+        if epoch.is_some() {
+            self.mask.ready().await?;
+        }
+        Ok(epoch)
     }
 
     /// Whether nothing locked the vault since `epoch`.

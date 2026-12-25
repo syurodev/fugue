@@ -535,8 +535,12 @@ the Go host:
 
 - Every string that the row projection, the subagent extraction and an opened detail return is masked again before it leaves
   the host (ADR 0010). A text that this changes loses its byte ranges: the terminal spans and the file references.
-- Until the redactor over the secret store is wired in, the host masks every non-empty stored or streamed text as
-  `[withheld]`. It shows no protected text rather than text with a secret in it.
+- The protected values are masked from the first read after an unlock: a read waits until the redactor over the secret store
+  has read them, and fails when the store cannot be read; a text streamed before that is `[withheld]`. A row that does not
+  open leaves the other values masked. The Go host serves with the token patterns alone until its rebuild is done, or when it
+  fails.
+- Nothing in this host changes a secret yet, so the values are read once an unlock. FUG-626, which serves the secrets, must
+  rebuild the redactor after each change.
 - The vault is looked at again when a queued event is sent: a delta queued before a lock is dropped, and an item event goes
   out without its view. A lock also empties the catch-up ring of every delta topic.
 - A resume of a durable topic that is more than 4000 events behind gets a snapshot, not the events.

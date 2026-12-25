@@ -91,7 +91,7 @@ fn run_message(out: &Out<'_>, run: &SubagentRun, vendor: &str) -> pb::Transcript
 impl Transcripts {
     /// The items of `stored`, locked when the vault is or becomes so while they are read.
     async fn guarded_items(&self, session: &str, stored: &[StoredItem]) -> Result<Vec<RowItem>, Error> {
-        if let Some(epoch) = self.epoch() {
+        if let Some(epoch) = self.read_epoch().await? {
             match self.row_items(session, stored, false).await {
                 Ok(items) if self.still(&epoch) => return Ok(items),
                 Ok(_) => {}

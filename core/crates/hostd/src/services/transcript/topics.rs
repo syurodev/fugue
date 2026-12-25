@@ -94,7 +94,7 @@ impl Transcripts {
     async fn durable_snapshot(&self, session: &str) -> Result<(Vec<u8>, u64), Error> {
         let (row, turns, items) = self.store.overview(session).await?;
         let at = sequence(row.last_sequence)?;
-        let mut epoch = self.epoch();
+        let mut epoch = self.read_epoch().await?;
         let mut views = Vec::with_capacity(items.len());
         if epoch.is_some() {
             for item in &items {

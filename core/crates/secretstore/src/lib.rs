@@ -4,8 +4,8 @@
 //! `internal/app/{secret_service,secret_topic,transcript_redactor}.go`, over the same rows and
 //! record bindings (FUG-640).
 //! Owner: Fugue core maintainers (secret store).
-//! Callers: none yet; `fugue-hostd` serves `fugue.secrets.v1` over it (FUG-626) and masks transcript
-//! views with its [`Redactor`] (FUG-620).
+//! Callers: `fugue-hostd` masks transcript views with its [`Redactor`] (FUG-620); it serves
+//! `fugue.secrets.v1` over the service later (FUG-626).
 //!
 //! Metadata is readable while the vault is locked. A value is sealed by the vault before it is
 //! written, is never returned over the Host API, and is opened only while the vault is unlocked.

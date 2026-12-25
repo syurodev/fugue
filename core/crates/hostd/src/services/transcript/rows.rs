@@ -173,7 +173,7 @@ impl Transcripts {
         };
         let window = self.read_window(session, cursor).await?;
         let mut opened = None;
-        if let Some(epoch) = self.epoch() {
+        if let Some(epoch) = self.read_epoch().await? {
             match self.input(session, &window, false).await {
                 Ok(input) => opened = self.still(&epoch).then_some(input),
                 Err(err) if locked_meanwhile(&err) => {}

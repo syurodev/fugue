@@ -254,8 +254,11 @@ impl Transcripts {
     async fn publish_item(&self, session: &str, at: i64, id: &str, content: Option<Content>) -> Result<(), Error> {
         let committed = self.store.stored_item(session, id).await?;
         let at = u64::try_from(at).map_err(|_| Error::new(Code::Internal, "negative vendor sequence"))?;
+        // The journal is committed: without the protected values the event goes out without a view.
         let view = self
-            .epoch()
+            .read_epoch()
+            .await
+            .unwrap_or_default()
             .zip(content)
             .map(|(epoch, content)| (content::item_view(content, Kind::parse(&committed.kind), self.mask.as_ref()), epoch));
         let event = self.item_event(&committed, at, view.filter(|(view, _)| !view.is_empty()))?;

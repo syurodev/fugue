@@ -12,6 +12,7 @@ use fugue_platform::ids::{OsRandom, Sequence};
 use fugue_platform::redact::Secret;
 use fugue_proto::generated::fugue::transcript::v1 as pb;
 use fugue_rpc::{decode_message, encode_message, RpcMessage};
+use fugue_secretstore::{Scope, SecretStore};
 use fugue_storage::{db_error, Store};
 use fugue_transcript::{Kind, Redactor, ViewKind};
 use fugue_vault::{SqlKeyringStore, Vault};
@@ -64,6 +65,11 @@ struct Host {
 
 impl Host {
     async fn start() -> Self {
+        Self::start_with(None).await
+    }
+
+    /// The host with the redactor over the secret store, which holds `value`, when one is given.
+    async fn start_with(value: Option<&str>) -> Self {
         static DIRS: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!("fugue-hostd-tx-{}-{}", std::process::id(), DIRS.fetch_add(1, Ordering::Relaxed)));
         let _ = fs::remove_dir_all(&dir);
@@ -93,7 +99,15 @@ impl Host {
         records.create_session(session).await.unwrap();
         let hub = EventHub::new("boot".to_owned());
         let logger = Arc::new(HostLogger::open(&dir, fugue_rpc::current_euid().unwrap(), LogLevel::Info).unwrap());
-        let ports = Ports { store: records, vault: vault.clone(), mask: Arc::new(Mask), clock, hub, logger };
+        let mask: Arc<dyn Masker> = match value {
+            None => Arc::new(Mask),
+            Some(value) => {
+                let secrets = SecretStore::new(Arc::clone(&store), vault.clone(), Arc::clone(&clock), Arc::new(Sequence::new("secret")));
+                secrets.put(Scope::global(), "token", "", Secret::new(value.as_bytes().to_vec())).await.unwrap();
+                Arc::new(Protected::new(secrets))
+            }
+        };
+        let ports = Ports { store: records, vault: vault.clone(), mask, clock, hub, logger };
         let service = Transcripts::open(ports).await.unwrap();
         Self { dir, service, vault, store }
     }
@@ -185,6 +199,59 @@ async fn a_locked_vault_gives_metadata_only() {
     assert!(snapshot.content_locked && !holds(&snapshot, "the plan"));
     let image = host.service.remote_image("s", "https://example.com/a.png").await.map(drop).unwrap_err();
     assert_eq!(image.code(), Code::VendorVaultLocked);
+    host.stop().await;
+}
+
+/// A value no detector knows by its shape: only the secret store does.
+const STORED: &str = "plum-orchard-seven";
+
+#[tokio::test]
+async fn a_stored_value_is_masked_from_the_first_read_after_each_unlock() {
+    let host = Host::start_with(Some(STORED)).await;
+    let at = host.turn().await;
+    host.item(at, "said", Kind::AssistantMessage, &format!(r#"{{"Text":"the value is {STORED}, said"}}"#)).await;
+    for _ in 0..2 {
+        let page = host.service.page("s", 0, 0).await.unwrap();
+        assert!(holds(&page, "the value is ") && !holds(&page, STORED) && !holds(&page, "[withheld]"));
+        host.vault.lock();
+        assert!(!holds(&host.service.page("s", 0, 0).await.unwrap(), "the value is "));
+        host.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
+    }
+    host.stop().await;
+}
+
+#[tokio::test]
+async fn nothing_is_shown_before_the_protected_values_are_read() {
+    let host = Host::start().await;
+    let secrets = || {
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        SecretStore::new(Arc::clone(&host.store), host.vault.clone(), clock, Arc::new(Sequence::new("secret")))
+    };
+    secrets().put(Scope::global(), "token", "", Secret::new(STORED.as_bytes().to_vec())).await.unwrap();
+    let mask = Protected::new(secrets());
+    assert_eq!(mask.redact(STORED), "[withheld]");
+    let before = mask.generation();
+    mask.ready().await.unwrap();
+    assert!(!mask.redact(STORED).contains(STORED) && mask.redact("plain") == "plain");
+    assert_ne!(mask.generation(), before, "what was withheld is stale");
+
+    // Locked: the values are dropped and nothing protected is left to leak.
+    let held = mask.generation();
+    host.vault.lock();
+    assert_ne!(mask.generation(), held);
+    assert_eq!(mask.redact("plain"), "plain");
+    host.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
+    assert_eq!(mask.redact("plain"), "[withheld]");
+
+    host.store
+        .call(|conn| {
+            conn.execute("ALTER TABLE secret_records RENAME TO secret_records_gone", [])
+                .map_err(|err| db_error("break the secret records", err))
+        })
+        .await
+        .unwrap();
+    assert!(mask.ready().await.is_err());
+    assert_eq!(mask.redact("plain"), "[withheld]");
     host.stop().await;
 }
 
