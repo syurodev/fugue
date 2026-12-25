@@ -1,0 +1,35 @@
+{
+ "key": "0101010101010101010101010101010101010101010101010101010101010101",
+ "payloads": [
+  {
+   "record_type": "exec.payload",
+   "session_id": "sess",
+   "payload_id": "id",
+   "kind": "message",
+   "key_id": "v1",
+   "nonce": "020202020202020202020202020202020202020202020202",
+   "plaintext": "protected payload",
+   "sealed": "{\"version\":2,\"algorithm\":\"xchacha20-poly1305\",\"key_id\":\"v1\",\"nonce\":\"AgICAgICAgICAgICAgICAgICAgICAgIC\",\"ciphertext\":\"vBRZm88UiCjEQRHwCzwW/6m8sn/xCoF1e4Tt5o54oFSu\"}"
+  },
+  {
+   "record_type": "team.spec",
+   "session_id": "nhóm:1",
+   "payload_id": "việc:2:3",
+   "kind": "spec",
+   "key_id": "v1",
+   "nonce": "020202020202020202020202020202020202020202020202",
+   "plaintext": "\u003c\u0026\u003e 🔑",
+   "sealed": "{\"version\":2,\"algorithm\":\"xchacha20-poly1305\",\"key_id\":\"v1\",\"nonce\":\"AgICAgICAgICAgICAgICAgICAgICAgIC\",\"ciphertext\":\"8EAIz1roaNwZwfla0ppONwhey+3B5ngI\"}"
+  },
+  {
+   "record_type": "vendor.payload",
+   "session_id": "",
+   "payload_id": "",
+   "kind": "",
+   "key_id": "v1",
+   "nonce": "020202020202020202020202020202020202020202020202",
+   "plaintext": "",
+   "sealed": "{\"version\":2,\"algorithm\":\"xchacha20-poly1305\",\"key_id\":\"v1\",\"nonce\":\"AgICAgICAgICAgICAgICAgICAgICAgIC\",\"ciphertext\":\"0kJRtV0GLkK6VkBss60XSg==\"}"
+  }
+ ]
+}

@@ -10,6 +10,7 @@ members = [
     "crates/mcp-bridge",
     "crates/platform",
     "crates/crypto",
+    "crates/vault",
 ]
 
 [workspace.package]
@@ -21,6 +22,7 @@ publish = false
 fugue-rpc = { path = "crates/rpc" }
 fugue-proto = { path = "crates/proto" }
 fugue-platform = { path = "crates/platform" }
+fugue-crypto = { path = "crates/crypto" }
 
 # RPC & protobuf boundary (isolated to crates/rpc and crates/proto).
 # Upgrade connectrpc, buffa or hyper only through a ticket that re-runs the transport suite:

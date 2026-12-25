@@ -95,6 +95,26 @@ Not carried over:
 - The check on the encoded envelope length after sealing: a 1,000,000-byte record always encodes
   below 1,500,000 bytes, so the branch was unreachable.
 
+## `internal/vault` and `internal/sealing` to `core/crates/vault` (FUG-602)
+
+Port to Rust approved by the owner on 2026-12-24 (rule 7).
+
+| | |
+| --- | --- |
+| Original | `internal/vault`, `internal/sealing` and the unlock backoff of `internal/app/vault_service.go`, of this repository |
+| Stored format | Unchanged: keyring v1 JSON and the record and payload envelope v2 JSON |
+| Vector tests | `core/crates/vault/testdata/records.json` and `payloads.json`, written and checked by `TestVaultVectorsForTheRustPortAreCurrent` and `TestSealingVectorsForTheRustPortAreCurrent`: `the_original_record_and_the_records_go_writes_open_and_reproduce`, `stored_records_are_refused_where_go_refuses_them`, `setup_stores_the_keyring_go_writes`, `payloads_are_the_bytes_go_writes` |
+
+Changed (behaviour changes are recorded in ADR 0007):
+
+- The keyring store moves the stored bytes (`load`, `create`); the vault parses them. The SQL store over `vault_meta`
+  comes with the storage crate, and the in-memory store is test code.
+- A subscription is a `tokio::sync::watch` channel: it keeps the latest snapshot, and a gap in revisions replaces
+  Go's lagging flag and `Resync`.
+- Passwords, keys and plaintext are `redact::Secret`, taken by value, in place of the `string` and byte-slice twins.
+- `SealPayload` and `GenerateSessionKey` take the `ids::Random` port. Payload limits are unsigned.
+- Error wrapping keeps the codes; message texts differ.
+
 ## `internal/storage` (F1.3)
 
 | | |

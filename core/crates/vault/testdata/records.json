@@ -1,0 +1,74 @@
+{
+ "keyring": "{\n  \"version\": 1,\n  \"master_kdf\": {\n    \"algorithm\": \"argon2id\",\n    \"memory\": 32768,\n    \"iterations\": 2,\n    \"parallelism\": 1,\n    \"key_length\": 32,\n    \"salt\": \"tVpEp1SJuG76TJDI9r2H1Q==\"\n  },\n  \"master_wrapped\": {\n    \"version\": 2,\n    \"algorithm\": \"xchacha20-poly1305\",\n    \"key_id\": \"dek\",\n    \"nonce\": \"S3PG4uILC7IXgVxu7E14YWW2yW8ZWxvT\",\n    \"ciphertext\": \"tieySptWh8lyenjjCIkuLel5svy5WeHq2w2k7l172/yQP8zRHtdocmDHmzmZvAU4\"\n  },\n  \"recovery_kdf\": {\n    \"algorithm\": \"argon2id\",\n    \"memory\": 32768,\n    \"iterations\": 2,\n    \"parallelism\": 1,\n    \"key_length\": 32,\n    \"salt\": \"f1EOZLClsIpLqjqSXEzBmg==\"\n  },\n  \"recovery_wrapped\": {\n    \"version\": 2,\n    \"algorithm\": \"xchacha20-poly1305\",\n    \"key_id\": \"dek\",\n    \"nonce\": \"5alTvaMhrmgH8xAa2Bfp2yt+htLRoltJ\",\n    \"ciphertext\": \"uNlkGM5qCYZv+XCNs6J7el0Dg17ffubXFMGjazNVU3mz8SlRx9YCYV+HmfAt2eih\"\n  }\n}\n",
+ "golden": "{\"version\":2,\"algorithm\":\"xchacha20-poly1305\",\"key_id\":\"v1\",\"nonce\":\"ZB02dKMSIklgAa7WFvcn3ENPeF2FEQC8\",\"ciphertext\":\"v6vAVAJbM29En2iFL+JYkj0rRZAL45tv5wX/YqCSXX9X\"}",
+ "records": [
+  {
+   "record_type": "exec.session_key",
+   "record_id": "sess-1",
+   "key_id": "v1",
+   "nonce": "090909090909090909090909090909090909090909090909",
+   "plaintext": "vault record body",
+   "sealed": "{\"version\":2,\"algorithm\":\"xchacha20-poly1305\",\"key_id\":\"v1\",\"nonce\":\"CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJ\",\"ciphertext\":\"BVH3immExHC6WvhtgwgpvpKMrBXfJowwkHysWgqW+sic\"}"
+  },
+  {
+   "record_type": "\u003ca\u003e\u0026",
+   "record_id": "bản-ghi 🔑",
+   "key_id": "k\u003c\u003e\u0026\u2028",
+   "nonce": "090909090909090909090909090909090909090909090909",
+   "plaintext": "ghi chú",
+   "sealed": "{\"version\":2,\"algorithm\":\"xchacha20-poly1305\",\"key_id\":\"k\\u003c\\u003e\\u0026\\u2028\",\"nonce\":\"CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJ\",\"ciphertext\":\"FFjrxn7Mda8rlhXVEvPNs+sVhWFZ96JQ\"}"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "valid",
+   "input": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoiQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0oiLCJjaXBoZXJ0ZXh0IjoiRVYvbW4yRmFPU3VmUVJyQjE5ZzBvRlFhQUI4PSJ9",
+   "result": "ok"
+  },
+  {
+   "name": "no bytes",
+   "input": "",
+   "result": "invalid_argument"
+  },
+  {
+   "name": "not json",
+   "input": "bm90IGpzb24=",
+   "result": "invalid_argument"
+  },
+  {
+   "name": "empty object",
+   "input": "e30=",
+   "result": "invalid_argument"
+  },
+  {
+   "name": "null",
+   "input": "bnVsbA==",
+   "result": "invalid_argument"
+  },
+  {
+   "name": "another version",
+   "input": "eyJ2ZXJzaW9uIjozLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoiQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0oiLCJjaXBoZXJ0ZXh0IjoiRVYvbW4yRmFPU3VmUVJyQjE5ZzBvRlFhQUI4PSJ9",
+   "result": "invalid_argument"
+  },
+  {
+   "name": "another key id",
+   "input": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MiIsIm5vbmNlIjoiQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0oiLCJjaXBoZXJ0ZXh0IjoiRVYvbW4yRmFPU3VmUVJyQjE5ZzBvRlFhQUI4PSJ9",
+   "result": "invalid_argument"
+  },
+  {
+   "name": "trailing data",
+   "input": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoiQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0oiLCJjaXBoZXJ0ZXh0IjoiRVYvbW4yRmFPU3VmUVJyQjE5ZzBvRlFhQUI4PSJ9eA==",
+   "result": "invalid_argument"
+  },
+  {
+   "name": "another record",
+   "input": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoiQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0oiLCJjaXBoZXJ0ZXh0IjoiRVYvbW4yZFVxT2VpNnZKN0JRR0lmNVdYb01rPSJ9",
+   "result": "permission_denied"
+  },
+  {
+   "name": "empty body",
+   "input": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoiQ1FrSkNRa0pDUWtKQ1FrSkNRa0pDUWtKQ1FrSkNRa0oiLCJjaXBoZXJ0ZXh0IjoiNWhZR21vZ2NubnEwY2hRWUUwTjNHZz09In0=",
+   "result": "invalid_argument"
+  }
+ ]
+}
