@@ -22,7 +22,7 @@ import (
 
 // seenBy is what a host with these volatile values showed: a hello, a refusal,
 // two events and the rows it wrote.
-func seenBy(t *testing.T, values volatile, incarnation string, events []string, rows []any) []observation {
+func seenBy(t *testing.T, values *volatile, incarnation string, events []string, rows []any) []observation {
 	t.Helper()
 	refused := connect.NewError(connect.CodeNotFound, errNotServed)
 	detail, err := connect.NewErrorDetail(&hostv1.ErrorDetail{Code: "not_found"})
@@ -30,7 +30,7 @@ func seenBy(t *testing.T, values volatile, incarnation string, events []string, 
 		t.Fatalf("detail: %v", err)
 	}
 	refused.AddDetail(detail)
-	h := &contractHost{t: t, values: values}
+	h := &contractHost{t: t, values: *values}
 	h.record("hello", answer(t, &hostv1.HelloResponse{ApiVersion: "v1", HostVersion: values.version}))
 	h.record("status", answer(t, &hostv1.HostStatusResponse{IncarnationId: incarnation}))
 	h.record("refusal", refusal(t, refused))
@@ -55,9 +55,9 @@ func TestRustContractComparisonCatchesEachDifference(t *testing.T) {
 	t.Parallel()
 	row := map[string]any{fieldTable: "sessions", fieldAdded: map[string]any{"id": "a"}}
 	base := func() []observation {
-		return seenBy(t, volatile{version: "go"}, "inc-go", []string{"a", "b"}, []any{row})
+		return seenBy(t, &volatile{version: "go"}, "inc-go", []string{"a", "b"}, []any{row})
 	}
-	other := seenBy(t, volatile{version: "rust"}, "inc-rust", []string{"a", "b"}, []any{row})
+	other := seenBy(t, &volatile{version: "rust"}, "inc-rust", []string{"a", "b"}, []any{row})
 	if problems := contractDiff(base(), other, nil); len(problems) != 0 {
 		t.Fatalf("hosts that differ only in volatile values: %v", problems)
 	}
@@ -182,7 +182,7 @@ func TestRustContractNormalisesOnlyWhatItLists(t *testing.T) {
 func TestRustContractNormalisesWhatAWorkspaceMakes(t *testing.T) {
 	t.Parallel()
 	since := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	values := volatile{since: since, socket: "/s/d/fugue.sock"}
+	values := volatile{since: since, socket: "/s/d/fugue.sock", workspaces: true}
 	// Version 7 identifiers of one second after the case started, and before it.
 	made := func(at time.Time, last string) string {
 		text := fmt.Sprintf("%012x", at.UnixMilli())

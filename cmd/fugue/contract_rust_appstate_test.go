@@ -43,6 +43,7 @@ func appStateTopicGaps() []contractGap {
 }
 
 func runAppState(h *contractHost) {
+	h.values.workspaces = true
 	conn := h.join(hostv1.ClientKind_CLIENT_KIND_APP)
 	client := appstatev1connect.NewAppStateServiceClient(conn.hc, probeBaseURL)
 	events := contractOpen(h, conn.host.Subscribe, &hostv1.SubscribeRequest{Topic: appstateTopic})
@@ -78,6 +79,7 @@ func runAppState(h *contractHost) {
 
 // runMostWindows saves windows until one more is refused.
 func runMostWindows(h *contractHost) {
+	h.values.workspaces = true
 	conn := h.join(hostv1.ClientKind_CLIENT_KIND_APP)
 	client := appstatev1connect.NewAppStateServiceClient(conn.hc, probeBaseURL)
 	for i := range 17 {
@@ -90,6 +92,7 @@ func runMostWindows(h *contractHost) {
 
 // runDeepDocument saves a document at the most levels Go's decoder reads, and one past it.
 func runDeepDocument(h *contractHost) {
+	h.values.workspaces = true
 	conn := h.join(hostv1.ClientKind_CLIENT_KIND_APP)
 	client := appstatev1connect.NewAppStateServiceClient(conn.hc, probeBaseURL)
 	// The document itself is one of the 10,000 levels.
@@ -134,6 +137,7 @@ func putPreferences(h *contractHost, client appstatev1connect.AppStateServiceCli
 }
 
 func runAppStateRefused(h *contractHost) {
+	h.values.workspaces = true
 	unhelloed := appstatev1connect.NewAppStateServiceClient(h.connect().hc, probeBaseURL)
 	contractCall(h, "windows before hello", unhelloed.ListWindows, &appstatev1.ListWindowsRequest{})
 	cli := h.join(hostv1.ClientKind_CLIENT_KIND_CLI)

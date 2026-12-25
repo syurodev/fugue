@@ -43,6 +43,7 @@ type workspaceRun struct {
 
 func startWorkspaces(h *contractHost) *workspaceRun {
 	h.t.Helper()
+	h.values.workspaces = true
 	conn := h.join(hostv1.ClientKind_CLIENT_KIND_APP)
 	events := contractOpen(h, conn.host.Subscribe, &hostv1.SubscribeRequest{Topic: workspacesTopic})
 	h.record("topic", events.next())
@@ -293,6 +294,7 @@ func runBlindConfirm(h *contractHost) {
 }
 
 func runWorkspaceRefused(h *contractHost) {
+	h.values.workspaces = true
 	unhelloed := workspacev1connect.NewWorkspaceServiceClient(h.connect().hc, probeBaseURL)
 	contractCall(h, "list before hello", unhelloed.ListWorkspaces, &workspacev1.ListWorkspacesRequest{})
 	cli := h.join(hostv1.ClientKind_CLIENT_KIND_CLI)

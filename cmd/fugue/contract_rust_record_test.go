@@ -52,6 +52,9 @@ type volatile struct {
 	socket, version string
 	// since is when the case started; a host's instants lie between it and now.
 	since time.Time
+	// workspaces says that the case shows what the workspace and app state
+	// services make, whose ids and times are then replaced as well.
+	workspaces bool
 	// seen numbers incarnations and instants in the order they appear, so that
 	// two of them are equal for one host only if they are for the other.
 	seen map[string][]string
@@ -129,8 +132,16 @@ func (v *volatile) field(name string, value any) (any, bool) {
 		return "<socket>", text == v.socket
 	case keyVersion, keyVersionJSON:
 		return "<version>", text == v.version
-	default:
-		return v.workspaceField(name, value, text)
+	}
+	return v.answered(name, value, text)
+}
+
+// answered replaces the volatile values of the answers of the services.
+func (v *volatile) answered(name string, value any, text string) (any, bool) {
+	if v.workspaces {
+		if out, ok := v.workspaceField(name, value, text); ok {
+			return out, true
+		}
 	}
 	if out, ok := v.account(name, text); ok {
 		return out, true
