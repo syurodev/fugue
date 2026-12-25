@@ -116,7 +116,7 @@ impl Turns {
         Ok(report)
     }
 
-    async fn maintain_one(&self, context: &Context, key: String, git_dir: &Path, report: &mut MaintenanceReport) -> Result<()> {
+    pub(crate) async fn maintain_one(&self, context: &Context, key: String, git_dir: &Path, report: &mut MaintenanceReport) -> Result<()> {
         let work_tree = marker(git_dir);
         let repo = self.store.entry(key.clone(), work_tree.clone().unwrap_or_default());
         let lease = repo.lock().await?;

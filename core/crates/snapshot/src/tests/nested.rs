@@ -161,6 +161,8 @@ async fn the_search_takes_repositories_and_submodules_only() {
     // A linked working tree, and a link to a repository elsewhere.
     git(&outside, &["worktree", "add", "-q", "--detach", tree.join("linked").to_str().unwrap()]);
     std::os::unix::fs::symlink(&outside, tree.join("link")).unwrap();
+    std::fs::create_dir(tree.join("pretend")).unwrap();
+    std::os::unix::fs::symlink(outside.join(".git"), tree.join("pretend/.git")).unwrap();
     let (turns, _) = fx.turns().await;
     let found = turns.nested_repositories(tree, NestedBounds::default()).await.unwrap();
     assert_eq!(found.paths, [tree.join("module"), tree.join("one"), tree.join("deep/two")]);

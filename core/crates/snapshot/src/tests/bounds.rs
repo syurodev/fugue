@@ -1,5 +1,6 @@
 //! The bounds and the guards that no other test would miss.
 
+use futures::FutureExt as _;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -12,6 +13,7 @@ use super::{git, host_env, script, shadow, write, Engine, Fixture};
 use crate::exclude::Protected;
 use crate::git::{locate, Availability, Git, LocateOptions, Target};
 use crate::limits::{Limits, SkipReason};
+use crate::maintain::MaintenanceReport;
 use crate::repo::{readable, refused};
 use crate::safefs::Tree;
 use crate::store::Store;
@@ -28,7 +30,9 @@ async fn the_end_of_a_turn_has_one_time_cap() {
     let program = fx.temp.0.join("git");
     // The scan never ends; the baselines come after it.
     script(&program, &format!("case \"$*\" in\n*diff-tree*-U0*) exec sleep 600;;\nesac\nexec '{}' \"$@\"", real().display()));
-    let mut config = fx.config(Limits { turn_cap: Duration::from_secs(4), ..Limits::default() }).await;
+    // The bound of one command is far off: only the cap of the step ends the scan.
+    let limits = Limits { turn_cap: Duration::from_secs(4), git_timeout: Duration::from_secs(3600), ..Limits::default() };
+    let mut config = fx.config(limits).await;
     config.git = Availability::at(&program);
     let (turns, _) = fx.turns_with(config).await;
     let id = turns.begin("s", &fx.roots()).await.unwrap();
@@ -243,6 +247,29 @@ async fn maintenance_packs_only_what_changed_and_packs_before_it_removes() {
     assert_eq!((report.removed, report.packed), (Vec::new(), vec![key]), "over the ceiling only while loose");
     let report = turns.maintain().await.unwrap();
     assert_eq!((report.removed.len(), report.packed.len()), (0, 0), "nothing changed");
+}
+
+/// With the one thread for blocking work taken, a clean-up that has nothing to run cannot get past
+/// reading the disk.
+#[test]
+fn maintenance_reads_the_disk_off_the_async_workers() {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().max_blocking_threads(1).build().unwrap();
+    runtime.block_on(async {
+        let fx = Fixture::new();
+        write(&fx.tree, "a", "1\n");
+        let (turns, _) = fx.turns().await;
+        turns.warm(&[Root::single(&fx.tree)]).await.unwrap();
+        turns.maintain().await.unwrap();
+        let context = turns.store.context().await.unwrap();
+        let dir = shadow(&fx.data, &fx.tree);
+        let key = dir.file_name().unwrap().to_str().unwrap().to_owned();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let busy = tokio::task::spawn_blocking(move || held.recv());
+        let mut report = MaintenanceReport::default();
+        assert!(turns.maintain_one(&context, key, &dir, &mut report).now_or_never().is_none());
+        drop(release);
+        busy.await.unwrap().unwrap_err();
+    });
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -120,6 +120,18 @@ async fn files_that_were_there_are_not_reported_added() {
     assert_eq!(end.metadata.status, TURN_DIFF_PARTIAL);
     assert!(files(&end).is_empty(), "{:?}", files(&end));
 
+    // One that a rule hid, so that git named no repository there, until the turn lifted the rule.
+    let fx = Fixture::new();
+    write(&fx.tree, ".gitignore", "lib/\n");
+    write(&fx.tree, "lib/old", "old\n");
+    git(&fx.tree.join("lib"), &["init", "-q"]);
+    let end = turn(&fx, Limits::default(), || {
+        write(&fx.tree, ".gitignore", "other/\n");
+        std::fs::remove_dir_all(fx.tree.join("lib/.git")).unwrap();
+    })
+    .await;
+    assert_eq!(files(&end), [(".gitignore".to_owned(), "modify".to_owned())]);
+
     let fx = Fixture::new();
     write(&fx.tree, ".gitignore", "data/\n");
     write(&fx.tree, "data/old", "old\n");
