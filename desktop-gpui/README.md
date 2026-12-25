@@ -369,8 +369,22 @@ reversal goes on from where it is, and under reduced motion panels and lines onl
 
 **Layout changes and module switches** (approved by the owner 2026-12-25 on a mock). A layout change made with the
 pointer (split, close, maximize, preset, move, sidebar) and a module switch may move; the same from the keyboard or the
-Command Palette is instant. The slot changes (FUG-634) and the sidebar (FUG-639) move, below; the module switch
-follows (FUG-638).
+Command Palette is instant. The slot changes (FUG-634), the sidebar (FUG-639) and the
+module switch (FUG-638) move, below.
+
+**Module switch (FUG-638).** A rail press or an Empty slot's offer that changes a slot's module fades the old content
+out in 90 ms while the new one, starting 60 ms after the press, fades in over 180 ms and travels 8 px (`easing_enter`): up
+into place when its rail item is below the old one's, down when it is above. The header's icon and title change the same
+way, and the wash behind the rail's active item slides there in 180 ms (it fades where no item is active). A press on a
+module that already has a slot only moves the focus and the wash. `ui-kit/src/module_switch.rs` is the motion,
+`fugue-app/src/module_switch.rs` what a slot shows during it.
+
+- What leaves is a picture: it takes no press and no focus, and any key ends the switch. The new content is laid out at
+  its final size and takes focus and clicks from the first frame.
+- A second switch inside the fade goes on from what is on screen, with one picture at most. A vault lock drops it in the
+  same frame; a timer drops it where no frame is drawn, and closing the slot drops it with the slot.
+- From the keyboard, the menu or the Command Palette, and when another session is chosen, the switch is instant. Under
+  reduced motion it is a short fade with no travel.
 
 **Small changes of state (FUG-637; `ui-kit/src/state_change.rs`).** A chevron turns in 120 ms (`Follow::STATE`) and what
 it opened in the transcript fades in over `duration_normal`; closing removes it at once, and no height moves. A status
