@@ -204,7 +204,10 @@ impl Workspaces {
             true => Ok(()),
             false => {
                 record.config_hash = hash.to_owned();
-                save(db, &was, record)
+                match self.records {
+                    true => save(db, &was, record),
+                    false => Ok(()),
+                }
             }
         };
         let mut layer = match config::decode(Tier::Workspace, disk, &self.home) {
@@ -227,11 +230,13 @@ impl Workspaces {
             seen(record)?;
             return Ok(Active { layer, pending: false, diffs: Vec::new(), error: None });
         }
-        self.write_accepted(&record.id, disk)?;
         record.config_revision += 1;
         record.config_hash = hash.to_owned();
         record.accepted_hash = hash.to_owned();
-        self.save_accepted(db, &was, record, accepted_bytes)?;
+        if self.records {
+            self.write_accepted(&record.id, disk)?;
+            self.save_accepted(db, &was, record, accepted_bytes)?;
+        }
         Ok(Active { layer, pending: false, diffs: Vec::new(), error: None })
     }
 
@@ -246,10 +251,11 @@ impl Workspaces {
     }
 
     /// Tells `db` of the change it has just stored, from what is in hand: nothing here can fail.
-    pub(super) fn tell_stored(&self, db: &impl Records, record: &Record, global: Option<&Layer>, layer: Layer) {
+    /// `content` is the `fugue.toml` the change left.
+    pub(super) fn tell_stored(&self, db: &impl Records, record: &Record, global: Option<&Layer>, layer: Layer, content: &[u8]) {
         let config = self.effective(&record.id, global, &layer, None);
         let made = Active { layer, pending: false, diffs: Vec::new(), error: None };
-        db.stored(&self.describe(record.clone(), record.config_hash.clone(), config, made));
+        db.stored(&self.describe(record.clone(), record.config_hash.clone(), config, made), content);
     }
 
     fn describe(&self, record: Record, hash: String, config: EffectiveConfig, active: Active) -> Workspace {

@@ -68,7 +68,7 @@ impl Workspaces {
         let was = record.clone();
         record.config_hash = record.accepted_hash.clone();
         save(db, &was, &record)?;
-        self.tell_stored(db, &record, global.as_ref(), accepted);
+        self.tell_stored(db, &record, global.as_ref(), accepted, &accepted_bytes);
         self.get(db, id)
     }
 
@@ -109,11 +109,11 @@ impl Workspaces {
         record.accepted_hash = hash;
         record.policy_revision += i64::from(widened);
         self.save_accepted(db, &was, &record, &accepted_bytes)?;
-        self.tell_stored(db, &record, global.as_ref(), layer);
-        // Before anything else can fail: the new policy is stored, so old grants must end.
+        // Before anything else is read or can fail: the new policy is stored, so old grants must end.
         if widened {
             (self.policy_changed)(&record.id);
         }
+        self.tell_stored(db, &record, global.as_ref(), layer, content);
         self.replace(&dir, "WORKSPACE.md", workspace_md(&record.id, &new.name, &roots).as_bytes())?;
         self.get(db, &record.id)
     }

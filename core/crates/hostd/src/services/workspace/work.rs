@@ -170,8 +170,8 @@ pub(super) struct Table {
     runtime: Handle,
     /// [`STORE_WAIT`]; shorter in a test.
     wait: Duration,
-    /// The change the call stored, for [`Table::take_stored`].
-    stored: Mutex<Option<Workspace>>,
+    /// The change the call stored and its configuration, for [`Table::take_stored`].
+    stored: Mutex<Option<(Workspace, Vec<u8>)>>,
 }
 
 impl Table {
@@ -180,15 +180,15 @@ impl Table {
         Self { store: Arc::clone(store), runtime: Handle::current(), wait: STORE_WAIT, stored: Mutex::new(None) }
     }
 
-    /// The workspace as a change of this call stored it.
-    pub(super) fn take_stored(&self) -> Option<Workspace> {
+    /// The workspace as a change of this call stored it, with its `fugue.toml`.
+    pub(super) fn take_stored(&self) -> Option<(Workspace, Vec<u8>)> {
         lock(&self.stored).take()
     }
 }
 
 impl Records for Table {
-    fn stored(&self, workspace: &Workspace) {
-        *lock(&self.stored) = Some(workspace.clone());
+    fn stored(&self, workspace: &Workspace, config: &[u8]) {
+        *lock(&self.stored) = Some((workspace.clone(), config.to_vec()));
     }
 
     fn run<T: Send + 'static>(

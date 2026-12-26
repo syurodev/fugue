@@ -49,8 +49,8 @@ impl WorkspaceHost {
     }
 
     /// Announces what a call that failed had stored all the same, and gives it: the change stands.
-    pub(super) fn stored_anyway(&self, db: &Table, event: &'static str) -> Option<Workspace> {
-        db.take_stored().inspect(|stored| self.changed(event, stored))
+    pub(super) fn stored_anyway(&self, db: &Table, event: &'static str) -> Option<(Workspace, Vec<u8>)> {
+        db.take_stored().inspect(|(stored, _)| self.changed(event, stored))
     }
 
     /// Runs a change of the workspace `id`, announces it and answers with it.

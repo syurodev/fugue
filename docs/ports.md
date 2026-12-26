@@ -157,7 +157,10 @@ Not served: `CreateWorkspaceFile` answers `unimplemented` (it makes the query fi
 vendor request and so gives no grant. Whoever adds grants sets that hook.
 
 Left to the session runtime (FUG-621, part 2): it opens a model of the workspaces of its own (`services/vendor/boot.rs`)
-where it should ask this service for the directory of a session. It reads the roots on the storage thread, so a
+where it should ask this service for the directory of a session. That model records nothing of a configuration, so it
+cannot undo a change the service is making; a session started in the middle of one is refused and can be started again,
+and an edit made outside Fugue is recorded when the service next reads the workspace, not at the start of a session, as
+the Go host does. It reads the roots on the storage thread, so a
 workspace whose files do not answer holds up every user of the database, outside the threads and waits below. When
 `XDG_RUNTIME_DIR` is not set it also names `<tmp>/fugue` as the runtime directory, not `<tmp>/fugue-<uid>`.
 

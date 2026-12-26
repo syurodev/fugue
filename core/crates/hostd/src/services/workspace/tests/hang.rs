@@ -322,10 +322,15 @@ async fn a_change_that_is_stored_is_announced_though_its_call_fails() {
     assert!(Arc::clone(&fx.host).patch(caller, request.clone()).await.is_err());
     let (kind, summary) = next(&mut events).await;
     assert_eq!(kind, "config_changed");
+    // A later change, which the retry of the first does not answer with.
+    let written = fs::read(fx.config_path(&workspace.id)).unwrap();
+    fs::write(fx.config_path(&workspace.id), [written.as_slice(), b"# later\n"].concat()).unwrap();
     // The retry answers with the change, where its old hash would be refused.
     let patched = Arc::clone(&fx.host).patch(caller, request).await.unwrap().workspace.as_option().unwrap().clone();
     assert_eq!(serde_json::json!(patched.config_revision), summary["config_revision"]);
     assert_ne!(patched.config_hash, workspace.config_hash);
+    assert_eq!(patched.raw_toml, written);
+    fs::write(fx.config_path(&workspace.id), &written).unwrap();
 
     // A change that is not a command, which the other changes of roots and confirmations share.
     fx.hang.seal(dir.clone());

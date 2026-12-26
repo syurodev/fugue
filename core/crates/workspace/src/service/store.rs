@@ -25,7 +25,8 @@ pub trait Records {
 
     /// Told of a change as soon as it is stored. The call that made it can still fail at what it
     /// does after that, and the change stands: who announces changes announces this one then too.
-    fn stored(&self, _workspace: &Workspace) {}
+    /// `config` is the `fugue.toml` that [`Workspace::config_hash`] is of.
+    fn stored(&self, _workspace: &Workspace, _config: &[u8]) {}
 }
 
 impl Records for Connection {

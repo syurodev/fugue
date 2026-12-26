@@ -109,3 +109,42 @@ fn no_ignore_file_of_fugues_own_directory_is_opened() {
     assert!(rustix::io::read(&other, &mut buffer).is_ok());
     assert!(rustix::io::read(&private, &mut buffer).is_err());
 }
+
+#[test]
+fn a_cached_list_is_not_answered_once_nobody_waits() {
+    let fx = Fixture::new();
+    fx.tmp.file("repo/kept", "x");
+    let ws = fx.service.create(&fx.db, "w", &[spec("repo", &fx.tmp.path("repo"), "ro")]).unwrap();
+    let index = FileIndex::new();
+    assert_eq!(index.find(&fx.service, &ws, "", 0).unwrap().matches.len(), 1);
+    let stop = std::sync::atomic::AtomicBool::new(true);
+    assert!(index.find_until(&fx.service, &ws, "", 0, &stop).unwrap().matches.is_empty());
+}
+
+#[test]
+fn a_change_of_policy_is_told_before_anything_more_is_read() {
+    use std::sync::{Arc, Mutex};
+
+    use crate::{Records, Result, Workspace};
+
+    struct Told<'a>(&'a fugue_storage::rusqlite::Connection, Arc<Mutex<Vec<&'static str>>>);
+    impl Records for Told<'_> {
+        fn run<T: Send + 'static>(
+            &self,
+            step: impl FnOnce(&fugue_storage::rusqlite::Connection) -> Result<T> + Send + 'static,
+        ) -> Result<T> {
+            step(self.0)
+        }
+        fn stored(&self, _: &Workspace, _: &[u8]) {
+            self.1.lock().unwrap().push("stored");
+        }
+    }
+    let mut fx = Fixture::new();
+    let ws = fx.service.create(&fx.db, "w", &[]).unwrap();
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let policy = Arc::clone(&told);
+    fx.service.policy_changed = Arc::new(move |_| policy.lock().unwrap().push("policy"));
+    let wider = "name = \"w\"\n[policy]\nshell_allow = [\"ls *\"]\n";
+    fx.service.update_config(&Told(&fx.db, Arc::clone(&told)), &ws.id, wider.as_bytes(), &ws.config_hash).unwrap();
+    assert_eq!(*told.lock().unwrap(), ["policy", "stored"]);
+}

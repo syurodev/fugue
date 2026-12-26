@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::errors::{refused, said};
 use super::lifecycle::{too_large, CONFIG_MAX_BYTES};
 use super::work::{Begun, Lane};
-use super::{effective, Caller, WorkspaceHost};
+use super::{effective, view, Caller, WorkspaceHost};
 use crate::services::dedup::{fingerprint, Fingerprint};
 
 const PATCHES_MAX: usize = 64;
@@ -164,15 +164,18 @@ impl WorkspaceHost {
                     Ok(changed) => changed,
                     Err(error) => {
                         // A change that stands is done: a retry answers with it.
-                        if let Some(stored) = host.stored_anyway(db, "config_changed") {
-                            running.done((stored, None));
+                        if let Some((stored, raw)) = host.stored_anyway(db, "config_changed") {
+                            let answer = (raw.len() <= CONFIG_MAX_BYTES).then(|| view::workspace(&stored, raw));
+                            running.done((stored, answer));
                         }
                         return Err(refused(error));
                     }
                 };
                 host.changed("config_changed", &changed);
                 let answered = host.answer(db, caller, &changed);
-                running.done((changed, answered.as_ref().ok().cloned()));
+                // A retry of an attempt that could not read it back answers with what was stored.
+                let kept = db.take_stored().map(|(stored, raw)| view::workspace(&stored, raw));
+                running.done((changed, answered.as_ref().ok().cloned().or(kept)));
                 answered
             })
             .await??;

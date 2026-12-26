@@ -158,6 +158,10 @@ impl FileIndex {
                 }
             }
         }
+        // Also when every list was cached and no walk saw the flag.
+        if stop.load(Ordering::Relaxed) {
+            return Ok(FindResult::default());
+        }
         found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)).then_with(|| a.3.files[a.4].cmp(&b.3.files[b.4])));
         out.matches = found
             .iter()
