@@ -288,36 +288,31 @@ async fn a_read_during_a_forced_refresh_says_another_listing_is_on_its_way() {
     host.stop().await;
 }
 
-/// The vault is locked after each number of steps of the call in turn, so that one lock falls
-/// into the masking of the list: nothing is named after it, whenever it came.
-// One thread: the steps of the call are counted, and it yields within a long list.
+/// The masking of a long list yields on its way. A vault that locks there leaves nothing named,
+/// also not what was masked before the lock.
+// One thread: the test polls the masking itself and locks while it stands.
 #[tokio::test]
-async fn a_vault_locked_while_commands_are_masked_names_none() {
+async fn a_vault_locked_while_a_list_is_masked_names_nothing_of_it() {
     let host = configured().await;
-    let session = host.session().await;
     let command = |n: usize| SlashCommand { name: format!("command-{n}"), description: "does".to_owned() };
-    *host.vendor.commands.lock().unwrap() = (0..300).map(command).collect();
-    let named = |listed: &fugue_proto::generated::fugue::vendors::v1::ListCommandsResponse| listed.groups[0].vendor_commands.len();
-    assert_eq!(named(&host.service.list_commands(&session).await.unwrap()), 300);
-    let mut locked = 0;
-    for steps in 1.. {
-        let mut listing = Box::pin(host.service.list_commands(&session));
-        let mut answered = false;
-        for _ in 0..steps {
-            if futures::poll!(&mut listing).is_ready() {
-                answered = true;
-                break;
+    let commands: Vec<_> = (0..300).map(command).collect();
+    let models: Vec<_> = (0..300).map(|n| model(&format!("model-{n}"))).collect();
+    for listed_models in [false, true] {
+        // The protected values of this unlock are read first, so that the yield is not that read.
+        assert_eq!(host.service.shown(commands.clone()).await.len(), 300);
+        let (service, commands, models) = (Arc::clone(&host.service), commands.clone(), models.clone());
+        let mut masking = Box::pin(async move {
+            match listed_models {
+                true => service.releasable(models).await.len(),
+                false => service.shown(commands).await.len(),
             }
-            tokio::task::yield_now().await;
-        }
-        if answered {
-            break;
-        }
+        });
+        // A fresh budget, so that the masking is well into the list when it first yields.
+        tokio::task::yield_now().await;
+        assert!(futures::poll!(&mut masking).is_pending(), "the masking never yielded");
         host.data.vault.lock();
-        assert_eq!(named(&listing.await.unwrap()), 0, "locked after {steps} steps");
+        assert_eq!(masking.await, 0, "listed_models={listed_models}");
         host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
-        locked += 1;
     }
-    assert!(locked > 1, "the call never yielded: the lock fell into nothing");
     host.stop().await;
 }
