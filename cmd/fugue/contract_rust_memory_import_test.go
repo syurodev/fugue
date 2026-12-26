@@ -66,19 +66,22 @@ func previewImport(h *contractHost, step string, client memoryv1connect.MemorySe
 // takeAll answers every item with its own choice: the changed one is taken and
 // the one whose label is taken is renamed.
 func takeAll(preview *memoryv1.PreviewImportResponse) []*memoryv1.MemoryImportItemChoice {
-	var out []*memoryv1.MemoryImportItemChoice
+	// Every other class keeps its default.
+	choices := map[memoryv1.MemoryImportClass]memoryv1.MemoryImportChoice{
+		memoryv1.MemoryImportClass_MEMORY_IMPORT_CLASS_CONFLICT:       memoryv1.MemoryImportChoice_MEMORY_IMPORT_CHOICE_TAKE_IMPORTED,
+		memoryv1.MemoryImportClass_MEMORY_IMPORT_CLASS_LABEL_CONFLICT: memoryv1.MemoryImportChoice_MEMORY_IMPORT_CHOICE_RENAME,
+	}
+	out := make([]*memoryv1.MemoryImportItemChoice, 0, len(preview.GetItems()))
 	for _, item := range preview.GetItems() {
-		choice := &memoryv1.MemoryImportItemChoice{ItemId: item.GetItemId()}
-		switch item.GetItemClass() {
-		case memoryv1.MemoryImportClass_MEMORY_IMPORT_CLASS_CONFLICT:
-			choice.Choice = memoryv1.MemoryImportChoice_MEMORY_IMPORT_CHOICE_TAKE_IMPORTED
-		case memoryv1.MemoryImportClass_MEMORY_IMPORT_CLASS_LABEL_CONFLICT:
-			choice.Choice = memoryv1.MemoryImportChoice_MEMORY_IMPORT_CHOICE_RENAME
-			choice.NewLabel = "vault records, imported"
-		default:
+		choice, chosen := choices[item.GetItemClass()]
+		if !chosen {
 			continue
 		}
-		out = append(out, choice)
+		answer := &memoryv1.MemoryImportItemChoice{ItemId: item.GetItemId(), Choice: choice}
+		if choice == memoryv1.MemoryImportChoice_MEMORY_IMPORT_CHOICE_RENAME {
+			answer.NewLabel = "vault records, imported"
+		}
+		out = append(out, answer)
 	}
 	return out
 }
@@ -92,7 +95,7 @@ func runMemoryImport(h *contractHost) {
 	previewImport(h, "preview nothing", client, memoryWorkspace, nil)
 	previewImport(h, "preview another format", client, memoryWorkspace, []byte("# notes\n"))
 	previewImport(h, "preview no workspace", client, " ", file)
-	previewImport(h, "preview an unknown workspace", client, "none", file)
+	previewImport(h, "preview an unknown workspace", client, nothing, file)
 
 	apply := func(step, previewID string, choices []*memoryv1.MemoryImportItemChoice) *memoryv1.ApplyImportResponse {
 		return contractCall(h, step, client.ApplyImport, &memoryv1.ApplyImportRequest{
@@ -100,7 +103,7 @@ func runMemoryImport(h *contractHost) {
 		})
 	}
 	apply("apply without a preview", "", nil)
-	apply("apply an unknown preview", "none", nil)
+	apply("apply an unknown preview", nothing, nil)
 
 	stale := previewImport(h, "preview before a change", client, memoryWorkspace, file)
 	answered(h, contractCall(h, "a change", client.WriteEntry, &memoryv1.WriteEntryRequest{

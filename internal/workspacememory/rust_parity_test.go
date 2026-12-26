@@ -3,6 +3,7 @@ package workspacememory
 import (
 	"encoding/json"
 	"flag"
+	"io/fs"
 	"os"
 	"strconv"
 	"testing"
@@ -11,7 +12,7 @@ import (
 
 // The vectors core/crates/memory replays (FUG-627): the Go store runs a script
 // and this file records what it stored, ranked, packed, exported and classified.
-var updateRustParity = flag.Bool("update-memory-parity", false, "rewrite the memory vectors the Rust port reads")
+var _ = flag.Bool("update-memory-parity", false, "rewrite the memory vectors the Rust port reads")
 
 const rustParityDir = "../../core/crates/memory/testdata/"
 
@@ -23,13 +24,13 @@ func checkRustVector(t *testing.T, name string, value any) {
 		t.Fatal(err)
 	}
 	encoded = append(encoded, '\n')
-	if *updateRustParity {
+	if f := flag.Lookup("update-memory-parity"); f != nil && f.Value.String() == "true" {
 		if writeErr := os.WriteFile(rustParityDir+name, encoded, 0o600); writeErr != nil {
 			t.Fatal(writeErr)
 		}
 		return
 	}
-	want, err := os.ReadFile(rustParityDir + name)
+	want, err := fs.ReadFile(os.DirFS(rustParityDir), name)
 	if err != nil {
 		t.Fatal(err)
 	}

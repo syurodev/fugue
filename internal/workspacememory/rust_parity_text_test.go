@@ -104,7 +104,7 @@ func TestExportVectorsForTheRustPortAreCurrent(t *testing.T) {
 		read.File = ""
 		cases = append(cases, exportCase{Workspace: text, Entries: entries, File: string(file), Decoded: read})
 	}
-	empty := Entry{ID: "mem-1", Kind: KindPinned, Label: "l", Summary: "s", Author: AuthorUser, Verified: true, Validity: ValidityValid, Revision: 1, UpdatedAt: time.UnixMilli(0).UTC()}
+	empty := Entry{ID: parityFirst, Kind: KindPinned, Label: "l", Summary: "s", Author: AuthorUser, Verified: true, Validity: ValidityValid, Revision: 1, UpdatedAt: time.UnixMilli(0).UTC()}
 	file, err := EncodeMemoryFile("w", time.Unix(1_790_000_000, 0), []Entry{empty})
 	if err != nil {
 		t.Fatal(err)

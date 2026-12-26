@@ -13,7 +13,7 @@ import (
 
 // What the Go host tells a model about memory, for core/crates/memory to compare
 // with byte for byte (FUG-627).
-var updateRustMemoryRender = flag.Bool("update-memory-render-parity", false, "rewrite the memory renderings the Rust port reads")
+var _ = flag.Bool("update-memory-render-parity", false, "rewrite the memory renderings the Rust port reads")
 
 const rustMemoryRenderFile = "../../core/crates/memory/testdata/render.json"
 
@@ -77,13 +77,13 @@ func renderOverviewCases() []workspacememory.OverviewResult {
 }
 
 func renderEntryCases() []workspacememory.Entry {
-	plain := workspacememory.Entry{ID: "e-1", Label: "plain", Kind: workspacememory.KindHowto, Validity: workspacememory.ValidityValid, Author: workspacememory.AuthorUser, Verified: true, Freshness: workspacememory.FreshnessUnknown, Revision: 9, Summary: "Sum.", Body: "Body."}
+	plain := workspacememory.Entry{ID: "e-1", Label: plainText, Kind: workspacememory.KindHowto, Validity: workspacememory.ValidityValid, Author: workspacememory.AuthorUser, Verified: true, Freshness: workspacememory.FreshnessUnknown, Revision: 9, Summary: "Sum.", Body: "Body."}
 	hostile := plain
 	hostile.ID, hostile.Label, hostile.Summary, hostile.Body, hostile.Verified = renderHostile, renderHostile, renderHostile, renderHostile, false
 	hostile.Freshness = workspacememory.FreshnessStale
 	hostile.AnchorStatuses = []workspacememory.AnchorStatus{
 		{RootName: renderHostile, RelPath: renderHostile, ContentHash: renderHostile, Freshness: workspacememory.FreshnessStale},
-		{RootName: "main", RelPath: "a b/c.go", ContentHash: "", Freshness: workspacememory.FreshnessFresh},
+		{RootName: langRoot, RelPath: "a b/c.go", ContentHash: "", Freshness: workspacememory.FreshnessFresh},
 	}
 	return []workspacememory.Entry{plain, hostile}
 }
@@ -132,7 +132,7 @@ func TestMemoryRenderingsForTheRustPortAreCurrent(t *testing.T) {
 		t.Fatal(err)
 	}
 	encoded = append(encoded, '\n')
-	if *updateRustMemoryRender {
+	if f := flag.Lookup("update-memory-render-parity"); f != nil && f.Value.String() == strconv.FormatBool(true) {
 		if writeErr := os.WriteFile(rustMemoryRenderFile, encoded, 0o600); writeErr != nil {
 			t.Fatal(writeErr)
 		}

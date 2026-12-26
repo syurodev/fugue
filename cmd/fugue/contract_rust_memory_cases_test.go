@@ -15,6 +15,8 @@ import (
 
 const (
 	memoryTopic = "memory"
+	wordVault   = "vault"
+	wordThe     = "the"
 	overLimit   = "a request over its limit"
 )
 
@@ -92,10 +94,17 @@ func runMemoryReads(h *contractHost) {
 		contractCall(h, "list "+tc.step, cli.ListEntries, tc.req)
 	}
 	contractCall(h, "list another workspace", cli.ListEntries, &memoryv1.ListEntriesRequest{WorkspaceId: otherWorkspace})
-	contractCall(h, "list no workspace", cli.ListEntries, &memoryv1.ListEntriesRequest{WorkspaceId: "none"})
+	contractCall(h, "list no workspace", cli.ListEntries, &memoryv1.ListEntriesRequest{WorkspaceId: nothing})
 
+	runMemorySearches(h, cli)
+	runMemoryGets(h, cli)
+}
+
+func runMemorySearches(h *contractHost, cli memoryv1connect.MemoryServiceClient) {
+	h.t.Helper()
+	unverified := false
 	queries := []string{
-		"vault", "the record", "seal", "sealed records", "mật khẩu", "mat khau", "Đăng nhập", "dang nhap", "ăng nh", "relaese",
+		wordVault, "the record", "seal", "sealed records", "mật khẩu", "mat khau", "Đăng nhập", "dang nhap", "ăng nh", "relaese",
 		"checkout branch", "<a & b>", "é", "a", "rel", "\"", "vault OR socket", "NEAR(vault", "nothing-like-it", "",
 	}
 	for i, query := range queries {
@@ -108,19 +117,22 @@ func runMemoryReads(h *contractHost) {
 		h.t.Fatalf("the %s host found nothing", h.kind)
 	}
 	contractCall(h, "search with a limit", cli.SearchEntries,
-		&memoryv1.SearchEntriesRequest{WorkspaceId: memoryWorkspace, Query: "the", Limit: 1})
+		&memoryv1.SearchEntriesRequest{WorkspaceId: memoryWorkspace, Query: wordThe, Limit: 1})
 	contractCall(h, "search notes", cli.SearchEntries,
-		&memoryv1.SearchEntriesRequest{WorkspaceId: memoryWorkspace, Query: "the", Kind: memoryv1.MemoryKind_MEMORY_KIND_NOTE})
+		&memoryv1.SearchEntriesRequest{WorkspaceId: memoryWorkspace, Query: wordThe, Kind: memoryv1.MemoryKind_MEMORY_KIND_NOTE})
 	contractCall(h, "search unverified", cli.SearchEntries,
-		&memoryv1.SearchEntriesRequest{WorkspaceId: memoryWorkspace, Query: "the", Verified: &unverified, IncludeInvalid: true})
+		&memoryv1.SearchEntriesRequest{WorkspaceId: memoryWorkspace, Query: wordThe, Verified: &unverified, IncludeInvalid: true})
 	contractCall(h, "search another workspace", cli.SearchEntries,
-		&memoryv1.SearchEntriesRequest{WorkspaceId: otherWorkspace, Query: "vault"})
+		&memoryv1.SearchEntriesRequest{WorkspaceId: otherWorkspace, Query: wordVault})
+}
 
+func runMemoryGets(h *contractHost, cli memoryv1connect.MemoryServiceClient) {
+	h.t.Helper()
 	answered(h, contractCall(h, "get by id", cli.GetEntry,
 		&memoryv1.GetEntryRequest{WorkspaceId: memoryWorkspace, Id: seededFact}))
 	contractCall(h, "get by label", cli.GetEntry,
 		&memoryv1.GetEntryRequest{WorkspaceId: memoryWorkspace, Label: "release checklist"})
-	contractCall(h, "get what is not there", cli.GetEntry, &memoryv1.GetEntryRequest{WorkspaceId: memoryWorkspace, Id: "none"})
+	contractCall(h, "get what is not there", cli.GetEntry, &memoryv1.GetEntryRequest{WorkspaceId: memoryWorkspace, Id: nothing})
 	contractCall(h, "get from another workspace", cli.GetEntry,
 		&memoryv1.GetEntryRequest{WorkspaceId: otherWorkspace, Id: seededFact})
 	contractCall(h, "history", cli.GetEntryHistory,
@@ -169,8 +181,8 @@ func runMemoryWrites(h *contractHost) {
 		WorkspaceId: memoryWorkspace, Op: memoryv1.WriteEntryOp_WRITE_ENTRY_OP_ADD,
 		Kind: memoryv1.MemoryKind_MEMORY_KIND_HOWTO, Label: "  run <the> tests & lint ",
 		Summary: "Run the task target of the tests before every push.", Body: "First the tests.\r\nThen the lint.\n",
-		Keywords: []string{"test", "kiểm thử", "test"},
-		Anchors:  []*memoryv1.MemoryAnchorInput{{RootName: "repo", RelPath: "docs/b.md"}, {RootName: "repo", RelPath: "a.txt"}},
+		Keywords: []string{"checks", "kiểm thử", "checks"},
+		Anchors:  []*memoryv1.MemoryAnchorInput{{RootName: memoryRoot, RelPath: "docs/b.md"}, {RootName: memoryRoot, RelPath: anchoredFile}},
 	}))
 	h.record("add event", stream.next())
 	id := added.GetEntry().GetId()
@@ -235,7 +247,7 @@ func writeRefusals() []struct {
 		set("no kind", func(r *memoryv1.WriteEntryRequest) { r.Kind = 0 }),
 		set("an unknown kind", func(r *memoryv1.WriteEntryRequest) { r.Kind = 99 }),
 		set("no workspace", func(r *memoryv1.WriteEntryRequest) { r.WorkspaceId = " " }),
-		set("an unknown workspace", func(r *memoryv1.WriteEntryRequest) { r.WorkspaceId = "none" }),
+		set("an unknown workspace", func(r *memoryv1.WriteEntryRequest) { r.WorkspaceId = nothing }),
 		set("no label", func(r *memoryv1.WriteEntryRequest) { r.Label = "" }),
 		set("a long label", func(r *memoryv1.WriteEntryRequest) { r.Label = strings.Repeat("a ", 100) }),
 		set("a taken label", func(r *memoryv1.WriteEntryRequest) { r.Label = "house style" }),
@@ -252,16 +264,16 @@ func writeRefusals() []struct {
 		set("a secret in a keyword", func(r *memoryv1.WriteEntryRequest) { r.Keywords = []string{secret} }),
 		set("a password", func(r *memoryv1.WriteEntryRequest) { r.Body = "password = correct-horse-9-battery" }),
 		set("an anchor on no root", func(r *memoryv1.WriteEntryRequest) {
-			r.Anchors = []*memoryv1.MemoryAnchorInput{{RootName: "none", RelPath: "a.txt"}}
+			r.Anchors = []*memoryv1.MemoryAnchorInput{{RootName: nothing, RelPath: anchoredFile}}
 		}),
 		set("an anchor outside its root", func(r *memoryv1.WriteEntryRequest) {
-			r.Anchors = []*memoryv1.MemoryAnchorInput{{RootName: "repo", RelPath: "../f/config.toml"}}
+			r.Anchors = []*memoryv1.MemoryAnchorInput{{RootName: memoryRoot, RelPath: "../f/config.toml"}}
 		}),
 		set("an anchor on no file", func(r *memoryv1.WriteEntryRequest) {
-			r.Anchors = []*memoryv1.MemoryAnchorInput{{RootName: "repo", RelPath: "none"}}
+			r.Anchors = []*memoryv1.MemoryAnchorInput{{RootName: memoryRoot, RelPath: nothing}}
 		}),
 		set("an update of nothing", func(r *memoryv1.WriteEntryRequest) {
-			r.Op, r.Id, r.ExpectedRevision = memoryv1.WriteEntryOp_WRITE_ENTRY_OP_UPDATE, "none", 1
+			r.Op, r.Id, r.ExpectedRevision = memoryv1.WriteEntryOp_WRITE_ENTRY_OP_UPDATE, nothing, 1
 		}),
 		set("an invalidation with no reason", func(r *memoryv1.WriteEntryRequest) {
 			r.Op, r.Id, r.ExpectedRevision = memoryv1.WriteEntryOp_WRITE_ENTRY_OP_INVALIDATE, seededFact, 1
@@ -289,7 +301,7 @@ func runMemoryRefusals(h *contractHost) {
 		contractCall(h, "preview as "+kind.String(), other.PreviewImport,
 			&memoryv1.PreviewImportRequest{WorkspaceId: memoryWorkspace, Content: []byte("x")})
 		contractCall(h, "apply as "+kind.String(), other.ApplyImport,
-			&memoryv1.ApplyImportRequest{WorkspaceId: memoryWorkspace, PreviewId: "none"})
+			&memoryv1.ApplyImportRequest{WorkspaceId: memoryWorkspace, PreviewId: nothing})
 		contractCall(h, "apply an unknown choice as "+kind.String(), other.ApplyImport, &memoryv1.ApplyImportRequest{
 			Choices: []*memoryv1.MemoryImportItemChoice{{Choice: 99}},
 		})

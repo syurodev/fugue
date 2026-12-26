@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -33,6 +34,11 @@ const (
 	seededPinned = "seed-3"
 	// seededAgent is the one an agent wrote, so it is not verified.
 	seededAgent = "seed-4"
+
+	// The root of the first workspace, one of its files, and what names nothing.
+	memoryRoot   = "repo"
+	anchoredFile = "a.txt"
+	nothing      = "none"
 )
 
 // The fields and columns that hold a time of a memory write.
@@ -66,8 +72,9 @@ func (v *volatile) memoryValue(name string, value any, text string) (any, bool) 
 func (v *volatile) exportText(content []byte) string {
 	return exportTime.ReplaceAllStringFunc(string(content), func(line string) string {
 		parts := exportTime.FindStringSubmatch(line)
-		if marker, ok := v.observed(parts[2]); ok {
-			return strings.Replace(line, parts[2], marker.(string), 1)
+		marker, ok := v.observed(parts[2])
+		if text, isText := marker.(string); ok && isText {
+			return strings.Replace(line, parts[2], text, 1)
 		}
 		return line
 	})
@@ -80,7 +87,11 @@ func (seedScanner) Scan(string) []workspacememory.SecretFinding { return nil }
 type seedHasher struct{ workspaces *workspace.Service }
 
 func (h seedHasher) HashAnchor(ctx context.Context, workspaceID, rootName, relPath string) (string, error) {
-	return h.workspaces.HashFile(ctx, workspaceID, rootName, relPath)
+	digest, err := h.workspaces.HashFile(ctx, workspaceID, rootName, relPath)
+	if err != nil {
+		return "", fmt.Errorf("hash the anchor: %w", err)
+	}
+	return digest, nil
 }
 
 // seedMemory makes two workspaces, the first with a root of two files and four
@@ -88,13 +99,13 @@ func (h seedHasher) HashAnchor(ctx context.Context, workspaceID, rootName, relPa
 func seedMemory(t *testing.T, dataDir string) {
 	t.Helper()
 	home := filepath.Dir(dataDir)
-	repo := filepath.Join(home, "repo")
+	repo := filepath.Join(home, memoryRoot)
 	for _, dir := range []string{repo, filepath.Join(repo, "docs")} {
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for name, text := range map[string]string{"a.txt": "alpha\n", "docs/b.md": "beta\n"} {
+	for name, text := range map[string]string{anchoredFile: "alpha\n", "docs/b.md": "beta\n"} {
 		if err := os.WriteFile(filepath.Join(repo, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -106,13 +117,13 @@ func seedMemory(t *testing.T, dataDir string) {
 	service := workspace.NewService(paths, db.DB(), secretsClock(), ids.NewSequence("contract-ws"))
 	made, err := service.CreateWorkspace(t.Context(), workspace.CreateWorkspaceRequest{
 		Name: "contract", HomeDir: filepath.Join(home, "h"),
-		Roots: []workspace.RootSpec{{Name: "repo", Path: repo, Access: workspace.AccessReadWrite}},
+		Roots: []workspace.RootSpec{{Name: memoryRoot, Path: repo, Access: workspace.AccessReadWrite}},
 	})
 	if err != nil || made.ID != memoryWorkspace {
 		t.Fatalf("CreateWorkspace: %v", err)
 	}
 	others := workspace.NewService(paths, db.DB(), secretsClock(), ids.NewSequence("contract-other"))
-	other, err := others.CreateWorkspace(t.Context(), workspace.CreateWorkspaceRequest{Name: "other", HomeDir: filepath.Join(home, "o")})
+	other, err := others.CreateWorkspace(t.Context(), workspace.CreateWorkspaceRequest{Name: "second", HomeDir: filepath.Join(home, "o")})
 	if err != nil || other.ID != otherWorkspace {
 		t.Fatalf("CreateWorkspace: %+v %v", other, err)
 	}
@@ -120,9 +131,10 @@ func seedMemory(t *testing.T, dataDir string) {
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	for _, in := range seedEntries() {
-		if _, err := store.Add(t.Context(), &in); err != nil {
-			t.Fatalf("Add %q: %v", in.Label, err)
+	entries := seedEntries()
+	for i := range entries {
+		if _, err := store.Add(t.Context(), &entries[i]); err != nil {
+			t.Fatalf("Add %q: %v", entries[i].Label, err)
 		}
 	}
 }
@@ -137,10 +149,10 @@ func seedEntries() []workspacememory.AddInput {
 	}
 	fact := entry(workspacememory.KindFact, "vault records", "The vault seals every record before it is stored.",
 		"Records are sealed with a key that only the unlocked vault holds.", "mật khẩu", "niêm phong")
-	fact.Anchors = []workspacememory.AnchorInput{{RootName: "repo", RelPath: "a.txt"}}
+	fact.Anchors = []workspacememory.AnchorInput{{RootName: memoryRoot, RelPath: anchoredFile}}
 	agent := entry(workspacememory.KindDecision, "socket path", "The host listens on a socket in the data directory.", "")
 	agent.Author = workspacememory.AuthorAgent
-	agent.Provenance = workspacememory.Provenance{Principal: "session", SessionID: "seed-session", Role: "lead"}
+	agent.Provenance = workspacememory.Provenance{Principal: "session", SessionID: "seed-session", Role: "reviewer"}
 	return []workspacememory.AddInput{
 		fact,
 		entry(workspacememory.KindNote, "release checklist", "The release is built from a clean checkout of the main branch.",
