@@ -27,8 +27,8 @@ const (
 // was started with.
 func publishLimit() {
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
-	defer cancel()
 	out, err := exec.CommandContext(ctx, "/bin/sh", "-c", "ulimit -Sn").Output()
+	cancel()
 	if err != nil {
 		os.Exit(1)
 	}
