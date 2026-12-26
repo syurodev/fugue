@@ -43,6 +43,7 @@ func contractVendorLine(line string, holding *bool) bool {
 		emitFailureUXLine(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"stopped` + ended)
 	case isControlRequestLine(line):
 		return false
+	case playContractAsk(line, holding):
 	case strings.Contains(line, contractReply):
 		// The id of the fake message comes from the length of its text, and the store
 		// refuses a second item of one id: each prompt ends in its own words.

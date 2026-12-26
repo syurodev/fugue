@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
+use fugue_process::{in_recorded_group, Identity};
 use fugue_vendor_contract::PeerOwner;
 use tokio::sync::watch;
 
@@ -21,6 +22,8 @@ struct State {
     pending: HashMap<u64, Arc<dyn PeerOwner>>,
     /// Ended without a proof that the tree is gone.
     retained: Vec<Arc<dyn PeerOwner>>,
+    /// Recorded leaders whose tree could not be confirmed gone: of this run or an earlier one.
+    orphans: Vec<Identity>,
 }
 
 pub(super) struct Owners {
@@ -60,6 +63,27 @@ impl Owners {
             }
         }
         self.prune();
+    }
+
+    /// What is left in the group of this leader is refused as a client while the group has
+    /// members (FUG-655): a host restart leaves no handle on it.
+    pub(super) fn orphaned(&self, leader: Identity) {
+        let mut state = self.state();
+        if !state.orphans.contains(&leader) {
+            state.orphans.push(leader);
+        }
+    }
+
+    fn in_orphaned_group(&self, pid: i32) -> Result<bool, Error> {
+        let orphans = self.state().orphans.clone();
+        for leader in orphans {
+            match in_recorded_group(&leader, pid)? {
+                Some(true) => return Ok(true),
+                Some(false) => {}
+                None => self.state().orphans.retain(|held| *held != leader),
+            }
+        }
+        Ok(false)
     }
 
     pub(super) fn retain(&self, owner: Arc<dyn PeerOwner>) {
@@ -103,7 +127,7 @@ impl Owners {
             }
         }
         self.state().retained.retain(|owner| !empty.iter().any(|gone| Arc::ptr_eq(gone, owner)));
-        Ok(false)
+        self.in_orphaned_group(pid)
     }
 }
 
@@ -134,8 +158,6 @@ impl Drop for Spawning {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
-
-    use fugue_process::Identity;
 
     use super::*;
 

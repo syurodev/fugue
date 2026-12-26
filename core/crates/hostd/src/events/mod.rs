@@ -244,6 +244,11 @@ impl EventHub {
         }
     }
 
+    /// The last sequence published on a topic; 0 for one that is unknown.
+    pub(crate) fn sequence(&self, name: &str) -> u64 {
+        self.topics().by_name.get(name).map_or(0, |topic| topic.last_seq)
+    }
+
     /// Forgets the catch-up ring of an ephemeral topic: a client that resumes gets a snapshot.
     pub(crate) fn clear_ring(&self, name: &str) {
         if let Some(Source::Ephemeral { ring, ring_bytes, .. }) = self.topics().by_name.get_mut(name).map(|topic| &mut topic.source) {

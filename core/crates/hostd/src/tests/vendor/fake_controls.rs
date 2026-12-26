@@ -1,12 +1,36 @@
 //! The live controls of the fake session: each request is recorded and may be held or refused.
 
+use std::sync::atomic::Ordering;
+
 use fugue_platform::errcode::Error;
 use fugue_platform::redact::Secret;
-use fugue_vendor_contract::{ContextUsage, Controls, InterruptReceipt, McpAuth, McpServerStatus, TurnRef};
+use fugue_vendor_contract::{
+    turn_not_running, Admit, ContextUsage, Controls, Decision, InterruptReceipt, McpAuth, McpServerStatus, TurnRef,
+};
 use futures::future::BoxFuture;
 use futures::FutureExt;
 
 use super::fake::FakeSession;
+
+impl FakeSession {
+    /// Writes the answer of a relayed request, asking first whether it may still go.
+    pub(super) fn answer<'a>(&'a self, request_id: &'a str, decision: Decision, admit: Admit) -> BoxFuture<'a, Result<(), Error>> {
+        async move {
+            self.vendor.answer_gate.pass().await;
+            let decision = if admit() { decision } else { Decision { failed: true, ..Decision::default() } };
+            let fails = *self.vendor.resolve_fails.lock().unwrap();
+            if let Some(fails) = fails.filter(|_| !decision.failed) {
+                self.vendor.resolved.notify_one();
+                return Err(fails());
+            }
+            self.vendor.decisions.lock().unwrap().push((request_id.to_owned(), decision.allow, decision.failed));
+            self.vendor.answers.lock().unwrap().push(decision);
+            self.vendor.resolved.notify_one();
+            Ok(())
+        }
+        .boxed()
+    }
+}
 
 impl Controls for FakeSession {
     fn set_permission_mode<'a>(&'a self, mode: &'a str) -> BoxFuture<'a, Result<(), Error>> {
@@ -68,6 +92,9 @@ impl Controls for FakeSession {
 
     fn cancel_queued<'a>(&'a self, turn: &'a TurnRef) -> BoxFuture<'a, Result<InterruptReceipt, Error>> {
         async move {
+            if self.vendor.cancel_refused.load(Ordering::SeqCst) {
+                return Err(turn_not_running());
+            }
             self.vendor.control(format!("cancel queued {}", turn.id)).await?;
             Ok(InterruptReceipt { cancelled: vec!["m1".to_owned()], still_queued: Vec::new() })
         }

@@ -42,7 +42,7 @@ pub(super) struct Lines {
 }
 
 impl Lines {
-    fn of(&self, line: Line) -> Arc<Mutex<()>> {
+    pub(super) fn of(&self, line: Line) -> Arc<Mutex<()>> {
         Arc::clone(match line {
             Line::Mode => &self.mode,
             Line::Model => &self.model,

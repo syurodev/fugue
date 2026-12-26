@@ -6,8 +6,8 @@ use std::time::Duration;
 use fugue_platform::errcode::{Code, Error};
 use fugue_process::StopProof;
 use fugue_vendor_contract::{
-    busy, require_native, turn_not_running, validate_input, CloseReason, Controls, Decision, Events, ExitStatus, Input, PeerOwner, Session,
-    SlashCommand, TurnRef,
+    busy, require_native, turn_not_running, validate_input, Admit, CloseReason, Controls, Decision, Events, ExitStatus, Input, PeerOwner,
+    Session, SlashCommand, TurnRef,
 };
 use futures::future::BoxFuture;
 use tokio::time::Instant;
@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 use super::events::Cursor;
 use super::shared::{detached, lock, Phase, Shared};
 use super::start::{begin_stop, ClaudeSession};
+use crate::normalizer::grant::ACCEPT_EDITS;
 use crate::{capability, control_request, user_message, ControlRequest, INTERRUPT_ID_PREFIX};
 
 /// How long a turn has to end after an interrupt before the session is stopped.
@@ -129,31 +130,55 @@ async fn interrupt(shared: Arc<Shared>, turn: TurnRef) -> Result<(), Error> {
 }
 
 /// Writes the user's decision on a pending request, at most once.
-async fn resolve(shared: Arc<Shared>, request_id: String, decision: Decision) -> Result<(), Error> {
-    let (line, echo) = {
+async fn resolve(shared: Arc<Shared>, request_id: String, decision: Decision, admit: Admit) -> Result<(), Error> {
+    if shared.state().withdrawn.contains(&request_id) {
+        return Ok(());
+    }
+    // Held from the last look at the answer to its write: nothing can come between.
+    let one = shared.writer().await?;
+    let decision = if admit() { decision } else { Decision { failed: true, ..Decision::default() } };
+    let (line, echo, edits) = {
         let mut state = shared.state();
         if state.phase == Phase::Closed {
             return Err(state.closed_error());
         }
+        // Taken back while this waited for the writer.
+        if state.withdrawn.contains(&request_id) {
+            return Ok(());
+        }
         if state.answered.contains(&request_id) {
             return Err(Error::new(Code::FailedPrecondition, "claude control request already answered"));
+        }
+        // Held to the end of the line: the reader cannot take another request in between.
+        let mut normalizer = lock(&shared.normalizer);
+        // Asked again under this id and not yet refused: the refusal answers the id and ends the
+        // request, which stays pending for it.
+        if state.pending.contains(&request_id) && normalizer.came_again(&request_id) {
+            return Ok(());
         }
         if !state.pending.remove(&request_id) {
             return Err(Error::new(Code::FailedPrecondition, "claude control request is not pending"));
         }
         state.answered.insert(&request_id);
-        let line = lock(&shared.normalizer).control_answer(&request_id, &decision)?;
+        // The CLI changes its mode on this answer and says so only later, if at all.
+        let allows = decision.allow && decision.allow_session && !decision.failed && !decision.cancelled;
+        let edits = allows && normalizer.grants_edits(&request_id);
+        let line = normalizer.control_answer(&request_id, &decision)?;
         // The CLI echoes an accepted answer and not an error answer.
         let echo = (!decision.failed && !decision.cancelled).then(CancellationToken::new);
         if let Some(echo) = &echo {
             state.echoes.insert(request_id.clone(), echo.clone());
         }
-        (line, echo)
+        (line, echo, edits)
     };
-    if let Err(error) = shared.write_line(line).await {
+    if let Err(error) = shared.process.write_line(&line).await.map_err(|error| shared.write_error(error)) {
         shared.state().echoes.remove(&request_id);
         return Err(error);
     }
+    if edits {
+        ACCEPT_EDITS.clone_into(&mut shared.state().mode);
+    }
+    drop(one);
     if let Some(echo) = echo {
         tokio::spawn(watch_echo(shared, request_id, echo));
     }
@@ -212,8 +237,8 @@ impl Session for ClaudeSession {
         })
     }
 
-    fn resolve<'a>(&'a self, request_id: &'a str, decision: Decision) -> BoxFuture<'a, Result<(), Error>> {
-        Box::pin(detached(resolve(Arc::clone(&self.shared), request_id.to_owned(), decision)))
+    fn resolve<'a>(&'a self, request_id: &'a str, decision: Decision, admit: Admit) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(detached(resolve(Arc::clone(&self.shared), request_id.to_owned(), decision, admit)))
     }
 
     fn close(&self, _reason: CloseReason) -> BoxFuture<'_, Result<StopProof, Error>> {

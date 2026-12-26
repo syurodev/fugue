@@ -8,7 +8,10 @@ import (
 
 // HostService.Subscribe: what a topic shows and which subscribes are refused.
 
-const hostTopic = "host"
+const (
+	hostTopic        = "host"
+	interactionTopic = "interaction"
+)
 
 // stepFirst is the first message of a stream.
 const stepFirst = "first"
@@ -37,7 +40,7 @@ func runHostTopic(h *contractHost) {
 func runInteractionTopic(h *contractHost) {
 	conn := h.join(hostv1.ClientKind_CLIENT_KIND_APP)
 	contractCall(h, "status", conn.host.HostStatus, &hostv1.HostStatusRequest{})
-	stream := contractOpen(h, conn.host.Subscribe, &hostv1.SubscribeRequest{Topic: "interaction"})
+	stream := contractOpen(h, conn.host.Subscribe, &hostv1.SubscribeRequest{Topic: interactionTopic})
 	h.record(stepFirst, stream.next())
 	h.shutdown(conn, &hostv1.ShutdownRequest{CommandId: drainCommand})
 	h.record("rest", stream.rest())
