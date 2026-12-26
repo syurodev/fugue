@@ -37,7 +37,7 @@ use hooks::HostHooks;
 use log::HostLogger;
 use services::appstate::{self, AppState};
 use services::workspace::{self, WorkspaceHost};
-use services::{accounts, host, interaction, memory, secrets, transcript, vault as vault_service, vendor, Core};
+use services::{accounts, host, interaction, memory, secrets, sessiontools, transcript, vault as vault_service, vendor, Core};
 use state::HostState;
 use stop::{abandon, close_store, watch_stop, STOP_DEADLINE};
 
@@ -229,6 +229,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         accounts: accounts.registry(),
         listing_dir: data_dir.join("vendor-listing"),
         approvals: &approvals,
+        socket: &socket_path,
         env,
     })
     .await?;
@@ -271,6 +272,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let router = vendor::routes(router, &core, &core.vendors).map_err(|e| format!("route the vendor sessions: {e}"))?;
     let router = interaction::routes(router, &core).map_err(|e| format!("route the approvals: {e}"))?;
     let router = memory::routes(router, &core).map_err(|e| format!("route the workspace memory: {e}"))?;
+    let router = sessiontools::routes(router, &core).map_err(|e| format!("route the session tools: {e}"))?;
     let closed = Arc::clone(&core.workspaces);
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)).on_closed(move |id| closed.connection_closed(id)));
     // The vendors stop as the drain starts: a request that waits for one ends with it.

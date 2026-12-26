@@ -35,8 +35,9 @@ impl ConnectionHooks for HostHooks {
         self.state.open_conn(id);
     }
 
+    /// A session's connection is kept as well: its bridge waits for the vendor's calls.
     fn is_leased(&self, id: ConnectionId) -> bool {
-        self.state.require_leased(id).is_ok()
+        self.state.is_kept(id)
     }
 
     fn closed(&self, id: ConnectionId) {
@@ -58,10 +59,33 @@ impl ConnectionHooks for HostHooks {
 mod tests {
     use std::sync::Mutex;
 
+    use fugue_platform::ids::OsRandom;
     use fugue_rpc::{current_euid, ShutdownHandle};
 
     use super::*;
+    use crate::services::sessiontools::SessionTokens;
     use crate::state::ClientKind;
+
+    #[test]
+    fn a_session_connection_is_kept_and_takes_no_lease() {
+        let dir = std::env::temp_dir().join(format!("fugue-hostd-hooks-session-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = HostState::for_test(ShutdownHandle::new().0);
+        let logger = Arc::new(HostLogger::open(&dir, current_euid().unwrap(), LogLevel::Info).unwrap());
+        let hooks = HostHooks::new(Arc::clone(&state), logger);
+        let tokens = SessionTokens::new(Arc::new(OsRandom));
+        let (token, _grant) = tokens.mint("s", "assistant").unwrap();
+        let id = ConnectionId(1);
+
+        hooks.accepted(id);
+        state.attach_session(id, tokens.verify(&token).unwrap()).unwrap();
+        assert!(hooks.is_leased(id), "the bridge would be closed after the handshake timeout");
+        assert_eq!(state.client_counts().total, 0);
+        hooks.closed(id);
+        assert!(!hooks.is_leased(id));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_lease_is_reported_released_and_a_refusal_logged() {

@@ -953,10 +953,49 @@ behaviour that is wrong and is not copied:
 
 **The agent's memory tools are not served yet.** `fugue_memory::AgentTools` holds the four tools, their
 declarations, what they answer and the memory a session starts with, and is tested against the Go host's
-words; nothing calls it. The host has no session tool service: it mints no session token, serves no
-`SessionToolService`, and lets no bridge connect as a session. The host has to: mint a token at a vendor
-spawn and keep only its hash, revoke it when the session ends; set `session_token`, `bridge_binary`,
-`bridge_socket` and `bridge_pre_approved` of the start; accept the bridge's connection as that session,
-never as a client; serve `Attach`, `ListTools`, `CallTool` and `GetInstructions`; decide what `ToolName::plan`
-asks before a write, through the approvals (`services/interaction`); and pass `AgentSession` from the session record, never
-from a request.
+words; nothing calls it. The session tool service it needs is served since FUG-657 part 1, described next.
+The host still has to: list and run the four tools; answer the session's overview after the preamble; decide
+what `ToolName::plan` asks before a write, an unknown or empty approval mode counting as the strictest, and
+take the user's confirmation; and pass `AgentSession` from the session record, never from a request.
+
+## The session principal of `internal/app` and `internal/hostapi` to `core/crates/hostd` (FUG-657, part 1)
+
+`fugue.sessiontools.v1.SessionToolService` `Attach`, `ListTools`, `CallTool` and `GetInstructions`; the session
+token of a start and of a resume; and the `session_token`, `bridge_binary` and `bridge_socket` of the start.
+No tool is served yet: `ListTools` is empty, `CallTool` answers `not_found`, `GetInstructions` answers the Go
+host's fixed preamble (which already names the memory tools) and no overview, and no tool is pre-approved.
+`AcquireHeavySlot` answers `unimplemented`; no bridge calls it.
+
+| | |
+| --- | --- |
+| Original | `internal/app/session_tokens.go`, the attach, list, instructions and call gates of `session_tools.go`, the token part of `vendor_service.go` and `vendor_sessions_start.go`, the session phase of `internal/hostapi/server.go` and `session_handler.go` |
+| Where | `core/crates/hostd/src/services/sessiontools`, the session phase in `state.rs`, the peer check in `services/vendor/owners.rs` |
+| Stored format | None: only the SHA-256 of a live token is held, in memory |
+| Tests | The unit tests of `services/sessiontools`, `services/vendor/owners.rs`, `tests/vendor/session_tools.rs` and `tests/served/session_tools.rs`. `cmd/fugue/contract_rust_sessiontools_test.go` runs the real `fugue-mcp-bridge` and the scripted vendor against `fugue-hostd` alone |
+
+Differences from the Go host:
+
+- `Attach` also checks who asks. The peer's process id has to belong to the tree of the very session the token names,
+  the one being spawned included. An unknown process id, a tree that cannot be read, another session's tree and the
+  tree an ended session left are refused, in the words of a wrong token. The Go host takes the token alone, from any
+  process of the user. The process id is the one the kernel gave when the connection was accepted.
+- A token belongs to one run of a session, and nothing brings it back. There is no pending state and no commit as
+  in the Go host: the token works from its mint, and a start that succeeds passes it on to the running session.
+- A token ends when its session is asked to close (also while a resume of it is still starting), when its run is
+  retired, when its start fails, and when the host stops, after which none works.
+- A locked vault refuses all four calls. The Go host does not ask the vault here. The token is kept: an unlock makes
+  it work again.
+- The bridge is the program `fugue-mcp-bridge` beside the running host, by absolute path and never through `PATH`;
+  the Go host names itself. Without it a session starts with no token and no Fugue tools, and the host warns once, at
+  its start. Whatever packages `fugue-hostd` has to put the bridge beside it.
+- The token is 64 hexadecimal characters; the Go host's is 43 of base64. Neither is read by anyone but its host.
+
+Limits:
+
+- What the vendor writes is not searched for the token, as in the Go host: a tool that prints its environment puts it
+  into the transcript. It then opens nothing to a process outside the session's tree, and nothing once the session ended.
+- The host wipes its own copy of a token, not the bytes of the request that carried it, nor the environment of the
+  vendor process.
+- A bridge that left its session's tree, as described for `( setsid ... & )` above, is refused.
+- An attached connection stays open until its client closes it. Their number is bounded only by the host's cap on
+  connections, as every connection is.

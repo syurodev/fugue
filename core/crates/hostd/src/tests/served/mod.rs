@@ -29,12 +29,13 @@ use crate::hooks::HostHooks;
 use crate::log::HostLogger;
 use crate::services::transcript::{Masker, Ports, Protected, Transcripts};
 use crate::services::workspace::{self, WorkspaceHost};
-use crate::services::{accounts, host, interaction, memory, secrets, vault, vendor, Core};
+use crate::services::{accounts, host, interaction, memory, secrets, sessiontools, vault, vendor, Core};
 use crate::state::HostState;
 
 mod accounts_rpc;
 mod approvals_rpc;
 mod secrets_rpc;
+mod session_tools;
 mod shutdown;
 mod vault_rpc;
 
@@ -186,6 +187,7 @@ impl Host {
             listing_dir: dir.join("data").join("vendor-listing"),
             env,
             approvals: &approvals,
+            socket: &dir.join("data/host.sock"),
         })
         .await
         .unwrap();
@@ -211,6 +213,7 @@ impl Host {
         let router = accounts::routes(router, &core);
         let router = interaction::routes(router, &core).unwrap();
         let router = memory::routes(router, &core).unwrap();
+        let router = sessiontools::routes(router, &core).unwrap();
         let socket = dir.join("data/host.sock");
         let config = UnixServerBuilder::new().socket_path(&socket).drain_timeout(Duration::from_millis(100)).build().unwrap();
         let bound = BoundUnixServer::bind(config).unwrap();

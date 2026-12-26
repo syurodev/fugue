@@ -19,6 +19,7 @@ use super::recover::StopState;
 use super::view::View;
 use super::VendorSessions;
 use crate::config::LogLevel;
+use crate::services::sessiontools::TokenGrant;
 
 pub(super) const CLAUDE: &str = "claude";
 /// The account and the role of a session this host starts.
@@ -164,17 +165,25 @@ impl VendorSessions {
     }
 
     /// Spawns the process, installs its actor and waits until the session is recorded ready.
-    async fn launch(self: &Arc<Self>, mut info: Record, spec: StartSpec, why: Launch) -> Result<(), Failed> {
+    async fn launch(self: &Arc<Self>, mut info: Record, mut spec: StartSpec, why: Launch) -> Result<(), Failed> {
         if self.vault.snapshot().state != fugue_vault::State::Unlocked {
             return Err(state_refused());
         }
         let _slot = self.reserve(&info).await?;
+        // Works from here on, as the bridge attaches while the vendor still starts. Every way
+        // out of here before the session is installed drops the grant and so discards it.
+        let grant = match &self.bridge {
+            Some(bridge) => {
+                Some(bridge.equip(&self.tokens, &info.role, &mut spec).map_err(|err| Failed::new(err.code(), "mint the session token"))?)
+            }
+            None => None,
+        };
         let registered = Arc::new(Mutex::new(None));
-        let (owners, key) = (Arc::clone(&self.owners), Arc::clone(&registered));
+        let (owners, key, id) = (Arc::clone(&self.owners), Arc::clone(&registered), info.id.clone());
         // Held from the spawn on, not over the probe before it: a peer check waits until the
         // processes are registered.
         let spawning: Spawning = Box::new(move || {
-            let held = owners.spawning();
+            let held = owners.spawning(&id);
             let spawned: Spawned = Box::new(move |owner| {
                 *key.lock().unwrap_or_else(PoisonError::into_inner) = Some(held.register(owner));
             });
@@ -220,7 +229,7 @@ impl VendorSessions {
             Launch::Resume { .. } if !reported.is_empty() => info.permission_mode = reported,
             Launch::Resume { .. } => {}
         }
-        let live = self.install(info, spec.cwd, session, events, &why).await;
+        let live = self.install(info, spec.cwd, session, events, &why, grant).await;
         // Installed before it stops being pending, so that no peer check misses it.
         settle(live.is_ok());
         let live = live?;
@@ -239,8 +248,9 @@ impl VendorSessions {
         session: Arc<dyn Session>,
         events: Box<dyn Events>,
         why: &Launch,
+        grant: Option<TokenGrant>,
     ) -> Result<Arc<Live>, Failed> {
-        let (live, commands, signals) = Live::new(&info.id, Arc::clone(&session));
+        let (live, commands, signals) = Live::new(&info.id, Arc::clone(&session), grant);
         let installed = {
             let mut registry = self.registry();
             let free = !registry.closed && !registry.live.contains_key(&info.id);

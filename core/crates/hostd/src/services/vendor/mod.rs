@@ -62,7 +62,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use fugue_platform::errcode::Error;
-use fugue_platform::ids::IdGenerator;
+use fugue_platform::ids::{IdGenerator, OsRandom};
 use fugue_process::ProcessHost;
 use fugue_vault::{State as VaultState, Vault};
 use fugue_vendor_contract::{Accounts, Adapter, CloseReason, PeerOwner};
@@ -88,6 +88,7 @@ use recover::{Doubt, StopState};
 use topic::SessionsTopic;
 use view::View;
 
+use super::sessiontools::{Bridge, SessionTokens};
 use super::transcript::{Masker, Transcripts};
 use crate::config::LogLevel;
 use crate::events::EventHub;
@@ -108,6 +109,8 @@ pub(super) struct Ports {
     pub(crate) accounts: Arc<Accounts>,
     /// Every vendor process of the host, the logins' and checks' included.
     pub(crate) processes: ProcessHost,
+    /// How a session reaches Fugue's tools; without it, it is given no token.
+    pub(crate) bridge: Option<Bridge>,
     /// The hook of the crash recovery tests.
     pub(crate) crash_point: Option<String>,
 }
@@ -131,6 +134,8 @@ pub(crate) struct VendorSessions {
     relay: Arc<dyn RequestRelay>,
     accounts: Arc<Accounts>,
     processes: ProcessHost,
+    bridge: Option<Bridge>,
+    tokens: Arc<SessionTokens>,
     crash_point: Option<String>,
     registry: Mutex<Registry>,
     /// One slot is counted and reserved at a time.
@@ -149,7 +154,8 @@ impl VendorSessions {
     /// Detaches what the previous host left, ends its processes and registers the topic. It runs
     /// before the host serves anyone.
     pub(super) async fn open(ports: Ports) -> Result<Arc<Self>, Error> {
-        let Ports { vault, transcripts, hub, logger, adapter, workspaces, ids, snapshots, relay, accounts, processes, crash_point } = ports;
+        let Ports { vault, transcripts, hub, logger, adapter, workspaces, ids, snapshots, relay, accounts, processes, bridge, crash_point } =
+            ports;
         let service = Arc::new(Self {
             vault,
             transcripts,
@@ -161,6 +167,8 @@ impl VendorSessions {
             relay,
             accounts,
             processes,
+            bridge,
+            tokens: SessionTokens::new(Arc::new(OsRandom)),
             crash_point,
             registry: Mutex::default(),
             reserving: tokio::sync::Mutex::default(),
@@ -185,6 +193,7 @@ impl VendorSessions {
     pub(crate) async fn close(&self, limit: Duration) {
         // Before the sessions stop: no request outlives them and nothing new is asked.
         self.relay.shutdown();
+        self.tokens.revoke_all();
         let sessions: Vec<Arc<Live>> = {
             let mut registry = self.registry();
             registry.closed = true;
@@ -212,6 +221,18 @@ impl VendorSessions {
     pub(crate) async fn owns_peer(&self, pid: i32) -> Result<bool, Error> {
         let live = || -> Vec<Arc<dyn PeerOwner>> { self.registry().live.values().map(|live| live.session.peer_owner()).collect() };
         Ok(self.owners.owns(pid, live).await? || self.processes.owns_pid(pid)?)
+    }
+
+    /// The tokens of the running sessions, which the session tool service takes back.
+    pub(crate) fn tokens(&self) -> &Arc<SessionTokens> {
+        &self.tokens
+    }
+
+    /// Whether `pid` belongs to the process tree of `session`, its spawn under way included. An
+    /// ended session has none. An error is a refusal.
+    pub(crate) async fn session_owns_peer(&self, session: &str, pid: i32) -> Result<bool, Error> {
+        let live = || self.live(session).map(|live| live.session.peer_owner());
+        self.owners.session_owns(session, pid, live).await
     }
 
     fn registry(&self) -> MutexGuard<'_, Registry> {

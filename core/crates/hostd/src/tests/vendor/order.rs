@@ -207,7 +207,7 @@ async fn a_session_that_is_not_ready_takes_no_control() {
     let events = process.take_events().unwrap();
     let why = Launch::Resume { leftover: false, stored_turns: Default::default() };
     let cwd = host.data.dir.join("repo");
-    let live = host.service.install(info, cwd, Arc::from(process), events, &why).await.unwrap();
+    let live = host.service.install(info, cwd, Arc::from(process), events, &why, None).await.unwrap();
     let refused = live.call(Command::Admit).await.unwrap().unwrap_err();
     assert_eq!(refused.code, Code::VendorSessionState);
     host.stop().await;

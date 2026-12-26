@@ -20,6 +20,7 @@ mod order;
 mod peers;
 mod resume;
 mod served;
+mod session_tools;
 mod spaces;
 mod steer;
 mod stop;
@@ -48,6 +49,7 @@ use crate::config::LogLevel;
 use crate::events::EventHub;
 use crate::log::HostLogger;
 use crate::services::interaction::Approvals;
+use crate::services::sessiontools::Bridge;
 use crate::services::transcript::{Masker, Ports as TranscriptPorts, Protected, Transcripts};
 use fake::{FakeAdapter, HeldSnapshots, Vendor};
 use spaces::Spaces;
@@ -163,6 +165,7 @@ impl Host {
             relay: approvals.as_ref().map_or_else(|| Arc::new(RefuseAll) as Arc<dyn RequestRelay>, Approvals::relay),
             accounts: Arc::clone(&accounts),
             processes: processes.clone(),
+            bridge: Some(Bridge { binary: "/fugue/fugue-mcp-bridge".to_owned(), socket: "/fugue/host.sock".to_owned() }),
             crash_point: None,
         };
         let service = VendorSessions::open(ports).await.unwrap();

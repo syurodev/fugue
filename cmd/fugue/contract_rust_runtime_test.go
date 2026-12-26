@@ -56,6 +56,10 @@ func contractVendorLine(line string, holding *bool) bool {
 		knockFromAChild(answerTurn)
 		emitFailureUXText("knocked")
 		emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"knocked` + ended)
+	case strings.Contains(line, contractSessionTools):
+		probeSessionTools()
+		emitFailureUXText("probed")
+		emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"probed` + ended)
 	case strings.Contains(line, contractHold):
 		*holding = true
 	default:

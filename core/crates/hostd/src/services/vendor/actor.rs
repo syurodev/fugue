@@ -188,6 +188,7 @@ impl Actor {
     async fn retire(self) {
         // Before the reap, which takes time: nothing of this session waits for an answer.
         self.host.relay.end_session(&self.info.id);
+        self.live.revoke_token();
         let owner = self.live.session.peer_owner();
         if !self.stop_proved {
             let identity = owner.identity();

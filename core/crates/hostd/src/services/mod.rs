@@ -18,6 +18,7 @@ pub(crate) mod host;
 pub(crate) mod interaction;
 pub(crate) mod memory;
 pub(crate) mod secrets;
+pub(crate) mod sessiontools;
 pub(crate) mod transcript;
 pub(crate) mod vault;
 pub(crate) mod vendor;

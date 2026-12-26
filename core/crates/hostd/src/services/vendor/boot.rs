@@ -2,7 +2,7 @@
 //! workspace service for the working directory, the approvals, and the seam of FUG-622 closed.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,9 +15,11 @@ use fugue_vault::Vault;
 use fugue_vendor_contract::Accounts;
 
 use super::{NoSnapshots, Ports, SessionWorkspaces, VendorSessions};
+use crate::config::LogLevel;
 use crate::events::EventHub;
 use crate::log::HostLogger;
 use crate::services::interaction::Approvals;
+use crate::services::sessiontools::Bridge;
 use crate::services::transcript::Transcripts;
 use crate::services::workspace::WorkspaceHost;
 
@@ -42,6 +44,8 @@ pub(crate) struct Host<'a> {
     pub(crate) listing_dir: PathBuf,
     /// Where what a vendor asks goes.
     pub(crate) approvals: &'a Arc<Approvals>,
+    /// The host's socket, which the MCP bridge of a session dials.
+    pub(crate) socket: &'a Path,
     /// The environment of the host: the vendor's, and where the user's directories are.
     pub(crate) env: Vec<(OsString, OsString)>,
 }
@@ -67,7 +71,11 @@ fn adapter(
 
 /// Recovers what the previous host left and returns the runtime.
 pub(crate) async fn open(host: Host<'_>) -> Result<Arc<VendorSessions>, String> {
-    let Host { workspaces, crash_point, vault, transcripts, hub, logger, processes, accounts, approvals, listing_dir, env } = host;
+    let Host { workspaces, crash_point, vault, transcripts, hub, logger, processes, accounts, approvals, listing_dir, socket, env } = host;
+    let bridge = Bridge::of_this_host(socket);
+    if bridge.is_none() {
+        logger.log(LogLevel::Warn, "fugue-mcp-bridge is not beside this host: vendor sessions start without Fugue tools");
+    }
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let ports = Ports {
@@ -82,6 +90,7 @@ pub(crate) async fn open(host: Host<'_>) -> Result<Arc<VendorSessions>, String> 
         snapshots: Arc::new(NoSnapshots),
         relay: approvals.relay(),
         accounts: Arc::clone(accounts),
+        bridge,
         crash_point,
     };
     VendorSessions::open(ports).await.map_err(|e| format!("open the vendor sessions: {e}"))

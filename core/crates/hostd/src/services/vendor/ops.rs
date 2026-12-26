@@ -252,6 +252,8 @@ impl VendorSessions {
     }
 
     async fn close_session(&self, session: &str) -> Result<(), Failed> {
+        // Also the token of a run still starting, which has no actor to ask.
+        self.tokens.revoke_session(session);
         if let Some(live) = self.live(session) {
             live.request_close(CloseReason::UserRequest);
             live.wait().await;

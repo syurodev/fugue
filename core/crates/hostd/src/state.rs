@@ -13,6 +13,7 @@ use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
 use crate::errors::rpc_error;
 use crate::events::EventHub;
 use crate::host_topic;
+use crate::services::sessiontools::SessionBinding;
 
 /// Current Host API version served by `fugue-hostd`.
 pub const API_VERSION_V1: &str = "v1";
@@ -36,13 +37,18 @@ pub struct ClientCounts {
     pub total: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum ConnPhase {
     /// Served, no `Hello` in progress or done.
     Open,
     Acquiring,
     Leased(ClientKind),
+    /// The session principal: it attached a session token. It holds no lease, is counted as no
+    /// client and stays what it is until it closes.
+    Session(SessionBinding),
 }
+
+const SESSION_REFUSED: &str = "the session principal may not call this rpc";
 
 /// Process-lifetime host state shared across RPC handlers.
 pub struct HostState {
@@ -131,16 +137,39 @@ impl HostState {
     pub fn begin_hello(&self, conn_id: ConnectionId) -> RpcResult<()> {
         self.advance(conn_id, ConnPhase::Acquiring, |phase| match phase {
             ConnPhase::Open => Ok(()),
+            ConnPhase::Session(_) => Err(refused(Code::PermissionDenied, SESSION_REFUSED)),
             _ => Err(refused(Code::FailedPrecondition, "this connection already negotiated a hello")),
         })
     }
 
-    fn advance(&self, conn_id: ConnectionId, to: ConnPhase, check: impl FnOnce(ConnPhase) -> RpcResult<()>) -> RpcResult<()> {
+    fn advance(&self, conn_id: ConnectionId, to: ConnPhase, check: impl FnOnce(&ConnPhase) -> RpcResult<()>) -> RpcResult<()> {
         let mut conns = self.conns.lock().map_err(|_| refused(Code::Internal, "connection state lock poisoned"))?;
         let phase = conns.get_mut(&conn_id).ok_or_else(|| refused(Code::Unavailable, "the connection is closed"))?;
-        check(*phase)?;
+        check(phase)?;
         *phase = to;
         Ok(())
+    }
+
+    /// Makes a connection that has said nothing else the session principal of `binding`.
+    pub(crate) fn attach_session(&self, conn_id: ConnectionId, binding: SessionBinding) -> RpcResult<()> {
+        self.advance(conn_id, ConnPhase::Session(binding), |phase| match phase {
+            ConnPhase::Open => Ok(()),
+            _ => Err(refused(Code::PermissionDenied, "this connection cannot attach a session")),
+        })
+    }
+
+    /// What an attached connection is bound to; every other connection is refused.
+    pub(crate) fn session_binding(&self, conn_id: ConnectionId) -> RpcResult<SessionBinding> {
+        let conns = self.conns.lock().map_err(|_| refused(Code::Internal, "connection state lock poisoned"))?;
+        match conns.get(&conn_id) {
+            Some(ConnPhase::Session(binding)) => Ok(binding.clone()),
+            _ => Err(refused(Code::PermissionDenied, "only an attached session may call this rpc")),
+        }
+    }
+
+    /// Whether a connection is kept past the handshake timeout: a leased client or a session.
+    pub(crate) fn is_kept(&self, conn_id: ConnectionId) -> bool {
+        self.conns.lock().is_ok_and(|conns| matches!(conns.get(&conn_id), Some(ConnPhase::Leased(_) | ConnPhase::Session(_))))
     }
 
     /// Rolls back a failed hello attempt so the client may retry.
@@ -154,7 +183,10 @@ impl HostState {
 
     /// Completes hello negotiation and records the client lease.
     pub fn lease_hello(&self, conn_id: ConnectionId, kind: ClientKind) -> RpcResult<()> {
-        self.advance(conn_id, ConnPhase::Leased(kind), |_| Ok(()))?;
+        self.advance(conn_id, ConnPhase::Leased(kind), |phase| match phase {
+            ConnPhase::Session(_) => Err(refused(Code::PermissionDenied, SESSION_REFUSED)),
+            _ => Ok(()),
+        })?;
         self.publish_clients();
         if matches!(kind, ClientKind::App | ClientKind::AppBackground) {
             if let Ok(mut last) = self.last_app_activity.lock() {
@@ -169,6 +201,7 @@ impl HostState {
         let conns = self.conns.lock().map_err(|_| refused(Code::Internal, "connection state lock poisoned"))?;
         match conns.get(&conn_id) {
             Some(ConnPhase::Leased(kind)) => Ok(*kind),
+            Some(ConnPhase::Session(_)) => Err(refused(Code::PermissionDenied, SESSION_REFUSED)),
             _ => Err(refused(Code::PermissionDenied, "call hello before any other rpc")),
         }
     }
