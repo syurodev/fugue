@@ -39,7 +39,7 @@ func (v *volatile) workItemValue(name string, value any, text string) (any, bool
 	return nil, false
 }
 
-func TestWorkItemValuesAreReplacedOnlyWhenTheyAreWhatTheyShouldBe(t *testing.T) {
+func TestRustContractWorkItemValuesAreReplacedOnlyWhenTheyAreWhatTheyShouldBe(t *testing.T) {
 	t.Parallel()
 	v := volatile{workitems: true, since: testutil.OSClock().Now().Add(-time.Minute)}
 	now := testutil.OSClock().Now().UTC().Format(time.RFC3339Nano)
