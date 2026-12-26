@@ -122,6 +122,20 @@ impl ProcessHost {
         self.table().trees.retain(|tree| !gone.iter().any(|ended| Arc::ptr_eq(ended, tree)));
     }
 
+    /// Whether `pid` belongs to a tree this host spawned and has not seen gone, a short command's
+    /// included. As for one process, a tree that cannot be read is an error.
+    pub fn owns_pid(&self, pid: i32) -> Result<bool, Error> {
+        self.prune();
+        // Read with the table let go: the answer comes from the system.
+        let trees = self.table().trees.clone();
+        for tree in trees {
+            if tree.owns(pid)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// For a host about to exit without stopping anything: cancels [`ProcessHost::closing`], so
     /// that nothing more starts, and kills every tree not known to be gone: its scope, or the
     /// leader's group and the children tracked outside it. No runtime is needed. The one wait is

@@ -36,6 +36,21 @@ struct State<T> {
     order: VecDeque<[u8; 32]>,
 }
 
+/// Marks the operation of `id` finished when its task ends, also by a panic: an entry in flight
+/// is never dropped.
+struct Finishing<T> {
+    state: Arc<Mutex<State<T>>>,
+    id: [u8; 32],
+}
+
+impl<T> Drop for Finishing<T> {
+    fn drop(&mut self) {
+        if let Some(entry) = lock(&self.state).entries.get_mut(&self.id) {
+            entry.finished = Some(Instant::now());
+        }
+    }
+}
+
 pub(super) struct Commands<T> {
     state: Arc<Mutex<State<T>>>,
 }
@@ -111,12 +126,10 @@ impl<T: Clone + Send + Sync + 'static> Commands<T> {
         state.entries.insert(id, Entry { digest, outcome: outcome.clone(), finished: None });
         state.order.push_back(id);
         drop(state);
-        let shared = Arc::clone(&self.state);
+        let finishing = Finishing { state: Arc::clone(&self.state), id };
         tokio::spawn(async move {
             let result = work.await;
-            if let Some(entry) = lock(&shared).entries.get_mut(&id) {
-                entry.finished = Some(Instant::now());
-            }
+            drop(finishing);
             done.send_replace(Some(result));
         });
         Ok(outcome)
@@ -142,6 +155,21 @@ fn evict<T>(state: &mut State<T>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn panics() -> Result<(), Failed> {
+        panic!("an operation that panics")
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_operation_that_panicked_is_forgotten_as_a_finished_one_is() {
+        let commands: Commands<()> = Commands::new();
+        let limit = Duration::from_secs(60);
+        assert!(commands.run("c", &["x"], limit, panics()).await.is_err());
+        tokio::time::advance(RETENTION + Duration::from_secs(1)).await;
+        // The id then names a new operation, also one of another meaning.
+        let again = commands.run("c", &["y"], limit, async { Ok(()) }).await;
+        assert!(matches!(again, Ok(Some(()))));
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_call_is_answered_under_the_client_timeout_while_its_work_goes_on() {

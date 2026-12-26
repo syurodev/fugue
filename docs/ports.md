@@ -549,7 +549,8 @@ the Go host:
   view.
 - A resume of a durable topic that is more than 4000 events behind gets a snapshot, not the events.
 - A forced shutdown waits up to 500 ms for replies already written before it cuts their connections.
-- Who may read is decided by the connection lease. A process inside a running vendor's tree is refused at `Hello` (FUG-621).
+- Who may read is decided by the connection lease. A process the host can tell is inside a vendor's tree is refused at
+  `Hello` (FUG-621, whose section says what it cannot tell).
 
 ## Accounts, secrets and login of `internal/app` to `core/` (FUG-626)
 
@@ -567,8 +568,8 @@ Changed: ADR 0013.
   `park/credentials-crate`.
 - A put answers `updated_at` as stored, in whole milliseconds. The Go host answers it as its clock read it, finer than
   what a list then shows.
-- Who may call is decided by the connection lease. As the Go host does, the Rust host refuses, at `Hello`, a peer inside the
-  process tree of a vendor session (FUG-621).
+- Who may call is decided by the connection lease. As the Go host does, the Rust host refuses, at `Hello`, a peer it can
+  tell is inside the process tree of a vendor: of a session, and also of a login, a check or a probe (FUG-621).
 
 Not carried over, with the vendors and features that need them: the Codex and agy accounts and their logins, the quota
 command of a vendor that has one (agy), extra accounts, `account_picker.go` (which account a team task runs on) and
@@ -583,7 +584,7 @@ answers `unimplemented`.
 | | |
 | --- | --- |
 | Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations}.go`, `vendor_pacer.go` and `session_topic.go` |
-| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves no vendor process. The rest is in `core/crates/hostd/src/tests/vendor` |
+| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
 
 Not served yet: `ProbeVendors`, `Steer`, the queue, the composer, the live controls (permission mode, model, effort, context),
 vendor commands, the idle detach, turn snapshots (`NoSnapshots` records that there is none), branch and worktree, accounts
@@ -616,9 +617,18 @@ Differences from the Go host:
 - A vault unlocked while the interrupted turn is still ending leaves the session ready. The Go host leaves it waiting.
 - After a session failed, a tree confirmed gone counts as proved, as at a close and an exit. The Go host asks for the stricter
   proof there, which a host without scopes never has.
+- A vault lock leaves a detached session as it is. The Go host ends it, and with it the vendor that did not stop.
+- A vault locked while a session starts leaves the session waiting for the vault. The Go host ends it.
+- Once the vendor took a message, a failure to record it answers `vendor.delivery_unknown`, as does a command whose session
+  ended in the middle of its delivery. The Go host answers with the error it got.
 
 At a stop of the host the vendors are stopped as the drain starts, also one still in its handshake: stdin is closed and the stop
 order runs, and what is left after 5 seconds is killed. A second stop signal or the stop deadline kills every process tree the
-host spawned, probes included, and ends the host at once, recording nothing: the next start's recovery does that. A host that
+host spawned and can still tell, probes included, and ends the host at once, recording nothing: the next start's recovery does that. A host that
 is itself killed (`SIGKILL`, a crash) runs neither; the next start reaps the processes of the stored sessions, and a vendor that
 was still starting has no record to reap it by.
+
+A limit of both hosts: without a systemd scope a tree is known from the process table, as the leader's group and the
+descendants a read saw while their parent lived. A child that leaves the group and whose parent ends before a read, as in
+`( setsid sh -c '...' & )`, is not known: `Hello` accepts it, no stop or forced exit kills it, and a stop may report the tree
+gone while it runs.

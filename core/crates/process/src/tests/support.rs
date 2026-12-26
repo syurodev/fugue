@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 #[cfg(not(target_os = "macos"))]
 use crate::procfs::Procfs;
 use crate::signal::{signal_verified, Sig};
+use crate::spawn::Limits;
 use crate::table::{Table, TokenError};
 use crate::{Env, Event, LineReader, Options, OutputPipe, Paths, Process, ProcessHost, StopOutcome};
 
@@ -29,7 +30,25 @@ pub(crate) fn host_with(periodic: bool) -> (ProcessHost, Events) {
     let events: Events = Events::default();
     let seen = Arc::clone(&events);
     let report = Arc::new(move |event| seen.lock().unwrap().push(event));
-    (ProcessHost::build(search_path(), report, periodic), events)
+    let mut host = ProcessHost::build(search_path(), report, periodic);
+    // Reached only by a hang: the fake launcher is a shell script, which a busy machine may not
+    // run within the host's own limit.
+    set_limits(&mut host, Limits { probe: HANG, token: HANG, scope: HANG });
+    (host, events)
+}
+
+const HANG: Duration = Duration::from_secs(60);
+
+/// For a test in which a limit is meant to run out. Only on a host nothing else holds yet.
+pub(crate) fn set_limits(host: &mut ProcessHost, limits: Limits) {
+    Arc::get_mut(&mut host.0).unwrap().limits = limits;
+}
+
+/// A host whose scope limit is short, for a test of a scope that is never verified.
+pub(crate) fn host_without_scope() -> ProcessHost {
+    let mut host = host();
+    set_limits(&mut host, Limits { probe: HANG, token: HANG, scope: Duration::from_millis(200) });
+    host
 }
 
 pub(crate) fn host() -> ProcessHost {

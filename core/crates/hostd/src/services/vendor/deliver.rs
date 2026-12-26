@@ -12,7 +12,7 @@ use tokio::time::Instant;
 
 use super::actor::{Actor, Fault};
 use super::command::{hex, sha256};
-use super::failure::{claimed_unknown, command_conflict, public, safe, state_refused, Failed};
+use super::failure::{claimed_unknown, command_conflict, public, safe, state_refused, unrecorded, Failed};
 use crate::config::LogLevel;
 
 /// How long the vendor may take over one delivery. Nothing else ends a call it never answers.
@@ -119,7 +119,7 @@ impl Actor {
         if self.append(started).await.is_err() {
             self.live.gate().turn = None;
             self.live.request_close(CloseReason::ActorFailure);
-            return Ok(Err(Failed::new(Code::Unavailable, "vendor turn could not be persisted; session is closing")));
+            return Ok(Err(unrecorded()));
         }
         self.track(&turn.id, baseline);
         self.state = next;
@@ -127,15 +127,15 @@ impl Actor {
         let metadata = Metadata::UserMessage(UserMessageMetadata { origin: origin.to_owned() });
         let content = Content::UserMessage(UserMessageContent { text, attachments: Vec::new() });
         let Some(item) = self.item(&turn.id, Kind::UserMessage, metadata, Some(content)) else {
-            return Ok(Err(Failed::new(Code::Internal, "could not allocate transcript item identity")));
+            return Ok(Err(unrecorded()));
         };
-        self.record(item).await?;
+        self.record(item).await.map_err(Fault::handed)?;
         self.crash_point();
         // Without the mark a retry after a restart answers "unknown", which is still safe.
         if self.host.transcripts.records().command_delivered(&self.info.id, &claim.key).await.is_err() {
             self.log(LogLevel::Warn, "a delivered vendor command was not marked");
         }
-        self.sync_permission_mode().await?;
+        self.sync_permission_mode().await.map_err(Fault::handed)?;
         Ok(Ok(()))
     }
 

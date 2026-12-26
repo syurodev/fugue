@@ -5,6 +5,7 @@ use std::fs;
 use std::os::unix::fs::DirBuilderExt;
 use std::sync::atomic::Ordering;
 
+use fugue_platform::errcode::Code;
 use fugue_process::{Reason, StopProof, StopStatus};
 use fugue_transcript::{AssistantMessageContent, AssistantMessageMetadata, Content, Item, Kind, Metadata};
 use fugue_vault::sealing::MAX_SESSION_PAYLOAD_TOTAL_BYTES;
@@ -103,4 +104,46 @@ async fn a_stop_during_a_close_does_not_record_the_turn_as_unknown() {
     let ended = host.until(&session, of("VendorTurnEnded")).await;
     assert_eq!(ended.metadata.outcome, "interrupted");
     host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_while_a_failure_is_recorded_still_frees_the_session() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    let live = host.service.live(&session).unwrap();
+    host.vendor.send_panics.store(true, Ordering::SeqCst);
+    host.vendor.close_panics.store(true, Ordering::SeqCst);
+    assert!(host.send("send-1", &session, "hello").await.is_err());
+    tokio::time::timeout(Duration::from_secs(30), live.wait()).await.unwrap();
+    assert!(host.service.live(&session).is_none(), "the entry was kept");
+    host.stop().await;
+}
+
+/// The vendor may have the text: a resend under a new id would deliver it twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_inside_a_send_answers_that_the_delivery_is_unknown() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    host.vendor.send_panics.store(true, Ordering::SeqCst);
+    let failed = host.send("send-1", &session, "hello").await.unwrap_err();
+    assert_eq!(failed.code, Code::VendorDeliveryUnknown);
+    host.stop().await;
+}
+
+/// Each write that follows the vendor taking a message.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_the_vendor_took_and_the_host_cannot_record_answers_unknown() {
+    let writes =
+        ["INSERT ON vendor_turns", "INSERT ON vendor_transcript_items", "UPDATE ON vendor_sessions WHEN NEW.permission_mode = 'plan'"];
+    for write in writes {
+        let host = Host::start().await;
+        let session = host.session().await;
+        "plan".clone_into(&mut host.vendor.mode.lock().unwrap());
+        let trigger = format!("CREATE TEMP TRIGGER refused BEFORE {write} BEGIN SELECT RAISE(ABORT, 'refused'); END");
+        run_sql(&host, trigger).await;
+        let failed = host.send("send-1", &session, "hello").await.unwrap_err();
+        assert_eq!(failed.code, Code::VendorDeliveryUnknown, "{write}");
+        assert_eq!(host.vendor.sent(), ["hello"]);
+        host.stop().await;
+    }
 }

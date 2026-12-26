@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use crate::cgroup::{verify, Scope};
 use crate::error::Kind;
 use crate::host::{Event, ProcessHost};
-use crate::launch::{prepare, Launch};
+use crate::launch::{prepare, Launch, PROBE_TIMEOUT};
 use crate::leader::{self, Leader, State, Unowned};
 use crate::options::{Options, Stream};
 use crate::paths::Paths;
@@ -31,6 +31,21 @@ use crate::tracker::Tracker;
 
 /// How long `systemd-run` has to move the process into its scope, and the start token to be read.
 const VERIFY_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// How long the launcher probe may take, and how long a new child is given to show what names it
+/// and to reach its scope. A test sets its own, so that a busy machine does not decide them.
+#[derive(Clone, Copy)]
+pub(crate) struct Limits {
+    pub probe: Duration,
+    pub token: Duration,
+    pub scope: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self { probe: PROBE_TIMEOUT, token: VERIFY_TIMEOUT, scope: VERIFY_TIMEOUT }
+    }
+}
 pub(crate) const POLL: Duration = Duration::from_millis(10);
 
 /// Runs `check` every few milliseconds until it gives a value or `timeout` passed.
@@ -72,14 +87,14 @@ struct Contained {
 
 /// The table processes are read from without a scope, and the start token of the child. Read
 /// before anything can reap it, so one that already exited still has its token.
-async fn identify(options: &Options, pid: i32) -> Option<(Arc<dyn Table>, String)> {
+async fn identify(options: &Options, pid: i32, limit: Duration) -> Option<(Arc<dyn Table>, String)> {
     #[cfg(target_os = "macos")]
     if !options.paths.uses_procfs() {
         let token = crate::macos::child_token(pid)?;
         return Some((Arc::new(crate::macos::Sysctl), token));
     }
     let procfs = Arc::new(Procfs::new(options.paths.proc_root()));
-    let token = poll_for(VERIFY_TIMEOUT, || procfs.child_token(pid)).await?;
+    let token = poll_for(limit, || procfs.child_token(pid)).await?;
     Some((procfs, token))
 }
 
@@ -91,7 +106,7 @@ pub(crate) fn look<T>(ended: impl FnOnce() -> Option<i32>, verify: impl FnOnce()
 }
 
 /// The scope the kernel moved the child into, or `None` once it ended or time ran out unseen.
-async fn verify_scope(options: &Options, pid: i32, unit: &str) -> Result<Option<Scope>, Error> {
+async fn verify_scope(options: &Options, pid: i32, unit: &str, limit: Duration) -> Result<Option<Scope>, Error> {
     let paths = &options.paths;
     // A signal reads as its number plus 128.
     let code = || match leader::look_at(pid) {
@@ -99,7 +114,7 @@ async fn verify_scope(options: &Options, pid: i32, unit: &str) -> Result<Option<
         State::Ended(exit) => Some(exit.code.unwrap_or_else(|| exit.signal.unwrap_or_default() + 128)),
         State::Lost => Some(0),
     };
-    let seen = poll_for(VERIFY_TIMEOUT, || look(code, || verify(paths.cgroup_root(), paths.proc_root(), pid, unit))).await;
+    let seen = poll_for(limit, || look(code, || verify(paths.cgroup_root(), paths.proc_root(), pid, unit))).await;
     match seen {
         Some(Ok(scope)) => Ok(Some(scope)),
         // systemd-run exits so when it cannot make the unit, for one because the scope of the
@@ -135,12 +150,14 @@ impl Drop for Unverified<'_> {
 }
 
 async fn contain(host: &ProcessHost, options: &Options, pid: i32, unit: Option<&str>) -> Result<Contained, Error> {
-    let (table, start_token) = identify(options, pid).await.ok_or_else(|| Kind::StartFailed.because("read process start token"))?;
+    let limits = host.0.limits;
+    let found = identify(options, pid, limits.token).await;
+    let (table, start_token) = found.ok_or_else(|| Kind::StartFailed.because("read process start token"))?;
     let mut scope = None;
     let mut uncontained = None;
     match unit {
         Some(unit) => {
-            scope = verify_scope(options, pid, unit).await?.map(Arc::new);
+            scope = verify_scope(options, pid, unit, limits.scope).await?.map(Arc::new);
             if scope.is_none() {
                 uncontained = Some(Reason::ScopeUnverified);
             }

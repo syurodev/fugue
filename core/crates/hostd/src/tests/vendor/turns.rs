@@ -6,9 +6,12 @@ use std::sync::atomic::Ordering;
 use fugue_transcript::{
     AssistantMessageContent, AssistantMessageMetadata, Content, Item, Kind, Metadata, Redactor, SubagentContent, SubagentMetadata,
 };
-use fugue_vendor_contract::{AccountState, Observation, RateLimit, Update, Window};
+use fugue_vendor_contract::{
+    AccountState, Adapter, CloseReason, Observation, RateLimit, Session, Spawned, Spawning, StartSpec, Update, Window,
+};
 
 use super::*;
+use crate::services::vendor::{live, start};
 
 struct Plain;
 
@@ -177,5 +180,90 @@ async fn what_a_session_sees_of_its_account_reaches_the_registry() {
     let account = host.accounts.account("claude", "").unwrap();
     assert_eq!(account.windows.first().map(|window| window.name.as_str()), Some("five_hour"));
     assert_eq!(account.state, AccountState::NeedsLogin);
+    host.stop().await;
+}
+
+// One thread: the actor has handled the lock once every task had its turn.
+#[tokio::test]
+async fn a_vault_lock_leaves_a_detached_session_and_its_vendor_as_they_are() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    host.send("send-1", &session, "hello").await.unwrap();
+    host.vendor.interrupt_fails.store(true, Ordering::SeqCst);
+    assert!(host.service.interrupt_command("stop-1", &session).await.unwrap());
+    host.until(&session, |event| event.metadata.state == "detached").await;
+    host.data.vault.lock();
+    run_others().await;
+    assert_eq!(host.vendor.closes.load(Ordering::SeqCst), 0, "the vendor was closed");
+    assert_eq!(host.state(&session).await, "detached");
+    // It is still read: what it says next is recorded.
+    vendor_turn(&host, &session, "still talking");
+    host.until(&session, vendor_end).await;
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_vault_locked_during_a_start_leaves_the_session_waiting_for_it() {
+    let host = Host::start().await;
+    host.vendor.start_gate.hold();
+    let (service, target) = (Arc::clone(&host.service), host.target());
+    let starting = tokio::spawn(async move { service.start_command("start-1", "claude", target).await });
+    host.vendor.start_gate.entered.notified().await;
+    host.data.vault.lock();
+    host.vendor.start_gate.release();
+    let session = starting.await.unwrap().unwrap().session_id;
+    assert_eq!(host.state(&session).await, "waiting");
+    host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
+    host.until(&session, |event| event.metadata.state == "ready").await;
+    host.stop().await;
+}
+
+/// A closed session with a new process attached and its actor started, one command short of
+/// running: the two steps of a resume by hand.
+async fn half_resumed(host: &Host) -> (String, Arc<live::Live>) {
+    let session = host.session().await;
+    host.send("send-1", &session, "hello").await.unwrap();
+    host.report_handle(&session).await;
+    host.service.close_command("close-1", &session).await.unwrap();
+    let info = host.transcripts.records().snapshot(&session).await.unwrap();
+    let spec = StartSpec { session_id: session.clone(), ..Default::default() };
+    let spawning: Spawning = Box::new(|| Box::new(|_| {}) as Spawned);
+    let vendor: Box<dyn Session> = FakeAdapter(Arc::clone(&host.vendor)).start(&spec, spawning).await.unwrap();
+    let events = vendor.take_events().unwrap();
+    let why = start::Launch::Resume { leftover: false, stored_turns: Default::default() };
+    let live = host.service.install(info, host.data.dir.join("repo"), Arc::from(vendor), events, &why).await.unwrap();
+    (session, live)
+}
+
+/// The other order: the running actor sees the lock before the start has ended.
+#[tokio::test]
+async fn a_start_ends_well_also_after_the_session_already_waits_for_the_vault() {
+    let host = Host::start().await;
+    let (session, live) = half_resumed(&host).await;
+    live.call(|reply| live::Command::Resume { leftover: false, reply }).await.unwrap().unwrap();
+    host.data.vault.lock();
+    host.until(&session, |event| event.metadata.state == "waiting").await;
+    live.call(live::Command::Ready).await.unwrap().unwrap();
+    assert_eq!(host.state(&session).await, "waiting");
+    host.stop().await;
+}
+
+/// A close or a stop of the host that falls before the resume began records nothing: the store
+/// says closed already.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_close_before_a_resume_began_ends_the_new_process_quietly() {
+    let host = Host::start().await;
+    let (session, live) = half_resumed(&host).await;
+    let before = host.transcripts.records().snapshot(&session).await.unwrap().last_sequence;
+    live.request_close(CloseReason::UserRequest);
+    live.wait().await;
+    let after = host.transcripts.records().snapshot(&session).await.unwrap();
+    assert_eq!((after.state.as_str(), after.last_sequence), ("closed", before));
+    assert!(host.service.live(&session).is_none());
+    // Not taken for a failure of the session.
+    let logs = std::fs::read_dir(host.data.dir.join("data/logs")).unwrap();
+    let logged: String = logs.filter_map(|entry| std::fs::read_to_string(entry.unwrap().path()).ok()).collect();
+    assert!(!logged.contains("vendor session actor stopped"), "{logged}");
+    assert!(logged.contains("vendor session started"), "the log was not read");
     host.stop().await;
 }

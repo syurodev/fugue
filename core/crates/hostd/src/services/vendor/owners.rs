@@ -1,6 +1,7 @@
 //! Which processes belong to a vendor session, from the spawn on until their tree is verified
 //! empty. The Host API refuses them as clients: they could answer their own approval requests or
-//! reach the vault. The port of `vendor_peer_check.go`.
+//! reach the vault. Only what can be told to belong is refused: see the limit of a host without
+//! scopes in `docs/ports.md`. The port of `vendor_peer_check.go`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

@@ -84,6 +84,10 @@ pub(super) struct Vendor {
     pub(super) interrupt_fails: AtomicBool,
     /// The next send panics.
     pub(super) send_panics: AtomicBool,
+    /// The permission mode the sessions report.
+    pub(super) mode: Mutex<String>,
+    /// The next close panics.
+    pub(super) close_panics: AtomicBool,
     /// The turns named so far.
     pub(super) turns: AtomicUsize,
 }
@@ -206,6 +210,10 @@ impl Session for FakeSession {
         self.running.lock().unwrap().clone().map(|id| TurnRef { id })
     }
 
+    fn permission_mode(&self) -> String {
+        self.vendor.mode.lock().unwrap().clone()
+    }
+
     fn exit_status(&self) -> ExitStatus {
         ExitStatus { code: Some(7), stderr_tail: Secret::new(self.vendor.stderr.lock().unwrap().clone()) }
     }
@@ -260,6 +268,7 @@ impl Session for FakeSession {
     fn close(&self, _reason: CloseReason) -> BoxFuture<'_, Result<StopProof, Error>> {
         async move {
             self.closing.store(true, Ordering::SeqCst);
+            assert!(!self.vendor.close_panics.swap(false, Ordering::SeqCst), "a close that panics");
             self.vendor.close_gate.pass().await;
             self.gone.close();
             self.vendor.output.lock().unwrap().take();

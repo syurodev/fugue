@@ -1,10 +1,15 @@
-//! What one spawn left to kill its tree by, so that [`ProcessHost::kill_now`] reaches a scope, and
-//! a child that left its leader's group, as well as the group.
+//! What one spawn left to kill its tree by and to know its members by, so that
+//! [`ProcessHost::kill_now`] reaches a scope, and a child that left its leader's group, as well as
+//! the group, and [`ProcessHost::owns_pid`] knows them.
 //!
 //! [`ProcessHost::kill_now`]: crate::ProcessHost::kill_now
+//! [`ProcessHost::owns_pid`]: crate::ProcessHost::owns_pid
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
+
+use fugue_platform::errcode::Error;
+use rustix::process::{getpgid, Pid};
 
 use crate::cgroup::verify;
 use crate::leader::{look_at, State};
@@ -82,6 +87,16 @@ impl Tree {
             }
             None => {}
         }
+    }
+
+    /// Whether `pid` belongs to this tree. Until the tree is contained its group is all that is
+    /// known of it, and only while the group's number is surely still the leader's.
+    pub(crate) fn owns(&self, pid: i32) -> Result<bool, Error> {
+        if let Some(containment) = self.contained.get() {
+            return containment.owns_pid(pid);
+        }
+        let group = || Pid::from_raw(pid).and_then(|pid| getpgid(Some(pid)).ok()).map(|group| group.as_raw_nonzero().get());
+        Ok(!self.released() && (pid == self.pid || group() == Some(self.pid)))
     }
 
     /// Whether nothing is left to kill.

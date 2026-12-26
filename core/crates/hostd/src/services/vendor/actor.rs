@@ -40,21 +40,35 @@ pub(super) struct Fault {
     pub(super) kind: String,
     pub(super) code: Code,
     pub(super) silent: bool,
+    /// The vendor had taken a message that is then not recorded.
+    handed: bool,
 }
 
 impl Fault {
+    pub(super) fn new(op: &'static str, code: Code) -> Self {
+        Self { op, kind: String::new(), code, silent: false, handed: false }
+    }
+
     pub(super) fn write(op: &'static str, kind: &str, err: &Error) -> Self {
-        Self { op, kind: kind.to_owned(), code: err.code(), silent: false }
+        Self { kind: kind.to_owned(), ..Self::new(op, err.code()) }
     }
 
     pub(super) fn silent() -> Self {
-        Self { op: "deliver", kind: String::new(), code: Code::VendorDeliveryUnknown, silent: true }
+        Self { silent: true, ..Self::new("deliver", Code::VendorDeliveryUnknown) }
+    }
+
+    /// The same failure after the vendor took a message.
+    pub(super) fn handed(self) -> Self {
+        Self { handed: true, ..self }
     }
 
     /// What the caller of the command that failed is told.
     pub(super) fn answer(&self) -> Failed {
         if self.silent {
             return super::failure::delivery_unknown();
+        }
+        if self.handed {
+            return super::failure::unrecorded();
         }
         public(&Error::new(self.code, "vendor session operation failed"))
     }
@@ -120,7 +134,11 @@ impl Actor {
     /// their callers.
     pub(super) async fn supervised(mut self, commands: mpsc::Receiver<Command>, signals: mpsc::Receiver<Signal>, events: Box<dyn Events>) {
         if AssertUnwindSafe(self.run(commands, signals, events)).catch_unwind().await.is_err() {
-            self.fail(Fault { op: "panic", kind: String::new(), code: Code::Internal, silent: false }).await;
+            let fault = Fault::new("panic", Code::Internal);
+            // A panic in the recording too must not keep the entry and its slot.
+            if AssertUnwindSafe(self.fail(fault)).catch_unwind().await.is_err() {
+                self.log(LogLevel::Error, "the failure of a vendor session actor was not recorded");
+            }
         }
         self.retire().await;
     }
@@ -203,7 +221,7 @@ impl Actor {
         let (reply, handled) = match command {
             Command::Create(reply) => (reply, self.create().await),
             Command::Resume { leftover, reply } => (reply, self.resume(leftover).await),
-            Command::Ready(reply) => (reply, self.transition(FactKind::Ready, None).await),
+            Command::Ready(reply) => (reply, self.ready().await),
             Command::Send { input, claim, reply } => {
                 let answer = match self.send(input, claim).await {
                     Ok(answer) => answer,
@@ -269,6 +287,15 @@ impl Actor {
         self.append(Self::state_event(next)).await?;
         self.state = next;
         Ok(())
+    }
+
+    /// Ends the start. The vault may have locked during it, before anything watched it, or after
+    /// the watch already moved the session to waiting.
+    async fn ready(&mut self) -> Result<(), Fault> {
+        if self.state.kind == SessionState::Starting {
+            self.transition(FactKind::Ready, None).await?;
+        }
+        self.vault_changed().await
     }
 
     async fn create(&mut self) -> Result<(), Fault> {

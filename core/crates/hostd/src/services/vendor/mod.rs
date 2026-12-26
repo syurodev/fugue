@@ -37,6 +37,7 @@ use std::time::Duration;
 
 use fugue_platform::errcode::Error;
 use fugue_platform::ids::IdGenerator;
+use fugue_process::ProcessHost;
 use fugue_storage::Store;
 use fugue_vault::{State as VaultState, Vault};
 use fugue_vendor_contract::{Accounts, Adapter, CloseReason, PeerOwner};
@@ -75,6 +76,8 @@ pub(super) struct Ports {
     pub(crate) relay: Arc<dyn RequestRelay>,
     /// Told what a session learns about its account.
     pub(crate) accounts: Arc<Accounts>,
+    /// Every vendor process of the host, the logins' and checks' included.
+    pub(crate) processes: ProcessHost,
     /// The hook of the crash recovery tests.
     pub(crate) crash_point: Option<String>,
 }
@@ -98,6 +101,7 @@ pub(crate) struct VendorSessions {
     snapshots: Arc<dyn TurnSnapshots>,
     relay: Arc<dyn RequestRelay>,
     accounts: Arc<Accounts>,
+    processes: ProcessHost,
     crash_point: Option<String>,
     registry: Mutex<Registry>,
     /// One slot is counted and reserved at a time.
@@ -113,7 +117,8 @@ impl VendorSessions {
     /// Detaches what the previous host left, ends its processes and registers the topic. It runs
     /// before the host serves anyone.
     pub(super) async fn open(ports: Ports) -> Result<Arc<Self>, Error> {
-        let Ports { store, vault, transcripts, hub, logger, adapter, workspaces, ids, snapshots, relay, accounts, crash_point } = ports;
+        let Ports { store, vault, transcripts, hub, logger, adapter, workspaces, ids, snapshots, relay, accounts, processes, crash_point } =
+            ports;
         let service = Arc::new(Self {
             store,
             vault,
@@ -125,6 +130,7 @@ impl VendorSessions {
             snapshots,
             relay,
             accounts,
+            processes,
             crash_point,
             registry: Mutex::default(),
             reserving: tokio::sync::Mutex::default(),
@@ -165,11 +171,13 @@ impl VendorSessions {
         }
     }
 
-    /// Whether `pid` belongs to a vendor's process tree, from the spawn on: the Host API refuses
-    /// it as a client. An error is a refusal too.
+    /// Whether `pid` belongs to a vendor's process tree, from the spawn on, as far as the host can
+    /// tell (see the limit in `docs/ports.md`): the Host API refuses it as a client. An error is a
+    /// refusal too. The sessions are asked, then every other tree of
+    /// the host: a login, a check and the version probe before a start.
     pub(crate) async fn owns_peer(&self, pid: i32) -> Result<bool, Error> {
         let live = || -> Vec<Arc<dyn PeerOwner>> { self.registry().live.values().map(|live| live.session.peer_owner()).collect() };
-        self.owners.owns(pid, live).await
+        Ok(self.owners.owns(pid, live).await? || self.processes.owns_pid(pid)?)
     }
 
     fn registry(&self) -> MutexGuard<'_, Registry> {

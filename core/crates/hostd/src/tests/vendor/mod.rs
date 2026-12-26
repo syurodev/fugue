@@ -21,6 +21,7 @@ use std::time::Duration;
 use fugue_platform::clock::{Clock, SystemClock};
 use fugue_platform::ids::{IdGenerator, OsRandom, Sequence, UuidV7};
 use fugue_platform::redact::Secret;
+use fugue_process::ProcessHost;
 use fugue_secretstore::{Scope, SecretStore};
 use fugue_storage::{db_error, Store};
 use fugue_vault::{SqlKeyringStore, Vault};
@@ -91,6 +92,7 @@ struct Host {
     vendor: Arc<Vendor>,
     snapshots: Arc<HeldSnapshots>,
     accounts: Arc<Accounts>,
+    processes: ProcessHost,
     transcripts: Arc<Transcripts>,
     hub: Arc<EventHub>,
     service: Arc<VendorSessions>,
@@ -121,6 +123,7 @@ impl Host {
         let transcripts = Transcripts::open(ports).await.unwrap();
         let snapshots = Arc::new(HeldSnapshots::default());
         let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
+        let processes = ProcessHost::new(std::env::var_os("PATH").unwrap_or_default(), |_| {});
         let claude = AccountVendor { name: "claude".to_owned(), direct_quota: true };
         let accounts = Arc::new(Accounts::new(Arc::clone(&clock), &[claude]));
         let ports = Ports {
@@ -135,10 +138,11 @@ impl Host {
             snapshots: Arc::clone(&snapshots) as Arc<dyn TurnSnapshots>,
             relay: Arc::new(RefuseAll),
             accounts: Arc::clone(&accounts),
+            processes: processes.clone(),
             crash_point: None,
         };
         let service = VendorSessions::open(ports).await.unwrap();
-        Self { data, vendor, snapshots, accounts, transcripts, hub, service }
+        Self { data, vendor, snapshots, accounts, processes, transcripts, hub, service }
     }
 
     /// The host goes without a word, as after a crash, and another one starts over its data.

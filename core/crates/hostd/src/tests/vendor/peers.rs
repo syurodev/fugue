@@ -2,7 +2,8 @@
 
 use std::sync::atomic::Ordering;
 
-use fugue_process::{Reason, StopProof, StopStatus};
+use fugue_process::{Options, Reason, StopProof, StopStatus};
+use tokio_util::sync::CancellationToken;
 
 use super::*;
 
@@ -63,5 +64,21 @@ async fn an_ended_session_stays_refused_until_its_tree_is_empty() {
     let session = host.session().await;
     assert!(host.service.close_command("close-1", &session).await.unwrap());
     assert!(host.service.owns_peer(PID).await.unwrap());
+    host.stop().await;
+}
+
+/// A login, a check and the version probe before a start run outside every session.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_of_a_process_outside_the_sessions_is_refused_all_the_same() {
+    let host = Host::start().await;
+    let path = [("PATH", std::env::var_os("PATH").unwrap_or_default())];
+    let argv = ["/bin/sh", "-c", "sleep 100 & echo $!; read end"].map(Into::into).to_vec();
+    let options = Options { argv, env: path.into_iter().collect(), ..Options::default() };
+    let process = host.processes.spawn(options).await.unwrap();
+    let child = process.take_stdout().unwrap().read_line().await.unwrap();
+    let child: i32 = String::from_utf8(child).unwrap().trim().parse().unwrap();
+    assert!(host.service.owns_peer(child).await.unwrap());
+    assert!(!host.service.owns_peer(i32::try_from(std::process::id()).unwrap()).await.unwrap());
+    process.stop(&CancellationToken::new()).await;
     host.stop().await;
 }

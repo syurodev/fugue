@@ -63,7 +63,8 @@ impl Actor {
         if self.unlocked() {
             return if waiting { self.transition(FactKind::Unlocked, None).await } else { Ok(()) };
         }
-        if waiting {
+        // A detached session takes nothing until it is resumed, so it has nothing to wait with.
+        if waiting || self.state.kind == SessionState::Detached {
             return Ok(());
         }
         if let Some(turn) = self.fugue_turn() {
@@ -196,6 +197,11 @@ impl Actor {
     /// The close that was asked for.
     async fn closed(&mut self, reason: CloseReason, proof: Result<StopProof, Error>) -> Result<(), Fault> {
         self.note_stop(&proof);
+        // Closed before its resume began: the store says closed already, and nothing ran.
+        if self.state.kind == SessionState::Closed {
+            self.finished = true;
+            return Ok(());
+        }
         let proved = tree_gone(&proof);
         if let Some(turn) = self.fugue_turn() {
             let (outcome, fact) = if proved { ("interrupted", FactKind::TurnInterrupted) } else { ("unknown", FactKind::TurnUnknown) };

@@ -39,7 +39,7 @@ pub(super) struct Profile {
 }
 
 /// Why the actor is started.
-enum Launch {
+pub(super) enum Launch {
     Create,
     Resume { leftover: bool, stored_turns: HashSet<String> },
 }
@@ -245,7 +245,7 @@ impl VendorSessions {
         live.call(Command::Ready).await.ok_or_else(failure::not_live)?
     }
 
-    async fn install(
+    pub(super) async fn install(
         self: &Arc<Self>,
         info: Record,
         cwd: PathBuf,

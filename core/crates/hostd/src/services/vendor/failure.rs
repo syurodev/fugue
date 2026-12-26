@@ -105,6 +105,12 @@ pub(super) fn claimed_unknown() -> Failed {
     Failed::new(Code::VendorDeliveryUnknown, "an earlier attempt of this command may have been delivered; it is not sent again")
 }
 
+/// The answer when the vendor took the message and the host could not record it: an error that
+/// invites a resend would deliver it twice.
+pub(super) fn unrecorded() -> Failed {
+    Failed::new(Code::VendorDeliveryUnknown, "the vendor took the message but it could not be recorded; it is not sent again")
+}
+
 pub(super) fn command_conflict() -> Failed {
     Failed::new(Code::VendorCommandConflict, "command_id was already used for a different command")
 }

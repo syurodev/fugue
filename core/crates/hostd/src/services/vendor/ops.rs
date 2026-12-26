@@ -142,7 +142,15 @@ impl VendorSessions {
         let resumed = started.elapsed();
         validate_input(&input).map_err(|err| public(&err))?;
         let sent = match self.live(session) {
-            Some(live) => live.call(|reply| Command::Send { input, claim, reply }).await.unwrap_or_else(|| Err(failure::not_live())),
+            Some(live) => {
+                let asked = claim.clone();
+                match live.call(|reply| Command::Send { input, claim, reply }).await {
+                    Some(sent) => sent,
+                    // The actor ended without an answer, also in the middle of the delivery: the
+                    // claim says whether the vendor may have the message.
+                    None => asked.delivered(records, session).await.and_then(|known| if known { Ok(()) } else { Err(failure::not_live()) }),
+                }
+            }
             None => Err(failure::not_live()),
         };
         let elapsed = started.elapsed();

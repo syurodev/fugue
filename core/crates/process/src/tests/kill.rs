@@ -1,6 +1,14 @@
 //! The kill of a host that ends without stopping: every tree it spawned, at once.
 
+#[cfg(target_os = "linux")]
+use std::process::Stdio;
+
+#[cfg(target_os = "linux")]
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
 use super::support::*;
+#[cfg(target_os = "linux")]
+use crate::kill::Tree;
 #[cfg(target_os = "linux")]
 use crate::process::Containment;
 
@@ -54,6 +62,8 @@ async fn a_kill_reaches_a_spawn_that_has_not_returned() {
     };
     let vendor = Owned::new(pid);
     assert!(vendor.alive());
+    // Not contained yet, and known all the same.
+    assert!(host.owns_pid(pid).unwrap());
     host.kill_now();
     // The spawn is not polled again: the process dies by the kill alone.
     vendor.gone().await;
@@ -121,6 +131,7 @@ async fn a_kill_reaches_the_child_of_a_leader_that_ended() {
     process.close_stdin().await;
     process.wait().await.unwrap();
     assert!(grandchild.alive(), "the end of the leader must not end it by itself");
+    assert!(host.owns_pid(grandchild.pid).unwrap(), "its leader gone, it is still the host's");
     // A later spawn must not forget the tree.
     let (later, _later) = ready(&host, vendor(ECHO)).await;
     host.kill_now();
@@ -147,4 +158,62 @@ async fn a_kill_records_the_tree_before_its_leader_dies() {
     until(|| rustix::process::getpgid(Some(own_group)) == Ok(own_group)).await;
     host.kill_now();
     grandchild.gone().await;
+}
+
+/// A pid whose hold on the numbers ended may be another process by now: its group is left alone.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_kill_leaves_the_group_of_a_released_pid_alone() {
+    let host = host();
+    let mut command = tokio::process::Command::new("/bin/cat");
+    command.process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = host.fork(|| command.spawn()).unwrap();
+    let pid = i32::try_from(child.id().unwrap()).unwrap();
+    let _owned = Owned::new(pid);
+    // The child stands for whoever has the numbers next.
+    drop(host.listed(pid));
+    host.kill_now();
+    let (mut to, mut from) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+    // Only a process nobody killed answers.
+    to.write_all(b"ping\n").await.unwrap();
+    let mut answer = [0; 5];
+    from.read_exact(&mut answer).await.unwrap();
+    assert_eq!(&answer, b"ping\n");
+}
+
+/// Nor is the group of a pid that is no child of this host any more.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_kill_leaves_the_group_of_a_pid_that_is_no_child_alone() {
+    // The shell ends, so the leader of the new group is nobody's child here.
+    let script = "exec 3<&0; setsid cat <&3 & echo $!";
+    let mut command = tokio::process::Command::new("/bin/sh");
+    command.args(["-c", script]).stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut shell = command.spawn().unwrap();
+    let (mut to, mut from) = (shell.stdin.take().unwrap(), BufReader::new(shell.stdout.take().unwrap()));
+    let mut line = String::new();
+    from.read_line(&mut line).await.unwrap();
+    let pid: i32 = line.trim().parse().unwrap();
+    let _owned = Owned::new(pid);
+    shell.wait().await.unwrap();
+    let group = rustix::process::Pid::from_raw(pid).unwrap();
+    until(|| rustix::process::getpgid(Some(group)) == Ok(group)).await;
+    Tree::new(pid).kill_leader();
+    to.write_all(b"ping\n").await.unwrap();
+    line.clear();
+    from.read_line(&mut line).await.unwrap();
+    assert_eq!(line, "ping\n");
+}
+
+/// A check of who a client is asks for every tree, a probe's and a login's as a session's.
+#[tokio::test]
+async fn every_tree_of_the_host_is_known_to_it() {
+    let host = host();
+    let process = host.spawn(vendor("sleep 1000 & echo \"CHILD $!\"; read end")).await.unwrap();
+    let _leader = Owned::new(process.pid());
+    let mut stdout = process.take_stdout().unwrap();
+    let child = Owned::new(pid_line(&mut stdout, "CHILD ").await);
+    assert!(host.owns_pid(process.pid()).unwrap());
+    assert!(host.owns_pid(child.pid).unwrap());
+    assert!(!host.owns_pid(i32::try_from(std::process::id()).unwrap()).unwrap());
 }
