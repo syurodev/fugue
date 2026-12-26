@@ -108,7 +108,7 @@ func (h *contractHost) unmoved(m proto.Message) map[string]any {
 	if !ok {
 		h.t.Fatalf("%T is no object", m)
 	}
-	for _, name := range []string{keySequence, keyRevision, "createdAt", "updatedAt"} {
+	for _, name := range []string{keySequence, keyRevision, keyCreatedAt, keyUpdatedAt} {
 		delete(fields, name)
 	}
 	return fields
