@@ -5,7 +5,7 @@ use fugue_platform::errcode::Code;
 use fugue_platform::redact::Secret;
 use fugue_transcript::{Item, ViewKind};
 use fugue_vendor_contract::{
-    sanitize_title, Activity, FactKind, FailureClass, Init, Observation, SessionState, SubagentObservation, TurnEnd, Update,
+    sanitize_title, Activity, FactKind, FailureClass, Init, Observation, SessionState, SlashCommand, SubagentObservation, TurnEnd, Update,
 };
 use fugue_vendorstore::Event;
 
@@ -30,7 +30,8 @@ impl Actor {
     pub(super) async fn observe(&mut self, observation: Observation) -> Result<(), Fault> {
         self.observe_account(&observation);
         self.observe_activity(observation.activity, observation.subagent);
-        self.sync_slash_commands(observation.init.as_ref()).await?;
+        let initial = observation.init.as_ref().map(|init| &init.slash_commands);
+        self.sync_slash_commands(observation.commands.as_ref().or(initial)).await?;
         self.persist_init(observation.init.as_ref()).await?;
         if !observation.permission_mode.is_empty() {
             self.sync_permission_mode().await?;
@@ -73,12 +74,21 @@ impl Actor {
         self.host.activity.set(&self.info.id, self.activity.clone());
     }
 
-    async fn sync_slash_commands(&mut self, init: Option<&Init>) -> Result<(), Fault> {
-        let Some(init) = init else { return Ok(()) };
-        if init.slash_commands == self.slash_commands {
+    /// Remembers a command list the vendor reported and tells of it. No report so far is not an
+    /// empty list: a first report of no commands is remembered too.
+    async fn sync_slash_commands(&mut self, reported: Option<&Vec<SlashCommand>>) -> Result<(), Fault> {
+        let Some(reported) = reported else { return Ok(()) };
+        let repeated = self.slash_commands.as_ref() == Some(reported);
+        let first = self.slash_commands.replace(reported.clone()).is_none();
+        // Before the event that tells of it, so that a client woken by the event reads this list.
+        // Also a repeated one: another session of the same root may have put its own in the place.
+        let info = &self.info;
+        let replaced = self.host.seen.put(&info.vendor, &info.workspace_id, &info.workspace_root, self.live.session.slash_commands());
+        // What the session said before, or a first report of no commands, that takes no other
+        // list's place is news to nobody.
+        if !replaced && (repeated || (first && reported.is_empty())) {
             return Ok(());
         }
-        self.slash_commands.clone_from(&init.slash_commands);
         self.append(Self::state_event(self.state)).await
     }
 

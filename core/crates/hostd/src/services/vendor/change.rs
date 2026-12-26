@@ -27,14 +27,20 @@ impl Actor {
                 self.append(event).await?;
                 self.info.model = model;
             }
-            Change::Effort(effort) => {
-                if effort == self.info.effort {
+            Change::Effort { level, note } => {
+                // Before the event that tells of it, so that a client woken by the event reads it.
+                let renoted = self.host.activity.set_effort_note(&self.info.id, &level, note);
+                let moved = level != self.info.effort;
+                // A note that changed is news too, also where the level stands.
+                if !moved && !renoted {
                     return Ok(());
                 }
-                event.effort = Some(effort.clone());
+                event.effort = moved.then(|| level.clone());
                 self.append(event).await?;
-                self.info.effort = effort;
-                self.log(LogLevel::Info, &format!("vendor session effort changed effort={}", self.info.effort));
+                if moved {
+                    self.info.effort = level;
+                    self.log(LogLevel::Info, &format!("vendor session effort changed effort={}", self.info.effort));
+                }
             }
         }
         Ok(())

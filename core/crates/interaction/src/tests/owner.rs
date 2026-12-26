@@ -260,3 +260,21 @@ fn overdue_requests_end_when_another_opens() {
     host.open(relayed("s1", "t1", "r2", "ls"));
     assert_eq!(host.events(), [format!("resolved {} expired", ticket.request_id), "requested id-2".to_string()]);
 }
+
+/// A list that leaves a request out comes with a sink that was told of its end: what a reader
+/// pairs them as is never behind the list.
+#[test]
+fn what_waits_is_read_together_with_what_was_told() {
+    let host = Host::new();
+    let mut spec = relayed("s1", "t1", "r1", "ls");
+    spec.expires_at = Some(host.clock_in(10));
+    let ending = host.open(spec);
+    let waiting = host.open(relayed("s1", "t1", "r2", "ls"));
+    host.events();
+    // No timer ran: the read itself ends what is past its deadline.
+    host.clock.advance(Duration::from_secs(10));
+    let (pending, told) = host.owner.pending_with(|| host.events());
+    let listed: Vec<&str> = pending.iter().map(|ticket| ticket.request_id.as_str()).collect();
+    assert_eq!(listed, [waiting.request_id.as_str()]);
+    assert_eq!(told, [format!("resolved {} expired", ending.request_id)]);
+}

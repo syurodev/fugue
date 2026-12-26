@@ -114,8 +114,14 @@ async fn an_effort_the_model_does_not_offer_is_refused_and_reset_when_the_model_
     let view = service.set_model_command("m1", &session, "small").await.unwrap();
     assert_eq!((view.model.as_str(), view.effort.as_str()), ("small", ""));
     assert_eq!(model(&host, &session).await.1, "");
+    // Said to the composer until the next choice.
+    let note = service.activity.effort_note(&session, "");
+    assert!(note.contains("high") && note.contains("small"), "{note}");
     assert_eq!(service.set_effort_command("e4", &session, "high").await.unwrap_err().code, Code::VendorInvalidEffort);
     assert_eq!(host.vendor.controls(), ["effort high", "model small", "effort "]);
+    service.set_effort_command("e5", &session, "low").await.unwrap();
+    assert_eq!(service.activity.effort_note(&session, "low"), "");
+    assert_eq!(service.activity.effort_note(&session, ""), "");
     host.stop().await;
 }
 

@@ -58,6 +58,7 @@ pub(crate) fn observation(redactor: &dyn Redactor, o: &mut Observation) {
         }
         init.slash_commands.iter_mut().for_each(|c| command(redactor, c));
     }
+    o.commands.iter_mut().flatten().for_each(|c| command(redactor, c));
     if let Some(quota) = &mut o.quota {
         for window in &mut quota.windows {
             text(&mut window.name);

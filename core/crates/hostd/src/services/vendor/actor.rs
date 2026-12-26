@@ -88,7 +88,8 @@ pub(super) struct Actor {
     pub(super) closed_turns: HashSet<String>,
     /// The turn baseline of each open turn.
     pub(super) baselines: HashMap<String, Option<String>>,
-    pub(super) slash_commands: Vec<SlashCommand>,
+    /// The list the vendor reported last; `None` until it reported one.
+    pub(super) slash_commands: Option<Vec<SlashCommand>>,
     /// The title last written and one that waits for an unlocked vault; memory only.
     pub(super) title: String,
     pub(super) pending_title: String,
@@ -118,7 +119,7 @@ impl Actor {
             turns: BTreeSet::new(),
             closed_turns: HashSet::new(),
             baselines: HashMap::new(),
-            slash_commands: Vec::new(),
+            slash_commands: None,
             title: String::new(),
             pending_title: String::new(),
             vault_interrupt: None,
