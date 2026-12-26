@@ -114,7 +114,8 @@ async fn nothing_is_asked_or_kept_while_the_vault_is_locked_and_a_lock_clears_th
     assert!(host.hub.subscribe(TOPIC, Some(cursor)).await.unwrap().take_snapshot().is_some());
     let mut topic = host.hub.subscribe(TOPIC, None).await.unwrap();
     host.emit_request(permission("ask-2", "turn-1"));
-    assert_eq!(host.answered(2).await[1], Host::refused("ask-2"));
+    // In either order: the one the lock ended and this one.
+    assert!(host.answered(2).await.contains(&Host::refused("ask-2")));
     host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
     host.ask(permission("ask-3", "turn-1")).await;
     // Nothing was made of the one asked while locked: the next news is of the one after it.

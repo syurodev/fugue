@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use fugue_interaction::{vendor_operation_key, Binding, Choice, Kind, Outcome, Question, Spec, Ticket};
 use fugue_platform::redact::Secret;
-use fugue_vendor_contract::{Admit, Decision, QuestionItem, QuestionOption, ServerRequest, ServerRequestKind, Session};
+use fugue_vendor_contract::{session_closed, Admit, Decision, QuestionItem, QuestionOption, ServerRequest, ServerRequestKind, Session};
 use serde::Serialize;
 use tokio::sync::oneshot;
 
@@ -266,8 +266,9 @@ impl Approvals {
         let written = asked.session.resolve(&asked.vendor_id, decision.unwrap_or_else(failed), admit).await;
         match written {
             Ok(()) if line.is_some() => asked.gate.record_mode().await,
-            // A refusal that fails found the request answered already, or no session.
-            Err(err) if users => {
+            // A refusal that fails found the request answered already, or no session; a session
+            // that ended closes itself and says why.
+            Err(err) if users && err.to_string() != session_closed().to_string() => {
                 self.logger.log(
                     LogLevel::Warn,
                     &format!(

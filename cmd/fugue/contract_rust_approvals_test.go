@@ -118,9 +118,11 @@ func approvalCases() []contractCase {
 
 // The card of fugue-hostd names what a grant for the session gives, where the
 // Go host shows one fixed sentence (ADR 0015).
-var contractGrants = map[string]string{
-	probeGoHost:   "Allow for this session, per the vendor's own suggestion",
-	probeRustHost: "This session: Bash(rm:*)",
+func contractGrant(kind string) string {
+	if kind == probeGoHost {
+		return "Allow for this session, per the vendor's own suggestion"
+	}
+	return "This session: Bash(rm:*)"
 }
 
 // spellGrant writes the grant of each host one way in what the case showed, so
@@ -140,7 +142,7 @@ func (h *contractHost) spellGrant() {
 				value[i] = walk(inner)
 			}
 		case string:
-			if value == contractGrants[h.kind] {
+			if value == contractGrant(h.kind) {
 				found++
 				return "<the session grant>"
 			}
@@ -151,7 +153,7 @@ func (h *contractHost) spellGrant() {
 		h.seen[i].Value = walk(h.seen[i].Value)
 	}
 	if found == 0 {
-		h.t.Fatalf("the %s host never showed the session grant %q", h.kind, contractGrants[h.kind])
+		h.t.Fatalf("the %s host never showed the session grant %q", h.kind, contractGrant(h.kind))
 	}
 }
 
@@ -337,7 +339,7 @@ func approvalsView(t *testing.T, dataDir string) any {
 		return []byte(strings.Join(parts, ":"))
 	})
 	// Only fugue-hostd records what a grant for the session covers (ADR 0015).
-	spelled = bytes.ReplaceAll(spelled, []byte(`,\"grant\":\"`+contractGrants[probeRustHost]+`\"`), nil)
+	spelled = bytes.ReplaceAll(spelled, []byte(`,\"grant\":\"`+contractGrant(probeRustHost)+`\"`), nil)
 	view, err := decodeJSON(spelled)
 	if err != nil {
 		t.Fatal(err)
