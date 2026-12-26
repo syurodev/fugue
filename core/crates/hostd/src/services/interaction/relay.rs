@@ -246,12 +246,18 @@ impl Approvals {
         self.waiters.end(&asked.request_id);
         // A lock that came between, even one undone since, holds the answer back.
         let vault = self.vault.snapshot().revision;
+        // A grant for the session may change the permission mode, so the line of those changes
+        // is taken as soon as the answer is in, before the record waits for the actor: a mode
+        // the user asks for after answering follows the grant. It holds back nothing that could
+        // be sent meanwhile, since a change needs the same actor and the same input of the CLI,
+        // and one that waits too long gives up with nothing sent.
+        let granting = self
+            .owner
+            .lookup(&asked.request_id)
+            .and_then(|ticket| ticket.resolution)
+            .is_some_and(|end| end.selected_option == ALLOW_SESSION);
+        let line = if granting { Some(asked.gate.mode_line().await) } else { None };
         let decision = self.decide(&asked).await;
-        // A grant for the session may change the permission mode.
-        let line = match &decision {
-            Some(decision) if decision.allow_session => Some(asked.gate.mode_line().await),
-            _ => None,
-        };
         let users = decision.is_some();
         // Asked by the session when the write is next: a stop, a lock or the end of the turn that
         // came meanwhile holds the answer back. The session forgets a stop when its turn ends,

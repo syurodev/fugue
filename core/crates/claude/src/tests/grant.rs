@@ -75,16 +75,21 @@ fn mode(mode: &str) -> Value {
 fn every_effect_is_named_and_sent_for_the_session_only() {
     let places = Places::new();
     let cases = [
-        (mode("acceptEdits"), "This session: all file edits".to_owned()),
+        (mode("acceptEdits"), "This session: edit, move and delete files in the working directory without asking".to_owned()),
         (rule("Bash", "npm test:*"), "This session: Bash(npm test:*)".to_owned()),
         (rule("Read", "src/**"), "This session: Read(src/**)".to_owned()),
         (rule("Edit", &format!("/{}/**", places.elsewhere())), format!("This session: Edit(/{}/**)", places.elsewhere())),
         (rule("WebFetch", "domain:example.com"), "This session: WebFetch(domain:example.com)".to_owned()),
         (
-            rules(json!([{"toolName":"Read"},{"toolName":"mcp__db__query"}])),
-            "This session: every Read call; every mcp__db__query call".to_owned(),
+            rules(json!([{"toolName":"WebSearch"},{"toolName":"mcp__db__query"}])),
+            "This session: every WebSearch call; every mcp__db__query call".to_owned(),
         ),
-        (directory(&places.elsewhere()), format!("This session: directory {}", places.elsewhere())),
+        (rule("Bash", "git status"), "This session: Bash(git status)".to_owned()),
+        (rule("Bash", "ls *"), "This session: Bash(ls *)".to_owned()),
+        (
+            directory(&places.elsewhere()),
+            format!("This session: read files in {}, and change them when edits are allowed", places.elsewhere()),
+        ),
     ];
     for (suggestions, want) in cases {
         let (words, wrote) = places.offered(&suggestions);
@@ -144,8 +149,56 @@ fn what_is_unknown_removes_widens_or_does_not_fit_offers_nothing() {
         rule("Bash", "echo \u{202e}"),
         json!({}),
         json!([]),
+        rules(json!([{"toolName":"Read"}])),
+        rules(json!([{"toolName":"Glob"}])),
+        rules(json!([{"toolName":"Grep"}])),
+        rules(json!([{"toolName":"LS"}])),
+        rule("WebFetch", "domain:*"),
+        rule("WebFetch", "domain:*.example.com"),
+        rule("WebFetch", "https://example.com/"),
+        rule("Skill", "deploy"),
+        rule("Bash", "b*"),
+        rule("Bash", "b?sh -c true"),
+        rule("Bash", "/bin/bash:*"),
+        rule("Bash", "FOO=1 make:*"),
+        rule("Bash", "true && bash:*"),
+        rule("Bash", "cat x | sh"),
+        rule("Read", "//proc/self/environ"),
+        rule("Read", "//dev/**"),
+        rule("Read", "//SYS/**"),
+        rule("Read", &format!("/{}/**", places.home.to_uppercase())),
+        directory("/proc/self"),
+        directory("/dev"),
     ];
-    for suggestions in refused {
+    let programs = [
+        "bash",
+        "sh",
+        "zsh",
+        "BASH",
+        "sudo",
+        "doas",
+        "su",
+        "env",
+        "xargs",
+        "nice",
+        "nohup",
+        "timeout",
+        "python",
+        "python3.12",
+        "node",
+        "perl",
+        "ruby",
+        "eval",
+        "source",
+        ".",
+        "ssh",
+        "npx",
+        "uv",
+        "find",
+        "awk",
+    ];
+    let programs = programs.iter().flat_map(|name| [rule("Bash", &format!("{name}:*")), rule("Bash", &format!("{name} -c x"))]);
+    for suggestions in refused.into_iter().chain(programs) {
         let (words, wrote) = places.offered(&suggestions);
         assert_eq!(words, None, "{suggestions}");
         assert!(!wrote.contains("updatedPermissions"), "{wrote}");

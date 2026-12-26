@@ -548,16 +548,22 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
 - Every `control_request` with a usable id that becomes no card is answered with an error at once: a dialog, an unknown
   subtype (`elicitation`, `hook_callback`), a tool input over 256 KiB, a malformed body. Go relays a dialog as a question
   and leaves the others unanswered, and its limit is 32 KiB.
-- A request id used again, while it waits or after its answer, is shown to nobody and refused; `resolve` of a withdrawn
-  request writes nothing and succeeds. Go relays the reuse as a new card, and its answer finds the request answered.
+- A request id used again (while it waits, or after it was answered, withdrawn or refused) is shown to nobody and
+  refused, and an answer to the first that is not written yet fails too: an answer names its request by the id alone. The
+  normalizer decides this before it remembers anything of the second, and keeps a hash of every id asked under, up to
+  65536 per CLI process; beyond that every new request is refused. `resolve` of a withdrawn request writes nothing and
+  succeeds. Go relays the reuse as a new card, and its answer finds the request answered.
 - `requires_user_interaction` makes a question only of an `AskUserQuestion` whose questions read; anything else is a
   confirmation with Allow and Deny (ADR 0015).
 - `permission_suggestions` are read into a closed set: `addRules` that allow, `addDirectories`, `setMode` to
   `acceptEdits`; the destination is always the session, and what is sent is built from what was read. The option's text
-  names every effect. No session grant is offered when anything else is in them (`null` and `[]` included), a rule covers
-  a whole tool that runs or changes something, a path or directory is `/`, the home directory, above it or above the
-  working directory, a directory is not an existing canonical one, or the words do not fit 256 bytes. Go sends the
-  vendor's list back with the destination forced and shows one fixed sentence.
+  names every effect. No session grant is offered when anything else is in them (`null` and `[]` included), a rule is not
+  one of those ADR 0015 lists, a path or directory is `/`, the home directory, above it, above the working directory or
+  in `/proc`, `/dev` or `/sys`, a directory is not an existing canonical one, or the words do not fit 256 bytes. Go sends
+  the vendor's list back with the destination forced and shows one fixed sentence.
+- Does a plain allow of `ExitPlanMode` make the CLI grant the `allowedPrompts` of its input? Not verified: no test
+  may run the real CLI, and reading the installed program does not show it. It is taken to do so, and the card shows
+  them above the plan.
 - A link of a notice is kept only as a plain `https` address with an ASCII host and no user info.
 - A stored plan keeps its revision (Go records the update and keeps the old row).
 - The announced command list is not edited afterwards; Go's `system/init` observation shares it and a later frame changes it.

@@ -190,6 +190,20 @@ async fn an_answer_held_back_at_the_write_reaches_the_cli_as_a_failure() {
     session.close(CloseReason::UserRequest).await.unwrap();
 }
 
+/// The CLI changes its mode on the answer and says so only later, if at all.
+#[tokio::test]
+async fn a_grant_of_edits_changes_the_mode_the_session_reports() {
+    let dir = Dir::new();
+    let (session, mut events) = open(&dir, "ask-edits").await;
+    session.send(input("edit")).await.unwrap();
+    until(&mut events, |o| o.server_request.is_some()).await;
+    assert_ne!(session.permission_mode(), "acceptEdits");
+    let allow = Decision { allow: true, allow_session: true, ..Decision::default() };
+    session.resolve("cli-1", allow, admitted()).await.unwrap();
+    assert_eq!(session.permission_mode(), "acceptEdits");
+    session.close(CloseReason::UserRequest).await.unwrap();
+}
+
 /// The check is the last thing before the write: asked while the answer still waits for the lock,
 /// it would let through what changed during the wait.
 // One thread: the steps below rely on it.

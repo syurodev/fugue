@@ -43,6 +43,8 @@ while IFS= read -r line; do
     case "$scenario" in
     ask | ask-mute)
       say '{"type":"control_request","request_id":"cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"toolu_1","input":{"command":"rm -rf build"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"rm:*"}],"behavior":"allow","destination":"projectSettings"}]}}' ;;
+    ask-edits)
+      say '{"type":"control_request","request_id":"cli-1","request":{"subtype":"can_use_tool","tool_name":"Edit","input":{},"permission_suggestions":[{"type":"setMode","mode":"acceptEdits","destination":"session"}]}}' ;;
     elicit) say '{"type":"control_request","request_id":"cli-9","request":{"subtype":"elicitation","mcp_server_name":"m","message":"sign in"}}' ;;
     again)
       say '{"type":"control_request","request_id":"cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}'
@@ -69,7 +71,7 @@ while IFS= read -r line; do
       result ;;
     esac ;;
   *'"type":"control_response"'*)
-    if [ "$scenario" = ask ]; then
+    if [ "$scenario" = ask ] || [ "$scenario" = ask-edits ]; then
       respond success ''
       result
     fi ;;

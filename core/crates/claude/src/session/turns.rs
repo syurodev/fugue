@@ -149,11 +149,17 @@ async fn resolve(shared: Arc<Shared>, request_id: String, decision: Decision, ad
         if state.answered.contains(&request_id) {
             return Err(Error::new(Code::FailedPrecondition, "claude control request already answered"));
         }
+        // Held to the end of the line: the reader cannot take another request in between.
+        let mut normalizer = lock(&shared.normalizer);
+        // Asked again under this id and not yet refused: the refusal answers the id and ends the
+        // request, which stays pending for it.
+        if state.pending.contains(&request_id) && normalizer.came_again(&request_id) {
+            return Ok(());
+        }
         if !state.pending.remove(&request_id) {
             return Err(Error::new(Code::FailedPrecondition, "claude control request is not pending"));
         }
         state.answered.insert(&request_id);
-        let mut normalizer = lock(&shared.normalizer);
         // The CLI changes its mode on this answer and says so only later, if at all.
         let allows = decision.allow && decision.allow_session && !decision.failed && !decision.cancelled;
         let edits = allows && normalizer.grants_edits(&request_id);

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_process::{LineReader, OutputPipe, ReadError};
-use fugue_vendor_contract::{session_closed, Decision, Observation};
+use fugue_vendor_contract::{session_closed, Observation};
 use tokio::sync::oneshot;
 
 use super::events::Cursor;
@@ -47,7 +47,7 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
             let Ok(observation) = normalizer.normalize(&line) else { continue };
             (observation, normalizer.take_started_stream(), normalizer.take_refusal())
         };
-        if let Some((id, line)) = refusal.or_else(|| reused(&shared, &mut observation)) {
+        if let Some((id, line)) = refusal {
             refuse(&shared, &mut observation, &id, line);
         }
         if let Some(item_id) = started {
@@ -92,22 +92,6 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
         tokio::join!(shared.process.stop(&stopping), drain);
     }
     drop(done);
-}
-
-/// A request under an id that was used before cannot be told from the earlier one by its answer:
-/// it is shown to nobody.
-fn reused(shared: &Shared, observation: &mut Observation) -> Option<(String, Vec<u8>)> {
-    let id = &observation.server_request.as_ref()?.request_id;
-    {
-        let state = shared.state();
-        if !(state.pending.contains(id) || state.answered.contains(id) || state.withdrawn.contains(id)) {
-            return None;
-        }
-    }
-    let id = observation.server_request.take()?.request_id;
-    let failed = Decision { failed: true, ..Decision::default() };
-    let line = lock(&shared.normalizer).control_answer(&id, &failed).ok()?;
-    Some((id, line))
 }
 
 /// Answers a request nobody will be asked about. Its own task writes, so that a CLI that reads

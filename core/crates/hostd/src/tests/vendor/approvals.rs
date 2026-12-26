@@ -136,12 +136,17 @@ impl Host {
     /// Allows `ticket` while the actor is busy, so that the record of the answer, and with it the
     /// delivery, waits until `snapshots.gate` is released.
     pub(super) async fn allow_held_back(&self, ticket: &Ticket) {
+        self.answer_held_back(ticket, "allow").await;
+    }
+
+    /// Answers with `option` while the actor is held: the answer is taken and not yet recorded.
+    pub(super) async fn answer_held_back(&self, ticket: &Ticket, option: &str) {
         // The actor is held while it opens a turn of the vendor's own.
         self.snapshots.gate.hold();
         self.emit_request(permission("ask-2", "vendor-0197a3b0-0000-7000-8000-000000000001"));
         let held = tokio::time::timeout(Duration::from_secs(5), self.snapshots.gate.entered.notified());
         assert!(held.await.is_ok(), "the actor was not held; log={}", self.log());
-        self.approvals().answer(reply(ticket, "answer-1", "answered", "allow")).await.unwrap();
+        self.approvals().answer(reply(ticket, "answer-1", "answered", option)).await.unwrap();
         while self.approvals().pending().iter().any(|waiting| waiting.request_id == ticket.request_id) {
             tokio::task::yield_now().await;
         }

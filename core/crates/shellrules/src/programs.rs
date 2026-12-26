@@ -255,6 +255,15 @@ pub(crate) fn reads_program(base: &str, args: &[String]) -> bool {
                 || prompts(base, args)))
 }
 
+/// Programs that run other programs for someone, besides the shells, interpreters and wrappers.
+const RUNNERS: &[&str] = &["npx", "bunx", "pnpx", "uv", "uvx", "find", "awk", "gawk", "mawk", "nawk", "pwsh", "powershell"];
+
+/// See [`crate::runs_what_it_is_given`].
+pub(crate) fn runs_what_it_is_given(base: &str) -> bool {
+    let lower = base.to_ascii_lowercase();
+    runs_code(&lower) || crate::words::is_wrapper(&lower) || OPAQUE.contains(&lower.as_str()) || RUNNERS.contains(&lower.as_str())
+}
+
 /// Whether a program is a shell or an interpreter, which runs what it is fed.
 pub(crate) fn runs_code(base: &str) -> bool {
     let lower = base.to_ascii_lowercase();

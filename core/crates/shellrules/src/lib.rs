@@ -3,7 +3,8 @@
 //! `shell_ask` and `shell_allow` lists. The Rust port of `internal/shellrules`, stricter than it
 //! (docs/adr/0012-core-workspace-and-shell-rules-stricter.md).
 //! Owner: interaction (FUG-624).
-//! Callers: `fugue-workspace` and, once ported, the host services that run commands. It is pure:
+//! Callers: `fugue-workspace`, the session grant of `fugue-claude` and, once ported, the host
+//! services that run commands. It is pure:
 //! no I/O, and no `Debug` output carries a command.
 //!
 //! The reading is a whitelist, not an imitation of a shell. Anything it does not read in exactly
@@ -20,6 +21,12 @@ mod scripts;
 mod words;
 
 pub use rules::{inspect, is_allowed, split};
+
+/// Whether the program `name` runs what it is given: a shell, an interpreter, a wrapper, a
+/// package runner or one whose text the rules cannot read. To allow it is to allow any command.
+pub fn runs_what_it_is_given(name: &str) -> bool {
+    programs::runs_what_it_is_given(name)
+}
 
 #[cfg(test)]
 mod tests;

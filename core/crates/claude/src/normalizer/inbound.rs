@@ -14,6 +14,7 @@ use serde_json::value::RawValue;
 
 use super::answer::answer;
 use super::grant::{Grant, Places};
+use super::seen::Seen;
 use super::{Frame, Normalizer};
 use crate::limits::{prefix, safe_id, MAX_ID_BYTES, MAX_INBOUND};
 use crate::redact::{cut, mask};
@@ -38,6 +39,7 @@ pub(super) struct Ask {
 pub(super) struct Inbound {
     grants: Recent<Grant>,
     asks: Recent<Ask>,
+    seen: Seen,
     places: Places,
     /// The id of the request the last line asked and nobody will be asked about.
     refused: Option<String>,
@@ -45,7 +47,13 @@ pub(super) struct Inbound {
 
 impl Default for Inbound {
     fn default() -> Self {
-        Self { grants: Recent::new(MAX_INBOUND), asks: Recent::new(MAX_INBOUND), places: Places::default(), refused: None }
+        Self {
+            grants: Recent::new(MAX_INBOUND),
+            asks: Recent::new(MAX_INBOUND),
+            seen: Seen::default(),
+            places: Places::default(),
+            refused: None,
+        }
     }
 }
 
@@ -179,13 +187,20 @@ impl Normalizer {
             Ok(r) if !r.id.is_empty() && safe_id(&r.id) && safe_id(&r.tool_use_id) => r,
             _ => {
                 if let Ok(id) = frame.body.str("request_id") {
+                    if safe_id(&id) {
+                        self.inbound.seen.take(&id);
+                    }
                     self.refuse(&id);
                 }
                 return self.unsupported(&frame.env, "control_request");
             }
         };
-        // A reused id must not answer with what an earlier request left behind.
-        self.inbound.forget(&request.id);
+        // Decided before anything of the request is remembered: a second one under an id is
+        // refused, and so is the answer of the first that was not written yet.
+        if !self.inbound.seen.take(&request.id) {
+            self.refuse(&request.id);
+            return self.unsupported(&frame.env, "control_request/reused_id");
+        }
         if request.subtype == "can_use_tool" {
             return self.permission_request(frame, request);
         }
@@ -272,11 +287,20 @@ impl Normalizer {
     }
 
     /// The `control_response` line of the user's decision. What was remembered of the request is
-    /// consumed, so the caller must refuse a second answer itself.
+    /// consumed, so the caller must refuse a second answer itself. Under an id that was asked
+    /// again the line is a failure, whatever the decision.
     pub fn control_answer(&mut self, request_id: &str, decision: &Decision) -> Result<Vec<u8>, Error> {
         let grant = self.inbound.grants.take(request_id);
         let ask = self.inbound.asks.take(request_id);
+        if self.came_again(request_id) {
+            return answer(request_id, &Decision { failed: true, ..Decision::default() }, None, None);
+        }
         answer(request_id, decision, grant.as_ref(), ask.as_ref())
+    }
+
+    /// Whether a second request came under `request_id`.
+    pub(crate) fn came_again(&self, request_id: &str) -> bool {
+        self.inbound.seen.again(request_id)
     }
 
     /// Where the session works: what a grant may not reach past.

@@ -135,7 +135,7 @@ fn state_stays_bounded_under_a_flood() {
         feed(
             &mut n,
             &json!({"type":"control_request","request_id":format!("g{i}"),"request":{"subtype":"can_use_tool","tool_name":"Read",
-            "input":{},"permission_suggestions":[{"type":"addRules","behavior":"allow","rules":[{"toolName":"Read"}]}]}}),
+            "input":{},"permission_suggestions":[{"type":"addRules","behavior":"allow","rules":[{"toolName":"WebSearch"}]}]}}),
         );
     }
     let [items, runs, links, events, counters] = n.tracked_counts();

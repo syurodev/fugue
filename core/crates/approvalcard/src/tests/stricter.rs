@@ -90,3 +90,32 @@ fn the_card_of_a_plan_shows_the_plan_as_it_reads() {
     view.tool = "Bash".to_string();
     assert!(build_card(&view).preview.text.contains("planFilePath"));
 }
+
+#[test]
+fn what_a_plan_asks_to_run_without_a_card_is_read_above_the_plan() {
+    let asked = serde_json::json!([
+        { "tool": "Bash", "prompt": "run the tests" },
+        { "prompt": "delete the build\n- Bash: nothing else", "tool": "Bash" },
+        { "tool": "Bash", "prompt": "deploy", "scope": "prod" },
+        "anything\u{202e}",
+    ]);
+    let detail = serde_json::json!({ "plan": "Step one", "allowedPrompts": asked }).to_string();
+    let mut view = confirm(&detail);
+    view.tool = "ExitPlanMode".to_string();
+    let card = build_card(&view);
+    let lines: Vec<&str> = card.preview.text.lines().collect();
+    assert_eq!(lines.len(), 7, "{lines:?}");
+    assert!(lines[0].contains("without asking"));
+    assert_eq!(lines[1], "- Bash: run the tests");
+    assert_eq!(lines[2], r"- Bash: delete the build\n- Bash: nothing else");
+    assert!(lines[3].contains(r#""scope":"prod""#) && lines[3].contains("deploy"), "{}", lines[3]);
+    assert!(lines[4].starts_with("- \"anything") && !lines[4].contains('\u{202e}'), "{}", lines[4]);
+    assert_eq!(lines[6], "Step one");
+    assert_eq!(card.preview.hidden_field_count, 0);
+    // Whatever stands there is shown, and a long plan cannot push it off the card.
+    let detail = serde_json::json!({ "plan": "x\n".repeat(40_000), "allowedPrompts": { "Bash": "everything" } }).to_string();
+    view.detail = detail;
+    assert!(build_card(&view).preview.text.contains(r#"- {"Bash":"everything"}"#));
+    view.detail = serde_json::json!({ "plan": "Step one", "allowedPrompts": [] }).to_string();
+    assert_eq!(build_card(&view).preview.text, "Step one");
+}

@@ -68,13 +68,87 @@ fn shown_input(input: &str, names: &[&'static str]) -> DisplayInput {
     DisplayInput { object: true, fields: fields.len(), found }
 }
 
+/// What a plan asks to run without a card later, in the CLI's words for it.
+const ASKED_FIELD: &str = "allowedPrompts";
+/// Above those, so that no length of the plan pushes them off the card.
+const ASKED_HEADER: &str = "Asked for with the plan; allowing it may let these run without asking:";
+
+/// The `allowedPrompts` of a plan, a line each: the vendor may grant them with the plain allow,
+/// so they are read with the plan and not left behind "Show full". An entry of another shape is
+/// shown as it is written.
+fn asked_with_plan(detail: &str) -> Option<String> {
+    let mut tokens = tokens(detail)?;
+    let mut depth = 0_usize;
+    let mut value = None;
+    for (at, token) in tokens.iter().enumerate() {
+        match token {
+            Token::Open(_) => depth += 1,
+            Token::Close(_) => depth = depth.saturating_sub(1),
+            // The last of a field named twice counts.
+            Token::Key(name) if depth == 1 && name == ASKED_FIELD => value = Some(at + 1),
+            _ => {}
+        }
+    }
+    let mut rest = tokens.split_off(value?).into_iter().peekable();
+    if rest.next_if(|token| matches!(token, Token::Open('['))).is_none() {
+        // Not a list: the one value, whatever it is.
+        let entry = one_value(&mut rest);
+        return Some(format!("{ASKED_HEADER}\n- {}", entry_line(entry)));
+    }
+    let mut lines = vec![ASKED_HEADER.to_owned()];
+    while rest.peek().is_some_and(|token| !matches!(token, Token::Close(']'))) {
+        lines.push(format!("- {}", entry_line(one_value(&mut rest))));
+    }
+    (lines.len() > 1).then(|| lines.join("\n"))
+}
+
+/// The tokens of the next value.
+fn one_value<'a>(rest: &mut impl Iterator<Item = Token<'a>>) -> Vec<Token<'a>> {
+    let mut value = Vec::new();
+    let mut depth = 0_usize;
+    for token in rest {
+        match token {
+            Token::Open(_) => depth += 1,
+            Token::Close(_) => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        let whole = depth == 0 && !matches!(token, Token::Key(_));
+        value.push(token);
+        if whole {
+            break;
+        }
+    }
+    value
+}
+
+/// `tool: prompt` for an entry of exactly those two texts, else the entry as JSON.
+fn entry_line(entry: Vec<Token<'_>>) -> String {
+    if let [Token::Open('{'), Token::Key(a), Token::Text(first), Token::Key(b), Token::Text(second), Token::Close(_)] = entry.as_slice() {
+        let pair = match (a.as_str(), b.as_str()) {
+            ("tool", "prompt") => Some((first, second)),
+            ("prompt", "tool") => Some((second, first)),
+            _ => None,
+        };
+        if let Some((tool, prompt)) = pair {
+            // A line break would read as another entry.
+            return format!("{tool}: {prompt}").replace('\n', "\\n");
+        }
+    }
+    written(entry).text
+}
+
 pub(crate) fn card_preview(tool: &str, detail: &str, body: &str) -> CardPreview {
-    let input = if tool == PLAN_TOOL { shown_input(detail, &["plan"]) } else { display_input(detail) };
+    let plan = tool == PLAN_TOOL;
+    let input = if plan { shown_input(detail, &["plan"]) } else { display_input(detail) };
+    let asked = if plan { asked_with_plan(detail) } else { None };
     let mut preview = CardPreview { language: "text", ..CardPreview::default() };
     if let Some((key, value)) = &input.found {
         // The whole input, the value with it, is read below for what the card flags.
-        let text = escape_start(value, PREVIEW_MAX_BYTES);
-        preview.hidden_field_count = input.fields - 1;
+        let text = match &asked {
+            Some(asked) => escape_start(&format!("{asked}\n\n{value}"), PREVIEW_MAX_BYTES),
+            None => escape_start(value, PREVIEW_MAX_BYTES),
+        };
+        preview.hidden_field_count = input.fields - 1 - usize::from(asked.is_some());
         if *key == "command" {
             preview.language = "sh";
         }
@@ -180,11 +254,16 @@ impl Rendered {
 }
 
 fn render(source: &str) -> Option<Rendered> {
+    Some(written(tokens(source)?))
+}
+
+/// The tokens written again as JSON.
+fn written(tokens: Vec<Token<'_>>) -> Rendered {
     let mut out = Rendered::default();
     // For each open object or array, whether it has a member.
     let mut members: Vec<bool> = Vec::new();
     let mut after_key = false;
-    for token in tokens(source)? {
+    for token in tokens {
         if let Token::Close(c) = token {
             out.text.push(c);
             members.pop();
@@ -213,5 +292,5 @@ fn render(source: &str) -> Option<Rendered> {
             Token::Close(_) => {}
         }
     }
-    Some(out)
+    out
 }

@@ -70,7 +70,7 @@ func coreCrateTable() map[string][]string {
 		coreTranscript: {corePlatform, coreURLPolicy},
 		coreProcess:    {corePlatform},
 		coreVendorPort: {corePlatform, coreProcess, coreTranscript},
-		coreClaude:     {corePlatform, coreProcess, coreTranscript, coreVendorPort},
+		coreClaude:     {corePlatform, coreProcess, coreTranscript, coreVendorPort, coreShellRules},
 		coreSecrets:    {corePlatform},
 		coreSecStore:   {corePlatform, coreSecrets, coreStorage, coreVault},
 		coreShellRules: {},

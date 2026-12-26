@@ -2,6 +2,8 @@
 //! ends it as a stop does; a mode change and a steer leave it to the user. A grant for the session is in line with the mode
 //! changes.
 
+use std::time::Duration;
+
 use fugue_platform::errcode::Code;
 
 use fugue_vendor_contract::ServerRequestKind;
@@ -102,6 +104,28 @@ async fn a_grant_for_the_session_waits_for_the_mode_change_before_it() {
     host.vendor.control_gate.release();
     switch.await.unwrap().unwrap();
     assert_eq!(host.answered(1).await, [("ask-1".to_owned(), true, false)]);
+    host.stop().await;
+}
+
+/// The last choice of the user wins: the grant was given first, so the mode asked for after it
+/// is the one the CLI ends in.
+// One thread: the steps below rely on it.
+#[tokio::test]
+async fn a_mode_asked_for_after_a_session_grant_follows_it_while_the_answer_is_recorded() {
+    let (host, session) = Host::working().await;
+    let ticket = host.ask(permission("ask-1", "turn-1")).await;
+    host.answer_held_back(&ticket, "allow_session").await;
+    run_others().await;
+    let (service, id) = (Arc::clone(&host.service), session.clone());
+    let switch = tokio::spawn(async move { service.set_mode_command("plan", &id, "plan").await });
+    run_others().await;
+    host.vendor.control_gate.hold();
+    host.snapshots.gate.release();
+    let sent = tokio::time::timeout(Duration::from_secs(30), host.vendor.control_gate.entered.notified()).await;
+    assert!(sent.is_ok(), "the mode change was never sent; log={}", host.log());
+    assert_eq!(host.vendor.decisions.lock().unwrap().len(), 1, "the mode change overtook the grant");
+    host.vendor.control_gate.release();
+    assert_eq!(switch.await.unwrap().unwrap().permission_mode, "plan");
     host.stop().await;
 }
 

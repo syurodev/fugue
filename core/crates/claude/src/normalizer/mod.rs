@@ -12,6 +12,7 @@ mod nested;
 mod notices;
 mod result;
 mod runs;
+mod seen;
 mod stream;
 mod subagents;
 mod system;

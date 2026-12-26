@@ -85,3 +85,41 @@ fn every_request_that_cannot_be_shown_is_refused() {
     let written = json!({"subtype":"can_use_tool","tool_name":"Write","input":{"content":"x".repeat(200 << 10)}});
     assert!(control(&mut n, "w", written).is_some() && n.take_refusal().is_none());
 }
+
+/// An answer names its request by the id alone: after a second request under it, the answer of
+/// the first must carry nothing of either.
+#[test]
+fn a_second_request_under_an_id_never_lends_its_grant_or_questions_to_the_answer() {
+    let bash = |rule: &str| {
+        json!({"subtype":"can_use_tool","tool_name":"Bash","input":{},"permission_suggestions":
+            [{"type":"addRules","behavior":"allow","destination":"session","rules":[{"toolName":"Bash","ruleContent":rule}]}]})
+    };
+    let edits = json!({"subtype":"can_use_tool","tool_name":"Edit","input":{},
+        "permission_suggestions":[{"type":"setMode","mode":"acceptEdits","destination":"session"}]});
+    let ask = |text: &str| {
+        json!({"subtype":"can_use_tool","tool_name":"AskUserQuestion","requires_user_interaction":true,
+            "input":{"questions":[{"question":text,"header":"h","multiSelect":false,"options":[{"label":"yes","description":""}]}]}})
+    };
+    let again = [
+        (bash("ls:*"), edits),
+        (bash("ls:*"), bash("rm:*")),
+        (ask("Keep the tables?"), ask("Drop the tables?")),
+        (bash("ls:*"), json!({"subtype":"elicitation"})),
+        (json!({"subtype":"elicitation"}), bash("ls:*")),
+        (bash("ls:*"), json!("no object")),
+    ];
+    let mut n = normalizer();
+    for (at, (first, second)) in again.into_iter().enumerate() {
+        let id = format!("r{at}");
+        control(&mut n, &id, first);
+        n.take_refusal();
+        assert!(control(&mut n, &id, second).is_none(), "{id}: the second is shown to nobody");
+        assert!(!n.grants_edits(&id), "{id}");
+        assert_eq!(refusal(&mut n).0, id);
+        let answers = [("q1".to_owned(), vec!["yes".to_owned()])].into();
+        let decision = Decision { allow: true, allow_session: true, answers, ..Decision::default() };
+        let line = String::from_utf8(n.control_answer(&id, &decision).unwrap()).unwrap();
+        assert!(line.contains(r#""subtype":"error""#), "{id}: {line}");
+        assert!(!line.contains("allow") && !line.contains("tables"), "{id}: {line}");
+    }
+}

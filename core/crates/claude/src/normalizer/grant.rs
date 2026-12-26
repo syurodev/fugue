@@ -15,8 +15,11 @@ const MAX_WORDS: usize = 256;
 const MAX_EFFECTS: usize = 16;
 /// The mode a grant may set; nothing above it.
 pub(crate) const ACCEPT_EDITS: &str = "acceptEdits";
-/// Tools whose every use may be granted: they run nothing and change nothing.
-const READING_TOOLS: [&str; 5] = ["Read", "Glob", "Grep", "LS", "WebSearch"];
+/// The one built-in tool whose every use may be granted: it reaches no file and runs nothing. A
+/// bare `Read`, `Glob`, `Grep` or `LS` would reach every file of the machine.
+const WHOLE_TOOL: &str = "WebSearch";
+/// Trees of the kernel: what is read there is other processes and devices.
+const SYSTEM_TREES: [&str; 3] = ["/proc", "/dev", "/sys"];
 /// Tools whose rules name paths.
 const PATH_TOOLS: [&str; 8] = ["Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "Glob", "Grep", "LS"];
 
@@ -89,11 +92,16 @@ impl Places {
         Self { workspace: Some(real(workspace)), home: home.filter(|home| home.is_absolute()).map(real) }
     }
 
-    /// Whether `path` is the root, the home directory or above it, or above the workspace.
+    /// Whether `path` is the root, the home directory or above it, above the workspace or in a
+    /// tree of the kernel.
     fn wide(&self, path: &Path) -> bool {
+        // A file system may not tell letter case apart. Comparing without it only refuses more.
+        let fold = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+        let path = fold(path);
         path.parent().is_none()
-            || self.home.as_ref().is_some_and(|home| home.starts_with(path))
-            || self.workspace.as_ref().is_none_or(|workspace| workspace != path && workspace.starts_with(path))
+            || SYSTEM_TREES.iter().any(|tree| path.starts_with(tree))
+            || self.home.as_ref().is_some_and(|home| fold(home).starts_with(&path))
+            || self.workspace.as_deref().map(fold).is_none_or(|workspace| workspace != path && workspace.starts_with(&path))
     }
 
     /// A directory that is exactly what it reads as, and not too wide.
@@ -136,18 +144,42 @@ fn one_mcp_tool(tool: &str) -> bool {
     tool.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")).is_some_and(|(server, name)| !server.is_empty() && !name.is_empty())
 }
 
+/// A rule of `Bash` is offered for one command of a program that is named plainly and does not
+/// run what it is given. `:*` after the name is the CLI's "and any arguments".
+fn one_program(content: &str) -> bool {
+    let first = content.split(' ').next().unwrap_or_default();
+    let name = first.strip_suffix(":*").unwrap_or(first);
+    !name.is_empty()
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || "_-.+".contains(c))
+        && !fugue_shellrules::runs_what_it_is_given(name)
+        // An operator would bring a second program that was not looked at.
+        && !content.contains(['&', '|', '<', '>', '`', '$'])
+}
+
+/// A rule of `WebFetch` is offered for one host.
+fn one_host(content: &str) -> bool {
+    content
+        .strip_prefix("domain:")
+        .is_some_and(|host| !host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'))
+}
+
 fn rule_words(rule: &Rule, places: &Places) -> Option<String> {
     let tool = rule.tool.as_str();
     if tool.is_empty() || !tool.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
         return None;
     }
     let Some(content) = rule.content.as_deref() else {
-        return (READING_TOOLS.contains(&tool) || one_mcp_tool(tool)).then(|| format!("every {tool} call"));
+        return (tool == WHOLE_TOOL || one_mcp_tool(tool)).then(|| format!("every {tool} call"));
     };
     // Only wildcards, or one before anything else, is the whole tool.
     let whole = content.trim_matches(['*', ':', ' ']).is_empty() || content.starts_with('*');
-    let wide = PATH_TOOLS.contains(&tool) && !places.pattern(content);
-    (plain(content) && !whole && !wide).then(|| format!("{tool}({content})"))
+    // Only what is listed here: a rule of another tool is not understood.
+    let offered = match tool {
+        "Bash" => one_program(content),
+        "WebFetch" => one_host(content),
+        _ => PATH_TOOLS.contains(&tool) && places.pattern(content),
+    };
+    (plain(content) && !whole && offered).then(|| format!("{tool}({content})"))
 }
 
 fn update(suggested: Suggested, places: &Places, words: &mut Vec<String>) -> Option<Update> {
@@ -165,12 +197,13 @@ fn update(suggested: Suggested, places: &Places, words: &mut Vec<String>) -> Opt
                 if !plain(directory) || !places.directory(directory) {
                     return None;
                 }
-                words.push(format!("directory {directory}"));
+                words.push(format!("read files in {directory}, and change them when edits are allowed"));
             }
             Some(Update::Directories { destination, directories, kind: "addDirectories" })
         }
         ("setMode", None, None, None, Some(ACCEPT_EDITS)) => {
-            words.push("all file edits".to_owned());
+            // The mode also lets the CLI run its file commands, `rm` and `sed` among them.
+            words.push("edit, move and delete files in the working directory without asking".to_owned());
             Some(Update::Mode { destination, mode: ACCEPT_EDITS, kind: "setMode" })
         }
         _ => None,

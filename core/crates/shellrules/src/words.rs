@@ -104,6 +104,11 @@ fn wrapper(base: &str) -> Option<Wrapper> {
     Some(Wrapper { valued, bare, operands })
 }
 
+/// Whether `base` is a program whose words another program runs.
+pub(crate) fn is_wrapper(base: &str) -> bool {
+    wrapper(base).is_some()
+}
+
 /// An option written with its value attached: `-o0`, `--signal=KILL`, `nice -5`.
 fn attached(base: &str, spec: &Wrapper, word: &str) -> bool {
     if base == "nice" && word.len() > 1 && word[1..].bytes().all(|b| b.is_ascii_digit()) {

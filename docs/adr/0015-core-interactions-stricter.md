@@ -59,13 +59,25 @@ and nothing else:
 - The vendor's suggestions are read into a closed type: rules that allow, added directories and the mode `acceptEdits`.
   The destination is the session. What is sent is built from what was read; nothing is passed through.
 - Every effect is in the option's text, so it is part of what identifies the request and of the recorded decision.
-- Anything unknown, a removed or denying rule, another mode, a whole-tool rule for a tool that runs or changes
-  something, a path or directory of `/`, the home directory or above the working directory, or words that do not fit
-  untruncated: no session grant. Allowing once stays.
-- The mode the grant set is recorded like any mode change.
+- What is offered is listed, and anything else is no session grant; allowing once stays:
+  - a whole tool only for `WebSearch` and one MCP tool named in full: a bare `Read`, `Glob`, `Grep` or `LS` reaches
+    every file of the machine;
+  - a `Bash` rule of one command without shell operators, whose program is named plainly and does not run what it is
+    given (shells, interpreters, wrappers, package runners, as `shellrules` knows them);
+  - a `WebFetch` rule of one host;
+  - a rule or directory of files that is not `/`, the home directory or above it (in any letter case), above the working
+    directory, or in `/proc`, `/dev` or `/sys`;
+  - words that fit untruncated.
+- `acceptEdits` is named by what the CLI does under it, not only "edits": it also runs its file commands (`mkdir`,
+  `touch`, `rm`, `rmdir`, `mv`, `cp`, `sed`) in the working directory and the added ones. An added directory is read,
+  and changed when edits are allowed.
+- The mode the grant set is recorded like any mode change. The line of mode changes is held from the moment the answer
+  is in until the grant is written, so a mode the user asks for after answering follows it. A hung answer holds back
+  nothing that could be sent: a change needs the same session actor and the same input of the CLI, and one that waits too
+  long gives up, says nothing was sent and can be asked again.
 - What was granted lives in the CLI's process. Neither a change of the workspace policy nor a vault lock takes it back,
-  and the adapter knows no request that does. Changing the permission mode ends "all file edits"; rules and directories
-  end with the process, so the user closes the session and resumes it.
+  and the adapter knows no request that does. Changing the permission mode ends the `acceptEdits` grant; rules and
+  directories end with the process, so the user closes the session and resumes it.
 
 ### Defects of the Go host
 
@@ -81,7 +93,8 @@ Found by the review of the port; it keeps them, being frozen.
 
 ### Cards
 
-- The card of `ExitPlanMode` shows the plan itself. A card that cannot show the whole input says so, with its size.
+- The card of `ExitPlanMode` shows the plan itself, and above it what the plan asks to run without asking
+  (`allowedPrompts`), each entry readable. A card that cannot show the whole input says so, with its size.
 - A run of 8 or more line breaks, or of 80 or more blanks on a line, is written as `\u{A*500}` or `\u{20*400}`, spaces
   and tabs counted apart, and counts as a hidden character. So does layout that keeps content off the first screen: many near-empty or comment lines, one
   line again and again, wide gaps that add up to 80 columns. A long input of varied lines is not padding: it is shown in
