@@ -4,6 +4,7 @@ mod delta;
 mod items;
 mod limits;
 mod parity;
+mod real_cli;
 mod redaction;
 mod safety;
 mod support;

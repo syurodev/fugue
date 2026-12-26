@@ -111,6 +111,19 @@ fn go_defects_of_the_person(name: &str, go: (&mut Value, &mut Value), own: (&mut
     }
 }
 
+/// What the real CLI showed and the Go host does not follow (ADR 0018): it takes a status that only
+/// names the mode for a request, and shows the echo of an interrupt during a tool call as a frame it
+/// does not know. Here both are silent, and the mode is reported.
+fn go_defects_of_the_real_cli(name: &str, go_steps: &mut Value) {
+    if name != "real/cli" {
+        return;
+    }
+    let shown: Vec<(u64, &str)> =
+        go_steps.as_array().into_iter().flatten().map(|s| (s["line"].as_u64().unwrap(), s["op"].as_str().unwrap())).collect();
+    assert_eq!(shown, [(1, "activity"), (2, "activity"), (2, "record")], "{name}: the steps of the Go host");
+    *go_steps = Value::Null;
+}
+
 /// Where this adapter is stricter than the Go host (ADR 0015): the Go output of one scenario is
 /// rewritten, and every rewrite has to find what it replaces.
 fn go_defects(name: &str, requests: &mut Value) {
@@ -177,6 +190,7 @@ fn scenarios_normalize_and_answer_as_go_does() {
         let mut expected = scenario["requests"].clone();
         let mut expected_steps = scenario["steps"].clone();
         go_defects(name, &mut expected);
+        go_defects_of_the_real_cli(name, &mut expected_steps);
         go_defects_of_the_person(name, (&mut expected_steps, &mut expected), (&mut got, &mut requests));
         let mut pairs = [
             ("steps", expected_steps, Value::Array(got)),

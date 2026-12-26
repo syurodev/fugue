@@ -188,7 +188,7 @@ func runVendorControls(h *contractHost) {
 	h.served(contractCall(h, "cancel queued", client.CancelSessionQueued, cancelQueued) == nil)
 	h.awaitState(client, "ready")
 	contractCall(h, "list", client.ListSessions, &vendorsv1.ListSessionsRequest{})
-	h.readSession(conn, "controlled", id)
+	h.readSteered(conn, "controlled", id)
 	h.served(contractCall(h, "close", client.CloseSession, &vendorsv1.CloseSessionRequest{CommandId: "controls-close", SessionId: id}) == nil)
 	h.awaitState(client, "closed")
 	steer("steer when closed", "steer-2", "too late")

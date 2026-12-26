@@ -7,10 +7,11 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_process::{StopProof, StopStatus};
 use fugue_transcript::{Content, Kind, Metadata, NoticeContent, NoticeMetadata};
 use fugue_vendor_contract::{transition, CloseReason, Fact, FactKind, SessionState, WaitingReason};
-use fugue_vendorstore::{Event, Item as StoreItem, StoredItem};
+use fugue_vendorstore::Event;
 
 use super::actor::{Actor, Fault, SESSION_CLOSED, STATE_CHANGED, TURN_ENDED};
 use super::live::Signal;
+use super::lost::lost_runs;
 use crate::config::LogLevel;
 
 const PROCESS_EXITED: &str = "VendorProcessExited";
@@ -29,23 +30,6 @@ fn status(proved: bool) -> &'static str {
 /// Whether the stop proves that the whole tree is gone.
 fn tree_gone(proof: &Result<StopProof, Error>) -> bool {
     proof.as_ref().is_ok_and(|proof| proof.status == StopStatus::Proved || proof.tree_confirmed_gone())
-}
-
-/// The event that marks unknown one run whose process is gone.
-pub(super) fn lost_run(stored: StoredItem) -> Event {
-    let mut metadata = stored.metadata;
-    "unknown".clone_into(&mut metadata.status);
-    let mut updated = Event::new("TranscriptItemUpdated");
-    updated.item = Some(StoreItem {
-        metadata,
-        id: stored.id,
-        turn_id: stored.turn_id,
-        kind: stored.kind,
-        revision: stored.revision,
-        content: None,
-        raw: None,
-    });
-    updated
 }
 
 /// The newest `limit` bytes of `text`, from a character boundary on.
@@ -158,13 +142,13 @@ impl Actor {
         Ok(())
     }
 
-    /// Marks unknown every run the gone process left not ended. It is metadata only, so a locked
-    /// vault does not hold it back.
+    /// Marks unknown every run and tool call the gone process left not ended. It is metadata
+    /// only, so a locked vault does not hold it back.
     pub(super) async fn settle(&mut self) -> Result<(), Fault> {
         let records = self.host.transcripts.records();
-        let items = records.unsettled_items(&self.info.id).await.map_err(|err| Fault::write("settle", "", &err))?;
-        for stored in items {
-            self.append(lost_run(stored)).await?;
+        let events = lost_runs(records, &self.info.id).await.map_err(|err| Fault::write("settle", "", &err))?;
+        for event in events {
+            self.append(event).await?;
         }
         Ok(())
     }

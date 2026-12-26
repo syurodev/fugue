@@ -11,6 +11,7 @@ use tokio::sync::oneshot;
 
 use super::events::Cursor;
 use super::shared::{lock, Answer, Phase, Shared};
+use super::start::STOP_INTERRUPT_ID;
 use crate::TITLE_ID_PREFIX;
 
 /// How long a title generation may take.
@@ -39,6 +40,10 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
             Err(end) => break end,
         };
         if shared.closing.is_cancelled() {
+            // Of a closing session only the answer to its stop's interrupt is looked for.
+            if line.windows(STOP_INTERRUPT_ID.len()).any(|part| part == STOP_INTERRUPT_ID.as_bytes()) {
+                shared.stop_ask.answered.cancel();
+            }
             continue;
         }
         // A line that is no frame is dropped; the stream goes on.
@@ -120,8 +125,10 @@ fn route(shared: &Arc<Shared>, observation: &Observation, handshake: &mut Handsh
     // Taken as soon as it is routed, with or without a waiter.
     let payload = observation.control_response.as_ref().and_then(|r| lock(&shared.normalizer).take_control_answer(&r.request_id));
     let mut state = shared.state();
+    // In the order of the CLI's output, so that the newest report stands.
     if !observation.permission_mode.is_empty() {
         state.mode.clone_from(&observation.permission_mode);
+        state.mode_reports += 1;
     }
     if observation.init.is_some() {
         if state.phase == Phase::Starting {

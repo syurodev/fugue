@@ -16,6 +16,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::events::Queued;
+use super::start::StopAsk;
 use crate::limits::MAX_INBOUND;
 use crate::{control_request, ControlRequest, Normalizer, Titler};
 
@@ -86,6 +87,9 @@ pub(super) struct State {
     /// The stream ended on a frame over the limit.
     pub(super) frame_too_large: bool,
     pub(super) mode: String,
+    /// How often the CLI named its mode, so that a mode the session infers does not go over a
+    /// report that came after it.
+    pub(super) mode_reports: u64,
     pub(super) effort: String,
     pub(super) waiters: HashMap<String, oneshot::Sender<Answer>>,
     pub(super) pending: Ids,
@@ -104,6 +108,7 @@ impl Default for State {
             turn_done: CancellationToken::new(),
             frame_too_large: false,
             mode: String::new(),
+            mode_reports: 0,
             effort: String::new(),
             waiters: HashMap::new(),
             pending: Ids::new(MAX_PENDING),
@@ -136,6 +141,8 @@ pub(super) struct Shared {
     pub(super) normalizer: Mutex<Normalizer>,
     /// One writer at a time, so that a turn's state and its line go together.
     pub(super) write: Arc<tokio::sync::Mutex<()>>,
+    /// Shared with the interrupt step of the stop order.
+    pub(super) stop_ask: Arc<StopAsk>,
     /// The refusals that wait to be written.
     pub(super) refusals: Arc<tokio::sync::Semaphore>,
     /// One effort change at a time: it reads, writes and reads back.
@@ -164,6 +171,7 @@ impl Shared {
         redactor: Arc<dyn Redactor>,
         normalizer: Normalizer,
         write: Arc<tokio::sync::Mutex<()>>,
+        stop_ask: Arc<StopAsk>,
         state: State,
         titler: Titler,
         events: mpsc::Sender<Queued>,
@@ -175,6 +183,7 @@ impl Shared {
             redactor,
             normalizer: Mutex::new(normalizer),
             write,
+            stop_ask,
             refusals: Arc::new(tokio::sync::Semaphore::new(MAX_INBOUND)),
             effort: tokio::sync::Mutex::new(()),
             state: Mutex::new(state),

@@ -5,10 +5,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
-use fugue_process::{Env, Identity, Interrupt, Options, Process, ProcessHost, StopProof};
+use fugue_process::{Env, Identity, Interrupt, Options, Process, ProcessHost, Stdin, StopProof, StopTimeouts};
 use fugue_vendor_contract::{handshake_timeout, ExitStatus, PeerOwner, Session, SlashCommand, Spawning, StartSpec};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
 
 use super::adapter::ClaudeAdapter;
 use super::events::ClaudeEvents;
@@ -21,7 +22,10 @@ use crate::{control_request, ControlRequest, Normalizer, Titler, INITIALIZE_ID_P
 const EVENT_BUFFER: usize = 256;
 /// The pause before the one retry of a spawn whose scope was not free yet.
 const RESPAWN_PAUSE: Duration = Duration::from_millis(200);
-const STOP_INTERRUPT_ID: &str = "req-stop-interrupt";
+pub(super) const STOP_INTERRUPT_ID: &str = "req-stop-interrupt";
+/// How long a stop waits for the CLI to take its interrupt before stdin is closed. It comes out of
+/// the time the stop order gives the interrupt, so a stop is no longer for it.
+const STOP_INTERRUPT_WAIT: Duration = Duration::from_millis(1500);
 
 /// One running Claude Code session. Dropping it stops the process tree.
 pub struct ClaudeSession {
@@ -29,20 +33,54 @@ pub struct ClaudeSession {
     events: Mutex<Option<ClaudeEvents>>,
 }
 
-/// The protocol interrupt of the stop order. It is skipped while a write holds the lock, so that a
-/// CLI that reads nothing cannot hold the stop up.
-fn stop_interrupt(write: Arc<tokio::sync::Mutex<()>>) -> Interrupt {
+/// What the stop order asks of the CLI before its stdin is closed.
+#[derive(Default)]
+pub(super) struct StopAsk {
+    /// The handshake is done, so the CLI may be running something.
+    pub(super) ready: CancellationToken,
+    /// The CLI answered the interrupt of the stop.
+    pub(super) answered: CancellationToken,
+}
+
+/// The first step of the stop order: the protocol interrupt, then the end of stdin. In this order,
+/// because the CLI does not heed the end of its input while a tool runs. It cancels the queued
+/// messages too, so that the CLI goes on with none. All of it is bounded, and a CLI that reads
+/// nothing only has its stdin closed.
+fn stop_interrupt(write: Arc<tokio::sync::Mutex<()>>, ask: Arc<StopAsk>) -> Interrupt {
     Arc::new(move |stdin| {
-        let write = Arc::clone(&write);
+        let (write, ask) = (Arc::clone(&write), Arc::clone(&ask));
         Box::pin(async move {
-            let Ok(_one) = write.try_lock() else { return Ok(()) };
-            let line = control_request(STOP_INTERRUPT_ID, &ControlRequest::Interrupt { cancel_queued: false })?;
-            match stdin.write_line(&line).await {
-                Err(error) if fugue_process::kind_of(&error) != Some(fugue_process::Kind::StdinClosed) => Err(error),
-                _ => Ok(()),
-            }
+            let asked = async {
+                if ask.ready.is_cancelled() {
+                    interrupt_first(&stdin, &write, &ask.answered).await
+                } else {
+                    Ok(())
+                }
+            };
+            let sent = tokio::time::timeout(STOP_INTERRUPT_WAIT, asked).await.unwrap_or(Ok(()));
+            stdin.close().await;
+            sent
         })
     })
+}
+
+async fn interrupt_first(stdin: &Stdin, write: &tokio::sync::Mutex<()>, answered: &CancellationToken) -> Result<(), Error> {
+    let line = control_request(STOP_INTERRUPT_ID, &ControlRequest::Interrupt { cancel_queued: true })?;
+    let one = write.lock().await;
+    let written = stdin.write_line(&line).await;
+    drop(one);
+    match written {
+        Ok(()) => answered.cancelled().await,
+        Err(error) if fugue_process::kind_of(&error) != Some(fugue_process::Kind::StdinClosed) => return Err(error),
+        Err(_) => {}
+    }
+    Ok(())
+}
+
+/// The stop times of a session: the interrupt step has its own wait taken out of it.
+fn stop_timeouts() -> StopTimeouts {
+    let timeouts = StopTimeouts::default();
+    StopTimeouts { interrupt: timeouts.interrupt - STOP_INTERRUPT_WAIT, ..timeouts }
 }
 
 /// A stop of the previous process of this session may still hold its scope for a moment: one
@@ -83,6 +121,7 @@ impl ClaudeSession {
         let initialize = control_request(&init_id, &ControlRequest::Initialize)?;
 
         let write = Arc::new(tokio::sync::Mutex::new(()));
+        let stop_ask = Arc::new(StopAsk::default());
         let options = Options {
             argv,
             cwd: Some(spec.cwd.clone()),
@@ -91,7 +130,8 @@ impl ClaudeSession {
             xdg_runtime_dir: config.xdg_runtime_dir.clone(),
             memory_max: spec.memory_max.clone(),
             cpu_weight: spec.cpu_weight,
-            interrupt: Some(stop_interrupt(Arc::clone(&write))),
+            interrupt: Some(stop_interrupt(Arc::clone(&write), Arc::clone(&stop_ask))),
+            timeouts: stop_timeouts(),
             on_escalation: config.on_escalation.clone(),
             ..Options::default()
         };
@@ -111,6 +151,7 @@ impl ClaudeSession {
             Arc::clone(&config.redactor),
             normalizer,
             write,
+            stop_ask,
             state,
             Titler::new(spec.has_title),
             send,
@@ -133,7 +174,10 @@ impl ClaudeSession {
         };
         let result = tokio::time::timeout(budget, ready).await.unwrap_or_else(|_| Err(handshake_timeout()));
         let result = match result {
-            Ok(()) => session.apply_start_mode(&spec.permission_mode).await,
+            Ok(()) => {
+                session.shared.stop_ask.ready.cancel();
+                session.apply_start_mode(&spec.permission_mode).await
+            }
             error => error,
         };
         match result {
@@ -153,8 +197,8 @@ impl ClaudeSession {
         self.set_permission_mode(mode).await.map(drop)
     }
 
-    /// Closes stdin and runs the stop order, once; every call gets the same proof. The work goes on
-    /// when a caller stops waiting.
+    /// Runs the stop order, once; every call gets the same proof. The work goes on when a caller
+    /// stops waiting.
     pub(super) async fn stop(&self) -> Option<StopProof> {
         begin_stop(&self.shared);
         self.shared.stopped.cancelled().await;
@@ -230,8 +274,10 @@ pub(super) fn begin_stop(shared: &Arc<Shared>) {
     // Made outside the task: a runtime that is gone drops the task unrun, and `close` must still return.
     let done = shared.stopped.clone().drop_guard();
     shared.runtime.clone().spawn(async move {
-        shared.process.close_stdin().await;
+        // The order interrupts the CLI and then closes stdin; this closes it on the paths that
+        // skip that step.
         let outcome = shared.process.stop(&shared.hurry).await;
+        shared.process.close_stdin().await;
         *lock(&shared.proof) = Some(outcome.proof);
         shared.reader_done.cancelled().await;
         drop(done);

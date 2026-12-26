@@ -12,6 +12,7 @@ mod grant;
 mod inbound;
 mod launch;
 mod parity;
+mod real_cli;
 mod review;
 mod security;
 mod session;

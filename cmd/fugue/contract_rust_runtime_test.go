@@ -75,7 +75,10 @@ func vendorCases() []contractCase {
 		{name: "a vendor process is no client", seed: seedFlag(flagKnock), run: runVendorKnock, stored: goView},
 		{name: "a vendor session", seed: seedVendor, run: runVendorSession, stored: goView},
 		{name: "vendor control refusals", seed: seedVendor, run: runVendorControlRefusals},
-		{name: "vendor controls", seed: seedFlag(flagControls), run: runVendorControls, stored: goView},
+		{
+			name: "vendor controls", seed: seedFlag(flagControls), run: runVendorControls, stored: steeredView,
+			gaps: []contractGap{steeredGap("controlled")},
+		},
 		{name: "a turn that changes files", seed: seedTurnRepo, run: runTurnChanges, stored: goView},
 	}
 }

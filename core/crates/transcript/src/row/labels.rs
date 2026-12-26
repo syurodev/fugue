@@ -84,6 +84,7 @@ pub fn summary_label(verb: &str, count: i64) -> String {
         VERB_HOOK => ("Ran", "hooks"),
         _ => ("Used", "tools"),
     };
+    let noun = if count == 1 { noun.strip_suffix('s').unwrap_or(noun) } else { noun };
     format!("{action} {count} {noun}")
 }
 

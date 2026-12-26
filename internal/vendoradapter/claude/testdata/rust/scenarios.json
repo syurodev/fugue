@@ -456,6 +456,14 @@
     "{\"type\":\"result\",\"subtype\":\"error_during_execution\",\"is_error\":true,\"uuid\":\"u6\",\"terminal_reason\":\"aborted_streaming\",\"usage\":{}}"
    ],
    "answers": []
+  },
+  {
+   "name": "real/cli",
+   "lines": [
+    "{\"type\":\"system\",\"subtype\":\"status\",\"uuid\":\"p1\",\"session_id\":\"s\",\"status\":null,\"permissionMode\":\"default\"}",
+    "{\"type\":\"user\",\"uuid\":\"p2\",\"session_id\":\"s\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Request interrupted by user for tool use]\"}]}}"
+   ],
+   "answers": []
   }
  ]
 }

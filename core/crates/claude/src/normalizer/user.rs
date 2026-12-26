@@ -15,7 +15,8 @@ use crate::wire::{self, Obj, Read};
 const COMPACTED: &str = "Context compacted";
 /// The summary kept in memory; the views cut further.
 const MAX_SUMMARY_BYTES: usize = 64 * 1024;
-const INTERRUPT_MARKER: &str = "[Request interrupted by user]";
+/// The CLI's own echo of an interrupt; the second is the one for a turn stopped during a tool call.
+const INTERRUPT_MARKERS: [&str; 2] = ["[Request interrupted by user]", "[Request interrupted by user for tool use]"];
 
 pub(super) struct ToolResult<'a> {
     pub(super) tool_use_id: String,
@@ -91,7 +92,9 @@ fn user_texts(content: Option<&RawValue>) -> Option<Vec<String>> {
 }
 
 fn is_interrupt_echo(content: Option<&RawValue>) -> bool {
-    content.and_then(|raw| parts(raw).ok()).is_some_and(|p| matches!(&p[..], [(kind, text)] if kind == "text" && text == INTERRUPT_MARKER))
+    content
+        .and_then(|raw| parts(raw).ok())
+        .is_some_and(|p| matches!(&p[..], [(kind, text)] if kind == "text" && INTERRUPT_MARKERS.contains(&text.as_str())))
 }
 
 /// One bare string wrapped in the stdout tags; a content array, which is how the user's own text is
