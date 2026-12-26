@@ -200,7 +200,8 @@ impl Render for TranscriptView {
         })
         .with_list_style(gpui::StyleRefinement::default().pb(px(reserve)).px(px(GUTTER)))
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
-        .with_bottom_fade(canvas_bg);
+        .with_bottom_fade(canvas_bg)
+        .with_jump_button_renderer(ui_kit::over_rows);
         let body = match message {
             // Keyed by session, so each one waits its own short while before the placeholder shows.
             Some(_) if loading => {
