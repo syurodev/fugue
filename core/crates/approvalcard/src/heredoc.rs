@@ -64,7 +64,8 @@ impl Ahead<'_, '_> {
             '\'' | '"' => loop {
                 match self.next()? {
                     c if c == quote => break,
-                    '\n' => return None,
+                    // In double quotes a backslash may be dropped from the delimiter.
+                    '\n' | '\\' => return None,
                     c => delimiter.push(c),
                 }
             },
@@ -85,6 +86,10 @@ impl Ahead<'_, '_> {
             let line = if indented { line.trim_start_matches('\t') } else { line.as_str() };
             if line == delimiter {
                 break;
+            }
+            // bash ends the text at `EOF)` too, and runs what follows.
+            if line.starts_with(&delimiter) {
+                return None;
             }
         }
         while self.rest.next_if(|c| matches!(c, ' ' | '\t' | '\n')).is_some() {}

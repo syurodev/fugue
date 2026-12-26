@@ -247,6 +247,9 @@ const HANDED_OVER: &[(&str, Level)] = &[
     ("git commit -m \"$(cat <<'EOF'\ntext\nEOF\nid\n)\"", Medium),
     ("git commit -m \"$(bash <<'EOF'\nls\nEOF\n)\"", Medium),
     ("git commit -m \"$(cat <<'EOF'\ntext\n)\"", Medium),
+    // Where the shell ends the text before the reader would: what follows runs.
+    ("git commit -m \"$(cat <<'EOF'\ntext\nEOF)\"; s\\udo id #\nEOF\n)\"", High),
+    ("git commit -m \"$(cat <<\"E\\\\F\"\ntext\nE\\F\n)\"; s\\udo id #\nE\\\\F\n)\"", High),
     ("$(cat <<'EOF'\nid\nEOF\n)", Medium),
     ("eval \"$(cat <<'EOF'\nid\nEOF\n)\"", Medium),
     ("bash -c \"$(cat <<'EOF'\nid\nEOF\n)\"", Medium),
