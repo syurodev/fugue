@@ -18,6 +18,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "fugue/sessiontools/v1/sessiontools.proto",
         "fugue/vault/v1/vault.proto",
         "fugue/vendors/v1/vendors.proto",
+        "fugue/vendors/v1/composer.proto",
         "fugue/accounts/v1/accounts.proto",
         "fugue/secrets/v1/secrets.proto",
         "fugue/transcript/v1/transcript.proto",

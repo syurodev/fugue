@@ -1,6 +1,7 @@
 //! The vendor runtime over a real store, vault and transcript service, with the fake vendor of
 //! `fake.rs`.
 
+mod composer;
 mod controls;
 mod delivery;
 mod end;
@@ -12,6 +13,7 @@ mod order;
 mod peers;
 mod resume;
 mod served;
+mod spaces;
 mod steer;
 mod stop;
 mod turns;
@@ -32,7 +34,7 @@ use fugue_storage::{db_error, Store};
 use fugue_vault::{SqlKeyringStore, Vault};
 use fugue_vendor_contract::{AccountVendor, Accounts};
 use fugue_vendorstore::{Config, RecordedEvent, VendorStore};
-use fugue_workspace::{RootSpec, Workspaces};
+use fugue_workspace::RootSpec;
 
 use super::*;
 use crate::config::LogLevel;
@@ -40,6 +42,7 @@ use crate::events::EventHub;
 use crate::log::HostLogger;
 use crate::services::transcript::{Ports as TranscriptPorts, Protected, Transcripts};
 use fake::{FakeAdapter, HeldSnapshots, Vendor};
+use spaces::Spaces;
 
 const KEYRING: &str = include_str!("../../../../../../internal/vault/testdata/keyring-cheap.json");
 const PASSWORD: &str = "master-pw";
@@ -77,18 +80,11 @@ impl Data {
         vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
         let secrets = SecretStore::new(Arc::clone(&store), vault.clone(), Arc::clone(&clock), Arc::new(Sequence::new("secret")));
         secrets.put(Scope::global(), "token", "", Secret::new(SECRET.as_bytes().to_vec())).await.unwrap();
-        let spaces = Arc::new(workspaces(&dir));
+        let spaces = Arc::new(spaces::model(&dir));
         let repo = RootSpec { name: "repo".to_owned(), path: dir.join("repo").to_string_lossy().into_owned(), access: "rw".to_owned() };
         let workspace = store.call(move |conn| Ok(spaces.create(conn, "w", &[repo]).map(|created| created.id))).await.unwrap().unwrap();
         Self { dir, store, vault, workspace }
     }
-}
-
-fn workspaces(dir: &std::path::Path) -> Workspaces {
-    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
-    let env = [("HOME".into(), dir.join("home").into_os_string())];
-    boot::workspaces(&dir.join("data"), &env, clock, ids).unwrap()
 }
 
 /// One host over `data`; a second one over the same data is a restart.
@@ -132,13 +128,12 @@ impl Host {
         let claude = AccountVendor { name: "claude".to_owned(), direct_quota: true };
         let accounts = Arc::new(Accounts::new(Arc::clone(&clock), &[claude]));
         let ports = Ports {
-            store: Arc::clone(&data.store),
             vault: data.vault.clone(),
             transcripts: Arc::clone(&transcripts),
             hub: Arc::clone(&hub),
             logger,
             adapter: Arc::new(FakeAdapter(Arc::clone(&vendor))),
-            workspaces: Arc::new(workspaces(&data.dir)),
+            workspaces: Arc::new(Spaces { model: Arc::new(spaces::model(&data.dir)), store: Arc::clone(&data.store) }),
             ids,
             snapshots: Arc::clone(&snapshots) as Arc<dyn TurnSnapshots>,
             relay: Arc::new(RefuseAll),

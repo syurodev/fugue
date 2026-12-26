@@ -17,6 +17,7 @@ mod lifecycle;
 mod look;
 mod notice;
 mod routes;
+mod sessions;
 mod view;
 mod watch;
 mod work;
@@ -43,6 +44,8 @@ use crate::events::{Event, EventHub, DEFAULT_RING_CAP};
 use crate::state::{ClientKind, HostState};
 
 pub(crate) use routes::routes;
+#[cfg(test)]
+pub(crate) use sessions::{session_directory, session_limits};
 
 const WORKSPACES: &str = "workspaces";
 const WORKSPACE_FILES: &str = "workspace_files";

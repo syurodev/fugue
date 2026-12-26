@@ -12,7 +12,7 @@ use fugue_process::{Identity, Reason, StopProof, StopStatus};
 use fugue_transcript::{Content, TurnDiffMetadata};
 use fugue_vendor_contract::{
     turn_not_running, AccountHome, Adapter, Capability, CloseReason, Controls, Decision, Events, ExitStatus, Input, Model, Observation,
-    PeerOwner, Probe, Session, Spawning, StartSpec, TurnRef,
+    PeerOwner, Probe, Session, SlashCommand, Spawning, StartSpec, TurnRef,
 };
 use futures::future::BoxFuture;
 use futures::FutureExt;
@@ -116,6 +116,7 @@ pub(super) struct Vendor {
     /// How often the models were listed.
     pub(super) listed: AtomicUsize,
     pub(super) models: Mutex<Vec<Model>>,
+    pub(super) commands: Mutex<Vec<SlashCommand>>,
 }
 
 impl Vendor {
@@ -277,6 +278,10 @@ impl Session for FakeSession {
 
     fn permission_mode(&self) -> String {
         self.vendor.mode.lock().unwrap().clone()
+    }
+
+    fn slash_commands(&self) -> Vec<SlashCommand> {
+        self.vendor.commands.lock().unwrap().clone()
     }
 
     fn exit_status(&self) -> ExitStatus {

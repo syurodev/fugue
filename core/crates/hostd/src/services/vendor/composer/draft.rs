@@ -1,0 +1,171 @@
+//! `GetDraftComposer`: what a pane with no session yet offers.
+
+use std::sync::Arc;
+
+use tokio::time::Instant;
+
+use fugue_proto::generated::fugue::vendors::v1 as pb;
+use fugue_vendor_contract::composer::{self, DraftChoice, DraftSession, Listing, MenuGroup, MenuRow, MenuVendorInput};
+use fugue_vendor_contract::CheckOutcome;
+
+use super::super::failure::{self, public, Failed};
+use super::super::start::CLAUDE;
+use super::super::VendorSessions;
+use super::{effort_option, permission_chip, permission_modes, vendor_name, vendor_wire, LISTING_WAIT};
+use crate::services::accounts::VendorAccounts;
+
+/// The workspace of a draft: its name and the roots that are on disk. Nothing is blocked while no
+/// workspace is named.
+#[derive(Default)]
+struct Roots {
+    known: bool,
+    name: String,
+    usable: Vec<String>,
+}
+
+fn choice_of(choice: &pb::DraftChoice, workspace: &str) -> DraftChoice {
+    DraftChoice {
+        vendor: vendor_name(choice.vendor.as_known()).to_owned(),
+        model: choice.model.clone(),
+        effort: choice.effort.clone(),
+        permission_mode: choice.permission_mode.clone(),
+        workspace_id: workspace.to_owned(),
+        root_name: choice.root_name.clone(),
+    }
+}
+
+fn choice_wire(choice: &DraftChoice) -> pb::DraftChoice {
+    pb::DraftChoice {
+        vendor: vendor_wire(&choice.vendor).into(),
+        model: choice.model.clone(),
+        effort: choice.effort.clone(),
+        permission_mode: choice.permission_mode.clone(),
+        workspace_id: choice.workspace_id.clone(),
+        root_name: choice.root_name.clone(),
+        ..Default::default()
+    }
+}
+
+fn row(row: MenuRow) -> pb::ModelMenuRow {
+    pb::ModelMenuRow { is_default: row.default, id: row.id, label: row.label, sub: row.sub, checked: row.checked, ..Default::default() }
+}
+
+fn group(group: MenuGroup) -> pb::ModelMenuGroup {
+    pb::ModelMenuGroup {
+        vendor: vendor_wire(&group.vendor).into(),
+        title: group.title,
+        reason: group.reason.to_owned(),
+        rows: group.rows.into_iter().map(row).collect(),
+        more: group.more.into_iter().map(row).collect(),
+        loading: group.loading,
+        ..Default::default()
+    }
+}
+
+/// The model chip, the effort menu of the choice's model and the permission chip.
+fn controls(out: &mut pb::GetDraftComposerResponse, choice: &DraftChoice, input: Option<&MenuVendorInput>) {
+    let supported = input.is_some_and(|input| input.probe_known && input.has_effort);
+    (out.chip_model, out.chip_effort) = composer::model_chip_label(&choice.vendor, &choice.model, &choice.effort, supported);
+    out.effort_supported = supported;
+    let Some(input) = input else { return };
+    if supported {
+        let base = composer::capability_efforts(true, &input.effort_levels);
+        let offered = composer::efforts_for_model(&base, input.listing.as_ref(), &choice.model);
+        let levels = composer::effort_levels().into_iter().filter(|level| level.id.is_empty() || offered.iter().any(|o| o == level.id));
+        out.effort_options = levels.map(effort_option).collect();
+        out.effort_reset_note = composer::effort_reset_note(&choice.effort, &choice.model, &offered);
+    }
+    out.permission_options = permission_modes(&composer::permission_options(&input.modes, &[]));
+    let chip = composer::permission_chip(&input.modes, input.mode_switch, &choice.permission_mode, "", false);
+    out.permission_chip = permission_chip(chip).into();
+}
+
+impl VendorSessions {
+    async fn roots(&self, workspace: &str) -> Result<Roots, Failed> {
+        if workspace.is_empty() {
+            return Ok(Roots::default());
+        }
+        let read = Arc::clone(&self.workspaces).workspace(workspace.to_owned()).await;
+        let found = read.map_err(|err| failure::workspace(&err))?;
+        let usable = found.roots.iter().filter(|root| !found.missing_roots.contains(&root.name)).map(|root| root.name.clone()).collect();
+        Ok(Roots { known: true, name: found.name, usable })
+    }
+
+    /// The stored sessions, as far as the defaults and the recent models need them.
+    async fn drafted(&self) -> Result<Vec<DraftSession>, Failed> {
+        let (records, _) = self.transcripts.records().session_list().await.map_err(|err| public(&err))?;
+        let drafted = records.into_iter().map(|record| DraftSession {
+            vendor: record.vendor,
+            workspace_id: record.workspace_id,
+            root_name: record.workspace_root,
+            model: record.model,
+            effort: record.effort,
+            updated_at: record.updated_at,
+        });
+        Ok(drafted.collect())
+    }
+
+    /// One group of the model menu. Only Claude has an adapter here; the others read as not
+    /// installed, as a vendor without one does in the Go host.
+    async fn menu_input(&self, accounts: &VendorAccounts, vendor: &str, listed_by: Instant) -> MenuVendorInput {
+        let mut input = MenuVendorInput {
+            vendor: vendor.to_owned(),
+            probe_known: true,
+            outcome: CheckOutcome::NotInstalled.as_str().to_owned(),
+            ..MenuVendorInput::default()
+        };
+        if vendor != CLAUDE {
+            return input;
+        }
+        let checked = accounts.probe(CLAUDE, false).await;
+        input.outcome = checked.outcome.as_str().to_owned();
+        if let Some(probe) = checked.probe.filter(|_| checked.outcome == CheckOutcome::Ok) {
+            input.login = probe.login.as_str().to_owned();
+            input.has_effort = probe.capability.effort;
+            input.effort_levels = probe.capability.effort_levels;
+            input.modes = probe.capability.mode.info;
+            input.mode_switch = probe.capability.mode.switch;
+        }
+        if checked.outcome == CheckOutcome::NotInstalled {
+            return input;
+        }
+        let wait = listed_by.saturating_duration_since(Instant::now());
+        let listed = self.listings.within(&self.adapter, &self.logger, wait).await;
+        let running = || Listing { refreshing: true, ..Listing::default() };
+        input.listing = Some(listed.map_or_else(running, |listing| (*listing).clone()));
+        input
+    }
+
+    pub(super) async fn draft_composer(
+        &self,
+        accounts: &VendorAccounts,
+        request: pb::GetDraftComposerRequest,
+    ) -> Result<pb::GetDraftComposerResponse, Failed> {
+        let listed_by = Instant::now() + LISTING_WAIT;
+        let roots = self.roots(&request.workspace_id).await?;
+        let sessions = self.drafted().await?;
+        let defaults = composer::default_draft_choice(&request.workspace_id, &roots.usable, &sessions);
+        let choice = match request.choice.as_option() {
+            Some(choice) => choice_of(choice, &request.workspace_id),
+            None => defaults.clone(),
+        };
+        let inputs = futures::future::join_all(composer::MENU_VENDORS.map(|vendor| self.menu_input(accounts, vendor, listed_by))).await;
+        let hint = composer::draft_send_guard(roots.known, &roots.usable, &choice.root_name);
+        let folder = roots.known && roots.usable.contains(&choice.root_name);
+        let mut out = pb::GetDraftComposerResponse {
+            send_blocked: hint.is_some(),
+            send_hint: hint.unwrap_or_default().to_owned(),
+            groups: composer::model_menu(&inputs, &choice, &request.query).into_iter().map(group).collect(),
+            recent_models: composer::recent_models(&sessions, &choice.vendor, &request.workspace_id),
+            workspace_id: choice.workspace_id.clone(),
+            workspace_name: roots.name,
+            folder_name: if folder { choice.root_name.clone() } else { String::new() },
+            usable_root_names: roots.usable,
+            ..Default::default()
+        };
+        controls(&mut out, &choice, inputs.iter().find(|input| input.vendor == choice.vendor));
+        out.defaults = choice_wire(&defaults).into();
+        out.choice = choice_wire(&choice).into();
+        Ok(out)
+    }
+}

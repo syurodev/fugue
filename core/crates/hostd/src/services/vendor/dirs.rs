@@ -1,0 +1,19 @@
+//! What the session runtime asks of the workspaces: where a session starts, the roots a new one
+//! can run in and the session limits of the host configuration. The workspace service answers,
+//! so no file of a workspace is touched on an async worker or on the storage thread.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use fugue_workspace::{Result, Workspace};
+use futures::future::BoxFuture;
+
+pub(crate) trait SessionWorkspaces: Send + Sync {
+    /// The directory a session starts in and the name of its root; an empty `root` names the only
+    /// one.
+    fn directory(self: Arc<Self>, id: String, root: String) -> BoxFuture<'static, Result<(PathBuf, String)>>;
+    /// The workspace as it is now.
+    fn workspace(self: Arc<Self>, id: String) -> BoxFuture<'static, Result<Workspace>>;
+    /// The configured limits per account and for the machine; zero or less where none is set.
+    fn session_limits(self: Arc<Self>) -> BoxFuture<'static, Result<(i64, i64)>>;
+}

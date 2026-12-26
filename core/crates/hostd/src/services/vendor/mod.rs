@@ -3,17 +3,19 @@
 //! stop never waits behind it. What the vendor writes is untrusted data: it reaches clients only
 //! through the transcript service and never a log.
 //!
-//! Served: the probe, start, send, steer, interrupt, close, resume, list, the `vendor-sessions`
-//! topic and the live controls. The composer, turn snapshots and approvals are not: their
-//! methods answer `unimplemented`, and a vendor's permission request is refused (FUG-622, FUG-623).
+//! Served: the probe, start, send, steer, interrupt, close, resume, list, the session tree, the
+//! `vendor-sessions` topic, the live controls and the composer's reads. Turn snapshots and
+//! approvals are not, and a vendor's permission request is refused (FUG-622, FUG-623).
 
 mod activity;
 mod actor;
 mod boot;
 mod change;
 mod command;
+mod composer;
 mod controls;
 mod deliver;
+mod dirs;
 mod failure;
 mod finish;
 mod journal;
@@ -31,6 +33,7 @@ mod slots;
 mod start;
 mod steer;
 mod topic;
+mod tree;
 mod view;
 
 #[cfg(test)]
@@ -44,13 +47,12 @@ use std::time::Duration;
 use fugue_platform::errcode::Error;
 use fugue_platform::ids::IdGenerator;
 use fugue_process::ProcessHost;
-use fugue_storage::Store;
 use fugue_vault::{State as VaultState, Vault};
 use fugue_vendor_contract::{Accounts, Adapter, CloseReason, PeerOwner};
 use fugue_vendorstore::Session as Record;
-use fugue_workspace::Workspaces;
 
 pub(crate) use boot::{open, Host, STOP_LIMIT};
+pub(crate) use dirs::SessionWorkspaces;
 pub(crate) use ports::{NoSnapshots, RefuseAll, RequestRelay, TurnSnapshots};
 pub(crate) use rpc::routes;
 
@@ -72,13 +74,12 @@ use crate::log::HostLogger;
 
 /// What the runtime is built from.
 pub(super) struct Ports {
-    pub(crate) store: Arc<Store>,
     pub(crate) vault: Vault,
     pub(crate) transcripts: Arc<Transcripts>,
     pub(crate) hub: Arc<EventHub>,
     pub(crate) logger: Arc<HostLogger>,
     pub(crate) adapter: Arc<dyn Adapter>,
-    pub(crate) workspaces: Arc<Workspaces>,
+    pub(crate) workspaces: Arc<dyn SessionWorkspaces>,
     pub(crate) ids: Arc<dyn IdGenerator>,
     pub(crate) snapshots: Arc<dyn TurnSnapshots>,
     pub(crate) relay: Arc<dyn RequestRelay>,
@@ -99,12 +100,11 @@ struct Registry {
 }
 
 pub(crate) struct VendorSessions {
-    store: Arc<Store>,
     vault: Vault,
     transcripts: Arc<Transcripts>,
     logger: Arc<HostLogger>,
     adapter: Arc<dyn Adapter>,
-    workspaces: Arc<Workspaces>,
+    workspaces: Arc<dyn SessionWorkspaces>,
     ids: Arc<dyn IdGenerator>,
     snapshots: Arc<dyn TurnSnapshots>,
     relay: Arc<dyn RequestRelay>,
@@ -119,6 +119,8 @@ pub(crate) struct VendorSessions {
     commands: Commands<Done>,
     activity: Arc<Activities>,
     listings: Listings,
+    /// The command lists a draft pane shows before it has a session.
+    seen: composer::Seen,
     topic: OnceLock<Arc<SessionsTopic>>,
 }
 
@@ -126,10 +128,8 @@ impl VendorSessions {
     /// Detaches what the previous host left, ends its processes and registers the topic. It runs
     /// before the host serves anyone.
     pub(super) async fn open(ports: Ports) -> Result<Arc<Self>, Error> {
-        let Ports { store, vault, transcripts, hub, logger, adapter, workspaces, ids, snapshots, relay, accounts, processes, crash_point } =
-            ports;
+        let Ports { vault, transcripts, hub, logger, adapter, workspaces, ids, snapshots, relay, accounts, processes, crash_point } = ports;
         let service = Arc::new(Self {
-            store,
             vault,
             transcripts,
             logger: Arc::clone(&logger),
@@ -148,6 +148,7 @@ impl VendorSessions {
             commands: Commands::new(),
             activity: Arc::default(),
             listings: Listings::default(),
+            seen: composer::Seen::default(),
             topic: OnceLock::new(),
         });
         service.recover().await?;

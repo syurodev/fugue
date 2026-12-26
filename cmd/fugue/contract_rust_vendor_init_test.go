@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,8 +34,14 @@ type contractInit struct {
 	printed atomic.Bool
 }
 
-func startContractInit(ctx context.Context) *contractInit {
+func startContractInit(ctx context.Context, args []string) *contractInit {
 	i := &contractInit{}
+	// A model listing is no session: it has no init line to hold, and a pipe it
+	// read would pass for the session's.
+	if slices.Contains(args, listingArg) {
+		i.printed.Store(true)
+		return i
+	}
 	if !flagged(initReleasePipe) {
 		i.print()
 		return i

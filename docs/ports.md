@@ -156,14 +156,6 @@ Not served: `CreateWorkspaceFile` answers `unimplemented` (it makes the query fi
 (`Setup::policy_changed`): the session runtime holds nothing yet that a wider policy must end, as it refuses every
 vendor request and so gives no grant. Whoever adds grants sets that hook.
 
-Left to the session runtime (FUG-621, part 2): it opens a model of the workspaces of its own (`services/vendor/boot.rs`)
-where it should ask this service for the directory of a session. That model records nothing of a configuration, so it
-cannot undo a change the service is making; a session started in the middle of one is refused and can be started again,
-and an edit made outside Fugue is recorded when the service next reads the workspace, not at the start of a session, as
-the Go host does. It reads the roots on the storage thread, so a
-workspace whose files do not answer holds up every user of the database, outside the threads and waits below. When
-`XDG_RUNTIME_DIR` is not set it also names `<tmp>/fugue` as the runtime directory, not `<tmp>/fugue-<uid>`.
-
 Differences from the Go host:
 
 - Only the app client may subscribe to the `appstate` topic. The Go host refuses other clients on every method of the
@@ -648,16 +640,17 @@ resuming team tasks when a quota reopens.
 
 `fugue.vendors.v1.VendorService` `ProbeVendors`, `StartSession`, `ResumeSession`, `Send`, `Steer`, `QueuePrompt`,
 `CancelQueuedPrompts`, `Interrupt`, `CloseSession`, `ListSessions`, `SetSessionMode`, `SetSessionModel`, `SetSessionEffort`,
-`GetContextUsage`, the five MCP methods of a session, `StopSessionTask`, `BackgroundSessionTask` and `CancelSessionQueued`, the
+`GetContextUsage`, the five MCP methods of a session, `StopSessionTask`, `BackgroundSessionTask`, `CancelSessionQueued` and
+`ListSessionTree`; `ComposerService` `GetDraftComposer`, `GetComposerState`, `GetCommandMenu` and `CheckAttachments`; the
 `vendor-sessions` topic, the live transcript writer, recovery at start and the close of live sessions at stop. Every other method
-answers `unimplemented`.
+answers `unimplemented`. The directory of a session, and the roots a draft offers, are asked of the workspace service.
 
 | | |
 | --- | --- |
-| Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations,session_input,controls,mode,effort,models,queue_service}.go`, `vendor_pacer.go` and `session_topic.go` |
-| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
+| Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations,session_input,controls,mode,effort,models,queue_service}.go`, `vendor_pacer.go`, `session_topic.go`, `composer_{service,effort,seen}.go` and `session_tree{,_build,_rows}.go`, with `internal/hostapi/{composer_handler,vendor_tree_handler}.go` |
+| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
 
-Not served yet: the composer, vendor commands, `ListSessionTree`, `ListVendorModels`, `ListCommands`, the idle detach, turn
+Not served yet: `ListVendorModels`, `ListCommands` (the GPUI desktop calls neither), the idle detach, turn
 snapshots (`NoSnapshots` records that there is none), branch and worktree, accounts other than the machine's own login, approvals
 and questions (`RefuseAll` answers every request as failed). `ProbeVendors` probes Claude only. `ListSessions` has no team fields.
 
@@ -712,6 +705,15 @@ Differences from the Go host:
 - A close and an exit end the turns the vendor opened on its own. The Go host leaves them open until its next start.
 - A session title is masked again on the way out, so that a value protected after it was stored does not appear. The Go host
   answers it as stored.
+- The composer and the tree know the sessions this host runs: a Claude session of the machine's own login, no team and no
+  queued prompt. `GetDraftComposer` shows Codex and Antigravity as not installed, whatever is on the machine, and offers no
+  permission mode for them, and `CheckAttachments` answers `vendor.unsupported` for them.
+- `GetCommandMenu` answers no command while the vault is locked or the protected values cannot be read, and masks a command's
+  name and description on the way out: the lists are held in memory only, as the vendor reported them.
+- A draft waits for a model listing until 4 seconds after it began, the check of the vendor included; past that the group says
+  it is loading.
+- The tree counts no pending request and says `interaction_sequence` 0 until the approvals are served (FUG-623, part 2), which
+  hand it to the seam `PendingRequests` in `services/vendor/tree`.
 - Once the vendor took a message, a failure to record it answers `vendor.delivery_unknown`, as does a command whose session
   ended in the middle of its delivery. The Go host answers with the error it got.
 
@@ -730,6 +732,34 @@ descendants a read saw while their parent lived. A child that leaves the group a
 `( setsid sh -c '...' & )`, is not known: `Hello` accepts it, no stop or forced exit kills it, and a stop may report the tree
 gone while it runs. A child accepted at `Hello` is a client like any other: it can also set the permission mode of a session,
 its own vendor's included, to `auto`.
+
+### What the GPUI desktop calls, from start to a working session (work list of FUG-629)
+
+Every Host API call and topic `desktop-gpui` uses (the descriptors of `fugue-hostlink`), against `fugue-hostd`. "Served" means
+the method is registered and has contract cases; no run of the desktop against `fugue-hostd` was made, so FUG-629 has to start
+one, find the host (`host.json` and the socket, both written as the Go host writes them) and pass the `Hello` checks.
+
+| Step | Calls and topics | `fugue-hostd` |
+| --- | --- | --- |
+| Connect | `HostService.Hello`, `HostStatus`, `Subscribe` | served |
+| Vault | `VaultService.GetStatus`, `Setup`, `Unlock`, `UnlockWithRecovery`, `Lock`; topic `vault`; `SecretService.ListSecrets`, `PutSecret`, `DeleteSecret` | served |
+| Window | `AppStateService.ListWindows`, `PutWindow`, `GetPreferences`, `PutPreferences` | served |
+| Accounts | `AccountService.ListAccounts`, `CheckAccounts`, `StartLogin`, `CancelLogin`, `SubmitLoginCode`; topics `quota`, `login` | served |
+| Workspaces | `WorkspaceService.ListWorkspaces`, `GetWorkspace`, `GetEffectiveConfig`, `ValidateConfig`, `UpdateWorkspaceConfig`, `ConfirmWorkspaceConfig`, `RejectWorkspaceConfig`, `ListWorkspaceDir`, `FindWorkspaceFiles`, `ReadLocalImage`; topic `workspaces` | served |
+| Session list | `VendorService.ListSessionTree`; topics `vendor-sessions`, `interaction` | served |
+| Composer | `ComposerService.GetDraftComposer`, `GetComposerState`, `GetCommandMenu`, `CheckAttachments` | served |
+| Session | `VendorService.StartSession`, `ResumeSession`, `Send`, `Steer`, `QueuePrompt`, `CancelQueuedPrompts`, `Interrupt`, `CloseSession`, `SetSessionMode`, `SetSessionModel`, `SetSessionEffort`, `CancelSessionQueued`, `StopSessionTask`, `BackgroundSessionTask`, `GetContextUsage`, the five MCP methods | served (`QueuePrompt` answers `vendor.unsupported`; a vendor that steers never asks for it) |
+| Approve | `InteractionService.ListPending`, `Answer`; topic `interaction` | FUG-623 part 2; until it is merged both calls are `unimplemented`: the inbox says "Could not load the approvals" and the host refuses what a vendor asks |
+| Transcript | `TranscriptService.TranscriptRows`, `TranscriptItem`, `TranscriptItemDetail`, `TranscriptSubagents`, `TranscriptSubagentRows`, `ReadRemoteImage`; topics `transcript:<id>`, `transcript-delta:<id>` | served |
+
+Before FUG-621 part 3 five of these answered `unimplemented`, and the desktop took it so: `ListSessionTree` left each
+workspace without sessions, marked stale (fails); `GetDraftComposer` left a new session with no agent and a model menu that
+says "Loading models..." with no end (waits for ever); `GetComposerState` showed "Could not read this session's composer. It
+will retry." and Enter did nothing (fails); `GetCommandMenu` closed the slash menu (hides); `CheckAttachments` dropped the
+files with a message (fails).
+
+The allowlist also names `ReadLocalFile`, `ReadWorkspaceFile`, `WriteWorkspaceFile`, `SetOpenFiles`, `ReadTurnBaseline`, and
+methods of the task, work item, memory, UI action and language services; nothing in `desktop-gpui` calls them yet.
 
 ## `internal/interaction`, approval cards and `internal/uiactions` to `core/` (FUG-623)
 

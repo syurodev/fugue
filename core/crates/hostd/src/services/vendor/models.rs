@@ -60,10 +60,14 @@ fn report(logger: &HostLogger, listing: &Listing, started: Instant) {
 }
 
 impl Listings {
-    /// The kept listing, started again when it is old. One listing runs at a time, detached from
-    /// its callers. `None` when none is kept and the one under way takes longer than a change
-    /// waits.
+    /// [`Listings::within`] for a change of the session.
     pub(super) async fn get(&self, adapter: &Arc<dyn Adapter>, logger: &Arc<HostLogger>) -> Option<Arc<Listing>> {
+        self.within(adapter, logger, WAIT).await
+    }
+
+    /// The kept listing, started again when it is old. One listing runs at a time, detached from
+    /// its callers. `None` when none is kept and the one under way takes longer than `wait`.
+    pub(super) async fn within(&self, adapter: &Arc<dyn Adapter>, logger: &Arc<HostLogger>, wait: Duration) -> Option<Arc<Listing>> {
         let mut ended = {
             let mut state = lock(&self.state);
             if let Some((at, listing)) = &state.listing {
@@ -90,14 +94,14 @@ impl Listings {
                     flight
                 }
             };
-            // An old listing answers at once.
+            // An old listing answers at once, saying that another is on its way.
             if let Some((_, listing)) = &state.listing {
-                return Some(Arc::clone(listing));
+                return Some(Arc::new(Listing { refreshing: true, ..(**listing).clone() }));
             }
             flight
         };
         // The sender is dropped when the listing ends, also by a panic.
-        let _ = tokio::time::timeout(WAIT, ended.changed()).await;
+        let _ = tokio::time::timeout(wait, ended.changed()).await;
         lock(&self.state).listing.as_ref().map(|(_, listing)| Arc::clone(listing))
     }
 }

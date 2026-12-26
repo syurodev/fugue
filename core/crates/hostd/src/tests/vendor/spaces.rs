@@ -1,0 +1,53 @@
+//! The workspaces of the runtime's tests: a model over the data directory, read on the storage
+//! thread, without the workspace service of the host.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use fugue_platform::clock::{Clock, SystemClock};
+use fugue_platform::ids::{OsRandom, UuidV7};
+use fugue_storage::rusqlite::Connection;
+use fugue_storage::Store;
+use fugue_workspace::{Error, Paths, Result, Workspace, Workspaces};
+use futures::future::BoxFuture;
+use futures::FutureExt;
+
+use crate::services::vendor::SessionWorkspaces;
+use crate::services::workspace::{session_directory, session_limits};
+
+pub(super) fn model(dir: &Path) -> Workspaces {
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
+    let paths = Paths::resolve(None, &dir.join("home"), &dir.join("data"), &dir.join("run")).unwrap();
+    Workspaces::new(paths, &dir.join("home"), clock, ids, Arc::new(|_: &str| {})).without_recording()
+}
+
+pub(super) struct Spaces {
+    pub(super) model: Arc<Workspaces>,
+    pub(super) store: Arc<Store>,
+}
+
+impl Spaces {
+    async fn read<T: Send + 'static>(
+        self: Arc<Self>,
+        read: impl FnOnce(&Workspaces, &Connection) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let model = Arc::clone(&self.model);
+        self.store.call(move |conn| Ok(read(&model, conn))).await.unwrap_or_else(|_| Err(Error::unreached()))
+    }
+}
+
+impl SessionWorkspaces for Spaces {
+    fn directory(self: Arc<Self>, id: String, root: String) -> BoxFuture<'static, Result<(PathBuf, String)>> {
+        self.read(move |model, conn| session_directory(model, conn, &id, &root)).boxed()
+    }
+
+    fn workspace(self: Arc<Self>, id: String) -> BoxFuture<'static, Result<Workspace>> {
+        self.read(move |model, conn| model.get(conn, &id)).boxed()
+    }
+
+    fn session_limits(self: Arc<Self>) -> BoxFuture<'static, Result<(i64, i64)>> {
+        let limits = session_limits(&self.model);
+        async move { limits }.boxed()
+    }
+}

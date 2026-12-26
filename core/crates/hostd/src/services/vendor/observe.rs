@@ -81,6 +81,9 @@ impl Actor {
             return Ok(());
         }
         self.slash_commands.clone_from(&init.slash_commands);
+        // Before the event that tells of it, so that a client woken by the event reads this list.
+        let info = &self.info;
+        self.host.seen.put(&info.vendor, &info.workspace_id, &info.workspace_root, self.live.session.slash_commands());
         self.append(Self::state_event(self.state)).await
     }
 

@@ -166,15 +166,15 @@ impl Host {
         };
         let workspaces = WorkspaceHost::open(workspaces, Arc::clone(&store), Arc::clone(&hub), Arc::clone(&state), |_, _| {}).unwrap();
         let vendors = vendor::open(vendor::Host {
-            data_dir: &dir.join("data"),
+            workspaces: &workspaces,
             crash_point: None,
-            store: &store,
             vault: &vault_of_host,
             transcripts: &transcripts,
             hub: &hub,
             logger: &logger,
             processes: accounts.processes().clone(),
             accounts: accounts.registry(),
+            listing_dir: dir.join("data").join("vendor-listing"),
             env,
         })
         .await
