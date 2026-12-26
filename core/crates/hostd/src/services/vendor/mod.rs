@@ -318,6 +318,8 @@ impl VendorSessions {
             view.title = self.released(title.reveal()).await;
         }
         view.model = self.released(&view.model).await;
+        view.branch = self.released(&view.branch).await;
+        view.worktree_path = self.released(&view.worktree_path).await;
         let block = self.resume_block(info);
         view.resumable = block.is_empty();
         if start::stopped(&info.state) {

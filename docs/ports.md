@@ -669,9 +669,28 @@ answers `unimplemented`. The directory of a session, and the roots a draft offer
 | | |
 | --- | --- |
 | Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations,session_input,controls,mode,effort,models,queue_service}.go`, `vendor_pacer.go`, `session_topic.go`, `composer_{service,effort,seen}.go` and `session_tree{,_build,_rows}.go`, with `internal/hostapi/{composer_handler,vendor_tree_handler}.go` |
-| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. `contract_rust_account_sessions_test.go`: a stored session of an extra account is resumed, sent to and resumed by a message on both hosts, each run with the account's own home, and the model and command lists. The rest is in `core/crates/hostd/src/tests/vendor` |
+| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree, `contract_rust_checkout_test.go` for the branch and worktree of a session. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. `contract_rust_account_sessions_test.go`: a stored session of an extra account is resumed, sent to and resumed by a message on both hosts, each run with the account's own home, and the model and command lists. The rest is in `core/crates/hostd/src/tests/vendor` |
 
-Not served yet: the idle detach, branch and worktree.
+Not served yet: the idle detach. The Go host detaches idle team sessions only (`teams.idle_detach_seconds`, roles `team_manager` and `member`); a lone
+session stays ready. The Rust host detaches none: that belongs to the port of Teams.
+
+A session records the branch and the linked worktree of its directory once, as it starts, and a resume keeps them, as in Go
+(`core/crates/workspace/src/checkout.rs`). Differences:
+
+- The `.git` files are read; git is not run. So they are recorded on a machine without git, and for a repository that git
+  would refuse for its owner (`safe.directory`).
+- A repository with no commit yet records its branch. Go records nothing, as `git rev-parse` fails there.
+- A repository that keeps its refs in tables (reftable) records no branch, as its `HEAD` file says
+  `refs/heads/.invalid`; a linked worktree of one records its path and an empty branch. Go records the branch.
+- A directory that is no work tree can record a branch where Go records nothing: the top folder of a layout of a bare
+  repository and its worktrees, a bare repository inside another repository, and a directory inside `.git`.
+- A branch name over 255 bytes, one that starts with a dot, or one that holds a control, format or line separator character
+  (a joiner apart) is not recorded, and neither is such a worktree path. Go records what git prints.
+- A repository that cannot be read gives nothing, never the branch of a repository around it. The start waits at most two
+  seconds, and never fails for it.
+- On the way out the branch and the worktree path are masked like other text, and both are empty while the vault is locked.
+  Go answers them as stored.
+
 `ProbeVendors` and `ListVendorModels` know Claude only. `ListSessions` has no team fields. Approvals and questions are served since FUG-623 part 2,
 described further down.
 
@@ -761,24 +780,40 @@ machine's own login none. Fugue reads, copies and writes no credential: the sign
 only `auth status` is asked about it. The home links `settings.json`, `settings.local.json`, `plugins`, `skills`, `commands`
 and `CLAUDE.md` of `~/.claude`, as on the Go host, so an `env` or `apiKeyHelper` in those settings applies to every account.
 How the CLI keeps the sign-in of an extra home on macOS is not verified.
+A start runs no `--version` or `auth status` of its own; the Go host runs both when the configured binary is not an absolute
+path.
 
 - The account is checked in the service at every start, resume and resume by a message, under the session's slot and right
   before the vendor is started, and the vault is asked again after it. An extra account must be opted into and named in the
-  host configuration, its home must be a directory with no link on the way, and `auth status` must answer that it is signed
-  in. Each refusal is `vendor.session_state` with a user message, starts nothing and claims no command. The Go host checks no
-  sign-in, and runs a session of an account it has not registered on the machine's own login.
-- The machine's own login is refused while its login is under way. Once it was seen signed out, it is asked again and refused
-  until it answers that it is signed in. The Go host starts it.
+  host configuration, its home must pass the checks below, no login of the vendor may be under way, and `auth status` must
+  answer that it is signed in with its own sign-in. Each refusal is `vendor.session_state` with a user message, starts
+  nothing and claims no command. The Go host checks no sign-in, and runs a session of an account it has not registered on the
+  machine's own login.
+- The machine's own login is never refused and nothing is asked before it starts, as on the Go host: a CLI that is not signed
+  in says so itself. A 401 marks the account as needing a login, and a turn that runs to its end clears that.
+- Own sign-in, as assumed of the real CLI and not verified against it: `auth status` answers `authMethod: "claude.ai"`, with
+  `apiProvider` `firstParty` or none, no `apiKeySource`, and `storedClaudeAiLogin` not `false`. So an `apiKeyHelper`, or a key
+  or token in `env`, of the shared settings does not pass for the account's sign-in; neither does a CLI that does not say how
+  it is signed in, nor a sign-in with an API key, a long-lived token or another provider. What the CLI answers when both a
+  claude.ai sign-in and a key are there, and which of the two it then runs on, is not verified.
+- A home must be a directory of the data directory's owner, with no link on the way, and is closed to mode 0700. Its
+  `.credentials.json` must not be a link or have a second name.
+- Extra accounts that differ only in letter case would share one home on a file system that ignores case, so neither is used,
+  on every platform. A candidate configuration file that names such ids is refused; a stored one loads, so that the host
+  starts, and each use of them is refused with a message. The Go host accepts them.
 - A running session of an extra account that left the configuration takes no message and no steer; it can be interrupted and
   closed. The Go host goes on with it. A login or a new sign-in leaves running sessions as they are, on both.
 - The host configuration is read at each use of an extra account, so one that is added or removed counts without a restart. A
-  removed account stays in `ListAccounts` until the restart.
+  removed account stays in `ListAccounts` until the restart. At the start of the host the homes are made under one time limit
+  for all of them; one that fails is logged once, with its entry, and tried again at its next use.
 
 The lists:
 
 - `ListVendorModels` is refused with `vendor.vault_locked` while the vault is locked, so no vendor process is started then;
   the names are masked. The Go host answers. A caller waits at most 45 seconds for a first listing and gets `canceled`, the
   listing goes on; the Go host waits as long as the caller does.
+- An extra account is listed on only with its own sign-in, as above: `logged_out` when the CLI would run on a key, `failed`
+  when its status command tells nothing. The log line of a listing names no account; the Go host's does.
 - `ListCommands` masks names and descriptions and lists no vendor command while the vault is locked.
 - The command list a draft shows is remembered from sessions of the machine's own login only. The Go host remembers it from any
   account, though what a vendor offers can differ by account.
@@ -1106,9 +1141,11 @@ that goes away, or a lock under way:
   matches another case, and refuses half a surrogate pair, which Go replaces.
 - Of two Jira fields with one display name the one with the larger id is read; Go picks either.
 - One text gives at most 1024 detected keys.
-- `read_git_branch` opens `HEAD` and a `.git` file only as small regular files, without following a link
-  and without blocking. A repository that is there but cannot be read, a `.git` link that leads nowhere
-  among them, gives no branch; Go goes on to the repository around it and reports that one's branch.
+- `read_git_branch`, which is in `fugue-workspace` (`checkout.rs`) since FUG-621, opens `HEAD` and a `.git`
+  file only as small regular files, without following a link and without blocking. A repository that is there
+  but cannot be read, a `.git` link that leads nowhere among them, gives no branch; Go goes on to the
+  repository around it and reports that one's branch. A name over 255 bytes, one that starts with a dot and
+  one with a control, format or line separator character (a joiner apart) are dropped too; Go gives them.
 - A browse address whose host is not UTF-8 after decoding is refused.
 - A step id named twice, or one of another item, is `invalid_argument`; Go fails with `internal`.
 - An empty note clears the note: the column is stored empty, which both hosts read as an empty note. Go
