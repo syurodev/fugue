@@ -49,6 +49,7 @@ impl Served {
             transcripts: Arc::clone(&host.transcripts),
             approvals: Arc::clone(&approvals),
             memory,
+            store: Arc::clone(&host.data.store),
             logger: Arc::clone(&host.logger),
         };
         Self { state, tools: Arc::new(SessionTools::new(ports)), approvals }

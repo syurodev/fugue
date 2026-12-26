@@ -37,6 +37,10 @@ impl Memory {
     /// The valid entry with this label.
     pub async fn get_by_label(&self, workspace_id: &str, label: &str) -> Result<Entry, Failure> {
         require(&[workspace_id, label], "workspace_id and label are required")?;
+        // Otherwise that an entry is found would tell that the value was guessed.
+        if self.hides(label) {
+            return Err(not_found());
+        }
         let (workspace_id, label) = (workspace_id.to_owned(), label.to_owned());
         self.one(move |conn| {
             let sql = format!(
@@ -51,7 +55,13 @@ impl Memory {
     async fn one(&self, read: impl FnOnce(&Connection) -> Result<EntryRow, Failure> + Send + 'static) -> Result<Entry, Failure> {
         let row = self.db(move |_, conn| read(conn)).await?;
         let mut files = self.open_if(!row.anchors.is_empty(), &row.workspace_id).await;
-        blocking(move || files.entry(row)).await
+        let memory = self.clone();
+        blocking(move || {
+            let mut entry = files.entry(row);
+            memory.mask_entry(&mut entry);
+            entry
+        })
+        .await
     }
 
     /// The entries `filter` selects, the last written first.

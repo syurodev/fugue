@@ -38,6 +38,14 @@ pub(crate) fn open(dir: &DataDir) -> Result<Connection, Error> {
     Ok(conn)
 }
 
+/// A database of its own in memory, for work that must not hold the host's database thread. It has
+/// no file, so there is nothing to check or to lock, and nothing of the host's database is in it.
+// Beside `open`, the only other place a connection is made (`clippy.toml`).
+#[allow(clippy::disallowed_methods)]
+pub fn scratch() -> Result<Connection, Error> {
+    Connection::open_in_memory().map_err(|err| db_error("open a scratch database", err))
+}
+
 fn configure(conn: &Connection) -> Result<(), Error> {
     conn.busy_timeout(BUSY_TIMEOUT).map_err(|err| db_error("set the busy timeout", err))?;
     conn.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;")

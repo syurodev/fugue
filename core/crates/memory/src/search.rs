@@ -12,6 +12,8 @@ use crate::sql::{EntryRow, COLUMNS};
 use crate::store::{blocking, require, Memory};
 use crate::text;
 
+/// The masked entries a session searches.
+mod corpus;
 /// How long the database thread may spend on one search.
 mod limit;
 /// What the query turns into, and the snippets.
@@ -116,12 +118,16 @@ impl Memory {
             limit => limit.min(MAX_LIMIT),
         };
         let workspace_id = input.workspace_id.clone();
-        let (found, approximate) = self
-            .db(move |memory, conn| {
-                let most = memory.parts.limits.search_time;
-                limit::within(conn, most, |conn| candidates(conn, &input, &word_match, &trigram_match))
-            })
-            .await?;
+        let (found, approximate) = match self.mask {
+            Some(_) => self.masked_candidates(input, word_match, trigram_match).await?,
+            None => {
+                self.db(move |memory, conn| {
+                    let most = memory.parts.limits.search_time;
+                    limit::within(conn, most, |conn| candidates(conn, &input, &word_match, &trigram_match))
+                })
+                .await?
+            }
+        };
         let anchored = found.values().any(|found| !found.row.anchors.is_empty());
         let mut files = self.open_if(anchored, &workspace_id).await;
         let limit = if approximate { limit.min(APPROXIMATE_LIMIT) } else { limit };

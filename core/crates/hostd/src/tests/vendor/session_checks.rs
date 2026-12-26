@@ -147,6 +147,48 @@ async fn an_allow_and_a_grant_are_asked_again_at_the_commit() {
     rig.stop().await;
 }
 
+/// The configuration of the workspace of the rig is changed, as its service stores a change.
+async fn reconfigure(rig: &Rig) {
+    let id = rig.host.data.workspace.clone();
+    let changed = move |conn: &mut fugue_storage::rusqlite::Connection| {
+        let sql = "INSERT INTO workspaces (workspace_id, config_revision, policy_revision, config_hash, accepted_config_hash, \
+                   missing_roots, created_at) VALUES (?1, 1, 1, '', '', '[]', 0) \
+                   ON CONFLICT (workspace_id) DO UPDATE SET config_revision = config_revision + 1";
+        conn.execute(sql, [&id]).map(drop).map_err(|err| fugue_storage::db_error("reconfigure", err))
+    };
+    rig.host.data.store.call(changed).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_configuration_change_after_the_card_stops_the_allowed_write() {
+    let held = Arc::new(Held::default());
+    let rig = rig_with(Arc::clone(&held) as _, Arc::new(LocksOnWrite::default()), Limits::default()).await;
+    rig.mode("ask").await;
+    reconfigure(&rig).await;
+    let gone = ("the approval of this write no longer holds", true);
+    // While the card waits.
+    let arguments = add("while asked");
+    let mut call = rig.write(&arguments);
+    let ticket = rig.card(&mut call).await;
+    reconfigure(&rig).await;
+    rig.answer(&ticket, "allowed_once").await.unwrap();
+    assert_eq!(text_of(&call.await.unwrap()), gone);
+    // Between the allow and the commit.
+    held.arm();
+    let arguments = anchored("allowed");
+    let mut call = rig.write(&arguments);
+    let ticket = rig.card(&mut call).await;
+    rig.answer(&ticket, "allowed_once").await.unwrap();
+    held_back(&mut call, &held).await;
+    reconfigure(&rig).await;
+    held.release.notify_one();
+    assert_eq!(text_of(&call.await.unwrap()), gone);
+    // And with none, the write lands.
+    assert!(!rig.asked(&add("unchanged"), "allowed_once").await.is_error);
+    assert_eq!(rig.labels().await, ["unchanged"]);
+    rig.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_committed_write_answers_success_whatever_follows() {
     let events = Arc::new(LocksOnWrite::default());
@@ -164,12 +206,8 @@ fn read(rig: &Rig) -> Call<'_> {
     rig.call(1, "fugue_memory_overview", "")
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_run_has_two_calls_at_work_and_a_bounded_queue() {
-    assert_eq!((RUNNING, WAITING), (2, 16));
-    let rig = Rig::open().await;
-    let limits = limits_of(&rig);
-    // The database is busy: nothing that reads it ends.
+/// Keeps the database busy until the first of these is sent to: nothing that reads it ends.
+fn busy(rig: &Rig) -> (mpsc::Sender<()>, tokio::task::JoinHandle<Result<(), fugue_platform::errcode::Error>>) {
     let (release, blocked) = mpsc::channel::<()>();
     let store = Arc::clone(&rig.host.data.store);
     let holding = tokio::spawn(async move {
@@ -179,6 +217,15 @@ async fn a_run_has_two_calls_at_work_and_a_bounded_queue() {
         };
         store.call(wait).await
     });
+    (release, holding)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_has_two_calls_at_work_and_a_bounded_queue() {
+    assert_eq!((RUNNING, WAITING), (2, 16));
+    let rig = Rig::open().await;
+    let limits = limits_of(&rig);
+    let (release, holding) = busy(&rig);
     let mut calls: Vec<Call<'_>> = (0..RUNNING + WAITING).map(|_| read(&rig)).collect();
     for call in &mut calls {
         assert!(futures::poll!(call.as_mut()).is_pending());
@@ -203,6 +250,33 @@ async fn a_run_has_two_calls_at_work_and_a_bounded_queue() {
     all_done(&limits).await;
     assert_eq!(limits.queued(), 0);
     drop(told);
+    rig.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_the_user_allowed_waits_for_a_place_and_is_never_refused() {
+    let rig = Rig::asking().await;
+    let arguments = add("allowed");
+    let mut write = rig.write(&arguments);
+    let ticket = rig.card(&mut write).await;
+    let limits = limits_of(&rig);
+    all_done(&limits).await;
+    let (release, holding) = busy(&rig);
+    let mut reads: Vec<Call<'_>> = (0..RUNNING + WAITING).map(|_| read(&rig)).collect();
+    for read in &mut reads {
+        assert!(futures::poll!(read.as_mut()).is_pending());
+    }
+    assert_eq!((limits.free(), limits.queued()), (0, WAITING));
+    rig.answer(&ticket, "allowed_once").await.unwrap();
+    for _ in 0..3 {
+        assert!(futures::poll!(write.as_mut()).is_pending(), "the allowed write did not wait");
+        tokio::task::yield_now().await;
+    }
+    release.send(()).unwrap();
+    holding.await.unwrap().unwrap();
+    let (written, read) = tokio::join!(write, futures::future::join_all(reads));
+    assert!(!written.unwrap().is_error && read.into_iter().all(|read| !read.unwrap().is_error));
+    assert_eq!(rig.labels().await, ["allowed"]);
     rig.stop().await;
 }
 

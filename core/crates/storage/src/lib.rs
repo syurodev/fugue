@@ -16,6 +16,7 @@ mod lock;
 mod migrate;
 mod store;
 
+pub use db::scratch;
 pub use error::db_error;
 pub use host::HostIncarnation;
 pub use lock::{DataDirLocked, DirLock, LOCK_FILE_NAME};

@@ -13,6 +13,7 @@ use fugue_storage::Store;
 use crate::error::{invalid, Failure};
 use crate::freshness::Files;
 use crate::guarded::CommitGate;
+use crate::masked::Mask;
 use crate::ports::{EventSink, SecretScanner, Workspaces};
 use crate::previews::PREVIEW_BYTES;
 use crate::refusals::Refusals;
@@ -72,12 +73,14 @@ pub struct Memory {
     pub(crate) refused: Arc<Refusals>,
     /// Commits the writes; `None` commits each as it is.
     pub(crate) commit: Option<CommitGate>,
+    /// Masks what is read for a model; `None` reads the entries as they are.
+    pub(crate) mask: Option<Mask>,
 }
 
 impl Memory {
     /// Memory over `parts`.
     pub fn new(parts: Parts) -> Self {
-        Self { parts: Arc::new(parts), refused: Arc::default(), commit: None }
+        Self { parts: Arc::new(parts), refused: Arc::default(), commit: None, mask: None }
     }
 
     pub(crate) fn now(&self) -> Time {

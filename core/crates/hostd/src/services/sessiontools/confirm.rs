@@ -17,7 +17,7 @@ use fugue_memory::{AgentSession, CommitGate, ToolName, ToolPlan};
 use fugue_platform::errcode::{self, Code};
 use fugue_platform::ids::IdGenerator;
 use fugue_proto::generated::fugue::sessiontools::v1 as pb;
-use fugue_rpc::RpcResult;
+use fugue_rpc::{RpcError, RpcResult};
 use fugue_vendorstore::Session as Record;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -109,6 +109,10 @@ impl Asked {
     }
 }
 
+fn unreadable(_: fugue_workspace::Error) -> errcode::Error {
+    errcode::Error::new(Code::Internal, "the workspace configuration could not be read")
+}
+
 /// Whether the policy lets the call run without asking anybody.
 fn runs(verdict: &Verdict) -> bool {
     matches!(verdict, Verdict::Run | Verdict::RunGranted)
@@ -120,8 +124,9 @@ pub(super) enum Approval {
     Mode,
     /// A grant for the session.
     Grant(Box<Binding>),
-    /// The answer of its card.
-    Card,
+    /// The answer of its card, and the revision of the workspace's configuration when it was
+    /// shown.
+    Card(Option<i64>),
 }
 
 /// What a call needs before its tool runs.
@@ -129,7 +134,8 @@ pub(super) enum Judged {
     /// It does not run: the model reads this.
     Instead(pb::CallToolResponse),
     Run(Approval),
-    Ask(Box<Spec>),
+    /// The card, and the revision of the workspace's configuration it is shown under.
+    Ask(Box<Spec>, Option<i64>),
 }
 
 impl SessionTools {
@@ -164,6 +170,12 @@ impl SessionTools {
         }
         // What the store would refuse is refused before anything else looks at the values.
         if let Err(failure) = self.tools.preflight(&asked.session(&asked.record), &asked.arguments.text).await {
+            // But that a label is taken would tell, for free, that a protected one was guessed.
+            if failure.error.code() == Code::MemoryLabelTaken {
+                if let Some(refusal) = self.protected_refusal(asked).await? {
+                    return Ok(Judged::Instead(refusal));
+                }
+            }
             let text = errcode::expose(&failure.error).1;
             return Ok(Judged::Instead(stopped(&self.released(&text).await?)));
         }
@@ -192,7 +204,9 @@ impl SessionTools {
         let operation = native_operation_key(&check.invocation_id, &check.attempt_id, check.check_generation)
             .map_err(|_| denied(Code::Internal, "key the tool confirmation"))?;
         let label = if offers.contains(&Outcome::AllowedSession) { plan.grant_scope_label } else { "" };
-        Ok(Judged::Ask(Box::new(Spec {
+        // Read once the card is written: what reading the entry took in belongs to what it shows.
+        let shown = self.config_revision(&check.workspace_id).await?;
+        let spec = Spec {
             operation_id: operation,
             kind: Kind::Confirm,
             summary: plan.summary.to_owned(),
@@ -203,7 +217,14 @@ impl SessionTools {
             offers,
             binding: check,
             ..Spec::default()
-        })))
+        };
+        Ok(Judged::Ask(Box::new(spec), shown))
+    }
+
+    async fn config_revision(&self, workspace_id: &str) -> RpcResult<Option<i64>> {
+        let workspace_id = workspace_id.to_owned();
+        let read = self.store.call(move |conn| fugue_workspace::config_revision(conn, &workspace_id).map_err(unreadable));
+        read.await.map_err(|err| refused(&err))
     }
 
     /// Shows the card and waits for its end. `None` when the user allowed the call.
@@ -288,14 +309,18 @@ impl SessionTools {
                 return Err(refuse(Code::Canceled, "the call was given up").into());
             }
             let binding = &asked.binding;
-            if !(tools.vendors.tokens().live(binding) && tools.vendors.runs(binding)) {
+            // A run leaves the host only after its token ended: a live token stands for the run.
+            if !tools.vendors.tokens().live(binding) {
                 return Err(refuse(Code::PermissionDenied, "the session token is no longer valid").into());
             }
             let mode = fugue_vendorstore::approval_mode(&tx, &binding.session_id)?;
             let approved = match &approval {
                 Approval::Mode => false,
                 Approval::Grant(check) => tools.approvals.granted(check),
-                Approval::Card => true,
+                Approval::Card(shown) => {
+                    let now = fugue_workspace::config_revision(&tx, &asked.record.workspace_id).map_err(unreadable)?;
+                    now == *shown
+                }
             };
             match asked.verdict(&mode, approved)? {
                 verdict if runs(&verdict) => {}
@@ -338,12 +363,19 @@ impl SessionTools {
         Ok(false)
     }
 
+    /// What a caller is told of a text that cannot be masked: that the vault locked, when it did.
+    pub(super) fn unreleased(&self) -> RpcError {
+        match self.unlocked() {
+            Err(locked) => locked,
+            Ok(()) => refused(&errcode::Error::new(Code::Unavailable, "the result could not be released")),
+        }
+    }
+
     /// `text` masked, or a refusal when the protected values of this unlock are not known.
     pub(super) async fn released(&self, text: &str) -> RpcResult<String> {
         let masked = released_through(&self.vault, self.transcripts.mask().as_ref(), text).await;
         if masked.is_empty() && !text.is_empty() {
-            self.unlocked()?;
-            return Err(refused(&errcode::Error::new(Code::Unavailable, "the result could not be released")));
+            return Err(self.unreleased());
         }
         Ok(masked)
     }

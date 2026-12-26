@@ -70,6 +70,14 @@ impl RunLimits {
         Ok(Arc::new(permit))
     }
 
+    /// The place of a call that comes from its card. It waits without counting against the queue,
+    /// so that a write the user allowed is never refused for want of room; a session has one card
+    /// open at a time.
+    pub(super) async fn slot_after_card(&self) -> RpcResult<Slot> {
+        let permit = Arc::clone(&self.slots).acquire_owned().await.map_err(|_| busy())?;
+        Ok(Arc::new(permit))
+    }
+
     /// Why this run writes no memory any more, if it does not.
     pub(super) fn writes_closed(&self) -> Option<&'static str> {
         if self.protected.load(Ordering::SeqCst) >= PROTECTED {

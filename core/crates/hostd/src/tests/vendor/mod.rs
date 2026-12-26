@@ -30,6 +30,7 @@ mod session_end;
 mod session_fakes;
 mod session_limits;
 mod session_memory;
+mod session_reads;
 mod session_tools;
 mod snapshots;
 mod spaces;

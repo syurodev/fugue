@@ -15,6 +15,7 @@ use fugue_platform::ids::{OsRandom, UuidV7};
 use fugue_platform::redact::Secret;
 use fugue_proto::generated::fugue::sessiontools::v1 as pb;
 use fugue_rpc::{CallContext, ConnectionId, RpcError, RpcResult, RpcRouter};
+use fugue_storage::Store;
 use fugue_vault::{State as VaultState, Vault};
 
 use super::tokens::SessionBinding;
@@ -58,6 +59,8 @@ pub(crate) struct Ports {
     pub(crate) transcripts: Arc<Transcripts>,
     pub(crate) approvals: Arc<Approvals>,
     pub(crate) memory: Memory,
+    /// The host's database, where the revision of a workspace's configuration is.
+    pub(crate) store: Arc<Store>,
     pub(crate) logger: Arc<HostLogger>,
 }
 
@@ -68,6 +71,7 @@ pub(crate) struct SessionTools {
     pub(super) transcripts: Arc<Transcripts>,
     pub(super) approvals: Arc<Approvals>,
     pub(super) memory: Memory,
+    pub(super) store: Arc<Store>,
     pub(super) logger: Arc<HostLogger>,
     pub(super) tools: AgentTools,
     /// Names the invocations.
@@ -76,10 +80,13 @@ pub(crate) struct SessionTools {
 
 impl SessionTools {
     pub(crate) fn new(ports: Ports) -> Self {
-        let Ports { state, vault, vendors, transcripts, approvals, memory, logger } = ports;
-        let tools = AgentTools::new(memory.clone(), Arc::new(OsRandom));
+        let Ports { state, vault, vendors, transcripts, approvals, memory, store, logger } = ports;
+        // What a model reads is masked field by field; a write reads through `memory`.
+        let mask = transcripts.mask();
+        let read = memory.masking_with(Arc::new(move |text: &str| mask.redact(text).into_owned()));
+        let tools = AgentTools::new(read, Arc::new(OsRandom));
         let ids = UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom));
-        Self { state, vault, vendors, transcripts, approvals, memory, logger, tools, ids }
+        Self { state, vault, vendors, transcripts, approvals, memory, store, logger, tools, ids }
     }
 
     pub(super) fn unlocked(&self) -> RpcResult<()> {
@@ -139,6 +146,7 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
         transcripts: Arc::clone(&core.transcripts),
         approvals: Arc::clone(&core.approvals),
         memory: core.memory.store().clone(),
+        store: Arc::clone(&core.store),
         logger: Arc::clone(&core.logger),
     }));
     let (attach, list, call) = (Arc::clone(&tools), Arc::clone(&tools), Arc::clone(&tools));

@@ -1122,17 +1122,26 @@ Asking opens one native confirm card, which only a client can answer. The approv
 the digest of the arguments. After the card the record, the mode and the protected values are looked at again. On
 the database thread, in the transaction of the write and right before its commit, the token, the run, the vault and
 the mode are asked once more (`Memory::committing_with`), and the store writes only over the revision the card
-showed. A committed write is answered with success in words of the host alone, whatever happens after it.
+showed. After a card it also asks that the revision of the workspace's configuration is the one the card was shown
+under, so a change after "Allow once" stops the write. A committed write is answered with success in words of the
+host alone, whatever happens after it.
+
+**What a session reads.** `get`, `overview`, `search` and the instructions mask each field as it is read, before
+anything cuts or escapes it (`Memory::masking_with`), and the finished text is masked once more. A search runs in a
+database of its own, filled with the masked entries of the session's workspace alone (`search/corpus.rs`), so what
+it finds, how many, in which order and whether approximately say nothing of a protected value. An entry is not found
+by a label that holds one. A read whose vault locked on the way is not released. **The Go host shows the stored
+text**: its tools mask none of these answers, so a session reads a protected value an entry holds.
 
 | | |
 | --- | --- |
 | Original | `internal/app/{session_tools,memory_tools,memory_envelope}.go` |
-| Where | `core/crates/hostd/src/services/sessiontools/{memory,confirm,shown,run}.rs`, `services/interaction/native.rs`, `core/crates/memory/src/{guarded,refusals}.rs` |
-| Tests | `tests/vendor/session_{memory,confirm,checks,limits}.rs`, `cmd/fugue/contract_rust_memorytools_test.go` (both hosts), `contract_rust_sessiontools_test.go` and `contract_rust_sessioncard_test.go` (the real bridge) |
+| Where | `core/crates/hostd/src/services/sessiontools/{memory,confirm,shown,run}.rs`, `services/interaction/native.rs`, `core/crates/memory/src/{guarded,refusals,masked}.rs` and `search/corpus.rs` |
+| Tests | `tests/vendor/session_{memory,confirm,checks,limits,reads}.rs`, the memory crate's `tests/masked.rs`, `cmd/fugue/contract_rust_memorytools_test.go` (both hosts), `contract_rust_sessiontools_test.go` and `contract_rust_sessioncard_test.go` (the real bridge) |
 
 **What a grant for the session covers**: every memory write (add, update and invalidate, any content, of verified
 entries too) of this run of the session in its workspace, until the run ends, the vault locks, the host stops or the
-configuration of the workspace changes. A resumed session asks again. It covers no read (none asks) and no other
+policy of the workspace is widened. A resumed session asks again. It covers no read (none asks) and no other
 tool. The card says so; "Allow once" is its primary button.
 
 **How a wait ends**, always with the card closed and nothing written:
@@ -1143,19 +1152,23 @@ tool. The card says so; "Allow once" is its primary button.
 | The token ends (session closed, vendor exited, run stopped, host stopping) | `permission_denied` |
 | The vault locks | `failed_precondition` |
 | The user denies | the result `the user did not allow this call`, with the user's words if they gave any (masked, at most 1 KiB) |
-| The host stops its approvals, or the workspace's configuration changes | the result `the approval was withdrawn before the user answered` |
+| The host stops its approvals, or the workspace's policy is widened | the result `the approval was withdrawn before the user answered` |
 | 30 minutes pass | the result `the approval expired before the user answered` |
+
+Any other change of the configuration leaves the card; allowing it then answers `the approval of this write no
+longer holds`.
 
 A session has at most one card of Fugue's open (the host: 64 requests); a second write that asks is refused with
 `failed_precondition`, as in the Go host.
 
-**Limits of a run**: two calls (the instructions count as one) work at once and 16 more wait; the next is refused
-with `unavailable`. A place is held until the database job ends, also when its caller has gone; a call that waits
-for its card holds none. After three denials in a row no memory write is asked about or run until the user's next
-message.
+**Limits of a run**: two calls (the instructions count as one) work at once and 16 more wait; the next is refused with
+`unavailable`. A place is held until the database job ends, also when its caller has gone; a call that waits for its
+card holds none, and one the user allowed waits for a place without counting against the 16. After three denials in a
+row no memory write is asked about or run until the user's next message.
 
 **The protected values.** A write holding a value the vault protects is refused, in every mode, before any card and
-again after it. The store's own checks (arguments, label, limits, entry and revision) come first. Each such refusal
+again after it. The store's own checks (arguments, label, limits, entry and revision) come first, except that a
+label which is taken and holds one is answered as the protected value it is. Each such refusal
 counts as a write against the hourly limit of the session, three close the memory writes of the run, and the closing
 is logged without values. The check is the masking of every text of the arguments, and of each once more without its
 invisible characters. **It does not catch** a value split over several fields or writes, written in another case,
@@ -1164,21 +1177,23 @@ encoded (base64, hex and the like), or changed in any other way.
 Differences from the Go host:
 
 - The card shows the whole write as JSON in its `detail`; for an update also what it removes and what the entry
-  becomes (unverified, valid), and for an update or invalidation the entry it changes (`current`: kind, label,
-  summary, body, keywords, anchors, verified, validity, masked). The Go host's card shows none of it: only "Write
-  workspace memory entry". `fugue-interaction` therefore accepts a `detail` on a native confirm, which the Go owner
-  refuses. Arguments the store ignores for the operation are left out of it.
+  becomes (unverified, valid), for an invalidation too (unverified, invalid or superseded), and for an update or
+  invalidation the entry it changes (`current`: kind, label, summary, body, keywords, anchors, verified, validity,
+  masked). The Go host's card shows none of it: only "Write workspace memory entry". `fugue-interaction` therefore
+  accepts a `detail` on a native confirm, which the Go owner refuses. Arguments the store ignores for the operation
+  are left out of it.
 - The description of `fugue_memory_write` also says that an update replaces the whole entry (it does in both hosts).
 - The label of the session grant is "Add, change and invalidate workspace memory entries in this session, verified
   ones included"; Go's is "Write workspace memory entries in this session".
 - A write the store would refuse is refused before any card; the Go host asks first and fails afterwards.
-- A card expires after 30 minutes and ends when the workspace's configuration changes; the Go host's waits for ever
-  and stays.
+- A card expires after 30 minutes and ends when the workspace's policy is widened; the Go host's waits for ever and
+  stays. A write allowed on a card is refused when the configuration changed since the card was shown.
+- Reads mask every field and search the masked text, as above. The weights of a search's words come from the session's
+  workspace alone, so its order can differ from the Go host's, whose index weighs over every workspace.
 - A grant belongs to one run of a session; the Go host's to the session.
-- The arguments of a call are at most 32 KiB (so that a card always shows all of them), and have to be a JSON
-  object. The Go host takes any message up to 512 KiB.
-- The refusal of protected values, and every limit of a run above. Every result and the instructions are masked like
-  other text that leaves the host.
+- The arguments of a call are at most 32 KiB (so that a card always shows all of them), and have to be a JSON object.
+  The Go host takes any message up to 512 KiB.
+- The refusal of protected values, and every limit of a run above.
 - A locked vault refuses the calls, also after a wait (part 1).
 
 Left of the Go host's session tools: `AcquireHeavySlot` and 26 tools, namely `fugue_ui_list_screens`,

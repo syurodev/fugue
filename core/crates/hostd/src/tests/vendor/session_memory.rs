@@ -295,8 +295,17 @@ async fn the_card_of_a_write_shows_what_is_written_and_what_it_changes() {
     let ticket = rig.card(&mut call).await;
     let detail = &ticket.request.detail;
     assert!(detail.contains("the new summary") && detail.contains("wrong") && !detail.contains("ignored"), "{detail}");
+    let becomes = |detail: &str| serde_json::from_str::<Value>(detail).unwrap()["becomes"].clone();
+    assert_eq!(becomes(detail), json!({"verified": false, "validity": "invalid"}));
+    drop(call);
+    let mut superseding = take.clone();
+    superseding["superseded_by"] = json!("another");
+    let mut call = rig.write(&superseding);
+    let ticket = rig.card(&mut call).await;
+    assert_eq!(becomes(&ticket.request.detail), json!({"verified": false, "validity": "superseded"}));
     rig.answer(&ticket, "allowed_once").await.unwrap();
     assert!(!call.await.unwrap().is_error);
+    assert_eq!(rig.entries().await[0].validity.as_str(), "superseded");
     rig.stop().await;
 }
 

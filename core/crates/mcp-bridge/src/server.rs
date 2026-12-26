@@ -74,7 +74,6 @@ fn refusal(message: impl Into<String>) -> CallToolResponse {
     CallToolResult::error(vec![ContentBlock::text(message.into())]).into()
 }
 
-/// MCP needs an object schema; anything else the host holds becomes an open object.
 /// The MCP hints of the host's memory tools, by name: the protocol of the host carries none.
 fn annotated(tool: Tool) -> Tool {
     let reads = ToolAnnotations::new().read_only(true);
@@ -86,6 +85,7 @@ fn annotated(tool: Tool) -> Tool {
     }
 }
 
+/// MCP needs an object schema; anything else the host holds becomes an open object.
 fn schema_of(raw: &[u8]) -> Arc<JsonObject> {
     Arc::new(serde_json::from_slice::<JsonObject>(raw).unwrap_or_else(|_| {
         let mut object = JsonObject::new();

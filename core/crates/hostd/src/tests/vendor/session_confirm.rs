@@ -260,6 +260,7 @@ async fn a_result_that_cannot_be_masked_is_refused() {
         transcripts: Transcripts::open(ports).await.unwrap(),
         approvals: Arc::clone(&rig.served.approvals),
         memory: rig.memory.clone(),
+        store: Arc::clone(&data.store),
         logger: Arc::clone(&rig.host.logger),
     });
     let tools = Arc::new(tools);

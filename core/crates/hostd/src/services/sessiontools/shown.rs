@@ -62,7 +62,7 @@ impl Current {
     }
 }
 
-/// What an update leaves an entry as, whatever it was.
+/// What an update or an invalidation leaves an entry as, whatever it was.
 #[derive(serde::Serialize)]
 struct Becomes {
     verified: bool,
@@ -96,7 +96,16 @@ impl Serialize for Shown<'_> {
             if !removed.is_empty() {
                 map.serialize_entry("removed", &removed)?;
             }
-            map.serialize_entry("becomes", &Becomes { verified: false, validity: "valid" })?;
+        }
+        let superseded = given("superseded_by").and_then(Value::as_str).is_some_and(|by| !by.trim().is_empty());
+        let validity = match op {
+            "update" => Some("valid"),
+            "invalidate" if superseded => Some("superseded"),
+            "invalidate" => Some("invalid"),
+            _ => None,
+        };
+        if let Some(validity) = validity {
+            map.serialize_entry("becomes", &Becomes { verified: false, validity })?;
         }
         for name in written_by(op) {
             match given(name) {

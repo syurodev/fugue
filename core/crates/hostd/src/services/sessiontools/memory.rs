@@ -9,6 +9,7 @@ use fugue_platform::errcode::{self, Code};
 use fugue_platform::ids::OsRandom;
 use fugue_proto::generated::fugue::sessiontools::v1 as pb;
 use fugue_rpc::{CallContext, RpcError, RpcResult};
+use fugue_vault::Snapshot;
 use fugue_vendorstore::Session as Record;
 use serde_json::Value;
 
@@ -104,17 +105,17 @@ impl SessionTools {
                 return Ok(instead);
             }
             Judged::Run(approval) => (asked.record.clone(), approval),
-            Judged::Ask(spec) => {
+            Judged::Ask(spec, shown) => {
                 // A call that waits for its card holds no place.
                 drop(slot);
                 if let Some(instead) = self.wait(&asked, *spec).await? {
                     self.tool_caller(ctx)?;
                     return Ok(instead);
                 }
-                slot = limits.slot().await?;
+                slot = limits.slot_after_card().await?;
                 let (tools, carded) = (Arc::clone(self), Arc::clone(&asked));
                 match held(&slot, async move { tools.after_card(&carded).await }).await?? {
-                    Ok(record) => (record, Approval::Card),
+                    Ok(record) => (record, Approval::Card(shown)),
                     Err(instead) => return Ok(instead),
                 }
             }
@@ -142,15 +143,37 @@ impl SessionTools {
     ) -> RpcResult<pb::CallToolResponse> {
         let session = asked.session(&record);
         let write = asked.plan.is_some();
+        let unlocked = self.masking().await?;
         let tools = match write {
             true => AgentTools::new(self.memory.committing_with(self.commit_gate(&asked, approval, gone)), Arc::new(OsRandom)),
             false => self.tools.clone(),
         };
         Ok(match tools.run(&session, asked.tool, &asked.arguments.text).await {
             Ok(text) if write => answer(text, false),
-            Ok(text) => answer(self.released(&text).await?, false),
+            Ok(text) => {
+                self.unlocked_since(&unlocked)?;
+                answer(self.released(&text).await?, false)
+            }
             Err(failure) => answer(self.released(&errcode::expose(&failure.error).1).await?, true),
         })
+    }
+
+    /// Loads the values a read masks each field with. A read is released only when
+    /// [`SessionTools::unlocked_since`] holds for what this returns: under a lock there is no
+    /// value to mask.
+    async fn masking(&self) -> RpcResult<Snapshot> {
+        let before = self.vault.snapshot();
+        match self.transcripts.mask().ready().await {
+            Ok(()) => Ok(before),
+            Err(_) => Err(self.unreleased()),
+        }
+    }
+
+    fn unlocked_since(&self, before: &Snapshot) -> RpcResult<()> {
+        match self.vault.snapshot() == *before {
+            true => Ok(()),
+            false => Err(self.unreleased()),
+        }
     }
 
     /// The preamble and the overview of the session's workspace, as the Go host writes them.
@@ -168,7 +191,9 @@ impl SessionTools {
                 None => binding.workspace_id,
             };
             let session = AgentSession { id: binding.session_id, role: binding.role, workspace_id };
+            let unlocked = tools.masking().await?;
             let text = tools.tools.instructions(&session).await.map_err(|failure| refused(&failure.error))?;
+            tools.unlocked_since(&unlocked)?;
             tools.released(&text).await
         });
         let instructions = told.await??;

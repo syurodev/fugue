@@ -24,6 +24,7 @@ mod framing;
 mod guards;
 mod import;
 mod limits;
+mod masked;
 mod render;
 mod replay;
 mod rules;
