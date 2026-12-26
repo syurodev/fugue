@@ -41,9 +41,7 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
         };
         if shared.closing.is_cancelled() {
             // Of a closing session only the answer to its stop's interrupt is looked for.
-            if line.windows(STOP_INTERRUPT_ID.len()).any(|part| part == STOP_INTERRUPT_ID.as_bytes()) {
-                shared.stop_ask.answered.cancel();
-            }
+            note_stop_answer(&shared, &line);
             continue;
         }
         // A line that is no frame is dropped; the stream goes on.
@@ -93,10 +91,25 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
     if too_large {
         // Cut short, as every stop of this session, when a shutdown runs out of patience.
         let stopping = shared.hurry.clone();
-        let drain = async { while !matches!(lines.read_line().await, Err(ReadError::End | ReadError::Failed(_))) {} };
+        // The stop's interrupt is answered in what follows the frame: the reader finds the next line.
+        let drain = async {
+            loop {
+                match lines.read_line().await {
+                    Ok(line) => note_stop_answer(&shared, &line),
+                    Err(ReadError::End | ReadError::Failed(_)) => break,
+                    Err(_) => {}
+                }
+            }
+        };
         tokio::join!(shared.process.stop(&stopping), drain);
     }
     drop(done);
+}
+
+fn note_stop_answer(shared: &Shared, line: &[u8]) {
+    if line.windows(STOP_INTERRUPT_ID.len()).any(|part| part == STOP_INTERRUPT_ID.as_bytes()) {
+        shared.stop_ask.answered.cancel();
+    }
 }
 
 /// Answers a request nobody will be asked about. Its own task writes, so that a CLI that reads

@@ -175,12 +175,10 @@ async fn resolve(shared: Arc<Shared>, request_id: String, decision: Decision, ad
         shared.state().echoes.remove(&request_id);
         return Err(error);
     }
+    #[cfg(test)]
+    drop(shared.answer_written.lock().await);
     if edits {
-        let mut state = shared.state();
-        // What the CLI said since is newer than what the answer implies.
-        if state.mode_reports == reports {
-            ACCEPT_EDITS.clone_into(&mut state.mode);
-        }
+        shared.state().infer_mode(ACCEPT_EDITS, reports);
     }
     drop(one);
     if let Some(echo) = echo {

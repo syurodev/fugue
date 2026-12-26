@@ -207,6 +207,8 @@ impl Actor {
         }
         self.end_open_turns(if proved { "interrupted" } else { "unknown" }).await?;
         self.settle().await?;
+        // A mode the CLI reported may still be queued behind the close: a resume must not set an older one.
+        self.sync_permission_mode().await?;
         let next = self.next_state(FactKind::Close, None)?;
         // As the Go host journals a close: the end of the process, then of the session.
         let mut exited = Event::new(PROCESS_EXITED);
@@ -244,6 +246,7 @@ impl Actor {
         }
         self.end_open_turns("unknown").await?;
         self.settle().await?;
+        self.sync_permission_mode().await?;
         let mut exited = Event::new(PROCESS_EXITED);
         status(proved).clone_into(&mut exited.stop_proof);
         self.append(exited).await?;
@@ -352,6 +355,9 @@ impl Actor {
         }
         if self.settle().await.is_err() {
             self.log(LogLevel::Warn, "runs of the stopped process not settled");
+        }
+        if self.sync_permission_mode().await.is_err() {
+            self.log(LogLevel::Warn, "the permission mode of the stopped process was not recorded");
         }
         if self.record_failure(proof).await.is_err() {
             self.log(LogLevel::Error, "vendor session state after actor failure not recorded");

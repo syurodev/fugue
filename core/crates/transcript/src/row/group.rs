@@ -115,12 +115,10 @@ fn fold_count(verb: &str, run: &[(&RowItem, &'static str)], specs: &HashMap<Stri
     };
     // The call's own line comes first and names the file as the call did.
     let mut paths: HashMap<String, &str> = HashMap::new();
-    let mut calls: Vec<String> = Vec::new();
+    let mut calls: HashSet<String> = HashSet::new();
     for (item, _) in run {
         let call = call_of(item);
-        if !calls.contains(&call) {
-            calls.push(call.clone());
-        }
+        calls.insert(call.clone());
         if let Some(spec) = spec_of(specs, &item.id).filter(|spec| !spec.path.is_empty()) {
             paths.entry(call).or_insert(&spec.path);
         }

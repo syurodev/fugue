@@ -79,7 +79,7 @@ func vendorCases() []contractCase {
 			name: "vendor controls", seed: seedFlag(flagControls), run: runVendorControls, stored: steeredView,
 			gaps: []contractGap{steeredGap("controlled")},
 		},
-		{name: "a turn that changes files", seed: seedTurnRepo, run: runTurnChanges, stored: goView},
+		{name: "a turn that changes files", seed: seedTurnRepo, run: runTurnChanges, stored: goView, gaps: turnGaps()},
 	}
 }
 

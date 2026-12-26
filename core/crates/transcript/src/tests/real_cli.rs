@@ -48,3 +48,20 @@ fn an_answer_of_the_cli_itself_puts_no_model_in_the_footer() {
     let rows = printed(&[asked, said, used]);
     assert!(rows.contains("tokens") && !rows.contains("synthetic"), "{rows}");
 }
+
+#[test]
+fn a_turn_the_vendor_started_names_no_duration() {
+    let footer = |origin: &str| {
+        let start = std::time::SystemTime::UNIX_EPOCH;
+        let mut said = item("m-1", Kind::AssistantMessage);
+        said.meta.model = "model-1".into();
+        said.view.text = "The command finished.".into();
+        said.turn_origin = origin.into();
+        said.created_at = Some(start);
+        said.updated_at = Some(start + std::time::Duration::from_millis(47));
+        printed(&[said])
+    };
+    assert!(footer("").contains("47ms") || footer("").contains("47 ms"), "{}", footer(""));
+    let vendor = footer("vendor");
+    assert!(vendor.contains("model-1") && !vendor.contains("47"), "{vendor}");
+}

@@ -120,6 +120,14 @@ impl Default for State {
 }
 
 impl State {
+    /// Takes over a mode that follows from what was written to the CLI, which says so later if at
+    /// all. What it has reported since `reports` was taken is newer.
+    pub(super) fn infer_mode(&mut self, mode: &str, reports: u64) {
+        if self.mode_reports == reports {
+            mode.clone_into(&mut self.mode);
+        }
+    }
+
     pub(super) fn end_turn(&mut self) {
         self.turn.clear();
         self.turn_done.cancel();
@@ -141,6 +149,9 @@ pub(super) struct Shared {
     pub(super) normalizer: Mutex<Normalizer>,
     /// One writer at a time, so that a turn's state and its line go together.
     pub(super) write: Arc<tokio::sync::Mutex<()>>,
+    /// Lets a test stand between the write of an answer and what is taken from it.
+    #[cfg(test)]
+    pub(super) answer_written: Arc<tokio::sync::Mutex<()>>,
     /// Shared with the interrupt step of the stop order.
     pub(super) stop_ask: Arc<StopAsk>,
     /// The refusals that wait to be written.
@@ -183,6 +194,8 @@ impl Shared {
             redactor,
             normalizer: Mutex::new(normalizer),
             write,
+            #[cfg(test)]
+            answer_written: Arc::default(),
             stop_ask,
             refusals: Arc::new(tokio::sync::Semaphore::new(MAX_INBOUND)),
             effort: tokio::sync::Mutex::new(()),

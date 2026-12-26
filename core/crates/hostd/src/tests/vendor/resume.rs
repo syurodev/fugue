@@ -1,7 +1,7 @@
 //! Resume after a crash of the host, by what can be confirmed about the old process tree.
 
 use fugue_platform::errcode::Code;
-use fugue_vendorstore::Session;
+use fugue_vendorstore::{Event, Item as StoreItem, ItemMetadata, Session};
 
 use super::*;
 
@@ -152,5 +152,59 @@ async fn what_a_vendor_left_in_its_group_is_not_a_client_after_a_restart() {
     assert!(stat.contains("(cat) S") || stat.contains("(cat) R"), "{stat}");
     let refused = resume(&host, "resume-1", "s-left").await.unwrap_err();
     assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::RESUME_UNPROVED));
+    host.stop().await;
+}
+
+/// A command and a subagent's run, stored as running.
+async fn left_running(data: &Data, session: &str) {
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let records = VendorStore::new(Arc::clone(&data.store), data.vault.clone(), clock, Arc::new(OsRandom), Config::default()).unwrap();
+    let running = |id: &str, kind: &str, task: &str| {
+        let mut event = Event::new("TranscriptItemRecorded");
+        let metadata = ItemMetadata { status: "running".to_owned(), task_id: task.to_owned(), ..Default::default() };
+        event.item = Some(StoreItem {
+            metadata,
+            id: id.to_owned(),
+            turn_id: "turn-1".to_owned(),
+            kind: kind.to_owned(),
+            revision: 0,
+            content: None,
+            raw: None,
+        });
+        event
+    };
+    let mut turn = Event::new("VendorTurnStarted");
+    turn.turn_id = "turn-1".to_owned();
+    let last = records.snapshot(session).await.unwrap().last_sequence;
+    let events = vec![turn, running("call", "tool_call", ""), running("run", "subagent", "task")];
+    records.append_batch(session, last, events).await.unwrap();
+}
+
+async fn running_statuses(host: &Host, session: &str) -> Vec<String> {
+    let items = host.transcripts.records().transcript(session, 0, 100).await.unwrap();
+    items.into_iter().filter(|item| item.kind != "notice").map(|item| item.metadata.status).collect()
+}
+
+/// What a crashed host left running is settled as the next one starts, where the old process tree
+/// is confirmed gone, and nowhere else.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_settles_what_a_confirmed_gone_process_left_running() {
+    let data = Data::new().await;
+    left_behind(&data, "s-gone", earlier_boot(), "").await;
+    left_behind(&data, "s-leader", &this_boot(), "").await;
+    left_behind(&data, "s-unknown", earlier_boot(), "not a unit").await;
+    for session in ["s-gone", "s-leader", "s-unknown"] {
+        left_running(&data, session).await;
+    }
+    let host = Host::over(data, Arc::default()).await;
+    assert_eq!(running_statuses(&host, "s-gone").await, ["unknown", "unknown"]);
+    for doubted in ["s-leader", "s-unknown"] {
+        assert_eq!(running_statuses(&host, doubted).await, ["running", "running"], "{doubted}");
+    }
+    // The next start finds nothing to write.
+    let last = host.journal("s-gone").await.len();
+    let host = host.restart().await;
+    assert_eq!(host.journal("s-gone").await.len(), last);
     host.stop().await;
 }

@@ -22,6 +22,7 @@ const (
 	turnIgnored     = ".env"
 	turnLeaked      = "deploy.cfg"
 	turnIgnoreRules = ".gitignore"
+	turnDeleted     = "deleted.txt"
 )
 
 // editContractRepo is what the scripted vendor does in its working directory,
@@ -39,6 +40,9 @@ func editContractRepo() {
 			os.Exit(exitFailure)
 		}
 	}
+	if err := os.Remove(turnDeleted); err != nil {
+		os.Exit(exitFailure)
+	}
 }
 
 func seedTurnRepo(t *testing.T, dataDir string) {
@@ -50,10 +54,30 @@ func seedTurnRepo(t *testing.T, dataDir string) {
 		turnKept:        "kept\n",
 		turnChanged:     "one\n",
 		turnIgnored:     "TOKEN=before\n",
+		turnDeleted:     "was here\n",
 	} {
 		if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// turnGaps is what the hosts answer for the baseline of a file that is not there: deleted by the turn,
+// or not yet made. fugue-hostd looks a baseline up by the file's name, and has none for such a file;
+// the Go host wants the file (ADR 0018).
+func turnGaps() []contractGap {
+	gap := func(step string) contractGap {
+		return contractGap{
+			step: step,
+			goWant: `{"code":"not_found","details":[{"message":{"code":"workspace.file_not_found"},"type":"fugue.host.v1.ErrorDetail"}],` +
+				`"message":"the file was not found in the workspace root"}`,
+			rustWant: `{"message":{"status":"none"}}`,
+		}
+	}
+	return []contractGap{
+		gap("before the turn baseline of " + turnAdded),
+		gap("after the turn baseline of " + turnDeleted),
+		gap("when closed baseline of " + turnDeleted),
 	}
 }
 
@@ -68,7 +92,7 @@ func runTurnChanges(h *contractHost) {
 	h.releaseInit(client)
 	files := workspacev1connect.NewWorkspaceServiceClient(conn.hc, probeBaseURL)
 	baselines := func(when string) {
-		for _, path := range []string{turnChanged, turnAdded, turnKept, turnIgnored} {
+		for _, path := range []string{turnChanged, turnAdded, turnKept, turnIgnored, turnDeleted} {
 			contractCall(h, when+" baseline of "+path, files.ReadTurnBaseline,
 				&workspacev1.ReadTurnBaselineRequest{SessionId: id, WorkspaceId: contractWorkspace, RootName: rootRepo, Path: path})
 		}

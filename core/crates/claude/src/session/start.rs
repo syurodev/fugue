@@ -96,6 +96,18 @@ async fn spawn(host: &ProcessHost, options: Options) -> Result<Process, Error> {
 }
 
 impl ClaudeSession {
+    /// Held by a test, keeps an answer's writer from going on after its write.
+    #[cfg(test)]
+    pub(crate) fn answer_written(&self) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(&self.shared.answer_written)
+    }
+
+    /// Whether the CLI's answer to the interrupt of a stop was seen.
+    #[cfg(test)]
+    pub(crate) fn stop_answered(&self) -> bool {
+        self.shared.stop_ask.answered.is_cancelled()
+    }
+
     /// The lock that every write to the CLI takes, for the test that holds it.
     #[cfg(test)]
     pub(crate) fn write_lock(&self) -> Arc<tokio::sync::Mutex<()>> {
@@ -287,5 +299,20 @@ pub(super) fn begin_stop(shared: &Arc<Shared>) {
 impl Drop for ClaudeSession {
     fn drop(&mut self) {
         begin_stop(&self.shared);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use fugue_process::StopTimeouts;
+
+    use super::{stop_timeouts, STOP_INTERRUPT_WAIT};
+
+    #[test]
+    fn the_wait_for_the_interrupt_is_part_of_the_interrupt_step() {
+        assert_eq!(STOP_INTERRUPT_WAIT, Duration::from_millis(1500));
+        assert_eq!(stop_timeouts().interrupt + STOP_INTERRUPT_WAIT, StopTimeouts::default().interrupt);
     }
 }

@@ -14,7 +14,7 @@ use tokio::time::Instant;
 
 use super::command::{digest, hex, sha256, ANSWER_LIMIT};
 use super::deliver::Claim;
-use super::failure::{self, public, safe, state_refused, Failed};
+use super::failure::{self, public, safe, Failed};
 use super::live::Command;
 use super::lost::lost_runs;
 use super::recover::Recorded;
@@ -287,15 +287,6 @@ impl VendorSessions {
         CloseReason::UserRequest.as_str().clone_into(&mut closed.close_reason);
         if doubt.is_none() { "proved" } else { "unknown" }.clone_into(&mut closed.stop_proof);
         events.push(closed);
-        let mut sequence = info.last_sequence;
-        for event in events {
-            let notify = !event.state.is_empty();
-            sequence = records.append(&info.id, sequence, event).await.map_err(|err| public(&err))?;
-            if notify {
-                self.publish_changes().await;
-            }
-            self.transcripts.publish_committed(&info.id, sequence).await.map_err(|_| state_refused())?;
-        }
-        Ok(())
+        self.append_stopped(&info, events).await
     }
 }

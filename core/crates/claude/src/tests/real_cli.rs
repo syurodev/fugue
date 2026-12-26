@@ -3,13 +3,15 @@
 
 use std::sync::{Arc, Mutex};
 
-use fugue_vendor_contract::{CloseReason, Observation, Session};
+use fugue_vendor_contract::{CloseReason, Decision, Observation, Session};
 use serde_json::{json, Value};
 
 use super::normalizer;
 use super::security::{Mask, SECRET};
-use super::session::{config, input, open, spec, until, written, Dir};
+use super::session::{admitted, config, input, open, spec, until, written, Dir};
 use crate::{ClaudeAdapter, Normalizer};
+
+const DECLINED: &str = "The user declined this request.";
 
 fn feed(n: &mut Normalizer, value: &Value) -> Observation {
     n.normalize(value.to_string().as_bytes()).unwrap()
@@ -148,4 +150,160 @@ async fn an_approved_plan_leaves_plan_mode() {
     assert!(seen.iter().any(|o| o.permission_mode == "default"));
     assert_eq!(Session::permission_mode(&session), "default");
     session.close(CloseReason::UserRequest).await.unwrap();
+}
+
+/// What an answer's line tells the CLI: the message of a denial, or the error.
+fn told(line: &[u8]) -> String {
+    let line: Value = serde_json::from_slice(line).unwrap();
+    let response = &line["response"];
+    let text = if response["subtype"] == "error" { &response["error"] } else { &response["response"]["message"] };
+    text.as_str().unwrap().to_owned()
+}
+
+fn request(n: &mut Normalizer, id: &str, tool: &str, input: &Value) {
+    let interaction = tool == "AskUserQuestion";
+    feed(
+        n,
+        &json!({"type":"control_request","request_id":id,"request":{"subtype":"can_use_tool","tool_name":tool,
+        "requires_user_interaction":interaction,"input":input}}),
+    );
+}
+
+/// An empty message of a refusal ends the conversation at the API, so no answer has one.
+#[test]
+fn no_answer_tells_the_cli_an_empty_message() {
+    let mut n = normalizer();
+    n.begin_turn("turn-1");
+    let question = json!({"questions":[{"question":"q","options":[{"label":"a"}]}]});
+    let mut next = 0;
+    let mut answered = |n: &mut Normalizer, tool: &str, input: &Value, decision: Decision| {
+        next += 1;
+        let id = format!("r{next}");
+        request(n, &id, tool, input);
+        told(&n.control_answer(&id, &decision).unwrap())
+    };
+    for (note, want) in [
+        ("", DECLINED),
+        (" \n\t ", DECLINED),
+        ("\u{200b}\u{feff}\u{202e}", DECLINED),
+        ("\u{3164}\u{2800}\u{fe0f}", DECLINED),
+        ("not that one", "not that one"),
+        (" no\u{200b}", " no\u{200b}"),
+    ] {
+        let decision = Decision { message: note.to_owned(), ..Decision::default() };
+        for (tool, input) in
+            [("Bash", json!({"command":"ls"})), ("ExitPlanMode", json!({"plan":"p"})), ("AskUserQuestion", question.clone())]
+        {
+            assert_eq!(answered(&mut n, tool, &input, decision.clone()), want, "{tool} {note:?}");
+        }
+    }
+    for decision in [Decision { cancelled: true, ..Decision::default() }, Decision { failed: true, ..Decision::default() }] {
+        assert_ne!(answered(&mut n, "Bash", &json!({}), decision).trim(), "");
+    }
+    // A request id used again, and requests nobody is shown.
+    request(&mut n, "twice", "Bash", &json!({}));
+    request(&mut n, "twice", "Bash", &json!({}));
+    assert_ne!(told(&n.take_refusal().unwrap().1), "");
+    assert_ne!(told(&n.control_answer("twice", &Decision::default()).unwrap()), "");
+    for subtype in ["elicitation", "request_user_dialog"] {
+        feed(&mut n, &json!({"type":"control_request","request_id":subtype,"request":{"subtype":subtype}}));
+        assert_ne!(told(&n.take_refusal().unwrap().1), "", "{subtype}");
+    }
+}
+
+#[tokio::test]
+async fn a_denial_without_a_note_leaves_the_conversation_usable() {
+    let dir = Dir::new();
+    let (session, mut events) = open(&dir, "ask").await;
+    for text in ["clean up", "and again"] {
+        session.send(input(text)).await.unwrap();
+        if text == "clean up" {
+            let seen = until(&mut events, |o| o.server_request.is_some()).await;
+            let id = seen.last().unwrap().server_request.as_ref().unwrap().request_id.clone();
+            session.resolve(&id, Decision::default(), admitted()).await.unwrap();
+        }
+        let seen = until(&mut events, |o| o.turn_end.is_some()).await;
+        assert_eq!(seen.last().unwrap().turn_end.as_ref().unwrap().outcome, "completed", "{text}");
+    }
+    assert_eq!(written(&dir, DECLINED), 1);
+    session.close(CloseReason::UserRequest).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_switch_whose_answer_names_no_mode_does_not_go_over_a_report() {
+    for (scenario, mode) in [("bare-mode", "plan"), ("bare-mode-left", "default")] {
+        let dir = Dir::new();
+        let (session, _events) = open(&dir, scenario).await;
+        assert_eq!(session.set_permission_mode("plan").await.unwrap().mode, mode, "{scenario}");
+        assert_eq!(session.permission_mode(), mode, "{scenario}");
+        session.close(CloseReason::UserRequest).await.unwrap();
+    }
+}
+
+/// The CLI's report of its mode is newer than what a grant of edits implies, also when it comes
+/// while the answer is being written.
+#[tokio::test]
+async fn a_grant_of_edits_does_not_go_over_a_later_report() {
+    let dir = Dir::new();
+    let (session, mut events) = open(&dir, "ask-edits-left").await;
+    let session = Arc::new(session);
+    session.send(input("edit")).await.unwrap();
+    until(&mut events, |o| o.server_request.is_some()).await;
+    let held = session.answer_written().lock_owned().await;
+    let grant = Decision { allow: true, allow_session: true, ..Decision::default() };
+    let answering = tokio::spawn({
+        let session = Arc::clone(&session);
+        async move { session.resolve("cli-1", grant, admitted()).await }
+    });
+    until(&mut events, |o| o.permission_mode == "plan").await;
+    drop(held);
+    answering.await.unwrap().unwrap();
+    assert_eq!(session.permission_mode(), "plan");
+    session.close(CloseReason::UserRequest).await.unwrap();
+}
+
+/// A stop waits for the answer to its interrupt before it ends the input.
+#[tokio::test]
+async fn a_stop_ends_the_input_only_after_the_interrupt_is_answered() {
+    let dir = Dir::new();
+    let (session, mut events) = open(&dir, "answers-late").await;
+    session.send(input("wait")).await.unwrap();
+    session.close(CloseReason::UserRequest).await.unwrap();
+    while events.recv().await.is_some() {}
+    assert!(session.stop_answered(), "the answer was not seen");
+    assert!(!dir.0.join("ended-early").exists(), "the input ended before the answer");
+}
+
+/// The wait for that answer is bounded: a CLI that reads and never answers has its input ended
+/// long before the stop order would signal it.
+#[tokio::test]
+async fn a_stop_does_not_wait_long_for_an_answer_that_never_comes() {
+    let dir = Dir::new();
+    let steps = Arc::new(Mutex::new(Vec::new()));
+    let mut config = config(&dir);
+    let told = Arc::clone(&steps);
+    config.on_escalation = Some(Arc::new(move |step| told.lock().unwrap().push(step)));
+    let session = ClaudeAdapter::new(config).open(&spec(&dir, "hang")).await.unwrap();
+    session.send(input("wait")).await.unwrap();
+    let started = std::time::Instant::now();
+    session.close(CloseReason::UserRequest).await.unwrap();
+    let took = started.elapsed();
+    assert!(!session.stop_answered());
+    assert!(took >= std::time::Duration::from_millis(1400) && took < std::time::Duration::from_secs(7), "{took:?}");
+    assert_eq!(*steps.lock().unwrap(), ["interrupt"]);
+}
+
+/// A message the person wrote in the words of the CLI's echo is a message: its replay opens the
+/// turn of a steer that came late.
+#[test]
+fn a_replayed_message_in_the_words_of_an_echo_is_not_dropped() {
+    let mut n = normalizer();
+    n.begin_turn("turn-1");
+    let steer = "11111111-1111-4111-8111-111111111111";
+    n.register_steer("turn-1", steer);
+    feed(&mut n, &json!({"type":"result","subtype":"success","is_error":false,"result":"ok","session_id":"s"}));
+    let replay = json!({"type":"user","uuid":steer,"isReplay":true,
+        "message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}});
+    let seen = feed(&mut n, &replay);
+    assert_eq!(seen.records.len(), 1, "{seen:?}");
 }

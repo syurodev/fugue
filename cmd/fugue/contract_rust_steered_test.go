@@ -15,18 +15,27 @@ import (
 
 // A steered message is a row of the transcript in fugue-hostd only (ADR 0018).
 
-const stepSteeredSaid = " messages of the user"
+const (
+	stepSteeredRow = " the steered row"
+	steeredText    = "contract more"
+)
+
+// steeredRow is what fugue-hostd shows of the steered message: its entry, in the turn of the first
+// message and after the shared items that preceded it, and its row.
+const steeredRow = `[{"at":2,"content":{"Attachments":null,"Text":"contract more"},"entry":{"kind":"TRANSCRIPT_KIND_USER_MESSAGE",` +
+	`"metadata":{"origin":"user"},"turnOrigin":"fugue","view":{"text":"contract more"}},"in_the_turn_of_the_first":true},` +
+	`{"message":{"copiedLabel":"Copied","copyLabel":"Copy markdown","placeholder":"Loading…","text":"contract more",` +
+	`"timeFull":"<full time>","timeLabel":"<time label>"},"spec":{"detailFailedLabel":"Could not load it.",` +
+	`"detailLoadingLabel":"Loading…","label":"Called","object":"tool","opens":true,"tool":"tool","verb":"called"}}]`
 
 // steeredGap pins the row the Go host does not store.
 func steeredGap(step string) contractGap {
-	return contractGap{
-		step: step + stepSteeredSaid, goWant: `["` + contractHold + `"]`, rustWant: `["` + contractHold + `","contract more"]`,
-	}
+	return contractGap{step: step + stepSteeredRow, goWant: `[]`, rustWant: steeredRow}
 }
 
-// readSteered is readSession for a session with a steered message. Its row
-// shifts every later id and position, so the rest is compared without them, and
-// what the user said on its own, oldest first.
+// readSteered is readSession for a session with a steered message. The shared
+// items are recorded whole but for the positions its row shifts, and in their
+// order. That row comes last, so that it takes no number of an id from them.
 func (h *contractHost) readSteered(conn *contractConn, step, id string) {
 	h.t.Helper()
 	list := contractOpen(h, conn.host.Subscribe, &hostv1.SubscribeRequest{Topic: "vendor-sessions"})
@@ -36,31 +45,41 @@ func (h *contractHost) readSteered(conn *contractConn, step, id string) {
 	if err != nil {
 		h.t.Fatalf("page: %v", err)
 	}
-	var said, others []any
-	users := map[string]bool{}
+	turn := ""
 	for _, entry := range page.Msg.GetEntries() {
+		if entry.GetView().GetText() == contractHold {
+			turn = entry.GetTurnId()
+		}
+	}
+	var shared []any
+	steered := []any{}
+	extra := ""
+	for at, entry := range page.Msg.GetEntries() {
 		content := h.itemContent(transcripts, id, entry.GetItemId())
-		if entry.GetKind() == transcriptv1.TranscriptKind_TRANSCRIPT_KIND_USER_MESSAGE {
-			users[entry.GetItemId()] = true
-			said = append(said, entry.GetView().GetText())
+		if entry.GetKind() == transcriptv1.TranscriptKind_TRANSCRIPT_KIND_USER_MESSAGE && entry.GetView().GetText() == steeredText {
+			extra = entry.GetItemId()
+			steered = append(steered, map[string]any{
+				"at": at, "in_the_turn_of_the_first": entry.GetTurnId() == turn, "entry": h.unplaced(entry), keyContent: content,
+			})
 			continue
 		}
-		others = append(others, map[string]any{"entry": h.unplaced(entry), keyContent: content})
+		shared = append(shared, map[string]any{"entry": h.unmoved(entry), keyContent: content})
 	}
-	slices.Reverse(said)
-	h.record(step+stepSteeredSaid, said)
-	h.record(step+" other items", others)
+	h.record(step+" items", shared)
 	rows, err := transcripts.TranscriptRows(h.context(), connect.NewRequest(&transcriptv1.TranscriptRowsRequest{SessionId: id}))
 	if err != nil {
 		h.t.Fatalf("rows: %v", err)
 	}
 	var shown []any
 	for _, item := range rows.Msg.GetItems() {
-		if !users[item.GetItemId()] {
-			shown = append(shown, h.unplaced(item))
+		if item.GetItemId() == extra {
+			steered = append(steered, h.unplaced(item))
+			continue
 		}
+		shown = append(shown, h.unmoved(item))
 	}
-	h.record(step+" rows of the rest", shown)
+	h.record(step+" rows", shown)
+	h.record(step+stepSteeredRow, steered)
 }
 
 // itemContent is the content of one item, which is bytes on the wire.
@@ -82,16 +101,25 @@ func (h *contractHost) itemContent(transcripts transcriptv1connect.TranscriptSer
 	return content
 }
 
-// unplaced is a message without the ids, positions and times a row has.
-func (h *contractHost) unplaced(m proto.Message) any {
+// unmoved is a message without the positions and times a row has.
+func (h *contractHost) unmoved(m proto.Message) map[string]any {
 	h.t.Helper()
 	fields, ok := messageJSON(h.t, m).(map[string]any)
 	if !ok {
 		h.t.Fatalf("%T is no object", m)
 	}
-	for _, name := range []string{"itemId", "turnId", keySequence, keyRevision, "createdAt", "updatedAt"} {
+	for _, name := range []string{keySequence, keyRevision, "createdAt", "updatedAt"} {
 		delete(fields, name)
 	}
+	return fields
+}
+
+// unplaced is unmoved without the ids.
+func (h *contractHost) unplaced(m proto.Message) any {
+	h.t.Helper()
+	fields := h.unmoved(m)
+	delete(fields, "itemId")
+	delete(fields, "turnId")
 	return fields
 }
 
@@ -125,7 +153,7 @@ func steeredView(t *testing.T, dataDir string) any {
 				}
 				delete(fields, keySequence)
 				content, ok := fields[keyContent].(string)
-				return ok && strings.Contains(content, "contract more")
+				return ok && strings.Contains(content, steeredText)
 			})
 		}
 	}

@@ -125,6 +125,18 @@ impl Baselines {
         }
     }
 
+    /// Drops what the session holds of files a turn deleted.
+    pub(crate) fn deleted(&self, session: &str, paths: &[PathBuf]) {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(held) = all.get_mut(session) else { return };
+        for path in paths {
+            if let Some(old) = held.files.remove(path) {
+                held.bytes -= old.text.len();
+                held.order.retain(|key| key != path);
+            }
+        }
+    }
+
     /// The baseline of the file at `path`, canonical and absolute.
     pub(crate) fn view(&self, session: &str, path: &Path) -> BaselineView {
         let all = self.0.lock().unwrap_or_else(PoisonError::into_inner);

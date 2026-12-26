@@ -15,8 +15,12 @@ use super::super::vendor::{go_json, AnswerGate, Asking, Decided, RequestRelay};
 use super::Approvals;
 use crate::config::LogLevel;
 
-/// The longest tool name a log line takes.
-const MAX_LOGGED_TOOL: usize = 64;
+/// The tools of the CLI itself, the only ones a log line names (CLI 2.1).
+const CLI_TOOLS: &str = "Agent AskUserQuestion Bash BashOutput CronCreate CronDelete CronList Edit EnterPlanMode \
+    EnterWorktree ExitPlanMode ExitWorktree Glob Grep KillBash KillShell LS LSP ListAgents ListMcpResourcesTool Monitor \
+    MultiEdit NotebookEdit NotebookRead PushNotification Read ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger \
+    ScheduleWakeup SendMessage Skill SlashCommand Task TaskCreate TaskGet TaskList TaskOutput TaskStop TaskUpdate \
+    TodoRead TodoWrite ToolSearch WebFetch WebSearch Write";
 const CAN_USE_TOOL: &str = "can_use_tool";
 /// The option ids the Claude adapter puts on a permission request. Only these two allow.
 const ALLOW: &str = "allow";
@@ -78,9 +82,9 @@ fn refuse(session: Arc<dyn Session>, vendor_id: String) {
     });
 }
 
-/// The tool a request is about, as a log line may name it: a name of letters only, as the CLI's
-/// own tools have. The name of an MCP tool is chosen by its server and its configuration and may
-/// hold anything, and a summary that is not a tool's name is text of the request.
+/// The tool a request is about, as a log line may name it: one of the CLI's own. Any other name is
+/// chosen by someone else, an MCP server for one, and a summary that is no tool's name is text of the
+/// request.
 fn logged_tool(request: &ServerRequest) -> Option<String> {
     if request.method != CAN_USE_TOOL {
         return None;
@@ -89,9 +93,7 @@ fn logged_tool(request: &ServerRequest) -> Option<String> {
     if request.kind == ServerRequestKind::Question {
         return Some("AskUserQuestion".to_owned());
     }
-    let name = &request.summary;
-    let plain = !name.is_empty() && name.len() <= MAX_LOGGED_TOOL && name.bytes().all(|byte| byte.is_ascii_alphabetic());
-    plain.then(|| name.clone())
+    CLI_TOOLS.split_whitespace().find(|tool| *tool == request.summary).map(str::to_owned)
 }
 
 /// The part of a log line that says what was asked.

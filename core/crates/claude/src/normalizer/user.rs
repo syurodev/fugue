@@ -130,7 +130,8 @@ fn file_change(item: &Item, is_error: bool) -> Option<Item> {
 impl Normalizer {
     pub(super) fn user(&mut self, frame: &Frame<'_>) -> Observation {
         let Ok(user) = read(&frame.body) else { return self.unsupported(&frame.env, &frame.env.label()) };
-        if is_interrupt_echo(user.content) {
+        // The CLI's own echoes are no replay: a message the user wrote in the same words is one.
+        if !user.replay && is_interrupt_echo(user.content) {
             return Observation::default();
         }
         if let Some(output) = local_output(user.content) {
