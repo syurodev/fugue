@@ -84,11 +84,17 @@ fn append_run(
     });
     let foldable = !matches!(verb, VERB_THOUGHT | VERB_APPROVAL | VERB_QUESTION);
     if foldable && run.len() >= SUMMARY_MIN_RUN && !nested {
+        let mut label = summary_label(verb, i64::try_from(fold_count(verb, run, specs)).unwrap_or(i64::MAX));
+        // The fold alone would say that all of them were done.
+        let unanswered = run.iter().filter(|(item, _)| item.meta.status == STATUS_UNKNOWN).count();
+        if unanswered > 0 {
+            label = format!("{label}, {unanswered} with no result");
+        }
         out.push(GroupEntry {
             key: format!("sum:{}", start.id),
             summary: true,
             verb,
-            label: summary_label(verb, i64::try_from(fold_count(verb, run, specs)).unwrap_or(i64::MAX)),
+            label,
             item_ids: run.iter().map(|(item, _)| item.id.clone()).collect(),
             ..GroupEntry::default()
         });

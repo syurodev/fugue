@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use fugue_platform::errcode::Code;
 
 use crate::item::*;
+use crate::row::{project, ProjectOptions, Projection, RowItem};
 use crate::view::{build_view, fit_storage, Redactor, ViewKind};
 
 struct Mask;
@@ -86,4 +87,40 @@ fn invalid_items_are_refused() {
     for (index, item) in cases.iter().enumerate() {
         assert!(refused(item), "case {index}");
     }
+}
+
+fn ran(id: &str, status: &str) -> RowItem {
+    let mut item = RowItem { id: id.to_owned(), turn_id: "t".to_owned(), kind: Kind::ToolCall, ..RowItem::default() };
+    "Bash".clone_into(&mut item.meta.tool);
+    status.clone_into(&mut item.meta.status);
+    item
+}
+
+#[test]
+fn a_call_without_a_result_never_reads_as_done() {
+    let done = ["a", "b", "c", "d"].map(|id| ran(id, "succeeded"));
+    let folds = |projection: &Projection| {
+        let groups = projection.rows.iter().filter_map(|row| row.group.as_ref());
+        groups.flat_map(|group| &group.entries).map(|entry| (entry.summary, entry.label.clone())).collect::<Vec<_>>()
+    };
+    let whole = folds(&project(&done, &ProjectOptions::default()));
+    let [(true, label)] = whole.as_slice() else { panic!("four neighbours fold: {whole:?}") };
+    let mut cut = done;
+    "unknown".clone_into(&mut cut[2].meta.status);
+    let shown = project(&cut, &ProjectOptions::default());
+    assert_eq!(folds(&shown), [(true, format!("{label}, 1 with no result"))]);
+    let labels = ["a", "c"].map(|id| shown.specs.get(id).map(|spec| spec.label.as_str()));
+    assert_eq!(labels, [Some("Ran"), Some("No result for")]);
+}
+
+#[test]
+fn the_note_of_a_late_steer_is_no_row() {
+    let mut note = RowItem { id: "n".to_owned(), turn_id: "vendor-1".to_owned(), kind: Kind::Notice, ..RowItem::default() };
+    "late_steer".clone_into(&mut note.meta.code);
+    let mut other = note.clone();
+    "m".clone_into(&mut other.id);
+    "absorbed_into_vendor_turn".clone_into(&mut other.meta.code);
+    let shown = project(&[note, other], &ProjectOptions::default());
+    let rows: Vec<_> = shown.rows.iter().map(|row| row.item_id.as_str()).collect();
+    assert_eq!(rows, ["m"]);
 }

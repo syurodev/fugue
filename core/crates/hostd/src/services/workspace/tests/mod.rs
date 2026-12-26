@@ -18,6 +18,7 @@ use super::*;
 use crate::events::Subscription;
 use crate::state::ClientKind;
 
+mod effective_keys;
 mod gate;
 mod hang;
 mod memory;
