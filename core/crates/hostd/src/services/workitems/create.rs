@@ -210,7 +210,9 @@ mod tests {
         // One poll, and the caller is gone.
         assert!(create(Arc::clone(&work), request.clone()).now_or_never().is_none());
         // Only bounds a hang: the event is what is waited for.
-        let made = tokio::time::timeout(Duration::from_secs(30), live.next()).await.expect("the creation ran on").unwrap();
+        let Ok(Some(made)) = tokio::time::timeout(Duration::from_secs(30), live.next()).await else {
+            panic!("the creation did not run on");
+        };
         assert_eq!(made.kind, "work_item_created");
         let again = create(Arc::clone(&work), request).await.unwrap();
         let listed = work.items.list_work_items_page(Default::default()).await.unwrap().items;
