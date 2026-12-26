@@ -117,6 +117,7 @@ impl Transcript {
         let grown = self.reveal(tokens);
         let dropped = if self.config.cap { self.items.len().saturating_sub(HISTORY) } else { 0 };
         self.items.drain(..dropped);
+        let held = self.hold.pin(&self.scroller, cx);
         self.scroller.update(cx, |scroller, cx| {
             if new_items > 0 {
                 scroller.append(new_items, cx);
@@ -128,6 +129,9 @@ impl Transcript {
                 scroller.remeasure_items(ix..ix + 1, cx);
             }
         });
+        if held {
+            self.hold.moved(&self.scroller, cx);
+        }
         cx.notify();
     }
 

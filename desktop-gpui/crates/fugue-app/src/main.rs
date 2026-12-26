@@ -17,6 +17,8 @@ mod grid_keys;
 mod grid_motion;
 mod grid_ops;
 mod grid_view;
+#[cfg(test)]
+mod hold_view_tests;
 mod host_screens;
 mod host_start;
 mod kept;

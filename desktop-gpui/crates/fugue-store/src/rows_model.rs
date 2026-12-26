@@ -8,6 +8,7 @@ use fugue_hostlink::pb::transcript::{TranscriptKind, TranscriptMessageText, Tran
 use fugue_hostlink::Live;
 use fugue_hostlink::{Delta, Entry, ItemText, RowsRequest, RowsWindow, RpcFailure};
 
+pub use self::keep::{fold_key, nested_key};
 pub use crate::rows_apply::Splice;
 use crate::rows_apply::{names, prepend_older, tail_replace, turn_replace};
 
@@ -18,6 +19,8 @@ fn fresh_tag() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+#[path = "rows_keep.rs"]
+mod keep;
 #[path = "rows_live.rs"]
 mod rows_live;
 #[path = "rows_text.rs"]

@@ -314,7 +314,7 @@ fn code_change(c: &fugue_store::TranscriptCodeChangeRow, ctx: &Ctx, cx: &App) ->
         return row;
     }
     let id = SharedString::from(format!("code-change:{link}"));
-    pressable(div().id(ElementId::from(id)).child(row), move |cx| crate::links::open_public(&link, cx), cx).into_any_element()
+    pressable(div().id(ElementId::from(id)).child(row), ctx.open_public(link), cx).into_any_element()
 }
 
 fn turn_diff(
