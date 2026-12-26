@@ -103,6 +103,8 @@ pub(super) struct Vendor {
     pub(super) control_gate: Gate,
     /// Every control request fails with a text that quotes the vendor.
     pub(super) control_fails: AtomicBool,
+    /// How often the models were listed.
+    pub(super) listed: AtomicUsize,
     pub(super) models: Mutex<Vec<Model>>,
 }
 
@@ -172,6 +174,7 @@ impl Adapter for FakeAdapter {
     }
 
     fn list_models<'a>(&'a self, _home: &'a AccountHome) -> BoxFuture<'a, Result<Vec<Model>, Error>> {
+        self.0.listed.fetch_add(1, Ordering::SeqCst);
         async { Ok(self.0.models.lock().unwrap().clone()) }.boxed()
     }
 

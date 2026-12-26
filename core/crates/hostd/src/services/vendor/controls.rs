@@ -105,6 +105,10 @@ impl VendorSessions {
 
     /// The running session a control goes to, once its actor has taken everything asked before.
     async fn controlled(&self, session: &str) -> Result<Arc<Live>, Failed> {
+        // First, as the Go host: a locked vault is the answer, and nothing is listed for it.
+        if !self.unlocked() {
+            return Err(failure::vault_locked());
+        }
         let live = self.live(session).ok_or_else(failure::not_live)?;
         live.call(Command::Admit).await.ok_or_else(failure::not_live)??;
         Ok(live)
@@ -260,17 +264,11 @@ impl VendorSessions {
 
     pub(super) async fn context_usage(self: &Arc<Self>, session: &str) -> Result<ContextUsage, Failed> {
         self.capable(session, |caps| caps.context_usage).await?;
-        if !self.unlocked() {
-            return Err(failure::vault_locked());
-        }
         self.reading(session, "context_usage", |controls| controls.context_usage()).await
     }
 
     pub(super) async fn mcp_status(self: &Arc<Self>, session: &str) -> Result<Vec<McpServerStatus>, Failed> {
         self.capable(session, |caps| caps.live_mcp_control).await?;
-        if !self.unlocked() {
-            return Err(failure::vault_locked());
-        }
         self.reading(session, "mcp_status", |controls| controls.mcp_status()).await
     }
 

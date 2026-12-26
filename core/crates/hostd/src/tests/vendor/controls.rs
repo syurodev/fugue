@@ -103,6 +103,10 @@ async fn an_effort_the_model_does_not_offer_is_refused_and_reset_when_the_model_
     *host.vendor.models.lock().unwrap() = vec![listed("big", true, &["low", "high"]), listed("small", false, &["low"])];
     let session = host.session().await;
     let service = &host.service;
+    host.data.vault.lock();
+    assert_eq!(service.set_effort_command("e0", &session, "low").await.unwrap_err().code, Code::VendorVaultLocked);
+    host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
+    assert_eq!(host.vendor.listed.load(Ordering::SeqCst), 0, "models were listed for a locked vault");
     assert_eq!(service.set_effort_command("e1", &session, "extreme").await.unwrap_err().code, Code::VendorInvalidEffort);
     assert_eq!(service.set_effort_command("e2", &session, "max").await.unwrap_err().code, Code::VendorInvalidEffort);
     assert!(host.vendor.controls().is_empty());
