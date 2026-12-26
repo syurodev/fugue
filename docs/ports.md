@@ -647,6 +647,8 @@ Changed: ADR 0013.
   `park/credentials-crate`.
 - A put answers `updated_at` as stored, in whole milliseconds. The Go host answers it as its clock read it, finer than
   what a list then shows.
+- A subscriber of the `secrets` topic that comes back with cursor 0 after the journal lost its first changes is sent the
+  snapshot. Go catches it up without them.
 - Who may call is decided by the connection lease. As the Go host does, the Rust host refuses, at `Hello`, a peer it can
   tell is inside the process tree of a vendor: of a session, and also of a login, a check or a probe (FUG-621).
 
@@ -1063,7 +1065,11 @@ Differences from the Go host:
 
 - A creation that started runs to its end when its caller goes away, so that a retry is answered with its item. In the Go
   host the request's cancellation can end it.
-- `GetWorkItem` sends no plan when the vault changed while the plans were read, and reads the item again.
+- `GetWorkItem` puts its plans under one state of the vault and one set of masked values: when either changes while
+  they are read, the item and the plans are read again, three times at most, and then the answer carries no plan.
+  The Go host masks each plan with what it has at that moment.
+- A subscriber of the `workitems` topic that comes back with cursor 0 after the journal lost its first changes is sent
+  the snapshot. Go catches it up without them.
 - A root list past the store's bounds (256 names of 512 bytes, part 1) is refused before anything is added to the
   workspace.
 

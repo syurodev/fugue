@@ -39,6 +39,7 @@ mod shutdown;
 mod vault_rpc;
 mod workitems_links;
 mod workitems_rpc;
+pub(super) use workitems_links::plan as store_plan;
 
 pub(super) const DEADLINE: Duration = Duration::from_secs(20);
 /// The minimum-cost keyring of the Go host's tests, so that an unlock does not take long.

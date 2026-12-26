@@ -5,6 +5,7 @@ use fugue_proto::generated::fugue::host::v1 as hostpb;
 use fugue_proto::generated::fugue::workitems::v1 as pb;
 use fugue_proto::generated::fugue::workspace::v1 as workspacepb;
 use fugue_rpc::CallError;
+use fugue_storage::db_error;
 
 use super::{Client, Host, Setup, DEADLINE};
 use crate::events::Cursor;
@@ -242,5 +243,27 @@ async fn the_topic_follows_the_journal_and_shows_no_title_while_locked() {
     let locked = host.core.hub.subscribe("workitems", None).await.unwrap().take_snapshot().unwrap().0;
     let locked = String::from_utf8(locked).unwrap();
     assert!(locked.starts_with(r#"{"vault_locked":true,"#) && !locked.contains("Titled"), "{locked}");
+    host.stop().await;
+}
+
+#[tokio::test]
+async fn a_client_from_before_the_first_change_is_sent_the_snapshot_once_that_change_is_gone() {
+    let (host, app, workspace) = started().await;
+    item(&app, &workspace, "c1", "One").await;
+    item(&app, &workspace, "c2", "Two").await;
+    let incarnation = host.core.hub.incarnation().to_owned();
+    let from = |sequence| Some(Cursor { topic: "workitems", incarnation: &incarnation, sequence });
+    let mut whole = host.core.hub.subscribe("workitems", from(0)).await.unwrap();
+    assert!(whole.take_snapshot().is_none());
+    assert_eq!(whole.next().await.unwrap().seq, 1);
+
+    let prune = "DELETE FROM work_item_events WHERE seq = 1";
+    host.core.store.call(move |conn| conn.execute(prune, []).map_err(|err| db_error("prune", err))).await.unwrap();
+    let mut late = host.core.hub.subscribe("workitems", from(0)).await.unwrap();
+    assert_eq!(late.take_snapshot().map(|(_, seq)| seq), Some(2));
+    // Who saw the first change misses nothing.
+    let mut after = host.core.hub.subscribe("workitems", from(1)).await.unwrap();
+    assert!(after.take_snapshot().is_none());
+    assert_eq!(after.next().await.unwrap().seq, 2);
     host.stop().await;
 }

@@ -11,8 +11,7 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::host::v1::ErrorDetail;
 use fugue_proto::generated::fugue::workitems::v1 as pb;
 use fugue_rpc::{CallContext, RpcError, RpcMessage, RpcResult, RpcRouter};
-use fugue_vault::Vault;
-use fugue_workitems::{DismissInput, Failure, LinkState, LinkTargetKind, ListFilter, WorkItem, WorkItems};
+use fugue_workitems::{DismissInput, Failure, LinkState, LinkTargetKind, ListFilter, WorkItem};
 
 use super::wire;
 use super::{create, link, roots, WorkItemHost};
@@ -22,6 +21,8 @@ use crate::services::Core;
 const SERVICE: &str = "fugue.workitems.v1.WorkItemService";
 /// `MemoryRequestMaxBytes`, which the Go host gives this service too.
 const REQUEST_MAX_BYTES: usize = 256 * 1024;
+/// How often an answer is read while the vault or the masked values keep changing under it.
+const READ_ATTEMPTS: usize = 3;
 
 /// Every client of this machine may call: the local principals of the Go host.
 fn leased(core: &Core, ctx: &CallContext) -> RpcResult<()> {
@@ -85,7 +86,7 @@ async fn list(host: Arc<WorkItemHost>, req: pb::ListWorkItemsRequest) -> RpcResu
 
 async fn get(host: Arc<WorkItemHost>, req: pb::GetWorkItemRequest) -> RpcResult<pb::GetWorkItemResponse> {
     let plans = |sessions| session_plans(&host, sessions);
-    let (item, plans) = read_with_plans(&host.items, &host.vault, &req.item_id, plans).await?;
+    let (item, plans) = read_with_plans(&host, &req.item_id, plans).await?;
     let mut message = wire::item(&item);
     message.session_plans = plans;
     let mut response = pb::GetWorkItemResponse::default();
@@ -93,25 +94,25 @@ async fn get(host: Arc<WorkItemHost>, req: pb::GetWorkItemRequest) -> RpcResult<
     Ok(response)
 }
 
-/// Reads an item, then what `plans` makes of the sessions linked to it. A vault that locked in
-/// between has the item read again and the plans dropped: nothing opened before the lock leaves.
-async fn read_with_plans<F>(
-    items: &WorkItems,
-    vault: &Vault,
-    id: &str,
-    plans: impl FnOnce(Vec<String>) -> F,
-) -> RpcResult<(WorkItem, Vec<pb::SessionPlan>)>
+/// Reads an item, then what `plans` makes of the sessions linked to it, all under one state of the
+/// vault and one set of masked values: a value stored while a later plan is read would stay
+/// readable in an earlier one. When either changed, all is read again, and an answer that does not
+/// hold still carries no plan. Plan steps are all that is masked here, as in Go.
+async fn read_with_plans<F>(host: &WorkItemHost, id: &str, plans: impl Fn(Vec<String>) -> F) -> RpcResult<(WorkItem, Vec<pb::SessionPlan>)>
 where
     F: Future<Output = Vec<pb::SessionPlan>>,
 {
-    let read = || async { items.get_work_item(id).await.map_err(|err| refused("get work item", err)) };
-    let epoch = vault.snapshot();
-    let item = read().await?;
-    let made = plans(linked_sessions(&item)).await;
-    if vault.snapshot() != epoch {
-        return Ok((read().await?, Vec::new()));
+    let read = || async { host.items.get_work_item(id).await.map_err(|err| refused("get work item", err)) };
+    let state = || (host.vault.snapshot(), host.transcripts.mask_generation());
+    for _ in 0..READ_ATTEMPTS {
+        let under = state();
+        let item = read().await?;
+        let made = plans(linked_sessions(&item)).await;
+        if state() == under {
+            return Ok((item, made));
+        }
     }
-    Ok((item, made))
+    Ok((read().await?, Vec::new()))
 }
 
 /// The sessions whose plans an answer shows: the linked ones, none of a locked item.
@@ -180,29 +181,105 @@ async fn restore(host: Arc<WorkItemHost>, req: pb::RestoreWorkItemRequest) -> Rp
 
 #[cfg(test)]
 mod tests {
-    use fugue_workitems::CreateLocalInput;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use fugue_proto::generated::fugue::secrets::v1 as secretspb;
+    use fugue_workitems::{CreateLocalInput, LinkInput, LinkSource};
 
     use super::*;
-    use crate::services::served::{Host, Setup};
+    use crate::services::served::{store_plan, Client, Host, Setup};
+
+    /// A host with an unlocked vault, its app, and an item linked to the session `s-1`.
+    async fn linked() -> (Host, Client, WorkItemHost, String) {
+        let host = Host::start(Setup { keyring: true, ..Setup::default() }).await;
+        let app = host.app().await;
+        host.unlock(&app).await;
+        let work = super::super::unregistered(&host.core);
+        let input = CreateLocalInput { workspace_id: "w".to_owned(), title: "Sealed".to_owned(), ..CreateLocalInput::default() };
+        let id = work.items.create_local_item(input).await.unwrap().item_id;
+        let link = LinkInput {
+            item_id: id.clone(),
+            target_kind: LinkTargetKind::Session,
+            target_ref: "s-1".to_owned(),
+            source: LinkSource::Manual,
+            state: LinkState::Linked,
+        };
+        work.items.link_item(link).await.unwrap();
+        (host, app, work, id)
+    }
+
+    async fn store_secret(app: &Client, number: usize, value: &str) {
+        let put = secretspb::PutSecretRequest {
+            command_id: format!("p{number}"),
+            scope_kind: secretspb::SecretScopeKind::SECRET_SCOPE_KIND_GLOBAL.into(),
+            name: format!("token-{number}"),
+            value: value.as_bytes().to_vec(),
+            ..Default::default()
+        };
+        app.put_secret(put).await.unwrap();
+    }
 
     #[tokio::test]
     async fn a_lock_while_the_plans_are_read_drops_them_and_the_sealed_fields() {
-        let host = Host::start(Setup { keyring: true, ..Setup::default() }).await;
-        host.unlock(&host.app().await).await;
-        let items = super::super::unregistered(&host.core).items;
-        let input = CreateLocalInput { workspace_id: "w".to_owned(), title: "Sealed".to_owned(), ..CreateLocalInput::default() };
-        let id = items.create_local_item(input).await.unwrap().item_id;
-        let vault = &host.core.vault;
-        let plan = || vec![pb::SessionPlan::default()];
-        let (item, plans) = read_with_plans(&items, vault, &id, |_| async { plan() }).await.unwrap();
+        let (host, _app, work, id) = linked().await;
+        let plan_of = |sessions: Vec<String>| sessions.iter().map(|_| pb::SessionPlan::default()).collect::<Vec<_>>();
+        let (item, plans) = read_with_plans(&work, &id, |sessions| async move { plan_of(sessions) }).await.unwrap();
         assert_eq!((item.vault_locked, item.title.as_str(), plans.len()), (false, "Sealed", 1));
 
-        let locking = |_| async {
-            vault.lock();
-            plan()
+        let locking = |sessions| {
+            let vault = &host.core.vault;
+            async move {
+                vault.lock();
+                plan_of(sessions)
+            }
         };
-        let (item, plans) = read_with_plans(&items, vault, &id, locking).await.unwrap();
+        let (item, plans) = read_with_plans(&work, &id, locking).await.unwrap();
         assert_eq!((item.vault_locked, item.title.as_str(), plans.len()), (true, "", 0));
+        host.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_value_stored_while_the_plans_are_read_is_masked_in_them() {
+        let (host, app, work, id) = linked().await;
+        let value = "plum-orchard-seven";
+        store_plan(&host, "s-1", &["read", &format!("use {value}")]).await;
+        let shown = |plans: &[pb::SessionPlan]| plans[0].steps[1].text.contains(value);
+        // Once before, so that the values of this unlock are read.
+        let (_, plans) = read_with_plans(&work, &id, |sessions| session_plans(&work, sessions)).await.unwrap();
+        assert!(shown(&plans), "not a secret yet");
+
+        let reads = AtomicUsize::new(0);
+        let storing = |sessions| {
+            let (work, app, reads) = (&work, &app, &reads);
+            async move {
+                let made = session_plans(work, sessions).await;
+                if reads.fetch_add(1, Ordering::SeqCst) == 0 {
+                    store_secret(app, 1, value).await;
+                }
+                made
+            }
+        };
+        let (_, plans) = read_with_plans(&work, &id, storing).await.unwrap();
+        assert!(!shown(&plans));
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+        host.stop().await;
+    }
+
+    #[tokio::test]
+    async fn plans_that_never_hold_still_are_left_out() {
+        let (host, app, work, id) = linked().await;
+        store_plan(&host, "s-1", &["read"]).await;
+        let reads = AtomicUsize::new(0);
+        let storing = |sessions| {
+            let (work, app, reads) = (&work, &app, &reads);
+            async move {
+                let number = reads.fetch_add(1, Ordering::SeqCst);
+                store_secret(app, number, &format!("stored-value-{number}")).await;
+                session_plans(work, sessions).await
+            }
+        };
+        let (item, plans) = read_with_plans(&work, &id, storing).await.unwrap();
+        assert_eq!((item.title.as_str(), plans.len(), reads.load(Ordering::SeqCst)), ("Sealed", 0, READ_ATTEMPTS));
         host.stop().await;
     }
 }

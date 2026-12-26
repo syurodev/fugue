@@ -143,6 +143,11 @@ impl DurableTopic for Topic {
                 Err(ChangesError::TooOld) => return Ok(None),
                 Err(ChangesError::Failed(failure)) => return Err(failure.error),
             };
+            // A cursor of 0 passes the journal's check of what it still holds: without its first
+            // change the snapshot is sent.
+            if seq == 0 && changes.first().is_some_and(|change| change.sequence != 1) {
+                return Ok(None);
+            }
             // A kind this version does not know cannot be replayed: the snapshot is sent.
             let events: Vec<Option<Event>> = changes.iter().map(event).collect::<Result<_, _>>()?;
             Ok(events.into_iter().collect())

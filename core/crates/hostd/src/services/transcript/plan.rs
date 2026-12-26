@@ -19,6 +19,12 @@ pub(crate) struct Plan {
 }
 
 impl Transcripts {
+    /// Which protected values a plan read now is masked with: it changes when they do. Each read
+    /// holds it only for itself; who puts several into one answer compares it around them all.
+    pub(crate) fn mask_generation(&self) -> u64 {
+        self.mask.generation()
+    }
+
     /// `None` when the session has no plan, or the vault is locked or locked meanwhile.
     pub(crate) async fn latest_plan(&self, session: &str) -> Result<Option<Plan>, Error> {
         let Some(epoch) = self.read_epoch().await? else { return Ok(None) };

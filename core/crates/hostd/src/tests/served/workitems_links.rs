@@ -149,7 +149,7 @@ async fn a_missing_root_is_added_to_the_workspace_and_only_after_every_check() {
 }
 
 /// Stores a session whose plan is at its second step.
-async fn plan(host: &super::Host, session: &str, steps: &[&str]) {
+pub(in crate::services) async fn plan(host: &super::Host, session: &str, steps: &[&str]) {
     let records = host.core.transcripts.records();
     let stored = Session {
         id: session.to_owned(),
