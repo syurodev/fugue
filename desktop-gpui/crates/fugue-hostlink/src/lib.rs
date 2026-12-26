@@ -40,6 +40,7 @@ pub mod pb;
 mod preferences;
 mod preferences_link;
 mod probe;
+mod recovery;
 mod redacted;
 mod router;
 mod rows;
@@ -108,6 +109,7 @@ pub use preferences::{
 };
 pub use preferences_link::{PreferencesCommand, PreferencesUpdate};
 pub use probe::{data_dir, Prober, ENV_DATA_DIR};
+pub use recovery::Recovery;
 pub use rows::{FullText, ItemText, RowsCommand, RowsRequest, RowsUpdate, RowsWindow};
 pub use session_tree::{NodeKind, RowState, SessionTree, TreeNode, TreeRequest, TreeRow, TreeUpdate, VendorKind};
 pub use session_tree_link::TreeCommand;
@@ -115,6 +117,7 @@ pub use subagents::{
     SubagentAvatar, SubagentList, SubagentNowBar, SubagentRowsPage, SubagentRun, SubagentWording, SubagentsCommand, SubagentsUpdate,
     MAX_SUBAGENT_RUNS,
 };
+pub use trust::host_file_left;
 pub use vault::{
     NewSecret, RecoveryKey, Secret, SecretScope, SecretText, SetupOutcome, VaultFailure, VaultStatus, VaultUpdate, STATE_LOCKED,
     STATE_NOT_CONFIGURED, STATE_UNLOCKED,

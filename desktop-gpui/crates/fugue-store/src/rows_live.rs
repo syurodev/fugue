@@ -6,7 +6,7 @@ use fugue_hostlink::pb::transcript::transcript_row_spec::Detail;
 use fugue_hostlink::Live;
 
 use crate::rows_apply::names;
-use crate::rows_model::{Phase, RowsState, Step};
+use crate::rows_model::{Kind, Phase, RowsState, Step};
 
 impl RowsState {
     /// Whether any of these `(id, sequence, revision)` is newer than what the windows read hold.
@@ -51,6 +51,34 @@ impl RowsState {
         let names_run = |id: &str| !id.is_empty() && run.is_none_or(|run| run == id);
         let turns = self.items.values().filter(|held| held.sequence > 0 && names_run(&held.spec.resumed_run_id));
         self.want_turns.extend(turns.map(|held| held.sequence));
+    }
+
+    /// The vault locked or unlocked while this session is shown (FUG-662). What was read while it was locked holds
+    /// no text and nothing asks for it again by itself, so an unlock reads the held rows once more. The store tells
+    /// the state on every vault update, so a read on its way is not asked twice.
+    pub fn vault(&mut self, locked: bool) -> Step {
+        let mut step = Step::default();
+        let rereading = matches!(self.inflight, Some((_, Kind::Held(_))));
+        if locked {
+            // What was asked before this lock would answer for another one.
+            self.reread = None;
+            if rereading {
+                self.inflight = None;
+            }
+            return step;
+        }
+        let held_back = self.locked() || self.items.values().any(|item| item.message.as_ref().is_some_and(|m| m.locked));
+        if !held_back || rereading || self.reread.is_some() {
+            return step;
+        }
+        self.set_locked(false);
+        // A read still on its way was asked while locked: its answer is no longer wanted.
+        self.inflight = None;
+        // The host grows the window back to the start of the turn that holds this sequence.
+        self.reread = self.items.values().map(|item| item.sequence).filter(|sequence| *sequence > 0).min();
+        self.want_tail |= self.reread.is_none() && self.session.is_some();
+        step.reads = self.pump();
+        step
     }
 
     /// A change from `transcript:<id>` or `transcript-delta:<id>`.

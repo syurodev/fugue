@@ -302,8 +302,12 @@ The app starts and watches its own host, as the Electron app does (`desktop/src/
 - A terminal launch skips the login-shell probe (the shell's PATH is inherited already). The probe answers from what
   the shell had written when it exited, so a background child left by an rc file cannot stall it.
 - The host is started as a plain child, not a group leader, and `fugue serve --app-idle-grace` calls `setsid` itself
-  (EPERM ignored), so it has no controlling terminal. If it dies while the app runs, the app starts it again after 1 s, 2 s, 5 s, then 10 s
-  (reset once connected); Retry on "not running" starts it at once.
+  (EPERM ignored), so it has no controlling terminal.
+- A lost connection is tried once more on its own, so a dead host reads as "not running" (FUG-662). A host that
+  died (it leaves `host.json` behind) is then started again, at most four times, after 1 s, 2 s, 5 s and 10 s; a
+  connection that held for a minute gives the four back. A host stopped on purpose takes `host.json` with it and
+  is left stopped, as are a version mismatch and a failed start. The vault of a restarted host is locked; an
+  unlock reads the open sessions again. Retry on "not running" starts the host at once.
 - The repository's `bin/fugue` is known only to builds with the `dev-host` feature (on by default in `fugue-app`; package with
   `--no-default-features`). Only its directory is resolved, so a symlinked `bin/fugue` is refused.
 - Always set `SYNX_FUGUE_DATA_DIR` to a scratch directory when trying this; the default is your real data directory.
@@ -660,6 +664,8 @@ Controls that sit together share one size (the sidebar's New session and filter 
 code and Submit are both `Default`). Button labels are drawn at the scale's text size (13 / 12 px), the same as the
 input text; the Kit ignores a size set on the button, so `button` takes the label and sets it itself.
 An input and a button next to each other (the sign-in code and Submit) are both `Default`, so they line up.
+The caret of every input blinks every 500 ms and stops, visible, after 10 s without typing or moving (`theme.rs`):
+each blink draws the window again, so a caret that never stops keeps an idle app at work (FUG-662).
 
 ![sign-in code, dark](shots/accounts-code-dark.png)
 ![sign-in code, light](shots/accounts-code-light.png)
@@ -1123,7 +1129,7 @@ The app finds a running host, checks that it is trusted, says `Hello` (`CLIENT_K
   ticks ignored) and on `transcript:<session>` and `transcript-delta:<session>` (FUG-409).
 - States, in the main slot with a Retry where one helps: host not running (also looks again every 3 s),
   untrusted host (names the failed rule, "Nothing was sent to it"), version mismatch (names the host's
-  versions), disconnected (connection lost; never shown as a normal end). A locked vault shows a banner over
+  versions), disconnected (connection lost and not back after one try; never shown as a normal end). A locked vault shows a banner over
   the transcript, "Unlock the vault to read this session.", and a message the vault holds back reads "Locked"; there is
   no unlock UI.
 - Composer: stays, Send is disabled with the tooltip "Sending comes in a later step", Enter does nothing. No

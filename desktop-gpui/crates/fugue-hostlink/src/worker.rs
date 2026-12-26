@@ -1,10 +1,12 @@
 //! The link thread's loop: connect, serve the UI's commands while the subscription manager follows the
-//! topics, and report a lost connection. It never reconnects on its own except while no host is running;
-//! every other failure waits for the user's Retry, as the Electron app does. The router's cursors outlive
-//! a connection, so a topic that was followed resumes after a Retry.
+//! topics, and report a lost connection. A lost connection is tried once more on its own (FUG-662): a host that
+//! is gone then reads as not running, which the app may start again, and a host that lives is simply connected
+//! to. While no host runs it looks again every few seconds; every other failure waits for the user's Retry, as
+//! the Electron app does. The router's cursors outlive a connection, so a topic that was followed resumes on
+//! the next one.
 
 use std::future::pending;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::mpsc::{unbounded_channel, Sender, UnboundedReceiver};
@@ -12,6 +14,7 @@ use tokio::sync::mpsc::{unbounded_channel, Sender, UnboundedReceiver};
 use super::client::HostClient;
 use super::error::LinkError;
 use super::model::LinkState;
+use super::recovery::Recovery;
 use super::router::Router;
 use super::subscriptions::{Flow, Subscriptions};
 use super::{
@@ -22,6 +25,8 @@ use super::{Command, Update};
 
 /// While no host runs, look again this often, so starting the host brings the app up without a click.
 const POLL_NOT_RUNNING: Duration = Duration::from_secs(3);
+/// The wait before a lost connection is tried again, so a host that accepts and drops is not hammered.
+const RECONNECT_AFTER: Duration = Duration::from_millis(500);
 
 /// The bounded queue to the UI thread. It never blocks the link: a live item that does not fit is dropped
 /// and its topic is read again (the host answers with a snapshot, which coalesces whatever was lost, and
@@ -89,25 +94,37 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
     // The sessions the UI asked to follow, kept across connections and applied on connect.
     let mut followed: Vec<String> = Vec::new();
     let router = Router::default();
+    // Bounds the reconnects of a host that drops every connection made to it.
+    let mut recovery = Recovery::default();
     loop {
         emit(&updates, LinkState::Connecting);
+        let mut lost = false;
         let state = match HostClient::connect().await {
             Ok((client, handshake)) => {
                 emit(&updates, LinkState::Connected { host_version: handshake.host_version });
+                recovery.up(Instant::now());
                 match serve(&client, &router, &mut commands, &updates, &mut followed).await {
                     Exit::Quit => return,
-                    Exit::Lost => LinkState::Disconnected,
+                    Exit::Lost => {
+                        lost = true;
+                        LinkState::Disconnected
+                    }
                 }
             }
             Err(err) => state_of(&err),
         };
-        let poll = state == LinkState::NotRunning;
+        let again = if state == LinkState::NotRunning {
+            Some(POLL_NOT_RUNNING)
+        } else {
+            // Only the loss of a connection is tried again, and only so often.
+            lost.then(|| recovery.next_try(Instant::now())).flatten().map(|_| RECONNECT_AFTER)
+        };
+        let spent = lost && again.is_none();
         emit(&updates, state);
         let wait = async {
-            if poll {
-                tokio::time::sleep(POLL_NOT_RUNNING).await;
-            } else {
-                pending::<()>().await;
+            match again {
+                Some(after) => tokio::time::sleep(after).await,
+                None => pending::<()>().await,
             }
         };
         tokio::pin!(wait);
@@ -116,7 +133,12 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
                 () = &mut wait => break,
                 command = commands.recv() => match command {
                     None => return,
-                    Some(Command::Retry) => break,
+                    Some(Command::Retry) => {
+                        if spent {
+                            recovery.reset();
+                        }
+                        break;
+                    }
                     Some(Command::Follow(ids)) => follow::keep(&router, &mut followed, &updates, ids),
                     // There is nothing to read from; say so, or the UI waits for this read forever.
                     Some(Command::Rows(command)) => rows_link::refuse(&updates, command),

@@ -327,12 +327,10 @@ impl Panes {
         }
     }
 
-    /// The vault locked or unlocked: wipe cached images/subagents on lock, clear lock flag on unlock.
+    /// The vault locked or unlocked: wipe cached images and subagents on lock, read what was held back on unlock.
     pub(crate) fn set_vault_locked(&self, locked: bool, cx: &mut Context<SessionStore>) {
         for (_, pane) in self.distinct_panes() {
-            if locked {
-                pane.transcript.update(cx, |t, cx| t.clear_images(cx));
-            }
+            pane.transcript.update(cx, |t, cx| t.set_vault_locked(locked, cx));
             pane.subagents.update(cx, |s, cx| s.set_vault_locked(locked, cx));
             pane.composer.update(cx, |c, cx| c.set_vault_locked(locked, cx));
         }

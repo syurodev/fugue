@@ -261,6 +261,18 @@ impl Transcript {
         self.toggled(ix, opened, cx);
     }
 
+    /// The vault locked or unlocked: a lock drops the cached images, an unlock reads again what was held back.
+    pub(crate) fn set_vault_locked(&mut self, locked: bool, cx: &mut Context<Self>) {
+        if locked {
+            self.clear_images(cx);
+        }
+        let Some(live) = self.live.as_mut() else { return };
+        let step = live.rows.vault(locked);
+        if !step.reads.is_empty() {
+            self.finish(step, cx);
+        }
+    }
+
     pub(crate) fn finish(&mut self, step: Step, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_ref() else { return };
         live.send(step.reads);

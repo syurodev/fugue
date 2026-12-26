@@ -23,6 +23,8 @@ fn fresh_tag() -> u64 {
 mod keep;
 #[path = "rows_live.rs"]
 mod rows_live;
+#[path = "rows_subagent.rs"]
+mod rows_subagent;
 #[path = "rows_text.rs"]
 mod text;
 
@@ -79,6 +81,8 @@ enum Kind {
     Tail,
     Turn(u64),
     Older,
+    /// Every row held, read again from this sequence after the vault unlocked.
+    Held(u64),
 }
 
 /// What a transition changed, for the scroller: rows spliced, rows prepended, the list started over, and the items
@@ -122,6 +126,8 @@ pub struct RowsState {
     want_tail: bool,
     want_turns: BTreeSet<u64>,
     want_older: bool,
+    /// The held rows are to be read again, from this sequence.
+    reread: Option<u64>,
     /// Message reads in flight, with the revision asked for, and the revision each item was last read at.
     fetching: HashMap<String, u64>,
     /// The messages the user asked to read whole, and those whose read in flight is such a read.
@@ -259,7 +265,9 @@ impl RowsState {
     fn pump(&mut self) -> Vec<Read> {
         let mut reads = Vec::new();
         if self.session.is_some() && self.inflight.is_none() {
-            let next = if self.want_tail {
+            let next = if let Some(from) = self.reread.take() {
+                Some((Kind::Held(from), RowsRequest::from(from)))
+            } else if self.want_tail {
                 self.want_tail = false;
                 Some((Kind::Tail, if self.newest == 0 { RowsRequest::newest() } else { RowsRequest::from(self.newest) }))
             } else if let Some(seq) = self.want_turns.pop_first() {
@@ -280,43 +288,6 @@ impl RowsState {
         reads.extend(self.detail_retries());
         reads.extend(self.default_open_detail_reads());
         reads
-    }
-
-    /// Populates or prepends a page of subagent transcript rows (FUG-555).
-    pub fn apply_subagent_page(
-        &mut self,
-        session_id: &str,
-        rows: Vec<TranscriptRowRecord>,
-        items: Vec<fugue_hostlink::pb::transcript::TranscriptRowItem>,
-        has_more: bool,
-        next_before_sequence: u64,
-        prepend: bool,
-    ) -> Change {
-        let mut change = Change::default();
-        self.session = Some(session_id.to_owned());
-        self.phase = Some(Phase::Ready);
-        change.touched = self.merge_items(items);
-        if prepend {
-            change.prepended = prepend_older(&mut self.rows, rows);
-            self.top = self.top.map(|top| top + change.prepended);
-        } else {
-            self.rows = rows;
-            change.reset = true;
-        }
-        self.has_more = has_more;
-        self.next_before = next_before_sequence;
-        change
-    }
-
-    /// Clears rows and items when a subagent run is closed or the vault locks.
-    pub fn clear_subagent(&mut self, locked: bool) {
-        self.rows.clear();
-        self.items.clear();
-        self.texts.clear();
-        self.text_bytes = 0;
-        self.has_more = false;
-        self.next_before = 0;
-        self.set_locked(locked);
     }
 
     /// The answer to a rows read.
@@ -357,9 +328,11 @@ impl RowsState {
         } else {
             change.compacted = compacted;
         }
+        // A read of the held rows that the host cut short cannot be laid over them: start the list again from it.
+        let whole = first || matches!(kind, Kind::Held(from) if start > from);
         match kind {
-            Kind::Tail => {
-                if first {
+            Kind::Tail | Kind::Held(_) => {
+                if whole {
                     self.rows = window.rows;
                     change.reset = true;
                     self.has_more = has_more;
@@ -368,7 +341,8 @@ impl RowsState {
                 } else {
                     change.splice = tail_replace(&mut self.rows, window.rows, start, &seq_of);
                 }
-                if start > 0 {
+                // `window_start` divides the older turns from the newest one: a read of everything held says nothing of it.
+                if start > 0 && !matches!(kind, Kind::Held(_)) {
                     self.window_start = start;
                 }
                 self.newest = self.newest.max(end);
@@ -393,3 +367,6 @@ impl RowsState {
 #[cfg(test)]
 #[path = "rows_model_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "rows_unlock_tests.rs"]
+mod unlock_tests;
