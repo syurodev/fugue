@@ -931,9 +931,10 @@ Stricter than the Go host, or different:
 
 As in the Go host, a file that git ignores is in no snapshot, so a turn's diff does not name it.
 
-A file that is gone answers `ReadTurnBaseline` with `none`, or an error of containment as any path, where the Go host
-answers `workspace.file_not_found`. A turn that deletes a file drops the copy an earlier turn kept of it (FUG-660,
-ADR 0018).
+A file that is gone is not refused by `ReadTurnBaseline` as the Go host refuses it (`workspace.file_not_found`): it
+answers with what is kept, `none` when nothing is, or an error of containment as any path. A turn whose snapshots saw
+the file deleted drops the copy an earlier turn kept of it; a file removed between turns, or in a turn without
+snapshots, still answers with that copy (FUG-660, ADR 0018).
 
 As in the Go host, a snapshot does not see into a directory that is a git repository of its own. The
 host records such a repository by passing it as one more directory, which `nested_repositories` finds.

@@ -147,3 +147,22 @@ async fn a_message_the_vendor_took_and_the_host_cannot_record_answers_unknown() 
         host.stop().await;
     }
 }
+
+/// A close the user asked for is answered as done, so it is stored as theirs also when one of its
+/// writes fails: a session left detached would offer a resume of what they closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_requested_close_with_a_failed_write_is_still_their_close() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    host.report_handle(&session).await;
+    let trigger = "CREATE TEMP TRIGGER no_mode BEFORE UPDATE OF permission_mode ON vendor_sessions
+                   WHEN NEW.permission_mode='plan' BEGIN SELECT RAISE(ABORT, 'arranged'); END";
+    run_sql(&host, trigger.to_owned()).await;
+    *host.vendor.mode.lock().unwrap() = "plan".to_owned();
+    assert!(host.service.close_command("close-1", &session).await.unwrap());
+    assert!(host.log().contains("vendor session actor stopped"), "the write did not fail: {}", host.log());
+    let row = host.transcripts.records().snapshot(&session).await.unwrap();
+    assert_eq!((row.state.as_str(), row.close_reason.as_str()), ("closed", "user_request"));
+    assert!(!host.journal(&session).await.iter().any(|event| event.metadata.state == "detached"));
+    host.stop().await;
+}

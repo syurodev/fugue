@@ -373,7 +373,9 @@ impl Actor {
         let mut exited = Event::new(PROCESS_EXITED);
         status(proved).clone_into(&mut exited.stop_proof);
         self.append(exited).await?;
-        if proved && !self.info.resume_handle.is_empty() && self.info.vendor == "claude" {
+        // The user's close was answered as done: it is recorded as one, whatever write failed in it.
+        let asked = self.live.close_requested() == Some(CloseReason::UserRequest);
+        if !asked && proved && !self.info.resume_handle.is_empty() && self.info.vendor == "claude" {
             let mut detached = Event::new(STATE_CHANGED);
             SessionState::Detached.as_str().clone_into(&mut detached.state);
             return self.append(detached).await;
@@ -381,7 +383,8 @@ impl Actor {
         let mut closed = Event::new(SESSION_CLOSED);
         status(proved).clone_into(&mut closed.stop_proof);
         SessionState::Closed.as_str().clone_into(&mut closed.state);
-        CloseReason::ActorFailure.as_str().clone_into(&mut closed.close_reason);
+        let reason = if asked { CloseReason::UserRequest } else { CloseReason::ActorFailure };
+        reason.as_str().clone_into(&mut closed.close_reason);
         self.append(closed).await
     }
 }
