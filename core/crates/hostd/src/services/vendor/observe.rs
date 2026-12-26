@@ -6,10 +6,11 @@ use fugue_platform::redact::Secret;
 use fugue_transcript::{Item, ViewKind};
 use fugue_vendor_contract::{
     sanitize_title, Activity, Asker, FactKind, FailureClass, Init, Observation, SessionState, SlashCommand, SubagentObservation, TurnEnd,
-    Update,
+    Update, DEFAULT_ACCOUNT_ID,
 };
 use fugue_vendorstore::Event;
 
+use super::account::named;
 use super::actor::{Actor, Fault, STATE_CHANGED, TURN_ENDED};
 use super::journal::strip;
 use crate::config::LogLevel;
@@ -19,13 +20,20 @@ const VENDOR_TURN: &str = "vendor-";
 
 impl Actor {
     /// Tells the session's account what was seen of its quota and its sign-in, before anything is
-    /// stored, so that a storage failure loses neither.
-    fn observe_account(&self, observation: &Observation) {
+    /// stored, so that a storage failure loses neither. A turn that ran to its end without a
+    /// refused sign-in says that the account is signed in.
+    fn observe_account(&mut self, observation: &Observation) {
         let (accounts, vendor, account) = (&self.host.accounts, &self.info.vendor, &self.info.account_id);
         if let Some(limit) = &observation.quota {
             accounts.observe_quota(vendor, account, limit);
         }
-        accounts.observe_failure(vendor, account, observation.account_failure());
+        let failure = observation.account_failure();
+        accounts.observe_failure(vendor, account, failure);
+        self.sign_in_refused |= failure == FailureClass::Auth;
+        let Some(end) = &observation.turn_end else { return };
+        if !std::mem::take(&mut self.sign_in_refused) && end.outcome == "completed" {
+            accounts.observe_turn_worked(vendor, account);
+        }
     }
 
     pub(super) async fn observe(&mut self, observation: Observation) -> Result<(), Fault> {
@@ -38,6 +46,9 @@ impl Actor {
         let initial = observation.init.as_ref().map(|init| &init.slash_commands);
         self.sync_slash_commands(observation.commands.as_ref().or(initial)).await?;
         self.persist_init(observation.init.as_ref()).await?;
+        if observation.init.as_ref().is_some_and(|init| init.on_key) && named(&self.info.account_id) != DEFAULT_ACCOUNT_ID {
+            return self.refuse_key().await;
+        }
         if !observation.permission_mode.is_empty() {
             self.sync_permission_mode().await?;
         }
@@ -91,7 +102,11 @@ impl Actor {
         // Before the event that tells of it, so that a client woken by the event reads this list.
         // Also a repeated one: another session of the same root may have put its own in the place.
         let info = &self.info;
-        let replaced = self.host.seen.put(&info.vendor, &info.workspace_id, &info.workspace_root, self.live.session.slash_commands());
+        // Only of the machine's own login, which a draft starts on: what another account is
+        // offered is not shown for it.
+        let own = named(&info.account_id) == DEFAULT_ACCOUNT_ID;
+        let replaced =
+            own && self.host.seen.put(&info.vendor, &info.workspace_id, &info.workspace_root, self.live.session.slash_commands());
         // What the session said before, or a first report of no commands, that takes no other
         // list's place is news to nobody.
         if !replaced && (repeated || (first && reported.is_empty())) {
@@ -204,7 +219,7 @@ impl Actor {
         Ok(())
     }
 
-    async fn persist_turn_end(&mut self, end: TurnEnd) -> Result<(), Fault> {
+    pub(super) async fn persist_turn_end(&mut self, end: TurnEnd) -> Result<(), Fault> {
         let (outcome, fact) = match end.outcome.as_str() {
             "completed" => ("completed", FactKind::TurnCompleted),
             "interrupted" => ("interrupted", FactKind::TurnInterrupted),

@@ -59,7 +59,7 @@ func fakeStatus(home *os.Root) bool {
 	in := fakeHas(home, fakeLoggedIn)
 	answer := `{"loggedIn":false}`
 	if in {
-		answer = `{"loggedIn":true,"email":"someone@example.com"}`
+		answer = `{"loggedIn":true,"authMethod":"claude.ai","email":"someone@example.com"}`
 	}
 	_, err := os.Stdout.WriteString(answer + "\n")
 	return in && err == nil

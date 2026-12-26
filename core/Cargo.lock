@@ -971,6 +971,7 @@ dependencies = [
  "fugue-transcript",
  "futures",
  "regex",
+ "rustix",
  "serde",
  "serde_json",
  "tokio",

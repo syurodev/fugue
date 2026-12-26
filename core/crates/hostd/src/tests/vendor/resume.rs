@@ -159,8 +159,8 @@ async fn what_a_vendor_left_in_its_group_is_not_a_client_after_a_restart() {
     host.stop().await;
 }
 
-#[cfg(target_os = "linux")]
 /// A command and a subagent's run, stored as running.
+#[cfg(target_os = "linux")]
 async fn left_running(data: &Data, session: &str) {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let records = VendorStore::new(Arc::clone(&data.store), data.vault.clone(), clock, Arc::new(OsRandom), Config::default()).unwrap();

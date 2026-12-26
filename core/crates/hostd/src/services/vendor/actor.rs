@@ -100,6 +100,8 @@ pub(super) struct Actor {
     /// The turn a vault lock asked the vendor to stop.
     pub(super) vault_interrupt: Option<String>,
     pub(super) activity: Activity,
+    /// The vendor refused the sign-in since the last turn ended.
+    pub(super) sign_in_refused: bool,
     /// Set once the session row is written: nothing of the vendor is read before.
     pub(super) attached: bool,
     pub(super) finished: bool,
@@ -129,6 +131,7 @@ impl Actor {
             pending_title: String::new(),
             vault_interrupt: None,
             activity: Activity::default(),
+            sign_in_refused: false,
             attached: false,
             finished: false,
             stop_proved: false,

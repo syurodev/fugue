@@ -191,7 +191,7 @@ impl Actor {
     }
 
     /// The close that was asked for.
-    async fn closed(&mut self, reason: CloseReason, proof: Result<StopProof, Error>) -> Result<(), Fault> {
+    pub(super) async fn closed(&mut self, reason: CloseReason, proof: Result<StopProof, Error>) -> Result<(), Fault> {
         self.note_stop(&proof);
         self.end_together();
         // Closed before its resume began: the store says closed already, and nothing ran.

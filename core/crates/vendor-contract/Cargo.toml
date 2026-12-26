@@ -11,6 +11,8 @@ fugue-transcript.workspace = true
 futures.workspace = true
 # Go's `unicode.Cf` and `unicode.Co`.
 regex = { workspace = true, features = ["unicode-gencat"] }
+# The home of an extra account is checked and closed through directory handles.
+rustix = { workspace = true, features = ["fs"] }
 tokio = { workspace = true, features = ["sync", "time", "rt", "macros"] }
 tokio-util.workspace = true
 
