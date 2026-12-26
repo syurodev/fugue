@@ -29,6 +29,7 @@ members = [
     "crates/approvalcard",
     "crates/uiactions",
     "crates/snapshot",
+    "crates/memory",
 ]
 
 [workspace.package]
@@ -56,6 +57,7 @@ fugue-login = { path = "crates/login" }
 fugue-claude = { path = "crates/claude" }
 fugue-remoteimage = { path = "crates/remoteimage" }
 fugue-vendorstore = { path = "crates/vendorstore" }
+fugue-memory = { path = "crates/memory" }
 
 # The character classes an approval card decides by and a prefilled value is cleaned by
 # (crates/approvalcard, crates/uiactions; general-category and normalization are also in the
@@ -146,6 +148,10 @@ libproc = "=0.15.0"
 # accepts TOML 1.1. SHA-256 for the content versions, on the digest line the crypto crate uses.
 toml = { version = "=0.8.23", default-features = false, features = ["parse", "display"] }
 sha2 = { version = "=0.10.9", default-features = false }
+
+# Memory crate (`crates/memory`): the YAML events of an import file. Its own encoder writes what
+# Go's `go.yaml.in/yaml/v3` writes (docs/dependencies.md).
+yaml-rust2 = { version = "=0.13.2", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

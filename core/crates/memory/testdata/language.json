@@ -1,0 +1,114 @@
+[
+ {
+  "text": "",
+  "ok": true
+ },
+ {
+  "text": "Short note.",
+  "ok": true
+ },
+ {
+  "text": "The host checks every request before it runs the tool.",
+  "ok": true
+ },
+ {
+  "text": "Máy chủ kiểm tra mọi yêu cầu trước khi chạy công cụ.",
+  "ok": false
+ },
+ {
+  "text": "May chu kiem tra moi yeu cau truoc khi chay cong cu.",
+  "ok": false
+ },
+ {
+  "text": "Máy chủ kiểm tra. Mọi yêu cầu đều được ghi lại.",
+  "ok": false
+ },
+ {
+  "text": "The host checks each request. Máy chủ kiểm tra mọi yêu cầu trước khi chạy.",
+  "ok": false
+ },
+ {
+  "text": "The host checks each request. Máy chủ kiểm tra mọi yêu cầu trước khi chạy. Công cụ chỉ chạy khi được phép.",
+  "ok": false
+ },
+ {
+  "text": "サーバー は すべて の 要求 を 確認 します。 こと に して います",
+  "ok": false
+ },
+ {
+  "text": "Use `máy chủ kiểm tra mọi yêu cầu trước` when the host starts.",
+  "ok": true
+ },
+ {
+  "text": "Say \"máy chủ kiểm tra mọi yêu cầu trước khi chạy\" to the user.",
+  "ok": true
+ },
+ {
+  "text": "Say \"a \\\" quote máy chủ kiểm tra mọi yêu\" to the user.",
+  "ok": true
+ },
+ {
+  "text": "```\nmáy chủ kiểm tra mọi yêu cầu trước khi chạy công cụ\n```",
+  "ok": true
+ },
+ {
+  "text": "```never closed máy chủ kiểm tra mọi yêu cầu trước khi chạy",
+  "ok": true
+ },
+ {
+  "text": "`never closed máy chủ kiểm tra mọi yêu cầu trước khi chạy",
+  "ok": true
+ },
+ {
+  "text": "\"never closed máy chủ kiểm tra\nmọi yêu cầu đều được ghi lại đầy đủ",
+  "ok": false
+ },
+ {
+  "text": "xem https://example.com/a/b tệp internal/app/memory.go hàm CheckLanguage kiểu a::b con-\u003etrỏ",
+  "ok": true
+ },
+ {
+  "text": "gọi hostProcess runtimeState publishEvent snapshotCounts readRows closeRows",
+  "ok": true
+ },
+ {
+  "text": "ÉCOLE ÊTRE ÀÉÎ ÕŨ ĐẠI HỌC BÁCH KHOA; là trường lớn nhất ở đó.",
+  "ok": false
+ },
+ {
+  "text": "the a an is are was were máy chủ kiểm tra mọi yêu cầu trước khi chạy công cụ nhé bạn ơi",
+  "ok": true
+ },
+ {
+  "text": "İS THE ONE OF İN AND İT İS NOT THE END OF İT",
+  "ok": true
+ },
+ {
+  "text": "Η ΥΠΗΡΕΣΙΑ ΕΛΕΓΧΕΙ ΚΑΘΕ ΑΙΤΗΜΑ ΠΡΙΝ ΕΚΤΕΛΕΣΕΙ",
+  "ok": false
+ },
+ {
+  "text": "one two three four five six seven eight nine ten",
+  "ok": true
+ },
+ {
+  "text": "alpha beta gamma delta epsilon zeta eta theta iota",
+  "ok": false
+ },
+ {
+  "text": "alpha beta gamma delta epsilon zeta eta theta the",
+  "ok": false
+ },
+ {
+  "text": "a.b c.d e.f g.h i.j k.l m.n o.p",
+  "ok": true
+ },
+ {
+  "text": "12 34 56 78 90 12 34 56",
+  "ok": true
+ },
+ {
+  "text": "word1 word2 word3 word4 word5 word6 word7",
+  "ok": false
+ }
+]
