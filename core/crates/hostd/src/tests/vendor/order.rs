@@ -1,11 +1,13 @@
-//! The order of the live controls: changes reach the vendor in the order they were asked, one at
-//! a time, and none after its caller gave up or before the session takes it.
+//! The order of the live controls: the changes of one line reach the vendor in the order they were
+//! asked, one at a time, no line waits for another, and nothing is sent after its caller gave up
+//! or before the session takes it.
 
 use fugue_platform::errcode::Code;
 use fugue_vendor_contract::{Spawning, StartSpec};
 use futures::FutureExt;
 
 use super::super::controls::Action;
+use super::super::line::Line;
 use super::super::live::Command;
 use super::super::start::Launch;
 use super::*;
@@ -58,38 +60,118 @@ async fn changes_asked_while_the_actor_is_busy_are_sent_in_the_order_of_the_call
         steering.await.unwrap().unwrap();
         let sent = host.vendor.controls();
         let sent = &sent[sent.len() - 4..];
-        assert_eq!(sent, ["mode auto", "mode plan", "toggle docs true", "toggle docs false"], "round {round}");
+        let of = |kind: &str| sent.iter().filter(|request| request.starts_with(kind)).cloned().collect::<Vec<_>>();
+        assert_eq!(of("mode"), ["mode auto", "mode plan"], "round {round}");
+        assert_eq!(of("toggle"), ["toggle docs true", "toggle docs false"], "round {round}");
     }
     host.stop().await;
 }
 
+/// One change of each kind, by number: two of the mode, of the model or effort, of the servers.
+fn change(host: &Host, session: &str, command: &str, ask: usize) -> tokio::task::JoinHandle<Result<(), failure::Failed>> {
+    let (service, id, command) = (Arc::clone(&host.service), session.to_owned(), command.to_owned());
+    tokio::spawn(async move {
+        let toggle = |on| Action::McpToggle("docs".to_owned(), on);
+        match ask {
+            0 => service.set_mode_command(&command, &id, "auto").await.map(drop),
+            1 => service.set_mode_command(&command, &id, "plan").await.map(drop),
+            2 => service.set_effort_command(&command, &id, "high").await.map(drop),
+            3 => service.set_model_command(&command, &id, "opus").await.map(drop),
+            4 => service.action_command(&command, &id, toggle(true)).await,
+            _ => service.action_command(&command, &id, toggle(false)).await,
+        }
+    })
+}
+
+const REQUESTS: [&str; 6] = ["mode auto", "mode plan", "effort high", "model opus", "toggle docs true", "toggle docs false"];
+
 // One thread: the steps below rely on it.
 #[tokio::test]
-async fn a_mode_an_effort_and_a_server_change_wait_for_the_change_before_them() {
+async fn a_change_waits_for_the_one_before_it_in_its_line_and_for_no_other() {
+    for held in [0, 2, 4] {
+        let host = Host::start().await;
+        let session = host.session().await;
+        host.vendor.control_gate.hold();
+        let first = change(&host, &session, "first", held);
+        host.vendor.control_gate.entered.notified().await;
+        host.vendor.control_gate.let_others_by();
+        let next = change(&host, &session, "next", held + 1);
+        settle(&host, &session).await;
+        assert_eq!(host.vendor.controls(), [REQUESTS[held]], "a change overtook the one before it");
+        // The first of each other line goes through at once.
+        for other in [0, 2, 4].into_iter().filter(|other| *other != held) {
+            change(&host, &session, &format!("other-{other}"), other).await.unwrap().unwrap();
+            assert_eq!(host.vendor.controls().last().unwrap(), REQUESTS[other]);
+        }
+        host.vendor.control_gate.release();
+        first.await.unwrap().unwrap();
+        next.await.unwrap().unwrap();
+        assert_eq!(host.vendor.controls().last().unwrap(), REQUESTS[held + 1]);
+        host.stop().await;
+    }
+}
+
+// One thread: the steps below rely on it.
+#[tokio::test]
+async fn a_server_that_hangs_on_reconnect_keeps_no_mode_from_the_vendor() {
     let host = Host::start().await;
     let session = host.session().await;
     host.vendor.control_gate.hold();
-    let change = |command: &'static str, ask: u8| {
-        let (service, id) = (Arc::clone(&host.service), session.clone());
-        tokio::spawn(async move {
-            match ask {
-                0 => service.set_mode_command(command, &id, "auto").await.map(drop),
-                1 => service.set_effort_command(command, &id, "high").await.map(drop),
-                _ => service.action_command(command, &id, Action::McpToggle("docs".to_owned(), true)).await,
-            }
-        })
-    };
-    let first = change("first", 0);
+    let (service, id) = (Arc::clone(&host.service), session.clone());
+    let reconnecting = tokio::spawn(async move { service.action_command("mcp-1", &id, Action::McpReconnect("docs".to_owned())).await });
     host.vendor.control_gate.entered.notified().await;
-    let others = [change("mode", 0), change("effort", 1), change("server", 2)];
+    host.vendor.control_gate.let_others_by();
+    host.service.set_mode_command("mode-1", &session, "plan").await.unwrap();
+    assert_eq!(host.vendor.controls(), ["reconnect docs", "mode plan"]);
+    host.vendor.control_gate.release();
+    reconnecting.await.unwrap().unwrap();
+    host.stop().await;
+}
+
+// One thread: the paused clock needs it.
+#[tokio::test]
+async fn a_change_that_cannot_be_sent_in_time_says_so_and_may_be_asked_again() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    let frozen = freeze_time();
+    host.vendor.control_gate.hold();
+    let first = change(&host, &session, "mode-1", 0);
+    host.vendor.control_gate.entered.notified().await;
+    let second = change(&host, &session, "mode-2", 1);
     settle(&host, &session).await;
+    // A second before the five a mode change is answered in.
+    tokio::time::advance(Duration::from_secs(4) + Duration::from_millis(2)).await;
+    settle(&host, &session).await;
+    assert!(second.is_finished(), "the change still waits a second before its caller gives up");
+    let refused = second.await.unwrap().unwrap_err();
+    assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::NOTHING_SENT));
     assert_eq!(host.vendor.controls(), ["mode auto"]);
     host.vendor.control_gate.release();
+    drop(frozen);
+    tokio::time::resume();
     first.await.unwrap().unwrap();
-    for other in others {
-        other.await.unwrap().unwrap();
-    }
-    assert_eq!(host.vendor.controls(), ["mode auto", "mode auto", "effort high", "toggle docs true"]);
+    // The same command, which reached nothing the first time.
+    change(&host, &session, "mode-2", 1).await.unwrap().unwrap();
+    assert_eq!(host.vendor.controls(), ["mode auto", "mode plan"]);
+    host.stop().await;
+}
+
+// One thread: the paused clock needs it.
+#[tokio::test]
+async fn a_turn_that_came_in_time_is_not_used_once_the_caller_stopped_waiting() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    let frozen = freeze_time();
+    let place = host.service.place(&session, Duration::from_secs(5), Some(Line::Model));
+    let admitted = host.service.admitted(&session, place).await.unwrap();
+    assert!(host.service.sending(&admitted).is_ok());
+    // As long as a slow read of the record may take.
+    tokio::time::advance(Duration::from_secs(4) + Duration::from_millis(2)).await;
+    let refused = host.service.sending(&admitted).err().unwrap();
+    assert_eq!(refused.message(), failure::NOTHING_SENT);
+    drop(admitted);
+    drop(frozen);
+    tokio::time::resume();
     host.stop().await;
 }
 
@@ -103,39 +185,13 @@ async fn a_change_whose_caller_gave_up_before_it_was_sent_is_not_sent() {
     let changing = tokio::spawn(async move { service.set_mode_command("mode-1", &id, "auto").await });
     settle(&host, &session).await;
     tokio::time::advance(Duration::from_secs(5) + Duration::from_millis(2)).await;
-    assert_eq!(changing.await.unwrap().unwrap_err().code, Code::DeadlineExceeded);
+    assert_eq!(changing.await.unwrap().unwrap_err().message(), failure::NOTHING_SENT);
     host.vendor.steer_gate.release();
     steering.await.unwrap().unwrap();
     settle(&host, &session).await;
     assert!(host.vendor.controls().is_empty());
     drop(frozen);
     tokio::time::resume();
-    host.stop().await;
-}
-
-// One thread: the paused clock needs it.
-#[tokio::test]
-async fn a_server_that_hangs_on_reconnect_holds_a_mode_change_no_longer_than_its_own_limit() {
-    let host = Host::start().await;
-    let session = host.session().await;
-    let frozen = freeze_time();
-    host.vendor.control_gate.hold();
-    let (service, id) = (Arc::clone(&host.service), session.clone());
-    let reconnecting = tokio::spawn(async move { service.action_command("mcp-1", &id, Action::McpReconnect("docs".to_owned())).await });
-    host.vendor.control_gate.entered.notified().await;
-    let (service, id) = (Arc::clone(&host.service), session.clone());
-    let changing = tokio::spawn(async move { service.set_mode_command("mode-1", &id, "auto").await });
-    settle(&host, &session).await;
-    // The five seconds of a mode change, with the reconnect still unanswered.
-    tokio::time::advance(Duration::from_secs(5) + Duration::from_millis(2)).await;
-    assert_eq!(changing.await.unwrap().unwrap_err().code, Code::DeadlineExceeded);
-    assert_eq!(host.vendor.controls(), ["reconnect docs"]);
-    host.vendor.control_gate.release();
-    drop(frozen);
-    tokio::time::resume();
-    reconnecting.await.unwrap().unwrap();
-    host.service.set_mode_command("mode-2", &session, "auto").await.unwrap();
-    assert_eq!(host.vendor.controls(), ["reconnect docs", "mode auto"]);
     host.stop().await;
 }
 

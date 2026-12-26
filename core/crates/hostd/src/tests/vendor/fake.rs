@@ -34,6 +34,11 @@ impl Gate {
         self.held.store(true, Ordering::SeqCst);
     }
 
+    /// Later arrivals pass; whoever is held stays so until `release`.
+    pub(super) fn let_others_by(&self) {
+        self.held.store(false, Ordering::SeqCst);
+    }
+
     pub(super) fn release(&self) {
         self.held.store(false, Ordering::SeqCst);
         self.release.notify_one();
@@ -104,6 +109,8 @@ pub(super) struct Vendor {
     pub(super) controls: Mutex<Vec<String>>,
     /// Holds a control request before the vendor answers it.
     pub(super) control_gate: Gate,
+    /// The next control request fails with this.
+    pub(super) control_refused: Mutex<Option<fn() -> Error>>,
     /// Every control request fails with a text that quotes the vendor.
     pub(super) control_fails: AtomicBool,
     /// How often the models were listed.
@@ -124,6 +131,9 @@ impl Vendor {
     pub(super) async fn control(&self, request: String) -> Result<(), Error> {
         self.controls.lock().unwrap().push(request);
         self.control_gate.pass().await;
+        if let Some(error) = self.control_refused.lock().unwrap().take() {
+            return Err(error());
+        }
         if self.control_fails.load(Ordering::SeqCst) {
             return Err(Error::new(Code::VendorInvalidProfile, format!("the vendor wrote {}", super::SECRET)));
         }

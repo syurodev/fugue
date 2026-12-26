@@ -29,11 +29,19 @@ pub(super) struct Failed {
     /// The message is a fixed sentence written for the user.
     for_user: bool,
     capacity: Option<Capacity>,
+    /// Nothing happened, so the outcome is not kept for the retries of its command id.
+    pub(super) unsent: bool,
 }
 
 impl Failed {
     pub(super) fn new(code: Code, message: &'static str) -> Self {
-        Self { code, message: message.to_owned(), for_user: false, capacity: None }
+        Self { code, message: message.to_owned(), for_user: false, capacity: None, unsent: false }
+    }
+
+    /// A refusal with a sentence for the user, of a call that reached nothing: it may be tried
+    /// again under the same command id.
+    pub(super) fn unsent(code: Code, message: &'static str) -> Self {
+        Self { unsent: true, ..Self::user(code, message) }
     }
 
     pub(super) fn user(code: Code, message: &'static str) -> Self {
@@ -49,7 +57,7 @@ impl Failed {
     pub(super) fn keep(err: &Error) -> Self {
         let (code, message) = errcode::expose(err);
         let for_user = errcode::user_message_of(err).is_some();
-        Self { code, message, for_user, capacity: None }
+        Self { code, message, for_user, capacity: None, unsent: false }
     }
 
     #[cfg(test)]
@@ -74,6 +82,7 @@ fn leak(message: &str) -> &'static str {
     USER_MESSAGES.iter().copied().find(|fixed| *fixed == message).unwrap_or(FAILED)
 }
 
+pub(super) const NOTHING_SENT: &str = "The session was busy, so nothing was sent to the vendor. Try again.";
 pub(super) const RESUME_NOT_STOPPED: &str = "The session is still active; only a stopped session can be resumed.";
 pub(super) const RESUME_NO_HANDLE: &str =
     "The vendor has not reported a session id for this session, so it cannot be resumed. Start a new session.";
@@ -82,7 +91,7 @@ pub(super) const RESUME_UNPROVED: &str =
     "The previous process may still be running on this conversation. Restart the Fugue host, then resume.";
 pub(super) const RESUME_NO_CWD: &str = "The working directory of this session no longer exists. Restore it or start a new session.";
 
-const USER_MESSAGES: [&str; 5] = [RESUME_NOT_STOPPED, RESUME_NO_HANDLE, RESUME_NO_VENDOR, RESUME_UNPROVED, RESUME_NO_CWD];
+const USER_MESSAGES: [&str; 6] = [NOTHING_SENT, RESUME_NOT_STOPPED, RESUME_NO_HANDLE, RESUME_NO_VENDOR, RESUME_UNPROVED, RESUME_NO_CWD];
 
 pub(super) fn not_live() -> Failed {
     Failed::new(Code::VendorSessionNotFound, "the vendor session is not live")

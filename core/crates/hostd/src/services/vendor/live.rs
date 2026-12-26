@@ -11,6 +11,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use super::deliver::Claim;
 use super::failure::{turn_not_active, Failed};
+use super::line::Lines;
 use super::ports::RequestRelay;
 
 /// Commands queued for a session's actor; a caller beyond them waits.
@@ -95,9 +96,8 @@ pub(super) struct Live {
     signals: mpsc::Sender<Signal>,
     gate: Mutex<Gate>,
     close: Mutex<Option<CloseReason>>,
-    /// Held over a change of mode, model or effort, from the request to its record, so that
-    /// the record follows the order the vendor got them in.
-    pub(super) changes: Arc<tokio::sync::Mutex<()>>,
+    /// The lines in which the changes of this run are sent.
+    pub(super) lines: Lines,
     /// True once the actor ended.
     done: watch::Sender<bool>,
 }
@@ -113,7 +113,7 @@ impl Live {
             signals,
             gate: Mutex::default(),
             close: Mutex::default(),
-            changes: Arc::default(),
+            lines: Lines::default(),
             done: watch::Sender::new(false),
         };
         (Arc::new(live), inbox, stops)
@@ -166,7 +166,7 @@ impl Live {
         }
     }
 
-    /// The cancel failed: its mark goes, and those of other cancels stay.
+    /// The cancel never reached the vendor: its mark goes, and those of other cancels stay.
     pub(super) fn not_withdrawn(&self, turn: &str) {
         let mut gate = self.gate();
         if let Some(at) = gate.withdrawn.iter().position(|marked| marked == turn) {

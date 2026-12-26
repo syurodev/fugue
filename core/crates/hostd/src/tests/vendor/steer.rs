@@ -217,10 +217,9 @@ async fn a_steer_asked_while_the_message_is_on_its_way_goes_into_its_turn() {
 #[tokio::test(flavor = "multi_thread")]
 async fn no_steer_goes_into_a_turn_whose_queued_messages_are_being_cancelled() {
     let (host, session) = running().await;
-    host.vendor.control_fails.store(true, Ordering::SeqCst);
+    *host.vendor.control_refused.lock().unwrap() = Some(turn_not_running);
     host.service.cancel_queued_command("cancel-0", &session).await.unwrap_err();
-    host.vendor.control_fails.store(false, Ordering::SeqCst);
-    // A cancel that failed stops nothing.
+    // A cancel that was never written stops nothing.
     steer(&host, "steer-1", &session, "first").await.unwrap();
     host.vendor.control_gate.hold();
     let (service, id) = (Arc::clone(&host.service), session.clone());
@@ -259,5 +258,16 @@ async fn what_the_vendor_cannot_take_is_refused_before_the_command_is_claimed() 
     host.vendor.turns.store(10, Ordering::SeqCst);
     host.service.send_command("send-2", image()).await.unwrap();
     assert_eq!(host.vendor.sent(), ["look"]);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_that_may_have_reached_the_vendor_keeps_steers_out_of_its_turn() {
+    let (host, session) = running().await;
+    // As after the vendor did not answer in time: the interrupt may have been written.
+    *host.vendor.control_refused.lock().unwrap() = Some(|| Error::new(Code::DeadlineExceeded, "no answer"));
+    host.service.cancel_queued_command("cancel-1", &session).await.unwrap_err();
+    assert_eq!(steer(&host, "steer-1", &session, "after it").await.unwrap_err().code, Code::Canceled);
+    assert!(host.vendor.steered().is_empty());
     host.stop().await;
 }

@@ -1,6 +1,6 @@
-//! The line in which the controls of a session are sent. A call takes its place as it arrives,
+//! The lines in which the changes of a session are sent. A call takes its place as it arrives,
 //! so that changes reach the vendor in the order they were asked, and it gives up, with nothing
-//! sent, once its caller no longer waits.
+//! sent, before its caller stops waiting.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,13 +9,47 @@ use fugue_platform::errcode::Code;
 use fugue_vendor_contract::Controls;
 use futures::future::{self, BoxFuture};
 use futures::FutureExt;
-use tokio::sync::OwnedMutexGuard;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::time::Instant;
 
 use super::command::ANSWER_LIMIT;
 use super::failure::{self, Failed};
 use super::live::Live;
 use super::VendorSessions;
+
+/// How long before the answer limit a call gives up its place, so that the caller is told that
+/// nothing was sent and not that the change is still running.
+const MARGIN: Duration = Duration::from_secs(1);
+
+/// What a call changes. The changes of one line are sent one after another.
+#[derive(Clone, Copy)]
+pub(super) enum Line {
+    /// The permission mode is the security setting: nothing else may keep a change of it waiting.
+    Mode,
+    /// The model and the effort, which a model switch may reset.
+    Model,
+    /// The MCP servers, which may take long to answer.
+    Servers,
+}
+
+/// The lines of one run of a session. Each is held from the request to its record, so that the
+/// record follows the order the vendor got them in.
+#[derive(Default)]
+pub(super) struct Lines {
+    mode: Arc<Mutex<()>>,
+    model: Arc<Mutex<()>>,
+    servers: Arc<Mutex<()>>,
+}
+
+impl Lines {
+    fn of(&self, line: Line) -> Arc<Mutex<()>> {
+        Arc::clone(match line {
+            Line::Mode => &self.mode,
+            Line::Model => &self.model,
+            Line::Servers => &self.servers,
+        })
+    }
+}
 
 /// A call's place in line.
 pub(super) struct Place {
@@ -33,23 +67,30 @@ pub(super) struct Admitted {
 }
 
 fn too_late() -> Failed {
-    Failed::new(Code::DeadlineExceeded, "the vendor session was busy and nothing was sent to the vendor")
+    Failed::unsent(Code::VendorSessionState, failure::NOTHING_SENT)
+}
+
+impl Place {
+    /// Whether the session ran when the call arrived.
+    pub(super) fn is_live(&self) -> bool {
+        self.live.is_some()
+    }
 }
 
 impl VendorSessions {
-    /// To be called before the first await of a call. `ordered` calls are sent one after another;
-    /// `limit` is how long the call is waited for.
-    pub(super) fn place(&self, session: &str, limit: Duration, ordered: bool) -> Place {
+    /// To be called before the first await of a call. A call with a `line` waits for the ones
+    /// before it there; `limit` is how long the call is waited for.
+    pub(super) fn place(&self, session: &str, limit: Duration, line: Option<Line>) -> Place {
         let live = self.live(session);
-        let turn = live.as_ref().filter(|_| ordered).map(|live| {
+        let turn = live.as_ref().zip(line).map(|(live, line)| {
             // Polled once, which is what queues it; no task budget may put that off.
-            let mut waiting = Box::pin(tokio::task::unconstrained(Arc::clone(&live.changes).lock_owned()));
+            let mut waiting = Box::pin(tokio::task::unconstrained(live.lines.of(line).lock_owned()));
             match (&mut waiting).now_or_never() {
                 Some(held) => future::ready(held).boxed(),
                 None => waiting.boxed(),
             }
         });
-        Place { live, turn, until: Instant::now() + limit.min(ANSWER_LIMIT) }
+        Place { live, turn, until: Instant::now() + limit.min(ANSWER_LIMIT).saturating_sub(MARGIN) }
     }
 
     /// Waits for the place and then for the actor's consent, no longer than the caller does.

@@ -672,13 +672,17 @@ Differences from the Go host:
 - A steer is claimed like a send, so its command id is delivered at most once also after a restart. The claim is released when
   the vendor adapter says nothing was written.
 - A permission mode, model or effort change is sent beside the session actor, after the vault was asked, and recorded only once
-  the vendor confirmed it. Mode, model, effort and MCP changes of one session are sent one after another, in the order their
-  calls arrived, and one whose caller stopped waiting before it could be sent is not sent. An MCP server that hangs on a
-  reconnect holds the line until the adapter gives it up (30 seconds); a mode change waiting behind it answers
-  `deadline_exceeded` after its own 5 seconds, with nothing sent. `StopSessionTask` and `BackgroundSessionTask` do not wait in
-  that line.
+  the vendor confirmed it. The changes of one session wait in three lines: the mode; the model and the effort; the MCP
+  servers. Those of one line are sent one after another, in the order their calls arrived, and no line waits for another, so
+  nothing keeps a stricter mode from the vendor. A call gives up its place a second before its caller would stop waiting:
+  nothing is sent, the answer is `vendor.session_state` with the user message "The session was busy, so nothing was sent to
+  the vendor. Try again.", and the same `command_id` may be sent again. `StopSessionTask` and `BackgroundSessionTask` do not
+  wait in a line.
+  For FUG-629: the GPUI client shows its own words for a failed control, "It may still apply" for `deadline_exceeded`
+  (`desktop-gpui/crates/fugue-store/src/composer_words.rs`); for this answer it has to show the host's user message.
 - `CancelSessionQueued` does not wait for the actor, as an interrupt does not. During a send it stops the turn the vendor is
-  taking the message for, or keeps back a message the vendor does not have yet. No steer goes into the turn it stops.
+  taking the message for, or keeps back a message the vendor does not have yet. No steer goes into the turn it stops,
+  also after a cancel that failed once the interrupt may have been written.
 - A command id is delivered at most once, also after a restart (FUG-612). Before the vendor sees a message the store holds a
   claim for its command: sealed payload rows of the session, named by the digest of the command id, so the schema does not
   change, the Go host passes over them and purging the session removes them. A retry of a delivered command answers as the first

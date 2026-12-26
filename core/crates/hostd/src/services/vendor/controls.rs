@@ -11,13 +11,14 @@ use std::time::Duration;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_vendor_contract::{
-    composer, effort_switch_unsupported, invalid_effort, invalid_mode, session_closed, Capability, ContextUsage, Controls,
+    composer::{self, Listing},
+    effort_switch_unsupported, invalid_effort, invalid_mode, session_closed, turn_not_running, Capability, ContextUsage, Controls,
     InterruptReceipt, McpAuth, McpServerStatus, EFFORT_LEVELS,
 };
 use fugue_vendorstore::Session as Record;
 
 use super::failure::{self, public, safe, Failed};
-use super::line::Place;
+use super::line::{Line, Place};
 use super::live::{Change, Command, Live};
 use super::ops::{still_running, Done};
 use super::start::CLAUDE;
@@ -75,10 +76,12 @@ impl Action {
         }
     }
 
-    /// Whether it changes the session's servers, and so takes its place among the changes. A
-    /// stop or a move of a task does not wait behind one.
-    fn ordered(&self) -> bool {
-        !matches!(self, Self::StopTask(_) | Self::BackgroundTask(_))
+    /// The line it waits in. A stop or a move of a task does not wait behind a change.
+    fn line(&self) -> Option<Line> {
+        match self {
+            Self::StopTask(_) | Self::BackgroundTask(_) => None,
+            _ => Some(Line::Servers),
+        }
     }
 
     fn offered(&self) -> fn(&Capability) -> bool {
@@ -147,7 +150,7 @@ impl VendorSessions {
     }
 
     pub(super) async fn set_mode_command(self: &Arc<Self>, command_id: &str, session: &str, mode: &str) -> Result<View, Failed> {
-        let place = self.place(session, UNARY_LIMIT, true);
+        let place = self.place(session, UNARY_LIMIT, Some(Line::Mode));
         self.capable(session, |_| true).await?;
         let caps = self.adapter.capability().mode;
         if mode.is_empty() || !caps.modes.iter().any(|allowed| allowed == mode) {
@@ -171,7 +174,7 @@ impl VendorSessions {
     }
 
     pub(super) async fn set_model_command(self: &Arc<Self>, command_id: &str, session: &str, model: &str) -> Result<View, Failed> {
-        let place = self.place(session, SWITCH_LIMIT, true);
+        let place = self.place(session, SWITCH_LIMIT, Some(Line::Model));
         self.capable(session, |caps| caps.live_model_switch).await?;
         let (service, id, chosen) = (Arc::clone(self), session.to_owned(), model.to_owned());
         let work = async move { service.set_model(&id, chosen, place).await.map(Done::view) };
@@ -196,7 +199,8 @@ impl VendorSessions {
         if info.effort.is_empty() || self.adapter.capability().effort_switch.is_none() {
             return;
         }
-        let offered = self.offered_efforts(model).await;
+        let listing = self.listings.get(&self.adapter, &self.logger).await;
+        let offered = self.offered_efforts(listing.as_deref(), model);
         if composer::effort_reset_note(&info.effort, model, &offered).is_empty() {
             return;
         }
@@ -214,16 +218,15 @@ impl VendorSessions {
         }
     }
 
-    /// The levels `model` offers, as far as the vendor's listing says.
-    async fn offered_efforts(&self, model: &str) -> Vec<String> {
+    /// The levels `model` offers, as far as the vendor's `listing` says.
+    fn offered_efforts(&self, listing: Option<&Listing>, model: &str) -> Vec<String> {
         let caps = self.adapter.capability();
         let base = composer::capability_efforts(caps.effort, &caps.effort_levels);
-        let listing = self.listings.get(&self.adapter, &self.logger).await;
-        composer::efforts_for_model(&base, listing.as_deref(), model)
+        composer::efforts_for_model(&base, listing, model)
     }
 
     pub(super) async fn set_effort_command(self: &Arc<Self>, command_id: &str, session: &str, effort: &str) -> Result<View, Failed> {
-        let place = self.place(session, SWITCH_LIMIT, true);
+        let place = self.place(session, SWITCH_LIMIT, Some(Line::Model));
         if !effort.is_empty() && !EFFORT_LEVELS.contains(&effort) {
             return Err(public(&invalid_effort()));
         }
@@ -238,10 +241,17 @@ impl VendorSessions {
     }
 
     async fn set_effort(&self, session: &str, effort: &str, place: Place) -> Result<View, Failed> {
+        // Before the turn in line is taken up, since a listing may have to be made. Nothing is
+        // listed for a locked vault or for no session.
+        let listing = match !effort.is_empty() && place.is_live() && self.unlocked() {
+            true => self.listings.get(&self.adapter, &self.logger).await,
+            false => None,
+        };
         let admitted = self.admitted(session, place).await?;
         if !effort.is_empty() {
+            // The model is read in turn: a switch asked before this one may have changed it.
             let info = self.transcripts.records().snapshot(session).await.map_err(|err| public(&err))?;
-            if !self.offered_efforts(&info.model).await.iter().any(|offered| offered == effort) {
+            if !self.offered_efforts(listing.as_deref(), &info.model).iter().any(|offered| offered == effort) {
                 return Err(public(&invalid_effort()));
             }
         }
@@ -281,7 +291,7 @@ impl VendorSessions {
     }
 
     async fn act(self: &Arc<Self>, command_id: &str, session: &str, action: Action) -> Result<Done, Failed> {
-        let place = self.place(session, action.limit(), action.ordered());
+        let place = self.place(session, action.limit(), action.line());
         self.capable(session, action.offered()).await?;
         let (operation, limit) = (action.operation(), action.limit());
         let [subject, more] = action.subject().map(str::to_owned);
@@ -325,7 +335,11 @@ impl VendorSessions {
             let Some(turn) = live.withdraw()? else { return Ok(Done::Receipt(InterruptReceipt::default())) };
             let receipt = controls.cancel_queued(&fugue_vendor_contract::TurnRef { id: turn.clone() }).await;
             receipt.map(Done::Receipt).map_err(|err| {
-                live.not_withdrawn(&turn);
+                // Only a refusal made before anything was written takes the mark back: after a
+                // timeout the interrupt may have reached the vendor, and the turn be stopping.
+                if err.to_string() == turn_not_running().to_string() {
+                    live.not_withdrawn(&turn);
+                }
                 service.control_failed("cancel_queued", &id, &err)
             })
         };
