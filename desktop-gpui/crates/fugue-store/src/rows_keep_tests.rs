@@ -91,3 +91,14 @@ fn nested_lines_and_a_streaming_thought_in_use_stay_open() {
     assert!(s.is_open("nested:w1", false));
     assert!(s.thought_is_open("a1"));
 }
+
+#[test]
+fn a_row_with_other_contents_is_kept_and_the_rows_after_it_are_new() {
+    let old = vec![msg("u1", "user"), work("w1", &["w1"])];
+    let new = vec![msg("u1", "user"), work("w1", &["w1", "w2"]), msg("a1", "assistant")];
+    let splice = crate::rows_apply::diff(&old, &new).unwrap();
+    assert_eq!(splice, Splice { at: 1, removed: 1, inserted: 2, kept: 1 });
+    assert_eq!(splice.parts(), (1..2, 2..2, 1));
+    let other = vec![msg("u1", "user"), msg("a1", "assistant")];
+    assert_eq!(crate::rows_apply::diff(&old, &other).unwrap().kept, 0);
+}

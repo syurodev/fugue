@@ -277,10 +277,13 @@ impl Transcript {
                 scroller.prepend(change.prepended, cx);
             }
             if let Some(s) = change.splice {
-                if s.removed == 0 && s.at + s.inserted >= len {
-                    scroller.append(s.inserted, cx);
+                let (changed, removed, inserted) = s.parts();
+                // A row put in anew takes a reader inside it to its start, so one that only changed is measured again.
+                scroller.remeasure_items(changed, cx);
+                if removed.is_empty() && removed.start + inserted >= len {
+                    scroller.append(inserted, cx);
                 } else {
-                    scroller.splice(s.at..s.at + s.removed, s.inserted, cx);
+                    scroller.splice(removed, inserted, cx);
                 }
             }
         });
@@ -332,5 +335,32 @@ impl Transcript {
         if let Some(top) = parked {
             self.anchor.parked(top);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::*;
+    use crate::hold::scroll_to;
+    use crate::row_motion::Top;
+    use crate::rows_model::Splice;
+
+    #[gpui::test]
+    fn a_reader_inside_a_row_stays_there_when_it_changes(cx: &mut TestAppContext) {
+        let transcript = cx.new(|cx| Transcript::demo_host_rows("s", cx));
+        transcript.update(cx, |t, cx| {
+            let len = t.rows().unwrap().rows().len();
+            let reading = Top { item_ix: 1, offset: 40.0 };
+            let mut changed = |kept| {
+                scroll_to(reading, &t.scroller, cx);
+                let splice = Some(Splice { at: 1, removed: 1, inserted: 1, kept });
+                t.follow(Change { splice, ..Change::default() }, len, true, cx);
+                view_of(t.scroller.read(cx)).top
+            };
+            assert_eq!(changed(1), reading);
+            assert_eq!(changed(0), Top { item_ix: 1, offset: 0.0 }, "another row stands there now");
+        });
     }
 }

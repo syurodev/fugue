@@ -92,7 +92,7 @@ fn a_tail_read_starts_at_the_newest_item_read_and_replaces_the_rows_at_or_after_
     let step = s.on_window("s", tag(&step.reads), Ok(window(rows, items, 5, 8, 11)));
     assert_eq!(keys(&s), vec!["u1", "a1", "work:w1", "u2", "a2", "a3"]);
     // The last turn went and came back; only the new row is a change.
-    assert_eq!(step.change.splice, Some(Splice { at: 5, removed: 0, inserted: 1 }));
+    assert_eq!(step.change.splice, Some(Splice { at: 5, removed: 0, inserted: 1, kept: 0 }));
     assert_eq!(step.change.touched, vec!["a3".to_owned()]);
 }
 
