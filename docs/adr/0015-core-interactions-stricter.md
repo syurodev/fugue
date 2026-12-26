@@ -23,6 +23,11 @@ read differently from what runs. The Go host is frozen.
   answers too.
 - An answer not delivered before the deadline of its request is dropped.
 - An answer without the host's incarnation is refused, also when it is empty.
+- Whether a decision may still be delivered is asked when its write is next, under the session's write lock: a stop,
+  a close, a turn that ended, a vault lock (undone or not) since the decision was taken hold it back.
+- A vendor request id is never open twice: used again while its request waits, in the same turn or another, both are
+  refused; used again after its answer, it is refused at once. Answering a request the vendor withdrew does nothing.
+  A decision that cannot be written to a session that runs closes the session, so that the vendor does not wait.
 - A workspace configuration change stops a request that still waits from recording a session grant, and ends the
   receipts a grant gave.
 - A deadline passes when either the wall clock or the time since boot (suspended time included) says so: setting the

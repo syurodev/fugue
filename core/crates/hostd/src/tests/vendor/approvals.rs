@@ -331,6 +331,8 @@ impl AnswerGate for EndsOnRecord {
     fn record_mode(&self) -> BoxFuture<'_, ()> {
         async {}.boxed()
     }
+
+    fn undelivered(&self) {}
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -6,7 +6,7 @@ use std::time::Duration;
 use fugue_platform::errcode::Code;
 use fugue_vendor_contract::{Adapter, CloseReason, Decision, Session};
 
-use super::session::{config, input, open, spec, until, Dir};
+use super::session::{admitted, config, input, open, spec, until, Dir};
 use crate::ClaudeAdapter;
 
 #[tokio::test(start_paused = true)]
@@ -83,7 +83,7 @@ async fn dropping_the_events_stops_the_session_so_that_no_request_waits_unseen()
     let seen = until(&mut events, |o| o.server_request.is_some()).await;
     let request = seen.last().unwrap().server_request.clone().unwrap();
     drop(events);
-    let refused = session.resolve(&request.request_id, Decision::default()).await.unwrap_err();
+    let refused = session.resolve(&request.request_id, Decision::default(), admitted()).await.unwrap_err();
     assert_eq!(refused.code(), Code::FailedPrecondition);
     session.close(CloseReason::UserRequest).await.unwrap();
     assert!(session.tree_empty().unwrap());

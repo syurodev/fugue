@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_process::{LineReader, OutputPipe, ReadError};
-use fugue_vendor_contract::{session_closed, Observation};
+use fugue_vendor_contract::{session_closed, Decision, Observation};
 use tokio::sync::oneshot;
 
 use super::events::Cursor;
@@ -42,13 +42,13 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
             continue;
         }
         // A line that is no frame is dropped; the stream goes on.
-        let (observation, started, refusal) = {
+        let (mut observation, started, refusal) = {
             let mut normalizer = lock(&shared.normalizer);
             let Ok(observation) = normalizer.normalize(&line) else { continue };
             (observation, normalizer.take_started_stream(), normalizer.take_refusal())
         };
-        if let Some((id, line)) = refusal {
-            refuse(&shared, &id, line);
+        if let Some((id, line)) = refusal.or_else(|| reused(&shared, &mut observation)) {
+            refuse(&shared, &mut observation, &id, line);
         }
         if let Some(item_id) = started {
             cursor.forget(&item_id);
@@ -94,12 +94,32 @@ pub(super) async fn run(shared: Arc<Shared>, mut lines: LineReader<OutputPipe>, 
     drop(done);
 }
 
+/// A request under an id that was used before cannot be told from the earlier one by its answer:
+/// it is shown to nobody.
+fn reused(shared: &Shared, observation: &mut Observation) -> Option<(String, Vec<u8>)> {
+    let id = &observation.server_request.as_ref()?.request_id;
+    {
+        let state = shared.state();
+        if !(state.pending.contains(id) || state.answered.contains(id) || state.withdrawn.contains(id)) {
+            return None;
+        }
+    }
+    let id = observation.server_request.take()?.request_id;
+    let failed = Decision { failed: true, ..Decision::default() };
+    let line = lock(&shared.normalizer).control_answer(&id, &failed).ok()?;
+    Some((id, line))
+}
+
 /// Answers a request nobody will be asked about. Its own task writes, so that a CLI that reads
 /// nothing cannot stop the reading; past the limit it is flooding and gets no answer.
-fn refuse(shared: &Arc<Shared>, id: &str, line: Vec<u8>) {
+fn refuse(shared: &Arc<Shared>, observation: &mut Observation, id: &str, line: Vec<u8>) {
     {
         let mut state = shared.state();
-        state.pending.remove(id);
+        // What waited under this id is answered by this line: the host ends its card.
+        if state.pending.remove(id) {
+            state.withdrawn.insert(id);
+            id.clone_into(&mut observation.cancelled_request_id);
+        }
         state.answered.insert(id);
     }
     let Ok(place) = Arc::clone(&shared.refusals).try_acquire_owned() else { return };
@@ -129,7 +149,9 @@ fn route(shared: &Arc<Shared>, observation: &Observation, handshake: &mut Handsh
         state.pending.insert(&request.request_id);
     }
     if !observation.cancelled_request_id.is_empty() {
-        state.pending.remove(&observation.cancelled_request_id);
+        if state.pending.remove(&observation.cancelled_request_id) {
+            state.withdrawn.insert(&observation.cancelled_request_id);
+        }
         if let Some(echo) = state.echoes.remove(&observation.cancelled_request_id) {
             echo.cancel();
         }

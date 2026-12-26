@@ -548,6 +548,8 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
 - Every `control_request` with a usable id that becomes no card is answered with an error at once: a dialog, an unknown
   subtype (`elicitation`, `hook_callback`), a tool input over 256 KiB, a malformed body. Go relays a dialog as a question
   and leaves the others unanswered, and its limit is 32 KiB.
+- A request id used again, while it waits or after its answer, is shown to nobody and refused; `resolve` of a withdrawn
+  request writes nothing and succeeds. Go relays the reuse as a new card, and its answer finds the request answered.
 - `requires_user_interaction` makes a question only of an `AskUserQuestion` whose questions read; anything else is a
   confirmation with Allow and Deny (ADR 0015).
 - `permission_suggestions` are read into a closed set: `addRules` that allow, `addDirectories`, `setMode` to
@@ -787,7 +789,9 @@ Differences from the Go host:
   so that the vendor cannot echo it in between.
 - A secret value that is not valid UTF-8 is refused: it could not reach the vendor as it is.
 - A decision is delivered only after it is recorded, and only if no stop, cancel of queued messages, close, vault lock or
-  end of its turn came meanwhile.
+  end of its turn came meanwhile. This is asked under the session's write lock (`Session::resolve` takes the check), and
+  a lock undone since the decision was taken counts. A decision that cannot be written closes the session.
+- A vendor request id open in two turns ends the first and refuses the second.
 - `CancelSessionQueued` ends the open requests of the turn at once, as a stop does; the vendor is told the request failed.
   The Go host leaves them answerable until the turn ends. After a cancel the vendor refused, the turn can ask again.
 - As in the Go host, a mode, model or effort change and a steer leave an open request as it is: an allow still allows the

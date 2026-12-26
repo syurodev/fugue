@@ -90,6 +90,8 @@ pub(super) struct State {
     pub(super) waiters: HashMap<String, oneshot::Sender<Answer>>,
     pub(super) pending: Ids,
     pub(super) answered: Ids,
+    /// Requests the vendor took back, or that were refused before anyone was asked.
+    pub(super) withdrawn: Ids,
     /// Cancelled when the CLI echoes the answer to a request, or withdraws it.
     pub(super) echoes: HashMap<String, CancellationToken>,
 }
@@ -106,6 +108,7 @@ impl Default for State {
             waiters: HashMap::new(),
             pending: Ids::new(MAX_PENDING),
             answered: Ids::new(MAX_ANSWERED),
+            withdrawn: Ids::new(MAX_ANSWERED),
             echoes: HashMap::new(),
         }
     }
@@ -221,15 +224,20 @@ impl Shared {
         self.state().closed_error()
     }
 
+    /// Waits for the write lock, but not past the close.
+    pub(super) async fn writer(&self) -> Result<tokio::sync::MutexGuard<'_, ()>, Error> {
+        tokio::select! {
+            biased;
+            () = self.closing.cancelled() => Err(self.closed_error()),
+            one = self.write.lock() => Ok(one),
+        }
+    }
+
     /// Writes one line under the write lock.
     pub(super) async fn write_line(self: &Arc<Self>, line: Vec<u8>) -> Result<(), Error> {
         let shared = Arc::clone(self);
         detached(async move {
-            let _one = tokio::select! {
-                biased;
-                () = shared.closing.cancelled() => return Err(shared.closed_error()),
-                one = shared.write.lock() => one,
-            };
+            let _one = shared.writer().await?;
             shared.process.write_line(&line).await.map_err(|error| shared.write_error(error))
         })
         .await

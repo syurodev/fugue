@@ -81,6 +81,9 @@ pub(crate) trait AnswerGate: Send + Sync {
     fn mode_line(&self) -> BoxFuture<'_, OwnedMutexGuard<()>>;
     /// Records the mode the vendor has now.
     fn record_mode(&self) -> BoxFuture<'_, ()>;
+    /// The user's decision could not reach a session that runs: the vendor would wait for ever,
+    /// so the session is closed.
+    fn undelivered(&self);
 }
 
 /// The journal's record of one decision. `payload` is content: the store seals it.
@@ -117,7 +120,7 @@ impl RequestRelay for RefuseAll {
     fn relay(&self, asking: Asking) {
         tokio::spawn(async move {
             let refusal = fugue_vendor_contract::Decision { failed: true, ..Default::default() };
-            let _ = asking.session.resolve(&asking.request.request_id, refusal).await;
+            let _ = asking.session.resolve(&asking.request.request_id, refusal, Box::new(|| true)).await;
         });
     }
 

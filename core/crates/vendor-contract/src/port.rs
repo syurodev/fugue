@@ -121,6 +121,9 @@ pub struct Decision {
     pub allow_session: bool,
 }
 
+/// Says, right before the answer is written, whether it may still be delivered.
+pub type Admit = Box<dyn FnOnce() -> bool + Send>;
+
 /// Why a session is closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(missing_docs)]
@@ -246,8 +249,10 @@ pub trait Session: Send + Sync {
     /// Sends a message while the turn runs. [`turn_not_running`] and [`session_closed`] mean
     /// that nothing was written to the vendor.
     fn steer<'a>(&'a self, turn: &'a TurnRef, input: Input) -> BoxFuture<'a, Result<(), Error>>;
-    /// Answers a relayed request.
-    fn resolve<'a>(&'a self, request_id: &'a str, decision: Decision) -> BoxFuture<'a, Result<(), Error>>;
+    /// Answers a relayed request. `admit` is asked once, when the write is next and nothing is
+    /// waited for any more; refused, the vendor is told the request failed. Answering a request
+    /// the vendor withdrew does nothing and succeeds.
+    fn resolve<'a>(&'a self, request_id: &'a str, decision: Decision, admit: Admit) -> BoxFuture<'a, Result<(), Error>>;
     /// Stops the process tree and returns its proof.
     fn close(&self, reason: CloseReason) -> BoxFuture<'_, Result<StopProof, Error>>;
     /// The live controls, when the session has any.

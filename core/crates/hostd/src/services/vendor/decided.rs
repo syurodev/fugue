@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use fugue_platform::errcode::Code;
-use fugue_vendor_contract::ServerRequest;
+use fugue_vendor_contract::{CloseReason, ServerRequest};
 use fugue_vendorstore::{Event, Item, ItemMetadata};
 use futures::future::BoxFuture;
 use futures::FutureExt;
@@ -33,6 +33,11 @@ impl AnswerGate for Live {
 
     fn record(&self, turn_id: String, decided: Decided) -> BoxFuture<'_, bool> {
         async move { matches!(self.call(|reply| Command::Decided { turn: turn_id, decided, reply }).await, Some(Ok(()))) }.boxed()
+    }
+
+    fn undelivered(&self) {
+        // Does nothing when a close was asked for already.
+        self.request_close(CloseReason::ActorFailure);
     }
 
     fn mode_line(&self) -> BoxFuture<'_, OwnedMutexGuard<()>> {

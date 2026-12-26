@@ -4,11 +4,31 @@ use std::sync::atomic::Ordering;
 
 use fugue_platform::errcode::Error;
 use fugue_platform::redact::Secret;
-use fugue_vendor_contract::{turn_not_running, ContextUsage, Controls, InterruptReceipt, McpAuth, McpServerStatus, TurnRef};
+use fugue_vendor_contract::{
+    turn_not_running, Admit, ContextUsage, Controls, Decision, InterruptReceipt, McpAuth, McpServerStatus, TurnRef,
+};
 use futures::future::BoxFuture;
 use futures::FutureExt;
 
 use super::fake::FakeSession;
+
+impl FakeSession {
+    /// Writes the answer of a relayed request, asking first whether it may still go.
+    pub(super) fn answer<'a>(&'a self, request_id: &'a str, decision: Decision, admit: Admit) -> BoxFuture<'a, Result<(), Error>> {
+        async move {
+            self.vendor.answer_gate.pass().await;
+            let decision = if admit() { decision } else { Decision { failed: true, ..Decision::default() } };
+            if !decision.failed && self.vendor.resolve_fails.load(Ordering::SeqCst) {
+                return Err(turn_not_running());
+            }
+            self.vendor.decisions.lock().unwrap().push((request_id.to_owned(), decision.allow, decision.failed));
+            self.vendor.answers.lock().unwrap().push(decision);
+            self.vendor.resolved.notify_one();
+            Ok(())
+        }
+        .boxed()
+    }
+}
 
 impl Controls for FakeSession {
     fn set_permission_mode<'a>(&'a self, mode: &'a str) -> BoxFuture<'a, Result<(), Error>> {

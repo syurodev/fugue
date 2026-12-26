@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use fugue_interaction::{vendor_operation_key, Binding, Choice, Kind, Outcome, Question, Spec, Ticket};
 use fugue_platform::redact::Secret;
-use fugue_vendor_contract::{Decision, QuestionItem, QuestionOption, ServerRequest, ServerRequestKind, Session};
+use fugue_vault::State as VaultState;
+use fugue_vendor_contract::{Admit, Decision, QuestionItem, QuestionOption, ServerRequest, ServerRequestKind, Session};
 use serde::Serialize;
 use tokio::sync::oneshot;
 
@@ -70,7 +71,7 @@ fn refuse(session: Arc<dyn Session>, vendor_id: String) {
     tokio::spawn(async move {
         // A request the vendor withdrew meanwhile needs no answer; nothing else can fail that
         // this host could repair.
-        let _ = session.resolve(&vendor_id, failed()).await;
+        let _ = session.resolve(&vendor_id, failed(), Box::new(|| true)).await;
     });
 }
 
@@ -184,12 +185,29 @@ impl Approvals {
         self.logger.log(LogLevel::Info, &format!("{what} session_id={session_id} request_id={vendor_id} tool_name={method}"));
     }
 
+    fn open_elsewhere(&self, session_id: &str, turn_id: &str, vendor_id: &str) -> bool {
+        self.owner.pending().iter().any(|ticket| {
+            let binding = &ticket.request.binding;
+            ticket.request.relayed
+                && binding.session_id == session_id
+                && binding.vendor_request_id == vendor_id
+                && binding.turn_id != turn_id
+        })
+    }
+
     /// Opens the request and waits for it beside the session. It returns at once.
     fn ask(self: &Arc<Self>, asking: Asking) {
         let admitted = !asking.turn_id.is_empty() && self.unlocked() && asking.gate.open(&asking.turn_id);
         let spec = admitted.then(|| spec(&asking)).flatten();
         let Asking { session_id, turn_id, request, session, gate, .. } = asking;
         let Some(spec) = spec else { return refuse(session, request.request_id) };
+        // One vendor id open in two turns would let the card of one answer the other. Both end:
+        // whoever waits for the open one tells the vendor.
+        if self.open_elsewhere(&session_id, &turn_id, &request.request_id) {
+            self.owner.cancel_vendor_request(&session_id, &request.request_id);
+            self.line("a reused vendor request was refused", &session_id, &request.request_id, &request.method);
+            return;
+        }
         let operation_id = spec.operation_id.clone();
         let secret = spec.questions.iter().filter(|question| question.secret).map(|question| question.id.clone()).collect();
         let (ticket, opened) = match self.owner.ensure(spec) {
@@ -227,20 +245,45 @@ impl Approvals {
             let _ = ended.await;
         }
         self.waiters.end(&asked.request_id);
+        // A lock that came between, even one undone since, holds the answer back.
+        let vault = self.vault.snapshot().revision;
         let decision = self.decide(&asked).await;
         // A grant for the session may change the permission mode.
         let line = match &decision {
             Some(decision) if decision.allow_session => Some(asked.gate.mode_line().await),
             _ => None,
         };
-        // Again, with nothing awaited before the write: a stop, a lock or the end of the turn that
+        let users = decision.is_some();
+        // Asked by the session when the write is next: a stop, a lock or the end of the turn that
         // came meanwhile holds the answer back. The session forgets a stop when its turn ends,
         // which the owner does not.
-        let open = || self.unlocked() && asked.gate.open(&asked.turn_id) && !self.owner.turn_cancelled(&asked.session_id, &asked.turn_id);
-        let decision = decision.filter(|_| open()).unwrap_or_else(failed);
-        let written = asked.session.resolve(&asked.vendor_id, decision).await.is_ok();
-        if written && line.is_some() {
-            asked.gate.record_mode().await;
+        let (approvals, gate) = (Arc::clone(&self), Arc::clone(&asked.gate));
+        let (session_id, turn_id) = (asked.session_id.clone(), asked.turn_id.clone());
+        let admit = Box::new(move || {
+            let same = approvals.vault.snapshot();
+            same.state == VaultState::Unlocked
+                && same.revision == vault
+                && gate.open(&turn_id)
+                && !approvals.owner.turn_cancelled(&session_id, &turn_id)
+        });
+        // Nothing to admit: the refusal is written whatever happened.
+        let admit: Admit = if users { admit } else { Box::new(|| true) };
+        let written = asked.session.resolve(&asked.vendor_id, decision.unwrap_or_else(failed), admit).await;
+        match written {
+            Ok(()) if line.is_some() => asked.gate.record_mode().await,
+            // A refusal that fails found the request answered already, or no session.
+            Err(err) if users => {
+                self.logger.log(
+                    LogLevel::Warn,
+                    &format!(
+                        "an approval decision was not written, closing the session session_id={} code={}",
+                        asked.session_id,
+                        err.code()
+                    ),
+                );
+                asked.gate.undelivered();
+            }
+            _ => {}
         }
     }
 
