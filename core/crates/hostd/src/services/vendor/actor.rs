@@ -185,6 +185,8 @@ impl Actor {
     /// Leaves the registry. What a stop could not prove is checked and remembered first, so that
     /// whoever waited for this session finds it.
     async fn retire(self) {
+        // Before the reap, which takes time: nothing of this session waits for an answer.
+        self.host.relay.end_session(&self.info.id);
         let owner = self.live.session.peer_owner();
         if !self.stop_proved {
             let identity = owner.identity();
@@ -232,6 +234,10 @@ impl Actor {
             }
             Command::Admit(reply) => {
                 let _ = reply.send(self.admit());
+                return;
+            }
+            Command::Decided { turn, decided, reply } => {
+                let _ = reply.send(self.record_decision(&turn, decided).await);
                 return;
             }
             Command::Record { change, reply } => (reply, self.apply(change).await),

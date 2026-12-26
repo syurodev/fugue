@@ -93,6 +93,27 @@ impl Owner {
         });
     }
 
+    /// What a turn asked is being taken back, while the turn may yet go on: what waits is
+    /// cancelled and an answer not yet received is dropped. Unlike [`Owner::cancel_turn`] the
+    /// turn is not remembered, so it can ask again.
+    pub fn withdraw_turn(&self, session_id: &str, turn_id: &str) {
+        if session_id.is_empty() || turn_id.is_empty() {
+            return;
+        }
+        self.change(|state, now| {
+            revoke_matching(state, now, true, |ticket| {
+                let b = &ticket.request.binding;
+                b.session_id == session_id && b.turn_id == turn_id
+            });
+        });
+    }
+
+    /// Whether the turn was cancelled: stopped, or ended. An answer that was taken before then is
+    /// no longer to be delivered. The most recent [`MAX_CANCELLED_TURNS`] are known.
+    pub fn turn_cancelled(&self, session_id: &str, turn_id: &str) -> bool {
+        self.change(|state, _| state.cancelled_turns.iter().any(|(session, turn)| session == session_id && turn == turn_id))
+    }
+
     /// The vendor withdrew one of its requests.
     pub fn cancel_vendor_request(&self, session_id: &str, vendor_request_id: &str) {
         if vendor_request_id.is_empty() {

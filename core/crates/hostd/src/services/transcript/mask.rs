@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use fugue_platform::errcode::Error;
+use fugue_platform::redact::Secret;
 use fugue_secretstore::{Redactor as SecretRedactor, SecretStore};
 use fugue_transcript::Redactor;
 use fugue_vault::{Snapshot, State, Vault};
@@ -81,6 +82,12 @@ impl Protected {
             reads: AtomicU64::new(0),
             reading: tokio::sync::Mutex::default(),
         }
+    }
+
+    /// Masks a value typed once, such as a secret answer, from this call on until the vault
+    /// locks. Building the detector takes a while: call it on a blocking thread.
+    pub(crate) fn add_once(&self, value: Secret<Vec<u8>>) {
+        self.values.add_ephemeral(value);
     }
 
     /// Whether the values of `now` are masked. A locked vault has none to mask.

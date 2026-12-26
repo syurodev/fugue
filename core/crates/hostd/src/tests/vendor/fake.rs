@@ -11,8 +11,8 @@ use fugue_platform::redact::Secret;
 use fugue_process::{Identity, Reason, StopProof, StopStatus};
 use fugue_transcript::{Content, TurnDiffMetadata};
 use fugue_vendor_contract::{
-    turn_not_running, AccountHome, Adapter, Capability, CloseReason, Controls, Decision, Events, ExitStatus, Input, Model, Observation,
-    PeerOwner, Probe, Session, Spawning, StartSpec, TurnRef,
+    turn_not_running, AccountHome, Adapter, Admit, Capability, CloseReason, Controls, Decision, Events, ExitStatus, Input, Model,
+    Observation, PeerOwner, Probe, Session, Spawning, StartSpec, TurnRef,
 };
 use futures::future::BoxFuture;
 use futures::FutureExt;
@@ -44,7 +44,7 @@ impl Gate {
         self.release.notify_one();
     }
 
-    async fn pass(&self) {
+    pub(super) async fn pass(&self) {
         if self.held.load(Ordering::SeqCst) {
             self.entered.notify_one();
             self.release.notified().await;
@@ -58,6 +58,8 @@ pub(super) struct Vendor {
     pub(super) sent: Mutex<Vec<String>>,
     pub(super) specs: Mutex<Vec<StartSpec>>,
     pub(super) decisions: Mutex<Vec<(String, bool, bool)>>,
+    /// The same answers, whole.
+    pub(super) answers: Mutex<Vec<Decision>>,
     pub(super) interrupts: AtomicUsize,
     pub(super) interrupted: Notify,
     pub(super) resolved: Notify,
@@ -113,6 +115,12 @@ pub(super) struct Vendor {
     pub(super) control_refused: Mutex<Option<fn() -> Error>>,
     /// Every control request fails with a text that quotes the vendor.
     pub(super) control_fails: AtomicBool,
+    /// The vendor says no turn runs when asked to cancel the queued messages.
+    pub(super) cancel_refused: AtomicBool,
+    /// The error that the user's answers fail to be written with.
+    pub(super) resolve_fails: Mutex<Option<fn() -> Error>>,
+    /// Holds an answer before it is asked whether it may be written.
+    pub(super) answer_gate: Gate,
     /// How often the models were listed.
     pub(super) listed: AtomicUsize,
     pub(super) models: Mutex<Vec<Model>>,
@@ -336,13 +344,8 @@ impl Session for FakeSession {
         Some(self)
     }
 
-    fn resolve<'a>(&'a self, request_id: &'a str, decision: Decision) -> BoxFuture<'a, Result<(), Error>> {
-        async move {
-            self.vendor.decisions.lock().unwrap().push((request_id.to_owned(), decision.allow, decision.failed));
-            self.vendor.resolved.notify_one();
-            Ok(())
-        }
-        .boxed()
+    fn resolve<'a>(&'a self, request_id: &'a str, decision: Decision, admit: Admit) -> BoxFuture<'a, Result<(), Error>> {
+        self.answer(request_id, decision, admit)
     }
 
     fn close(&self, _reason: CloseReason) -> BoxFuture<'_, Result<StopProof, Error>> {

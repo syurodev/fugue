@@ -654,6 +654,7 @@ dependencies = [
  "base64 0.22.1",
  "fugue-platform",
  "fugue-process",
+ "fugue-shellrules",
  "fugue-transcript",
  "fugue-vendor-contract",
  "futures",
@@ -682,7 +683,9 @@ dependencies = [
 name = "fugue-hostd"
 version = "0.0.0"
 dependencies = [
+ "fugue-approvalcard",
  "fugue-claude",
+ "fugue-interaction",
  "fugue-login",
  "fugue-memory",
  "fugue-platform",

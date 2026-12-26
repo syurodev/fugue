@@ -1,5 +1,5 @@
 //! The runtime as the host builds it: the Claude adapter over the host's environment, the
-//! workspaces for the working directory, and the seams of FUG-622 and FUG-623 closed.
+//! workspaces for the working directory, the approvals, and the seam of FUG-622 closed.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -16,9 +16,10 @@ use fugue_vault::Vault;
 use fugue_vendor_contract::Accounts;
 use fugue_workspace::{Paths, Workspaces};
 
-use super::{NoSnapshots, Ports, RefuseAll, VendorSessions};
+use super::{NoSnapshots, Ports, VendorSessions};
 use crate::events::EventHub;
 use crate::log::HostLogger;
+use crate::services::interaction::Approvals;
 use crate::services::transcript::Transcripts;
 
 /// How long the sessions may take to stop and be recorded when the host ends.
@@ -41,6 +42,8 @@ pub(crate) struct Host<'a> {
     /// Where the host's processes run, which a forced exit kills.
     pub(crate) processes: ProcessHost,
     pub(crate) accounts: &'a Arc<Accounts>,
+    /// Where what a vendor asks goes.
+    pub(crate) approvals: &'a Arc<Approvals>,
     /// The environment of the host: the vendor's, and where the user's directories are.
     pub(crate) env: Vec<(OsString, OsString)>,
 }
@@ -62,8 +65,8 @@ pub(super) fn workspaces(
     let runtime = var(env, "XDG_RUNTIME_DIR").map(PathBuf::from).filter(|dir| dir.is_absolute());
     let runtime = runtime.unwrap_or_else(|| std::env::temp_dir().join("fugue"));
     let paths = Paths::resolve(fugue_home, &home, data_dir, &runtime).map_err(|e| format!("resolve the directories: {e}"))?;
-    // No grant exists to end yet (FUG-623). The workspace service changes these workspaces while
-    // sessions start, so this model only reads them.
+    // The workspace service changes these workspaces while sessions start, so this model only reads
+    // them; its hook, not this one, ends the grants of a changed workspace.
     Ok(Workspaces::new(paths, &home, clock, ids, Arc::new(|_: &str| {})).without_recording())
 }
 
@@ -77,7 +80,7 @@ fn adapter(processes: ProcessHost, env: Vec<(OsString, OsString)>, transcripts: 
 
 /// Recovers what the previous host left and returns the runtime.
 pub(crate) async fn open(host: Host<'_>) -> Result<Arc<VendorSessions>, String> {
-    let Host { data_dir, crash_point, store, vault, transcripts, hub, logger, processes, accounts, env } = host;
+    let Host { data_dir, crash_point, store, vault, transcripts, hub, logger, processes, accounts, approvals, env } = host;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let workspaces = workspaces(data_dir, &env, clock, Arc::clone(&ids))?;
@@ -92,7 +95,7 @@ pub(crate) async fn open(host: Host<'_>) -> Result<Arc<VendorSessions>, String> 
         processes,
         ids,
         snapshots: Arc::new(NoSnapshots),
-        relay: Arc::new(RefuseAll),
+        relay: approvals.relay(),
         accounts: Arc::clone(accounts),
         crash_point,
     };

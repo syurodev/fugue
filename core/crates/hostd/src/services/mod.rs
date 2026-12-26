@@ -15,6 +15,7 @@ pub(crate) mod appstate;
 mod dedup;
 mod gojson;
 pub(crate) mod host;
+pub(crate) mod interaction;
 pub(crate) mod memory;
 pub(crate) mod secrets;
 pub(crate) mod transcript;
@@ -39,5 +40,6 @@ pub(crate) struct Core {
     pub(crate) accounts: Arc<accounts::VendorAccounts>,
     pub(crate) workspaces: Arc<workspace::WorkspaceHost>,
     pub(crate) vendors: Arc<vendor::VendorSessions>,
+    pub(crate) approvals: Arc<interaction::Approvals>,
     pub(crate) memory: Arc<memory::MemoryHost>,
 }

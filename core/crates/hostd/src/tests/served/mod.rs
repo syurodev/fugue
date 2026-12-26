@@ -14,6 +14,7 @@ use fugue_platform::clock::{Clock, FakeClock, SystemClock};
 use fugue_platform::ids::{OsRandom, Sequence};
 use fugue_proto::generated::fugue::accounts::v1 as accountspb;
 use fugue_proto::generated::fugue::host::v1 as hostpb;
+use fugue_proto::generated::fugue::interaction::v1 as interactionpb;
 use fugue_proto::generated::fugue::secrets::v1 as secretspb;
 use fugue_proto::generated::fugue::vault::v1 as vaultpb;
 use fugue_rpc::{BoundUnixServer, CallError, RpcRouter, ShutdownHandle, UnixChannel, UnixServerBuilder};
@@ -28,10 +29,11 @@ use crate::hooks::HostHooks;
 use crate::log::HostLogger;
 use crate::services::transcript::{Masker, Ports, Protected, Transcripts};
 use crate::services::workspace::{self, WorkspaceHost};
-use crate::services::{accounts, host, memory, secrets, vault, vendor, Core};
+use crate::services::{accounts, host, interaction, memory, secrets, vault, vendor, Core};
 use crate::state::HostState;
 
 mod accounts_rpc;
+mod approvals_rpc;
 mod secrets_rpc;
 mod shutdown;
 mod vault_rpc;
@@ -75,6 +77,9 @@ macro_rules! calls {
 }
 
 calls! {
+    list_pending(interactionpb::ListPendingRequest) -> interactionpb::ListPendingResponse =
+        "/fugue.interaction.v1.InteractionService/ListPending";
+    answer(interactionpb::AnswerRequest) -> interactionpb::AnswerResponse = "/fugue.interaction.v1.InteractionService/Answer";
     hello(hostpb::HelloRequest) -> hostpb::HelloResponse = "/fugue.host.v1.HostService/Hello";
     vault_status(vaultpb::GetStatusRequest) -> vaultpb::GetStatusResponse = "/fugue.vault.v1.VaultService/GetStatus";
     setup(vaultpb::SetupRequest) -> vaultpb::SetupResponse = "/fugue.vault.v1.VaultService/Setup";
@@ -125,12 +130,15 @@ impl Host {
         vault::register_topic(&hub, &vault_of_host).unwrap();
         let (shutdown, shutdown_seen) = ShutdownHandle::new();
         let state = HostState::new(shutdown.clone(), Arc::clone(&hub));
+        // As the daemon does: a topic registered twice stops the start.
+        crate::host_topic::register(&hub, &state).unwrap();
 
         let records =
             VendorStore::new(Arc::clone(&store), vault_of_host.clone(), Arc::clone(&clock), Arc::new(OsRandom), Default::default())
                 .unwrap();
         let stored = SecretStore::new(Arc::clone(&store), vault_of_host.clone(), Arc::clone(&clock), Arc::new(Sequence::new("mask")));
-        let mask: Arc<dyn Masker> = Arc::new(Protected::new(stored));
+        let redactor = Arc::new(Protected::new(stored));
+        let mask: Arc<dyn Masker> = Arc::clone(&redactor) as Arc<dyn Masker>;
         let ports = Ports {
             store: records,
             vault: vault_of_host.clone(),
@@ -151,6 +159,7 @@ impl Host {
             env: env.clone(),
         };
         let accounts = accounts::open(ports).unwrap();
+        let approvals = crate::open_approvals(&store, &vault_of_host, &hub, &logger, &secrets, redactor).unwrap();
         // Nothing here calls it: the host holds one, over directories of the test.
         let workspaces = workspace::Setup {
             fugue_home: None,
@@ -162,7 +171,7 @@ impl Host {
             ids: Arc::new(Sequence::new("workspace")),
             wait: workspace::WAIT,
             probe: Arc::new(|_| {}),
-            policy_changed: Arc::new(|_| {}),
+            policy_changed: interaction::policy_hook(&approvals),
         };
         let workspaces = WorkspaceHost::open(workspaces, Arc::clone(&store), Arc::clone(&hub), Arc::clone(&state), |_, _| {}).unwrap();
         let vendors = vendor::open(vendor::Host {
@@ -176,6 +185,7 @@ impl Host {
             processes: accounts.processes().clone(),
             accounts: accounts.registry(),
             env,
+            approvals: &approvals,
         })
         .await
         .unwrap();
@@ -191,6 +201,7 @@ impl Host {
             accounts,
             workspaces,
             vendors,
+            approvals,
             memory,
         });
         let router = RpcRouter::new().with_default_message_limit(crate::REQUEST_MAX_BYTES);
@@ -198,6 +209,7 @@ impl Host {
         let router = vault::routes(router, &core);
         let router = secrets::routes(router, &core).unwrap();
         let router = accounts::routes(router, &core);
+        let router = interaction::routes(router, &core).unwrap();
         let router = memory::routes(router, &core).unwrap();
         let socket = dir.join("data/host.sock");
         let config = UnixServerBuilder::new().socket_path(&socket).drain_timeout(Duration::from_millis(100)).build().unwrap();

@@ -152,9 +152,9 @@ locations, Windows.
 `cmd/fugue/contract_rust_workspace*_test.go` and `contract_rust_appstate_test.go`.
 
 Not served: `CreateWorkspaceFile` answers `unimplemented` (it makes the query files of the database module).
-`ReadTurnBaseline` always answers `none`: this host takes no turn snapshots. Nothing is told that a policy changed
-(`Setup::policy_changed`): the session runtime holds nothing yet that a wider policy must end, as it refuses every
-vendor request and so gives no grant. Whoever adds grants sets that hook.
+`ReadTurnBaseline` always answers `none`: this host takes no turn snapshots. A change of a workspace's policy
+(`Setup::policy_changed`) ends the session grants of that workspace in the approvals (FUG-623). Only requests of Fugue's
+own tools can hold a grant, and this host runs none yet.
 
 Left to the session runtime (FUG-621, part 2): it opens a model of the workspaces of its own (`services/vendor/boot.rs`)
 where it should ask this service for the directory of a session. That model records nothing of a configuration, so it
@@ -545,7 +545,25 @@ Changed (the CLI's output is untrusted; each of these is stricter than Go or fix
   with it is the host port's requirement (hold it in memory only, never store or log it).
 - A request that reuses an id forgets what the earlier request left (suggestions, questions). Go keeps them, so an answer
   could carry another request's `updatedPermissions`.
-- `permission_suggestions: null` offers no session grant; Go offers one whose answer then grants nothing.
+- Every `control_request` with a usable id that becomes no card is answered with an error at once: a dialog, an unknown
+  subtype (`elicitation`, `hook_callback`), a tool input over 256 KiB, a malformed body. Go relays a dialog as a question
+  and leaves the others unanswered, and its limit is 32 KiB.
+- A request id used again (while it waits, or after it was answered, withdrawn or refused) is shown to nobody and
+  refused, and an answer to the first that is not written yet fails too: an answer names its request by the id alone. The
+  normalizer decides this before it remembers anything of the second, and keeps a hash of every id asked under, up to
+  65536 per CLI process; beyond that every new request is refused. `resolve` of a withdrawn request writes nothing and
+  succeeds. Go relays the reuse as a new card, and its answer finds the request answered.
+- `requires_user_interaction` makes a question only of an `AskUserQuestion` whose questions read; anything else is a
+  confirmation with Allow and Deny (ADR 0015).
+- `permission_suggestions` are read into a closed set: `addRules` that allow, `addDirectories`, `setMode` to
+  `acceptEdits`; the destination is always the session, and what is sent is built from what was read. The option's text
+  names every effect. No session grant is offered when anything else is in them (`null` and `[]` included), a rule is not
+  one of those ADR 0015 lists, a path or directory is `/`, the home directory, above it, above the working directory or
+  in `/proc`, `/dev` or `/sys`, a directory is not an existing canonical one, or the words do not fit 256 bytes. Go sends
+  the vendor's list back with the destination forced and shows one fixed sentence.
+- Does a plain allow of `ExitPlanMode` make the CLI grant the `allowedPrompts` of its input? Not verified: no test
+  may run the real CLI, and reading the installed program does not show it. It is taken to do so, and the card shows
+  them above the plan.
 - A link of a notice is kept only as a plain `https` address with an ASCII host and no user info.
 - A stored plan keeps its revision (Go records the update and keeps the old row).
 - The announced command list is not edited afterwards; Go's `system/init` observation shares it and a later frame changes it.
@@ -658,8 +676,9 @@ answers `unimplemented`.
 | Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
 
 Not served yet: the composer, vendor commands, `ListSessionTree`, `ListVendorModels`, `ListCommands`, the idle detach, turn
-snapshots (`NoSnapshots` records that there is none), branch and worktree, accounts other than the machine's own login, approvals
-and questions (`RefuseAll` answers every request as failed). `ProbeVendors` probes Claude only. `ListSessions` has no team fields.
+snapshots (`NoSnapshots` records that there is none), branch and worktree, accounts other than the machine's own login.
+`ProbeVendors` probes Claude only. `ListSessions` has no team fields. Approvals and questions are served since FUG-623 part 2,
+described further down.
 
 The prompt queue is not ported: it holds prompts only for a vendor that cannot steer, and every served vendor steers. So
 `QueuePrompt` answers `vendor.unsupported` and `CancelQueuedPrompts` answers that nothing was queued, as the Go host does for such
@@ -709,6 +728,8 @@ Differences from the Go host:
   proof there, which a host without scopes never has.
 - A vault lock leaves a detached session as it is. The Go host ends it, and with it the vendor that did not stop.
 - A vault locked while a session starts leaves the session waiting for the vault. The Go host ends it.
+- Without a systemd scope, a process left in the group of a vendor that a restarted host could not confirm gone is refused
+  at `Hello` while that group has members (FUG-655). A process that left the group is still not known.
 - A close and an exit end the turns the vendor opened on its own. The Go host leaves them open until its next start.
 - A session title is masked again on the way out, so that a value protected after it was stored does not appear. The Go host
   answers it as stored.
@@ -742,30 +763,53 @@ its own vendor's included, to `auto`.
 
 Changed: ADR 0015.
 
-- These are libraries. No service of them is hosted: nothing in `fugue-hostd` can open a request yet, so
-  `InteractionService`, `UiActionsService`, the `interaction` and `ui:<workspace>` topics, the expiry timer, the
-  command-id replay cache and the saving of secret answers are not ported.
-- Not wired to a vendor session: the `RequestRelay` of `crates/hostd` still refuses every vendor request.
-- No screen is registered; the Go host's `secrets.list` comes with the service that hosts it.
+- The libraries have no screen registered: the Go host's `secrets.list` comes with the service that hosts it.
 - Team proposals and task questions, Codex and agy relays are not ported.
 
-The host that wires these (part 2 of FUG-623) keeps to the following:
+### The host of the approvals (part 2)
 
-- Only the desktop app may answer and list (decided); the contract cases then need an `App` client. An MCP bridge or a
-  process of a vendor's tree may do neither.
-- `ensure` is called synchronously inside `relay()`. Register the waiter, then check `take_relayed` again: the answer may
-  have come in between. Act only when `ensure` returned true, and handle a ticket that is already resolved.
-- The event sink never calls the owner. Cards are built on a blocking thread from what `pending` copied out, never under
-  the owner's lock or on an async thread.
-- Every error, `NotFound` or unexpected outcome is a refusal, and the vendor is never left waiting. Only `allow` and
-  `allow_session` map to allow.
-- A stop and a vault lock are checked again between `take_relayed` and `resolve`.
-- A hook for the end of a session calls `reset_session`. `on_vault_locked` is registered through
-  `Vault::register_lock_guard`. `next_expiry` and `expire_due` are driven by the host. `shutdown` comes before the
-  sessions stop.
-- A grant scope key names one tool: two tools never share one.
-- A stop calls `invalidate_operation` for the turn's native checks: `cancel_vendor_turn` ends vendor requests only.
-- A question whose options read the same is refused, so the vendor needs an answer to it like any refusal.
+`fugue.interaction.v1.InteractionService` `ListPending` and `Answer`, the `interaction` topic, the relay of Claude's
+permission requests, questions and plan answers, the expiry timer, the replay cache of command ids and the saving of secret
+answers.
+
+| | |
+| --- | --- |
+| Original | `internal/app/{interaction,interaction_answer,interaction_dedup,interaction_expiry,interaction_topic,session_claude_relay}.go` and `internal/hostapi/interaction_handler.go` |
+| Where | `core/crates/hostd/src/services/interaction`, and `services/vendor/decided.rs` for the session's side |
+| Vector tests | `cmd/fugue/contract_rust_approvals_test.go`: a scripted vendor asks for a permission and a question on both hosts. The rest is in `core/crates/hostd/src/tests` |
+
+Not served: `UiActionsService` and the `ui:<workspace>` topic. Only the session tool service of an agent requests a UI
+action, and it is not ported; its ticket brings both. It also has to call `invalidate_operation` for the native checks of a
+stopped turn: this host runs none yet, and a stop ends the vendor requests of the turn. `SessionTreeService`, with its
+count of waiting requests, is not served.
+
+Differences from the Go host:
+
+- Only the desktop app (`CLIENT_KIND_APP`) lists, answers and follows the topic. The Go host also lets the TUI, the CLI and
+  the app's background process. The kind is what the client says at `Hello`; a process of a vendor's tree is refused there.
+- A vendor request the host ended (stop, lock, withdrawal) is forgotten: a late answer is told "not found", where the Go
+  host says it was already answered. A request the vendor asks again is shown to the user again; no earlier decision is
+  replayed.
+- A command id stands for the whole answer, secret values included: the same id with anything else changed is refused.
+  Its digest starts with a random value of the process, and a vault lock forgets the answered commands.
+- What the user types for a secret question, as a value or as text, is masked in the transcripts before the answer is taken,
+  so that the vendor cannot echo it in between.
+- A secret value that is not valid UTF-8 is refused: it could not reach the vendor as it is.
+- A decision is delivered only after it is recorded, and only if no stop, cancel of queued messages, close, vault lock or
+  end of its turn came meanwhile. This is asked under the session's write lock (`Session::resolve` takes the check), and
+  a lock undone since the decision was taken counts. A decision that cannot be written closes the session.
+- A vendor request id open in two turns ends the first and refuses the second.
+- `CancelSessionQueued` ends the open requests of the turn at once, as a stop does; the vendor is told the request failed.
+  The Go host leaves them answerable until the turn ends. After a cancel the vendor refused, the turn can ask again.
+- As in the Go host, a mode, model or effort change and a steer leave an open request as it is: an allow still allows the
+  one call that was shown, and `allow_session` grants what the card named when the request was asked.
+- A Claude request has no deadline, so nothing of a vendor's expires; the timer serves the requests that have one.
+- `allow_session` grants only what the Claude adapter could read whole and name on the card (ADR 0015, "A grant for the
+  session"); the journal records those words. An answer that may set the permission mode waits its turn behind the mode
+  changes, and the mode the vendor then has is recorded.
+- The rules and directories of a session grant live in the CLI's process: neither a change of policy nor a vault lock
+  ends them, and no request of the CLI that takes them back is used here. A mode change ends the `acceptEdits` grant;
+  for the rest the user closes the session and resumes it, which starts a new process.
 
 ## `internal/snapshot` and the turn diff of `internal/app` to `core/crates/snapshot` (FUG-622)
 

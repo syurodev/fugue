@@ -7,6 +7,7 @@ mod held;
 mod io;
 mod kill;
 mod monitor;
+mod orphan;
 mod parity;
 #[cfg(target_os = "linux")]
 mod real;
