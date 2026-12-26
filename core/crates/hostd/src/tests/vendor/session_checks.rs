@@ -131,6 +131,19 @@ async fn an_allow_and_a_grant_are_asked_again_at_the_commit() {
     held.release.notify_one();
     assert_eq!(text_of(&call.await.unwrap()), ("the approval of this write no longer holds", true));
     assert_eq!(rig.labels().await, ["first"]);
+
+    // The mode is read again after the card: the tool of an allowed write does not even start.
+    held.arm();
+    let arguments = anchored("never started");
+    let mut call = rig.write(&arguments);
+    let ticket = rig.card(&mut call).await;
+    rig.mode("plan").await;
+    rig.answer(&ticket, "allowed_once").await.unwrap();
+    tokio::select! {
+        answer = call.as_mut() => assert_eq!(text_of(&answer.unwrap()), ("refused by the session policy: plan_mode", true)),
+        () = held.entered.notified() => panic!("the write started"),
+    }
+    drop(call);
     rig.stop().await;
 }
 
@@ -153,6 +166,7 @@ fn read(rig: &Rig) -> Call<'_> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_has_two_calls_at_work_and_a_bounded_queue() {
+    assert_eq!((RUNNING, WAITING), (2, 16));
     let rig = Rig::open().await;
     let limits = limits_of(&rig);
     // The database is busy: nothing that reads it ends.

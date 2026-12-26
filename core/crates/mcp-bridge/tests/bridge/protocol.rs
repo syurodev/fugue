@@ -25,6 +25,7 @@ async fn speaks_the_mcp_subset_while_a_call_waits() {
             {"name": "with_schema", "description": "d", "inputSchema": {"type": "object", "required": ["a"], "properties": {"z": {}, "a": {}}}},
             {"name": "without_schema", "inputSchema": {"type": "object"}},
             {"name": "list_schema", "inputSchema": {"type": "object"}},
+            {"name": "fugue_memory_search", "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": true}},
         ])
     );
 
