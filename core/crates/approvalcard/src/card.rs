@@ -35,7 +35,7 @@ fn card_risk(risk: &str, env_tag: &str) -> CardRisk {
     let mut parts = vec![wording.to_string()];
     if unusual {
         let production = env == "prod" || env == "production";
-        parts.push(if production { "Production".to_string() } else { format!("Env {}", escape_marked(&env, 48, false).text) });
+        parts.push(if production { "Production".to_string() } else { format!("Env {}", escape_marked(&env, 48, true).text) });
         if production || tone == "info" {
             tone = if production { "danger" } else { "warning" };
         }
@@ -77,6 +77,8 @@ pub fn build_card(view: &View) -> ApprovalCard {
         risk: card_risk(&view.risk, &view.env_tag),
         ..ApprovalCard::default()
     };
+    // The label of the risk shows the tag: what it escapes is flagged on the card.
+    let _ = card.show(escape_marked(view.env_tag.trim(), SHORT_MAX_BYTES, true));
     card.title = card.show(escape_marked(view.tool.trim(), SHORT_MAX_BYTES, true));
     if view.kind != "confirm" {
         if card.title.is_empty() {

@@ -19,6 +19,8 @@ struct Host {
     /// `kind screen item draft` of each published request.
     published: Mutex<Vec<String>>,
     audited: Mutex<Vec<String>>,
+    /// A clock the next question to the vault moves on.
+    slow_vault: Mutex<Option<(Arc<FakeClock>, Duration)>>,
 }
 
 fn held<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -58,6 +60,9 @@ impl Ports for Host {
     }
 
     fn vault_locked(&self) -> bool {
+        if let Some((clock, took)) = held(&self.slow_vault).take() {
+            clock.advance(took);
+        }
         self.locked.load(Ordering::SeqCst)
     }
 }
@@ -69,6 +74,7 @@ fn fixture() -> (Service, Arc<Host>, Arc<FakeClock>) {
         windows: AtomicUsize::new(1),
         published: Mutex::default(),
         audited: Mutex::default(),
+        slow_vault: Mutex::default(),
     });
     let clock = Arc::new(FakeClock::new(UNIX_EPOCH + Duration::from_secs(1_000_000)));
     let service = Service::new(Arc::clone(&host) as Arc<dyn Ports>, Arc::clone(&clock) as Arc<dyn Clock>, Arc::new(Sequence::new("r")));
@@ -281,4 +287,14 @@ fn a_screen_that_needs_the_vault_is_not_opened_while_it_is_locked() {
     host.locked.store(true, Ordering::SeqCst);
     assert_eq!(rule(service.open("a", "rules.sealed", "")).0, Code::VaultLocked);
     service.open("a", "things.list", "").unwrap_or_else(|_| panic!("refused"));
+}
+
+#[test]
+fn an_item_that_ages_out_while_the_vault_is_asked_is_forgotten() {
+    let (service, host, clock) = fixture();
+    service.open("s", "things.form", "t1").unwrap_or_else(|_| panic!("refused"));
+    clock.advance(crate::OPENED_MEMORY - Duration::from_secs(1));
+    *held(&host.slow_vault) = Some((Arc::clone(&clock), Duration::from_secs(2)));
+    // Against the saved item this would be refused as no change.
+    service.prefill("s", "things.form", draft(&[("name", "saved")])).unwrap_or_else(|_| panic!("refused"));
 }

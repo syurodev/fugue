@@ -63,21 +63,35 @@ fn is_blank(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n')
 }
 
-/// The blanks of one line, or their count when there are too many to see past.
+/// The blanks of one line, or their counts, run by run, when there are too many to see past.
 fn blanks(line: &str) -> String {
     if line.len() < BLANK_COLUMNS {
         return line.to_string();
     }
-    let code = if line.bytes().all(|b| b == b'\t') { "9" } else { "20" };
-    format!("\\u{{{code}*{}}}", line.len())
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(first) = rest.chars().next() {
+        let after = rest.trim_start_matches(first);
+        let code = if first == '\t' { "9" } else { "20" };
+        // Writing into a `String` cannot fail.
+        let _ = write!(out, "\\u{{{code}*{}}}", rest.len() - after.len());
+        rest = after;
+    }
+    out
+}
+
+/// How many spaces and tabs the lines that are collapsed away held.
+fn dropped(lines: &str) -> String {
+    let counts = [("20", lines.matches(' ').count()), ("9", lines.matches('\t').count())];
+    counts.iter().filter(|(_, count)| *count > 0).map(|(code, count)| format!("\\u{{{code}*{count}}}")).collect()
 }
 
 /// A run of blanks written so that what follows it stays in sight, or `None` to leave it.
 fn collapsed(run: &str) -> Option<String> {
     let lines = run.matches('\n').count();
     if lines >= BLANK_LINES {
-        let tail = run.rsplit('\n').next().unwrap_or_default();
-        return Some(format!("\n\\u{{A*{lines}}}\n{}", blanks(tail)));
+        let (before, tail) = run.rsplit_once('\n').unwrap_or_default();
+        return Some(format!("\n\\u{{A*{lines}}}{}\n{}", dropped(before), blanks(tail)));
     }
     run.split('\n').any(|line| line.len() >= BLANK_COLUMNS).then(|| run.split('\n').map(blanks).collect::<Vec<_>>().join("\n"))
 }

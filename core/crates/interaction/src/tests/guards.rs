@@ -254,3 +254,63 @@ fn a_sink_that_fails_leaves_nothing_half_revoked() {
         assert_eq!(code(owner.answer(decision(&id, Outcome::Answered, "allow"))), Code::InteractionNotFound);
     }
 }
+
+#[test]
+fn a_grant_without_a_target_covers_no_target_at_revision_zero() {
+    let host = Host::new();
+    let plain = native("s1", "a1");
+    let ticket = host.open(plain.clone());
+    host.answer(&ticket.request_id, Outcome::AllowedSession, "").unwrap();
+    let mut targeted = native("s1", "a2");
+    targeted.binding.has_target = true;
+    assert!(host.owner.has_grant(&plain.binding) && !host.owner.has_grant(&targeted.binding));
+    assert_eq!(host.open(targeted).outcome(), None);
+}
+
+#[test]
+fn a_replacement_that_is_refused_still_ends_the_vendor_request() {
+    let host = Host::new();
+    let ticket = host.open(relayed("s1", "t1", "r1", "ls"));
+    host.answer(&ticket.request_id, Outcome::Answered, "allow").unwrap();
+    let too_large = relayed("s1", "t1", "r1", &"x".repeat(crate::MAX_RELAYED_DETAIL_BYTES + 1));
+    assert_eq!(code(host.owner.ensure(too_large)), Code::InteractionTextTooLarge);
+    assert_eq!(code(host.owner.take_relayed(&ticket.request_id)), Code::InteractionNotFound);
+    // The same content again, refused or not, replaces nothing.
+    let ticket = host.open(relayed("s1", "t1", "r2", "ls"));
+    assert!(!host.owner.ensure(relayed("s1", "t1", "r2", "ls")).unwrap().1);
+    assert!(host.owner.lookup(&ticket.request_id).is_some());
+}
+
+#[test]
+fn the_receipt_of_a_native_question_hands_over_its_secret() {
+    let host = Host::new();
+    let mut spec = native("s1", "a1");
+    spec.kind = Kind::Question;
+    spec.offers.clear();
+    spec.questions = vec![Question { id: "key".to_string(), question: "Key?".to_string(), secret: true, ..Question::default() }];
+    let ticket = host.open(spec.clone());
+    let mut answer = decision(&ticket.request_id, Outcome::Answered, "");
+    answer.answers =
+        vec![Answer { question_id: "key".to_string(), secret_value: Some(Secret::new(b"hunter2".to_vec())), ..Answer::default() }];
+    let seen = host.owner.answer(answer).unwrap().resolution.unwrap();
+    assert!(seen.answers[0].secret_value.is_none());
+    let receipt = host.owner.claim_receipt(&seen.receipt_id, Kind::Question, &spec.binding).unwrap();
+    assert_eq!(receipt.answers[0].secret_value.as_ref().map(|value| value.reveal().as_slice()), Some(&b"hunter2"[..]));
+}
+
+#[test]
+fn an_answer_without_an_incarnation_is_refused_by_a_host_without_one() {
+    let owner = Owner::new(Config {
+        clock: Arc::new(FakeClock::new(UNIX_EPOCH)),
+        uptime: Box::new(|| Duration::ZERO),
+        ids: Arc::new(Sequence::new("id")),
+        incarnation: String::new(),
+        tags: None,
+        vault_unlocked: Box::new(|| true),
+        events: Box::new(|_| {}),
+    });
+    let id = owner.ensure(native("s1", "a1")).unwrap().0.request_id;
+    let mut answer = decision(&id, Outcome::AllowedOnce, "");
+    answer.incarnation.clear();
+    assert_eq!(code(owner.answer(answer)), Code::InteractionStaleIncarnation);
+}

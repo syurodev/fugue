@@ -143,3 +143,19 @@ fn what_is_kept_has_a_total_size() {
     assert!((30..=34).contains(&kept), "{kept}");
     assert!(host.owner.lookup(&ids[0]).is_none() && host.owner.lookup(&ids[39]).is_some());
 }
+
+#[test]
+fn a_selection_has_a_bounded_body_and_no_questions() {
+    let mut select = native("s1", "a1");
+    select.kind = Kind::Select;
+    select.offers.clear();
+    select.options = vec![choice("a")];
+    let mut long = select.clone();
+    long.body = "x".repeat(crate::MAX_PROMPT_BYTES + 1);
+    assert_eq!(code(Host::new().owner.ensure(long)), Code::InteractionTextTooLarge);
+    let mut asked = select.clone();
+    asked.questions = vec![Question { id: "q".to_string(), question: "?".to_string(), ..Question::default() }];
+    assert_eq!(code(Host::new().owner.ensure(asked)), Code::InvalidArgument);
+    select.body = "which".to_string();
+    Host::new().open(select);
+}

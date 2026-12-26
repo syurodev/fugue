@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use fugue_platform::clock::Clock;
 use fugue_platform::errcode::{Code as ErrorCode, Error};
@@ -148,13 +148,15 @@ impl Service {
         if (screen.needs_vault || filling) && self.ports.vault_locked() {
             return Err(refused(Code::VaultLocked));
         }
-        let saved = self.check_item(a, &screen, now)?;
+        let saved = self.check_item(a, &screen)?;
         let draft = self.check_draft(a, &screen, &saved)?;
         self.deliver(a, &screen, draft)
     }
 
     /// The item an open names, or the one this session last opened on the screen for a prefill.
-    fn check_item(&self, a: &mut Attempt<'_>, screen: &Screen, now: SystemTime) -> Result<Snapshot, Refusal> {
+    fn check_item(&self, a: &mut Attempt<'_>, screen: &Screen) -> Result<Snapshot, Refusal> {
+        // Read here: asking the vault may have taken a while.
+        let now = self.clock.now();
         if a.kind == Kind::Prefill {
             a.item_id = self.state().last_opened(now, a.session_id, &screen.id);
         } else {

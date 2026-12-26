@@ -28,6 +28,9 @@ read differently from what runs. The Go host is frozen.
   clock back keeps nothing open.
 - Taking back an answer that was not delivered is an event ("cancelled", or "expired"), so no list goes on saying it was
   answered. All state is changed before the first event is emitted.
+- A replacement of a vendor request that is itself refused (too large, malformed) ends the earlier one too.
+- The receipt of a question of Fugue's own tools carries its secret values: it is the one place they are handed out.
+- A selection carries no questions, and its body has the limit of a question's.
 - One session may hold 32 open vendor requests; Go bounds them only per host. Resolved requests are bounded to 256.
 - One request holds at most 512 KiB of content, the requests that wait 3 MiB together, and all that is kept 16 MiB; past
   the last the oldest resolved request goes first.
@@ -36,8 +39,8 @@ read differently from what runs. The Go host is frozen.
 
 ### Cards
 
-- A run of 8 or more line breaks, or of 80 or more blanks on a line, is written as `\u{A*500}` or `\u{20*400}` and counts
-  as a hidden character. So does layout that keeps content off the first screen: many near-empty or comment lines, one
+- A run of 8 or more line breaks, or of 80 or more blanks on a line, is written as `\u{A*500}` or `\u{20*400}`, spaces
+  and tabs counted apart, and counts as a hidden character. So does layout that keeps content off the first screen: many near-empty or comment lines, one
   line again and again, wide gaps that add up to 80 columns. A long input of varied lines is not padding: it is shown in
   its place, said to be cut where it is, and has to be read through.
 - A title, a button label or an explanation that is cut ends in an ellipsis. A known option whose vendor words differ

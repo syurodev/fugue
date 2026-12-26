@@ -146,8 +146,27 @@ fn the_lenient_reading_keeps_every_high_rule() {
 /// A vendor writes the command: no nesting or repetition may overflow the stack or take long.
 #[test]
 fn hostile_commands_are_read_to_the_end() {
-    for unit in ["${", "$((", "$(", "$(($", "<(", "`", "\"$(", "eval ", "env ", "$a ", "<<a;", "<<a ", "find -exec ", "xargs ", "case a) "]
-    {
+    for unit in [
+        "x|",
+        "|x/",
+        ",",
+        "{,",
+        "${",
+        "$((",
+        "$(",
+        "$(($",
+        "<(",
+        "`",
+        "\"$(",
+        "eval ",
+        "env ",
+        "$a ",
+        "<<a;",
+        "<<a ",
+        "find -exec ",
+        "xargs ",
+        "case a) ",
+    ] {
         let command = unit.repeat((64 << 10) / unit.len());
         let closed = format!("{command}{}", "}))".repeat(command.len() / 3));
         for text in [command, closed] {

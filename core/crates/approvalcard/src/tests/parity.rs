@@ -122,6 +122,7 @@ fn cards_are_the_go_hosts() {
         let (mut got, want) = (card(&build_card(&view(&case["view"]))), &case["card"]);
         if got["Risk"] != want["Risk"] && want["Risk"]["Level"] == "unknown" && got["Risk"]["Level"] == "medium" {
             raised.push(case["name"].as_str().unwrap_or_default());
+            assert_eq!(got["Risk"], json!({"Level": "medium", "Careful": false, "Label": "Medium risk", "Tone": "warning"}));
             got["Risk"] = want["Risk"].clone();
         }
         // A vendor's own words follow ours where they differ; Go shows ours alone.

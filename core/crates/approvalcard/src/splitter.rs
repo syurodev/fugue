@@ -30,6 +30,8 @@ pub(crate) struct Splitter<'a> {
     quoted: bool,
     target: Option<Target>,
     waiting: Vec<HereDocument>,
+    /// The word holds a `{`: kept here so that each comma need not look back for one.
+    brace: bool,
     /// How far inside other texts this one is.
     depth: usize,
 }
@@ -45,6 +47,7 @@ impl<'a> Splitter<'a> {
             quoted: false,
             target: None,
             waiting: Vec::new(),
+            brace: false,
             depth,
         }
     }
@@ -56,6 +59,7 @@ impl<'a> Splitter<'a> {
 
     fn end_word(&mut self) {
         let word = std::mem::take(&mut self.word);
+        self.brace = false;
         let (open, quoted) = (std::mem::take(&mut self.open), std::mem::take(&mut self.quoted));
         if !open {
             return;
@@ -323,7 +327,8 @@ impl<'a> Splitter<'a> {
                 '$' => self.dollar(false),
                 '`' => self.backquoted(),
                 c => {
-                    self.word.glob |= matches!(c, '*' | '?' | '[') || (c == ',' && self.word.text.contains('{'));
+                    self.brace |= c == '{';
+                    self.word.glob |= matches!(c, '*' | '?' | '[') || (c == ',' && self.brace);
                     self.push(c);
                 }
             }

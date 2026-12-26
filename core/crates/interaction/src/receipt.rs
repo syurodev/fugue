@@ -13,7 +13,8 @@ pub struct Receipt {
     pub operation_id: String,
     /// The chosen option of a selection.
     pub selected_option: String,
-    /// The answers of a question, without secret values.
+    /// The answers of a question. Secret values are with them: a receipt is used once, and this
+    /// is the one place a check of Fugue's own tools gets them.
     pub answers: Vec<Answer>,
 }
 
@@ -48,7 +49,7 @@ impl Owner {
             return Err(Error::new(Code::PermissionDenied, "interaction receipt binding does not match execution context"));
         }
         let request_id = entry.ticket.request_id.clone();
-        let ticket = state.forget(&request_id).map(|entry| entry.ticket.without_secrets());
+        let ticket = state.forget(&request_id).map(|entry| entry.ticket);
         let ticket = ticket.ok_or_else(|| Error::new(Code::NotFound, "interaction receipt not found"))?;
         let resolution = ticket.resolution.ok_or_else(|| Error::new(Code::NotFound, "interaction receipt not found"))?;
         Ok(Receipt {

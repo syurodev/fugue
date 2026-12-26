@@ -3,7 +3,7 @@
 
 use unicode_script::Script;
 
-use crate::preview::display_input;
+use crate::json::{tokens, Token};
 use crate::unicode::{is_ascii_double, is_combining_overlay, is_rtl, is_token_char, letter_script, looks_latin};
 use crate::view::{View, ViewOption};
 
@@ -68,9 +68,13 @@ pub(crate) fn is_spoofed(text: &str) -> bool {
 /// Whether any untrusted text of the request is one.
 pub(crate) fn view_is_spoofed(view: &View) -> bool {
     let option = |o: &ViewOption| is_spoofed(&o.label) || is_spoofed(&o.description);
-    let shown = || display_input(&view.detail).found.is_some_and(|(_, value)| is_spoofed(&value));
-    [&view.tool, &view.summary, &view.body, &view.grant_scope_label].into_iter().any(|text| is_spoofed(text))
-        || (!view.detail.trim().is_empty() && (is_spoofed(&view.detail) || shown()))
+    // Every key and string as decoded: the full input may show any of them.
+    let decoded = || {
+        let written = |token: &Token| matches!(token, Token::Key(text) | Token::Text(text) if is_spoofed(text));
+        tokens(&view.detail).is_some_and(|tokens| tokens.iter().any(written))
+    };
+    [&view.tool, &view.summary, &view.body, &view.grant_scope_label, &view.env_tag].into_iter().any(|text| is_spoofed(text))
+        || (!view.detail.trim().is_empty() && (is_spoofed(&view.detail) || decoded()))
         || view.options.iter().any(option)
         || view.questions.iter().any(|q| is_spoofed(&q.header) || is_spoofed(&q.prompt) || q.options.iter().any(option))
 }

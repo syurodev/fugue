@@ -13,7 +13,8 @@ pub(crate) struct GrantKey {
     workspace_id: String,
     scope_key: String,
     target_revision: String,
-    env_revision: u64,
+    /// `None` for a binding without a target, which revision zero of a policy is not.
+    env_revision: Option<u64>,
     env_tag: String,
 }
 
@@ -42,9 +43,9 @@ impl Owner {
             if tags.requires_confirmation(&b.env_tag) {
                 return None;
             }
-            tags.policy_revision(&b.env_tag)
+            Some(tags.policy_revision(&b.env_tag))
         } else {
-            0
+            None
         };
         Some(GrantKey {
             session_id: b.session_id.clone(),

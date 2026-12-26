@@ -48,6 +48,10 @@ pub(crate) fn validate(spec: &Spec, tags: Option<&dyn TagPolicy>) -> Result<(), 
             if !spec.offers.is_empty() {
                 return Err(invalid("select interaction must not offer confirm outcomes"));
             }
+            if !spec.questions.is_empty() {
+                return Err(invalid("select interaction must not carry questions"));
+            }
+            bounded(&spec.body, MAX_PROMPT_BYTES, "selection body")?;
             options(&spec.options, 1, "selection")
         }
         Kind::Question => {

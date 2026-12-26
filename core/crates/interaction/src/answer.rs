@@ -18,7 +18,7 @@ impl Owner {
         if decision.request_id.is_empty() {
             return Err(invalid("interaction request ID is required"));
         }
-        if decision.incarnation != self.incarnation() {
+        if decision.incarnation.is_empty() || decision.incarnation != self.incarnation() {
             return Err(Error::new(Code::InteractionStaleIncarnation, "interaction request belongs to a previous incarnation"));
         }
         self.change(|state, now| self.record(state, now, decision))

@@ -84,16 +84,27 @@ pub(crate) fn command_level(command: &str) -> Level {
 }
 
 fn pipes_to_shell(lowered: &str) -> bool {
+    const SHELLS: [&str; 10] = ["sh", "bash", "zsh", "dash", "ksh", "ash", "python", "python3", "perl", "ruby"];
     let bytes = lowered.as_bytes();
     let mut at = 0;
+    // Where the word after the last pipe ends, with and without its closing slashes. Pipes inside
+    // one word share it, so a long word of pipes is read once.
+    let (mut end, mut name_end) = (0, 0);
     while at < bytes.len() {
         if bytes[at] == b'|' {
             if bytes.get(at + 1) == Some(&b'|') {
                 at += 2;
                 continue;
             }
-            let target = lowered.get(at + 1..).and_then(|rest| rest.split_whitespace().next()).map(base);
-            if matches!(target, Some("sh" | "bash" | "zsh" | "dash" | "ksh" | "ash" | "python" | "python3" | "perl" | "ruby")) {
+            let rest = lowered.get(at + 1..).unwrap_or_default().trim_start();
+            let start = lowered.len() - rest.len();
+            if start >= end {
+                end = start + rest.find(char::is_whitespace).unwrap_or(rest.len());
+                name_end = start + lowered.get(start..end).unwrap_or_default().trim_end_matches('/').len();
+            }
+            // The last element of the word is a shell's name.
+            let word = lowered.get(start..name_end).unwrap_or_default();
+            if SHELLS.iter().any(|name| word.strip_suffix(name).is_some_and(|before| before.is_empty() || before.ends_with('/'))) {
                 return true;
             }
         }

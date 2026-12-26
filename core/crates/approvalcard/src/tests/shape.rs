@@ -204,3 +204,42 @@ fn two_buttons_never_read_the_same() {
     view.options = vec![option("allow", "Allow once"), option("x", "allow once")];
     assert_eq!(labels(&view), ["Allow once", "allow once (x)", "Deny"]);
 }
+
+#[test]
+fn the_environment_tag_is_flagged_as_it_is_shown() {
+    for (tag, hidden, rtl, mixed) in
+        [("a\u{200b}", true, false, false), ("\u{5d0}", false, true, true), ("p\u{430}y", false, false, true), ("qa", false, false, false)]
+    {
+        let mut view = confirm("{}".to_string());
+        view.env_tag = tag.to_string();
+        let card = build_card(&view);
+        assert_eq!((card.has_hidden_characters, card.has_rtl_characters, card.mixed_script), (hidden, rtl, mixed), "{tag:?}");
+    }
+}
+
+#[test]
+fn every_decoded_string_of_the_input_is_checked() {
+    let detail = r#"{"command":"ls","note":"p\u0430ypal","x":"\u200b"}"#;
+    assert!(build_card(&confirm(detail.to_string())).mixed_script);
+    assert!(build_card(&confirm(r#"{"command":"ls","p\u0430ypal":1}"#.to_string())).mixed_script);
+}
+
+#[test]
+fn blanks_of_two_kinds_read_apart() {
+    let preview = |run: String| command(&format!("echo '{run}'")).preview.text;
+    assert_eq!(preview(" ".repeat(80)), "echo '\\u{20*80}'");
+    assert_eq!(preview(format!("{}{}", " ".repeat(40), "\t".repeat(40))), "echo '\\u{20*40}\\u{9*40}'");
+    assert_eq!(preview(" \n\t\n".repeat(5)), "echo '\n\\u{A*10}\\u{20*5}\\u{9*5}\n'");
+}
+
+/// One word of many pipes is read once, and still found to reach a shell.
+#[test]
+fn a_shell_at_the_end_of_a_word_of_pipes_is_found() {
+    let level = |command: &str| crate::risk::command_level(command);
+    for command in ["a|x|sh", "a| /bin/bash/", "a|\n zsh", "x|y/z|/usr/bin/python3 -"] {
+        assert_eq!(level(command), crate::risk::Level::High, "{command}");
+    }
+    for command in ["a|sh|y", "a|fish", "a||sh", "a|/", "a| "] {
+        assert_eq!(level(command), crate::risk::Level::Unknown, "{command}");
+    }
+}

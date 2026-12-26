@@ -94,8 +94,14 @@ impl Owner {
     ///
     /// An operation id bound to other content is refused. For a vendor's request the old one dies
     /// with it: the vendor no longer means what the card shows, so its answer may not be used.
+    /// So it does when the new content is itself refused.
     pub fn ensure(&self, spec: Spec) -> Result<(Ticket, bool), Error> {
-        spec::validate(&spec, self.config.tags.as_deref())?;
+        if let Err(err) = spec::validate(&spec, self.config.tags.as_deref()) {
+            if spec.relayed {
+                self.change(|state, now| replace(state, now, &spec));
+            }
+            return Err(err);
+        }
         self.change(|state, now| self.open(state, now, spec))
     }
 
@@ -103,10 +109,7 @@ impl Owner {
         if let Some(id) = state.by_operation.get(&spec.operation_id).cloned() {
             if let Some(entry) = state.by_request.get(&id) {
                 if !entry.ticket.request.same_request(&spec) {
-                    if entry.ticket.request.relayed {
-                        state.withdraw(&id, now, false);
-                        state.forget(&id);
-                    }
+                    replace(state, now, &spec);
                     return Err(Error::new(Code::AlreadyExists, "operation ID is already bound to a different request"));
                 }
                 state.expire(&id, now);
@@ -223,6 +226,16 @@ impl Owner {
             }
             Ok(taken.ticket)
         })
+    }
+}
+
+/// Ends the vendor request that holds the operation id of `spec`, when its content is another.
+fn replace(state: &mut State, now: Now, spec: &Spec) {
+    let Some(id) = state.by_operation.get(&spec.operation_id).cloned() else { return };
+    let other = |entry: &Entry| entry.ticket.request.relayed && !entry.ticket.request.same_request(spec);
+    if state.by_request.get(&id).is_some_and(other) {
+        state.withdraw(&id, now, false);
+        state.forget(&id);
     }
 }
 
