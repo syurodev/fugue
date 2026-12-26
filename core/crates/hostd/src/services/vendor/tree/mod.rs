@@ -22,20 +22,10 @@ const MAX_IDS: usize = 256;
 const MAX_QUERY_BYTES: usize = 256;
 
 /// The requests that wait for the user, as the tree counts them.
-pub(super) trait PendingRequests: Send + Sync {
-    /// The session of each open request, and the sequence of the `interaction` topic read before
-    /// them.
+pub(crate) trait PendingRequests: Send + Sync {
+    /// The session of each open request and the sequence of the `interaction` topic, of one
+    /// moment.
     fn pending(&self) -> (Vec<String>, u64);
-}
-
-/// No Rust service raises a request yet (FUG-623, part 2), and the `interaction` topic has
-/// published nothing.
-pub(super) struct NoRequests;
-
-impl PendingRequests for NoRequests {
-    fn pending(&self) -> (Vec<String>, u64) {
-        (Vec::new(), 0)
-    }
 }
 
 impl VendorSessions {

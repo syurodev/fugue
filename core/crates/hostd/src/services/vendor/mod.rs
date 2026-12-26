@@ -74,6 +74,7 @@ pub(crate) use dirs::{SessionWorkspaces, Unread};
 pub(crate) use ports::RefuseAll;
 pub(crate) use ports::{AnswerGate, Asking, Decided, NoSnapshots, RequestRelay, TurnSnapshots};
 pub(crate) use rpc::routes;
+pub(crate) use tree::PendingRequests;
 pub(crate) use view::go_json;
 
 use activity::Activities;

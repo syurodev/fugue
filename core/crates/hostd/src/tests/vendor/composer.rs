@@ -144,7 +144,7 @@ async fn a_draft_offers_no_root_that_is_not_on_disk() {
 /// recorded must not come back in it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_model_name_leaves_the_host_masked_or_not_at_all() {
-    let host = Host::start().await;
+    let host = Host::asking().await;
     let model = |id: &str, label: &str, is_default: bool, efforts: &[&str]| Model {
         id: id.to_owned(),
         label: label.to_owned(),
@@ -168,7 +168,7 @@ async fn a_model_name_leaves_the_host_masked_or_not_at_all() {
         let state = host.service.composer_state(&check, &session, None).await.unwrap();
         let (views, _) = host.service.list().await.unwrap();
         let request = pb::ListSessionTreeRequest { workspace_id: host.data.workspace.clone(), ..Default::default() };
-        let tree = host.service.session_tree(&super::super::tree::NoRequests, request).await.unwrap();
+        let tree = host.service.session_tree(host.approvals().as_ref(), request).await.unwrap();
         let said = format!("{draft:?}{state:?}{}{tree:?}", views[0].model);
         assert!(!said.contains(SECRET), "locked={locked}: {said}");
         // Unlocked, the names are there, masked; locked, none is.

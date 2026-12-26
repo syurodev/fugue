@@ -150,8 +150,8 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, service: &Arc<VendorSe
         Ok(pb::ListSessionsResponse { sessions, sequence: u64::try_from(sequence).unwrap_or_default(), ..Default::default() })
     });
     let router = composer::routes(router, core, service)?;
-    // Until the approvals are served (FUG-623, part 2), no request waits.
-    let router = tree::routes(router, core, service, Arc::new(tree::NoRequests))?;
+    let approvals = Arc::clone(&core.approvals) as Arc<dyn tree::PendingRequests>;
+    let router = tree::routes(router, core, service, approvals)?;
     let mut router = rpc_controls::routes(router, core, service)?;
     for method in ["StartSession", "ResumeSession", "Interrupt", "CloseSession", "ListSessions"] {
         router = router.with_message_limit(SERVICE, method, REQUEST_MAX_BYTES)?;

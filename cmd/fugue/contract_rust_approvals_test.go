@@ -259,8 +259,12 @@ func runApprovals(h *contractHost) {
 	answer("an answer of an earlier host", answerTo("a-2", "earlier", id, "answered", "allow"))
 	answer("an answer to nothing", answerTo("a-3", host, "nothing", "answered", "allow"))
 	allow := answerTo("a-4", host, id, "answered", "allow")
+	// The session tree counts the request on its session, with the sequence of
+	// the topic that told of it, and no longer once it is answered.
+	contractCall(h, "tree while asked", r.vendors.ListSessionTree, treeOf(contractWorkspace))
 	answer("allow", allow)
 	finish("allow")
+	contractCall(h, "tree after", r.vendors.ListSessionTree, treeOf(contractWorkspace))
 	answer("allow retried", allow)
 	answer("allow answered twice", answerTo("a-5", host, id, "denied", ""))
 

@@ -742,8 +742,8 @@ Differences from the Go host:
   drops the note and appends nothing, the level being the same.
 - A composer read waits for the vendor until 4 seconds after it began, for its check and, in a draft, its model listing. Past
   that the draft says the group is loading, and the other reads answer as after a failed check; both go on for a later read.
-- The tree counts no pending request and says `interaction_sequence` 0 until the approvals are served (FUG-623, part 2), which
-  hand it to the seam `PendingRequests` in `services/vendor/tree`.
+- The tree's count of waiting requests and its `interaction_sequence` are of one moment. The Go host reads the sequence
+  first, so its count can hold a request the sequence does not include yet.
 - Once the vendor took a message, a failure to record it answers `vendor.delivery_unknown`, as does a command whose session
   ended in the middle of its delivery. The Go host answers with the error it got.
 
@@ -820,8 +820,7 @@ answers.
 
 Not served: `UiActionsService` and the `ui:<workspace>` topic. Only the session tool service of an agent requests a UI
 action, and it is not ported; its ticket brings both. It also has to call `invalidate_operation` for the native checks of a
-stopped turn: this host runs none yet, and a stop ends the vendor requests of the turn. `SessionTreeService`, with its
-count of waiting requests, is not served.
+stopped turn: this host runs none yet, and a stop ends the vendor requests of the turn.
 
 Differences from the Go host:
 
