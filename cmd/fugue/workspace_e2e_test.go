@@ -48,10 +48,11 @@ func playFakeVendor(args []string) bool {
 		return true
 	case "-p":
 		linger := contractVendorStart()
-		if _, err := os.Stdout.WriteString(fakeE2EInitLine); err != nil {
-			os.Exit(1)
+		held := flagged(flagHeldInit)
+		if !held {
+			emitFailureUXLine(strings.TrimSuffix(fakeE2EInitLine, "\n"))
 		}
-		playFakeVendorTurns(args)
+		playFakeVendorTurns(args, held)
 		linger()
 		return true
 	case "auth":
@@ -63,13 +64,14 @@ func playFakeVendor(args []string) bool {
 
 // playFakeVendorTurns answers each prompt line: a proposal marker proposes a
 // team; the first prompt inside a task worktree writes a change and reports.
-func playFakeVendorTurns(args []string) {
+func playFakeVendorTurns(args []string, initHeld bool) {
 	scanner := bufio.NewScanner(os.Stdin)
 	reported := false
 	fake := &failureUXFake{args: args}
 	holding, effort := false, "medium"
 	for scanner.Scan() {
 		switch {
+		case contractHeldInit(&initHeld, scanner.Text()):
 		case contractControlLine(args, scanner.Text(), &holding, &effort):
 		case contractVendorLine(scanner.Text(), &holding):
 		case isControlRequestLine(scanner.Text()):
