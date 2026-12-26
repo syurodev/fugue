@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use fugue_platform::errcode::Code;
-use fugue_vendor_contract::{AccountHome, Accounts, Adapter, CheckOutcome, LoginState, Probe};
+use fugue_vendor_contract::{AccountHome, Accounts, Adapter, Began, CheckOutcome, LoginState, Probe};
 use futures::future::{BoxFuture, Shared};
 use futures::FutureExt;
 use tokio::time::Instant;
@@ -38,14 +38,21 @@ impl Checked {
 
 type Flight = Shared<BoxFuture<'static, Checked>>;
 
+/// A check that ended: where it began among the others, and when it ended.
+struct Kept {
+    began: Began,
+    at: Instant,
+    checked: Checked,
+}
+
 pub(super) struct Checks {
     adapters: HashMap<String, Arc<dyn Adapter>>,
     registry: Arc<Accounts>,
     logger: Arc<HostLogger>,
     /// The check of each vendor under way, which concurrent callers share.
     flights: Mutex<HashMap<String, Flight>>,
-    /// The last check of each vendor. Every probe writes it, a login's included.
-    last: Mutex<HashMap<String, (Instant, Checked)>>,
+    /// The check of each vendor that began last, a login's included.
+    last: Mutex<HashMap<String, Kept>>,
     tasks: TaskTracker,
     stop: CancellationToken,
 }
@@ -65,20 +72,24 @@ impl Checks {
         self.flights.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn last(&self) -> MutexGuard<'_, HashMap<String, (Instant, Checked)>> {
+    fn last(&self) -> MutexGuard<'_, HashMap<String, Kept>> {
         self.last.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The last check of `vendor` while it still counts.
     pub(super) fn kept(&self, vendor: &str) -> Option<Checked> {
         let last = self.last();
-        let (at, checked) = last.get(vendor)?;
-        let ttl = if checked.outcome == CheckOutcome::Ok { PROBE_TTL } else { FAILURE_TTL };
-        (at.elapsed() < ttl).then(|| checked.clone())
+        let kept = last.get(vendor)?;
+        let ttl = if kept.checked.outcome == CheckOutcome::Ok { PROBE_TTL } else { FAILURE_TTL };
+        (kept.at.elapsed() < ttl).then(|| kept.checked.clone())
     }
 
-    fn keep(&self, vendor: &str, checked: Checked) {
-        self.last().insert(vendor.to_owned(), (Instant::now(), checked));
+    /// Keeps what a check found, unless one that began after it has ended already.
+    fn keep(&self, vendor: &str, began: Began, checked: Checked) {
+        let mut last = self.last();
+        if last.get(vendor).is_none_or(|kept| kept.began < began) {
+            last.insert(vendor.to_owned(), Kept { began, at: Instant::now(), checked });
+        }
     }
 
     /// Joins the vendor's check under way, or starts one. It runs on a task of its own: a caller
@@ -127,7 +138,7 @@ impl Checks {
                 self.registry.observe_login(vendor, "", began, probe.login);
                 let login = probe.login;
                 let checked = Checked { outcome: CheckOutcome::Ok, probe: Some(probe) };
-                self.keep(vendor, checked.clone());
+                self.keep(vendor, began, checked.clone());
                 return (checked, login);
             }
             Ok(Err(error)) => error.code(),
@@ -135,11 +146,11 @@ impl Checks {
         };
         if code == Code::NotFound {
             self.registry.observe_cli_missing(vendor, began);
-            self.keep(vendor, Checked::failed(CheckOutcome::NotInstalled));
+            self.keep(vendor, began, Checked::failed(CheckOutcome::NotInstalled));
             return (Checked::failed(CheckOutcome::NotInstalled), LoginState::Unknown);
         }
         let outcome = if code == Code::DeadlineExceeded { CheckOutcome::TimedOut } else { CheckOutcome::Failed };
-        self.keep(vendor, Checked::failed(outcome));
+        self.keep(vendor, began, Checked::failed(outcome));
         self.registry.observe_check_failed(vendor, began, outcome);
         self.logger.log(LogLevel::Warn, &format!("vendor check failed: {vendor}: {code}"));
         (Checked::failed(outcome), LoginState::Unknown)

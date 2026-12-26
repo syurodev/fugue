@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use fugue_platform::errcode::Code;
 use fugue_vendor_contract::{
-    check_attachments, inline_text, native_attachments, validate_input, Attachment, CloseReason, Input, InputOrigin, InterruptReceipt,
-    McpAuth,
+    check_attachments, inline_text, native_attachments, require_native, validate_input, Attachment, CloseReason, Input, InputOrigin,
+    InterruptReceipt, McpAuth,
 };
 use fugue_vendorstore::Session as Record;
 use tokio::time::Instant;
@@ -115,6 +115,12 @@ pub(super) fn prepare(operation: &str, command_id: &str, message: Message) -> Re
 }
 
 impl VendorSessions {
+    /// Refuses, before a command is claimed, what the adapter would refuse before it writes.
+    pub(super) fn check_input(&self, input: &Input) -> Result<(), Failed> {
+        validate_input(input).map_err(|err| public(&err))?;
+        require_native(&input.attachments, &self.adapter.capability()).map_err(|err| public(&err))
+    }
+
     pub(super) fn refused(&self, operation: &str, ids: &str, failed: &Failed) {
         let line = format!("vendor rpc refused operation={operation} error_code={}{ids}", failed.code);
         self.log(LogLevel::Warn, &line);
@@ -183,7 +189,7 @@ impl VendorSessions {
         let started = Instant::now();
         self.resume_for_send(session).await?;
         let resumed = started.elapsed();
-        validate_input(&input).map_err(|err| public(&err))?;
+        self.check_input(&input)?;
         let sent = match self.live(session) {
             Some(live) => {
                 let asked = claim.clone();

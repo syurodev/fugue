@@ -16,7 +16,8 @@ use fugue_vendor_contract::{
 };
 use fugue_vendorstore::Session as Record;
 
-use super::failure::{self, public, safe, turn_not_active, Failed};
+use super::failure::{self, public, safe, Failed};
+use super::line::Place;
 use super::live::{Change, Command, Live};
 use super::ops::{still_running, Done};
 use super::start::CLAUDE;
@@ -74,6 +75,12 @@ impl Action {
         }
     }
 
+    /// Whether it changes the session's servers, and so takes its place among the changes. A
+    /// stop or a move of a task does not wait behind one.
+    fn ordered(&self) -> bool {
+        !matches!(self, Self::StopTask(_) | Self::BackgroundTask(_))
+    }
+
     fn offered(&self) -> fn(&Capability) -> bool {
         match self {
             Self::StopTask(_) | Self::BackgroundTask(_) => |caps| caps.background_task_control,
@@ -104,7 +111,7 @@ impl VendorSessions {
     }
 
     /// The running session a control goes to, once its actor has taken everything asked before.
-    async fn controlled(&self, session: &str) -> Result<Arc<Live>, Failed> {
+    pub(super) async fn controlled(&self, session: &str) -> Result<Arc<Live>, Failed> {
         // First, as the Go host: a locked vault is the answer, and nothing is listed for it.
         if !self.unlocked() {
             return Err(failure::vault_locked());
@@ -115,7 +122,7 @@ impl VendorSessions {
     }
 
     /// The last checks before anything is sent to the vendor.
-    fn controls<'a>(&self, live: &'a Live) -> Result<&'a dyn Controls, Failed> {
+    pub(super) fn controls<'a>(&self, live: &'a Live) -> Result<&'a dyn Controls, Failed> {
         if !self.unlocked() {
             return Err(failure::vault_locked());
         }
@@ -140,6 +147,7 @@ impl VendorSessions {
     }
 
     pub(super) async fn set_mode_command(self: &Arc<Self>, command_id: &str, session: &str, mode: &str) -> Result<View, Failed> {
+        let place = self.place(session, UNARY_LIMIT, true);
         self.capable(session, |_| true).await?;
         let caps = self.adapter.capability().mode;
         if mode.is_empty() || !caps.modes.iter().any(|allowed| allowed == mode) {
@@ -149,35 +157,35 @@ impl VendorSessions {
             return Err(Failed::new(Code::VendorModeUnsupported, "the vendor cannot change the permission mode of a running session"));
         }
         let (service, id, chosen) = (Arc::clone(self), session.to_owned(), mode.to_owned());
-        let work = async move { service.set_mode(&id, &chosen).await.map(Done::view) };
+        let work = async move { service.set_mode(&id, &chosen, place).await.map(Done::view) };
         let done = self.commands.run(command_id, &["set_mode", session, mode], UNARY_LIMIT, work).await?;
         Done::into_view(done)
     }
 
-    async fn set_mode(&self, session: &str, mode: &str) -> Result<View, Failed> {
-        let live = self.controlled(session).await?;
-        let _one = live.changes.lock().await;
-        let switched = self.controls(&live)?.set_permission_mode(mode).await;
+    async fn set_mode(&self, session: &str, mode: &str, place: Place) -> Result<View, Failed> {
+        let admitted = self.admitted(session, place).await?;
+        let switched = self.sending(&admitted)?.set_permission_mode(mode).await;
         switched.map_err(|err| self.control_failed("set_mode", session, &err))?;
-        self.record(&live, Change::Mode).await?;
+        self.record(&admitted.live, Change::Mode).await?;
         self.view(session).await
     }
 
     pub(super) async fn set_model_command(self: &Arc<Self>, command_id: &str, session: &str, model: &str) -> Result<View, Failed> {
+        let place = self.place(session, SWITCH_LIMIT, true);
         self.capable(session, |caps| caps.live_model_switch).await?;
         let (service, id, chosen) = (Arc::clone(self), session.to_owned(), model.to_owned());
-        let work = async move { service.set_model(&id, chosen).await.map(Done::view) };
+        let work = async move { service.set_model(&id, chosen, place).await.map(Done::view) };
         let done = self.commands.run(command_id, &["set_model", session, model], SWITCH_LIMIT, work).await?;
         Done::into_view(done)
     }
 
-    async fn set_model(&self, session: &str, model: String) -> Result<View, Failed> {
-        let live = self.controlled(session).await?;
-        let _one = live.changes.lock().await;
-        let switched = self.controls(&live)?.set_model(&model).await;
+    async fn set_model(&self, session: &str, model: String, place: Place) -> Result<View, Failed> {
+        let admitted = self.admitted(session, place).await?;
+        let switched = self.sending(&admitted)?.set_model(&model).await;
         switched.map_err(|err| self.control_failed("set_model", session, &err))?;
-        self.record(&live, Change::Model(model.clone())).await?;
-        self.reset_effort_for(&live, session, &model).await;
+        self.record(&admitted.live, Change::Model(model.clone())).await?;
+        // Part of the switch that was made: no limit keeps it back.
+        self.reset_effort_for(&admitted.live, session, &model).await;
         self.view(session).await
     }
 
@@ -210,11 +218,12 @@ impl VendorSessions {
     async fn offered_efforts(&self, model: &str) -> Vec<String> {
         let caps = self.adapter.capability();
         let base = composer::capability_efforts(caps.effort, &caps.effort_levels);
-        let listing = self.listings.get(&self.adapter).await;
+        let listing = self.listings.get(&self.adapter, &self.logger).await;
         composer::efforts_for_model(&base, listing.as_deref(), model)
     }
 
     pub(super) async fn set_effort_command(self: &Arc<Self>, command_id: &str, session: &str, effort: &str) -> Result<View, Failed> {
+        let place = self.place(session, SWITCH_LIMIT, true);
         if !effort.is_empty() && !EFFORT_LEVELS.contains(&effort) {
             return Err(public(&invalid_effort()));
         }
@@ -223,23 +232,22 @@ impl VendorSessions {
             return Err(public(&effort_switch_unsupported()));
         }
         let (service, id, chosen) = (Arc::clone(self), session.to_owned(), effort.to_owned());
-        let work = async move { service.set_effort(&id, &chosen).await.map(Done::view) };
+        let work = async move { service.set_effort(&id, &chosen, place).await.map(Done::view) };
         let done = self.commands.run(command_id, &["set_effort", session, effort], SWITCH_LIMIT, work).await?;
         Done::into_view(done)
     }
 
-    async fn set_effort(&self, session: &str, effort: &str) -> Result<View, Failed> {
-        let live = self.controlled(session).await?;
-        let _one = live.changes.lock().await;
+    async fn set_effort(&self, session: &str, effort: &str, place: Place) -> Result<View, Failed> {
+        let admitted = self.admitted(session, place).await?;
         if !effort.is_empty() {
             let info = self.transcripts.records().snapshot(session).await.map_err(|err| public(&err))?;
             if !self.offered_efforts(&info.model).await.iter().any(|offered| offered == effort) {
                 return Err(public(&invalid_effort()));
             }
         }
-        let applied = self.controls(&live)?.set_effort(effort).await;
+        let applied = self.sending(&admitted)?.set_effort(effort).await;
         let applied = applied.map_err(|err| self.control_failed("set_effort", session, &err))?;
-        self.record(&live, Change::Effort(applied)).await?;
+        self.record(&admitted.live, Change::Effort(applied)).await?;
         self.view(session).await
     }
 
@@ -273,13 +281,14 @@ impl VendorSessions {
     }
 
     async fn act(self: &Arc<Self>, command_id: &str, session: &str, action: Action) -> Result<Done, Failed> {
+        let place = self.place(session, action.limit(), action.ordered());
         self.capable(session, action.offered()).await?;
         let (operation, limit) = (action.operation(), action.limit());
         let [subject, more] = action.subject().map(str::to_owned);
         let (service, id) = (Arc::clone(self), session.to_owned());
         let work = async move {
-            let live = service.controlled(&id).await?;
-            let done = action.run(service.controls(&live)?).await;
+            let admitted = service.admitted(&id, place).await?;
+            let done = action.run(service.sending(&admitted)?).await;
             done.map_err(|err| service.control_failed(operation, &id, &err))
         };
         let canonical = [operation, session, &subject, &more];
@@ -312,9 +321,13 @@ impl VendorSessions {
         let work = async move {
             let live = service.live(&id).ok_or_else(failure::not_live)?;
             let controls = service.controls(&live)?;
-            let turn = live.gate().turn.clone().ok_or_else(turn_not_active)?;
-            let receipt = controls.cancel_queued(&fugue_vendor_contract::TurnRef { id: turn }).await;
-            receipt.map(Done::Receipt).map_err(|err| service.control_failed("cancel_queued", &id, &err))
+            // A message the vendor does not have yet is kept back, and nothing is queued.
+            let Some(turn) = live.withdraw()? else { return Ok(Done::Receipt(InterruptReceipt::default())) };
+            let receipt = controls.cancel_queued(&fugue_vendor_contract::TurnRef { id: turn.clone() }).await;
+            receipt.map(Done::Receipt).map_err(|err| {
+                live.not_withdrawn(&turn);
+                service.control_failed("cancel_queued", &id, &err)
+            })
         };
         match self.commands.run(command_id, &["cancel_queued", session], INTERRUPT_LIMIT, work).await? {
             Some(Done::Receipt(receipt)) => Ok(receipt),

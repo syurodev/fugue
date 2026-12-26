@@ -94,9 +94,12 @@ pub(super) struct Vendor {
     pub(super) steered: Mutex<Vec<String>>,
     /// Holds a steer before the vendor answers it.
     pub(super) steer_gate: Gate,
-    /// The next steer fails: `Some(true)` with "the turn is not running", which says nothing was
-    /// written, `Some(false)` with a failure that says nothing of that.
-    pub(super) steer_refused: Mutex<Option<bool>>,
+    /// The next steer fails with this, before anything is recorded.
+    pub(super) steer_refused: Mutex<Option<fn() -> Error>>,
+    /// The adapter takes no image.
+    pub(super) no_images: AtomicBool,
+    /// A model listing fails, with a text that names a model.
+    pub(super) listing_fails: AtomicBool,
     /// The control requests that reached the vendor.
     pub(super) controls: Mutex<Vec<String>>,
     /// Holds a control request before the vendor answers it.
@@ -170,12 +173,21 @@ impl Adapter for FakeAdapter {
     }
 
     fn capability(&self) -> Capability {
-        fugue_claude::capability()
+        let mut offered = fugue_claude::capability();
+        offered.image_input &= !self.0.no_images.load(Ordering::SeqCst);
+        offered
     }
 
     fn list_models<'a>(&'a self, _home: &'a AccountHome) -> BoxFuture<'a, Result<Vec<Model>, Error>> {
         self.0.listed.fetch_add(1, Ordering::SeqCst);
-        async { Ok(self.0.models.lock().unwrap().clone()) }.boxed()
+        let failed = self.0.listing_fails.load(Ordering::SeqCst);
+        async move {
+            if failed {
+                return Err(Error::new(Code::Internal, "the model secret-model-name is broken"));
+            }
+            Ok(self.0.models.lock().unwrap().clone())
+        }
+        .boxed()
     }
 
     fn probe<'a>(&'a self, _home: &'a AccountHome, _cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>> {
@@ -298,10 +310,8 @@ impl Session for FakeSession {
     fn steer<'a>(&'a self, turn: &'a TurnRef, input: Input) -> BoxFuture<'a, Result<(), Error>> {
         async move {
             let refused = self.vendor.steer_refused.lock().unwrap().take();
-            match refused {
-                Some(true) => return Err(turn_not_running()),
-                Some(false) => return Err(Error::new(Code::Internal, "the vendor pipe broke")),
-                None => {}
+            if let Some(refused) = refused {
+                return Err(refused());
             }
             self.vendor.steered.lock().unwrap().push(format!("{}:{}", turn.id, input.text));
             tokio::select! {

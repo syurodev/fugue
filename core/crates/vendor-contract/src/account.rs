@@ -83,7 +83,7 @@ type OnChange = Arc<dyn Fn(&Account) + Send + Sync>;
 
 /// The place of a check among the things that set a login, taken when it begins: a result older
 /// than what the account was last told is dropped.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Began(u64);
 
 #[derive(Default)]

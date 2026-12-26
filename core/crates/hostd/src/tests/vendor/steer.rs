@@ -1,10 +1,15 @@
 //! A message into the running turn: once per command id, only into the turn the user saw, never
 //! after a stop or a lock, and never sent again when the vendor may have it. No prompt is queued.
 
-use fugue_platform::errcode::Code;
+use std::sync::atomic::Ordering;
+
+use fugue_platform::errcode::{Code, Error};
+use fugue_vendor_contract::{session_closed, turn_not_running, Attachment, CloseReason};
 
 use super::live::{Command, Seen};
+use super::once::hold_store;
 use super::*;
+use futures::FutureExt;
 
 /// A session with `turn-1` running.
 async fn running() -> (Host, String) {
@@ -100,13 +105,18 @@ async fn a_steer_never_lands_in_a_turn_the_user_did_not_see() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steer_the_vendor_did_not_take_can_be_sent_again_and_one_in_doubt_cannot() {
     let (host, session) = running().await;
-    *host.vendor.steer_refused.lock().unwrap() = Some(true);
+    // The two refusals that say nothing was written, and one that says nothing of that.
+    *host.vendor.steer_refused.lock().unwrap() = Some(turn_not_running);
     assert_eq!(steer(&host, "steer-1", &session, "more").await.unwrap_err().code, Code::VendorTurnNotActive);
-    *host.vendor.steer_refused.lock().unwrap() = Some(false);
+    *host.vendor.steer_refused.lock().unwrap() = Some(session_closed);
+    assert_eq!(steer(&host, "steer-3", &session, "more").await.unwrap_err().code, Code::VendorSessionState);
+    *host.vendor.steer_refused.lock().unwrap() = Some(|| Error::new(Code::Internal, "the vendor pipe broke"));
     assert_eq!(steer(&host, "steer-2", &session, "more").await.unwrap_err().code, Code::Internal);
     let (host, _dead) = host.crashed().await;
-    // Free: only the stopped session refuses it now.
-    assert_eq!(steer(&host, "steer-1", &session, "more").await.unwrap_err().code, Code::VendorSessionState);
+    // Free: only the stopped session refuses them now.
+    for free in ["steer-1", "steer-3"] {
+        assert_eq!(steer(&host, free, &session, "more").await.unwrap_err().code, Code::VendorSessionState);
+    }
     assert_eq!(steer(&host, "steer-2", &session, "more").await.unwrap_err().code, Code::VendorDeliveryUnknown);
     assert!(host.vendor.steered().is_empty());
     host.stop().await;
@@ -141,5 +151,113 @@ async fn a_session_whose_vendor_steers_holds_no_prompt() {
     let one = host.service.cancel_queued_prompts("cancel-2", &session, "p1").await.unwrap();
     assert_eq!((all, one), ((0, "No messages were queued."), (0, "That message was already sent.")));
     assert_eq!(host.vendor.sent(), ["hello"]);
+    host.stop().await;
+}
+
+/// The answer of a steer handed to the actor itself, past the checks made before it.
+fn handed(host: &Host, session: &str) -> tokio::task::JoinHandle<Result<(), failure::Failed>> {
+    let live = host.service.live(session).unwrap();
+    tokio::spawn(async move {
+        let claim = deliver::Claim::new("direct-1", [7; 32]);
+        let input = fugue_vendor_contract::Input { text: "more".to_owned(), ..Default::default() };
+        live.call(|reply| Command::Steer { input, claim, seen: Seen::Turn("turn-1".to_owned()), reply }).await.unwrap()
+    })
+}
+
+// One thread: the steps below rely on it.
+#[tokio::test]
+async fn a_vault_locked_after_the_claim_keeps_a_steer_from_the_vendor() {
+    let (host, session) = running().await;
+    let (release, _holder) = hold_store(&host).await;
+    let steering = handed(&host, &session);
+    run_others().await;
+    let (claimed, after_claim) = std::sync::mpsc::channel();
+    // Queued behind the claim: once it has run, the claim is written.
+    drop(host.data.store.call(move |_| Ok(claimed.send(()).is_ok())).now_or_never());
+    release.send(()).unwrap();
+    // Waited for without yielding, so the actor has not gone on yet.
+    after_claim.recv().unwrap();
+    host.data.vault.lock();
+    assert_eq!(steering.await.unwrap().unwrap_err().code, Code::VendorVaultLocked);
+    assert!(host.vendor.steered().is_empty());
+    host.stop().await;
+}
+
+// One thread: the close must not have got further than the request.
+#[tokio::test]
+async fn no_steer_is_sent_to_a_session_asked_to_close() {
+    let (host, session) = running().await;
+    host.vendor.close_gate.hold();
+    host.service.live(&session).unwrap().request_close(CloseReason::UserRequest);
+    assert_eq!(handed(&host, &session).await.unwrap().unwrap_err().code, Code::VendorSessionState);
+    assert!(host.vendor.steered().is_empty());
+    host.vendor.close_gate.release();
+    host.stop().await;
+}
+
+// One thread: the steps below rely on it.
+#[tokio::test]
+async fn a_steer_asked_while_the_message_is_on_its_way_goes_into_its_turn() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    host.snapshots.gate.hold();
+    let (service, message) = (Arc::clone(&host.service), text(&session, "hello"));
+    let sending = tokio::spawn(async move { service.send_command("send-1", message).await });
+    host.snapshots.gate.entered.notified().await;
+    let (service, message) = (Arc::clone(&host.service), text(&session, "more"));
+    let steering = tokio::spawn(async move { service.steer_command("steer-1", message).await });
+    run_others().await;
+    host.snapshots.gate.release();
+    sending.await.unwrap().unwrap();
+    steering.await.unwrap().unwrap();
+    assert_eq!(host.vendor.steered(), ["turn-1:more"]);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_steer_goes_into_a_turn_whose_queued_messages_are_being_cancelled() {
+    let (host, session) = running().await;
+    host.vendor.control_fails.store(true, Ordering::SeqCst);
+    host.service.cancel_queued_command("cancel-0", &session).await.unwrap_err();
+    host.vendor.control_fails.store(false, Ordering::SeqCst);
+    // A cancel that failed stops nothing.
+    steer(&host, "steer-1", &session, "first").await.unwrap();
+    host.vendor.control_gate.hold();
+    let (service, id) = (Arc::clone(&host.service), session.clone());
+    let cancelling = tokio::spawn(async move { service.cancel_queued_command("cancel-1", &id).await });
+    host.vendor.control_gate.entered.notified().await;
+    assert_eq!(steer(&host, "steer-2", &session, "while it stops").await.unwrap_err().code, Code::Canceled);
+    host.vendor.control_gate.release();
+    cancelling.await.unwrap().unwrap();
+    // The turn runs until the vendor says it ended.
+    assert_eq!(steer(&host, "steer-3", &session, "after it").await.unwrap_err().code, Code::Canceled);
+    assert_eq!(host.vendor.steered(), ["turn-1:first"]);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_vendor_cannot_take_is_refused_before_the_command_is_claimed() {
+    let (host, session) = running().await;
+    host.report_handle(&session).await;
+    host.vendor.no_images.store(true, Ordering::SeqCst);
+    let image = || {
+        let data = b"\x89PNG\r\n\x1a\n".to_vec();
+        let file = Attachment { name: "a.png".to_owned(), media_type: "image/png".to_owned(), data };
+        ops::Message { session_id: session.clone(), text: "look".to_owned(), attachments: vec![file] }
+    };
+    let steered = host.service.steer_command("steer-1", image()).await.unwrap_err();
+    host.vendor.emit(completed("turn-1"));
+    host.until(&session, of("VendorTurnEnded")).await;
+    let sent = host.service.send_command("send-2", image()).await.unwrap_err();
+    assert_eq!((steered.code, sent.code), (Code::VendorUnsupported, Code::VendorUnsupported));
+    assert!(host.vendor.steered().is_empty() && host.vendor.sent() == ["hello"]);
+    // Neither command is claimed: after a restart only the stopped session refuses them.
+    let (host, _dead) = host.crashed().await;
+    let steered = host.service.steer_command("steer-1", image()).await.unwrap_err();
+    assert_eq!(steered.code, Code::VendorSessionState);
+    // The new vendor names its turns as the old one did: not one the store holds.
+    host.vendor.turns.store(10, Ordering::SeqCst);
+    host.service.send_command("send-2", image()).await.unwrap();
+    assert_eq!(host.vendor.sent(), ["look"]);
     host.stop().await;
 }

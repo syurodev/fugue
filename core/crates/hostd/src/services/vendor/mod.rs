@@ -17,6 +17,7 @@ mod deliver;
 mod failure;
 mod finish;
 mod journal;
+mod line;
 mod live;
 mod models;
 mod observe;

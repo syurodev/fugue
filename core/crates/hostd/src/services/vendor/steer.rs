@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use fugue_platform::errcode::Code;
-use fugue_vendor_contract::{session_closed, turn_not_running, validate_input, Input, SessionState, TurnRef};
+use fugue_vendor_contract::{session_closed, turn_not_running, Input, SessionState, TurnRef};
 
 use super::actor::{Actor, Fault};
 use super::command::ANSWER_LIMIT;
@@ -44,7 +44,7 @@ impl VendorSessions {
         if claim.delivered(records, session).await? {
             return Ok(());
         }
-        validate_input(&input).map_err(|err| public(&err))?;
+        self.check_input(&input)?;
         let sent = match self.live(session) {
             Some(live) => {
                 let asked = claim.clone();
@@ -151,6 +151,8 @@ impl Actor {
         if self.live.close_requested().is_some() {
             return Some(public(&session_closed()));
         }
-        (self.live.gate().interrupted.as_deref() == Some(turn)).then(deliver::stopped)
+        let gate = self.live.gate();
+        let stopping = gate.interrupted.as_deref() == Some(turn) || gate.withdrawn.iter().any(|marked| marked == turn);
+        stopping.then(deliver::stopped)
     }
 }

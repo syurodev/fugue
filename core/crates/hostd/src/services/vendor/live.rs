@@ -83,6 +83,9 @@ pub(super) struct Gate {
     pub(super) stop_requested: bool,
     /// The turn the user asked to stop: its end is recorded as interrupted.
     pub(super) interrupted: Option<String>,
+    /// The turn of each cancel of queued messages that has not failed: that turn is being
+    /// stopped, and takes no more. Its end is recorded as the vendor reports it.
+    pub(super) withdrawn: Vec<String>,
 }
 
 pub(super) struct Live {
@@ -94,7 +97,7 @@ pub(super) struct Live {
     close: Mutex<Option<CloseReason>>,
     /// Held over a change of mode, model or effort, from the request to its record, so that
     /// the record follows the order the vendor got them in.
-    pub(super) changes: tokio::sync::Mutex<()>,
+    pub(super) changes: Arc<tokio::sync::Mutex<()>>,
     /// True once the actor ended.
     done: watch::Sender<bool>,
 }
@@ -110,7 +113,7 @@ impl Live {
             signals,
             gate: Mutex::default(),
             close: Mutex::default(),
-            changes: tokio::sync::Mutex::default(),
+            changes: Arc::default(),
             done: watch::Sender::new(false),
         };
         (Arc::new(live), inbox, stops)
@@ -140,13 +143,42 @@ impl Live {
         }
     }
 
+    /// The turn that runs, also one the vendor is only now taking a message for.
+    fn running_in(&self, gate: &Gate) -> Option<String> {
+        gate.turn.clone().or_else(|| gate.sending.then(|| self.session.running_turn()).flatten().map(|turn| turn.id))
+    }
+
+    /// Marks the running turn as one whose queued messages are being cancelled. `None` when the
+    /// message being sent is not at the vendor yet: it is then kept back.
+    pub(super) fn withdraw(&self) -> Result<Option<String>, Failed> {
+        let mut gate = self.gate();
+        match self.running_in(&gate) {
+            Some(turn) => {
+                gate.withdrawn.retain(|marked| *marked == turn);
+                gate.withdrawn.push(turn.clone());
+                Ok(Some(turn))
+            }
+            None if gate.sending => {
+                gate.stop_requested = true;
+                Ok(None)
+            }
+            None => Err(turn_not_active()),
+        }
+    }
+
+    /// The cancel failed: its mark goes, and those of other cancels stay.
+    pub(super) fn not_withdrawn(&self, turn: &str) {
+        let mut gate = self.gate();
+        if let Some(at) = gate.withdrawn.iter().position(|marked| marked == turn) {
+            gate.withdrawn.remove(at);
+        }
+    }
+
     /// Stops the turn the user sees, at once and beside the actor.
     pub(super) fn interrupt(&self, relay: &dyn RequestRelay) -> Result<(), Failed> {
         let turn = {
             let mut gate = self.gate();
-            let known = gate.turn.clone();
-            let running = known.or_else(|| gate.sending.then(|| self.session.running_turn()).flatten().map(|turn| turn.id));
-            match running {
+            match self.running_in(&gate) {
                 Some(turn) => {
                     gate.interrupted = Some(turn.clone());
                     turn

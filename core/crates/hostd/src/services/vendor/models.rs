@@ -11,6 +11,9 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use crate::config::LogLevel;
+use crate::log::HostLogger;
+
 /// How long one listing stays fresh.
 const TTL: Duration = Duration::from_secs(600);
 /// How long a change waits for a listing that is not kept yet; without it the vendor judges the
@@ -48,11 +51,19 @@ async fn list(adapter: &dyn Adapter) -> Listing {
     }
 }
 
+/// What one listing came to: the reason of a failure, the count and the time, never a name.
+fn report(logger: &HostLogger, listing: &Listing, started: Instant) {
+    let reason = listing.unavailable_reason.as_str();
+    let (level, reason) = if reason.is_empty() { (LogLevel::Info, "none") } else { (LogLevel::Warn, reason) };
+    let (models, elapsed) = (listing.models.len(), started.elapsed().as_millis());
+    logger.log(level, &format!("vendor model listing ended reason={reason} models={models} elapsed_ms={elapsed}"));
+}
+
 impl Listings {
     /// The kept listing, started again when it is old. One listing runs at a time, detached from
     /// its callers. `None` when none is kept and the one under way takes longer than a change
     /// waits.
-    pub(super) async fn get(&self, adapter: &Arc<dyn Adapter>) -> Option<Arc<Listing>> {
+    pub(super) async fn get(&self, adapter: &Arc<dyn Adapter>, logger: &Arc<HostLogger>) -> Option<Arc<Listing>> {
         let mut ended = {
             let mut state = lock(&self.state);
             if let Some((at, listing)) = &state.listing {
@@ -65,9 +76,11 @@ impl Listings {
                 None => {
                     let (done, flight) = watch::channel(());
                     state.flight = Some(flight.clone());
-                    let (shared, adapter) = (Arc::clone(&self.state), Arc::clone(adapter));
+                    let (shared, adapter, logger) = (Arc::clone(&self.state), Arc::clone(adapter), Arc::clone(logger));
                     tokio::spawn(async move {
+                        let started = Instant::now();
                         let listing = Arc::new(list(adapter.as_ref()).await);
+                        report(&logger, &listing, started);
                         let mut state = lock(&shared);
                         state.listing = Some((Instant::now(), listing));
                         state.flight = None;

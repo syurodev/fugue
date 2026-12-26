@@ -8,6 +8,7 @@ mod fake;
 mod fake_controls;
 mod faults;
 mod once;
+mod order;
 mod peers;
 mod resume;
 mod served;

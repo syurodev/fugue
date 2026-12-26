@@ -173,6 +173,8 @@ async fn a_check_begun_before_a_newer_one_does_not_overwrite_its_login() {
     release.notify_one();
     assert_eq!(shared.await.outcome, CheckOutcome::Ok);
     assert_eq!(rig.registry.account("claude", "").unwrap().login, LoginState::LoggedIn);
+    // Nor what later probes are answered with.
+    assert_eq!(rig.checks.kept("claude").unwrap().probe.unwrap().login, LoginState::LoggedIn);
 }
 
 #[tokio::test(start_paused = true)]

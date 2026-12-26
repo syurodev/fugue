@@ -120,6 +120,18 @@ async fn an_effort_the_model_does_not_offer_is_refused_and_reset_when_the_model_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_failed_listing_is_logged_without_a_name() {
+    let host = Host::start().await;
+    host.vendor.listing_fails.store(true, Ordering::SeqCst);
+    let session = host.session().await;
+    host.service.set_effort_command("e1", &session, "high").await.unwrap();
+    let log = host.log();
+    assert!(log.contains("vendor model listing ended reason=failed models=0 elapsed_ms="), "{log}");
+    assert!(!log.contains("secret-model-name"));
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_queued_messages_of_the_vendor_are_withdrawn_beside_the_actor() {
     let host = Host::start().await;
     let session = host.session().await;
