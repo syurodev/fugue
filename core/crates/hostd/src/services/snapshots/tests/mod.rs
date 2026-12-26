@@ -116,7 +116,7 @@ async fn a_turn_lists_its_changes_and_serves_the_start_until_the_session_ends() 
     host.snapshots.release(SESSION);
     assert_eq!(host.snapshots.baseline(SESSION, &repo.join("a.txt")).status, BaselineStatus::None);
     assert_eq!(host.snapshots.turns.held(), 0);
-    host.snapshots.close(TURN_CAP).await.unwrap();
+    host.snapshots.close(TURN_CAP).await;
 }
 
 #[tokio::test]

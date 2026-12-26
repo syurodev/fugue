@@ -94,8 +94,10 @@ impl Snapshots {
     }
 
     /// Stops the priming and the clean-up.
-    pub(crate) async fn close(&self, deadline: Duration) -> Result<(), Error> {
-        self.supervisor.shutdown(deadline).await
+    pub(crate) async fn close(&self, deadline: Duration) {
+        if let Err(err) = self.supervisor.shutdown(deadline).await {
+            self.logger.log(LogLevel::Warn, &format!("close the turn snapshots: {err}"));
+        }
     }
 
     fn warming(&self) -> MutexGuard<'_, HashMap<String, Task>> {
