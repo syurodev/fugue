@@ -25,7 +25,8 @@ impl AnswerGate for Live {
             return false;
         }
         let gate = self.gate();
-        !gate.stop_requested && gate.interrupted.as_deref() != Some(turn_id)
+        let stopping = gate.interrupted.as_deref() == Some(turn_id) || gate.withdrawn.iter().any(|marked| marked == turn_id);
+        !gate.stop_requested && !stopping
     }
 
     fn record(&self, turn_id: String, decided: Decided) -> BoxFuture<'_, bool> {

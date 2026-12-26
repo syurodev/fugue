@@ -1,8 +1,10 @@
 //! The live controls of the fake session: each request is recorded and may be held or refused.
 
+use std::sync::atomic::Ordering;
+
 use fugue_platform::errcode::Error;
 use fugue_platform::redact::Secret;
-use fugue_vendor_contract::{ContextUsage, Controls, InterruptReceipt, McpAuth, McpServerStatus, TurnRef};
+use fugue_vendor_contract::{turn_not_running, ContextUsage, Controls, InterruptReceipt, McpAuth, McpServerStatus, TurnRef};
 use futures::future::BoxFuture;
 use futures::FutureExt;
 
@@ -68,6 +70,9 @@ impl Controls for FakeSession {
 
     fn cancel_queued<'a>(&'a self, turn: &'a TurnRef) -> BoxFuture<'a, Result<InterruptReceipt, Error>> {
         async move {
+            if self.vendor.cancel_refused.load(Ordering::SeqCst) {
+                return Err(turn_not_running());
+            }
             self.vendor.control(format!("cancel queued {}", turn.id)).await?;
             Ok(InterruptReceipt { cancelled: vec!["m1".to_owned()], still_queued: Vec::new() })
         }

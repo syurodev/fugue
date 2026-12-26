@@ -289,6 +289,10 @@ impl RequestRelay for Relay {
         self.0.owner.cancel_turn(session_id, turn_id);
     }
 
+    fn withdraw_turn(&self, session_id: &str, turn_id: &str) {
+        self.0.owner.withdraw_turn(session_id, turn_id);
+    }
+
     fn end_session(&self, session_id: &str) {
         self.0.owner.reset_session(session_id);
     }

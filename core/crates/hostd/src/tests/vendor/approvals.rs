@@ -102,7 +102,7 @@ impl Host {
         (host, session)
     }
 
-    fn emit_request(&self, request: ServerRequest) {
+    pub(super) fn emit_request(&self, request: ServerRequest) {
         self.vendor.emit(Observation { server_request: Some(request), ..Default::default() });
     }
 
@@ -132,6 +132,20 @@ impl Host {
         self.vendor.decisions.lock().unwrap().clone()
     }
 
+    /// Allows `ticket` while the actor is busy, so that the record of the answer, and with it the
+    /// delivery, waits until `snapshots.gate` is released.
+    pub(super) async fn allow_held_back(&self, ticket: &Ticket) {
+        // The actor is held while it opens a turn of the vendor's own.
+        self.snapshots.gate.hold();
+        self.emit_request(permission("ask-2", "vendor-0197a3b0-0000-7000-8000-000000000001"));
+        let held = tokio::time::timeout(Duration::from_secs(5), self.snapshots.gate.entered.notified());
+        assert!(held.await.is_ok(), "the actor was not held; log={}", self.log());
+        self.approvals().answer(reply(ticket, "answer-1", "answered", "allow")).await.unwrap();
+        while self.approvals().pending().iter().any(|waiting| waiting.request_id == ticket.request_id) {
+            tokio::task::yield_now().await;
+        }
+    }
+
     pub(super) fn whole(&self, at: usize) -> Decision {
         self.vendor.answers.lock().unwrap()[at].clone()
     }
@@ -145,7 +159,7 @@ impl Host {
         String::from_utf8(plain.reveal().clone()).unwrap()
     }
 
-    fn refused(id: &str) -> (String, bool, bool) {
+    pub(super) fn refused(id: &str) -> (String, bool, bool) {
         (id.to_owned(), false, true)
     }
 }
@@ -280,17 +294,7 @@ async fn a_request_ends_with_its_session_and_with_the_host() {
 async fn an_allow_taken_before_a_stop_never_reaches_the_vendor() {
     let (host, session) = Host::working().await;
     let ticket = host.ask(permission("ask-1", "turn-1")).await;
-    // The actor is held while it opens a turn of the vendor's own, so the record waits behind it.
-    host.snapshots.gate.hold();
-    let started =
-        Observation { server_request: Some(permission("ask-2", "vendor-0197a3b0-0000-7000-8000-000000000001")), ..Default::default() };
-    host.vendor.emit(started);
-    let held = tokio::time::timeout(Duration::from_secs(5), host.snapshots.gate.entered.notified());
-    assert!(held.await.is_ok(), "the actor was not held; log={}", host.log());
-    host.approvals().answer(reply(&ticket, "answer-1", "answered", "allow")).await.unwrap();
-    while host.approvals().pending().iter().any(|t| t.request_id == ticket.request_id) {
-        tokio::task::yield_now().await;
-    }
+    host.allow_held_back(&ticket).await;
     host.service.interrupt_command("stop-1", &session).await.unwrap();
     host.snapshots.gate.release();
     let answers = host.answered(2).await;

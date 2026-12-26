@@ -134,6 +134,7 @@ func newApprovalRig(h *contractHost) *approvalRig {
 	rig := &approvalRig{h: h, conn: conn, vendors: vendors, client: interactionv1connect.NewInteractionServiceClient(conn.hc, probeBaseURL)}
 	started := contractCall(h, "start", vendors.StartSession, startOf("start-1", vendorsv1.Vendor_VENDOR_CLAUDE, contractWorkspace))
 	rig.session = started.GetSession().GetSessionId()
+	h.releaseInit(vendors)
 	rig.topic = contractOpen(h, conn.host.Subscribe, &hostv1.SubscribeRequest{Topic: interactionTopic})
 	h.record("topic snapshot", rig.topic.next())
 	return rig

@@ -115,6 +115,8 @@ pub(super) struct Vendor {
     pub(super) control_refused: Mutex<Option<fn() -> Error>>,
     /// Every control request fails with a text that quotes the vendor.
     pub(super) control_fails: AtomicBool,
+    /// The vendor says no turn runs when asked to cancel the queued messages.
+    pub(super) cancel_refused: AtomicBool,
     /// How often the models were listed.
     pub(super) listed: AtomicUsize,
     pub(super) models: Mutex<Vec<Model>>,

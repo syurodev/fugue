@@ -70,7 +70,8 @@ pub(crate) struct Asking {
 /// The session's say over an answer.
 pub(crate) trait AnswerGate: Send + Sync {
     /// Whether an answer may still reach the vendor: the session is not closing and the user has
-    /// not stopped the turn. Asked again right before the answer is written.
+    /// not stopped the turn or cancelled its queued messages. Asked again right before the answer
+    /// is written.
     fn open(&self, turn_id: &str) -> bool;
     /// Writes the user's decision to the session's journal; false when it was not written.
     fn record(&self, turn_id: String, decided: Decided) -> BoxFuture<'_, bool>;
@@ -93,6 +94,8 @@ pub(crate) trait RequestRelay: Send + Sync {
     fn cancel_request(&self, session_id: &str, request_id: &str);
     /// A turn ended or is being stopped: what it asked no longer waits.
     fn cancel_turn(&self, session_id: &str, turn_id: &str);
+    /// What waits of a turn is taken back; the turn may yet go on and ask again.
+    fn withdraw_turn(&self, session_id: &str, turn_id: &str);
     /// The session ended: nothing it asked waits any more.
     fn end_session(&self, session_id: &str);
     /// The host stops: every request ends and nothing new is asked.
@@ -115,6 +118,7 @@ impl RequestRelay for RefuseAll {
     fn cancel_request(&self, _session_id: &str, _request_id: &str) {}
 
     fn cancel_turn(&self, _session_id: &str, _turn_id: &str) {}
+    fn withdraw_turn(&self, _session_id: &str, _turn_id: &str) {}
 
     fn end_session(&self, _session_id: &str) {}
 

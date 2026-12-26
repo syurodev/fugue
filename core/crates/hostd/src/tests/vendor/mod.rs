@@ -1,6 +1,7 @@
 //! The vendor runtime over a real store, vault and transcript service, with the fake vendor of
 //! `fake.rs`.
 
+mod approval_controls;
 mod approval_secrets;
 mod approvals;
 mod controls;

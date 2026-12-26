@@ -776,8 +776,12 @@ Differences from the Go host:
 - What the user types for a secret question, as a value or as text, is masked in the transcripts before the answer is taken,
   so that the vendor cannot echo it in between.
 - A secret value that is not valid UTF-8 is refused: it could not reach the vendor as it is.
-- A decision is delivered only after it is recorded, and only if no stop, close, vault lock or end of its turn came
-  meanwhile.
+- A decision is delivered only after it is recorded, and only if no stop, cancel of queued messages, close, vault lock or
+  end of its turn came meanwhile.
+- `CancelSessionQueued` ends the open requests of the turn at once, as a stop does; the vendor is told the request failed.
+  The Go host leaves them answerable until the turn ends. After a cancel the vendor refused, the turn can ask again.
+- As in the Go host, a mode, model or effort change and a steer leave an open request as it is: an allow still allows the
+  one call that was shown, and `allow_session` carries the rules Claude suggested when it asked.
 - A Claude request has no deadline, so nothing of a vendor's expires; the timer serves the requests that have one.
 - `allow_session` applies the permission rules Claude itself suggests, for the session, as the Go host does; the card says
   so.
