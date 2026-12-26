@@ -228,6 +228,12 @@ impl Turns {
     /// Copies the start-of-turn content of the changed files out of the trees before they are
     /// released. A read that fails or is late keeps nothing.
     async fn keep_baselines(&self, context: &Context, session: &str, turn: &str, roots: &[Ended], deadline: Instant) {
+        // A deleted file gets no baseline, and what an earlier turn kept of it is not this turn's.
+        let deleted = roots.iter().flat_map(|root| {
+            let gone = root.changes.iter().filter(|change| change.kind == ChangeKind::Deleted);
+            gone.map(|change| root.repo.work_tree.join(std::ffi::OsStr::from_bytes(&change.path)))
+        });
+        self.baselines.deleted(session, &deleted.collect::<Vec<_>>());
         let work = async {
             let mut entries = Vec::new();
             let counts: Vec<usize> = roots.iter().map(|root| candidates(&root.changes).count()).collect();

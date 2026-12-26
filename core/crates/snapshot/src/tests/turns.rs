@@ -37,6 +37,24 @@ fn key() -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_file_keeps_no_copy_of_an_earlier_turn() {
+    let fx = Fixture::new();
+    write(&fx.tree, "a.txt", "one\n");
+    let (turns, _) = fx.turns().await;
+    turns.warm(&fx.roots()).await.unwrap();
+    for (turn, expected) in [("t1", BaselineStatus::Available), ("t2", BaselineStatus::None)] {
+        let id = turns.begin("s", &fx.roots()).await.unwrap();
+        turns.track("s", turn, &[&fx.tree]);
+        match turn {
+            "t1" => write(&fx.tree, "a.txt", "two\n"),
+            _ => std::fs::remove_file(fx.tree.join("a.txt")).unwrap(),
+        }
+        turns.end("s", turn, Some(&id)).await;
+        assert_eq!(turns.baseline("s", &fx.tree.join("a.txt")).status, expected, "{turn}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_turn_records_its_changes_and_leaves_nothing_behind() {
     let fx = Fixture::new();
     write(&fx.tree, "kept.txt", "one\ntwo\n");

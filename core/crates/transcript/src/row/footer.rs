@@ -30,6 +30,9 @@ pub(crate) fn turn_footers(items: &[RowItem], running: bool, skip: &HashSet<&str
         .collect()
 }
 
+/// The turn origin the host records for a turn the vendor opened.
+const VENDOR_ORIGIN: &str = "vendor";
+
 fn footer_of(turn: &[&RowItem]) -> Option<(String, String)> {
     if turn.iter().any(|item| item.streaming) {
         return None;
@@ -39,8 +42,15 @@ fn footer_of(turn: &[&RowItem]) -> Option<(String, String)> {
         .iter()
         .filter(|item| item.kind == Kind::Usage)
         .fold(0i64, |sum, item| sum.saturating_add(item.meta.input_tokens.saturating_add(item.meta.output_tokens)));
-    let model = std::iter::once(last).chain(turn).map(|item| item.meta.model.as_str()).find(|model| !model.is_empty()).unwrap_or("");
-    let label = turn_meta_label(model, worked_millis(turn), tokens);
+    // A name in angle brackets is no model: the CLI puts `<synthetic>` on an answer of its own,
+    // that of `/context` for one.
+    let mut models = std::iter::once(last).chain(turn).map(|item| item.meta.model.as_str());
+    let model = models.find(|model| !model.is_empty() && !model.starts_with('<')).unwrap_or("");
+    // A turn the vendor started by itself is known from its first output on, not from its start: a
+    // time counted from there would be far short, so none is named.
+    let unknown_start = turn.iter().any(|item| item.turn_origin == VENDOR_ORIGIN);
+    let millis = if unknown_start { 0 } else { worked_millis(turn) };
+    let label = turn_meta_label(model, millis, tokens);
     (!label.is_empty()).then(|| (last.id.clone(), label))
 }
 

@@ -15,6 +15,12 @@ use super::super::vendor::{go_json, AnswerGate, Asking, Decided, RequestRelay};
 use super::Approvals;
 use crate::config::LogLevel;
 
+/// The tools of the CLI itself, the only ones a log line names (CLI 2.1).
+const CLI_TOOLS: &str = "Agent AskUserQuestion Bash BashOutput CronCreate CronDelete CronList Edit EnterPlanMode \
+    EnterWorktree ExitPlanMode ExitWorktree Glob Grep KillBash KillShell LS LSP ListAgents ListMcpResourcesTool Monitor \
+    MultiEdit NotebookEdit NotebookRead PushNotification Read ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger \
+    ScheduleWakeup SendMessage Skill SlashCommand Task TaskCreate TaskGet TaskList TaskOutput TaskStop TaskUpdate \
+    TodoRead TodoWrite ToolSearch WebFetch WebSearch Write";
 const CAN_USE_TOOL: &str = "can_use_tool";
 /// The option ids the Claude adapter puts on a permission request. Only these two allow.
 const ALLOW: &str = "allow";
@@ -31,6 +37,8 @@ struct Asked {
     /// The vendor's id of the request.
     vendor_id: String,
     method: String,
+    /// The tool, when a log line may name it.
+    tool: Option<String>,
     kind: ServerRequestKind,
     /// The ids of the questions whose answers are secret.
     secret: Vec<String>,
@@ -72,6 +80,28 @@ fn refuse(session: Arc<dyn Session>, vendor_id: String) {
         // this host could repair.
         let _ = session.resolve(&vendor_id, failed(), Box::new(|| true)).await;
     });
+}
+
+/// The tool a request is about, as a log line may name it: one of the CLI's own. Any other name is
+/// chosen by someone else, an MCP server for one, and a summary that is no tool's name is text of the
+/// request.
+fn logged_tool(request: &ServerRequest) -> Option<String> {
+    if request.method != CAN_USE_TOOL {
+        return None;
+    }
+    // The one tool whose request is a question.
+    if request.kind == ServerRequestKind::Question {
+        return Some("AskUserQuestion".to_owned());
+    }
+    CLI_TOOLS.split_whitespace().find(|tool| *tool == request.summary).map(str::to_owned)
+}
+
+/// The part of a log line that says what was asked.
+fn asked_words(method: &str, tool: Option<&str>) -> String {
+    match tool {
+        Some(tool) => format!("method={method} tool_name={tool}"),
+        None => format!("method={method}"),
+    }
 }
 
 fn choice(option: &QuestionOption) -> Choice {
@@ -180,8 +210,9 @@ fn translate(ticket: &Ticket, kind: ServerRequestKind) -> Option<Reply> {
 }
 
 impl Approvals {
-    fn line(&self, what: &str, session_id: &str, vendor_id: &str, method: &str) {
-        self.logger.log(LogLevel::Info, &format!("{what} session_id={session_id} request_id={vendor_id} tool_name={method}"));
+    fn line(&self, what: &str, session_id: &str, vendor_id: &str, method: &str, tool: Option<&str>) {
+        let asked = asked_words(method, tool);
+        self.logger.log(LogLevel::Info, &format!("{what} session_id={session_id} request_id={vendor_id} {asked}"));
     }
 
     fn open_elsewhere(&self, session_id: &str, turn_id: &str, vendor_id: &str) -> bool {
@@ -204,7 +235,8 @@ impl Approvals {
         // whoever waits for the open one tells the vendor.
         if self.open_elsewhere(&session_id, &turn_id, &request.request_id) {
             self.owner.cancel_vendor_request(&session_id, &request.request_id);
-            self.line("a reused vendor request was refused", &session_id, &request.request_id, &request.method);
+            let tool = logged_tool(&request);
+            self.line("a reused vendor request was refused", &session_id, &request.request_id, &request.method, tool.as_deref());
             return;
         }
         let operation_id = spec.operation_id.clone();
@@ -222,6 +254,7 @@ impl Approvals {
         }
         // Before the request is read again: an end in between is seen by one of the two.
         let ended = self.waiters.register(&ticket.request_id);
+        let tool = logged_tool(&request);
         let asked = Asked {
             session_id,
             turn_id,
@@ -229,12 +262,13 @@ impl Approvals {
             operation_id,
             vendor_id: request.request_id,
             method: request.method,
+            tool,
             kind: request.kind,
             secret,
             session,
             gate,
         };
-        self.line("approval relayed", &asked.session_id, &asked.vendor_id, &asked.method);
+        self.line("approval relayed", &asked.session_id, &asked.vendor_id, &asked.method, asked.tool.as_deref());
         tokio::spawn(Arc::clone(self).deliver(asked, ended));
     }
 
@@ -300,8 +334,10 @@ impl Approvals {
         self.logger.log(
             LogLevel::Info,
             &format!(
-                "approval answered session_id={} request_id={} tool_name={} decision={label} answered_by={answered_by}",
-                asked.session_id, asked.vendor_id, asked.method
+                "approval answered session_id={} request_id={} {} decision={label} answered_by={answered_by}",
+                asked.session_id,
+                asked.vendor_id,
+                asked_words(&asked.method, asked.tool.as_deref())
             ),
         );
         let grant = ticket.request.options.iter().find(|option| option.id == ALLOW_SESSION).filter(|_| decision.allow_session);

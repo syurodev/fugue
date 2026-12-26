@@ -7,10 +7,11 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_process::{StopProof, StopStatus};
 use fugue_transcript::{Content, Kind, Metadata, NoticeContent, NoticeMetadata};
 use fugue_vendor_contract::{transition, CloseReason, Fact, FactKind, SessionState, WaitingReason};
-use fugue_vendorstore::{Event, Item as StoreItem, StoredItem};
+use fugue_vendorstore::Event;
 
 use super::actor::{Actor, Fault, SESSION_CLOSED, STATE_CHANGED, TURN_ENDED};
 use super::live::Signal;
+use super::lost::lost_runs;
 use crate::config::LogLevel;
 
 const PROCESS_EXITED: &str = "VendorProcessExited";
@@ -29,23 +30,6 @@ fn status(proved: bool) -> &'static str {
 /// Whether the stop proves that the whole tree is gone.
 pub(super) fn tree_gone(proof: &Result<StopProof, Error>) -> bool {
     proof.as_ref().is_ok_and(|proof| proof.status == StopStatus::Proved || proof.tree_confirmed_gone())
-}
-
-/// The event that marks unknown one run whose process is gone.
-pub(super) fn lost_run(stored: StoredItem) -> Event {
-    let mut metadata = stored.metadata;
-    "unknown".clone_into(&mut metadata.status);
-    let mut updated = Event::new("TranscriptItemUpdated");
-    updated.item = Some(StoreItem {
-        metadata,
-        id: stored.id,
-        turn_id: stored.turn_id,
-        kind: stored.kind,
-        revision: stored.revision,
-        content: None,
-        raw: None,
-    });
-    updated
 }
 
 /// The newest `limit` bytes of `text`, from a character boundary on.
@@ -158,13 +142,13 @@ impl Actor {
         Ok(())
     }
 
-    /// Marks unknown every run the gone process left not ended. It is metadata only, so a locked
-    /// vault does not hold it back.
+    /// Marks unknown every run and tool call the gone process left not ended. It is metadata
+    /// only, so a locked vault does not hold it back.
     pub(super) async fn settle(&mut self) -> Result<(), Fault> {
         let records = self.host.transcripts.records();
-        let items = records.unsettled_items(&self.info.id).await.map_err(|err| Fault::write("settle", "", &err))?;
-        for stored in items {
-            self.append(lost_run(stored)).await?;
+        let events = lost_runs(records, &self.info.id).await.map_err(|err| Fault::write("settle", "", &err))?;
+        for event in events {
+            self.append(event).await?;
         }
         Ok(())
     }
@@ -223,6 +207,8 @@ impl Actor {
         }
         self.end_open_turns(if proved { "interrupted" } else { "unknown" }).await?;
         self.settle().await?;
+        // A mode the CLI reported may still be queued behind the close: a resume must not set an older one.
+        self.sync_permission_mode().await?;
         let next = self.next_state(FactKind::Close, None)?;
         // As the Go host journals a close: the end of the process, then of the session.
         let mut exited = Event::new(PROCESS_EXITED);
@@ -262,6 +248,7 @@ impl Actor {
         }
         self.end_open_turns("unknown").await?;
         self.settle().await?;
+        self.sync_permission_mode().await?;
         let mut exited = Event::new(PROCESS_EXITED);
         status(proved).clone_into(&mut exited.stop_proof);
         self.append(exited).await?;
@@ -371,6 +358,9 @@ impl Actor {
         }
         if self.settle().await.is_err() {
             self.log(LogLevel::Warn, "runs of the stopped process not settled");
+        }
+        if self.sync_permission_mode().await.is_err() {
+            self.log(LogLevel::Warn, "the permission mode of the stopped process was not recorded");
         }
         if self.record_failure(proof).await.is_err() {
             self.log(LogLevel::Error, "vendor session state after actor failure not recorded");

@@ -12,6 +12,7 @@ import (
 const viewPage = 1000
 
 const (
+	keyContent, keyRevision                 = "content", "revision"
 	keySequence, keyState, keyWaitingReason = "sequence", "state", "waiting_reason"
 )
 
@@ -41,10 +42,10 @@ func viewItems(t *testing.T, store *vendorstore.Store, session string, items []v
 		item := &items[i]
 		out = append(out, map[string]any{
 			"id": item.ID, keyTurnID: item.TurnID, "kind": item.Kind, keySequence: item.Sequence,
-			"revision": item.Revision, keyCreatedAtJSON: item.CreatedAt, keyUpdatedAtJSON: item.UpdatedAt,
+			keyRevision: item.Revision, keyCreatedAtJSON: item.CreatedAt, keyUpdatedAtJSON: item.UpdatedAt,
 			"turn_origin": item.TurnOrigin, "metadata": &item.Metadata,
-			"content": openedPayload(t, store, session, item.PayloadID),
-			"raw":     openedPayload(t, store, session, item.RawPayloadID),
+			keyContent: openedPayload(t, store, session, item.PayloadID),
+			"raw":      openedPayload(t, store, session, item.RawPayloadID),
 		})
 	}
 	return out
@@ -56,9 +57,9 @@ func viewEvent(t *testing.T, store *vendorstore.Store, session string, event *ve
 	return map[string]any{
 		keySequence: event.Sequence, "type": event.Type, keyRecordedAt: event.RecordedAt,
 		"turn_origin": event.TurnOrigin, keyPayload: openedPayload(t, store, session, event.PayloadID),
-		"content": openedPayload(t, store, session, data.ContentID),
-		"raw":     openedPayload(t, store, session, data.RawID),
-		"item_id": data.ItemID, keyState: data.State, keyWaitingReason: data.WaitingReason,
+		keyContent: openedPayload(t, store, session, data.ContentID),
+		"raw":      openedPayload(t, store, session, data.RawID),
+		"item_id":  data.ItemID, keyState: data.State, keyWaitingReason: data.WaitingReason,
 		"turn_id": data.TurnID, "metadata_origin": data.TurnOrigin, "outcome": data.Outcome,
 		"failure_code": data.FailureCode, "stop_proof": data.StopProof, "item_kind": data.ItemKind,
 		"item_turn_id": data.ItemTurnID, "item_revision": data.ItemRevision, "item_metadata": data.ItemMetadata,
@@ -104,7 +105,7 @@ func viewSession(t *testing.T, store *vendorstore.Store, info *vendorstore.Sessi
 		"last_outcome":     must[string](t)(store.LastTurnOutcome(ctx, id)),
 		"unsettled":        viewItems(t, store, id, read(store.UnsettledItems(ctx, id))),
 		"subagent_related": viewItems(t, store, id, read(store.SubagentRelated(ctx, id, viewPage))),
-		"revision":         must[int64](t)(store.CommandRevision(ctx, id)),
+		keyRevision:        must[int64](t)(store.CommandRevision(ctx, id)),
 	}
 }
 

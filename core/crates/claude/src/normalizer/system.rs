@@ -78,10 +78,26 @@ impl Normalizer {
         }
     }
 
+    /// The status of the turn, and the permission mode in effect when the frame names it. A status
+    /// that is none and names a mode only reports it (after a switch, and when the CLI left plan
+    /// mode itself): it is no request, and it leaves the activity and an open status as they are.
+    /// The end of a compaction is a blank status too, and says so with its result.
+    ///
+    /// The mode is read as that of `system/init` is: recorded as named, and sent back to a CLI only
+    /// when it is one Fugue may set.
+    fn status_frame(&mut self, frame: &Frame<'_>) -> Observation {
+        let body = &frame.body;
+        let read = body.str("status").and_then(|status| Ok((status, body.str("permissionMode")?)));
+        let Ok((status, mode)) = read else { return self.unsupported(&frame.env, "system/status") };
+        let permission_mode = normalize_mode(cut(self.redactor.as_ref(), &mode, MAX_ID_BYTES));
+        let reports_only = status.is_empty() && !permission_mode.is_empty() && body.get("compact_result").is_none();
+        let observation = if reports_only { Observation::default() } else { self.turn_status(frame, status) };
+        Observation { permission_mode, ..observation }
+    }
+
     /// A blank or `requesting` status is live activity; any other is a notice the CLI repeats as a
     /// heartbeat, and a repeat revises it.
-    fn status_frame(&mut self, frame: &Frame<'_>) -> Observation {
-        let Ok(status) = frame.body.str("status") else { return self.unsupported(&frame.env, "system/status") };
+    fn turn_status(&mut self, frame: &Frame<'_>, status: String) -> Observation {
         if status.is_empty() || status == "requesting" {
             self.status = None;
             self.activity.name = "requesting".to_owned();

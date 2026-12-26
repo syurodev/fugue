@@ -213,7 +213,8 @@ impl WorkspaceHost {
     }
 
     /// What a file held when the turn of this session that last changed it started, from the copy
-    /// the turn snapshots keep in memory. The path is confined to the root like that of a read.
+    /// the turn snapshots keep in memory, also for a file the turn deleted. The path is confined to
+    /// the root like that of a read.
     pub(super) async fn turn_baseline(
         self: Arc<Self>,
         _: Caller,
@@ -223,7 +224,7 @@ impl WorkspaceHost {
             return Err(said(Code::InvalidArgument, "session_id is required"));
         }
         let path = self
-            .with_workspace(req.workspace_id, Lane::Files, move |host, ws| host.model.resolve_path(ws, &req.root_name, &req.path))
+            .with_workspace(req.workspace_id, Lane::Files, move |host, ws| host.model.resolve_path_or_gone(ws, &req.root_name, &req.path))
             .await?;
         let Some(baselines) = self.baselines.get() else {
             return Ok(pb::ReadTurnBaselineResponse { status: "none".to_owned(), ..Default::default() });

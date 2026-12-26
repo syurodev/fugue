@@ -3,12 +3,29 @@
 use std::collections::BTreeMap;
 
 use fugue_platform::errcode::{Code, Error};
-use fugue_vendor_contract::Decision;
+use fugue_vendor_contract::{is_format, Decision};
 use serde::Serialize;
 use serde_json::value::RawValue;
 
 use super::grant::{Grant, Update};
 use super::inbound::Ask;
+
+/// What the CLI is told of a refusal the person gave no note for. The CLI turns the message into a
+/// tool result marked as an error, and the API refuses an empty one: on that turn and on every
+/// later one of the conversation, also after a resume.
+const DECLINED: &str = "The user declined this request.";
+
+/// Whether `note` holds nothing to read: only space, controls, format marks and the other
+/// characters that draw nothing.
+fn is_blank(note: &str) -> bool {
+    note.chars().all(|c| {
+        c.is_whitespace()
+            || c.is_control()
+            || is_format(c)
+            || matches!(c, '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{2800}')
+            || matches!(c, '\u{3164}' | '\u{ffa0}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
+    })
+}
 
 #[derive(Serialize)]
 struct Frame2<'a> {
@@ -92,7 +109,8 @@ pub(super) fn answer(id: &str, decision: &Decision, grant: Option<&Grant>, ask: 
     } else if decision.cancelled {
         failed("the request was cancelled")?
     } else if !decision.allow {
-        success(raw(&Deny { behavior: "deny", message: &decision.message })?)?
+        let message = if is_blank(&decision.message) { DECLINED } else { &decision.message };
+        success(raw(&Deny { behavior: "deny", message })?)?
     } else if let Some(ask) = ask {
         success(ask_payload(ask, &decision.answers)?)?
     } else if !decision.answers.is_empty() {

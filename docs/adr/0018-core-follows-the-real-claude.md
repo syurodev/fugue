@@ -1,0 +1,65 @@
+# ADR 0018: the Rust host follows the real Claude Code CLI where the Go host does not
+
+- **Status:** Accepted (decided under the owner's authority, 2026-12-26)
+- **Date:** 2026-12-26
+- **Roadmap item:** FUG-660, under FUG-565
+
+## Context
+
+`docs/ports.md` rule 6 asks for a record of every change in behaviour or format. Until the first trial of
+`fugue-hostd` with the real Claude Code CLI, both hosts were only run against scripted vendors. The trial
+showed frames and timings the scripts did not have, and most of the resulting defects are in the Go host
+too. The Go host is frozen.
+
+## Decision
+
+The stored form does not change. The Rust host differs from the Go host as follows; each was seen in the
+trial unless it says otherwise.
+
+- **The mode of a status frame is read.** `system/status` names `permissionMode`, also after the CLI left
+  plan mode by itself. The session, its stored row and the composer follow it, read as the mode of
+  `system/init`: an unknown value is kept as named and never sent back to a CLI. Neither a grant of edits
+  nor a switch whose answer names no mode writes over a report that came after it, and a mode reported as
+  a session ends is stored before its end.
+- **A blank status that names a mode is no request.** It changes no activity.
+- **A tool call that ran when its process ended is marked unknown**, at a close, an exit, a failure, a
+  resume and at the start of the host, as subagent runs and their calls already were. At its start the
+  host does this only for a session whose old process tree is confirmed gone, never for one in doubt.
+- **A steered message is a row of the transcript**, stored when the vendor took it, under the turn it was
+  steered into.
+- **`[Request interrupted by user for tool use]` is silent**, as the other echo of an interrupt. A replayed
+  message in the same words is the user's own and is not dropped.
+- **The command menu has the CLI's commands before the first turn**, from the answer to `initialize`,
+  through the same filters and masks. That answer does not name the commands of the terminal alone, so
+  the known built-in ones are left out until `system/init` names them.
+- **A fold of file rows counts files**, not rows: an edit is a call and a change.
+- **A model in angle brackets** (`<synthetic>`) is not named in a footer.
+- **A stop interrupts before it closes stdin**, because the CLI does not heed the end of its input while a
+  tool runs. The interrupt also cancels the queued messages. It has 1.5 seconds, taken out of the 10 of the
+  interrupt step of the stop order, so the bound of a stop is the same.
+- **A denial never has an empty message.** Where the user gave no note, or one that shows nothing, the CLI
+  is told "The user declined this request." The Go host sends an empty message: the CLI makes an empty
+  error result of it, and the API then refuses that and every later turn of the conversation, also after
+  a resume. Every other answer without the user's words already carried a fixed text.
+- **A turn the CLI started by itself names no duration in its footer.** It is known from its first output
+  on (47 ms were named for a turn of 1.4 s), and the earlier `requesting` status is no sure sign of a new
+  turn, as a turn that runs sends it too.
+- **The start-of-turn copy of a file is looked up by name**, so a file that is gone answers `none` and not
+  `workspace.file_not_found`; the path is confined to the root as before. Neither host keeps a copy of a
+  file a turn deleted, and here such a turn also drops what an earlier turn kept of it.
+- **A log line of an approval names the tool only when it is one of the CLI's own**, from a list, or is a
+  question. Other names, those of MCP tools for one, are chosen outside Fugue and may hold anything. The Go
+  host's Claude relay writes no such line, and its Codex relay names the method.
+
+## Consequences
+
+- Each host reads what the other wrote. A transcript of the Rust host has a row for a steered message, and
+  its calls can be in the state unknown, which the Go host already shows for runs.
+- A steered message the user later cancels from the CLI's queue keeps its row.
+- A conversation that an empty denial already broke stays broken: the user has to start a new one.
+- A session stays `ready` while a turn the CLI started by itself runs, as in the Go host.
+- A row of a user message does not show what was attached to it. The stored item has a field for the names,
+  which neither host fills; the row view, its message and the desktop have no place for them.
+- A file git ignores is in no turn snapshot, so the diff of a turn does not name it, as in the Go host.
+- A tool the CLI adds later is named by its method alone in the log until it is put on the list.
+- The list of built-in terminal commands is of CLI 2.1 and only stands until the first turn.
