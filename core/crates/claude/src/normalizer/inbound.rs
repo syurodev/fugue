@@ -188,7 +188,8 @@ impl Normalizer {
             _ => {
                 if let Ok(id) = frame.body.str("request_id") {
                     if safe_id(&id) {
-                        self.inbound.seen.take(&id);
+                        // Refused below, whether or not it was free.
+                        let _ = self.inbound.seen.take(&id);
                     }
                     self.refuse(&id);
                 }
@@ -197,9 +198,9 @@ impl Normalizer {
         };
         // Decided before anything of the request is remembered: a second one under an id is
         // refused, and so is the answer of the first that was not written yet.
-        if !self.inbound.seen.take(&request.id) {
+        if let Err(taken) = self.inbound.seen.take(&request.id) {
             self.refuse(&request.id);
-            return self.unsupported(&frame.env, "control_request/reused_id");
+            return self.unsupported(&frame.env, taken.label());
         }
         if request.subtype == "can_use_tool" {
             return self.permission_request(frame, request);

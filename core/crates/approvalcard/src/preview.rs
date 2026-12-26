@@ -90,6 +90,10 @@ fn asked_with_plan(detail: &str) -> Option<String> {
         }
     }
     let mut rest = tokens.split_off(value?).into_iter().peekable();
+    // Nothing is asked for.
+    if matches!(rest.peek(), Some(Token::Literal("null"))) {
+        return None;
+    }
     if rest.next_if(|token| matches!(token, Token::Open('['))).is_none() {
         // Not a list: the one value, whatever it is.
         let entry = one_value(&mut rest);

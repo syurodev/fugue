@@ -256,12 +256,42 @@ pub(crate) fn reads_program(base: &str, args: &[String]) -> bool {
 }
 
 /// Programs that run other programs for someone, besides the shells, interpreters and wrappers.
-const RUNNERS: &[&str] = &["npx", "bunx", "pnpx", "uv", "uvx", "find", "awk", "gawk", "mawk", "nawk", "pwsh", "powershell"];
+const RUNNERS: &[&str] = &[
+    "npx",
+    "bunx",
+    "pnpx",
+    "uv",
+    "uvx",
+    "pipx",
+    "find",
+    "awk",
+    "gawk",
+    "mawk",
+    "nawk",
+    "cmd",
+    "pwsh",
+    "powershell",
+    "ipython",
+    "pypy",
+    "pypy3",
+    "ts-node",
+    "tsx",
+    "rscript",
+    "nix-shell",
+    "coproc",
+    "entr",
+    "hyperfine",
+    "xvfb-run",
+    "fakeroot",
+    "gosu",
+];
 
 /// See [`crate::runs_what_it_is_given`].
 pub(crate) fn runs_what_it_is_given(base: &str) -> bool {
     let lower = base.to_ascii_lowercase();
-    runs_code(&lower) || crate::words::is_wrapper(&lower) || OPAQUE.contains(&lower.as_str()) || RUNNERS.contains(&lower.as_str())
+    // `bash.exe` is `bash`.
+    let name = lower.strip_suffix(".exe").unwrap_or(&lower);
+    runs_code(name) || crate::words::is_wrapper(name) || OPAQUE.contains(&name) || RUNNERS.contains(&name)
 }
 
 /// Whether a program is a shell or an interpreter, which runs what it is fed.

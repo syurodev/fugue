@@ -62,8 +62,10 @@ and nothing else:
 - What is offered is listed, and anything else is no session grant; allowing once stays:
   - a whole tool only for `WebSearch` and one MCP tool named in full: a bare `Read`, `Glob`, `Grep` or `LS` reaches
     every file of the machine;
-  - a `Bash` rule of one command without shell operators, whose program is named plainly and does not run what it is
-    given (shells, interpreters, wrappers, package runners, as `shellrules` knows them);
+  - a `Bash` rule of one command without shell operators, whose program is named plainly and is not one `shellrules`
+    knows to run what it is given (shells, interpreters, wrappers, package runners; `.exe` and letter case aside).
+    `git:*`, `npm:*`, `cargo:*`, `make:*`, `docker`, `kubectl`, `go`, `yarn` and `pnpm` are offered although each can run
+    any command: the card shows the rule as written, and the user decides;
   - a `WebFetch` rule of one host;
   - a rule or directory of files that is not `/`, the home directory or above it (in any letter case), above the working
     directory, or in `/proc`, `/dev` or `/sys`;

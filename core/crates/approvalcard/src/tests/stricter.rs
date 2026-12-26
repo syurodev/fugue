@@ -116,6 +116,9 @@ fn what_a_plan_asks_to_run_without_a_card_is_read_above_the_plan() {
     let detail = serde_json::json!({ "plan": "x\n".repeat(40_000), "allowedPrompts": { "Bash": "everything" } }).to_string();
     view.detail = detail;
     assert!(build_card(&view).preview.text.contains(r#"- {"Bash":"everything"}"#));
-    view.detail = serde_json::json!({ "plan": "Step one", "allowedPrompts": [] }).to_string();
-    assert_eq!(build_card(&view).preview.text, "Step one");
+    // Nothing asked for, no header.
+    for nothing in [serde_json::json!([]), serde_json::Value::Null] {
+        view.detail = serde_json::json!({ "plan": "Step one", "allowedPrompts": nothing }).to_string();
+        assert_eq!(build_card(&view).preview.text, "Step one");
+    }
 }

@@ -144,8 +144,9 @@ fn one_mcp_tool(tool: &str) -> bool {
     tool.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")).is_some_and(|(server, name)| !server.is_empty() && !name.is_empty())
 }
 
-/// A rule of `Bash` is offered for one command of a program that is named plainly and does not
-/// run what it is given. `:*` after the name is the CLI's "and any arguments".
+/// A rule of `Bash` is offered for one command of a program that is named plainly and is not
+/// one `shellrules` knows to run what it is given. `:*` after the name is the CLI's "and any
+/// arguments".
 fn one_program(content: &str) -> bool {
     let first = content.split(' ').next().unwrap_or_default();
     let name = first.strip_suffix(":*").unwrap_or(first);
