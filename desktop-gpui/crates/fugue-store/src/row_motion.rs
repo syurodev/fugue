@@ -63,6 +63,11 @@ impl Anchor {
         self.parked = Some(top);
     }
 
+    /// `gone` rows went from the front: the parked place names its row by the new index.
+    pub fn dropped(&mut self, gone: usize) {
+        self.parked = self.parked.map(|at| Top { item_ix: at.item_ix.saturating_sub(gone), ..at });
+    }
+
     /// The reader has left the tail on their own: the view is not following it and is not where the app parked it.
     fn scrolled_up(&self, view: View) -> bool {
         let at_park = self.parked.is_some_and(|p| p.item_ix == view.top.item_ix && (p.offset - view.top.offset).abs() < 1.0);

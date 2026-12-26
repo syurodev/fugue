@@ -122,6 +122,19 @@ fn vault_lock_wipes_prompts_outputs_now_bar_and_detail_rows() {
 }
 
 #[test]
+fn an_unlock_reads_the_list_and_the_open_run_again() {
+    let mut state = SubagentsState::default();
+    state.seed("s1", sample_list(vec![sample_run("r1", "completed", "t1", "prompt", "report")]), false, TaskControls::default());
+    let [SubagentsRead::Rows { tag, .. }] = state.open_run("r1".into())[..] else { panic!("one rows read") };
+    let _ = state.on_rows("s1", "r1", 0, tag, Ok(Box::default()));
+    assert!(state.set_vault_locked(true).is_empty());
+    let reads = state.set_vault_locked(false);
+    assert!(reads.iter().any(|r| matches!(r, SubagentsRead::List { .. })), "{reads:?}");
+    assert!(reads.iter().any(|r| matches!(r, SubagentsRead::Rows { before_sequence: 0, .. })), "{reads:?}");
+    assert!(state.set_vault_locked(false).is_empty(), "no second read while nothing changed");
+}
+
+#[test]
 fn paging_prepends_older_rows_and_ignores_stale_tags() {
     let mut state = SubagentsState::default();
     let reads = state.select_session(Some("s1".into()));

@@ -214,12 +214,12 @@ impl Transcript {
         }
     }
 
-    /// `prepended` rows came in front, or the view is held at `held` after a change.
-    pub(crate) fn message_place_moved(&self, prepended: usize, held: Option<Top>) {
+    /// `dropped` rows went from the front or `prepended` came there, or the view is held at `held` after a change.
+    pub(crate) fn message_place_moved(&self, dropped: usize, prepended: usize, held: Option<Top>) {
         let Some(room) = &self.room else { return };
         room.place.set(match (room.place.get(), held) {
             (Some(_), Some(top)) if self.hold.is_held() => Some(top),
-            (place, _) => place.map(|at| Top { item_ix: at.item_ix + prepended, ..at }),
+            (place, _) => place.map(|at| Top { item_ix: at.item_ix.saturating_sub(dropped) + prepended, ..at }),
         });
     }
 }
