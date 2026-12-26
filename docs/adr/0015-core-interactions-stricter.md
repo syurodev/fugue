@@ -63,6 +63,9 @@ and nothing else:
   something, a path or directory of `/`, the home directory or above the working directory, or words that do not fit
   untruncated: no session grant. Allowing once stays.
 - The mode the grant set is recorded like any mode change.
+- What was granted lives in the CLI's process. Neither a change of the workspace policy nor a vault lock takes it back,
+  and the adapter knows no request that does. Changing the permission mode ends "all file edits"; rules and directories
+  end with the process, so the user closes the session and resumes it.
 
 ### Defects of the Go host
 

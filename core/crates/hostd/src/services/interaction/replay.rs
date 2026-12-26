@@ -30,6 +30,8 @@ struct Entry {
 struct Held {
     entries: HashMap<[u8; 32], Entry>,
     order: VecDeque<[u8; 32]>,
+    /// Raised by each clearing: a run that started before it settles nothing.
+    epoch: u64,
 }
 
 impl Held {
@@ -37,7 +39,7 @@ impl Held {
     /// flight is never dropped.
     fn evict(&mut self) {
         let mut full = self.entries.len() >= CAPACITY;
-        let Self { entries, order } = self;
+        let Self { entries, order, .. } = self;
         order.retain(|id| {
             let Some(entry) = entries.get(id) else { return false };
             let Some(answered) = entry.answered else { return true };
@@ -51,8 +53,12 @@ impl Held {
     }
 }
 
-#[derive(Default)]
-pub(super) struct Replay(Arc<Mutex<Held>>);
+pub(super) struct Replay {
+    held: Arc<Mutex<Held>>,
+    /// Random, for this process: a digest of a typed secret cannot be tried against guesses
+    /// without it.
+    salt: [u8; 32],
+}
 
 fn held(state: &Mutex<Held>) -> MutexGuard<'_, Held> {
     state.lock().unwrap_or_else(PoisonError::into_inner)
@@ -62,12 +68,16 @@ fn held(state: &Mutex<Held>) -> MutexGuard<'_, Held> {
 struct Settling {
     state: Arc<Mutex<Held>>,
     id: [u8; 32],
+    epoch: u64,
     done: bool,
 }
 
 impl Drop for Settling {
     fn drop(&mut self) {
         let mut state = held(&self.state);
+        if state.epoch != self.epoch {
+            return;
+        }
         if self.done {
             if let Some(entry) = state.entries.get_mut(&self.id) {
                 entry.answered = Some(Instant::now());
@@ -84,6 +94,23 @@ fn lost() -> Error {
 }
 
 impl Replay {
+    pub(super) fn new(salt: [u8; 32]) -> Self {
+        Self { held: Arc::default(), salt }
+    }
+
+    /// What every digest of an answer starts with.
+    pub(super) fn salt(&self) -> &[u8; 32] {
+        &self.salt
+    }
+
+    /// Forgets every command: a retry is judged again.
+    pub(super) fn clear(&self) {
+        let mut state = held(&self.held);
+        state.epoch += 1;
+        state.entries.clear();
+        state.order.clear();
+    }
+
     /// Runs `work` once for the command `id`, or waits for the run that has it.
     pub(super) async fn run(
         &self,
@@ -102,7 +129,7 @@ impl Replay {
         meaning: [u8; 32],
         work: impl Future<Output = Result<(), Error>> + Send + 'static,
     ) -> Result<watch::Receiver<Outcome>, Error> {
-        let mut state = held(&self.0);
+        let mut state = held(&self.held);
         state.evict();
         if let Some(entry) = state.entries.get(&id) {
             if entry.meaning != meaning {
@@ -116,8 +143,9 @@ impl Replay {
         let (done, outcome) = watch::channel(None);
         state.entries.insert(id, Entry { meaning, outcome: outcome.clone(), answered: None });
         state.order.push_back(id);
+        let epoch = state.epoch;
         drop(state);
-        let mut settling = Settling { state: Arc::clone(&self.0), id, done: false };
+        let mut settling = Settling { state: Arc::clone(&self.held), id, epoch, done: false };
         tokio::spawn(async move {
             let result = work.await.map_err(|err| (err.code(), err.message().to_owned()));
             settling.done = result.is_ok();

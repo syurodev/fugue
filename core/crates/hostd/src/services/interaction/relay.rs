@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use fugue_interaction::{vendor_operation_key, Binding, Choice, Kind, Outcome, Question, Spec, Ticket};
 use fugue_platform::redact::Secret;
-use fugue_vault::State as VaultState;
 use fugue_vendor_contract::{Admit, Decision, QuestionItem, QuestionOption, ServerRequest, ServerRequestKind, Session};
 use serde::Serialize;
 use tokio::sync::oneshot;
@@ -260,11 +259,7 @@ impl Approvals {
         let (approvals, gate) = (Arc::clone(&self), Arc::clone(&asked.gate));
         let (session_id, turn_id) = (asked.session_id.clone(), asked.turn_id.clone());
         let admit = Box::new(move || {
-            let same = approvals.vault.snapshot();
-            same.state == VaultState::Unlocked
-                && same.revision == vault
-                && gate.open(&turn_id)
-                && !approvals.owner.turn_cancelled(&session_id, &turn_id)
+            approvals.vault.snapshot().revision == vault && gate.open(&turn_id) && !approvals.owner.turn_cancelled(&session_id, &turn_id)
         });
         // Nothing to admit: the refusal is written whatever happened.
         let admit: Admit = if users { admit } else { Box::new(|| true) };

@@ -785,6 +785,7 @@ Differences from the Go host:
   host says it was already answered. A request the vendor asks again is shown to the user again; no earlier decision is
   replayed.
 - A command id stands for the whole answer, secret values included: the same id with anything else changed is refused.
+  Its digest starts with a random value of the process, and a vault lock forgets the answered commands.
 - What the user types for a secret question, as a value or as text, is masked in the transcripts before the answer is taken,
   so that the vendor cannot echo it in between.
 - A secret value that is not valid UTF-8 is refused: it could not reach the vendor as it is.
@@ -800,6 +801,9 @@ Differences from the Go host:
 - `allow_session` grants only what the Claude adapter could read whole and name on the card (ADR 0015, "A grant for the
   session"); the journal records those words. An answer that may set the permission mode waits its turn behind the mode
   changes, and the mode the vendor then has is recorded.
+- The rules and directories of a session grant live in the CLI's process: neither a change of policy nor a vault lock
+  ends them, and no request of the CLI that takes them back is used here. A mode change ends the `acceptEdits` grant;
+  for the rest the user closes the session and resumes it, which starts a new process.
 
 ## `internal/snapshot` and the turn diff of `internal/app` to `core/crates/snapshot` (FUG-622)
 

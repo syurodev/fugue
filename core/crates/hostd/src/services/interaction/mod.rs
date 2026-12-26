@@ -19,8 +19,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use fugue_interaction::{since_boot, Config, Event, Owner};
 use fugue_platform::clock::Clock;
-use fugue_platform::errcode::Error;
-use fugue_platform::ids::IdGenerator;
+use fugue_platform::errcode::{Code, Error};
+use fugue_platform::ids::{IdGenerator, OsRandom, Random};
 use fugue_secretstore::{SecretService, SecretStore};
 use fugue_vault::{State as VaultState, Vault};
 use serde::Serialize;
@@ -166,8 +166,10 @@ impl Approvals {
         hub.register_app_only(TOPIC, DEFAULT_RING_CAP, move || Ok(view::snapshot(read.upgrade().as_deref())))?;
         let stop = CancellationToken::new();
         tokio::spawn(expire(Arc::clone(&owner), changed, stop.clone()));
-        let service =
-            Arc::new(Self { owner, hub, logger, vault, secrets, values, redactor, waiters, answered: replay::Replay::default(), stop });
+        let mut salt = [0; 32];
+        OsRandom.fill(&mut salt).map_err(|_| Error::new(Code::Internal, "generate the digest salt of answers"))?;
+        let answered = replay::Replay::new(salt);
+        let service = Arc::new(Self { owner, hub, logger, vault, secrets, values, redactor, waiters, answered, stop });
         let guarded: Weak<Self> = Arc::downgrade(&service);
         service.vault.register_lock_guard(move |snapshot| {
             if let Some(service) = guarded.upgrade().filter(|_| snapshot.state != VaultState::Unlocked) {
@@ -182,6 +184,7 @@ impl Approvals {
     fn on_lock(&self) {
         self.owner.on_vault_locked();
         self.hub.clear_ring(TOPIC);
+        self.answered.clear();
     }
 
     fn unlocked(&self) -> bool {
@@ -201,6 +204,12 @@ impl Approvals {
     #[cfg(test)]
     pub(crate) fn pending(&self) -> Vec<fugue_interaction::Ticket> {
         self.owner.pending()
+    }
+
+    /// For the tests of what only a request of Fugue's own tools does: nothing serves those yet.
+    #[cfg(test)]
+    pub(crate) fn owner(&self) -> &Owner {
+        &self.owner
     }
 
     /// The host stops: every request ends and nothing new is asked.

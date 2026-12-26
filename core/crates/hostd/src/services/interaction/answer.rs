@@ -56,8 +56,9 @@ fn part(hash: &mut Sha256, bytes: &[u8]) {
 
 impl Reply {
     /// A digest of everything the command asks for, so that its id never stands for two answers.
-    fn meaning(&self) -> [u8; 32] {
+    fn meaning(&self, salt: &[u8; 32]) -> [u8; 32] {
         let mut hash = Sha256::new();
+        hash.update(salt);
         for field in [&self.request_id, &self.outcome, &self.option_id, &self.text] {
             part(&mut hash, field.as_bytes());
         }
@@ -129,7 +130,7 @@ impl Approvals {
             return Err(Error::new(Code::InteractionStaleIncarnation, "interaction request belongs to a previous incarnation"));
         }
         let id = Sha256::digest(reply.command_id.as_bytes()).into();
-        let meaning = reply.meaning();
+        let meaning = reply.meaning(self.answered.salt());
         let service = Arc::clone(self);
         self.answered.run(id, meaning, async move { service.take(reply).await }).await
     }

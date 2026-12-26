@@ -107,19 +107,24 @@ struct Leftover {
 #[cfg(target_os = "linux")]
 impl Leftover {
     fn start() -> Self {
-        use std::io::{BufRead, BufReader};
+        use std::io::{BufRead, BufReader, Write};
         use std::os::unix::process::CommandExt;
         use std::process::{Command, Stdio};
 
-        let script = "exec 3<&0; cat <&3 >/dev/null 2>&1 & echo $!; wait";
+        let script = "exec 3<&0; cat <&3 2>/dev/null & echo $!; wait";
         let mut leader =
             Command::new("sh").args(["-c", script]).process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        let mut line = String::new();
-        BufReader::new(leader.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        let mut input = leader.stdin.take().unwrap();
+        let mut output = BufReader::new(leader.stdout.take().unwrap());
+        let (mut line, mut echoed) = (String::new(), String::new());
+        output.read_line(&mut line).unwrap();
+        // The pid is printed before the command may be `cat`: only `cat` itself echoes.
+        input.write_all(b"ready\n").unwrap();
+        output.read_line(&mut echoed).unwrap();
+        assert_eq!(echoed, "ready\n");
         let stat = fs::read_to_string(format!("/proc/{}/stat", leader.id())).unwrap();
         let start = stat.rsplit_once(')').unwrap().1.split_whitespace().nth(19).unwrap();
         let token = format!("{}:{start}", this_boot().rsplit_once(':').unwrap().0);
-        let input = leader.stdin.take().unwrap();
         Self { token, command: line.trim().parse().unwrap(), _input: input, leader }
     }
 
@@ -141,8 +146,10 @@ async fn what_a_vendor_left_in_its_group_is_not_a_client_after_a_restart() {
     let host = Host::over(data, Arc::default()).await;
     assert!(host.service.owns_peer(left.command).await.unwrap(), "the leftover command may connect");
     assert!(!host.service.owns_peer(i32::try_from(std::process::id()).unwrap()).await.unwrap());
-    // Nothing of it was signalled, and the session stays held back.
-    assert!(fs::read_to_string(format!("/proc/{}/stat", left.command)).unwrap().contains("(cat) S"));
+    // Nothing of it was signalled, and the session stays held back. It sleeps, or is on its way
+    // back to its read.
+    let stat = fs::read_to_string(format!("/proc/{}/stat", left.command)).unwrap();
+    assert!(stat.contains("(cat) S") || stat.contains("(cat) R"), "{stat}");
     let refused = resume(&host, "resume-1", "s-left").await.unwrap_err();
     assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::RESUME_UNPROVED));
     host.stop().await;

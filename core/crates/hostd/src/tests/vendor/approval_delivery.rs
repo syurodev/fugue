@@ -40,6 +40,15 @@ async fn a_vault_locked_and_unlocked_after_the_answer_was_taken_holds_it_back() 
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_vault_locked_after_the_answer_was_taken_holds_it_back() {
+    let (host, _session) = held_at_the_write().await;
+    host.data.vault.lock();
+    host.vendor.answer_gate.release();
+    assert_eq!(host.answered(1).await, [Host::refused("ask-1")]);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn one_vendor_id_open_in_two_turns_allows_neither() {
     let (host, session) = Host::working().await;
     let first = host.ask(permission("ask-1", "turn-1")).await;

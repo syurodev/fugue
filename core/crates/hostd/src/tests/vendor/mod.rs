@@ -3,6 +3,7 @@
 
 mod approval_controls;
 mod approval_delivery;
+mod approval_ends;
 mod approval_secrets;
 mod approvals;
 mod controls;
