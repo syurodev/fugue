@@ -39,8 +39,8 @@ fn public(kind: Kind) -> (Code, &'static str) {
     }
 }
 
-/// The refusal for `err`.
-pub(super) fn refused(err: Refused) -> RpcError {
+/// What a client may see of `err`.
+pub(super) fn public_error(err: &Refused) -> Error {
     let (code, message) = public(err.kind);
     let mut message = message.to_owned();
     if err.kind == Kind::ConfigInvalid {
@@ -52,7 +52,12 @@ pub(super) fn refused(err: Refused) -> RpcError {
             message.push_str(&format!(" (line {line}, column {column})"));
         }
     }
-    let error = Error::new(code, message);
+    Error::new(code, message)
+}
+
+/// The refusal for `err`.
+pub(super) fn refused(err: Refused) -> RpcError {
+    let error = public_error(&err);
     match err.kind {
         Kind::FileChanged => refusal(&error, ErrorDetail { current_version: err.version.unwrap_or_default(), ..Default::default() }),
         _ => rpc_error(&error),

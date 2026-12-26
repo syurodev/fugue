@@ -49,6 +49,7 @@ fugue-storage = { path = "crates/storage" }
 fugue-vault = { path = "crates/vault" }
 fugue-urlpolicy = { path = "crates/urlpolicy" }
 fugue-transcript = { path = "crates/transcript" }
+fugue-workitems = { path = "crates/workitems" }
 fugue-process = { path = "crates/process" }
 fugue-vendor-contract = { path = "crates/vendor-contract" }
 fugue-secrets = { path = "crates/secrets" }

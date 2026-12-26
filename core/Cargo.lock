@@ -700,6 +700,7 @@ dependencies = [
  "fugue-vault",
  "fugue-vendor-contract",
  "fugue-vendorstore",
+ "fugue-workitems",
  "fugue-workspace",
  "futures",
  "jiff 1.1.1",

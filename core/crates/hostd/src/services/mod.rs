@@ -21,6 +21,7 @@ pub(crate) mod secrets;
 pub(crate) mod transcript;
 pub(crate) mod vault;
 pub(crate) mod vendor;
+pub(crate) mod workitems;
 pub(crate) mod workspace;
 
 #[cfg(test)]

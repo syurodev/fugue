@@ -13,6 +13,7 @@ mod config;
 mod effective;
 mod errors;
 mod files;
+mod items;
 mod lifecycle;
 mod look;
 mod notice;

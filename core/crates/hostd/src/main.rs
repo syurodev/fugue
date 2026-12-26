@@ -271,6 +271,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let router = vendor::routes(router, &core, &core.vendors).map_err(|e| format!("route the vendor sessions: {e}"))?;
     let router = interaction::routes(router, &core).map_err(|e| format!("route the approvals: {e}"))?;
     let router = memory::routes(router, &core).map_err(|e| format!("route the workspace memory: {e}"))?;
+    let router = services::workitems::mount(router, &core)?;
     let closed = Arc::clone(&core.workspaces);
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)).on_closed(move |id| closed.connection_closed(id)));
     // The vendors stop as the drain starts: a request that waits for one ends with it.

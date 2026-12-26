@@ -37,6 +37,8 @@ mod approvals_rpc;
 mod secrets_rpc;
 mod shutdown;
 mod vault_rpc;
+mod workitems_links;
+mod workitems_rpc;
 
 pub(super) const DEADLINE: Duration = Duration::from_secs(20);
 /// The minimum-cost keyring of the Go host's tests, so that an unlock does not take long.
@@ -211,6 +213,8 @@ impl Host {
         let router = accounts::routes(router, &core);
         let router = interaction::routes(router, &core).unwrap();
         let router = memory::routes(router, &core).unwrap();
+        let router = workspace::routes(router, &core, &core.workspaces).unwrap();
+        let router = crate::services::workitems::mount(router, &core).unwrap();
         let socket = dir.join("data/host.sock");
         let config = UnixServerBuilder::new().socket_path(&socket).drain_timeout(Duration::from_millis(100)).build().unwrap();
         let bound = BoundUnixServer::bind(config).unwrap();

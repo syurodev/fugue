@@ -16,9 +16,11 @@ pub(crate) const MAX_ID_BYTES: usize = 256;
 /// The most bytes of what a link points at.
 pub(crate) const MAX_TARGET_REF_BYTES: usize = 8 * 1024;
 /// The most roots one call may name.
-pub(crate) const MAX_ROOTS: usize = 256;
+/// The most roots of one item.
+pub const MAX_ROOTS: usize = 256;
 /// The most bytes of the name of a root.
-pub(crate) const MAX_ROOT_NAME_BYTES: usize = 512;
+/// The most bytes of one root name.
+pub const MAX_ROOT_NAME_BYTES: usize = 512;
 /// The most bytes of a Jira site: a DNS name is no longer.
 pub(crate) const MAX_SITE_BYTES: usize = 253;
 
