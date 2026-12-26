@@ -44,9 +44,16 @@ impl Store {
     /// `backups` first, and the open fails if that cannot be done. It blocks, so it belongs to
     /// the start of the host.
     pub fn open(data_dir: &Path, clock: &dyn Clock, ids: &dyn IdGenerator) -> Result<Self, Error> {
+        Self::open_saying(data_dir, clock, ids, &|_| {})
+    }
+
+    /// [`Store::open`], with what takes long said to `say` as it starts and ends.
+    pub fn open_saying(data_dir: &Path, clock: &dyn Clock, ids: &dyn IdGenerator, say: &dyn Fn(&str)) -> Result<Self, Error> {
         let lock = DirLock::acquire(data_dir)?;
         let incarnation_id = ids.new_id().map_err(|err| Error::wrap(Code::Internal, "generate host incarnation id", err))?;
-        let mut conn = db::open(lock.dir(), |conn| backup::before_first_write(lock.dir(), conn, &incarnation_id))?;
+        backup::recover(lock.dir().path())?;
+        let around = backup::Surroundings::of_disk(say);
+        let mut conn = db::open(lock.dir(), |conn| backup::before_first_write(lock.dir(), conn, &incarnation_id, &around))?;
         migrate::run(&mut conn, clock, &migrate::built_in()?)?;
         let incarnation = host::acquire(&mut conn, clock, incarnation_id)?;
         let data_dir = lock.data_dir().to_path_buf();

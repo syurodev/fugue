@@ -4,6 +4,7 @@ use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
+use std::time::SystemTime;
 
 use fugue_platform::errcode::{Code, Error};
 use rustix::fs::OFlags;
@@ -104,11 +105,49 @@ fn open_regular(path: &Path) -> Result<Option<File>, Error> {
     Ok(found.is_file().then_some(file))
 }
 
-/// Copies the regular file `from`, if there is one, into the new file `to`.
-pub(super) fn copy_raw(from: &Path, to: &Path) -> Result<(), Error> {
-    let Some(mut source) = open_regular(from)? else { return Ok(()) };
-    let mut copy = create(to)?;
-    io::copy(&mut source, &mut copy).and_then(|_| copy.sync_all()).map_err(|err| failed("copy to", to, err))
+/// Gives the file at `from`, if there is one, the second name `to`: nothing is copied, so it
+/// takes no room and no time, and no name is ever missing.
+pub(super) fn link(from: &Path, to: &Path) -> Result<(), Error> {
+    match fs::hard_link(from, to) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => Err(failed("keep", from, err)),
+        _ => Ok(()),
+    }
+}
+
+/// Whether the file starts as a SQLite database does.
+pub(super) fn starts_as_a_database(path: &Path) -> bool {
+    let mut start = [0; 16];
+    let Ok(Some(mut file)) = open_regular(path) else { return false };
+    file.read_exact(&mut start).is_ok() && &start == b"SQLite format 3\0"
+}
+
+/// Whether the two paths are names of one file.
+pub(super) fn same_file(one: &Path, other: &Path) -> Result<bool, Error> {
+    let found = |path: &Path| match fs::symlink_metadata(path) {
+        Ok(found) => Ok(Some((found.dev(), found.ino()))),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(failed("inspect", path, err)),
+    };
+    Ok(found(one)?.zip(found(other)?).is_some_and(|(one, other)| one == other))
+}
+
+/// The size of the file at `path`, nothing for one that is not there.
+pub(super) fn size(path: &Path) -> Result<u64, Error> {
+    match fs::symlink_metadata(path) {
+        Ok(found) => Ok(found.len()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(0),
+        Err(err) => Err(failed("inspect", path, err)),
+    }
+}
+
+pub(super) fn modified(path: &Path) -> Result<SystemTime, Error> {
+    fs::symlink_metadata(path).and_then(|found| found.modified()).map_err(|err| failed("inspect", path, err))
+}
+
+/// The bytes this user may still write on the disk of `dir`.
+pub(super) fn free_space(dir: &Path) -> Result<u64, Error> {
+    let found = rustix::fs::statvfs(dir).map_err(|err| failed("inspect the disk of", dir, err.into()))?;
+    Ok(found.f_bavail.saturating_mul(found.f_frsize))
 }
 
 /// The content of a regular file; `None` when there is none, or what is there is something else.

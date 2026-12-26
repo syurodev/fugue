@@ -69,3 +69,14 @@ async fn a_short_visit_starts_the_grace_again() {
     sleep(SHORT * 2).await;
     assert!(state.is_draining());
 }
+
+/// The last look before the drain: a lease the loop has not yet heard of keeps the host.
+#[tokio::test]
+async fn a_lease_taken_as_the_grace_ends_keeps_the_host() {
+    let state = HostState::for_test(ShutdownHandle::new().0);
+    lease(&state, 1, ClientKind::App);
+
+    assert!(!state.stop_if_unused());
+
+    assert!(!state.is_draining());
+}

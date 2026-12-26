@@ -41,7 +41,7 @@ fn screen(state: &LinkState, start: &StartState) -> Option<Screen> {
             return Some(Screen {
                 icon: Lucide::Loader,
                 title: "Starting the Fugue host",
-                lines: vec!["This takes a few seconds.".into()],
+                lines: vec![starting_line(fugue_native::rust_host_chosen()).into()],
                 retry: false,
             })
         }
@@ -83,6 +83,14 @@ fn screen(state: &LinkState, start: &StartState) -> Option<Screen> {
             retry: true,
         },
     })
+}
+
+fn starting_line(rust_host: bool) -> &'static str {
+    if rust_host {
+        "This takes a few seconds, or some minutes when the database is copied first."
+    } else {
+        "This takes a few seconds."
+    }
 }
 
 fn capitalize(text: &str) -> String {

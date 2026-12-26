@@ -2,6 +2,7 @@
 //! Owner: Fugue core maintainers (FUG-567, FUG-568).
 //! Callers: End-user CLI / desktop launcher (binary entrypoint only; no crate may depend on `fugue-hostd`).
 
+mod bind;
 mod cli;
 mod config;
 mod discovery;
@@ -26,7 +27,7 @@ use std::time::Duration;
 use fugue_platform::clock::{Clock, SystemClock};
 use fugue_platform::errcode::Error;
 use fugue_platform::ids::{IdGenerator, OsRandom, UuidV7};
-use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, RpcRouter, ShutdownHandle, UnixServerBuilder};
+use fugue_rpc::{current_euid, verify_private_dir, RpcRouter, ShutdownHandle};
 use fugue_secretstore::{SecretService, SecretStore};
 use fugue_storage::Store;
 use fugue_vault::{SqlKeyringStore, Vault};
@@ -174,7 +175,9 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     verify_private_dir(&data_dir, euid, true).map_err(|e| format!("verify data directory: {e}"))?;
     // Locks the data directory until the process is gone or the store is closed.
     let ids = UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom));
-    let store = match Store::open(&data_dir, &SystemClock, &ids) {
+    let logger = Arc::new(HostLogger::stderr(cfg.log_level));
+    // A copy of the database can take minutes: the log says that the host waits for it.
+    let store = match Store::open_saying(&data_dir, &SystemClock, &ids, &|line| logger.log(LogLevel::Info, line)) {
         Ok(store) => Arc::new(store),
         Err(err) => {
             report(&err);
@@ -183,10 +186,8 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     };
     let vault = Vault::new(SqlKeyringStore::new(Arc::clone(&store)), &ids, Arc::new(OsRandom), Arc::new(SystemClock))
         .map_err(|e| format!("open the vault: {e}"))?;
-    let logger = Arc::new(HostLogger::stderr(cfg.log_level));
     let socket_path = cfg.resolve_socket_path(&data_dir).map_err(|e| e.to_string())?;
-    let server_cfg = UnixServerBuilder::new().socket_path(&socket_path).build().map_err(|e| format!("socket config: {e}"))?;
-    let bound = BoundUnixServer::bind(server_cfg).map_err(|e| format!("bind socket: {e}"))?;
+    let bound = bind::bind_socket(&socket_path).await?;
 
     let (shutdown_handle, shutdown_rx) = ShutdownHandle::new();
     let hub = EventHub::new(store.incarnation().incarnation_id.clone());

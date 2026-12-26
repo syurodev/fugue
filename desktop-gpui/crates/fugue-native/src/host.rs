@@ -11,16 +11,21 @@ use std::time::{Duration, Instant};
 use fugue_hostlink::Prober;
 
 use super::error::StartError;
-use super::executable::{host_name, resolve_host_binary, validate_executable, HostLocation, HOST_IMPL_ENV};
+use super::executable::{chooses_rust, host_name, resolve_host_binary, validate_executable, HostLocation, HOST_IMPL_ENV};
 use super::host_env::host_environment;
 use super::host_log::open_host_log;
-use super::lifecycle::{ensure_host, Child, Deps, Started};
+use super::lifecycle::{ensure_host, Child, Deps, Started, RUST_STARTUP_DEADLINE, STARTUP_DEADLINE};
 use super::login_path::resolve_host_path;
 use super::private::uid;
 
 /// The data directory this app uses: `$SYNX_FUGUE_DATA_DIR` (absolute) or `<user config dir>/Fugue`.
 pub fn default_data_dir() -> Result<PathBuf, StartError> {
     fugue_hostlink::data_dir().map_err(|err| StartError::Untrusted(err.to_string()))
+}
+
+/// Whether this app starts the Rust host ([`HOST_IMPL_ENV`]).
+pub fn rust_host_chosen() -> bool {
+    chooses_rust(std::env::var_os(HOST_IMPL_ENV).as_deref())
 }
 
 /// What a start came to.
@@ -105,6 +110,13 @@ impl Deps for Real {
         // The deadline counts from the spawn, not from the PATH lookup before it.
         self.started = Instant::now();
         Ok(Box::new(running))
+    }
+    fn deadline(&self) -> Duration {
+        if rust_host_chosen() {
+            RUST_STARTUP_DEADLINE
+        } else {
+            STARTUP_DEADLINE
+        }
     }
     fn elapsed(&mut self) -> Duration {
         self.started.elapsed()

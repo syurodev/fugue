@@ -32,6 +32,11 @@ pub fn host_name(choice: Option<&OsStr>) -> Result<&'static str, StartError> {
     }
 }
 
+/// Whether the value of [`HOST_IMPL_ENV`] asks for the Rust host.
+pub fn chooses_rust(choice: Option<&OsStr>) -> bool {
+    host_name(choice) == Ok("fugue-hostd")
+}
+
 /// Where the app lives, so the host can be found without asking PATH.
 pub struct HostLocation<'a> {
     /// The directory of the running executable.

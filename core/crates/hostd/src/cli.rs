@@ -4,8 +4,9 @@
 use std::ffi::OsString;
 use std::io::Write;
 
+use fugue_platform::clock::rfc3339_utc;
 use fugue_platform::errcode::{Code, Error};
-use fugue_storage::{list_backups, restore_backup, DataDirLocked, SchemaUnsupported};
+use fugue_storage::{list_backups, restore_backup, Backup, DataDirLocked, SchemaUnsupported, BACKUPS_DIR};
 
 pub(crate) const USAGE: &str = "usage:
   fugue-hostd serve [--app-idle-grace]
@@ -50,8 +51,8 @@ pub(crate) fn startup_exit_code(err: &Error) -> u8 {
 /// Lists the backups of `data_dir`, or puts one back. Returns the exit code.
 pub(crate) fn restore(data_dir: &std::path::Path, name: Option<&str>) -> u8 {
     let done = match name {
-        None => list_backups(data_dir).map(|names| names.join("\n")),
-        Some(name) => restore_backup(data_dir, name).map(|()| format!("restored {name}")),
+        None => list_backups(data_dir).map(|found| found.iter().map(listed).collect::<Vec<_>>().join("\n")),
+        Some(name) => restore_backup(data_dir, name).map(|replaced| restored(data_dir, name, replaced.as_deref())),
     };
     match done {
         Ok(said) => {
@@ -69,6 +70,18 @@ pub(crate) fn restore(data_dir: &std::path::Path, name: Option<&str>) -> u8 {
             }
         }
     }
+}
+
+/// One line of the list: the name, when the copy was made and the size of its database.
+fn listed(backup: &Backup) -> String {
+    format!("{}  {}  {} MB", backup.name, rfc3339_utc(backup.made), backup.bytes.div_ceil(1 << 20))
+}
+
+/// What a restore says: what was put back, where the replaced database is and how to return to it.
+fn restored(data_dir: &std::path::Path, name: &str, replaced: Option<&str>) -> String {
+    let Some(kept) = replaced else { return format!("restored {name}") };
+    let at = data_dir.join(BACKUPS_DIR).join(kept);
+    format!("restored {name}\nthe database it replaced is in {}\nput it back with: fugue-hostd restore-backup {kept}", at.display())
 }
 
 #[cfg(test)]

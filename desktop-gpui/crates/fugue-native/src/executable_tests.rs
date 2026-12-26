@@ -191,4 +191,6 @@ fn the_host_choice_is_go_unless_rust_is_named_and_a_typo_starts_nothing() {
     for typo in ["Rust", "rust ", "fugue-hostd"] {
         assert!(matches!(name(Some(typo)), Err(StartError::Spawn(why)) if why.contains(HOST_IMPL_ENV)), "{typo}");
     }
+    let rust = |value: Option<&str>| chooses_rust(value.map(std::ffi::OsStr::new));
+    assert_eq!([rust(None), rust(Some("go")), rust(Some("Rust")), rust(Some("rust"))], [false, false, false, true]);
 }

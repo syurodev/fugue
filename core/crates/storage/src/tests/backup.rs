@@ -1,6 +1,7 @@
 use std::fs;
-use std::os::unix::fs::{symlink, DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{symlink, DirBuilderExt, FileExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use fugue_platform::errcode::Code;
@@ -8,12 +9,13 @@ use fugue_platform::ids::Sequence;
 use rusqlite::Connection;
 
 use super::{clock, mode, TempDir};
-use crate::{db_error, list_backups, restore_backup, Store, BACKUPS_DIR, DB_FILE_NAME};
+use crate::backup::{before_first_write, verify_copy, Surroundings};
+use crate::{db_error, list_backups, DirLock, Store, BACKUPS_DIR, DB_FILE_NAME};
 
-const LONG: Duration = Duration::from_secs(30);
+pub(super) const LONG: Duration = Duration::from_secs(30);
 
 /// One start of a Rust host that runs `sql` and stops.
-async fn rust_start(dir: &Path, ids: &Sequence, sql: &'static str) {
+pub(super) async fn rust_start(dir: &Path, ids: &Sequence, sql: &'static str) {
     let store = Store::open(dir, &clock(), ids).unwrap();
     store.call(move |db| db.execute_batch(sql).map_err(|err| db_error("run", err))).await.unwrap();
     store.close(LONG).await.unwrap();
@@ -21,7 +23,7 @@ async fn rust_start(dir: &Path, ids: &Sequence, sql: &'static str) {
 
 /// The database as another host, the Go one, leaves it: a new incarnation and what `sql` wrote.
 #[allow(clippy::disallowed_methods)]
-fn go_start(dir: &Path, incarnation: &str, sql: &str) {
+pub(super) fn go_start(dir: &Path, incarnation: &str, sql: &str) {
     let db = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
     db.execute("UPDATE exec_host SET incarnation_id = ?1, lock_generation = lock_generation + 1", [incarnation]).unwrap();
     db.execute_batch(sql).unwrap();
@@ -29,22 +31,36 @@ fn go_start(dir: &Path, incarnation: &str, sql: &str) {
 
 /// The ids in `vault_meta`, a table to mark the states of a database with.
 #[allow(clippy::disallowed_methods)]
-fn rows(database: &Path) -> Vec<String> {
+pub(super) fn rows(database: &Path) -> Vec<String> {
     let db = Connection::open(database).unwrap();
     let mut read = db.prepare("SELECT id FROM vault_meta ORDER BY id").unwrap();
     let rows = read.query_map([], |row| row.get(0)).unwrap();
     rows.map(Result::unwrap).collect()
 }
 
-fn copies(dir: &Path) -> Vec<String> {
-    list_backups(dir).unwrap()
+pub(super) fn copies(dir: &Path) -> Vec<String> {
+    list_backups(dir).unwrap().into_iter().map(|backup| backup.name).collect()
 }
 
-fn copy_of(dir: &Path, name: &str) -> PathBuf {
+/// Overwrites the page the table `vault_meta` starts on: the file still opens, and what reads the
+/// table through finds it damaged.
+#[allow(clippy::disallowed_methods)]
+pub(super) fn damage(database: &Path) {
+    let db = Connection::open(database).unwrap();
+    db.execute("INSERT INTO vault_meta VALUES ('to damage', x'00')", []).unwrap();
+    let number = |sql: &str| u64::try_from(db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap()).unwrap();
+    let page = number("PRAGMA page_size");
+    let root = number("SELECT rootpage FROM sqlite_schema WHERE name = 'vault_meta'");
+    drop(db);
+    let file = fs::OpenOptions::new().write(true).open(database).unwrap();
+    file.write_all_at(&vec![0xAB; usize::try_from(page).unwrap()], (root - 1) * page).unwrap();
+}
+
+pub(super) fn copy_of(dir: &Path, name: &str) -> PathBuf {
     dir.join(BACKUPS_DIR).join(name).join(DB_FILE_NAME)
 }
 
-fn private_file(path: &Path, content: &str) {
+pub(super) fn private_file(path: &Path, content: &str) {
     fs::DirBuilder::new().recursive(true).mode(0o700).create(path.parent().unwrap()).unwrap();
     fs::write(path, content).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
@@ -165,45 +181,111 @@ async fn the_copy_holds_what_a_write_ahead_log_holds() {
 }
 
 #[tokio::test]
-async fn a_restore_puts_the_copy_back_and_keeps_what_it_replaced() {
+async fn a_copy_that_does_not_read_through_refuses_the_start() {
     let dir = TempDir::new();
     let ids = Sequence::new("rust");
     rust_start(dir.path(), &ids, "SELECT 1").await;
-    go_start(dir.path(), "go-1", "INSERT INTO vault_meta VALUES ('from go', x'00')");
-    private_file(&dir.join("workspaces/w1/accepted.toml"), "before");
-    let store = Store::open(dir.path(), &clock(), &ids).unwrap();
-    store
-        .call(|db| db.execute_batch("INSERT INTO vault_meta VALUES ('from rust', x'00')").map_err(|err| db_error("run", err)))
-        .await
-        .unwrap();
-    private_file(&dir.join("workspaces/w1/accepted.toml"), "after");
+    go_start(dir.path(), "go-1", "SELECT 1");
+    damage(&dir.join(DB_FILE_NAME));
 
-    let held = restore_backup(dir.path(), "pre-rust-000001-go-1").unwrap_err();
-    assert_eq!(held.code(), Code::FailedPrecondition, "a host runs: {held}");
-    store.close(LONG).await.unwrap();
-    for unknown in ["", "pre-rust-000002-go-1", "../backups/pre-rust-000001-go-1"] {
-        assert_eq!(restore_backup(dir.path(), unknown).unwrap_err().code(), Code::NotFound, "{unknown}");
+    let refused = Store::open(dir.path(), &clock(), &ids).err().unwrap();
+
+    assert!(refused.to_string().contains("damaged"), "{refused}");
+    assert!(copies(dir.path()).is_empty());
+}
+
+#[tokio::test]
+#[allow(clippy::disallowed_methods)]
+async fn a_copy_that_holds_another_state_is_refused() {
+    let (dir, other) = (TempDir::new(), TempDir::new());
+    let ids = Sequence::new("rust");
+    rust_start(dir.path(), &ids, "SELECT 1").await;
+    rust_start(other.path(), &ids, "SELECT 1").await;
+    let source = Connection::open(dir.join(DB_FILE_NAME)).unwrap();
+
+    verify_copy(&source, &dir.join(DB_FILE_NAME)).unwrap();
+    let refused = verify_copy(&source, &other.join(DB_FILE_NAME)).unwrap_err();
+
+    assert!(refused.to_string().contains("does not hold"), "{refused}");
+}
+
+#[tokio::test]
+async fn what_a_stopped_copy_or_restore_left_is_removed_at_start() {
+    let dir = TempDir::new();
+    let ids = Sequence::new("rust");
+    rust_start(dir.path(), &ids, "SELECT 1").await;
+    let left = [
+        format!("{BACKUPS_DIR}/.partial/{DB_FILE_NAME}"),
+        format!("{DB_FILE_NAME}.restoring"),
+        format!("{DB_FILE_NAME}.restoring-journal"),
+    ];
+    for round in ["no copy is due", "a copy is due"] {
+        for name in &left {
+            private_file(&dir.join(name), "half done");
+        }
+        rust_start(dir.path(), &ids, "SELECT 1").await;
+        for name in &left {
+            assert!(!dir.join(name).exists(), "{round}: {name}");
+        }
+        go_start(dir.path(), "go-1", "SELECT 1");
     }
-    // A journal left by the host being left behind must not be played into the copy.
-    private_file(&dir.join(&format!("{DB_FILE_NAME}-journal")), "stale");
+}
 
-    restore_backup(dir.path(), "pre-rust-000001-go-1").unwrap();
+/// The copy comes before the settings and the migrations: what is run before the first write
+/// finds the database as it was left, here still in write-ahead mode.
+#[test]
+#[allow(clippy::disallowed_methods)]
+fn what_comes_before_the_first_write_sees_the_database_unchanged() {
+    let dir = TempDir::new();
+    let database = dir.join(DB_FILE_NAME);
+    private_file(&database, "");
+    Connection::open(&database).unwrap().execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE t (x)").unwrap();
+    let lock = DirLock::acquire(dir.path()).unwrap();
+    let mode = Mutex::new(String::new());
 
-    assert!(!dir.join(&format!("{DB_FILE_NAME}-journal")).exists());
-    assert_eq!(rows(&dir.join(DB_FILE_NAME)), ["from go"]);
-    assert_eq!(mode(&dir.join(DB_FILE_NAME)), 0o600);
-    assert_eq!(fs::read_to_string(dir.join("workspaces/w1/accepted.toml")).unwrap(), "before");
-    let replaced = dir.join(BACKUPS_DIR).join("replaced-000001-by-restore");
-    assert_eq!(fs::read_to_string(replaced.join(format!("{DB_FILE_NAME}-journal"))).unwrap(), "stale");
-    assert_eq!(fs::read_to_string(replaced.join("workspaces/w1/accepted.toml")).unwrap(), "after");
-    fs::remove_file(replaced.join(format!("{DB_FILE_NAME}-journal"))).unwrap();
-    assert_eq!(rows(&replaced.join(DB_FILE_NAME)), ["from go", "from rust"]);
-    for _ in 0..3 {
-        restore_backup(dir.path(), "pre-rust-000001-go-1").unwrap();
+    crate::db::open(lock.dir(), |db| {
+        *mode.lock().unwrap() = db.query_row("PRAGMA journal_mode", [], |row| row.get(0)).unwrap();
+        Ok(())
+    })
+    .unwrap();
+
+    assert_eq!(*mode.lock().unwrap(), "wal");
+}
+
+/// By number, not by name: the first copy and the two newest stay.
+#[tokio::test]
+async fn which_copies_are_kept_follows_their_numbers() {
+    let dir = TempDir::new();
+    let ids = Sequence::new("rust");
+    rust_start(dir.path(), &ids, "SELECT 1").await;
+    for name in ["pre-rust-10-b", "pre-rust-2-a", "pre-rust-9-c", "pre-rust-5-d"] {
+        fs::DirBuilder::new().mode(0o700).create(dir.join(BACKUPS_DIR).join(name)).unwrap();
     }
-    let kept = fs::read_dir(dir.join(BACKUPS_DIR))
-        .unwrap()
-        .filter(|entry| entry.as_ref().unwrap().file_name().to_string_lossy().starts_with("replaced-"))
-        .count();
-    assert_eq!(kept, 2);
+    go_start(dir.path(), "go-1", "SELECT 1");
+    rust_start(dir.path(), &ids, "SELECT 1").await;
+
+    assert_eq!(copies(dir.path()), ["pre-rust-2-a", "pre-rust-10-b", "pre-rust-000011-go-1"]);
+}
+
+#[tokio::test]
+async fn a_copy_is_announced_and_needs_room_on_the_disk() {
+    let dir = TempDir::new();
+    let ids = Sequence::new("rust");
+    rust_start(dir.path(), &ids, "SELECT 1").await;
+    go_start(dir.path(), "go-1", "SELECT 1");
+    let said = Mutex::new(Vec::new());
+    let say = |line: &str| said.lock().unwrap().push(line.to_owned());
+
+    let lock = DirLock::acquire(dir.path()).unwrap();
+    let full = Surroundings { say: &say, free: &|_| Ok(1 << 20) };
+    let opened = crate::db::open(lock.dir(), |db| before_first_write(lock.dir(), db, "rust-9", &full));
+    let refused = opened.err().unwrap().to_string();
+    assert!(refused.contains("not enough free disk space: the copy needs") && refused.contains("1 MB are free"), "{refused}");
+    assert!(said.lock().unwrap().is_empty());
+    assert!(copies(dir.path()).is_empty());
+
+    let roomy = Surroundings { say: &say, free: &|_| Ok(1 << 40) };
+    crate::db::open(lock.dir(), |db| before_first_write(lock.dir(), db, "rust-9", &roomy)).unwrap();
+    assert_eq!(*said.lock().unwrap(), ["copying the database before the first start, 1 MB", "the database is copied"]);
+    assert_eq!(copies(dir.path()), ["pre-rust-000001-go-1"]);
 }

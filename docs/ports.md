@@ -771,12 +771,12 @@ its own vendor's included, to `auto`.
 ### What the GPUI desktop calls, from start to a working session (work list of FUG-629)
 
 Every Host API call and topic `desktop-gpui` uses (the descriptors of `fugue-hostlink`), against `fugue-hostd`. "Served" means
-the method is registered and has contract cases; no run of the desktop against `fugue-hostd` was made, so FUG-629 has to start
-one, find the host (`host.json` and the socket, both written as the Go host writes them) and pass the `Hello` checks.
+the method is registered and has contract cases. The desktop's launcher has started `fugue-hostd` and found it by `host.json`
+and the socket, both written as the Go host writes them; no run of the app's window against it was made.
 
 | Step | Calls and topics | `fugue-hostd` |
 | --- | --- | --- |
-| Start the host | runs `fugue serve --app-idle-grace`, the binary beside its own (`bin/fugue` in a cargo run) | missing: `fugue-hostd` has another name, ignores its arguments, does not stop by itself once the app is gone and does not detach |
+| Start the host | runs `fugue serve --app-idle-grace`, the binary beside its own (`bin/fugue` in a cargo run) | served: the same command line, idle stop and detaching. The desktop starts `fugue-hostd` only with `SYNX_FUGUE_HOST_IMPL=rust` |
 | Connect | `HostService.Hello`, `HostStatus`, `Subscribe` | served |
 | Vault | `VaultService.GetStatus`, `Setup`, `Unlock`, `UnlockWithRecovery`, `Lock`; topic `vault`; `SecretService.ListSecrets`, `PutSecret`, `DeleteSecret` | served |
 | Window | `AppStateService.ListWindows`, `PutWindow`, `GetPreferences`, `PutPreferences` | served |
@@ -971,12 +971,18 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
 - `serve` and `serve --app-idle-grace` are the command lines of the Go host; anything else exits 2 with the
   usage. `restore-backup [<name>]` and `--version` are `fugue-hostd`'s own.
 - A held data directory exits 8 and a newer schema 9, the codes the desktop reads. A Go host started while
-  `fugue-hostd` serves leaves earlier, with 1, because it takes the socket before the lock.
+  `fugue-hostd` serves leaves earlier, with 1, because it takes the socket before the lock. Started at the same
+  moment, `fugue-hostd` may hold the lock while the Go host holds the socket, so it tries the socket again for
+  about a second and serves.
 - The log goes to stderr, as the Go host's does; the line format differs. A line stderr does not take at once
   is dropped, so that neither a request nor an exit waits for a reader.
 - Before the first write to a database another host wrote last, `fugue-storage` copies it and the accepted
   workspace configurations to `<data>/backups`, checks the copy and refuses to start without it. The Go host
-  has nothing like it. Both hosts apply the same migrations, so the Go host also opens what `fugue-hostd`
+  has nothing like it. It says so on stderr before and after, needs room for the copy, and the desktop waits up
+  to ten minutes for a Rust host that still runs.
+- `restore-backup` keeps the database it replaces and never removes a kept one. The old database keeps the name
+  `fugue.db` until the copy takes it in one rename, so a killed restore leaves neither host without a database.
+  Only `fugue-hostd` undoes or finishes such a restore. Both hosts apply the same migrations, so the Go host also opens what `fugue-hostd`
   wrote without a restore. A schema change of one of them ends that.
 - The desktop starts `fugue-hostd` only with `SYNX_FUGUE_HOST_IMPL=rust`
   ([desktop-gpui/README.md](../desktop-gpui/README.md)). It is off by default.

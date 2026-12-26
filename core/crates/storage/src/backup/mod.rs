@@ -7,9 +7,10 @@
 //! kept. Nothing is encrypted or decrypted on the way: what is sealed in the source is sealed in
 //! the copy.
 //!
-//! Not copied, because a Rust host does not rewrite them or a copy would do harm: the vendor
-//! homes (their logins rotate, and a second copy of a token is a second place to lose it), the
-//! turn snapshots, the logs and the user's own `fugue.toml` files.
+//! Not copied: the vendor homes (their logins rotate, and a second copy of a token is a second
+//! place to lose it), the turn snapshots, the logs, and what lives in the user's Fugue home. A
+//! Rust host does rewrite `fugue.toml` there, and deleting a workspace removes its directory: a
+//! restore brings neither back.
 
 mod files;
 mod restore;
@@ -23,11 +24,15 @@ use crate::datadir::DataDir;
 use crate::error::db_error;
 use crate::DB_FILE_NAME;
 
-pub use restore::{list_backups, restore_backup};
+pub(crate) use restore::recover;
+pub use restore::{list_backups, restore_backup, Backup};
+#[cfg(test)]
+pub(crate) use restore::{restore_stopping, Step};
 
 /// The directory of the copies, inside the data directory.
 pub const BACKUPS_DIR: &str = "backups";
 const PREFIX: &str = "pre-rust-";
+/// The name under which a copy is put together.
 const PARTIAL: &str = ".partial";
 const RUST_HOSTS: &str = "rust-hosts";
 /// Copies kept besides the first one.
@@ -37,16 +42,33 @@ const KEPT_NEWEST: usize = 2;
 const REMEMBERED: usize = 16;
 /// An owner that cannot be named: it matches no record and no earlier copy.
 const UNKNOWN_OWNER: &str = "unknown";
+/// The files SQLite keeps beside a database.
+const SIDECARS: [&str; 3] = ["-journal", "-wal", "-shm"];
+/// Kept free beside the copy, for what SQLite writes while it copies.
+const SPARE: u64 = 16 << 20;
+
+/// What the copy needs from the host that takes it.
+pub(crate) struct Surroundings<'a> {
+    /// Says one line to whoever waits for the host: a copy can take minutes.
+    pub say: &'a dyn Fn(&str),
+    /// The bytes free on the disk of a directory.
+    pub free: &'a dyn Fn(&Path) -> Result<u64, Error>,
+}
+
+impl<'a> Surroundings<'a> {
+    pub(crate) fn of_disk(say: &'a dyn Fn(&str)) -> Self {
+        Self { say, free: &files::free_space }
+    }
+}
 
 /// Makes sure what the last host left in `db` is kept, before this one, named `incarnation`,
 /// writes anything. Called with the data directory locked and the database not yet configured or
 /// migrated. It fails when the copy cannot be made or does not check out, and nothing of the data
 /// has been changed then.
-pub(crate) fn before_first_write(dir: &DataDir, db: &Connection, incarnation: &str) -> Result<(), Error> {
+pub(crate) fn before_first_write(dir: &DataDir, db: &Connection, incarnation: &str, around: &Surroundings<'_>) -> Result<(), Error> {
     let owner = last_owner(db)?;
     let backups = dir.path().join(BACKUPS_DIR);
     files::private_dir(&backups)?;
-    files::remove_tree(&backups.join(PARTIAL))?;
     let record = backups.join(RUST_HOSTS);
     // A record that cannot be read names nobody: that costs a copy, never loses one.
     let mut hosts: Vec<String> = files::read_regular(&record).ok().flatten().map(lines).unwrap_or_default();
@@ -54,7 +76,7 @@ pub(crate) fn before_first_write(dir: &DataDir, db: &Connection, incarnation: &s
         if !hosts.contains(&owner) {
             match entries(&backups, PREFIX)?.into_iter().find(|(_, name)| owner != UNKNOWN_OWNER && owner_of(name) == Some(&owner)) {
                 Some((_, name)) => check(&backups.join(name).join(DB_FILE_NAME))?,
-                None => make(dir, db, &backups, &owner)?,
+                None => make(dir, db, &backups, &owner, around)?,
             }
         }
     }
@@ -109,9 +131,13 @@ fn next_entry(backups: &Path, prefix: &str, suffix: &str) -> Result<PathBuf, Err
 
 /// Copies into `backups/.partial`, checks the copy and only then gives it its name, so that a
 /// directory with a name is always a whole, checked copy.
-fn make(dir: &DataDir, db: &Connection, backups: &Path, owner: &str) -> Result<(), Error> {
+fn make(dir: &DataDir, db: &Connection, backups: &Path, owner: &str, around: &Surroundings<'_>) -> Result<(), Error> {
     let partial = backups.join(PARTIAL);
-    let made = fill(dir, db, &partial).and_then(|()| {
+    let made = room_for_copy(dir.path(), around).and_then(|size| {
+        (around.say)(&format!("copying the database before the first start, {} MB", megabytes(size)));
+        fill(dir, db, &partial)
+    });
+    let made = made.and_then(|()| {
         let named = next_entry(backups, PREFIX, owner)?;
         files::rename(&partial, &named)
     });
@@ -120,19 +146,44 @@ fn make(dir: &DataDir, db: &Connection, backups: &Path, owner: &str) -> Result<(
         let _left = files::remove_tree(&partial);
         return Err(Error::wrap(Code::FailedPrecondition, "the database could not be backed up before the first write", err));
     }
+    (around.say)("the database is copied");
     prune(backups)
+}
+
+fn megabytes(bytes: u64) -> u64 {
+    bytes.div_ceil(1 << 20)
+}
+
+/// The size of the database and what lies beside it, if the disk has room for a copy.
+fn room_for_copy(dir: &Path, around: &Surroundings<'_>) -> Result<u64, Error> {
+    let mut size = files::size(&dir.join(DB_FILE_NAME))?;
+    for side in SIDECARS {
+        size = size.saturating_add(files::size(&dir.join(format!("{DB_FILE_NAME}{side}")))?);
+    }
+    let (needed, free) = (size.saturating_add(SPARE), (around.free)(dir)?);
+    if free < needed {
+        let message = format!("not enough free disk space: the copy needs {} MB and {} MB are free", megabytes(needed), free >> 20);
+        return Err(Error::new(Code::FailedPrecondition, message));
+    }
+    Ok(size)
 }
 
 fn fill(dir: &DataDir, db: &Connection, partial: &Path) -> Result<(), Error> {
     files::private_dir(partial)?;
     let copy = partial.join(DB_FILE_NAME);
     copy_database(db, &copy)?;
-    check(&copy)?;
-    if content(&open_copy(&copy)?)? != content(db)? {
-        return Err(Error::new(Code::Internal, "the copy does not hold what the database holds"));
-    }
+    verify_copy(db, &copy)?;
     files::copy_accepted(dir.path(), partial)?;
     files::sync(partial)
+}
+
+/// Fails unless the file at `copy` reads through and holds what `source` holds.
+pub(crate) fn verify_copy(source: &Connection, copy: &Path) -> Result<(), Error> {
+    check(copy)?;
+    if content(&open_copy(copy)?)? != content(source)? {
+        return Err(Error::new(Code::Internal, "the copy does not hold what the database holds"));
+    }
+    Ok(())
 }
 
 /// What the copy must agree on with its source: the tables, the migrations and the last host.

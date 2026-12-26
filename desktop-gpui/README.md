@@ -323,14 +323,24 @@ SYNX_FUGUE_HOST_IMPL=rust task run
 - The Rust host serves less than the Go host; [docs/ports.md](../docs/ports.md) lists what is missing (FUG-629).
 - Before its first write to data the Go host wrote, it copies `fugue.db` and the accepted workspace configurations to
   `backups/pre-rust-<n>-<id>` in the data directory (private modes; the first copy and the two newest are kept), and
-  does not start when the copy fails. With a large database the app can say the host did not start in time while the
-  copy is made: wait and use Retry.
+  does not start when the copy fails or the disk has no room for it. A large database takes minutes on a busy disk: the
+  app waits up to ten minutes for a Rust host that is still running, and `logs/host-<n>.log` says when the copy starts
+  and ends.
 - The way back needs nothing: the Go host opens what the Rust host wrote. To drop what the Rust host wrote as well, with
-  no host running: `bin/fugue-hostd restore-backup` lists the copies and `bin/fugue-hostd restore-backup <name>` puts one
-  back, keeping what it replaces under `backups/replaced-<n>-by-restore`. Both act on `SYNX_FUGUE_DATA_DIR`, or the
-  default data directory.
-- A copy holds the database as it was: what was sealed stays sealed, and a secret deleted later, or an old master
-  password, still opens it. Delete `backups/` when the copies are no longer wanted.
+  no host running: `bin/fugue-hostd restore-backup` lists the copies with their date and size, and
+  `bin/fugue-hostd restore-backup <name>` puts one back. Both act on `SYNX_FUGUE_DATA_DIR`, or the default data
+  directory. What it replaces stays in `backups/replaced-<n>-by-restore`; the command says so, and the same command with
+  that name puts it back.
+- A restore brings back the database and the accepted configurations only. A `fugue.toml` the Rust host rewrote stays as
+  it is, and a workspace directory removed by deleting the workspace does not come back.
+- A restore that was killed leaves the old database or the copy in place, never none. The next start of the Rust host or
+  the next `restore-backup <name>` undoes or finishes it.
+- A copy holds everything the database held then. What was sealed stays sealed, but a secret deleted since and a session
+  purged since are still in it, and with an old copy an old master password still opens the data key.
+- Nothing removes a `replaced-*` directory, and nothing removes copies by age. To free the space, delete the directories
+  under `backups/` that are no longer wanted. After the trial, with no host running, delete them all:
+  - Linux: `rm -rf -- "${SYNX_FUGUE_DATA_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/Fugue}/backups"`
+  - macOS: `rm -rf -- "${SYNX_FUGUE_DATA_DIR:-$HOME/Library/Application Support/Fugue}/backups"`
 
 ## Direct crates
 

@@ -1,5 +1,6 @@
 //! Starting the host and waiting for it, ported from `desktop/src/main/hostLifecycle.ts`: probe; if no trusted host
-//! answers, start one and poll (50 ms, doubling to 100 ms) for up to 10 s; map the exit of a host that ended
+//! answers, start one and poll (50 ms, doubling to 100 ms) for up to 10 s, or for as long as `Deps::deadline`
+//! gives a host that still runs; map the exit of a host that ended
 //! before it served (8: data directory in use, 9: store unsupported, anything else non-zero). Exit 8 is given ten
 //! polls to settle, because a second host loses the lock only while the first is still writing its socket.
 //! The machine comes in through `Deps`, so the loop is tested without a process or a clock.
@@ -11,6 +12,9 @@ use fugue_hostlink::LinkError;
 use super::error::{Refusal, StartError};
 
 pub const STARTUP_DEADLINE: Duration = Duration::from_secs(10);
+/// The Rust host copies the database before its first start on a data directory, and a large one on a busy
+/// disk takes minutes.
+pub const RUST_STARTUP_DEADLINE: Duration = Duration::from_secs(600);
 pub const EXIT_DATA_DIR_IN_USE: i32 = 8;
 pub const EXIT_STORE_UNSUPPORTED: i32 = 9;
 const EXIT_SETTLE_POLLS: u32 = 10;
@@ -27,6 +31,10 @@ pub trait Deps {
     fn probe(&mut self) -> Result<(), LinkError>;
     /// Vets the binary, opens the log, resolves PATH and starts `fugue serve --app-idle-grace`.
     fn launch(&mut self) -> Result<Box<dyn Child>, StartError>;
+    /// How long the started host may take to answer while it runs.
+    fn deadline(&self) -> Duration {
+        STARTUP_DEADLINE
+    }
     fn elapsed(&mut self) -> Duration;
     fn sleep(&mut self, d: Duration);
 }
@@ -60,7 +68,8 @@ pub fn ensure_host(deps: &mut dyn Deps) -> Result<Started, StartError> {
             Err(LinkError::NotRunning) => {}
             Err(other) => return Err(fatal(other)),
         }
-        if let Some(code) = child.exit_code() {
+        let exit = child.exit_code();
+        if let Some(code) = exit {
             exit_polls += 1;
             match code {
                 EXIT_STORE_UNSUPPORTED => return Err(StartError::Refused(Refusal::StoreUnsupported)),
@@ -70,7 +79,10 @@ pub fn ensure_host(deps: &mut dyn Deps) -> Result<Started, StartError> {
                 _ => {}
             }
         }
-        let remaining = STARTUP_DEADLINE.saturating_sub(deps.elapsed());
+        // A host that ended with a code is refused above within ten polls; one that ended with 0 is waited for
+        // no longer than any start.
+        let limit = if exit == Some(0) { STARTUP_DEADLINE } else { deps.deadline() };
+        let remaining = limit.saturating_sub(deps.elapsed());
         if remaining.is_zero() {
             return Err(StartError::Timeout);
         }
@@ -85,10 +97,13 @@ mod tests {
 
     use super::*;
 
-    struct Exit(Option<i32>);
+    struct Exit(Option<i32>, u32);
     impl Child for Exit {
         fn exit_code(&mut self) -> Option<i32> {
-            self.0
+            // The first `self.1` looks find it running.
+            let running = self.1 > 0;
+            self.1 = self.1.saturating_sub(1);
+            self.0.filter(|_| !running)
         }
     }
 
@@ -98,11 +113,15 @@ mod tests {
         exit: Option<i32>,
         launch_error: Option<StartError>,
         now: Duration,
+        deadline: Duration,
+        /// The host ends with `exit` only from this time on.
+        ends_at: Duration,
     }
 
     impl Fake {
         fn new(probes: Vec<Result<(), LinkError>>) -> Self {
-            Self { probes: probes.into(), launched: 0, exit: None, launch_error: None, now: Duration::ZERO }
+            let (now, ends_at, deadline) = (Duration::ZERO, Duration::ZERO, STARTUP_DEADLINE);
+            Self { probes: probes.into(), launched: 0, exit: None, launch_error: None, now, deadline, ends_at }
         }
     }
 
@@ -114,8 +133,12 @@ mod tests {
             self.launched += 1;
             match self.launch_error.clone() {
                 Some(err) => Err(err),
-                None => Ok(Box::new(Exit(self.exit))),
+                // One look each 100 ms.
+                None => Ok(Box::new(Exit(self.exit, u32::try_from(self.ends_at.as_millis() / 100).unwrap()))),
             }
+        }
+        fn deadline(&self) -> Duration {
+            self.deadline
         }
         fn elapsed(&mut self) -> Duration {
             self.now
@@ -191,6 +214,39 @@ mod tests {
         let mut fake = Fake::new(vec![]);
         fake.exit = Some(0);
         assert_eq!(ensure_host(&mut fake), Err(StartError::Timeout));
+    }
+
+    #[test]
+    fn a_host_given_longer_is_waited_for_while_it_runs() {
+        let mut probes: Vec<_> = (0..400).map(|_| Err(LinkError::NotRunning)).collect();
+        probes.push(Ok(()));
+        let mut fake = Fake::new(probes);
+        fake.deadline = RUST_STARTUP_DEADLINE;
+        assert_eq!(ensure_host(&mut fake), Ok(Started { spawned: true }));
+        assert!(fake.now > STARTUP_DEADLINE, "{:?}", fake.now);
+
+        let mut fake = Fake::new(vec![]);
+        fake.deadline = RUST_STARTUP_DEADLINE;
+        assert_eq!(ensure_host(&mut fake), Err(StartError::Timeout));
+        assert_eq!(fake.now, RUST_STARTUP_DEADLINE);
+    }
+
+    #[test]
+    fn a_host_that_fails_after_a_long_copy_is_refused_at_once() {
+        for (code, refusal) in [(1, Refusal::Exited(1)), (8, Refusal::DataDirInUse)] {
+            let mut fake = Fake::new(vec![]);
+            (fake.deadline, fake.ends_at, fake.exit) = (RUST_STARTUP_DEADLINE, Duration::from_secs(30), Some(code));
+            assert_eq!(ensure_host(&mut fake), Err(StartError::Refused(refusal)));
+            assert!(fake.now < Duration::from_secs(32), "{:?}", fake.now);
+        }
+    }
+
+    #[test]
+    fn a_host_that_ended_with_0_is_not_given_the_long_wait() {
+        let mut fake = Fake::new(vec![]);
+        (fake.deadline, fake.exit) = (RUST_STARTUP_DEADLINE, Some(0));
+        assert_eq!(ensure_host(&mut fake), Err(StartError::Timeout));
+        assert_eq!(fake.now, STARTUP_DEADLINE);
     }
 
     #[test]

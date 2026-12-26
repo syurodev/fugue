@@ -207,7 +207,7 @@ func readScratchFile(t *testing.T, dir, name string) []byte {
 
 // savedWindows starts the host of kind, saves the window put, if any, and
 // returns the ids of the saved windows; while runs while the host serves.
-func savedWindows(t *testing.T, kind string, s scratch, put string, while func()) []string {
+func savedWindows(t *testing.T, kind string, s scratch, put string, while func(*proc)) []string {
 	t.Helper()
 	p := spawnHost(t, kind, s)
 	hc := joinHost(t, awaitServing(t, p, s.dataDir).SocketPath, hostv1.ClientKind_CLIENT_KIND_APP)
@@ -228,7 +228,7 @@ func savedWindows(t *testing.T, kind string, s scratch, put string, while func()
 	}
 	slices.Sort(ids)
 	if while != nil {
-		while()
+		while(p)
 	}
 	stopHost(t, p)
 	return ids
@@ -254,8 +254,15 @@ func TestRustHostWayBack(t *testing.T) {
 	s := newScratch(t, probeGoHost, "")
 	savedWindows(t, probeGoHost, s, windowOne, nil)
 
-	savedWindows(t, probeRustHost, s, windowTwo, func() {
-		_, name := restoreBackup(t, s)
+	savedWindows(t, probeRustHost, s, windowTwo, func(p *proc) {
+		said := p.stderr.String()
+		for _, line := range []string{"copying the database before the first start, ", "the database is copied"} {
+			if !strings.Contains(said, line) {
+				t.Errorf("fugue-hostd did not say %q: %s", line, said)
+			}
+		}
+		_, listed := restoreBackup(t, s)
+		name, _, _ := strings.Cut(listed, " ")
 		if code, _ := restoreBackup(t, s, name); code != client.ExitDataDirInUse {
 			t.Errorf("a restore under a running host exited %d, want %d", code, client.ExitDataDirInUse)
 		}
@@ -266,14 +273,29 @@ func TestRustHostWayBack(t *testing.T) {
 		t.Errorf("the Go host reads %q from what fugue-hostd wrote, want %q", got, both)
 	}
 
-	code, name := restoreBackup(t, s)
-	if code != exitOK || !strings.HasPrefix(name, "pre-rust-000001-") || strings.Contains(name, "\n") {
-		t.Fatalf("the list of backups: exit %d, %q", code, name)
+	code, listed := restoreBackup(t, s)
+	if code != exitOK || !strings.HasPrefix(listed, "pre-rust-000001-") || strings.Contains(listed, "\n") {
+		t.Fatalf("the list of backups: exit %d, %q", code, listed)
 	}
-	if code, said := restoreBackup(t, s, name); code != exitOK {
-		t.Fatalf("restore: exit %d, %q", code, said)
-	}
+	name, _, _ := strings.Cut(listed, " ")
+	replaced := restored(t, s, name)
 	if got, want := savedWindows(t, probeGoHost, s, "", nil), []string{windowOne}; !slices.Equal(got, want) {
 		t.Errorf("the Go host reads %q from the restored copy, want %q", got, want)
 	}
+	restored(t, s, replaced)
+	if got := savedWindows(t, probeGoHost, s, "", nil); !slices.Equal(got, both) {
+		t.Errorf("the Go host reads %q from what the restore had replaced, want %q", got, both)
+	}
+}
+
+// restored puts the backup `name` back and returns the name it says the
+// replaced database has.
+func restored(t *testing.T, s scratch, name string) string {
+	t.Helper()
+	code, said := restoreBackup(t, s, name)
+	_, kept, found := strings.Cut(said, "put it back with: fugue-hostd restore-backup ")
+	if code != exitOK || !found || !strings.HasPrefix(kept, "replaced-") {
+		t.Fatalf("restore %s: exit %d, %q", name, code, said)
+	}
+	return kept
 }
