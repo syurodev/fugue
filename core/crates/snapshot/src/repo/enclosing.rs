@@ -95,15 +95,24 @@ fn holds_repository(dot: &Path) -> bool {
     dot.join("HEAD").is_file() && dot.join("objects").is_dir() && dot.join("refs").is_dir()
 }
 
-/// The nearest directory at or above `work_tree` that git would take as its repository. One of
-/// another owner is passed over, as git does not use it either.
+/// The nearest directory at or above `work_tree` that git would take as its repository.
 pub(crate) fn enclosing(work_tree: &Path, protected: &Protected) -> Enclosing {
-    let owner = std::fs::metadata(work_tree).map(|meta| meta.uid()).ok();
+    owned_by(work_tree, protected, std::fs::metadata(work_tree).map(|meta| meta.uid()).ok())
+}
+
+/// [`enclosing`] for the owner of the work tree. A repository of another owner is passed over, but
+/// git uses it where the user says it is safe, so what it tracks and excludes is then unknown.
+pub(crate) fn owned_by(work_tree: &Path, protected: &Protected, owner: Option<u32>) -> Enclosing {
+    let mut foreign = false;
     for base in work_tree.ancestors() {
         let dot = base.join(".git");
         let Ok(meta) = std::fs::symlink_metadata(&dot) else { continue };
         // Git passes over a directory that holds no repository.
-        if Some(meta.uid()) != owner || (meta.is_dir() && !holds_repository(&dot)) {
+        if meta.is_dir() && !holds_repository(&dot) {
+            continue;
+        }
+        if Some(meta.uid()) != owner {
+            foreign = true;
             continue;
         }
         let dirs = if protected.covers(&dot) {
@@ -116,9 +125,9 @@ pub(crate) fn enclosing(work_tree: &Path, protected: &Protected) -> Enclosing {
             None
         };
         let prefix = work_tree.strip_prefix(base).map(|rel| rel.as_os_str().as_bytes().to_vec()).unwrap_or_default();
-        let unknown = dirs.is_none();
+        let unknown = foreign || dirs.is_none();
         let (git_dir, common) = dirs.map_or((None, None), |(git, common)| (Some(git), Some(common)));
         return Enclosing { base: base.to_path_buf(), prefix, git_dir, common, unknown };
     }
-    Enclosing::none(work_tree)
+    Enclosing { unknown: foreign, ..Enclosing::none(work_tree) }
 }

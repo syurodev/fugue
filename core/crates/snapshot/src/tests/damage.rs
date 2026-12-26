@@ -154,7 +154,7 @@ async fn a_path_that_changes_type_under_the_scan_is_taken_on_the_second_try() {
     let real = std::env::split_paths(&std::env::var_os("PATH").unwrap()).map(|dir| dir.join("git")).find(|git| git.is_file());
     let (program, once, file) = (fx.temp.0.join("git"), fx.temp.0.join("once"), fx.tree.join("f"));
     let body = format!(
-        "case \"$*\" in\n*update-index*--add*) if [ ! -e '{once}' ]; then : >'{once}'; rm '{file}'; mkdir '{file}'; echo x >'{file}'/g; fi;;\nesac\nexec '{}' \"$@\"",
+        "case \"$*\" in\n*write-tree*) if [ ! -e '{once}' ]; then : >'{once}'; rm '{file}'; mkdir '{file}'; echo x >'{file}'/g; exit 128; fi;;\nesac\nexec '{}' \"$@\"",
         real.unwrap().display(),
         once = once.display(),
         file = file.display(),
@@ -178,7 +178,7 @@ async fn a_file_git_did_not_take_is_counted() {
     let program = fx.temp.0.join("git");
     // As a git that passes over a name with a warning and succeeds.
     let body = format!(
-        "case \"$*\" in\n*update-index*--add*) sed -z '/^victim$/d' | '{git}' \"$@\";;\n*) exec '{git}' \"$@\";;\nesac",
+        "case \"$*\" in\n*update-index*--index-info*) sed -z '/\\tvictim$/d' | '{git}' \"$@\";;\n*) exec '{git}' \"$@\";;\nesac",
         git = real.unwrap().display(),
     );
     script(&program, &body);

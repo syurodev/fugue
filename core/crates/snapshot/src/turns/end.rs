@@ -84,7 +84,8 @@ fn honest(changes: Vec<Change>, start: &Captured, end: &Captured) -> (Vec<Change
     let hidden = [SkipReason::TooLarge, SkipReason::Ignored, SkipReason::Excluded];
     let after: HashSet<&[u8]> = unrecorded(&end.skipped, &hidden).collect();
     let rules_changed = start.rules != end.rules || changes.iter().any(|change| is_ignore_file(&change.path));
-    let known: HashSet<&Vec<u8>> = start.nested.iter().chain(&end.linked).collect();
+    // A linked working tree that appears during the turn counts too: the agent may work there.
+    let known: HashSet<&Vec<u8>> = start.nested.iter().collect();
     let appeared = end.nested.iter().filter(|dir| !known.contains(dir)).count();
     let mut skipped = end.skipped.len() + appeared + usize::from(start.incomplete || end.incomplete) + usize::from(rules_changed);
     let kept = changes

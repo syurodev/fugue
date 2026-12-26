@@ -180,6 +180,9 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + '
     tokio::task::spawn_blocking(work).await.map_err(|_| error::internal("reading the ignore rules stopped"))?
 }
 
+/// A name no rule is written for.
+const ANY_NAME: &[u8] = b"fugue-any-name";
+
 impl Outer {
     /// Reads the rules that apply to `work_tree`. A home directory, or the file system root, that
     /// ignores the whole tree (a repository of dot files) is not taken as its repository.
@@ -194,9 +197,16 @@ impl Outer {
         if prefix_ignored {
             let base = &outer.enclosing.base;
             let home = Some(base) == context.home.as_ref() || base.parent().is_none();
-            // With nothing tracked in it, the directory is not part of that repository.
-            if home || (outer.listed.tracked.is_empty() && !outer.incomplete) {
+            if home {
                 return Self::of(context, lease, shadow, Enclosing::none(work_tree), cache).await;
+            }
+            // With nothing tracked in it, the directory is not part of that repository, but the
+            // rules there still name what is secret: they are asked as if it were the top.
+            if outer.listed.tracked.is_empty() && !outer.incomplete {
+                outer.enclosing.prefix.clear();
+                // Rules that ignore any name leave nothing to record, which the turn says.
+                outer.incomplete = !outer.check(context, lease, &[ANY_NAME]).await?.is_empty();
+                return Ok(outer);
             }
             outer.incomplete = true;
         }

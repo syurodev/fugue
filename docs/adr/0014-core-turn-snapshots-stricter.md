@@ -31,10 +31,15 @@ hostile input, and it can hold secrets that the user's git ignores. The Go host 
   not looked into. Over 1,000 such files, over 512 such directories or over 64 KiB of their paths,
   what is over stays out and the turn says `partial`.
 - The enclosing repository is found without running git in it. A `.git` directory needs `HEAD`,
-  `objects`, `refs` and the owner of the session's directory. A `.git` file is followed only to a
-  linked working tree that points back, or to a submodule's directory under a repository above. A
-  repository that ignores the whole directory and tracks nothing in it, such as a home directory of
-  dot files, is not taken as its repository, and its other rules do not apply either.
+  `objects`, `refs` and the owner of the session's directory. One of another owner is passed over,
+  and the turn says `partial`, since git uses it where the user says it is safe. A `.git` file is
+  followed only to a linked working tree that points back, or to a submodule's directory under a
+  repository above.
+- A repository that ignores the whole directory and tracks nothing in it is not taken as its
+  repository, but its rules are still asked, as if the directory were its top, so that the files it
+  names as secret stay out. Where they ignore any name there, nothing is recorded and the turn says
+  `partial`. The rules of a home directory or the file system root that ignores the directory, such
+  as a repository of dot files, do not apply at all.
 - Of the user's global configuration only the excludes and attributes settings are read, included
   files too. A conditional include is evaluated outside any repository, so one that depends on the
   repository does not apply.
@@ -46,7 +51,8 @@ hostile input, and it can hold secrets that the user's git ignores. The Go host 
   could not be read as git reads it, when an ignore rule changed during the turn, or when a
   repository appeared inside the directory. Files of a repository that stopped being one during the
   turn are counted, not listed as added. A linked working tree inside the directory, one whose git
-  directory points back to it, is left out on purpose and not counted.
+  directory points back to it, is left out on purpose: one that was there when the turn began is not
+  counted, one that appeared during the turn is.
 - The end of a turn reports whether the secret scan covered every added line, also when it found
   nothing. A file git takes for binary is not read, so it makes the scan incomplete. No attribute of
   the tree can hide a file's lines from the scan.
@@ -75,13 +81,15 @@ hostile input, and it can hold secrets that the user's git ignores. The Go host 
   more), so that a turn does not wait behind a cold directory.
 - A shadow repository that fails is checked by itself (`git fsck --connectivity-only` and a read of
   every object) and made anew only when that finds damage and no turn holds a snapshot in it. A
-  project that changes under a snapshot keeps its shadow.
+  project that changes under a snapshot keeps its shadow. A turn gives that check a quarter of its
+  cap; one that did not end is left to priming and the clean-up.
 - The temporary files of a killed git are removed, and a clean-up that outlived its host is locked
-  out. Where `fast-import` stops, the files go through the index instead.
-- A session's directory must be given by its canonical path, checked where it is used. On Linux git
-  starts inside the directory that was checked, so a path swapped for a link leads nowhere else. On
-  other systems the path is looked at again after the snapshot; a swap that is undone before that
-  is not seen.
+  out.
+- A session's directory must be given by its canonical path, checked where it is used. git stores
+  nothing it read by a path of its own: the files are read through the directory that was checked,
+  go to `fast-import` as blobs, and the index takes them by their hashes. git still follows a path to
+  list the files, read the ignore rules and compare, also when started inside that directory (on
+  Linux), so a directory swapped for a link can change which names are recorded, not whose bytes.
 - A shadow repository still over its disk ceiling when packed is kept and reported: a new one would
   be as large. The Go host removes it.
 - The shadow repository is readable by its owner only.

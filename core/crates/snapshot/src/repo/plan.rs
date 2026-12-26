@@ -14,26 +14,15 @@ use crate::exclude::{denied_unless_open, Protected};
 use crate::limits::{Limits, Skip, SkipReason};
 use crate::safefs::{Entry, Tree};
 
-/// A file that is not in the index yet.
-#[derive(Clone)]
-pub(crate) struct Candidate {
-    pub(crate) path: Vec<u8>,
-    /// The git mode the file gets.
-    pub(crate) mode: &'static str,
-}
-
 #[derive(Default)]
 pub(crate) struct Plan {
     pub(crate) remove: Vec<Vec<u8>>,
     /// Tracked files to read again.
     pub(crate) refresh: Vec<Vec<u8>>,
-    pub(crate) add: Vec<Candidate>,
+    pub(crate) add: Vec<Vec<u8>>,
     pub(crate) skipped: Vec<Skip>,
     /// The entries of the index that leave it because a rule came to cover them.
     pub(crate) dropped: Vec<Vec<u8>>,
-    /// The entries of the index before this run, and those that stay.
-    pub(crate) tracked: usize,
-    pub(crate) kept: usize,
 }
 
 pub(crate) struct Listing<'a> {
@@ -127,7 +116,7 @@ pub(crate) struct Scanner<'a> {
 
 impl Scanner<'_> {
     pub(crate) fn plan(&self, listing: &Listing<'_>) -> Result<Plan> {
-        let mut plan = Plan { tracked: listing.cached.len(), ..Plan::default() };
+        let mut plan = Plan::default();
         let mut removed: HashSet<&[u8]> = HashSet::new();
         for &path in &listing.cached {
             self.live()?;
@@ -152,11 +141,13 @@ impl Scanner<'_> {
                 removed.insert(path);
             }
         }
-        plan.kept = listing.cached.len() - removed.len();
+        let kept = listing.cached.len() - removed.len();
         // One that is not on the disk, as with a sparse checkout, is not a file to record.
         let mut unlisted = self.unlisted(listing);
         unlisted.retain(|path| !matches!(self.tree.lookup(path), Entry::Missing | Entry::Dir));
-        if plan.kept + listing.others.len() + unlisted.len() > self.limits.max_files {
+        // What the deny list keeps out is not recorded, however much of it git named.
+        let others = listing.others.iter().filter(|(path, _)| !self.denied(path)).count();
+        if kept + others + unlisted.len() > self.limits.max_files {
             return Err(error::too_large("the project exceeds the file ceiling"));
         }
         for &(path, directory) in &listing.others {
@@ -228,7 +219,7 @@ impl Scanner<'_> {
         if self.denied(path) {
             return skip(SkipReason::Excluded, 0);
         }
-        let mode = match self.tree.lookup(path) {
+        let link = match self.tree.lookup(path) {
             Entry::Missing | Entry::Unreadable => return skip(SkipReason::Unreadable, 0),
             Entry::Dir => {
                 if self.tree.has_git(path) {
@@ -240,19 +231,13 @@ impl Scanner<'_> {
             Entry::Regular { size, .. } if size > self.limits.max_file_bytes => return skip(SkipReason::TooLarge, size),
             // A name git ended with a slash is a directory, whatever is there now.
             _ if directory => return,
-            Entry::Regular { exec, .. } => {
-                if exec {
-                    "100755"
-                } else {
-                    "100644"
-                }
-            }
-            Entry::Symlink => "120000",
+            Entry::Regular { .. } => false,
+            Entry::Symlink => true,
         };
         // One name git refuses would stop a whole import.
-        if refused(path, mode == "120000") {
+        if refused(path, link) {
             return skip(SkipReason::Refused, 0);
         }
-        plan.add.push(Candidate { path: path.to_vec(), mode });
+        plan.add.push(path.to_vec());
     }
 }

@@ -4,7 +4,6 @@ use futures::FutureExt as _;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
 use std::time::Duration;
 
 use fugue_platform::errcode::Code;
@@ -12,9 +11,9 @@ use fugue_platform::errcode::Code;
 use super::{git, host_env, script, shadow, write, Engine, Fixture};
 use crate::exclude::Protected;
 use crate::git::{locate, Availability, Git, LocateOptions, Target};
-use crate::limits::{Limits, SkipReason};
+use crate::limits::Limits;
 use crate::maintain::MaintenanceReport;
-use crate::repo::{readable, refused};
+use crate::repo::refused;
 use crate::safefs::Tree;
 use crate::store::Store;
 use crate::turns::{BaselineStatus, Root};
@@ -42,18 +41,6 @@ async fn the_end_of_a_turn_has_one_time_cap() {
     assert!(end.scan_incomplete);
     // The cap was used up by the scan, so nothing was left for another step.
     assert_eq!(turns.baseline("s", &fx.tree.join("a")).status, BaselineStatus::None);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_file_that_grew_after_the_plan_is_not_added() {
-    let fx = Fixture::new();
-    write(&fx.tree, "a", "123456789");
-    write(&fx.tree, "b", "1");
-    let tree = Arc::new(Tree::open(&fx.tree).unwrap());
-    let add = ["a", "b"].map(|path| crate::repo::Candidate { path: path.into(), mode: "100644" });
-    let (kept, skipped) = readable(&tree, add.into(), 4).await.unwrap();
-    assert_eq!(kept.len(), 1);
-    assert_eq!((skipped[0].reason, skipped[0].bytes), (SkipReason::TooLarge, 9));
 }
 
 #[test]

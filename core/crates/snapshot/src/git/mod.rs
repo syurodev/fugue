@@ -154,8 +154,8 @@ impl Git {
     pub(crate) fn command(&self, target: Target<'_>, config: &[&str], verb: &str, args: &[&OsStr]) -> Command {
         let mut command = Command::new(&self.program);
         command.arg(joined("--git-dir", target.git_dir.as_os_str()));
-        // Without `--work-tree` git takes the directory it starts in, and does not look its path up
-        // again.
+        // Without `--work-tree` git takes the directory it starts in. It still turns it into a path
+        // it may follow later, so nothing git reads from the work tree is ever stored.
         let held = self.held.as_ref().filter(|held| target.work_tree == Some(held.work_tree.as_path()));
         if let Some(tree) = target.work_tree.filter(|_| held.is_none()) {
             command.arg(joined("--work-tree", tree.as_os_str()));

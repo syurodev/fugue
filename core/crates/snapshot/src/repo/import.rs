@@ -1,6 +1,11 @@
-//! Streaming many new files into `git fast-import`. Files are read on blocking threads, without
-//! following links, and handed over in bounded batches.
+//! Storing what was read. The bytes are read through the open directory, on blocking threads and
+//! without following links, and go into `git fast-import` as blobs without names; the index then
+//! takes them by their hashes. git stores nothing it read by a path of its own, which could lead
+//! elsewhere by then.
 
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -8,16 +13,17 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
 use super::capture::Context;
-use super::plan::Candidate;
-use super::{Repo, IMPORT_REF};
+use super::{remove_if_there, Repo};
 use crate::error::{self, Result};
 use crate::git::{Git, Lease};
 use crate::limits::{Skip, SkipReason};
-use crate::safefs::Tree;
+use crate::safefs::{Entry, Tree};
 
 const FILES_PER_TAKE: usize = 256;
 const BATCH_BYTES: usize = 4 << 20;
 const READERS: usize = 4;
+/// Where fast-import says which hash each blob got.
+const MARKS_FILE: &str = "fugue-marks";
 
 pub(super) struct Import<'a> {
     pub(super) repo: &'a Repo,
@@ -27,15 +33,27 @@ pub(super) struct Import<'a> {
     pub(super) cancel: &'a Arc<AtomicBool>,
 }
 
+/// What the index is told.
+pub(super) struct Stored {
+    /// `mode hash\tpath`, each ended by a NUL, as `update-index --index-info` reads them.
+    pub(super) info: Vec<u8>,
+    /// The paths that leave the index: no file any more, or over the size limit.
+    pub(super) gone: Vec<Vec<u8>>,
+    pub(super) skipped: Vec<Skip>,
+}
+
 #[derive(Default)]
 struct Batch {
     data: Vec<u8>,
+    /// Each blob of `data`: the number of its path and its git mode.
+    blobs: Vec<(usize, &'static str)>,
+    gone: Vec<Vec<u8>>,
     skipped: Vec<Skip>,
 }
 
 struct Reader {
     tree: Arc<Tree>,
-    entries: Arc<Vec<Candidate>>,
+    paths: Arc<Vec<Vec<u8>>>,
     next: Arc<AtomicUsize>,
     cancel: Arc<AtomicBool>,
     max: u64,
@@ -47,15 +65,15 @@ impl Reader {
         let mut batch = Batch::default();
         loop {
             let start = self.next.fetch_add(FILES_PER_TAKE, Ordering::Relaxed);
-            let Some(take) = self.entries.get(start..self.entries.len().min(start.saturating_add(FILES_PER_TAKE))) else { break };
+            let Some(take) = self.paths.get(start..self.paths.len().min(start.saturating_add(FILES_PER_TAKE))) else { break };
             if take.is_empty() {
                 break;
             }
-            for entry in take {
+            for (at, path) in (start..).zip(take) {
                 if self.cancel.load(Ordering::Relaxed) {
                     return;
                 }
-                self.one(entry, &mut batch);
+                self.one(at, path, &mut batch);
                 // A closed channel means the import was given up.
                 if batch.data.len() >= BATCH_BYTES && self.out.blocking_send(std::mem::take(&mut batch)).is_err() {
                     return;
@@ -65,69 +83,78 @@ impl Reader {
         let _ = self.out.blocking_send(batch);
     }
 
-    fn one(&self, entry: &Candidate, batch: &mut Batch) {
-        let read = if entry.mode == "120000" { self.tree.readlink(&entry.path) } else { self.tree.read(&entry.path, self.max) };
-        let mut skip = |reason, bytes| batch.skipped.push(Skip { path: entry.path.clone(), reason, bytes });
+    fn one(&self, at: usize, path: &[u8], batch: &mut Batch) {
+        let mut skip = |reason, bytes| batch.skipped.push(Skip { path: path.to_vec(), reason, bytes });
+        let (mode, read) = match self.tree.lookup(path) {
+            Entry::Regular { exec, .. } => (if exec { "100755" } else { "100644" }, self.tree.read(path, self.max)),
+            Entry::Symlink => ("120000", self.tree.readlink(path)),
+            // The old entry stays: a file that cannot be read is not a deleted one.
+            Entry::Unreadable => return skip(SkipReason::Unreadable, 0),
+            found => {
+                // What is in a directory that took its place was not looked at.
+                if found == Entry::Dir {
+                    skip(SkipReason::Unreadable, 0);
+                }
+                return batch.gone.push(path.to_vec());
+            }
+        };
         match read {
             Err(_) => skip(SkipReason::Unreadable, 0),
             // The file grew since it was looked at.
-            Ok(data) if data.len() as u64 > self.max => skip(SkipReason::TooLarge, data.len() as u64),
-            Ok(data) => record(&mut batch.data, entry.mode, &entry.path, &data),
+            Ok(data) if data.len() as u64 > self.max => {
+                skip(SkipReason::TooLarge, data.len() as u64);
+                batch.gone.push(path.to_vec());
+            }
+            Ok(data) => {
+                batch.data.extend_from_slice(format!("blob\nmark :{}\ndata {}\n", at + 1, data.len()).as_bytes());
+                batch.data.extend_from_slice(&data);
+                batch.data.push(b'\n');
+                batch.blobs.push((at, mode));
+            }
         }
     }
 }
 
-fn record(out: &mut Vec<u8>, mode: &str, path: &[u8], data: &[u8]) {
-    out.extend_from_slice(b"M ");
-    out.extend_from_slice(mode.as_bytes());
-    out.extend_from_slice(b" inline ");
-    quoted(out, path);
-    out.extend_from_slice(format!("\ndata {}\n", data.len()).as_bytes());
-    out.extend_from_slice(data);
-    out.push(b'\n');
+/// The index lines of `blobs`, with the hashes the marks file names.
+fn info(marks: &Path, paths: &[Vec<u8>], blobs: &[(usize, &str)]) -> Result<Vec<u8>> {
+    let raw = std::fs::read_to_string(marks).map_err(|err| error::io("read the hashes of the files", &err))?;
+    let hashes: HashMap<usize, &str> = raw
+        .lines()
+        .filter_map(|line| line.strip_prefix(':')?.split_once(' '))
+        .filter_map(|(mark, hash)| Some((mark.parse().ok()?, hash)))
+        .collect();
+    let mut out = Vec::new();
+    for &(at, mode) in blobs {
+        let (Some(hash), Some(path)) = (hashes.get(&(at + 1)), paths.get(at)) else {
+            return Err(error::internal("git returned no hash for a file"));
+        };
+        out.extend_from_slice(format!("{mode} {hash}\t").as_bytes());
+        out.extend_from_slice(path);
+        out.push(0);
+    }
+    Ok(out)
 }
 
-/// A path as fast-import reads it: quoted C-style when a plain one would be misread.
-pub(crate) fn quoted(out: &mut Vec<u8>, path: &[u8]) {
-    if !path.starts_with(b"\"") && !path.iter().any(|b| matches!(b, b'\n' | b'\r' | b'\\')) {
-        return out.extend_from_slice(path);
-    }
-    out.push(b'"');
-    for &b in path {
-        match b {
-            b'"' => out.extend_from_slice(b"\\\""),
-            b'\\' => out.extend_from_slice(b"\\\\"),
-            b'\n' => out.extend_from_slice(b"\\n"),
-            b'\r' => out.extend_from_slice(b"\\r"),
-            0..0x20 | 0x7f => out.extend_from_slice(format!("\\{b:03o}").as_bytes()),
-            _ => out.push(b),
-        }
-    }
-    out.push(b'"');
-}
-
-/// Commits `entries` on top of `base` to the import ref and returns what could not be read.
-pub(super) async fn fast_import(import: Import<'_>, base: Option<&str>, entries: Vec<Candidate>) -> Result<Vec<Skip>> {
-    let args: Vec<&std::ffi::OsStr> = ["--force", "--quiet", "--done", "--date-format=raw"].iter().map(AsRef::as_ref).collect();
+/// Stores the files at `paths` as objects and returns what the index is to be told of them.
+pub(super) async fn store(import: Import<'_>, paths: Vec<Vec<u8>>) -> Result<Stored> {
+    let marks = import.repo.git_dir.join(MARKS_FILE);
+    let mut export = OsString::from("--export-marks=");
+    export.push(&marks);
+    let args = ["--quiet".as_ref(), "--done".as_ref(), export.as_os_str()];
     let target = import.repo.target(import.lease);
     let command = import.context.git.command(target, &["pack.compression=0"], "fast-import", &args);
     let mut git = Git::start(command, "fast-import", true, Some(import.lease))?;
     let mut stdin = git.stdin()?;
-    let mut header = format!("commit {IMPORT_REF}\ncommitter fugue <fugue@local> 0 +0000\ndata 0\n\n");
-    if let Some(base) = base {
-        header.push_str(&format!("M 040000 {base} \"\"\n"));
-    }
     let written = |err: std::io::Error| error::io("write to git fast-import", &err);
-    stdin.write_all(header.as_bytes()).await.map_err(written)?;
 
     let readers = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get).min(READERS);
     let (out, mut batches) = mpsc::channel(readers);
-    let (entries, next) = (Arc::new(entries), Arc::new(AtomicUsize::new(0)));
+    let (paths, next) = (Arc::new(paths), Arc::new(AtomicUsize::new(0)));
     let jobs: Vec<_> = (0..readers)
         .map(|_| {
             let reader = Reader {
                 tree: Arc::clone(import.tree),
-                entries: Arc::clone(&entries),
+                paths: Arc::clone(&paths),
                 next: Arc::clone(&next),
                 cancel: Arc::clone(import.cancel),
                 max: import.context.limits.max_file_bytes,
@@ -137,12 +164,14 @@ pub(super) async fn fast_import(import: Import<'_>, base: Option<&str>, entries:
         })
         .collect();
     drop(out);
-    let mut skipped = Vec::new();
+    let mut all = Batch::default();
     while let Some(batch) = batches.recv().await {
-        skipped.extend(batch.skipped);
+        all.blobs.extend(batch.blobs);
+        all.gone.extend(batch.gone);
+        all.skipped.extend(batch.skipped);
         stdin.write_all(&batch.data).await.map_err(written)?;
     }
-    // A reader that did not finish leaves files out, and then nothing may be committed.
+    // A reader that did not finish leaves files out, and then nothing may be taken.
     for job in jobs {
         job.await.map_err(|_| error::internal("a reader of the project stopped"))?;
     }
@@ -150,6 +179,13 @@ pub(super) async fn fast_import(import: Import<'_>, base: Option<&str>, entries:
     stdin.shutdown().await.map_err(written)?;
     drop(stdin);
     git.finish().await?;
+    let Batch { mut blobs, gone, mut skipped, .. } = all;
+    blobs.sort_unstable();
     skipped.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(skipped)
+    let read = tokio::task::spawn_blocking(move || {
+        let lines = info(&marks, &paths, &blobs);
+        remove_if_there(&marks).and(lines)
+    });
+    let info = read.await.map_err(|_| error::internal("the scan of the project stopped"))??;
+    Ok(Stored { info, gone, skipped })
 }

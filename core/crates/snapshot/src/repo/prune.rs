@@ -3,6 +3,10 @@
 //! repository itself is damaged.
 
 use std::collections::HashSet;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use tokio::time::timeout;
 
 use super::capture::Context;
 use super::{remove_if_there, replace, Repo, IMPORT_REF, REF_PREFIX};
@@ -57,6 +61,18 @@ impl Repo {
             self.pruned(live)?;
         }
         Ok(())
+    }
+
+    /// [`Repo::damaged`] as far as there is time for it. In a turn it has a part of the cap, and a
+    /// check that did not end is left by the turns to priming and the clean-up, which have the time.
+    pub(crate) async fn found_damaged(&self, context: &Context, lease: &Lease) -> bool {
+        if self.unchecked.swap(true, Ordering::AcqRel) && context.check_within.is_some() {
+            return false;
+        }
+        let limit = context.check_within.unwrap_or(Duration::MAX);
+        let Ok(Ok(found)) = timeout(limit, self.damaged(context, lease)).await else { return false };
+        self.unchecked.store(false, Ordering::Release);
+        found
     }
 
     /// Whether the shadow repository is damaged, asked of it alone: nothing of the work tree is

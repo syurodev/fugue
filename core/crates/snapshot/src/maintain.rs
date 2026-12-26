@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -123,7 +124,9 @@ impl Turns {
         let limits = self.store.limits();
         let idle = found.last_used.and_then(|used| self.clock.now().duration_since(used).ok()).is_some_and(|age| age > limits.retention);
         let gone = work_tree.is_none_or(|tree| !tree.is_dir());
-        if !held && (gone || idle) {
+        // What a turn had no time to check is checked here.
+        let damaged = !held && repo.unchecked.load(Ordering::Acquire) && repo.found_damaged(context, &lease).await;
+        if !held && (gone || idle) || damaged {
             let gone = Arc::clone(&repo);
             blocking(move || gone.discard()).await??;
             report.removed.push(key);

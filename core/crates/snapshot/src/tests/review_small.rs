@@ -154,13 +154,15 @@ async fn a_linked_working_tree_inside_the_directory_is_left_out_without_a_word()
             // Nothing points back to it, so it is a directory that hides its files.
             write(&fx.tree, ".git/worktrees/wt/gitdir", format!("{}\n", fx.tree.join("a").display()));
         }
+        let end = turn(&fx, || write(&fx.tree, "a", "2\n")).await;
+        let want = if forged { TURN_DIFF_PARTIAL } else { TURN_DIFF_COMPLETE };
+        assert_eq!((files(&end), end.metadata.status.as_str()), (vec!["a".to_owned()], want), "forged: {forged}");
+        // One that appears during the turn is counted: the agent may work only there.
         let end = turn(&fx, || {
-            write(&fx.tree, "a", "2\n");
             git(&fx.tree, &["worktree", "add", "-q", "--detach", "later"]);
         })
         .await;
-        let want = if forged { TURN_DIFF_PARTIAL } else { TURN_DIFF_COMPLETE };
-        assert_eq!((files(&end), end.metadata.status.as_str()), (vec!["a".to_owned()], want), "forged: {forged}");
+        assert_eq!(end.metadata.status, TURN_DIFF_PARTIAL, "forged: {forged}");
     }
 }
 

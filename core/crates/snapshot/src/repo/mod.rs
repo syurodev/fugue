@@ -23,9 +23,9 @@ pub use capture::Captured;
 pub(crate) use capture::{Cancel, Context};
 pub(crate) use enclosing::linked_worktree;
 #[cfg(test)]
-pub(crate) use plan::{listing, refused, Candidate, Scanner};
+pub(crate) use enclosing::owned_by;
 #[cfg(test)]
-pub(crate) use write::readable;
+pub(crate) use plan::{listing, refused, Scanner};
 
 use crate::error::{self, Result};
 use crate::git::{Git, Lease, Target};
@@ -80,6 +80,8 @@ pub(crate) struct Repo {
     pub(crate) drops: AtomicU64,
     /// A git command on this repository failed in a way damage would explain.
     pub(crate) suspect: AtomicBool,
+    /// A check for damage began and did not end.
+    pub(crate) unchecked: AtomicBool,
     /// A command may have been killed and left temporary files.
     dirty: AtomicBool,
     pub(crate) index_cache: outer::IndexCache,
@@ -96,6 +98,7 @@ impl Repo {
             holds: AtomicUsize::new(0),
             drops: AtomicU64::new(0),
             suspect: AtomicBool::new(false),
+            unchecked: AtomicBool::new(false),
             dirty: AtomicBool::new(true),
             index_cache: Mutex::default(),
         }
@@ -140,6 +143,7 @@ impl Repo {
     pub(crate) fn discard(&self) -> Result<()> {
         self.ready.store(false, Ordering::Release);
         self.suspect.store(false, Ordering::Release);
+        self.unchecked.store(false, Ordering::Release);
         self.forget_tree();
         *self.index_cache.lock().unwrap_or_else(PoisonError::into_inner) = None;
         match std::fs::remove_dir_all(&self.git_dir) {

@@ -8,6 +8,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError};
+use std::time::Duration;
 
 use fugue_platform::errcode::Code;
 
@@ -31,8 +32,6 @@ pub struct Captured {
     pub skipped: Vec<Skip>,
     /// The directories that are repositories of their own, relative to the work tree.
     pub(crate) nested: Vec<Vec<u8>>,
-    /// Those of them that are linked working trees, which are left out on purpose.
-    pub(crate) linked: Vec<Vec<u8>>,
     /// The directories under a denied name that were looked into.
     pub(crate) open: Arc<HashSet<Vec<u8>>>,
     /// How often a rule had come to cover a recorded file when this was taken.
@@ -53,6 +52,8 @@ pub(crate) struct Context {
     pub(crate) home: Option<PathBuf>,
     /// Where a file that a rule comes to cover is forgotten too.
     pub(crate) baselines: Arc<Baselines>,
+    /// What a check for damage may take, none when there is time for all of it.
+    pub(crate) check_within: Option<Duration>,
 }
 
 /// The most levels of directories looked through.
@@ -135,8 +136,9 @@ impl Repo {
         // holds a snapshot in it.
         let replaceable = || slot == Slot::Before && self.holds.load(Ordering::Acquire) <= 1;
         self.unsettled();
-        if self.suspect.load(Ordering::Acquire) && replaceable() {
-            if self.damaged(&context, lease).await.unwrap_or(false) {
+        let left = context.check_within.is_none() && self.unchecked.load(Ordering::Acquire);
+        if (self.suspect.load(Ordering::Acquire) || left) && replaceable() {
+            if self.found_damaged(&context, lease).await {
                 self.discard()?;
             }
             self.suspect.store(false, Ordering::Release);
@@ -150,16 +152,10 @@ impl Repo {
                 break;
             }
             self.forget_tree();
-            if last && replaceable() && self.damaged(&context, lease).await.unwrap_or(false) {
+            if last && replaceable() && self.found_damaged(&context, lease).await {
                 self.discard()?;
             }
             result = self.attempt(&context, lease, &asked).await;
-        }
-        // Where git could not be started inside the open directory, the path is looked at again,
-        // and what may have come from elsewhere goes.
-        if context.git.held.is_none() && !tree.is_at(&self.work_tree) {
-            self.discard()?;
-            return Err(moved());
         }
         if result.is_ok() {
             self.settled();
@@ -231,10 +227,9 @@ impl Repo {
         // incomplete: git names the repositories it meets itself.
         let linked: HashSet<&[u8]> = found.repositories.iter().filter(|r| r.linked).map(|r| r.path.as_slice()).collect();
         skipped.retain(|skip| !(skip.reason == SkipReason::NestedRepo && linked.contains(skip.path.as_slice())));
-        let linked = linked.into_iter().map(<[u8]>::to_vec).collect();
         let nested = found.repositories.into_iter().map(|repository| repository.path).collect();
         let drops = self.drops.load(Ordering::Acquire);
-        Ok(Captured { tree: written, skipped, nested, linked, open, drops, rules: outer.hash, incomplete })
+        Ok(Captured { tree: written, skipped, nested, open, drops, rules: outer.hash, incomplete })
     }
 
     /// Before files that a rule came to cover leave the index: marks that their content must be

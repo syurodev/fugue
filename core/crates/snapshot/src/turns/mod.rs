@@ -165,12 +165,14 @@ impl Turns {
     async fn context(&self) -> Result<Context> {
         let mut context = self.store.context().await?;
         context.baselines = Arc::clone(&self.baselines);
+        context.check_within = Some(self.store.limits().turn_cap / 4);
         Ok(context)
     }
 
     /// Primes the shadow indexes of `roots`, so the first turn's start is incremental.
     pub async fn warm(&self, roots: &[Root]) -> Result<()> {
-        let context = self.context().await?;
+        let mut context = self.context().await?;
+        context.check_within = None;
         let (id, _pending) = self.new_id()?;
         let mut pin = self.pin(id, "");
         // Far longer than a turn's cap, as priming is what takes a large directory long.

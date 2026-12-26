@@ -2,6 +2,7 @@
 //! bounded, and the denied directories the user's git tracks files in are looked into.
 
 use std::os::unix::fs::symlink;
+use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -11,6 +12,7 @@ use fugue_transcript::{TURN_DIFF_COMPLETE, TURN_DIFF_PARTIAL};
 use super::stubs::{config, files, key, Signal};
 use super::{chmod, git, held, shadow, turns, write, Fixture};
 use crate::limits::Limits;
+use crate::repo::owned_by;
 use crate::turns::{BaselineStatus, Root};
 
 const SECRET: &str = "TOKEN-THAT-MUST-STAY";
@@ -134,17 +136,12 @@ async fn a_link_git_refuses_under_any_spelling_is_left_out_before_an_import() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_import_that_git_stops_is_done_through_the_index() {
+async fn an_import_that_git_stops_leaves_no_report() {
     let fx = Fixture::new();
-    for n in 0..300 {
-        write(&fx.tree, &format!("f{n}"), "1\n");
-    }
+    write(&fx.tree, "a", "1\n");
     let arm = "*fast-import*) echo x >\"$G/fast_import_crash_1\"; exit 128 ;;";
     let (turns, _) = turns(config(&fx, Limits::default(), arm).await);
-    let id = turns.begin("s", &fx.roots()).await.unwrap();
-    write(&fx.tree, "f1", "2\n");
-    let end = turns.end("s", "t", Some(&id)).await;
-    assert_eq!((files(&end), end.metadata.status.as_str()), (vec!["f1".to_owned()], TURN_DIFF_COMPLETE));
+    assert_eq!(turns.begin("s", &fx.roots()).await.unwrap_err().code(), Code::Unavailable);
     assert!(!shadow(&fx.data, &fx.tree).join("fast_import_crash_1").exists(), "the report names the files");
 }
 
@@ -216,16 +213,48 @@ async fn a_git_directory_that_is_no_repository_hides_nothing() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_directory_its_repository_ignores_is_recorded_by_itself() {
+    // Its rules still name what is secret. Where they ignore any name, nothing is, and that is said.
+    for (rules, want) in [("scratch/\n.env\n", (vec!["a".to_owned()], TURN_DIFF_COMPLETE)), ("*\n", (Vec::new(), TURN_DIFF_PARTIAL))] {
+        let fx = Fixture::new();
+        git(&fx.tree, &["init", "-q"]);
+        write(&fx.tree, ".gitignore", rules);
+        let session = fx.tree.join("scratch");
+        write(&session, "a", "1\n");
+        write(&session, ".env", SECRET);
+        let (turns, _) = fx.turns().await;
+        let id = turns.begin("s", &[Root::single(&session)]).await.unwrap();
+        write(&session, "a", "2\n");
+        let end = turns.end("s", "t", Some(&id)).await;
+        assert_eq!((files(&end), end.metadata.status.as_str()), (want.0, want.1), "{rules}");
+        assert!(!held(&shadow(&fx.data, &session), SECRET), "{rules}");
+    }
+}
+
+#[test]
+fn a_repository_of_another_owner_is_passed_over_and_said_to_be_unknown() {
     let fx = Fixture::new();
     git(&fx.tree, &["init", "-q"]);
-    write(&fx.tree, ".gitignore", "scratch/\n");
-    let session = fx.tree.join("scratch");
-    write(&session, "a", "1\n");
-    let (turns, _) = fx.turns().await;
-    let id = turns.begin("s", &[Root::single(&session)]).await.unwrap();
-    write(&session, "a", "2\n");
+    let owner = std::fs::metadata(&fx.tree).unwrap().uid();
+    let protected = crate::exclude::Protected::new(&[]);
+    let own = owned_by(&fx.tree, &protected, Some(owner));
+    assert!(own.git_dir.is_some() && !own.unknown);
+    let other = owned_by(&fx.tree, &protected, Some(owner + 1));
+    assert!(other.git_dir.is_none() && other.unknown);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn files_of_a_denied_directory_do_not_count_against_the_file_ceiling() {
+    let fx = Fixture::new();
+    tracks_build(&fx, "");
+    for n in 0..30 {
+        write(&fx.tree, &format!("build/n{n}"), "1\n");
+    }
+    let limits = Limits { max_files: 20, max_denied_files: 5, ..Limits::default() };
+    let (turns, _) = turns(fx.config(limits).await);
+    let id = turns.begin("s", &fx.roots()).await.unwrap();
+    write(&fx.tree, "build/main.go", "2\n");
     let end = turns.end("s", "t", Some(&id)).await;
-    assert_eq!((files(&end), end.metadata.status.as_str()), (vec!["a".to_owned()], TURN_DIFF_COMPLETE));
+    assert_eq!((files(&end), end.metadata.status.as_str()), (vec!["build/main.go".to_owned()], TURN_DIFF_PARTIAL));
 }
 
 /// A repository that tracks `build/main.go`.
