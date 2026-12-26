@@ -169,6 +169,7 @@ Not taken for `crates/shellrules` and `crates/workspace` (FUG-624):
 | `rustls` | `=0.23.49` | Apache-2.0 OR ISC OR MIT | TLS of `crates/remoteimage` with the `aws-lc-rs` provider, rustls's default, which has the post-quantum key exchange the Go host offers (`std`, `tls12`; builds C, adds `aws-lc-sys`, ISC and OpenSSL-style licences); brings `rustls-platform-verifier` for the system trust roots, as the Go host uses them. Compared: the `ring` provider (deprecated in this release: no post-quantum), `native-tls` (OpenSSL at run time) | pending `gate-change-approved` | FUG-620 |
 | `rcgen` | `=0.14.10` | MIT OR Apache-2.0 | Dev only: the certificate of the loopback TLS server in the tests of `crates/remoteimage`, so no private key is committed. Not the weeks-old 0.14.11 and 0.14.12 | pending `gate-change-approved` | FUG-620 |
 | `jiff` | `=1.1.1` | Unlicense OR MIT | The host time zone behind the clock labels of `crates/hostd` transcript rows (`std`, `tz-system`, `tzdb-zoneinfo` only: no bundled zone data). Already in the lock file through `rmcp`. Released 2026-12-09, no RustSec advisory. Compared: `chrono` (would be a second date library), reading `/etc/localtime` by hand | pending `gate-change-approved` | FUG-620 |
+| `yaml-rust2` | `=0.13.2` | MIT OR Apache-2.0 | The YAML events of an import file in `crates/memory` (no default features: no encoding detection). The crate builds the document itself, so an alias, an anchor, a tag, a second document or deeper nesting is refused at the event. Its own encoder writes what Go's `go.yaml.in/yaml/v3` writes. Released 2026-11-21. Brings `arraydeque` (MIT/Apache-2.0); `hashlink` is already locked. No advisory in OSV (RustSec) for either (checked 2026-12-26) | owner, FUG-627 | FUG-627 |
 
 `crates/snapshot` (FUG-622) declares no crate of its own: it uses the workspace's `tokio` (`process`
 for the git it runs), `rustix` (`fs`: no-follow opens and the walk of the work tree, the lock of a clean-up; `process`: process
@@ -185,6 +186,13 @@ Pending `gate-change-approved` for these uses. Snapshots, diffs and added lines 
   an unchanged file.
 - `ignore` for the walk: `git ls-files` compares each file with the index, so an unchanged file is not
   read.
+
+`crates/memory` (FUG-627) declares `yaml-rust2` (above) and uses the workspace's `regex`, `serde`,
+`serde_json`, `tokio` and `unicode-general-category`, and `sha2` in tests. Not taken:
+
+- `serde_yaml` (archived) and its forks: they build a document through aliases before a limit can be
+  put on it, and none writes the bytes the Go host writes.
+- `saphyr-parser`: the same parser under a younger API (0.x, fewer users).
 
 Not taken for `crates/urlpolicy` and `crates/transcript` (FUG-619), which declare no crate of their own
 beyond `regex`, the workspace's `tokio`, `tokio-util` and, in tests, `serde` and `serde_json`:

@@ -16,6 +16,7 @@ mod files;
 mod lifecycle;
 mod look;
 mod notice;
+mod reader;
 mod routes;
 mod view;
 mod watch;
@@ -42,6 +43,7 @@ use self::work::{Commands, Lane, Table, Work};
 use crate::events::{Event, EventHub, DEFAULT_RING_CAP};
 use crate::state::{ClientKind, HostState};
 
+pub(crate) use reader::Reader;
 pub(crate) use routes::routes;
 
 const WORKSPACES: &str = "workspaces";

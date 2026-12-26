@@ -1,0 +1,1590 @@
+[
+ {
+  "name": "anchor unknown",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nanchors:\n  - root: r\n    path: p\n    mode: 1\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry yaml metadata is invalid or contains unknown fields",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "anchor without path",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nanchors:\n  - root: r\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "anchor root and path are required",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "bad author",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: root\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "invalid workspace memory author",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "bad kind",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: other\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "invalid workspace memory kind",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "bad time",
+  "file": "---\nformat: fugue-memory/1\nexported_at: yesterday\n---\n",
+  "error": "memory import frontmatter exported_at must be RFC 3339",
+  "workspace": "",
+  "exported_ms": 0,
+  "blocks": null
+ },
+ {
+  "name": "bad updated",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry updated_at must be RFC 3339",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "bad validity",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: maybe\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "invalid workspace memory validity",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "blank lines",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\n  \n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "broken yaml",
+  "file": "---\nformat: [\n---\n",
+  "error": "invalid YAML frontmatter",
+  "workspace": "",
+  "exported_ms": 0,
+  "blocks": null
+ },
+ {
+  "name": "comment",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2 # note\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "crlf after close",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\r\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "cut character",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 1\n```\né\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "missing closing \u003c!-- /fugue:entry --\u003e marker at body_bytes boundary",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "empty frontmatter",
+  "file": "---\n  \n---\n",
+  "error": "empty YAML frontmatter",
+  "workspace": "",
+  "exported_ms": 0,
+  "blocks": null
+ },
+ {
+  "name": "empty meta",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry block yaml fence is unterminated",
+    "updated_ms": 0
+   }
+  ]
+ },
+ {
+  "name": "ends at marker",
+  "file": "---\nformat: fugue-memory/1\nexported_at: 2026-01-02T03:04:05Z\n---",
+  "error": "",
+  "workspace": "",
+  "exported_ms": 1767323045000,
+  "blocks": null
+ },
+ {
+  "name": "flow lists",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nkeywords: [a, 'b', 3]\nanchors: [{root: r, path: p}]\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [
+      "a",
+      "b",
+      "3"
+     ],
+     "Anchors": [
+      {
+       "root_name": "r",
+       "rel_path": "p",
+       "content_hash": ""
+      }
+     ],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "folded summary",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: \u003e-\n  one\n  two\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "one two",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "good",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "keywords not list",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nkeywords: a\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry yaml metadata is invalid or contains unknown fields",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "literal summary",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: |\n  one\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "one\n",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "long body",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4000\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry body_bytes exceeds remaining file length",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "many open fences",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\u003c!-- fugue:entry --\u003e\n## l\n```yaml\n\u003c!-- fugue:entry --\u003e\n## l\n```yaml\n\u003c!-- fugue:entry --\u003e\n## l\n```yaml\n\u003c!-- fugue:entry --\u003e\n## l\n```yaml\n\u003c!-- fugue:entry --\u003e\n## l\n```yaml\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry block yaml fence is unterminated",
+    "updated_ms": 0
+   },
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry block yaml fence is unterminated",
+    "updated_ms": 0
+   },
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry block yaml fence is unterminated",
+    "updated_ms": 0
+   },
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry block yaml fence is unterminated",
+    "updated_ms": 0
+   },
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry block yaml fence is unterminated",
+    "updated_ms": 0
+   }
+  ]
+ },
+ {
+  "name": "negative body",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: -1\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry body_bytes exceeds remaining file length",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "nested keyword",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nkeywords: [[a]]\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry yaml metadata is invalid or contains unknown fields",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "no blocks",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": null
+ },
+ {
+  "name": "no body_bytes",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry yaml metadata is missing body_bytes",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "no close",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "missing closing \u003c!-- /fugue:entry --\u003e marker at body_bytes boundary",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "no fence",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\ntext\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry block is missing heading or yaml metadata fence",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "no frontmatter",
+  "file": "\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "memory import file must begin with YAML frontmatter (---)",
+  "workspace": "",
+  "exported_ms": 0,
+  "blocks": null
+ },
+ {
+  "name": "no heading",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "",
+    "reason": "entry block is missing heading or yaml metadata fence",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "no id",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: \" \"\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry id is required",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "no verified",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry yaml metadata is missing verified flag",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "null label",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: ~\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "null lists",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nkeywords:\nanchors: ~\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "null verified",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: null\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry yaml metadata is missing verified flag",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "number id",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: 0x1F\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": {
+     "ID": "0x1F",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "number label",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: 12\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "12",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "only marker",
+  "file": "---\n---",
+  "error": "empty YAML frontmatter",
+  "workspace": "",
+  "exported_ms": 0,
+  "blocks": null
+ },
+ {
+  "name": "open fence",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n```yaml\nid: a\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry block yaml fence is unterminated",
+    "updated_ms": 0
+   }
+  ]
+ },
+ {
+  "name": "quoted count",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: \"4\"\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry yaml metadata is invalid or contains unknown fields",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "quoted null",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: 'null'\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "null",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "repeated key",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nrevision: 3\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry yaml metadata is invalid or contains unknown fields",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "short body",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 2\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "missing closing \u003c!-- /fugue:entry --\u003e marker at body_bytes boundary",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "text after",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\nhello\n",
+  "error": "unexpected content outside entry blocks",
+  "workspace": "",
+  "exported_ms": 0,
+  "blocks": null
+ },
+ {
+  "name": "text outside",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\nhello\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "unexpected content outside entry blocks",
+  "workspace": "",
+  "exported_ms": 0,
+  "blocks": null
+ },
+ {
+  "name": "unknown field",
+  "file": "---\nformat: fugue-memory/1\nexported_at: 2026-01-02T03:04:05Z\nextra: 1\n---\n",
+  "error": "invalid YAML frontmatter",
+  "workspace": "",
+  "exported_ms": 0,
+  "blocks": null
+ },
+ {
+  "name": "unknown meta",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nnew: 1\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry yaml metadata is invalid or contains unknown fields",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "unterminated",
+  "file": "---\nformat: fugue-memory/1\n",
+  "error": "unterminated YAML frontmatter",
+  "workspace": "",
+  "exported_ms": 0,
+  "blocks": null
+ },
+ {
+  "name": "word verified",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: \"true\"\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\nid: a\nkind: fact\nlabel: l\nsummary: s\nauthor: user\nverified: true\nvalidity: valid\nupdated_at: 2026-01-02T03:04:05Z\nrevision: 2\nbody_bytes: 4\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry yaml metadata is invalid or contains unknown fields",
+    "updated_ms": 0
+   },
+   {
+    "entry": {
+     "ID": "a",
+     "Kind": "fact",
+     "Label": "l",
+     "Summary": "s",
+     "Body": "body",
+     "Keywords": [],
+     "Anchors": [],
+     "Author": "user",
+     "Verified": true,
+     "Validity": "valid",
+     "InvalidReason": "",
+     "SupersededBy": "",
+     "UpdatedAt": "0001-01-01T00:00:00Z",
+     "Revision": 2
+    },
+    "label": "l",
+    "reason": "",
+    "updated_ms": 1767323045000
+   }
+  ]
+ },
+ {
+  "name": "wrong version",
+  "file": "---\nformat: fugue-memory/2\nexported_at: 2026-01-02T03:04:05Z\n---\n",
+  "error": "unsupported memory export format version",
+  "workspace": "",
+  "exported_ms": 0,
+  "blocks": null
+ },
+ {
+  "name": "yaml not a map",
+  "file": "---\nformat: fugue-memory/1\nworkspace: w\nexported_at: \"2026-01-02T03:04:05.25+07:00\"\n---\n\n\u003c!-- fugue:entry --\u003e\n## l\n\n```yaml\n- a\n```\nbody\n\u003c!-- /fugue:entry --\u003e\n",
+  "error": "",
+  "workspace": "w",
+  "exported_ms": 1767297845250,
+  "blocks": [
+   {
+    "entry": null,
+    "label": "l",
+    "reason": "entry yaml metadata is invalid or contains unknown fields",
+    "updated_ms": 0
+   }
+  ]
+ }
+]

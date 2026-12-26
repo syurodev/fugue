@@ -56,6 +56,9 @@ type volatile struct {
 	// workspaces says that the case shows what the workspace and app state
 	// services make, whose ids and times are then replaced as well.
 	workspaces bool
+	// memory says that the case shows what the memory service makes, whose own
+	// times are then replaced.
+	memory bool
 	// seen numbers incarnations and instants in the order they appear, so that
 	// two of them are equal for one host only if they are for the other.
 	seen map[string][]string
@@ -137,10 +140,16 @@ func (v *volatile) field(name string, value any) (any, bool) {
 	return v.stored(name, value, text)
 }
 
-// stored is the volatile values of what a host keeps: accounts, secrets, and
-// sessions or workspaces. A case of one of the last two has no rule of the other,
-// so that neither hides a difference in what the other shows.
+// stored is the volatile values of what a host keeps: accounts, secrets, memory,
+// and sessions or workspaces. A case of one of the last two has no rule of the
+// other, and only a memory case has those of memory, so that none hides a
+// difference in what another shows.
 func (v *volatile) stored(name string, value any, text string) (any, bool) {
+	if v.memory {
+		if out, ok := v.memoryValue(name, value, text); ok {
+			return out, true
+		}
+	}
 	if v.workspaces {
 		if out, ok := v.workspaceField(name, value, text); ok {
 			return out, true

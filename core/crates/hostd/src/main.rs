@@ -37,7 +37,7 @@ use hooks::HostHooks;
 use log::HostLogger;
 use services::appstate::{self, AppState};
 use services::workspace::{self, WorkspaceHost};
-use services::{accounts, host, secrets, transcript, vault as vault_service, vendor, Core};
+use services::{accounts, host, memory, secrets, transcript, vault as vault_service, vendor, Core};
 use state::HostState;
 use stop::{abandon, close_store, watch_stop, STOP_DEADLINE};
 
@@ -192,6 +192,8 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         env,
     })
     .await?;
+    let memory =
+        memory::open(&store, Arc::clone(&workspaces), &hub, &logger).await.map_err(|e| format!("open the workspace memory: {e}"))?;
     let hf = HostFile {
         pid: std::process::id(),
         started_at: state.started_at_rfc3339.clone(),
@@ -215,6 +217,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         accounts,
         workspaces,
         vendors,
+        memory,
     });
     let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
     let router = host::routes(router, &core);
@@ -225,6 +228,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let router = workspace::routes(router, &core, &core.workspaces).map_err(|e| format!("route the workspaces: {e}"))?;
     let router = appstate::routes(router, &core, &app_state).map_err(|e| format!("route the app state: {e}"))?;
     let router = vendor::routes(router, &core, &core.vendors).map_err(|e| format!("route the vendor sessions: {e}"))?;
+    let router = memory::routes(router, &core).map_err(|e| format!("route the workspace memory: {e}"))?;
     let closed = Arc::clone(&core.workspaces);
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)).on_closed(move |id| closed.connection_closed(id)));
     // The vendors stop as the drain starts: a request that waits for one ends with it.
