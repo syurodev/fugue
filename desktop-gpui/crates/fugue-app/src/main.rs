@@ -9,6 +9,8 @@
 #[cfg(test)]
 mod approval_motion_tests;
 mod composer_storage;
+#[cfg(test)]
+mod demo_turn_tests;
 mod frame;
 mod frame_gate;
 mod grid_drag;

@@ -73,6 +73,8 @@ mod demo_rows;
 mod demo_stopped;
 mod demo_subagents;
 mod demo_tool_rows;
+mod demo_turn;
+mod demo_turn_script;
 mod detail_model;
 mod draft_book;
 mod elapsed_ticker;
@@ -173,6 +175,7 @@ pub use composer_model::{Action as ComposerAction, ComposerState, Handoff as Com
 pub use composer_paste::{Paste, LONG_PASTE_MIN_CHARS, LONG_PASTE_MIN_LINES};
 pub use composer_words::failure_text;
 pub use controls_model::{quota_heavy, Controls, McpWrite, Reading, SignIn, SignInLink};
+pub use demo_turn_script::DemoReader;
 pub use detail_model::{tool_default_open, tool_toggle_key, DetailCache, DetailState, MAX_DETAIL_BYTES, MAX_DETAIL_ENTRIES};
 pub use elapsed_ticker::ElapsedTicker;
 pub use env::{

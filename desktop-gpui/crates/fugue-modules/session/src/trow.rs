@@ -160,7 +160,14 @@ pub fn render(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> AnyElement {
         _ => (trow_quiet::other(row, ctx, cx), GAP_QUIET),
     };
     let Some(body) = body else { return div().into_any_element() };
-    let drawn = div().w_full().pt(px(top)).flex().justify_center().child(div().w_full().max_w(px(COLUMN)).child(body));
+    let key = row.key.clone();
+    let drawn = div()
+        .debug_selector(move || format!("transcript-row:{key}"))
+        .w_full()
+        .pt(px(top))
+        .flex()
+        .justify_center()
+        .child(div().w_full().max_w(px(COLUMN)).child(body));
     // A row that arrived live a moment ago fades in; with reduced motion, or once the fade is over, it is drawn as is.
     match ctx.model.row_fade(&row.key, cx.reduce_motion()) {
         // The same length on every frame: the animation keeps its start, so the wait and the rise are measured from it.

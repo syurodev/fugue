@@ -44,6 +44,8 @@ pub struct Transcript {
     pub(crate) turn: Option<LiveTurn>,
     /// What the host says about subagents still running between turns (FUG-592).
     pub(crate) background: Option<String>,
+    /// The step the scripted turn played last (FUG-643); `None` outside that demo.
+    pub(crate) demo_step: Option<&'static str>,
 }
 
 impl Transcript {
@@ -62,6 +64,9 @@ impl Transcript {
     /// The synthetic transcript of one demo session: the same generator, seeded by the session's id, so two sessions
     /// shown side by side read differently. Demo only.
     pub fn demo_for(session_id: &str, cx: &mut Context<Self>) -> Self {
+        if let Some(reader) = crate::env::demo_reader() {
+            return Self::demo_turn(session_id, reader, cx);
+        }
         if env_flag("FUGUE_DEMO_ROWS", false) {
             return Self::demo_host_rows(session_id, cx);
         }
@@ -100,6 +105,7 @@ impl Transcript {
             hold: Hold::default(),
             turn: None,
             background: None,
+            demo_step: None,
         }
     }
 

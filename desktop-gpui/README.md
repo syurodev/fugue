@@ -1523,6 +1523,11 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
   digits, worded by the Go `FormatDuration` rule (`format_duration`, tested against
   `internal/transcript/testdata/format_duration.json`); the label is its own small view with its own ticker, so a tick repaints that label only; it ticks only while drawn and stops after one hour, keeping the last value.
   `FUGUE_DEMO=1 FUGUE_DEMO_ROWS=1` draws a host-shaped demo (labels, a footer, one running compaction) for screenshots.
+- Scripted turn (FUG-643, `fugue-store/src/demo_turn.rs`, `demo_turn_script.rs`): `FUGUE_DEMO=1 FUGUE_DEMO_TURN=tail|sent|up`
+  plays one turn, the same on every run, for a reader who follows the end, is parked at the sent message, or has scrolled up. A
+  host made in the client answers the reads, so rows, details (one fast, one slow), an image and an older page take the path
+  real answers take. Add `FUGUE_PERF=1` for frame times. How far each step moves the line being read is measured in a real layout by
+  `demo_turn_tests.rs`: `cargo test -p fugue-app demo_turn -- --nocapture --test-threads=1` prints the table.
 - Text selection and code copy (FUG-610): every stretch of transcript text is selected by dragging, across rows too, and
   Ctrl+C copies it. Replies use the Kit's `TextView`. Other text (user messages, reasoning, tool command and output,
   diffs, search entries) uses `ui_kit::plain_text`, a `TextView` of one unstyled code block, because a drag only crosses
