@@ -1,0 +1,16 @@
+[package]
+name = "fugue-interaction"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+fugue-platform.workspace = true
+base64.workspace = true
+
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

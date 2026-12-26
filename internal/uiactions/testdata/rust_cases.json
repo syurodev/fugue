@@ -1,0 +1,119 @@
+{
+ "names": [
+  "host",
+  "password",
+  "db_password",
+  "passwords",
+  "secret",
+  "secret_id",
+  "my_secretive",
+  "token",
+  "tokens",
+  "api_token",
+  "keymaterial",
+  "key_material",
+  "material_key",
+  "private_key_material",
+  "keys_material",
+  "PassWord",
+  "passphrase_file",
+  "monkey",
+  "key",
+  "material",
+  "key__material",
+  "_secret_"
+ ],
+ "fields": [
+  {
+   "Name": "any",
+   "Type": "int",
+   "MaxBytes": 1024
+  },
+  {
+   "Name": "bool",
+   "Type": "bool",
+   "MaxBytes": 1024
+  },
+  {
+   "Name": "enum",
+   "Type": "enum",
+   "MaxBytes": 1024,
+   "Enum": [
+    "a",
+    "B"
+   ]
+  },
+  {
+   "Name": "host",
+   "Type": "text",
+   "MaxBytes": 1024,
+   "Host": true
+  },
+  {
+   "Name": "int",
+   "Type": "int",
+   "MaxBytes": 1024,
+   "Min": 1,
+   "Max": 65535
+  },
+  {
+   "Name": "path",
+   "Type": "path",
+   "MaxBytes": 1024
+  },
+  {
+   "Name": "text",
+   "Type": "text",
+   "MaxBytes": 16
+  }
+ ],
+ "values": [
+  "\"abc\"",
+  "\"\"",
+  "\"a b\"",
+  "\"Vi\u1ec7t\"",
+  "\"Vi\u1ec7t\"",
+  "\"\ud55c\"",
+  "\"\u0e01\u0e48\"",
+  "\"a\\nb\"",
+  "\"a\\u0000\"",
+  "\"a\\u007f\"",
+  "\"a\\u0085\"",
+  "\"a\\u200b\"",
+  "\"a\\u202e\"",
+  "\"a\\u2028\"",
+  "\"a\\u2029\"",
+  "\"a\\ufeff\"",
+  "\"a\\u00ad\"",
+  "\"\\ud800\"",
+  "\"a\\u212a\"",
+  "\"\\u2126\"",
+  "\"12345678901234567\"",
+  "\"123456789012345\u00e9\"",
+  "5",
+  "0",
+  "65535",
+  "65536",
+  "1234567890",
+  "999999999",
+  "-1",
+  "1.5",
+  "1e3",
+  "\"8\"",
+  "\" 8\"",
+  "\"+8\"",
+  "true",
+  "false",
+  "\"true\"",
+  "\"TRUE\"",
+  "\"a\"",
+  "\"b\"",
+  "\"B\"",
+  "null",
+  "[1]",
+  "{\"a\":1}",
+  "\"ex.ample\"",
+  "\"xn--bcher-kva.example\"",
+  "\"b\u00fccher.example\""
+ ]
+}

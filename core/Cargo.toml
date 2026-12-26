@@ -25,6 +25,9 @@ members = [
     "crates/login",
     "crates/shellrules",
     "crates/workspace",
+    "crates/interaction",
+    "crates/approvalcard",
+    "crates/uiactions",
 ]
 
 [workspace.package]
@@ -33,6 +36,7 @@ edition = "2021"
 publish = false
 
 [workspace.dependencies]
+fugue-interaction = { path = "crates/interaction" }
 fugue-rpc = { path = "crates/rpc" }
 fugue-proto = { path = "crates/proto" }
 fugue-platform = { path = "crates/platform" }
@@ -50,6 +54,14 @@ fugue-login = { path = "crates/login" }
 fugue-claude = { path = "crates/claude" }
 fugue-remoteimage = { path = "crates/remoteimage" }
 fugue-vendorstore = { path = "crates/vendorstore" }
+
+# The character classes an approval card decides by and a prefilled value is cleaned by
+# (crates/approvalcard, crates/uiactions; general-category and normalization are also in the
+# graph through rmcp).
+unicode-bidi = "=0.3.18"
+unicode-general-category = "=1.1.0"
+unicode-normalization = "=0.1.26"
+unicode-script = "=0.5.8"
 
 # RPC & protobuf boundary (isolated to crates/rpc and crates/proto).
 # Upgrade connectrpc, buffa or hyper only through a ticket that re-runs the transport suite:

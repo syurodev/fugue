@@ -1,0 +1,569 @@
+[
+ {
+  "name": "native_confirm",
+  "spec": {
+   "OperationID": "native:i:a:1",
+   "Summary": "Run",
+   "Binding": {
+    "SessionID": "s",
+    "InvocationID": "i",
+    "AttemptID": "a",
+    "CheckGeneration": 1,
+    "ToolName": "tool",
+    "GrantScopeKey": "k",
+    "ArgsDigest": "d"
+   },
+   "Kind": "confirm",
+   "Offers": [
+    "allowed_once",
+    "allowed_session"
+   ]
+  },
+  "answers": [
+   {
+    "outcome": "allowed_once"
+   },
+   {
+    "outcome": "allowed_session"
+   },
+   {
+    "outcome": "denied"
+   },
+   {
+    "outcome": "cancelled"
+   },
+   {
+    "outcome": "unavailable"
+   },
+   {
+    "outcome": "expired"
+   },
+   {
+    "outcome": "answered"
+   },
+   {
+    "outcome": "bogus"
+   },
+   {
+    "outcome": "allowed_once",
+    "option": "x"
+   },
+   {
+    "outcome": "allowed_once",
+    "answers": [
+     "one=x:0"
+    ]
+   },
+   {
+    "outcome": "allowed_once",
+    "text": 3
+   },
+   {
+    "outcome": "denied",
+    "text": 3
+   }
+  ]
+ },
+ {
+  "name": "native_once",
+  "spec": {
+   "OperationID": "native:i:a:1",
+   "Summary": "Run",
+   "Binding": {
+    "SessionID": "s",
+    "InvocationID": "i",
+    "AttemptID": "a",
+    "CheckGeneration": 1,
+    "ToolName": "tool",
+    "GrantScopeKey": "k",
+    "ArgsDigest": "d"
+   },
+   "Kind": "confirm",
+   "Offers": [
+    "allowed_once"
+   ]
+  },
+  "answers": [
+   {
+    "outcome": "allowed_once"
+   },
+   {
+    "outcome": "allowed_session"
+   },
+   {
+    "outcome": "denied"
+   },
+   {
+    "outcome": "cancelled"
+   },
+   {
+    "outcome": "unavailable"
+   },
+   {
+    "outcome": "expired"
+   },
+   {
+    "outcome": "answered"
+   },
+   {
+    "outcome": "bogus"
+   }
+  ]
+ },
+ {
+  "name": "native_question",
+  "spec": {
+   "OperationID": "native:i:a:1",
+   "Summary": "Run",
+   "Binding": {
+    "SessionID": "s",
+    "InvocationID": "i",
+    "AttemptID": "a",
+    "CheckGeneration": 1,
+    "ToolName": "tool",
+    "GrantScopeKey": "k",
+    "ArgsDigest": "d"
+   },
+   "Kind": "question",
+   "Questions": [
+    {
+     "ID": "one",
+     "Question": "One?",
+     "Options": [
+      {
+       "ID": "x",
+       "Label": "X"
+      },
+      {
+       "ID": "y",
+       "Label": "Y"
+      }
+     ]
+    },
+    {
+     "ID": "many",
+     "Question": "Many?",
+     "Options": [
+      {
+       "ID": "x",
+       "Label": "X"
+      },
+      {
+       "ID": "y",
+       "Label": "Y"
+      }
+     ],
+     "MultiSelect": true
+    }
+   ]
+  },
+  "answers": [
+   {
+    "outcome": "allowed_once"
+   },
+   {
+    "outcome": "allowed_session"
+   },
+   {
+    "outcome": "denied"
+   },
+   {
+    "outcome": "cancelled"
+   },
+   {
+    "outcome": "unavailable"
+   },
+   {
+    "outcome": "expired"
+   },
+   {
+    "outcome": "answered"
+   },
+   {
+    "outcome": "bogus"
+   },
+   {
+    "outcome": "answered",
+    "answers": [
+     "one=:4",
+     "many=y:2"
+    ]
+   },
+   {
+    "outcome": "answered",
+    "answers": [
+     "one=:4",
+     "many=:0"
+    ]
+   },
+   {
+    "outcome": "answered",
+    "text": 1,
+    "answers": [
+     "one=:4",
+     "many=y:2"
+    ]
+   },
+   {
+    "outcome": "cancelled",
+    "answers": [
+     "one=:4",
+     "many=y:2"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "relayed_confirm",
+  "spec": {
+   "Relayed": true,
+   "Summary": "Bash",
+   "Binding": {
+    "SessionID": "s",
+    "TurnID": "t",
+    "VendorRequestID": "r",
+    "ToolName": "Bash"
+   },
+   "Kind": "confirm",
+   "Detail": "{\"command\":\"ls\"}",
+   "Options": [
+    {
+     "ID": "allow",
+     "Label": "ALLOW"
+    },
+    {
+     "ID": "deny",
+     "Label": "DENY"
+    }
+   ]
+  },
+  "answers": [
+   {
+    "outcome": "allowed_once"
+   },
+   {
+    "outcome": "allowed_session"
+   },
+   {
+    "outcome": "denied"
+   },
+   {
+    "outcome": "cancelled"
+   },
+   {
+    "outcome": "unavailable"
+   },
+   {
+    "outcome": "expired"
+   },
+   {
+    "outcome": "answered"
+   },
+   {
+    "outcome": "bogus"
+   },
+   {
+    "outcome": "answered",
+    "option": "allow"
+   },
+   {
+    "outcome": "answered",
+    "option": "allow",
+    "text": 5
+   },
+   {
+    "outcome": "answered",
+    "option": "nope"
+   },
+   {
+    "outcome": "answered",
+    "option": "allow",
+    "text": 16385
+   },
+   {
+    "outcome": "answered",
+    "option": "allow",
+    "answers": [
+     "one=x:0"
+    ]
+   },
+   {
+    "outcome": "denied",
+    "text": 5
+   },
+   {
+    "outcome": "denied",
+    "option": "deny"
+   },
+   {
+    "outcome": "denied",
+    "text": 4097
+   },
+   {
+    "outcome": "answered",
+    "option": "allow",
+    "stale": true
+   },
+   {
+    "outcome": "answered",
+    "option": "allow",
+    "unknown": true
+   }
+  ]
+ },
+ {
+  "name": "relayed_question",
+  "spec": {
+   "Relayed": true,
+   "Summary": "Bash",
+   "Binding": {
+    "SessionID": "s",
+    "TurnID": "t",
+    "VendorRequestID": "r",
+    "ToolName": "Bash"
+   },
+   "Kind": "question",
+   "Questions": [
+    {
+     "ID": "one",
+     "Question": "One?",
+     "Options": [
+      {
+       "ID": "x",
+       "Label": "X"
+      },
+      {
+       "ID": "y",
+       "Label": "Y"
+      }
+     ]
+    },
+    {
+     "ID": "many",
+     "Question": "Many?",
+     "Options": [
+      {
+       "ID": "x",
+       "Label": "X"
+      },
+      {
+       "ID": "y",
+       "Label": "Y"
+      }
+     ],
+     "MultiSelect": true
+    },
+    {
+     "ID": "key",
+     "Question": "Key?",
+     "Secret": true
+    }
+   ]
+  },
+  "answers": [
+   {
+    "outcome": "allowed_once"
+   },
+   {
+    "outcome": "allowed_session"
+   },
+   {
+    "outcome": "denied"
+   },
+   {
+    "outcome": "cancelled"
+   },
+   {
+    "outcome": "unavailable"
+   },
+   {
+    "outcome": "expired"
+   },
+   {
+    "outcome": "answered"
+   },
+   {
+    "outcome": "bogus"
+   },
+   {
+    "outcome": "answered",
+    "answers": [
+     "one=x:0",
+     "many=x,y:0",
+     "key=:3"
+    ]
+   },
+   {
+    "outcome": "answered",
+    "answers": [
+     "one=x:0",
+     "many=x,y:0"
+    ]
+   },
+   {
+    "outcome": "answered",
+    "answers": [
+     "one=x:0",
+     "one=y:0",
+     "key=:3"
+    ]
+   },
+   {
+    "outcome": "answered",
+    "answers": [
+     "one=x,y:0",
+     "many=x:0",
+     "key=:3"
+    ]
+   },
+   {
+    "outcome": "answered",
+    "answers": [
+     "one=z:0",
+     "many=x:0",
+     "key=:3"
+    ]
+   },
+   {
+    "outcome": "answered",
+    "answers": [
+     "one=:0",
+     "many=x:0",
+     "key=:3"
+    ]
+   },
+   {
+    "outcome": "answered",
+    "answers": [
+     "other=x:0",
+     "many=x:0",
+     "key=:3"
+    ]
+   },
+   {
+    "outcome": "answered",
+    "answers": [
+     "one=x:0",
+     "many=x:0",
+     "key=:16385"
+    ]
+   },
+   {
+    "outcome": "answered",
+    "answers": [
+     "one=x:0",
+     "many=x:0",
+     "key=:3t"
+    ]
+   },
+   {
+    "outcome": "answered",
+    "answers": [
+     "one=x:0",
+     "many=x:0",
+     "key=:65537"
+    ]
+   },
+   {
+    "outcome": "answered",
+    "text": 1,
+    "answers": [
+     "one=x:0",
+     "many=x,y:0",
+     "key=:3"
+    ]
+   },
+   {
+    "outcome": "answered",
+    "option": "x",
+    "answers": [
+     "one=x:0",
+     "many=x,y:0",
+     "key=:3"
+    ]
+   },
+   {
+    "outcome": "denied",
+    "answers": [
+     "one=x:0",
+     "many=x,y:0",
+     "key=:3"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "select",
+  "spec": {
+   "OperationID": "native:i:a:1",
+   "Summary": "Run",
+   "Binding": {
+    "SessionID": "s",
+    "InvocationID": "i",
+    "AttemptID": "a",
+    "CheckGeneration": 1,
+    "ToolName": "tool",
+    "GrantScopeKey": "k",
+    "ArgsDigest": "d"
+   },
+   "Kind": "select",
+   "Options": [
+    {
+     "ID": "x",
+     "Label": "X"
+    },
+    {
+     "ID": "y",
+     "Label": "Y"
+    }
+   ]
+  },
+  "answers": [
+   {
+    "outcome": "allowed_once"
+   },
+   {
+    "outcome": "allowed_session"
+   },
+   {
+    "outcome": "denied"
+   },
+   {
+    "outcome": "cancelled"
+   },
+   {
+    "outcome": "unavailable"
+   },
+   {
+    "outcome": "expired"
+   },
+   {
+    "outcome": "answered"
+   },
+   {
+    "outcome": "bogus"
+   },
+   {
+    "outcome": "allowed_once",
+    "option": "x"
+   },
+   {
+    "outcome": "allowed_once",
+    "option": "z"
+   },
+   {
+    "outcome": "allowed_once",
+    "option": "x",
+    "text": 1
+   },
+   {
+    "outcome": "denied",
+    "option": "x"
+   },
+   {
+    "outcome": "denied",
+    "text": 1
+   }
+  ]
+ }
+]

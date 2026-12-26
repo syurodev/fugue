@@ -574,3 +574,22 @@ Changed: ADR 0013.
 Not carried over, with the vendors and features that need them: the Codex and agy accounts and their logins, the quota
 command of a vendor that has one (agy), extra accounts, `account_picker.go` (which account a team task runs on) and
 resuming team tasks when a quota reopens.
+
+## `internal/interaction`, approval cards and `internal/uiactions` to `core/` (FUG-623)
+
+| | |
+| --- | --- |
+| Original | `internal/interaction`, `internal/uiactions` and `internal/app/{approval_card*,interaction_views}.go` of this repository |
+| Where | The crates `interaction`, `approvalcard` and `uiactions` |
+| Stored format | None: requests, grants and receipts live in memory |
+| Vector tests | Go writes what Rust replays: `interaction/testdata/answers.json` (`TestAnswerVectorsForTheRustPortAreCurrent`: code, message and outcome of answers sent through the Go service) and `decide.json` (`TestDecideTableForTheRustPortIsCurrent`), `approvalcard/testdata/parity.json` (`TestApprovalCardVectorsForTheRustPortAreCurrent`: whole cards, command and path risk, the escaped and right-to-left ranges and letter scripts over all of Unicode), `uiactions/testdata/parity.json` (`TestVectorsForTheRustPortAreCurrent`). The inputs are in `testdata/rust_*cases.json` of the Go packages `app` and `uiactions` |
+
+Changed: ADR 0014.
+
+- These are libraries. No service of them is hosted: nothing in `fugue-hostd` can open a request yet, so
+  `InteractionService`, `UiActionsService`, the `interaction` and `ui:<workspace>` topics, the expiry timer, the
+  command-id replay cache and the saving of secret answers are not ported.
+- Not wired to a vendor session: the `RequestRelay` of `crates/hostd` still refuses every vendor request.
+- No screen is registered; the Go host's `secrets.list` comes with the service that hosts it.
+- Team proposals and task questions, Codex and agy relays are not ported.
+
