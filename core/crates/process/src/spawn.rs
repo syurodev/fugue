@@ -13,6 +13,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::cgroup::{verify, Scope};
+use crate::env::Env;
 use crate::error::Kind;
 use crate::host::{Event, ProcessHost};
 use crate::launch::{prepare, Launch, PROBE_TIMEOUT};
@@ -314,6 +315,9 @@ impl ProcessHost {
         };
         guard.0 = None;
         unverified.0 = None;
+        // The child has its environment. The host keeps no copy, which may hold a token.
+        let mut options = options;
+        options.env = Env::default();
         Ok(Process::new(
             self.clone(),
             options,

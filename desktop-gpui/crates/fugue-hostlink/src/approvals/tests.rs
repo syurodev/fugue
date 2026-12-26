@@ -222,3 +222,23 @@ fn mixed_script_and_wording_fields_are_decoded() {
     assert!(req.card.answering_label.contains("Answering\u{2026}"));
     assert!(req.card.team_proposal_note.contains("Team proposals are not answered in the Inbox yet."));
 }
+
+#[test]
+fn only_a_denial_of_claude_carries_a_text() {
+    let sent = |option: Option<&str>| {
+        let spec = AnswerSpec {
+            command_id: "c".into(),
+            incarnation: "i".into(),
+            request_id: "r".into(),
+            outcome: "answered".into(),
+            option_id: option.map(str::to_owned),
+        };
+        let request = spec.into_request();
+        assert_eq!((request.outcome.as_str(), request.option_id.as_deref()), ("answered", option));
+        request.text.unwrap_or_default()
+    };
+    assert!(!sent(Some("deny")).trim().is_empty());
+    for option in [Some("allow"), Some("allow_session"), Some("decline"), None] {
+        assert_eq!(sent(option), "");
+    }
+}

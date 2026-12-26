@@ -9,7 +9,7 @@ fugue-platform.workspace = true
 fugue-secrets.workspace = true
 fugue-shellrules.workspace = true
 fugue-storage.workspace = true
-regex.workspace = true
+regex = { workspace = true, features = ["unicode-gencat"] }
 rustix = { workspace = true, features = ["fs", "process"] }
 serde_json.workspace = true
 sha2.workspace = true

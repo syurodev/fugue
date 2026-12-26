@@ -28,11 +28,12 @@ use std::time::Duration;
 use fugue_platform::clock::{Clock, SystemClock};
 use fugue_platform::errcode::Error;
 use fugue_platform::ids::{IdGenerator, OsRandom, UuidV7};
-use fugue_rpc::{current_euid, verify_private_dir, RpcRouter, ShutdownHandle};
+use fugue_rpc::{current_euid, verify_private_dir, ShutdownHandle};
 use fugue_secretstore::{SecretService, SecretStore};
 use fugue_storage::Store;
 use fugue_vault::{SqlKeyringStore, Vault};
 use fugue_vendorstore::VendorStore;
+use tokio_util::task::TaskTracker;
 
 use cli::Command;
 use config::{default_data_dir, parse_abs_path, Config, LogLevel};
@@ -40,10 +41,10 @@ use discovery::{remove_host_file_of, write_host_file, HostFile};
 use events::EventHub;
 use hooks::HostHooks;
 use log::HostLogger;
-use services::appstate::{self, AppState};
+use services::appstate::AppState;
 use services::snapshots;
 use services::workspace::{self, WorkspaceHost};
-use services::{accounts, host, interaction, memory, secrets, transcript, vault as vault_service, vendor, Core};
+use services::{accounts, interaction, memory, secrets, transcript, vault as vault_service, vendor, Core};
 use state::{HostState, HOST_VERSION};
 use stop::{abandon, close_store, watch_stop, STOP_DEADLINE};
 
@@ -224,6 +225,7 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
         snapshots: Arc::clone(&snapshots) as _,
         listing_dir: data_dir.join("vendor-listing"),
         approvals: &approvals,
+        socket: &socket_path,
         env,
     })
     .await?;
@@ -270,18 +272,9 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
         vendors,
         approvals,
         memory,
+        work_items: TaskTracker::new(),
     });
-    let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
-    let router = host::routes(router, &core);
-    let router = vault_service::routes(router, &core);
-    let router = transcript::routes(router, &core, &core.transcripts);
-    let router = secrets::routes(router, &core).map_err(|e| format!("route the secrets: {e}"))?;
-    let router = accounts::routes(router, &core);
-    let router = workspace::routes(router, &core, &core.workspaces).map_err(|e| format!("route the workspaces: {e}"))?;
-    let router = appstate::routes(router, &core, &app_state).map_err(|e| format!("route the app state: {e}"))?;
-    let router = vendor::routes(router, &core, &core.vendors).map_err(|e| format!("route the vendor sessions: {e}"))?;
-    let router = interaction::routes(router, &core).map_err(|e| format!("route the approvals: {e}"))?;
-    let router = memory::routes(router, &core).map_err(|e| format!("route the workspace memory: {e}"))?;
+    let router = services::router(&core, &app_state)?;
     let closed = Arc::clone(&core.workspaces);
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)).on_closed(move |id| closed.connection_closed(id)));
     // The vendors stop as the drain starts: a request that waits for one ends with it.
@@ -306,6 +299,11 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     // The logins and checks first: they have processes to stop. Then what writes through the store.
     if let Err(err) = core.accounts.close(CLOSE_DEADLINE).await {
         logger.log(LogLevel::Warn, &format!("close the vendor accounts: {err}"));
+    }
+    // A create a client gave up on goes on by itself, and writes through the store.
+    core.work_items.close();
+    if tokio::time::timeout(CLOSE_DEADLINE, core.work_items.wait()).await.is_err() {
+        logger.log(LogLevel::Warn, "close the work items: a create is still running");
     }
     if let Err(err) = core.secrets.close(CLOSE_DEADLINE).await {
         logger.log(LogLevel::Warn, &format!("close the secrets: {err}"));

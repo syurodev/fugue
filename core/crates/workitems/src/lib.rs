@@ -4,15 +4,14 @@
 //! port of the store and the rules of `internal/workitems`; the stored rows and sealed bytes are
 //! the ones the Go host writes.
 //! Owner: work items (FUG-628).
-//! Callers: the work item services of `fugue-hostd` (not hosted yet). The services decide who may
-//! call what: this crate trusts the workspace id and the item id it is given.
+//! Callers: the work item service of `fugue-hostd`. The service decides who may call what: this
+//! crate trusts the workspace id and the item id it is given.
 //!
 //! Titles, snapshot payloads, step texts and notes are sealed under the vault. While it is locked
 //! the reads answer metadata only and every write of sealed content is refused. Text from a
 //! session, a repository or a tracker is untrusted. No error and no `Debug` of this crate prints a
 //! title, a step, a note or a snapshot.
 
-mod branch;
 mod create;
 mod detect;
 mod edit;
@@ -34,7 +33,6 @@ mod time;
 mod types;
 mod upsert;
 
-pub use branch::read_git_branch;
 pub use detect::{detect_keys, parse_browse_url, project_from_key, KeyMatch, KnownProjects, MatchKind, MAX_DETECTED_KEYS};
 pub use error::Failure;
 pub use input::{CreateLocalInput, DismissInput, LinkInput, ListFilter, ListPage, ListView, StepInput};
@@ -46,8 +44,8 @@ pub use records::{Board, Link, Note, Snapshot, Step, WorkItem, WorkItemSummary};
 pub use snapshot::{parse_transcript_snapshot, MAX_SNAPSHOT_INPUT_BYTES};
 pub use store::{Parts, WorkItems};
 pub use types::{
-    Kind, LinkSource, LinkState, LinkTargetKind, SnapshotSource, StatusCategory, DEFAULT_LIST_LIMIT, MAX_NOTE_BYTES, MAX_STEPS,
-    MAX_STEP_CHARS, MAX_TITLE_CHARS,
+    Kind, LinkSource, LinkState, LinkTargetKind, SnapshotSource, StatusCategory, DEFAULT_LIST_LIMIT, MAX_NOTE_BYTES, MAX_ROOTS,
+    MAX_ROOT_NAME_BYTES, MAX_STEPS, MAX_STEP_CHARS, MAX_TITLE_CHARS,
 };
 
 #[cfg(test)]

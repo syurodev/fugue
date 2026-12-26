@@ -647,6 +647,8 @@ Changed: ADR 0013.
   `park/credentials-crate`.
 - A put answers `updated_at` as stored, in whole milliseconds. The Go host answers it as its clock read it, finer than
   what a list then shows.
+- A subscriber of the `secrets` topic that comes back with cursor 0 after the journal lost its first changes is sent the
+  snapshot. Go catches it up without them.
 - Who may call is decided by the connection lease. As the Go host does, the Rust host refuses, at `Hello`, a peer it can
   tell is inside the process tree of a vendor: of a session, and also of a login, a check or a probe (FUG-621).
 
@@ -666,10 +668,29 @@ answers `unimplemented`. The directory of a session, and the roots a draft offer
 | | |
 | --- | --- |
 | Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations,session_input,controls,mode,effort,models,queue_service}.go`, `vendor_pacer.go`, `session_topic.go`, `composer_{service,effort,seen}.go` and `session_tree{,_build,_rows}.go`, with `internal/hostapi/{composer_handler,vendor_tree_handler}.go` |
-| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
+| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree, `contract_rust_checkout_test.go` for the branch and worktree of a session. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
 
-Not served yet: `ListVendorModels`, `ListCommands` (the GPUI desktop calls neither), the idle detach, branch and worktree,
-accounts other than the machine's own login.
+Not served yet: `ListVendorModels`, `ListCommands` (the GPUI desktop calls neither), accounts other than the machine's own
+login. The Go host detaches idle team sessions only (`teams.idle_detach_seconds`, roles `team_manager` and `member`); a lone
+session stays ready. The Rust host detaches none: that belongs to the port of Teams.
+
+A session records the branch and the linked worktree of its directory once, as it starts, and a resume keeps them, as in Go
+(`core/crates/workspace/src/checkout.rs`). Differences:
+
+- The `.git` files are read; git is not run. So they are recorded on a machine without git, and for a repository that git
+  would refuse for its owner (`safe.directory`).
+- A repository with no commit yet records its branch. Go records nothing, as `git rev-parse` fails there.
+- A repository that keeps its refs in tables (reftable) records no branch, as its `HEAD` file says
+  `refs/heads/.invalid`; a linked worktree of one records its path and an empty branch. Go records the branch.
+- A directory that is no work tree can record a branch where Go records nothing: the top folder of a layout of a bare
+  repository and its worktrees, a bare repository inside another repository, and a directory inside `.git`.
+- A branch name over 255 bytes, one that starts with a dot, or one that holds a control, format or line separator character
+  (a joiner apart) is not recorded, and neither is such a worktree path. Go records what git prints.
+- A repository that cannot be read gives nothing, never the branch of a repository around it. The start waits at most two
+  seconds, and never fails for it.
+- On the way out the branch and the worktree path are masked like other text, and both are empty while the vault is locked.
+  Go answers them as stored.
+
 `ProbeVendors` probes Claude only. `ListSessions` has no team fields. Approvals and questions are served since FUG-623 part 2,
 described further down.
 
@@ -795,7 +816,8 @@ will retry." and Enter did nothing (fails); `GetCommandMenu` closed the slash me
 files with a message (fails).
 
 The allowlist also names `ReadLocalFile`, `ReadWorkspaceFile`, `WriteWorkspaceFile`, `SetOpenFiles`, `ReadTurnBaseline`, and
-methods of the task, work item, memory, UI action and language services; nothing in `desktop-gpui` calls them yet.
+methods of the task, work item, memory, UI action and language services; nothing in `desktop-gpui` calls them yet
+(`ListWorkItems` and `GetWorkItem` are served, see FUG-628).
 
 ## `internal/interaction`, approval cards and `internal/uiactions` to `core/` (FUG-623)
 
@@ -978,13 +1000,70 @@ behaviour that is wrong and is not copied:
 
 **The agent's memory tools are not served yet.** `fugue_memory::AgentTools` holds the four tools, their
 declarations, what they answer and the memory a session starts with, and is tested against the Go host's
-words; nothing calls it. The host has no session tool service: it mints no session token, serves no
-`SessionToolService`, and lets no bridge connect as a session. The host has to: mint a token at a vendor
-spawn and keep only its hash, revoke it when the session ends; set `session_token`, `bridge_binary`,
-`bridge_socket` and `bridge_pre_approved` of the start; accept the bridge's connection as that session,
-never as a client; serve `Attach`, `ListTools`, `CallTool` and `GetInstructions`; decide what `ToolName::plan`
-asks before a write, through the approvals (`services/interaction`); and pass `AgentSession` from the session record, never
-from a request.
+words; nothing calls it. The session tool service it needs is served since FUG-657 part 1, described next.
+The host still has to: list and run the four tools; answer the session's overview after the preamble; decide
+what `ToolName::plan` asks before a write, an unknown or empty approval mode counting as the strictest, and
+take the user's confirmation; and pass `AgentSession` from the session record, never from a request.
+
+## The session principal of `internal/app` and `internal/hostapi` to `core/crates/hostd` (FUG-657, part 1)
+
+`fugue.sessiontools.v1.SessionToolService` `Attach`, `ListTools`, `CallTool` and `GetInstructions`; the session
+token of a start and of a resume; and the `session_token`, `bridge_binary` and `bridge_socket` of the start.
+No tool is served yet: `ListTools` is empty, `CallTool` answers `not_found`, `GetInstructions` answers the Go
+host's fixed preamble (which already names the memory tools) and no overview, and no tool is pre-approved.
+`AcquireHeavySlot` answers `unimplemented`. No bridge calls it, but `fugue exclusive` inside a session does: a known
+gap, so against this host that command fails there and runs nothing.
+
+| | |
+| --- | --- |
+| Original | `internal/app/session_tokens.go`, the attach, list, instructions and call gates of `session_tools.go`, the token part of `vendor_service.go` and `vendor_sessions_start.go`, the session phase of `internal/hostapi/server.go` and `session_handler.go` |
+| Where | `core/crates/hostd/src/services/sessiontools`, the session phase in `state.rs`, the peer check in `services/vendor/owners.rs`, a close during a resume in `services/vendor/closing.rs`, the end of a connection in `core/crates/rpc` |
+| Stored format | None: only the SHA-256 of a live token is held, in memory |
+| Tests | The unit tests of `services/sessiontools` and `services/vendor/owners.rs`, `tests/vendor/session_tools.rs`, `tests/vendor/session_end.rs`, `tests/served/session_tools.rs` and `tests/served/principal.rs` (every routed RPC refuses a session). `cmd/fugue/contract_rust_sessiontools_test.go` runs the real `fugue-mcp-bridge` and the scripted vendor against `fugue-hostd` alone |
+
+Differences from the Go host:
+
+- `Attach` also checks who asks. The peer's process id has to belong to the tree of the very session the token names,
+  the one being spawned included. An unknown process id, a tree that cannot be read, another session's tree and the
+  tree an ended session left are refused, in the words of a wrong token. The Go host takes the token alone, from any
+  process of the user. The process id is the one the kernel gave when the connection was accepted.
+- A token belongs to one run of a session, and nothing brings it back. There is no pending state and no commit as
+  in the Go host: the token works from its mint, and a start that succeeds passes it on to the running session.
+  Until that install only the listing and the preamble answer: `CallTool` is refused (`failed_precondition`) for a
+  run that is not the installed, live one of its session. Every tool goes behind `SessionTools::tool_caller`.
+- A token ends before the host begins to stop its vendor (a close, a delivery past its limit, a failed actor, a
+  vendor that exited by itself), when its start fails, and when the host stops, after which none works.
+- A close that comes while a resume is under way, from the request for it (by itself or for a message) until its
+  session runs, is honoured, with and without the bridge: a vendor not started yet is not started, a started one is
+  stopped, the session stays closed and the resume is refused. A message counts from before its delivery claim is
+  read.
+- A resume that was refused and left its stop unproved changes no row, so the subscribers of `vendor-sessions` are
+  told by a live event the Go host does not have, `vendor_session.resume_changed` (`session_id`, `resumable`,
+  `resume_block`). It is not journaled and never enters catch-up; the list carries the same values.
+- The connections a token attached are closed when it ends; an answer being written has one second. One run holds at
+  most 8 of them, and a further `Attach` is refused. The Go host does neither.
+- A locked vault refuses all four calls. The Go host does not ask the vault here. The token is kept: an unlock makes
+  it work again.
+- The bridge is the program `fugue-mcp-bridge` beside the running host, by absolute path and never through `PATH`;
+  the Go host names itself. Without it a session starts with no token and no Fugue tools, and the host warns once, at
+  its start. Whatever packages `fugue-hostd` has to put the bridge beside it.
+- The token is 64 hexadecimal characters; the Go host's is 43 of base64. Neither is read by anyone but its host.
+
+Limits:
+
+- What the vendor writes is not searched for the token, as in the Go host: a tool that prints its environment puts it
+  into the transcript. It then opens nothing to a process outside the session's tree, and nothing once the session ended.
+- The host wipes its own copy of a token, not the bytes of the request that carried it, nor the environment of the
+  vendor process. The copy of that environment the host made for the spawn is dropped once the process runs, not wiped.
+- A bridge that left its session's tree, as described for `( setsid ... & )` above, is refused.
+- The cap is for each run. Many running sessions together are bounded only by the host's cap on connections.
+- While a vendor's own start fails, the adapter stops it before the host hears of the failure: the token works until
+  then, for the listing and the preamble alone.
+- A resume refused that way whose vendor cannot be confirmed stopped is remembered in memory alone: the close left the
+  row with a proved stop, which never turns `unknown` again. While the host runs, no further resume starts (with only
+  the leader confirmed gone, the user's Resume goes on, with the warning). **A restart of the host forgets it**: the
+  session resumes, and that process is no longer refused as a client. So the refusal asks the user to make sure the
+  process has ended before the restart.
 
 ## `internal/workitems` to `core/crates/workitems` (FUG-628, part 1)
 
@@ -1017,9 +1096,11 @@ that goes away, or a lock under way:
   matches another case, and refuses half a surrogate pair, which Go replaces.
 - Of two Jira fields with one display name the one with the larger id is read; Go picks either.
 - One text gives at most 1024 detected keys.
-- `read_git_branch` opens `HEAD` and a `.git` file only as small regular files, without following a link
-  and without blocking. A repository that is there but cannot be read, a `.git` link that leads nowhere
-  among them, gives no branch; Go goes on to the repository around it and reports that one's branch.
+- `read_git_branch`, which is in `fugue-workspace` (`checkout.rs`) since FUG-621, opens `HEAD` and a `.git`
+  file only as small regular files, without following a link and without blocking. A repository that is there
+  but cannot be read, a `.git` link that leads nowhere among them, gives no branch; Go goes on to the
+  repository around it and reports that one's branch. A name over 255 bytes, one that starts with a dot and
+  one with a control, format or line separator character (a joiner apart) are dropped too; Go gives them.
 - A browse address whose host is not UTF-8 after decoding is refused.
 - A step id named twice, or one of another item, is `invalid_argument`; Go fails with `internal`.
 - An empty note clears the note: the column is stored empty, which both hosts read as an empty note. Go
@@ -1030,14 +1111,48 @@ Go behaviour that is wrong and is not copied: the empty note, the two step id ca
 map order, the unbounded input above, a `HEAD` that is a pipe (the call never returns) and the outer
 repository's branch.
 
-Not ported: the pull request types, their reader and the `gh` runner (part 2), so a list item carries no
+Not ported: the pull request types, their reader and the `gh` runner (a later part), so a list item carries no
 pull requests; `ValidateLocalKey` and `ValidateItemKey`, which only team code calls; `SetBoardKeyPrefix`,
 which nothing calls; the unpaged `ListWorkItems`.
 
-**Not hosted yet.** No service, topic or observer uses the crate. The host has to: authorize every call;
-implement `RootChecker` over the workspace service with a bound on its wait, and `EventSink` for the
-`workitems` topic; keep the `command_id` record of a local creation; and call `read_git_branch` on a
-blocking thread.
+### The host of the work items (part 2)
+
+`fugue.workitems.v1.WorkItemService` without `RefreshWorkItems`, and the durable `workitems` topic.
+
+| | |
+| --- | --- |
+| Original | `internal/app/workitems_{service,link,roots,plans,topic}.go` and `internal/hostapi/workitems_{handler,proto}.go` |
+| Where | `core/crates/hostd/src/services/workitems`, with `services/workspace/items.rs` and `services/transcript/plan.rs` for what it reads of the two other services |
+| Vector tests | `cmd/fugue/contract_rust_workitems_test.go` runs the calls, refusals, topic and stored rows on both hosts. The rest is in `core/crates/hostd/src/tests/served/workitems_*.rs` |
+
+Every client of this machine (app, app in the background, TUI, CLI) may call, as the local principals of the Go host do.
+
+Served: `ListWorkItems`, `GetWorkItem`, `CreateLocalWorkItem`, `LinkWorkItem` (by id, local or Jira key, or browse URL),
+`DismissLink`, `SetWorkItemRoots`, `UpdateSteps`, `UpdateNote`, `SetLocalStatus`, `ArchiveWorkItem`, `RestoreWorkItem`.
+`GetWorkItem` shows the latest plan of each linked session from the stored transcript.
+
+Not served, because what fills it is not ported:
+
+- `RefreshWorkItems` is `unimplemented`, and no answer holds a pull request: `pr_reader_state` is unspecified and
+  `pr_reader_hint` empty, where the Go host says what it knows of `gh`. No `work_item_pr_updated` event is made.
+- No session observer: a link or a Jira item comes only from `LinkWorkItem`, and no snapshot is read from a tracker's tool
+  output. What the Go host stored is shown. `read_git_branch` has no caller.
+- Team links and proposals, and the calls of the task services.
+
+Differences from the Go host:
+
+- A creation that started runs to its end when its caller goes away, so that a retry is answered with its item. In the Go
+  host the request's cancellation can end it.
+- `GetWorkItem` puts its plans under one state of the vault and one set of masked values: when either changes while
+  they are read, the item and the plans are read again, three times at most, and then the answer carries no plan.
+  The Go host masks each plan with what it has at that moment.
+- A subscriber of the `workitems` topic that comes back with cursor 0 after the journal lost its first changes is sent
+  the snapshot. Go catches it up without them.
+- A root list past the store's bounds (256 names of 512 bytes, part 1) is refused before anything is added to the
+  workspace.
+
+Go behaviour that is wrong and is kept: `LinkWorkItem` makes the Jira item before it checks the link's target, so a refused
+target leaves the item; `SetWorkItemRoots` leaves the roots it added to the workspace when a later step fails.
 
 ## The Rust core on macOS: open files and what else differs (FUG-659)
 
