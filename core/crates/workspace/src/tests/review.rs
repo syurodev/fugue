@@ -133,7 +133,7 @@ fn a_name_in_the_file_is_bounded_and_has_no_backquote() {
     let path = fx.service.paths().config_path(&ws.id);
     let original = std::fs::read_to_string(&path).unwrap();
     for name in ["a`b".to_owned(), "n".repeat(201)] {
-        std::fs::write(&path, original.replace("name = \"w\"", &format!("name = \"{name}\""))).unwrap();
+        std::fs::write(&path, original.replace("name = 'w'", &format!("name = \"{name}\""))).unwrap();
         assert!(fx.service.get(&fx.db, &ws.id).unwrap().config_error.is_some(), "{name}");
     }
 }

@@ -28,7 +28,7 @@ use fugue_storage::{db_error, Store};
 use fugue_vault::{SqlKeyringStore, Vault};
 use fugue_vendor_contract::{AccountVendor, Accounts};
 use fugue_vendorstore::{Config, RecordedEvent, VendorStore};
-use fugue_workspace::{Paths, RootSpec, Workspaces};
+use fugue_workspace::{RootSpec, Workspaces};
 
 use super::*;
 use crate::config::LogLevel;
@@ -82,9 +82,9 @@ impl Data {
 
 fn workspaces(dir: &std::path::Path) -> Workspaces {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let paths = Paths::resolve(None, &dir.join("home"), &dir.join("data"), &dir.join("run")).unwrap();
     let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
-    Workspaces::new(paths, &dir.join("home"), clock, ids, Arc::new(|_: &str| {}))
+    let env = [("HOME".into(), dir.join("home").into_os_string())];
+    boot::workspaces(&dir.join("data"), &env, clock, ids).unwrap()
 }
 
 /// One host over `data`; a second one over the same data is a restart.
@@ -252,4 +252,30 @@ async fn run_others() {
 /// An event of `kind`.
 fn of(kind: &'static str) -> impl Fn(&RecordedEvent) -> bool {
     move |event| event.kind == kind
+}
+
+#[tokio::test]
+async fn a_session_start_records_nothing_of_the_configuration() {
+    let host = Host::start().await;
+    let row = || async {
+        let store = &host.data.store;
+        let read = |conn: &fugue_storage::rusqlite::Connection| {
+            conn.query_row("SELECT config_revision, config_hash, accepted_config_hash FROM workspaces", [], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
+            })
+            .map_err(|err| db_error("read the workspace", err))
+        };
+        store.call(move |conn| read(conn)).await.unwrap()
+    };
+    let before = row().await;
+    let file = host.data.dir.join("home/Fugue/workspaces").join(&host.data.workspace).join("fugue.toml");
+    // The files as a change of the service leaves them between its two writes.
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, format!("{text}[policy]\nshell_allow = [\"ls *\"]\n")).unwrap();
+    assert!(host.service.start_command("start-1", "claude", host.target()).await.is_err());
+    assert_eq!(row().await, before);
+    // An edit that changes no policy applies, and is still the service's to record.
+    fs::write(&file, format!("{text}# later\n")).unwrap();
+    host.service.start_command("start-2", "claude", host.target()).await.unwrap();
+    assert_eq!(row().await, before);
 }

@@ -4,6 +4,7 @@
 mod decode;
 mod diff;
 pub(crate) mod glob;
+mod locate;
 mod merge;
 mod patch;
 mod patch_scan;
@@ -26,8 +27,9 @@ pub use types::*;
 
 pub(crate) use decode::Layer;
 pub(crate) use diff::diff_policy;
+pub(crate) use locate::Step;
 pub(crate) use merge::{default_config, merge};
-pub(crate) use roots_toml::rewrite_roots;
+pub(crate) use roots_toml::{quoted, rewrite_roots};
 pub(crate) use validate::is_printable_name;
 
 /// The largest configuration file that is read.

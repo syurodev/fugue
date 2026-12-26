@@ -10,7 +10,9 @@ use std::time::Duration;
 use tokio::signal::unix::{signal, Signal, SignalKind};
 use tokio::time::Instant;
 
+use fugue_platform::errcode::Error;
 use fugue_rpc::{DEFAULT_DRAIN_TIMEOUT, DEFAULT_STRAGGLER_TIMEOUT};
+use fugue_storage::Store;
 
 use crate::config::LogLevel;
 use crate::log::HostLogger;
@@ -33,6 +35,20 @@ pub(crate) fn abandon(state: &HostState, logger: &HostLogger, message: &str) -> 
     state.before_forced_exit();
     logger.log(LogLevel::Error, message);
     std::process::exit(1)
+}
+
+/// The last step of a clean stop. The store is closed, which gives up the lock of the data
+/// directory, only when no change of a workspace still runs. Otherwise, or when the store does not
+/// close, `abandon` is told why and ends the process with the lock held: a change that comes back
+/// late must find no other host on its files.
+pub(crate) async fn close_store(store: &Store, workspaces: Result<(), Error>, deadline: Duration, abandon: impl FnOnce(&str)) {
+    let closed = match workspaces {
+        Err(err) => Err(format!("close the workspaces: {err}")),
+        Ok(()) => store.close(deadline).await.map_err(|err| format!("close the store: {err}")),
+    };
+    if let Err(why) = closed {
+        abandon(&why);
+    }
 }
 
 struct Stop {

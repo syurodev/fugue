@@ -15,13 +15,14 @@ mod stop;
 
 use std::future::Future;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
 use fugue_platform::clock::{Clock, SystemClock};
+use fugue_platform::errcode::Error;
 use fugue_platform::ids::{OsRandom, UuidV7};
 use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, RpcRouter, ShutdownHandle, UnixServerBuilder};
 use fugue_secretstore::SecretStore;
@@ -34,9 +35,11 @@ use discovery::{remove_host_file, write_host_file, HostFile};
 use events::EventHub;
 use hooks::HostHooks;
 use log::HostLogger;
+use services::appstate::{self, AppState};
+use services::workspace::{self, WorkspaceHost};
 use services::{accounts, host, secrets, transcript, vault as vault_service, vendor, Core};
 use state::HostState;
-use stop::{abandon, watch_stop, STOP_DEADLINE};
+use stop::{abandon, close_store, watch_stop, STOP_DEADLINE};
 
 /// The host serves a handful of local clients; more threads would only raise what a flood of
 /// requests can make it hold at once.
@@ -99,6 +102,46 @@ async fn open_transcripts(
     transcript::Transcripts::open(ports).await.map_err(|e| format!("open the transcripts: {e}"))
 }
 
+/// The workspace service. It fails on a directory or a global configuration that cannot be used,
+/// as the Go host does.
+fn open_workspaces(
+    cfg: &Config,
+    data_dir: &Path,
+    socket_path: &Path,
+    store: &Arc<Store>,
+    hub: &Arc<EventHub>,
+    state: &Arc<HostState>,
+    logger: &Arc<HostLogger>,
+) -> Result<Arc<WorkspaceHost>, String> {
+    let user_home = parse_abs_path("HOME", std::env::var("HOME").ok())
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "cannot determine the home directory; set HOME".to_string())?;
+    let runtime_dir = cfg
+        .runtime_dir
+        .clone()
+        .or_else(|| current_euid().ok().map(|uid| std::env::temp_dir().join(format!("fugue-{uid}"))))
+        .ok_or_else(|| "cannot determine the runtime directory".to_string())?;
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
+    let setup = workspace::Setup {
+        fugue_home: std::env::var("SYNX_FUGUE_HOME").ok(),
+        user_home,
+        data_dir: data_dir.to_owned(),
+        private_dirs: cfg.private_dirs(socket_path, &runtime_dir),
+        runtime_dir,
+        clock,
+        ids,
+        wait: workspace::WAIT,
+        probe: Arc::new(|_| {}),
+        // The grants of the sessions are the session runtime's, which is not here yet.
+        policy_changed: Arc::new(|_| {}),
+    };
+    let reports = Arc::clone(logger);
+    let report = move |task: &'static str, err: &Error| reports.log(LogLevel::Warn, &format!("{task}: {err}"));
+    WorkspaceHost::open(setup, Arc::clone(store), Arc::clone(hub), Arc::clone(state), report)
+        .map_err(|e| format!("open the workspaces: {e}"))
+}
+
 async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let data_dir = match cfg.data_dir.clone() {
         Some(dir) => dir,
@@ -133,6 +176,9 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         env: env.clone(),
     };
     let accounts = accounts::open(ports).map_err(|e| format!("open the vendor accounts: {e}"))?;
+    let workspaces = open_workspaces(&cfg, &data_dir, &socket_path, &store, &hub, &state, &logger)?;
+    let app_state = AppState::open(Arc::clone(&store), Arc::clone(&hub), Arc::new(SystemClock))
+        .map_err(|e| format!("register the app state topic: {e}"))?;
     let vendors = vendor::open(vendor::Host {
         data_dir: &data_dir,
         crash_point: cfg.crash_point.clone(),
@@ -167,6 +213,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         transcripts,
         secrets,
         accounts,
+        workspaces,
         vendors,
     });
     let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
@@ -175,8 +222,11 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let router = transcript::routes(router, &core, &core.transcripts);
     let router = secrets::routes(router, &core).map_err(|e| format!("route the secrets: {e}"))?;
     let router = accounts::routes(router, &core);
+    let router = workspace::routes(router, &core, &core.workspaces).map_err(|e| format!("route the workspaces: {e}"))?;
+    let router = appstate::routes(router, &core, &app_state).map_err(|e| format!("route the app state: {e}"))?;
     let router = vendor::routes(router, &core, &core.vendors).map_err(|e| format!("route the vendor sessions: {e}"))?;
-    let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)));
+    let closed = Arc::clone(&core.workspaces);
+    let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)).on_closed(move |id| closed.connection_closed(id)));
     // The vendors stop as the drain starts: a request that waits for one ends with it.
     let (vendors, mut draining) = (Arc::clone(&core.vendors), state.stream_end_rx());
     tokio::spawn(async move {
@@ -202,6 +252,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     if let Err(err) = core.secrets.close(CLOSE_DEADLINE).await {
         logger.log(LogLevel::Warn, &format!("close the secrets: {err}"));
     }
+    let workspaces = core.workspaces.close(CLOSE_DEADLINE).await;
     // The vendor store first: it seals through the vault. Then the vault, which reads through the store.
     if let Err(err) = core.transcripts.close(CLOSE_DEADLINE).await {
         logger.log(LogLevel::Warn, &format!("close the transcripts: {err}"));
@@ -209,9 +260,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     if let Err(err) = core.vault.shutdown(CLOSE_DEADLINE).await {
         logger.log(LogLevel::Warn, &format!("close the vault: {err}"));
     }
-    if let Err(err) = core.store.close(CLOSE_DEADLINE).await {
-        abandon(&state, &logger, &format!("close the store: {err}"));
-    }
+    close_store(&core.store, workspaces, CLOSE_DEADLINE, |why| abandon(&state, &logger, why)).await;
     logger.log(LogLevel::Info, "fugue-hostd stopped");
     Ok(stop_code.load(Ordering::Acquire))
 }

@@ -33,6 +33,32 @@ pub fn set_status_clients(resp: &mut generated::fugue::host::v1::HostStatusRespo
     resp.clients = buffa::MessageField::some(clients);
 }
 
+/// Sets `GetEffectiveConfigResponse.values` from a JSON object, without exposing `buffa-types`.
+pub fn set_effective_values(
+    resp: &mut generated::fugue::workspace::v1::GetEffectiveConfigResponse,
+    values: serde_json::Value,
+) -> Result<(), serde_json::Error> {
+    let object: buffa_types::google::protobuf::Struct = serde_json::from_value(values)?;
+    resp.values = buffa::MessageField::some(object);
+    Ok(())
+}
+
+/// The operation of a config patch; `None` for one this version does not know.
+pub fn patch_op(patch: &generated::fugue::workspace::v1::ConfigPatch) -> Option<generated::fugue::workspace::v1::ConfigPatchOp> {
+    patch.op.as_known()
+}
+
+/// The value of a config patch as JSON; `None` when it carries none. An error is a number JSON
+/// cannot hold.
+pub fn patch_value(patch: &generated::fugue::workspace::v1::ConfigPatch) -> Result<Option<serde_json::Value>, serde_json::Error> {
+    patch.value.as_option().map(serde_json::to_value).transpose()
+}
+
+/// Sets `SavedWindow.updated_at` without exposing `buffa` or `buffa-types` to callers.
+pub fn set_saved_window_updated_at(window: &mut generated::fugue::appstate::v1::SavedWindow, seconds: i64, nanos: i32) {
+    window.updated_at = buffa::MessageField::some(buffa_types::google::protobuf::Timestamp { seconds, nanos, ..Default::default() });
+}
+
 #[cfg(test)]
 mod tests {
     use super::generated::fugue::host::v1::{ClientKind, HelloRequest, HelloResponse};

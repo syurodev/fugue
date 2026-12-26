@@ -15,6 +15,22 @@ struct Vectors {
     format: Vec<Format>,
     config: Vec<Config>,
     patch: Vec<PatchCase>,
+    written: Vec<Written>,
+}
+
+#[derive(Deserialize)]
+struct Written {
+    name: String,
+    #[serde(default)]
+    roots: Vec<WrittenRoot>,
+    out: String,
+}
+
+#[derive(Deserialize)]
+struct WrittenRoot {
+    name: String,
+    path: String,
+    access: String,
 }
 
 #[derive(Deserialize)]
@@ -65,6 +81,12 @@ struct Config {
     tier: u8,
     toml: String,
     valid: bool,
+    #[serde(default)]
+    key: String,
+    #[serde(default)]
+    line: u32,
+    #[serde(default)]
+    column: u32,
 }
 
 #[derive(Deserialize)]
@@ -127,6 +149,16 @@ fn ignore_rules_ranking_names_and_formats_agree() {
 }
 
 #[test]
+fn a_config_is_written_byte_for_byte_as_go_writes_it() {
+    for case in vectors().written {
+        let roots: Vec<crate::Root> =
+            case.roots.into_iter().map(|root| crate::Root { name: root.name, path: root.path, access: root.access }).collect();
+        let written = crate::service::initial_toml(&case.name, &roots).unwrap();
+        assert_eq!(String::from_utf8(written).unwrap(), case.out);
+    }
+}
+
+#[test]
 fn files_are_valid_where_go_says_so() {
     for v in vectors().config {
         let tier = match v.tier {
@@ -164,4 +196,31 @@ fn patches_write_the_bytes_go_writes() {
             assert_eq!(String::from_utf8_lossy(&out), v.out, "{:?}", v.toml);
         }
     }
+}
+
+#[test]
+fn faults_are_reported_where_go_reports_them() {
+    let mut differ = Vec::new();
+    for v in vectors().config.into_iter().filter(|v| !v.valid) {
+        let tier = match v.tier {
+            2 => Tier::Global,
+            3 => Tier::Workspace,
+            _ => Tier::Session,
+        };
+        let err = config::validate_config(tier, v.toml.as_bytes()).err().unwrap();
+        let (line, column) = err.position.unwrap_or_default();
+        let key = err.key.unwrap_or_default();
+        if (line, column, &key) != (v.line, v.column, &v.key) {
+            differ.push(format!("{} {:?}: rust {key} {line}:{column}, go {} {}:{}", v.tier, v.toml, v.key, v.line, v.column));
+        }
+    }
+    // Where the two TOML readers still disagree: the key or a column, never whether it is valid.
+    let known = [
+        r#"3 "roots = [{name = \"a\", path = 1}]": rust roots.path 1:30, go roots 1:30"#,
+        r#"3 "policy.nope.deeper = 1": rust policy.nope 1:8, go policy.nope.deeper 1:1"#,
+        r#"3 "name = \"a\"\nname = \"b\"": rust  2:1, go name 2:1"#,
+        r#"3 "[policy]\n[policy]": rust  2:1, go policy 2:2"#,
+        r#"3 "name = \"unterminated": rust  1:21, go  1:20"#,
+    ];
+    assert_eq!(differ, known, "{}", differ.join("\n"));
 }

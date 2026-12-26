@@ -131,6 +131,18 @@ fn find_ranks_and_skips_ignored_files_and_links() {
 }
 
 #[test]
+fn a_list_walked_while_its_directory_changed_is_not_kept() {
+    let fx = Fixture::new();
+    let (_, ws) = fx.workspace();
+    fx.tmp.file("repo/a", "x");
+    // The host reports a change of the root right as each walk of it ends.
+    let index = FileIndex::with_walked(|index, root| index.invalidate(root.as_ref()));
+    assert_eq!(index.find(&fx.service, &ws, "", 0).unwrap().matches.len(), 1);
+    fx.tmp.file("repo/b", "x");
+    assert_eq!(index.find(&fx.service, &ws, "", 0).unwrap().matches.len(), 2);
+}
+
+#[test]
 fn a_local_file_may_be_anywhere_but_in_fugue() {
     let fx = Fixture::new();
     let (_, ws) = fx.workspace();

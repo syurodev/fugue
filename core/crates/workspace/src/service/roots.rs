@@ -1,9 +1,7 @@
 //! Adding, changing and removing roots through the versioned write path.
 
-use fugue_storage::rusqlite::Connection;
-
 use super::update::{check_expected, refuse_followed};
-use super::{Workspace, Workspaces};
+use super::{Records, Workspace, Workspaces};
 use crate::config::{self, Tier};
 use crate::root::validate_root;
 use crate::{Error, Kind, Result, Root, RootSpec};
@@ -13,7 +11,7 @@ fn unknown() -> Error {
 }
 
 impl Workspaces {
-    pub fn add_root(&self, db: &Connection, id: &str, expected_hash: &str, spec: &RootSpec) -> Result<Workspace> {
+    pub fn add_root(&self, db: &impl Records, id: &str, expected_hash: &str, spec: &RootSpec) -> Result<Workspace> {
         self.change_roots(db, id, expected_hash, |mut roots| {
             let root = validate_root(spec, &self.home, &self.paths, &roots)?;
             roots.push(root);
@@ -21,7 +19,7 @@ impl Workspaces {
         })
     }
 
-    pub fn remove_root(&self, db: &Connection, id: &str, expected_hash: &str, name: &str) -> Result<Workspace> {
+    pub fn remove_root(&self, db: &impl Records, id: &str, expected_hash: &str, name: &str) -> Result<Workspace> {
         self.change_roots(db, id, expected_hash, |mut roots| {
             let at = roots.iter().position(|root| root.name == name).ok_or_else(unknown)?;
             roots.remove(at);
@@ -30,7 +28,7 @@ impl Workspaces {
     }
 
     /// Changes the root `name`; an empty field of `update` stays as it is.
-    pub fn update_root(&self, db: &Connection, id: &str, expected_hash: &str, name: &str, update: &RootSpec) -> Result<Workspace> {
+    pub fn update_root(&self, db: &impl Records, id: &str, expected_hash: &str, name: &str, update: &RootSpec) -> Result<Workspace> {
         self.change_roots(db, id, expected_hash, |mut roots| {
             let at = roots.iter().position(|root| root.name == name).ok_or_else(unknown)?;
             let current = roots.remove(at);
@@ -48,7 +46,7 @@ impl Workspaces {
 
     fn change_roots(
         &self,
-        db: &Connection,
+        db: &impl Records,
         id: &str,
         expected_hash: &str,
         change: impl FnOnce(Vec<Root>) -> Result<Vec<Root>>,

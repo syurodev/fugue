@@ -51,6 +51,7 @@ impl Workspaces {
         // The workspaces may be moved out of the Fugue home.
         [&self.paths.runtime_dir, &self.paths.data_dir, &self.paths.fugue_home, &self.paths.workspaces_dir]
             .into_iter()
+            .chain(&self.paths.private_dirs)
             .filter_map(|dir| fsys::path_identity(dir))
             .collect()
     }
@@ -62,13 +63,28 @@ impl Workspaces {
         dirs
     }
 
-    pub(super) fn data_dirs(&self) -> Vec<Identity> {
-        fsys::path_identity(&self.paths.data_dir).into_iter().collect()
+    /// The data directory and what else is Fugue's own, not the whole runtime directory: it holds
+    /// other programs' files too, such as mounted shares.
+    pub(super) fn unreadable_paths(&self) -> impl Iterator<Item = &PathBuf> {
+        std::iter::once(&self.paths.data_dir).chain(&self.paths.private_dirs)
     }
 
-    /// Nothing of the data directory is ever read through a root that holds it.
+    pub(super) fn unreadable_dirs(&self) -> Vec<Identity> {
+        self.unreadable_paths().filter_map(|dir| fsys::path_identity(dir)).collect()
+    }
+
+    /// Whether the host may watch `directory` for the open files in it: it is where its path says,
+    /// with no link on the way, and in none of the directories that are never read. It reads the
+    /// file system.
+    pub fn may_watch(&self, directory: &Path) -> bool {
+        let unreadable = self.unreadable_dirs();
+        std::fs::canonicalize(directory).is_ok_and(|real| real == directory)
+            && directory.ancestors().all(|dir| fsys::path_identity(dir).is_some_and(|id| !unreadable.contains(&id)))
+    }
+
+    /// Nothing of those is ever read through a root that holds it.
     pub(super) fn readable(&self, place: &Place) -> Result<()> {
-        if !place.identified() || place.passes_through(&self.data_dirs()) {
+        if !place.identified() || place.passes_through(&self.unreadable_dirs()) {
             return Err(Error::new(Kind::PathDenied, "the path is inside a Fugue directory"));
         }
         Ok(())

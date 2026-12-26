@@ -204,7 +204,9 @@ async fn handle_subscribe(
     req: SubscribeRequest,
 ) -> RpcResult<BoxEventStream<SubscribeResponse>> {
     let conn_id = require_conn_id(ctx)?;
-    state.require_leased(conn_id)?;
+    if state.require_leased(conn_id)? != ClientKind::App && hub.is_app_only(&req.topic) {
+        return Err(rpc_error(&Error::new(Code::PermissionDenied, "the topic is not available to this principal")));
+    }
     let cursor = req.cursor.as_option().map(|c| Cursor { topic: &c.topic, incarnation: &c.incarnation_id, sequence: c.sequence });
     let subscription = hub.subscribe(&req.topic, cursor).await.map_err(|err| rpc_error(&err))?;
     let live = Box::new((subscription, Arc::clone(hub)));

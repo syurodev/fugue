@@ -2,6 +2,7 @@
 
 use fugue_storage::rusqlite::{params, Connection, OptionalExtension, Row};
 
+use super::Workspace;
 use crate::{Error, Kind, Result};
 
 /// The stored metadata of a workspace; the files are the truth for its configuration.
@@ -14,6 +15,24 @@ pub struct Record {
     pub accepted_hash: String,
     pub missing_roots: Vec<String>,
     pub created_at: String,
+}
+
+/// Where the workspaces table is. A call of [`Records::run`] is one short step on the database:
+/// no file system work runs inside one, so a file system that does not answer holds up no other
+/// user of the database.
+pub trait Records {
+    fn run<T: Send + 'static>(&self, step: impl FnOnce(&Connection) -> Result<T> + Send + 'static) -> Result<T>;
+
+    /// Told of a change as soon as it is stored. The call that made it can still fail at what it
+    /// does after that, and the change stands: who announces changes announces this one then too.
+    /// `config` is the `fugue.toml` that [`Workspace::config_hash`] is of.
+    fn stored(&self, _workspace: &Workspace, _config: &[u8]) {}
+}
+
+impl Records for Connection {
+    fn run<T: Send + 'static>(&self, step: impl FnOnce(&Connection) -> Result<T> + Send + 'static) -> Result<T> {
+        step(self)
+    }
 }
 
 const SELECT: &str = "SELECT workspace_id, config_revision, policy_revision, config_hash, accepted_config_hash, missing_roots, created_at \
@@ -81,12 +100,34 @@ fn changed_one(rows: fugue_storage::rusqlite::Result<usize>) -> Result<()> {
     }
 }
 
-pub(super) fn update(db: &Connection, rec: &Record) -> Result<()> {
-    changed_one(db.execute(
+/// Replaces `was` by `now`, only if the record is still `was`: what was checked away from the
+/// database is what is committed.
+pub(super) fn update(db: &Connection, was: &Record, now: &Record) -> Result<()> {
+    let rows = db.execute(
         "UPDATE workspaces SET config_revision = ?1, policy_revision = ?2, config_hash = ?3, accepted_config_hash = ?4, \
-         missing_roots = ?5 WHERE workspace_id = ?6",
-        params![rec.config_revision, rec.policy_revision, rec.config_hash, rec.accepted_hash, encoded(&rec.missing_roots)?, rec.id],
-    ))
+         missing_roots = ?5 WHERE workspace_id = ?6 AND config_revision = ?7 AND policy_revision = ?8 AND config_hash = ?9 \
+         AND accepted_config_hash = ?10",
+        params![
+            now.config_revision,
+            now.policy_revision,
+            now.config_hash,
+            now.accepted_hash,
+            encoded(&now.missing_roots)?,
+            was.id,
+            was.config_revision,
+            was.policy_revision,
+            was.config_hash,
+            was.accepted_hash
+        ],
+    );
+    match rows {
+        Ok(0) => {
+            get(db, &was.id)?;
+            Err(Error::new(Kind::ConfigChanged, "the workspace changed while this change was made"))
+        }
+        Ok(_) => Ok(()),
+        Err(_) => Err(failed()),
+    }
 }
 
 pub(super) fn set_missing(db: &Connection, id: &str, missing: &[String]) -> Result<()> {

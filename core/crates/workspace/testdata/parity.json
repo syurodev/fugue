@@ -9759,12 +9759,18 @@
   {
    "tier": 3,
    "toml": "nope = 1",
-   "valid": false
+   "valid": false,
+   "key": "nope",
+   "line": 1,
+   "column": 1
   },
   {
    "tier": 3,
    "toml": "name = 1",
-   "valid": false
+   "valid": false,
+   "key": "name",
+   "line": 1,
+   "column": 8
   },
   {
    "tier": 3,
@@ -9774,12 +9780,18 @@
   {
    "tier": 3,
    "toml": "[[roots]]\nextra=1",
-   "valid": false
+   "valid": false,
+   "key": "roots.extra",
+   "line": 2,
+   "column": 1
   },
   {
    "tier": 3,
    "toml": "roots = [[\"a\", \"/x\", \"rw\"]]",
-   "valid": false
+   "valid": false,
+   "key": "roots",
+   "line": 1,
+   "column": 1
   },
   {
    "tier": 3,
@@ -9789,7 +9801,8 @@
   {
    "tier": 3,
    "toml": "[policy]\napproval_mode=\"yolo\"",
-   "valid": false
+   "valid": false,
+   "key": "policy.approval_mode"
   },
   {
    "tier": 3,
@@ -9799,12 +9812,14 @@
   {
    "tier": 3,
    "toml": "[policy]\nshell_ask=[\"a\"]\nshell_ask_add=[\"b\"]",
-   "valid": false
+   "valid": false,
+   "key": "policy.shell_ask_add"
   },
   {
    "tier": 3,
    "toml": "[policy]\nshell_allow=[\" \"]",
-   "valid": false
+   "valid": false,
+   "key": "policy.shell_allow"
   },
   {
    "tier": 3,
@@ -9814,17 +9829,20 @@
   {
    "tier": 3,
    "toml": "[policy]\nenv_tags=[{match=\"[\",tag=\"prod\"}]",
-   "valid": false
+   "valid": false,
+   "key": "policy.env_tags.match"
   },
   {
    "tier": 3,
    "toml": "[policy]\nenv_tags=[{match=\"x\",tag=\"Bad Tag\"}]",
-   "valid": false
+   "valid": false,
+   "key": "policy.env_tags.tag"
   },
   {
    "tier": 3,
    "toml": "[policy]\nlanguage_servers=\"maybe\"",
-   "valid": false
+   "valid": false,
+   "key": "policy.language_servers"
   },
   {
    "tier": 3,
@@ -9834,17 +9852,20 @@
   {
    "tier": 3,
    "toml": "[env]\nkeep=[\"API_KEY\"]",
-   "valid": false
+   "valid": false,
+   "key": "env.keep"
   },
   {
    "tier": 3,
    "toml": "[env]\nkeep_add=[\"lower\"]",
-   "valid": false
+   "valid": false,
+   "key": "env.keep_add"
   },
   {
    "tier": 3,
    "toml": "[redact]\nallow_paths=[\"[\"]",
-   "valid": false
+   "valid": false,
+   "key": "redact.allow_paths"
   },
   {
    "tier": 3,
@@ -9854,12 +9875,14 @@
   {
    "tier": 3,
    "toml": "[session]\nscratch_dir=\"/\"",
-   "valid": false
+   "valid": false,
+   "key": "session.scratch_dir"
   },
   {
    "tier": 3,
    "toml": "[session]\nscratch_dir=\"rel\"",
-   "valid": false
+   "valid": false,
+   "key": "session.scratch_dir"
   },
   {
    "tier": 3,
@@ -9869,12 +9892,16 @@
   {
    "tier": 3,
    "toml": "[session]\nmodel=\"x\"",
-   "valid": false
+   "valid": false,
+   "key": "session.model",
+   "line": 2,
+   "column": 1
   },
   {
    "tier": 3,
    "toml": "[teams]\ntask_max_turns=0",
-   "valid": false
+   "valid": false,
+   "key": "teams.task_max_turns"
   },
   {
    "tier": 3,
@@ -9889,7 +9916,8 @@
   {
    "tier": 3,
    "toml": "[tasks]\nkey_prefix=\"abc\"",
-   "valid": false
+   "valid": false,
+   "key": "tasks.key_prefix"
   },
   {
    "tier": 3,
@@ -9899,7 +9927,8 @@
   {
    "tier": 3,
    "toml": "[[roles]]\nname=\"r\"\nvendor=\"x\"\npermission=\"read\"",
-   "valid": false
+   "valid": false,
+   "key": "roles.vendor"
   },
   {
    "tier": 3,
@@ -9909,22 +9938,239 @@
   {
    "tier": 3,
    "toml": "[profiles.fast]\neffort=\"huge\"",
-   "valid": false
+   "valid": false,
+   "key": "profiles.fast.effort"
   },
   {
    "tier": 3,
    "toml": "[host]\nmax_sessions=1",
-   "valid": false
+   "valid": false,
+   "key": "host",
+   "line": 1,
+   "column": 2
   },
   {
    "tier": 3,
    "toml": "name = \"AKIAIOSFODNN7EXAMPLE\"",
-   "valid": false
+   "valid": false,
+   "key": "name"
   },
   {
    "tier": 3,
    "toml": "[policy]\nshell_allow=[\"deploy --token=not-a-real-one\"]",
    "valid": true
+  },
+  {
+   "tier": 3,
+   "toml": "name = \"a\"\nunknown = 1",
+   "valid": false,
+   "key": "unknown",
+   "line": 2,
+   "column": 1
+  },
+  {
+   "tier": 3,
+   "toml": "name = \"é\"\n  unknown_option = true",
+   "valid": false,
+   "key": "unknown_option",
+   "line": 2,
+   "column": 3
+  },
+  {
+   "tier": 3,
+   "toml": "name = 3",
+   "valid": false,
+   "key": "name",
+   "line": 1,
+   "column": 8
+  },
+  {
+   "tier": 3,
+   "toml": "name = \"a\"\n\n[policy]\napproval_mode = 1",
+   "valid": false,
+   "key": "policy.approval_mode",
+   "line": 4,
+   "column": 17
+  },
+  {
+   "tier": 3,
+   "toml": "[policy]\napproval_mode = \"ask\"\nnope = \"x\"",
+   "valid": false,
+   "key": "policy.nope",
+   "line": 3,
+   "column": 1
+  },
+  {
+   "tier": 3,
+   "toml": "[[roots]]\nname = \"a\"\npath = \"/a\"\n[[roots]]\nname = \"b\"\npath = 2",
+   "valid": false,
+   "key": "roots.path",
+   "line": 6,
+   "column": 8
+  },
+  {
+   "tier": 3,
+   "toml": "[[roots]]\nname = \"a\"\nmode = \"rw\"",
+   "valid": false,
+   "key": "roots.mode",
+   "line": 3,
+   "column": 1
+  },
+  {
+   "tier": 3,
+   "toml": "roots = [{name = \"a\", path = 1}]",
+   "valid": false,
+   "key": "roots",
+   "line": 1,
+   "column": 30
+  },
+  {
+   "tier": 3,
+   "toml": "roots = 1",
+   "valid": false,
+   "key": "roots",
+   "line": 1,
+   "column": 9
+  },
+  {
+   "tier": 3,
+   "toml": "policy = \"x\"",
+   "valid": false,
+   "key": "policy",
+   "line": 1,
+   "column": 10
+  },
+  {
+   "tier": 3,
+   "toml": "[policy]\nshell_allow = [\"a\", 2]",
+   "valid": false,
+   "key": "policy.shell_allow",
+   "line": 2,
+   "column": 21
+  },
+  {
+   "tier": 3,
+   "toml": "[policy]\nshell_allow = \"a\"",
+   "valid": false,
+   "key": "policy.shell_allow",
+   "line": 2,
+   "column": 15
+  },
+  {
+   "tier": 3,
+   "toml": "policy.nope.deeper = 1",
+   "valid": false,
+   "key": "policy.nope.deeper",
+   "line": 1,
+   "column": 1
+  },
+  {
+   "tier": 3,
+   "toml": "[nope]\na = 1",
+   "valid": false,
+   "key": "nope",
+   "line": 1,
+   "column": 2
+  },
+  {
+   "tier": 3,
+   "toml": "[[nope]]\na = 1",
+   "valid": false,
+   "key": "nope",
+   "line": 1,
+   "column": 3
+  },
+  {
+   "tier": 3,
+   "toml": "[session]\nteams = \"yes\"",
+   "valid": false,
+   "key": "session.teams",
+   "line": 2,
+   "column": 9
+  },
+  {
+   "tier": 3,
+   "toml": "[teams]\ntask_max_turns = \"3\"",
+   "valid": false,
+   "key": "teams.task_max_turns",
+   "line": 2,
+   "column": 18
+  },
+  {
+   "tier": 3,
+   "toml": "[profiles.a]\nvendor = 1",
+   "valid": false,
+   "key": "profiles.a.vendor",
+   "line": 2,
+   "column": 10
+  },
+  {
+   "tier": 3,
+   "toml": "[profiles.a]\nwhat = 1",
+   "valid": false,
+   "key": "profiles.a.what",
+   "line": 2,
+   "column": 1
+  },
+  {
+   "tier": 3,
+   "toml": "name = \"a\"\nname = \"b\"",
+   "valid": false,
+   "key": "name",
+   "line": 2,
+   "column": 1
+  },
+  {
+   "tier": 3,
+   "toml": "[policy]\n[policy]",
+   "valid": false,
+   "key": "policy",
+   "line": 2,
+   "column": 2
+  },
+  {
+   "tier": 3,
+   "toml": "name = \"unterminated",
+   "valid": false,
+   "line": 1,
+   "column": 20
+  },
+  {
+   "tier": 3,
+   "toml": "name = \n",
+   "valid": false,
+   "line": 1,
+   "column": 8
+  },
+  {
+   "tier": 3,
+   "toml": "[policy\napproval_mode = \"ask\"",
+   "valid": false,
+   "line": 1,
+   "column": 8
+  },
+  {
+   "tier": 3,
+   "toml": "name = \"a\"\r\nzzz = 1\r\n",
+   "valid": false,
+   "key": "zzz",
+   "line": 2,
+   "column": 1
+  },
+  {
+   "tier": 3,
+   "toml": "# é comment\nx = \"é\" y = 1",
+   "valid": false,
+   "line": 2,
+   "column": 10
+  },
+  {
+   "tier": 3,
+   "toml": "name = \"\"\"\nmulti\n\"\"\"\nbad = 1",
+   "valid": false,
+   "key": "bad",
+   "line": 4,
+   "column": 1
   },
   {
    "tier": 2,
@@ -9934,22 +10180,34 @@
   {
    "tier": 2,
    "toml": "name = \"a\"",
-   "valid": false
+   "valid": false,
+   "key": "name",
+   "line": 1,
+   "column": 1
   },
   {
    "tier": 2,
    "toml": "[policy]\napproval_mode=\"full\"",
-   "valid": false
+   "valid": false,
+   "key": "policy",
+   "line": 1,
+   "column": 2
   },
   {
    "tier": 2,
    "toml": "[env]\nkeep=[\"A\"]",
-   "valid": false
+   "valid": false,
+   "key": "env",
+   "line": 1,
+   "column": 2
   },
   {
    "tier": 2,
    "toml": "[redact]\nallow_keys=[\"a\"]",
-   "valid": false
+   "valid": false,
+   "key": "redact",
+   "line": 1,
+   "column": 2
   },
   {
    "tier": 2,
@@ -9959,7 +10217,8 @@
   {
    "tier": 2,
    "toml": "[host]\nworkspaces_dir=\"w\"",
-   "valid": false
+   "valid": false,
+   "key": "host.workspaces_dir"
   },
   {
    "tier": 2,
@@ -9969,17 +10228,20 @@
   {
    "tier": 2,
    "toml": "[host]\nsnapshot_disk=\"1GiB\"",
-   "valid": false
+   "valid": false,
+   "key": "host.snapshot_disk"
   },
   {
    "tier": 2,
    "toml": "[host]\nmax_sessions=0",
-   "valid": false
+   "valid": false,
+   "key": "host.max_sessions"
   },
   {
    "tier": 2,
    "toml": "[host]\nprompt_pacing_min_seconds=20",
-   "valid": false
+   "valid": false,
+   "key": "host.prompt_pacing_min_seconds"
   },
   {
    "tier": 2,
@@ -9994,17 +10256,22 @@
   {
    "tier": 2,
    "toml": "[host.extra_accounts]\nclaude=[\"default\"]",
-   "valid": false
+   "valid": false,
+   "key": "host.extra_accounts.claude"
   },
   {
    "tier": 2,
    "toml": "[host]\nnope=1",
-   "valid": false
+   "valid": false,
+   "key": "host.nope",
+   "line": 2,
+   "column": 1
   },
   {
    "tier": 2,
    "toml": "[[roles]]\nname=\"r\"\nvendor=\"claude\"\npermission=\"write\"",
-   "valid": false
+   "valid": false,
+   "key": "roles.permission"
   },
   {
    "tier": 2,
@@ -10014,7 +10281,8 @@
   {
    "tier": 2,
    "toml": "[workitems.jira]\nsites=[\"a.net/x\"]",
-   "valid": false
+   "valid": false,
+   "key": "workitems.jira.sites"
   },
   {
    "tier": 2,
@@ -10024,12 +10292,14 @@
   {
    "tier": 2,
    "toml": "[workitems.jira]\nprojects=[\"a\"]",
-   "valid": false
+   "valid": false,
+   "key": "workitems.jira.projects"
   },
   {
    "tier": 2,
    "toml": "[workitems.jira]\nmine_jql=\" \"",
-   "valid": false
+   "valid": false,
+   "key": "workitems.jira.mine_jql"
   },
   {
    "tier": 2,
@@ -10039,7 +10309,10 @@
   {
    "tier": 2,
    "toml": "[files]\nexclude=[\"x\"]",
-   "valid": false
+   "valid": false,
+   "key": "files",
+   "line": 1,
+   "column": 2
   },
   {
    "tier": 4,
@@ -10060,18 +10333,23 @@
   {
    "tier": 4,
    "toml": "effort=\"most\"",
-   "valid": false
+   "valid": false,
+   "key": "effort"
   },
   {
    "tier": 4,
    "toml": "model=\" \"",
    "valid": false,
-   "model": " "
+   "model": " ",
+   "key": "model"
   },
   {
    "tier": 4,
    "toml": "name=\"a\"",
-   "valid": false
+   "valid": false,
+   "key": "name",
+   "line": 1,
+   "column": 1
   }
  ],
  "patch": [
@@ -10336,6 +10614,52 @@
    "patches": null,
    "out": "",
    "ok": false
+  }
+ ],
+ "written": [
+  {
+   "name": "w",
+   "out": "name = 'w'\n"
+  },
+  {
+   "name": "it's \"q\" \\ é",
+   "out": "name = \"it's \\\"q\\\" \\\\ é\"\n"
+  },
+  {
+   "name": "plain \\ \" é",
+   "out": "name = 'plain \\ \" é'\n"
+  },
+  {
+   "name": "w",
+   "roots": [
+    {
+     "name": "repo",
+     "path": "/x y",
+     "access": "rw"
+    }
+   ],
+   "out": "name = 'w'\n\n[[roots]]\nname = 'repo'\npath = '/x y'\naccess = 'rw'\n"
+  },
+  {
+   "name": "w",
+   "roots": [
+    {
+     "name": "a",
+     "path": "/it's/\"q\"\\",
+     "access": "ro"
+    },
+    {
+     "name": "b c",
+     "path": "/tab\there",
+     "access": "rw"
+    },
+    {
+     "name": "é",
+     "path": "/line\nbreak\u0001",
+     "access": "rw"
+    }
+   ],
+   "out": "name = 'w'\n\n[[roots]]\nname = 'a'\npath = \"/it's/\\\"q\\\"\\\\\"\naccess = 'ro'\n\n[[roots]]\nname = 'b c'\npath = \"/tab\\there\"\naccess = 'rw'\n\n[[roots]]\nname = 'é'\npath = \"/line\\nbreak\\u0001\\u007F\"\naccess = 'rw'\n"
   }
  ]
 }
