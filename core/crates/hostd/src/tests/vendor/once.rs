@@ -70,6 +70,14 @@ async fn a_vault_locked_after_the_claim_keeps_the_message_from_the_vendor() {
     host.data.vault.lock();
     assert_eq!(sending.await.unwrap().unwrap_err().code, Code::VendorVaultLocked);
     host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
+    // The actor now stores that the session no longer waits. A host that took over before would
+    // race that write and be refused.
+    let stored = async {
+        while host.transcripts.records().snapshot(&session).await.unwrap().state != "ready" {
+            tokio::task::yield_now().await;
+        }
+    };
+    assert!(tokio::time::timeout(Duration::from_secs(30), stored).await.is_ok(), "no ready state; log={}", host.log());
     delivers_again(host, &session).await;
 }
 

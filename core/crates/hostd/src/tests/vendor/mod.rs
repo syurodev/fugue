@@ -116,7 +116,9 @@ struct Host {
     service: Arc<VendorSessions>,
     /// Set for a host that serves approvals; the others refuse every request.
     approvals: Option<Arc<Approvals>>,
-    _forgotten: Forgotten,
+    /// Its hub, and those of the dead hosts before it: the actor of a crashed one must find its
+    /// topics for as long as the test runs, or a failed publish makes it write again.
+    forgotten: Vec<Forgotten>,
 }
 
 impl Host {
@@ -176,23 +178,27 @@ impl Host {
             crash_point: None,
         };
         let service = VendorSessions::open(ports).await.unwrap();
-        let _forgotten = Forgotten(Arc::clone(&hub));
-        Self { data, vendor, snapshots, accounts, processes, transcripts, hub, service, approvals, _forgotten }
+        let forgotten = vec![Forgotten(Arc::clone(&hub))];
+        Self { data, vendor, snapshots, accounts, processes, transcripts, hub, service, approvals, forgotten }
     }
 
     /// The host goes without a word, as after a crash, and another one starts over its data.
     async fn restart(self) -> Self {
-        let Self { data, vendor, transcripts, service, .. } = self;
+        let Self { data, vendor, transcripts, service, forgotten, .. } = self;
         drop((service, transcripts));
-        Self::over(data, vendor).await
+        let mut next = Self::over(data, vendor).await;
+        next.forgotten.extend(forgotten);
+        next
     }
 
     /// A crash and a new host with a vendor of its own. The old vendor is returned and must be
     /// held: its output ending would let the dead host's actor go on writing.
     async fn crashed(self) -> (Self, Arc<Vendor>) {
-        let Self { data, vendor, transcripts, service, .. } = self;
+        let Self { data, vendor, transcripts, service, forgotten, .. } = self;
         drop((service, transcripts));
-        (Self::over(data, Arc::default()).await, vendor)
+        let mut next = Self::over(data, Arc::default()).await;
+        next.forgotten.extend(forgotten);
+        (next, vendor)
     }
 
     /// The vendor reports the handle a resume needs.
