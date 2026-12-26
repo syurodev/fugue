@@ -6,7 +6,7 @@ use fugue_hostlink::pb::transcript::{
     transcript_row_spec::Detail, TranscriptCompactedRow, TranscriptGroupEntry, TranscriptMessageText, TranscriptReasoningRow,
     TranscriptRowItem, TranscriptRowRecord, TranscriptRowSpec, TranscriptWorkGroup,
 };
-use fugue_hostlink::{Handle, RowsWindow};
+use fugue_hostlink::{Delta, Handle, Live, RowsWindow};
 use gpui::Context;
 
 use crate::clock::Clock;
@@ -200,6 +200,19 @@ impl Transcript {
             this.turn = Some(LiveTurn { label: "Requesting\u{2026}".into(), tokens: "1,234 thinking tokens".into() });
         }
         this
+    }
+
+    /// The reply `item_id` of the demo as written so far, over the path a host's streaming text takes.
+    pub fn demo_write(&mut self, item_id: &str, text: String, cx: &mut Context<Self>) {
+        let Some(session) = self.open_session().map(str::to_owned) else { return };
+        let delta = Delta {
+            item_id: item_id.into(),
+            base_revision: 1,
+            kind: fugue_hostlink::pb::transcript::TranscriptKind::AssistantMessage,
+            text,
+            truncated: false,
+        };
+        self.apply_live(&session, Live::Deltas { items: vec![delta], content_locked: false }, cx);
     }
 }
 

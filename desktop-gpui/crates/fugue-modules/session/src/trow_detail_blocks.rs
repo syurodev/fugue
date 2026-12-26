@@ -229,11 +229,7 @@ pub fn fetched(item_id: &str, body: &FetchedBody, labels: &DetailLabels, ctx: &C
         if crate::links::is_public_https(&body.url) {
             let link = body.url.clone();
             let id = SharedString::from(format!("fetched-url:{item_id}"));
-            out = out.child(pressable(
-                div().id(id).child(url_text.text_color(t.status_info)),
-                move |cx| crate::links::open_public(&link, cx),
-                cx,
-            ));
+            out = out.child(pressable(div().id(id).child(url_text.text_color(t.status_info)), ctx.open_public(link), cx));
         } else {
             out = out.child(url_text);
         }

@@ -146,6 +146,7 @@ func TestRustContractNormalisesOnlyWhatItLists(t *testing.T) {
 		keyPID: 7, keySocketJSON: "/d/fugue.sock", keyVersionJSON: "1", keyIncarnation: "x",
 		keyStartedAtJSON: "2026-12-25T08:00:00.100Z", keyStartedAt: "2026-12-25T08:00:00.1Z", "id": "x",
 		keyIncarnationDB: "x", keyAcquiredAt: "2026-12-25T08:00:00.1Z",
+		keyVaultIncarnation: "u",
 	}, map[string]any{
 		keyPID: 8, keySocketJSON: "/e/fugue.sock", keyVersionJSON: "2", keyIncarnation: "y",
 		keyStartedAtJSON: "2026-12-25T08:00:01Z", keyStartedAt: "", keySocket: 7,
@@ -158,7 +159,7 @@ func TestRustContractNormalisesOnlyWhatItLists(t *testing.T) {
 		// Raw values that read like markers.
 		keyVersionJSON: "<version>", keyPID: markerPID, keySocket: "<socket>", "id": "<time:1>", keyPayload: markerPID,
 	}}))
-	want := `[{"acquired_at":"<acquired:1>","incarnation_id":"<incarnation:1>",` +
+	want := `[{"incarnation":"<vault:1>","acquired_at":"<acquired:1>","incarnation_id":"<incarnation:1>",` +
 		`"host_version":"<version>","id":"x","incarnationId":"<incarnation:1>","pid":"<pid>",` +
 		`"socket_path":"<socket>","startedAt":"<time:1>","started_at":"<time:1>"},` +
 		`{"acquired_at":"1970-01-01T00:00:00Z","incarnation_id":"` + seededIncarnation + `",` +

@@ -144,6 +144,21 @@ Changed:
 Not ported: creating query files, the API collection files, resolving and classifying language server
 locations, Windows.
 
+## `internal/imagehdr` and `internal/remoteimage` to `core/crates/imagehdr` and `core/crates/remoteimage` (FUG-620)
+
+| | |
+| --- | --- |
+| Original | `internal/imagehdr` and `internal/remoteimage` of this repository |
+| Stored format | None: the cache is in memory |
+| Vector tests | `core/crates/imagehdr/testdata/vectors.json`, written and checked by `TestVectorsForTheRustImagehdrPortAreCurrent`: `every_header_reads_as_the_go_host_reads_it`. The proxy has its own loopback tests in `core/crates/remoteimage` |
+
+Changed:
+
+- PNG, JPEG and GIF headers are read by hand where Go calls `image.DecodeConfig`.
+- The proxy speaks HTTP/1.1 only; the Go host also speaks HTTP/2.
+- A download that has started finishes into the cache when the caller that asked for it gives up.
+- A turn-away because every fetch slot is taken is not remembered as a failure of the address.
+
 ## `internal/vault` (F1.2)
 
 | | |
@@ -512,3 +527,50 @@ Changed:
 
 No request of the CLI is answered by the adapter itself, so no command rule is consulted here: every
 permission is asked. The rules of `internal/shellrules` belong to Fugue's own tools.
+
+## The transcript part of `internal/app` to `core/crates/hostd` (FUG-620)
+
+`fugue.transcript.v1.TranscriptService` and the `transcript:<session>` and `transcript-delta:<session>` topics. Differences from
+the Go host:
+
+- Every string that the row projection, the subagent extraction and an opened detail return is masked again before it leaves
+  the host (ADR 0010). A text that this changes loses its byte ranges: the terminal spans and the file references.
+- The protected values are masked from the first read after an unlock: a read waits until the redactor over the secret store
+  has read them, and fails when the store cannot be read; a text streamed before that is `[withheld]`. A row that does not
+  open leaves the other values masked. The Go host serves with the token patterns alone until its rebuild is done, or when it
+  fails.
+- The values are read again after each change of a secret, before the change is answered (FUG-626, ADR 0013).
+- The vault is looked at again when a queued event is sent: a delta queued before a lock is dropped, and an item event goes
+  out without its view. A lock also empties the catch-up ring of every delta topic.
+- A resume of a durable topic that is more than 4000 events behind gets a snapshot, not the events.
+- A forced shutdown waits up to 500 ms for replies already written before it cuts their connections.
+- No vendor session runs in this host yet, so nothing calls the write path (recording items, streaming, registering the topics
+  of a new session); topics are registered for the sessions the store holds at start.
+- Required before this host runs vendor sessions: call `VendorStore::recover()` at start, before the first client is served.
+  The Go host does so (`initVendor`): after `RecoverTeams`, `Recover` detaches unfinished sessions and marks their open turns
+  unknown without replay, then the leftover process trees of the previous host are reaped and a session whose tree could not
+  be reaped is held. `fugue-hostd` calls none of it yet, so a stored session keeps the state it was left in.
+- Who may read is decided by the connection lease. The Go host also checks that the caller is not a vendor process.
+
+## Accounts, secrets and login of `internal/app` to `core/` (FUG-626)
+
+| | |
+| --- | --- |
+| Original | `internal/app/{secret_service,secret_topic,vault_service,transcript_redactor,accounts_service,login_service,login_code,vendor_check}.go` in this repository (frozen Go core) |
+| Where | `core/crates/hostd/src/services/{secrets,vault,accounts}`; the crate `login` (the login service) |
+| Wire and storage format | `fugue.accounts.v1`, `fugue.secrets.v1` and `VaultService.{Setup,UnlockWithRecovery}`; the `secrets`, `quota` and `login` topic payloads |
+| Vector tests | `cmd/fugue/contract_rust_{secret_cases,accounts_cases,vault_service}_test.go` run the same calls on both hosts; stored secrets are checked between the Go store and the `secretstore_probe` example, not between the hosts, by `cmd/fugue/contract_rust_secrets_test.go` (FUG-640) |
+
+Changed: ADR 0013.
+
+- `internal/credentials` (the accounts book and the choice of the next account) is not ported yet: it serves Team task
+  routing and the model-adapter runtime, which the Rust core does not have. A port of it is parked on the branch
+  `park/credentials-crate`.
+- A put answers `updated_at` as stored, in whole milliseconds. The Go host answers it as its clock read it, finer than
+  what a list then shows.
+- Who may call is decided by the connection lease. The Go host refuses, at `Hello`, a peer inside the process tree of a
+  vendor session. The Rust host must do so before it runs sessions (FUG-621 does it); until then it runs none.
+
+Not carried over, with the vendors and features that need them: the Codex and agy accounts and their logins, the quota
+command of a vendor that has one (agy), extra accounts, `account_picker.go` (which account a team task runs on) and
+resuming team tasks when a quota reopens.

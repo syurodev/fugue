@@ -72,15 +72,30 @@ func (v *volatile) ordinal(what, value string) string {
 const (
 	keyIncarnation   = "incarnationId"
 	keyIncarnationDB = "incarnation_id"
-	keyAcquiredAt    = "acquired_at"
-	keyStartedAt     = "startedAt"
-	keyStartedAtJSON = "started_at"
-	keyPID           = "pid"
-	keySocket        = "socketPath"
-	keySocketJSON    = "socket_path"
-	keyVersion       = "hostVersion"
-	keyVersionJSON   = "host_version"
-	keyPayload       = "payload"
+	// keyVaultIncarnation names one run of a host's vault.
+	keyVaultIncarnation = "incarnation"
+	keyAcquiredAt       = "acquired_at"
+	keyStartedAt        = "startedAt"
+	keyStartedAtJSON    = "started_at"
+	keyPID              = "pid"
+	keySocket           = "socketPath"
+	keySocketJSON       = "socket_path"
+	keyVersion          = "hostVersion"
+	keyVersionJSON      = "host_version"
+	keyPayload          = "payload"
+	// The account answers (protojson) and topics (JSON).
+	keyLoginID       = "loginId"
+	keyLoginIDJSON   = "login_id"
+	keyUpdatedAt     = "updatedAt"
+	keyUpdatedAtJSON = "updated_at"
+	keyCheckedAt     = "checkedAt"
+	keyCheckedAtJSON = "checked_at"
+	// The secret answers, topic and journal.
+	keySecretID      = "secretId"
+	keySecretIDJSON  = "secret_id"
+	keyCreatedAt     = "createdAt"
+	keyCreatedAtJSON = "created_at"
+	keyRecordedAt    = "recorded_at"
 )
 
 // markerPID stands for the pid of the host under test.
@@ -90,13 +105,14 @@ const markerPID = "<pid>"
 // replaced only when it is what it should be. Anything else, an empty or a
 // foreign value, stays and shows in the comparison.
 func (v *volatile) field(name string, value any) (any, bool) {
-	text, isText := value.(string)
+	// Empty for a value that is no string.
+	text := ""
+	if s, ok := value.(string); ok {
+		text = s
+	}
 	switch name {
-	case keyIncarnation, keyIncarnationDB:
-		// The incarnation the database was seeded with stays as it is.
-		if isText && text != "" && text != seededIncarnation {
-			return v.ordinal("incarnation", text), true
-		}
+	case keyIncarnation, keyIncarnationDB, keyVaultIncarnation:
+		return v.incarnation(name, text)
 	case keyStartedAt, keyStartedAtJSON:
 		return v.instant("time", text)
 	case keyAcquiredAt:
@@ -106,12 +122,123 @@ func (v *volatile) field(name string, value any) (any, bool) {
 		if number, ok := value.(json.Number); ok && number.String() == strconv.Itoa(v.pid) {
 			return markerPID, true
 		}
+	case fieldAdded:
+		return keyringShape(value)
 	case keySocket, keySocketJSON:
 		return "<socket>", text == v.socket
 	case keyVersion, keyVersionJSON:
 		return "<version>", text == v.version
 	}
+	if out, ok := v.account(name, text); ok {
+		return out, true
+	}
+	return v.secret(name, value, text)
+}
+
+// secret replaces the volatile values of the secret answers, topic and journal.
+func (v *volatile) secret(name string, value any, text string) (any, bool) {
+	switch name {
+	case keySecretID, keySecretIDJSON:
+		if text == "" {
+			return nil, false
+		}
+		return v.ordinal("secret", text), true
+	case keyCreatedAt, keyCreatedAtJSON:
+		return v.observed(text)
+	case keyRecordedAt:
+		// A column of Unix milliseconds.
+		number, isNumber := value.(json.Number)
+		ms, err := number.Int64()
+		if !isNumber || err != nil {
+			return nil, false
+		}
+		return v.observed(time.UnixMilli(ms).UTC().Format(time.RFC3339Nano))
+	}
 	return nil, false
+}
+
+// account replaces the volatile values of the account answers and topics.
+func (v *volatile) account(name, text string) (any, bool) {
+	switch name {
+	case keyLoginID, keyLoginIDJSON:
+		if text == "" {
+			return nil, false
+		}
+		return v.ordinal("login", text), true
+	case keyUpdatedAt, keyUpdatedAtJSON, keyCheckedAt, keyCheckedAtJSON:
+		return v.observed(text)
+	}
+	return nil, false
+}
+
+// incarnation numbers a host's or a vault's incarnation. The one the database
+// was seeded with stays as it is.
+func (v *volatile) incarnation(name, text string) (any, bool) {
+	switch {
+	case text == "" || text == seededIncarnation && name != keyVaultIncarnation:
+		return nil, false
+	case name == keyVaultIncarnation:
+		return v.ordinal("vault", text), true
+	default:
+		return v.ordinal("incarnation", text), true
+	}
+}
+
+// keyringShape opens the keyring a vault setup added, so that the two hosts
+// compare its parameters; the random values keep only their length. Anything
+// that is not such a row stays.
+func keyringShape(value any) (any, bool) {
+	row, ok := value.(map[string]any)
+	if !ok || row["id"] != "keyring" {
+		return nil, false
+	}
+	text, ok := row["data"].(string)
+	if !ok {
+		return nil, false
+	}
+	raw, err := base64.StdEncoding.DecodeString(text)
+	if err != nil {
+		return nil, false
+	}
+	keyring, err := decodeJSON(raw)
+	if err != nil {
+		return nil, false
+	}
+	out := maps.Clone(row)
+	out["data"] = withoutRandom(keyring)
+	return out, true
+}
+
+func withoutRandom(value any) any {
+	fields, ok := value.(map[string]any)
+	if !ok {
+		return value
+	}
+	out := make(map[string]any, len(fields))
+	for name, field := range fields {
+		out[name] = withoutRandom(field)
+		if name != "salt" && name != "nonce" && name != "ciphertext" {
+			continue
+		}
+		text, isText := field.(string)
+		if raw, err := base64.StdEncoding.DecodeString(text); isText && err == nil && len(raw) > 0 {
+			out[name] = fmt.Sprintf("<%d random bytes>", len(raw))
+		}
+	}
+	return out
+}
+
+// observed replaces a time the host read its clock for during the case. These
+// are whole seconds, so two of one step may or may not be equal: they are not
+// numbered.
+func (v *volatile) observed(text string) (any, bool) {
+	at, err := time.Parse(time.RFC3339, text)
+	// The stored times are whole milliseconds, which may lie just before since.
+	since := v.since.Truncate(time.Second)
+	if err != nil || !strings.HasSuffix(text, "Z") || at.Before(since) || at.After(testutil.OSClock().Now()) {
+		return nil, false
+	}
+	return "<observed>", true
 }
 
 // instant replaces a UTC time, in the Z form, from the time of the case. Any

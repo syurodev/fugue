@@ -19,7 +19,7 @@ func clientCases() []contractCase {
 		{name: "pkg/client through a drain", run: runPkgClient, gaps: hostdLogs(stepExitFiles)},
 		{name: "an oversize hello in JSON", run: runOversizeJSON, gaps: []contractGap{{
 			step: "oversize hello", goWant: `{"message":{"apiVersion":"v1","hostVersion":"<version>"}}`,
-			rustWant: rustRefusal("resource_exhausted", "request body size exceeds limit 65541"),
+			rustWant: bareRefusal("resource_exhausted", "request body size exceeds limit 65541"),
 		}}},
 	}
 }

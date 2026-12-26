@@ -4,32 +4,59 @@
 
 mod config;
 mod discovery;
+mod errors;
+mod events;
 mod hooks;
+mod host_topic;
 mod log;
-mod service;
+mod services;
 mod state;
 mod stop;
 
+use std::future::Future;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::Duration;
 
-use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, ShutdownHandle, UnixServerBuilder};
-use fugue_storage::DirLock;
+use fugue_platform::clock::{Clock, SystemClock};
+use fugue_platform::ids::{OsRandom, UuidV7};
+use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, RpcRouter, ShutdownHandle, UnixServerBuilder};
+use fugue_secretstore::SecretStore;
+use fugue_storage::Store;
+use fugue_vault::{SqlKeyringStore, Vault};
+use fugue_vendorstore::VendorStore;
 
 use config::{parse_abs_path, Config, LogLevel};
 use discovery::{remove_host_file, write_host_file, HostFile};
+use events::EventHub;
 use hooks::HostHooks;
 use log::HostLogger;
-use service::build_host_router;
+use services::{accounts, host, secrets, transcript, vault as vault_service, Core};
 use state::HostState;
 use stop::{abandon, watch_stop, STOP_DEADLINE};
 
 /// The host serves a handful of local clients; more threads would only raise what a flood of
 /// requests can make it hold at once.
 const WORKER_THREADS: usize = 4;
+/// A request is a few short fields, and `Hello` is read before any lease. A service whose requests
+/// are larger raises it for its own methods.
+const REQUEST_MAX_BYTES: usize = 64 * 1024;
+/// How long the vault and the store may take to finish what is in flight at shutdown.
+const CLOSE_DEADLINE: Duration = Duration::from_secs(5);
+
+/// How long the exit waits for a blocking task still running, such as an image fetch.
+const BLOCKING_GRACE: Duration = Duration::from_millis(500);
+
+/// Runs `host` to its end, then stops the runtime. Dropping a runtime instead would wait for its
+/// blocking tasks, which by then have nobody to answer.
+fn run_to_exit<T>(runtime: tokio::runtime::Runtime, host: impl Future<Output = T>) -> T {
+    let outcome = runtime.block_on(host);
+    runtime.shutdown_timeout(BLOCKING_GRACE);
+    outcome
+}
 
 /// Writes one line to stderr. A closed stderr is ignored: `eprintln!` would panic.
 fn report(message: impl std::fmt::Display) {
@@ -57,6 +84,21 @@ fn default_data_dir() -> Result<PathBuf, String> {
     Err("cannot determine data directory; set SYNX_FUGUE_DATA_DIR".to_string())
 }
 
+async fn open_transcripts(
+    store: &Arc<Store>,
+    vault: &Vault,
+    hub: &Arc<EventHub>,
+    logger: &Arc<HostLogger>,
+) -> Result<Arc<transcript::Transcripts>, String> {
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let records = VendorStore::new(Arc::clone(store), vault.clone(), Arc::clone(&clock), Arc::new(OsRandom), Default::default())
+        .map_err(|e| format!("open the vendor store: {e}"))?;
+    let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
+    let mask = Arc::new(transcript::Protected::new(SecretStore::new(Arc::clone(store), vault.clone(), Arc::clone(&clock), ids)));
+    let ports = transcript::Ports { store: records, vault: vault.clone(), mask, clock, hub: Arc::clone(hub), logger: Arc::clone(logger) };
+    transcript::Transcripts::open(ports).await.map_err(|e| format!("open the transcripts: {e}"))
+}
+
 async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let data_dir = match cfg.data_dir.clone() {
         Some(dir) => dir,
@@ -64,14 +106,33 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     };
     let euid = current_euid().map_err(|e| format!("determine effective uid: {e}"))?;
     verify_private_dir(&data_dir, euid, true).map_err(|e| format!("verify data directory: {e}"))?;
-    let _lock = DirLock::acquire(&data_dir).map_err(|e| e.to_string())?;
+    // Locks the data directory until the process is gone or the store is closed.
+    let ids = UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom));
+    let store = Arc::new(Store::open(&data_dir, &SystemClock, &ids).map_err(|e| e.to_string())?);
+    let vault = Vault::new(SqlKeyringStore::new(Arc::clone(&store)), &ids, Arc::new(OsRandom), Arc::new(SystemClock))
+        .map_err(|e| format!("open the vault: {e}"))?;
     let logger = Arc::new(HostLogger::open(&data_dir, euid, cfg.log_level).map_err(|e| format!("open host log: {e}"))?);
     let socket_path = cfg.resolve_socket_path(&data_dir).map_err(|e| e.to_string())?;
     let server_cfg = UnixServerBuilder::new().socket_path(&socket_path).build().map_err(|e| format!("socket config: {e}"))?;
     let bound = BoundUnixServer::bind(server_cfg).map_err(|e| format!("bind socket: {e}"))?;
 
     let (shutdown_handle, shutdown_rx) = ShutdownHandle::new();
-    let state = HostState::new(shutdown_handle.clone());
+    let hub = EventHub::new(store.incarnation().incarnation_id.clone());
+    vault_service::register_topic(&hub, &vault).map_err(|e| format!("register the vault topic: {e}"))?;
+    let state = HostState::new(shutdown_handle.clone(), Arc::clone(&hub));
+    host_topic::register(&hub, &state).map_err(|e| format!("register the host topics: {e}"))?;
+    // Before host.json: a host that cannot serve the transcripts never announces itself.
+    let transcripts = open_transcripts(&store, &vault, &hub, &logger).await?;
+    let secrets = secrets::open(&store, &vault, &hub, &logger, transcripts.mask()).map_err(|e| format!("open the secrets: {e}"))?;
+    let env = std::env::vars_os().collect();
+    let ports = accounts::Ports {
+        state: Arc::clone(&state),
+        hub: Arc::clone(&hub),
+        logger: Arc::clone(&logger),
+        redactor: transcripts.mask(),
+        env,
+    };
+    let accounts = accounts::open(ports).map_err(|e| format!("open the vendor accounts: {e}"))?;
     let hf = HostFile {
         pid: std::process::id(),
         started_at: state.started_at_rfc3339.clone(),
@@ -84,7 +145,13 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
     logger.log(LogLevel::Info, "fugue-hostd started");
 
-    let router = build_host_router(Arc::clone(&state), Arc::clone(&logger));
+    let core = Arc::new(Core { state: Arc::clone(&state), logger: Arc::clone(&logger), hub, store, vault, transcripts, secrets, accounts });
+    let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
+    let router = host::routes(router, &core);
+    let router = vault_service::routes(router, &core);
+    let router = transcript::routes(router, &core, &core.transcripts);
+    let router = secrets::routes(router, &core).map_err(|e| format!("route the secrets: {e}"))?;
+    let router = accounts::routes(router, &core);
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)));
     let serve_res = bound.serve(router, shutdown_rx, hooks).await;
 
@@ -92,7 +159,24 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     if let Err(err) = &serve_res {
         // A handler may still be writing: exit with the directory lock held, so the next host
         // cannot take it before this process and its threads are gone.
-        abandon(&logger, &format!("serve failed: {err}"));
+        abandon(&state, &logger, &format!("serve failed: {err}"));
+    }
+    // The logins and checks first: they have processes to stop. Then what writes through the store.
+    if let Err(err) = core.accounts.close(CLOSE_DEADLINE).await {
+        logger.log(LogLevel::Warn, &format!("close the vendor accounts: {err}"));
+    }
+    if let Err(err) = core.secrets.close(CLOSE_DEADLINE).await {
+        logger.log(LogLevel::Warn, &format!("close the secrets: {err}"));
+    }
+    // The vendor store first: it seals through the vault. Then the vault, which reads through the store.
+    if let Err(err) = core.transcripts.close(CLOSE_DEADLINE).await {
+        logger.log(LogLevel::Warn, &format!("close the transcripts: {err}"));
+    }
+    if let Err(err) = core.vault.shutdown(CLOSE_DEADLINE).await {
+        logger.log(LogLevel::Warn, &format!("close the vault: {err}"));
+    }
+    if let Err(err) = core.store.close(CLOSE_DEADLINE).await {
+        abandon(&state, &logger, &format!("close the store: {err}"));
     }
     logger.log(LogLevel::Info, "fugue-hostd stopped");
     Ok(stop_code.load(Ordering::Acquire))
@@ -118,7 +202,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match runtime.block_on(run_daemon(config)) {
+    match run_to_exit(runtime, run_daemon(config)) {
         Ok(code) => ExitCode::from(code),
         Err(err) => {
             report(err);
@@ -134,5 +218,52 @@ mod tests {
     #[test]
     fn the_runtime_has_a_fixed_number_of_workers() {
         assert_eq!(build_runtime().unwrap().metrics().num_workers(), WORKER_THREADS);
+    }
+
+    #[test]
+    fn a_host_that_cannot_open_the_transcripts_is_never_announced() {
+        use std::os::unix::fs::DirBuilderExt;
+        let dir = std::env::temp_dir().join(format!("fugue-hostd-unannounced-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        let runtime = build_runtime().unwrap();
+        runtime.block_on(async {
+            let ids = UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom));
+            let store = Store::open(&dir, &SystemClock, &ids).unwrap();
+            store
+                .call(|conn| {
+                    conn.execute("ALTER TABLE vendor_sessions RENAME TO vendor_sessions_gone", [])
+                        .map_err(|err| fugue_storage::db_error("break the sessions table", err))
+                })
+                .await
+                .unwrap();
+            store.close(CLOSE_DEADLINE).await.unwrap();
+        });
+        let data_dir = dir.to_str().unwrap().to_owned();
+        let cfg = Config::from_env(|key| (key == config::ENV_DATA_DIR).then(|| data_dir.clone())).unwrap();
+
+        let refused = runtime.block_on(run_daemon(cfg)).unwrap_err();
+
+        assert!(refused.contains("open the transcripts"), "{refused}");
+        assert!(!dir.join("host.json").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_exit_does_not_wait_for_a_blocking_task() {
+        let (release, blocked) = std::sync::mpsc::channel::<()>();
+        let (ended, end) = std::sync::mpsc::channel();
+        run_to_exit(build_runtime().unwrap(), async move {
+            let (entered, running) = tokio::sync::oneshot::channel();
+            tokio::task::spawn_blocking(move || {
+                let _ = entered.send(());
+                // Held until the test releases it; the bound only ends a run that waits for it.
+                let released = blocked.recv_timeout(Duration::from_secs(30)).is_ok();
+                let _ = ended.send(released);
+            });
+            running.await.unwrap();
+        });
+        release.send(()).unwrap();
+        assert!(end.recv().unwrap(), "the exit waited for the blocking task");
     }
 }

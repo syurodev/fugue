@@ -3,6 +3,7 @@
 //! following, and Jump to latest. All fixed text comes from `TranscriptSubagentWording`.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use fugue_store::{SubagentRun, SubagentsPhase, SubagentsStore, Transcript};
 use gpui::prelude::*;
@@ -12,12 +13,12 @@ use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
 use ui_kit::{
-    button, labeled_icon_button, lucide, pill, pressable, running_dot, scroll_y, waiting, ButtonKind, ControlSize, EmptyState, Tokens,
-    COLUMN, GUTTER, ICON_SM, RADIUS_CARD, TEXT_CAPTION, TEXT_SM,
+    button, labeled_icon_button, lucide, pill, pressable, running_dot, scroll_y, waiting, while_selecting, ButtonKind, ControlSize,
+    EmptyState, Tokens, COLUMN, GUTTER, ICON_SM, RADIUS_CARD, TEXT_CAPTION, TEXT_SM,
 };
 
 use crate::subagents_now_bar::now_bar;
-use crate::trow::{Ctx, OpenInboxFn, ToggleFn};
+use crate::trow::{Ctx, HoldFn, OpenInboxFn, ToggleFn};
 use crate::trow_subagent;
 use ui_kit::px;
 
@@ -189,7 +190,7 @@ impl SubagentsSlotView {
         let state = store.state();
         let wording = state.wording().clone();
         let scroll_state = store.scroller().clone();
-        let following_tail = scroll_state.read(cx).is_following_tail();
+        let scrolled_up = scroll_state.read(cx).is_scrolled_up();
         let row_count = state.detail_rows().rows().len();
         let has_more = state.detail_has_more();
 
@@ -270,6 +271,11 @@ impl SubagentsSlotView {
         let tr_weak = self.transcript.downgrade();
         let open_inbox = Rc::clone(&self.on_open_inbox);
         let row_wording = wording.clone();
+        let held = self.store.downgrade();
+        let hold: HoldFn = Arc::new(move |cx| {
+            held.update(cx, |s, cx| s.hold_view(cx)).ok();
+        });
+        let row_hold = hold.clone();
         let scroller = MessageScroller::new("subagent-transcript", scroll_state, move |ix, _, cx| {
             let toggle_weak = sub_weak.clone();
             let toggle_override: ToggleFn = Rc::new(move |key, default, row_ix, cx| {
@@ -289,6 +295,7 @@ impl SubagentsSlotView {
                         open_inbox: Rc::clone(&open_inbox),
                         open_run: None,
                         toggle_override: Some(toggle_override),
+                        hold: row_hold.clone(),
                     };
                     Some(trow_subagent::render(row, &row_wording, &ctx, cx))
                 })
@@ -298,21 +305,21 @@ impl SubagentsSlotView {
         })
         .with_list_style(gpui::StyleRefinement::default().pb(px(16.0)).px(px(GUTTER)))
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
-        .with_bottom_fade(t.canvas_bg);
+        .with_bottom_fade(t.canvas_bg)
+        .with_jump_button_renderer(ui_kit::over_rows);
 
-        let jump = (row_count > 0 && !following_tail && !wording.jump_to_latest_label.is_empty()).then(|| {
+        let jump = (row_count > 0 && scrolled_up && !wording.jump_to_latest_label.is_empty()).then(|| {
             let jump_store = self.store.clone();
-            div().absolute().bottom_3().right_4().child(
-                labeled_icon_button(
-                    "subagent-jump-latest",
-                    wording.jump_to_latest_label.clone(),
-                    ButtonKind::Secondary,
-                    Lucide::ArrowDown,
-                    ControlSize::Compact,
-                    cx,
-                )
-                .on_click(move |_, _, cx| jump_store.update(cx, |s, cx| s.jump_to_latest(cx))),
-            )
+            let button = labeled_icon_button(
+                "subagent-jump-latest",
+                wording.jump_to_latest_label.clone(),
+                ButtonKind::Secondary,
+                Lucide::ArrowDown,
+                ControlSize::Compact,
+                cx,
+            );
+            let button = button.on_click(move |_, _, cx| jump_store.update(cx, |s, cx| s.jump_to_latest(cx)));
+            div().absolute().bottom_3().right_4().child(ui_kit::over_rows(button))
         });
 
         v_flex()
@@ -322,7 +329,7 @@ impl SubagentsSlotView {
             .children(now)
             .children(load_more)
             .child(
-                div().flex_1().min_h_0().child(match state.detail_phase() {
+                while_selecting(div().flex_1().min_h_0(), move |cx| hold(cx)).child(match state.detail_phase() {
                     SubagentsPhase::Loading if row_count == 0 => {
                         let id = SharedString::from(format!("subagent-wait:{}", run.id));
                         waiting(id, "Loading the transcript\u{2026}", cx).into_any_element()
@@ -351,6 +358,7 @@ impl Render for SubagentsSlotView {
             return Self::render_locked();
         }
         if let Some(run) = state.selected_run().cloned() {
+            self.store.update(cx, |s, cx| s.keep_view(cx));
             return self.render_detail(&run, cx);
         }
         self.render_list(cx)

@@ -19,6 +19,9 @@ import (
 // process (fugue-process), vendor-contract (fugue-vendor-contract), claude (fugue-claude),
 // secrets (fugue-secrets), secretstore (fugue-secretstore), shellrules (fugue-shellrules),
 // workspace (fugue-workspace).
+// secrets (fugue-secrets), secretstore (fugue-secretstore).
+// process (fugue-process), imagehdr (fugue-imagehdr), remoteimage (fugue-remoteimage),
+// login (fugue-login).
 
 const (
 	coreRoot       = "core"
@@ -41,6 +44,9 @@ const (
 	coreSecStore   = "secretstore"
 	coreShellRules = "shellrules"
 	coreWorkspace  = "workspace"
+	coreImageHdr   = "imagehdr"
+	coreImageProxy = "remoteimage"
+	coreLogin      = "login"
 	coreFileLimit  = 400
 )
 
@@ -62,8 +68,11 @@ func coreCrateTable() map[string][]string {
 		coreSecStore:   {corePlatform, coreSecrets, coreStorage, coreVault},
 		coreShellRules: {},
 		coreWorkspace:  {corePlatform, coreStorage, coreShellRules, coreSecrets},
-		coreHostd:      {coreRPC, coreProto, corePlatform, coreStorage},
+		coreHostd:      {coreRPC, coreProto, corePlatform, coreStorage, coreVault, coreVendor, coreTranscript, coreURLPolicy, coreImageProxy, coreSecStore, coreLogin, coreClaude, coreProcess, coreVendorPort},
+		coreLogin:      {corePlatform},
 		coreMCPBridge:  {coreRPC, coreProto, corePlatform},
+		coreImageHdr:   {},
+		coreImageProxy: {corePlatform, coreURLPolicy, coreImageHdr},
 	}
 }
 

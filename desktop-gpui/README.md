@@ -1559,6 +1559,15 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
   - Anchoring: opening a session lands on the newest user message (the end when there is none), as Electron does; a message
     sent later becomes the anchor and the reply grows under it (`MessageScroller::scroll_to_item`, which the list clamps at its
     end). A reader who has scrolled up is never moved, and that message is not anchored later either. "Scrolled up" means the view is not following the tail and is not where the app parked it (`Anchor` remembers the offset it parked at), so a second message sent while the view still stands at the first anchor is anchored too. A message counts as new once, by its id.
+  - Holding the view (FUG-644, `fugue-store/src/hold.rs`): opening something in a row, "Show more", selecting text and pressing
+    a link keep the view where it is and stop the follow, in the transcript and in the subagents slot. The follow comes back at
+    the end or with "Jump to latest". A message sent while the view is held is still anchored. Closing what was opened, with the
+    view back at its end, follows again. A running subagent's rows are read again as a whole, so its slot puts a reader who is
+    not at the end back on the row they were at, by its key.
+  - Keeping it open (FUG-644, `fugue-store/src/rows_keep.rs`): the host says whether a thought, the items nested under a
+    subagent and a subagent's work group are open, and folds four neighbours of one kind into one closed line. A press inside a
+    row, or a selection, keeps open what is open there until the reader closes it, and a fold that takes in a line the reader
+    opened shows its lines. What nobody uses still follows the host.
   - Row entry: a row that arrives live fades in over 160 ms (a constant-length animation: the wait, then the rise), 60 ms after the one before it, at most six waiting, timed on a monotonic clock (the rest of a
     burst shows at once). Rows present at open and rows an older page brings in front never move. Under reduced motion no row
     fades (see Motion).

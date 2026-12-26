@@ -23,9 +23,11 @@ const STOP_MARGIN: Duration = Duration::from_secs(5);
 /// 128 + SIGINT, the Go host's `exitInterrupted`.
 const EXIT_INTERRUPTED: u8 = 130;
 
-/// Ends the process without unwinding, so what it holds is released only when it is gone. Only
-/// the log is written: a write to a stderr nobody reads could block for ever.
-pub(crate) fn abandon(logger: &HostLogger, message: &str) -> ! {
+/// Ends the process without unwinding, so what it holds is released only when it is gone. The
+/// vendor processes are killed first, and only the log is written: a write to a stderr nobody
+/// reads could block for ever.
+pub(crate) fn abandon(state: &HostState, logger: &HostLogger, message: &str) -> ! {
+    state.before_forced_exit();
     logger.log(LogLevel::Error, message);
     std::process::exit(1)
 }
@@ -79,25 +81,26 @@ impl Stop {
         let mut signalled = false;
         let mut deadline = None;
         loop {
-            let code = tokio::select! {
-                _ = self.interrupt.recv() => EXIT_INTERRUPTED,
-                _ = self.terminate.recv() => 0,
+            let (code, reason) = tokio::select! {
+                _ = self.interrupt.recv() => (EXIT_INTERRUPTED, "interrupt"),
+                _ = self.terminate.recv() => (0, "terminated"),
                 _ = shutdown.wait_for(|stop| *stop), if deadline.is_none() => {
                     deadline = Some(Instant::now() + limit);
                     continue;
                 }
                 () = tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
-                    abandon(logger, "shutdown did not end in time; a request handler is still running")
+                    abandon(state, logger, "shutdown did not end in time; a request handler is still running")
                 }
             };
             if signalled {
+                state.before_forced_exit();
                 logger.log(LogLevel::Warn, "second stop signal; ending the drain wait");
                 std::process::exit(i32::from(code));
             }
             signalled = true;
             first.store(code, Ordering::Release);
             logger.log(LogLevel::Info, "stop signal; draining");
-            state.trigger_shutdown(false);
+            state.trigger_shutdown(false, reason);
         }
     }
 }

@@ -81,9 +81,16 @@ pub struct AccountVendor {
 
 type OnChange = Arc<dyn Fn(&Account) + Send + Sync>;
 
+/// The place of a check among the things that set a login, taken when it begins: a result older
+/// than what the account was last told is dropped.
+#[derive(Debug, Clone, Copy)]
+pub struct Began(u64);
+
 #[derive(Default)]
 struct Inner {
     multi: bool,
+    /// The last [`Began`] handed out.
+    begun: u64,
     vendors: HashMap<String, AccountVendor>,
     /// In registration order.
     records: Vec<Record>,
@@ -174,12 +181,36 @@ impl Accounts {
         self.lock().on_change = Some(Arc::new(on_change));
     }
 
+    /// Call before the vendor is asked, and give the value to what records the answer.
+    pub fn begin_check(&self) -> Began {
+        let mut inner = self.lock();
+        inner.begun += 1;
+        Began(inner.begun)
+    }
+
     fn observe(&self, vendor: &str, id: &str, apply: impl FnOnce(&mut Record, SystemTime)) {
+        self.observe_if(vendor, id, |_| true, apply);
+    }
+
+    /// Records nothing when something begun after `began` already set the account's login.
+    fn observe_since(&self, vendor: &str, id: &str, began: Began, apply: impl FnOnce(&mut Record, SystemTime)) {
+        self.observe_if(
+            vendor,
+            id,
+            |r| began.0 > r.newest,
+            |r, now| {
+                r.newest = began.0;
+                apply(r, now);
+            },
+        );
+    }
+
+    fn observe_if(&self, vendor: &str, id: &str, fresh: impl FnOnce(&Record) -> bool, apply: impl FnOnce(&mut Record, SystemTime)) {
         let now = self.clock.now();
         let (after, notify) = {
             let mut inner = self.lock();
             let notify = inner.on_change.clone();
-            let Some(record) = inner.find(vendor, or_default(id)) else { return };
+            let Some(record) = inner.find(vendor, or_default(id)).filter(|r| fresh(r)) else { return };
             let before = record.view(now);
             apply(record, now);
             record.updated_at = Some(now);
@@ -196,8 +227,8 @@ impl Accounts {
 
     /// The login a completed check of the CLI reported; `unknown` marks the check failed and keeps
     /// the last known login.
-    pub fn observe_login(&self, vendor: &str, id: &str, login: LoginState) {
-        self.observe(vendor, id, |r, now| {
+    pub fn observe_login(&self, vendor: &str, id: &str, began: Began, login: LoginState) {
+        self.observe_since(vendor, id, began, |r, now| {
             r.cli = CliState::Installed;
             if login == LoginState::Unknown {
                 r.check_failed = true;
@@ -218,8 +249,8 @@ impl Accounts {
     }
 
     /// A check did not find the CLI.
-    pub fn observe_cli_missing(&self, vendor: &str) {
-        self.observe(vendor, "", |r, now| {
+    pub fn observe_cli_missing(&self, vendor: &str, began: Began) {
+        self.observe_since(vendor, "", began, |r, now| {
             r.cli = CliState::Missing;
             r.login = LoginState::Unknown;
             r.needs_login = false;
@@ -230,8 +261,8 @@ impl Accounts {
     }
 
     /// A check could not finish; the last known state stays.
-    pub fn observe_check_failed(&self, vendor: &str, outcome: CheckOutcome) {
-        self.observe(vendor, "", |r, _| {
+    pub fn observe_check_failed(&self, vendor: &str, began: Began, outcome: CheckOutcome) {
+        self.observe_since(vendor, "", began, |r, _| {
             r.check_failed = true;
             r.check_outcome = outcome;
         });
@@ -254,7 +285,8 @@ impl Accounts {
     /// A classified failed turn: only `auth` changes the account.
     pub fn observe_failure(&self, vendor: &str, id: &str, class: FailureClass) {
         if class == FailureClass::Auth {
-            self.observe(vendor, id, |r, _| r.needs_login = true);
+            // Newer than every check under way.
+            self.observe_since(vendor, id, self.begin_check(), |r, _| r.needs_login = true);
         }
     }
 

@@ -11,6 +11,8 @@ members = [
     "crates/platform",
     "crates/crypto",
     "crates/vault",
+    "crates/imagehdr",
+    "crates/remoteimage",
     "crates/storage",
     "crates/vendorstore",
     "crates/urlpolicy",
@@ -20,6 +22,7 @@ members = [
     "crates/claude",
     "crates/secrets",
     "crates/secretstore",
+    "crates/login",
     "crates/shellrules",
     "crates/workspace",
 ]
@@ -42,6 +45,11 @@ fugue-process = { path = "crates/process" }
 fugue-vendor-contract = { path = "crates/vendor-contract" }
 fugue-secrets = { path = "crates/secrets" }
 fugue-shellrules = { path = "crates/shellrules" }
+fugue-secretstore = { path = "crates/secretstore" }
+fugue-login = { path = "crates/login" }
+fugue-claude = { path = "crates/claude" }
+fugue-remoteimage = { path = "crates/remoteimage" }
+fugue-vendorstore = { path = "crates/vendorstore" }
 
 # RPC & protobuf boundary (isolated to crates/rpc and crates/proto).
 # Upgrade connectrpc, buffa or hyper only through a ticket that re-runs the transport suite:
@@ -77,6 +85,7 @@ tokio = { version = "=1.55.0", features = [
     "time",
 ] }
 futures = "=0.3.34"
+jiff = { version = "=1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 base64 = "=0.22.1"
 serde = { version = "=1.0.230", features = ["derive"] }
 # Without `float_roundtrip` a stored float may read back one unit off what Go wrote.
@@ -106,6 +115,13 @@ poly1305 = { version = "=0.8.0", features = ["zeroize"] }
 # the Go host embeds. 0.41 is the first line without RUSTSEC-2026-0459.
 rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled", "cache"] }
 include_dir = { version = "=0.7.4", default-features = false }
+
+# Remote image proxy (`crates/remoteimage`): a blocking client with a replaceable resolver, TLS by
+# rustls with the system trust roots.
+ureq = { version = "=3.5.2", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+# Test certificates of `crates/remoteimage` (dev only).
+rcgen = { version = "=0.14.10", default-features = false, features = ["aws_lc_rs"] }
 
 # Property tests of `crates/vendorstore` (dev only): no forking, no timeouts.
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }

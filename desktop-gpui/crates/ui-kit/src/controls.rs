@@ -113,6 +113,12 @@ pub fn labeled_icon_button(
     button(id, label, k, size).icon(glyph)
 }
 
+/// A button that floats over a list of rows: a press on it stops there, and the wheel still scrolls the rows. Without
+/// this the row under the pointer takes the same press.
+pub fn over_rows(button: Button) -> Button {
+    button.block_mouse_except_scroll()
+}
+
 /// A square icon-only button of the control height. The icon has no colour of its own, so it follows the button:
 /// dimmed while disabled, and replaced by the spinner while loading.
 pub fn icon_button(

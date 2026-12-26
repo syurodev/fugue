@@ -55,7 +55,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (handle, _rx) = ShutdownHandle::new();
-        let state = HostState::new(handle);
+        let state = HostState::for_test(handle);
         let logger = Arc::new(HostLogger::open(&dir, current_euid().unwrap(), LogLevel::Info).unwrap());
         let hooks = HostHooks::new(Arc::clone(&state), Arc::clone(&logger));
         let id = ConnectionId(1);
