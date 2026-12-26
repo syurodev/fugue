@@ -42,6 +42,8 @@ fn what_a_direct_spawn_refuses_the_launcher_refuses() {
     foreign[18..20].copy_from_slice(&[0xff, 0xff]);
     let plain = program(&dir, "text", text.as_bytes());
     let through = format!("#!{}\n", plain.display());
+    // The first 256 bytes end after `bin/sh` of a longer name, which the kernel does not run.
+    let cut = format!("#!{}bin/sh-and-more\n{text}", "/".repeat(256 - "#!bin/sh".len()));
 
     let refused = [
         program(&dir, "empty", b""),
@@ -51,6 +53,7 @@ fn what_a_direct_spawn_refuses_the_launcher_refuses() {
         program(&dir, "not-an-elf", b"\x7fELF and no more of one"),
         program(&dir, "other-machine", &foreign),
         program(&dir, "header-only", &image[..64]),
+        program(&dir, "interpreter-cut-off", cut.as_bytes()),
     ];
     for path in &refused {
         assert!(Command::new(path).spawn().is_err(), "a direct spawn runs {}", path.display());
@@ -75,5 +78,8 @@ fn what_a_direct_spawn_refuses_the_launcher_refuses() {
         assert_eq!(output.status.code(), Some(127), "{}: {output:?}", path.display());
         assert!(not_started(output.status.code(), &output.stderr).is_none());
     }
+    // A short file ends the path of its interpreter, newline or not.
+    let output = launched(&program(&dir, "no-newline", b"#!/bin/sh"));
+    assert!(output.status.success(), "{output:?}");
     fs::remove_dir_all(&dir).unwrap();
 }

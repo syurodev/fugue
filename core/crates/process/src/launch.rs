@@ -151,11 +151,24 @@ pub(crate) async fn probe(host: &ProcessHost, systemd_run: &Path, cgroup_root: &
     Some(answer)
 }
 
+/// The launcher's look at the program ([`nofile::check_image`]), off the async threads. Before any
+/// spawn: in a scope `systemd-run` starts the program, and what it makes of one that cannot run
+/// reads as the program's answer.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+async fn look_at(program: &Path, cwd: Option<&Path>) -> Result<(), Error> {
+    let (program, cwd) = (program.to_path_buf(), cwd.map(Path::to_path_buf));
+    let looked = tokio::task::spawn_blocking(move || nofile::check_image(&program, cwd.as_deref())).await;
+    let looked = looked.map_err(|_| Kind::StartFailed.because("the program was not looked at"))?;
+    looked.map_err(|why| Kind::StartFailed.because(why.kind()))
+}
+
 pub(crate) async fn prepare(host: &ProcessHost, options: &Options) -> Result<Launch, Error> {
     let Some(first) = options.argv.first() else {
         return Err(Error::new(Code::InvalidArgument, "process spawn requires at least one argv element"));
     };
     let program = resolve(first, &host.0.search_path, options.cwd.as_deref())?;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    look_at(&program, options.cwd.as_deref()).await?;
     let plain = Launch { program, argv: options.argv.clone(), env: options.env.clone(), unit: None };
     let xdg = options.xdg_runtime_dir.trim();
     if !options.paths.uses_procfs() || xdg.is_empty() {

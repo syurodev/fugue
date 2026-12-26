@@ -212,6 +212,8 @@ func coreRustHygieneRules() []gpuiRule {
 			"core/crates/process/src/spawn.rs:3: a child is made by nofile::command, not Command::new outside core/crates/platform/src/nofile.rs",
 			"core/crates/process/src/spawn.rs:4: a child is made by nofile::command, not Command::new outside core/crates/platform/src/nofile.rs",
 			"core/crates/process/src/spawn.rs:5: a child is made by nofile::command, not Command::new outside core/crates/platform/src/nofile.rs",
+			"core/crates/process/src/spawn.rs:9: a child is made by nofile::command, not Command::new outside core/crates/platform/src/nofile.rs",
+			"core/crates/process/src/spawn.rs:10: a child is made by nofile::command, not Command::new outside core/crates/platform/src/nofile.rs",
 		}},
 		{"naming", coreRustNamingViolations, "core-rust-naming-bad", []string{
 			"core/crates/Bad_Dir/Cargo.toml: crate directory \"Bad_Dir\" must be lowercase kebab-case",

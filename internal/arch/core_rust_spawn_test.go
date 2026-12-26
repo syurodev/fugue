@@ -12,8 +12,9 @@ import (
 const coreSpawnHome = coreCratesDir + corePlatform + "/src/nofile.rs"
 
 // coreCommandMade matches a call or a function value of Command::new, and an
-// import that renames Command so that the first would not be seen.
-var coreCommandMade = regexp.MustCompile(`\bCommand::new\b|\bprocess::Command as\b`)
+// import or a type alias that renames Command so that the first would not be
+// seen.
+var coreCommandMade = regexp.MustCompile(`\bCommand::new\b|\bCommand as\b|=\s*(\w+::)*process::Command\b`)
 
 // coreRustSpawnViolations keeps children made outside tests in coreSpawnHome.
 func coreRustSpawnViolations(r repo) ([]string, error) {

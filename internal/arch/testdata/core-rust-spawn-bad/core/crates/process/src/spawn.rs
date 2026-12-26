@@ -6,6 +6,8 @@ pub fn start() {
     // Command::new in a comment.
     let _ = "Command::new(";
     RunCommand::new();
+    use tokio::process::{Child, Command as C};
+    type D = std::process::Command;
 }
 
 #[cfg(test)]

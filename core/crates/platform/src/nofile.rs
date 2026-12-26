@@ -18,6 +18,8 @@ use rustix::process::{getrlimit, setrlimit, Resource, Rlimit};
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod image;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub use image::check as check_image;
 
 /// The first argument of this program when all it does is start a child.
 pub const LAUNCH_ARG: &str = "__fugue-child";
@@ -151,7 +153,7 @@ fn exec(mut args: impl Iterator<Item = OsString>) -> io::Error {
     };
     // `execvp` below would give what is no program to the shell.
     #[cfg(any(target_os = "linux", target_os = "android"))]
-    if let Err(refused) = image::check(Path::new(&program)) {
+    if let Err(refused) = check_image(Path::new(&program), None) {
         return refused;
     }
     let limit = getrlimit(Resource::Nofile);

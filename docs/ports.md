@@ -1029,13 +1029,16 @@ Linux too, as Go does. A limit that cannot be raised is logged and not fatal.
     the error, and exits with 127 (`nofile::EXIT_NOT_STARTED`). Whoever reads an exit code takes that for a start
     that failed. A vendor command, a model listing and the start of a session return the error of a failed
     start (`Process::start_failure`, by the launcher's line, so a program's own 127 stays its answer). A login
-    has begun by then: its relayed output carries the line, and it fails with 127. git exits with 127 for
+    that only the launcher finds unable to start has begun by then: its relayed output carries the line, and it
+    fails with 127. git exits with 127 for
     nothing of its own, so the snapshot takes the code alone; a check of a shadow repository then found nothing
     and the repository is kept.
   - `exec` of the standard library is `execvp`, which gives a file the kernel refuses to `/bin/sh`. On Linux the
     launcher therefore refuses first a file that is neither a `#!` script, its interpreters followed, nor an ELF
     of this machine with its program headers, and a name without a slash. So a format that only `binfmt_misc`
-    knows does not run as a child, an ELF of another architecture that it would emulate among them.
+    knows does not run as a child, an ELF of another architecture that it would emulate among them. The process
+    host asks the same of a vendor's program before any spawn, since in a systemd scope `systemd-run` starts it
+    and would answer in its place: such a start fails there, a login's call included.
   - On macOS `exec(3)` documents the same fallback to `/bin/sh`, and nothing is refused first: an empty file or
     a script without `#!` is run by the shell there, where the Go host fails to start it. Not tried on a Mac.
   - Linux runs `/proc/self/exe`. macOS has no name for the running image, so it runs the file the host was started from:

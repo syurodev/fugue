@@ -47,14 +47,28 @@ fn main() -> ExitCode {
     fs::create_dir_all(&temp).unwrap();
     let temp = fs::canonicalize(temp).unwrap();
     // Written before the runtime and its children: a file open for writing cannot be run.
-    let broken: [(&str, &[u8]); 2] = [("bad-interpreter", b"#!/nonexistent/interpreter\n"), ("bad-elf", b"\x7fELF and no more of one")];
-    for (name, content) in broken {
+    let program = |name: &str, content: &[u8]| {
         fs::write(temp.join(name), content).unwrap();
         fs::set_permissions(temp.join(name), fs::Permissions::from_mode(0o700)).unwrap();
+    };
+    program("bad-interpreter", b"#!/nonexistent/interpreter\n");
+    // Linux looks at a file before any spawn, and only there do the other two fail to start.
+    let linux = cfg!(target_os = "linux");
+    // The name, and whether the file is refused before anything is spawned.
+    let mut broken = vec![("bad-interpreter", linux)];
+    if linux {
+        program("bad-elf", b"\x7fELF and no more of one");
+        // Scripts of scripts, past what is followed: only `exec` finds that they are too many, so
+        // it is the launcher that says so.
+        for step in 0..8 {
+            program(&format!("too-deep-{step}"), format!("#!{}/too-deep-{}\n", temp.display(), step + 1).as_bytes());
+        }
+        program("too-deep-8", b"#!/bin/sh\n");
+        broken.extend([("bad-elf", true), ("too-deep-0", false)]);
     }
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
-    for (name, _) in broken {
-        runtime.block_on(never_starts(&temp, name));
+    for (name, refused) in broken {
+        runtime.block_on(never_starts(&temp, name, refused));
     }
     fs::remove_dir_all(&temp).unwrap();
     ExitCode::SUCCESS
@@ -65,7 +79,7 @@ fn failed_to_start<T>(result: Result<T, Error>, what: &str) {
     assert_eq!(kind_of(&error), Some(Kind::StartFailed), "{what}: {error}");
 }
 
-async fn never_starts(temp: &Path, name: &str) {
+async fn never_starts(temp: &Path, name: &str, refused: bool) {
     let processes = ProcessHost::new(std::env::var_os("PATH").unwrap(), |_| {});
     let ids = Arc::new(UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom)));
     let mut config = ClaudeConfig::new(processes, Arc::new(Plain), ids);
@@ -79,8 +93,12 @@ async fn never_starts(temp: &Path, name: &str) {
     let spec = StartSpec { session_id: format!("launch-{name}"), cwd: temp.to_path_buf(), ..StartSpec::default() };
     failed_to_start(adapter.open(&spec).await, name);
 
+    let login = adapter.login(&home, &cancel).await;
+    if refused {
+        return failed_to_start(login, name);
+    }
     // A login is under way before its CLI is known to run: the reason is among the lines it relays.
-    let mut run = adapter.login(&home, &cancel).await.unwrap();
+    let mut run = login.unwrap();
     let mut said = String::new();
     while let Some(line) = run.next_line().await {
         said.push_str(line.reveal());

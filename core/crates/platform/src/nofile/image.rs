@@ -3,13 +3,18 @@
 //! then ends well and a text file runs as a shell script. A direct spawn refuses both, and neither
 //! `std` nor `rustix` has a safe `exec` without that, so the launcher refuses such a file itself.
 //!
+//! The process host asks this too, before any spawn: a `systemd-run` scope starts the program, and
+//! what that makes of one that cannot run reads as the program's answer. So an interpreter that is
+//! missing is reported here as well.
+//!
 //! What cannot be opened or read is left to `exec`. Stricter than the kernel: a format that only
 //! `binfmt_misc` knows is refused, an ELF of another machine that it would emulate among them.
 
 use std::ffi::OsStr;
-use std::fs::{File, Metadata};
+use std::fs::File;
 use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use rustix::io::Errno;
@@ -29,29 +34,42 @@ const MACHINES: &[(u8, u64)] = if cfg!(target_arch = "x86_64") {
     &[]
 };
 
-/// `ENOEXEC` for a file that `execvp` would give to the shell.
-pub(super) fn check(program: &Path) -> io::Result<()> {
+/// Whether `program`, a path, is one for a child that runs in `cwd` (that of this process when
+/// `None`): `ENOEXEC` for a file that `execvp` would give to the shell, and what `exec` answers for
+/// an interpreter that cannot be run. It reads files.
+pub fn check(program: &Path, cwd: Option<&Path>) -> io::Result<()> {
     // A name without a slash is one `execvp` searches `PATH` for. Every child is named by a path.
     if !program.as_os_str().as_bytes().contains(&b'/') {
         return Err(Errno::NOENT.into());
     }
-    follow(program, 0)
+    follow(program, cwd, 0)
 }
 
-fn follow(program: &Path, depth: u8) -> io::Result<()> {
-    // Opening a pipe would wait for its writer; what is not a file `exec` refuses by itself.
-    let Some(metadata) = program.metadata().ok().filter(Metadata::is_file) else { return Ok(()) };
+fn follow(program: &Path, cwd: Option<&Path>, depth: u8) -> io::Result<()> {
+    let metadata = program.metadata()?;
+    // Asked before the file is opened: opening a pipe would wait for its writer.
+    if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
+        return Err(Errno::ACCESS.into());
+    }
     let mut start = Vec::new();
     if File::open(program).and_then(|file| file.take(START).read_to_end(&mut start)).is_err() {
         return Ok(());
     }
     if let Some(script) = start.strip_prefix(b"#!") {
         let line = script.split(|byte| *byte == b'\n').next().unwrap_or_default();
-        return match line.split(|byte| matches!(byte, b' ' | b'\t')).find(|word| !word.is_empty()) {
-            Some(interpreter) if depth < DEPTH => follow(Path::new(OsStr::from_bytes(interpreter)), depth + 1),
-            Some(_) => Ok(()),
-            None => Err(Errno::NOEXEC.into()),
-        };
+        // The kernel ends the path at a blank or a NUL, which is also what follows a short file.
+        let mut words = line.split(|byte| matches!(byte, b' ' | b'\t' | b'\0')).skip_while(|word| word.is_empty());
+        let Some(interpreter) = words.next() else { return Err(Errno::NOEXEC.into()) };
+        // A path that runs to the end of a full read may go on: the kernel takes it for cut off.
+        if start.len() as u64 == START && !script.contains(&b'\n') && words.next().is_none() {
+            return Err(Errno::NOEXEC.into());
+        }
+        if depth == DEPTH {
+            return Ok(());
+        }
+        let interpreter = Path::new(OsStr::from_bytes(interpreter));
+        let from_cwd = cwd.map_or_else(|| interpreter.to_path_buf(), |cwd| cwd.join(interpreter));
+        return follow(&from_cwd, cwd, depth + 1);
     }
     if elf(&start, metadata.len()) == Some(true) {
         Ok(())
