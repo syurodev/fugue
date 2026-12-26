@@ -33,6 +33,7 @@ async fn recorded(data: &Data, id: &str, pid: i64, token: &str, scope_unit: &str
     records.create_session(session).await.unwrap();
 }
 
+#[cfg(target_os = "linux")]
 fn this_boot() -> String {
     format!("{}:1", fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap().trim())
 }
@@ -46,6 +47,7 @@ async fn resume(host: &Host, command: &str, session: &str) -> Result<view::View,
     host.service.resume_command(command, session, target).await
 }
 
+#[cfg(target_os = "linux")]
 async fn warned(host: &Host, session: &str) -> bool {
     let items = host.transcripts.records().transcript(session, 0, 100).await.unwrap();
     items.iter().any(|item| item.kind == "notice" && item.metadata.code == "resume_leftover")

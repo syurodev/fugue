@@ -75,6 +75,13 @@ pub(crate) struct Target<'a> {
     pub(crate) lease: Option<&'a Lease>,
 }
 
+/// Looks at the program before it is started, as the process host does with a vendor's: without a
+/// launcher (`nofile`) the spawn is direct, which on macOS gives what is no program to the shell.
+fn runnable(command: &Command) -> std::io::Result<()> {
+    let made = command.as_std();
+    nofile::check_image(Path::new(made.get_program()), made.get_current_dir())
+}
+
 fn joined(key: &str, value: &OsStr) -> OsString {
     let mut out = OsString::from(key);
     out.push("=");
@@ -194,14 +201,15 @@ impl Git {
     fn launch(&self, mut command: Command, verb: &'static str, stdin: Stdio, stderr: Stdio, lease: Option<&Lease>) -> Result<Running> {
         command.stdin(stdin).stdout(Stdio::piped()).stderr(stderr);
         command.process_group(0).kill_on_drop(true);
-        let (child, member) = self.groups.spawn(&mut command).map_err(|err| error::io("start git", &err))?;
+        let started = runnable(&command).and_then(|()| self.groups.spawn(&mut command));
+        let (child, member) = started.map_err(|err| error::io("start git", &err))?;
         Ok(Running { child: Some(child), lease: lease.cloned(), verb, _member: Some(member) })
     }
 
     /// Starts a command that touches no repository.
     fn start_quiet(mut command: Command) -> Result<Running> {
         command.stderr(Stdio::null()).process_group(0).kill_on_drop(true);
-        let child = command.spawn().map_err(|err| error::io("start git", &err))?;
+        let child = runnable(&command).and_then(|()| command.spawn()).map_err(|err| error::io("start git", &err))?;
         Ok(Running { child: Some(child), lease: None, verb: "config", _member: None })
     }
 

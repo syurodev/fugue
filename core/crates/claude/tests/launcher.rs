@@ -52,11 +52,19 @@ fn main() -> ExitCode {
         fs::set_permissions(temp.join(name), fs::Permissions::from_mode(0o700)).unwrap();
     };
     program("bad-interpreter", b"#!/nonexistent/interpreter\n");
-    // Linux looks at a file before any spawn, and only there do the other two fail to start.
-    let linux = cfg!(target_os = "linux");
+    // A direct spawn of macOS would run these two in the shell.
+    program("empty", b"");
+    program("text", b"exit 0\n");
     // The name, and whether the file is refused before anything is spawned.
-    let mut broken = vec![("bad-interpreter", linux)];
-    if linux {
+    let mut broken = vec![("bad-interpreter", true), ("empty", true), ("text", true)];
+    if cfg!(target_os = "macos") {
+        // The header of a program of a processor no Mac of today runs: only `exec` finds that out,
+        // so it is the launcher that says so.
+        let header = [0xfeed_face_u32, 12, 0, 2, 0, 0, 0].map(u32::to_le_bytes).concat();
+        program("other-processor", &header);
+        broken.push(("other-processor", false));
+    }
+    if cfg!(target_os = "linux") {
         program("bad-elf", b"\x7fELF and no more of one");
         // Scripts of scripts, past what is followed: only `exec` finds that they are too many, so
         // it is the launcher that says so.

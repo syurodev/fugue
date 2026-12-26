@@ -1212,14 +1212,21 @@ Linux too, as Go does. A limit that cannot be raised is logged and not fatal.
     fails with 127. git exits with 127 for
     nothing of its own, so the snapshot takes the code alone; a check of a shadow repository then found nothing
     and the repository is kept.
-  - `exec` of the standard library is `execvp`, which gives a file the kernel refuses to `/bin/sh`. On Linux the
-    launcher therefore refuses first a file that is neither a `#!` script, its interpreters followed, nor an ELF
-    of this machine with its program headers, and a name without a slash. So a format that only `binfmt_misc`
-    knows does not run as a child, an ELF of another architecture that it would emulate among them. The process
-    host asks the same of a vendor's program before any spawn, since in a systemd scope `systemd-run` starts it
-    and would answer in its place: such a start fails there, a login's call included.
-  - On macOS `exec(3)` documents the same fallback to `/bin/sh`, and nothing is refused first: an empty file or
-    a script without `#!` is run by the shell there, where the Go host fails to start it. Not tried on a Mac.
+  - `exec` of the standard library is `execvp`, which gives a file the kernel refuses to `/bin/sh`; on macOS
+    `posix_spawnp`, a direct spawn, does the same. The launcher therefore refuses such a file first, and a name
+    without a slash (`nofile::check_image`). The process host asks the same of a vendor's program before any
+    spawn, and the snapshot of git: in a systemd scope `systemd-run` starts the program and would answer in its
+    place, and a direct spawn on macOS would run the file. Such a start fails there, a login's call included.
+    The file is read, then started: one that is replaced in between gets the system's treatment.
+    - Linux: a `#!` script, its interpreters followed, or an ELF of this machine with its program headers. So a
+      format that only `binfmt_misc` knows does not run as a child, an ELF of another architecture that it would
+      emulate among them.
+    - macOS (FUG-663, the answers of XNU tried on an Apple Silicon Mac): a Mach-O executable of 32 or 64 bit in
+      either byte order; a universal binary (32 bit table, big-endian, at most 25 parts) whose parts for arm64
+      and x86_64 are executables; or a `#!` script whose line ends, with a newline or a `#`, within 512 bytes
+      and whose interpreter is such a binary. A script as interpreter, a line without an end, a library, an
+      object file and the 64 bit universal table are refused, as the kernel refuses them. Stricter than the
+      kernel only for a universal binary with a broken part that it would not pick.
   - Linux runs `/proc/self/exe`. macOS has no name for the running image, so it runs the file the host was started from:
     after an update that is the new one, and once the file is gone children start directly, under the raised limit.
 - `crates/workspace` opens the directories above a root only to pass through them: `O_PATH` on Linux, `O_SEARCH` on macOS,

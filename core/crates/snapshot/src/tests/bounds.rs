@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use fugue_platform::errcode::Code;
 
-use super::{git, host_env, script, shadow, write, Engine, Fixture, Temp};
+use super::{git, host_env, script, shadow, write, Engine, Fixture};
 use crate::exclude::Protected;
 use crate::git::{locate, Availability, Git, Groups, LocateOptions, Target};
 use crate::limits::Limits;
@@ -146,12 +146,25 @@ async fn a_git_of_a_relative_path_entry_is_not_taken() {
     assert_eq!(locate(&options, &env).await.path, None);
 }
 
+/// A direct spawn on macOS would give this file to the shell, which would answer as a git does.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_git_that_is_no_program_is_not_run() {
+    let temp = super::Temp::new();
+    let git = temp.0.join("git");
+    script(&git, "");
+    std::fs::write(&git, "echo 'git version 2.40.0'\n").unwrap();
+    let mut env = host_env(&temp.0);
+    env.path = temp.0.clone().into();
+    let options = LocateOptions { macos: false, dirs: Vec::new(), ..LocateOptions::default() };
+    assert_eq!(locate(&options, &env).await.path, None);
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn a_dropped_command_keeps_the_repository_until_its_process_is_reaped() {
     let fx = Fixture::new();
     let engine = fx.engine().await;
     let lease = engine.repo.lock().await.unwrap();
-    let mut command = tokio::process::Command::new("sleep");
+    let mut command = tokio::process::Command::new("/bin/sleep");
     command.arg("600");
     let running = engine.context.git.start(command, "sleep", false, Some(&lease)).unwrap();
     let id = running.id().unwrap();
@@ -198,7 +211,7 @@ fn a_dot_git_is_told_by_the_file_system() {
     use std::ffi::CStr;
     use std::os::fd::AsFd;
 
-    let temp = Temp::new();
+    let temp = super::Temp::new();
     for dir in ["folding", "other", "both"] {
         write(&temp.0.join(dir), ".GIT", "");
     }
