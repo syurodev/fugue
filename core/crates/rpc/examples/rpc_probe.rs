@@ -16,6 +16,7 @@ use fugue_rpc::{
     UnixServerBuilder,
 };
 use futures::stream;
+use rustix::process::{getrlimit, setrlimit, Resource, Rlimit};
 use tokio::sync::watch;
 
 const SERVICE: &str = "fugue.probe.v1.Probe";
@@ -143,7 +144,18 @@ async fn run(socket: String) -> RpcResult<()> {
     Ok(())
 }
 
+/// The checks hold more connections than the 256 files macOS gives a process. `fugue-hostd` raises
+/// its limit as it starts, so the probe does too; a limit that stays shows in the checks.
+fn raise_open_files() {
+    let limit = getrlimit(Resource::Nofile);
+    let wanted = limit.maximum.map_or(10_240, |hard| hard.min(10_240));
+    if limit.current.is_some_and(|soft| soft < wanted) {
+        let _ = setrlimit(Resource::Nofile, Rlimit { current: Some(wanted), ..limit });
+    }
+}
+
 fn main() -> ExitCode {
+    raise_open_files();
     let Ok(socket) = std::env::var("FUGUE_PROBE_SOCKET") else {
         return fail("FUGUE_PROBE_SOCKET is not set");
     };

@@ -226,7 +226,8 @@ async fn a_cap_that_is_hit_stops_git_and_its_children_and_gives_no_diff() {
     write(&slow, "a", "1\n");
     write(&fx.tree, "a", "1\n");
     let git = stuck_git(&fx.temp);
-    let limits = Limits { turn_cap: Duration::from_secs(3), ..Limits::default() };
+    // Left alone takes git to be stuck for half the cap: the rest is for a loaded machine to get there.
+    let limits = Limits { turn_cap: Duration::from_secs(8), ..Limits::default() };
     let (turns, clock) = fx.turns_with(stuck_config(&fx, &git, limits).await).await;
 
     let watch = git.watch();

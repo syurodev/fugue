@@ -132,11 +132,12 @@ async fn a_slow_directory_does_not_keep_the_ones_after_it_waiting() {
 async fn the_limit_of_directories_at_once_is_the_hosts() {
     let fx = Fixture::new();
     write(&fx.tree, "a", "1\n");
-    let limits = Limits { turn_cap: Duration::from_secs(1), concurrency: 2, ..Limits::default() };
-    let (turns, _) = fx.turns_with(fx.config(limits).await).await;
+    let (turns, _) = fx.turns_with(fx.config(Limits { concurrency: 2, ..Limits::default() }).await).await;
     // As two other calls under way would.
     let held = turns.slots().acquire_many(2).await.unwrap();
-    assert_eq!(turns.begin("s", &fx.roots()).await.unwrap_err().code(), Code::DeadlineExceeded);
+    // Little left of the cap for this call only: the one below records, on a loaded machine too.
+    let waited = turns.begin_within("s", &fx.roots(), Duration::from_secs(1)).await;
+    assert_eq!(waited.unwrap_err().code(), Code::DeadlineExceeded);
     drop(held);
     turns.begin("s", &fx.roots()).await.unwrap();
 }

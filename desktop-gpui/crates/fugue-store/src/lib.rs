@@ -258,6 +258,8 @@ pub use fugue_hostlink::{
 };
 // The settings screen's values: the desktop preferences and a workspace's configuration (FUG-427).
 pub use fugue_hostlink::MAX_FOLLOWED;
+// What the app's host starter needs to bound its restarts and to leave a stopped host alone (FUG-662).
+pub use fugue_hostlink::{host_file_left, Recovery};
 pub use fugue_hostlink::{
     normalize_ui_scale, zoom_in, zoom_out, ConfigError, ConfigIssue, EffectiveConfig, EffectiveRow, PendingPolicy, PolicyChange,
     Preferences, PreferencesGuard, RawToml, ThemeMode, Tier, WorkspaceDetail, WorkspaceSummary, DEFAULT_UI_SCALE, MAX_CONFIG_BYTES,

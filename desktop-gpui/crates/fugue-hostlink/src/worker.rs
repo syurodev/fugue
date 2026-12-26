@@ -1,10 +1,13 @@
 //! The link thread's loop: connect, serve the UI's commands while the subscription manager follows the
-//! topics, and report a lost connection. It never reconnects on its own except while no host is running;
-//! every other failure waits for the user's Retry, as the Electron app does. The router's cursors outlive
-//! a connection, so a topic that was followed resumes after a Retry.
+//! topics, and report a lost connection. After a connection is lost it is dialled again on its own, at short
+//! waits, until one connects (FUG-662): a host that is gone then reads as not running, which the app may start
+//! again, and a host that lives is simply connected to. While no host runs it looks again every few seconds. A host
+//! that is not trusted or speaks another version, and a first connection that fails, wait for the user's Retry, as
+//! in the Electron app. The router's cursors outlive a connection, so a topic that was followed resumes on the next
+//! one.
 
 use std::future::pending;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::mpsc::{unbounded_channel, Sender, UnboundedReceiver};
@@ -12,6 +15,7 @@ use tokio::sync::mpsc::{unbounded_channel, Sender, UnboundedReceiver};
 use super::client::HostClient;
 use super::error::LinkError;
 use super::model::LinkState;
+use super::recovery::Recovery;
 use super::router::Router;
 use super::subscriptions::{Flow, Subscriptions};
 use super::{
@@ -85,29 +89,55 @@ enum Internal {
     Lost,
 }
 
-pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
+pub async fn run(commands: UnboundedReceiver<Command>, updates: Updates) {
+    let router = Router::default();
+    let shared = router.clone();
+    let host = async |commands: &mut UnboundedReceiver<Command>, updates: &Updates, followed: &mut Vec<String>| {
+        let (client, handshake) = HostClient::connect().await?;
+        emit(updates, LinkState::Connected { host_version: handshake.host_version });
+        let came_up = now();
+        Ok((came_up, serve(&client, &shared, commands, updates, followed).await))
+    };
+    drive(host, router, commands, updates).await;
+}
+
+/// The runtime's clock, which a test can move.
+fn now() -> Instant {
+    tokio::time::Instant::now().into_std()
+}
+
+/// One connection after another: `host` connects and serves until the connection ends, and says when it came up.
+async fn drive<H>(mut host: H, router: Router, mut commands: UnboundedReceiver<Command>, updates: Updates)
+where
+    H: AsyncFnMut(&mut UnboundedReceiver<Command>, &Updates, &mut Vec<String>) -> Result<(Instant, Exit), LinkError>,
+{
     // The sessions the UI asked to follow, kept across connections and applied on connect.
     let mut followed: Vec<String> = Vec::new();
-    let router = Router::default();
+    // Paces the dials after a lost connection.
+    let mut recovery = Recovery::default();
+    // A connection was lost and none was made since: every failure to dial is tried again.
+    let mut recovering = false;
     loop {
         emit(&updates, LinkState::Connecting);
-        let state = match HostClient::connect().await {
-            Ok((client, handshake)) => {
-                emit(&updates, LinkState::Connected { host_version: handshake.host_version });
-                match serve(&client, &router, &mut commands, &updates, &mut followed).await {
-                    Exit::Quit => return,
-                    Exit::Lost => LinkState::Disconnected,
-                }
+        let state = match host(&mut commands, &updates, &mut followed).await {
+            Ok((_, Exit::Quit)) => return,
+            Ok((came_up, Exit::Lost)) => {
+                recovery.up(came_up);
+                recovering = true;
+                LinkState::Disconnected
             }
             Err(err) => state_of(&err),
         };
-        let poll = state == LinkState::NotRunning;
+        let again = match state {
+            LinkState::NotRunning => Some(POLL_NOT_RUNNING),
+            LinkState::Disconnected if recovering => Some(recovery.next_wait(now())),
+            _ => None,
+        };
         emit(&updates, state);
         let wait = async {
-            if poll {
-                tokio::time::sleep(POLL_NOT_RUNNING).await;
-            } else {
-                pending::<()>().await;
+            match again {
+                Some(after) => tokio::time::sleep(after).await,
+                None => pending::<()>().await,
             }
         };
         tokio::pin!(wait);
@@ -116,7 +146,10 @@ pub async fn run(mut commands: UnboundedReceiver<Command>, updates: Updates) {
                 () = &mut wait => break,
                 command = commands.recv() => match command {
                     None => return,
-                    Some(Command::Retry) => break,
+                    Some(Command::Retry) => {
+                        recovery.reset();
+                        break;
+                    }
                     Some(Command::Follow(ids)) => follow::keep(&router, &mut followed, &updates, ids),
                     // There is nothing to read from; say so, or the UI waits for this read forever.
                     Some(Command::Rows(command)) => rows_link::refuse(&updates, command),
@@ -191,6 +224,10 @@ async fn serve(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod reconnect_tests;
 
 #[cfg(test)]
 mod tests {
