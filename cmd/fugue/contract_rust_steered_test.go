@@ -34,8 +34,9 @@ func steeredGap(step string) contractGap {
 }
 
 // readSteered is readSession for a session with a steered message. The shared
-// items are recorded whole but for the positions its row shifts, and in their
-// order. That row comes last, so that it takes no number of an id from them.
+// entries, items and rows are recorded whole but for the positions its row
+// shifts, and in their order, with what the page of rows says of its window.
+// That row comes last, so that it takes no number of an id from them.
 func (h *contractHost) readSteered(conn *contractConn, step, id string) {
 	h.t.Helper()
 	list := contractOpen(h, conn.host.Subscribe, &hostv1.SubscribeRequest{Topic: "vendor-sessions"})
@@ -66,20 +67,40 @@ func (h *contractHost) readSteered(conn *contractConn, step, id string) {
 		shared = append(shared, map[string]any{"entry": h.unmoved(entry), keyContent: content})
 	}
 	h.record(step+" items", shared)
+	steered = append(steered, h.readRows(transcripts, step, id, extra)...)
+	h.record(step+stepSteeredRow, steered)
+}
+
+// readRows records the page of rows without what belongs to the item extra, and
+// returns the presentation of that item.
+func (h *contractHost) readRows(transcripts transcriptv1connect.TranscriptServiceClient, step, id, extra string) []any {
+	h.t.Helper()
 	rows, err := transcripts.TranscriptRows(h.context(), connect.NewRequest(&transcriptv1.TranscriptRowsRequest{SessionId: id}))
 	if err != nil {
 		h.t.Fatalf("rows: %v", err)
 	}
-	var shown []any
+	var shown, top, own []any
 	for _, item := range rows.Msg.GetItems() {
 		if item.GetItemId() == extra {
-			steered = append(steered, h.unplaced(item))
+			own = append(own, h.unplaced(item))
 			continue
 		}
 		shown = append(shown, h.unmoved(item))
 	}
+	// A row of several items names none: only the steered message's own is left out.
+	for _, row := range rows.Msg.GetRows() {
+		if extra == "" || row.GetItemId() != extra {
+			top = append(top, messageJSON(h.t, row))
+		}
+	}
 	h.record(step+" rows", shown)
-	h.record(step+stepSteeredRow, steered)
+	h.record(step+" top rows", top)
+	h.record(step+" window", map[string]any{
+		"has_more":             rows.Msg.GetHasMore(),
+		"next_before_sequence": rows.Msg.GetNextBeforeSequence(),
+		"partial_turn":         rows.Msg.GetPartialTurn(),
+	})
+	return own
 }
 
 // itemContent is the content of one item, which is bytes on the wire.

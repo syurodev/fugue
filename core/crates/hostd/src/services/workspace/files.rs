@@ -213,8 +213,9 @@ impl WorkspaceHost {
     }
 
     /// What a file held when the turn of this session that last changed it started, from the copy
-    /// the turn snapshots keep in memory, also for a file the turn deleted. The path is confined to
-    /// the root like that of a read.
+    /// the turn snapshots keep in memory. It is looked up by name, so that a file that is gone is
+    /// not refused: one a turn was seen to delete answers `none`. The path is confined to the root
+    /// like that of a read.
     pub(super) async fn turn_baseline(
         self: Arc<Self>,
         _: Caller,

@@ -166,3 +166,22 @@ async fn a_requested_close_with_a_failed_write_is_still_their_close() {
     assert!(!host.journal(&session).await.iter().any(|event| event.metadata.state == "detached"));
     host.stop().await;
 }
+
+/// A mode the vendor changed and the actor has not stored yet is stored also when the session ends
+/// through a failed write: a resume sets the stored one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mode_the_vendor_changed_is_stored_when_a_failed_write_ends_the_session() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    host.send("send-1", &session, "hello").await.unwrap();
+    let trigger = "CREATE TEMP TRIGGER unreadable AFTER INSERT ON vendor_transcript_items WHEN NEW.item_id='said-1'
+                   BEGIN UPDATE vendor_transcript_items SET metadata='\"x\"' WHERE item_id=NEW.item_id; END";
+    run_sql(&host, trigger.to_owned()).await;
+    // Changed with no frame that says so: only the end of the session reads it.
+    *host.vendor.mode.lock().unwrap() = "plan".to_owned();
+    host.vendor.emit(said(&session));
+    ends_recorded(&host, &session).await;
+    let stored = host.transcripts.records().snapshot(&session).await.unwrap().permission_mode;
+    assert_eq!(stored, "plan");
+    host.stop().await;
+}
