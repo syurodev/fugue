@@ -297,6 +297,12 @@ impl Transcript {
         if held {
             let top = self.hold.moved(&self.scroller, cx);
             self.anchor.parked(top);
+            self.message_place_moved(change.prepended, Some(top));
+        } else {
+            self.message_place_moved(change.prepended, None);
+        }
+        if let Some(s) = &change.splice {
+            self.forget_heights(s.at..s.at + s.inserted, cx);
         }
         self.move_view(&change, ready, cx);
         if change.touched.is_empty() {
@@ -304,6 +310,7 @@ impl Transcript {
         }
         let Some(live) = self.live.as_ref() else { return };
         let touched = live.rows.rows_naming(&change.touched);
+        self.forget_heights(touched.iter().copied(), cx);
         self.scroller.update(cx, |scroller, cx| {
             if touched.len() > REMEASURE_ALL {
                 scroller.remeasure(cx);
@@ -322,6 +329,7 @@ impl Transcript {
         if change.reset {
             self.enter.baseline(keys(0..rows.len()));
             self.landing = None;
+            self.room = None;
             self.anchor.reset();
         }
         self.enter.quiet(keys(0..change.prepended));
@@ -331,6 +339,7 @@ impl Transcript {
         let target = self.anchor.on_rows(rows, ready, view_of(self.scroller.read(cx)));
         match target {
             AnchorTarget::Row(ix) => self.land_on(ix, cx),
+            AnchorTarget::Sent(ix) => self.send_to(ix, cx),
             AnchorTarget::End => self.scroller.update(cx, |scroller, cx| scroller.scroll_to_end(cx)),
             AnchorTarget::Stay => {}
         }

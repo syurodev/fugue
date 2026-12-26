@@ -18,6 +18,7 @@ use gpui_kit_assets::IconName as Lucide;
 
 use crate::approval_tail::ApprovalTail;
 use crate::row;
+use crate::sent_room;
 use crate::trow::{self, Ctx};
 use ui_kit::px;
 
@@ -110,7 +111,8 @@ fn failed(transcript: Entity<Transcript>, text: &'static str, cx: &gpui::App) ->
 impl Render for TranscriptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let canvas_bg = Tokens::of(cx).canvas_bg;
-        self.transcript.update(cx, |t, cx| t.keep_view(cx));
+        let (at_message, fits) = self.transcript.update(cx, |t, cx| (t.keep_view(cx), t.reply_fits(cx)));
+        let port = self.transcript.read(cx).room().map(|room| sent_room::port(room.clone()));
         let model = self.transcript.read(cx);
         let (message, locked, scroll_state) = (model.message(), model.locked(), model.scroller().clone());
         let session = model.open_session().map(str::to_owned);
@@ -163,7 +165,7 @@ impl Render for TranscriptView {
                 .read_with(cx, |t, cx| {
                     t.rows().map(|state| {
                         state.rows().get(ix).map(|row| {
-                            trow::render(
+                            let drawn = trow::render(
                                 row,
                                 &Ctx {
                                     state,
@@ -176,7 +178,11 @@ impl Render for TranscriptView {
                                     hold: row_hold.clone(),
                                 },
                                 cx,
-                            )
+                            );
+                            match t.room_row(ix, sent_room::margins(reserve), at_message) {
+                                Some(place) => sent_room::row(drawn, row.key.clone(), place, reserve, this.clone()),
+                                None => drawn,
+                            }
                         })
                     })
                 })
@@ -201,6 +207,8 @@ impl Render for TranscriptView {
         .with_list_style(gpui::StyleRefinement::default().pb(px(reserve)).px(px(GUTTER)))
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
         .with_bottom_fade(canvas_bg)
+        // A reply that is all in view has nothing further down, whatever the list says of its own end.
+        .jump_button(!fits)
         .with_jump_button_renderer(ui_kit::jump_to_latest(turn_runs, cx));
         let body = match message {
             // Keyed by session, so each one waits its own short while before the placeholder shows.
@@ -231,7 +239,7 @@ impl Render for TranscriptView {
             .flex()
             .flex_col()
             .when(locked, |el| el.child(locked_banner(cx)))
-            .child(while_selecting(gpui::div().flex_1().min_h_0(), move |cx| hold(cx)).child(body))
+            .child(while_selecting(gpui::div().relative().flex_1().min_h_0(), move |cx| hold(cx)).children(port).child(body))
             .children(live_line)
             .children(background)
             .children(tail)
