@@ -18,11 +18,11 @@ use std::time::{Duration, SystemTime};
 use fugue_platform::errcode::Code;
 use fugue_vault::{State, Vault};
 use fugue_workitems::{
-    default_key_prefix, detect_keys, parse_browse_url, parse_transcript_snapshot, project_from_key, read_git_branch, validate_jira_key,
-    KeyMatch, KnownProjects, LinkInput, LinkSource, LinkState, LinkTargetKind, MatchKind, WorkItems,
+    default_key_prefix, detect_keys, parse_browse_url, parse_transcript_snapshot, project_from_key, validate_jira_key, KeyMatch,
+    KnownProjects, LinkInput, LinkSource, LinkState, LinkTargetKind, MatchKind, WorkItems,
 };
 use fugue_workspace::config::{path_matches, McpTool};
-use fugue_workspace::Root;
+use fugue_workspace::{read_git_branch, Root};
 
 use super::pr::PullRequest;
 use crate::config::LogLevel;

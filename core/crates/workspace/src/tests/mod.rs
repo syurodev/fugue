@@ -1,5 +1,6 @@
 //! Tests of the workspace model, over temporary directories.
 
+mod checkout;
 mod files;
 mod files_hostile;
 mod parity;

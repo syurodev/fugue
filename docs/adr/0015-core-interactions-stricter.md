@@ -41,8 +41,8 @@ read differently from what runs. The Go host is frozen.
 - One request holds at most 512 KiB of content, the requests that wait 3 MiB together, and all that is kept 16 MiB; past
   the last, what nothing can use any more goes first and an answer not yet fetched last, the oldest first. The requests
   that wait in one session hold at most 1.5 MiB, so that it cannot keep the others from asking.
-- A result ages out after 30 minutes on either the wall clock or the time since boot. A receipt nobody claimed before
-  its deadline ends as "expired", with an event, and its answers are dropped.
+- A result ages out after 10 minutes, as in Go, on either the wall clock or the time since boot. A receipt nobody
+  claimed before its deadline ends as "expired", with an event, and its answers are dropped.
 - An option whose label is blank, or reads as another's (invisible characters, composed form and blanks aside), is
   refused. An option chosen twice in one answer is refused.
 
