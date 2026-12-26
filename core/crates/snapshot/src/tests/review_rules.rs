@@ -235,7 +235,7 @@ fn a_repository_of_another_owner_is_passed_over_and_said_to_be_unknown() {
     let fx = Fixture::new();
     git(&fx.tree, &["init", "-q"]);
     let owner = std::fs::metadata(&fx.tree).unwrap().uid();
-    let protected = crate::exclude::Protected::new(&[]);
+    let protected = crate::exclude::Protected::new(&[], None);
     let own = owned_by(&fx.tree, &protected, Some(owner));
     assert!(own.git_dir.is_some() && !own.unknown);
     let other = owned_by(&fx.tree, &protected, Some(owner + 1));

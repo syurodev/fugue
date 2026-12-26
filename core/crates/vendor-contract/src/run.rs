@@ -176,6 +176,10 @@ pub async fn run_command(
     if cancel.is_cancelled() {
         return Err(canceled());
     }
+    // The launcher's 127 is no answer of the CLI: it never ran.
+    if let Some(error) = process.start_failure() {
+        return Err(error);
+    }
     match ended {
         Err(_) => Err(Error::new(Code::DeadlineExceeded, format!("{} command timed out", command.name))),
         Ok(None) => Ok(CommandResult::default()),

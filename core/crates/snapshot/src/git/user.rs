@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
+use fugue_platform::nofile;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
@@ -18,7 +19,7 @@ use crate::error;
 const MAX_ANSWER: u64 = 64 * 1024;
 
 async fn configured(program: &Path, env: &HostEnv) -> error::Result<Vec<u8>> {
-    let mut command = Command::new(program);
+    let mut command = Command::from(nofile::command(program.as_os_str(), None));
     command.args(["config", "--includes", "-z", "--type=path", "--get-regexp", "^core\\.(excludesfile|attributesfile)$"]);
     command.current_dir("/").env_clear().env("PATH", &env.path).env("GIT_CONFIG_NOSYSTEM", "1").env("LC_ALL", "C");
     if let Some(home) = &env.home {
@@ -41,8 +42,9 @@ async fn configured(program: &Path, env: &HostEnv) -> error::Result<Vec<u8>> {
     Ok(answer)
 }
 
-/// A file git may be given as rules: a missing one is fine, a FIFO or a device would hold it.
-fn harmless(path: PathBuf) -> PathBuf {
+/// A file git may be given as rules: a missing one is fine, a FIFO or a device would hold it. It
+/// reads the file system.
+pub(crate) fn harmless(path: PathBuf) -> PathBuf {
     match std::fs::metadata(&path) {
         Ok(meta) if !meta.is_file() => PathBuf::from("/dev/null"),
         _ => path,
@@ -51,7 +53,7 @@ fn harmless(path: PathBuf) -> PathBuf {
 
 /// The global ignore and attributes files, as the user's own configuration names them, included
 /// files too; a condition on a repository holds for none here. A configuration that cannot be read
-/// in time counts as one that sets neither.
+/// in time counts as one that sets neither. The files are as named: [`harmless`] looks at them.
 pub(crate) async fn user_files(program: &Path, env: &HostEnv, limit: Duration) -> (PathBuf, PathBuf) {
     let fallback = env.xdg_config_home.clone().or_else(|| env.home.as_ref().map(|home| home.join(".config")));
     let default = |name: &str| fallback.as_ref().map_or_else(|| PathBuf::from("/dev/null"), |dir| dir.join("git").join(name));
@@ -69,5 +71,5 @@ pub(crate) async fn user_files(program: &Path, env: &HostEnv, limit: Duration) -
             _ => {}
         }
     }
-    (harmless(excludes), harmless(attributes))
+    (excludes, attributes)
 }

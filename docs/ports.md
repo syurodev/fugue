@@ -152,7 +152,7 @@ locations, Windows.
 `cmd/fugue/contract_rust_workspace*_test.go` and `contract_rust_appstate_test.go`.
 
 Not served: `CreateWorkspaceFile` answers `unimplemented` (it makes the query files of the database module).
-`ReadTurnBaseline` always answers `none`: this host takes no turn snapshots. A change of a workspace's policy
+`ReadTurnBaseline` answers from the turn snapshots (FUG-622, below). A change of a workspace's policy
 (`Setup::policy_changed`) ends the session grants of that workspace in the approvals (FUG-623). Only requests of Fugue's
 own tools can hold a grant, and this host runs none yet.
 
@@ -668,8 +668,8 @@ answers `unimplemented`. The directory of a session, and the roots a draft offer
 | Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations,session_input,controls,mode,effort,models,queue_service}.go`, `vendor_pacer.go`, `session_topic.go`, `composer_{service,effort,seen}.go` and `session_tree{,_build,_rows}.go`, with `internal/hostapi/{composer_handler,vendor_tree_handler}.go` |
 | Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
 
-Not served yet: `ListVendorModels`, `ListCommands` (the GPUI desktop calls neither), the idle detach, turn
-snapshots (`NoSnapshots` records that there is none), branch and worktree, accounts other than the machine's own login.
+Not served yet: `ListVendorModels`, `ListCommands` (the GPUI desktop calls neither), the idle detach, branch and worktree,
+accounts other than the machine's own login.
 `ProbeVendors` probes Claude only. `ListSessions` has no team fields. Approvals and questions are served since FUG-623 part 2,
 described further down.
 
@@ -885,11 +885,13 @@ Stricter than the Go host, or different:
 - A turn takes a list of directories, worked on several at a time under one cap. Paths carry the
   directory's label when it has one. A directory that cannot be recorded makes the item partial.
 - Maintenance keeps no records: it keeps the refs of the snapshots the process holds, drops the others,
-  repacks and prunes what changed, and removes a shadow repository whose project is gone or that was
-  idle for the retention. One over its size ceiling once packed is kept and reported. The Go host never
+  repacks and prunes what changed, and removes a shadow repository that was idle for the retention, or
+  whose project is gone and that was not used for seven days. One over its size ceiling once packed is kept and reported. The Go host never
   calls its `Maintain`.
 - What is ignored or hidden, what `partial` means and how damage is mended differ as
   [ADR 0014](adr/0014-core-turn-snapshots-stricter.md) says.
+- git is found in the standard directories when `PATH` has none. The Go host looks there too, but its probe
+  keeps the failed `PATH` lookup, so it takes no snapshot then. The contract cases put git on `PATH`.
 
 As in the Go host, a snapshot does not see into a directory that is a git repository of its own. The
 host records such a repository by passing it as one more directory, which `nested_repositories` finds.
@@ -897,14 +899,37 @@ host records such a repository by passing it as one more directory, which `neste
 Not ported: restore, the tool and safety snapshots, the snapshot record store, the activity log and the
 porcelain reader, which only the native harness uses.
 
-Not hosted yet. The host has to: locate git and build one `Turns` over a `snapshots` directory of the data
-directory, with the data directory protected; pass canonical paths, the session's directory and the
-repositories inside it; call `warm` when a session starts, `begin` before a turn's input is delivered,
-`discard` when the delivery fails, `track` once the turn exists, `end` when it ends (recording the
-`turn_diff` item, then the notice, and that the scan was incomplete when `scan_incomplete` says so),
-logging what `left_out` names after `begin` and the `oversized` shadows of a clean-up,
-`baseline` for `ReadTurnBaseline` with a canonical path inside the session's directory, `release_session`
-when a session ends, and `maintain` at start and now and then.
+Hosted in `fugue-hostd` (`services/snapshots`, behind the session runtime's `TurnSnapshots` port). What the host
+has to do, and does:
+
+The contract case is `cmd/fugue/contract_rust_snapshot_test.go`: one turn that changes files on both hosts,
+with its item, its notice and the baselines before, after and when the session is closed.
+
+| Need | Where |
+| --- | --- |
+| git, one engine over `<data>/snapshots` | Located once at start. Without a usable git the host runs and every turn says `unavailable` |
+| What is never read | The data directory, the socket and runtime directories, the places of credentials that `services/snapshots/credentials.rs` lists or a variable such as `GNUPGHOME` names, and in the snapshot of the home directory, or of one above it, every dot entry at the top of the home; a repository inside is a directory of its own, recorded by its own rules |
+| Directories of a turn | The session's root as the workspace service validated it, and the repositories inside it from `nested_repositories` (2 s of the turn's 8 s; late means the root alone, and the item says `partial`) |
+| A session attaches (start, resume) | `warm` in the background; a turn that starts meanwhile waits 2 s for a directory that is being primed, then leaves it out |
+| Before a turn's input, and a vendor's own turn | `begin`, within the runtime's 10 s; the search and the engine share 8 s, so a slow directory is left out and the rest is recorded. A stop or a close ends the wait |
+| A delivery that fails | `discard` |
+| The turn exists | `track` |
+| The turn ends | `end`, then the `turn_diff` item and the `possible_secret` notice, before the end is appended. While the host stops none is taken and the item says `unavailable`; the turns that end with their session share one cap |
+| The session ends | The priming is stopped, without waiting for it as the Go host does, and `release_session` drops what it held, baselines included |
+| `ReadTurnBaseline` | App only; the path is confined to the root like a read, then looked up in memory by session |
+| Clean-up | `maintain` a minute after start and every 24 h; counts and the keys of oversized shadows are logged |
+| Host stop | The sessions end their turns, then the priming and the clean-up are stopped |
+
+`ReadTurnBaseline` is the only Host API call of the Go host for snapshots, and the only one the desktop app
+allows. The changes of a turn reach clients as the `turn_diff` item of the transcript. Neither host has a call
+that reverts a turn, and there is no snapshot topic or event, so none is served here.
+
+When no baseline could be taken the turn starts all the same, its `turn_diff` item says `unavailable`, and its
+files answer `none`. A scan that did not cover everything and found nothing is written to the host log with the
+session and turn: no item has a field for it, in either host.
+
+A host that dies between a snapshot and its item records nothing for that turn, as in the Go host. The refs it
+left are dropped by the next clean-up.
 
 
 ## `internal/workspacememory` and the memory part of `internal/app` to `core/crates/memory` (FUG-627)
@@ -1013,6 +1038,42 @@ which nothing calls; the unpaged `ListWorkItems`.
 implement `RootChecker` over the workspace service with a bound on its wait, and `EventSink` for the
 `workitems` topic; keep the `command_id` record of a local creation; and call `read_git_branch` on a
 blocking thread.
+
+## The Rust core on macOS: open files and what else differs (FUG-659)
+
+The Go runtime raises the soft limit of open files to the hard one when a program starts, and starts every child with the
+limit the program itself was started with. macOS gives 256, so `fugue-hostd` does both (`fugue_platform::nofile`), on
+Linux too, as Go does. A limit that cannot be raised is logged and not fatal.
+
+- On macOS the soft limit goes to at most 10240 (`OPEN_MAX`). Go reads `kern.maxfilesperproc`, which takes `unsafe`.
+- A child's limit can only be set between `fork` and `exec`, which takes `unsafe` as well. A host that raised its limit
+  therefore starts every child (vendors, their checks, git) through itself: `fugue-hostd __fugue-child <limit> <program>
+  <name> <args>` lowers the limit and becomes the program, with the same process id. Every child is made by
+  `nofile::command`; `internal/arch` refuses `Command::new` anywhere else in `core/crates`, outside tests.
+  - A program that cannot be executed no longer fails the spawn: the child says so on stderr, with the number of
+    the error, and exits with 127 (`nofile::EXIT_NOT_STARTED`). Whoever reads an exit code takes that for a start
+    that failed. A vendor command, a model listing and the start of a session return the error of a failed
+    start (`Process::start_failure`, by the launcher's line, so a program's own 127 stays its answer). A login
+    that only the launcher finds unable to start has begun by then: its relayed output carries the line, and it
+    fails with 127. git exits with 127 for
+    nothing of its own, so the snapshot takes the code alone; a check of a shadow repository then found nothing
+    and the repository is kept.
+  - `exec` of the standard library is `execvp`, which gives a file the kernel refuses to `/bin/sh`. On Linux the
+    launcher therefore refuses first a file that is neither a `#!` script, its interpreters followed, nor an ELF
+    of this machine with its program headers, and a name without a slash. So a format that only `binfmt_misc`
+    knows does not run as a child, an ELF of another architecture that it would emulate among them. The process
+    host asks the same of a vendor's program before any spawn, since in a systemd scope `systemd-run` starts it
+    and would answer in its place: such a start fails there, a login's call included.
+  - On macOS `exec(3)` documents the same fallback to `/bin/sh`, and nothing is refused first: an empty file or
+    a script without `#!` is run by the shell there, where the Go host fails to start it. Not tried on a Mac.
+  - Linux runs `/proc/self/exe`. macOS has no name for the running image, so it runs the file the host was started from:
+    after an update that is the new one, and once the file is gone children start directly, under the raised limit.
+- `crates/workspace` opens the directories above a root only to pass through them: `O_PATH` on Linux, `O_SEARCH` on macOS,
+  so a root below a directory that can be searched and not listed works on both.
+- A file system that folds case (macOS by default) makes `.GIT` the same directory as `.git`: git lists nothing in it, so
+  a snapshot's count of names git refuses is one lower there. The test asks the file system and expects that count.
+  The walk for nested repositories asks it too: there a `.GIT` is a repository's `.git`, elsewhere it is a
+  directory that git reads like any other, and so does the walk.
 
 ## Starting, stopping and backing out of the host: `cmd/fugue` to `core/crates/hostd` (FUG-629)
 

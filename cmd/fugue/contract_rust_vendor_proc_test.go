@@ -56,6 +56,9 @@ func flagged(name string) bool {
 // after its input ended.
 func contractVendorStart() (linger func()) {
 	linger = func() {}
+	if flagged(flagLimit) {
+		publishLimit()
+	}
 	if flagged(flagKnock) {
 		knockFromAChild(answerStart)
 	}
@@ -206,6 +209,12 @@ func vendorHost(t *testing.T, flag string) (*proc, scratch, vendorsv1connect.Ven
 	s := newScratch(t, probeRustHost, "")
 	seedFlag(flag)(t, s.dataDir)
 	p := spawnHost(t, probeRustHost, s)
+	return p, s, unlockedVendors(t, p, s)
+}
+
+// unlockedVendors is the vendor service of the host p, its vault unlocked.
+func unlockedVendors(t *testing.T, p *proc, s scratch) vendorsv1connect.VendorServiceClient {
+	t.Helper()
 	hc := probeHTTP(t, awaitServing(t, p, s.dataDir).SocketPath)
 	hello := helloAs(hostv1.ClientKind_CLIENT_KIND_APP, "v1")
 	if _, err := hostv1connect.NewHostServiceClient(hc, probeBaseURL).Hello(t.Context(), connect.NewRequest(hello)); err != nil {
@@ -215,7 +224,7 @@ func vendorHost(t *testing.T, flag string) (*proc, scratch, vendorsv1connect.Ven
 	if _, err := vaultv1connect.NewVaultServiceClient(hc, probeBaseURL).Unlock(t.Context(), connect.NewRequest(unlock)); err != nil {
 		t.Fatalf("unlock: %v", err)
 	}
-	return p, s, vendorsv1connect.NewVendorServiceClient(hc, probeBaseURL)
+	return vendorsv1connect.NewVendorServiceClient(hc, probeBaseURL)
 }
 
 // stopAndRequireGone ends the host as a service manager does, with one SIGTERM or

@@ -178,6 +178,16 @@ fn exit_of(child: &mut Child, otherwise: &str) -> ExitStatus {
     }
 }
 
+/// What a Unix socket takes unread on Linux. macOS takes 8 KiB, so the write below would never
+/// return: what is left unread has to be in the socket when the input closes.
+#[cfg(target_os = "macos")]
+fn hold_as_linux_does(socket: &UnixStream) {
+    rustix::net::sockopt::set_socket_send_buffer_size(socket, 212_992).unwrap();
+}
+
+#[cfg(not(target_os = "macos"))]
+fn hold_as_linux_does(_: &UnixStream) {}
+
 /// The input's end is seen also while no line may be read: stdout is open and nothing takes the answers.
 /// Vendors give the bridge a pipe or a socket.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -188,6 +198,7 @@ async fn closing_the_input_ends_a_bridge_whose_answers_are_not_read() {
         let mut bridge = command(&["mcp-bridge", "--socket", socket], Some(TOKEN));
         let ours = over_a_socket.then(|| {
             let (ours, theirs) = UnixStream::pair().unwrap();
+            hold_as_linux_does(&ours);
             bridge.stdin(Stdio::from(OwnedFd::from(theirs)));
             ours
         });

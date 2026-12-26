@@ -17,6 +17,7 @@ use super::{remove_if_there, Repo};
 use crate::error::{self, Result};
 use crate::git::{Git, Lease};
 use crate::limits::{Skip, SkipReason};
+use crate::looks::Look;
 use crate::safefs::{Entry, Tree};
 
 const FILES_PER_TAKE: usize = 256;
@@ -147,6 +148,8 @@ pub(super) async fn store(import: Import<'_>, paths: Vec<Vec<u8>>) -> Result<Sto
     let mut stdin = git.stdin()?;
     let written = |err: std::io::Error| error::io("write to git fast-import", &err);
 
+    // One hold for all readers: it is free again when the last of them ended.
+    let hold = Arc::new(import.context.looks.hold(Look::Read, &import.repo.work_tree).await?);
     let readers = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get).min(READERS);
     let (out, mut batches) = mpsc::channel(readers);
     let (paths, next) = (Arc::new(paths), Arc::new(AtomicUsize::new(0)));
@@ -160,10 +163,14 @@ pub(super) async fn store(import: Import<'_>, paths: Vec<Vec<u8>>) -> Result<Sto
                 max: import.context.limits.max_file_bytes,
                 out: out.clone(),
             };
-            tokio::task::spawn_blocking(move || reader.run())
+            let hold = Arc::clone(&hold);
+            tokio::task::spawn_blocking(move || {
+                let _hold = hold;
+                reader.run();
+            })
         })
         .collect();
-    drop(out);
+    drop((out, hold));
     let mut all = Batch::default();
     while let Some(batch) = batches.recv().await {
         all.blobs.extend(batch.blobs);

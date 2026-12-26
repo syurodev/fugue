@@ -212,6 +212,14 @@ pub(crate) async fn until(mut done: impl FnMut() -> bool) {
     }
 }
 
+/// Until its `setsid`, a child started in the background is in its leader's group, where whatever
+/// reaches the group reaches it too.
+#[cfg(target_os = "linux")]
+pub(crate) async fn own_group(pid: i32) {
+    let pid = rustix::process::Pid::from_raw(pid);
+    until(|| rustix::process::getpgid(pid).ok() == pid).await;
+}
+
 pub(crate) async fn line(reader: &mut LineReader<OutputPipe>) -> String {
     String::from_utf8(reader.read_line().await.unwrap()).unwrap()
 }

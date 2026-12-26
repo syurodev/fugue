@@ -34,6 +34,13 @@ pub struct TurnEnd {
     pub scan_incomplete: bool,
 }
 
+impl TurnEnd {
+    /// What a turn records when nothing of it could be read, or none was taken.
+    pub fn unavailable() -> Self {
+        Self { metadata: unavailable(), content: None, notice: None, scan_incomplete: true }
+    }
+}
+
 /// The changes of one directory between the two trees of a turn.
 struct Ended {
     label: String,
@@ -138,12 +145,15 @@ impl Turns {
         });
         let deadline = Instant::now() + self.store.limits().turn_cap;
         let context = match &taken {
-            Some(_) => timeout_at(deadline, self.context()).await.ok().and_then(Result::ok),
+            Some((pin, _)) => {
+                let paths: Vec<&Path> = pin.roots.iter().map(|started| started.repo.work_tree.as_path()).collect();
+                timeout_at(deadline, self.context(&paths)).await.ok().and_then(Result::ok)
+            }
             None => None,
         };
         let mut out = match (&taken, &context) {
             (Some((pin, _)), Some(context)) => self.changes(context, session, turn, pin, deadline).await,
-            _ => failed(),
+            _ => TurnEnd::unavailable(),
         };
         // Read after the end snapshot: a turn that started meanwhile met this one.
         out.metadata.overlapped = closing.0.end(session, turn);
@@ -173,7 +183,7 @@ impl Turns {
             }
         }
         if roots.is_empty() {
-            return failed();
+            return TurnEnd::unavailable();
         }
         let skipped = missing + roots.iter().map(|root| root.skipped).sum::<usize>();
         let groups = roots
@@ -257,11 +267,6 @@ fn interleaved<T>(lists: Vec<Vec<T>>) -> Vec<T> {
             return out;
         }
     }
-}
-
-/// What a turn records when nothing could be read.
-fn failed() -> TurnEnd {
-    TurnEnd { metadata: unavailable(), content: None, notice: None, scan_incomplete: true }
 }
 
 /// The directories as the overlap registry takes them.

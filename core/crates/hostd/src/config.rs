@@ -91,6 +91,14 @@ pub(crate) fn parse_abs_path(var_name: &str, raw: Option<String>) -> Result<Opti
 }
 
 impl Config {
+    /// The runtime directory, or the one under the temporary directory that stands in for it.
+    pub(crate) fn runtime_dir_or_temp(&self) -> Result<PathBuf, String> {
+        self.runtime_dir
+            .clone()
+            .or_else(|| fugue_rpc::current_euid().ok().map(|uid| std::env::temp_dir().join(format!("fugue-{uid}"))))
+            .ok_or_else(|| "cannot determine the runtime directory".to_string())
+    }
+
     /// Parses configuration using the provided environment lookup closure.
     pub fn from_env<F>(get: F) -> Result<Self, ConfigError>
     where

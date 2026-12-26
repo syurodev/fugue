@@ -188,7 +188,7 @@ impl Scanner<'_> {
 
     fn denied(&self, path: &[u8]) -> bool {
         (denied_unless_open(path, self.open) && !self.tracked.contains(path))
-            || self.protected.covers(&self.work_tree.join(OsStr::from_bytes(path)))
+            || self.protected.hides(self.work_tree, &self.work_tree.join(OsStr::from_bytes(path)))
     }
 
     /// A file of the index git sees as changed or gone.

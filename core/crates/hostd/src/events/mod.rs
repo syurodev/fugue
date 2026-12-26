@@ -140,6 +140,14 @@ impl EventHub {
         Arc::new(Self { incarnation, topics: Mutex::default() })
     }
 
+    /// Lets go of every topic. A source may hold the hub, and the two then keep what they hold
+    /// open: nothing to a host, which has one hub to its end, but a test makes hundreds.
+    #[cfg(test)]
+    pub(crate) fn forget_topics(&self) {
+        // Dropped after the lock: a source may reach for the hub as it goes.
+        let _forgotten = std::mem::take(&mut self.topics().by_name);
+    }
+
     /// The incarnation the ephemeral sequences belong to.
     pub(crate) fn incarnation(&self) -> &str {
         &self.incarnation

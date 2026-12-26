@@ -3,6 +3,7 @@
 use std::io::BufRead as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use fugue_transcript::TurnDiffFile;
 
@@ -46,16 +47,20 @@ impl Signal {
         Self(Arc::new(std::fs::OpenOptions::new().read(true).write(true).open(path).unwrap()))
     }
 
-    /// Waits for `count` lines.
+    /// Waits for `count` lines. The read has a thread of its own, not one of the runtime: a test
+    /// that fails meanwhile still ends.
     pub(super) async fn wait(&self, count: usize) {
         let file = Arc::clone(&self.0);
-        let lines = move || {
+        let (got, told) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
             let mut reader = std::io::BufReader::new(&*file);
             for _ in 0..count {
                 reader.read_line(&mut String::new()).unwrap();
             }
-        };
-        tokio::task::spawn_blocking(lines).await.unwrap();
+            got.send(()).ok();
+        });
+        let told = tokio::time::timeout(Duration::from_secs(30), told).await;
+        assert!(matches!(told, Ok(Ok(()))), "the script did not get there");
     }
 }
 

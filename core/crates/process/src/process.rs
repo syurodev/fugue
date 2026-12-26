@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use fugue_platform::errcode::Error;
+use fugue_platform::nofile;
 use tokio_util::sync::CancellationToken;
 
 use crate::cgroup::Scope;
@@ -154,6 +155,15 @@ impl Process {
     /// How the leader ended, `None` while it runs.
     pub fn exit(&self) -> Option<Exit> {
         self.leader.exit()
+    }
+
+    /// The start failure of a program that the host's launcher could not run
+    /// ([`fugue_platform::nofile`]): what a direct spawn of it returns. Ask once [`Process::stop`]
+    /// returned, as before that the launcher's line may be on its way. Not with
+    /// [`Options::stderr_lines`], where that line is among the frames.
+    pub fn start_failure(&self) -> Option<Error> {
+        let code = self.exit().and_then(|exit| exit.code);
+        nofile::not_started(code, &self.ring.tail()).map(|why| Kind::StartFailed.because(why.kind()))
     }
 
     /// Waits for the leader to end. `None` if the host shut down first.

@@ -15,11 +15,13 @@ mod fake;
 mod fake_controls;
 mod faults;
 mod gate;
+mod held;
 mod once;
 mod order;
 mod peers;
 mod resume;
 mod served;
+mod snapshots;
 mod spaces;
 mod steer;
 mod stop;
@@ -49,7 +51,8 @@ use crate::events::EventHub;
 use crate::log::HostLogger;
 use crate::services::interaction::Approvals;
 use crate::services::transcript::{Masker, Ports as TranscriptPorts, Protected, Transcripts};
-use fake::{FakeAdapter, HeldSnapshots, Vendor};
+use fake::{FakeAdapter, Vendor};
+use held::HeldSnapshots;
 use spaces::Spaces;
 
 const KEYRING: &str = include_str!("../../../../../../internal/vault/testdata/keyring-cheap.json");
@@ -95,6 +98,15 @@ impl Data {
     }
 }
 
+/// Ends what keeps the files of a test's host open once the host is gone.
+struct Forgotten(Arc<EventHub>);
+
+impl Drop for Forgotten {
+    fn drop(&mut self) {
+        self.0.forget_topics();
+    }
+}
+
 /// One host over `data`; a second one over the same data is a restart.
 struct Host {
     data: Data,
@@ -107,6 +119,9 @@ struct Host {
     service: Arc<VendorSessions>,
     /// Set for a host that serves approvals; the others refuse every request.
     approvals: Option<Arc<Approvals>>,
+    /// Its hub, and those of the dead hosts before it: the actor of a crashed one must find its
+    /// topics for as long as the test runs, or a failed publish makes it write again.
+    forgotten: Vec<Forgotten>,
 }
 
 impl Host {
@@ -166,22 +181,27 @@ impl Host {
             crash_point: None,
         };
         let service = VendorSessions::open(ports).await.unwrap();
-        Self { data, vendor, snapshots, accounts, processes, transcripts, hub, service, approvals }
+        let forgotten = vec![Forgotten(Arc::clone(&hub))];
+        Self { data, vendor, snapshots, accounts, processes, transcripts, hub, service, approvals, forgotten }
     }
 
     /// The host goes without a word, as after a crash, and another one starts over its data.
     async fn restart(self) -> Self {
-        let Self { data, vendor, transcripts, service, .. } = self;
+        let Self { data, vendor, transcripts, service, forgotten, .. } = self;
         drop((service, transcripts));
-        Self::over(data, vendor).await
+        let mut next = Self::over(data, vendor).await;
+        next.forgotten.extend(forgotten);
+        next
     }
 
     /// A crash and a new host with a vendor of its own. The old vendor is returned and must be
     /// held: its output ending would let the dead host's actor go on writing.
     async fn crashed(self) -> (Self, Arc<Vendor>) {
-        let Self { data, vendor, transcripts, service, .. } = self;
+        let Self { data, vendor, transcripts, service, forgotten, .. } = self;
         drop((service, transcripts));
-        (Self::over(data, Arc::default()).await, vendor)
+        let mut next = Self::over(data, Arc::default()).await;
+        next.forgotten.extend(forgotten);
+        (next, vendor)
     }
 
     /// The vendor reports the handle a resume needs.

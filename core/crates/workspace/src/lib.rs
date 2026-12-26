@@ -20,6 +20,7 @@ pub mod config;
 mod error;
 pub mod files;
 mod fsys;
+mod pass;
 mod paths;
 mod root;
 mod service;

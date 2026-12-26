@@ -12,6 +12,7 @@ mod parity;
 #[cfg(target_os = "linux")]
 mod real;
 mod reap;
+mod refused;
 mod review;
 mod stop;
 mod stray;

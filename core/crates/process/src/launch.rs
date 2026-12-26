@@ -9,6 +9,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
+use fugue_platform::nofile;
 use tokio::process::Command;
 
 use crate::cgroup::unit_name;
@@ -113,7 +114,7 @@ fn cgroup_v2_mounted(root: &Path) -> bool {
 
 /// Runs `systemd-run` on a small command. `None` is no answer; `Some(None)` a failure.
 async fn run_probe(systemd_run: &Path, env: &Env, rest: &[&str], limit: Duration) -> Option<Option<Vec<u8>>> {
-    let mut command = Command::new(systemd_run);
+    let mut command = Command::from(nofile::command(systemd_run.as_os_str(), None));
     command.args(["--user", "--scope", "--quiet", "--collect"]).args(rest).env_clear().envs(env.iter());
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
     let output = tokio::time::timeout(limit, command.output()).await.ok()?;
@@ -150,11 +151,24 @@ pub(crate) async fn probe(host: &ProcessHost, systemd_run: &Path, cgroup_root: &
     Some(answer)
 }
 
+/// The launcher's look at the program ([`nofile::check_image`]), off the async threads. Before any
+/// spawn: in a scope `systemd-run` starts the program, and what it makes of one that cannot run
+/// reads as the program's answer.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+async fn look_at(program: &Path, cwd: Option<&Path>) -> Result<(), Error> {
+    let (program, cwd) = (program.to_path_buf(), cwd.map(Path::to_path_buf));
+    let looked = tokio::task::spawn_blocking(move || nofile::check_image(&program, cwd.as_deref())).await;
+    let looked = looked.map_err(|_| Kind::StartFailed.because("the program was not looked at"))?;
+    looked.map_err(|why| Kind::StartFailed.because(why.kind()))
+}
+
 pub(crate) async fn prepare(host: &ProcessHost, options: &Options) -> Result<Launch, Error> {
     let Some(first) = options.argv.first() else {
         return Err(Error::new(Code::InvalidArgument, "process spawn requires at least one argv element"));
     };
     let program = resolve(first, &host.0.search_path, options.cwd.as_deref())?;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    look_at(&program, options.cwd.as_deref()).await?;
     let plain = Launch { program, argv: options.argv.clone(), env: options.env.clone(), unit: None };
     let xdg = options.xdg_runtime_dir.trim();
     if !options.paths.uses_procfs() || xdg.is_empty() {

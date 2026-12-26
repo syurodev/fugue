@@ -183,6 +183,7 @@ impl Host {
             logger: &logger,
             processes: accounts.processes().clone(),
             accounts: accounts.registry(),
+            snapshots: Arc::new(vendor::NoSnapshots),
             listing_dir: dir.join("data").join("vendor-listing"),
             env,
             approvals: &approvals,
