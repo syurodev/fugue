@@ -35,6 +35,23 @@ fn hello_lease_lifecycle_and_counts() {
 }
 
 #[test]
+fn what_is_first_in_a_drain_runs_before_the_server_hears_of_it_and_once() {
+    let (handle, stopping) = ShutdownHandle::new();
+    let state = HostState::for_test(handle);
+    let (ran, runs) = std::sync::mpsc::channel();
+    let early = ran.clone();
+    state.on_drain(move || early.send(stopping.borrow().is_none()).unwrap());
+
+    state.trigger_shutdown(false, "test");
+    state.trigger_shutdown(true, "test");
+    assert_eq!(runs.try_iter().collect::<Vec<_>>(), [true]);
+
+    // Registered too late: at once.
+    state.on_drain(move || ran.send(false).unwrap());
+    assert_eq!(runs.try_iter().collect::<Vec<_>>(), [false]);
+}
+
+#[test]
 fn negotiates_v1_or_returns_none() {
     let (handle, _rx) = ShutdownHandle::new();
     let state = HostState::for_test(handle);

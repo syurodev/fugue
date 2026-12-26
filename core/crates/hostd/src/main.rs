@@ -36,7 +36,7 @@ use fugue_vendorstore::VendorStore;
 
 use cli::Command;
 use config::{default_data_dir, parse_abs_path, Config, LogLevel};
-use discovery::{remove_host_file, write_host_file, HostFile};
+use discovery::{remove_host_file_of, write_host_file, HostFile};
 use events::EventHub;
 use hooks::HostHooks;
 use log::HostLogger;
@@ -239,6 +239,14 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     // Before host.json announces the host, so a signal sent on seeing it is caught.
     let stop_code = watch_stop(Arc::clone(&state), Arc::clone(&logger), STOP_DEADLINE).map_err(|e| format!("watch stop signals: {e}"))?;
     write_host_file(&data_dir, &hf).map_err(|e| format!("write host.json: {e}"))?;
+    // Gone before the socket is, as the Go host does it: a client that finds neither takes the
+    // host as stopped on purpose, not as dead. The directory lock stays to the end.
+    let (announced, warned) = (data_dir.clone(), Arc::clone(&logger));
+    state.on_drain(move || {
+        if let Err(err) = remove_host_file_of(&announced, std::process::id()) {
+            warned.log(LogLevel::Warn, &format!("remove host.json: {err}"));
+        }
+    });
     logger.log(LogLevel::Info, "fugue-hostd started");
     if app_idle_grace {
         let (state, logger, at_work) = (Arc::clone(&state), Arc::clone(&logger), snapshots.at_work());
@@ -285,7 +293,6 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     });
     let serve_res = bound.serve(router, shutdown_rx, hooks).await;
 
-    let _ = remove_host_file(&data_dir);
     // Before anything that ends the process: no vendor outlives the host. Their last events are
     // also sealed and published by what closes below.
     core.vendors.close(vendor::STOP_LIMIT).await;

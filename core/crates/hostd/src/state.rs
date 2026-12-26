@@ -63,6 +63,7 @@ pub struct HostState {
     leases: watch::Sender<u32>,
     hub: Arc<EventHub>,
     forced_exit: Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
+    drain_start: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 /// What this host says it is (Hello, the status, `host.json`, `--version`). It names the Rust host,
@@ -93,6 +94,7 @@ impl HostState {
             leases: watch::Sender::new(0),
             hub,
             forced_exit: Mutex::default(),
+            drain_start: Mutex::default(),
         })
     }
 
@@ -106,6 +108,17 @@ impl HostState {
     pub(crate) fn before_forced_exit(&self) {
         for last in self.forced_exit.lock().unwrap_or_else(PoisonError::into_inner).iter() {
             last();
+        }
+    }
+
+    /// What happens first when the drain starts, before the server hears of it and drops its
+    /// socket. Run at once when the drain is under way already.
+    pub(crate) fn on_drain(&self, first: impl FnOnce() + Send + 'static) {
+        let mut registered = self.drain_start.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.is_draining() {
+            first();
+        } else {
+            *registered = Some(Box::new(first));
         }
     }
 
@@ -256,6 +269,9 @@ impl HostState {
         // Only the first caller ends the streams: a second one could do it before the first has
         // published, and the news would be lost.
         if !self.draining.swap(true, Ordering::AcqRel) {
+            if let Some(first) = self.drain_start.lock().unwrap_or_else(PoisonError::into_inner).take() {
+                first();
+            }
             host_topic::publish_draining(&self.hub, reason);
             self.hub.end_streams();
             let _ = self.stream_end_tx.send(true);
