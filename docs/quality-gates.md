@@ -399,3 +399,4 @@ it; the fix is due within a week (§6).
 
 | First failed | Test | Failure | Fix |
 | --- | --- | --- | --- |
+| 2026-12-26 | `TestHostServiceContractParity/a_vendor_session` | PR #674, job `core`: the answer of `StartSession` and the topic show `resumable` and `ready` or `starting` by whether the scripted vendor finished its handshake first, on either host | FUG-621, PR #673 |
