@@ -296,7 +296,7 @@ func runUnanswered(h *contractHost) {
 	r := newApprovalRig(h)
 
 	asked, host := r.say("stop", contractPark, contractParked+"stop")
-	contractCall(h, "interrupt", r.vendors.Interrupt, &vendorsv1.InterruptRequest{CommandId: "stop-1", SessionId: r.session})
+	contractCall(h, "interrupt", r.vendors.Interrupt, &vendorsv1.InterruptRequest{CommandId: contractStop, SessionId: r.session})
 	h.record("stop resolved", r.topic.next())
 	r.told("stop")
 	h.awaitState(r.vendors, "ready")

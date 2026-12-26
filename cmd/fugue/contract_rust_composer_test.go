@@ -178,7 +178,7 @@ func runComposer(h *contractHost) {
 
 	h.served(contractCall(h, "send and hold", client.Send, &vendorsv1.SendRequest{CommandId: "held-1", SessionId: id, Text: contractHold}) == nil)
 	h.composerReads(conn, "running", id)
-	h.served(contractCall(h, "interrupt", client.Interrupt, &vendorsv1.InterruptRequest{CommandId: "stop-1", SessionId: id}) == nil)
+	h.served(contractCall(h, "interrupt", client.Interrupt, &vendorsv1.InterruptRequest{CommandId: contractStop, SessionId: id}) == nil)
 	h.awaitState(client, "ready")
 	h.served(contractCall(h, "mode", client.SetSessionMode, &vendorsv1.SetSessionModeRequest{CommandId: "mode-1", SessionId: id, Mode: composerMode}) == nil)
 	h.composerReads(conn, "after the mode", id)
