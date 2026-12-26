@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -367,17 +368,7 @@ func (h *contractHost) dropShownWrites() {
 	walk = func(v any) {
 		switch value := v.(type) {
 		case map[string]any:
-			delete(value, "detail")
-			delete(value, "preview")
-			if id := value["id"]; id == "allow_once" || id == "allow_session" {
-				delete(value, "emphasis")
-				delete(value, "explanation")
-			}
-			for key, inner := range value {
-				if inner == goGrantLabel || inner == rustGrantLabel {
-					delete(value, key)
-				}
-			}
+			dropDiffering(value)
 			for _, inner := range value {
 				walk(inner)
 			}
@@ -392,4 +383,15 @@ func (h *contractHost) dropShownWrites() {
 			walk(h.seen[i].Value)
 		}
 	}
+}
+
+// dropDiffering takes out of one object of a card what only one host says so.
+func dropDiffering(value map[string]any) {
+	delete(value, "detail")
+	delete(value, "preview")
+	if id := value["id"]; id == "allow_once" || id == "allow_session" {
+		delete(value, "emphasis")
+		delete(value, "explanation")
+	}
+	maps.DeleteFunc(value, func(_ string, said any) bool { return said == goGrantLabel || said == rustGrantLabel })
 }
