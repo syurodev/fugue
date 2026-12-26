@@ -194,6 +194,14 @@ Pending `gate-change-approved` for these uses. Snapshots, diffs and added lines 
   put on it, and none writes the bytes the Go host writes.
 - `saphyr-parser`: the same parser under a younger API (0.x, fewer users).
 
+`crates/workitems` (FUG-628) declares no crate of its own: it uses the workspace's `base64` (the list
+cursor), `regex` (keys in text), `rustix` (`fs`: the no-follow, non-blocking open of the `.git` files),
+`serde`, `serde_json`, `unicode-general-category` (the initials of a workspace name), `zeroize`, and
+`tokio` in tests. Pending `gate-change-approved` for these uses. Not taken:
+
+- `gix` and `git2` for the branch name: it is two small files.
+- `url` for browse addresses: `fugue-urlpolicy` already reads them as the Go host does.
+
 Not taken for `crates/urlpolicy` and `crates/transcript` (FUG-619), which declare no crate of their own
 beyond `regex`, the workspace's `tokio`, `tokio-util` and, in tests, `serde` and `serde_json`:
 
