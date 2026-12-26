@@ -575,24 +575,36 @@ Not carried over, with the vendors and features that need them: the Codex and ag
 command of a vendor that has one (agy), extra accounts, `account_picker.go` (which account a team task runs on) and
 resuming team tasks when a quota reopens.
 
-## The vendor session part of `internal/app` to `core/crates/hostd` (FUG-621, part 1)
+## The vendor session part of `internal/app` to `core/crates/hostd` (FUG-621)
 
-`fugue.vendors.v1.VendorService` `StartSession`, `ResumeSession`, `Send`, `Interrupt`, `CloseSession` and `ListSessions`, the
+`fugue.vendors.v1.VendorService` `ProbeVendors`, `StartSession`, `ResumeSession`, `Send`, `Steer`, `QueuePrompt`,
+`CancelQueuedPrompts`, `Interrupt`, `CloseSession`, `ListSessions`, `SetSessionMode`, `SetSessionModel`, `SetSessionEffort`,
+`GetContextUsage`, the five MCP methods of a session, `StopSessionTask`, `BackgroundSessionTask` and `CancelSessionQueued`, the
 `vendor-sessions` topic, the live transcript writer, recovery at start and the close of live sessions at stop. Every other method
 answers `unimplemented`.
 
 | | |
 | --- | --- |
-| Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations}.go`, `vendor_pacer.go` and `session_topic.go` |
-| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
+| Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations,session_input,controls,mode,effort,models,queue_service}.go`, `vendor_pacer.go` and `session_topic.go` |
+| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions; and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
 
-Not served yet: `ProbeVendors`, `Steer`, the queue, the composer, the live controls (permission mode, model, effort, context),
-vendor commands, the idle detach, turn snapshots (`NoSnapshots` records that there is none), branch and worktree, accounts
-other than the machine's own login, approvals and questions (`RefuseAll` answers every request as failed). `ListSessions` has no
-team fields and no `available_permission_modes`.
+Not served yet: the composer, vendor commands, `ListSessionTree`, `ListVendorModels`, `ListCommands`, the idle detach, turn
+snapshots (`NoSnapshots` records that there is none), branch and worktree, accounts other than the machine's own login, approvals
+and questions (`RefuseAll` answers every request as failed). `ProbeVendors` probes Claude only. `ListSessions` has no team fields.
+
+The prompt queue is not ported: it holds prompts only for a vendor that cannot steer, and every served vendor steers. So
+`QueuePrompt` answers `vendor.unsupported` and `CancelQueuedPrompts` answers that nothing was queued, as the Go host does for such
+a session. A vendor without steering needs the queue first.
 
 Differences from the Go host:
 
+- A steer goes only into the turn that was running when the call arrived, and none after the user asked to stop that turn. The
+  Go host steers into whatever runs when its turn comes, stopped or not.
+- A steer is claimed like a send, so its command id is delivered at most once also after a restart. The claim is released when
+  the vendor adapter says nothing was written.
+- A permission mode, model or effort change is sent beside the session actor, after the vault was asked, and recorded only once
+  the vendor confirmed it. Changes of one session are sent and recorded one after another.
+- `CancelSessionQueued` does not wait for the actor, as an interrupt does not.
 - A command id is delivered at most once, also after a restart (FUG-612). Before the vendor sees a message the store holds a
   claim for its command: sealed payload rows of the session, named by the digest of the command id, so the schema does not
   change, the Go host passes over them and purging the session removes them. A retry of a delivered command answers as the first
