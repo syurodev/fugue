@@ -8,9 +8,10 @@ use std::time::Duration;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_vendor_contract::{
-    effort_switch_unsupported, invalid_effort, invalid_mode, ContextUsage, InterruptReceipt, McpAuth, McpServerStatus, TurnRef,
+    effort_switch_unsupported, invalid_effort, invalid_mode, ContextUsage, Controls, InterruptReceipt, McpAuth, McpServerStatus, TurnRef,
     EFFORT_LEVELS,
 };
+use futures::future::BoxFuture;
 
 use super::shared::{detached, Answer, Shared, CONTROL_TIMEOUT};
 use super::start::ClaudeSession;
@@ -202,5 +203,56 @@ impl ClaudeSession {
         validate_control_id(tool_use_id)?;
         let answer = self.task(&ControlRequest::BackgroundTasks { tool_use_id }, "background task request").await?;
         Ok(task_backgrounded(payload(&answer)))
+    }
+}
+
+/// The port's view of the same controls.
+impl Controls for ClaudeSession {
+    fn set_permission_mode<'a>(&'a self, mode: &'a str) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(async move { ClaudeSession::set_permission_mode(self, mode).await.map(drop) })
+    }
+
+    fn set_model<'a>(&'a self, model: &'a str) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(ClaudeSession::set_model(self, model))
+    }
+
+    fn set_effort<'a>(&'a self, effort: &'a str) -> BoxFuture<'a, Result<String, Error>> {
+        Box::pin(ClaudeSession::set_effort(self, effort))
+    }
+
+    fn context_usage(&self) -> BoxFuture<'_, Result<ContextUsage, Error>> {
+        Box::pin(ClaudeSession::context_usage(self))
+    }
+
+    fn mcp_status(&self) -> BoxFuture<'_, Result<Vec<McpServerStatus>, Error>> {
+        Box::pin(ClaudeSession::mcp_status(self))
+    }
+
+    fn mcp_reconnect<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(ClaudeSession::mcp_reconnect(self, name))
+    }
+
+    fn mcp_toggle<'a>(&'a self, name: &'a str, enabled: bool) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(ClaudeSession::mcp_toggle(self, name, enabled))
+    }
+
+    fn mcp_authenticate<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<McpAuth, Error>> {
+        Box::pin(ClaudeSession::mcp_authenticate(self, name))
+    }
+
+    fn mcp_submit_callback_url<'a>(&'a self, name: &'a str, callback_url: &'a Secret<String>) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(ClaudeSession::mcp_submit_callback_url(self, name, callback_url))
+    }
+
+    fn stop_task<'a>(&'a self, task_id: &'a str) -> BoxFuture<'a, Result<(), Error>> {
+        Box::pin(ClaudeSession::stop_task(self, task_id))
+    }
+
+    fn background_task<'a>(&'a self, tool_use_id: &'a str) -> BoxFuture<'a, Result<bool, Error>> {
+        Box::pin(ClaudeSession::background_task(self, tool_use_id))
+    }
+
+    fn cancel_queued<'a>(&'a self, turn: &'a TurnRef) -> BoxFuture<'a, Result<InterruptReceipt, Error>> {
+        Box::pin(ClaudeSession::interrupt_cancel_queued(self, turn))
     }
 }

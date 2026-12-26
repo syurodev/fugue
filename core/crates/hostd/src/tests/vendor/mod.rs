@@ -3,14 +3,18 @@
 
 mod approval_secrets;
 mod approvals;
+mod controls;
 mod delivery;
 mod end;
 mod fake;
+mod fake_controls;
 mod faults;
 mod once;
+mod order;
 mod peers;
 mod resume;
 mod served;
+mod steer;
 mod stop;
 mod turns;
 

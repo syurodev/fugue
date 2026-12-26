@@ -11,8 +11,8 @@ use fugue_platform::redact::Secret;
 use fugue_process::{Identity, Reason, StopProof, StopStatus};
 use fugue_transcript::{Content, TurnDiffMetadata};
 use fugue_vendor_contract::{
-    turn_not_running, AccountHome, Adapter, CloseReason, Decision, Events, ExitStatus, Input, Observation, PeerOwner, Probe, Session,
-    Spawning, StartSpec, TurnRef,
+    turn_not_running, AccountHome, Adapter, Capability, CloseReason, Controls, Decision, Events, ExitStatus, Input, Model, Observation,
+    PeerOwner, Probe, Session, Spawning, StartSpec, TurnRef,
 };
 use futures::future::BoxFuture;
 use futures::FutureExt;
@@ -32,6 +32,11 @@ pub(super) struct Gate {
 impl Gate {
     pub(super) fn hold(&self) {
         self.held.store(true, Ordering::SeqCst);
+    }
+
+    /// Later arrivals pass; whoever is held stays so until `release`.
+    pub(super) fn let_others_by(&self) {
+        self.held.store(false, Ordering::SeqCst);
     }
 
     pub(super) fn release(&self) {
@@ -92,9 +97,51 @@ pub(super) struct Vendor {
     pub(super) close_panics: AtomicBool,
     /// The turns named so far.
     pub(super) turns: AtomicUsize,
+    /// What was steered, as `turn:text`.
+    pub(super) steered: Mutex<Vec<String>>,
+    /// Holds a steer before the vendor answers it.
+    pub(super) steer_gate: Gate,
+    /// The next steer fails with this, before anything is recorded.
+    pub(super) steer_refused: Mutex<Option<fn() -> Error>>,
+    /// The adapter takes no image.
+    pub(super) no_images: AtomicBool,
+    /// A model listing fails, with a text that names a model.
+    pub(super) listing_fails: AtomicBool,
+    /// The control requests that reached the vendor.
+    pub(super) controls: Mutex<Vec<String>>,
+    /// Holds a control request before the vendor answers it.
+    pub(super) control_gate: Gate,
+    /// The next control request fails with this.
+    pub(super) control_refused: Mutex<Option<fn() -> Error>>,
+    /// Every control request fails with a text that quotes the vendor.
+    pub(super) control_fails: AtomicBool,
+    /// How often the models were listed.
+    pub(super) listed: AtomicUsize,
+    pub(super) models: Mutex<Vec<Model>>,
 }
 
 impl Vendor {
+    pub(super) fn steered(&self) -> Vec<String> {
+        self.steered.lock().unwrap().clone()
+    }
+
+    pub(super) fn controls(&self) -> Vec<String> {
+        self.controls.lock().unwrap().clone()
+    }
+
+    /// One control request: recorded, held, then answered.
+    pub(super) async fn control(&self, request: String) -> Result<(), Error> {
+        self.controls.lock().unwrap().push(request);
+        self.control_gate.pass().await;
+        if let Some(error) = self.control_refused.lock().unwrap().take() {
+            return Err(error());
+        }
+        if self.control_fails.load(Ordering::SeqCst) {
+            return Err(Error::new(Code::VendorInvalidProfile, format!("the vendor wrote {}", super::SECRET)));
+        }
+        Ok(())
+    }
+
     pub(super) fn sent(&self) -> Vec<String> {
         self.sent.lock().unwrap().clone()
     }
@@ -137,8 +184,26 @@ impl Adapter for FakeAdapter {
         async {}.boxed()
     }
 
+    fn capability(&self) -> Capability {
+        let mut offered = fugue_claude::capability();
+        offered.image_input &= !self.0.no_images.load(Ordering::SeqCst);
+        offered
+    }
+
+    fn list_models<'a>(&'a self, _home: &'a AccountHome) -> BoxFuture<'a, Result<Vec<Model>, Error>> {
+        self.0.listed.fetch_add(1, Ordering::SeqCst);
+        let failed = self.0.listing_fails.load(Ordering::SeqCst);
+        async move {
+            if failed {
+                return Err(Error::new(Code::Internal, "the model secret-model-name is broken"));
+            }
+            Ok(self.0.models.lock().unwrap().clone())
+        }
+        .boxed()
+    }
+
     fn probe<'a>(&'a self, _home: &'a AccountHome, _cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>> {
-        async { Ok(Probe::default()) }.boxed()
+        async { Ok(Probe { capability: fugue_claude::capability(), ..Probe::default() }) }.boxed()
     }
 
     fn start<'a>(&'a self, spec: &'a StartSpec, spawning: Spawning) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {
@@ -198,8 +263,8 @@ impl Events for FakeEvents {
     }
 }
 
-struct FakeSession {
-    vendor: Arc<Vendor>,
+pub(super) struct FakeSession {
+    pub(super) vendor: Arc<Vendor>,
     owner: Arc<Owner>,
     closing: AtomicBool,
     running: Mutex<Option<String>>,
@@ -254,8 +319,23 @@ impl Session for FakeSession {
         .boxed()
     }
 
-    fn steer<'a>(&'a self, _turn: &'a TurnRef, _input: Input) -> BoxFuture<'a, Result<(), Error>> {
-        async { Ok(()) }.boxed()
+    fn steer<'a>(&'a self, turn: &'a TurnRef, input: Input) -> BoxFuture<'a, Result<(), Error>> {
+        async move {
+            let refused = self.vendor.steer_refused.lock().unwrap().take();
+            if let Some(refused) = refused {
+                return Err(refused());
+            }
+            self.vendor.steered.lock().unwrap().push(format!("{}:{}", turn.id, input.text));
+            tokio::select! {
+                () = self.vendor.steer_gate.pass() => Ok(()),
+                _ = self.gone.acquire() => Err(fugue_vendor_contract::session_closed()),
+            }
+        }
+        .boxed()
+    }
+
+    fn controls(&self) -> Option<&dyn Controls> {
+        Some(self)
     }
 
     fn resolve<'a>(&'a self, request_id: &'a str, decision: Decision) -> BoxFuture<'a, Result<(), Error>> {

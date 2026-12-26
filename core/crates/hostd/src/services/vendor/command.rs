@@ -37,15 +37,21 @@ struct State<T> {
 }
 
 /// Marks the operation of `id` finished when its task ends, also by a panic: an entry in flight
-/// is never dropped.
+/// is never dropped. One that reached nothing is forgotten instead, so that its id may be tried
+/// again.
 struct Finishing<T> {
     state: Arc<Mutex<State<T>>>,
     id: [u8; 32],
+    unsent: bool,
 }
 
 impl<T> Drop for Finishing<T> {
     fn drop(&mut self) {
-        if let Some(entry) = lock(&self.state).entries.get_mut(&self.id) {
+        let mut state = lock(&self.state);
+        if self.unsent {
+            state.entries.remove(&self.id);
+            state.order.retain(|id| *id != self.id);
+        } else if let Some(entry) = state.entries.get_mut(&self.id) {
             entry.finished = Some(Instant::now());
         }
     }
@@ -126,9 +132,10 @@ impl<T: Clone + Send + Sync + 'static> Commands<T> {
         state.entries.insert(id, Entry { digest, outcome: outcome.clone(), finished: None });
         state.order.push_back(id);
         drop(state);
-        let finishing = Finishing { state: Arc::clone(&self.state), id };
+        let mut finishing = Finishing { state: Arc::clone(&self.state), id, unsent: false };
         tokio::spawn(async move {
             let result = work.await;
+            finishing.unsent = result.as_ref().is_err_and(|failed| failed.unsent);
             drop(finishing);
             done.send_replace(Some(result));
         });

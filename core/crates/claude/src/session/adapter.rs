@@ -11,8 +11,8 @@ use fugue_platform::ids::IdGenerator;
 use fugue_process::{Options, Process, ProcessHost, ReadError};
 use fugue_transcript::Redactor;
 use fugue_vendor_contract::{
-    format_version, probe_login, resolve_binary, run_command, start_login, AccountHome, Adapter, Command, LoginRun, Model, PeerOwner,
-    Probe, Session, Spawned, Spawning, StartSpec, DEFAULT_LISTING_TIMEOUT, DEFAULT_PROBE_TIMEOUT, VERSION_OUTPUT_LIMIT,
+    format_version, probe_login, resolve_binary, run_command, start_login, AccountHome, Adapter, Capability, Command, LoginRun, Model,
+    PeerOwner, Probe, Session, Spawned, Spawning, StartSpec, DEFAULT_LISTING_TIMEOUT, DEFAULT_PROBE_TIMEOUT, VERSION_OUTPUT_LIMIT,
 };
 use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
@@ -202,6 +202,14 @@ impl Adapter for ClaudeAdapter {
 
     fn shutdown(&self, kill_after: Duration) -> BoxFuture<'_, ()> {
         Box::pin(self.running.shutdown(kill_after))
+    }
+
+    fn capability(&self) -> Capability {
+        crate::capability()
+    }
+
+    fn list_models<'a>(&'a self, home: &'a AccountHome) -> BoxFuture<'a, Result<Vec<Model>, Error>> {
+        Box::pin(ClaudeAdapter::list_models(self, home))
     }
 }
 

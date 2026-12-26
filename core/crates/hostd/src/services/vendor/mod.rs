@@ -3,29 +3,35 @@
 //! stop never waits behind it. What the vendor writes is untrusted data: it reaches clients only
 //! through the transcript service and never a log.
 //!
-//! Served: start, send, interrupt, close, resume, list, the `vendor-sessions` topic, and a
-//! vendor's permission requests and questions, taken to the user through `services::interaction`.
-//! Steer, the prompt queue, the composer, the live controls and turn snapshots are not: their
-//! methods answer `unimplemented` (FUG-621, FUG-622).
+//! Served: the probe, start, send, steer, interrupt, close, resume, list, the `vendor-sessions`
+//! topic, the live controls, and a vendor's permission requests and questions, taken to the user
+//! through `services::interaction`. The composer and turn snapshots are not: their methods answer
+//! `unimplemented` (FUG-622).
 
 mod activity;
 mod actor;
 mod boot;
+mod change;
 mod command;
+mod controls;
 mod decided;
 mod deliver;
 mod failure;
 mod finish;
 mod journal;
+mod line;
 mod live;
+mod models;
 mod observe;
 mod ops;
 mod owners;
 mod ports;
 mod recover;
 mod rpc;
+mod rpc_controls;
 mod slots;
 mod start;
+mod steer;
 mod topic;
 mod view;
 
@@ -57,6 +63,8 @@ use activity::Activities;
 use command::Commands;
 use failure::{public, Failed};
 use live::Live;
+use models::Listings;
+use ops::Done;
 use owners::Owners;
 use recover::{Doubt, StopState};
 use topic::SessionsTopic;
@@ -113,8 +121,9 @@ pub(crate) struct VendorSessions {
     reserving: tokio::sync::Mutex<()>,
     doubts: Mutex<HashMap<String, Doubt>>,
     owners: Arc<Owners>,
-    commands: Commands<Option<View>>,
+    commands: Commands<Done>,
     activity: Arc<Activities>,
+    listings: Listings,
     topic: OnceLock<Arc<SessionsTopic>>,
 }
 
@@ -143,6 +152,7 @@ impl VendorSessions {
             owners: Owners::new(),
             commands: Commands::new(),
             activity: Arc::default(),
+            listings: Listings::default(),
             topic: OnceLock::new(),
         });
         service.recover().await?;

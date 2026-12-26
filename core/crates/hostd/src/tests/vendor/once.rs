@@ -8,7 +8,7 @@ use futures::FutureExt;
 use super::*;
 
 /// Holds the store's thread until the returned sender is used.
-async fn hold_store(host: &Host) -> (std::sync::mpsc::Sender<()>, tokio::task::JoinHandle<()>) {
+pub(super) async fn hold_store(host: &Host) -> (std::sync::mpsc::Sender<()>, tokio::task::JoinHandle<()>) {
     let (release, held) = std::sync::mpsc::channel::<()>();
     let store = Arc::clone(&host.data.store);
     let holder = tokio::spawn(async move {
