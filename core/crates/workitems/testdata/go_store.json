@@ -1,0 +1,5281 @@
+{
+ "ops": [
+  {
+   "op": "create_local",
+   "workspace": "ws-1",
+   "workspace_name": "Đội Fugue 2",
+   "title": "  x\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈  ",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "DF2-1",
+    "created_at_ms": 1795946400000,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-1",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 1,
+    "roots": [],
+    "snapshot": null,
+    "status": "todo",
+    "steps": [],
+    "title": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+    "updated_at_ms": 1795946400000,
+    "vault_locked": false,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "create_local",
+   "workspace": "ws-1",
+   "workspace_name": "renamed",
+   "title": "Second",
+   "status": "done",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "DF2-2",
+    "created_at_ms": 1795946400000,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-2",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 1,
+    "roots": [],
+    "snapshot": null,
+    "status": "done",
+    "steps": [],
+    "title": "Second",
+    "updated_at_ms": 1795946400000,
+    "vault_locked": false,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "jira",
+   "workspace": "ws-1",
+   "site": " ACME.atlassian.NET ",
+   "key": "AB-1",
+   "result": {
+    "created": true,
+    "item": {
+     "archived_at_ms": null,
+     "board_key": "",
+     "created_at_ms": 1795946400000,
+     "external_key": "AB-1",
+     "external_site": "acme.atlassian.net",
+     "item_id": "id-3",
+     "kind": "jira",
+     "links": [],
+     "note": null,
+     "revision": 1,
+     "roots": [],
+     "snapshot": null,
+     "status": "todo",
+     "steps": [],
+     "title": "",
+     "updated_at_ms": 1795946400000,
+     "vault_locked": false,
+     "workspace_id": "ws-1"
+    }
+   }
+  },
+  {
+   "op": "jira",
+   "workspace": "ws-2",
+   "site": "acme.atlassian.net",
+   "key": "AB-1",
+   "result": {
+    "created": false,
+    "item": {
+     "archived_at_ms": null,
+     "board_key": "",
+     "created_at_ms": 1795946400000,
+     "external_key": "AB-1",
+     "external_site": "acme.atlassian.net",
+     "item_id": "id-3",
+     "kind": "jira",
+     "links": [],
+     "note": null,
+     "revision": 1,
+     "roots": [],
+     "snapshot": null,
+     "status": "todo",
+     "steps": [],
+     "title": "",
+     "updated_at_ms": 1795946400000,
+     "vault_locked": false,
+     "workspace_id": "ws-1"
+    }
+   }
+  },
+  {
+   "op": "advance",
+   "advance_ms": 1500
+  },
+  {
+   "op": "create_local",
+   "workspace": "ws-2",
+   "workspace_name": "other",
+   "prefix": "OPS",
+   "title": "Third",
+   "status": "in_progress",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "OPS-1",
+    "created_at_ms": 1795946401500,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-4",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 1,
+    "roots": [],
+    "snapshot": null,
+    "status": "in_progress",
+    "steps": [],
+    "title": "Third",
+    "updated_at_ms": 1795946401500,
+    "vault_locked": false,
+    "workspace_id": "ws-2"
+   }
+  },
+  {
+   "op": "create_local",
+   "workspace": "ws-1",
+   "prefix": "NEW",
+   "title": "Fourth",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "NEW-3",
+    "created_at_ms": 1795946401500,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-5",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 1,
+    "roots": [],
+    "snapshot": null,
+    "status": "todo",
+    "steps": [],
+    "title": "Fourth",
+    "updated_at_ms": 1795946401500,
+    "vault_locked": false,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "create_local",
+   "workspace": "ws-1",
+   "title": "Fifth",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "NEW-4",
+    "created_at_ms": 1795946401500,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-6",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 1,
+    "roots": [],
+    "snapshot": null,
+    "status": "todo",
+    "steps": [],
+    "title": "Fifth",
+    "updated_at_ms": 1795946401500,
+    "vault_locked": false,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "create_local",
+   "workspace": " ",
+   "title": "x",
+   "error": "invalid_argument: workspace_id is required"
+  },
+  {
+   "op": "create_local",
+   "workspace": "ws-1",
+   "title": "   ",
+   "error": "invalid_argument: title must be between 1 and 500 characters"
+  },
+  {
+   "op": "create_local",
+   "workspace": "ws-1",
+   "title": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+   "error": "invalid_argument: title must be between 1 and 500 characters"
+  },
+  {
+   "op": "create_local",
+   "workspace": "ws-1",
+   "prefix": "bad",
+   "title": "x",
+   "error": "workitems.invalid_key: key prefix must match [A-Z][A-Z0-9]{0,5}"
+  },
+  {
+   "op": "create_local",
+   "workspace": "ws-1",
+   "title": "x",
+   "status": "blocked",
+   "error": "invalid_argument: invalid status_category"
+  },
+  {
+   "op": "jira",
+   "workspace": "ws-1",
+   "site": "a/b",
+   "key": "AB-1",
+   "error": "invalid_argument: site must be a bare host"
+  },
+  {
+   "op": "jira",
+   "workspace": "ws-1",
+   "site": "acme.atlassian.net",
+   "key": "ab-1",
+   "error": "workitems.invalid_key: jira key must match [A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,6}"
+  },
+  {
+   "op": "jira",
+   "site": "acme.atlassian.net",
+   "key": "AB-1",
+   "error": "invalid_argument: workspace_id is required"
+  },
+  {
+   "op": "snapshot",
+   "title": "From a transcript",
+   "status": "in_progress",
+   "item": "id-3",
+   "source": "transcript",
+   "status_name": "In <Review> & \u2028",
+   "fetched_at_ms": 1796119200000,
+   "assignee": "x\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈",
+   "fields": {
+    "Z": "1",
+    "a": "x\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈",
+    "b": "2"
+   }
+  },
+  {
+   "op": "advance",
+   "advance_ms": 1000
+  },
+  {
+   "op": "snapshot",
+   "title": "Older",
+   "status": "in_progress",
+   "item": "id-3",
+   "source": "oauth",
+   "status_name": "In <Review> & \u2028",
+   "fetched_at_ms": 1796119199999,
+   "assignee": "x\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈",
+   "fields": {
+    "Z": "1",
+    "a": "x\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈",
+    "b": "2"
+   }
+  },
+  {
+   "op": "snapshot",
+   "title": "From oauth",
+   "status": "in_progress",
+   "item": "id-3",
+   "source": "oauth",
+   "status_name": "In <Review> & \u2028",
+   "fetched_at_ms": 1796119200000,
+   "assignee": "x\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈",
+   "fields": {
+    "Z": "1",
+    "a": "x\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈",
+    "b": "2"
+   }
+  },
+  {
+   "op": "snapshot",
+   "title": "Same time",
+   "status": "in_progress",
+   "item": "id-3",
+   "source": "transcript",
+   "status_name": "In <Review> & \u2028",
+   "fetched_at_ms": 1796119200000,
+   "assignee": "x\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈",
+   "fields": {
+    "Z": "1",
+    "a": "x\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈",
+    "b": "2"
+   }
+  },
+  {
+   "op": "snapshot",
+   "title": "Same source and time",
+   "status": "in_progress",
+   "item": "id-3",
+   "source": "oauth",
+   "status_name": "In <Review> & \u2028",
+   "fetched_at_ms": 1796119200000,
+   "assignee": "x\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈",
+   "fields": {
+    "Z": "1",
+    "a": "x\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈",
+    "b": "2"
+   }
+  },
+  {
+   "op": "snapshot",
+   "title": "Newer <&> \u2029",
+   "status": "in_progress",
+   "item": "id-3",
+   "source": "transcript",
+   "status_name": "In <Review> & \u2028",
+   "fetched_at_ms": 1796119200001,
+   "assignee": "x\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈",
+   "fields": {
+    "Z": "1",
+    "a": "x\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈",
+    "b": "2"
+   }
+  },
+  {
+   "op": "snapshot",
+   "title": "local",
+   "status": "todo",
+   "item": "id-1",
+   "source": "oauth",
+   "error": "invalid_argument: snapshots apply only to jira work items"
+  },
+  {
+   "op": "snapshot",
+   "title": "none",
+   "status": "todo",
+   "item": "none",
+   "source": "oauth",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "snapshot",
+   "status": "todo",
+   "item": "id-3",
+   "source": "other",
+   "error": "invalid_argument: invalid snapshot"
+  },
+  {
+   "op": "link",
+   "item": "id-1",
+   "source": "prompt",
+   "state": "suggested",
+   "target_kind": "session",
+   "target_ref": "sess-1",
+   "result": {
+    "first_at_ms": 1795946402500,
+    "item_id": "id-1",
+    "last_at_ms": 1795946402500,
+    "link_id": "id-7",
+    "source": "prompt",
+    "state": "suggested",
+    "target_kind": "session",
+    "target_ref": "sess-1"
+   }
+  },
+  {
+   "op": "advance",
+   "advance_ms": 10
+  },
+  {
+   "op": "link",
+   "item": "id-1",
+   "source": "branch",
+   "state": "suggested",
+   "target_kind": "session",
+   "target_ref": "sess-1",
+   "result": {
+    "first_at_ms": 1795946402500,
+    "item_id": "id-1",
+    "last_at_ms": 1795946402510,
+    "link_id": "id-7",
+    "source": "prompt",
+    "state": "suggested",
+    "target_kind": "session",
+    "target_ref": "sess-1"
+   }
+  },
+  {
+   "op": "link",
+   "item": "id-1",
+   "source": "mcp_read",
+   "state": "linked",
+   "target_kind": "session",
+   "target_ref": "sess-1",
+   "result": {
+    "first_at_ms": 1795946402500,
+    "item_id": "id-1",
+    "last_at_ms": 1795946402510,
+    "link_id": "id-7",
+    "source": "mcp_read",
+    "state": "linked",
+    "target_kind": "session",
+    "target_ref": "sess-1"
+   }
+  },
+  {
+   "op": "link",
+   "item": "id-1",
+   "source": "pr",
+   "state": "suggested",
+   "target_kind": "session",
+   "target_ref": "sess-1",
+   "result": {
+    "first_at_ms": 1795946402500,
+    "item_id": "id-1",
+    "last_at_ms": 1795946402510,
+    "link_id": "id-7",
+    "source": "mcp_read",
+    "state": "linked",
+    "target_kind": "session",
+    "target_ref": "sess-1"
+   }
+  },
+  {
+   "op": "link",
+   "item": "id-1",
+   "source": "manual",
+   "state": "linked",
+   "target_kind": "session",
+   "target_ref": "sess-1",
+   "result": {
+    "first_at_ms": 1795946402500,
+    "item_id": "id-1",
+    "last_at_ms": 1795946402510,
+    "link_id": "id-7",
+    "source": "manual",
+    "state": "linked",
+    "target_kind": "session",
+    "target_ref": "sess-1"
+   }
+  },
+  {
+   "op": "dismiss",
+   "item": "id-1",
+   "target_kind": "session",
+   "target_ref": "sess-1",
+   "result": {
+    "first_at_ms": 1795946402500,
+    "item_id": "id-1",
+    "last_at_ms": 1795946402510,
+    "link_id": "id-7",
+    "source": "manual",
+    "state": "dismissed",
+    "target_kind": "session",
+    "target_ref": "sess-1"
+   }
+  },
+  {
+   "op": "advance",
+   "advance_ms": 10
+  },
+  {
+   "op": "link",
+   "item": "id-1",
+   "source": "mcp_read",
+   "state": "linked",
+   "target_kind": "session",
+   "target_ref": "sess-1",
+   "result": {
+    "first_at_ms": 1795946402500,
+    "item_id": "id-1",
+    "last_at_ms": 1795946402510,
+    "link_id": "id-7",
+    "source": "manual",
+    "state": "dismissed",
+    "target_kind": "session",
+    "target_ref": "sess-1"
+   }
+  },
+  {
+   "op": "dismiss",
+   "item": "id-1",
+   "target_kind": "branch",
+   "target_ref": "feat/<x>",
+   "result": {
+    "first_at_ms": 1795946402520,
+    "item_id": "id-1",
+    "last_at_ms": 1795946402520,
+    "link_id": "id-8",
+    "source": "manual",
+    "state": "dismissed",
+    "target_kind": "branch",
+    "target_ref": "feat/\u003cx\u003e"
+   }
+  },
+  {
+   "op": "link",
+   "item": "id-3",
+   "source": "team_task",
+   "state": "linked",
+   "target_kind": "session",
+   "target_ref": "sess-1",
+   "result": {
+    "first_at_ms": 1795946402520,
+    "item_id": "id-3",
+    "last_at_ms": 1795946402520,
+    "link_id": "id-9",
+    "source": "team_task",
+    "state": "linked",
+    "target_kind": "session",
+    "target_ref": "sess-1"
+   }
+  },
+  {
+   "op": "link",
+   "item": "id-3",
+   "source": "team_proposal",
+   "state": "suggested",
+   "target_kind": "session",
+   "target_ref": "sess-2",
+   "result": {
+    "first_at_ms": 1795946402520,
+    "item_id": "id-3",
+    "last_at_ms": 1795946402520,
+    "link_id": "id-10",
+    "source": "team_proposal",
+    "state": "suggested",
+    "target_kind": "session",
+    "target_ref": "sess-2"
+   }
+  },
+  {
+   "op": "link",
+   "item": "id-3",
+   "source": "manual",
+   "state": "suggested",
+   "target_kind": "session",
+   "target_ref": "sess-2",
+   "result": {
+    "first_at_ms": 1795946402520,
+    "item_id": "id-3",
+    "last_at_ms": 1795946402520,
+    "link_id": "id-10",
+    "source": "manual",
+    "state": "suggested",
+    "target_kind": "session",
+    "target_ref": "sess-2"
+   }
+  },
+  {
+   "op": "link",
+   "item": "none",
+   "source": "prompt",
+   "state": "linked",
+   "target_kind": "session",
+   "target_ref": "sess-1",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "link",
+   "item": "id-1",
+   "source": "prompt",
+   "state": "linked",
+   "target_kind": "session",
+   "target_ref": " ",
+   "error": "invalid_argument: item_id and target_ref are required"
+  },
+  {
+   "op": "link",
+   "item": "id-1",
+   "source": "nothing",
+   "state": "linked",
+   "target_kind": "session",
+   "target_ref": "s",
+   "error": "invalid_argument: invalid target_kind or source"
+  },
+  {
+   "op": "link",
+   "item": "id-1",
+   "source": "prompt",
+   "state": "dismissed",
+   "target_kind": "session",
+   "target_ref": "s",
+   "error": "invalid_argument: link state must be linked or suggested"
+  },
+  {
+   "op": "dismiss",
+   "item": "id-1",
+   "target_kind": "nothing",
+   "target_ref": "s",
+   "error": "invalid_argument: item_id, target_kind, and target_ref are required"
+  },
+  {
+   "op": "roots",
+   "item": "id-1",
+   "rev": 1,
+   "roots": [
+    " repo-b ",
+    "repo-a",
+    "repo-b"
+   ],
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "DF2-1",
+    "created_at_ms": 1795946400000,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-1",
+    "kind": "local",
+    "links": [
+     {
+      "first_at_ms": 1795946402500,
+      "item_id": "id-1",
+      "last_at_ms": 1795946402510,
+      "link_id": "id-7",
+      "source": "manual",
+      "state": "dismissed",
+      "target_kind": "session",
+      "target_ref": "sess-1"
+     },
+     {
+      "first_at_ms": 1795946402520,
+      "item_id": "id-1",
+      "last_at_ms": 1795946402520,
+      "link_id": "id-8",
+      "source": "manual",
+      "state": "dismissed",
+      "target_kind": "branch",
+      "target_ref": "feat/\u003cx\u003e"
+     }
+    ],
+    "note": null,
+    "revision": 2,
+    "roots": [
+     "repo-a",
+     "repo-b"
+    ],
+    "snapshot": null,
+    "status": "todo",
+    "steps": [],
+    "title": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+    "updated_at_ms": 1795946402520,
+    "vault_locked": false,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "roots",
+   "item": "id-1",
+   "rev": 1,
+   "roots": [
+    "repo-a"
+   ],
+   "error": "workitems.revision_conflict: work item revision conflict (current 2)"
+  },
+  {
+   "op": "roots",
+   "item": "id-1",
+   "rev": 2,
+   "roots": [
+    "repo-a",
+    "other"
+   ],
+   "error": "workitems.root_not_in_workspace: root other is not in the work item's workspace"
+  },
+  {
+   "op": "roots",
+   "item": "id-1",
+   "rev": 2,
+   "roots": [
+    " "
+   ],
+   "error": "invalid_argument: root name cannot be empty"
+  },
+  {
+   "op": "roots",
+   "item": "none",
+   "rev": 1,
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "steps",
+   "item": "id-1",
+   "rev": 2,
+   "steps": [
+    {
+     "content": "  first x\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈"
+    },
+    {
+     "done": true,
+     "content": "second"
+    }
+   ],
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "DF2-1",
+    "created_at_ms": 1795946400000,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-1",
+    "kind": "local",
+    "links": [
+     {
+      "first_at_ms": 1795946402500,
+      "item_id": "id-1",
+      "last_at_ms": 1795946402510,
+      "link_id": "id-7",
+      "source": "manual",
+      "state": "dismissed",
+      "target_kind": "session",
+      "target_ref": "sess-1"
+     },
+     {
+      "first_at_ms": 1795946402520,
+      "item_id": "id-1",
+      "last_at_ms": 1795946402520,
+      "link_id": "id-8",
+      "source": "manual",
+      "state": "dismissed",
+      "target_kind": "branch",
+      "target_ref": "feat/\u003cx\u003e"
+     }
+    ],
+    "note": null,
+    "revision": 3,
+    "roots": [
+     "repo-a",
+     "repo-b"
+    ],
+    "snapshot": null,
+    "status": "todo",
+    "steps": [
+     {
+      "content": "first x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+      "done": false,
+      "position": 0,
+      "step_id": "id-11"
+     },
+     {
+      "content": "second",
+      "done": true,
+      "position": 1,
+      "step_id": "id-12"
+     }
+    ],
+    "title": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+    "updated_at_ms": 1795946402520,
+    "vault_locked": false,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "advance",
+   "advance_ms": 10
+  },
+  {
+   "op": "get",
+   "item": "id-1",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "DF2-1",
+    "created_at_ms": 1795946400000,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-1",
+    "kind": "local",
+    "links": [
+     {
+      "first_at_ms": 1795946402500,
+      "item_id": "id-1",
+      "last_at_ms": 1795946402510,
+      "link_id": "id-7",
+      "source": "manual",
+      "state": "dismissed",
+      "target_kind": "session",
+      "target_ref": "sess-1"
+     },
+     {
+      "first_at_ms": 1795946402520,
+      "item_id": "id-1",
+      "last_at_ms": 1795946402520,
+      "link_id": "id-8",
+      "source": "manual",
+      "state": "dismissed",
+      "target_kind": "branch",
+      "target_ref": "feat/\u003cx\u003e"
+     }
+    ],
+    "note": null,
+    "revision": 3,
+    "roots": [
+     "repo-a",
+     "repo-b"
+    ],
+    "snapshot": null,
+    "status": "todo",
+    "steps": [
+     {
+      "content": "first x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+      "done": false,
+      "position": 0,
+      "step_id": "id-11"
+     },
+     {
+      "content": "second",
+      "done": true,
+      "position": 1,
+      "step_id": "id-12"
+     }
+    ],
+    "title": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+    "updated_at_ms": 1795946402520,
+    "vault_locked": false,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "steps",
+   "item": "id-1",
+   "rev": 3,
+   "steps": [
+    {
+     "step_id": "kept",
+     "done": true,
+     "content": "kept"
+    },
+    {
+     "content": "new"
+    }
+   ],
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "DF2-1",
+    "created_at_ms": 1795946400000,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-1",
+    "kind": "local",
+    "links": [
+     {
+      "first_at_ms": 1795946402500,
+      "item_id": "id-1",
+      "last_at_ms": 1795946402510,
+      "link_id": "id-7",
+      "source": "manual",
+      "state": "dismissed",
+      "target_kind": "session",
+      "target_ref": "sess-1"
+     },
+     {
+      "first_at_ms": 1795946402520,
+      "item_id": "id-1",
+      "last_at_ms": 1795946402520,
+      "link_id": "id-8",
+      "source": "manual",
+      "state": "dismissed",
+      "target_kind": "branch",
+      "target_ref": "feat/\u003cx\u003e"
+     }
+    ],
+    "note": null,
+    "revision": 4,
+    "roots": [
+     "repo-a",
+     "repo-b"
+    ],
+    "snapshot": null,
+    "status": "todo",
+    "steps": [
+     {
+      "content": "kept",
+      "done": true,
+      "position": 0,
+      "step_id": "kept"
+     },
+     {
+      "content": "new",
+      "done": false,
+      "position": 1,
+      "step_id": "id-13"
+     }
+    ],
+    "title": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+    "updated_at_ms": 1795946402530,
+    "vault_locked": false,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "steps",
+   "item": "id-1",
+   "rev": 3,
+   "error": "workitems.revision_conflict: work item revision conflict (current 4)"
+  },
+  {
+   "op": "steps",
+   "item": "id-1",
+   "rev": 4,
+   "steps": [
+    {
+     "content": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    }
+   ],
+   "error": "invalid_argument: step content must be between 1 and 300 characters"
+  },
+  {
+   "op": "steps",
+   "item": "id-1",
+   "rev": 4,
+   "steps": [
+    {
+     "content": "0"
+    },
+    {
+     "content": "1"
+    },
+    {
+     "content": "2"
+    },
+    {
+     "content": "3"
+    },
+    {
+     "content": "4"
+    },
+    {
+     "content": "5"
+    },
+    {
+     "content": "6"
+    },
+    {
+     "content": "7"
+    },
+    {
+     "content": "8"
+    },
+    {
+     "content": "9"
+    },
+    {
+     "content": "10"
+    },
+    {
+     "content": "11"
+    },
+    {
+     "content": "12"
+    },
+    {
+     "content": "13"
+    },
+    {
+     "content": "14"
+    },
+    {
+     "content": "15"
+    },
+    {
+     "content": "16"
+    },
+    {
+     "content": "17"
+    },
+    {
+     "content": "18"
+    },
+    {
+     "content": "19"
+    },
+    {
+     "content": "20"
+    },
+    {
+     "content": "21"
+    },
+    {
+     "content": "22"
+    },
+    {
+     "content": "23"
+    },
+    {
+     "content": "24"
+    },
+    {
+     "content": "25"
+    },
+    {
+     "content": "26"
+    },
+    {
+     "content": "27"
+    },
+    {
+     "content": "28"
+    },
+    {
+     "content": "29"
+    },
+    {
+     "content": "30"
+    },
+    {
+     "content": "31"
+    },
+    {
+     "content": "32"
+    },
+    {
+     "content": "33"
+    },
+    {
+     "content": "34"
+    },
+    {
+     "content": "35"
+    },
+    {
+     "content": "36"
+    },
+    {
+     "content": "37"
+    },
+    {
+     "content": "38"
+    },
+    {
+     "content": "39"
+    },
+    {
+     "content": "40"
+    },
+    {
+     "content": "41"
+    },
+    {
+     "content": "42"
+    },
+    {
+     "content": "43"
+    },
+    {
+     "content": "44"
+    },
+    {
+     "content": "45"
+    },
+    {
+     "content": "46"
+    },
+    {
+     "content": "47"
+    },
+    {
+     "content": "48"
+    },
+    {
+     "content": "49"
+    },
+    {
+     "content": "50"
+    },
+    {
+     "content": "51"
+    },
+    {
+     "content": "52"
+    },
+    {
+     "content": "53"
+    },
+    {
+     "content": "54"
+    },
+    {
+     "content": "55"
+    },
+    {
+     "content": "56"
+    },
+    {
+     "content": "57"
+    },
+    {
+     "content": "58"
+    },
+    {
+     "content": "59"
+    },
+    {
+     "content": "60"
+    },
+    {
+     "content": "61"
+    },
+    {
+     "content": "62"
+    },
+    {
+     "content": "63"
+    },
+    {
+     "content": "64"
+    },
+    {
+     "content": "65"
+    },
+    {
+     "content": "66"
+    },
+    {
+     "content": "67"
+    },
+    {
+     "content": "68"
+    },
+    {
+     "content": "69"
+    },
+    {
+     "content": "70"
+    },
+    {
+     "content": "71"
+    },
+    {
+     "content": "72"
+    },
+    {
+     "content": "73"
+    },
+    {
+     "content": "74"
+    },
+    {
+     "content": "75"
+    },
+    {
+     "content": "76"
+    },
+    {
+     "content": "77"
+    },
+    {
+     "content": "78"
+    },
+    {
+     "content": "79"
+    },
+    {
+     "content": "80"
+    },
+    {
+     "content": "81"
+    },
+    {
+     "content": "82"
+    },
+    {
+     "content": "83"
+    },
+    {
+     "content": "84"
+    },
+    {
+     "content": "85"
+    },
+    {
+     "content": "86"
+    },
+    {
+     "content": "87"
+    },
+    {
+     "content": "88"
+    },
+    {
+     "content": "89"
+    },
+    {
+     "content": "90"
+    },
+    {
+     "content": "91"
+    },
+    {
+     "content": "92"
+    },
+    {
+     "content": "93"
+    },
+    {
+     "content": "94"
+    },
+    {
+     "content": "95"
+    },
+    {
+     "content": "96"
+    },
+    {
+     "content": "97"
+    },
+    {
+     "content": "98"
+    },
+    {
+     "content": "99"
+    },
+    {
+     "content": "100"
+    }
+   ],
+   "error": "invalid_argument: steps count exceeds 100"
+  },
+  {
+   "op": "steps",
+   "item": "none",
+   "rev": 1,
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "note",
+   "item": "id-1",
+   "rev": 1,
+   "markdown": "not yet",
+   "error": "workitems.revision_conflict: note revision conflict (current 0)"
+  },
+  {
+   "op": "note",
+   "item": "id-1",
+   "markdown": "# Note\n\nx\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈",
+   "result": {
+    "markdown": "# Note\n\nx\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+    "revision": 1
+   }
+  },
+  {
+   "op": "note",
+   "item": "id-1",
+   "markdown": "stale",
+   "error": "workitems.revision_conflict: note revision conflict (current 1)"
+  },
+  {
+   "op": "note",
+   "item": "id-1",
+   "rev": 1,
+   "markdown": "second",
+   "result": {
+    "markdown": "second",
+    "revision": 2
+   }
+  },
+  {
+   "op": "note",
+   "item": "id-1",
+   "rev": 2,
+   "markdown": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "error": "invalid_argument: note exceeds 64 KiB limit"
+  },
+  {
+   "op": "note",
+   "item": "none",
+   "markdown": "x",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "status",
+   "status": "in_progress",
+   "item": "id-1",
+   "rev": 4,
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "DF2-1",
+    "created_at_ms": 1795946400000,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-1",
+    "kind": "local",
+    "links": [
+     {
+      "first_at_ms": 1795946402500,
+      "item_id": "id-1",
+      "last_at_ms": 1795946402510,
+      "link_id": "id-7",
+      "source": "manual",
+      "state": "dismissed",
+      "target_kind": "session",
+      "target_ref": "sess-1"
+     },
+     {
+      "first_at_ms": 1795946402520,
+      "item_id": "id-1",
+      "last_at_ms": 1795946402520,
+      "link_id": "id-8",
+      "source": "manual",
+      "state": "dismissed",
+      "target_kind": "branch",
+      "target_ref": "feat/\u003cx\u003e"
+     }
+    ],
+    "note": {
+     "markdown": "second",
+     "revision": 2
+    },
+    "revision": 5,
+    "roots": [
+     "repo-a",
+     "repo-b"
+    ],
+    "snapshot": null,
+    "status": "in_progress",
+    "steps": [
+     {
+      "content": "kept",
+      "done": true,
+      "position": 0,
+      "step_id": "kept"
+     },
+     {
+      "content": "new",
+      "done": false,
+      "position": 1,
+      "step_id": "id-13"
+     }
+    ],
+    "title": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+    "updated_at_ms": 1795946402530,
+    "vault_locked": false,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "status",
+   "status": "done",
+   "item": "id-1",
+   "rev": 4,
+   "error": "workitems.revision_conflict: work item revision conflict (current 5)"
+  },
+  {
+   "op": "status",
+   "status": "done",
+   "item": "id-3",
+   "rev": 1,
+   "error": "invalid_argument: cannot set local status on a jira work item"
+  },
+  {
+   "op": "status",
+   "status": "done",
+   "item": "none",
+   "rev": 1,
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "status",
+   "status": "nothing",
+   "item": "id-1",
+   "rev": 5,
+   "error": "invalid_argument: invalid status_category"
+  },
+  {
+   "op": "advance",
+   "advance_ms": 10
+  },
+  {
+   "op": "archive",
+   "item": "id-2",
+   "rev": 1,
+   "result": {
+    "archived_at_ms": 1795946402540,
+    "board_key": "DF2-2",
+    "created_at_ms": 1795946400000,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-2",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 2,
+    "roots": [],
+    "snapshot": null,
+    "status": "done",
+    "steps": [],
+    "title": "Second",
+    "updated_at_ms": 1795946402540,
+    "vault_locked": false,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "archive",
+   "item": "id-2",
+   "rev": 1,
+   "error": "workitems.revision_conflict: work item revision conflict (current 2)"
+  },
+  {
+   "op": "archive",
+   "item": "id-4",
+   "rev": 1,
+   "result": {
+    "archived_at_ms": 1795946402540,
+    "board_key": "OPS-1",
+    "created_at_ms": 1795946401500,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-4",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 2,
+    "roots": [],
+    "snapshot": null,
+    "status": "in_progress",
+    "steps": [],
+    "title": "Third",
+    "updated_at_ms": 1795946402540,
+    "vault_locked": false,
+    "workspace_id": "ws-2"
+   }
+  },
+  {
+   "op": "advance",
+   "advance_ms": 10
+  },
+  {
+   "op": "restore",
+   "item": "id-4",
+   "rev": 2,
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "OPS-1",
+    "created_at_ms": 1795946401500,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-4",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 3,
+    "roots": [],
+    "snapshot": null,
+    "status": "in_progress",
+    "steps": [],
+    "title": "Third",
+    "updated_at_ms": 1795946402550,
+    "vault_locked": false,
+    "workspace_id": "ws-2"
+   }
+  },
+  {
+   "op": "restore",
+   "item": "none",
+   "rev": 2,
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "pr_updated",
+   "item": "id-1"
+  },
+  {
+   "op": "pr_updated",
+   "item": "none",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "lock"
+  },
+  {
+   "op": "create_local",
+   "workspace": "ws-1",
+   "title": "locked",
+   "error": "failed_precondition: vault is locked"
+  },
+  {
+   "op": "snapshot",
+   "title": "locked",
+   "status": "todo",
+   "item": "id-3",
+   "source": "oauth",
+   "fetched_at_ms": 1796119200009,
+   "error": "failed_precondition: vault is locked"
+  },
+  {
+   "op": "steps",
+   "item": "id-1",
+   "rev": 5,
+   "steps": [
+    {
+     "content": "locked"
+    }
+   ],
+   "error": "failed_precondition: vault is locked"
+  },
+  {
+   "op": "note",
+   "item": "id-1",
+   "rev": 2,
+   "markdown": "locked",
+   "error": "failed_precondition: vault is locked"
+  },
+  {
+   "op": "jira",
+   "workspace": "ws-1",
+   "site": "acme.atlassian.net",
+   "key": "OPS-2",
+   "result": {
+    "created": true,
+    "item": {
+     "archived_at_ms": null,
+     "board_key": "",
+     "created_at_ms": 1795946402550,
+     "external_key": "OPS-2",
+     "external_site": "acme.atlassian.net",
+     "item_id": "id-14",
+     "kind": "jira",
+     "links": [],
+     "note": null,
+     "revision": 1,
+     "roots": [],
+     "snapshot": null,
+     "status": "todo",
+     "steps": [],
+     "title": "",
+     "updated_at_ms": 1795946402550,
+     "vault_locked": true,
+     "workspace_id": "ws-1"
+    }
+   }
+  },
+  {
+   "op": "link",
+   "item": "id-4",
+   "source": "prompt",
+   "state": "linked",
+   "target_kind": "session",
+   "target_ref": "sess-9",
+   "result": {
+    "first_at_ms": 1795946402550,
+    "item_id": "id-4",
+    "last_at_ms": 1795946402550,
+    "link_id": "id-15",
+    "source": "prompt",
+    "state": "linked",
+    "target_kind": "session",
+    "target_ref": "sess-9"
+   }
+  },
+  {
+   "op": "status",
+   "status": "todo",
+   "item": "id-2",
+   "rev": 2,
+   "result": {
+    "archived_at_ms": 1795946402540,
+    "board_key": "DF2-2",
+    "created_at_ms": 1795946400000,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-2",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 3,
+    "roots": [],
+    "snapshot": null,
+    "status": "todo",
+    "steps": [],
+    "title": "",
+    "updated_at_ms": 1795946402550,
+    "vault_locked": true,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "roots",
+   "item": "id-2",
+   "rev": 3,
+   "roots": [
+    "repo-z"
+   ],
+   "result": {
+    "archived_at_ms": 1795946402540,
+    "board_key": "DF2-2",
+    "created_at_ms": 1795946400000,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-2",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 4,
+    "roots": [
+     "repo-z"
+    ],
+    "snapshot": null,
+    "status": "todo",
+    "steps": [],
+    "title": "",
+    "updated_at_ms": 1795946402550,
+    "vault_locked": true,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "unlock"
+  }
+ ],
+ "reads": [
+  {
+   "op": "topic",
+   "result": {
+    "items": [
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946402550,
+      "external_key": "OPS-2",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-14",
+      "kind": "jira",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": 1795946402540,
+      "board_key": "DF2-2",
+      "created_at_ms": 1795946400000,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-2",
+      "kind": "local",
+      "revision": 4,
+      "snapshot": null,
+      "status": "todo",
+      "title": "Second",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "OPS-1",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-4",
+      "kind": "local",
+      "revision": 3,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "Third",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": false,
+      "workspace_id": "ws-2"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "DF2-1",
+      "created_at_ms": 1795946400000,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-1",
+      "kind": "local",
+      "revision": 5,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+      "updated_at_ms": 1795946402530,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946400000,
+      "external_key": "AB-1",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-3",
+      "kind": "jira",
+      "revision": 4,
+      "snapshot": {
+       "assignee": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+       "fetched_at_ms": 1796119200001,
+       "fields": {
+        "Z": "1",
+        "a": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+        "b": "2"
+       },
+       "source": "transcript",
+       "status_category": "in_progress",
+       "status_name": "In \u003cReview\u003e \u0026 \u2028",
+       "title": "Newer \u003c\u0026\u003e \u2029"
+      },
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402500,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-3",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-5",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "Fourth",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-4",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-6",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "Fifth",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     }
+    ],
+    "sequence": 31,
+    "vault_locked": false
+   }
+  },
+  {
+   "op": "changes",
+   "result": [
+    {
+     "at_ms": 1795946400000,
+     "item_id": "id-1",
+     "kind": "work_item_created",
+     "sequence": 1,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946400000,
+     "item_id": "id-2",
+     "kind": "work_item_created",
+     "sequence": 2,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946400000,
+     "item_id": "id-3",
+     "kind": "work_item_created",
+     "sequence": 3,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946401500,
+     "item_id": "id-4",
+     "kind": "work_item_created",
+     "sequence": 4,
+     "workspace_id": "ws-2"
+    },
+    {
+     "at_ms": 1795946401500,
+     "item_id": "id-5",
+     "kind": "work_item_created",
+     "sequence": 5,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946401500,
+     "item_id": "id-6",
+     "kind": "work_item_created",
+     "sequence": 6,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946401500,
+     "item_id": "id-3",
+     "kind": "work_item_snapshot_updated",
+     "sequence": 7,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402500,
+     "item_id": "id-3",
+     "kind": "work_item_snapshot_updated",
+     "sequence": 8,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402500,
+     "item_id": "id-3",
+     "kind": "work_item_snapshot_updated",
+     "sequence": 9,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402500,
+     "item_id": "id-1",
+     "kind": "work_item_linked",
+     "sequence": 10,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402510,
+     "item_id": "id-1",
+     "kind": "work_item_linked",
+     "sequence": 11,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402510,
+     "item_id": "id-1",
+     "kind": "work_item_linked",
+     "sequence": 12,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402510,
+     "item_id": "id-1",
+     "kind": "work_item_link_dismissed",
+     "sequence": 13,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-1",
+     "kind": "work_item_link_dismissed",
+     "sequence": 14,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-3",
+     "kind": "work_item_linked",
+     "sequence": 15,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-3",
+     "kind": "work_item_linked",
+     "sequence": 16,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-3",
+     "kind": "work_item_linked",
+     "sequence": 17,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-1",
+     "kind": "work_item_roots_updated",
+     "sequence": 18,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-1",
+     "kind": "work_item_steps_updated",
+     "sequence": 19,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_steps_updated",
+     "sequence": 20,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_note_updated",
+     "sequence": 21,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_note_updated",
+     "sequence": 22,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_status_updated",
+     "sequence": 23,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402540,
+     "item_id": "id-2",
+     "kind": "work_item_archived",
+     "sequence": 24,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402540,
+     "item_id": "id-4",
+     "kind": "work_item_archived",
+     "sequence": 25,
+     "workspace_id": "ws-2"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-4",
+     "kind": "work_item_restored",
+     "sequence": 26,
+     "workspace_id": "ws-2"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-1",
+     "kind": "work_item_pr_updated",
+     "sequence": 27,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-14",
+     "kind": "work_item_created",
+     "sequence": 28,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-4",
+     "kind": "work_item_linked",
+     "sequence": 29,
+     "workspace_id": "ws-2"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-2",
+     "kind": "work_item_status_updated",
+     "sequence": 30,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-2",
+     "kind": "work_item_roots_updated",
+     "sequence": 31,
+     "workspace_id": "ws-1"
+    }
+   ]
+  },
+  {
+   "op": "changes",
+   "after": 7,
+   "result": [
+    {
+     "at_ms": 1795946402500,
+     "item_id": "id-3",
+     "kind": "work_item_snapshot_updated",
+     "sequence": 8,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402500,
+     "item_id": "id-3",
+     "kind": "work_item_snapshot_updated",
+     "sequence": 9,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402500,
+     "item_id": "id-1",
+     "kind": "work_item_linked",
+     "sequence": 10,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402510,
+     "item_id": "id-1",
+     "kind": "work_item_linked",
+     "sequence": 11,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402510,
+     "item_id": "id-1",
+     "kind": "work_item_linked",
+     "sequence": 12,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402510,
+     "item_id": "id-1",
+     "kind": "work_item_link_dismissed",
+     "sequence": 13,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-1",
+     "kind": "work_item_link_dismissed",
+     "sequence": 14,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-3",
+     "kind": "work_item_linked",
+     "sequence": 15,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-3",
+     "kind": "work_item_linked",
+     "sequence": 16,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-3",
+     "kind": "work_item_linked",
+     "sequence": 17,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-1",
+     "kind": "work_item_roots_updated",
+     "sequence": 18,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-1",
+     "kind": "work_item_steps_updated",
+     "sequence": 19,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_steps_updated",
+     "sequence": 20,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_note_updated",
+     "sequence": 21,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_note_updated",
+     "sequence": 22,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_status_updated",
+     "sequence": 23,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402540,
+     "item_id": "id-2",
+     "kind": "work_item_archived",
+     "sequence": 24,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402540,
+     "item_id": "id-4",
+     "kind": "work_item_archived",
+     "sequence": 25,
+     "workspace_id": "ws-2"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-4",
+     "kind": "work_item_restored",
+     "sequence": 26,
+     "workspace_id": "ws-2"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-1",
+     "kind": "work_item_pr_updated",
+     "sequence": 27,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-14",
+     "kind": "work_item_created",
+     "sequence": 28,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-4",
+     "kind": "work_item_linked",
+     "sequence": 29,
+     "workspace_id": "ws-2"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-2",
+     "kind": "work_item_status_updated",
+     "sequence": 30,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-2",
+     "kind": "work_item_roots_updated",
+     "sequence": 31,
+     "workspace_id": "ws-1"
+    }
+   ]
+  },
+  {
+   "op": "changes",
+   "after": 100000,
+   "result": []
+  },
+  {
+   "op": "list",
+   "result": {
+    "items": [
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946402550,
+      "external_key": "OPS-2",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-14",
+      "kind": "jira",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "OPS-1",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-4",
+      "kind": "local",
+      "revision": 3,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "Third",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": false,
+      "workspace_id": "ws-2"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "DF2-1",
+      "created_at_ms": 1795946400000,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-1",
+      "kind": "local",
+      "revision": 5,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+      "updated_at_ms": 1795946402530,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946400000,
+      "external_key": "AB-1",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-3",
+      "kind": "jira",
+      "revision": 4,
+      "snapshot": {
+       "assignee": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+       "fetched_at_ms": 1796119200001,
+       "fields": {
+        "Z": "1",
+        "a": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+        "b": "2"
+       },
+       "source": "transcript",
+       "status_category": "in_progress",
+       "status_name": "In \u003cReview\u003e \u0026 \u2028",
+       "title": "Newer \u003c\u0026\u003e \u2029"
+      },
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402500,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-3",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-5",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "Fourth",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-4",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-6",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "Fifth",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     }
+    ],
+    "next_cursor": ""
+   }
+  },
+  {
+   "op": "list",
+   "include_archived": true,
+   "result": {
+    "items": [
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946402550,
+      "external_key": "OPS-2",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-14",
+      "kind": "jira",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": 1795946402540,
+      "board_key": "DF2-2",
+      "created_at_ms": 1795946400000,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-2",
+      "kind": "local",
+      "revision": 4,
+      "snapshot": null,
+      "status": "todo",
+      "title": "Second",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "OPS-1",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-4",
+      "kind": "local",
+      "revision": 3,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "Third",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": false,
+      "workspace_id": "ws-2"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "DF2-1",
+      "created_at_ms": 1795946400000,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-1",
+      "kind": "local",
+      "revision": 5,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+      "updated_at_ms": 1795946402530,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946400000,
+      "external_key": "AB-1",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-3",
+      "kind": "jira",
+      "revision": 4,
+      "snapshot": {
+       "assignee": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+       "fetched_at_ms": 1796119200001,
+       "fields": {
+        "Z": "1",
+        "a": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+        "b": "2"
+       },
+       "source": "transcript",
+       "status_category": "in_progress",
+       "status_name": "In \u003cReview\u003e \u0026 \u2028",
+       "title": "Newer \u003c\u0026\u003e \u2029"
+      },
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402500,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-3",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-5",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "Fourth",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-4",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-6",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "Fifth",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     }
+    ],
+    "next_cursor": ""
+   }
+  },
+  {
+   "op": "list",
+   "view": "mine",
+   "result": {
+    "items": [
+     {
+      "archived_at_ms": null,
+      "board_key": "OPS-1",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-4",
+      "kind": "local",
+      "revision": 3,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "Third",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": false,
+      "workspace_id": "ws-2"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "DF2-1",
+      "created_at_ms": 1795946400000,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-1",
+      "kind": "local",
+      "revision": 5,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+      "updated_at_ms": 1795946402530,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946400000,
+      "external_key": "AB-1",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-3",
+      "kind": "jira",
+      "revision": 4,
+      "snapshot": {
+       "assignee": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+       "fetched_at_ms": 1796119200001,
+       "fields": {
+        "Z": "1",
+        "a": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+        "b": "2"
+       },
+       "source": "transcript",
+       "status_category": "in_progress",
+       "status_name": "In \u003cReview\u003e \u0026 \u2028",
+       "title": "Newer \u003c\u0026\u003e \u2029"
+      },
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402500,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-3",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-5",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "Fourth",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-4",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-6",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "Fifth",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     }
+    ],
+    "next_cursor": ""
+   }
+  },
+  {
+   "op": "list",
+   "workspace": "ws-2",
+   "view": "all",
+   "result": {
+    "items": [
+     {
+      "archived_at_ms": null,
+      "board_key": "OPS-1",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-4",
+      "kind": "local",
+      "revision": 3,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "Third",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": false,
+      "workspace_id": "ws-2"
+     }
+    ],
+    "next_cursor": ""
+   }
+  },
+  {
+   "op": "list",
+   "status": "todo",
+   "result": {
+    "items": [
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946402550,
+      "external_key": "OPS-2",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-14",
+      "kind": "jira",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-3",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-5",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "Fourth",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-4",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-6",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "Fifth",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     }
+    ],
+    "next_cursor": ""
+   }
+  },
+  {
+   "op": "list",
+   "limit": 2,
+   "result": {
+    "items": [
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946402550,
+      "external_key": "OPS-2",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-14",
+      "kind": "jira",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": false,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "OPS-1",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-4",
+      "kind": "local",
+      "revision": 3,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "Third",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": false,
+      "workspace_id": "ws-2"
+     }
+    ],
+    "next_cursor": "eyJ1IjoxNzk1OTQ2NDAyNTUwLCJpIjoiaWQtNCJ9"
+   }
+  },
+  {
+   "op": "list",
+   "cursor": "!",
+   "error": "invalid_argument: invalid cursor"
+  },
+  {
+   "op": "walk",
+   "include_archived": true,
+   "limit": 2,
+   "result": [
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "",
+       "created_at_ms": 1795946402550,
+       "external_key": "OPS-2",
+       "external_site": "acme.atlassian.net",
+       "item_id": "id-14",
+       "kind": "jira",
+       "revision": 1,
+       "snapshot": null,
+       "status": "todo",
+       "title": "",
+       "updated_at_ms": 1795946402550,
+       "vault_locked": false,
+       "workspace_id": "ws-1"
+      },
+      {
+       "archived_at_ms": 1795946402540,
+       "board_key": "DF2-2",
+       "created_at_ms": 1795946400000,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-2",
+       "kind": "local",
+       "revision": 4,
+       "snapshot": null,
+       "status": "todo",
+       "title": "Second",
+       "updated_at_ms": 1795946402550,
+       "vault_locked": false,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAyNTUwLCJpIjoiaWQtMiJ9"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "OPS-1",
+       "created_at_ms": 1795946401500,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-4",
+       "kind": "local",
+       "revision": 3,
+       "snapshot": null,
+       "status": "in_progress",
+       "title": "Third",
+       "updated_at_ms": 1795946402550,
+       "vault_locked": false,
+       "workspace_id": "ws-2"
+      },
+      {
+       "archived_at_ms": null,
+       "board_key": "DF2-1",
+       "created_at_ms": 1795946400000,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-1",
+       "kind": "local",
+       "revision": 5,
+       "snapshot": null,
+       "status": "in_progress",
+       "title": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+       "updated_at_ms": 1795946402530,
+       "vault_locked": false,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAyNTMwLCJpIjoiaWQtMSJ9"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "",
+       "created_at_ms": 1795946400000,
+       "external_key": "AB-1",
+       "external_site": "acme.atlassian.net",
+       "item_id": "id-3",
+       "kind": "jira",
+       "revision": 4,
+       "snapshot": {
+        "assignee": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+        "fetched_at_ms": 1796119200001,
+        "fields": {
+         "Z": "1",
+         "a": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+         "b": "2"
+        },
+        "source": "transcript",
+        "status_category": "in_progress",
+        "status_name": "In \u003cReview\u003e \u0026 \u2028",
+        "title": "Newer \u003c\u0026\u003e \u2029"
+       },
+       "status": "in_progress",
+       "title": "",
+       "updated_at_ms": 1795946402500,
+       "vault_locked": false,
+       "workspace_id": "ws-1"
+      },
+      {
+       "archived_at_ms": null,
+       "board_key": "NEW-3",
+       "created_at_ms": 1795946401500,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-5",
+       "kind": "local",
+       "revision": 1,
+       "snapshot": null,
+       "status": "todo",
+       "title": "Fourth",
+       "updated_at_ms": 1795946401500,
+       "vault_locked": false,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAxNTAwLCJpIjoiaWQtNSJ9"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "NEW-4",
+       "created_at_ms": 1795946401500,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-6",
+       "kind": "local",
+       "revision": 1,
+       "snapshot": null,
+       "status": "todo",
+       "title": "Fifth",
+       "updated_at_ms": 1795946401500,
+       "vault_locked": false,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": ""
+    }
+   ]
+  },
+  {
+   "op": "walk",
+   "limit": 1,
+   "result": [
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "",
+       "created_at_ms": 1795946402550,
+       "external_key": "OPS-2",
+       "external_site": "acme.atlassian.net",
+       "item_id": "id-14",
+       "kind": "jira",
+       "revision": 1,
+       "snapshot": null,
+       "status": "todo",
+       "title": "",
+       "updated_at_ms": 1795946402550,
+       "vault_locked": false,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAyNTUwLCJpIjoiaWQtMTQifQ"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "OPS-1",
+       "created_at_ms": 1795946401500,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-4",
+       "kind": "local",
+       "revision": 3,
+       "snapshot": null,
+       "status": "in_progress",
+       "title": "Third",
+       "updated_at_ms": 1795946402550,
+       "vault_locked": false,
+       "workspace_id": "ws-2"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAyNTUwLCJpIjoiaWQtNCJ9"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "DF2-1",
+       "created_at_ms": 1795946400000,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-1",
+       "kind": "local",
+       "revision": 5,
+       "snapshot": null,
+       "status": "in_progress",
+       "title": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+       "updated_at_ms": 1795946402530,
+       "vault_locked": false,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAyNTMwLCJpIjoiaWQtMSJ9"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "",
+       "created_at_ms": 1795946400000,
+       "external_key": "AB-1",
+       "external_site": "acme.atlassian.net",
+       "item_id": "id-3",
+       "kind": "jira",
+       "revision": 4,
+       "snapshot": {
+        "assignee": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+        "fetched_at_ms": 1796119200001,
+        "fields": {
+         "Z": "1",
+         "a": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+         "b": "2"
+        },
+        "source": "transcript",
+        "status_category": "in_progress",
+        "status_name": "In \u003cReview\u003e \u0026 \u2028",
+        "title": "Newer \u003c\u0026\u003e \u2029"
+       },
+       "status": "in_progress",
+       "title": "",
+       "updated_at_ms": 1795946402500,
+       "vault_locked": false,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAyNTAwLCJpIjoiaWQtMyJ9"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "NEW-3",
+       "created_at_ms": 1795946401500,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-5",
+       "kind": "local",
+       "revision": 1,
+       "snapshot": null,
+       "status": "todo",
+       "title": "Fourth",
+       "updated_at_ms": 1795946401500,
+       "vault_locked": false,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAxNTAwLCJpIjoiaWQtNSJ9"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "NEW-4",
+       "created_at_ms": 1795946401500,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-6",
+       "kind": "local",
+       "revision": 1,
+       "snapshot": null,
+       "status": "todo",
+       "title": "Fifth",
+       "updated_at_ms": 1795946401500,
+       "vault_locked": false,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": ""
+    }
+   ]
+  },
+  {
+   "op": "board",
+   "workspace": "ws-1",
+   "result": {
+    "key_prefix": "NEW",
+    "next_number": 5,
+    "revision": 4,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "board",
+   "workspace": "ws-2",
+   "result": {
+    "key_prefix": "OPS",
+    "next_number": 2,
+    "revision": 1,
+    "workspace_id": "ws-2"
+   }
+  },
+  {
+   "op": "board",
+   "workspace": "ws-9",
+   "error": "workitems.not_found: work item board not found"
+  },
+  {
+   "op": "find_local",
+   "key": " OPS-1 ",
+   "result": [
+    {
+     "external_site": "",
+     "item_id": "id-4",
+     "workspace_id": "ws-2"
+    }
+   ]
+  },
+  {
+   "op": "find_local",
+   "workspace": "ws-9",
+   "key": "OPS-1",
+   "result": []
+  },
+  {
+   "op": "find_jira",
+   "key": "AB-1",
+   "result": [
+    {
+     "external_site": "acme.atlassian.net",
+     "item_id": "id-3",
+     "workspace_id": "ws-1"
+    }
+   ]
+  },
+  {
+   "op": "find_jira",
+   "key": " ",
+   "result": []
+  },
+  {
+   "op": "known",
+   "result": {
+    "AB": true,
+    "CFG": true,
+    "NOPE": false,
+    "OPS": true
+   }
+  },
+  {
+   "op": "get",
+   "item": "none",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "get",
+   "item": "id-1",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "DF2-1",
+    "created_at_ms": 1795946400000,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-1",
+    "kind": "local",
+    "links": [
+     {
+      "first_at_ms": 1795946402500,
+      "item_id": "id-1",
+      "last_at_ms": 1795946402510,
+      "link_id": "id-7",
+      "source": "manual",
+      "state": "dismissed",
+      "target_kind": "session",
+      "target_ref": "sess-1"
+     },
+     {
+      "first_at_ms": 1795946402520,
+      "item_id": "id-1",
+      "last_at_ms": 1795946402520,
+      "link_id": "id-8",
+      "source": "manual",
+      "state": "dismissed",
+      "target_kind": "branch",
+      "target_ref": "feat/\u003cx\u003e"
+     }
+    ],
+    "note": {
+     "markdown": "second",
+     "revision": 2
+    },
+    "revision": 5,
+    "roots": [
+     "repo-a",
+     "repo-b"
+    ],
+    "snapshot": null,
+    "status": "in_progress",
+    "steps": [
+     {
+      "content": "kept",
+      "done": true,
+      "position": 0,
+      "step_id": "kept"
+     },
+     {
+      "content": "new",
+      "done": false,
+      "position": 1,
+      "step_id": "id-13"
+     }
+    ],
+    "title": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+    "updated_at_ms": 1795946402530,
+    "vault_locked": false,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "get",
+   "item": "id-2",
+   "result": {
+    "archived_at_ms": 1795946402540,
+    "board_key": "DF2-2",
+    "created_at_ms": 1795946400000,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-2",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 4,
+    "roots": [
+     "repo-z"
+    ],
+    "snapshot": null,
+    "status": "todo",
+    "steps": [],
+    "title": "Second",
+    "updated_at_ms": 1795946402550,
+    "vault_locked": false,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "get",
+   "item": "id-3",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "",
+    "created_at_ms": 1795946400000,
+    "external_key": "AB-1",
+    "external_site": "acme.atlassian.net",
+    "item_id": "id-3",
+    "kind": "jira",
+    "links": [
+     {
+      "first_at_ms": 1795946402520,
+      "item_id": "id-3",
+      "last_at_ms": 1795946402520,
+      "link_id": "id-10",
+      "source": "manual",
+      "state": "suggested",
+      "target_kind": "session",
+      "target_ref": "sess-2"
+     },
+     {
+      "first_at_ms": 1795946402520,
+      "item_id": "id-3",
+      "last_at_ms": 1795946402520,
+      "link_id": "id-9",
+      "source": "team_task",
+      "state": "linked",
+      "target_kind": "session",
+      "target_ref": "sess-1"
+     }
+    ],
+    "note": null,
+    "revision": 4,
+    "roots": [],
+    "snapshot": {
+     "assignee": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+     "fetched_at_ms": 1796119200001,
+     "fields": {
+      "Z": "1",
+      "a": "x\"y\\z\n\r\t\b\f\u0000\u001f \u003ca\u0026b\u003e \u2028\u2029 Tiếng Việt 🎈",
+      "b": "2"
+     },
+     "source": "transcript",
+     "status_category": "in_progress",
+     "status_name": "In \u003cReview\u003e \u0026 \u2028",
+     "title": "Newer \u003c\u0026\u003e \u2029"
+    },
+    "status": "in_progress",
+    "steps": [],
+    "title": "",
+    "updated_at_ms": 1795946402500,
+    "vault_locked": false,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "get",
+   "item": "id-4",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "OPS-1",
+    "created_at_ms": 1795946401500,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-4",
+    "kind": "local",
+    "links": [
+     {
+      "first_at_ms": 1795946402550,
+      "item_id": "id-4",
+      "last_at_ms": 1795946402550,
+      "link_id": "id-15",
+      "source": "prompt",
+      "state": "linked",
+      "target_kind": "session",
+      "target_ref": "sess-9"
+     }
+    ],
+    "note": null,
+    "revision": 3,
+    "roots": [],
+    "snapshot": null,
+    "status": "in_progress",
+    "steps": [],
+    "title": "Third",
+    "updated_at_ms": 1795946402550,
+    "vault_locked": false,
+    "workspace_id": "ws-2"
+   }
+  },
+  {
+   "op": "get",
+   "item": "id-5",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "NEW-3",
+    "created_at_ms": 1795946401500,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-5",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 1,
+    "roots": [],
+    "snapshot": null,
+    "status": "todo",
+    "steps": [],
+    "title": "Fourth",
+    "updated_at_ms": 1795946401500,
+    "vault_locked": false,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "get",
+   "item": "id-6",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "NEW-4",
+    "created_at_ms": 1795946401500,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-6",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 1,
+    "roots": [],
+    "snapshot": null,
+    "status": "todo",
+    "steps": [],
+    "title": "Fifth",
+    "updated_at_ms": 1795946401500,
+    "vault_locked": false,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "get",
+   "item": "id-7",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "get",
+   "item": "id-8",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "get",
+   "item": "id-9",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "get",
+   "item": "id-10",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "get",
+   "item": "id-11",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "get",
+   "item": "id-12",
+   "error": "workitems.not_found: work item not found"
+  }
+ ],
+ "locked_reads": [
+  {
+   "op": "lock"
+  },
+  {
+   "op": "topic",
+   "result": {
+    "items": [
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946402550,
+      "external_key": "OPS-2",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-14",
+      "kind": "jira",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": 1795946402540,
+      "board_key": "DF2-2",
+      "created_at_ms": 1795946400000,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-2",
+      "kind": "local",
+      "revision": 4,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "OPS-1",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-4",
+      "kind": "local",
+      "revision": 3,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": true,
+      "workspace_id": "ws-2"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "DF2-1",
+      "created_at_ms": 1795946400000,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-1",
+      "kind": "local",
+      "revision": 5,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402530,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946400000,
+      "external_key": "AB-1",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-3",
+      "kind": "jira",
+      "revision": 4,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402500,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-3",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-5",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-4",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-6",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     }
+    ],
+    "sequence": 31,
+    "vault_locked": true
+   }
+  },
+  {
+   "op": "changes",
+   "result": [
+    {
+     "at_ms": 1795946400000,
+     "item_id": "id-1",
+     "kind": "work_item_created",
+     "sequence": 1,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946400000,
+     "item_id": "id-2",
+     "kind": "work_item_created",
+     "sequence": 2,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946400000,
+     "item_id": "id-3",
+     "kind": "work_item_created",
+     "sequence": 3,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946401500,
+     "item_id": "id-4",
+     "kind": "work_item_created",
+     "sequence": 4,
+     "workspace_id": "ws-2"
+    },
+    {
+     "at_ms": 1795946401500,
+     "item_id": "id-5",
+     "kind": "work_item_created",
+     "sequence": 5,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946401500,
+     "item_id": "id-6",
+     "kind": "work_item_created",
+     "sequence": 6,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946401500,
+     "item_id": "id-3",
+     "kind": "work_item_snapshot_updated",
+     "sequence": 7,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402500,
+     "item_id": "id-3",
+     "kind": "work_item_snapshot_updated",
+     "sequence": 8,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402500,
+     "item_id": "id-3",
+     "kind": "work_item_snapshot_updated",
+     "sequence": 9,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402500,
+     "item_id": "id-1",
+     "kind": "work_item_linked",
+     "sequence": 10,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402510,
+     "item_id": "id-1",
+     "kind": "work_item_linked",
+     "sequence": 11,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402510,
+     "item_id": "id-1",
+     "kind": "work_item_linked",
+     "sequence": 12,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402510,
+     "item_id": "id-1",
+     "kind": "work_item_link_dismissed",
+     "sequence": 13,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-1",
+     "kind": "work_item_link_dismissed",
+     "sequence": 14,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-3",
+     "kind": "work_item_linked",
+     "sequence": 15,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-3",
+     "kind": "work_item_linked",
+     "sequence": 16,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-3",
+     "kind": "work_item_linked",
+     "sequence": 17,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-1",
+     "kind": "work_item_roots_updated",
+     "sequence": 18,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-1",
+     "kind": "work_item_steps_updated",
+     "sequence": 19,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_steps_updated",
+     "sequence": 20,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_note_updated",
+     "sequence": 21,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_note_updated",
+     "sequence": 22,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_status_updated",
+     "sequence": 23,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402540,
+     "item_id": "id-2",
+     "kind": "work_item_archived",
+     "sequence": 24,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402540,
+     "item_id": "id-4",
+     "kind": "work_item_archived",
+     "sequence": 25,
+     "workspace_id": "ws-2"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-4",
+     "kind": "work_item_restored",
+     "sequence": 26,
+     "workspace_id": "ws-2"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-1",
+     "kind": "work_item_pr_updated",
+     "sequence": 27,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-14",
+     "kind": "work_item_created",
+     "sequence": 28,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-4",
+     "kind": "work_item_linked",
+     "sequence": 29,
+     "workspace_id": "ws-2"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-2",
+     "kind": "work_item_status_updated",
+     "sequence": 30,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-2",
+     "kind": "work_item_roots_updated",
+     "sequence": 31,
+     "workspace_id": "ws-1"
+    }
+   ]
+  },
+  {
+   "op": "changes",
+   "after": 7,
+   "result": [
+    {
+     "at_ms": 1795946402500,
+     "item_id": "id-3",
+     "kind": "work_item_snapshot_updated",
+     "sequence": 8,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402500,
+     "item_id": "id-3",
+     "kind": "work_item_snapshot_updated",
+     "sequence": 9,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402500,
+     "item_id": "id-1",
+     "kind": "work_item_linked",
+     "sequence": 10,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402510,
+     "item_id": "id-1",
+     "kind": "work_item_linked",
+     "sequence": 11,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402510,
+     "item_id": "id-1",
+     "kind": "work_item_linked",
+     "sequence": 12,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402510,
+     "item_id": "id-1",
+     "kind": "work_item_link_dismissed",
+     "sequence": 13,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-1",
+     "kind": "work_item_link_dismissed",
+     "sequence": 14,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-3",
+     "kind": "work_item_linked",
+     "sequence": 15,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-3",
+     "kind": "work_item_linked",
+     "sequence": 16,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-3",
+     "kind": "work_item_linked",
+     "sequence": 17,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-1",
+     "kind": "work_item_roots_updated",
+     "sequence": 18,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402520,
+     "item_id": "id-1",
+     "kind": "work_item_steps_updated",
+     "sequence": 19,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_steps_updated",
+     "sequence": 20,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_note_updated",
+     "sequence": 21,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_note_updated",
+     "sequence": 22,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402530,
+     "item_id": "id-1",
+     "kind": "work_item_status_updated",
+     "sequence": 23,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402540,
+     "item_id": "id-2",
+     "kind": "work_item_archived",
+     "sequence": 24,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402540,
+     "item_id": "id-4",
+     "kind": "work_item_archived",
+     "sequence": 25,
+     "workspace_id": "ws-2"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-4",
+     "kind": "work_item_restored",
+     "sequence": 26,
+     "workspace_id": "ws-2"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-1",
+     "kind": "work_item_pr_updated",
+     "sequence": 27,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-14",
+     "kind": "work_item_created",
+     "sequence": 28,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-4",
+     "kind": "work_item_linked",
+     "sequence": 29,
+     "workspace_id": "ws-2"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-2",
+     "kind": "work_item_status_updated",
+     "sequence": 30,
+     "workspace_id": "ws-1"
+    },
+    {
+     "at_ms": 1795946402550,
+     "item_id": "id-2",
+     "kind": "work_item_roots_updated",
+     "sequence": 31,
+     "workspace_id": "ws-1"
+    }
+   ]
+  },
+  {
+   "op": "changes",
+   "after": 100000,
+   "result": []
+  },
+  {
+   "op": "list",
+   "result": {
+    "items": [
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946402550,
+      "external_key": "OPS-2",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-14",
+      "kind": "jira",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "OPS-1",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-4",
+      "kind": "local",
+      "revision": 3,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": true,
+      "workspace_id": "ws-2"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "DF2-1",
+      "created_at_ms": 1795946400000,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-1",
+      "kind": "local",
+      "revision": 5,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402530,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946400000,
+      "external_key": "AB-1",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-3",
+      "kind": "jira",
+      "revision": 4,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402500,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-3",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-5",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-4",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-6",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     }
+    ],
+    "next_cursor": ""
+   }
+  },
+  {
+   "op": "list",
+   "include_archived": true,
+   "result": {
+    "items": [
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946402550,
+      "external_key": "OPS-2",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-14",
+      "kind": "jira",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": 1795946402540,
+      "board_key": "DF2-2",
+      "created_at_ms": 1795946400000,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-2",
+      "kind": "local",
+      "revision": 4,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "OPS-1",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-4",
+      "kind": "local",
+      "revision": 3,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": true,
+      "workspace_id": "ws-2"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "DF2-1",
+      "created_at_ms": 1795946400000,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-1",
+      "kind": "local",
+      "revision": 5,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402530,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946400000,
+      "external_key": "AB-1",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-3",
+      "kind": "jira",
+      "revision": 4,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402500,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-3",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-5",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-4",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-6",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     }
+    ],
+    "next_cursor": ""
+   }
+  },
+  {
+   "op": "list",
+   "view": "mine",
+   "result": {
+    "items": [
+     {
+      "archived_at_ms": null,
+      "board_key": "OPS-1",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-4",
+      "kind": "local",
+      "revision": 3,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": true,
+      "workspace_id": "ws-2"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "DF2-1",
+      "created_at_ms": 1795946400000,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-1",
+      "kind": "local",
+      "revision": 5,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402530,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946400000,
+      "external_key": "AB-1",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-3",
+      "kind": "jira",
+      "revision": 4,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402500,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-3",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-5",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-4",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-6",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     }
+    ],
+    "next_cursor": ""
+   }
+  },
+  {
+   "op": "list",
+   "workspace": "ws-2",
+   "view": "all",
+   "result": {
+    "items": [
+     {
+      "archived_at_ms": null,
+      "board_key": "OPS-1",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-4",
+      "kind": "local",
+      "revision": 3,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": true,
+      "workspace_id": "ws-2"
+     }
+    ],
+    "next_cursor": ""
+   }
+  },
+  {
+   "op": "list",
+   "status": "todo",
+   "result": {
+    "items": [
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946402550,
+      "external_key": "OPS-2",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-14",
+      "kind": "jira",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-3",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-5",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "NEW-4",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-6",
+      "kind": "local",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946401500,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     }
+    ],
+    "next_cursor": ""
+   }
+  },
+  {
+   "op": "list",
+   "limit": 2,
+   "result": {
+    "items": [
+     {
+      "archived_at_ms": null,
+      "board_key": "",
+      "created_at_ms": 1795946402550,
+      "external_key": "OPS-2",
+      "external_site": "acme.atlassian.net",
+      "item_id": "id-14",
+      "kind": "jira",
+      "revision": 1,
+      "snapshot": null,
+      "status": "todo",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": true,
+      "workspace_id": "ws-1"
+     },
+     {
+      "archived_at_ms": null,
+      "board_key": "OPS-1",
+      "created_at_ms": 1795946401500,
+      "external_key": "",
+      "external_site": "",
+      "item_id": "id-4",
+      "kind": "local",
+      "revision": 3,
+      "snapshot": null,
+      "status": "in_progress",
+      "title": "",
+      "updated_at_ms": 1795946402550,
+      "vault_locked": true,
+      "workspace_id": "ws-2"
+     }
+    ],
+    "next_cursor": "eyJ1IjoxNzk1OTQ2NDAyNTUwLCJpIjoiaWQtNCJ9"
+   }
+  },
+  {
+   "op": "list",
+   "cursor": "!",
+   "error": "invalid_argument: invalid cursor"
+  },
+  {
+   "op": "walk",
+   "include_archived": true,
+   "limit": 2,
+   "result": [
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "",
+       "created_at_ms": 1795946402550,
+       "external_key": "OPS-2",
+       "external_site": "acme.atlassian.net",
+       "item_id": "id-14",
+       "kind": "jira",
+       "revision": 1,
+       "snapshot": null,
+       "status": "todo",
+       "title": "",
+       "updated_at_ms": 1795946402550,
+       "vault_locked": true,
+       "workspace_id": "ws-1"
+      },
+      {
+       "archived_at_ms": 1795946402540,
+       "board_key": "DF2-2",
+       "created_at_ms": 1795946400000,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-2",
+       "kind": "local",
+       "revision": 4,
+       "snapshot": null,
+       "status": "todo",
+       "title": "",
+       "updated_at_ms": 1795946402550,
+       "vault_locked": true,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAyNTUwLCJpIjoiaWQtMiJ9"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "OPS-1",
+       "created_at_ms": 1795946401500,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-4",
+       "kind": "local",
+       "revision": 3,
+       "snapshot": null,
+       "status": "in_progress",
+       "title": "",
+       "updated_at_ms": 1795946402550,
+       "vault_locked": true,
+       "workspace_id": "ws-2"
+      },
+      {
+       "archived_at_ms": null,
+       "board_key": "DF2-1",
+       "created_at_ms": 1795946400000,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-1",
+       "kind": "local",
+       "revision": 5,
+       "snapshot": null,
+       "status": "in_progress",
+       "title": "",
+       "updated_at_ms": 1795946402530,
+       "vault_locked": true,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAyNTMwLCJpIjoiaWQtMSJ9"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "",
+       "created_at_ms": 1795946400000,
+       "external_key": "AB-1",
+       "external_site": "acme.atlassian.net",
+       "item_id": "id-3",
+       "kind": "jira",
+       "revision": 4,
+       "snapshot": null,
+       "status": "in_progress",
+       "title": "",
+       "updated_at_ms": 1795946402500,
+       "vault_locked": true,
+       "workspace_id": "ws-1"
+      },
+      {
+       "archived_at_ms": null,
+       "board_key": "NEW-3",
+       "created_at_ms": 1795946401500,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-5",
+       "kind": "local",
+       "revision": 1,
+       "snapshot": null,
+       "status": "todo",
+       "title": "",
+       "updated_at_ms": 1795946401500,
+       "vault_locked": true,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAxNTAwLCJpIjoiaWQtNSJ9"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "NEW-4",
+       "created_at_ms": 1795946401500,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-6",
+       "kind": "local",
+       "revision": 1,
+       "snapshot": null,
+       "status": "todo",
+       "title": "",
+       "updated_at_ms": 1795946401500,
+       "vault_locked": true,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": ""
+    }
+   ]
+  },
+  {
+   "op": "walk",
+   "limit": 1,
+   "result": [
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "",
+       "created_at_ms": 1795946402550,
+       "external_key": "OPS-2",
+       "external_site": "acme.atlassian.net",
+       "item_id": "id-14",
+       "kind": "jira",
+       "revision": 1,
+       "snapshot": null,
+       "status": "todo",
+       "title": "",
+       "updated_at_ms": 1795946402550,
+       "vault_locked": true,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAyNTUwLCJpIjoiaWQtMTQifQ"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "OPS-1",
+       "created_at_ms": 1795946401500,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-4",
+       "kind": "local",
+       "revision": 3,
+       "snapshot": null,
+       "status": "in_progress",
+       "title": "",
+       "updated_at_ms": 1795946402550,
+       "vault_locked": true,
+       "workspace_id": "ws-2"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAyNTUwLCJpIjoiaWQtNCJ9"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "DF2-1",
+       "created_at_ms": 1795946400000,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-1",
+       "kind": "local",
+       "revision": 5,
+       "snapshot": null,
+       "status": "in_progress",
+       "title": "",
+       "updated_at_ms": 1795946402530,
+       "vault_locked": true,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAyNTMwLCJpIjoiaWQtMSJ9"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "",
+       "created_at_ms": 1795946400000,
+       "external_key": "AB-1",
+       "external_site": "acme.atlassian.net",
+       "item_id": "id-3",
+       "kind": "jira",
+       "revision": 4,
+       "snapshot": null,
+       "status": "in_progress",
+       "title": "",
+       "updated_at_ms": 1795946402500,
+       "vault_locked": true,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAyNTAwLCJpIjoiaWQtMyJ9"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "NEW-3",
+       "created_at_ms": 1795946401500,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-5",
+       "kind": "local",
+       "revision": 1,
+       "snapshot": null,
+       "status": "todo",
+       "title": "",
+       "updated_at_ms": 1795946401500,
+       "vault_locked": true,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": "eyJ1IjoxNzk1OTQ2NDAxNTAwLCJpIjoiaWQtNSJ9"
+    },
+    {
+     "items": [
+      {
+       "archived_at_ms": null,
+       "board_key": "NEW-4",
+       "created_at_ms": 1795946401500,
+       "external_key": "",
+       "external_site": "",
+       "item_id": "id-6",
+       "kind": "local",
+       "revision": 1,
+       "snapshot": null,
+       "status": "todo",
+       "title": "",
+       "updated_at_ms": 1795946401500,
+       "vault_locked": true,
+       "workspace_id": "ws-1"
+      }
+     ],
+     "next_cursor": ""
+    }
+   ]
+  },
+  {
+   "op": "board",
+   "workspace": "ws-1",
+   "result": {
+    "key_prefix": "NEW",
+    "next_number": 5,
+    "revision": 4,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "board",
+   "workspace": "ws-2",
+   "result": {
+    "key_prefix": "OPS",
+    "next_number": 2,
+    "revision": 1,
+    "workspace_id": "ws-2"
+   }
+  },
+  {
+   "op": "board",
+   "workspace": "ws-9",
+   "error": "workitems.not_found: work item board not found"
+  },
+  {
+   "op": "find_local",
+   "key": " OPS-1 ",
+   "result": [
+    {
+     "external_site": "",
+     "item_id": "id-4",
+     "workspace_id": "ws-2"
+    }
+   ]
+  },
+  {
+   "op": "find_local",
+   "workspace": "ws-9",
+   "key": "OPS-1",
+   "result": []
+  },
+  {
+   "op": "find_jira",
+   "key": "AB-1",
+   "result": [
+    {
+     "external_site": "acme.atlassian.net",
+     "item_id": "id-3",
+     "workspace_id": "ws-1"
+    }
+   ]
+  },
+  {
+   "op": "find_jira",
+   "key": " ",
+   "result": []
+  },
+  {
+   "op": "known",
+   "result": {
+    "AB": true,
+    "CFG": true,
+    "NOPE": false,
+    "OPS": true
+   }
+  },
+  {
+   "op": "get",
+   "item": "none",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "get",
+   "item": "id-1",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "DF2-1",
+    "created_at_ms": 1795946400000,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-1",
+    "kind": "local",
+    "links": [
+     {
+      "first_at_ms": 1795946402500,
+      "item_id": "id-1",
+      "last_at_ms": 1795946402510,
+      "link_id": "id-7",
+      "source": "manual",
+      "state": "dismissed",
+      "target_kind": "session",
+      "target_ref": "sess-1"
+     },
+     {
+      "first_at_ms": 1795946402520,
+      "item_id": "id-1",
+      "last_at_ms": 1795946402520,
+      "link_id": "id-8",
+      "source": "manual",
+      "state": "dismissed",
+      "target_kind": "branch",
+      "target_ref": "feat/\u003cx\u003e"
+     }
+    ],
+    "note": null,
+    "revision": 5,
+    "roots": [
+     "repo-a",
+     "repo-b"
+    ],
+    "snapshot": null,
+    "status": "in_progress",
+    "steps": [],
+    "title": "",
+    "updated_at_ms": 1795946402530,
+    "vault_locked": true,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "get",
+   "item": "id-2",
+   "result": {
+    "archived_at_ms": 1795946402540,
+    "board_key": "DF2-2",
+    "created_at_ms": 1795946400000,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-2",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 4,
+    "roots": [
+     "repo-z"
+    ],
+    "snapshot": null,
+    "status": "todo",
+    "steps": [],
+    "title": "",
+    "updated_at_ms": 1795946402550,
+    "vault_locked": true,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "get",
+   "item": "id-3",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "",
+    "created_at_ms": 1795946400000,
+    "external_key": "AB-1",
+    "external_site": "acme.atlassian.net",
+    "item_id": "id-3",
+    "kind": "jira",
+    "links": [
+     {
+      "first_at_ms": 1795946402520,
+      "item_id": "id-3",
+      "last_at_ms": 1795946402520,
+      "link_id": "id-10",
+      "source": "manual",
+      "state": "suggested",
+      "target_kind": "session",
+      "target_ref": "sess-2"
+     },
+     {
+      "first_at_ms": 1795946402520,
+      "item_id": "id-3",
+      "last_at_ms": 1795946402520,
+      "link_id": "id-9",
+      "source": "team_task",
+      "state": "linked",
+      "target_kind": "session",
+      "target_ref": "sess-1"
+     }
+    ],
+    "note": null,
+    "revision": 4,
+    "roots": [],
+    "snapshot": null,
+    "status": "in_progress",
+    "steps": [],
+    "title": "",
+    "updated_at_ms": 1795946402500,
+    "vault_locked": true,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "get",
+   "item": "id-4",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "OPS-1",
+    "created_at_ms": 1795946401500,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-4",
+    "kind": "local",
+    "links": [
+     {
+      "first_at_ms": 1795946402550,
+      "item_id": "id-4",
+      "last_at_ms": 1795946402550,
+      "link_id": "id-15",
+      "source": "prompt",
+      "state": "linked",
+      "target_kind": "session",
+      "target_ref": "sess-9"
+     }
+    ],
+    "note": null,
+    "revision": 3,
+    "roots": [],
+    "snapshot": null,
+    "status": "in_progress",
+    "steps": [],
+    "title": "",
+    "updated_at_ms": 1795946402550,
+    "vault_locked": true,
+    "workspace_id": "ws-2"
+   }
+  },
+  {
+   "op": "get",
+   "item": "id-5",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "NEW-3",
+    "created_at_ms": 1795946401500,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-5",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 1,
+    "roots": [],
+    "snapshot": null,
+    "status": "todo",
+    "steps": [],
+    "title": "",
+    "updated_at_ms": 1795946401500,
+    "vault_locked": true,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "get",
+   "item": "id-6",
+   "result": {
+    "archived_at_ms": null,
+    "board_key": "NEW-4",
+    "created_at_ms": 1795946401500,
+    "external_key": "",
+    "external_site": "",
+    "item_id": "id-6",
+    "kind": "local",
+    "links": [],
+    "note": null,
+    "revision": 1,
+    "roots": [],
+    "snapshot": null,
+    "status": "todo",
+    "steps": [],
+    "title": "",
+    "updated_at_ms": 1795946401500,
+    "vault_locked": true,
+    "workspace_id": "ws-1"
+   }
+  },
+  {
+   "op": "get",
+   "item": "id-7",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "get",
+   "item": "id-8",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "get",
+   "item": "id-9",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "get",
+   "item": "id-10",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "get",
+   "item": "id-11",
+   "error": "workitems.not_found: work item not found"
+  },
+  {
+   "op": "get",
+   "item": "id-12",
+   "error": "workitems.not_found: work item not found"
+  }
+ ],
+ "rows": {
+  "work_item_boards": [
+   [
+    "ws-1",
+    "NEW",
+    5,
+    4
+   ],
+   [
+    "ws-2",
+    "OPS",
+    2,
+    1
+   ]
+  ],
+  "work_item_events": [
+   [
+    1,
+    "id-1",
+    "ws-1",
+    "work_item_created",
+    1795946400000
+   ],
+   [
+    2,
+    "id-2",
+    "ws-1",
+    "work_item_created",
+    1795946400000
+   ],
+   [
+    3,
+    "id-3",
+    "ws-1",
+    "work_item_created",
+    1795946400000
+   ],
+   [
+    4,
+    "id-4",
+    "ws-2",
+    "work_item_created",
+    1795946401500
+   ],
+   [
+    5,
+    "id-5",
+    "ws-1",
+    "work_item_created",
+    1795946401500
+   ],
+   [
+    6,
+    "id-6",
+    "ws-1",
+    "work_item_created",
+    1795946401500
+   ],
+   [
+    7,
+    "id-3",
+    "ws-1",
+    "work_item_snapshot_updated",
+    1795946401500
+   ],
+   [
+    8,
+    "id-3",
+    "ws-1",
+    "work_item_snapshot_updated",
+    1795946402500
+   ],
+   [
+    9,
+    "id-3",
+    "ws-1",
+    "work_item_snapshot_updated",
+    1795946402500
+   ],
+   [
+    10,
+    "id-1",
+    "ws-1",
+    "work_item_linked",
+    1795946402500
+   ],
+   [
+    11,
+    "id-1",
+    "ws-1",
+    "work_item_linked",
+    1795946402510
+   ],
+   [
+    12,
+    "id-1",
+    "ws-1",
+    "work_item_linked",
+    1795946402510
+   ],
+   [
+    13,
+    "id-1",
+    "ws-1",
+    "work_item_link_dismissed",
+    1795946402510
+   ],
+   [
+    14,
+    "id-1",
+    "ws-1",
+    "work_item_link_dismissed",
+    1795946402520
+   ],
+   [
+    15,
+    "id-3",
+    "ws-1",
+    "work_item_linked",
+    1795946402520
+   ],
+   [
+    16,
+    "id-3",
+    "ws-1",
+    "work_item_linked",
+    1795946402520
+   ],
+   [
+    17,
+    "id-3",
+    "ws-1",
+    "work_item_linked",
+    1795946402520
+   ],
+   [
+    18,
+    "id-1",
+    "ws-1",
+    "work_item_roots_updated",
+    1795946402520
+   ],
+   [
+    19,
+    "id-1",
+    "ws-1",
+    "work_item_steps_updated",
+    1795946402520
+   ],
+   [
+    20,
+    "id-1",
+    "ws-1",
+    "work_item_steps_updated",
+    1795946402530
+   ],
+   [
+    21,
+    "id-1",
+    "ws-1",
+    "work_item_note_updated",
+    1795946402530
+   ],
+   [
+    22,
+    "id-1",
+    "ws-1",
+    "work_item_note_updated",
+    1795946402530
+   ],
+   [
+    23,
+    "id-1",
+    "ws-1",
+    "work_item_status_updated",
+    1795946402530
+   ],
+   [
+    24,
+    "id-2",
+    "ws-1",
+    "work_item_archived",
+    1795946402540
+   ],
+   [
+    25,
+    "id-4",
+    "ws-2",
+    "work_item_archived",
+    1795946402540
+   ],
+   [
+    26,
+    "id-4",
+    "ws-2",
+    "work_item_restored",
+    1795946402550
+   ],
+   [
+    27,
+    "id-1",
+    "ws-1",
+    "work_item_pr_updated",
+    1795946402550
+   ],
+   [
+    28,
+    "id-14",
+    "ws-1",
+    "work_item_created",
+    1795946402550
+   ],
+   [
+    29,
+    "id-4",
+    "ws-2",
+    "work_item_linked",
+    1795946402550
+   ],
+   [
+    30,
+    "id-2",
+    "ws-1",
+    "work_item_status_updated",
+    1795946402550
+   ],
+   [
+    31,
+    "id-2",
+    "ws-1",
+    "work_item_roots_updated",
+    1795946402550
+   ]
+  ],
+  "work_item_links": [
+   [
+    "id-10",
+    "id-3",
+    "session",
+    "sess-2",
+    "manual",
+    "suggested",
+    1795946402520,
+    1795946402520
+   ],
+   [
+    "id-15",
+    "id-4",
+    "session",
+    "sess-9",
+    "prompt",
+    "linked",
+    1795946402550,
+    1795946402550
+   ],
+   [
+    "id-7",
+    "id-1",
+    "session",
+    "sess-1",
+    "manual",
+    "dismissed",
+    1795946402500,
+    1795946402510
+   ],
+   [
+    "id-8",
+    "id-1",
+    "branch",
+    "feat/<x>",
+    "manual",
+    "dismissed",
+    1795946402520,
+    1795946402520
+   ],
+   [
+    "id-9",
+    "id-3",
+    "session",
+    "sess-1",
+    "team_task",
+    "linked",
+    1795946402520,
+    1795946402520
+   ]
+  ],
+  "work_item_notes": [
+   [
+    "id-1",
+    2,
+    {
+     "plain": "second",
+     "sealed": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoiRWpZVFZwd0wzOVdoRXBhbDRuU2llb1NnV0xaN0JKamUiLCJjaXBoZXJ0ZXh0IjoicGEvbEdvL2FJU2xHTWhHRHhZc3hDeUxQY1hGUzZRPT0ifQ=="
+    }
+   ]
+  ],
+  "work_item_roots": [
+   [
+    "id-1",
+    "repo-a"
+   ],
+   [
+    "id-1",
+    "repo-b"
+   ],
+   [
+    "id-2",
+    "repo-z"
+   ]
+  ],
+  "work_item_snapshots": [
+   [
+    "id-3",
+    "transcript",
+    "In <Review> & \u2028",
+    "in_progress",
+    1796119200001,
+    {
+     "plain": "{\"title\":\"Newer \\u003c\\u0026\\u003e \\u2029\",\"assignee\":\"x\\\"y\\\\z\\n\\r\\t\\b\\f\\u0000\\u001f \\u003ca\\u0026b\\u003e \\u2028\\u2029 Tiếng Việt 🎈\",\"fields\":{\"Z\":\"1\",\"a\":\"x\\\"y\\\\z\\n\\r\\t\\b\\f\\u0000\\u001f \\u003ca\\u0026b\\u003e \\u2028\\u2029 Tiếng Việt 🎈\",\"b\":\"2\"}}",
+     "sealed": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoiVlIvdExZZllLYkFXenlhR0kyTXBuVFh1MVFwUTVRMVIiLCJjaXBoZXJ0ZXh0IjoiRytsQzcyL1dOQmtpMktpRG9PT0Vld09zeXZla1BQWVgzK0h2czhDY3IvQlJ1aWh6YlBncHEweGltRmVVV1ZnQUFyNXRHbmd2YkVaTStnRDQrQjFzMU44K1VnMXVtaU5QZlRIVXJBV0RWR0JDU0hmTG9QQUx4VXFWd2NLZEVvYSt1b1hXcHYrdFFWNkFlbkpMSEl2UERlVmdsWVNqeWd6bGlmNUw1TWdpd3RNMFBSRlp1VUVrcllXL3REVzZXNWZ2S1cxZVFta1Y5Y29qQXJoWnprSXU3bkFBL3dQQUxSeDBGMTQzM1o0L1V3WUFoUHI0bkhRTmtqdWtCVlk1b2g2VHZlUjIzSDVxSXU4T0NZQUg2VlNUbVFueW9XMVF2LzRVMXUvVUFsRElINFZ6QXN0aVpnRllvcHFDUkQvaXBPendLalhhSXYyaXdCclVrTnp5dmZadit1clVrOEVBZE9lVDZWZ3BtaHM5N0VMai9Pcz0ifQ=="
+    }
+   ]
+  ],
+  "work_item_steps": [
+   [
+    "id-13",
+    "id-1",
+    1,
+    0,
+    {
+     "plain": "new",
+     "sealed": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoiY0xCYjhJY2t2NkJNSitXWnpMSHlvOWNKdEx3RVVwNjUiLCJjaXBoZXJ0ZXh0IjoiblB0KzByREsyMmM3SktWNmh0NHpGWCtMRnc9PSJ9"
+    }
+   ],
+   [
+    "kept",
+    "id-1",
+    0,
+    1,
+    {
+     "plain": "kept",
+     "sealed": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoiMjJXcHlJRURVVXZsVmRzODF4bzBMbmE2RUJ4TVVzOGgiLCJjaXBoZXJ0ZXh0IjoiL0FxQW5tcGdBN09lankzMitySDFZc0dlUHJrPSJ9"
+    }
+   ]
+  ],
+  "work_items": [
+   [
+    "id-1",
+    "local",
+    "",
+    "",
+    "DF2-1",
+    "ws-1",
+    "in_progress",
+    null,
+    5,
+    1795946400000,
+    1795946402530,
+    {
+     "plain": "x\"y\\z\n\r\t\b\f\u0000\u001f <a&b> \u2028\u2029 Tiếng Việt 🎈",
+     "sealed": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoiWDNvcGwyaFhGMU1FYU0xdHUwaC92NTBENGtRdm5MR0EiLCJjaXBoZXJ0ZXh0IjoidE9qQ2RvWmtQellrMXM4NDVPRUUvck9zZkl3Z09mRGNTOUh5bVB1NGhSaThId0labkR1WnlKQkNOaHBjZXA5UU9XbXFLT2pKeEc5MFIyVWlpUkE9In0="
+    }
+   ],
+   [
+    "id-14",
+    "jira",
+    "OPS-2",
+    "acme.atlassian.net",
+    "",
+    "ws-1",
+    "todo",
+    null,
+    1,
+    1795946402550,
+    1795946402550,
+    {
+     "plain": "",
+     "sealed": ""
+    }
+   ],
+   [
+    "id-2",
+    "local",
+    "",
+    "",
+    "DF2-2",
+    "ws-1",
+    "todo",
+    1795946402540,
+    4,
+    1795946400000,
+    1795946402550,
+    {
+     "plain": "Second",
+     "sealed": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoiZkFxZm9XMXphZndiekdJazRDN1FZcXhoOTczV3dTYlMiLCJjaXBoZXJ0ZXh0IjoiZzBhUXVsUmxtdXQ0ejB0aE1EV1FWTkNiQytZd3ZnPT0ifQ=="
+    }
+   ],
+   [
+    "id-3",
+    "jira",
+    "AB-1",
+    "acme.atlassian.net",
+    "",
+    "ws-1",
+    "in_progress",
+    null,
+    4,
+    1795946400000,
+    1795946402500,
+    {
+     "plain": "",
+     "sealed": ""
+    }
+   ],
+   [
+    "id-4",
+    "local",
+    "",
+    "",
+    "OPS-1",
+    "ws-2",
+    "in_progress",
+    null,
+    3,
+    1795946401500,
+    1795946402550,
+    {
+     "plain": "Third",
+     "sealed": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoiU0JJeXhGUWZTb3lBbTJLTnd1bHZKWVgzYVV4ZjRzeDQiLCJjaXBoZXJ0ZXh0IjoidWJ3L1lGN0hReS9QM1FyV1l4eXFPU2RnMk14RiJ9"
+    }
+   ],
+   [
+    "id-5",
+    "local",
+    "",
+    "",
+    "NEW-3",
+    "ws-1",
+    "todo",
+    null,
+    1,
+    1795946401500,
+    1795946401500,
+    {
+     "plain": "Fourth",
+     "sealed": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoicXFNN1FNeXpUbGkwTlZoSXoxNGRiZjE3WTQ0NHdjeTYiLCJjaXBoZXJ0ZXh0IjoiYk1IM1dma0RveG5CbW13cy9obDdITUJmNEJQTzBnPT0ifQ=="
+    }
+   ],
+   [
+    "id-6",
+    "local",
+    "",
+    "",
+    "NEW-4",
+    "ws-1",
+    "todo",
+    null,
+    1,
+    1795946401500,
+    1795946401500,
+    {
+     "plain": "Fifth",
+     "sealed": "eyJ2ZXJzaW9uIjoyLCJhbGdvcml0aG0iOiJ4Y2hhY2hhMjAtcG9seTEzMDUiLCJrZXlfaWQiOiJ2MSIsIm5vbmNlIjoiaUlxTFVQdFZZZ3Z2dWZCVW1HMkJDMnZ2U0w4QkptRG0iLCJjaXBoZXJ0ZXh0IjoiQjRiWVVVRjBJVnJERkZvVjlEQ203Y29hUmV3cyJ9"
+    }
+   ]
+  ]
+ }
+}

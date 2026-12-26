@@ -989,6 +989,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "fugue-workitems"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "fugue-platform",
+ "fugue-storage",
+ "fugue-urlpolicy",
+ "fugue-vault",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tokio",
+ "unicode-general-category",
+ "zeroize",
+]
+
+[[package]]
 name = "fugue-workspace"
 version = "0.0.0"
 dependencies = [
