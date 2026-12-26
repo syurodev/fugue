@@ -122,7 +122,7 @@ impl Vendor {
         self.controls.lock().unwrap().push(request);
         self.control_gate.pass().await;
         if self.control_fails.load(Ordering::SeqCst) {
-            return Err(Error::new(Code::FailedPrecondition, format!("the vendor wrote {}", super::SECRET)));
+            return Err(Error::new(Code::VendorInvalidProfile, format!("the vendor wrote {}", super::SECRET)));
         }
         Ok(())
     }

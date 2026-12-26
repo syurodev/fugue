@@ -55,6 +55,30 @@ async fn no_steer_reaches_the_vendor_without_a_turn_after_a_stop_or_with_a_locke
     host.stop().await;
 }
 
+// One thread: the second steer must be queued before the vault is locked.
+#[tokio::test]
+async fn a_steer_waiting_for_the_actor_asks_the_vault_again() {
+    let (host, session) = running().await;
+    host.vendor.steer_gate.hold();
+    let waiting = |command: &'static str, said: &'static str| {
+        let (service, message) = (Arc::clone(&host.service), text(&session, said));
+        tokio::spawn(async move { service.steer_command(command, message).await })
+    };
+    let first = waiting("steer-1", "first");
+    host.vendor.steer_gate.entered.notified().await;
+    let second = waiting("steer-2", "second");
+    for _ in 0..4 {
+        host.state(&session).await;
+        run_others().await;
+    }
+    host.data.vault.lock();
+    host.vendor.steer_gate.release();
+    let _ = first.await.unwrap();
+    assert_eq!(second.await.unwrap().unwrap_err().code, Code::VendorVaultLocked);
+    assert_eq!(host.vendor.steered(), ["turn-1:first"]);
+    host.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steer_never_lands_in_a_turn_the_user_did_not_see() {
     let (host, session) = running().await;
