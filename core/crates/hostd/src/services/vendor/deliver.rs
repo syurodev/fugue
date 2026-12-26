@@ -65,6 +65,15 @@ impl Claim {
     }
 }
 
+/// How the transcript names who wrote `input`.
+pub(super) fn origin_of(input: &Input) -> &'static str {
+    if input.origin == InputOrigin::Fugue {
+        "fugue"
+    } else {
+        "user"
+    }
+}
+
 pub(super) fn stopped() -> Failed {
     Failed::new(Code::Canceled, "the message was stopped before it reached the vendor")
 }
@@ -90,7 +99,7 @@ impl Actor {
     async fn start_turn(&mut self, input: Input, claim: Claim) -> Result<Result<(), Failed>, Fault> {
         // The baseline precedes the input, so the diff holds only what the turn changed.
         let baseline = self.baseline().await;
-        let origin = if input.origin == InputOrigin::Fugue { "fugue" } else { "user" };
+        let origin = origin_of(&input);
         let text = input.text.clone();
         let turn = match self.hand_over(input, &claim).await {
             Ok(Ok(turn)) => turn,
@@ -126,12 +135,9 @@ impl Actor {
         self.track(&turn.id, baseline);
         self.state = next;
         self.log(LogLevel::Info, &format!("vendor turn started turn_id={}", turn.id));
-        let metadata = Metadata::UserMessage(UserMessageMetadata { origin: origin.to_owned() });
-        let content = Content::UserMessage(UserMessageContent { text, attachments: Vec::new() });
-        let Some(item) = self.item(&turn.id, Kind::UserMessage, metadata, Some(content)) else {
+        if !self.record_message(&turn.id, origin, text).await? {
             return Ok(Err(unrecorded()));
-        };
-        self.record(item).await.map_err(Fault::handed)?;
+        }
         self.crash_point();
         // Without the mark a retry after a restart answers "unknown", which is still safe.
         if self.host.transcripts.records().command_delivered(&self.info.id, &claim.key).await.is_err() {
@@ -139,6 +145,16 @@ impl Actor {
         }
         self.sync_permission_mode().await.map_err(Fault::handed)?;
         Ok(Ok(()))
+    }
+
+    /// Stores the message the vendor took as a row of `turn`; `false` when the item could get no
+    /// identity.
+    pub(super) async fn record_message(&mut self, turn: &str, origin: &str, text: String) -> Result<bool, Fault> {
+        let metadata = Metadata::UserMessage(UserMessageMetadata { origin: origin.to_owned() });
+        let content = Content::UserMessage(UserMessageContent { text, attachments: Vec::new() });
+        let Some(item) = self.item(turn, Kind::UserMessage, metadata, Some(content)) else { return Ok(false) };
+        self.record(item).await.map_err(Fault::handed)?;
+        Ok(true)
     }
 
     /// Gives back the claim of a command whose message never reached the vendor.

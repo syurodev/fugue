@@ -1,0 +1,50 @@
+//! What the first trial with the real CLI showed in the rows (FUG-660).
+
+use serde_json::json;
+
+use crate::item::Kind;
+use crate::row::{project, ProjectOptions, RowItem};
+use crate::view::FileSummary;
+
+fn item(id: &str, kind: Kind) -> RowItem {
+    RowItem { id: id.into(), turn_id: "turn-1".into(), kind, ..RowItem::default() }
+}
+
+/// An edit as the adapter records it: the call, and the change it made as an item of its own. The
+/// change names the file in its header, which need not be the path of the call.
+fn edit(id: &str, path: &str) -> [RowItem; 2] {
+    let mut call = item(id, Kind::ToolCall);
+    call.meta.tool = "Edit".into();
+    call.meta.status = "succeeded".into();
+    call.view.input = json!({ "file_path": path }).to_string();
+    let mut change = item(&format!("{id}-file"), Kind::FileChange);
+    change.meta.change_kind = "modify".into();
+    change.view.files = vec![FileSummary { header: path.rsplit('/').next().unwrap_or(path).into(), added: 1, removed: 1 }];
+    [call, change]
+}
+
+fn printed(items: &[RowItem]) -> String {
+    serde_json::to_string(&project(items, &ProjectOptions::default())).unwrap()
+}
+
+#[test]
+fn a_fold_of_edits_counts_the_files() {
+    let edits = |paths: [&str; 2]| printed(&[edit("toolu_1", paths[0]), edit("toolu_2", paths[1])].concat());
+    let two = edits(["/w/a/notes.md", "/w/b/notes.md"]);
+    assert!(two.contains("Edited 2 files"), "{two}");
+    let same = edits(["/w/notes.md", "/w/notes.md"]);
+    assert!(same.contains("Edited 1 file\""), "{same}");
+}
+
+#[test]
+fn an_answer_of_the_cli_itself_puts_no_model_in_the_footer() {
+    let mut said = item("m-1", Kind::AssistantMessage);
+    said.meta.model = "<synthetic>".into();
+    said.view.text = "Context usage".into();
+    let mut used = item("u-1", Kind::Usage);
+    used.meta.input_tokens = 10;
+    let mut asked = item("q-1", Kind::UserMessage);
+    asked.view.text = "/context".into();
+    let rows = printed(&[asked, said, used]);
+    assert!(rows.contains("tokens") && !rows.contains("synthetic"), "{rows}");
+}

@@ -1,6 +1,6 @@
 //! The inside of a work group: its entries, folds, header, running state and duration.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::extras::{nested_label, open_nested};
 use super::item::{format_duration, RowItem, STATUS_FAILED};
@@ -13,6 +13,8 @@ use crate::time::millis_between;
 
 /// How many neighbours of one verb fold into one line.
 const SUMMARY_MIN_RUN: usize = 4;
+/// What the adapter appends to a call's id for the file change the call made.
+const FILE_CHANGE_SUFFIX: &str = "-file";
 
 fn spec_of<'s>(specs: &'s HashMap<String, RowSpec>, id: &str) -> Option<&'s RowSpec> {
     specs.get(id)
@@ -86,7 +88,7 @@ fn append_run(
             key: format!("sum:{}", start.id),
             summary: true,
             verb,
-            label: summary_label(verb, i64::try_from(run.len()).unwrap_or(i64::MAX)),
+            label: summary_label(verb, i64::try_from(fold_count(verb, run, specs)).unwrap_or(i64::MAX)),
             item_ids: run.iter().map(|(item, _)| item.id.clone()).collect(),
             ..GroupEntry::default()
         });
@@ -98,6 +100,33 @@ fn append_run(
         children: children.get(item.id.as_str()).cloned().unwrap_or_default(),
         ..GroupEntry::default()
     }));
+}
+
+/// What a fold of `verb` counts. A verb of files counts distinct files, and one edit is a call and
+/// the change it made, so its two lines are one file; a line that names no file counts by its call.
+/// Every other verb counts its lines.
+fn fold_count(verb: &str, run: &[(&RowItem, &'static str)], specs: &HashMap<String, RowSpec>) -> usize {
+    if !matches!(verb, VERB_READ | VERB_EDITED | VERB_CREATED | VERB_DELETED) {
+        return run.len();
+    }
+    let call_of = |item: &RowItem| match item.id.strip_suffix(FILE_CHANGE_SUFFIX) {
+        Some(call) if item.kind == Kind::FileChange => call.to_owned(),
+        _ => item.id.clone(),
+    };
+    // The call's own line comes first and names the file as the call did.
+    let mut paths: HashMap<String, &str> = HashMap::new();
+    let mut calls: Vec<String> = Vec::new();
+    for (item, _) in run {
+        let call = call_of(item);
+        if !calls.contains(&call) {
+            calls.push(call.clone());
+        }
+        if let Some(spec) = spec_of(specs, &item.id).filter(|spec| !spec.path.is_empty()) {
+            paths.entry(call).or_insert(&spec.path);
+        }
+    }
+    let named: HashSet<&str> = paths.values().copied().collect();
+    named.len() + calls.iter().filter(|call| !paths.contains_key(*call)).count()
 }
 
 /// The first item's start to the last item's end when the host gave times, else the sum of the tool

@@ -15,8 +15,8 @@ use tokio::time::Instant;
 use super::command::{digest, hex, sha256, ANSWER_LIMIT};
 use super::deliver::Claim;
 use super::failure::{self, public, safe, state_refused, Failed};
-use super::finish::lost_run;
 use super::live::Command;
+use super::lost::lost_runs;
 use super::recover::Recorded;
 use super::start::{stopped, Profile, CLAUDE, SPAWN_LIMIT};
 use super::view::View;
@@ -281,7 +281,7 @@ impl VendorSessions {
             self.hold(&info.id, doubt);
         }
         let records = self.transcripts.records();
-        let mut events: Vec<_> = records.unsettled_items(&info.id).await.map_err(|err| public(&err))?.into_iter().map(lost_run).collect();
+        let mut events = lost_runs(records, &info.id).await.map_err(|err| public(&err))?;
         let mut closed = fugue_vendorstore::Event::new("VendorSessionClosed");
         "closed".clone_into(&mut closed.state);
         CloseReason::UserRequest.as_str().clone_into(&mut closed.close_reason);

@@ -23,6 +23,7 @@ mod finish;
 mod journal;
 mod line;
 mod live;
+mod lost;
 mod models;
 mod observe;
 mod ops;

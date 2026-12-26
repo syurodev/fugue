@@ -25,6 +25,7 @@ if [ "$scenario" = silent ]; then
 fi
 
 effort=medium
+running=
 while IFS= read -r line; do
   printf '%s\n' "$line" >> stdin.jsonl
   # Only control lines are cut apart: a long user line would take for ever.
@@ -54,6 +55,15 @@ while IFS= read -r line; do
       say '{"type":"control_request","request_id":"cli-1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}'
       say '{"type":"control_cancel_request","request_id":"cli-1"}' ;;
     hang | twice) ;;
+    # A command that runs until it is interrupted. As the real CLI, this does not heed the end of
+    # its input meanwhile.
+    tool)
+      running=1
+      say '{"type":"assistant","uuid":"a1","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"sleep 300"}}]}}' ;;
+    # The plan is approved: the CLI leaves plan mode and says so with a status that is none.
+    exitplan)
+      say '{"type":"system","subtype":"status","status":null,"permissionMode":"default","uuid":"s-1"}'
+      result ;;
     restart)
       for text in 'first ' 'second-TEXT'; do
         say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}'
@@ -79,12 +89,26 @@ while IFS= read -r line; do
   *'"subtype":"interrupt"'*)
     case "$scenario" in
     hang) ;;
-    twice) ok; result ;;
-    *) result ;;
+    tool)
+      running=
+      ok '{"still_queued":[]}'
+      say '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","is_error":true,"content":"stopped"}]}}'
+      say '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}'
+      result ;;
+    *) ok; result ;;
     esac ;;
   *'"subtype":"set_permission_mode"'*)
     mode=${line#*\"mode\":\"}
-    ok '{"mode":"'"${mode%%\"*}"'"}' ;;
+    mode=${mode%%\"*}
+    status='{"type":"system","subtype":"status","status":null,"permissionMode":"'"$mode"'","uuid":"s-mode"}'
+    if [ "$scenario" = late-mode ]; then
+      # The CLI leaves the mode again at once: both lines in one write.
+      printf '%s\n%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"'"$id"'","response":{"mode":"'"$mode"'"}}}' \
+        '{"type":"system","subtype":"status","status":null,"permissionMode":"default","uuid":"s-late"}'
+    else
+      ok '{"mode":"'"$mode"'"}'
+      say "$status"
+    fi ;;
   *'"subtype":"set_model"'*)
     if [ "$scenario" = controls ]; then ok; else respond error ',"error":"vendor-secret-text"'; fi ;;
   *'"subtype":"apply_flag_settings"'*)
@@ -100,3 +124,4 @@ while IFS= read -r line; do
   *'"subtype":"generate_session_title"'*) ok '{"title":"A fake title"}' ;;
   esac
 done
+if [ -n "$running" ]; then exec sleep 30; fi

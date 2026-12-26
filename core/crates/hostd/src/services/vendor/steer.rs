@@ -120,6 +120,7 @@ impl Actor {
         }
         let session = Arc::clone(&self.live.session);
         let id = TurnRef { id: turn };
+        let (origin, text) = (deliver::origin_of(&input), input.text.clone());
         match within_limit(session.as_ref(), session.steer(&id, input)).await? {
             Ok(()) => {}
             Err(err) => {
@@ -137,7 +138,12 @@ impl Actor {
                 return Ok(Err(public(&safe(&err))));
             }
         }
-        if records.command_delivered(&self.info.id, &claim.key).await.is_err() {
+        // Only now that the vendor took it, and under the turn it was steered into: the CLI's own
+        // echo of it makes no row, so this is its one row.
+        if !self.record_message(&id.id, origin, text).await? {
+            return Ok(Err(failure::unrecorded()));
+        }
+        if self.host.transcripts.records().command_delivered(&self.info.id, &claim.key).await.is_err() {
             self.log(LogLevel::Warn, "a delivered vendor command was not marked");
         }
         Ok(Ok(()))
