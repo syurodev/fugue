@@ -30,9 +30,9 @@ use fugue_platform::clock::Clock;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::supervise::Supervisor;
 use fugue_remoteimage::Fetcher;
-use fugue_transcript::Zone;
+use fugue_transcript::{Item, Kind, Metadata, SubagentMetadata, Zone};
 use fugue_vault::{Snapshot, State, Vault};
-use fugue_vendorstore::{refusal_of, Refusal, VendorStore};
+use fugue_vendorstore::{refusal_of, Refusal, StoredItem, VendorStore};
 use tokio_util::sync::CancellationToken;
 
 use crate::events::EventHub;
@@ -133,6 +133,68 @@ impl Transcripts {
         Ok(())
     }
 
+    /// The stored subagent items of a session, decrypted, for a resume. One that cannot be read is
+    /// left out.
+    pub(crate) async fn subagent_items(&self, session: &str, limit: usize) -> Result<Vec<Item>, Error> {
+        let mut items = Vec::new();
+        for stored in self.store.subagent_items(session, limit).await? {
+            match self.subagent_item(session, &stored).await {
+                Ok(Some(item)) => items.push(item),
+                Ok(None) => {}
+                Err(err) => {
+                    self.logger.log(crate::config::LogLevel::Warn, &format!("resume: a stored subagent was left out: {}", err.code()));
+                }
+            }
+        }
+        Ok(items)
+    }
+
+    async fn subagent_item(&self, session: &str, stored: &StoredItem) -> Result<Option<Item>, Error> {
+        let meta = &stored.metadata;
+        if meta.task_id.is_empty() || stored.revision < 1 || stored.payload_id.is_empty() {
+            return Ok(None);
+        }
+        let plain = self.store.open_payload(session, &stored.payload_id).await?;
+        let content = content::decode(Kind::Subagent, plain.reveal())?;
+        let metadata = SubagentMetadata {
+            status: meta.status.clone(),
+            task_id: meta.task_id.clone(),
+            tool_name: meta.tool.clone(),
+            steps: meta.step_count,
+            duration: meta.duration_millis.saturating_mul(1_000_000),
+            background: meta.background,
+            model_id: meta.model.clone(),
+        };
+        Ok(Some(Item {
+            id: stored.id.clone(),
+            session_id: session.to_owned(),
+            turn_id: stored.turn_id.clone(),
+            kind: Kind::Subagent,
+            seq: u64::try_from(stored.sequence).unwrap_or_default(),
+            revision: u64::try_from(stored.revision - 1).unwrap_or_default(),
+            created_at: None,
+            updated_at: None,
+            raw_ref: String::new(),
+            content_truncated: false,
+            raw_truncated: false,
+            content_original_size: 0,
+            raw_original_size: 0,
+            metadata: Some(Metadata::Subagent(metadata)),
+            content,
+        }))
+    }
+
+    /// The vendor store: the session runtime writes the journals this service reads.
+    pub(crate) fn records(&self) -> &VendorStore {
+        &self.store
+    }
+
+    /// `text` with the stored secrets masked. A read waits for [`Masker::ready`] first where the
+    /// values of the present unlock must be in the mask.
+    pub(crate) fn redact(&self, text: &str) -> String {
+        self.mask.redact(text).into_owned()
+    }
+
     /// The redactor every text of this host goes through.
     pub(crate) fn mask(&self) -> Arc<dyn Masker> {
         Arc::clone(&self.mask)
@@ -180,6 +242,13 @@ impl Transcripts {
             self.mask.ready().await?;
         }
         Ok(epoch)
+    }
+
+    /// Whether a text masked under `masked` in the unlock `epoch` may still be sent, asked when
+    /// it is.
+    fn sendable(&self, epoch: Snapshot, masked: u64) -> Arc<dyn Fn() -> bool + Send + Sync> {
+        let (vault, mask) = (self.vault.clone(), Arc::clone(&self.mask));
+        Arc::new(move || vault.snapshot() == epoch && mask.generation() == masked)
     }
 
     /// Whether nothing locked the vault since `epoch`.

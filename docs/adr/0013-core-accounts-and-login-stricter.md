@@ -45,9 +45,10 @@ host in a worse state than it needs. The secret store and redactor are ADR 0011.
 - An exit that does not close (a second stop signal, the stop deadline, a failed server) first sends
   `SIGKILL` to the process group of every CLI still running, and does not wait for them to end.
   Nothing is started after that. A CLI being forked at that moment is waited for, for at most one
-  second; one that takes longer is not reached if the host is gone before the fork returns. Also not
-  reached is a process that left its group, and a host ended by a signal it does not handle,
-  `SIGKILL` among them, stops nothing.
+  second; one that takes longer is not reached if the host is gone before the fork returns. A
+  process that left its group is reached through the scope (`cgroup.kill`) or, without a scope,
+  when the host can still tell that it descends from a CLI (FUG-621); otherwise it is not reached.
+  A host ended by a signal it does not handle, `SIGKILL` among them, stops nothing.
 
 ### Secrets
 

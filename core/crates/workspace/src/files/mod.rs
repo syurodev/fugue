@@ -16,7 +16,7 @@ mod write;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-pub use format::{language_hint, FileFormat, FileStamp, LineEnding};
+pub use format::{editable_text, language_hint, FileFormat, FileStamp, LineEnding};
 pub use image::{Image, ImageInfo, IMAGE_MAX_BYTES};
 pub use list::{DirEntry, DIR_LIST_MAX};
 pub use local::{LocalContent, LocalFile};

@@ -1,12 +1,11 @@
-//! The children this host forked and has not reaped, and the gate that shuts before an exit which
+//! The children this host forked, and the gate that shuts before an exit which
 //! stops nothing: once [`ProcessHost::closing`] is cancelled nothing more starts, and no child is
 //! left off the list.
 //!
 //! The table lock is never held across a fork or an await, so who takes it gets it at once.
 
-use std::collections::HashSet;
 use std::io;
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
@@ -14,8 +13,10 @@ use tokio::process::Child;
 
 use crate::error::Kind;
 use crate::host::ProcessHost;
-use crate::leader::{look_at, State, Unowned};
-use crate::signal::{signal_group, signal_own_child, Sig};
+use crate::kill::Tree;
+use crate::leader::Unowned;
+use crate::paths::Paths;
+use crate::process::Containment;
 
 /// The longest [`ProcessHost::kill_now`] waits for a fork under way.
 const FORK_WAIT: Duration = Duration::from_secs(1);
@@ -32,20 +33,41 @@ pub(crate) struct Leaders {
 
 #[derive(Default)]
 struct Table {
-    /// The leaders not reaped, whose pid and group number are therefore still theirs.
-    pids: HashSet<i32>,
+    /// Every tree not known to be gone. A leader not released is not reaped, so its pid and
+    /// group number are still its own.
+    trees: Vec<Arc<Tree>>,
     forking: bool,
 }
 
-/// Takes a leader off the list when dropped, which must be before its pid is given back.
+/// Releases a leader's numbers when dropped, which must be before its pid is given back.
 pub(crate) struct Listed {
     host: ProcessHost,
-    pid: i32,
+    tree: Option<Arc<Tree>>,
+}
+
+impl Listed {
+    /// The scope this child was asked into.
+    pub(crate) fn ask(&self, paths: Paths, unit: String) {
+        if let Some(tree) = &self.tree {
+            // Set once, by the spawn that made the tree.
+            let _ = tree.asked.set((paths, unit));
+        }
+    }
+
+    pub(crate) fn contain(&self, containment: Containment) {
+        if let Some(tree) = &self.tree {
+            let _ = tree.contained.set(containment);
+        }
+    }
 }
 
 impl Drop for Listed {
     fn drop(&mut self) {
-        self.host.table().pids.remove(&self.pid);
+        // Waits for a kill that is signalling the leaders.
+        let _table = self.host.table();
+        if let Some(tree) = &self.tree {
+            tree.release();
+        }
     }
 }
 
@@ -61,6 +83,7 @@ impl ProcessHost {
     /// Runs `start`, which forks a child, and lists the child. Once the host closes nothing is
     /// started, and a child forked while it closed is killed.
     pub(crate) fn fork(&self, start: impl FnOnce() -> io::Result<Child>) -> Result<Child, Error> {
+        self.prune();
         let _one = self.0.leaders.one_fork.lock().unwrap_or_else(PoisonError::into_inner);
         {
             let mut table = self.table();
@@ -80,31 +103,54 @@ impl ProcessHost {
             return Err(closed());
         }
         if let Some(pid) = child.id().and_then(|pid| i32::try_from(pid).ok()).filter(|pid| *pid > 1) {
-            table.pids.insert(pid);
+            table.trees.push(Arc::new(Tree::new(pid)));
         }
         Ok(child)
     }
 
     /// The guard of a child that [`ProcessHost::fork`] listed.
     pub(crate) fn listed(&self, pid: i32) -> Listed {
-        Listed { host: self.clone(), pid }
+        let tree = self.table().trees.iter().find(|tree| tree.pid == pid && !tree.released()).cloned();
+        Listed { host: self.clone(), tree }
+    }
+
+    /// Forgets the trees that are gone. They are asked with the table let go: the answer is read
+    /// from the system.
+    fn prune(&self) {
+        let trees = self.table().trees.clone();
+        let gone: Vec<_> = trees.into_iter().filter(|tree| tree.gone()).collect();
+        self.table().trees.retain(|tree| !gone.iter().any(|ended| Arc::ptr_eq(ended, tree)));
+    }
+
+    /// Whether `pid` belongs to a tree this host spawned and has not seen gone, a short command's
+    /// included. As for one process, a tree that cannot be read is an error.
+    pub fn owns_pid(&self, pid: i32) -> Result<bool, Error> {
+        self.prune();
+        // Read with the table let go: the answer comes from the system.
+        let trees = self.table().trees.clone();
+        for tree in trees {
+            if tree.owns(pid)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// For a host about to exit without stopping anything: cancels [`ProcessHost::closing`], so
-    /// that nothing more starts, and sends `SIGKILL` to the group of every unreaped leader. No
-    /// runtime is needed. The one wait is for a fork under way, at most a second: a fork held
-    /// longer kills its own child when it returns, if the process is still there. A process that
-    /// left its leader's group is not reached.
+    /// that nothing more starts, and kills every tree not known to be gone: its scope, or the
+    /// leader's group and the children tracked outside it. No runtime is needed. The one wait is
+    /// for a fork under way, at most a second: a fork held longer kills its own child when it
+    /// returns, if the process is still there.
     pub fn kill_now(&self) {
         self.0.closing.cancel();
         let waited = self.0.leaders.forked.wait_timeout_while(self.table(), FORK_WAIT, |table| table.forking);
-        // Held over the signals: a leader is taken off the list before its pid is given back.
-        let (table, _) = waited.unwrap_or_else(PoisonError::into_inner);
-        for &pid in &table.pids {
-            if look_at(pid) != State::Lost {
-                let _ = signal_group(pid, Sig::KILL);
-                let _ = signal_own_child(pid, Sig::KILL);
-            }
+        let trees = waited.unwrap_or_else(PoisonError::into_inner).0.trees.clone();
+        trees.iter().for_each(|tree| tree.read());
+        {
+            // Held over the signals: a leader is released before its pid is given back.
+            let _table = self.table();
+            trees.iter().for_each(|tree| tree.kill_leader());
         }
+        trees.iter().for_each(|tree| tree.kill_rest());
     }
 }

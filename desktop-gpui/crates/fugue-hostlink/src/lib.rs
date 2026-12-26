@@ -204,8 +204,7 @@ impl Handle {
         Self { commands: unbounded_channel().0 }
     }
 
-    /// A handle whose commands wait in the returned receiver, so another crate's tests can see what was sent.
-    #[cfg(feature = "test-support")]
+    /// A handle whose commands wait in the returned receiver: the scripted demo answers them, and tests see what was sent.
     pub fn watched() -> (Self, tokio::sync::mpsc::UnboundedReceiver<Command>) {
         let (commands, receiver) = unbounded_channel();
         (Self { commands }, receiver)

@@ -8,6 +8,7 @@ use rustix::io::Errno;
 
 use super::support::*;
 use crate::process::Containment;
+use crate::spawn::Limits;
 use crate::{kind_of, Identity, Kind, Options, Process, Reason, StopOutcome, StopProof, StopStatus};
 
 const UNPLACED: i32 = 4242;
@@ -58,7 +59,7 @@ async fn a_verified_scope_that_empties_is_proved() {
 async fn an_unverified_scope_is_not_recorded_or_proved() {
     let roots = Roots::new();
     let options = roots.vendor("sess-unverified", SLEEP, "0::/user.slice/wrong-unit.scope");
-    let (proc, _owned) = ready(&host(), options).await;
+    let (proc, _owned) = ready(&host_without_scope(), options).await;
     assert_eq!(proc.identity().scope_unit, "");
     let outcome = stop(&proc).await;
     assert_eq!(outcome.proof, StopProof { status: StopStatus::Unknown, reason: Reason::ScopeUnverified });
@@ -87,7 +88,9 @@ async fn containment_fails_closed() {
     // No start token can be read: the spawn fails and the child is killed.
     let mut options = vendor(SLEEP);
     options.paths = roots.paths();
-    let (host, events) = host_with(true);
+    let (mut host, events) = host_with(true);
+    let short = Duration::from_millis(200);
+    set_limits(&mut host, Limits { token: short, scope: short, ..Limits::default() });
     let err = host.spawn(options).await.err().unwrap();
     assert_eq!(kind_of(&err), Some(Kind::StartFailed));
     let spawned = events.lock().unwrap().iter().find_map(|event| match event {
@@ -221,7 +224,10 @@ async fn a_respawn_fails_closed_while_the_old_scope_has_processes() {
         options
     };
     let (first, owned) = ready(&host, options()).await;
-    let err = host.spawn(options()).await.err().unwrap();
+    // The refused launcher shows no process, so the spawn ends when its limit does.
+    let mut second = super::support::host();
+    set_limits(&mut second, Limits::default());
+    let err = second.spawn(options()).await.err().unwrap();
     assert_eq!(kind_of(&err), Some(Kind::StartFailed));
     let procs = roots.scope_dir("fugue-vendor-respawn.scope").join("cgroup.procs");
     assert_eq!(fs::read_to_string(procs).unwrap(), format!("{}\n", first.pid()));

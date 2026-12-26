@@ -61,6 +61,8 @@ mod subagent_card_parts;
 mod subagents_header;
 mod subagents_now_bar;
 mod subagents_slot;
+#[cfg(test)]
+mod subagents_slot_tests;
 mod team_card;
 mod team_card_parts;
 mod transcript_view;

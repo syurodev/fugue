@@ -53,7 +53,8 @@ impl Transcripts {
     }
 
     async fn row_items_once(&self, session: &str, stored: &[StoredItem], locked: bool) -> Result<Vec<RowItem>, Error> {
-        let live = if locked { HashMap::new() } else { self.live_of(session).map(|live| live.views()).unwrap_or_default() };
+        let live =
+            if locked { HashMap::new() } else { self.live_of(session).map(|live| live.views(self.mask.generation())).unwrap_or_default() };
         let mut items = Vec::with_capacity(stored.len());
         for stored in stored {
             let view = if locked { None } else { Some(self.cached_view(session, stored).await?) };
@@ -73,7 +74,11 @@ impl Transcripts {
     async fn live_items(&self, session: &str, window: &[RowItem]) -> Result<Vec<RowItem>, Error> {
         let Some(live) = self.live_of(session) else { return Ok(Vec::new()) };
         let held: HashSet<&str> = window.iter().map(|item| item.id.as_str()).collect();
-        let mut views: Vec<_> = live.views().into_iter().filter(|(id, v)| !held.contains(id.as_str()) && v.kind != Kind::Unknown).collect();
+        let mut views: Vec<_> = live
+            .views(self.mask.generation())
+            .into_iter()
+            .filter(|(id, v)| !held.contains(id.as_str()) && v.kind != Kind::Unknown)
+            .collect();
         views.sort_by_key(|(_, live)| live.arrival);
         let turn = window.last().map_or("live", |item| item.turn_id.as_str());
         let arrived = |at| parse_row_time(&fugue_platform::clock::rfc3339_utc(at));

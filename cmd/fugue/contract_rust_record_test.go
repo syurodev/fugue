@@ -134,11 +134,13 @@ func (v *volatile) field(name string, value any) (any, bool) {
 	case keyVersion, keyVersionJSON:
 		return "<version>", text == v.version
 	}
-	return v.answered(name, value, text)
+	return v.stored(name, value, text)
 }
 
-// answered replaces the volatile values of the answers of the services.
-func (v *volatile) answered(name string, value any, text string) (any, bool) {
+// stored is the volatile values of what a host keeps: accounts, secrets, and
+// sessions or workspaces. A case of one of the last two has no rule of the other,
+// so that neither hides a difference in what the other shows.
+func (v *volatile) stored(name string, value any, text string) (any, bool) {
 	if v.workspaces {
 		if out, ok := v.workspaceField(name, value, text); ok {
 			return out, true
@@ -147,7 +149,10 @@ func (v *volatile) answered(name string, value any, text string) (any, bool) {
 	if out, ok := v.account(name, text); ok {
 		return out, true
 	}
-	return v.secret(name, value, text)
+	if out, ok := v.secret(name, value, text); ok || v.workspaces {
+		return out, ok
+	}
+	return v.sessionField(name, value)
 }
 
 // secret replaces the volatile values of the secret answers, topic and journal.
@@ -235,6 +240,44 @@ func (v *volatile) workspaceField(name string, value any, text string) (any, boo
 	return nil, false
 }
 
+// The fields of a session that differ between two runs of it.
+const (
+	keySessionID    = "session_id"
+	keyTurnID       = "turn_id"
+	keyTimeLabel    = "timeLabel"
+	keyProcessPID   = "process_pid"
+	keyProcessToken = "process_start_token"
+)
+
+// sessionField is the volatile values of a vendor session: when it happened and
+// which process ran it. Its times are not numbered: one host may stamp two rows
+// in the same instant where the other does not. A time that account or secret
+// knows by its name is replaced there.
+func (v *volatile) sessionField(name string, value any) (any, bool) {
+	text, isText := value.(string)
+	if !isText {
+		text = ""
+	}
+	switch name {
+	case keyRecordedAt:
+		_, ok := v.instant("session", text)
+		return "<instant>", ok
+	case keyTimeLabel:
+		return "<time label>", clockLabel.MatchString(text)
+	case "footer":
+		// The model and how long the turn took.
+		return turnDuration.ReplaceAllString(text, "<duration>"), turnDuration.MatchString(text)
+	case "timeFull":
+		return "<full time>", fullTimeLabel.MatchString(text)
+	case keyProcessPID:
+		number, ok := value.(json.Number)
+		return "<vendor pid>", ok && number.String() != "0" && !strings.HasPrefix(number.String(), "-")
+	case keyProcessToken:
+		return "<start token>", text != ""
+	}
+	return nil, false
+}
+
 // uuidV7 is the whole of an id as both hosts write one.
 var uuidV7 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
@@ -259,6 +302,20 @@ func (v *volatile) within(marker, text string, at func(int64) time.Time) (any, b
 
 func (v *volatile) during(at time.Time) bool {
 	return !at.Before(v.since) && !at.After(testutil.OSClock().Now())
+}
+
+var (
+	turnDuration  = regexp.MustCompile(`\d+(ms|(\.\d)?s)$`)
+	clockLabel    = regexp.MustCompile(`^\d{2}:\d{2}$`)
+	fullTimeLabel = regexp.MustCompile(`^[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2}$`)
+	// hostID is the shape of an identity a host makes: a UUIDv7.
+	hostID = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`)
+)
+
+// ids numbers the identities the host made, wherever one stands in text, so
+// that two places name the same one on one host only if they do on the other.
+func (v *volatile) ids(text string) string {
+	return hostID.ReplaceAllStringFunc(text, func(id string) string { return v.ordinal("id", id) })
 }
 
 // incarnation numbers a host's or a vault's incarnation. The one the database
@@ -362,15 +419,27 @@ func (v *volatile) normalise(name string, value any) any {
 		}
 		return out
 	case string:
-		// A raw value in the shape of a marker must not equal one.
-		if strings.HasPrefix(typed, "<") {
-			return "literal " + typed
-		}
-		if name == "state" || name == keyPayload {
-			return v.opened(typed)
-		}
+		return v.text(name, typed)
 	}
 	return value
+}
+
+// text is a string that no field rule replaced.
+func (v *volatile) text(name, text string) any {
+	// A raw value in the shape of a marker must not equal one.
+	if strings.HasPrefix(text, "<") {
+		return "literal " + text
+	}
+	if name == "state" || name == keyPayload {
+		if opened := v.opened(text); opened != any(text) {
+			return opened
+		}
+	}
+	// A workspace case names its ids by their fields: see madeID.
+	if v.workspaces {
+		return text
+	}
+	return v.ids(text)
 }
 
 func (v *volatile) opened(text string) any {

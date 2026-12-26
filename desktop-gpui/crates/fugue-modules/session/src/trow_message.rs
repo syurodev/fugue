@@ -128,6 +128,7 @@ pub fn assistant(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
         let copied_label = ctx.state.item(&row.item_id).and_then(|i| i.message.as_ref()).map(|m| m.copied_label.clone());
         let copy = CodeCopy {
             transcript: ctx.this.clone(),
+            hold: ctx.hold.clone(),
             owner: SharedString::from(row.item_id.clone()),
             copied_label: copied_label.unwrap_or_default().into(),
         };

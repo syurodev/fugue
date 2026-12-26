@@ -141,13 +141,16 @@ func TestRustContractGapsAreExact(t *testing.T) {
 	}
 }
 
+// fixtureInstant is a time inside the case of the normaliser fixtures.
+const fixtureInstant = "2026-12-25T08:00:00.1Z"
+
 func TestRustContractNormalisesOnlyWhatItLists(t *testing.T) {
 	t.Parallel()
 	values := volatile{pid: 7, socket: "/d/fugue.sock", version: "1", since: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 	got := values.normalise("", decoded(t, []any{map[string]any{
 		keyPID: 7, keySocketJSON: "/d/fugue.sock", keyVersionJSON: "1", keyIncarnation: "x",
-		keyStartedAtJSON: "2026-12-25T08:00:00.100Z", keyStartedAt: "2026-12-25T08:00:00.1Z", "id": "x",
-		keyIncarnationDB: "x", keyAcquiredAt: "2026-12-25T08:00:00.1Z",
+		keyStartedAtJSON: "2026-12-25T08:00:00.100Z", keyStartedAt: fixtureInstant, "id": "x",
+		keyIncarnationDB: "x", keyAcquiredAt: fixtureInstant,
 		keyVaultIncarnation: "u",
 	}, map[string]any{
 		keyPID: 8, keySocketJSON: "/e/fugue.sock", keyVersionJSON: "2", keyIncarnation: "y",
@@ -203,13 +206,40 @@ func TestRustContractNormalisesWhatAWorkspaceMakes(t *testing.T) {
 		`"WorkspacesDir":"/s/f/workspaces","ScratchDir":"/s/f/workspaces/%[1]s/scratch"},`+
 		// Older than the case, chosen by the case or elsewhere: each stays.
 		`{"id":%[4]q,"workspaceId":"w","createdAt":"2025-01-01T00:00:00Z","updated_at":%[5]d,`+
-		`"mtime_ns":1,"WorkspacesDir":"/e/f/workspaces","ScratchDir":""}]`, one, two, millis, old, earlier)
+		`"mtime_ns":1,"WorkspacesDir":"/e/f/workspaces","ScratchDir":""},`+
+		// The rules of a session are not those of a workspace: each stays.
+		`{"name":"of %[1]s","footer":"m · 75ms","timeLabel":"01:21","process_start_token":"boot:1"}]`,
+		one, two, millis, old, earlier)
 	got := values.normalise("", decoded(t, json.RawMessage(given)))
 	want := fmt.Sprintf(`[{"id":"<id:1>","workspaceId":"<id:2>","workspace_id":"<id:1>","createdAt":"<time:1>",`+
 		`"updated_at":"<millis>","recorded_at":"<millis>","mtimeNs":"<mtime>",`+
 		`"WorkspacesDir":"<home>/workspaces","ScratchDir":"<home>/workspaces/<id:1>/scratch"},`+
 		`{"id":%q,"workspaceId":"w","createdAt":"2025-01-01T00:00:00Z","updated_at":%d,`+
-		`"mtime_ns":1,"WorkspacesDir":"/e/f/workspaces","ScratchDir":""}]`, old, earlier)
+		`"mtime_ns":1,"WorkspacesDir":"/e/f/workspaces","ScratchDir":""},`+
+		`{"name":"of %s","footer":"m · 75ms","timeLabel":"01:21","process_start_token":"boot:1"}]`, old, earlier, one)
+	if encoded(got) != canonical(want) {
+		t.Fatalf("normalised to\n%s\nwant\n%s", encoded(got), canonical(want))
+	}
+}
+
+func TestRustContractNormalisesTheVolatileValuesOfASession(t *testing.T) {
+	t.Parallel()
+	const made, other = "01a2ae81-18aa-7925-bd95-7a3ce96a7655", "01a2ae81-319c-72bb-82e7-c0240199af52"
+	values := volatile{since: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	got := values.normalise("", decoded(t, []any{map[string]any{
+		keyCreatedAt: fixtureInstant, keyRecordedAt: "2026-12-25T08:00:00.2Z", keyProcessPID: 9,
+		keyProcessToken: "boot:1", keyTimeLabel: "01:21", "timeFull": "Dec 26, 2026, 01:21",
+		keySessionID: made, "itemId": made + "-usage", keyTurnID: other, "footer": "fake-model · 75ms",
+	}, map[string]any{
+		// Not what the field should hold, and identities no host makes: each stays.
+		keyCreatedAt: "2025-12-25T08:00:00Z", keyProcessPID: 0, keyProcessToken: "", keyTimeLabel: "soon",
+		keySessionID: "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+	}}))
+	want := `[{"createdAt":"<observed>","recorded_at":"<instant>","process_pid":"<vendor pid>",` +
+		`"process_start_token":"<start token>","timeLabel":"<time label>","timeFull":"<full time>",` +
+		`"session_id":"<id:1>","itemId":"<id:1>-usage","turn_id":"<id:2>","footer":"fake-model · <duration>"},` +
+		`{"createdAt":"2025-12-25T08:00:00Z","process_pid":0,"process_start_token":"","timeLabel":"soon",` +
+		`"session_id":"3f2504e0-4f89-41d3-9a0c-0305e82c3301"}]`
 	if encoded(got) != canonical(want) {
 		t.Fatalf("normalised to\n%s\nwant\n%s", encoded(got), canonical(want))
 	}

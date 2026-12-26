@@ -47,6 +47,12 @@ impl FileStamp {
 
 const BOM: char = '\u{feff}';
 
+/// The text of `raw` as the editor's buffer holds it: no BOM, LF line endings (a file with mixed
+/// endings keeps them), no final newline.
+pub fn editable_text(raw: &str) -> String {
+    decode_editable(raw).0
+}
+
 pub(crate) fn decode_editable(raw: &str) -> (String, FileFormat) {
     let mut format = FileFormat { line_ending: LineEnding::Lf, bom: false, final_newline: false };
     let text = match raw.strip_prefix(BOM) {

@@ -4,7 +4,8 @@
 use fugue_hostlink::{Command, Handle, Live, RowsCommand, RowsUpdate};
 use gpui::Context;
 
-use crate::row_motion::{Target as AnchorTarget, Top, View};
+use crate::hold::view_of;
+use crate::row_motion::Target as AnchorTarget;
 use crate::rows_model::{Change, Phase, Read, RowsState, Step};
 use crate::transcript::Transcript;
 
@@ -90,42 +91,51 @@ impl Transcript {
         live.send(reads);
     }
 
+    /// Reads the older page now, wherever the view is (the scripted demo).
+    pub(crate) fn request_older(&mut self) {
+        let Some(live) = self.live.as_mut() else { return };
+        let reads = live.rows.request_older();
+        live.send(reads);
+    }
+
     /// "Show more" on a message the host cut: its whole text is read, and the row is measured again when it arrives.
-    pub fn show_more(&mut self, item_id: &str) {
+    pub fn show_more(&mut self, item_id: &str, cx: &mut Context<Self>) {
+        self.hold_view(cx);
         let Some(live) = self.live.as_mut() else { return };
         let reads = live.rows.show_more(item_id);
         live.send(reads);
     }
 
-    /// Asks the host for `TranscriptItemDetail` of an opened row (FUG-553).
-    pub fn request_detail(&mut self, item_id: &str, full: bool) {
+    /// Asks the host for the whole `TranscriptItemDetail` of an opened row (FUG-553).
+    pub fn request_full_detail(&mut self, item_id: &str, cx: &mut Context<Self>) {
+        self.hold_view(cx);
         let Some(live) = self.live.as_mut() else { return };
-        let reads = live.rows.request_detail(item_id, full);
+        let reads = live.rows.request_detail(item_id, true);
         live.send(reads);
     }
 
     /// Flips wrap mode for a detail block.
     pub fn toggle_detail_wrap(&mut self, item_id: &str, ix: usize, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };
+        live.rows.keep_open_at(ix);
         live.rows.detail_cache_mut().toggle_wrap(item_id);
-        self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(ix..ix + 1, cx));
-        cx.notify();
+        self.toggled(ix, true, cx);
     }
 
     /// Flips Table vs Raw mode for a table detail body.
     pub fn toggle_detail_table_raw(&mut self, item_id: &str, ix: usize, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };
+        live.rows.keep_open_at(ix);
         live.rows.detail_cache_mut().toggle_table_raw(item_id);
-        self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(ix..ix + 1, cx));
-        cx.notify();
+        self.toggled(ix, true, cx);
     }
 
     /// Flips MCP error details/raw disclosure.
     pub fn toggle_detail_mcp_details(&mut self, item_id: &str, ix: usize, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };
+        live.rows.keep_open_at(ix);
         live.rows.detail_cache_mut().toggle_mcp_details(item_id);
-        self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(ix..ix + 1, cx));
-        cx.notify();
+        self.toggled(ix, true, cx);
     }
 
     /// Sets the workspace/root scope for local image reads (FUG-554).
@@ -144,6 +154,7 @@ impl Transcript {
 
     /// Loads a remote allowed image. Must be called ONLY from an explicit user click (FUG-549).
     pub fn request_remote_image(&mut self, item_id: &str, src: &str, cx: &mut Context<Self>) {
+        self.hold_view(cx);
         let Some(live) = self.live.as_mut() else { return };
         let reads = live.rows.request_remote_image(item_id, src);
         live.send(reads);
@@ -238,6 +249,8 @@ impl Transcript {
     /// Opens or closes a group, fold, thought, or tool row; the row at `ix` changes height.
     pub fn toggle_open(&mut self, key: &str, default: bool, ix: usize, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };
+        live.rows.keep_open_at(ix);
+        let opened = !live.rows.is_open(key, default);
         let mut reads = live.rows.toggle(key, default);
         if let Some(item_id) = key.strip_prefix("tool:") {
             if live.rows.tool_is_open(item_id) {
@@ -245,8 +258,7 @@ impl Transcript {
             }
         }
         live.send(reads);
-        self.scroller.update(cx, |scroller, cx| scroller.remeasure_items(ix..ix + 1, cx));
-        cx.notify();
+        self.toggled(ix, opened, cx);
     }
 
     pub(crate) fn finish(&mut self, step: Step, cx: &mut Context<Self>) {
@@ -259,6 +271,10 @@ impl Transcript {
 
     /// Keeps the scroller's row count and heights in step with what changed.
     fn follow(&mut self, change: Change, len: usize, ready: bool, cx: &mut Context<Self>) {
+        if change.reset {
+            self.hold.release();
+        }
+        let held = self.hold.pin(&self.scroller, cx);
         self.scroller.update(cx, |scroller, cx| {
             if change.reset {
                 scroller.reset(len, cx);
@@ -268,13 +284,20 @@ impl Transcript {
                 scroller.prepend(change.prepended, cx);
             }
             if let Some(s) = change.splice {
-                if s.removed == 0 && s.at + s.inserted >= len {
-                    scroller.append(s.inserted, cx);
+                let (changed, removed, inserted) = s.parts();
+                // A row put in anew takes a reader inside it to its start, so one that only changed is measured again.
+                scroller.remeasure_items(changed, cx);
+                if removed.is_empty() && removed.start + inserted >= len {
+                    scroller.append(inserted, cx);
                 } else {
-                    scroller.splice(s.at..s.at + s.removed, s.inserted, cx);
+                    scroller.splice(removed, inserted, cx);
                 }
             }
         });
+        if held {
+            let top = self.hold.moved(&self.scroller, cx);
+            self.anchor.parked(top);
+        }
         self.move_view(&change, ready, cx);
         if change.touched.is_empty() {
             return;
@@ -298,31 +321,45 @@ impl Transcript {
         let keys = |range: std::ops::Range<usize>| rows.get(range).unwrap_or_default().iter().map(|row| row.key.as_str());
         if change.reset {
             self.enter.baseline(keys(0..rows.len()));
+            self.landing = None;
             self.anchor.reset();
         }
         self.enter.quiet(keys(0..change.prepended));
         if let Some(s) = &change.splice {
             self.enter.arrive(keys(s.at..s.at + s.inserted), crate::transcript::now_ms());
         }
-        let state = self.scroller.read(cx);
-        let top = state.logical_scroll_top();
-        let view =
-            View { top: Top { item_ix: top.item_ix, offset: f32::from(top.offset_in_item) }, following_tail: state.is_following_tail() };
-        let target = self.anchor.on_rows(rows, ready, view);
-        let parked = self.scroller.update(cx, |scroller, cx| match target {
-            AnchorTarget::Row(ix) => {
-                scroller.scroll_to_item(ix, cx);
-                let top = scroller.logical_scroll_top();
-                Some(Top { item_ix: top.item_ix, offset: f32::from(top.offset_in_item) })
-            }
-            AnchorTarget::End => {
-                scroller.scroll_to_end(cx);
-                None
-            }
-            AnchorTarget::Stay => None,
-        });
-        if let Some(top) = parked {
-            self.anchor.parked(top);
+        let target = self.anchor.on_rows(rows, ready, view_of(self.scroller.read(cx)));
+        match target {
+            AnchorTarget::Row(ix) => self.land_on(ix, cx),
+            AnchorTarget::End => self.scroller.update(cx, |scroller, cx| scroller.scroll_to_end(cx)),
+            AnchorTarget::Stay => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::*;
+    use crate::hold::scroll_to;
+    use crate::row_motion::Top;
+    use crate::rows_model::Splice;
+
+    #[gpui::test]
+    fn a_reader_inside_a_row_stays_there_when_it_changes(cx: &mut TestAppContext) {
+        let transcript = cx.new(|cx| Transcript::demo_host_rows("s", cx));
+        transcript.update(cx, |t, cx| {
+            let len = t.rows().unwrap().rows().len();
+            let reading = Top { item_ix: 1, offset: 40.0 };
+            let mut changed = |kept| {
+                scroll_to(reading, &t.scroller, cx);
+                let splice = Some(Splice { at: 1, removed: 1, inserted: 1, kept });
+                t.follow(Change { splice, ..Change::default() }, len, true, cx);
+                view_of(t.scroller.read(cx)).top
+            };
+            assert_eq!(changed(1), reading);
+            assert_eq!(changed(0), Top { item_ix: 1, offset: 0.0 }, "another row stands there now");
+        });
     }
 }

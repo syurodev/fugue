@@ -1,0 +1,2686 @@
+{
+ "items": [
+  {
+   "changes": null,
+   "extra": 0,
+   "skipped": 0,
+   "metadata": {
+    "Status": "complete",
+    "FilesAdded": 0,
+    "FilesModified": 0,
+    "FilesDeleted": 0,
+    "FilesRenamed": 0,
+    "LinesAdded": 0,
+    "LinesRemoved": 0,
+    "Overlapped": false
+   },
+   "files": 0,
+   "listed": [],
+   "left": 0,
+   "content": false
+  },
+  {
+   "changes": [
+    {
+     "path": "YQ==",
+     "kind": "added",
+     "added": 3,
+     "removed": 0
+    },
+    {
+     "path": "Yg==",
+     "kind": "modified",
+     "added": 2,
+     "removed": 5
+    },
+    {
+     "path": "Yw==",
+     "kind": "deleted",
+     "added": 0,
+     "removed": 7
+    },
+    {
+     "path": "Ymlu",
+     "kind": "modified",
+     "added": -1,
+     "removed": -1
+    },
+    {
+     "path": "YmFkLen/LXV0Zjgt4oI=",
+     "kind": "added",
+     "added": 1,
+     "removed": 0
+    }
+   ],
+   "extra": 0,
+   "skipped": 0,
+   "metadata": {
+    "Status": "complete",
+    "FilesAdded": 2,
+    "FilesModified": 2,
+    "FilesDeleted": 1,
+    "FilesRenamed": 0,
+    "LinesAdded": 6,
+    "LinesRemoved": 12,
+    "Overlapped": false
+   },
+   "files": 5,
+   "listed": [
+    {
+     "Path": "a",
+     "Change": "add",
+     "Added": 3,
+     "Removed": 0
+    },
+    {
+     "Path": "b",
+     "Change": "modify",
+     "Added": 2,
+     "Removed": 5
+    },
+    {
+     "Path": "c",
+     "Change": "delete",
+     "Added": 0,
+     "Removed": 7
+    },
+    {
+     "Path": "bin",
+     "Change": "modify",
+     "Added": -1,
+     "Removed": -1
+    },
+    {
+     "Path": "bad-��-utf8-��",
+     "Change": "add",
+     "Added": 1,
+     "Removed": 0
+    }
+   ],
+   "left": 0,
+   "content": true
+  },
+  {
+   "changes": [
+    {
+     "path": "YQ==",
+     "kind": "added",
+     "added": 3,
+     "removed": 0
+    },
+    {
+     "path": "Yg==",
+     "kind": "modified",
+     "added": 2,
+     "removed": 5
+    },
+    {
+     "path": "Yw==",
+     "kind": "deleted",
+     "added": 0,
+     "removed": 7
+    },
+    {
+     "path": "Ymlu",
+     "kind": "modified",
+     "added": -1,
+     "removed": -1
+    },
+    {
+     "path": "YmFkLen/LXV0Zjgt4oI=",
+     "kind": "added",
+     "added": 1,
+     "removed": 0
+    }
+   ],
+   "extra": 0,
+   "skipped": 2,
+   "metadata": {
+    "Status": "partial",
+    "FilesAdded": 2,
+    "FilesModified": 2,
+    "FilesDeleted": 1,
+    "FilesRenamed": 0,
+    "LinesAdded": 6,
+    "LinesRemoved": 12,
+    "Overlapped": false
+   },
+   "files": 5,
+   "listed": [
+    {
+     "Path": "a",
+     "Change": "add",
+     "Added": 3,
+     "Removed": 0
+    },
+    {
+     "Path": "b",
+     "Change": "modify",
+     "Added": 2,
+     "Removed": 5
+    },
+    {
+     "Path": "c",
+     "Change": "delete",
+     "Added": 0,
+     "Removed": 7
+    },
+    {
+     "Path": "bin",
+     "Change": "modify",
+     "Added": -1,
+     "Removed": -1
+    },
+    {
+     "Path": "bad-��-utf8-��",
+     "Change": "add",
+     "Added": 1,
+     "Removed": 0
+    }
+   ],
+   "left": 2,
+   "content": true
+  },
+  {
+   "changes": null,
+   "extra": 0,
+   "skipped": 3,
+   "metadata": {
+    "Status": "partial",
+    "FilesAdded": 0,
+    "FilesModified": 0,
+    "FilesDeleted": 0,
+    "FilesRenamed": 0,
+    "LinesAdded": 0,
+    "LinesRemoved": 0,
+    "Overlapped": false
+   },
+   "files": 0,
+   "listed": [],
+   "left": 3,
+   "content": true
+  },
+  {
+   "changes": null,
+   "extra": 2000,
+   "skipped": 0,
+   "metadata": {
+    "Status": "complete",
+    "FilesAdded": 2000,
+    "FilesModified": 0,
+    "FilesDeleted": 0,
+    "FilesRenamed": 0,
+    "LinesAdded": 2000,
+    "LinesRemoved": 0,
+    "Overlapped": false
+   },
+   "files": 2000,
+   "listed": [
+    {
+     "Path": "g/0",
+     "Change": "add",
+     "Added": 1,
+     "Removed": 0
+    },
+    {
+     "Path": "g/1",
+     "Change": "add",
+     "Added": 1,
+     "Removed": 0
+    },
+    {
+     "Path": "g/2",
+     "Change": "add",
+     "Added": 1,
+     "Removed": 0
+    },
+    {
+     "Path": "g/3",
+     "Change": "add",
+     "Added": 1,
+     "Removed": 0
+    },
+    {
+     "Path": "g/4",
+     "Change": "add",
+     "Added": 1,
+     "Removed": 0
+    },
+    {
+     "Path": "g/5",
+     "Change": "add",
+     "Added": 1,
+     "Removed": 0
+    },
+    {
+     "Path": "g/6",
+     "Change": "add",
+     "Added": 1,
+     "Removed": 0
+    },
+    {
+     "Path": "g/7",
+     "Change": "add",
+     "Added": 1,
+     "Removed": 0
+    }
+   ],
+   "left": 0,
+   "content": true
+  },
+  {
+   "changes": [
+    {
+     "path": "YQ==",
+     "kind": "added",
+     "added": 3,
+     "removed": 0
+    },
+    {
+     "path": "Yg==",
+     "kind": "modified",
+     "added": 2,
+     "removed": 5
+    },
+    {
+     "path": "Yw==",
+     "kind": "deleted",
+     "added": 0,
+     "removed": 7
+    },
+    {
+     "path": "Ymlu",
+     "kind": "modified",
+     "added": -1,
+     "removed": -1
+    },
+    {
+     "path": "YmFkLen/LXV0Zjgt4oI=",
+     "kind": "added",
+     "added": 1,
+     "removed": 0
+    }
+   ],
+   "extra": 2000,
+   "skipped": 1,
+   "metadata": {
+    "Status": "partial",
+    "FilesAdded": 2002,
+    "FilesModified": 2,
+    "FilesDeleted": 1,
+    "FilesRenamed": 0,
+    "LinesAdded": 2006,
+    "LinesRemoved": 12,
+    "Overlapped": false
+   },
+   "files": 2000,
+   "listed": [
+    {
+     "Path": "a",
+     "Change": "add",
+     "Added": 3,
+     "Removed": 0
+    },
+    {
+     "Path": "b",
+     "Change": "modify",
+     "Added": 2,
+     "Removed": 5
+    },
+    {
+     "Path": "c",
+     "Change": "delete",
+     "Added": 0,
+     "Removed": 7
+    },
+    {
+     "Path": "bin",
+     "Change": "modify",
+     "Added": -1,
+     "Removed": -1
+    },
+    {
+     "Path": "bad-��-utf8-��",
+     "Change": "add",
+     "Added": 1,
+     "Removed": 0
+    },
+    {
+     "Path": "g/0",
+     "Change": "add",
+     "Added": 1,
+     "Removed": 0
+    },
+    {
+     "Path": "g/1",
+     "Change": "add",
+     "Added": 1,
+     "Removed": 0
+    },
+    {
+     "Path": "g/2",
+     "Change": "add",
+     "Added": 1,
+     "Removed": 0
+    }
+   ],
+   "left": 6,
+   "content": true
+  }
+ ],
+ "masks": [
+  {
+   "kind": "assigned",
+   "value": [],
+   "mask": ""
+  },
+  {
+   "kind": "private-key",
+   "value": [],
+   "mask": ""
+  },
+  {
+   "kind": "assigned",
+   "value": [
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107
+   ],
+   "mask": ""
+  },
+  {
+   "kind": "private-key",
+   "value": [
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107
+   ],
+   "mask": ""
+  },
+  {
+   "kind": "assigned",
+   "value": [
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108
+   ],
+   "mask": "abcd…kl"
+  },
+  {
+   "kind": "private-key",
+   "value": [
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108
+   ],
+   "mask": ""
+  },
+  {
+   "kind": "assigned",
+   "value": [
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110,
+    111,
+    112
+   ],
+   "mask": "abcd…op"
+  },
+  {
+   "kind": "private-key",
+   "value": [
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109,
+    110,
+    111,
+    112
+   ],
+   "mask": ""
+  },
+  {
+   "kind": "assigned",
+   "value": [
+    233,
+    232,
+    234,
+    235,
+    224,
+    226,
+    228,
+    238,
+    239,
+    244,
+    246,
+    249,
+    251,
+    252
+   ],
+   "mask": "éèêë…ûü"
+  },
+  {
+   "kind": "private-key",
+   "value": [
+    233,
+    232,
+    234,
+    235,
+    224,
+    226,
+    228,
+    238,
+    239,
+    244,
+    246,
+    249,
+    251,
+    252
+   ],
+   "mask": ""
+  },
+  {
+   "kind": "assigned",
+   "value": [
+    128512,
+    128513,
+    128514,
+    129315,
+    128515,
+    128516,
+    128517,
+    128518,
+    128521,
+    128522,
+    128523,
+    128526
+   ],
+   "mask": "😀😁😂🤣…😋😎"
+  },
+  {
+   "kind": "private-key",
+   "value": [
+    128512,
+    128513,
+    128514,
+    129315,
+    128515,
+    128516,
+    128517,
+    128518,
+    128521,
+    128522,
+    128523,
+    128526
+   ],
+   "mask": ""
+  }
+ ],
+ "notices": [
+  {
+   "lines": [
+    {
+     "path": "a.env",
+     "number": 1,
+     "text": "QVdTX0FDQ0VTU19LRVlfSUQ9QUtJQVpaWlpRWEo3TU5CVkNYWlE="
+    },
+    {
+     "path": "a.env",
+     "number": 2,
+     "text": "bm90aGluZyBoZXJl"
+    },
+    {
+     "path": "src/b.go",
+     "number": 40,
+     "text": "dG9rZW4gOj0gImdocF9hMUIyYTFCMmExQjJhMUIyYTFCMmExQjJhMUIyYTFCMmExQjIiIC8vIEFLSUFaWlpaUVhKN01OQlZDWFpR"
+    },
+    {
+     "path": "key.pem",
+     "number": 1,
+     "text": "LS0tLS1CRUdJTiBSU0EgUFJJVkFURSBLRVktLS0tLQ=="
+    },
+    {
+     "path": "bad�",
+     "number": 3,
+     "text": "//4gcGFzc3dvcmQ9aHVudGVyMmh1bnRlcjLp"
+    },
+    {
+     "path": "short",
+     "number": 9,
+     "text": "cGFzc3dvcmQ9YWIxMmNkMzQ="
+    },
+    {
+     "path": "uni",
+     "number": 2,
+     "text": "YXBpX2tleSA9ICLQutC70Y7Rh9C60LvRjtGH0LrQu9GO0YfQutC70Y7RhyI="
+    }
+   ],
+   "repeat": 0,
+   "binary": 0,
+   "truncated": false,
+   "failed": false,
+   "findings": 5,
+   "files": 4,
+   "incomplete": false,
+   "text": "Possible secrets in lines added this turn: 5 in 4 files. Values are masked.\n- aws-access-key a.env:1 AKIA…ZQ\n- github-token src/b.go:40 ghp_…B2\n- aws-access-key src/b.go:40 AKIA…ZQ\n- assigned short:9\n- assigned uni:2 ключ…юч\n"
+  },
+  {
+   "lines": [
+    {
+     "path": "a.env",
+     "number": 1,
+     "text": "QVdTX0FDQ0VTU19LRVlfSUQ9QUtJQVpaWlpRWEo3TU5CVkNYWlE="
+    }
+   ],
+   "repeat": 0,
+   "binary": 2,
+   "truncated": true,
+   "failed": false,
+   "findings": 1,
+   "files": 1,
+   "incomplete": true,
+   "text": "Possible secrets in lines added this turn: 1 in 1 files. Values are masked.\n- aws-access-key a.env:1 AKIA…ZQ\n2 binary files were not scanned.\nscan_incomplete: the scan stopped before covering every added line.\n"
+  },
+  {
+   "lines": [
+    {
+     "path": "a.env",
+     "number": 1,
+     "text": "QVdTX0FDQ0VTU19LRVlfSUQ9QUtJQVpaWlpRWEo3TU5CVkNYWlE="
+    }
+   ],
+   "repeat": 0,
+   "binary": 0,
+   "truncated": false,
+   "failed": true,
+   "findings": 1,
+   "files": 1,
+   "incomplete": true,
+   "text": "Possible secrets in lines added this turn: 1 in 1 files. Values are masked.\n- aws-access-key a.env:1 AKIA…ZQ\nscan_incomplete: the scan stopped before covering every added line.\n"
+  },
+  {
+   "lines": [
+    {
+     "path": "a.env",
+     "number": 1,
+     "text": "QVdTX0FDQ0VTU19LRVlfSUQ9QUtJQVpaWlpRWEo3TU5CVkNYWlE="
+    }
+   ],
+   "repeat": 205,
+   "binary": 0,
+   "truncated": false,
+   "failed": false,
+   "findings": 206,
+   "files": 1,
+   "incomplete": false,
+   "text": "Possible secrets in lines added this turn: 206 in 1 files. Values are masked.\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n- aws-access-key a.env:1 AKIA…ZQ\n6 more not listed.\n"
+  },
+  {
+   "lines": [
+    {
+     "path": "a.env",
+     "number": 2,
+     "text": "bm90aGluZyBoZXJl"
+    }
+   ],
+   "repeat": 0,
+   "binary": 0,
+   "truncated": false,
+   "failed": false,
+   "findings": 0,
+   "files": 0,
+   "incomplete": false,
+   "text": ""
+  }
+ ],
+ "baselines": [
+  {
+   "steps": [
+    {
+     "turn": "t1",
+     "changes": [
+      {
+       "path": "d2l0aC1ib20=",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "Y3JsZg==",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "bWl4ZWQ=",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "YmluYXJ5",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "bGF0aW4x",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "bGFyZ2U=",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "Z29uZQ==",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "bmV3",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZGVsZXRlZA==",
+       "kind": "deleted",
+       "added": 0,
+       "removed": 1
+      },
+      {
+       "path": "aW1hZ2U=",
+       "kind": "added",
+       "added": -1,
+       "removed": -1
+      }
+     ],
+     "blobs": {
+      "binary": {
+       "size": 0,
+       "content": "YQBi",
+       "tooLarge": false,
+       "missing": false
+      },
+      "crlf": {
+       "size": 0,
+       "content": "YQ0KYg0K",
+       "tooLarge": false,
+       "missing": false
+      },
+      "gone": {
+       "size": 0,
+       "content": null,
+       "tooLarge": false,
+       "missing": true
+      },
+      "large": {
+       "size": 0,
+       "content": null,
+       "tooLarge": true,
+       "missing": false
+      },
+      "latin1": {
+       "size": 0,
+       "content": "Y2Fm6Q==",
+       "tooLarge": false,
+       "missing": false
+      },
+      "mixed": {
+       "size": 0,
+       "content": "YQ0KYgo=",
+       "tooLarge": false,
+       "missing": false
+      },
+      "with-bom": {
+       "size": 0,
+       "content": "77u/b25lCnR3bwo=",
+       "tooLarge": false,
+       "missing": false
+      }
+     }
+    }
+   ],
+   "views": [
+    {
+     "path": "with-bom",
+     "status": "available",
+     "turn": "t1",
+     "content": "b25lCnR3bw==",
+     "existed": true
+    },
+    {
+     "path": "crlf",
+     "status": "available",
+     "turn": "t1",
+     "content": "YQpi",
+     "existed": true
+    },
+    {
+     "path": "mixed",
+     "status": "available",
+     "turn": "t1",
+     "content": "YQ0KYgo=",
+     "existed": true
+    },
+    {
+     "path": "binary",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "latin1",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "large",
+     "status": "too_large",
+     "turn": "t1",
+     "content": "",
+     "existed": true
+    },
+    {
+     "path": "gone",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "new",
+     "status": "available",
+     "turn": "t1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "deleted",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "image",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    }
+   ]
+  },
+  {
+   "steps": [
+    {
+     "turn": "t2",
+     "changes": [
+      {
+       "path": "bjAw",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjAx",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjAy",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjAz",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjA0",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjA1",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjA2",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjA3",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjA4",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjA5",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjEw",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjEx",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjEy",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjEz",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjE0",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjE1",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjE2",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjE3",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjE4",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "bjE5",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      }
+     ],
+     "blobs": null
+    },
+    {
+     "turn": "t1",
+     "changes": [
+      {
+       "path": "d2l0aC1ib20=",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "Y3JsZg==",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "bWl4ZWQ=",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "YmluYXJ5",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "bGF0aW4x",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "bGFyZ2U=",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "Z29uZQ==",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "bmV3",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZGVsZXRlZA==",
+       "kind": "deleted",
+       "added": 0,
+       "removed": 1
+      },
+      {
+       "path": "aW1hZ2U=",
+       "kind": "added",
+       "added": -1,
+       "removed": -1
+      }
+     ],
+     "blobs": {
+      "binary": {
+       "size": 0,
+       "content": "YQBi",
+       "tooLarge": false,
+       "missing": false
+      },
+      "crlf": {
+       "size": 0,
+       "content": "YQ0KYg0K",
+       "tooLarge": false,
+       "missing": false
+      },
+      "gone": {
+       "size": 0,
+       "content": null,
+       "tooLarge": false,
+       "missing": true
+      },
+      "large": {
+       "size": 0,
+       "content": null,
+       "tooLarge": true,
+       "missing": false
+      },
+      "latin1": {
+       "size": 0,
+       "content": "Y2Fm6Q==",
+       "tooLarge": false,
+       "missing": false
+      },
+      "mixed": {
+       "size": 0,
+       "content": "YQ0KYgo=",
+       "tooLarge": false,
+       "missing": false
+      },
+      "with-bom": {
+       "size": 0,
+       "content": "77u/b25lCnR3bwo=",
+       "tooLarge": false,
+       "missing": false
+      }
+     }
+    }
+   ],
+   "views": [
+    {
+     "path": "n00",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n01",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n02",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n03",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n04",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n05",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n06",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n07",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n08",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n09",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n10",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n11",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n12",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n13",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n14",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n15",
+     "status": "available",
+     "turn": "t2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n16",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n17",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n18",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "n19",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "with-bom",
+     "status": "available",
+     "turn": "t1",
+     "content": "b25lCnR3bw==",
+     "existed": true
+    },
+    {
+     "path": "crlf",
+     "status": "available",
+     "turn": "t1",
+     "content": "YQpi",
+     "existed": true
+    },
+    {
+     "path": "mixed",
+     "status": "available",
+     "turn": "t1",
+     "content": "YQ0KYgo=",
+     "existed": true
+    },
+    {
+     "path": "binary",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "latin1",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "large",
+     "status": "too_large",
+     "turn": "t1",
+     "content": "",
+     "existed": true
+    },
+    {
+     "path": "gone",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "new",
+     "status": "available",
+     "turn": "t1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "deleted",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "image",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    }
+   ]
+  },
+  {
+   "steps": [
+    {
+     "turn": "b1",
+     "changes": [
+      {
+       "path": "b25l",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "dHdv",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "dGhyZWU=",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      }
+     ],
+     "blobs": {
+      "one": {
+       "size": 1048576,
+       "content": null,
+       "tooLarge": false,
+       "missing": false
+      },
+      "three": {
+       "size": 1048576,
+       "content": null,
+       "tooLarge": false,
+       "missing": false
+      },
+      "two": {
+       "size": 1048576,
+       "content": null,
+       "tooLarge": false,
+       "missing": false
+      }
+     }
+    },
+    {
+     "turn": "b2",
+     "changes": [
+      {
+       "path": "Zm91cg==",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "b25l",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      }
+     ],
+     "blobs": {
+      "four": {
+       "size": 1048576,
+       "content": null,
+       "tooLarge": false,
+       "missing": false
+      },
+      "one": {
+       "size": 1048576,
+       "content": null,
+       "tooLarge": false,
+       "missing": false
+      }
+     }
+    },
+    {
+     "turn": "b3",
+     "changes": [
+      {
+       "path": "Zml2ZQ==",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      },
+      {
+       "path": "c2l4",
+       "kind": "modified",
+       "added": 1,
+       "removed": 1
+      }
+     ],
+     "blobs": {
+      "five": {
+       "size": 1048576,
+       "content": null,
+       "tooLarge": false,
+       "missing": false
+      },
+      "six": {
+       "size": 1048576,
+       "content": null,
+       "tooLarge": false,
+       "missing": false
+      }
+     }
+    }
+   ],
+   "views": [
+    {
+     "path": "one",
+     "status": "available",
+     "turn": "b2",
+     "content": "MTA0ODU3NiBieXRlcw==",
+     "existed": true
+    },
+    {
+     "path": "two",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "three",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "four",
+     "status": "available",
+     "turn": "b2",
+     "content": "MTA0ODU3NiBieXRlcw==",
+     "existed": true
+    },
+    {
+     "path": "one",
+     "status": "available",
+     "turn": "b2",
+     "content": "MTA0ODU3NiBieXRlcw==",
+     "existed": true
+    },
+    {
+     "path": "five",
+     "status": "available",
+     "turn": "b3",
+     "content": "MTA0ODU3NiBieXRlcw==",
+     "existed": true
+    },
+    {
+     "path": "six",
+     "status": "available",
+     "turn": "b3",
+     "content": "MTA0ODU3NiBieXRlcw==",
+     "existed": true
+    }
+   ]
+  },
+  {
+   "steps": [
+    {
+     "turn": "f0",
+     "changes": [
+      {
+       "path": "ZjAtMDA=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjAtMDE=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjAtMDI=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjAtMDM=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjAtMDQ=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjAtMDU=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjAtMDY=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjAtMDc=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjAtMDg=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjAtMDk=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjAtMTA=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjAtMTE=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjAtMTI=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjAtMTM=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjAtMTQ=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjAtMTU=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      }
+     ],
+     "blobs": null
+    },
+    {
+     "turn": "f1",
+     "changes": [
+      {
+       "path": "ZjEtMDA=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjEtMDE=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjEtMDI=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjEtMDM=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjEtMDQ=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjEtMDU=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjEtMDY=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjEtMDc=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjEtMDg=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjEtMDk=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjEtMTA=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjEtMTE=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjEtMTI=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjEtMTM=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjEtMTQ=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjEtMTU=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      }
+     ],
+     "blobs": null
+    },
+    {
+     "turn": "f2",
+     "changes": [
+      {
+       "path": "ZjItMDA=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjItMDE=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjItMDI=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjItMDM=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjItMDQ=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjItMDU=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjItMDY=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjItMDc=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjItMDg=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjItMDk=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjItMTA=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjItMTE=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjItMTI=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjItMTM=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjItMTQ=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjItMTU=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      }
+     ],
+     "blobs": null
+    },
+    {
+     "turn": "f3",
+     "changes": [
+      {
+       "path": "ZjMtMDA=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjMtMDE=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjMtMDI=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjMtMDM=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjMtMDQ=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjMtMDU=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjMtMDY=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjMtMDc=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjMtMDg=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjMtMDk=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjMtMTA=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjMtMTE=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjMtMTI=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjMtMTM=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjMtMTQ=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjMtMTU=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      }
+     ],
+     "blobs": null
+    },
+    {
+     "turn": "f4",
+     "changes": [
+      {
+       "path": "ZjQtMDA=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjQtMDE=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjQtMDI=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjQtMDM=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjQtMDQ=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjQtMDU=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjQtMDY=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjQtMDc=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjQtMDg=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjQtMDk=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjQtMTA=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjQtMTE=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjQtMTI=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjQtMTM=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjQtMTQ=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      },
+      {
+       "path": "ZjQtMTU=",
+       "kind": "added",
+       "added": 1,
+       "removed": 0
+      }
+     ],
+     "blobs": null
+    }
+   ],
+   "views": [
+    {
+     "path": "f0-00",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f0-01",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f0-02",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f0-03",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f0-04",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f0-05",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f0-06",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f0-07",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f0-08",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f0-09",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f0-10",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f0-11",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f0-12",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f0-13",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f0-14",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f0-15",
+     "status": "none",
+     "turn": "",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-00",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-01",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-02",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-03",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-04",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-05",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-06",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-07",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-08",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-09",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-10",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-11",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-12",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-13",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-14",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f1-15",
+     "status": "available",
+     "turn": "f1",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-00",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-01",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-02",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-03",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-04",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-05",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-06",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-07",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-08",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-09",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-10",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-11",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-12",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-13",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-14",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f2-15",
+     "status": "available",
+     "turn": "f2",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-00",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-01",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-02",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-03",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-04",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-05",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-06",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-07",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-08",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-09",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-10",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-11",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-12",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-13",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-14",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f3-15",
+     "status": "available",
+     "turn": "f3",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-00",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-01",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-02",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-03",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-04",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-05",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-06",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-07",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-08",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-09",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-10",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-11",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-12",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-13",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-14",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    },
+    {
+     "path": "f4-15",
+     "status": "available",
+     "turn": "f4",
+     "content": "",
+     "existed": false
+    }
+   ]
+  }
+ ],
+ "overlaps": [
+  {
+   "op": "begin",
+   "dir": "/w",
+   "session": "a",
+   "turn": "1",
+   "met": false,
+   "open": 1
+  },
+  {
+   "op": "begin",
+   "dir": "/w",
+   "session": "a",
+   "turn": "2",
+   "met": false,
+   "open": 2
+  },
+  {
+   "op": "end",
+   "dir": "/w",
+   "session": "a",
+   "turn": "1",
+   "met": false,
+   "open": 1
+  },
+  {
+   "op": "begin",
+   "dir": "/w/.",
+   "session": "b",
+   "turn": "1",
+   "met": false,
+   "open": 2
+  },
+  {
+   "op": "begin",
+   "dir": "/other",
+   "session": "c",
+   "turn": "1",
+   "met": false,
+   "open": 3
+  },
+  {
+   "op": "begin",
+   "dir": "/wsub",
+   "session": "d",
+   "turn": "1",
+   "met": false,
+   "open": 4
+  },
+  {
+   "op": "end",
+   "dir": "/w",
+   "session": "a",
+   "turn": "2",
+   "met": true,
+   "open": 3
+  },
+  {
+   "op": "end",
+   "dir": "/w",
+   "session": "b",
+   "turn": "1",
+   "met": true,
+   "open": 2
+  },
+  {
+   "op": "end",
+   "dir": "/other",
+   "session": "c",
+   "turn": "1",
+   "met": false,
+   "open": 1
+  },
+  {
+   "op": "begin",
+   "dir": "/w/sub/..",
+   "session": "a",
+   "turn": "3",
+   "met": false,
+   "open": 2
+  },
+  {
+   "op": "begin",
+   "dir": "/w",
+   "session": "b",
+   "turn": "2",
+   "met": false,
+   "open": 3
+  },
+  {
+   "op": "endSession",
+   "dir": "",
+   "session": "a",
+   "turn": "",
+   "met": false,
+   "open": 2
+  },
+  {
+   "op": "end",
+   "dir": "/w",
+   "session": "a",
+   "turn": "3",
+   "met": false,
+   "open": 2
+  },
+  {
+   "op": "end",
+   "dir": "/w",
+   "session": "b",
+   "turn": "2",
+   "met": true,
+   "open": 1
+  },
+  {
+   "op": "end",
+   "dir": "/wsub",
+   "session": "d",
+   "turn": "1",
+   "met": false,
+   "open": 0
+  }
+ ]
+}

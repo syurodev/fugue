@@ -232,17 +232,17 @@ func runWorkspaceRoots(h *contractHost) {
 	}
 	add("add a missing directory", "x", filepath.Join(dir, "nowhere"), "rw")
 	add("add with a wrong access", "x", repo, "all")
-	added := add("add", "repo", repo, "rw")
+	added := add("add", rootRepo, repo, "rw")
 	h.record("added", r.events.next())
 	hash = added.GetWorkspace().GetConfigHash()
-	add("add a name twice", "repo", other, "rw")
+	add("add a name twice", rootRepo, other, "rw")
 	updated := contractCall(h, "rename a root", r.client.UpdateRoot, &workspacev1.UpdateRootRequest{
-		Id: w.GetId(), Name: "repo", NewName: "code", Access: "ro", ExpectedHash: hash,
+		Id: w.GetId(), Name: rootRepo, NewName: "code", Access: "ro", ExpectedHash: hash,
 	})
 	h.record("root updated", r.events.next())
 	hash = updated.GetWorkspace().GetConfigHash()
 	contractCall(h, "remove an unknown root", r.client.RemoveRoot,
-		&workspacev1.RemoveRootRequest{Id: w.GetId(), Name: "repo", ExpectedHash: hash})
+		&workspacev1.RemoveRootRequest{Id: w.GetId(), Name: rootRepo, ExpectedHash: hash})
 	if err := os.Remove(repo); err != nil {
 		h.t.Fatalf("remove the root: %v", err)
 	}

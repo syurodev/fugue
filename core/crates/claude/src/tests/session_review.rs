@@ -16,10 +16,12 @@ async fn the_host_knows_the_vendor_processes_before_the_handshake_ends() {
     let (tell, told) = tokio::sync::oneshot::channel();
     let start = spec(&dir, "silent");
     let starting = tokio::spawn(async move {
-        let spawned = Box::new(move |owner| {
-            let _ = tell.send(owner);
+        let spawning: fugue_vendor_contract::Spawning = Box::new(move || {
+            Box::new(move |owner| {
+                let _ = tell.send(owner);
+            })
         });
-        Adapter::start(&adapter, &start, spawned).await.map(drop)
+        Adapter::start(&adapter, &start, spawning).await.map(drop)
     });
     let owner = told.await.unwrap();
     assert!(!starting.is_finished());

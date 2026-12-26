@@ -97,9 +97,16 @@ fn no_fork_skips_the_listing() {
     // Present although not forked: a real kernel could not do this.
     stat(&root, 11, 10);
     assert_eq!(swept(&mut *sweeper, false), (vec![], true));
-    assert_eq!(swept(&mut *sweeper, true), (vec![10, 11], false));
-    stat(&root, 30, 29);
+    // Nor does a reread find anything where nothing was created since everything was read.
+    assert_eq!(swept(&mut *sweeper, true), (vec![], true));
     forks(6);
+    assert_eq!(swept(&mut *sweeper, false), (vec![11], false));
+    // A fork another sweep consumed still counts for the next reread.
+    assert_eq!(swept(&mut *sweeper, false), (vec![], true));
+    assert_eq!(swept(&mut *sweeper, true), (vec![10, 11], false));
+    assert_eq!(swept(&mut *sweeper, true), (vec![], true));
+    stat(&root, 30, 29);
+    forks(7);
     assert_eq!(swept(&mut *sweeper, false), (vec![30], false));
     // An unsettled process is read again whether or not anything was forked.
     assert_eq!(swept(&mut *sweeper, false), (vec![30], false));

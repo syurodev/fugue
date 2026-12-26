@@ -19,7 +19,16 @@ pub fn render(
     on_toggle: impl Fn(&mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let copy = |id: u64| CodeCopy { transcript: transcript.clone(), owner: format!("item-{id}").into(), copied_label: "".into() };
+    let held = transcript.clone();
+    let hold: crate::trow::HoldFn = std::sync::Arc::new(move |cx| {
+        held.update(cx, |t, cx| t.hold_view(cx)).ok();
+    });
+    let copy = |id: u64| CodeCopy {
+        transcript: transcript.clone(),
+        hold: hold.clone(),
+        owner: format!("item-{id}").into(),
+        copied_label: "".into(),
+    };
     let body = match &item.kind {
         Kind::User(text) => row_user::render(item.id, text, cx).into_any_element(),
         Kind::Assistant(text) => row_markdown::render(("assistant", item.id), text, copy(item.id), cx).into_any_element(),

@@ -1,0 +1,257 @@
+//! What one vendor observation does to the journal, the transcript and the live state, in the
+//! order the Go host does it. The port of `vendor_session_observations.go`.
+
+use std::sync::Arc;
+
+use fugue_platform::errcode::Code;
+use fugue_platform::redact::Secret;
+use fugue_transcript::{Item, ViewKind};
+use fugue_vendor_contract::{
+    sanitize_title, Activity, FactKind, FailureClass, Init, Observation, SessionState, SubagentObservation, TurnEnd, Update,
+};
+use fugue_vendorstore::Event;
+
+use super::actor::{Actor, Fault, STATE_CHANGED, TURN_ENDED};
+use super::journal::strip;
+use crate::config::LogLevel;
+
+/// The prefix of a turn the vendor opened by itself.
+const VENDOR_TURN: &str = "vendor-";
+
+impl Actor {
+    /// Tells the session's account what was seen of its quota and its sign-in, before anything is
+    /// stored, so that a storage failure loses neither.
+    fn observe_account(&self, observation: &Observation) {
+        let (accounts, vendor, account) = (&self.host.accounts, &self.info.vendor, &self.info.account_id);
+        if let Some(limit) = &observation.quota {
+            accounts.observe_quota(vendor, account, limit);
+        }
+        accounts.observe_failure(vendor, account, observation.account_failure());
+    }
+
+    pub(super) async fn observe(&mut self, observation: Observation) -> Result<(), Fault> {
+        self.observe_account(&observation);
+        self.observe_activity(observation.activity, observation.subagent);
+        self.sync_slash_commands(observation.init.as_ref()).await?;
+        self.persist_init(observation.init.as_ref()).await?;
+        if !observation.permission_mode.is_empty() {
+            self.sync_permission_mode().await?;
+        }
+        self.sync_title(&observation.title).await?;
+        self.persist_items(observation.records).await?;
+        self.persist_updates(observation.updates).await?;
+        // The partial is taken and dropped here: a handle kept past this observation would make
+        // the adapter copy the whole live text on every delta.
+        // The transcript service keeps nothing of it while the vault is locked.
+        if let Some(partial) = observation.partial {
+            self.host.transcripts.stream_item(&self.info.id, &partial.item_id, 0, ViewKind::Text, partial.kind, &partial.text);
+        }
+        if let Some(request) = observation.server_request {
+            self.ensure_vendor_turn(&request.turn_id).await?;
+            self.host.relay.relay(&self.info.id, request, Arc::clone(&self.live.session));
+        }
+        if !observation.cancelled_request_id.is_empty() {
+            self.host.relay.cancel_request(&self.info.id, &observation.cancelled_request_id);
+        }
+        if let Some(end) = observation.turn_end {
+            self.persist_turn_end(end).await?;
+        }
+        Ok(())
+    }
+
+    fn observe_activity(&mut self, activity: Option<Activity>, subagent: Option<SubagentObservation>) {
+        if activity.is_none() && subagent.is_none() {
+            return;
+        }
+        if let Some(activity) = activity {
+            self.activity.name = activity.name;
+            self.activity.thinking_tokens = activity.thinking_tokens;
+            self.activity.background_agents = activity.background_agents;
+        }
+        if let Some(subagent) = subagent {
+            self.activity.subagent_parent_item_id = subagent.parent_item_id;
+            self.activity.subagent_events = subagent.events;
+        }
+        self.host.activity.set(&self.info.id, self.activity.clone());
+    }
+
+    async fn sync_slash_commands(&mut self, init: Option<&Init>) -> Result<(), Fault> {
+        let Some(init) = init else { return Ok(()) };
+        if init.slash_commands == self.slash_commands {
+            return Ok(());
+        }
+        self.slash_commands.clone_from(&init.slash_commands);
+        self.append(Self::state_event(self.state)).await
+    }
+
+    async fn persist_init(&mut self, init: Option<&Init>) -> Result<(), Fault> {
+        let Some(init) = init else { return Ok(()) };
+        if !fugue_platform::ids::is_uuid(&init.session_id) || init.session_id == self.info.resume_handle {
+            return Ok(());
+        }
+        let mut event = Event::new(STATE_CHANGED);
+        event.resume_handle.clone_from(&init.session_id);
+        self.append(event).await?;
+        self.info.resume_handle.clone_from(&init.session_id);
+        Ok(())
+    }
+
+    pub(super) async fn sync_permission_mode(&mut self) -> Result<(), Fault> {
+        let mode = self.live.session.permission_mode();
+        if mode.is_empty() || mode == self.info.permission_mode {
+            return Ok(());
+        }
+        let mut event = Self::state_event(self.state);
+        event.permission_mode.clone_from(&mode);
+        self.append(event).await?;
+        self.info.permission_mode = mode;
+        Ok(())
+    }
+
+    async fn sync_title(&mut self, reported: &str) -> Result<(), Fault> {
+        let title = sanitize_title(reported);
+        if !title.is_empty() {
+            self.pending_title = title;
+        }
+        if self.pending_title.is_empty() || self.state.kind == SessionState::Closed {
+            return Ok(());
+        }
+        if self.pending_title == self.title {
+            self.pending_title.clear();
+            return Ok(());
+        }
+        if !self.unlocked() {
+            return Ok(());
+        }
+        let mut event = Self::state_event(self.state);
+        event.title = Secret::new(self.pending_title.clone());
+        self.append(event).await?;
+        self.title = std::mem::take(&mut self.pending_title);
+        Ok(())
+    }
+
+    /// The turn an item without one belongs to: Fugue's, or the only open one.
+    fn active_turn(&self) -> Option<String> {
+        self.fugue_turn().or_else(|| if self.turns.len() == 1 { self.turns.first().cloned() } else { None })
+    }
+
+    async fn persist_items(&mut self, items: Vec<Item>) -> Result<(), Fault> {
+        for mut item in items {
+            if item.turn_id.is_empty() {
+                let Some(turn) = self.active_turn() else { continue };
+                item.turn_id = turn;
+            }
+            let was_running = self.turns.contains(&item.turn_id);
+            self.ensure_vendor_turn(&item.turn_id).await?;
+            let turn = item.turn_id.clone();
+            self.record(item).await?;
+            if !was_running && self.turns.contains(&turn) {
+                self.crash_point();
+            }
+        }
+        Ok(())
+    }
+
+    async fn persist_updates(&mut self, updates: Vec<Update>) -> Result<(), Fault> {
+        for Update { before, mut after } in updates {
+            if !self.unlocked() {
+                strip(&mut after);
+            }
+            let updated = self.host.transcripts.update_item(&self.info.id, self.sequence, &before, &after, &[]).await;
+            match updated {
+                Ok(()) => self.sequence += 1,
+                // The vendor sent a result for output the host did not record.
+                Err(err) if matches!(err.code(), Code::NotFound | Code::InvalidArgument) => {
+                    let line = format!("vendor item update skipped: the item was never stored kind={}", after.kind.as_str());
+                    self.log(LogLevel::Warn, &format!("{line} error_code={}", err.code()));
+                }
+                Err(err) => return Err(Fault::write("update_item", after.kind.as_str(), &err)),
+            }
+        }
+        Ok(())
+    }
+
+    async fn ensure_vendor_turn(&mut self, turn: &str) -> Result<(), Fault> {
+        if !turn.starts_with(VENDOR_TURN) || self.turns.contains(turn) || self.closed_turns.contains(turn) {
+            return Ok(());
+        }
+        let mut event = Event::new("VendorTurnStarted");
+        event.turn_id = turn.to_owned();
+        "vendor".clone_into(&mut event.turn_origin);
+        self.append(event).await?;
+        self.turns.insert(turn.to_owned());
+        self.log(LogLevel::Info, &format!("vendor turn started turn_id={turn}"));
+        let baseline = self.baseline().await;
+        // A vendor turn is transcript data: it changes no state, and the vendor may open one in
+        // any state its process lives in, also while the session waits for the vault.
+        self.track(turn, baseline);
+        Ok(())
+    }
+
+    async fn persist_turn_end(&mut self, end: TurnEnd) -> Result<(), Fault> {
+        let (outcome, fact) = match end.outcome.as_str() {
+            "completed" => ("completed", FactKind::TurnCompleted),
+            "interrupted" => ("interrupted", FactKind::TurnInterrupted),
+            _ => ("failed", FactKind::TurnFailed),
+        };
+        // The account classes keep their name; every other failure is the generic one.
+        let failure = match (outcome, end.failure) {
+            ("failed", FailureClass::Auth | FailureClass::Quota) => end.failure.as_str(),
+            ("failed", _) => "vendor_failure",
+            _ => "",
+        };
+        let ended = |turn: &str| {
+            let mut event = Event::new(TURN_ENDED);
+            event.turn_id = turn.to_owned();
+            outcome.clone_into(&mut event.outcome);
+            failure.clone_into(&mut event.failure_code);
+            event
+        };
+        if end.turn_id.starts_with(VENDOR_TURN) {
+            if !self.turns.contains(&end.turn_id) {
+                return Ok(());
+            }
+            self.append(ended(&end.turn_id)).await?;
+            self.close_turn(&end.turn_id);
+            return Ok(());
+        }
+        // From here on a stop finds no turn: it does not wait for the work at the turn's end.
+        let (turn, interrupted) = {
+            let mut gate = self.live.gate();
+            if gate.turn.as_deref() != Some(end.turn_id.as_str()) {
+                return Ok(());
+            }
+            let turn = end.turn_id.clone();
+            gate.turn = None;
+            (turn.clone(), gate.interrupted.take() == Some(turn))
+        };
+        if self.vault_interrupt.as_deref() == Some(turn.as_str()) {
+            return self.end_vault_locked(&turn, "interrupted", FactKind::TurnInterrupted, None).await;
+        }
+        if interrupted {
+            return self.end_interrupted(&turn, "interrupted", FactKind::TurnInterrupted).await;
+        }
+        let next = self.next_state(fact, None)?;
+        let mut event = ended(&turn);
+        SessionState::Ready.as_str().clone_into(&mut event.state);
+        self.append(event).await?;
+        self.state = next;
+        self.close_turn(&turn);
+        // A send the vendor took into a turn of its own shares that turn's one result.
+        let absorbed: Vec<String> = self.turns.iter().filter(|id| id.starts_with(VENDOR_TURN)).cloned().collect();
+        for id in absorbed {
+            self.append(ended(&id)).await?;
+            self.close_turn(&id);
+        }
+        Ok(())
+    }
+
+    pub(super) fn close_turn(&mut self, turn: &str) {
+        self.turns.remove(turn);
+        if turn.starts_with(VENDOR_TURN) {
+            self.closed_turns.insert(turn.to_owned());
+        }
+        self.log(LogLevel::Info, &format!("vendor turn ended turn_id={turn}"));
+        self.host.relay.cancel_turn(&self.info.id, turn);
+    }
+}

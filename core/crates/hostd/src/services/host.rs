@@ -12,6 +12,7 @@ use fugue_proto::{hello_client_kind, set_status_clients, set_status_started_at};
 use fugue_rpc::{BoxEventStream, CallContext, RpcResult, RpcRouter};
 use futures::stream;
 
+use super::vendor::VendorSessions;
 use super::Core;
 use crate::config::LogLevel;
 use crate::errors::{refusal, rpc_error};
@@ -55,12 +56,17 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcRouter {
     let s_sub = Arc::clone(state);
     let h_sub = Arc::clone(hub);
     let s_heavy = Arc::clone(state);
+    let v_hello = Arc::clone(&core.vendors);
 
     router
         .route_unary(HOST_SERVICE_NAME, "Hello", move |ctx, req: HelloRequest| {
             let state = Arc::clone(&s_hello);
             let logger = Arc::clone(&l_hello);
-            async move { handle_hello(&state, &logger, ctx, req) }
+            let vendors = Arc::clone(&v_hello);
+            async move {
+                refuse_vendor_peer(&vendors, ctx).await?;
+                handle_hello(&state, &logger, ctx, req)
+            }
         })
         .route_unary(HOST_SERVICE_NAME, "HostStatus", move |ctx, _req: HostStatusRequest| {
             let state = Arc::clone(&s_status);
@@ -80,6 +86,17 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcRouter {
             let state = Arc::clone(&s_heavy);
             async move { handle_acquire_heavy_slot(&state, ctx).await }
         })
+}
+
+/// A process of a vendor's own tree never becomes a local client: it could answer its own
+/// requests or reach the vault. An unknown process id or an unreadable tree is a refusal.
+async fn refuse_vendor_peer(vendors: &VendorSessions, ctx: CallContext) -> RpcResult<()> {
+    let denied = || rpc_error(&Error::new(Code::PermissionDenied, "this process may not act as a local client"));
+    let pid = ctx.peer_cred().and_then(|peer| peer.pid).filter(|pid| *pid > 0).ok_or_else(denied)?;
+    match vendors.owns_peer(pid).await {
+        Ok(false) => Ok(()),
+        _ => Err(denied()),
+    }
 }
 
 fn require_conn_id(ctx: CallContext) -> RpcResult<fugue_rpc::ConnectionId> {

@@ -16,9 +16,12 @@ use crate::config::LogLevel;
 use crate::log::HostLogger;
 use crate::state::HostState;
 
-/// The longest a stop may take: the drain and the straggler wait of the server, and a margin for
-/// them to end by themselves.
-pub(crate) const STOP_DEADLINE: Duration = DEFAULT_DRAIN_TIMEOUT.saturating_add(DEFAULT_STRAGGLER_TIMEOUT).saturating_add(STOP_MARGIN);
+/// The longest a stop may take: the drain and the straggler wait of the server, the stop of the
+/// vendor sessions, and a margin for them to end by themselves.
+pub(crate) const STOP_DEADLINE: Duration = DEFAULT_DRAIN_TIMEOUT
+    .saturating_add(DEFAULT_STRAGGLER_TIMEOUT)
+    .saturating_add(crate::services::vendor::STOP_LIMIT)
+    .saturating_add(STOP_MARGIN);
 const STOP_MARGIN: Duration = Duration::from_secs(5);
 /// 128 + SIGINT, the Go host's `exitInterrupted`.
 const EXIT_INTERRUPTED: u8 = 130;

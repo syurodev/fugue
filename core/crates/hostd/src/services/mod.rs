@@ -18,6 +18,7 @@ pub(crate) mod host;
 pub(crate) mod secrets;
 pub(crate) mod transcript;
 pub(crate) mod vault;
+pub(crate) mod vendor;
 pub(crate) mod workspace;
 
 #[cfg(test)]
@@ -36,4 +37,5 @@ pub(crate) struct Core {
     pub(crate) secrets: Arc<SecretService>,
     pub(crate) accounts: Arc<accounts::VendorAccounts>,
     pub(crate) workspaces: Arc<workspace::WorkspaceHost>,
+    pub(crate) vendors: Arc<vendor::VendorSessions>,
 }

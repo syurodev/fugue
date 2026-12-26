@@ -3,7 +3,10 @@
 # It calls no model and reads no configuration; what it is given is recorded in its working
 # directory.
 case "$1" in
---version) echo '2.1.331 (Claude Code)'; exit 0 ;;
+--version)
+  # A test that gives a real configuration directory learns that the probe ran.
+  if [ -d "$CLAUDE_CONFIG_DIR" ]; then : > "$CLAUDE_CONFIG_DIR/probed"; fi
+  echo '2.1.331 (Claude Code)'; exit 0 ;;
 auth) echo '{"loggedIn":true}'; exit 0 ;;
 esac
 scenario=${CLAUDE_CONFIG_DIR##*/}
@@ -49,6 +52,8 @@ while IFS= read -r line; do
       done
       result ;;
     flood) head -c 9000000 /dev/zero | tr '\0' a; echo ;;
+    # Floods and then ignores being asked to end.
+    flood-stay) trap '' INT TERM; head -c 9000000 /dev/zero | tr '\0' a; echo; exec sleep 60 ;;
     *)
       say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}'
       say '{"type":"stream_event","api_message_id":"m1","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hel"}}}'

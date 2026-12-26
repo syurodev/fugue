@@ -152,8 +152,14 @@ locations, Windows.
 `cmd/fugue/contract_rust_workspace*_test.go` and `contract_rust_appstate_test.go`.
 
 Not served: `CreateWorkspaceFile` answers `unimplemented` (it makes the query files of the database module).
-`ReadTurnBaseline` always answers `none`: this host takes no turn snapshots. Nothing is told that a policy changed, so
-no session grant ends; the session runtime has to set that hook before it runs sessions here.
+`ReadTurnBaseline` always answers `none`: this host takes no turn snapshots. Nothing is told that a policy changed
+(`Setup::policy_changed`): the session runtime holds nothing yet that a wider policy must end, as it refuses every
+vendor request and so gives no grant. Whoever adds grants sets that hook.
+
+Left to the session runtime (FUG-621, part 2): it opens a model of the workspaces of its own (`services/vendor/boot.rs`)
+where it should ask this service for the directory of a session. It reads the roots on the storage thread, so a
+workspace whose files do not answer holds up every user of the database, outside the threads and waits below. When
+`XDG_RUNTIME_DIR` is not set it also names `<tmp>/fugue` as the runtime directory, not `<tmp>/fugue-<uid>`.
 
 Differences from the Go host:
 
@@ -469,6 +475,8 @@ Changed:
 - A tree is not gone while a read of the process table is not applied (FUG-589), and a tracked process that cannot be read
   counts as alive. A process being removed, with no thread and group `-1`, reads as exited. The periodic reread skips kernel
   threads, and macOS reads settled processes incrementally like Linux, asking for one pid at a time.
+- On Linux the periodic reread is skipped while no process was created since the last read of every process: it could find
+  nothing new. Stop and peer check still read the whole table each time.
 - `systemd-run` gets the checked binary path, `--collect`, and `--expand-environment=no`. One without that option is asked
   whether it expands, and `$` is written `$$` if it does. Only a successful probe is remembered.
 - The start token is read before anything can reap the child. A contained command that exits with 0 before its scope is seen
@@ -602,15 +610,13 @@ the Go host:
 - The values are read again after each change of a secret, before the change is answered (FUG-626, ADR 0013).
 - The vault is looked at again when a queued event is sent: a delta queued before a lock is dropped, and an item event goes
   out without its view. A lock also empties the catch-up ring of every delta topic.
+- The same holds for a change of a protected value (FUG-621): a live view masked before it is in no snapshot or row until
+  its item grows again, a queued or retained delta masked before it is dropped, and a queued item event goes out without its
+  view.
 - A resume of a durable topic that is more than 4000 events behind gets a snapshot, not the events.
 - A forced shutdown waits up to 500 ms for replies already written before it cuts their connections.
-- No vendor session runs in this host yet, so nothing calls the write path (recording items, streaming, registering the topics
-  of a new session); topics are registered for the sessions the store holds at start.
-- Required before this host runs vendor sessions: call `VendorStore::recover()` at start, before the first client is served.
-  The Go host does so (`initVendor`): after `RecoverTeams`, `Recover` detaches unfinished sessions and marks their open turns
-  unknown without replay, then the leftover process trees of the previous host are reaped and a session whose tree could not
-  be reaped is held. `fugue-hostd` calls none of it yet, so a stored session keeps the state it was left in.
-- Who may read is decided by the connection lease. The Go host also checks that the caller is not a vendor process.
+- Who may read is decided by the connection lease. A process the host can tell is inside a vendor's tree is refused at
+  `Hello` (FUG-621, whose section says what it cannot tell).
 
 ## Accounts, secrets and login of `internal/app` to `core/` (FUG-626)
 
@@ -628,9 +634,158 @@ Changed: ADR 0013.
   `park/credentials-crate`.
 - A put answers `updated_at` as stored, in whole milliseconds. The Go host answers it as its clock read it, finer than
   what a list then shows.
-- Who may call is decided by the connection lease. The Go host refuses, at `Hello`, a peer inside the process tree of a
-  vendor session. The Rust host must do so before it runs sessions (FUG-621 does it); until then it runs none.
+- Who may call is decided by the connection lease. As the Go host does, the Rust host refuses, at `Hello`, a peer it can
+  tell is inside the process tree of a vendor: of a session, and also of a login, a check or a probe (FUG-621).
 
 Not carried over, with the vendors and features that need them: the Codex and agy accounts and their logins, the quota
 command of a vendor that has one (agy), extra accounts, `account_picker.go` (which account a team task runs on) and
 resuming team tasks when a quota reopens.
+
+## The vendor session part of `internal/app` to `core/crates/hostd` (FUG-621, part 1)
+
+`fugue.vendors.v1.VendorService` `StartSession`, `ResumeSession`, `Send`, `Interrupt`, `CloseSession` and `ListSessions`, the
+`vendor-sessions` topic, the live transcript writer, recovery at start and the close of live sessions at stop. Every other method
+answers `unimplemented`.
+
+| | |
+| --- | --- |
+| Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations}.go`, `vendor_pacer.go` and `session_topic.go` |
+| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
+
+Not served yet: `ProbeVendors`, `Steer`, the queue, the composer, the live controls (permission mode, model, effort, context),
+vendor commands, the idle detach, turn snapshots (`NoSnapshots` records that there is none), branch and worktree, accounts
+other than the machine's own login, approvals and questions (`RefuseAll` answers every request as failed). `ListSessions` has no
+team fields and no `available_permission_modes`.
+
+Differences from the Go host:
+
+- A command id is delivered at most once, also after a restart (FUG-612). Before the vendor sees a message the store holds a
+  claim for its command: sealed payload rows of the session, named by the digest of the command id, so the schema does not
+  change, the Go host passes over them and purging the session removes them. A retry of a delivered command answers as the first
+  did. A claim without the delivered mark (a crash or a vendor failure after the claim) answers `vendor.delivery_unknown`:
+  nothing is sent again. A message held back after its claim, by a vault lock or a stop, releases the claim with one more row
+  (payloads are never deleted), so the command can be sent again after a restart. The digest of a command covers the
+  attachments, and for a resume the permission mode: another digest under the same id is refused.
+- `Send` waits at most 25 seconds for a delivery. Past that it answers `deadline_exceeded` while the delivery goes on, as the
+  Go host does, and the client repeats the call with the same `command_id` to get the outcome, or `deadline_exceeded` again
+  while it still runs. Nothing more is promised. The 25 seconds include the start snapshot, which is cut off at 10 and whose
+  duration is logged (FUG-611). A delivery the vendor has not answered after two minutes stops the session.
+- An interrupt does not wait for the actor (FUG-613): a stop asked for while a message is being handed over keeps it back, or
+  reaches the vendor as soon as the turn has a name.
+- A session whose old process leader is confirmed gone, but not its tree, can be resumed by the user alone, and the transcript
+  gets a warning that a background command may still be working. An automatic resume and an unconfirmed leader are refused.
+- The live text of a delta is let go before the next frame is read, and the coalescer copies only what was appended.
+- The notice of a vendor that ended with an error is recorded also when no turn was running.
+- A close records `VendorProcessExited` and then `VendorSessionClosed`, and ends an open turn as interrupted when the tree is
+  proved gone, as unknown otherwise. The Go host has two paths that record it differently.
+- A turn of the vendor's own is taken in every state of a live session. The Go host ends a session that waits for the vault
+  when the vendor opens one.
+- A vault unlocked while the interrupted turn is still ending leaves the session ready. The Go host leaves it waiting.
+- After a session failed, a tree confirmed gone counts as proved, as at a close and an exit. The Go host asks for the stricter
+  proof there, which a host without scopes never has.
+- A vault lock leaves a detached session as it is. The Go host ends it, and with it the vendor that did not stop.
+- A vault locked while a session starts leaves the session waiting for the vault. The Go host ends it.
+- A close and an exit end the turns the vendor opened on its own. The Go host leaves them open until its next start.
+- A session title is masked again on the way out, so that a value protected after it was stored does not appear. The Go host
+  answers it as stored.
+- Once the vendor took a message, a failure to record it answers `vendor.delivery_unknown`, as does a command whose session
+  ended in the middle of its delivery. The Go host answers with the error it got.
+
+At a stop of the host the vendors are stopped as the drain starts, also one still in its handshake: stdin is closed and the stop
+order runs, and what is left after 5 seconds is killed. A second stop signal or the stop deadline kills every process tree the
+host spawned and can still tell, probes included, and ends the host at once, recording nothing: the next start's recovery does that. A host that
+is itself killed (`SIGKILL`, a crash) runs neither; the next start reaps the processes of the stored sessions, and a vendor that
+was still starting has no record to reap it by.
+
+A limit of both hosts: without a systemd scope a tree is known from the process table, as the leader's group and the
+descendants a read saw while their parent lived. A child that leaves the group and whose parent ends before a read, as in
+`( setsid sh -c '...' & )`, is not known: `Hello` accepts it, no stop or forced exit kills it, and a stop may report the tree
+gone while it runs.
+
+## `internal/interaction`, approval cards and `internal/uiactions` to `core/` (FUG-623)
+
+| | |
+| --- | --- |
+| Original | `internal/interaction`, `internal/uiactions` and `internal/app/{approval_card*,interaction_views}.go` of this repository |
+| Where | The crates `interaction`, `approvalcard` and `uiactions` |
+| Stored format | None: requests, grants and receipts live in memory |
+| Vector tests | Go writes what Rust replays: `interaction/testdata/answers.json` (`TestAnswerVectorsForTheRustPortAreCurrent`: code, message and outcome of answers sent through the Go service) and `decide.json` (`TestDecideTableForTheRustPortIsCurrent`), `approvalcard/testdata/parity.json` (`TestApprovalCardVectorsForTheRustPortAreCurrent`: whole cards, command and path risk, the escaped and right-to-left ranges and letter scripts over all of Unicode), `uiactions/testdata/parity.json` (`TestVectorsForTheRustPortAreCurrent`). The inputs are in `testdata/rust_*cases.json` of the Go packages `app` and `uiactions` |
+
+Changed: ADR 0015.
+
+- These are libraries. No service of them is hosted: nothing in `fugue-hostd` can open a request yet, so
+  `InteractionService`, `UiActionsService`, the `interaction` and `ui:<workspace>` topics, the expiry timer, the
+  command-id replay cache and the saving of secret answers are not ported.
+- Not wired to a vendor session: the `RequestRelay` of `crates/hostd` still refuses every vendor request.
+- No screen is registered; the Go host's `secrets.list` comes with the service that hosts it.
+- Team proposals and task questions, Codex and agy relays are not ported.
+
+The host that wires these (part 2 of FUG-623) keeps to the following:
+
+- Only the desktop app may answer and list (decided); the contract cases then need an `App` client. An MCP bridge or a
+  process of a vendor's tree may do neither.
+- `ensure` is called synchronously inside `relay()`. Register the waiter, then check `take_relayed` again: the answer may
+  have come in between. Act only when `ensure` returned true, and handle a ticket that is already resolved.
+- The event sink never calls the owner. Cards are built on a blocking thread from what `pending` copied out, never under
+  the owner's lock or on an async thread.
+- Every error, `NotFound` or unexpected outcome is a refusal, and the vendor is never left waiting. Only `allow` and
+  `allow_session` map to allow.
+- A stop and a vault lock are checked again between `take_relayed` and `resolve`.
+- A hook for the end of a session calls `reset_session`. `on_vault_locked` is registered through
+  `Vault::register_lock_guard`. `next_expiry` and `expire_due` are driven by the host. `shutdown` comes before the
+  sessions stop.
+- A grant scope key names one tool: two tools never share one.
+- A stop calls `invalidate_operation` for the turn's native checks: `cancel_vendor_turn` ends vendor requests only.
+- A question whose options read the same is refused, so the vendor needs an answer to it like any refusal.
+
+## `internal/snapshot` and the turn diff of `internal/app` to `core/crates/snapshot` (FUG-622)
+
+The originals are `internal/snapshot` and, in `internal/app`, `vendor_turn_diff.go`, `vendor_turn_scan.go`,
+`vendor_turn_overlap.go` and `turn_baseline.go`. The vectors are written by
+`internal/snapshot/rust_parity_linux_test.go` (`testdata/parity.json`: trees, skips, changes and added
+lines of the same steps on a work tree) and `internal/app/rust_turn_parity_test.go` (`testdata/turns.json`:
+the `turn_diff` item, masking, the secret notice, baselines, overlap). The shadow repository layout, the
+limits, the deny list and the git commands that make and compare trees are the Go host's.
+
+Stricter than the Go host, or different:
+
+- No command on a shadow repository reads the system or global git configuration. Of the user's
+  configuration only the names of the global ignore and attributes files are asked for, included files
+  followed. The shadow configuration is written whole and
+  its repository is made without a template.
+- A git command that is dropped or over its time is killed with its process group.
+- A tracked directory replaced by a link, a tracked file replaced by a FIFO and an unreadable file each
+  make every Go snapshot of that directory fail. Here the link is recorded and what was below it leaves
+  the tree, the FIFO's file leaves the tree, and the unreadable file keeps its last content and is named
+  as skipped.
+- A tracked file that is now reached through a link leaves the tree, also when its content is the same.
+- The lock a killed `git fast-import` leaves on `refs/fugue/import-tmp` is cleared; the Go host keeps it,
+  and every later large snapshot fails.
+- Protected directories (the host's data directory and the shadow repositories) are never read, also
+  when a project holds them, and a project inside one is refused.
+- A file that crosses the size cap, or cannot be read, between the two snapshots of a turn is not
+  reported as added or deleted; the item is partial.
+- A turn takes a list of directories, worked on several at a time under one cap. Paths carry the
+  directory's label when it has one. A directory that cannot be recorded makes the item partial.
+- Maintenance keeps no records: it keeps the refs of the snapshots the process holds, drops the others,
+  repacks and prunes what changed, and removes a shadow repository whose project is gone or that was
+  idle for the retention. One over its size ceiling once packed is kept and reported. The Go host never
+  calls its `Maintain`.
+- What is ignored or hidden, what `partial` means and how damage is mended differ as
+  [ADR 0014](adr/0014-core-turn-snapshots-stricter.md) says.
+
+As in the Go host, a snapshot does not see into a directory that is a git repository of its own. The
+host records such a repository by passing it as one more directory, which `nested_repositories` finds.
+
+Not ported: restore, the tool and safety snapshots, the snapshot record store, the activity log and the
+porcelain reader, which only the native harness uses.
+
+Not hosted yet. The host has to: locate git and build one `Turns` over a `snapshots` directory of the data
+directory, with the data directory protected; pass canonical paths, the session's directory and the
+repositories inside it; call `warm` when a session starts, `begin` before a turn's input is delivered,
+`discard` when the delivery fails, `track` once the turn exists, `end` when it ends (recording the
+`turn_diff` item, then the notice, and that the scan was incomplete when `scan_incomplete` says so),
+logging what `left_out` names after `begin` and the `oversized` shadows of a clean-up,
+`baseline` for `ReadTurnBaseline` with a canonical path inside the session's directory, `release_session`
+when a session ends, and `maintain` at start and now and then.
+

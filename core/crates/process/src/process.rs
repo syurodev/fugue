@@ -19,9 +19,25 @@ use crate::stdin::Stdin;
 use crate::tracker::Tracker;
 
 /// What holds the tree together.
+#[derive(Clone)]
 pub(crate) enum Containment {
     Scope(Arc<Scope>),
     Tracked(Arc<Tracker>),
+}
+
+impl Containment {
+    pub(crate) fn owns_pid(&self, pid: i32) -> Result<bool, Error> {
+        if pid <= 1 {
+            return Err(Kind::IdentityMismatch.because("invalid pid"));
+        }
+        match self {
+            Containment::Scope(scope) => scope.holds(pid).map_err(|why| Kind::IdentityMismatch.because(why)),
+            Containment::Tracked(tracker) => tracker
+                .owns(pid)
+                .map_err(|err| Kind::IdentityMismatch.because(format_args!("scan the process table: {}", err.kind())))?
+                .ok_or_else(|| Kind::IdentityMismatch.because("the pid is not in the process table")),
+        }
+    }
 }
 
 pub(crate) struct StderrOutput {
@@ -149,16 +165,7 @@ impl Process {
     /// tracker from the leader. The Host API uses it to keep a vendor process from acting as a
     /// local client, so anything unknown is an error and the caller refuses.
     pub fn owns_pid(&self, pid: i32) -> Result<bool, Error> {
-        if pid <= 1 {
-            return Err(Kind::IdentityMismatch.because("invalid pid"));
-        }
-        match &self.containment {
-            Containment::Scope(scope) => scope.holds(pid).map_err(|why| Kind::IdentityMismatch.because(why)),
-            Containment::Tracked(tracker) => tracker
-                .owns(pid)
-                .map_err(|err| Kind::IdentityMismatch.because(format_args!("scan the process table: {}", err.kind())))?
-                .ok_or_else(|| Kind::IdentityMismatch.because("the pid is not in the process table")),
-        }
+        self.containment.owns_pid(pid)
     }
 
     /// Whether the containment is verified to hold no live member. Unreadable is an error.

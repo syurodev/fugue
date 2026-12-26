@@ -40,8 +40,8 @@ func viewItems(t *testing.T, store *vendorstore.Store, session string, items []v
 	for i := range items {
 		item := &items[i]
 		out = append(out, map[string]any{
-			"id": item.ID, "turn_id": item.TurnID, "kind": item.Kind, keySequence: item.Sequence,
-			"revision": item.Revision, "created_at": item.CreatedAt, "updated_at": item.UpdatedAt,
+			"id": item.ID, keyTurnID: item.TurnID, "kind": item.Kind, keySequence: item.Sequence,
+			"revision": item.Revision, keyCreatedAtJSON: item.CreatedAt, keyUpdatedAtJSON: item.UpdatedAt,
 			"turn_origin": item.TurnOrigin, "metadata": &item.Metadata,
 			"content": openedPayload(t, store, session, item.PayloadID),
 			"raw":     openedPayload(t, store, session, item.RawPayloadID),
@@ -54,7 +54,7 @@ func viewEvent(t *testing.T, store *vendorstore.Store, session string, event *ve
 	t.Helper()
 	data := &event.Metadata
 	return map[string]any{
-		keySequence: event.Sequence, "type": event.Type, "recorded_at": event.RecordedAt,
+		keySequence: event.Sequence, "type": event.Type, keyRecordedAt: event.RecordedAt,
 		"turn_origin": event.TurnOrigin, keyPayload: openedPayload(t, store, session, event.PayloadID),
 		"content": openedPayload(t, store, session, data.ContentID),
 		"raw":     openedPayload(t, store, session, data.RawID),
@@ -91,9 +91,9 @@ func viewSession(t *testing.T, store *vendorstore.Store, info *vendorstore.Sessi
 		"last_sequence": info.LastSequence, "team_id": info.TeamID, "task_id": info.TaskID,
 		"resume_handle": info.ResumeHandle, keyWaitingReason: info.WaitingReason,
 		"approval_mode": info.ApprovalMode, "close_reason": info.CloseReason, "stop_proof": info.StopProof,
-		"process_pid": info.ProcessPID, "process_start_token": info.ProcessStartToken,
+		keyProcessPID: info.ProcessPID, keyProcessToken: info.ProcessStartToken,
 		"process_scope_unit": info.ProcessScopeUnit, "policy_revision": info.PolicyRevision,
-		"created_at": info.CreatedAt, "updated_at": info.UpdatedAt, "workspace_id": info.WorkspaceID,
+		keyCreatedAtJSON: info.CreatedAt, keyUpdatedAtJSON: info.UpdatedAt, "workspace_id": info.WorkspaceID,
 		"workspace_root": info.WorkspaceRoot, "model": info.Model, "effort": info.Effort,
 		"permission_mode": info.PermissionMode, "branch": info.Branch, "worktree_path": info.WorktreePath,
 		"title": store.SessionTitle(ctx, info), "events": events,
@@ -124,7 +124,7 @@ func goView(t *testing.T, dataDir string) any {
 	changes := make([]any, 0, len(journal))
 	for _, change := range journal {
 		changes = append(changes, map[string]any{
-			keySequence: change.Sequence, "session_id": change.SessionID, "kind": change.Kind, keyState: change.State,
+			keySequence: change.Sequence, keySessionID: change.SessionID, "kind": change.Kind, keyState: change.State,
 			keyWaitingReason: change.WaitingReason, "permission_mode": change.PermissionMode, "effort": change.Effort,
 		})
 	}

@@ -37,7 +37,7 @@ use hooks::HostHooks;
 use log::HostLogger;
 use services::appstate::{self, AppState};
 use services::workspace::{self, WorkspaceHost};
-use services::{accounts, host, secrets, transcript, vault as vault_service, Core};
+use services::{accounts, host, secrets, transcript, vault as vault_service, vendor, Core};
 use state::HostState;
 use stop::{abandon, watch_stop, STOP_DEADLINE};
 
@@ -167,18 +167,31 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     // Before host.json: a host that cannot serve the transcripts never announces itself.
     let transcripts = open_transcripts(&store, &vault, &hub, &logger).await?;
     let secrets = secrets::open(&store, &vault, &hub, &logger, transcripts.mask()).map_err(|e| format!("open the secrets: {e}"))?;
-    let env = std::env::vars_os().collect();
+    let env: Vec<_> = std::env::vars_os().collect();
     let ports = accounts::Ports {
         state: Arc::clone(&state),
         hub: Arc::clone(&hub),
         logger: Arc::clone(&logger),
         redactor: transcripts.mask(),
-        env,
+        env: env.clone(),
     };
     let accounts = accounts::open(ports).map_err(|e| format!("open the vendor accounts: {e}"))?;
     let workspaces = open_workspaces(&cfg, &data_dir, &socket_path, &store, &hub, &state, &logger)?;
     let app_state = AppState::open(Arc::clone(&store), Arc::clone(&hub), Arc::new(SystemClock))
         .map_err(|e| format!("register the app state topic: {e}"))?;
+    let vendors = vendor::open(vendor::Host {
+        data_dir: &data_dir,
+        crash_point: cfg.crash_point.clone(),
+        store: &store,
+        vault: &vault,
+        transcripts: &transcripts,
+        hub: &hub,
+        logger: &logger,
+        processes: accounts.processes().clone(),
+        accounts: accounts.registry(),
+        env,
+    })
+    .await?;
     let hf = HostFile {
         pid: std::process::id(),
         started_at: state.started_at_rfc3339.clone(),
@@ -201,6 +214,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         secrets,
         accounts,
         workspaces,
+        vendors,
     });
     let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
     let router = host::routes(router, &core);
@@ -210,11 +224,22 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let router = accounts::routes(router, &core);
     let router = workspace::routes(router, &core, &core.workspaces).map_err(|e| format!("route the workspaces: {e}"))?;
     let router = appstate::routes(router, &core, &app_state).map_err(|e| format!("route the app state: {e}"))?;
+    let router = vendor::routes(router, &core, &core.vendors).map_err(|e| format!("route the vendor sessions: {e}"))?;
     let closed = Arc::clone(&core.workspaces);
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)).on_closed(move |id| closed.connection_closed(id)));
+    // The vendors stop as the drain starts: a request that waits for one ends with it.
+    let (vendors, mut draining) = (Arc::clone(&core.vendors), state.stream_end_rx());
+    tokio::spawn(async move {
+        if draining.wait_for(|draining| *draining).await.is_ok() {
+            vendors.close(vendor::STOP_LIMIT).await;
+        }
+    });
     let serve_res = bound.serve(router, shutdown_rx, hooks).await;
 
     let _ = remove_host_file(&data_dir);
+    // Before anything that ends the process: no vendor outlives the host. Their last events are
+    // also sealed and published by what closes below.
+    core.vendors.close(vendor::STOP_LIMIT).await;
     if let Err(err) = &serve_res {
         // A handler may still be writing: exit with the directory lock held, so the next host
         // cannot take it before this process and its threads are gone.

@@ -185,6 +185,13 @@ func goProbeFlood(ctx context.Context, r *connect.Request[wrapperspb.UInt32Value
 // probeHTTP is one client connection pool: h2c like the Go client.
 func probeHTTP(t *testing.T, sock string) *http.Client {
 	t.Helper()
+	hc := unixHTTP(sock)
+	t.Cleanup(hc.CloseIdleConnections)
+	return hc
+}
+
+// unixHTTP speaks HTTP/2 to the socket at sock.
+func unixHTTP(sock string) *http.Client {
 	var protos http.Protocols
 	protos.SetUnencryptedHTTP2(true)
 	transport := &http.Transport{
@@ -195,7 +202,6 @@ func probeHTTP(t *testing.T, sock string) *http.Client {
 			return d.DialContext(ctx, "unix", sock)
 		},
 	}
-	t.Cleanup(transport.CloseIdleConnections)
 	return &http.Client{Transport: transport}
 }
 
