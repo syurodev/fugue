@@ -11,11 +11,11 @@ use super::{clock, mode, TempDir};
 use crate::backup::{restore_on, restore_stopping, Step};
 use crate::{list_backups, restore_backup, Store, BACKUPS_DIR, DB_FILE_NAME};
 
-const COPY: &str = "pre-rust-000001-go-1";
+pub(super) const COPY: &str = "pre-rust-000001-go-1";
 
 /// A directory the Go host wrote `from go` into and a Rust host then `from rust`, with the copy
 /// [`COPY`] between the two.
-async fn written_by_both() -> (TempDir, Sequence) {
+pub(super) async fn written_by_both() -> (TempDir, Sequence) {
     let dir = TempDir::new();
     let ids = Sequence::new("rust");
     rust_start(dir.path(), &ids, "SELECT 1").await;
@@ -26,7 +26,7 @@ async fn written_by_both() -> (TempDir, Sequence) {
     (dir, ids)
 }
 
-fn kept(dir: &Path) -> Vec<String> {
+pub(super) fn kept(dir: &Path) -> Vec<String> {
     copies(dir).into_iter().filter(|name| name.starts_with("replaced-")).collect()
 }
 

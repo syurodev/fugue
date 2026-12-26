@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fugue_platform::clock::rfc3339_utc;
@@ -62,7 +62,7 @@ pub struct HostState {
     /// How many connections hold a lease.
     leases: watch::Sender<u32>,
     hub: Arc<EventHub>,
-    forced_exit: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    forced_exit: Mutex<Vec<Box<dyn Fn() + Send + Sync>>>,
 }
 
 impl HostState {
@@ -88,20 +88,19 @@ impl HostState {
             draining: AtomicBool::new(false),
             leases: watch::Sender::new(0),
             hub,
-            forced_exit: OnceLock::new(),
+            forced_exit: Mutex::default(),
         })
     }
 
     /// What must still happen when the process ends without closing its services: it runs on the
-    /// stop thread, so it may neither wait nor need the runtime.
+    /// stop thread, so it may neither wait nor need the runtime. In the order registered.
     pub(crate) fn on_forced_exit(&self, last: impl Fn() + Send + Sync + 'static) {
-        // One service starts processes; a second registration would be a bug with no effect.
-        let _ = self.forced_exit.set(Box::new(last));
+        self.forced_exit.lock().unwrap_or_else(PoisonError::into_inner).push(Box::new(last));
     }
 
     /// Called before every exit that skips the close of the services.
     pub(crate) fn before_forced_exit(&self) {
-        if let Some(last) = self.forced_exit.get() {
+        for last in self.forced_exit.lock().unwrap_or_else(PoisonError::into_inner).iter() {
             last();
         }
     }

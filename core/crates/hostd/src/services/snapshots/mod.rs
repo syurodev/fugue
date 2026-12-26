@@ -26,6 +26,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::config::LogLevel;
 use crate::log::HostLogger;
+use crate::state::HostState;
 
 pub(crate) use host::for_host;
 
@@ -52,6 +53,8 @@ pub(crate) struct Setup {
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) ids: Arc<dyn IdGenerator>,
     pub(crate) logger: Arc<HostLogger>,
+    /// Told what a forced exit of the host must still end.
+    pub(crate) state: Arc<HostState>,
 }
 
 pub(crate) struct Snapshots {
@@ -100,6 +103,9 @@ impl Snapshots {
         let limits = Limits { turn_cap, ..Limits::default() };
         let config = Config { dir: setup.data_dir.join("snapshots"), git, env: setup.env, limits, protected };
         let turns = Arc::new(Turns::new(Store::new(config), setup.ids, setup.clock));
+        // Git runs in process groups of its own, which a forced exit would leave behind.
+        let ending = Arc::clone(&turns);
+        setup.state.on_forced_exit(move || ending.end_commands());
         let logger = setup.logger;
         let reports = Arc::clone(&logger);
         let report = move |task: &'static str, err: &Error| reports.log(LogLevel::Warn, &format!("{task}: {err}"));

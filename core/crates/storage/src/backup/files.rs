@@ -176,3 +176,27 @@ pub(super) fn copy_accepted(from: &Path, to: &Path) -> Result<(), Error> {
     }
     Ok(())
 }
+
+/// Fails where [`copy_accepted`] of `from` into `to` would for what is there now. Nothing is
+/// created or changed.
+pub(super) fn check_accepted_targets(from: &Path, to: &Path) -> Result<(), Error> {
+    for id in directories(&from.join(WORKSPACES))? {
+        if read_regular(&from.join(WORKSPACES).join(&id).join(ACCEPTED))?.is_none() {
+            continue;
+        }
+        let dir = to.join(WORKSPACES).join(&id);
+        for known in [to.join(WORKSPACES), dir.clone()] {
+            if fs::symlink_metadata(&known).is_ok() {
+                private_dir(&known)?;
+            }
+        }
+        // The file is written beside the old one and renamed over it.
+        for name in [ACCEPTED, "accepted.new"] {
+            let file = dir.join(name);
+            if fs::symlink_metadata(&file).is_ok_and(|found| found.is_dir()) {
+                return Err(Error::new(Code::FailedPrecondition, format!("{} is a directory", file.display())));
+            }
+        }
+    }
+    Ok(())
+}

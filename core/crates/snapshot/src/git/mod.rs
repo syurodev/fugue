@@ -3,6 +3,7 @@
 //! its future is dropped, the whole group is killed, and the lease on the shadow repository is held
 //! until the process is gone.
 
+mod groups;
 mod locate;
 mod user;
 
@@ -17,6 +18,7 @@ use rustix::process::{kill_process_group, Pid, Signal};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
+pub(crate) use groups::Groups;
 pub use locate::{locate, Availability, LocateOptions, MIN_GIT_VERSION};
 
 use crate::error::{self, Result};
@@ -62,6 +64,7 @@ pub(crate) struct Git {
     pub(crate) timeout: Duration,
     /// Commands on this work tree start inside it, and are not told its path.
     pub(crate) held: Option<Held>,
+    pub(crate) groups: Groups,
 }
 
 /// The repository one command works on.
@@ -84,6 +87,8 @@ pub(crate) struct Running {
     child: Option<Child>,
     lease: Option<Lease>,
     verb: &'static str,
+    /// Its place among the commands under way; none for one that touches no repository.
+    _member: Option<groups::Member>,
 }
 
 impl Running {
@@ -181,28 +186,28 @@ impl Git {
     }
 
     /// Starts `command`. Its standard error is dropped: it can repeat what git read.
-    pub(crate) fn start(command: Command, verb: &'static str, stdin: bool, lease: Option<&Lease>) -> Result<Running> {
+    pub(crate) fn start(&self, command: Command, verb: &'static str, stdin: bool, lease: Option<&Lease>) -> Result<Running> {
         let stdin = if stdin { Stdio::piped() } else { Stdio::null() };
-        Self::launch(command, verb, stdin, Stdio::null(), lease)
+        self.launch(command, verb, stdin, Stdio::null(), lease)
     }
 
-    fn launch(mut command: Command, verb: &'static str, stdin: Stdio, stderr: Stdio, lease: Option<&Lease>) -> Result<Running> {
+    fn launch(&self, mut command: Command, verb: &'static str, stdin: Stdio, stderr: Stdio, lease: Option<&Lease>) -> Result<Running> {
         command.stdin(stdin).stdout(Stdio::piped()).stderr(stderr);
         command.process_group(0).kill_on_drop(true);
-        let child = command.spawn().map_err(|err| error::io("start git", &err))?;
-        Ok(Running { child: Some(child), lease: lease.cloned(), verb })
+        let (child, member) = self.groups.spawn(&mut command).map_err(|err| error::io("start git", &err))?;
+        Ok(Running { child: Some(child), lease: lease.cloned(), verb, _member: Some(member) })
     }
 
     /// Starts a command that touches no repository.
     fn start_quiet(mut command: Command) -> Result<Running> {
         command.stderr(Stdio::null()).process_group(0).kill_on_drop(true);
         let child = command.spawn().map_err(|err| error::io("start git", &err))?;
-        Ok(Running { child: Some(child), lease: None, verb: "config" })
+        Ok(Running { child: Some(child), lease: None, verb: "config", _member: None })
     }
 
     pub(crate) fn spawn(&self, target: Target<'_>, config: &[&str], verb: &'static str, args: &[&str], stdin: bool) -> Result<Running> {
         let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
-        Self::start(self.command(target, config, verb, &args), verb, stdin, target.lease)
+        self.start(self.command(target, config, verb, &args), verb, stdin, target.lease)
     }
 
     /// Runs one verb to its end and returns its output, which may not be longer than `max`.
@@ -215,14 +220,14 @@ impl Git {
         max: usize,
     ) -> Result<Vec<u8>> {
         let command = self.command(target, &[], verb, args);
-        within(self.timeout, "git", collect(Self::start(command, verb, input.is_some(), target.lease)?, input, max, 0)).await
+        within(self.timeout, "git", collect(self.start(command, verb, input.is_some(), target.lease)?, input, max, 0)).await
     }
 
     /// [`Git::run`] with input for a verb that exits 1 to say that there is nothing.
     pub(crate) async fn query(&self, target: Target<'_>, verb: &'static str, args: &[&str], input: &[u8], max: usize) -> Result<Vec<u8>> {
         let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
         let command = self.command(target, &[], verb, &args);
-        within(self.timeout, "git", collect(Self::start(command, verb, true, target.lease)?, Some(input), max, 1)).await
+        within(self.timeout, "git", collect(self.start(command, verb, true, target.lease)?, Some(input), max, 1)).await
     }
 
     /// [`Git::output`] that also gives the warnings, which name paths and so must not be logged.
@@ -234,7 +239,7 @@ impl Git {
         max: usize,
     ) -> Result<(Vec<u8>, Vec<u8>)> {
         let command = self.command(target, &[], verb, args);
-        let mut running = Self::launch(command, verb, Stdio::null(), Stdio::piped(), target.lease)?;
+        let mut running = self.launch(command, verb, Stdio::null(), Stdio::piped(), target.lease)?;
         let stderr = running.stderr()?;
         let both = async {
             let (out, warnings) = tokio::join!(collect(running, None, max, 0), kept_warnings(stderr));
@@ -248,7 +253,7 @@ impl Git {
     pub(crate) async fn finds_fault(&self, target: Target<'_>, verb: &'static str, args: &[&str]) -> Result<bool> {
         let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
         let command = self.command(target, &[], verb, &args);
-        let mut running = Self::launch(command, verb, Stdio::null(), Stdio::piped(), target.lease)?;
+        let mut running = self.launch(command, verb, Stdio::null(), Stdio::piped(), target.lease)?;
         let (mut stdout, stderr) = (running.stdout()?, running.stderr()?);
         let checked = async {
             let mut nothing = tokio::io::sink();
@@ -270,7 +275,7 @@ impl Git {
     pub(crate) async fn run_holding(&self, target: Target<'_>, verb: &'static str, args: &[&str], lock: std::fs::File) -> Result<()> {
         let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
         let command = self.command(target, &[], verb, &args);
-        let running = Self::launch(command, verb, Stdio::from(lock), Stdio::null(), target.lease)?;
+        let running = self.launch(command, verb, Stdio::from(lock), Stdio::null(), target.lease)?;
         within(self.timeout, "git", collect(running, None, 1 << 20, 0)).await.map(drop)
     }
 

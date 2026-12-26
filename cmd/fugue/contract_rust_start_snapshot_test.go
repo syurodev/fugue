@@ -1,19 +1,25 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
+	"github.com/syurodev/fugue/internal/platform/clock"
 	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/internal/testutil/cheapvault"
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
+	transcriptv1 "github.com/syurodev/fugue/pkg/pb/fugue/transcript/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/transcript/v1/transcriptv1connect"
 	"github.com/syurodev/fugue/pkg/pb/fugue/vault/v1/vaultv1connect"
 	vendorsv1 "github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1"
 	workspacev1 "github.com/syurodev/fugue/pkg/pb/fugue/workspace/v1"
@@ -50,6 +56,97 @@ func TestRustHostWayBackSnapshots(t *testing.T) {
 	}
 }
 
+// contractLateEdit has the scripted vendor edit only after lateEditAfter.
+const contractLateEdit = "contract late edit"
+
+// lateEditAfter is under the grace of an app-started host, and over it with the
+// five seconds holdEndDiff adds.
+const lateEditAfter = 7 * time.Second
+
+func waitBeforeEditing() {
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.HangTimeout)
+	err := clock.Sleep(ctx, testutil.OSClock(), lateEditAfter)
+	cancel()
+	if err != nil {
+		os.Exit(exitFailure)
+	}
+}
+
+// TestRustHostAppIdleFinishesTheTurnsChanges: the client leaves right after it
+// sent a message, and the grace is over while the changes of that turn are
+// still being taken. The host records them before it goes.
+func TestRustHostAppIdleFinishesTheTurnsChanges(t *testing.T) {
+	t.Parallel()
+	coreBinary(t, "fugue-hostd")
+	s := newScratch(t, probeRustHost, "")
+	seedTurnRepo(t, s.dataDir)
+	home := filepath.Dir(s.dataDir)
+	holdEndDiff(t, home)
+
+	p := startProc(t, hostCommand(t, probeRustHost, s, testServe, graceFlag))
+	hc := unlockedApp(t, p, s, probeRustHost)
+	session := startTurnSession(t, probeRustHost, hc, "late")
+	session.releaseInit(home)
+	session.send("late", contractLateEdit)
+	clk := testutil.OSClock()
+	left := clk.Now()
+	hc.CloseIdleConnections()
+	if code := exitCodeOf(t, p); code != exitOK {
+		t.Fatalf("exit %d after the last client left: %s", code, p.stderr.String())
+	}
+	if waited := clk.Now().Sub(left); waited <= goAppIdleGrace {
+		t.Errorf("the host left %v after its last client, within the grace", waited)
+	}
+
+	got := turnDiffOf(t, s, session.id)
+	if got.GetStatus() != "complete" || got.GetFilesModified() == 0 {
+		t.Errorf("the turn says %q with %d changed files, want a complete list", got.GetStatus(), got.GetFilesModified())
+	}
+}
+
+// holdEndDiff replaces the git of the host by one that takes five seconds more
+// for its first diff-tree, which is part of the end of a turn.
+func holdEndDiff(t *testing.T, home string) {
+	t.Helper()
+	link := filepath.Join(home, "b", "git")
+	git, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The link goes first: writing would follow it to the git of the system.
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	once := filepath.Join(home, "hold-once")
+	if err := os.WriteFile(once, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The host gives git a PATH of this directory alone.
+	script := "#!/bin/sh\nfor a; do\n  if [ \"$a\" = diff-tree ] && /bin/rm " + strconv.Quote(once) +
+		" 2>/dev/null; then\n    /bin/sleep 5\n  fi\ndone\nexec " + strconv.Quote(git) + " \"$@\"\n"
+	testutil.WriteExecutable(t, link, []byte(script))
+}
+
+// turnDiffOf reads the list of changes of the one turn of a session from what a
+// host stored.
+func turnDiffOf(t *testing.T, s scratch, session string) *transcriptv1.TranscriptMetadata {
+	t.Helper()
+	p := startProc(t, hostCommand(t, probeRustHost, s, testServe))
+	client := transcriptv1connect.NewTranscriptServiceClient(unlockedApp(t, p, s, probeRustHost), probeBaseURL)
+	page, err := client.TranscriptPage(t.Context(), connect.NewRequest(&transcriptv1.TranscriptPageRequest{SessionId: session}))
+	if err != nil {
+		t.Fatalf("read the transcript: %v", err)
+	}
+	stopHost(t, p)
+	for _, entry := range page.Msg.GetEntries() {
+		if entry.GetKind() == transcriptv1.TranscriptKind_TRANSCRIPT_KIND_TURN_DIFF {
+			return entry.GetMetadata()
+		}
+	}
+	t.Fatalf("the turn has no list of changes: %v", page.Msg.GetEntries())
+	return nil
+}
+
 // turnOn runs one turn that changes files on a host of kind, requires that the
 // host serves what a changed file held before it, and returns the shadow
 // repositories there are once the host has stopped.
@@ -58,17 +155,10 @@ func turnOn(t *testing.T, kind string, s scratch, command string) []string {
 	home := filepath.Dir(s.dataDir)
 	rewindTurnRepo(t, filepath.Join(home, "repo"))
 	p := spawnHost(t, kind, s)
-	hc := joinHost(t, awaitServing(t, p, s.dataDir).SocketPath, hostv1.ClientKind_CLIENT_KIND_APP)
-	vaults := vaultv1connect.NewVaultServiceClient(hc, probeBaseURL)
-	if _, err := vaults.Unlock(t.Context(), connect.NewRequest(unlockWith(cheapvault.MasterPassword))); err != nil {
-		t.Fatalf("unlock the %s host: %v", kind, err)
-	}
+	hc := unlockedApp(t, p, s, kind)
 	session := startTurnSession(t, kind, hc, command)
 	session.releaseInit(home)
-	send := &vendorsv1.SendRequest{CommandId: command + "-send", SessionId: session.id, Text: contractEdit}
-	if _, err := session.client.Send(t.Context(), connect.NewRequest(send)); err != nil {
-		t.Fatalf("send on the %s host: %v", kind, err)
-	}
+	session.send(command, contractEdit)
 	session.await("the turn to end", func(v *vendorsv1.VendorSession) bool { return v.GetState() == "ready" })
 	files := workspacev1connect.NewWorkspaceServiceClient(hc, probeBaseURL)
 	held, err := files.ReadTurnBaseline(t.Context(), connect.NewRequest(&workspacev1.ReadTurnBaselineRequest{
@@ -83,6 +173,17 @@ func turnOn(t *testing.T, kind string, s scratch, command string) []string {
 	session.close(command)
 	stopHost(t, p)
 	return shadowRepositories(t, s.dataDir)
+}
+
+// unlockedApp is the connection of an app to the host p, its vault open.
+func unlockedApp(t *testing.T, p *proc, s scratch, kind string) *http.Client {
+	t.Helper()
+	hc := joinHost(t, awaitServing(t, p, s.dataDir).SocketPath, hostv1.ClientKind_CLIENT_KIND_APP)
+	vaults := vaultv1connect.NewVaultServiceClient(hc, probeBaseURL)
+	if _, err := vaults.Unlock(t.Context(), connect.NewRequest(unlockWith(cheapvault.MasterPassword))); err != nil {
+		t.Fatalf("unlock the %s host: %v", kind, err)
+	}
+	return hc
 }
 
 // rewindTurnRepo puts the directory back as it was before a turn, so that the
@@ -128,6 +229,14 @@ func (s turnSession) await(what string, holds func(*vendorsv1.VendorSession) boo
 			return v.GetSessionId() == s.id && holds(v)
 		})
 	})
+}
+
+func (s turnSession) send(command, text string) {
+	s.t.Helper()
+	req := &vendorsv1.SendRequest{CommandId: command + "-send", SessionId: s.id, Text: text}
+	if _, err := s.client.Send(s.t.Context(), connect.NewRequest(req)); err != nil {
+		s.t.Fatalf("send on the %s host: %v", s.kind, err)
+	}
 }
 
 // releaseInit has the scripted vendor print its init line, as

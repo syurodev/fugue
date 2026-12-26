@@ -206,7 +206,7 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
         env: env.clone(),
     };
     let accounts = accounts::open(ports).map_err(|e| format!("open the vendor accounts: {e}"))?;
-    let snapshots = snapshots::for_host(&cfg, &data_dir, &socket_path, &logger).await?;
+    let snapshots = snapshots::for_host(&cfg, &data_dir, &socket_path, &logger, &state).await?;
     let workspaces =
         open_workspaces(Places { cfg: &cfg, data_dir: &data_dir, socket_path: &socket_path }, &store, &hub, &state, &logger, &approvals)?;
     snapshots.serve_baselines(&workspaces);

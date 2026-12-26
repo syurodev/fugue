@@ -116,6 +116,8 @@ fn put_back(dir: &Path, name: &str, free: FreeSpace<'_>, stopped: &dyn Fn(Step) 
     let database = copy.join(DB_FILE_NAME);
     check_restorable(&database)?;
     room_for(dir, files::size(&database)?, free)?;
+    // What would fail once the database is replaced fails before anything changes.
+    files::check_accepted_targets(&copy, dir)?;
     let step = |step| match stopped(step) {
         true => Err(Error::new(Code::Internal, format!("stopped after {step:?}"))),
         false => Ok(()),
@@ -138,7 +140,7 @@ fn put_back(dir: &Path, name: &str, free: FreeSpace<'_>, stopped: &dyn Fn(Step) 
     // moment is the directory without a database, where a host would make an empty one.
     files::rename(&staged, &current)?;
     step(Step::Renamed)?;
-    files::copy_accepted(&copy, dir)?;
+    put_accepted(&copy, name, dir)?;
     step(Step::Accepted)?;
     kept.map(|keeping| name_kept(&dir.join(BACKUPS_DIR), &keeping)).transpose()
 }
@@ -182,14 +184,25 @@ pub(crate) fn recover(dir: &Path) -> Result<(), Error> {
     }
     if let Some(from) = files::read_regular(&keeping.join(FROM))? {
         if let Some(known) = list_backups(dir)?.into_iter().find(|known| known.name.as_bytes() == from) {
-            let copy = backups.join(known.name);
+            let copy = backups.join(&known.name);
             // A host that ran since may have accepted a newer configuration.
             if same_host(&current, &copy.join(DB_FILE_NAME)) {
-                files::copy_accepted(&copy, dir)?;
+                put_accepted(&copy, &known.name, dir)?;
             }
         }
     }
     name_kept(&backups, &keeping).map(drop)
+}
+
+/// Puts the accepted configurations of the copy `name` back, once its database has the name.
+fn put_accepted(copy: &Path, name: &str, dir: &Path) -> Result<(), Error> {
+    files::copy_accepted(copy, dir).map_err(|err| {
+        let said = format!(
+            "the database is already the copy {name}, but its accepted workspace configurations are not back; \
+             remove the cause, then run restore-backup {name} again"
+        );
+        Error::wrap(err.code(), said, err)
+    })
 }
 
 /// A whole database of a Fugue host, and not an empty file or another program's.
@@ -207,14 +220,22 @@ fn check_restorable(database: &Path) -> Result<(), Error> {
 
 /// Lets SQLite finish what an earlier host left beside the database, a journal or a log, so that
 /// the file alone holds it. A file SQLite takes for no database, or finds damaged, is left as it is
-/// with what lies beside it. Anything else that keeps SQLite from finishing stops the restore:
-/// replacing the database would part it from its journal or log.
+/// with what lies beside it. While a journal or a log with something in it is there, anything else
+/// that keeps SQLite from finishing stops the restore: replacing the database would part the two.
+/// Without one there is nothing to part, and only another program that uses the database does.
 // Not the store: the lock is held and nothing is migrated (`clippy.toml`).
 #[allow(clippy::disallowed_methods)]
 fn settle(database: &Path) -> Result<(), Error> {
     // SQLite throws away what lies beside a file it takes for no database.
     if !files::starts_as_a_database(database) {
         return Ok(());
+    }
+    // Asked before SQLite opens the file, which may remove either.
+    let mut left = false;
+    for side in ["-journal", "-wal"] {
+        let mut beside = database.as_os_str().to_owned();
+        beside.push(side);
+        left |= files::size(Path::new(&beside))? > 0;
     }
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW;
     let done = Connection::open_with_flags(database, flags).and_then(|db| {
@@ -230,6 +251,7 @@ fn settle(database: &Path) -> Result<(), Error> {
         Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => {
             Err(Error::new(Code::FailedPrecondition, "another program has the database open: close it, then restore again"))
         }
+        _ if !left => Ok(()),
         _ => Err(db_error("finish what was left beside the database in use", err)),
     }
 }

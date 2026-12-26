@@ -339,6 +339,10 @@ SYNX_FUGUE_HOST_IMPL=rust task run
   cleans them up, which the Go host never does: it removes those of a project that is gone or unused for 30 days.
 - A restore that was killed leaves the old database or the copy in place, never none. The next start of the Rust host or
   the next `restore-backup <name>` undoes or finishes it, and the list says until then that a restore has not ended.
+  Run `restore-backup <name>` again before going back to the Go host: killed right after the database took its name,
+  the accepted workspace configurations are still the newer ones until then.
+- A Rust host that is killed with `SIGKILL`, or crashes, can leave git commands of the turn snapshots running: let them
+  end (`pgrep -f 'git.*/snapshots/'` lists them) before starting the Go host.
 - A restore is refused while another program is reading or writing the database.
 - A copy holds everything the database held then. What was sealed stays sealed, but a secret deleted since and a session
   purged since are still in it, and with an old copy an old master password still opens the data key.

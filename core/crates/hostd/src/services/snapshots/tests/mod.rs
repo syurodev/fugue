@@ -17,12 +17,14 @@ use super::{one_clean_up, Setup, Snapshots, TURN_CAP};
 use crate::config::LogLevel;
 use crate::log::HostLogger;
 use crate::services::vendor::TurnSnapshots;
+use crate::state::HostState;
 
 const SESSION: &str = "s-1";
 
 struct Host {
     dir: PathBuf,
     snapshots: Arc<Snapshots>,
+    state: Arc<HostState>,
 }
 
 impl Host {
@@ -41,6 +43,7 @@ impl Host {
         }
         let dir = fs::canonicalize(&dir).unwrap();
         let logger = Arc::new(HostLogger::open(&dir.join("data"), fugue_rpc::current_euid().unwrap(), LogLevel::Debug).unwrap());
+        let state = HostState::for_test(fugue_rpc::ShutdownHandle::new().0);
         let env = HostEnv { path: std::env::var_os("PATH").unwrap_or_default(), home: Some(dir.join("home")), xdg_config_home: None };
         let mut setup = Setup {
             data_dir: dir.join("data"),
@@ -51,9 +54,10 @@ impl Host {
             clock: Arc::new(SystemClock),
             ids: Arc::new(Sequence::new("snap")),
             logger,
+            state: Arc::clone(&state),
         };
         adjust(&dir, &mut setup);
-        Self { snapshots: Snapshots::open(setup).await.unwrap(), dir }
+        Self { snapshots: Snapshots::open(setup).await.unwrap(), dir, state }
     }
 
     /// One turn in `cwd` whose work is `work`.
@@ -227,5 +231,73 @@ async fn the_end_of_a_turn_and_a_clean_up_are_counted_while_they_run() {
     assert_eq!(*at_work.borrow(), 1);
     clean_up.await;
     assert_eq!(*at_work.borrow(), 0);
+    host.snapshots.close(TURN_CAP).await;
+}
+
+#[tokio::test]
+async fn the_clean_up_the_service_starts_is_counted() {
+    let host = Host::start().await;
+    let mut at_work = host.snapshots.at_work();
+    // The clock jumps to the first clean-up; a count that never comes ends the wait two days on.
+    tokio::time::pause();
+    let day = std::time::Duration::from_secs(24 * 60 * 60);
+    let counted = matches!(tokio::time::timeout(2 * day, at_work.wait_for(|count| *count == 1)).await, Ok(Ok(_)));
+    assert!(counted);
+    tokio::time::resume();
+    host.snapshots.close(TURN_CAP).await;
+}
+
+/// A git of the test's own that never ends its `write-tree`, and says which process it is.
+fn held_git(dir: &Path) -> PathBuf {
+    let real = git(dir, &["--exec-path"]);
+    let real = Path::new(real.trim()).join("git");
+    let (bin, pid) = (dir.join("bin"), dir.join("pid"));
+    fs::create_dir_all(&bin).unwrap();
+    let script = format!(
+        "#!/bin/sh\nfor a; do\n  if [ \"$a\" = write-tree ]; then\n    echo $$ > '{pid}.new' && /bin/mv '{pid}.new' '{pid}'\n    exec /bin/sleep 600\n  fi\ndone\nexec '{real}' \"$@\"\n",
+        pid = pid.display(),
+        real = real.display(),
+    );
+    // Written by another process: one this process has open for writing cannot be run.
+    let mut shell = Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(bin.join("git"))
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut shell.stdin.take().unwrap(), script.as_bytes()).unwrap();
+    assert!(shell.wait().unwrap().success());
+    bin
+}
+
+/// A forced exit drops nothing, and git runs in process groups of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forced_exit_ends_the_git_the_snapshots_run() {
+    let host = Host::with(|dir, setup| {
+        setup.env.path = held_git(dir).into();
+        // The turn would otherwise end the command itself.
+        setup.turn_cap = std::time::Duration::from_secs(600);
+    })
+    .await;
+    let repo = host.dir.join("repo");
+    write(&repo.join("a.txt"), "one\n");
+    let (snapshots, cwd) = (Arc::clone(&host.snapshots), repo.clone());
+    let begun = tokio::spawn(async move { snapshots.begin(SESSION, &cwd).await });
+    let pid = host.dir.join("pid");
+    let in_time = std::time::Duration::from_secs(20);
+    tokio::time::timeout(in_time, async {
+        while !pid.is_file() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    host.state.before_forced_exit();
+
+    // Below the 30 s the engine gives a command.
+    assert_eq!(tokio::time::timeout(in_time, begun).await.unwrap().unwrap(), None);
+    let pid: u32 = fs::read_to_string(&pid).unwrap().trim().parse().unwrap();
+    assert!(!cfg!(target_os = "linux") || !Path::new(&format!("/proc/{pid}")).exists(), "git goes on");
     host.snapshots.close(TURN_CAP).await;
 }

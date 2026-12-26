@@ -1096,7 +1096,9 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
   to ten minutes for a Rust host that still runs.
 - `restore-backup` keeps the database it replaces and never removes a kept one. The old database keeps the name
   `fugue.db` until the copy takes it in one rename, so a killed restore leaves neither host without a database.
-  Only `fugue-hostd` undoes or finishes such a restore. A restore is refused while another program reads or
+  Only `fugue-hostd` undoes or finishes such a restore: killed right after the rename, a Go host finds the copy
+  beside the newer accepted configurations until `restore-backup <name>` is run again. A file SQLite cannot read
+  is replaced when no journal or log with something in it lies beside it. A restore is refused while another program reads or
   writes the database. Both hosts apply the same migrations, so the Go host also opens what `fugue-hostd`
   wrote without a restore. A schema change of one of them ends that.
 - Both hosts take turn snapshots in the same shadow repositories under `<data>/snapshots`
@@ -1111,6 +1113,9 @@ per data directory in both orders, and the way from Go data through `fugue-hostd
   of a turn that is over and for a clean-up of the snapshots that is under way: a stop would cut either. A
   client that joins meanwhile keeps the host. A signal or `Shutdown` does not wait, and a turn that is still
   running when the host stops gets no end snapshot, as before (ADR 0014).
+- A forced exit (a second stop signal, or a stop past its deadline) closes nothing, so `fugue-hostd` first asks
+  the git commands of its snapshots, which have process groups of their own, to end. It sends `SIGTERM`, on which
+  git removes its lock files. After `SIGKILL` or a crash they run to their end.
 - The desktop starts `fugue-hostd` only with `SYNX_FUGUE_HOST_IMPL=rust`
   ([desktop-gpui/README.md](../desktop-gpui/README.md)). It is off by default.
 

@@ -41,7 +41,7 @@ func TestRustContractVendorKeepsTheOpenFileLimitOfTheHost(t *testing.T) {
 	s := newScratch(t, probeRustHost, "")
 	seedFlag(flagLimit)(t, s.dataDir)
 	// The shell lowers the limit and becomes the host.
-	cmd := procCommand(t, "/bin/sh", "-c", `ulimit -Sn 512 && exec "$0"`, bin)
+	cmd := procCommand(t, "/bin/sh", "-c", `ulimit -Sn 512 && exec "$0" serve`, bin)
 	cmd.Env = s.env
 	p := startProc(t, cmd)
 	vendors := unlockedVendors(t, p, s)

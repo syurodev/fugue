@@ -10,7 +10,7 @@ use fugue_platform::errcode::Code;
 
 use super::{git, host_env, script, shadow, write, Engine, Fixture, Temp};
 use crate::exclude::Protected;
-use crate::git::{locate, Availability, Git, LocateOptions, Target};
+use crate::git::{locate, Availability, Git, Groups, LocateOptions, Target};
 use crate::limits::Limits;
 use crate::maintain::MaintenanceReport;
 use crate::repo::refused;
@@ -122,6 +122,7 @@ async fn git_is_given_no_variable_of_the_host() {
         attributes: "/dev/null".into(),
         timeout: Duration::from_secs(10),
         held: None,
+        groups: Groups::default(),
     };
     // Cargo sets its variables for the test process.
     assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
@@ -152,7 +153,7 @@ async fn a_dropped_command_keeps_the_repository_until_its_process_is_reaped() {
     let lease = engine.repo.lock().await.unwrap();
     let mut command = tokio::process::Command::new("sleep");
     command.arg("600");
-    let running = Git::start(command, "sleep", false, Some(&lease)).unwrap();
+    let running = engine.context.git.start(command, "sleep", false, Some(&lease)).unwrap();
     let id = running.id().unwrap();
     drop(lease);
     drop(running);

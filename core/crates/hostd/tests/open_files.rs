@@ -47,10 +47,7 @@ fn a_host_started_with_256_open_files_raises_its_limit() {
         .stderr(File::create(dir.join("stderr")).unwrap())
         .spawn()
         .unwrap();
-    let said = || {
-        let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap_or_default();
-        read("data/logs/host-1.log") + &read("stderr")
-    };
+    let said = || fs::read_to_string(dir.join("stderr")).unwrap_or_default();
     // The log is the one sign of it from outside: a guard against a hang, not a speed limit.
     let deadline = Instant::now() + Duration::from_secs(120);
     while !said().contains("open file limit raised from 256 to ") && host.try_wait().unwrap().is_none() && Instant::now() < deadline {

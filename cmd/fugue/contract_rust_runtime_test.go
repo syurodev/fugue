@@ -57,6 +57,9 @@ func contractVendorLine(line string, holding *bool) bool {
 		knockFromAChild(answerTurn)
 		emitFailureUXText("knocked")
 		emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"knocked` + ended)
+	case strings.Contains(line, contractLateEdit):
+		waitBeforeEditing()
+		fallthrough
 	case strings.Contains(line, contractEdit):
 		editContractRepo()
 		emitFailureUXText("edited")
