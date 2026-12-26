@@ -157,7 +157,7 @@ The heavy tasks (`test`, `test-pkg`, `coverage`, `fuzz-short`, `mutation-changed
 variable (`taskpolicy -c utility` on macOS, `nice -n 10` on Linux, inherited by every
 child process) and behind the machine-wide heavy lock through the `HEAVY_LOCK` variable
 (`go run ./cmd/fuguegate exclusive --`): at most one heavy task runs per machine at a
-time, so heavy work from several worktrees queues instead of swapping the machine. Both
+time, two on Linux from 24 GB of memory, so heavy work from several worktrees queues instead of swapping the machine. Both
 variables are empty under `CI`, leaving runner settings untouched, and on other
 platforms, which have no equivalent in the base install. The wrappers sit at exactly one
 level — on the heavy tasks' own commands, never on `check`, whose composed tasks would
@@ -177,9 +177,9 @@ A bare `go test` is never used — `AGENTS.md` requires `task test-pkg` or `task
 
 Heavy commands no task covers go through the machine-wide heavy lock directly:
 `go run ./cmd/fuguegate exclusive -- <cmd...>`. It takes an exclusive `flock` on
-`os.UserCacheDir()/fugue/heavy.lock` (created on first use through an `os.Root`, never
-unlinked), logs once that it is waiting when another process holds the lock, retries on
-the injected clock until the holder dies, then runs the command with inherited stdio,
+`os.UserCacheDir()/fugue/heavy.lock`, or `heavy-2.lock` where the machine has two slots (created on first use through an `os.Root`, never
+unlinked), logs once that it is waiting when no slot is free, retries on
+the injected clock until a holder dies, then runs the command with inherited stdio,
 propagating its exit code (128+signal for a signal death) and forwarding Interrupt and
 Term to it. The kernel releases the flock when the process dies, so a crash never
 leaves the machine queued. `exclusive` fails closed on platforms without `flock`; CI
@@ -390,6 +390,7 @@ The guard also covers the other names the Rust tools read for the same settings:
 | 2026-12-18 | FUG-412: the `test-macos` job leaves `main.yml`, so a merge into `main` runs only `changes` and the ubuntu `stress`; `nightly.yml` gains `test-macos` (the six `test-shard` groups through `quality/test-group.sh`, `fail-fast: false`, 90 min) and its `repeat-tests` drops the macOS leg (ubuntu keeps the twenty repetitions); `cache.yml` warms macOS only on `schedule` and `workflow_dispatch` (the matrix has ubuntu alone on a push). `build.yml` keeps its macOS test and stress on tags | The first sharded `main` run left two macOS shards without a runner and they were cancelled after 15 min ("Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times"). The owner tests on an M3 Pro Mac, so macOS on every merge is not needed; once a night and on tags still catches a macOS-only failure. The old macOS `repeat-tests` (twenty full runs, one job) could not fit its 360 min with `internal/app` at 15-19 min a run, and a second nightly macOS pass would run the suite twice. Guards: `TestMainWorkflowHasNoMacOSAndFiltersByGoInput`, `TestNightlyRunsTheMacOSShards` (shards equal `pr.yml`'s), `TestCacheWarmsMacOSOnlyOnASchedule` | owner (chat, 2026-12-18; `gate-change-approved` on this PR) |
 | 2026-12-22 | FUG-583: the `gpui` job (`pr.yml`, and `gpui.yml` on main, tags and daily) runs `cargo fmt --check`, clippy with warnings as errors and the Rust tests of `desktop-gpui/`; `fuguegate changes` prints `rust`; `TestGPUIWorkspaceStructure` gains the rule that every `.rs` file is a declared module or a target; `task check` runs `gpui:check` when a Rust input changed; `gate-guard` covers the Rust gate configuration; the heavy-task test covers `gpui:clippy` and `gpui:test`. No threshold moved and no existing gate was loosened | Nothing compiled or linted the default desktop client in CI, and a source file no module declared passed every check. Guards: `TestGPUIJobRunsTheRustGates`, `TestChangeScopeMarksRustInputs`, `TestGPUIModuleRuleIsExact`. The owner must add `gpui` to the required checks of the `main` ruleset (`docs/github-setup.md`) | user (label `gate-change-approved` on the PR) |
 | 2026-12-24 | FUG-452, FUG-450: `TestGPUIOSCalls` (§5) keeps the modules and the app on the `ui-kit` helpers for file dialogs, reveal, open and the clipboard; rule 9 of `TestGPUIWorkspaceStructure` also flags the Kit's own dialogs, menus and tabs in the modules. Both only tighten | The shared helpers hold the path checks, the host's approval and the vault-gate handling, which a direct call would skip. No existing code breaks either rule. Guards: the fixtures `gpui-os-bad` and `gpui-controls-bad` | user (label on this PR) |
+| 2026-12-26 | The machine-wide heavy lock has two slots on Linux machines with 24 GB of memory or more, instead of one everywhere; the count comes from `MemTotal`, and what cannot be read, less memory and macOS keep one slot | The single slot was set for an 18 GB machine. On a 32 GB, 12-thread one, agents in several worktrees spent much of their time queued with half the CPU idle. The first slot keeps the file `heavy.lock`, so worktrees with the older gate still count against it. No test, threshold or flag changed; guards: `TestExclusiveRunsTwoSideBySide`, `TestSlotsForTheMemoryOfTheMachine`, `TestExclusiveWaitsForTheHolder` | user (`gate-change-approved` on this PR) |
 
 ### Known flaky tests
 
@@ -398,3 +399,4 @@ it; the fix is due within a week (§6).
 
 | First failed | Test | Failure | Fix |
 | --- | --- | --- | --- |
+| 2026-12-26 | `TestHostServiceContractParity/a_vendor_session` | PR #674, job `core`: the answer of `StartSession` and the topic show `resumable` and `ready` or `starting` by whether the scripted vendor finished its handshake first, on either host | FUG-621, PR #673 |

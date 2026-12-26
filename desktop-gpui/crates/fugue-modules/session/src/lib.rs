@@ -54,6 +54,7 @@ mod row_markdown;
 mod row_plain;
 mod row_tool;
 mod row_user;
+mod sent_room;
 mod session_tree_view;
 mod stopped_banner;
 mod subagent_card;

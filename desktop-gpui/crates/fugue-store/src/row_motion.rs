@@ -16,6 +16,8 @@ const USER: &str = "user";
 pub enum Target {
     /// The top of this row, so what follows it grows below.
     Row(usize),
+    /// As `Row`, for a message that was just sent: it stays there with room under it (FUG-656).
+    Sent(usize),
     /// The end of the transcript (a session with no user message).
     End,
     /// Nothing moves.
@@ -72,6 +74,8 @@ impl Anchor {
     /// change that adds none moves nothing (a window that was trimmed or replaced never goes back to an older message).
     pub fn on_rows(&mut self, rows: &[TranscriptRowRecord], ready: bool, view: View) -> Target {
         if !ready || rows.is_empty() {
+            // A session with nothing in it yet is open all the same: its first message is a sent one.
+            self.opened |= ready;
             return Target::Stay;
         }
         let last = last_user_row(rows);
@@ -83,7 +87,7 @@ impl Anchor {
         }
         match fresh {
             Some(_) if self.scrolled_up(view) => Target::Stay,
-            Some(ix) => Target::Row(ix),
+            Some(ix) => Target::Sent(ix),
             None => Target::Stay,
         }
     }
@@ -214,9 +218,16 @@ mod tests {
     #[test]
     fn nothing_moves_before_the_first_window_is_held() {
         let mut anchor = Anchor::default();
-        assert_eq!(anchor.on_rows(&[], true, AT_TAIL), Target::Stay);
+        assert_eq!(anchor.on_rows(&[], false, AT_TAIL), Target::Stay);
         assert_eq!(anchor.on_rows(&[row("user", "u1")], false, AT_TAIL), Target::Stay);
         assert_eq!(anchor.on_rows(&[row("user", "u1")], true, AT_TAIL), Target::Row(0));
+    }
+
+    #[test]
+    fn the_first_message_of_an_empty_session_is_a_sent_one() {
+        let mut anchor = Anchor::default();
+        assert_eq!(anchor.on_rows(&[], true, AT_TAIL), Target::Stay);
+        assert_eq!(anchor.on_rows(&[row("user", "u1")], true, AT_TAIL), Target::Sent(0));
     }
 
     #[test]
@@ -225,7 +236,7 @@ mod tests {
         let mut rows = vec![row("user", "u1"), row("assistant", "a1")];
         anchor.on_rows(&rows, true, AT_TAIL);
         rows.push(row("user", "u2"));
-        assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::Row(2));
+        assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::Sent(2));
         rows.push(row("assistant", "a2"));
         assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::Stay);
     }
@@ -247,13 +258,13 @@ mod tests {
         let mut rows = vec![row("user", "u1"), row("assistant", "a1")];
         anchor.on_rows(&rows, true, AT_TAIL);
         rows.push(row("user", "u2"));
-        assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::Row(2));
+        assert_eq!(anchor.on_rows(&rows, true, AT_TAIL), Target::Sent(2));
         // The app parked the view there, so it no longer follows the tail but nobody scrolled.
         let parked = Top { item_ix: 2, offset: 0.0 };
         anchor.parked(parked);
         rows.extend([row("assistant", "a2"), row("user", "u3")]);
         let view = View { top: parked, following_tail: false };
-        assert_eq!(anchor.on_rows(&rows, true, view), Target::Row(4));
+        assert_eq!(anchor.on_rows(&rows, true, view), Target::Sent(4));
         // Once the reader scrolls away from the parked place, nothing moves them.
         anchor.parked(parked);
         rows.push(row("user", "u4"));

@@ -24,8 +24,10 @@ impl Transcript {
 
     /// The row asked for the room above it and the list has moved: the view is parked where it stands now.
     pub fn landed(&mut self, cx: &Context<Self>) {
-        if self.landing.take().is_some() {
-            self.anchor.parked(view_of(self.scroller.read(cx)).top);
+        if let Some(key) = self.landing.take() {
+            let top = view_of(self.scroller.read(cx)).top;
+            self.anchor.parked(top);
+            self.rest_at_message(&key, top);
         }
     }
 }
@@ -50,7 +52,7 @@ mod tests {
             let mut rows = t.rows().unwrap().rows().to_vec();
             rows.push(crate::demo_rows::row("sent", "user", ""));
             let view = view_of(t.scroller.read(cx));
-            assert_eq!(t.anchor.on_rows(&rows, true, view), Target::Row(rows.len() - 1));
+            assert_eq!(t.anchor.on_rows(&rows, true, view), Target::Sent(rows.len() - 1));
         });
     }
 }

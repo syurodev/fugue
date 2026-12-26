@@ -15,7 +15,7 @@ use ui_kit::{fade_in, COLUMN, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT};
 use crate::{trow_message, trow_quiet, trow_work};
 
 /// How much of the item before a sent message stays in sight (design 5.4).
-const CONTEXT_ABOVE: f32 = 64.0;
+pub(crate) const CONTEXT_ABOVE: f32 = 64.0;
 
 /// Callback that opens the Inbox slot focused on a request/item id.
 pub type OpenInboxFn = Rc<dyn Fn(String, &mut App)>;
