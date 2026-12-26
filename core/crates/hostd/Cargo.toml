@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 fugue-claude.workspace = true
 fugue-login.workspace = true
+fugue-memory.workspace = true
 fugue-platform.workspace = true
 fugue-process.workspace = true
 fugue-proto.workspace = true

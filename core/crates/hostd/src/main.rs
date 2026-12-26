@@ -34,7 +34,7 @@ use discovery::{remove_host_file, write_host_file, HostFile};
 use events::EventHub;
 use hooks::HostHooks;
 use log::HostLogger;
-use services::{accounts, host, secrets, transcript, vault as vault_service, vendor, Core};
+use services::{accounts, host, memory, secrets, transcript, vault as vault_service, vendor, Core};
 use state::HostState;
 use stop::{abandon, watch_stop, STOP_DEADLINE};
 
@@ -146,6 +146,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         env,
     })
     .await?;
+    let memory = memory::open(&store, vendors.workspaces(), &hub, &logger).await.map_err(|e| format!("open the workspace memory: {e}"))?;
     let hf = HostFile {
         pid: std::process::id(),
         started_at: state.started_at_rfc3339.clone(),
@@ -168,6 +169,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         secrets,
         accounts,
         vendors,
+        memory,
     });
     let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
     let router = host::routes(router, &core);
@@ -176,6 +178,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let router = secrets::routes(router, &core).map_err(|e| format!("route the secrets: {e}"))?;
     let router = accounts::routes(router, &core);
     let router = vendor::routes(router, &core, &core.vendors).map_err(|e| format!("route the vendor sessions: {e}"))?;
+    let router = memory::routes(router, &core).map_err(|e| format!("route the workspace memory: {e}"))?;
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)));
     // The vendors stop as the drain starts: a request that waits for one ends with it.
     let (vendors, mut draining) = (Arc::clone(&core.vendors), state.stream_end_rx());

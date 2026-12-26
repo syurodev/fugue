@@ -675,6 +675,7 @@ version = "0.0.0"
 dependencies = [
  "fugue-claude",
  "fugue-login",
+ "fugue-memory",
  "fugue-platform",
  "fugue-process",
  "fugue-proto",

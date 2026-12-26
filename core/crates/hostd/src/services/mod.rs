@@ -12,6 +12,7 @@ use crate::state::HostState;
 
 pub(crate) mod accounts;
 pub(crate) mod host;
+pub(crate) mod memory;
 pub(crate) mod secrets;
 pub(crate) mod transcript;
 pub(crate) mod vault;
@@ -33,4 +34,5 @@ pub(crate) struct Core {
     pub(crate) secrets: Arc<SecretService>,
     pub(crate) accounts: Arc<accounts::VendorAccounts>,
     pub(crate) vendors: Arc<vendor::VendorSessions>,
+    pub(crate) memory: Arc<memory::MemoryHost>,
 }
