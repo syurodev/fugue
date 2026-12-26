@@ -140,7 +140,8 @@ impl ClaudeSession {
             Ok(()) => Ok(session),
             Err(error) => {
                 session.stop().await;
-                Err(error)
+                // A CLI that never ran is a failed start, not a handshake that went wrong.
+                Err(session.shared.process.start_failure().unwrap_or(error))
             }
         }
     }

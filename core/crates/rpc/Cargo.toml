@@ -23,6 +23,8 @@ tower.workspace = true
 buffa-types.workspace = true
 # The paused clock of the keep-alive test.
 tokio = { workspace = true, features = ["test-util"] }
+# Socket buffer sizes and the open file limit of the test process.
+rustix = { workspace = true, features = ["net", "process"] }
 
 [lints]
 workspace = true

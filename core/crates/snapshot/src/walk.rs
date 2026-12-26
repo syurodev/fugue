@@ -95,6 +95,18 @@ struct Named {
     linked: bool,
 }
 
+/// Whether `name`, in the directory open as `at`, is its `.git`: by its bytes, or because the file
+/// system folds case, as macOS does, and `.git` opens it too. Elsewhere a `.GIT` is a directory
+/// like any other: git reads in it, so it is walked.
+pub(crate) fn is_dot_git(at: BorrowedFd<'_>, name: &CStr) -> bool {
+    let bytes = name.to_bytes();
+    if !bytes.eq_ignore_ascii_case(b".git") {
+        return false;
+    }
+    let of = |name| statat(at, name, AtFlags::SYMLINK_NOFOLLOW).map(|stat| (stat.st_dev, stat.st_ino));
+    bytes == b".git" || matches!((of(name), of(c".git")), (Ok(named), Ok(dot_git)) if named == dot_git)
+}
+
 /// Checks the `.git` entry of `dir`. `None` when it names no repository.
 fn git_entry(tree: &Tree, root: &Path, dir: &[u8], kind: FileType) -> Result<Option<Named>> {
     let holder = root.join(OsStr::from_bytes(dir));
@@ -151,9 +163,10 @@ impl Walker<'_> {
     /// What is at `name`, and for a directory to go into, its name.
     fn entry(&mut self, at: BorrowedFd<'_>, dir: &[u8], name: &CStr, kind: FileType) -> Result<bool> {
         let bytes = name.to_bytes();
+        let git = is_dot_git(at, name);
         match bytes {
             // A search follows no link, also not to what would make a directory a repository.
-            b".git" if !dir.is_empty() && (self.bounds.refuse_special || kind != FileType::Symlink) => {
+            _ if git && !dir.is_empty() && (self.bounds.refuse_special || kind != FileType::Symlink) => {
                 let entry = git_entry(self.tree, self.root, dir, kind);
                 let Some(named) = (if self.bounds.refuse_special { entry? } else { entry.unwrap_or_default() }) else {
                     return Ok(false);
@@ -172,7 +185,7 @@ impl Walker<'_> {
             },
             _ => {}
         }
-        Ok(kind == FileType::Directory && bytes != b".git")
+        Ok(kind == FileType::Directory && !git)
     }
 
     /// Walks the directory open as `at`, then those below it, each opened from its parent.

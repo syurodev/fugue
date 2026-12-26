@@ -26,6 +26,7 @@ async fn a_kill_reaches_every_tree_also_one_nothing_holds_any_more() {
         let mut stdout = process.take_stdout().unwrap();
         let grandchild = Owned::new(pid_line(&mut stdout, "GRANDCHILD ").await);
         assert_eq!(line(&mut stdout).await, "READY");
+        own_group(grandchild.pid).await;
         drain(stdout);
         // Dropping a process leaves its tree running.
         trees.push((leader, grandchild, keep.then_some(process)));
@@ -124,6 +125,7 @@ async fn a_kill_reaches_the_child_of_a_leader_that_ended() {
     let mut stdout = process.take_stdout().unwrap();
     let grandchild = Owned::new(pid_line(&mut stdout, "GRANDCHILD ").await);
     assert_eq!(line(&mut stdout).await, "READY");
+    own_group(grandchild.pid).await;
     drain(stdout);
     let Containment::Tracked(tracker) = &process.containment else { panic!("in a scope") };
     // The record the sweep would make.

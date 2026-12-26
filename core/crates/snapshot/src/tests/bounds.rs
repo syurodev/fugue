@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use fugue_platform::errcode::Code;
 
-use super::{git, host_env, script, shadow, write, Engine, Fixture};
+use super::{git, host_env, script, shadow, write, Engine, Fixture, Temp};
 use crate::exclude::Protected;
 use crate::git::{locate, Availability, Git, LocateOptions, Target};
 use crate::limits::Limits;
@@ -186,6 +186,42 @@ async fn a_stopped_scan_stops() {
         cancel: &cancel,
     };
     assert_eq!(scanner.plan(&crate::repo::listing(raw)).err().map(|err| err.code()), Some(Code::Unavailable));
+}
+
+/// Where the file system folds case, `.git` opens a `.GIT` too. A hard link gives one file both
+/// names here, so the question has that answer without such a file system. One that folds case
+/// refuses the link, so not on macOS.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_dot_git_is_told_by_the_file_system() {
+    use std::ffi::CStr;
+    use std::os::fd::AsFd;
+
+    let temp = Temp::new();
+    for dir in ["folding", "other", "both"] {
+        write(&temp.0.join(dir), ".GIT", "");
+    }
+    std::fs::hard_link(temp.0.join("folding/.GIT"), temp.0.join("folding/.git")).unwrap();
+    write(&temp.0.join("both"), ".git", "");
+    let tree = Tree::open(&temp.0).unwrap();
+    let is = |dir: &str, name: &CStr| crate::walk::is_dot_git(tree.open_dir(dir.as_bytes()).unwrap().as_fd(), name);
+    assert!(is("folding", c".GIT") && is("folding", c".git") && is("both", c".git"));
+    assert!(!is("other", c".GIT") && !is("both", c".GIT") && !is("both", c".gitx"));
+}
+
+/// Where case counts, git reads inside a `.GIT` as inside any directory, so the walk goes there
+/// and refuses what would hold git.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fifo_that_git_reads_in_a_directory_of_another_case_is_refused() {
+    let fx = Fixture::new();
+    write(&fx.tree, "sub/.GIT/x", "1\n");
+    let fifo = fx.tree.join("sub/.GIT/.gitignore");
+    assert!(std::process::Command::new("mkfifo").arg(fifo).status().unwrap().success());
+    let tree = Tree::open(&fx.tree).unwrap();
+    let bounds = crate::walk::Bounds { entries: 10, depth: 3, repositories: 2, refuse_special: true };
+    let found = crate::walk::walk(&tree, &fx.tree, &|_| false, bounds, &AtomicBool::new(false));
+    // A file system that folds case takes it for the repository's own, which is not walked.
+    assert_eq!(found.is_err(), !fx.tree.join("sub/.git").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]

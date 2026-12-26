@@ -1,6 +1,6 @@
 //! Purpose: the platform ports the core's modules share: typed errors with stable codes, the clock,
-//! identifiers and randomness, secrets, supervised tasks and the panic hook. The Rust port of
-//! `internal/platform/{errcode,clock,ids,redact,supervise}`.
+//! identifiers and randomness, secrets, supervised tasks, the panic hook and the open file limit.
+//! The Rust port of `internal/platform/{errcode,clock,ids,redact,supervise}`.
 //! Owner: Fugue core maintainers (FUG-600).
 //! Callers: every core crate that returns an error, reads time or randomness, holds a secret or
 //! runs work in the background.
@@ -8,6 +8,7 @@
 pub mod clock;
 pub mod errcode;
 pub mod ids;
+pub mod nofile;
 pub mod panics;
 pub mod redact;
 pub mod supervise;
