@@ -39,6 +39,7 @@ async fn nothing_is_inherited_and_no_value_is_debugged() {
     let proc = host().spawn(options).await.unwrap();
     let mut stdout = proc.take_stdout().unwrap();
     assert_eq!(line(&mut stdout).await, "unset s3cret");
+    assert_eq!(proc.options.env, crate::env::Env::default(), "the host kept a copy of the child's environment");
     stop(&proc).await;
 }
 

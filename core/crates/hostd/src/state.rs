@@ -2,17 +2,19 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fugue_platform::clock::rfc3339_utc;
 use fugue_platform::errcode::{Code, Error};
 use fugue_rpc::{ConnectionId, RpcResult, ShutdownHandle};
-use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
+use futures::future::BoxFuture;
+use tokio::sync::{oneshot, watch, OwnedSemaphorePermit, Semaphore};
 
 use crate::errors::rpc_error;
 use crate::events::EventHub;
 use crate::host_topic;
+use crate::services::sessiontools::SessionBinding;
 
 /// Current Host API version served by `fugue-hostd`.
 pub const API_VERSION_V1: &str = "v1";
@@ -36,13 +38,21 @@ pub struct ClientCounts {
     pub total: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum ConnPhase {
     /// Served, no `Hello` in progress or done.
     Open,
     Acquiring,
     Leased(ClientKind),
+    /// The session principal: it attached a session token. It holds no lease, is counted as no
+    /// client and stays what it is until it closes.
+    Session(SessionBinding),
 }
+
+const SESSION_REFUSED: &str = "the session principal may not call this rpc";
+/// Attached connections one run of a session may hold, far more than its bridges need. Without
+/// it one session could take every connection of the host.
+const SESSION_CONNECTIONS_PER_RUN: usize = 8;
 
 /// Process-lifetime host state shared across RPC handlers.
 pub struct HostState {
@@ -53,6 +63,8 @@ pub struct HostState {
     pub started_at_nanos: i32,
     pub started_at_rfc3339: String,
     conns: Mutex<HashMap<ConnectionId, ConnPhase>>,
+    /// Where an attach hands a connection the revocation of its token.
+    ends: Mutex<HashMap<ConnectionId, oneshot::Sender<watch::Receiver<()>>>>,
     last_app_activity: Mutex<Option<SystemTime>>,
     heavy_slot: Arc<Semaphore>,
     shutdown: ShutdownHandle,
@@ -78,6 +90,7 @@ impl HostState {
             started_at_nanos: i32::try_from(dur.subsec_nanos()).unwrap_or(0),
             started_at_rfc3339: rfc3339_utc(now),
             conns: Mutex::new(HashMap::new()),
+            ends: Mutex::default(),
             last_app_activity: Mutex::new(None),
             heavy_slot: Arc::new(Semaphore::new(1)),
             shutdown,
@@ -131,16 +144,79 @@ impl HostState {
     pub fn begin_hello(&self, conn_id: ConnectionId) -> RpcResult<()> {
         self.advance(conn_id, ConnPhase::Acquiring, |phase| match phase {
             ConnPhase::Open => Ok(()),
+            ConnPhase::Session(_) => Err(refused(Code::PermissionDenied, SESSION_REFUSED)),
             _ => Err(refused(Code::FailedPrecondition, "this connection already negotiated a hello")),
         })
     }
 
-    fn advance(&self, conn_id: ConnectionId, to: ConnPhase, check: impl FnOnce(ConnPhase) -> RpcResult<()>) -> RpcResult<()> {
+    fn advance(&self, conn_id: ConnectionId, to: ConnPhase, check: impl FnOnce(&ConnPhase) -> RpcResult<()>) -> RpcResult<()> {
         let mut conns = self.conns.lock().map_err(|_| refused(Code::Internal, "connection state lock poisoned"))?;
         let phase = conns.get_mut(&conn_id).ok_or_else(|| refused(Code::Unavailable, "the connection is closed"))?;
-        check(*phase)?;
+        check(phase)?;
         *phase = to;
         Ok(())
+    }
+
+    /// Refuses a connection that cannot attach, and changes nothing: asked before the peer is
+    /// looked for, which costs a scan of the process table.
+    pub(crate) fn require_open(&self, conn_id: ConnectionId) -> RpcResult<()> {
+        self.advance(conn_id, ConnPhase::Open, only_open)
+    }
+
+    /// Makes a connection that has said nothing else the session principal of `binding`. It is
+    /// closed once `revoked` closes: see [`Self::session_ended`].
+    pub(crate) fn attach_session(&self, conn_id: ConnectionId, binding: SessionBinding, revoked: watch::Receiver<()>) -> RpcResult<()> {
+        {
+            let mut conns = self.conns.lock().map_err(|_| refused(Code::Internal, "connection state lock poisoned"))?;
+            let held = conns.values().filter(|phase| matches!(phase, ConnPhase::Session(held) if *held == binding)).count();
+            let phase = conns.get_mut(&conn_id).ok_or_else(|| refused(Code::Unavailable, "the connection is closed"))?;
+            only_open(phase)?;
+            if held >= SESSION_CONNECTIONS_PER_RUN {
+                return Err(refused(Code::FailedPrecondition, "this session has too many attached connections"));
+            }
+            *phase = ConnPhase::Session(binding);
+        }
+        if let Some(tell) = self.ends().remove(&conn_id) {
+            let _ = tell.send(revoked);
+        }
+        Ok(())
+    }
+
+    /// Resolves once the token `conn_id` attaches with is revoked, and never for a connection
+    /// that attaches none. Asked once, before the connection is served.
+    pub(crate) fn session_ended(&self, conn_id: ConnectionId) -> BoxFuture<'static, ()> {
+        let (tell, told) = oneshot::channel();
+        self.ends().insert(conn_id, tell);
+        Box::pin(async move {
+            match told.await {
+                // Nothing is ever sent: it fails once the token is gone.
+                Ok(mut revoked) => drop(revoked.changed().await),
+                Err(_) => std::future::pending().await,
+            }
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ends_held(&self) -> usize {
+        self.ends().len()
+    }
+
+    fn ends(&self) -> MutexGuard<'_, HashMap<ConnectionId, oneshot::Sender<watch::Receiver<()>>>> {
+        self.ends.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What an attached connection is bound to; every other connection is refused.
+    pub(crate) fn session_binding(&self, conn_id: ConnectionId) -> RpcResult<SessionBinding> {
+        let conns = self.conns.lock().map_err(|_| refused(Code::Internal, "connection state lock poisoned"))?;
+        match conns.get(&conn_id) {
+            Some(ConnPhase::Session(binding)) => Ok(binding.clone()),
+            _ => Err(refused(Code::PermissionDenied, "only an attached session may call this rpc")),
+        }
+    }
+
+    /// Whether a connection is kept past the handshake timeout: a leased client or a session.
+    pub(crate) fn is_kept(&self, conn_id: ConnectionId) -> bool {
+        self.conns.lock().is_ok_and(|conns| matches!(conns.get(&conn_id), Some(ConnPhase::Leased(_) | ConnPhase::Session(_))))
     }
 
     /// Rolls back a failed hello attempt so the client may retry.
@@ -154,7 +230,10 @@ impl HostState {
 
     /// Completes hello negotiation and records the client lease.
     pub fn lease_hello(&self, conn_id: ConnectionId, kind: ClientKind) -> RpcResult<()> {
-        self.advance(conn_id, ConnPhase::Leased(kind), |_| Ok(()))?;
+        self.advance(conn_id, ConnPhase::Leased(kind), |phase| match phase {
+            ConnPhase::Session(_) => Err(refused(Code::PermissionDenied, SESSION_REFUSED)),
+            _ => Ok(()),
+        })?;
         self.publish_clients();
         if matches!(kind, ClientKind::App | ClientKind::AppBackground) {
             if let Ok(mut last) = self.last_app_activity.lock() {
@@ -169,6 +248,7 @@ impl HostState {
         let conns = self.conns.lock().map_err(|_| refused(Code::Internal, "connection state lock poisoned"))?;
         match conns.get(&conn_id) {
             Some(ConnPhase::Leased(kind)) => Ok(*kind),
+            Some(ConnPhase::Session(_)) => Err(refused(Code::PermissionDenied, SESSION_REFUSED)),
             _ => Err(refused(Code::PermissionDenied, "call hello before any other rpc")),
         }
     }
@@ -181,6 +261,7 @@ impl HostState {
 
     /// Releases a connection's lease when the underlying socket closes.
     pub fn release_conn(&self, conn_id: ConnectionId) {
+        self.ends().remove(&conn_id);
         let (released, released_app) = match self.conns.lock() {
             Ok(mut conns) => {
                 let phase = conns.remove(&conn_id);
@@ -249,6 +330,13 @@ impl HostState {
         // Shutdown ends the held stream, which frees the slot: the waiter can take it before it
         // is woken for the shutdown, so look again now that it has the slot.
         permit.filter(|_| !*self.stream_end_rx.borrow())
+    }
+}
+
+fn only_open(phase: &ConnPhase) -> RpcResult<()> {
+    match phase {
+        ConnPhase::Open => Ok(()),
+        _ => Err(refused(Code::PermissionDenied, "this connection cannot attach a session")),
     }
 }
 

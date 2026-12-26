@@ -12,6 +12,7 @@ mod activity;
 mod actor;
 mod boot;
 mod change;
+mod closing;
 mod command;
 mod composer;
 mod controls;
@@ -62,7 +63,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use fugue_platform::errcode::Error;
-use fugue_platform::ids::IdGenerator;
+use fugue_platform::ids::{IdGenerator, OsRandom};
 use fugue_process::ProcessHost;
 use fugue_vault::{State as VaultState, Vault};
 use fugue_vendor_contract::{Accounts, Adapter, CloseReason, PeerOwner};
@@ -88,6 +89,7 @@ use recover::{Doubt, StopState};
 use topic::SessionsTopic;
 use view::View;
 
+use super::sessiontools::{Bridge, SessionBinding, SessionTokens};
 use super::transcript::{Masker, Transcripts};
 use crate::config::LogLevel;
 use crate::events::EventHub;
@@ -108,6 +110,8 @@ pub(super) struct Ports {
     pub(crate) accounts: Arc<Accounts>,
     /// Every vendor process of the host, the logins' and checks' included.
     pub(crate) processes: ProcessHost,
+    /// How a session reaches Fugue's tools; without it, it is given no token.
+    pub(crate) bridge: Option<Bridge>,
     /// The hook of the crash recovery tests.
     pub(crate) crash_point: Option<String>,
 }
@@ -118,6 +122,10 @@ struct Registry {
     live: HashMap<String, Arc<Live>>,
     /// Starts and resumes that hold a slot of the session cap, with their account.
     reserved: HashMap<String, slots::Account>,
+    /// The resumes under way, which a close has to be told of: see `closing.rs`.
+    resuming: HashMap<String, closing::Asked>,
+    /// What is in doubt about the process of a refused resume: see `recover.rs`.
+    refused: HashMap<String, Doubt>,
 }
 
 pub(crate) struct VendorSessions {
@@ -131,6 +139,8 @@ pub(crate) struct VendorSessions {
     relay: Arc<dyn RequestRelay>,
     accounts: Arc<Accounts>,
     processes: ProcessHost,
+    bridge: Option<Bridge>,
+    tokens: Arc<SessionTokens>,
     crash_point: Option<String>,
     registry: Mutex<Registry>,
     /// One slot is counted and reserved at a time.
@@ -149,7 +159,8 @@ impl VendorSessions {
     /// Detaches what the previous host left, ends its processes and registers the topic. It runs
     /// before the host serves anyone.
     pub(super) async fn open(ports: Ports) -> Result<Arc<Self>, Error> {
-        let Ports { vault, transcripts, hub, logger, adapter, workspaces, ids, snapshots, relay, accounts, processes, crash_point } = ports;
+        let Ports { vault, transcripts, hub, logger, adapter, workspaces, ids, snapshots, relay, accounts, processes, bridge, crash_point } =
+            ports;
         let service = Arc::new(Self {
             vault,
             transcripts,
@@ -161,6 +172,8 @@ impl VendorSessions {
             relay,
             accounts,
             processes,
+            bridge,
+            tokens: SessionTokens::new(Arc::new(OsRandom)),
             crash_point,
             registry: Mutex::default(),
             reserving: tokio::sync::Mutex::default(),
@@ -183,13 +196,15 @@ impl VendorSessions {
     /// Stops every session, also one still starting, and waits up to `limit` for the processes
     /// to end and the sessions to be recorded. Nothing starts afterwards. Calls may overlap.
     pub(crate) async fn close(&self, limit: Duration) {
-        // Before the sessions stop: no request outlives them and nothing new is asked.
-        self.relay.shutdown();
+        // Closed before the tokens go: an install tells a stopping host from a close of the user.
         let sessions: Vec<Arc<Live>> = {
             let mut registry = self.registry();
             registry.closed = true;
             registry.live.values().cloned().collect()
         };
+        // Before the sessions stop: no token and no request outlives them, nothing new is asked.
+        self.tokens.revoke_all();
+        self.relay.shutdown();
         for live in &sessions {
             live.request_close(CloseReason::HostStop);
         }
@@ -211,7 +226,23 @@ impl VendorSessions {
     /// the host: a login, a check and the version probe before a start.
     pub(crate) async fn owns_peer(&self, pid: i32) -> Result<bool, Error> {
         let live = || -> Vec<Arc<dyn PeerOwner>> { self.registry().live.values().map(|live| live.session.peer_owner()).collect() };
-        Ok(self.owners.owns(pid, live).await? || self.processes.owns_pid(pid)?)
+        if self.owners.owns(pid, live).await? {
+            return Ok(true);
+        }
+        let processes = self.processes.clone();
+        self.owners.scan(move || processes.owns_pid(pid)).await
+    }
+
+    /// The tokens of the running sessions, which the session tool service takes back.
+    pub(crate) fn tokens(&self) -> &Arc<SessionTokens> {
+        &self.tokens
+    }
+
+    /// Whether `pid` belongs to the process tree of `session`, its spawn under way included. An
+    /// ended session has none. An error is a refusal.
+    pub(crate) async fn session_owns_peer(&self, session: &str, pid: i32) -> Result<bool, Error> {
+        let live = || self.live(session).map(|live| live.session.peer_owner());
+        self.owners.session_owns(session, pid, live).await
     }
 
     fn registry(&self) -> MutexGuard<'_, Registry> {
@@ -262,15 +293,7 @@ impl VendorSessions {
             view.title = self.released(title.reveal()).await;
         }
         view.model = self.released(&view.model).await;
-        let block = if info.resume_handle.is_empty() {
-            "no_handle"
-        } else if info.vendor != start::CLAUDE {
-            "vendor_cannot"
-        } else if self.stop_state(info) == StopState::Unproved {
-            "stop_unproved"
-        } else {
-            ""
-        };
+        let block = self.resume_block(info);
         view.resumable = block.is_empty();
         if start::stopped(&info.state) {
             view.resume_block = block;
@@ -282,6 +305,25 @@ impl VendorSessions {
         view.subagent_events = activity.subagent_events;
         view.background_agents = activity.background_agents;
         view
+    }
+
+    /// Whether the run the binding was minted for is the installed, live one of its session: not
+    /// one still starting, refused or followed by another.
+    pub(crate) fn runs(&self, binding: &SessionBinding) -> bool {
+        self.live(&binding.session_id).is_some_and(|live| live.minted(binding))
+    }
+
+    /// Why the session cannot be resumed; empty when it can.
+    fn resume_block(&self, info: &Record) -> &'static str {
+        if info.resume_handle.is_empty() {
+            "no_handle"
+        } else if info.vendor != start::CLAUDE {
+            "vendor_cannot"
+        } else if self.stop_state(info) == StopState::Unproved {
+            "stop_unproved"
+        } else {
+            ""
+        }
     }
 
     /// The view an RPC answers with.

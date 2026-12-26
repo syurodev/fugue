@@ -17,7 +17,7 @@ use fugue_proto::generated::fugue::host::v1 as hostpb;
 use fugue_proto::generated::fugue::interaction::v1 as interactionpb;
 use fugue_proto::generated::fugue::secrets::v1 as secretspb;
 use fugue_proto::generated::fugue::vault::v1 as vaultpb;
-use fugue_rpc::{BoundUnixServer, CallError, RpcRouter, ShutdownHandle, UnixChannel, UnixServerBuilder};
+use fugue_rpc::{BoundUnixServer, CallError, ShutdownHandle, UnixChannel, UnixServerBuilder};
 use fugue_secretstore::SecretStore;
 use fugue_storage::{db_error, Store};
 use fugue_vault::{SqlKeyringStore, Vault};
@@ -29,12 +29,14 @@ use crate::hooks::HostHooks;
 use crate::log::HostLogger;
 use crate::services::transcript::{Masker, Ports, Protected, Transcripts};
 use crate::services::workspace::{self, WorkspaceHost};
-use crate::services::{accounts, host, interaction, memory, secrets, vault, vendor, Core};
+use crate::services::{accounts, appstate, interaction, memory, secrets, vault, vendor, Core};
 use crate::state::HostState;
 
 mod accounts_rpc;
 mod approvals_rpc;
+mod principal;
 mod secrets_rpc;
+mod session_tools;
 mod shutdown;
 mod vault_rpc;
 
@@ -59,6 +61,8 @@ pub(super) struct Host {
     dir: PathBuf,
     pub(super) core: Arc<Core>,
     socket: PathBuf,
+    /// Every method the host under test routes.
+    procedures: Vec<String>,
     shutdown: ShutdownHandle,
     server: Option<tokio::task::JoinHandle<()>>,
 }
@@ -187,10 +191,12 @@ impl Host {
             listing_dir: dir.join("data").join("vendor-listing"),
             env,
             approvals: &approvals,
+            socket: &dir.join("data/host.sock"),
         })
         .await
         .unwrap();
         let memory = memory::open(&store, Arc::clone(&workspaces), &hub, &logger).await.unwrap();
+        let app_state = appstate::AppState::open(Arc::clone(&store), Arc::clone(&hub), Arc::clone(&clock)).unwrap();
         let core = Arc::new(Core {
             state: Arc::clone(&state),
             logger: Arc::clone(&logger),
@@ -205,19 +211,14 @@ impl Host {
             approvals,
             memory,
         });
-        let router = RpcRouter::new().with_default_message_limit(crate::REQUEST_MAX_BYTES);
-        let router = host::routes(router, &core);
-        let router = vault::routes(router, &core);
-        let router = secrets::routes(router, &core).unwrap();
-        let router = accounts::routes(router, &core);
-        let router = interaction::routes(router, &core).unwrap();
-        let router = memory::routes(router, &core).unwrap();
+        let router = crate::services::router(&core, &app_state).unwrap();
+        let procedures = router.procedures().map(str::to_owned).collect();
         let socket = dir.join("data/host.sock");
         let config = UnixServerBuilder::new().socket_path(&socket).drain_timeout(Duration::from_millis(100)).build().unwrap();
         let bound = BoundUnixServer::bind(config).unwrap();
         let hooks = Arc::new(HostHooks::new(state, logger));
         let server = tokio::spawn(async move { bound.serve(router, shutdown_seen, hooks).await.unwrap() });
-        Self { dir, core, socket, shutdown, server: Some(server) }
+        Self { dir, core, socket, procedures, shutdown, server: Some(server) }
     }
 
     pub(super) fn path(&self, relative: &str) -> PathBuf {

@@ -25,7 +25,7 @@ use std::time::Duration;
 use fugue_platform::clock::{Clock, SystemClock};
 use fugue_platform::errcode::Error;
 use fugue_platform::ids::{IdGenerator, OsRandom, UuidV7};
-use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, RpcRouter, ShutdownHandle, UnixServerBuilder};
+use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, ShutdownHandle, UnixServerBuilder};
 use fugue_secretstore::{SecretService, SecretStore};
 use fugue_storage::Store;
 use fugue_vault::{SqlKeyringStore, Vault};
@@ -36,10 +36,10 @@ use discovery::{remove_host_file, write_host_file, HostFile};
 use events::EventHub;
 use hooks::HostHooks;
 use log::HostLogger;
-use services::appstate::{self, AppState};
+use services::appstate::AppState;
 use services::snapshots;
 use services::workspace::{self, WorkspaceHost};
-use services::{accounts, host, interaction, memory, secrets, transcript, vault as vault_service, vendor, Core};
+use services::{accounts, interaction, memory, secrets, transcript, vault as vault_service, vendor, Core};
 use state::HostState;
 use stop::{abandon, close_store, watch_stop, STOP_DEADLINE};
 
@@ -231,6 +231,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         snapshots: Arc::clone(&snapshots) as _,
         listing_dir: data_dir.join("vendor-listing"),
         approvals: &approvals,
+        socket: &socket_path,
         env,
     })
     .await?;
@@ -262,17 +263,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         approvals,
         memory,
     });
-    let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
-    let router = host::routes(router, &core);
-    let router = vault_service::routes(router, &core);
-    let router = transcript::routes(router, &core, &core.transcripts);
-    let router = secrets::routes(router, &core).map_err(|e| format!("route the secrets: {e}"))?;
-    let router = accounts::routes(router, &core);
-    let router = workspace::routes(router, &core, &core.workspaces).map_err(|e| format!("route the workspaces: {e}"))?;
-    let router = appstate::routes(router, &core, &app_state).map_err(|e| format!("route the app state: {e}"))?;
-    let router = vendor::routes(router, &core, &core.vendors).map_err(|e| format!("route the vendor sessions: {e}"))?;
-    let router = interaction::routes(router, &core).map_err(|e| format!("route the approvals: {e}"))?;
-    let router = memory::routes(router, &core).map_err(|e| format!("route the workspace memory: {e}"))?;
+    let router = services::router(&core, &app_state)?;
     let closed = Arc::clone(&core.workspaces);
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)).on_closed(move |id| closed.connection_closed(id)));
     // The vendors stop as the drain starts: a request that waits for one ends with it.

@@ -171,6 +171,11 @@ impl RpcRouter {
         self
     }
 
+    /// Every registered method, as `<service>/<method>`.
+    pub fn procedures(&self) -> impl Iterator<Item = &str> {
+        self.inner.methods()
+    }
+
     /// Raises (or lowers) the request size limit of one registered method. Every other method
     /// keeps the default: [`Self::with_default_message_limit`], else 4 MiB.
     pub fn with_message_limit(mut self, service: &str, method: &str, max_bytes: usize) -> RpcResult<Self> {
