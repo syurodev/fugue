@@ -210,5 +210,10 @@ async fn what_streams_is_not_of_the_turn_a_late_decision_stands_in() {
     host.service.stream_item("s", "draft", 0, ViewKind::Text, Kind::AssistantMessage, "a draft");
     let rows = host.service.rows(&rows_request()).await.unwrap();
     assert!(holds(&rows, "a draft") && holds(&rows, "model-1"), "the older turn lost its footer");
+    // A window that holds nothing of the decision's turn but the decision.
+    let item = |turn: &str, kind| RowItem { turn_id: turn.to_owned(), kind, ..RowItem::default() };
+    let window = [item("u", Kind::UserMessage), item("t", Kind::Approval)];
+    let live = host.service.live_items("s", &window).await.unwrap();
+    assert_eq!(live.iter().map(|item| item.turn_id.as_str()).collect::<Vec<_>>(), ["u"]);
     host.stop().await;
 }

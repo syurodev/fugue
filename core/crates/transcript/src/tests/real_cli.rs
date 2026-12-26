@@ -137,6 +137,17 @@ fn the_footer_is_of_the_lead_alone() {
     let shown: Vec<_> = rows.into_iter().filter(|row| !row.footer.is_empty()).map(|row| (row.item_id, row.footer)).collect();
     assert_eq!(shown, expected);
 
+    // A window that holds nothing else of the decision's turn: the running turn is still the newest.
+    let mut before = answer("m-8", "", 20_000);
+    before.turn_id = "turn-8".into();
+    let mut running = answer("m-9", "", 25_000);
+    running.turn_id = "turn-9".into();
+    let mut decided = item("d-1", Kind::Approval);
+    decided.meta.decision = "allow".into();
+    let rows = project(&[before, running, decided], &ProjectOptions { running: true, ..ProjectOptions::default() }).rows;
+    let shown: Vec<_> = rows.into_iter().filter(|row| !row.footer.is_empty()).map(|row| row.item_id).collect();
+    assert_eq!(shown, ["m-8"]);
+
     for code in ["resume_leftover", "vendor_exit"] {
         let mut late = item("n-1", Kind::Notice);
         late.meta.code = code.into();

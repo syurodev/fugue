@@ -3,7 +3,8 @@
 
 use std::sync::atomic::AtomicBool;
 
-use fugue_vendor_contract::{Asker, ServerRequest};
+use fugue_interaction::MAX_CANCELLED_TURNS;
+use fugue_vendor_contract::{Asker, ServerRequest, SubagentAsker};
 
 use super::approvals::permission;
 use super::subagent_asks::{asked, AGENT};
@@ -56,6 +57,27 @@ async fn an_allow_given_before_a_stop_or_the_runs_end_never_reaches_the_vendor()
         assert_eq!(answers.last(), Some(&Host::refused("ask-1")), "{stopped} {answers:?}");
         host.stop().await;
     }
+}
+
+/// The scopes a Stop ends may be more than the relay remembers as cancelled: the lead's own stopped
+/// turn is not the one that goes.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_scopes_a_stop_ends_do_not_push_out_the_leads_stop() {
+    let (host, session) = Host::working().await;
+    let ticket = host.ask(permission("ask-1", "turn-1")).await;
+    let live = host.service.live(&session).unwrap();
+    for at in 0..=MAX_CANCELLED_TURNS {
+        let asker = SubagentAsker { agent_id: format!("a{at}"), turn_id: "turn-1".to_owned(), description: String::new() };
+        live.asked_by(&asker);
+    }
+    host.vendor.answer_gate.hold();
+    host.allow(&ticket, "answer-1").await;
+    host.vendor.answer_gate.entered.notified().await;
+    host.service.interrupt_command("stop-1", &session).await.unwrap();
+    assert!(host.approvals().owner().turn_cancelled(&session, "turn-1"));
+    host.vendor.answer_gate.release();
+    assert_eq!(host.answered(1).await, [Host::refused("ask-1")]);
+    host.stop().await;
 }
 
 /// A Stop that comes right after the request was admitted, before it is opened.

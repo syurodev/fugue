@@ -22,14 +22,24 @@ pub(crate) fn turn_footers(items: &[RowItem], running: bool, skip: &HashSet<&str
             members.push(item);
         }
     }
-    // The turn that started last is the one that runs: a late decision of a subagent stands in an
-    // older one.
-    let newest = order.last().copied();
+    let newest = turn_that_runs(items);
     order
         .into_iter()
         .filter(|turn| !(running && Some(*turn) == newest || skip.contains(turn)))
         .filter_map(|turn| footer_of(by_turn.get(turn)?))
         .collect()
+}
+
+/// The turn of the lead's last item: the one that runs, if one does. What comes late to an older
+/// turn (a subagent's item, a decision, the host's notice) does not count, also when nothing else
+/// of that turn is in the window.
+pub fn turn_that_runs(items: &[RowItem]) -> Option<&str> {
+    let lead = |item: &&RowItem| {
+        let child = matches!(item.kind, Kind::AssistantMessage | Kind::Reasoning | Kind::ToolCall | Kind::FileChange);
+        let late = item.kind == Kind::Notice && LATE_NOTICES.contains(&item.meta.code.as_str());
+        !(late || item.kind == Kind::Approval || (child && !item.meta.task_id.is_empty()))
+    };
+    items.iter().rev().find(lead).map(|item| item.turn_id.as_str())
 }
 
 /// The turn origin the host records for a turn the vendor opened.

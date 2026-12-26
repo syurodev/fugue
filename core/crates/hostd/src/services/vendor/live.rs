@@ -234,8 +234,9 @@ impl Live {
                 None => return Err(turn_not_active()),
             }
         };
-        relay.cancel_turn(&self.session_id, &turn);
+        // The turn last: the relay remembers so many cancellations, and the scopes may be more.
         self.end_scopes(asks, relay);
+        relay.cancel_turn(&self.session_id, &turn);
         self.stop_turn(turn);
         Ok(())
     }
