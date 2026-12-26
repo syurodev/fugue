@@ -87,6 +87,7 @@ func takeAll(preview *memoryv1.PreviewImportResponse) []*memoryv1.MemoryImportIt
 }
 
 func runMemoryImport(h *contractHost) {
+	h.values.memory = true
 	conn, client := h.memoryClient(hostv1.ClientKind_CLIENT_KIND_APP)
 	file := importFile(h, exportMemory(h, "export", client, memoryWorkspace))
 	stream := contractOpen(h, conn.host.Subscribe, &hostv1.SubscribeRequest{Topic: memoryTopic})

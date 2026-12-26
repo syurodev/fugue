@@ -1,18 +1,25 @@
 //! The open files of the editor windows. This holds the sets and finds the changes; the host
 //! watches [`OpenFiles::directories`], calls [`OpenFiles::mark_dirty`] on a notification and
-//! [`OpenFiles::poll`] on its own timers. A change carries a stamp, never content.
+//! looks on its own timers. A change carries a stamp, never content.
+//!
+//! Nothing that holds the sets reads the file system for long: [`OpenFiles::plan`] and
+//! [`Look::run`] do, on their own, and [`OpenFiles::apply_set`] and [`OpenFiles::apply`] take
+//! their results in, leaving out what was made stale meanwhile.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::format::FileStamp;
-use super::read::FILE_READ_MAX_BYTES;
-use crate::fsys::{self, Identity, Walk};
+use super::look::{Found, Fresh, Look, Looked, Place, Plan, Watched};
+use crate::fsys::{self, Walk};
 use crate::service::{Workspace, Workspaces};
-use crate::{config, Error, Kind, Result};
+use crate::{Error, Kind, Result};
 
 /// The most files watched for all windows together.
 pub const OPEN_FILES_MAX: usize = 256;
+/// The most windows, of all connections, that have a set.
+const OPEN_SETS_MAX: usize = 64;
 
 /// One open file.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -40,38 +47,9 @@ impl std::fmt::Debug for FileChange {
     }
 }
 
-struct Watched {
-    root: PathBuf,
-    names: Vec<std::ffi::OsString>,
-    /// The data directory, which no look goes through.
-    data: Vec<Identity>,
-    /// Size and time; `None` when there is no such file.
-    state: Option<(u64, i64)>,
-    /// The hash of the content last seen, empty for what is not hashed.
-    version: String,
-    force: bool,
-    dirty: bool,
-}
-
-impl Watched {
-    /// What the path leads to now, never outside the root.
-    fn look(&self, hash: bool) -> Option<((u64, i64), String)> {
-        let place = fsys::walk(&self.root, self.names.clone()).ok()?;
-        if !place.identified() || place.passes_through(&self.data) {
-            return None;
-        }
-        let (mut file, stat) = place.open_regular().ok()?;
-        let stamp = FileStamp::of(&stat);
-        let mut version = String::new();
-        if hash && stamp.size <= FILE_READ_MAX_BYTES as u64 {
-            if let Ok(raw) = fsys::read_up_to(&mut file, FILE_READ_MAX_BYTES + 1) {
-                if raw.len() <= FILE_READ_MAX_BYTES {
-                    version = config::hash(&raw);
-                }
-            }
-        }
-        Some(((stamp.size, stamp.mtime_ns), version))
-    }
+/// Where the file is, once its links are resolved.
+fn directory(watched: &Watched) -> Option<PathBuf> {
+    watched.resolved.clone().unwrap_or_else(|| watched.place.written()).parent().map(Path::to_path_buf)
 }
 
 #[derive(Default)]
@@ -79,6 +57,11 @@ pub struct OpenFiles {
     /// Keyed by connection and window.
     sets: BTreeMap<(String, String), Vec<OpenFileRef>>,
     watched: HashMap<OpenFileRef, Watched>,
+    serial: u64,
+}
+
+fn too_many() -> Error {
+    Error::new(Kind::TooManyOpenFiles, "more than 256 files are open")
 }
 
 impl OpenFiles {
@@ -86,8 +69,8 @@ impl OpenFiles {
         Self::default()
     }
 
-    /// Replaces one window's set and returns how many of its files are watched. A file that would
-    /// leave its root is skipped. `workspaces` holds every workspace the files name.
+    /// Replaces one window's set and returns how many of its files are watched: [`OpenFiles::plan`]
+    /// and [`OpenFiles::apply_set`] at once.
     pub fn set(
         &mut self,
         service: &Workspaces,
@@ -96,13 +79,23 @@ impl OpenFiles {
         window: &str,
         files: &[OpenFileRef],
     ) -> Result<usize> {
-        let too_many = || Error::new(Kind::TooManyOpenFiles, "more than 256 files are open");
+        let plan = Self::plan(service, workspaces, files, &self.known())?;
+        self.apply_set(owner, window, plan)
+    }
+
+    /// The files that are watched already, which [`OpenFiles::plan`] does not read again.
+    pub fn known(&self) -> HashSet<OpenFileRef> {
+        self.watched.keys().cloned().collect()
+    }
+
+    /// Reads the files of one window's set. A file that would leave its root is skipped.
+    /// `workspaces` holds every workspace the files name. Reads the file system.
+    pub fn plan(service: &Workspaces, workspaces: &[Workspace], files: &[OpenFileRef], known: &HashSet<OpenFileRef>) -> Result<Plan> {
         if files.len() > OPEN_FILES_MAX {
             return Err(too_many());
         }
-        let key = (owner.to_owned(), window.to_owned());
-        let mut ordered = Vec::new();
-        let mut fresh = HashMap::new();
+        let mut plan = Plan { ordered: Vec::new(), fresh: HashMap::new() };
+        let unreadable: Arc<[PathBuf]> = service.unreadable_paths().cloned().collect();
         for file in files {
             let Some(workspace) = workspaces.iter().find(|w| w.id == file.workspace_id) else {
                 return Err(Error::new(Kind::NotFound, "workspace not found"));
@@ -122,37 +115,60 @@ impl OpenFiles {
                 }
                 Err(err) => return Err(err),
             }
-            let mut watched = Watched {
-                root: PathBuf::from(&root.path),
-                names,
-                data: service.data_dirs(),
-                state: None,
-                version: String::new(),
-                force: false,
-                dirty: false,
-            };
-            // Read only for a file that was not watched yet.
-            if !self.watched.contains_key(file) {
-                (watched.state, watched.version) = watched.look(true).map_or_else(Default::default, |(state, v)| (Some(state), v));
-            }
-            if fresh.insert(file.clone(), watched).is_none() {
-                ordered.push(file.clone());
+            let place = Place { root: PathBuf::from(&root.path), names, unreadable: Arc::clone(&unreadable) };
+            let seen = (!known.contains(file)).then(|| {
+                let resolved = place.resolve();
+                let found = place.found(resolved.as_ref().map(|(place, _)| place), true);
+                (found, resolved.map(|(_, path)| path))
+            });
+            if plan.fresh.insert(file.clone(), Fresh { place, seen }).is_none() {
+                plan.ordered.push(file.clone());
             }
         }
+        Ok(plan)
+    }
+
+    /// Takes a read set in and returns how many of its files are watched.
+    pub fn apply_set(&mut self, owner: &str, window: &str, plan: Plan) -> Result<usize> {
+        let Plan { mut ordered, fresh } = plan;
+        ordered.retain(|file| fresh.contains_key(file) || self.watched.contains_key(file));
+        let key = (owner.to_owned(), window.to_owned());
+        let count = ordered.len();
         let union: BTreeSet<&OpenFileRef> = self.sets.iter().filter(|(k, _)| **k != key).flat_map(|(_, set)| set).chain(&ordered).collect();
-        if union.len() > OPEN_FILES_MAX {
+        if union.len() > OPEN_FILES_MAX || (count > 0 && self.sets.len() >= OPEN_SETS_MAX && !self.sets.contains_key(&key)) {
             return Err(too_many());
         }
-        let count = ordered.len();
         match count {
             0 => drop(self.sets.remove(&key)),
             _ => drop(self.sets.insert(key, ordered)),
         }
-        for (file, watched) in fresh {
-            self.watched.entry(file).or_insert(watched);
+        for (file, fresh) in fresh {
+            self.serial += 1;
+            let serial = self.serial;
+            self.watched.entry(file).or_insert_with(|| {
+                // Not read because it was watched then: the next look reads it.
+                let unread = fresh.seen.is_none();
+                let (found, resolved) = fresh.seen.unwrap_or((Found { state: None, version: String::new() }, None));
+                Watched {
+                    place: fresh.place,
+                    state: found.state,
+                    version: found.version,
+                    resolved,
+                    force: false,
+                    dirty: unread,
+                    // It may have changed between the read and the watch.
+                    check: true,
+                    serial,
+                }
+            });
         }
         self.prune();
         Ok(count)
+    }
+
+    /// How many files the window's set holds.
+    pub fn count(&self, owner: &str, window: &str) -> usize {
+        self.sets.get(&(owner.to_owned(), window.to_owned())).map_or(0, Vec::len)
     }
 
     fn prune(&mut self) {
@@ -166,18 +182,7 @@ impl OpenFiles {
         self.prune();
     }
 
-    /// Stops watching what the workspace no longer grants: a removed, moved or invalid root.
-    pub fn retain_roots(&mut self, workspace: &Workspace) {
-        let granted = |file: &OpenFileRef, watched: &Watched| {
-            file.workspace_id != workspace.id
-                || workspace.roots.iter().any(|root| {
-                    (file.root_name.is_empty() || root.name == file.root_name)
-                        && watched.root.as_os_str() == root.path.as_str()
-                        && !workspace.invalid_roots.contains_key(&root.name)
-                })
-        };
-        let gone: BTreeSet<OpenFileRef> =
-            self.watched.iter().filter(|(file, watched)| !granted(file, watched)).map(|(file, _)| file.clone()).collect();
+    fn forget(&mut self, gone: &BTreeSet<OpenFileRef>) {
         for set in self.sets.values_mut() {
             set.retain(|file| !gone.contains(file));
         }
@@ -185,58 +190,122 @@ impl OpenFiles {
         self.prune();
     }
 
+    /// Stops watching what the workspace no longer grants: a removed, moved or invalid root.
+    pub fn retain_roots(&mut self, workspace: &Workspace) {
+        let granted = |file: &OpenFileRef, watched: &Watched| {
+            file.workspace_id != workspace.id
+                || workspace.roots.iter().any(|root| {
+                    (file.root_name.is_empty() || root.name == file.root_name)
+                        && watched.place.root.as_os_str() == root.path.as_str()
+                        && !workspace.invalid_roots.contains_key(&root.name)
+                })
+        };
+        let gone = self.watched.iter().filter(|(file, watched)| !granted(file, watched)).map(|(file, _)| file.clone()).collect();
+        self.forget(&gone);
+    }
+
+    /// Stops watching every file of the workspace `id`.
+    pub fn drop_workspace(&mut self, id: &str) {
+        let gone = self.watched.keys().filter(|file| file.workspace_id == id).cloned().collect();
+        self.forget(&gone);
+    }
+
     pub fn is_empty(&self) -> bool {
         self.watched.is_empty()
     }
 
-    /// The directories to watch.
-    pub fn directories(&self) -> BTreeSet<PathBuf> {
-        self.watched
-            .values()
-            .map(|w| {
-                let mut path = w.root.clone();
-                path.extend(&w.names[..w.names.len().saturating_sub(1)]);
-                path
-            })
-            .collect()
+    /// The workspaces that have an open file.
+    pub fn workspaces(&self) -> BTreeSet<String> {
+        self.watched.keys().map(|file| file.workspace_id.clone()).collect()
+    }
+
+    /// The directories to watch for the files of the workspace `id`: where each file is once the
+    /// links inside its root are resolved.
+    pub fn directories(&self, id: &str) -> BTreeSet<PathBuf> {
+        self.watched.iter().filter(|(file, _)| file.workspace_id == id).filter_map(|(_, w)| directory(w)).collect()
+    }
+
+    /// Marks the files of `directories`, which were not watched until now, to be read again.
+    pub fn mark_within(&mut self, directories: &HashSet<PathBuf>) {
+        let within = self.watched.values_mut().filter(|w| directory(w).is_some_and(|d| directories.contains(&d)));
+        within.for_each(|w| w.dirty = true);
+    }
+
+    /// The paths a notification can name an open file by.
+    pub fn paths(&self) -> HashSet<PathBuf> {
+        self.watched.values().flat_map(|w| std::iter::once(w.place.written()).chain(w.resolved.clone())).collect()
     }
 
     /// A notification named `path`, or this host just saved it.
-    pub fn mark_dirty(&mut self, path: &std::path::Path, saved: bool) {
+    pub fn mark_dirty(&mut self, path: &Path, saved: bool) {
         for watched in self.watched.values_mut() {
-            let mut full = watched.root.clone();
-            full.extend(&watched.names);
-            if full == path {
+            if watched.resolved.as_deref() == Some(path) || watched.place.written() == path {
                 watched.dirty = true;
                 watched.force |= saved;
             }
         }
     }
 
-    /// The files that changed since the last look: the marked ones, or all of them.
-    pub fn poll(&mut self, only_dirty: bool) -> Vec<FileChange> {
+    /// This host saved `file`: the next look reports it even if it looks unchanged.
+    pub fn saved(&mut self, file: &OpenFileRef) {
+        if let Some(watched) = self.watched.get_mut(file) {
+            watched.dirty = true;
+            watched.force = true;
+        }
+    }
+
+    /// Notifications were lost: the next look reads every file.
+    pub fn mark_all(&mut self) {
+        self.watched.values_mut().for_each(|watched| watched.dirty = true);
+    }
+
+    /// The next look compares size and time of every file.
+    pub fn check_all(&mut self) {
+        self.watched.values_mut().for_each(|watched| watched.check = true);
+    }
+
+    /// What there is to look at in the workspaces `pick` takes. The marks move to the looks.
+    pub fn due(&mut self, pick: impl Fn(&str) -> bool) -> Vec<Look> {
+        self.watched
+            .iter_mut()
+            .filter(|(file, w)| (w.force || w.dirty || w.check) && pick(&file.workspace_id))
+            .map(|(file, watched)| {
+                let look = Look { file: file.clone(), watched: watched.clone() };
+                (watched.force, watched.dirty, watched.check) = (false, false, false);
+                look
+            })
+            .collect()
+    }
+
+    /// Takes in what was found and returns the files that changed.
+    pub fn apply(&mut self, looked: Vec<Looked>) -> Vec<FileChange> {
         let mut changes = Vec::new();
-        for (file, watched) in &mut self.watched {
-            if only_dirty && !watched.dirty && !watched.force {
+        for looked in looked {
+            let Some(watched) = self.watched.get_mut(&looked.file).filter(|w| w.serial == looked.serial) else {
                 continue;
-            }
-            let force = std::mem::take(&mut watched.force);
-            // A notification is checked by content: a write can keep the size and the time.
-            let notified = std::mem::take(&mut watched.dirty);
-            if !force && !notified && watched.look(false).map(|(state, _)| state) == watched.state {
+            };
+            watched.resolved = looked.resolved;
+            let Some(Found { state, version }) = looked.found else {
                 continue;
-            }
-            // One look gives all of a change.
-            let (state, version) = watched.look(true).map_or_else(Default::default, |(state, v)| (Some(state), v));
-            if state == watched.state && version == watched.version && !force {
+            };
+            if state == watched.state && version == watched.version && !looked.force {
                 continue;
             }
             watched.state = state;
             watched.version.clone_from(&version);
             let stamp = state.map(|(size, mtime_ns)| FileStamp { version, size, mtime_ns }).unwrap_or_default();
-            changes.push(FileChange { file: file.clone(), deleted: state.is_none(), stamp });
+            changes.push(FileChange { file: looked.file, deleted: state.is_none(), stamp });
         }
         changes.sort_by(|a, b| a.file.path.cmp(&b.file.path).then_with(|| a.file.cmp(&b.file)));
         changes
+    }
+
+    /// The files that changed since the last look: the marked ones, or all of them.
+    pub fn poll(&mut self, only_dirty: bool) -> Vec<FileChange> {
+        if !only_dirty {
+            self.check_all();
+        }
+        let looked = self.due(|_| true).into_iter().map(Look::run).collect();
+        self.apply(looked)
     }
 }

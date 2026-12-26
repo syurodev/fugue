@@ -107,6 +107,17 @@ impl Config {
         Ok(Self { data_dir, log_level, runtime_dir, crash_point })
     }
 
+    /// What the workspace service keeps unread beside the data directory and
+    /// `<runtime>/fugue`: the directory the socket is in, and the whole runtime directory when
+    /// `runtime_dir` is the one Fugue makes for itself because `XDG_RUNTIME_DIR` is not set.
+    pub fn private_dirs(&self, socket_path: &Path, runtime_dir: &Path) -> Vec<PathBuf> {
+        let mut dirs: Vec<PathBuf> = socket_path.parent().map(Path::to_path_buf).into_iter().collect();
+        if self.runtime_dir.is_none() {
+            dirs.push(runtime_dir.to_path_buf());
+        }
+        dirs
+    }
+
     /// Resolves the socket path inside `data_dir` or under `runtime_dir/fugue` if too long for `sun_path`.
     pub fn resolve_socket_path(&self, data_dir: &Path) -> Result<PathBuf, ConfigError> {
         let direct = data_dir.join(SOCKET_FILE_NAME);
@@ -190,6 +201,17 @@ mod tests {
         let bad_level = HashMap::from([(ENV_LOG_LEVEL, secret_like)]);
         let err = Config::from_env(lookup(&bad_level)).unwrap_err();
         assert!(!err.to_string().contains(secret_like));
+    }
+
+    #[test]
+    fn keeps_the_socket_directory_and_a_runtime_directory_fugue_made_unread() {
+        let run = Path::new("/run/user/1000");
+        let socket = Path::new("/run/user/1000/fugue/fugue-0.sock");
+        let set = Config::from_env(lookup(&HashMap::from([(ENV_RUNTIME_DIR, "/run/user/1000")]))).unwrap();
+        assert_eq!(set.private_dirs(socket, run), [PathBuf::from("/run/user/1000/fugue")]);
+        let unset = Config::from_env(lookup(&HashMap::new())).unwrap();
+        let own = Path::new("/tmp/fugue-1000");
+        assert_eq!(unset.private_dirs(Path::new("/d/fugue.sock"), own), [PathBuf::from("/d"), own.to_path_buf()]);
     }
 
     #[test]

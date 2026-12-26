@@ -138,11 +138,80 @@ Changed: the Rust rules ask about lines the Go host lets pass, never the reverse
 Changed:
 
 - Differences in behaviour are in ADR 0012.
-- Calls are synchronous. Lifecycle calls take the database connection, to run inside `Store::call`.
+- Calls are synchronous. Lifecycle calls reach the database through `Records`, one short step at a time; the file
+  system work runs outside it.
 - The file watcher and its timers stay with the host: `OpenFiles` and `FileIndex` keep the state.
 
 Not ported: creating query files, the API collection files, resolving and classifying language server
 locations, Windows.
+
+## The workspace and app state parts of `internal/app` to `core/crates/hostd` (FUG-625)
+
+`fugue.workspace.v1.WorkspaceService`, `fugue.appstate.v1.AppStateService` and the `workspaces`, `workspace_files` and
+`appstate` topics, with `internal/appstate` for the saved windows and preferences. The contract cases are
+`cmd/fugue/contract_rust_workspace*_test.go` and `contract_rust_appstate_test.go`.
+
+Not served: `CreateWorkspaceFile` answers `unimplemented` (it makes the query files of the database module).
+`ReadTurnBaseline` always answers `none`: this host takes no turn snapshots. Nothing is told that a policy changed
+(`Setup::policy_changed`): the session runtime holds nothing yet that a wider policy must end, as it refuses every
+vendor request and so gives no grant. Whoever adds grants sets that hook.
+
+Left to the session runtime (FUG-621, part 2): it opens a model of the workspaces of its own (`services/vendor/boot.rs`)
+where it should ask this service for the directory of a session. That model records nothing of a configuration, so it
+cannot undo a change the service is making; a session started in the middle of one is refused and can be started again,
+and an edit made outside Fugue is recorded when the service next reads the workspace, not at the start of a session, as
+the Go host does. It reads the roots on the storage thread, so a
+workspace whose files do not answer holds up every user of the database, outside the threads and waits below. When
+`XDG_RUNTIME_DIR` is not set it also names `<tmp>/fugue` as the runtime directory, not `<tmp>/fugue-<uid>`.
+
+Differences from the Go host:
+
+- Only the app client may subscribe to the `appstate` topic. The Go host refuses other clients on every method of the
+  service and still gives them every saved layout and the preferences on the topic.
+- `ConfirmWorkspaceConfig` accepts the changes that an answer on the same connection showed for that hash. A
+  confirmation of a policy change that was never sent is refused; the Go host works the changes out again while it confirms.
+  What was shown is remembered for the connection, not for a window: the app has one connection, so a window can confirm
+  what another of its windows was shown.
+- A list in a policy diff is written with each item quoted.
+- `fugue.toml` is written as the Go host writes it. When the roots cannot be replaced in place, the whole file is written
+  anew, and its layout then differs.
+- `ValidateConfig` gives one issue for every file that does not read. The Go host gives none when it knows no key and
+  place. Of several unknown keys, this host names the first of its table in name order, the Go host the first in the file.
+- A request over a size limit is refused with the same code and the words of the RPC layer.
+- An effective configuration with `checks = []` reads `Checks` as null, and `missing_roots` of a workspace is `[]` where
+  the Go host writes null after a root came back.
+- The open files are also looked at every two seconds while one is open, so a lost notification costs a late event.
+  That look compares size and time, as in Go: a write that keeps both is seen through its notification only.
+  Notifications that are reported lost make every file be read again, at most once a second.
+- Each workspace has a watcher of its own, used by the thread that looks at it, so a directory that hangs stops the
+  events of its own workspace only. At most 16 have one at a time; the others are only looked at every two seconds.
+- The file system work of a call runs on a blocking thread, never on the storage thread: one call at a time loads or
+  changes a workspace, and four file calls of it run beside each other. When the files do not answer in 30 seconds (two
+  minutes for a delete) the caller gets `deadline_exceeded`. A file call waits twice, up to 30 seconds to load its
+  workspace and then up to 30 for the files, so it can take a minute before it is refused. The thread cannot be
+  stopped, finishes when the file system answers, and publishes what it changed. A list waits 5 seconds and then gives
+  that workspace as it was last read, or leaves it out if this host never read it; `SetOpenFiles` keeps those of its
+  files that are watched already and leaves the others out. There are 32 such threads: that many stuck at once would
+  hold up every workspace. The Go host waits with no bound.
+- The lists of Quick open have no watcher of their own: they follow the watched directories and the saves of this host,
+  and can otherwise be up to 30 seconds old. A search nobody waits for any more stops.
+- What is Fugue's own in the runtime directory (`<runtime>/fugue`, the whole `fugue-<uid>` directory when
+  `XDG_RUNTIME_DIR` is not set, and the directory of the host's socket) is not read, listed, searched or watched
+  through any root. The rest of the runtime directory is as in Go: nothing writes it and no local file is shown from
+  it.
+- An edit of `fugue.toml` taken back by hand, or a rejection whose record was not saved, leaves later changes possible:
+  the stored hash follows the file again. The Go host keeps the stale hash and refuses every change.
+- A change whose record cannot be saved puts the accepted copy back. A process that dies between the two writes still
+  leaves them apart, as the Go host does.
+- A retried `PatchWorkspaceConfig` answers what the first attempt did, and runs nothing again, while the host keeps
+  that result: it keeps the last 128, in memory. A first attempt whose caller got `deadline_exceeded` goes on, and a
+  retry gets the change it stored. An attempt that stored nothing keeps no result, and its retry runs again. So does a
+  retry after the result was dropped or after a restart, which can then be refused for its old hash. The Go host reads
+  the file again, and can put the bytes of a later change beside the older hash.
+- A change that is stored is announced even when the call then fails, at `WORKSPACE.md` or at reading the workspace
+  back, and a retried patch answers with it. The Go host announces nothing then.
+- `DeleteWorkspace` announces `deleted` when the record is gone, before the directories are removed.
+- A file call takes the roots as they are when it starts; a root that is removed while it runs does not stop it, as in Go.
 
 ## `internal/imagehdr` and `internal/remoteimage` to `core/crates/imagehdr` and `core/crates/remoteimage` (FUG-620)
 
@@ -630,6 +699,10 @@ order runs, and what is left after 5 seconds is killed. A second stop signal or 
 host spawned and can still tell, probes included, and ends the host at once, recording nothing: the next start's recovery does that. A host that
 is itself killed (`SIGKILL`, a crash) runs neither; the next start reaps the processes of the stored sessions, and a vendor that
 was still starting has no record to reap it by.
+
+A stop that finds a change of a workspace still running after 5 seconds closes the transcripts and the vault, leaves the
+store open and ends the process with the data directory locked, so the next host starts only when that change can write
+no more. A file save that still runs is not waited for.
 
 A limit of both hosts: without a systemd scope a tree is known from the process table, as the leader's group and the
 descendants a read saw while their parent lived. A child that leaves the group and whose parent ends before a read, as in

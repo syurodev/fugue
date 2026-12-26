@@ -148,11 +148,6 @@ impl VendorSessions {
         Ok(service)
     }
 
-    /// The workspace model the host was built with.
-    pub(crate) fn workspaces(&self) -> Arc<Workspaces> {
-        Arc::clone(&self.workspaces)
-    }
-
     /// Stops every session, also one still starting, and waits up to `limit` for the processes
     /// to end and the sessions to be recorded. Nothing starts afterwards. Calls may overlap.
     pub(crate) async fn close(&self, limit: Duration) {

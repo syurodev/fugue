@@ -70,6 +70,7 @@ func everyMemoryCall(h *contractHost, step string, client memoryv1connect.Memory
 }
 
 func runMemoryReads(h *contractHost) {
+	h.values.memory = true
 	unannounced := memoryv1connect.NewMemoryServiceClient(h.connect().hc, probeBaseURL)
 	everyMemoryCall(h, "before hello", unannounced)
 	_, cli := h.memoryClient(hostv1.ClientKind_CLIENT_KIND_CLI)
@@ -173,6 +174,7 @@ func exportMemory(h *contractHost, step string, client memoryv1connect.MemorySer
 }
 
 func runMemoryWrites(h *contractHost) {
+	h.values.memory = true
 	conn, client := h.memoryClient(hostv1.ClientKind_CLIENT_KIND_APP)
 	stream := contractOpen(h, conn.host.Subscribe, &hostv1.SubscribeRequest{Topic: memoryTopic})
 	h.record("snapshot", stream.next())
@@ -286,6 +288,7 @@ func writeRefusals() []struct {
 }
 
 func runMemoryRefusals(h *contractHost) {
+	h.values.memory = true
 	_, client := h.memoryClient(hostv1.ClientKind_CLIENT_KIND_TUI)
 	for _, tc := range writeRefusals() {
 		req := &memoryv1.WriteEntryRequest{

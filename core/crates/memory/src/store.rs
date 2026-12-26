@@ -89,9 +89,10 @@ impl Memory {
         self.parts.store.call(move |conn| Ok(work(&memory, conn))).await?
     }
 
-    /// Reads one workspace; the reading of its files happens later.
-    pub(crate) fn open(&self, conn: &Connection, workspace_id: &str) -> Files {
-        Files::new(self.parts.workspaces.open(conn, workspace_id))
+    /// Reads one workspace; the reading of its anchored files happens later, on a blocking thread.
+    /// Not for the database thread.
+    pub(crate) async fn open(&self, workspace_id: &str) -> Files {
+        Files::new(self.parts.workspaces.open(workspace_id).await)
     }
 }
 

@@ -27,6 +27,7 @@ use crate::events::EventHub;
 use crate::hooks::HostHooks;
 use crate::log::HostLogger;
 use crate::services::transcript::{Masker, Ports, Protected, Transcripts};
+use crate::services::workspace::{self, WorkspaceHost};
 use crate::services::{accounts, host, memory, secrets, vault, vendor, Core};
 use crate::state::HostState;
 
@@ -150,6 +151,20 @@ impl Host {
             env: env.clone(),
         };
         let accounts = accounts::open(ports).unwrap();
+        // Nothing here calls it: the host holds one, over directories of the test.
+        let workspaces = workspace::Setup {
+            fugue_home: None,
+            user_home: dir.join("home"),
+            data_dir: dir.join("data"),
+            runtime_dir: dir.join("run"),
+            private_dirs: Vec::new(),
+            clock: Arc::clone(&clock),
+            ids: Arc::new(Sequence::new("workspace")),
+            wait: workspace::WAIT,
+            probe: Arc::new(|_| {}),
+            policy_changed: Arc::new(|_| {}),
+        };
+        let workspaces = WorkspaceHost::open(workspaces, Arc::clone(&store), Arc::clone(&hub), Arc::clone(&state), |_, _| {}).unwrap();
         let vendors = vendor::open(vendor::Host {
             data_dir: &dir.join("data"),
             crash_point: None,
@@ -164,7 +179,7 @@ impl Host {
         })
         .await
         .unwrap();
-        let memory = memory::open(&store, vendors.workspaces(), &hub, &logger).await.unwrap();
+        let memory = memory::open(&store, Arc::clone(&workspaces), &hub, &logger).await.unwrap();
         let core = Arc::new(Core {
             state: Arc::clone(&state),
             logger: Arc::clone(&logger),
@@ -174,6 +189,7 @@ impl Host {
             transcripts,
             secrets,
             accounts,
+            workspaces,
             vendors,
             memory,
         });

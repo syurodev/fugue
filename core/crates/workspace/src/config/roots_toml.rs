@@ -168,6 +168,38 @@ fn splice(text: &str, spans: &[(usize, usize)], block: &str, newline: &str) -> S
     out
 }
 
+/// A string as the Go host writes it: literal where TOML allows one, else basic.
+pub(crate) fn quoted(text: &str) -> String {
+    if !text.bytes().any(|byte| byte == b'\'' || byte < b' ' || byte == 0x7f) {
+        return format!("'{text}'");
+    }
+    let mut out = String::from("\"");
+    for found in text.chars() {
+        match found {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            control if control < ' ' || control == '\u{7f}' => out.push_str(&format!("\\u{:04X}", u32::from(control))),
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// The `[[roots]]` tables of `roots`, byte for byte as the Go host encodes them.
+fn roots_block(roots: &[Root]) -> String {
+    let table = |root: &Root| {
+        let (name, path, access) = (quoted(&root.name), quoted(&root.path), quoted(&root.access));
+        format!("[[roots]]\nname = {name}\npath = {path}\naccess = {access}\n")
+    };
+    roots.iter().map(table).collect::<Vec<_>>().join("\n")
+}
+
 fn root_value(root: &Root) -> Value {
     let mut table = Table::new();
     for (key, value) in [("name", &root.name), ("path", &root.path), ("access", &root.access)] {
@@ -184,13 +216,7 @@ pub(crate) fn rewrite_roots(raw: &[u8], roots: &[Root]) -> Result<Vec<u8>> {
     let mut expected: Table = text.parse().map_err(|_| syntax())?;
     let values: Vec<Value> = roots.iter().map(root_value).collect();
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    let block = match values.is_empty() {
-        true => String::new(),
-        false => {
-            let only: Table = [("roots".to_owned(), Value::Array(values.clone()))].into_iter().collect();
-            toml::to_string(&only).map_err(|_| syntax())?.replace('\n', newline)
-        }
-    };
+    let block = roots_block(roots).replace('\n', newline);
     if values.is_empty() {
         expected.remove("roots");
     } else {

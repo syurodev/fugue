@@ -49,20 +49,17 @@ impl Memory {
     }
 
     async fn one(&self, read: impl FnOnce(&Connection) -> Result<EntryRow, Failure> + Send + 'static) -> Result<Entry, Failure> {
-        let (row, mut files) = self
-            .db(move |memory, conn| {
-                let row = read(conn)?;
-                let files = memory.open(conn, &row.workspace_id);
-                Ok((row, files))
-            })
-            .await?;
+        let row = self.db(move |_, conn| read(conn)).await?;
+        let mut files = self.open(&row.workspace_id).await;
         blocking(move || files.entry(row)).await
     }
 
     /// The entries `filter` selects, the last written first.
     pub async fn list(&self, filter: ListFilter) -> Result<Vec<Entry>, Failure> {
         require(&[&filter.workspace_id], "workspace_id is required")?;
-        let (rows, mut files) = self.db(move |memory, conn| Ok((rows(conn, &filter)?, memory.open(conn, &filter.workspace_id)))).await?;
+        let workspace_id = filter.workspace_id.clone();
+        let rows = self.db(move |_, conn| rows(conn, &filter)).await?;
+        let mut files = self.open(&workspace_id).await;
         blocking(move || rows.into_iter().map(|row| files.entry(row)).collect()).await
     }
 

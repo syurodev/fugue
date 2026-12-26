@@ -25,11 +25,12 @@ fugue-vault.workspace = true
 fugue-vendor-contract.workspace = true
 fugue-vendorstore.workspace = true
 fugue-workspace.workspace = true
+notify.workspace = true
+sha2.workspace = true
 futures.workspace = true
 jiff.workspace = true
 serde.workspace = true
-serde_json.workspace = true
-sha2.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 tokio.workspace = true
 tokio-util.workspace = true
 

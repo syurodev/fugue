@@ -1,7 +1,9 @@
 //! What workspace memory needs from the host.
 
+use std::future::Future;
+use std::pin::Pin;
+
 use fugue_platform::errcode::Error;
-use fugue_storage::rusqlite::Connection;
 
 use crate::entry::WrittenEvent;
 
@@ -22,10 +24,14 @@ impl SecretScanner for Scanner {
     }
 }
 
+/// The read of one workspace.
+pub type Opening<'a> = Pin<Box<dyn Future<Output = Result<Box<dyn WorkspaceFiles>, Error>> + Send + 'a>>;
+
 /// The workspaces the host knows.
 pub trait Workspaces: Send + Sync {
-    /// Reads the record of one workspace. It runs on the database thread.
-    fn open(&self, conn: &Connection, workspace_id: &str) -> Result<Box<dyn WorkspaceFiles>, Error>;
+    /// Reads one workspace. That reads its configuration files, so it is never called on the
+    /// database thread.
+    fn open<'a>(&'a self, workspace_id: &'a str) -> Opening<'a>;
 }
 
 /// One workspace.

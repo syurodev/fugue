@@ -28,12 +28,8 @@ impl Memory {
     pub async fn export(&self, workspace_id: &str) -> Result<Vec<u8>, Failure> {
         require(&[workspace_id], "workspace_id is required")?;
         let filter = ListFilter { workspace_id: workspace_id.to_owned(), ..ListFilter::default() };
-        let (name, mut entries) = self
-            .db(move |memory, conn| {
-                let files = memory.parts.workspaces.open(conn, &filter.workspace_id)?;
-                Ok((files.name().to_owned(), rows(conn, &filter)?))
-            })
-            .await?;
+        let name = self.parts.workspaces.open(workspace_id).await?.name().to_owned();
+        let mut entries = self.db(move |_, conn| rows(conn, &filter)).await?;
         let (scanner, now) = (self.parts.scanner.clone(), self.now());
         blocking(move || {
             entries.sort_by(|a, b| a.id.cmp(&b.id));

@@ -141,14 +141,15 @@ fn roles(layer: &Layer) -> Result<()> {
         role.checks.iter().try_for_each(|check| entry("roles.checks", check))?;
     }
     for (name, profile) in &layer.profiles {
-        require(validate_root_name(name).is_ok(), "profiles", "invalid profile name")?;
+        require(validate_root_name(name).is_ok(), &format!("profiles.{name}"), "invalid profile name")?;
+        let at = |field: &str| format!("profiles.{name}.{field}");
         require(
             profile.vendor.is_empty() || VENDORS.contains(&profile.vendor.as_str()),
-            "profiles.vendor",
+            &at("vendor"),
             "profile vendor must be claude, codex, or agy",
         )?;
-        require(profile.effort.is_empty() || is_effort(&profile.effort), "profiles.effort", EFFORT_MESSAGE)?;
-        no_secret("profiles.model", &profile.model)?;
+        require(profile.effort.is_empty() || is_effort(&profile.effort), &at("effort"), EFFORT_MESSAGE)?;
+        no_secret(&at("model"), &profile.model)?;
     }
     Ok(())
 }
@@ -221,7 +222,8 @@ fn host(layer: &Layer, home: &str) -> Result<()> {
         "account_strategy must be order, best or consumeFirst",
     )?;
     for (vendor, ids) in &host.extra_accounts {
-        require(VENDORS.contains(&vendor.as_str()), "host.extra_accounts", "unknown vendor")?;
+        let key = format!("host.extra_accounts.{vendor}");
+        require(VENDORS.contains(&vendor.as_str()), &key, "unknown vendor")?;
         let valid = |id: &String| {
             !id.is_empty()
                 && id.len() <= 64
@@ -229,7 +231,7 @@ fn host(layer: &Layer, home: &str) -> Result<()> {
                 && !id.contains("..")
                 && id.bytes().enumerate().all(|(i, b)| b.is_ascii_alphanumeric() || (i > 0 && b"._-".contains(&b)))
         };
-        require(ids.iter().all(valid), "host.extra_accounts", "invalid extra account ID")?;
+        require(ids.iter().all(valid), &key, "invalid extra account ID")?;
     }
     Ok(())
 }

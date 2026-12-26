@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,7 +22,7 @@ import (
 
 // seenBy is what a host with these volatile values showed: a hello, a refusal,
 // two events and the rows it wrote.
-func seenBy(t *testing.T, values volatile, incarnation string, events []string, rows []any) []observation {
+func seenBy(t *testing.T, values *volatile, incarnation string, events []string, rows []any) []observation {
 	t.Helper()
 	refused := connect.NewError(connect.CodeNotFound, errNotServed)
 	detail, err := connect.NewErrorDetail(&hostv1.ErrorDetail{Code: "not_found"})
@@ -28,7 +30,7 @@ func seenBy(t *testing.T, values volatile, incarnation string, events []string, 
 		t.Fatalf("detail: %v", err)
 	}
 	refused.AddDetail(detail)
-	h := &contractHost{t: t, values: values}
+	h := &contractHost{t: t, values: *values}
 	h.record("hello", answer(t, &hostv1.HelloResponse{ApiVersion: "v1", HostVersion: values.version}))
 	h.record("status", answer(t, &hostv1.HostStatusResponse{IncarnationId: incarnation}))
 	h.record("refusal", refusal(t, refused))
@@ -53,9 +55,9 @@ func TestRustContractComparisonCatchesEachDifference(t *testing.T) {
 	t.Parallel()
 	row := map[string]any{fieldTable: "sessions", fieldAdded: map[string]any{"id": "a"}}
 	base := func() []observation {
-		return seenBy(t, volatile{version: "go"}, "inc-go", []string{"a", "b"}, []any{row})
+		return seenBy(t, &volatile{version: "go"}, "inc-go", []string{"a", "b"}, []any{row})
 	}
-	other := seenBy(t, volatile{version: "rust"}, "inc-rust", []string{"a", "b"}, []any{row})
+	other := seenBy(t, &volatile{version: "rust"}, "inc-rust", []string{"a", "b"}, []any{row})
 	if problems := contractDiff(base(), other, nil); len(problems) != 0 {
 		t.Fatalf("hosts that differ only in volatile values: %v", problems)
 	}
@@ -174,6 +176,47 @@ func TestRustContractNormalisesOnlyWhatItLists(t *testing.T) {
 	if a, b := canonical(`9007199254740993`), canonical(`9007199254740992`); a == b {
 		t.Fatalf("large integers compare equal: %s", a)
 	}
+	if encoded(got) != canonical(want) {
+		t.Fatalf("normalised to\n%s\nwant\n%s", encoded(got), canonical(want))
+	}
+}
+
+// The ids, times and directories of the workspace and app state services.
+func TestRustContractNormalisesWhatAWorkspaceMakes(t *testing.T) {
+	t.Parallel()
+	since := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	values := volatile{since: since, socket: "/s/d/fugue.sock", workspaces: true}
+	// Version 7 identifiers of one second after the case started, and before it.
+	made := func(at time.Time, last string) string {
+		text := fmt.Sprintf("%012x", at.UnixMilli())
+		return text[:8] + "-" + text[8:] + "-7000-8000-00000000000" + last
+	}
+	one, two, old := made(since.Add(time.Second), "1"), made(since.Add(time.Second), "2"), made(since.Add(-time.Second), "3")
+	millis, earlier := since.Add(time.Second).UnixMilli(), since.Add(-time.Second).UnixMilli()
+	// Well formed but for one part: each stays, so that a host that writes it shows.
+	for _, bad := range []string{
+		one[:24] + "zzzzzzzzzzzz", one[:19] + "c" + one[20:], strings.ToUpper(one[:24]) + "A" + one[25:], one[:8] + "_" + one[9:],
+	} {
+		if got, made := values.madeID(bad); made {
+			t.Fatalf("%q is numbered as %v", bad, got)
+		}
+	}
+	given := fmt.Sprintf(`[{"id":%[1]q,"workspaceId":%[2]q,"workspace_id":%[1]q,"createdAt":"2026-01-01T00:00:01Z",`+
+		`"updated_at":%[3]d,"recorded_at":%[3]d,"mtimeNs":"%[3]d000000",`+
+		`"WorkspacesDir":"/s/f/workspaces","ScratchDir":"/s/f/workspaces/%[1]s/scratch"},`+
+		// Older than the case, chosen by the case or elsewhere: each stays.
+		`{"id":%[4]q,"workspaceId":"w","createdAt":"2025-01-01T00:00:00Z","updated_at":%[5]d,`+
+		`"mtime_ns":1,"WorkspacesDir":"/e/f/workspaces","ScratchDir":""},`+
+		// The rules of a session are not those of a workspace: each stays.
+		`{"name":"of %[1]s","footer":"m · 75ms","timeLabel":"01:21","process_start_token":"boot:1"}]`,
+		one, two, millis, old, earlier)
+	got := values.normalise("", decoded(t, json.RawMessage(given)))
+	want := fmt.Sprintf(`[{"id":"<id:1>","workspaceId":"<id:2>","workspace_id":"<id:1>","createdAt":"<time:1>",`+
+		`"updated_at":"<millis>","recorded_at":"<millis>","mtimeNs":"<mtime>",`+
+		`"WorkspacesDir":"<home>/workspaces","ScratchDir":"<home>/workspaces/<id:1>/scratch"},`+
+		`{"id":%q,"workspaceId":"w","createdAt":"2025-01-01T00:00:00Z","updated_at":%d,`+
+		`"mtime_ns":1,"WorkspacesDir":"/e/f/workspaces","ScratchDir":""},`+
+		`{"name":"of %s","footer":"m · 75ms","timeLabel":"01:21","process_start_token":"boot:1"}]`, old, earlier, one)
 	if encoded(got) != canonical(want) {
 		t.Fatalf("normalised to\n%s\nwant\n%s", encoded(got), canonical(want))
 	}

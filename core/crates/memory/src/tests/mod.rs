@@ -9,13 +9,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use fugue_platform::clock::FakeClock;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::{Sequence, UuidV7};
-use fugue_storage::rusqlite::Connection;
 use fugue_storage::Store;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    AddInput, AnchorInput, Author, EventSink, Kind, Limits, Memory, Parts, Provenance, Scanner, SecretScanner, Time, WorkspaceFiles,
-    Workspaces, WrittenEvent,
+    AddInput, AnchorInput, Author, EventSink, Kind, Limits, Memory, Opening, Parts, Provenance, Scanner, SecretScanner, Time,
+    WorkspaceFiles, Workspaces, WrittenEvent,
 };
 
 mod formats;
@@ -36,13 +35,19 @@ struct FakeWorkspace {
     files: FileMap,
 }
 
-impl Workspaces for FakeWorkspaces {
-    fn open(&self, _conn: &Connection, workspace_id: &str) -> Result<Box<dyn WorkspaceFiles>, Error> {
+impl FakeWorkspaces {
+    fn read(&self, workspace_id: &str) -> Result<Box<dyn WorkspaceFiles>, Error> {
         if workspace_id == "unknown" {
             return Err(Error::new(Code::WorkspaceNotFound, "workspace was not found"));
         }
         let name = if workspace_id == "ws-1" { "Workspace: one" } else { workspace_id };
         Ok(Box::new(FakeWorkspace { name: name.to_owned(), files: self.0.clone() }))
+    }
+}
+
+impl Workspaces for FakeWorkspaces {
+    fn open<'a>(&'a self, workspace_id: &'a str) -> Opening<'a> {
+        Box::pin(std::future::ready(self.read(workspace_id)))
     }
 }
 

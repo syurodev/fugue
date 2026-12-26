@@ -39,15 +39,14 @@ impl Memory {
     /// The entries of `content` compared with the workspace.
     pub async fn preview(&self, workspace_id: &str, content: Vec<u8>) -> Result<Preview, Failure> {
         require(&[workspace_id], "workspace_id is required")?;
-        let id = workspace_id.to_owned();
         // An unknown workspace is said before the file is read.
-        self.db(move |memory, conn| memory.parts.workspaces.open(conn, &id).map(drop).map_err(Failure::from)).await?;
+        drop(self.parts.workspaces.open(workspace_id).await?);
         let decoded = blocking(move || decode::file(&content)).await??;
         let ids: Vec<String> = decoded.blocks.iter().filter_map(|b| b.entry.as_ref().ok()).map(|e| e.id.clone()).collect();
         let filter = ListFilter { workspace_id: workspace_id.to_owned(), ..ListFilter::default() };
         let (most_valid, most_bytes) = (self.parts.limits.valid_entries_per_workspace, self.parts.limits.preview_bytes);
-        let (existing, foreign, mut files) = self
-            .db(move |memory, conn| {
+        let (existing, foreign) = self
+            .db(move |_, conn| {
                 let mut foreign = HashSet::new();
                 let mut elsewhere = conn.prepare("SELECT 1 FROM workspace_memory_entries WHERE id = ?1 AND workspace_id != ?2")?;
                 for id in ids {
@@ -55,9 +54,10 @@ impl Memory {
                         foreign.insert(id);
                     }
                 }
-                Ok((rows(conn, &filter)?, foreign, memory.open(conn, &filter.workspace_id)))
+                Ok((rows(conn, &filter)?, foreign))
             })
             .await?;
+        let mut files = self.open(workspace_id).await;
         let (memory, workspace_id) = (self.clone(), workspace_id.to_owned());
         blocking(move || {
             let mut target = Target::new(workspace_id, existing, foreign, most_valid);

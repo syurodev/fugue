@@ -49,7 +49,7 @@ fn var<'a>(env: &'a [(OsString, OsString)], name: &str) -> Option<&'a OsString> 
     env.iter().find(|(key, _)| key == name).map(|(_, value)| value)
 }
 
-fn workspaces(
+pub(super) fn workspaces(
     data_dir: &Path,
     env: &[(OsString, OsString)],
     clock: Arc<dyn Clock>,
@@ -62,8 +62,9 @@ fn workspaces(
     let runtime = var(env, "XDG_RUNTIME_DIR").map(PathBuf::from).filter(|dir| dir.is_absolute());
     let runtime = runtime.unwrap_or_else(|| std::env::temp_dir().join("fugue"));
     let paths = Paths::resolve(fugue_home, &home, data_dir, &runtime).map_err(|e| format!("resolve the directories: {e}"))?;
-    // No grant exists to end yet (FUG-623).
-    Ok(Workspaces::new(paths, &home, clock, ids, Arc::new(|_: &str| {})))
+    // No grant exists to end yet (FUG-623). The workspace service changes these workspaces while
+    // sessions start, so this model only reads them.
+    Ok(Workspaces::new(paths, &home, clock, ids, Arc::new(|_: &str| {})).without_recording())
 }
 
 fn adapter(processes: ProcessHost, env: Vec<(OsString, OsString)>, transcripts: &Transcripts, ids: Arc<dyn IdGenerator>) -> ClaudeAdapter {

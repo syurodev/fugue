@@ -6,17 +6,19 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use fugue_memory::{EventSink, Limits, Memory, Parts, Previews, Scanner, WorkspaceFiles, WrittenEvent, MEMORY_EVENT, MEMORY_TOPIC};
+use fugue_memory::{
+    EventSink, Limits, Memory, Opening, Parts, Previews, Scanner, WorkspaceFiles, WrittenEvent, MEMORY_EVENT, MEMORY_TOPIC,
+};
 use fugue_platform::clock::{Clock, SystemClock};
-use fugue_platform::errcode::Error;
+use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::{IdGenerator, OsRandom, UuidV7};
-use fugue_storage::rusqlite::Connection;
 use fugue_storage::Store;
-use fugue_workspace::{Error as WorkspaceError, Kind, Workspace, Workspaces};
+use fugue_workspace::{Error as WorkspaceError, Kind};
 
 use crate::config::LogLevel;
 use crate::events::{Event, EventHub};
 use crate::log::HostLogger;
+use crate::services::workspace::{Reader, WorkspaceHost};
 
 mod rpc;
 mod wire;
@@ -61,27 +63,28 @@ impl EventSink for Published {
     }
 }
 
-struct HostWorkspaces(Arc<Workspaces>);
+/// The workspaces as the workspace service reads them.
+struct HostWorkspaces(Arc<WorkspaceHost>);
 
 impl fugue_memory::Workspaces for HostWorkspaces {
-    fn open(&self, conn: &Connection, workspace_id: &str) -> Result<Box<dyn WorkspaceFiles>, Error> {
-        let record = self.0.get(conn, workspace_id).map_err(|err| public(&err))?;
-        Ok(Box::new(Opened { workspaces: Arc::clone(&self.0), record }))
+    fn open<'a>(&'a self, workspace_id: &'a str) -> Opening<'a> {
+        Box::pin(async move {
+            let read = self.0.reader(workspace_id).await.map_err(|err| public(&err))?;
+            let reader = read.ok_or_else(|| Error::new(Code::DeadlineExceeded, "the files of the workspace did not answer in time"))?;
+            Ok(Box::new(Opened(reader)) as Box<dyn WorkspaceFiles>)
+        })
     }
 }
 
-struct Opened {
-    workspaces: Arc<Workspaces>,
-    record: Workspace,
-}
+struct Opened(Reader);
 
 impl WorkspaceFiles for Opened {
     fn name(&self) -> &str {
-        &self.record.name
+        self.0.name()
     }
 
     fn hash(&self, root_name: &str, rel_path: &str) -> Result<String, Error> {
-        self.workspaces.hash_file(&self.record, root_name, rel_path).map_err(|err| public(&err))
+        self.0.hash_file(root_name, rel_path).map_err(|err| public(&err))
     }
 }
 
@@ -103,7 +106,7 @@ fn public(err: &WorkspaceError) -> Error {
 /// The service, with its topic registered. Called once, at start.
 pub(crate) async fn open(
     store: &Arc<Store>,
-    workspaces: Arc<Workspaces>,
+    workspaces: Arc<WorkspaceHost>,
     hub: &Arc<EventHub>,
     logger: &Arc<HostLogger>,
 ) -> Result<Arc<MemoryHost>, Error> {

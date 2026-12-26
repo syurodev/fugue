@@ -115,13 +115,14 @@ impl Memory {
             0 => DEFAULT_LIMIT,
             limit => limit.min(MAX_LIMIT),
         };
-        let (found, approximate, mut files) = self
+        let workspace_id = input.workspace_id.clone();
+        let (found, approximate) = self
             .db(move |memory, conn| {
                 let most = memory.parts.limits.search_time;
-                let (found, approximate) = limit::within(conn, most, |conn| candidates(conn, &input, &word_match, &trigram_match))?;
-                Ok((found, approximate, memory.open(conn, &input.workspace_id)))
+                limit::within(conn, most, |conn| candidates(conn, &input, &word_match, &trigram_match))
             })
             .await?;
+        let mut files = self.open(&workspace_id).await;
         let limit = if approximate { limit.min(APPROXIMATE_LIMIT) } else { limit };
         let approximate = approximate && !found.is_empty();
         blocking(move || {

@@ -72,11 +72,22 @@ pub struct Error {
     pub key: Option<String>,
     /// The current content version of a [`Kind::FileChanged`]; `None` when the file is gone.
     pub version: Option<String>,
+    /// The line and column of a configuration that could not be read, from 1.
+    pub position: Option<(u32, u32)>,
+    /// The way to the value at fault, until the position is found.
+    pub(crate) trail: Vec<crate::config::Step>,
+    /// The trail ends at a key nobody takes.
+    pub(crate) unknown: bool,
 }
 
 impl Error {
     pub(crate) fn new(kind: Kind, message: &'static str) -> Self {
-        Self { kind, message, key: None, version: None }
+        Self { kind, message, key: None, version: None, position: None, trail: Vec::new(), unknown: false }
+    }
+
+    /// What a [`crate::Records`] answers when the database cannot be reached.
+    pub fn unreached() -> Self {
+        Self::new(Kind::WriteFailed, "the workspace table could not be reached")
     }
 
     pub fn message(&self) -> &'static str {

@@ -40,8 +40,7 @@ impl Memory {
         })
         .await??;
         let workspace_id = input.workspace_id;
-        let id = workspace_id.clone();
-        let mut files = self.db(move |memory, conn| Ok(memory.open(conn, &id))).await?;
+        let mut files = self.open(&workspace_id).await;
         let (mut plans, files) = blocking(move || {
             for plan in &mut plans {
                 plan.anchors = hash_again(&mut files, &plan.entry.anchors);

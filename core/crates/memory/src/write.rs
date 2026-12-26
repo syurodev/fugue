@@ -217,7 +217,7 @@ impl Memory {
         gate: Gate,
         mutate: impl FnOnce(&Memory, &Connection) -> Result<EntryRow, Failure> + Send + 'static,
     ) -> Result<Entry, Failure> {
-        let (row, mut files) = self
+        let row = self
             .db(move |memory, conn| {
                 let tx = conn.transaction()?;
                 memory.database_checks(&tx, &gate)?;
@@ -225,10 +225,10 @@ impl Memory {
                 sql::record(&tx, op, &row, &gate.session_id)?;
                 tx.commit()?;
                 memory.announce(conn, op, &row);
-                let files = memory.open(conn, &row.workspace_id);
-                Ok((row, files))
+                Ok(row)
             })
             .await?;
+        let mut files = self.open(&row.workspace_id).await;
         blocking(move || files.entry(row)).await
     }
 
@@ -287,8 +287,8 @@ impl Memory {
         if inputs.is_empty() {
             return Ok(Vec::new());
         }
-        let (id, inputs) = (workspace_id.to_owned(), inputs.to_vec());
-        let mut files = self.db(move |memory, conn| Ok(memory.open(conn, &id))).await?;
+        let inputs = inputs.to_vec();
+        let mut files = self.open(workspace_id).await;
         blocking(move || {
             inputs
                 .into_iter()

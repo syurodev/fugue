@@ -3,6 +3,7 @@
 
 use toml::{Table, Value};
 
+use super::locate::Step;
 use super::secret::contains_secret;
 use crate::{Error, Kind, Result};
 
@@ -20,12 +21,19 @@ pub(super) fn invalid(key: impl Into<String>, message: &'static str) -> Error {
 
 pub(super) struct Reader {
     path: String,
+    trail: Vec<Step>,
     table: Table,
+}
+
+/// What was wrong with a key: its value, or that nobody takes it.
+pub(super) enum Fault {
+    Value,
+    Unknown,
 }
 
 impl Reader {
     pub fn root(table: Table) -> Self {
-        Self { path: String::new(), table }
+        Self { path: String::new(), trail: Vec::new(), table }
     }
 
     fn at(&self, key: &str) -> String {
@@ -35,11 +43,30 @@ impl Reader {
         }
     }
 
+    fn fault(&self, key: &str, fault: Fault, element: Option<usize>) -> Error {
+        let message = match fault {
+            Fault::Value => "invalid TOML type",
+            Fault::Unknown => "unknown configuration key",
+        };
+        let mut error = invalid(self.at(key), message);
+        error.trail = self.trail.clone();
+        error.trail.push(Step::Key(key.to_owned()));
+        error.trail.extend(element.map(Step::Index));
+        error.unknown = matches!(fault, Fault::Unknown);
+        error
+    }
+
     fn take<T>(&mut self, key: &str, read: impl FnOnce(Value) -> Option<T>) -> Result<Option<T>> {
-        match self.table.remove(key) {
-            None => Ok(None),
-            Some(value) => read(value).map(Some).ok_or_else(|| invalid(self.at(key), "invalid TOML type")),
-        }
+        self.take_items(key, |_| true, read)
+    }
+
+    /// [`Reader::take`] of an array: a wrong element is where the fault is.
+    fn take_items<T>(&mut self, key: &str, item: impl Fn(&Value) -> bool, read: impl FnOnce(Value) -> Option<T>) -> Result<Option<T>> {
+        let Some(value) = self.table.remove(key) else {
+            return Ok(None);
+        };
+        let element = value.as_array().and_then(|items| items.iter().position(|one| !item(one)));
+        read(value).map(Some).ok_or_else(|| self.fault(key, Fault::Value, element))
     }
 
     pub fn string(&mut self, key: &str) -> Result<Option<String>> {
@@ -62,11 +89,14 @@ impl Reader {
     }
 
     pub fn strings(&mut self, key: &str) -> Result<Option<Vec<String>>> {
-        self.take(key, strings)
+        self.take_items(key, Value::is_str, strings)
     }
 
-    fn reader(&self, key: &str, table: Table) -> Reader {
-        Reader { path: self.at(key), table }
+    fn reader(&self, key: &str, index: Option<usize>, table: Table) -> Reader {
+        let mut trail = self.trail.clone();
+        trail.push(Step::Key(key.to_owned()));
+        trail.extend(index.map(Step::Index));
+        Reader { path: self.at(key), trail, table }
     }
 
     /// The table `key`, read by `read`, which must take every key of it.
@@ -78,7 +108,7 @@ impl Reader {
         else {
             return Ok(None);
         };
-        let mut reader = self.reader(key, table);
+        let mut reader = self.reader(key, None, table);
         let out = read(&mut reader)?;
         reader.finish()?;
         Ok(Some(out))
@@ -86,23 +116,33 @@ impl Reader {
 
     /// The array of tables `key`.
     pub fn tables<T>(&mut self, key: &str, mut read: impl FnMut(&mut Reader) -> Result<T>) -> Result<Option<Vec<T>>> {
-        let Some(items) = self.take(key, |value| match value {
-            Value::Array(items) => items
-                .into_iter()
-                .map(|item| match item {
-                    Value::Table(table) => Some(table),
-                    _ => None,
-                })
-                .collect::<Option<Vec<_>>>(),
-            _ => None,
-        })?
+        let Some(items) = self
+            .take_items(key, Value::is_table, |value| match value {
+                Value::Array(items) => items
+                    .into_iter()
+                    .map(|item| match item {
+                        Value::Table(table) => Some(table),
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>(),
+                _ => None,
+            })
+            // As Go: an array of the wrong things is named at its key, not at the element.
+            .map_err(|mut error| {
+                if matches!(error.trail.last(), Some(Step::Index(_))) {
+                    error.trail.pop();
+                    error.unknown = true;
+                }
+                error
+            })?
         else {
             return Ok(None);
         };
         items
             .into_iter()
-            .map(|table| {
-                let mut reader = self.reader(key, table);
+            .enumerate()
+            .map(|(index, table)| {
+                let mut reader = self.reader(key, Some(index), table);
                 let out = read(&mut reader)?;
                 reader.finish()?;
                 Ok(out)
@@ -118,7 +158,7 @@ impl Reader {
 
     pub fn finish(&self) -> Result<()> {
         match self.table.keys().next() {
-            Some(key) => Err(invalid(self.at(key), "unknown configuration key")),
+            Some(key) => Err(self.fault(key, Fault::Unknown, None)),
             None => Ok(()),
         }
     }
