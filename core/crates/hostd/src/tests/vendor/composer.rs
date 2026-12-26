@@ -1,11 +1,13 @@
 //! What the composer reads of a session: how long it waits for the vendor, and that vendor text
 //! leaves the host masked or not at all.
 
+use std::borrow::Cow;
 use std::future::Future;
 use std::task::Poll;
 
 use fugue_platform::errcode::Code;
 use fugue_proto::generated::fugue::vendors::v1 as pb;
+use fugue_transcript::Redactor;
 use fugue_vendor_contract::composer::AttachmentCandidate;
 use fugue_vendor_contract::{CheckOutcome, Init, LoginState, Model, Observation, Probe, SlashCommand};
 use futures::future::BoxFuture;
@@ -13,8 +15,10 @@ use futures::FutureExt;
 use tokio::sync::Notify;
 
 use super::super::composer::VendorChecks;
+use super::super::released_through;
 use super::*;
 use crate::services::accounts::Checked;
+use crate::services::transcript::Masker;
 
 /// How long a composer read waits for the vendor.
 const WAIT: Duration = Duration::from_secs(4);
@@ -197,8 +201,7 @@ async fn a_command_list_leaves_the_host_masked_or_not_at_all() {
     let session = host.session().await;
     let listed = vec![command("review", &format!("uses {SECRET}")), command(SECRET, "")];
     host.vendor.commands.lock().unwrap().clone_from(&listed);
-    host.vendor.emit(Observation { init: Some(Init { slash_commands: listed, ..Init::default() }), ..Observation::default() });
-    host.until(&session, of("VendorSessionStateChanged")).await;
+    emit_and_wait(&host, &session, initialised(listed)).await;
     let live = pb::GetCommandMenuRequest { session_id: session.clone(), ..Default::default() };
     let draft = pb::GetCommandMenuRequest { workspace_id: host.data.workspace.clone(), root_name: "repo".to_owned(), ..Default::default() };
     for request in [&live, &draft] {
@@ -214,5 +217,132 @@ async fn a_command_list_leaves_the_host_masked_or_not_at_all() {
         assert!(!text.contains("review") && !text.contains(SECRET), "{text}");
     }
     host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
+    host.stop().await;
+}
+
+/// Locks and unlocks while it masks, and masks nothing, as a mask does under a lock.
+struct Relocks(Vault);
+
+impl Redactor for Relocks {
+    fn redact<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        self.0.lock();
+        let password = Secret::new(PASSWORD.as_bytes().to_vec());
+        tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(self.0.unlock(password))).unwrap();
+        Cow::Borrowed(text)
+    }
+}
+
+impl Masker for Relocks {
+    fn generation(&self) -> u64 {
+        0
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lock_that_ends_while_a_text_is_masked_releases_nothing() {
+    let host = Host::start().await;
+    let vault = host.data.vault.clone();
+    assert_eq!(released_through(&vault, host.transcripts.mask().as_ref(), "a name").await, "a name");
+    assert_eq!(released_through(&vault, &Relocks(vault.clone()), "a name").await, "");
+    host.stop().await;
+}
+
+/// Emits `observation` and waits for a state event newer than those already there.
+async fn emit_and_wait(host: &Host, session: &str, observation: Observation) {
+    let last = host.journal(session).await.last().map_or(0, |event| event.sequence);
+    host.vendor.emit(observation);
+    host.until(session, |event| event.sequence > last && event.kind == "VendorSessionStateChanged").await;
+}
+
+fn initialised(listed: Vec<SlashCommand>) -> Observation {
+    Observation { init: Some(Init { slash_commands: listed, ..Init::default() }), ..Observation::default() }
+}
+
+async fn draft_menu(host: &Host) -> pb::GetCommandMenuResponse {
+    let request =
+        pb::GetCommandMenuRequest { workspace_id: host.data.workspace.clone(), root_name: "repo".to_owned(), ..Default::default() };
+    host.service.command_menu(request).await.unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_taken_off_the_list_leaves_the_draft_at_once() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    let both = vec![command("review", ""), command("gone", "")];
+    host.vendor.commands.lock().unwrap().clone_from(&both);
+    emit_and_wait(&host, &session, initialised(both)).await;
+    let kept = vec![command("review", "")];
+    host.vendor.commands.lock().unwrap().clone_from(&kept);
+    // No `init` follows: the report of the change is all there is.
+    emit_and_wait(&host, &session, Observation { commands: Some(kept), ..Observation::default() }).await;
+    let text = texts(&draft_menu(&host).await);
+    assert!(text.contains("review") && !text.contains("gone"), "{text}");
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_report_of_no_commands_is_remembered_and_told_when_it_replaces_a_list() {
+    let states = |events: Vec<RecordedEvent>| events.iter().filter(|event| event.kind == "VendorSessionStateChanged").count();
+
+    // Nothing was remembered: the empty list is, and no event tells of it, as on the Go host.
+    let host = Host::start().await;
+    let session = host.session().await;
+    let none = draft_menu(&host).await;
+    let before = states(host.journal(&session).await);
+    host.vendor.emit(initialised(Vec::new()));
+    // The handle is the one event, and shows that the report before it was taken.
+    host.report_handle(&session).await;
+    assert_eq!(states(host.journal(&session).await), before + 1);
+    assert_ne!(draft_menu(&host).await.note, none.note);
+    host.stop().await;
+
+    // A list from an earlier session is replaced by a new session that reports none.
+    let host = Host::start().await;
+    let first = host.session().await;
+    let old = vec![command("old", "")];
+    host.vendor.commands.lock().unwrap().clone_from(&old);
+    emit_and_wait(&host, &first, initialised(old)).await;
+    assert!(texts(&draft_menu(&host).await).contains("old"));
+    // The fake vendor has one output: the first session ends before the second takes it.
+    host.service.close_command("close-1", &first).await.unwrap();
+    let second = host.service.start_command("start-2", "claude", host.target()).await.unwrap().session_id;
+    host.vendor.commands.lock().unwrap().clear();
+    let before = states(host.journal(&second).await);
+    host.vendor.emit(initialised(Vec::new()));
+    host.report_handle(&second).await;
+    let text = texts(&draft_menu(&host).await);
+    assert!(!text.contains("old"), "{text}");
+    assert_eq!(states(host.journal(&second).await), before + 2);
+    host.stop().await;
+}
+
+/// A model without effort has no menu and no chip, and still says why the level went back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_without_effort_says_why_until_the_default_is_chosen() {
+    let host = Host::start().await;
+    let model = |id: &str, is_default: bool, efforts: &[&str]| Model {
+        id: id.to_owned(),
+        label: id.to_owned(),
+        is_default,
+        efforts: efforts.iter().map(|effort| (*effort).to_owned()).collect(),
+        efforts_known: true,
+    };
+    *host.vendor.models.lock().unwrap() = vec![model("plain", true, &["high"]), model("flat", false, &[])];
+    let session = host.session().await;
+    host.service.set_effort_command("e1", &session, "high").await.unwrap();
+    host.service.set_model_command("m1", &session, "flat").await.unwrap();
+
+    let check = Check::default();
+    let state = host.service.composer_state(&check, &session, None).await.unwrap();
+    assert!(state.effort_options.is_empty() && state.effort_chip.is_unset(), "{state:?}");
+    assert!(!state.effort_reset_note.is_empty(), "{state:?}");
+
+    // The level stands; the note that goes is still news to every reader.
+    let last = host.journal(&session).await.last().map_or(0, |event| event.sequence);
+    host.service.set_effort_command("e2", &session, "").await.unwrap();
+    let told = host.journal(&session).await.iter().any(|event| event.sequence > last && event.kind == "VendorSessionStateChanged");
+    assert!(told, "no event tells that the note is gone");
+    let state = host.service.composer_state(&check, &session, None).await.unwrap();
+    assert!(state.effort_reset_note.is_empty(), "{state:?}");
     host.stop().await;
 }

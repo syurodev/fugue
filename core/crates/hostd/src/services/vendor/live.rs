@@ -56,7 +56,11 @@ pub(super) enum Change {
     /// The mode the session reports.
     Mode,
     Model(String),
-    Effort(String),
+    /// The level the session took, and the line the composer shows about it; empty drops one.
+    Effort {
+        level: String,
+        note: String,
+    },
 }
 
 /// The turn a caller saw running.

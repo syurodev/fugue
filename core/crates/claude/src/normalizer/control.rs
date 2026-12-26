@@ -141,8 +141,8 @@ impl Normalizer {
         let Some(mut list) = list else { return Observation::default() };
         list.truncate(MAX_COMMANDS);
         let commands = self.describe_commands(list, terminal.as_deref().unwrap_or(&self.terminal_commands));
-        self.init.get_or_insert_default().slash_commands = commands;
-        Observation::default()
+        self.init.get_or_insert_default().slash_commands.clone_from(&commands);
+        Observation { commands: Some(commands), ..Observation::default() }
     }
 
     /// The CLI withdrew a request of its own: the host closes what it relayed.

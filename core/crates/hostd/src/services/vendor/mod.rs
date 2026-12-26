@@ -36,6 +36,21 @@ mod topic;
 mod tree;
 mod view;
 
+/// `text` as `mask` leaves it, or nothing when the vault was not unlocked all along: under a lock
+/// the mask has no values, also under one that ended before the text was out.
+async fn released_through(vault: &Vault, mask: &dyn Masker, text: &str) -> String {
+    let before = vault.snapshot();
+    if text.is_empty() || before.state != VaultState::Unlocked || mask.ready().await.is_err() {
+        return String::new();
+    }
+    let masked = mask.redact(text).into_owned();
+    // Every lock and unlock raises the revision.
+    match vault.snapshot() == before {
+        true => masked,
+        false => String::new(),
+    }
+}
+
 #[cfg(test)]
 #[path = "../../tests/vendor/mod.rs"]
 mod tests;
@@ -67,7 +82,7 @@ use recover::{Doubt, StopState};
 use topic::SessionsTopic;
 use view::View;
 
-use super::transcript::Transcripts;
+use super::transcript::{Masker, Transcripts};
 use crate::config::LogLevel;
 use crate::events::EventHub;
 use crate::log::HostLogger;
@@ -218,19 +233,10 @@ impl VendorSessions {
         self.vault.snapshot().state == VaultState::Unlocked
     }
 
-    /// Text the vendor or a client wrote, as it may leave the host: masked, and empty while the
-    /// vault is locked, which leaves no values to mask with, or while they cannot be read.
+    /// Text the vendor or a client wrote, as it may leave the host: masked, and empty unless the
+    /// vault stayed unlocked and the values to mask with could be read.
     async fn released(&self, text: &str) -> String {
-        if text.is_empty() || !self.unlocked() || self.transcripts.mask().ready().await.is_err() {
-            return String::new();
-        }
-        let masked = self.transcripts.redact(text);
-        // Locked while it was masked: the values may have gone under it.
-        if self.unlocked() {
-            masked
-        } else {
-            String::new()
-        }
+        released_through(&self.vault, self.transcripts.mask().as_ref(), text).await
     }
 
     async fn publish_changes(&self) {
@@ -245,9 +251,7 @@ impl VendorSessions {
         // Masked like every text that leaves the host: a value may be protected after the title
         // was stored. Without the protected values there is no title.
         if let Some(title) = self.transcripts.records().session_title(info).await {
-            if self.transcripts.mask().ready().await.is_ok() {
-                view.title = self.transcripts.redact(title.reveal());
-            }
+            view.title = self.released(title.reveal()).await;
         }
         view.model = self.released(&view.model).await;
         let block = if info.resume_handle.is_empty() {

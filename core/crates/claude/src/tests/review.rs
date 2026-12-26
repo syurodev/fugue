@@ -342,3 +342,15 @@ fn an_uppercase_frame_uuid_opens_no_vendor_turn() {
     assert!(!observation.records.is_empty());
     assert!(observation.records.iter().all(|item| !item.turn_id.starts_with("vendor-")));
 }
+
+#[test]
+fn a_changed_command_list_is_reported_without_an_init() {
+    let mut n = masked();
+    let observation = feed(&mut n, &json!({"type":"system","subtype":"commands_changed","slash_commands":["keep"]}));
+    let names: Vec<String> = observation.commands.unwrap().into_iter().map(|c| c.name).collect();
+    assert_eq!(names, ["keep"]);
+    assert!(observation.init.is_none());
+    // A frame without a list reports none, which is not an empty one.
+    let silent = feed(&mut n, &json!({"type":"system","subtype":"commands_changed"}));
+    assert!(silent.commands.is_none());
+}

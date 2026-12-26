@@ -712,6 +712,13 @@ Differences from the Go host:
   the recent models, a session in a list, the topic and the tree, and the note of an effort reset. While the vault is locked or
   the protected values cannot be read, no command is listed and no model is named. The Go host answers them as it holds them.
 - A command whose name holds a control or format character is not listed.
+- A command list the vendor changes (`system/commands_changed`) is remembered for drafts and told of as it arrives. The Go
+  host's live menu has it at once, but its draft menu and its event wait for the next `system/init`.
+- A first report of no commands is remembered, and replaces the list an earlier session left. The Go host does not remember it.
+- The note of an effort reset is sent also when the new model has no effort, with no menu and no chip. The Go host leaves the
+  note out with the menu.
+- Choosing the default effort again drops that note and appends a state event, so that every reader drops it. The Go host
+  drops the note and appends nothing, the level being the same.
 - A composer read waits for the vendor until 4 seconds after it began, for its check and, in a draft, its model listing. Past
   that the draft says the group is loading, and the other reads answer as after a failed check; both go on for a later read.
 - The tree counts no pending request and says `interaction_sequence` 0 until the approvals are served (FUG-623, part 2), which

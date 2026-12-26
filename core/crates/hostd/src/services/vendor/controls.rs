@@ -212,10 +212,7 @@ impl VendorSessions {
             Err(refused) => Err(refused),
         };
         let recorded = match reset {
-            Ok(applied) => {
-                self.activity.set_effort_note(session, note);
-                self.record(live, Change::Effort(applied)).await
-            }
+            Ok(level) => self.record(live, Change::Effort { level, note }).await,
             Err(refused) => Err(refused),
         };
         if let Err(refused) = recorded {
@@ -264,8 +261,7 @@ impl VendorSessions {
         }
         let applied = self.sending(&admitted)?.set_effort(effort).await;
         let applied = applied.map_err(|err| self.control_failed("set_effort", session, &err))?;
-        self.activity.set_effort_note(session, String::new());
-        self.record(&admitted.live, Change::Effort(applied)).await?;
+        self.record(&admitted.live, Change::Effort { level: applied, note: String::new() }).await?;
         self.view(session).await
     }
 

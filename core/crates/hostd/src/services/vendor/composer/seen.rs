@@ -37,16 +37,19 @@ pub(in super::super) struct Seen {
 }
 
 impl Seen {
-    pub(in super::super) fn put(&self, vendor: &str, workspace: &str, root: &str, list: Vec<SlashCommand>) {
+    /// Says whether another list was remembered in its place until now.
+    pub(in super::super) fn put(&self, vendor: &str, workspace: &str, root: &str, list: Vec<SlashCommand>) -> bool {
         let key = Key { vendor: vendor.to_owned(), workspace: workspace.to_owned(), root: root.to_owned() };
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        state.entries.retain(|entry| entry.key != key);
+        let at = state.entries.iter().position(|entry| entry.key == key);
+        let replaced = at.and_then(|at| state.entries.remove(at)).is_some_and(|old| old.list != list);
         if state.entries.len() >= LIMIT {
             state.entries.pop_front();
         }
         state.revision += 1;
         let revision = state.revision;
         state.entries.push_back(Entry { key, list, revision });
+        replaced
     }
 
     /// The list and the revision it was recorded at.

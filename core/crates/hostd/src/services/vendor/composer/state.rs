@@ -84,6 +84,8 @@ impl VendorSessions {
         let base = composer::capability_efforts(true, &capability.effort_levels);
         let offered = composer::efforts_for_model(&base, listing.as_deref(), &view.model);
         let menu = composer::effort_menu(&offered, true);
+        // Also without a menu: a model with no effort is why the effort went back to the default.
+        out.effort_reset_note = self.released(&self.activity.effort_note(&view.session_id)).await;
         if menu.is_empty() {
             return;
         }
@@ -98,7 +100,6 @@ impl VendorSessions {
             ..Default::default()
         }
         .into();
-        out.effort_reset_note = self.released(&self.activity.effort_note(&view.session_id)).await;
     }
 
     pub(in crate::services::vendor) async fn composer_state(
