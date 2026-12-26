@@ -27,7 +27,7 @@ fn every_file_of_the_go_hosts_directory_is_embedded() {
 fn migrating_again_changes_nothing() {
     let dir = TempDir::new();
     let lock = DirLock::acquire(dir.path()).unwrap();
-    let mut conn = db::open(lock.dir()).unwrap();
+    let mut conn = db::open(lock.dir(), |_| Ok(())).unwrap();
     let migrations = built_in().unwrap();
     run(&mut conn, &clock(), &migrations).unwrap();
     run(&mut conn, &clock(), &migrations).unwrap();
@@ -62,7 +62,7 @@ fn a_list_that_is_not_contiguous_named_and_non_empty_is_refused() {
 fn a_different_or_newer_schema_is_refused() {
     let dir = TempDir::new();
     let lock = DirLock::acquire(dir.path()).unwrap();
-    let mut conn = db::open(lock.dir()).unwrap();
+    let mut conn = db::open(lock.dir(), |_| Ok(())).unwrap();
     let known = built_in().unwrap();
     run(&mut conn, &clock(), &known).unwrap();
 
@@ -84,7 +84,7 @@ fn a_different_or_newer_schema_is_refused() {
 fn a_failing_migration_leaves_nothing_behind_and_its_statements_out_of_the_error() {
     let dir = TempDir::new();
     let lock = DirLock::acquire(dir.path()).unwrap();
-    let mut conn = db::open(lock.dir()).unwrap();
+    let mut conn = db::open(lock.dir(), |_| Ok(())).unwrap();
     let mut list = built_in().unwrap();
     run(&mut conn, &clock(), &list).unwrap();
     let next = u32::try_from(list.len()).unwrap() + 1;

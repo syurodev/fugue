@@ -38,7 +38,7 @@ fn a_host_started_with_256_open_files_raises_its_limit() {
     fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     // The shell lowers the limit and becomes the host, with no launcher in between.
     let mut host = Command::new("/bin/sh")
-        .args(["-c", "ulimit -Sn 256 && exec \"$0\"", HOSTD])
+        .args(["-c", "ulimit -Sn 256 && exec \"$0\" serve", HOSTD])
         .env_clear()
         .env("HOME", &dir)
         .env("SYNX_FUGUE_DATA_DIR", dir.join("data"))

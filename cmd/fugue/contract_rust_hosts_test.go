@@ -88,7 +88,7 @@ func newScratch(t *testing.T, kind, hostConfig string) scratch {
 func hostBinary(t *testing.T, kind string) (string, []string) {
 	t.Helper()
 	if kind == probeRustHost {
-		return coreBinary(t, "fugue-hostd"), nil
+		return coreBinary(t, "fugue-hostd"), []string{testServe}
 	}
 	exe, err := os.Executable()
 	if err != nil {

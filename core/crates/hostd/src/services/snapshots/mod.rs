@@ -21,6 +21,7 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::IdGenerator;
 use fugue_platform::supervise::{Supervisor, Task};
 use fugue_snapshot::{locate, BaselineView, Config, HostEnv, Limits, LocateOptions, MaintenanceReport, Store, Turns};
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::LogLevel;
@@ -60,6 +61,26 @@ pub(crate) struct Snapshots {
     warming: Mutex<HashMap<String, Task>>,
     turn_cap: Duration,
     supervisor: Supervisor,
+    /// See [`AtWork`].
+    at_work: watch::Sender<usize>,
+}
+
+/// One piece of work a stop would cut: the end snapshot of a turn, or a clean-up. The idle stop
+/// waits until none is counted.
+struct AtWork(watch::Sender<usize>);
+
+impl AtWork {
+    fn begin(count: &watch::Sender<usize>) -> Self {
+        count.send_modify(|count| *count += 1);
+        Self(count.clone())
+    }
+}
+
+/// Also when the work is given up: its future is then dropped.
+impl Drop for AtWork {
+    fn drop(&mut self) {
+        self.0.send_modify(|count| *count = count.saturating_sub(1));
+    }
 }
 
 impl Snapshots {
@@ -84,15 +105,21 @@ impl Snapshots {
         let report = move |task: &'static str, err: &Error| reports.log(LogLevel::Warn, &format!("{task}: {err}"));
         let tasks = NonZeroUsize::new(TASKS).unwrap_or(NonZeroUsize::MIN);
         let supervisor = Supervisor::new(&CancellationToken::new(), tasks, report);
-        let (cleaned, log) = (Arc::clone(&turns), Arc::clone(&logger));
-        supervisor.spawn("snapshots.clean-up", move |stop| clean_up(cleaned, log, stop))?;
-        Ok(Arc::new(Self { turns, logger, warming: Mutex::default(), turn_cap, supervisor }))
+        let at_work = watch::Sender::new(0);
+        let (cleaned, log, counted) = (Arc::clone(&turns), Arc::clone(&logger), at_work.clone());
+        supervisor.spawn("snapshots.clean-up", move |stop| clean_up(cleaned, log, counted, stop))?;
+        Ok(Arc::new(Self { turns, logger, warming: Mutex::default(), turn_cap, supervisor, at_work }))
     }
 
     /// What the file at `path` (canonical, absolute) held when the turn of this session that
     /// last changed it started. A lookup in memory.
     pub(crate) fn baseline(&self, session: &str, path: &Path) -> BaselineView {
         self.turns.baseline(session, path)
+    }
+
+    /// How much work a stop would cut is under way.
+    pub(crate) fn at_work(&self) -> watch::Receiver<usize> {
+        self.at_work.subscribe()
     }
 
     /// Stops the priming and the clean-up.
@@ -109,22 +136,27 @@ impl Snapshots {
 
 /// Runs the engine's clean-up after [`FIRST_CLEAN_UP`] and then every [`CLEAN_UP_EVERY`]. In
 /// between it is one timer: an idle host does nothing for it.
-async fn clean_up(turns: Arc<Turns>, logger: Arc<HostLogger>, stop: CancellationToken) -> Result<(), Error> {
+async fn clean_up(turns: Arc<Turns>, logger: Arc<HostLogger>, at_work: watch::Sender<usize>, stop: CancellationToken) -> Result<(), Error> {
     let run = async {
         let mut wait = FIRST_CLEAN_UP;
         loop {
             tokio::time::sleep(wait).await;
             wait = CLEAN_UP_EVERY;
-            match turns.maintain().await {
-                Ok(report) => said(&logger, &report),
-                Err(err) => logger.log(LogLevel::Warn, &format!("clean up the snapshots: error_code={}", err.code())),
-            }
+            one_clean_up(&turns, &logger, &at_work).await;
         }
     };
     // A clean-up that is cut off leaves a state the next one finishes.
     tokio::select! {
         () = stop.cancelled() => Ok(()),
         () = run => Ok(()),
+    }
+}
+
+async fn one_clean_up(turns: &Turns, logger: &HostLogger, at_work: &watch::Sender<usize>) {
+    let _at_work = AtWork::begin(at_work);
+    match turns.maintain().await {
+        Ok(report) => said(logger, &report),
+        Err(err) => logger.log(LogLevel::Warn, &format!("clean up the snapshots: error_code={}", err.code())),
     }
 }
 

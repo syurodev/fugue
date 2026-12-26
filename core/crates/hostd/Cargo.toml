@@ -34,6 +34,8 @@ futures.workspace = true
 jiff.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+# `event`: the log never waits for stderr; `process`: the host detaches with `setsid`.
+rustix = { workspace = true, features = ["event", "process"] }
 tokio.workspace = true
 tokio-util.workspace = true
 

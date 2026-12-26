@@ -80,3 +80,22 @@ fn shutdown_requires_command_id() {
     assert_eq!(err.code(), ErrorCode::InvalidArgument);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_hello_the_drain_refuses_leaves_the_connection_as_it_was() {
+    let (state, logger, dir) = test_state();
+    let ctx = CallContext::new(Some(ConnectionId(7)), None);
+    state.open_conn(ConnectionId(7));
+    state.trigger_shutdown(false, "idle_grace");
+
+    for _ in 0..2 {
+        let hello = HelloRequest {
+            supported_api_versions: vec!["v1".to_string()],
+            client_kind: ProtoKind::CLIENT_KIND_APP.into(),
+            ..Default::default()
+        };
+        let refused = handle_hello(&state, &logger, ctx, hello).unwrap_err();
+        assert_eq!(refused.code(), ErrorCode::Unavailable, "{refused:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

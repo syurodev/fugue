@@ -51,7 +51,7 @@ fn serve_and_block(mode: &str) -> ! {
         watch_stop(Arc::clone(&state), Arc::clone(&logger), limit).unwrap();
         let socket = dir.join("s.sock");
         let bound = BoundUnixServer::bind(UnixServerBuilder::new().socket_path(&socket).build().unwrap()).unwrap();
-        let (by_rpc, log, at) = (mode == "deadline-rpc", logger.path().to_path_buf(), Arc::clone(&state));
+        let (by_rpc, log, at) = (mode == "deadline-rpc", logger.path(), Arc::clone(&state));
         let routes = RpcRouter::new().route_unary("t.T", "Block", move |_, _: HostStatusRequest| {
             let (state, log) = (Arc::clone(&at), log.clone());
             async move {
@@ -161,7 +161,7 @@ fn abandoning_with_a_full_stderr_exits() {
         let state = HostState::for_test(ShutdownHandle::new().0);
         let marker = dir.join("killed");
         state.on_forced_exit(move || std::fs::write(&marker, "").unwrap());
-        abandon(&state, &logger(&dir), "serve failed");
+        abandon(&state, &HostLogger::stderr(LogLevel::Info), "serve failed");
     }
     // Both ends share what the child gets, so fill it before the child has it.
     let (_reader, mut writer) = UnixStream::pair().unwrap();

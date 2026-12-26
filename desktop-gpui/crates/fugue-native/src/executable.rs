@@ -4,6 +4,7 @@
 //! must be owned by the user or root and not writable by others unless it has the sticky bit. A group-write bit
 //! counts as safe only on the user's own private group (FUG-161: its member list is empty or names only the user).
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
@@ -17,18 +18,39 @@ const MODE_STICKY: u32 = 0o1000;
 /// directory of that group is as trusted as a root-owned one. Only ancestors get this.
 const DARWIN_ADMIN_GID: u32 = 80;
 
+/// A developer's choice of the host to start: `rust` for `fugue-hostd`; unset, empty or `go` for `fugue`. A
+/// host that already runs is used whatever its kind.
+pub const HOST_IMPL_ENV: &str = "SYNX_FUGUE_HOST_IMPL";
+
+/// The file name of the host to start, from the value of [`HOST_IMPL_ENV`].
+pub fn host_name(choice: Option<&OsStr>) -> Result<&'static str, StartError> {
+    match choice.map(OsStr::to_str) {
+        None | Some(Some("" | "go")) => Ok("fugue"),
+        Some(Some("rust")) => Ok("fugue-hostd"),
+        // Not the Go host in its place: a developer who mistypes would not know which one ran.
+        Some(_) => Err(StartError::Spawn(format!("{HOST_IMPL_ENV} must be go or rust"))),
+    }
+}
+
+/// Whether the value of [`HOST_IMPL_ENV`] asks for the Rust host.
+pub fn chooses_rust(choice: Option<&OsStr>) -> bool {
+    host_name(choice) == Ok("fugue-hostd")
+}
+
 /// Where the app lives, so the host can be found without asking PATH.
 pub struct HostLocation<'a> {
     /// The directory of the running executable.
     pub exe_dir: &'a Path,
-    /// The repository's `bin/fugue`, used only by a cargo-built dev run.
+    /// The file name of the host ([`host_name`]).
+    pub name: &'a str,
+    /// The repository's `bin/<name>`, used only by a cargo-built dev run.
     pub dev_binary: Option<&'a Path>,
 }
 
-/// A packaged app carries `fugue` next to its executable. A cargo dev run (its executable sits in a cargo
-/// `release` or `debug` directory) uses the repository's `bin/fugue`, as `task run` builds it.
+/// A packaged app carries the host next to its executable. A cargo dev run (its executable sits in a cargo
+/// `release` or `debug` directory) uses the one in the repository's `bin`, where `task run` builds `fugue`.
 pub fn resolve_host_binary(location: &HostLocation<'_>) -> PathBuf {
-    let sibling = location.exe_dir.join("fugue");
+    let sibling = location.exe_dir.join(location.name);
     let cargo_dir = matches!(location.exe_dir.file_name().and_then(|n| n.to_str()), Some("release" | "debug"));
     match location.dev_binary {
         Some(dev) if cargo_dir && !sibling.exists() => dev.to_path_buf(),

@@ -23,7 +23,8 @@ pub fn words(err: &StartError) -> Words {
             title: "The Fugue data directory is in use",
             lines: vec![
                 "Another Fugue host or app holds this data directory, and it is not answering.".into(),
-                "Close it, then try again. Nothing was changed.".into(),
+                // It may be a host still copying the database before its first start: closing it helps nobody.
+                "If it may still be starting, wait, then Retry. Else close it, then Retry. Nothing was changed.".into(),
             ],
             icon: Icon::Lock,
         },
@@ -45,10 +46,7 @@ pub fn words(err: &StartError) -> Words {
         },
         StartError::Timeout => Words {
             title: "The Fugue host did not start in time",
-            lines: vec![
-                "It was started but did not answer within 10 seconds.".into(),
-                "Its log is in the logs folder of the data directory.".into(),
-            ],
+            lines: vec!["It was started but did not answer in time.".into(), "Its log is in the logs folder of the data directory.".into()],
             icon: Icon::Alert,
         },
         StartError::UnsafeExecutable(why) => Words {
@@ -101,5 +99,11 @@ mod tests {
             assert!(!w.title.is_empty() && !w.lines.is_empty(), "{err:?}");
         }
         assert!(words(&StartError::Refused(Refusal::Exited(3))).lines[0].contains('3'));
+    }
+
+    #[test]
+    fn a_held_directory_does_not_only_say_to_close_the_other() {
+        let lines = words(&StartError::Refused(Refusal::DataDirInUse)).lines.join(" ");
+        assert!(lines.contains("wait, then Retry"), "{lines}");
     }
 }

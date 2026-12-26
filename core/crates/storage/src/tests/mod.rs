@@ -1,6 +1,8 @@
+mod backup;
 mod lock;
 mod migrate;
 mod open;
+mod restore;
 mod store;
 
 use std::fs;

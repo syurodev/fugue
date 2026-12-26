@@ -4,7 +4,6 @@ use std::time::SystemTime;
 
 use fugue_platform::clock::{rfc3339_utc, Clock};
 use fugue_platform::errcode::{Code, Error};
-use fugue_platform::ids::IdGenerator;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use crate::error::db_error;
@@ -20,9 +19,9 @@ pub struct HostIncarnation {
     pub acquired_at: SystemTime,
 }
 
-/// Records the next incarnation. Only called while the data directory lock is held.
-pub(crate) fn acquire(conn: &mut Connection, clock: &dyn Clock, ids: &dyn IdGenerator) -> Result<HostIncarnation, Error> {
-    let incarnation_id = ids.new_id().map_err(|err| Error::wrap(Code::Internal, "generate host incarnation id", err))?;
+/// Records the next incarnation, named `incarnation_id`. Only called while the data directory
+/// lock is held.
+pub(crate) fn acquire(conn: &mut Connection, clock: &dyn Clock, incarnation_id: String) -> Result<HostIncarnation, Error> {
     let acquired_at = clock.now();
     let failed = |err| db_error("record the host incarnation", err);
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(failed)?;

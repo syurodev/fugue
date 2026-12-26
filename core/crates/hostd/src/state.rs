@@ -59,6 +59,8 @@ pub struct HostState {
     stream_end_tx: watch::Sender<bool>,
     stream_end_rx: watch::Receiver<bool>,
     draining: AtomicBool,
+    /// How many connections hold a lease.
+    leases: watch::Sender<u32>,
     hub: Arc<EventHub>,
     forced_exit: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
@@ -84,6 +86,7 @@ impl HostState {
             stream_end_tx,
             stream_end_rx,
             draining: AtomicBool::new(false),
+            leases: watch::Sender::new(0),
             hub,
             forced_exit: OnceLock::new(),
         })
@@ -152,9 +155,13 @@ impl HostState {
         }
     }
 
-    /// Completes hello negotiation and records the client lease.
+    /// Completes hello negotiation and records the client lease. A host that drains takes no new
+    /// one: its client would be told it is served by a process about to exit.
     pub fn lease_hello(&self, conn_id: ConnectionId, kind: ClientKind) -> RpcResult<()> {
-        self.advance(conn_id, ConnPhase::Leased(kind), |_| Ok(()))?;
+        self.advance(conn_id, ConnPhase::Leased(kind), |_| match self.is_draining() {
+            false => Ok(()),
+            true => Err(refused(Code::Unavailable, "the host is shutting down")),
+        })?;
         self.publish_clients();
         if matches!(kind, ClientKind::App | ClientKind::AppBackground) {
             if let Ok(mut last) = self.last_app_activity.lock() {
@@ -209,8 +216,25 @@ impl HostState {
     /// never follows a newer one.
     fn publish_clients(&self) {
         if let Ok(conns) = self.conns.lock() {
-            host_topic::publish_clients(&self.hub, count(&conns), self.is_draining());
+            let counts = count(&conns);
+            self.leases.send_if_modified(|held| std::mem::replace(held, counts.total) != counts.total);
+            host_topic::publish_clients(&self.hub, counts, self.is_draining());
         }
+    }
+
+    /// The number of leases held, as it changes.
+    pub(crate) fn leases(&self) -> watch::Receiver<u32> {
+        self.leases.subscribe()
+    }
+
+    /// Starts the drain if no connection holds a lease; true once a drain is under way. The lock
+    /// is held over both, so that a lease is either seen here or refused by the drain.
+    pub(crate) fn stop_if_unused(&self) -> bool {
+        let Ok(conns) = self.conns.lock() else { return false };
+        if count(&conns).total == 0 {
+            self.trigger_shutdown(false, "idle_grace");
+        }
+        self.is_draining()
     }
 
     /// Counts currently leased connections grouped by client kind.

@@ -27,7 +27,7 @@ fn a_host_that_cannot_open_the_transcripts_is_never_announced() {
     let data_dir = dir.to_str().unwrap().to_owned();
     let cfg = Config::from_env(|key| (key == config::ENV_DATA_DIR).then(|| data_dir.clone())).unwrap();
 
-    let refused = runtime.block_on(run_daemon(cfg)).unwrap_err();
+    let refused = runtime.block_on(run_daemon(cfg, false)).unwrap_err();
 
     assert!(refused.contains("open the transcripts"), "{refused}");
     assert!(!dir.join("host.json").exists());

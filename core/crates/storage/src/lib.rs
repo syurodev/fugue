@@ -8,6 +8,7 @@
 //! connection and the lock, so the lock cannot be released while a query still runs. Work on the
 //! database must never be moved to `spawn_blocking`, which nothing tracks.
 
+mod backup;
 mod datadir;
 mod db;
 mod error;
@@ -16,6 +17,7 @@ mod lock;
 mod migrate;
 mod store;
 
+pub use backup::{list_backups, restore_backup, restore_unfinished, Backup, BACKUPS_DIR};
 pub use error::db_error;
 pub use host::HostIncarnation;
 pub use lock::{DataDirLocked, DirLock, LOCK_FILE_NAME};

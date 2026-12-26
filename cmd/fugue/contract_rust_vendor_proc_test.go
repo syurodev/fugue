@@ -248,7 +248,7 @@ func stopAndRequireGone(t *testing.T, p *proc, s scratch, signals int) {
 	})
 	terminate(t, p)
 	if signals > 1 {
-		testutil.Poll(t, "the host to drain", func() bool { return hostLogged(s.dataDir, "stop signal; draining") })
+		testutil.Poll(t, "the host to drain", func() bool { return strings.Contains(p.stderr.String(), "stop signal; draining") })
 		terminate(t, p)
 	}
 	if code := exitCodeOf(t, p); code != exitOK {
@@ -270,21 +270,6 @@ func terminate(t *testing.T, p *proc) {
 	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatalf("signal the host: %v", err)
 	}
-}
-
-// hostLogged says whether a log of the host of dataDir holds text.
-func hostLogged(dataDir, text string) bool {
-	logs, err := filepath.Glob(filepath.Join(dataDir, "logs", "host-*.log"))
-	if err != nil {
-		return false
-	}
-	for _, name := range logs {
-		raw, err := os.ReadFile(filepath.Clean(name))
-		if err == nil && strings.Contains(string(raw), text) {
-			return true
-		}
-	}
-	return false
 }
 
 // publishedPID is the process id the vendor published in the file name.

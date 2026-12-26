@@ -65,26 +65,29 @@ func (h *contractHost) files() map[string]any {
 
 const stepExitFiles = "exit files"
 
-// hostdLogs is the gap of the log directory: fugue-hostd logs into the data
-// directory, the Go host writes to stderr.
-func hostdLogs(step string, more ...contractGap) []contractGap {
+// hostdBackups is the gap of the copy fugue-hostd takes of a database another
+// host wrote last, here the Go one that made the template.
+func hostdBackups(step string, more ...contractGap) []contractGap {
+	const copied = "backups/pre-rust-000001-template-1"
 	return append([]contractGap{
-		{step: step, field: "logs", goWant: absent, rustWant: `"drwx------"`},
-		{step: step, field: "logs/host-1.log", goWant: absent, rustWant: privateFile},
+		{step: step, field: "backups", goWant: absent, rustWant: privateDir},
+		{step: step, field: "backups/rust-hosts", goWant: absent, rustWant: privateFile},
+		{step: step, field: copied, goWant: absent, rustWant: privateDir},
+		{step: step, field: copied + "/fugue.db", goWant: absent, rustWant: privateFile},
 	}, more...)
 }
 
-const privateFile = `"-rw-------"`
+const privateDir, privateFile = `"drwx------"`, `"-rw-------"`
 
 // The step of a Shutdown call and the command id of a drain.
 const stepShutdown, drainCommand = "shutdown", "contract-shutdown"
 
 func lifecycleCases() []contractCase {
 	return append([]contractCase{
-		{name: "shutdown drains", hostConfig: oneHeavySlot, run: runShutdownDrain, gaps: hostdLogs(stepExitFiles)},
-		{name: "forced shutdown", run: runShutdownForce, gaps: hostdLogs(stepExitFiles)},
+		{name: "shutdown drains", hostConfig: oneHeavySlot, run: runShutdownDrain, gaps: hostdBackups(stepExitFiles)},
+		{name: "forced shutdown", run: runShutdownForce, gaps: hostdBackups(stepExitFiles)},
 		{name: "shutdown without a command id", run: runShutdownID("")},
-		{name: "discovery files of a running host", run: runDiscovery, gaps: hostdLogs("files")},
+		{name: "discovery files of a running host", run: runDiscovery, gaps: hostdBackups("files")},
 		// Each host names the socket it moves out of a deep data directory by
 		// a hash of its own: Go by SHA-256, fugue-hostd by FNV-1a.
 		{name: "socket of a data directory too deep for sun_path", deepDataDir: true, run: runDeepDataDir, gaps: []contractGap{
