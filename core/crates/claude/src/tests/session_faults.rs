@@ -35,10 +35,10 @@ async fn a_refused_initialize_fails_without_the_vendor_text() {
     assert!(!format!("{error} {error:?}").contains("vendor-secret-text"));
 }
 
-/// The host holds its peer checks from this call until the process is registered, so it must
-/// not come before the probe, which may take long.
+/// The host has asked the CLI of an account what it has to before a start, so the start runs no
+/// `--version` or `auth status` of its own, also for a binary that is found on the path.
 #[tokio::test]
-async fn the_host_is_told_of_the_spawn_after_the_probe() {
+async fn a_start_runs_no_status_command() {
     let dir = Dir::new();
     let (bin, home) = (dir.0.join("bin"), dir.0.join("turn"));
     std::fs::create_dir(&bin).unwrap();
@@ -55,13 +55,12 @@ async fn the_host_is_told_of_the_spawn_after_the_probe() {
     start.home.config_dir = home.to_string_lossy().into_owned();
 
     let (tell, told) = std::sync::mpsc::channel();
-    let probed = home.join("probed");
     let spawning: fugue_vendor_contract::Spawning = Box::new(move || {
-        let _ = tell.send(probed.exists());
+        let _ = tell.send(());
         Box::new(|_| {})
     });
     let session = Adapter::start(&ClaudeAdapter::new(config), &start, spawning).await.unwrap();
-    assert!(told.try_recv().unwrap(), "told of the spawn before the probe");
+    assert!(told.try_recv().is_ok() && !home.join("probed").exists());
     session.close(CloseReason::UserRequest).await.unwrap();
 }
 

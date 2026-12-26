@@ -6,7 +6,7 @@ use tokio::time::{timeout_at, Instant};
 
 use fugue_proto::generated::fugue::vendors::v1 as pb;
 use fugue_vendor_contract::composer::{self, DraftChoice, DraftSession, Listing, MenuGroup, MenuRow, MenuVendorInput};
-use fugue_vendor_contract::{CheckOutcome, Model};
+use fugue_vendor_contract::{CheckOutcome, Model, DEFAULT_ACCOUNT_ID};
 
 use super::super::failure::{self, public, Failed};
 use super::super::start::CLAUDE;
@@ -93,13 +93,17 @@ impl VendorSessions {
 
     /// The listed models as they may leave the host: a value protected after the listing is
     /// masked, and a model whose id cannot be masked is left out.
-    async fn releasable(&self, models: Vec<Model>) -> Vec<Model> {
+    pub(in crate::services::vendor) async fn releasable(&self, models: Vec<Model>) -> Vec<Model> {
         let mut released = Vec::with_capacity(models.len());
         for model in models {
             let id = self.released(&model.id).await;
             if !id.is_empty() {
                 released.push(Model { id, label: self.released(&model.label).await, ..model });
             }
+        }
+        // As `shown` does for commands.
+        if !self.unlocked() {
+            released.clear();
         }
         released
     }
@@ -152,7 +156,8 @@ impl VendorSessions {
             return (input, None);
         }
         let wait = by.saturating_duration_since(Instant::now());
-        let listed = self.listings.within(&self.adapter, &self.logger, wait).await;
+        // A draft starts on the machine's own login.
+        let listed = self.listing_for(DEFAULT_ACCOUNT_ID, wait).await;
         let running = || Listing { refreshing: true, ..Listing::default() };
         let mut listing = listed.as_deref().map_or_else(running, Clone::clone);
         listing.models = self.releasable(listing.models).await;

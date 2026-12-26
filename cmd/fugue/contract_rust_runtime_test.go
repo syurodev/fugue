@@ -74,7 +74,7 @@ func contractVendorLine(line string, holding *bool) bool {
 }
 
 func vendorCases() []contractCase {
-	return []contractCase{
+	return append(accountSessionCases(), []contractCase{
 		{name: "vendor refusals", seed: seedVendor, run: runVendorRefusals},
 		{name: "a vendor process is no client", seed: seedFlag(flagKnock), run: runVendorKnock, stored: goView},
 		{name: "a vendor session", seed: seedVendor, run: runVendorSession, stored: goView},
@@ -84,7 +84,7 @@ func vendorCases() []contractCase {
 			gaps: []contractGap{steeredGap("controlled")},
 		},
 		{name: "a turn that changes files", seed: seedTurnRepo, run: runTurnChanges, stored: goView, gaps: turnGaps()},
-	}
+	}...)
 }
 
 // seedVendor stores a keyring and a workspace with one root, and puts the

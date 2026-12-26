@@ -673,25 +673,25 @@ Changed: ADR 0013.
   tell is inside the process tree of a vendor: of a session, and also of a login, a check or a probe (FUG-621).
 
 Not carried over, with the vendors and features that need them: the Codex and agy accounts and their logins, the quota
-command of a vendor that has one (agy), extra accounts, `account_picker.go` (which account a team task runs on) and
-resuming team tasks when a quota reopens.
+command of a vendor that has one (agy), the choice of `account_picker.go` (which account a team task runs on) and
+resuming team tasks when a quota reopens. Extra accounts of Claude are used by the sessions that were created on them
+(FUG-621); they are not checked or logged in through `AccountService`, as on the Go host.
 
 ## The vendor session part of `internal/app` to `core/crates/hostd` (FUG-621)
 
 `fugue.vendors.v1.VendorService` `ProbeVendors`, `StartSession`, `ResumeSession`, `Send`, `Steer`, `QueuePrompt`,
 `CancelQueuedPrompts`, `Interrupt`, `CloseSession`, `ListSessions`, `SetSessionMode`, `SetSessionModel`, `SetSessionEffort`,
-`GetContextUsage`, the five MCP methods of a session, `StopSessionTask`, `BackgroundSessionTask`, `CancelSessionQueued` and
-`ListSessionTree`; `ComposerService` `GetDraftComposer`, `GetComposerState`, `GetCommandMenu` and `CheckAttachments`; the
+`GetContextUsage`, the five MCP methods of a session, `StopSessionTask`, `BackgroundSessionTask`, `CancelSessionQueued`,
+`ListSessionTree`, `ListVendorModels` and `ListCommands`; `ComposerService` `GetDraftComposer`, `GetComposerState`, `GetCommandMenu` and `CheckAttachments`; the
 `vendor-sessions` topic, the live transcript writer, recovery at start and the close of live sessions at stop. Every other method
 answers `unimplemented`. The directory of a session, and the roots a draft offers, are asked of the workspace service.
 
 | | |
 | --- | --- |
 | Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations,session_input,controls,mode,effort,models,queue_service}.go`, `vendor_pacer.go`, `session_topic.go`, `composer_{service,effort,seen}.go` and `session_tree{,_build,_rows}.go`, with `internal/hostapi/{composer_handler,vendor_tree_handler}.go` |
-| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree, `contract_rust_checkout_test.go` for the branch and worktree of a session. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
+| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_controls_test.go` does the same for the probe, steer, the queue calls and the live controls, and `contract_rust_composer_test.go` for the composer calls and the session tree, `contract_rust_checkout_test.go` for the branch and worktree of a session. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. `contract_rust_account_sessions_test.go`: a stored session of an extra account is resumed, sent to and resumed by a message on both hosts, each run with the account's own home, and the model and command lists. The rest is in `core/crates/hostd/src/tests/vendor` |
 
-Not served yet: `ListVendorModels`, `ListCommands` (the GPUI desktop calls neither), accounts other than the machine's own
-login. The Go host detaches idle team sessions only (`teams.idle_detach_seconds`, roles `team_manager` and `member`); a lone
+Not served yet: the idle detach. The Go host detaches idle team sessions only (`teams.idle_detach_seconds`, roles `team_manager` and `member`); a lone
 session stays ready. The Rust host detaches none: that belongs to the port of Teams.
 
 A session records the branch and the linked worktree of its directory once, as it starts, and a resume keeps them, as in Go
@@ -711,7 +711,7 @@ A session records the branch and the linked worktree of its directory once, as i
 - On the way out the branch and the worktree path are masked like other text, and both are empty while the vault is locked.
   Go answers them as stored.
 
-`ProbeVendors` probes Claude only. `ListSessions` has no team fields. Approvals and questions are served since FUG-623 part 2,
+`ProbeVendors` and `ListVendorModels` know Claude only. `ListSessions` has no team fields. Approvals and questions are served since FUG-623 part 2,
 described further down.
 
 The prompt queue is not ported: it holds prompts only for a vendor that cannot steer, and every served vendor steers. So
@@ -778,8 +778,8 @@ Differences from the Go host:
 - A close and an exit end the turns the vendor opened on its own. The Go host leaves them open until its next start.
 - A session title is masked again on the way out, so that a value protected after it was stored does not appear. The Go host
   answers it as stored.
-- The composer and the tree know the sessions this host runs: a Claude session of the machine's own login, no team and no
-  queued prompt. `GetDraftComposer` shows Codex and Antigravity as not installed, whatever is on the machine, and offers no
+- The composer and the tree know the sessions this host runs: a Claude session, no team and no
+  queued prompt. A draft is of the machine's own login. `GetDraftComposer` shows Codex and Antigravity as not installed, whatever is on the machine, and offers no
   permission mode for them, and `CheckAttachments` answers `vendor.unsupported` for them.
 - A command's name and description and a model's name are masked on the way out, wherever a model is named: the model menu,
   the recent models, a session in a list, the topic and the tree, and the note of an effort reset. While the vault is locked or
@@ -803,6 +803,59 @@ Differences from the Go host:
   first, so its count can hold a request the sequence does not include yet.
 - Once the vendor took a message, a failure to record it answers `vendor.delivery_unknown`, as does a command whose session
   ended in the middle of its delivery. The Go host answers with the error it got.
+
+Accounts. A session keeps the account it was created on: `StartSession` creates it on the machine's own login, as on the Go
+host, and a stored session of an extra account (a team task of the Go host) is resumed on that account or not at all. The vendor
+of an extra account is given its home under `<data>/vendor-homes/claude/<id>` as `CLAUDE_CONFIG_DIR`, the vendor of the
+machine's own login none. Fugue reads, copies and writes no credential: the sign-in is the CLI's own, kept in that home, and
+only `auth status` is asked about it. The home links `settings.json`, `settings.local.json`, `plugins`, `skills`, `commands`
+and `CLAUDE.md` of `~/.claude`, as on the Go host, so an `env` or `apiKeyHelper` in those settings applies to every account.
+`HOME` is passed on, so the profiles in `~/.config/anthropic` are shared by all accounts. On macOS the CLI's documentation
+says that its Keychain entry is keyed to `CLAUDE_CONFIG_DIR`, and that it falls back to `.credentials.json` in that folder.
+A start runs no `--version` or `auth status` of its own; the Go host runs both when the configured binary is not an absolute
+path.
+
+- The account is checked in the service at every start, resume and resume by a message, under the session's slot and right
+  before the vendor is started, and the vault is asked again after it. An extra account must be opted into and named in the
+  host configuration, its home must pass the checks below, and `auth status` must answer that it is signed in with its own
+  sign-in. A login of the machine's own account under way holds no account back, as the homes are apart. Each refusal is
+  `vendor.session_state` with a user message, starts nothing and claims no command. The Go host checks no sign-in, and runs
+  a session of an account it has not registered on the machine's own login.
+- The machine's own login is never refused and nothing is asked before it starts, as on the Go host: a CLI that is not signed
+  in says so itself. A 401 marks the account as needing a login, and a turn that runs to its end clears that.
+- Own sign-in, as assumed of the real CLI and not verified against it: `auth status` answers `authMethod: "claude.ai"`, with
+  `apiProvider` `firstParty` or none, no `apiKeySource`, and `storedClaudeAiLogin` not `false`. So an `apiKeyHelper`, or a key
+  or token in `env`, of the settings does not pass for the account's sign-in; neither does a CLI that does not say how it is
+  signed in, nor a sign-in with an API key, a long-lived token or another provider. The CLI's documentation says that with
+  `-p` a key that is present wins over the sign-in; what `auth status` prints then is not verified.
+- `auth status` of an extra account is asked in the directory of the session, so that a key or a helper in the settings of
+  the project shows too. Behind it, a session of an extra account whose `system/init` names an `apiKeySource` other than
+  `none` is ended, with a notice and the turn failed. This cannot be before the first message: the CLI sends `system/init`
+  only with a turn, after it was given the message, so the request of that turn may already have been made.
+- A home must be a directory of the data directory's owner, with no link on the way, and is closed to mode 0700. It is made,
+  checked and closed through directory handles that follow no link; one its owner cannot read is refused. Its
+  `.credentials.json` must not be a link or have a second name.
+- Once the CLI has answered, the configuration and the home are looked at again before the vendor is started. A status
+  command that errs or runs out of time is recorded on the account as a failed check, and the last known sign-in is kept.
+- Extra accounts that differ only in letter case would share one home on a file system that ignores case, so neither is used,
+  on every platform. `validate_config` refuses a global file that names such ids. The load of a stored file does not, so
+  that the host starts, and each use of them is refused with a message. The Go host accepts them.
+- A running session of an extra account that left the configuration takes no message and no steer; it can be interrupted and
+  closed. The Go host goes on with it. A login or a new sign-in leaves running sessions as they are, on both.
+- The host configuration is read at each use of an extra account, so one that is added or removed counts without a restart. A
+  removed account stays in `ListAccounts` until the restart. At the start of the host the homes are made under one time limit
+  for all of them; one that fails is logged once, with its entry, and tried again at its next use.
+
+The lists:
+
+- `ListVendorModels` is refused with `vendor.vault_locked` while the vault is locked, so no vendor process is started then;
+  the names are masked. The Go host answers. A caller waits at most 45 seconds for a first listing and gets `canceled`, the
+  listing goes on; the Go host waits as long as the caller does.
+- An extra account is listed on only with its own sign-in, as above: `logged_out` when the CLI would run on a key, `failed`
+  when its status command tells nothing. The log line of a listing names no account; the Go host's does.
+- `ListCommands` masks names and descriptions and lists no vendor command while the vault is locked.
+- The command list a draft shows is remembered from sessions of the machine's own login only. The Go host remembers it from any
+  account, though what a vendor offers can differ by account.
 
 At a stop of the host the vendors are stopped as the drain starts, also one still in its handshake: the stop order runs, which
 interrupts a vendor past its handshake and closes its stdin, and what is left after 5 seconds is killed. A second stop signal or the stop deadline kills every process tree the

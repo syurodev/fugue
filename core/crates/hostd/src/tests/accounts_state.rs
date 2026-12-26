@@ -59,8 +59,17 @@ impl Adapter for Fake {
                 }
                 Answer::Fails(code) => return Err(Error::new(*code, "the CLI refused")),
             }
-            Ok(Probe { path: "claude".into(), version: "1".to_owned(), login, capability: Default::default() })
+            Ok(Probe { path: "claude".into(), version: "1".to_owned(), login, own_sign_in: true, capability: Default::default() })
         })
+    }
+
+    fn probe_in<'a>(
+        &'a self,
+        home: &'a AccountHome,
+        _: &'a std::path::Path,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<Probe, Error>> {
+        self.probe(home, cancel)
     }
 
     fn start<'a>(&'a self, _: &'a StartSpec, _: Spawning) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {
