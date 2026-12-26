@@ -20,6 +20,7 @@ import (
 	"connectrpc.com/connect"
 	"golang.org/x/sys/unix"
 
+	"github.com/syurodev/fugue/internal/platform/supervise"
 	"github.com/syurodev/fugue/internal/testutil"
 	"github.com/syurodev/fugue/pkg/client"
 	appstatev1 "github.com/syurodev/fugue/pkg/pb/fugue/appstate/v1"
@@ -220,13 +221,14 @@ func TestRustHostSocketGivenUp(t *testing.T) {
 	}
 	p = spawnHost(t, probeRustHost, s)
 	probed := make(chan error, 1)
-	go func() {
+	supervise.Go(t.Context(), "test.give-socket-up", func(context.Context) error {
 		conn, err := taken.Accept() // fugue-hostd asks whether the socket is served
 		if err == nil {
 			err = conn.Close()
 		}
 		probed <- errors.Join(err, taken.Close())
-	}()
+		return nil
+	})
 	if err := testutil.Await(t, probed); err != nil {
 		t.Fatalf("give the socket up: %v", err)
 	}
