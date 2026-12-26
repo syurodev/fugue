@@ -26,6 +26,8 @@ mod host_start;
 #[cfg(test)]
 mod jump_button_tests;
 mod kept;
+#[cfg(test)]
+mod landing_tests;
 mod layout_restore;
 mod link_view;
 mod load;

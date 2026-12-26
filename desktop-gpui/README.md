@@ -1558,7 +1558,8 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
     the label. Text is `fg_muted`, 8.0:1 on Dark and 7.7:1 on Light, the dot is static.
   - Anchoring: opening a session lands on the newest user message (the end when there is none), as Electron does; a message
     sent later becomes the anchor and the reply grows under it (`MessageScroller::scroll_to_item`, which the list clamps at its
-    end). A reader who has scrolled up is never moved, and that message is not anchored later either. "Scrolled up" means the view is not following the tail and is not where the app parked it (`Anchor` remembers the offset it parked at), so a second message sent while the view still stands at the first anchor is anchored too. A message counts as new once, by its id.
+    end). The row keeps 64 dp of the item before it in sight (FUG-645, `landing.rs`): it asks the list for that room when
+    it is first drawn at the top, as heights are known only then, and `Anchor` remembers where the view came to rest. A reader who has scrolled up is never moved, and that message is not anchored later either. "Scrolled up" means the view is not following the tail and is not where the app parked it (`Anchor` remembers the offset it parked at), so a second message sent while the view still stands at the first anchor is anchored too. A message counts as new once, by its id.
   - Holding the view (FUG-644, `fugue-store/src/hold.rs`): opening something in a row, "Show more", selecting text and pressing
     a link keep the view where it is and stop the follow, in the transcript and in the subagents slot. The follow comes back at
     the end or with "Jump to latest". A message sent while the view is held is still anchored. Closing what was opened, with the

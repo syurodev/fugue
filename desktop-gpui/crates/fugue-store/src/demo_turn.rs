@@ -126,12 +126,10 @@ impl Transcript {
             }
             Act::Go(id) => {
                 let ix = id.and_then(|id| self.demo_row_of(id));
-                self.scroller.update(cx, |scroller, cx| match ix {
-                    Some(ix) => {
-                        scroller.scroll_to_item(ix, cx);
-                    }
-                    None => scroller.scroll_to_end(cx),
-                });
+                match ix {
+                    Some(ix) => self.land_on(ix, cx),
+                    None => self.scroller.update(cx, |scroller, cx| scroller.scroll_to_end(cx)),
+                }
             }
             Act::Older => self.request_older(),
         }

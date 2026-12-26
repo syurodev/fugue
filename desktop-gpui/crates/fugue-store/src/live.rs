@@ -321,6 +321,7 @@ impl Transcript {
         let keys = |range: std::ops::Range<usize>| rows.get(range).unwrap_or_default().iter().map(|row| row.key.as_str());
         if change.reset {
             self.enter.baseline(keys(0..rows.len()));
+            self.landing = None;
             self.anchor.reset();
         }
         self.enter.quiet(keys(0..change.prepended));
@@ -328,19 +329,10 @@ impl Transcript {
             self.enter.arrive(keys(s.at..s.at + s.inserted), crate::transcript::now_ms());
         }
         let target = self.anchor.on_rows(rows, ready, view_of(self.scroller.read(cx)));
-        let parked = self.scroller.update(cx, |scroller, cx| match target {
-            AnchorTarget::Row(ix) => {
-                scroller.scroll_to_item(ix, cx);
-                Some(view_of(scroller).top)
-            }
-            AnchorTarget::End => {
-                scroller.scroll_to_end(cx);
-                None
-            }
-            AnchorTarget::Stay => None,
-        });
-        if let Some(top) = parked {
-            self.anchor.parked(top);
+        match target {
+            AnchorTarget::Row(ix) => self.land_on(ix, cx),
+            AnchorTarget::End => self.scroller.update(cx, |scroller, cx| scroller.scroll_to_end(cx)),
+            AnchorTarget::Stay => {}
         }
     }
 }
