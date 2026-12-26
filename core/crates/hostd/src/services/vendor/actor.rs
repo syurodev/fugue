@@ -152,8 +152,7 @@ impl Actor {
         self.retire().await;
     }
 
-    /// Runs until the session ended. Dropping `events` would stop the session, so it is held for
-    /// as long.
+    /// Runs until the session ended. Dropping `events` would stop the session, so it is held for as long.
     async fn run(&mut self, mut commands: mpsc::Receiver<Command>, mut signals: mpsc::Receiver<Signal>, mut events: Box<dyn Events>) {
         let mut vault = self.host.vault.observe();
         let (mut ended, mut observed) = (false, true);
