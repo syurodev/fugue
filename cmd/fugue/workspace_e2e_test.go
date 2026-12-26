@@ -67,9 +67,10 @@ func playFakeVendorTurns(args []string) {
 	scanner := bufio.NewScanner(os.Stdin)
 	reported := false
 	fake := &failureUXFake{args: args}
-	holding := false
+	holding, effort := false, "medium"
 	for scanner.Scan() {
 		switch {
+		case contractControlLine(args, scanner.Text(), &holding, &effort):
 		case contractVendorLine(scanner.Text(), &holding):
 		case isControlRequestLine(scanner.Text()):
 			// The host opens every Claude session with an initialize control

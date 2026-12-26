@@ -65,6 +65,8 @@ func vendorCases() []contractCase {
 		{name: "vendor refusals", seed: seedVendor, run: runVendorRefusals},
 		{name: "a vendor process is no client", seed: seedFlag(flagKnock), run: runVendorKnock, stored: goView},
 		{name: "a vendor session", seed: seedVendor, run: runVendorSession, stored: goView},
+		{name: "vendor control refusals", seed: seedVendor, run: runVendorControlRefusals},
+		{name: "vendor controls", seed: seedFlag(flagControls), run: runVendorControls, stored: goView},
 	}
 }
 
@@ -101,10 +103,16 @@ func seedVendor(t *testing.T, dataDir string) {
 	testutil.WriteExecutable(t, filepath.Join(home, "b", "claude"), []byte(script))
 }
 
-func (h *contractHost) vendorClient() (*contractConn, vendorsv1connect.VendorServiceClient) {
+type vendorServiceClient = vendorsv1connect.VendorServiceClient
+
+func vendorsOf(conn *contractConn) vendorServiceClient {
+	return vendorsv1connect.NewVendorServiceClient(conn.hc, probeBaseURL)
+}
+
+func (h *contractHost) vendorClient() (*contractConn, vendorServiceClient) {
 	h.t.Helper()
 	conn := h.join(hostv1.ClientKind_CLIENT_KIND_APP)
-	return conn, vendorsv1connect.NewVendorServiceClient(conn.hc, probeBaseURL)
+	return conn, vendorsOf(conn)
 }
 
 func startOf(command string, vendor vendorsv1.Vendor, workspaceID string) *vendorsv1.StartSessionRequest {
