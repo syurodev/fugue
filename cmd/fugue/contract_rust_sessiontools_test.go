@@ -19,6 +19,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/syurodev/fugue/internal/app"
+	"github.com/syurodev/fugue/internal/config"
 	"github.com/syurodev/fugue/internal/testutil"
 	hostv1 "github.com/syurodev/fugue/pkg/pb/fugue/host/v1"
 	"github.com/syurodev/fugue/pkg/pb/fugue/host/v1/hostv1connect"
@@ -58,7 +59,7 @@ func runSessionPrincipal(h *contractHost) {
 	started := contractCall(h, "start", vendors.StartSession, startOf("start-1", vendorsv1.Vendor_VENDOR_CLAUDE, contractWorkspace))
 	id := started.GetSession().GetSessionId()
 	h.releaseInit(vendors)
-	contractCall(h, "send", vendors.Send, &vendorsv1.SendRequest{CommandId: "send-1", SessionId: id, Text: contractSessionTools})
+	contractCall(h, "send", vendors.Send, &vendorsv1.SendRequest{CommandId: "tools-send", SessionId: id, Text: contractSessionTools})
 	answers := filepath.Join(filepath.Dir(h.dataDir), sessionToolsAnswer)
 	testutil.Poll(h.t, "the vendor to try its tools", func() bool {
 		h.bounded()
@@ -132,16 +133,18 @@ func requireNoFileHolds(t *testing.T, dir, text string) {
 // probeSessionTools is the vendor's side: it publishes its token for the test,
 // then what the host answered it.
 func probeSessionTools() {
-	token := os.Getenv(app.SessionTokenEnv)
+	token, _ := config.ProcessEnv{}.Lookup(app.SessionTokenEnv)
 	publish(sessionTokenAnswer, token)
 	command, args, ok := fugueServerOf(os.Args)
 	if !ok || token == "" {
 		publish(sessionToolsAnswer, "no token or no bridge was handed over")
 		return
 	}
-	seen := []string{"argv holds the token: " + strconv.FormatBool(strings.Contains(strings.Join(os.Args, "\x00"), token))}
-	seen = append(seen, askThroughBridge(command, args)...)
-	seen = append(seen, askAsSession(args[len(args)-1], token)...)
+	bridged := askThroughBridge(command, args)
+	direct := askAsSession(args[len(args)-1], token)
+	seen := make([]string, 0, 1+len(bridged)+len(direct))
+	seen = append(seen, "argv holds the token: "+strconv.FormatBool(strings.Contains(strings.Join(os.Args, "\x00"), token)))
+	seen = append(append(seen, bridged...), direct...)
 	publish(sessionToolsAnswer, strings.Join(seen, "\n"))
 }
 
