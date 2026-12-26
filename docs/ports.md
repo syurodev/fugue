@@ -799,8 +799,8 @@ path.
 - A home must be a directory of the data directory's owner, with no link on the way, and is closed to mode 0700. Its
   `.credentials.json` must not be a link or have a second name.
 - Extra accounts that differ only in letter case would share one home on a file system that ignores case, so neither is used,
-  on every platform. A candidate configuration file that names such ids is refused; a stored one loads, so that the host
-  starts, and each use of them is refused with a message. The Go host accepts them.
+  on every platform. `validate_config` refuses a global file that names such ids. The load of a stored file does not, so
+  that the host starts, and each use of them is refused with a message. The Go host accepts them.
 - A running session of an extra account that left the configuration takes no message and no steer; it can be interrupted and
   closed. The Go host goes on with it. A login or a new sign-in leaves running sessions as they are, on both.
 - The host configuration is read at each use of an extra account, so one that is added or removed counts without a restart. A

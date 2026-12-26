@@ -221,11 +221,16 @@ async fn a_status_command_that_hangs_is_given_up_after_ten_seconds() {
     run_others().await;
     assert!(!resuming.is_finished() && !host.vendor.probe_canceled.load(Ordering::SeqCst));
     tokio::time::advance(Duration::from_millis(200)).await;
+    // With the clock still: only the limit can have told the probe to stop.
+    let began = std::time::Instant::now();
+    while !host.vendor.probe_canceled.load(Ordering::SeqCst) && began.elapsed() < Duration::from_secs(5) {
+        tokio::task::yield_now().await;
+    }
+    assert!(host.vendor.probe_canceled.load(Ordering::SeqCst), "not given up after ten seconds");
     drop(time);
     tokio::time::resume();
     assert_eq!(resuming.await.unwrap().unwrap_err().message(), failure::ACCOUNT_UNCHECKED);
-    // Told to stop, so that its process is not left behind.
-    assert!(host.vendor.probe_canceled.load(Ordering::SeqCst) && started_homes(&host).is_empty());
+    assert!(started_homes(&host).is_empty());
     host.stop().await;
 }
 
