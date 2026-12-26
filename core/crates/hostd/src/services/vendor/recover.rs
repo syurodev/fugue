@@ -7,6 +7,8 @@ use fugue_process::{reap, Identity, ReapOptions};
 use fugue_vendorstore::Session as Record;
 
 use super::failure::{self, Failed};
+use super::start::stopped;
+use super::topic::ResumePayload;
 use super::VendorSessions;
 use crate::config::LogLevel;
 
@@ -103,7 +105,18 @@ impl VendorSessions {
         };
         if let Some(doubt) = self.reap_recorded(recorded).await {
             self.registry().refused.insert(info.id.clone(), doubt);
+            // No row changes: without this a subscriber offers Resume until its next read.
+            self.publish_resume_block(info);
         }
+    }
+
+    /// Clearing a hold needs no event of its own: only the install of a resume clears one, and
+    /// the states of that run follow.
+    fn publish_resume_block(&self, info: &Record) {
+        let Some(topic) = self.topic.get() else { return };
+        let block = self.resume_block(info);
+        let resume_block = if stopped(&info.state) { block } else { "" };
+        topic.publish_resume(&ResumePayload { session_id: &info.id, resumable: block.is_empty(), resume_block });
     }
 
     /// The refusal of a resume while the previous process is in doubt. A restart of the host

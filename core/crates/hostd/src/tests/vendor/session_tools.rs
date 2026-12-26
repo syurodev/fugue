@@ -301,3 +301,31 @@ async fn the_host_stop_ends_the_token_of_a_start_still_under_way() {
     assert_eq!(host.service.tokens().verify(&token), None);
     host.stop().await;
 }
+
+/// Until a start has succeeded, and for the token of a run that was never installed, no tool
+/// answers. The handshake still reads the listing and the preamble.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_installed_run_of_a_session_reaches_its_tools() {
+    let host = Host::start().await;
+    *host.vendor.pid.lock().unwrap() = PID;
+    host.vendor.start_gate.hold();
+    let start = starting(&host);
+    host.vendor.start_gate.entered.notified().await;
+    let spec = spec(&host);
+    let served = Served::over(&host);
+    served.attach(1, &spec.session_token, Some(PID)).await.unwrap();
+    let ctx = served.connection(1, Some(PID));
+    assert!(served.tools.list_tools(ctx).is_ok() && served.tools.instructions(ctx).is_ok());
+    assert_eq!(served.tools.tool_caller(ctx).unwrap_err().code(), ErrorCode::FailedPrecondition);
+    assert_eq!(served.tools.call_tool(ctx).unwrap_err().code(), ErrorCode::FailedPrecondition);
+    host.vendor.start_gate.release();
+    start.await.unwrap().unwrap();
+    assert_eq!(served.tools.tool_caller(ctx).unwrap().session_id, spec.session_id);
+    assert_eq!(served.tools.call_tool(ctx).unwrap_err().code(), ErrorCode::NotFound);
+    // Another run of the very session, with a token that works and attaches.
+    let (other, _grant) = host.service.tokens().mint(&spec.session_id, "assistant").unwrap();
+    served.attach(2, &other, Some(PID)).await.unwrap();
+    let ctx = served.connection(2, Some(PID));
+    assert_eq!(served.tools.tool_caller(ctx).unwrap_err().code(), ErrorCode::FailedPrecondition);
+    host.stop().await;
+}

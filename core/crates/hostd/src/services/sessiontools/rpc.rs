@@ -67,6 +67,17 @@ impl SessionTools {
         }
     }
 
+    /// The gate of every tool: an attached connection of the run that is installed and live.
+    /// Until the start of a vendor has succeeded, and so while a failed one is being stopped,
+    /// only the listing and the preamble answer.
+    pub(crate) fn tool_caller(&self, ctx: CallContext) -> RpcResult<SessionBinding> {
+        let binding = self.attached(ctx)?;
+        match self.vendors.runs(&binding) {
+            true => Ok(binding),
+            false => Err(denied(Code::VendorSessionState, "the session is not running")),
+        }
+    }
+
     pub(crate) async fn attach(&self, ctx: CallContext, mut req: pb::AttachRequest) -> RpcResult<pb::AttachResponse> {
         // Wrapped first, so that it is wiped whatever refuses the call.
         let token = Secret::new(std::mem::take(&mut req.session_token));
@@ -94,7 +105,7 @@ impl SessionTools {
     }
 
     pub(crate) fn call_tool(&self, ctx: CallContext) -> RpcResult<pb::CallToolResponse> {
-        self.attached(ctx)?;
+        self.tool_caller(ctx)?;
         Err(denied(Code::NotFound, "the tool is not available to this session"))
     }
 

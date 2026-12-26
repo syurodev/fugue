@@ -154,7 +154,7 @@ fn resume(host: &Host, command: &'static str, session: &str) -> tokio::task::Joi
 /// A session with a handle to resume, closed; or, after a crash of the host, `detached`. The
 /// old vendor of a crash is returned and held: its output ending would let the dead host's actor
 /// go on writing.
-async fn stopped_session(parts: Parts, detached: bool) -> (Host, String, Option<Arc<Vendor>>) {
+pub(super) async fn stopped_session(parts: Parts, detached: bool) -> (Host, String, Option<Arc<Vendor>>) {
     let host = Host::with(parts).await;
     let (session, _) = started(&host, "start-1", PID).await;
     host.report_handle(&session).await;
@@ -254,8 +254,17 @@ async fn a_refused_resume_whose_stop_is_not_proved_holds_the_session_back() {
     let unproved = StopProof { status: StopStatus::Unknown, reason: Reason::GroupNotEmpty };
     *host.vendor.close_proof.lock().unwrap() = Some(unproved);
     let spawned = host.vendor.specs.lock().unwrap().len();
+    let mut topic = host.hub.subscribe("vendor-sessions", None).await.unwrap();
     host.vendor.start_gate.release();
     assert!(first.await.unwrap().is_err());
+    // No row changes, so the subscribers are told beside the journal.
+    let told = loop {
+        let event = tokio::time::timeout(Duration::from_secs(30), topic.next()).await.unwrap().unwrap();
+        if event.kind == "vendor_session.resume_changed" {
+            break String::from_utf8(event.payload.to_vec()).unwrap();
+        }
+    };
+    assert_eq!(told, format!(r#"{{"session_id":"{session}","resumable":false,"resume_block":"stop_unproved"}}"#));
     drop(held);
     let held_back = (Code::VendorSessionState, failure::RESUME_REFUSED_UNPROVED);
     for asked in [second, resume(&host, "resume-3", &session)] {

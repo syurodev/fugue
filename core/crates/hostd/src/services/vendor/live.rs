@@ -14,7 +14,7 @@ use super::deliver::Claim;
 use super::failure::{turn_not_active, Failed};
 use super::line::Lines;
 use super::ports::{Decided, RequestRelay};
-use crate::services::sessiontools::TokenGrant;
+use crate::services::sessiontools::{SessionBinding, TokenGrant};
 
 /// Commands queued for a session's actor; a caller beyond them waits.
 const COMMANDS: usize = 16;
@@ -271,6 +271,11 @@ impl Live {
         if let Some(grant) = &self.grant {
             grant.revoke();
         }
+    }
+
+    /// Whether the binding came from the token of this very run.
+    pub(super) fn minted(&self, binding: &SessionBinding) -> bool {
+        self.grant.as_ref().is_some_and(|grant| grant.covers(binding))
     }
 
     pub(super) fn close_requested(&self) -> Option<CloseReason> {

@@ -89,7 +89,7 @@ use recover::{Doubt, StopState};
 use topic::SessionsTopic;
 use view::View;
 
-use super::sessiontools::{Bridge, SessionTokens};
+use super::sessiontools::{Bridge, SessionBinding, SessionTokens};
 use super::transcript::{Masker, Transcripts};
 use crate::config::LogLevel;
 use crate::events::EventHub;
@@ -293,15 +293,7 @@ impl VendorSessions {
             view.title = self.released(title.reveal()).await;
         }
         view.model = self.released(&view.model).await;
-        let block = if info.resume_handle.is_empty() {
-            "no_handle"
-        } else if info.vendor != start::CLAUDE {
-            "vendor_cannot"
-        } else if self.stop_state(info) == StopState::Unproved {
-            "stop_unproved"
-        } else {
-            ""
-        };
+        let block = self.resume_block(info);
         view.resumable = block.is_empty();
         if start::stopped(&info.state) {
             view.resume_block = block;
@@ -313,6 +305,25 @@ impl VendorSessions {
         view.subagent_events = activity.subagent_events;
         view.background_agents = activity.background_agents;
         view
+    }
+
+    /// Whether the run the binding was minted for is the installed, live one of its session: not
+    /// one still starting, refused or followed by another.
+    pub(crate) fn runs(&self, binding: &SessionBinding) -> bool {
+        self.live(&binding.session_id).is_some_and(|live| live.minted(binding))
+    }
+
+    /// Why the session cannot be resumed; empty when it can.
+    fn resume_block(&self, info: &Record) -> &'static str {
+        if info.resume_handle.is_empty() {
+            "no_handle"
+        } else if info.vendor != start::CLAUDE {
+            "vendor_cannot"
+        } else if self.stop_state(info) == StopState::Unproved {
+            "stop_unproved"
+        } else {
+            ""
+        }
     }
 
     /// The view an RPC answers with.

@@ -12,6 +12,7 @@ use fugue_vendor_contract::{
 use fugue_vendorstore::Session as Record;
 use tokio::time::Instant;
 
+use super::closing::Resuming;
 use super::command::{digest, hex, sha256, ANSWER_LIMIT};
 use super::deliver::Claim;
 use super::failure::{self, public, safe, state_refused, Failed};
@@ -184,12 +185,15 @@ impl VendorSessions {
             return Err(failure::vault_locked());
         }
         let records = self.transcripts.records();
+        // Before the claim is read: a close from here on is seen, also one of a run that is live
+        // now and gone when the claim is read.
+        let resuming = self.resuming(session);
         // Also after the memory of the command is gone, and after a restart.
         if claim.delivered(records, session).await? {
             return Ok(());
         }
         let started = Instant::now();
-        self.resume_for_send(session).await?;
+        self.resume_for_send(session, resuming).await?;
         let resumed = started.elapsed();
         self.check_input(&input)?;
         let sent = match self.live(session) {
@@ -219,11 +223,11 @@ impl VendorSessions {
     }
 
     /// A message to a stopped session starts it again, when nothing is in doubt about it.
-    async fn resume_for_send(self: &Arc<Self>, session: &str) -> Result<(), Failed> {
+    async fn resume_for_send(self: &Arc<Self>, session: &str, resuming: Resuming) -> Result<(), Failed> {
+        // A live session is not resumed: no note stays behind for it.
         if self.live(session).is_some() {
             return Ok(());
         }
-        let resuming = self.resuming(session);
         // A session that cannot be read is left to the delivery, which refuses it.
         let Ok(info) = self.transcripts.records().snapshot(session).await else { return Ok(()) };
         if !stopped(&info.state) {

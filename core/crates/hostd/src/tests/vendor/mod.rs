@@ -21,6 +21,7 @@ mod order;
 mod peers;
 mod resume;
 mod served;
+mod session_close;
 mod session_end;
 mod session_tools;
 mod snapshots;

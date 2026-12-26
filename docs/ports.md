@@ -1007,11 +1007,17 @@ Differences from the Go host:
   process of the user. The process id is the one the kernel gave when the connection was accepted.
 - A token belongs to one run of a session, and nothing brings it back. There is no pending state and no commit as
   in the Go host: the token works from its mint, and a start that succeeds passes it on to the running session.
+  Until that install only the listing and the preamble answer: `CallTool` is refused (`failed_precondition`) for a
+  run that is not the installed, live one of its session. Every tool goes behind `SessionTools::tool_caller`.
 - A token ends before the host begins to stop its vendor (a close, a delivery past its limit, a failed actor, a
   vendor that exited by itself), when its start fails, and when the host stops, after which none works.
 - A close that comes while a resume is under way, from the request for it (by itself or for a message) until its
   session runs, is honoured, with and without the bridge: a vendor not started yet is not started, a started one is
-  stopped, the session stays closed and the resume is refused.
+  stopped, the session stays closed and the resume is refused. A message counts from before its delivery claim is
+  read.
+- A resume that was refused and left its stop unproved changes no row, so the subscribers of `vendor-sessions` are
+  told by a live event the Go host does not have, `vendor_session.resume_changed` (`session_id`, `resumable`,
+  `resume_block`). It is not journaled and never enters catch-up; the list carries the same values.
 - The connections a token attached are closed when it ends; an answer being written has one second. One run holds at
   most 8 of them, and a further `Attach` is refused. The Go host does neither.
 - A locked vault refuses all four calls. The Go host does not ask the vault here. The token is kept: an unlock makes
@@ -1030,7 +1036,7 @@ Limits:
 - A bridge that left its session's tree, as described for `( setsid ... & )` above, is refused.
 - The cap is for each run. Many running sessions together are bounded only by the host's cap on connections.
 - While a vendor's own start fails, the adapter stops it before the host hears of the failure: the token works until
-  then.
+  then, for the listing and the preamble alone.
 - A resume refused that way whose vendor cannot be confirmed stopped is remembered in memory alone: the close left the
   row with a proved stop, which never turns `unknown` again. While the host runs, no further resume starts (with only
   the leader confirmed gone, the user's Resume goes on, with the warning). **A restart of the host forgets it**: the

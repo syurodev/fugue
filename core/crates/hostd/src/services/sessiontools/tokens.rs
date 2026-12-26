@@ -56,6 +56,11 @@ impl TokenGrant {
     pub(crate) fn revoke(&self) {
         self.tokens.state().entries.retain(|entry| entry.binding.run != self.run);
     }
+
+    /// Whether the binding came from the token of this grant.
+    pub(crate) fn covers(&self, binding: &SessionBinding) -> bool {
+        self.run == binding.run
+    }
 }
 
 impl Drop for TokenGrant {
