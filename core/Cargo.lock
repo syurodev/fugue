@@ -676,7 +676,9 @@ dependencies = [
 name = "fugue-hostd"
 version = "0.0.0"
 dependencies = [
+ "fugue-approvalcard",
  "fugue-claude",
+ "fugue-interaction",
  "fugue-login",
  "fugue-platform",
  "fugue-process",

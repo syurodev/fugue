@@ -93,6 +93,12 @@ impl Owner {
         });
     }
 
+    /// Whether the turn was cancelled: stopped, or ended. An answer that was taken before then is
+    /// no longer to be delivered. The most recent [`MAX_CANCELLED_TURNS`] are known.
+    pub fn turn_cancelled(&self, session_id: &str, turn_id: &str) -> bool {
+        self.change(|state, _| state.cancelled_turns.iter().any(|(session, turn)| session == session_id && turn == turn_id))
+    }
+
     /// The vendor withdrew one of its requests.
     pub fn cancel_vendor_request(&self, session_id: &str, vendor_request_id: &str) {
         if vendor_request_id.is_empty() {

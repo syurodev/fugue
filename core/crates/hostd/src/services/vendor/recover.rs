@@ -43,6 +43,9 @@ impl VendorSessions {
         let Ok(pid) = i32::try_from(recorded.pid) else { return Some(Doubt::Unconfirmed) };
         let identity = Identity { pid, start_token: recorded.start_token.to_owned(), scope_unit: recorded.scope_unit.to_owned() };
         let outcome = reap(&identity, &ReapOptions::default()).await;
+        if !outcome.tree_confirmed_gone() && !outcome.leader_confirmed_gone {
+            self.owners.orphaned(identity);
+        }
         if outcome.tree_confirmed_gone() {
             return None;
         }

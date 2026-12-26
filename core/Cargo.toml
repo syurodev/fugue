@@ -38,6 +38,7 @@ publish = false
 
 [workspace.dependencies]
 fugue-interaction = { path = "crates/interaction" }
+fugue-approvalcard = { path = "crates/approvalcard" }
 fugue-rpc = { path = "crates/rpc" }
 fugue-proto = { path = "crates/proto" }
 fugue-platform = { path = "crates/platform" }

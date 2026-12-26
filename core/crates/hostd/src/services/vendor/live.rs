@@ -11,7 +11,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use super::deliver::Claim;
 use super::failure::{turn_not_active, Failed};
-use super::ports::RequestRelay;
+use super::ports::{Decided, RequestRelay};
 
 /// Commands queued for a session's actor; a caller beyond them waits.
 const COMMANDS: usize = 16;
@@ -32,6 +32,12 @@ pub(super) enum Command {
     Send {
         input: Input,
         claim: Claim,
+        reply: Reply,
+    },
+    /// Records the user's answer to a request of the vendor.
+    Decided {
+        turn: String,
+        decided: Decided,
         reply: Reply,
     },
 }

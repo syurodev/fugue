@@ -10,6 +10,10 @@ const NO_PID: i64 = 2_147_483_600;
 
 /// A session an earlier host left running, with what it recorded of the process.
 async fn left_behind(data: &Data, id: &str, token: &str, scope_unit: &str) {
+    recorded(data, id, NO_PID, token, scope_unit).await;
+}
+
+async fn recorded(data: &Data, id: &str, pid: i64, token: &str, scope_unit: &str) {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let records = VendorStore::new(Arc::clone(&data.store), data.vault.clone(), clock, Arc::new(OsRandom), Config::default()).unwrap();
     let session = Session {
@@ -21,7 +25,7 @@ async fn left_behind(data: &Data, id: &str, token: &str, scope_unit: &str) {
         workspace_id: data.workspace.clone(),
         workspace_root: "repo".to_owned(),
         resume_handle: HANDLE.to_owned(),
-        process_pid: NO_PID,
+        process_pid: pid,
         process_start_token: token.to_owned(),
         process_scope_unit: scope_unit.to_owned(),
         ..Session::default()
@@ -87,5 +91,59 @@ async fn a_leader_not_confirmed_gone_is_refused() {
     let refused = resume(&host, "resume-1", "s-unknown").await.unwrap_err();
     assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::RESUME_UNPROVED));
     assert!(host.vendor.specs.lock().unwrap().is_empty());
+    host.stop().await;
+}
+
+/// A leader in a group of its own and a command it started there. The command reads a pipe only
+/// the test holds, so it ends with the test however the test ends.
+#[cfg(target_os = "linux")]
+struct Leftover {
+    leader: std::process::Child,
+    token: String,
+    command: i32,
+    _input: std::process::ChildStdin,
+}
+
+#[cfg(target_os = "linux")]
+impl Leftover {
+    fn start() -> Self {
+        use std::io::{BufRead, BufReader};
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+
+        let script = "exec 3<&0; cat <&3 >/dev/null 2>&1 & echo $!; wait";
+        let mut leader =
+            Command::new("sh").args(["-c", script]).process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut line = String::new();
+        BufReader::new(leader.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        let stat = fs::read_to_string(format!("/proc/{}/stat", leader.id())).unwrap();
+        let start = stat.rsplit_once(')').unwrap().1.split_whitespace().nth(19).unwrap();
+        let token = format!("{}:{start}", this_boot().rsplit_once(':').unwrap().0);
+        let input = leader.stdin.take().unwrap();
+        Self { token, command: line.trim().parse().unwrap(), _input: input, leader }
+    }
+
+    /// Ends the leader, which this test spawned, and collects it.
+    fn leader_dies(&mut self) {
+        self.leader.kill().unwrap();
+        self.leader.wait().unwrap();
+    }
+}
+
+/// FUG-655: the host was killed, the vendor ended, its command runs on in the vendor's group.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_vendor_left_in_its_group_is_not_a_client_after_a_restart() {
+    let data = Data::new().await;
+    let mut left = Leftover::start();
+    recorded(&data, "s-left", i64::from(left.leader.id()), &left.token, "").await;
+    left.leader_dies();
+    let host = Host::over(data, Arc::default()).await;
+    assert!(host.service.owns_peer(left.command).await.unwrap(), "the leftover command may connect");
+    assert!(!host.service.owns_peer(i32::try_from(std::process::id()).unwrap()).await.unwrap());
+    // Nothing of it was signalled, and the session stays held back.
+    assert!(fs::read_to_string(format!("/proc/{}/stat", left.command)).unwrap().contains("(cat) S"));
+    let refused = resume(&host, "resume-1", "s-left").await.unwrap_err();
+    assert_eq!((refused.code, refused.message()), (Code::VendorSessionState, failure::RESUME_UNPROVED));
     host.stop().await;
 }

@@ -1,6 +1,8 @@
 //! The vendor runtime over a real store, vault and transcript service, with the fake vendor of
 //! `fake.rs`.
 
+mod approval_secrets;
+mod approvals;
 mod delivery;
 mod end;
 mod fake;
@@ -34,7 +36,8 @@ use super::*;
 use crate::config::LogLevel;
 use crate::events::EventHub;
 use crate::log::HostLogger;
-use crate::services::transcript::{Ports as TranscriptPorts, Protected, Transcripts};
+use crate::services::interaction::Approvals;
+use crate::services::transcript::{Masker, Ports as TranscriptPorts, Protected, Transcripts};
 use fake::{FakeAdapter, HeldSnapshots, Vendor};
 
 const KEYRING: &str = include_str!("../../../../../../internal/vault/testdata/keyring-cheap.json");
@@ -97,6 +100,8 @@ struct Host {
     transcripts: Arc<Transcripts>,
     hub: Arc<EventHub>,
     service: Arc<VendorSessions>,
+    /// Set for a host that serves approvals; the others refuse every request.
+    approvals: Option<Arc<Approvals>>,
 }
 
 impl Host {
@@ -105,6 +110,15 @@ impl Host {
     }
 
     async fn over(data: Data, vendor: Arc<Vendor>) -> Self {
+        Self::build(data, vendor, false).await
+    }
+
+    /// A host with the approvals in place of the refusal.
+    async fn asking() -> Self {
+        Self::build(Data::new().await, Arc::default(), true).await
+    }
+
+    async fn build(data: Data, vendor: Arc<Vendor>, asking: bool) -> Self {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let records =
             VendorStore::new(Arc::clone(&data.store), data.vault.clone(), Arc::clone(&clock), Arc::new(OsRandom), Config::default())
@@ -116,7 +130,7 @@ impl Host {
         let ports = TranscriptPorts {
             store: records,
             vault: data.vault.clone(),
-            mask,
+            mask: Arc::clone(&mask) as Arc<dyn Masker>,
             clock: Arc::clone(&clock),
             hub: Arc::clone(&hub),
             logger: Arc::clone(&logger),
@@ -127,23 +141,24 @@ impl Host {
         let processes = ProcessHost::new(std::env::var_os("PATH").unwrap_or_default(), |_| {});
         let claude = AccountVendor { name: "claude".to_owned(), direct_quota: true };
         let accounts = Arc::new(Accounts::new(Arc::clone(&clock), &[claude]));
+        let approvals = asking.then(|| approvals::open(&data, &hub, &logger, mask));
         let ports = Ports {
             store: Arc::clone(&data.store),
             vault: data.vault.clone(),
             transcripts: Arc::clone(&transcripts),
             hub: Arc::clone(&hub),
-            logger,
+            logger: Arc::clone(&logger),
             adapter: Arc::new(FakeAdapter(Arc::clone(&vendor))),
             workspaces: Arc::new(workspaces(&data.dir)),
             ids,
             snapshots: Arc::clone(&snapshots) as Arc<dyn TurnSnapshots>,
-            relay: Arc::new(RefuseAll),
+            relay: approvals.as_ref().map_or_else(|| Arc::new(RefuseAll) as Arc<dyn RequestRelay>, Approvals::relay),
             accounts: Arc::clone(&accounts),
             processes: processes.clone(),
             crash_point: None,
         };
         let service = VendorSessions::open(ports).await.unwrap();
-        Self { data, vendor, snapshots, accounts, processes, transcripts, hub, service }
+        Self { data, vendor, snapshots, accounts, processes, transcripts, hub, service, approvals }
     }
 
     /// The host goes without a word, as after a crash, and another one starts over its data.

@@ -53,6 +53,8 @@ pub(super) struct Vendor {
     pub(super) sent: Mutex<Vec<String>>,
     pub(super) specs: Mutex<Vec<StartSpec>>,
     pub(super) decisions: Mutex<Vec<(String, bool, bool)>>,
+    /// The same answers, whole.
+    pub(super) answers: Mutex<Vec<Decision>>,
     pub(super) interrupts: AtomicUsize,
     pub(super) interrupted: Notify,
     pub(super) resolved: Notify,
@@ -259,6 +261,7 @@ impl Session for FakeSession {
     fn resolve<'a>(&'a self, request_id: &'a str, decision: Decision) -> BoxFuture<'a, Result<(), Error>> {
         async move {
             self.vendor.decisions.lock().unwrap().push((request_id.to_owned(), decision.allow, decision.failed));
+            self.vendor.answers.lock().unwrap().push(decision);
             self.vendor.resolved.notify_one();
             Ok(())
         }
