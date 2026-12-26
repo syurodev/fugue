@@ -136,6 +136,7 @@ impl SubagentsStore {
     }
 
     pub fn toggle_open(&mut self, key: &str, default: bool, ix: usize, cx: &mut Context<Self>) {
+        self.state.detail_rows_mut().keep_open_at(ix);
         let opened = !self.state.detail_rows().is_open(key, default);
         let _ = self.state.detail_rows_mut().toggle(key, default);
         self.hold.toggled(ix, opened, &self.scroller, cx);
@@ -144,6 +145,7 @@ impl SubagentsStore {
 
     /// As `Transcript::hold_view`, for this list.
     pub fn hold_view(&mut self, cx: &mut Context<Self>) {
+        self.state.detail_rows_mut().keep_open();
         self.hold.press_on(&self.scroller, cx);
     }
 

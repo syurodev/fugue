@@ -110,6 +110,7 @@ impl Transcript {
     /// Flips wrap mode for a detail block.
     pub fn toggle_detail_wrap(&mut self, item_id: &str, ix: usize, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };
+        live.rows.keep_open_at(ix);
         live.rows.detail_cache_mut().toggle_wrap(item_id);
         self.toggled(ix, true, cx);
     }
@@ -117,6 +118,7 @@ impl Transcript {
     /// Flips Table vs Raw mode for a table detail body.
     pub fn toggle_detail_table_raw(&mut self, item_id: &str, ix: usize, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };
+        live.rows.keep_open_at(ix);
         live.rows.detail_cache_mut().toggle_table_raw(item_id);
         self.toggled(ix, true, cx);
     }
@@ -124,6 +126,7 @@ impl Transcript {
     /// Flips MCP error details/raw disclosure.
     pub fn toggle_detail_mcp_details(&mut self, item_id: &str, ix: usize, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };
+        live.rows.keep_open_at(ix);
         live.rows.detail_cache_mut().toggle_mcp_details(item_id);
         self.toggled(ix, true, cx);
     }
@@ -239,6 +242,7 @@ impl Transcript {
     /// Opens or closes a group, fold, thought, or tool row; the row at `ix` changes height.
     pub fn toggle_open(&mut self, key: &str, default: bool, ix: usize, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else { return };
+        live.rows.keep_open_at(ix);
         let opened = !live.rows.is_open(key, default);
         let mut reads = live.rows.toggle(key, default);
         if let Some(item_id) = key.strip_prefix("tool:") {

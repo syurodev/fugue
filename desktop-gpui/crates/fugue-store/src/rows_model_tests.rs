@@ -376,6 +376,9 @@ fn rows_naming_an_item_are_found_through_group_entries() {
     assert_eq!(s.rows_naming(&["u2".to_owned(), "a1".to_owned()]), vec![1, 3]);
 }
 
+#[path = "rows_keep_tests.rs"]
+mod keep_tests;
+
 #[path = "rows_text_tests.rs"]
 mod text_tests;
 

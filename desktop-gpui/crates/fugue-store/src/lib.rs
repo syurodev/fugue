@@ -200,7 +200,7 @@ pub use preferences_model::PreferencesState;
 pub use presses::Press;
 pub use prompt_templates::{default_template_title, PromptTemplate};
 pub use row_motion::{last_user_row, Anchor, Fade, RowEnter, Target as AnchorTarget, ENTER_MS};
-pub use rows_model::{Change, ItemRec, Phase as TranscriptPhase, Read as RowsRead, RowsState, Splice, TextRec};
+pub use rows_model::{fold_key, nested_key, Change, ItemRec, Phase as TranscriptPhase, Read as RowsRead, RowsState, Splice, TextRec};
 pub use session_panes::SessionPane;
 pub use session_tree_model::{Read, Signal, TreeState, WorkspaceTree, SETTLE};
 pub use session_tree_quick::{QuickEntry, QuickTarget};

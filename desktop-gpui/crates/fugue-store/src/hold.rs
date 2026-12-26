@@ -91,8 +91,12 @@ impl Hold {
 }
 
 impl Transcript {
-    /// The reader selects text, presses a link or asks for more of a row: the view stays where it is from now on.
+    /// The reader selects text, presses a link or asks for more of a row: the view stays where it is from now on, and
+    /// what is open stays open.
     pub fn hold_view(&mut self, cx: &mut Context<Self>) {
+        if let Some(live) = self.live.as_mut() {
+            live.rows.keep_open();
+        }
         self.hold.press_on(&self.scroller, cx);
     }
 
