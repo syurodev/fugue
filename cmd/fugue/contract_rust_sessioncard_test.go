@@ -29,7 +29,7 @@ import (
 const (
 	contractBridgeCard = "contract bridge card"
 	bridgeCardAnswer   = "contract-bridge-card"
-	// The vendor waits at this pipe until the case saw the card it is to end.
+	// The vendor waits at this pipe until the case saw what it saw to do next.
 	bridgeCancelPipe = "contract-bridge-cancel"
 )
 
@@ -74,6 +74,10 @@ func writeThroughBridge() []string {
 		return []string{"the case did not say to cancel"}
 	}
 	bridge.tell(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":3}}`)
+	// The next write opens a card of its own: not before the case saw this one gone.
+	if !toldByCase() {
+		return []string{"the case did not say to go on"}
+	}
 	after := bridge.ask(4, toolCallOf(memoryOverviewTool, "{}"))
 	if !bridge.request(5, write("orphaned")) || !toldByCase() {
 		return []string{"the case did not say to kill the bridge"}
@@ -132,10 +136,10 @@ func (c bridgeCards) pending() []*interactionv1.PendingRequest {
 // card waits for the card of the write of label.
 func (c bridgeCards) card(label string) string {
 	c.h.t.Helper()
-	c.news()
+	asked := c.news()
 	listed := c.pending()
 	if len(listed) != 1 || !strings.Contains(listed[0].GetCard().GetPreview().GetText(), `"label": "`+label+`"`) {
-		c.h.t.Fatalf("no card of %s: %v", label, listed)
+		c.h.t.Fatalf("no card of %s after the event %s: %v", label, asked, listed)
 	}
 	return listed[0].GetRequestId()
 }
@@ -151,8 +155,8 @@ func (c bridgeCards) allow(requestID string) {
 	c.news()
 }
 
-// ends lets the vendor end the call of the open card and waits for its end.
-func (c bridgeCards) ends() {
+// release lets the vendor, which waits, do what it does next.
+func (c bridgeCards) release() {
 	h := c.h
 	h.t.Helper()
 	testutil.Poll(h.t, "the vendor to wait for the word", func() bool {
@@ -161,11 +165,18 @@ func (c bridgeCards) ends() {
 		f, err := os.OpenFile(filepath.Join(filepath.Dir(h.dataDir), bridgeCancelPipe), os.O_WRONLY|syscall.O_NONBLOCK, 0)
 		return err == nil && f.Close() == nil
 	})
+}
+
+// ends lets the vendor end the call of the open card and waits for its end.
+func (c bridgeCards) ends(label string) {
+	h := c.h
+	h.t.Helper()
+	c.release()
 	if ended := c.news(); !strings.Contains(ended, `"outcome":"cancelled"`) {
-		h.t.Fatalf("the card ended as %s", ended)
+		h.t.Fatalf("the card of %s ended as %s", label, ended)
 	}
 	if left := c.pending(); len(left) != 0 {
-		h.t.Fatalf("still listed: %v", left)
+		h.t.Fatalf("still listed after the end of %s: %v", label, left)
 	}
 }
 
@@ -190,9 +201,10 @@ func runBridgeCard(h *contractHost) {
 	contractCall(h, "send", c.vendors.Send, &vendorsv1.SendRequest{CommandId: "card-send", SessionId: c.session, Text: contractBridgeCard})
 	c.allow(c.card("allowed"))
 	c.card("cancelled")
-	c.ends()
+	c.ends("cancelled")
+	c.release()
 	c.card("orphaned")
-	c.ends()
+	c.ends("orphaned")
 	testutil.Poll(h.t, "the vendor to have written", func() bool {
 		h.bounded()
 		raw, err := os.ReadFile(filepath.Join(filepath.Dir(h.dataDir), bridgeCardAnswer))

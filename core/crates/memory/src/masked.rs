@@ -1,6 +1,7 @@
 //! What memory hands a model. Each field is masked whole, as it is read, before anything cuts or
 //! escapes it: a mask over the finished text does not find a value that was cut short or
-//! rewritten. A search then runs over the masked text alone (`search/corpus.rs`).
+//! rewritten. A search of a workspace the mask changes runs over the masked text alone
+//! (`search/corpus.rs`).
 
 use std::sync::Arc;
 
@@ -19,11 +20,16 @@ impl Memory {
         Self { mask: Some(mask), ..self.clone() }
     }
 
-    fn mask_all<'a>(&self, texts: impl Iterator<Item = &'a mut String>) {
-        let Some(mask) = &self.mask else { return };
+    /// Whether it changed one of `texts`.
+    fn mask_all<'a>(&self, texts: impl Iterator<Item = &'a mut String>) -> bool {
+        let Some(mask) = &self.mask else { return false };
+        let mut changed = false;
         for text in texts.filter(|text| !text.is_empty()) {
-            *text = mask(text);
+            let masked = mask(text);
+            changed |= masked != *text;
+            *text = masked;
         }
+        changed
     }
 
     /// Whether the mask changes `text`: then nobody may find an entry by it.
@@ -39,10 +45,10 @@ impl Memory {
         self.mask_all(anchors.flat_map(|anchor| [&mut anchor.root_name, &mut anchor.rel_path]));
     }
 
-    /// The fields a search reads and returns. The anchors stay: their files are read by them, and
-    /// a search shows none.
-    pub(crate) fn mask_row(&self, row: &mut EntryRow) {
+    /// The fields a search reads and returns, and whether one of them changed. The anchors stay:
+    /// their files are read by them, and a search shows none.
+    pub(crate) fn mask_row(&self, row: &mut EntryRow) -> bool {
         let fields = [&mut row.label, &mut row.summary, &mut row.body, &mut row.invalid_reason, &mut row.superseded_by];
-        self.mask_all(fields.into_iter().chain(&mut row.keywords));
+        self.mask_all(fields.into_iter().chain(&mut row.keywords))
     }
 }

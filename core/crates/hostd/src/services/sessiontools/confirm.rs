@@ -124,7 +124,7 @@ pub(super) enum Approval {
     Mode,
     /// A grant for the session.
     Grant(Box<Binding>),
-    /// The answer of its card, and the revision of the workspace's configuration when it was
+    /// The answer of its card, and the revision of the workspace's policy when it was
     /// shown.
     Card(Option<i64>),
 }
@@ -134,7 +134,7 @@ pub(super) enum Judged {
     /// It does not run: the model reads this.
     Instead(pb::CallToolResponse),
     Run(Approval),
-    /// The card, and the revision of the workspace's configuration it is shown under.
+    /// The card, and the revision of the workspace's policy it is shown under.
     Ask(Box<Spec>, Option<i64>),
 }
 
@@ -205,7 +205,7 @@ impl SessionTools {
             .map_err(|_| denied(Code::Internal, "key the tool confirmation"))?;
         let label = if offers.contains(&Outcome::AllowedSession) { plan.grant_scope_label } else { "" };
         // Read once the card is written: what reading the entry took in belongs to what it shows.
-        let shown = self.config_revision(&check.workspace_id).await?;
+        let shown = self.policy_revision(&check.workspace_id).await?;
         let spec = Spec {
             operation_id: operation,
             kind: Kind::Confirm,
@@ -221,9 +221,9 @@ impl SessionTools {
         Ok(Judged::Ask(Box::new(spec), shown))
     }
 
-    async fn config_revision(&self, workspace_id: &str) -> RpcResult<Option<i64>> {
+    async fn policy_revision(&self, workspace_id: &str) -> RpcResult<Option<i64>> {
         let workspace_id = workspace_id.to_owned();
-        let read = self.store.call(move |conn| fugue_workspace::config_revision(conn, &workspace_id).map_err(unreadable));
+        let read = self.store.call(move |conn| fugue_workspace::policy_revision(conn, &workspace_id).map_err(unreadable));
         read.await.map_err(|err| refused(&err))
     }
 
@@ -318,7 +318,7 @@ impl SessionTools {
                 Approval::Mode => false,
                 Approval::Grant(check) => tools.approvals.granted(check),
                 Approval::Card(shown) => {
-                    let now = fugue_workspace::config_revision(&tx, &asked.record.workspace_id).map_err(unreadable)?;
+                    let now = fugue_workspace::policy_revision(&tx, &asked.record.workspace_id).map_err(unreadable)?;
                     now == *shown
                 }
             };

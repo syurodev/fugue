@@ -14,6 +14,9 @@ use crate::text;
 
 /// The masked entries a session searches.
 mod corpus;
+
+pub use corpus::MaskedIndexes;
+
 /// How long the database thread may spend on one search.
 mod limit;
 /// What the query turns into, and the snippets.
@@ -46,6 +49,13 @@ pub struct SearchInput {
     pub author: Option<Author>,
     /// Only this validity.
     pub validity: Option<Validity>,
+}
+
+impl SearchInput {
+    /// Whether entries that are no longer valid may be among the results.
+    fn wants_old(&self) -> bool {
+        self.include_invalid || self.validity.is_some_and(|validity| validity != Validity::Valid)
+    }
 }
 
 /// One match.
@@ -86,6 +96,7 @@ pub struct SearchResults {
     pub approximate: bool,
 }
 
+#[derive(Clone)]
 struct Found {
     row: EntryRow,
     word: f64,
@@ -123,7 +134,7 @@ impl Memory {
             None => {
                 self.db(move |memory, conn| {
                     let most = memory.parts.limits.search_time;
-                    limit::within(conn, most, |conn| candidates(conn, &input, &word_match, &trigram_match))
+                    limit::within(conn, most, |conn| candidates(conn, &input, &word_match, &trigram_match, None))
                 })
                 .await?
             }
@@ -172,17 +183,24 @@ impl Memory {
     }
 }
 
-/// The matching rows, and whether they come from the fallback.
-fn candidates(conn: &Connection, input: &SearchInput, word_match: &str, trigram_match: &str) -> Result<(Candidates, bool), Failure> {
-    let mut found = Candidates::new();
+/// The matching rows, and whether they come from the fallback. `old` holds the matches among the
+/// entries no longer valid; `None` looks for them in `conn`.
+fn candidates(
+    conn: &Connection,
+    input: &SearchInput,
+    word_match: &str,
+    trigram_match: &str,
+    old: Option<Candidates>,
+) -> Result<(Candidates, bool), Failure> {
+    let mut found = match old {
+        Some(matched) => matched,
+        None => stored_old(conn, input)?,
+    };
     if !word_match.is_empty() {
         search_index(conn, Index::Words, input, word_match, &mut found)?;
     }
     if !trigram_match.is_empty() {
         search_index(conn, Index::Trigram, input, trigram_match, &mut found)?;
-    }
-    if input.include_invalid || input.validity.is_some_and(|validity| validity != Validity::Valid) {
-        search_old(conn, input, &mut found)?;
     }
     filter(&mut found, input);
     if !found.is_empty() {
@@ -253,10 +271,18 @@ fn search_index(conn: &Connection, index: Index, input: &SearchInput, matching: 
 }
 
 /// The entries that are no longer valid are not in the index: they are matched in place.
-fn search_old(conn: &Connection, input: &SearchInput, found: &mut Candidates) -> Result<(), Failure> {
+fn match_old(row: EntryRow, words: &[String], found: &mut Candidates) {
+    let old = matches_old(&row, words);
+    if old > 0.0 {
+        found.entry(row.id.clone()).or_insert_with(|| Found { row, word: 0.0, trigram: 0.0, old });
+    }
+}
+
+fn stored_old(conn: &Connection, input: &SearchInput) -> Result<Candidates, Failure> {
+    let mut found = Candidates::new();
     let words: Vec<String> = terms(&input.query).into_iter().map(text::lower).collect();
-    if words.is_empty() {
-        return Ok(());
+    if words.is_empty() || !input.wants_old() {
+        return Ok(found);
     }
     let mut sql = format!("SELECT {COLUMNS} FROM workspace_memory_entries e WHERE e.workspace_id = ? AND e.validity != 'valid'");
     let mut values = vec![Value::Text(input.workspace_id.clone())];
@@ -267,11 +293,7 @@ fn search_old(conn: &Connection, input: &SearchInput, found: &mut Candidates) ->
     let mut statement = conn.prepare(&sql)?;
     let rows = statement.query_map(params_from_iter(values), EntryRow::read)?;
     for row in rows {
-        let row = row?;
-        let old = matches_old(&row, &words);
-        if old > 0.0 {
-            found.entry(row.id.clone()).or_insert_with(|| Found { row, word: 0.0, trigram: 0.0, old });
-        }
+        match_old(row?, &words, &mut found);
     }
-    Ok(())
+    Ok(found)
 }

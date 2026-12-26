@@ -66,6 +66,19 @@ async fn a_protected_value_is_neither_read_nor_found() {
     rig.stop().await;
 }
 
+/// The index a masked search keeps goes when the vault locks.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lock_drops_the_index_of_a_masked_search() {
+    let rig = Rig::open().await;
+    anchored(&rig, "kept", format!("gateway {SECRET}")).await;
+    let asked = json!({"query": "gateway"});
+    assert!(read(&rig, "fugue_memory_search", asked.clone()).await.starts_with("- "));
+    assert_eq!(rig.served.tools.kept.count(), 1);
+    rig.host.data.vault.lock();
+    assert_eq!(rig.served.tools.kept.count(), 0);
+    rig.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_read_over_a_lock_is_not_released() {
     let held = Arc::new(Held::default());

@@ -50,7 +50,7 @@ pub use overview::{Overview, OverviewBlock, OverviewLine, OVERVIEW_BUDGET_BYTES}
 pub use ports::{EventSink, Opening, Scanner, SecretScanner, WorkspaceFiles, Workspaces};
 pub use previews::{Previews, PREVIEW_BYTES, PREVIEW_CAP, PREVIEW_TTL};
 pub use read::ListFilter;
-pub use search::{SearchInput, SearchResult, SearchResults};
+pub use search::{MaskedIndexes, SearchInput, SearchResult, SearchResults};
 pub use store::{Limits, Memory, Parts};
 pub use time::Time;
 

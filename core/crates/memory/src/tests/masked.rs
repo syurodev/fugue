@@ -1,6 +1,7 @@
 //! What a model reads when the vault protects a value: every field is masked before it is cut or
 //! escaped, and a search answers as if the value had never been there.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use fugue_platform::errcode::Code;
@@ -8,7 +9,7 @@ use fugue_platform::ids::OsRandom;
 use serde_json::json;
 
 use super::{anchor, note, Harness};
-use crate::{AgentSession, AgentTools, Author, InvalidateInput, Kind, Memory, Provenance, ToolName};
+use crate::{AgentSession, AgentTools, Author, InvalidateInput, Kind, Limits, Memory, Provenance, Scanner, SearchInput, ToolName};
 
 /// Quotes and backslashes, which an escaped field writes differently.
 const SECRET: &str = r#"Zq8"vK3\Jx5"mW7\pT"#;
@@ -126,4 +127,143 @@ async fn a_search_answers_the_same_whatever_the_value_is() {
         }
     }
     assert!(told_apart, "without the mask these workspaces do not answer alike");
+}
+
+/// The labels and scores a search finds, in order.
+async fn ranked(memory: &Memory, query: &str) -> Vec<(String, f64)> {
+    let input = SearchInput { workspace_id: "ws-1".to_owned(), query: query.to_owned(), include_invalid: true, ..SearchInput::default() };
+    let found = memory.search(input).await.unwrap_or_else(|err| panic!("search {query}: {err}"));
+    found.results.into_iter().map(|result| (result.label, result.score)).collect()
+}
+
+/// A mask that changes nothing in the workspace leaves the search to the host's index, whose
+/// weights come from every workspace: the scores are those of an unmasked search.
+#[tokio::test]
+async fn a_search_the_mask_does_not_change_is_the_hosts() {
+    let harness = Harness::new();
+    for label in ["gateway one", "plain"] {
+        harness.memory.add(note("ws-1", label)).await.unwrap();
+    }
+    for n in 0..5 {
+        harness.memory.add(note("ws-2", &format!("gateway {n}"))).await.unwrap();
+    }
+    let masked = masking(&harness.memory, SECRET);
+    let bare = ranked(&harness.memory, "gateway").await;
+    assert_eq!(ranked(&masked, "gateway").await, bare);
+    assert_eq!(masked.masked_indexes().count(), 0);
+    // Once an entry holds the value, the workspace's own entries alone are weighed.
+    let holding = harness.memory.add(note("ws-1", &format!("holds {SECRET}"))).await.unwrap();
+    assert_ne!(ranked(&masked, "gateway").await[0].1, bare[0].1);
+    assert_eq!(masked.masked_indexes().count(), 1);
+    // And with the value gone again, so is the index.
+    let gone = InvalidateInput {
+        workspace_id: "ws-1".to_owned(),
+        id: holding.id,
+        expected_revision: 1,
+        reason: "gone".to_owned(),
+        superseded_by: String::new(),
+        author: Author::User,
+        provenance: Provenance { principal: "app".to_owned(), ..Provenance::default() },
+    };
+    harness.memory.invalidate(gone).await.unwrap();
+    assert_eq!(ranked(&masked, "plain").await.len(), 1);
+    assert_eq!(masked.masked_indexes().count(), 0);
+}
+
+/// The kept index is of the entries as they were: a write, or another value, is seen at once.
+#[tokio::test]
+async fn a_kept_index_follows_the_entries_and_the_mask() {
+    let (harness, _) = holding(SECRET).await;
+    let value = Arc::new(AtomicBool::new(true));
+    let seen = Arc::clone(&value);
+    let memory = harness.memory.masking_with(Arc::new(move |text: &str| match seen.load(Ordering::SeqCst) {
+        true => text.replace(SECRET, "[secret:vault]"),
+        false => text.replace(SECRET, "[secret:vault]").replace("gateway", "[secret:vault]"),
+    }));
+    let before = ranked(&memory, "gateway").await.len();
+    assert!(before > 0);
+    assert_eq!(ranked(&memory, "gateway").await.len(), before);
+    harness.memory.add(note("ws-1", "gateway added")).await.unwrap();
+    assert_eq!(ranked(&memory, "gateway").await.len(), before + 1);
+    assert_eq!(memory.masked_indexes().count(), 1);
+    // "gateway" is protected from now on.
+    value.store(false, Ordering::SeqCst);
+    assert!(ranked(&memory, "gateway").await.is_empty());
+    memory.masked_indexes().forget();
+    assert_eq!(memory.masked_indexes().count(), 0);
+}
+
+/// An entry that holds the value and is written while a search runs: its match says nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_during_a_search_is_not_searched_as_stored() {
+    let harness = Harness::new();
+    harness.memory.add(note("ws-1", "plain gateway")).await.unwrap();
+    let (writer, wrote) = (harness.memory.clone(), Arc::new(AtomicBool::new(false)));
+    let handle = tokio::runtime::Handle::current();
+    // The mask runs after the entries were read and before the index is asked.
+    let memory = harness.memory.masking_with(Arc::new(move |text: &str| {
+        if !wrote.swap(true, Ordering::SeqCst) {
+            let mut late = note("ws-1", "late gateway");
+            late.summary = format!("gateway key {SECRET}");
+            handle.block_on(writer.add(late)).unwrap();
+        }
+        text.replace(SECRET, "[secret:vault]")
+    }));
+    let found: Vec<String> = ranked(&memory, "gateway").await.into_iter().map(|(label, _)| label).collect();
+    assert_eq!(found, ["plain gateway"]);
+}
+
+/// Of the entries no longer valid, a masked search looks at so many, the last written ones.
+#[tokio::test]
+async fn a_masked_search_looks_at_a_bounded_number_of_old_entries() {
+    let harness = Harness::new();
+    for n in 0..3 {
+        let entry = harness.memory.add(note("ws-1", &format!("retired {n}"))).await.unwrap();
+        harness.clock.advance(std::time::Duration::from_secs(1));
+        let gone = InvalidateInput {
+            workspace_id: "ws-1".to_owned(),
+            id: entry.id,
+            expected_revision: 1,
+            reason: "old".to_owned(),
+            superseded_by: String::new(),
+            author: Author::User,
+            provenance: Provenance { principal: "app".to_owned(), ..Provenance::default() },
+        };
+        harness.memory.invalidate(gone).await.unwrap();
+    }
+    let two = Limits { old_entries_searched: 2, ..Limits::default() };
+    let bounded = harness.sibling(two, Arc::new(Scanner));
+    let labels = |found: Vec<(String, f64)>| found.into_iter().map(|(label, _)| label).collect::<Vec<_>>();
+    assert_eq!(labels(ranked(&masking(&bounded, SECRET), "retired").await), ["retired 2", "retired 1"]);
+    // The unmasked search of the app looks at all of them.
+    assert_eq!(ranked(&bounded, "retired").await.len(), 3);
+}
+
+/// That an entry is looked for by a protected label takes what any lookup takes: it is asked of
+/// the database like the others.
+#[tokio::test]
+async fn a_protected_label_is_looked_up_like_any_other() {
+    let harness = Harness::new();
+    let masked = masking(&harness.memory, SECRET);
+    let (release, blocked) = std::sync::mpsc::channel::<()>();
+    let (entered, held) = tokio::sync::oneshot::channel();
+    let store = Arc::clone(&harness.store);
+    let holding = tokio::spawn(async move {
+        let wait = move |_: &mut fugue_storage::rusqlite::Connection| {
+            let _ = entered.send(());
+            let _ = blocked.recv();
+            Ok(())
+        };
+        store.call(wait).await
+    });
+    held.await.unwrap();
+    let mut lookup = Box::pin(masked.get_by_label("ws-1", SECRET));
+    tokio::select! {
+        biased;
+        _ = lookup.as_mut() => panic!("answered without the database"),
+        () = std::future::ready(()) => {}
+    }
+    release.send(()).unwrap();
+    assert_eq!(lookup.await.map(|_| ()).unwrap_err().code(), Code::NotFound);
+    holding.await.unwrap().unwrap();
 }

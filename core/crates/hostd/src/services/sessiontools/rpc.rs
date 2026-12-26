@@ -59,7 +59,7 @@ pub(crate) struct Ports {
     pub(crate) transcripts: Arc<Transcripts>,
     pub(crate) approvals: Arc<Approvals>,
     pub(crate) memory: Memory,
-    /// The host's database, where the revision of a workspace's configuration is.
+    /// The host's database, where the revision of a workspace's policy is.
     pub(crate) store: Arc<Store>,
     pub(crate) logger: Arc<HostLogger>,
 }
@@ -76,6 +76,9 @@ pub(crate) struct SessionTools {
     pub(super) tools: AgentTools,
     /// Names the invocations.
     pub(super) ids: UuidV7,
+    /// The masked indexes of the reads.
+    #[cfg(test)]
+    pub(crate) kept: fugue_memory::MaskedIndexes,
 }
 
 impl SessionTools {
@@ -84,9 +87,30 @@ impl SessionTools {
         // What a model reads is masked field by field; a write reads through `memory`.
         let mask = transcripts.mask();
         let read = memory.masking_with(Arc::new(move |text: &str| mask.redact(text).into_owned()));
+        let indexes = read.masked_indexes();
+        #[cfg(test)]
+        let kept = indexes.clone();
+        vault.register_lock_guard(move |snapshot| {
+            if snapshot.state != VaultState::Unlocked {
+                indexes.forget();
+            }
+        });
         let tools = AgentTools::new(read, Arc::new(OsRandom));
         let ids = UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom));
-        Self { state, vault, vendors, transcripts, approvals, memory, store, logger, tools, ids }
+        Self {
+            state,
+            vault,
+            vendors,
+            transcripts,
+            approvals,
+            memory,
+            store,
+            logger,
+            tools,
+            ids,
+            #[cfg(test)]
+            kept,
+        }
     }
 
     pub(super) fn unlocked(&self) -> RpcResult<()> {

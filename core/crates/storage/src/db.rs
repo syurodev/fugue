@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
+use rusqlite::limits::Limit;
 use rusqlite::{Connection, OpenFlags};
 
 use crate::datadir::{identity, DataDir};
@@ -43,7 +44,10 @@ pub(crate) fn open(dir: &DataDir) -> Result<Connection, Error> {
 // Beside `open`, the only other place a connection is made (`clippy.toml`).
 #[allow(clippy::disallowed_methods)]
 pub fn scratch() -> Result<Connection, Error> {
-    Connection::open_in_memory().map_err(|err| db_error("open a scratch database", err))
+    let conn = Connection::open_in_memory().map_err(|err| db_error("open a scratch database", err))?;
+    // No statement on it reaches a file, the host's database least of all.
+    conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0).map_err(|err| db_error("limit a scratch database", err))?;
+    Ok(conn)
 }
 
 fn configure(conn: &Connection) -> Result<(), Error> {

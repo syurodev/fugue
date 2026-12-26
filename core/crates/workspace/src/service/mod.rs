@@ -23,7 +23,7 @@ use crate::workspacemd::workspace_md;
 use crate::{Error, Kind, Paths, Result, Root, RootSpec};
 
 pub use delete::Removal;
-pub use store::{config_revision, Record, Records};
+pub use store::{policy_revision, Record, Records};
 
 /// A loaded workspace. `config` is what applies now: an edit that waits for confirmation is not
 /// in it. It has no `Debug`: it holds paths and command lines.

@@ -1,7 +1,7 @@
 //! The confirmation of one call of Fugue's own tools: the card, the wait for its end and the
 //! one-use receipt of an approval. Only a client answers (`rpc`). Whoever stops waiting takes the
-//! card with it, and whatever of its answer was not used; so does a change of the configuration of
-//! its workspace.
+//! card with it, and whatever of its answer was not used; so does a change of a policy key of its
+//! workspace.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -17,7 +17,7 @@ pub(crate) enum Answer {
     Allowed,
     /// The user denied it, with the words they gave; often none.
     Denied(String),
-    /// Ended by a lock, a stop or a change of the workspace's configuration.
+    /// Ended by a lock, a stop or a change of a policy key of the workspace.
     Withdrawn,
     /// Nobody answered in time.
     Expired,
@@ -69,7 +69,7 @@ impl Approvals {
         let binding = spec.binding.clone();
         let operation = spec.operation_id.clone();
         let (ticket, _) = {
-            // Held over both, so that a change of the configuration never misses a new card.
+            // Held over both, so that a change of the policy never misses a new card.
             let mut cards = self.native.entries();
             let made = self.owner.ensure(spec)?;
             cards.push((binding.workspace_id.clone(), operation.clone()));

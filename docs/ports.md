@@ -1175,16 +1175,32 @@ Asking opens one native confirm card, which only a client can answer. The approv
 the digest of the arguments. After the card the record, the mode and the protected values are looked at again. On
 the database thread, in the transaction of the write and right before its commit, the token, the run, the vault and
 the mode are asked once more (`Memory::committing_with`), and the store writes only over the revision the card
-showed. After a card it also asks that the revision of the workspace's configuration is the one the card was shown
-under, so a change after "Allow once" stops the write. A committed write is answered with success in words of the
-host alone, whatever happens after it.
+showed. After a card it also asks that the revision of the workspace's policy is the one the card was shown under,
+so a change of a policy key after "Allow once" stops the write; a change of another setting, such as the name, does
+not. A committed write is answered with success in words of the host alone, whatever happens after it.
+
+A write that is allowed and then refused after all (the policy, the mode, the vault or the entry changed meanwhile)
+leaves a card that closed as allowed. **The host adds no notice of its own**: the user learns that nothing was
+written from the call's tool row in the transcript, which the vendor's result marks as failed and which holds the
+words of the refusal.
 
 **What a session reads.** `get`, `overview`, `search` and the instructions mask each field as it is read, before
-anything cuts or escapes it (`Memory::masking_with`), and the finished text is masked once more. A search runs in a
-database of its own, filled with the masked entries of the session's workspace alone (`search/corpus.rs`), so what
-it finds, how many, in which order and whether approximately say nothing of a protected value. An entry is not found
-by a label that holds one. A read whose vault locked on the way is not released. **The Go host shows the stored
-text**: its tools mask none of these answers, so a session reads a protected value an entry holds.
+anything cuts or escapes it (`Memory::masking_with`), and the finished text is masked once more. A search masks
+every entry it looks at first. When that changes no valid entry of the workspace, the host's index answers, as
+before; its weights of the words come from every workspace, as in the Go host. When it changes one, the search runs
+in a database of its own, filled with the masked entries of the session's workspace alone (`search/corpus.rs`), so
+what it finds, how many, in which order and whether approximately say nothing of a protected value. An entry is not
+found by a label that holds one, and looking it up takes what any lookup takes. A read whose vault locked on the way
+is not released. **The Go host shows the stored text**: its tools mask none of these answers, so a session reads a
+protected value an entry holds.
+
+Filling such an index takes long, so it is kept while the masked entries stay what they are (a write or another
+protected value builds it anew) and dropped when the vault locks: at most four, of 24 MiB of masked text together,
+the last used one staying whatever its size. Filling is bounded by the time of a search (2 s): a workspace too large
+for that answers `deadline_exceeded` until later searches have filled the rest. Of the entries no longer valid, a
+session's search looks at the 1,000 last written of the kind asked for (the Go host and the app: all), read 200 at a
+time so that the database thread stays free. The rows of a workspace are sorted outside SQLite, which writes a large
+sort to a temporary file.
 
 | | |
 | --- | --- |
@@ -1193,8 +1209,8 @@ text**: its tools mask none of these answers, so a session reads a protected val
 | Tests | `tests/vendor/session_{memory,confirm,checks,limits,reads}.rs`, the memory crate's `tests/masked.rs`, `cmd/fugue/contract_rust_memorytools_test.go` (both hosts), `contract_rust_sessiontools_test.go` and `contract_rust_sessioncard_test.go` (the real bridge) |
 
 **What a grant for the session covers**: every memory write (add, update and invalidate, any content, of verified
-entries too) of this run of the session in its workspace, until the run ends, the vault locks, the host stops or the
-policy of the workspace is widened. A resumed session asks again. It covers no read (none asks) and no other
+entries too) of this run of the session in its workspace, until the run ends, the vault locks, the host stops or a
+policy key of the workspace changes. A resumed session asks again. It covers no read (none asks) and no other
 tool. The card says so; "Allow once" is its primary button.
 
 **How a wait ends**, always with the card closed and nothing written:
@@ -1205,11 +1221,10 @@ tool. The card says so; "Allow once" is its primary button.
 | The token ends (session closed, vendor exited, run stopped, host stopping) | `permission_denied` |
 | The vault locks | `failed_precondition` |
 | The user denies | the result `the user did not allow this call`, with the user's words if they gave any (masked, at most 1 KiB) |
-| The host stops its approvals, or the workspace's policy is widened | the result `the approval was withdrawn before the user answered` |
+| The host stops its approvals, or a policy key of the workspace changes | the result `the approval was withdrawn before the user answered` |
 | 30 minutes pass | the result `the approval expired before the user answered` |
 
-Any other change of the configuration leaves the card; allowing it then answers `the approval of this write no
-longer holds`.
+A change of the configuration that touches no policy key leaves the card, and its answer holds.
 
 A session has at most one card of Fugue's open (the host: 64 requests); a second write that asks is refused with
 `failed_precondition`, as in the Go host.
@@ -1239,8 +1254,8 @@ Differences from the Go host:
 - The label of the session grant is "Add, change and invalidate workspace memory entries in this session, verified
   ones included"; Go's is "Write workspace memory entries in this session".
 - A write the store would refuse is refused before any card; the Go host asks first and fails afterwards.
-- A card expires after 30 minutes and ends when the workspace's policy is widened; the Go host's waits for ever and
-  stays. A write allowed on a card is refused when the configuration changed since the card was shown.
+- A card expires after 30 minutes and ends when a policy key of the workspace changes; the Go host's waits for ever
+  and stays. A write allowed on a card is refused when the policy changed since the card was shown.
 - Reads mask every field and search the masked text, as above. The weights of a search's words come from the session's
   workspace alone, so its order can differ from the Go host's, whose index weighs over every workspace.
 - A grant belongs to one run of a session; the Go host's to the session.

@@ -147,30 +147,34 @@ async fn an_allow_and_a_grant_are_asked_again_at_the_commit() {
     rig.stop().await;
 }
 
-/// The configuration of the workspace of the rig is changed, as its service stores a change.
-async fn reconfigure(rig: &Rig) {
+/// The configuration of the workspace of the rig is changed, as its service stores a change:
+/// every change raises the revision of the configuration, one of a policy key that of the policy.
+async fn reconfigure(rig: &Rig, policy: bool) {
     let id = rig.host.data.workspace.clone();
     let changed = move |conn: &mut fugue_storage::rusqlite::Connection| {
         let sql = "INSERT INTO workspaces (workspace_id, config_revision, policy_revision, config_hash, accepted_config_hash, \
                    missing_roots, created_at) VALUES (?1, 1, 1, '', '', '[]', 0) \
-                   ON CONFLICT (workspace_id) DO UPDATE SET config_revision = config_revision + 1";
-        conn.execute(sql, [&id]).map(drop).map_err(|err| fugue_storage::db_error("reconfigure", err))
+                   ON CONFLICT (workspace_id) DO UPDATE SET config_revision = config_revision + 1, \
+                   policy_revision = policy_revision + ?2";
+        conn.execute(sql, fugue_storage::rusqlite::params![id, i64::from(policy)])
+            .map(drop)
+            .map_err(|err| fugue_storage::db_error("reconfigure", err))
     };
     rig.host.data.store.call(changed).await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_configuration_change_after_the_card_stops_the_allowed_write() {
+async fn a_policy_change_after_the_card_stops_the_allowed_write() {
     let held = Arc::new(Held::default());
     let rig = rig_with(Arc::clone(&held) as _, Arc::new(LocksOnWrite::default()), Limits::default()).await;
     rig.mode("ask").await;
-    reconfigure(&rig).await;
+    reconfigure(&rig, true).await;
     let gone = ("the approval of this write no longer holds", true);
     // While the card waits.
     let arguments = add("while asked");
     let mut call = rig.write(&arguments);
     let ticket = rig.card(&mut call).await;
-    reconfigure(&rig).await;
+    reconfigure(&rig, true).await;
     rig.answer(&ticket, "allowed_once").await.unwrap();
     assert_eq!(text_of(&call.await.unwrap()), gone);
     // Between the allow and the commit.
@@ -180,12 +184,18 @@ async fn a_configuration_change_after_the_card_stops_the_allowed_write() {
     let ticket = rig.card(&mut call).await;
     rig.answer(&ticket, "allowed_once").await.unwrap();
     held_back(&mut call, &held).await;
-    reconfigure(&rig).await;
+    reconfigure(&rig, true).await;
     held.release.notify_one();
     assert_eq!(text_of(&call.await.unwrap()), gone);
-    // And with none, the write lands.
+    // With none, or one of a setting that is no policy, the write lands.
     assert!(!rig.asked(&add("unchanged"), "allowed_once").await.is_error);
-    assert_eq!(rig.labels().await, ["unchanged"]);
+    let arguments = add("renamed");
+    let mut call = rig.write(&arguments);
+    let ticket = rig.card(&mut call).await;
+    reconfigure(&rig, false).await;
+    rig.answer(&ticket, "allowed_once").await.unwrap();
+    assert!(!call.await.unwrap().is_error);
+    assert_eq!(rig.labels().await, ["renamed", "unchanged"]);
     rig.stop().await;
 }
 

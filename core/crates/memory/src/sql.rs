@@ -16,7 +16,7 @@ e.verified, e.validity, e.invalid_reason, e.superseded_by, e.provenance_json, e.
 const INDEXES: [&str; 2] = ["workspace_memory_fts_words", "workspace_memory_fts_trigram"];
 
 /// One stored entry.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct EntryRow {
     pub(crate) id: String,
     pub(crate) workspace_id: String,
@@ -96,11 +96,17 @@ fn taken(err: rusqlite::Error) -> Failure {
 
 pub(crate) fn insert(conn: &Connection, row: &EntryRow) -> Result<(), Failure> {
     let fts_rowid: i64 = conn.query_row("SELECT COALESCE(MAX(fts_rowid), 0) + 1 FROM workspace_memory_entries", [], |r| r.get(0))?;
-    conn.execute(
+    insert_at(conn, row, fts_rowid)
+}
+
+fn insert_at(conn: &Connection, row: &EntryRow, fts_rowid: i64) -> Result<(), Failure> {
+    let mut statement = conn.prepare_cached(
         "INSERT INTO workspace_memory_entries (id, workspace_id, fts_rowid, kind, label, summary, body, keywords_json, \
          anchors_json, author, verified, validity, invalid_reason, superseded_by, provenance_json, revision, updated_at) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
-        params![
+    )?;
+    statement
+        .execute(params![
             row.id,
             row.workspace_id,
             fts_rowid,
@@ -118,9 +124,22 @@ pub(crate) fn insert(conn: &Connection, row: &EntryRow) -> Result<(), Failure> {
             gojson::provenance(&row.provenance),
             row.revision as i64,
             row.updated_at,
-        ],
-    )
-    .map_err(taken)?;
+        ])
+        .map_err(taken)?;
+    Ok(())
+}
+
+/// [`insert`] and [`index`] for a database that is filled once, with the place in the index given
+/// by the caller. Each index takes the row as one statement of values, so that FTS5 collects the
+/// words of many rows: what `index` runs selects the row, and FTS5 writes each such statement out
+/// on its own.
+pub(crate) fn fill(conn: &Connection, row: &EntryRow, fts_rowid: i64) -> Result<(), Failure> {
+    insert_at(conn, row, fts_rowid)?;
+    let keywords = gojson::keywords(&row.keywords);
+    for table in INDEXES {
+        let sql = format!("INSERT INTO {table}(rowid, label, keywords_json, summary, body) VALUES (?1, ?2, ?3, ?4, ?5)");
+        conn.prepare_cached(&sql)?.execute(params![fts_rowid, row.label, keywords, row.summary, row.body])?;
+    }
     Ok(())
 }
 
