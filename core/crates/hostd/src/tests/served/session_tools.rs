@@ -31,7 +31,7 @@ async fn a_live_token_from_a_process_outside_its_session_attaches_nothing() {
     let host = Host::start(Setup { keyring: true, ..Setup::default() }).await;
     let app = host.app().await;
     host.unlock(&app).await;
-    let (token, _grant) = host.core.vendors.tokens().mint("session-1", "assistant").unwrap();
+    let (token, _grant) = host.core.vendors.tokens().mint("session-1", "assistant", "w").unwrap();
     let outsider = host.connect().await;
     let refused = outsider.attach(attaching(token.reveal())).await.unwrap_err();
     assert_eq!((refused.code, refused.host_message.as_deref()), ("permission_denied", Some("the session token is not valid")));

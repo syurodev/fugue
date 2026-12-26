@@ -154,7 +154,7 @@ locations, Windows.
 Not served: `CreateWorkspaceFile` answers `unimplemented` (it makes the query files of the database module).
 `ReadTurnBaseline` answers from the turn snapshots (FUG-622, below). A change of a workspace's policy
 (`Setup::policy_changed`) ends the session grants of that workspace in the approvals (FUG-623). Only requests of Fugue's
-own tools can hold a grant, and this host runs none yet.
+own tools can hold a grant: here the memory write of a session (FUG-657, part 2).
 
 Differences from the Go host:
 
@@ -824,8 +824,8 @@ answers.
 | Vector tests | `cmd/fugue/contract_rust_approvals_test.go`: a scripted vendor asks for a permission and a question on both hosts. The rest is in `core/crates/hostd/src/tests` |
 
 Not served: `UiActionsService` and the `ui:<workspace>` topic. Only the session tool service of an agent requests a UI
-action, and it is not ported; its ticket brings both. It also has to call `invalidate_operation` for the native checks of a
-stopped turn: this host runs none yet, and a stop ends the vendor requests of the turn.
+action, and it is not ported; its ticket brings both. A stop of a turn ends the vendor requests of the turn. The check of a
+memory write names no turn, as in the Go host: its card goes when the vendor cancels the call.
 
 Differences from the Go host:
 
@@ -976,19 +976,13 @@ behaviour that is wrong and is not copied:
 - A keyword, or a text of an anchor, that holds a line break and starts with a space or a line feed is
   exported as a block the importer refuses, or reads as another text (`"  a\n# x"` comes back as `"a"`).
 
-**The agent's memory tools are not served yet.** `fugue_memory::AgentTools` holds the four tools, their
-declarations, what they answer and the memory a session starts with, and is tested against the Go host's
-words; nothing calls it. The session tool service it needs is served since FUG-657 part 1, described next.
-The host still has to: list and run the four tools; answer the session's overview after the preamble; decide
-what `ToolName::plan` asks before a write, an unknown or empty approval mode counting as the strictest, and
-take the user's confirmation; and pass `AgentSession` from the session record, never from a request.
+**The agent's memory tools** are served by the host since FUG-657 part 2, described below.
 
 ## The session principal of `internal/app` and `internal/hostapi` to `core/crates/hostd` (FUG-657, part 1)
 
 `fugue.sessiontools.v1.SessionToolService` `Attach`, `ListTools`, `CallTool` and `GetInstructions`; the session
 token of a start and of a resume; and the `session_token`, `bridge_binary` and `bridge_socket` of the start.
-No tool is served yet: `ListTools` is empty, `CallTool` answers `not_found`, `GetInstructions` answers the Go
-host's fixed preamble (which already names the memory tools) and no overview, and no tool is pre-approved.
+The tools served are those of part 2, below, and none is pre-approved.
 `AcquireHeavySlot` answers `unimplemented`. No bridge calls it, but `fugue exclusive` inside a session does: a known
 gap, so against this host that command fails there and runs nothing.
 
@@ -1042,6 +1036,68 @@ Limits:
   the leader confirmed gone, the user's Resume goes on, with the warning). **A restart of the host forgets it**: the
   session resumes, and that process is no longer refused as a client. So the refusal asks the user to make sure the
   process has ended before the restart.
+
+## The memory tools of a session to `core/crates/hostd` (FUG-657, part 2)
+
+`ListTools` answers `fugue_memory_get`, `fugue_memory_overview`, `fugue_memory_search` and `fugue_memory_write`,
+whatever the approval mode; `CallTool` runs them over `fugue_memory::AgentTools`; `GetInstructions` answers the
+preamble and the overview of the session's workspace within 10 KiB, unverified text inside its nonce envelope.
+The workspace, the role and the approval mode come from the session's stored record, read once at the start of a
+call, never from an argument. A call goes behind `SessionTools::tool_caller`, asked again right before the tool
+runs. No failure is answered without words. The bridge asks for the instructions while the vendor still starts, before the
+record exists: then the workspace the token was minted for stands in, as in the Go host.
+
+A write is decided by `fugue_interaction::decide`: `plan` refuses it, `ask` (and a mode that is empty or unknown)
+asks, `auto` and `full` run it. Asking opens one native confirm card, which only a client can answer. The approval
+is a one-use receipt bound to the digest of the arguments; after it is claimed, the token, the run and the vault
+are asked again, and the store writes only over the revision the card showed.
+
+| | |
+| --- | --- |
+| Original | `internal/app/{session_tools,memory_tools,memory_envelope}.go` |
+| Where | `core/crates/hostd/src/services/sessiontools/{memory,confirm}.rs`, `services/interaction/native.rs` |
+| Tests | `tests/vendor/session_memory.rs`, `tests/vendor/session_confirm.rs`, `cmd/fugue/contract_rust_memorytools_test.go` (both hosts), `contract_rust_sessiontools_test.go` and `contract_rust_sessioncard_test.go` (the real bridge) |
+
+**What a grant for the session covers**: every memory write (add, update and invalidate, any content) of this run
+of the session in its workspace, until the run ends, the vault locks, the host stops or the configuration of the
+workspace changes. A resumed session asks again. It covers no read (none asks) and no other tool.
+
+**How a wait ends**, always with the card closed and nothing written:
+
+| End | What the call answers |
+| --- | --- |
+| The request is dropped, or its connection closes | nothing |
+| The token ends (session closed, vendor exited, run stopped, host stopping) | `permission_denied` |
+| The vault locks | `failed_precondition` |
+| The user denies; or, before the answer is used, the host stops or the workspace's configuration changes | the result `the user did not allow this call` |
+| 30 minutes pass | the result `the approval expired before the user answered` |
+
+A session has at most one card of Fugue's open (the host: 64 requests); a second write that asks is refused with
+`failed_precondition`, as in the Go host. A write whose approval was claimed runs to its end also when the caller
+has gone meanwhile.
+
+Differences from the Go host:
+
+- The card shows the whole write as JSON in its `detail`, and for an update or invalidation the kind, label and
+  summary of the entry it changes (`current`). The Go host's card shows none of it: only "Write workspace memory
+  entry". `fugue-interaction` therefore accepts a `detail` on a native confirm, which the Go owner refuses. Arguments
+  the store ignores for the operation are left out of it.
+- An update or invalidation that would ask is refused before any card when the entry is not there or has another
+  revision; the Go host asks first and fails afterwards.
+- A card expires after 30 minutes; the Go host's waits for ever.
+- A grant belongs to one run of a session; the Go host's to the session.
+- The arguments of a call are at most 32 KiB (so that a card always shows all of them), and have to be a JSON
+  object. The Go host takes any message up to 512 KiB.
+- A write holding a value the vault protects is refused, in every mode, before any card. Every result and the
+  instructions are masked like other text that leaves the host, and so is the entry a card shows.
+- A locked vault refuses the calls, also after a wait (part 1).
+
+Left of the Go host's session tools: `AcquireHeavySlot` and 26 tools, namely `fugue_ui_list_screens`,
+`fugue_ui_open`, `fugue_ui_prefill`, `fugue_db_connections`, `fugue_db_schema`, `fugue_db_query`,
+`fugue_db_explain`, `fugue_db_execute`, `fugue_team_propose`, `fugue_team_amend`, `fugue_team_note`,
+`fugue_team_brief`, `fugue_team_read`, `fugue_task_start`, `fugue_task_send`, `fugue_task_cancel`,
+`fugue_task_status`, `fugue_task_result`, `fugue_task_done`, `fugue_task_ask`, `fugue_task_answer`,
+`fugue_task_retry`, `fugue_task_followup`, `fugue_task_accept`, `fugue_task_reject` and `fugue_task_recover`.
 
 ## `internal/workitems` to `core/crates/workitems` (FUG-628, part 1)
 

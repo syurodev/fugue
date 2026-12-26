@@ -13,7 +13,7 @@ const SESSION_TOOLS: &str = "fugue.sessiontools.v1.SessionToolService/";
 /// Makes connection `conn` the session principal of a session of its own.
 async fn attach(host: &Host, conn: u64) -> TokenGrant {
     let tokens = host.core.vendors.tokens();
-    let (token, grant) = tokens.mint("session-1", "assistant").unwrap();
+    let (token, grant) = tokens.mint("session-1", "assistant", "w").unwrap();
     let binding = tokens.verify(&token).unwrap();
     // The server accepts it in its own time.
     until("the connection was not accepted", || {

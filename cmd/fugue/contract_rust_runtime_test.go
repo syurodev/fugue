@@ -57,10 +57,7 @@ func contractVendorLine(line string, holding *bool) bool {
 		knockFromAChild(answerTurn)
 		emitFailureUXText("knocked")
 		emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"knocked` + ended)
-	case strings.Contains(line, contractSessionTools):
-		probeSessionTools()
-		emitFailureUXText("probed")
-		emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"probed` + ended)
+	case playSessionToolsLine(line, ended):
 	case strings.Contains(line, contractEdit):
 		editContractRepo()
 		emitFailureUXText("edited")
@@ -70,6 +67,28 @@ func contractVendorLine(line string, holding *bool) bool {
 	default:
 		return false
 	}
+	return true
+}
+
+// playSessionToolsLine plays a line of the session tool cases (FUG-657) and
+// reports whether it was one; ended closes its result.
+func playSessionToolsLine(line, ended string) bool {
+	var reply string
+	switch {
+	case strings.Contains(line, contractMemoryTools):
+		playMemoryTools(line)
+		reply = memoryReply(line)
+	case strings.Contains(line, contractBridgeCard):
+		probeBridgeCard()
+		reply = "carded"
+	case strings.Contains(line, contractSessionTools):
+		probeSessionTools()
+		reply = "probed"
+	default:
+		return false
+	}
+	emitFailureUXText(reply)
+	emitFailureUXLine(`{"type":"result","subtype":"success","is_error":false,"result":"` + reply + ended)
 	return true
 }
 

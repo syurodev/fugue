@@ -10,7 +10,7 @@ use fugue_rpc::{CallContext, ConnectionId, ErrorCode, PeerCred, RpcResult, Shutd
 use fugue_vendor_contract::StartSpec;
 
 use super::*;
-use crate::services::sessiontools::SessionTools;
+use crate::services::sessiontools::{self, SessionTools};
 use crate::state::HostState;
 
 pub(super) const PID: i32 = 4242;
@@ -20,13 +20,32 @@ pub(super) const OTHER_PID: i32 = 4343;
 pub(super) struct Served {
     pub(super) state: Arc<HostState>,
     pub(super) tools: SessionTools,
+    pub(super) approvals: Arc<Approvals>,
 }
 
 impl Served {
     pub(super) fn over(host: &Host) -> Self {
         let state = HostState::for_test(ShutdownHandle::new().0);
-        let tools = SessionTools::new(Arc::clone(&state), host.data.vault.clone(), Arc::clone(&host.service));
-        Self { state, tools }
+        let approvals = host.approvals.clone().unwrap_or_else(|| {
+            let logger = HostLogger::open(&host.data.dir.join("data"), fugue_rpc::current_euid().unwrap(), LogLevel::Info);
+            let ids = Arc::new(Sequence::new("read"));
+            let secrets = SecretStore::new(Arc::clone(&host.data.store), host.data.vault.clone(), Arc::new(SystemClock), ids);
+            approvals::open(&host.data, &host.hub, &Arc::new(logger.unwrap()), Arc::new(Protected::new(secrets)))
+        });
+        Self::with(host, state, approvals)
+    }
+
+    /// Over approvals of the test's own.
+    pub(super) fn with(host: &Host, state: Arc<HostState>, approvals: Arc<Approvals>) -> Self {
+        let ports = sessiontools::Ports {
+            state: Arc::clone(&state),
+            vault: host.data.vault.clone(),
+            vendors: Arc::clone(&host.service),
+            transcripts: Arc::clone(&host.transcripts),
+            approvals: Arc::clone(&approvals),
+            memory: session_memory::memory_of(&host.data),
+        };
+        Self { state, tools: SessionTools::new(ports), approvals }
     }
 
     pub(super) fn connection(&self, conn: u64, pid: Option<i32>) -> CallContext {
@@ -41,12 +60,13 @@ impl Served {
     }
 
     /// The code every call of the attached connection `conn` is refused with.
-    fn refusals(&self, conn: u64) -> [ErrorCode; 3] {
+    async fn refusals(&self, conn: u64) -> [ErrorCode; 3] {
         let ctx = self.connection(conn, Some(PID));
+        let call = pb::CallToolRequest { name: "fugue_memory_overview".to_owned(), ..Default::default() };
         [
             self.tools.list_tools(ctx).unwrap_err().code(),
-            self.tools.call_tool(ctx).unwrap_err().code(),
-            self.tools.instructions(ctx).unwrap_err().code(),
+            self.tools.call_tool(ctx, call).await.unwrap_err().code(),
+            self.tools.instructions(ctx).await.unwrap_err().code(),
         ]
     }
 }
@@ -109,20 +129,25 @@ async fn a_start_hands_the_bridge_a_token_that_reaches_no_argv_log_journal_or_fi
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_attached_session_gets_no_tool_the_preamble_and_not_found() {
+async fn an_attached_session_gets_the_memory_tools_and_no_other() {
     let host = Host::start().await;
     let (session, token) = started(&host, "start-1", PID).await;
     let served = Served::over(&host);
     let attached = served.attach(1, &token, Some(PID)).await.unwrap();
     assert_eq!((attached.session_id, attached.role.as_str()), (session, "assistant"));
     let ctx = served.connection(1, Some(PID));
-    assert!(served.tools.list_tools(ctx).unwrap().tools.is_empty());
-    let missing = served.tools.call_tool(ctx).unwrap_err();
-    assert_eq!((missing.code(), missing.message()), (ErrorCode::NotFound, "the tool is not available to this session"));
-    assert_eq!(served.tools.instructions(ctx).unwrap().instructions, fugue_memory::instructions_preamble());
+    let names: Vec<String> = served.tools.list_tools(ctx).unwrap().tools.into_iter().map(|tool| tool.name).collect();
+    assert_eq!(names, ["fugue_memory_get", "fugue_memory_overview", "fugue_memory_search", "fugue_memory_write"]);
+    for name in ["fugue_db_query", "fugue_task_start", "Bash", ""] {
+        let call = pb::CallToolRequest { name: name.to_owned(), ..Default::default() };
+        let missing = served.tools.call_tool(ctx, call).await.unwrap_err();
+        assert_eq!((missing.code(), missing.message()), (ErrorCode::NotFound, "the tool is not available to this session"), "{name}");
+    }
+    let instructions = served.tools.instructions(ctx).await.unwrap().instructions;
+    assert!(instructions.starts_with(&fugue_memory::instructions_preamble()), "{instructions}");
     // A connection that attached nothing is served none of it.
     served.state.open_conn(ConnectionId(2));
-    assert_eq!(served.refusals(2), [ErrorCode::PermissionDenied; 3]);
+    assert_eq!(served.refusals(2).await, [ErrorCode::PermissionDenied; 3]);
     host.stop().await;
 }
 
@@ -213,7 +238,7 @@ async fn a_locked_vault_refuses_every_call() {
     let served = Served::over(&host);
     served.attach(1, &token, Some(PID)).await.unwrap();
     host.data.vault.lock();
-    assert_eq!(served.refusals(1), [ErrorCode::FailedPrecondition; 3]);
+    assert_eq!(served.refusals(1).await, [ErrorCode::FailedPrecondition; 3]);
     assert_eq!(served.attach(2, &token, Some(PID)).await.unwrap_err().code(), ErrorCode::FailedPrecondition);
     host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
     assert!(served.tools.list_tools(served.connection(1, Some(PID))).is_ok());
@@ -230,7 +255,7 @@ async fn a_closed_session_has_no_token_and_its_tree_is_no_sessions_any_more() {
     let served = Served::over(&host);
     served.attach(1, &token, Some(PID)).await.unwrap();
     host.service.close_command("close-1", &session).await.unwrap();
-    assert_eq!(served.refusals(1), [ErrorCode::PermissionDenied; 3]);
+    assert_eq!(served.refusals(1).await, [ErrorCode::PermissionDenied; 3]);
     assert!(served.attach(2, &token, Some(PID)).await.is_err());
     assert!(host.service.owns_peer(PID).await.unwrap(), "the leftover tree is still no client");
     assert!(!host.service.session_owns_peer(&session, PID).await.unwrap(), "a retained tree is taken for the session's");
@@ -302,6 +327,11 @@ async fn the_host_stop_ends_the_token_of_a_start_still_under_way() {
     host.stop().await;
 }
 
+/// The code a call of no tool is refused with: the gate is asked before the name.
+async fn calls(served: &Served, ctx: CallContext) -> ErrorCode {
+    served.tools.call_tool(ctx, pb::CallToolRequest::default()).await.unwrap_err().code()
+}
+
 /// Until a start has succeeded, and for the token of a run that was never installed, no tool
 /// answers. The handshake still reads the listing and the preamble.
 #[tokio::test(flavor = "multi_thread")]
@@ -315,15 +345,15 @@ async fn only_the_installed_run_of_a_session_reaches_its_tools() {
     let served = Served::over(&host);
     served.attach(1, &spec.session_token, Some(PID)).await.unwrap();
     let ctx = served.connection(1, Some(PID));
-    assert!(served.tools.list_tools(ctx).is_ok() && served.tools.instructions(ctx).is_ok());
+    assert!(served.tools.list_tools(ctx).is_ok() && served.tools.instructions(ctx).await.is_ok());
     assert_eq!(served.tools.tool_caller(ctx).unwrap_err().code(), ErrorCode::FailedPrecondition);
-    assert_eq!(served.tools.call_tool(ctx).unwrap_err().code(), ErrorCode::FailedPrecondition);
+    assert_eq!(calls(&served, ctx).await, ErrorCode::FailedPrecondition);
     host.vendor.start_gate.release();
     start.await.unwrap().unwrap();
     assert_eq!(served.tools.tool_caller(ctx).unwrap().session_id, spec.session_id);
-    assert_eq!(served.tools.call_tool(ctx).unwrap_err().code(), ErrorCode::NotFound);
+    assert_eq!(calls(&served, ctx).await, ErrorCode::NotFound);
     // Another run of the very session, with a token that works and attaches.
-    let (other, _grant) = host.service.tokens().mint(&spec.session_id, "assistant").unwrap();
+    let (other, _grant) = host.service.tokens().mint(&spec.session_id, "assistant", &host.data.workspace).unwrap();
     served.attach(2, &other, Some(PID)).await.unwrap();
     let ctx = served.connection(2, Some(PID));
     assert_eq!(served.tools.tool_caller(ctx).unwrap_err().code(), ErrorCode::FailedPrecondition);

@@ -41,7 +41,7 @@ fn the_session_principal_is_kept_apart_from_every_other() {
     let (handle, _rx) = ShutdownHandle::new();
     let state = HostState::for_test(handle);
     let tokens = SessionTokens::new(Arc::new(OsRandom));
-    let (token, _grant) = tokens.mint("s-1", "assistant").unwrap();
+    let (token, _grant) = tokens.mint("s-1", "assistant", "w").unwrap();
     let binding = tokens.verify(&token).unwrap();
     let revoked = tokens.revocation(&binding).unwrap();
     let [session, client, greeting, silent] = [1, 2, 3, 4].map(ConnectionId);
