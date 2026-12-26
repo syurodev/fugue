@@ -21,6 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "fugue/vendors/v1/composer.proto",
         "fugue/accounts/v1/accounts.proto",
         "fugue/secrets/v1/secrets.proto",
+        "fugue/memory/v1/memory.proto",
         "fugue/transcript/v1/transcript.proto",
         "fugue/workspace/v1/workspace.proto",
         "fugue/appstate/v1/appstate.proto",

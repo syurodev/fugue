@@ -848,3 +848,57 @@ logging what `left_out` names after `begin` and the `oversized` shadows of a cle
 `baseline` for `ReadTurnBaseline` with a canonical path inside the session's directory, `release_session`
 when a session ends, and `maintain` at start and now and then.
 
+
+## `internal/workspacememory` and the memory part of `internal/app` to `core/crates/memory` (FUG-627)
+
+The originals are `internal/workspacememory` and, in `internal/app`, `memory_api.go`, `memory_service.go`,
+`memory_views.go`, `memory_import.go`, `memory_envelope.go`, `memory_tools.go` and the memory part of
+`session_tools.go`; in `internal/hostapi`, `memory_handler.go` and `memory_proto.go`. `fugue-memory` holds
+the rules and the stored form, `core/crates/hostd/src/services/memory` who may call what and the `memory`
+topic. The tables and both full-text indexes are the Go host's, with no schema change: each host reads what
+the other wrote.
+
+The vectors are written by `internal/workspacememory/rust_parity*_test.go` (`testdata/unicode.json`,
+`language.json`, `export.json`, `decode.json`, `store.json`: the character classes search folds by, the
+language check, the bytes of the exchange file and what is read back, and a run of writes with its rows,
+history, searches, session blocks, export and import) and `internal/app/rust_memory_parity_test.go`
+(`testdata/render.json`: what a model reads and how the tools are declared). The calls are compared on both
+hosts by `cmd/fugue/contract_rust_memory*_test.go`.
+
+**Search scores differ after an entry was changed.** The Go host's SQLite driver (3.53.3) keeps a removed
+row of a `contentless_delete` index in the statistics bm25 reads; the SQLite bundled with the core (3.54.1)
+does not. On a database whose entries were changed, the two hosts give other scores, and two results that
+are close can change places. Rebuilding the index gives both the same scores, which is how the vectors and
+the contract compare them.
+
+Stricter than the Go host, or different: [ADR 0016](adr/0016-core-workspace-memory-stricter.md). Go
+behaviour that is wrong and is not copied:
+
+- The successor of an invalidated entry, the root and path of an anchor, and an id are not scanned for
+  secrets, though they are stored, shown and exported.
+- A reason, a successor, an anchor list, an anchor path and a search query have no limit.
+- A search costs a pass over the workspace for every word of the query, repeated ones too, on the one
+  database connection, with no time limit.
+- A preview keeps the content of rejected entries, and what the kept previews hold has no bound in bytes.
+  Any number of previews is built at once, and an expired one is held until the next preview or apply.
+- After an entry it refuses, the importer looks for the next marker inside the refused body
+  (`recoverAfterFailedBlock`). An agent can store an entry that the export writes with metadata the importer
+  refuses (33 anchors, say) and whose body quotes a whole block: the preview offers the quoted block as a new
+  entry, preselected, with `author: user` and `verified: true`.
+- The name of the workspace is written into an export without a scan.
+- A NUL in a query that reaches the trigram index is an FTS5 error.
+- An entry id of another workspace passes an import preview and fails the apply as a taken label, because
+  the id is the key of the whole table.
+- A file with many metadata fences that never end is read in quadratic time.
+- A keyword, or a text of an anchor, that holds a line break and starts with a space or a line feed is
+  exported as a block the importer refuses, or reads as another text (`"  a\n# x"` comes back as `"a"`).
+
+**The agent's memory tools are not served yet.** `fugue_memory::AgentTools` holds the four tools, their
+declarations, what they answer and the memory a session starts with, and is tested against the Go host's
+words; nothing calls it. The host has no session tool service: it mints no session token, serves no
+`SessionToolService`, and lets no bridge connect as a session. The host has to: mint a token at a vendor
+spawn and keep only its hash, revoke it when the session ends; set `session_token`, `bridge_binary`,
+`bridge_socket` and `bridge_pre_approved` of the start; accept the bridge's connection as that session,
+never as a client; serve `Attach`, `ListTools`, `CallTool` and `GetInstructions`; decide what `ToolName::plan`
+asks before a write, which needs approvals served; and pass `AgentSession` from the session record, never
+from a request.

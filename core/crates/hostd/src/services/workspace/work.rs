@@ -103,7 +103,7 @@ impl Work {
 
     /// Waits for the workspace first and then for a thread, so that who waits for a workspace
     /// that hangs holds no thread.
-    async fn hold(&self, id: &str, lane: Lane) -> Option<Held> {
+    pub(super) async fn hold(&self, id: &str, lane: Lane) -> Option<Held> {
         let gate = self.gate(id);
         let turn = Arc::clone(&gate.lanes[lane as usize]).acquire_owned().await.ok()?;
         let thread = Arc::clone(&self.all).acquire_owned().await.ok()?;

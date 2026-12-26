@@ -28,7 +28,7 @@ use crate::hooks::HostHooks;
 use crate::log::HostLogger;
 use crate::services::transcript::{Masker, Ports, Protected, Transcripts};
 use crate::services::workspace::{self, WorkspaceHost};
-use crate::services::{accounts, host, secrets, vault, vendor, Core};
+use crate::services::{accounts, host, memory, secrets, vault, vendor, Core};
 use crate::state::HostState;
 
 mod accounts_rpc;
@@ -179,6 +179,7 @@ impl Host {
         })
         .await
         .unwrap();
+        let memory = memory::open(&store, Arc::clone(&workspaces), &hub, &logger).await.unwrap();
         let core = Arc::new(Core {
             state: Arc::clone(&state),
             logger: Arc::clone(&logger),
@@ -190,12 +191,14 @@ impl Host {
             accounts,
             workspaces,
             vendors,
+            memory,
         });
         let router = RpcRouter::new().with_default_message_limit(crate::REQUEST_MAX_BYTES);
         let router = host::routes(router, &core);
         let router = vault::routes(router, &core);
         let router = secrets::routes(router, &core).unwrap();
         let router = accounts::routes(router, &core);
+        let router = memory::routes(router, &core).unwrap();
         let socket = dir.join("data/host.sock");
         let config = UnixServerBuilder::new().socket_path(&socket).drain_timeout(Duration::from_millis(100)).build().unwrap();
         let bound = BoundUnixServer::bind(config).unwrap();

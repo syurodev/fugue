@@ -20,6 +20,7 @@ use crate::state::ClientKind;
 
 mod gate;
 mod hang;
+mod memory;
 mod retry;
 mod shutdown;
 

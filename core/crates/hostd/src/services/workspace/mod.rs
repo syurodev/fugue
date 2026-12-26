@@ -16,6 +16,7 @@ mod files;
 mod lifecycle;
 mod look;
 mod notice;
+mod reader;
 mod routes;
 mod sessions;
 mod view;
@@ -43,6 +44,7 @@ use self::work::{Commands, Lane, Table, Work};
 use crate::events::{Event, EventHub, DEFAULT_RING_CAP};
 use crate::state::{ClientKind, HostState};
 
+pub(crate) use reader::Reader;
 pub(crate) use routes::routes;
 #[cfg(test)]
 pub(crate) use sessions::{session_directory, session_limits};
