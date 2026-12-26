@@ -45,6 +45,8 @@ mod perf;
 mod rail;
 mod reduce_motion;
 mod sample_data;
+#[cfg(test)]
+mod sent_message_tests;
 mod session_slots;
 mod session_views;
 mod settings_window;

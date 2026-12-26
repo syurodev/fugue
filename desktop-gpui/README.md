@@ -1569,6 +1569,12 @@ classifies, groups, folds and words nothing itself. The flat `TranscriptPage` re
     subagent and a subagent's work group are open, and folds four neighbours of one kind into one closed line. A press inside a
     row, or a selection, keeps open what is open there until the reader closes it, and a fold that takes in a line the reader
     opened shows its lines. What nobody uses still follows the host.
+  - Room under a sent message (FUG-656, `fugue-store/src/room.rs`, drawn by `sent_room.rs`): the list clamps at its end, so
+    the last row is at least as tall as what is left of the view under the rows from the message on. The reply takes that
+    room up as it grows and the view does not move, not even once the reply is longer than the view; "Jump to latest" is
+    hidden until then and gives the follow back. The rows tell their own heights when drawn, as the list gives none; one
+    that may have changed counts as nothing for a frame, so the room is never too short. A session that is opened again
+    gets no room, and a reader who left the message is not moved.
   - Running below (FUG-646): "Jump to latest" has a static dot while a turn runs and the reader is not at the end, and its
     tooltip says so; the button in the subagents slot has the same for an active run. The dot asks for no frames.
   - Row entry: a row that arrives live fades in over 160 ms (a constant-length animation: the wait, then the rise), 60 ms after the one before it, at most six waiting, timed on a monotonic clock (the rest of a

@@ -35,10 +35,20 @@ impl Hold {
         self.at.is_some()
     }
 
+    /// Holds the view at `top`, whether or not it follows its tail.
+    pub(crate) fn keep(&mut self, top: Top) {
+        self.at = Some(top);
+    }
+
     /// Whether the view still stands where it is held.
     fn stands(&self, top: Top) -> bool {
-        self.at.is_some_and(|at| at.item_ix == top.item_ix && (at.offset - top.offset).abs() < 1.0)
+        self.at.is_some_and(|at| near(at, top))
     }
+}
+
+/// Whether two places are the same to the eye.
+pub(crate) fn near(a: Top, b: Top) -> bool {
+    a.item_ix == b.item_ix && (a.offset - b.offset).abs() < 1.0
 }
 
 /// Where the scroller's view is.
@@ -101,14 +111,18 @@ impl Transcript {
     }
 
     /// The view is about to be drawn. Text is laid out off the main thread, so a row can grow with no change here: the
-    /// place is kept on every draw. A view that left it lets it go.
-    pub fn keep_view(&mut self, cx: &mut Context<Self>) {
+    /// place is kept on every draw. A view that left it lets it go. Says whether the view stands at a message that was
+    /// just sent (`room.rs`).
+    pub fn keep_view(&mut self, cx: &mut Context<Self>) -> bool {
+        let at_message = self.keep_at_message(cx);
         self.hold.pin(&self.scroller, cx);
+        at_message
     }
 
     /// A press changed the height of the row at `ix`.
     pub(crate) fn toggled(&mut self, ix: usize, opened: bool, cx: &mut Context<Self>) {
         let following = self.scroller.read(cx).is_following_tail();
+        self.forget_heights([ix], cx);
         self.hold.toggled(ix, opened, &self.scroller, cx);
         if following {
             // The app stopped the follow, not the reader: a message they send now is still where the view goes.
