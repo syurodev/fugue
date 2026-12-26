@@ -14,7 +14,7 @@ use futures::future::BoxFuture;
 use futures::FutureExt;
 
 use super::fake::Vendor;
-use crate::services::vendor::{SessionWorkspaces, Unread};
+use crate::services::vendor::{AccountSettings, Configured, SessionWorkspaces, Unread};
 use crate::services::workspace::{session_directory, session_limits};
 
 pub(super) fn model(dir: &Path) -> Workspaces {
@@ -62,5 +62,17 @@ impl SessionWorkspaces for Spaces {
     fn session_limits(self: Arc<Self>) -> BoxFuture<'static, Result<(i64, i64)>> {
         let limits = session_limits(&self.model);
         async move { limits }.boxed()
+    }
+}
+
+impl AccountSettings for Spaces {
+    fn configured(self: Arc<Self>) -> BoxFuture<'static, std::result::Result<Configured, Unread>> {
+        self.vendor.settings_reads.fetch_add(1, Ordering::SeqCst);
+        async move {
+            self.vendor.settings_gate.pass().await;
+            let (enabled, claude) = self.vendor.configured.lock().unwrap().clone();
+            Ok(Configured { enabled, claude })
+        }
+        .boxed()
     }
 }

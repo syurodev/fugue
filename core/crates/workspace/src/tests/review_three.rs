@@ -134,3 +134,13 @@ fn a_window_with_no_file_takes_no_place_among_the_sets() {
     assert_eq!(set(64, &[]).unwrap(), 0);
     assert_eq!(set(64, std::slice::from_ref(&file)).err().unwrap().kind, Kind::TooManyOpenFiles);
 }
+
+/// Two ids that differ only in letter case would be one home: a candidate file is refused, and a
+/// stored one still loads, so that the host starts.
+#[test]
+fn account_ids_that_differ_only_in_case_are_refused() {
+    let text = b"[host.extra_accounts]\nclaude = [\"work\", \"Work\"]\n";
+    assert_eq!(validate_config(Tier::Global, text).err().unwrap().kind, Kind::ConfigInvalid);
+    validate_config(Tier::Global, b"[host.extra_accounts]\nclaude = [\"work\", \"home\"]\n").unwrap();
+    crate::config::decode(Tier::Global, text, "").unwrap();
+}

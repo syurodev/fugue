@@ -21,6 +21,9 @@ fn is_false(value: &bool) -> bool {
 pub(super) struct View {
     pub(super) session_id: String,
     pub(super) vendor: String,
+    /// Whose listings and lists the session reads. The list shape does not carry it.
+    #[serde(skip)]
+    pub(super) account_id: String,
     pub(super) state: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub(super) waiting_reason: String,
@@ -70,6 +73,7 @@ impl View {
         Self {
             session_id: info.id.clone(),
             vendor: info.vendor.clone(),
+            account_id: info.account_id.clone(),
             state: info.state.clone(),
             waiting_reason: info.waiting_reason.clone(),
             created_at: info.created_at.clone(),

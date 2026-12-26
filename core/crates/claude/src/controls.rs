@@ -142,6 +142,23 @@ pub fn validate_callback_url(url: &str) -> Result<(), Error> {
     require(hygienic(url, MAX_MODEL_BYTES * 8), "claude: invalid mcp callback url")
 }
 
+/// Whether the status says the sign-in is the account's own claude.ai sign-in. A key or a helper,
+/// from the settings or the environment, also answers `loggedIn: true`; so does a CLI that does
+/// not say how it is signed in, which is not accepted either.
+pub fn own_sign_in(result: &CommandResult) -> bool {
+    let read = || -> Result<bool, ()> {
+        let doc = Obj::parse(result.stdout.trim()).map_err(drop)?;
+        let text = |key: &str| doc.str(key).map_err(drop);
+        let provider = text("apiProvider")?;
+        Ok(classify_login(result) == LoginState::LoggedIn
+            && text("authMethod")? == "claude.ai"
+            && (provider.is_empty() || provider == "firstParty")
+            && doc.get("apiKeySource").is_none()
+            && doc.opt_bool("storedClaudeAiLogin").map_err(drop)? != Some(false))
+    };
+    read().unwrap_or(false)
+}
+
 /// Only a document that says `loggedIn` counts, and only a zero exit for logged in.
 pub fn classify_login(result: &CommandResult) -> LoginState {
     let logged_in = Obj::parse(result.stdout.trim()).and_then(|doc| doc.opt_bool("loggedIn"));

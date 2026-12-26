@@ -151,7 +151,7 @@ impl Checks {
         }
         let outcome = if code == Code::DeadlineExceeded { CheckOutcome::TimedOut } else { CheckOutcome::Failed };
         self.keep(vendor, began, Checked::failed(outcome));
-        self.registry.observe_check_failed(vendor, began, outcome);
+        self.registry.observe_check_failed(vendor, "", began, outcome);
         self.logger.log(LogLevel::Warn, &format!("vendor check failed: {vendor}: {code}"));
         (Checked::failed(outcome), LoginState::Unknown)
     }

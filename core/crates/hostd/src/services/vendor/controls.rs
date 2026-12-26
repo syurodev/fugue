@@ -20,6 +20,7 @@ use fugue_vendorstore::Session as Record;
 use super::failure::{self, public, safe, Failed};
 use super::line::{Line, Place};
 use super::live::{Change, Command, Live};
+use super::models::WAIT;
 use super::ops::{still_running, Done};
 use super::start::CLAUDE;
 use super::view::View;
@@ -201,7 +202,7 @@ impl VendorSessions {
         if info.effort.is_empty() || self.adapter.capability().effort_switch.is_none() {
             return;
         }
-        let listing = self.listings.get(&self.adapter, &self.logger).await;
+        let listing = self.listing_for(&info.account_id, WAIT).await;
         let offered = self.offered_efforts(listing.as_deref(), model);
         let note = composer::effort_reset_note(&info.effort, model, &offered);
         if note.is_empty() {
@@ -248,7 +249,11 @@ impl VendorSessions {
         // Before the turn in line is taken up, since a listing may have to be made. Nothing is
         // listed for a locked vault or for no session.
         let listing = match !effort.is_empty() && place.is_live() && self.unlocked() {
-            true => self.listings.get(&self.adapter, &self.logger).await,
+            true => match self.transcripts.records().snapshot(session).await {
+                Ok(info) => self.listing_for(&info.account_id, WAIT).await,
+                // The turn in line refuses it.
+                Err(_) => None,
+            },
             false => None,
         };
         let admitted = self.admitted(session, place).await?;

@@ -44,6 +44,9 @@ async fn every_client_rpc_refuses_an_attached_session() {
     let work_items = procedures.iter().filter(|procedure| procedure.starts_with("fugue.workitems.v1.WorkItemService/"));
     assert_eq!(work_items.count(), 12, "{procedures:#?}");
     let (mut conn, mut streams, mut served) = (0, 0, Vec::new());
+    for listing in ["ListVendorModels", "ListCommands"] {
+        assert!(procedures.iter().any(|procedure| **procedure == format!("fugue.vendors.v1.VendorService/{listing}")), "{listing}");
+    }
     let mut call = |procedure: String, content_type: &'static str, body: &'static [u8]| {
         conn += 1;
         let (host, conn) = (&host, conn);

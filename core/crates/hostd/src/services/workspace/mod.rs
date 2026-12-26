@@ -9,6 +9,7 @@
 //!
 //! Callers: `main` and `hooks`.
 
+mod accounts;
 mod config;
 mod effective;
 mod errors;
@@ -46,6 +47,8 @@ use self::work::{Commands, Lane, Table, Work};
 use crate::events::{Event, EventHub, DEFAULT_RING_CAP};
 use crate::state::{ClientKind, HostState};
 
+#[cfg(test)]
+pub(crate) use accounts::account_settings;
 pub(crate) use reader::Reader;
 pub(crate) use routes::routes;
 #[cfg(test)]

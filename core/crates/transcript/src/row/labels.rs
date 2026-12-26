@@ -19,6 +19,8 @@ pub(crate) const VERB_THOUGHT: &str = "thought";
 
 pub(crate) const TEXT_RUNNING: &str = "Running";
 pub(crate) const TEXT_IN_BACKGROUND: &str = "In background";
+/// The verb of a call whose result never came: it may have run, to its end or not.
+pub(crate) const LABEL_NO_RESULT: &str = "No result for";
 pub(crate) const LABEL_LOADING_DETAIL: &str = "Loading\u{2026}";
 pub(crate) const LABEL_LOAD_FAILED: &str = "Could not load it.";
 pub(crate) const LABEL_THINKING: &str = "Thinking\u{2026}";

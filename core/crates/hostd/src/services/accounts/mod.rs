@@ -2,8 +2,9 @@
 //! `internal/app/{accounts_service,login_service,login_code,vendor_check}.go` for the vendors this
 //! host has an adapter for, today Claude.
 //!
-//! One account a vendor, the one its CLI is signed in to (ADR 0013). No call takes or returns a
-//! vendor credential. A request is never formatted: `SubmitLoginCodeRequest.code` has no
+//! Checks and logins are of the one account a vendor's CLI is signed in to (ADR 0013); the extra
+//! accounts of the host configuration are registered by the vendor runtime. No call takes or
+//! returns a vendor credential. A request is never formatted: `SubmitLoginCodeRequest.code` has no
 //! `debug_redact` in the contract.
 
 mod check;
