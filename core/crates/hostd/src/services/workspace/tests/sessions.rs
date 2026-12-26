@@ -66,6 +66,7 @@ async fn a_checkout_is_read_within_its_wait_or_not_at_all() {
     let held: Vec<_> = (0..4).map(|_| fx.host.work.try_hold("one", Lane::Files)).collect();
     assert!(held.iter().all(Option::is_some));
     tokio::time::pause();
-    let late = tokio::time::timeout(Duration::from_secs(5), checkout()).await;
-    assert!(late.expect("a start waits seconds at most").branch.is_empty());
+    // A start waits seconds at most, whatever the host's other callers wait.
+    let late = tokio::time::timeout(Duration::from_secs(5), checkout()).await.unwrap();
+    assert!(late.branch.is_empty());
 }
