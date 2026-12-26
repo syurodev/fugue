@@ -130,6 +130,8 @@ pub(crate) struct Protected {
     homes: Vec<PathBuf>,
     /// Where the links among the dot entries at the top of the home lead.
     linked: Vec<PathBuf>,
+    /// Those links could not be read: what they lead to is not known.
+    unknown: bool,
 }
 
 impl Protected {
@@ -137,7 +139,7 @@ impl Protected {
     /// It reads the file system.
     pub(crate) fn new(dirs: &[PathBuf], home: Option<&Path>) -> Self {
         let homes = home.map(|home| both(&[home.to_path_buf()])).unwrap_or_default();
-        Self { places: both(dirs), homes, linked: Vec::new() }
+        Self { places: both(dirs), homes, linked: Vec::new(), unknown: false }
     }
 
     /// Whether a snapshot of one of `roots` would hide anything of a home, so that the links of
@@ -147,8 +149,17 @@ impl Protected {
     }
 
     /// Takes where the links of the home's dot entries lead, as [`dot_links`] read it.
-    pub(crate) fn link(&mut self, linked: Vec<PathBuf>) {
-        self.linked = linked;
+    pub(crate) fn link(&mut self, linked: std::io::Result<Vec<PathBuf>>) {
+        match linked {
+            Ok(linked) => self.linked = linked,
+            Err(_) => self.unknown = true,
+        }
+    }
+
+    /// Whether a snapshot of `root` cannot tell what to leave out: it holds a home whose links could
+    /// not be read. Nothing of such a root is read.
+    pub(crate) fn blind(&self, root: &Path) -> bool {
+        self.unknown && self.homes_in(root).next().is_some()
     }
 
     /// Whether `path`, absolute, is one of the places or inside one.
@@ -204,13 +215,35 @@ fn both(dirs: &[PathBuf]) -> Vec<PathBuf> {
     all
 }
 
-/// The targets of the dot entries of `home` that are links. It reads the file system.
-pub(crate) fn dot_links(home: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(home) else { return Vec::new() };
-    let links = entries
-        .filter_map(std::result::Result::ok)
-        .filter(|entry| is_dot(&entry.file_name()) && entry.file_type().is_ok_and(|kind| kind.is_symlink()));
-    links.filter_map(|entry| std::fs::canonicalize(entry.path()).ok()).collect()
+/// The targets of the dot entries of `home` that are links; none for a home that is not there. A
+/// home that cannot be listed is an error. It reads the file system.
+pub(crate) fn dot_links(home: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let entries = match std::fs::read_dir(home) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries?,
+    };
+    let mut links = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if is_dot(&entry.file_name()) && entry.file_type()?.is_symlink() {
+            // One that leads nowhere, or cannot be followed, is hidden where it is written to lead.
+            let path = entry.path();
+            links.push(match std::fs::canonicalize(&path) {
+                Ok(to) => to,
+                Err(_) => home.join(std::fs::read_link(&path)?),
+            });
+        }
+    }
+    Ok(links)
+}
+
+/// `places`, each relative one taken against each of `roots`, as a program started there takes it.
+pub(crate) fn placed(places: &[PathBuf], roots: &[PathBuf]) -> Vec<PathBuf> {
+    let at = |place: &PathBuf| match place.is_relative() {
+        true => roots.iter().map(|root| root.join(place)).collect(),
+        false => vec![place.clone()],
+    };
+    places.iter().flat_map(at).collect()
 }
 
 /// `dir` with the links of its nearest existing parent resolved.

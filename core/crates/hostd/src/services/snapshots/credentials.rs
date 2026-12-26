@@ -2,7 +2,7 @@
 //! them. A home directory gets more from the engine: no dot entry at its top is recorded at all.
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// Under the home directory, for a session in a directory that holds one of them.
 const UNDER_HOME: &[&str] = &[
@@ -84,26 +84,39 @@ const MOVED: &[(&str, &[&str])] = &[
     ("GNUPGHOME", &["private-keys-v1.d", "secring.gpg"]),
 ];
 
-fn absolute(vars: &[(OsString, OsString)], name: &str) -> Option<PathBuf> {
-    let value = vars.iter().find(|(key, _)| key == name).map(|(_, value)| PathBuf::from(value));
-    value.filter(|path| path.is_absolute())
+/// The directory the variable `name` gives, as written. A relative one stays so: the engine takes it
+/// against each directory of a call, where a program started there finds it.
+fn named(vars: &[(OsString, OsString)], name: &str) -> Option<PathBuf> {
+    let value = vars.iter().find(|(key, value)| key == name && !value.is_empty());
+    value.map(|(_, value)| PathBuf::from(value))
 }
 
-/// The places no turn records.
+/// Whether keeping out all of `dir` would take a session with it: it is the home directory or holds
+/// it, as written or as the links of both lead. A relative one of dots alone holds the directory it
+/// is taken against. It reads the file system.
+fn takes_a_session(home: Option<&Path>, dir: &Path) -> bool {
+    if dir.is_relative() {
+        return !dir.components().any(|part| matches!(part, Component::Normal(_)));
+    }
+    let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    home.is_some_and(|home| home.starts_with(dir) || real(home).starts_with(real(dir)))
+}
+
+/// The places no turn records. It reads the file system.
 pub(super) fn places(home: Option<&Path>, vars: &[(OsString, OsString)]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(home) = home {
         out.extend(UNDER_HOME.iter().map(|place| home.join(place)));
         out.extend(UNDER_CONFIG.iter().map(|place| home.join(".config").join(place)));
     }
-    if let Some(config) = absolute(vars, "XDG_CONFIG_HOME") {
+    if let Some(config) = named(vars, "XDG_CONFIG_HOME") {
         out.extend(UNDER_CONFIG.iter().map(|place| config.join(place)));
     }
     for (name, within) in MOVED {
-        let Some(dir) = absolute(vars, name) else { continue };
-        // One that is the home directory or holds it would take every session with it: only the
-        // files that are known to hold credentials are then kept out.
-        if home.is_some_and(|home| home.starts_with(&dir)) {
+        let Some(dir) = named(vars, name) else { continue };
+        // One that would take a session with it: only the files that are known to hold credentials
+        // are then kept out.
+        if takes_a_session(home, &dir) {
             out.extend(within.iter().map(|place| dir.join(place)));
         } else {
             out.push(dir);

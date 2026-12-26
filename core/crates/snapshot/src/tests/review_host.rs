@@ -287,3 +287,45 @@ async fn a_directory_an_earlier_call_still_reads_is_not_read_again() {
         drop(out);
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_home_that_cannot_be_listed_is_not_recorded() {
+    let fx = Fixture::new();
+    let parent = &fx.temp.0;
+    write(&fx.tree, "a", "1\n");
+    write(&fx.home, "f", "1\n");
+    write(parent, "stash/token", "1\n");
+    symlink("../stash", fx.home.join(".some-app")).unwrap();
+    let (turns, _) = fx.turns().await;
+    let roots = [Root { label: "parent".into(), path: parent.clone() }, Root { label: "tree".into(), path: fx.tree.clone() }];
+    let listed = turns.begin("s", &roots[..1]).await.unwrap();
+    // Its names can be opened and not listed, when the turn ends and when one starts.
+    chmod(&fx.home, 0o111);
+    write(parent, "stash/token", "2\n");
+    let ended = turns.end("s", "t", Some(&listed)).await;
+    let started = turns.begin("s", &roots).await;
+    let left: Vec<String> = started.iter().flat_map(|id| turns.left_out(id)).map(|left| left.label).collect();
+    let searched = turns.nested_repositories(parent, NestedBounds::default()).await;
+    chmod(&fx.home, 0o755);
+    assert!(files(&ended).is_empty(), "{:?}", files(&ended));
+    assert_eq!(left, ["parent"]);
+    assert!(searched.is_err());
+    // A home that is not there has no links.
+    std::fs::remove_dir_all(&fx.home).unwrap();
+    turns.begin("s", &roots[..1]).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_directory_that_is_not_named_leaves_the_others_their_time() {
+    let fx = Fixture::new();
+    let unnamed = fx.temp.0.join("unnamed");
+    write(&unnamed, "f", "1\n");
+    write(&fx.tree, "a", "1\n");
+    let (turns, _) = turns(fx.config(caps(Duration::from_secs(4))).await);
+    // As a call on a hung mount that has the turn to name it.
+    let out = turns.store.looks().hold(Look::Name, &unnamed).await.unwrap();
+    let roots = [Root { label: "unnamed".into(), path: unnamed }, Root { label: "tree".into(), path: fx.tree.clone() }];
+    let id = turns.begin("s", &roots).await.unwrap();
+    drop(out);
+    assert_eq!(turns.left_out(&id).iter().map(|left| left.label.as_str()).collect::<Vec<_>>(), ["unnamed"]);
+}

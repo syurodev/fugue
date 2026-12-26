@@ -55,7 +55,7 @@ impl Turns {
             let named = root.to_path_buf();
             let walked = self.store.looks().run(Look::Search, root, move || {
                 let (_, real) = project_key(&named)?;
-                if real != named || protected.covers(&real) {
+                if real != named || protected.covers(&real) || protected.blind(&real) {
                     return Err(error::invalid("the project cannot be searched"));
                 }
                 let tree = Tree::open(&real).map_err(|err| error::io("open the project", &err))?;

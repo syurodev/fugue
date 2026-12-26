@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use fugue_platform::clock::Clock;
-use fugue_platform::errcode::Error;
+use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::IdGenerator;
 use fugue_platform::supervise::{Supervisor, Task};
 use fugue_snapshot::{locate, BaselineView, Config, HostEnv, Limits, LocateOptions, MaintenanceReport, Store, Turns};
@@ -72,7 +72,9 @@ impl Snapshots {
         }
         let mut protected = setup.private_dirs;
         protected.push(setup.data_dir.clone());
-        protected.extend(credentials::places(setup.env.home.as_deref(), &setup.vars));
+        let (home, vars) = (setup.env.home.clone(), setup.vars);
+        let credentials = tokio::task::spawn_blocking(move || credentials::places(home.as_deref(), &vars));
+        protected.extend(credentials.await.map_err(|_| Error::new(Code::Internal, "snapshot: the list of credentials was not made"))?);
         let turn_cap = setup.turn_cap;
         let limits = Limits { turn_cap, ..Limits::default() };
         let config = Config { dir: setup.data_dir.join("snapshots"), git, env: setup.env, limits, protected };

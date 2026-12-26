@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::error::{self, Result};
-use crate::exclude::{dot_links, Protected};
+use crate::exclude::{dot_links, placed, Protected};
 use crate::git::{harmless, user_files, Availability, Git, HostEnv};
 use crate::limits::Limits;
 use crate::looks::{Look, Looks};
@@ -21,7 +21,8 @@ pub struct Config {
     pub git: Availability,
     pub env: HostEnv,
     pub limits: Limits,
-    /// Directories no snapshot may read, such as the data directory.
+    /// Directories no snapshot may read, such as the data directory. A relative one is taken against
+    /// each directory of a call.
     pub protected: Vec<PathBuf>,
 }
 
@@ -66,7 +67,8 @@ impl Store {
     /// `roots` is that home or holds it.
     pub(crate) async fn protected(&self, roots: &[&Path]) -> Result<Arc<Protected>> {
         let (places, home) = (Arc::clone(&self.protected), self.env.home.clone());
-        let named = self.looks.run(Look::Name, &self.dir, move || Protected::new(&places, home.as_deref()));
+        let at: Vec<PathBuf> = roots.iter().map(|root| root.to_path_buf()).collect();
+        let named = self.looks.run(Look::Name, &self.dir, move || Protected::new(&placed(&places, &at), home.as_deref()));
         let mut protected = named.await?;
         if let Some(home) = self.env.home.as_ref().filter(|_| protected.reaches_home(roots)) {
             let at = home.clone();

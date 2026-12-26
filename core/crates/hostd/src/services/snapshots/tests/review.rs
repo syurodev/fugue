@@ -189,6 +189,54 @@ async fn the_places_a_variable_names_and_the_hosts_own_are_not_recorded() {
     assert!(host.snapshots.begin(SESSION, &run).await.is_none());
 }
 
+#[tokio::test]
+async fn a_relative_credential_directory_is_kept_out_of_the_directory_of_the_session() {
+    let host = Host::with(|_, setup| {
+        setup.vars = [("GH_CONFIG_DIR", "creds"), ("CODEX_HOME", "."), ("XDG_CONFIG_HOME", "conf"), ("GNUPGHOME", "")]
+            .map(|(name, value)| (name.into(), value.into()))
+            .to_vec();
+    })
+    .await;
+    let repo = host.dir.join("repo");
+    let kept = ["creds/hosts.yml", "auth.json", "conf/gh/hosts.yml"];
+    for name in kept {
+        write(&repo.join(name), "SECRET before\n");
+    }
+    write(&repo.join("a.txt"), "one\n");
+    let ended = host
+        .turn("t-1", &repo, || {
+            for name in kept {
+                write(&repo.join(name), "SECRET after\n");
+            }
+            write(&repo.join("a.txt"), "two\n");
+        })
+        .await;
+    assert_eq!(Host::listed(&ended), ["a.txt"]);
+    assert!(!host.stored("SECRET before\n") && !host.stored("SECRET after\n"));
+}
+
+#[tokio::test]
+async fn a_credential_directory_that_resolves_to_the_home_keeps_out_its_files_only() {
+    for written in ["home/../home", "alias"] {
+        let host = Host::with(|dir, setup| {
+            std::os::unix::fs::symlink(dir.join("home"), dir.join("alias")).unwrap();
+            setup.vars = vec![("CODEX_HOME".into(), dir.join(written).into_os_string())];
+        })
+        .await;
+        let home = host.dir.join("home");
+        write(&home.join("auth.json"), "SECRET before\n");
+        write(&home.join("project/a.txt"), "one\n");
+        let ended = host
+            .turn("t-1", &home, || {
+                write(&home.join("auth.json"), "SECRET after\n");
+                write(&home.join("project/a.txt"), "two\n");
+            })
+            .await;
+        assert_eq!(Host::listed(&ended), ["project/a.txt"], "{written}");
+        assert!(!host.stored("SECRET before\n") && !host.stored("SECRET after\n"), "{written}");
+    }
+}
+
 #[test]
 fn a_variable_moves_the_places_that_are_protected() {
     let vars = |pairs: &[(&str, &str)]| -> Vec<(OsString, OsString)> {

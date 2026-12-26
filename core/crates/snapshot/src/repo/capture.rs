@@ -126,6 +126,9 @@ impl Repo {
         slot: Slot,
         below: &[Vec<u8>],
     ) -> Result<Captured> {
+        if context.protected.blind(&self.work_tree) {
+            return Err(error::unavailable("the links of the home directory cannot be read"));
+        }
         // Checked where it is used: the directory may have become a link since it was named.
         let root = self.work_tree.clone();
         let tree = context.looks.run(Look::Read, &self.work_tree, move || {

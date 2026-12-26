@@ -19,6 +19,9 @@ use crate::repo::{project_key, Captured, Context, Repo, Slot};
 pub(super) const WARM_CAPS: u32 = 6;
 /// The part of the turn cap a turn's start waits for a directory that is being primed.
 const PRIMING_SHARE: u32 = 4;
+/// The part of what remains of a turn's start that naming a directory may take: every directory is
+/// named before the first is recorded, so one that is not answered for must leave the others time.
+const NAMING_SHARE: u32 = 4;
 
 /// What a snapshot is for, and by when it is wanted.
 #[derive(Clone, Copy)]
@@ -105,7 +108,7 @@ impl Turns {
         failure
     }
 
-    /// The repository of the directory `dir`, by the deadline of the call.
+    /// The repository of the directory `dir`, by the deadline of the call, or for a turn sooner.
     async fn locate(&self, context: &Context, dir: &Path, how: How) -> Result<Arc<Repo>> {
         if matches!(how, How::Turn(_)) {
             self.backoff.check(dir, self.clock.now())?;
@@ -122,7 +125,14 @@ impl Turns {
             let (key, real) = job.await.map_err(|_| error::internal("work on the project stopped"))??;
             self.store.repo_of(dir, key, real, &context.protected)
         };
-        let found = timeout_at(how.deadline(), work).await.unwrap_or_else(|_| Err(error::timed_out("the project path")));
+        let by = match how {
+            How::Turn(at) => {
+                let now = Instant::now();
+                now + at.saturating_duration_since(now) / NAMING_SHARE
+            }
+            How::Warm(at) => at,
+        };
+        let found = timeout_at(by, work).await.unwrap_or_else(|_| Err(error::timed_out("the project path")));
         if let Err(err) = &found {
             self.strike(err, started, dir);
         }
