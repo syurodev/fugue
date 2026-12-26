@@ -37,7 +37,7 @@ use hooks::HostHooks;
 use log::HostLogger;
 use services::appstate::{self, AppState};
 use services::workspace::{self, WorkspaceHost};
-use services::{accounts, host, interaction, memory, secrets, transcript, vault as vault_service, vendor, Core};
+use services::{accounts, host, interaction, memory, secrets, snapshots, transcript, vault as vault_service, vendor, Core};
 use state::HostState;
 use stop::{abandon, close_store, watch_stop, STOP_DEADLINE};
 
@@ -154,11 +154,7 @@ fn open_workspaces(
     let user_home = parse_abs_path("HOME", std::env::var("HOME").ok())
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "cannot determine the home directory; set HOME".to_string())?;
-    let runtime_dir = cfg
-        .runtime_dir
-        .clone()
-        .or_else(|| current_euid().ok().map(|uid| std::env::temp_dir().join(format!("fugue-{uid}"))))
-        .ok_or_else(|| "cannot determine the runtime directory".to_string())?;
+    let runtime_dir = cfg.runtime_dir_or_temp()?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let setup = workspace::Setup {
@@ -214,8 +210,10 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         env: env.clone(),
     };
     let accounts = accounts::open(ports).map_err(|e| format!("open the vendor accounts: {e}"))?;
+    let snapshots = snapshots::for_host(&cfg, &data_dir, &socket_path, &logger).await?;
     let workspaces =
         open_workspaces(Places { cfg: &cfg, data_dir: &data_dir, socket_path: &socket_path }, &store, &hub, &state, &logger, &approvals)?;
+    snapshots.serve_baselines(&workspaces);
     let app_state = AppState::open(Arc::clone(&store), Arc::clone(&hub), Arc::new(SystemClock))
         .map_err(|e| format!("register the app state topic: {e}"))?;
     let vendors = vendor::open(vendor::Host {
@@ -227,6 +225,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         logger: &logger,
         processes: accounts.processes().clone(),
         accounts: accounts.registry(),
+        snapshots: Arc::clone(&snapshots) as _,
         listing_dir: data_dir.join("vendor-listing"),
         approvals: &approvals,
         env,
@@ -292,6 +291,8 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         // cannot take it before this process and its threads are gone.
         abandon(&state, &logger, &format!("serve failed: {err}"));
     }
+    // After the sessions: the end of their turns used it.
+    snapshots.close(CLOSE_DEADLINE).await;
     // The logins and checks first: they have processes to stop. Then what writes through the store.
     if let Err(err) = core.accounts.close(CLOSE_DEADLINE).await {
         logger.log(LogLevel::Warn, &format!("close the vendor accounts: {err}"));

@@ -48,7 +48,7 @@ fn a_protected_directory_that_is_not_there_yet_is_known_by_its_real_path() {
     let temp = super::Temp::new();
     std::fs::create_dir(temp.0.join("real")).unwrap();
     symlink(temp.0.join("real"), temp.0.join("link")).unwrap();
-    let protected = Protected::new(&[temp.0.join("link/data/deeper")]);
+    let protected = Protected::new(&[temp.0.join("link/data/deeper")], None);
     assert!(protected.covers(&temp.0.join("real/data/deeper/f")));
 }
 
@@ -249,7 +249,7 @@ fn maintenance_reads_the_disk_off_the_async_workers() {
         let (turns, _) = fx.turns().await;
         turns.warm(&[Root::single(&fx.tree)]).await.unwrap();
         turns.maintain().await.unwrap();
-        let context = turns.store.context().await.unwrap();
+        let context = turns.store.context(&[]).await.unwrap();
         let dir = shadow(&fx.data, &fx.tree);
         let key = dir.file_name().unwrap().to_str().unwrap().to_owned();
         let (release, held) = std::sync::mpsc::channel::<()>();

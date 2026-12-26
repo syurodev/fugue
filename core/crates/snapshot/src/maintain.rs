@@ -8,13 +8,27 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
+
+use tokio::time::timeout;
 
 use crate::error::{self, Result};
 use crate::git::Lease;
+use crate::looks::Look;
 use crate::repo::{remove_if_there, replace, Context, Repo, IMPORT_REF, PROJECT_FILE, REF_PREFIX};
 use crate::turns::Turns;
+
+/// How long a project must be gone, its shadow unused, before the shadow goes: a volume that is
+/// not mounted or a directory moved for a moment keeps its history.
+const GONE_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Whether there is no directory at `tree`. One that cannot be asked about is not gone.
+fn is_gone(tree: &Path) -> bool {
+    match std::fs::metadata(tree) {
+        Ok(meta) => !meta.is_dir(),
+        Err(err) => matches!(err.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory),
+    }
+}
 
 /// Written after a repository was packed: what did not change since is not packed again.
 const PACKED_STAMP: &str = "fugue-packed";
@@ -93,7 +107,8 @@ impl Turns {
     /// One clean-up of every shadow repository.
     pub async fn maintain(&self) -> Result<MaintenanceReport> {
         let mut report = MaintenanceReport { expired: self.expire(), ..MaintenanceReport::default() };
-        let context = self.store.context().await?;
+        let looked = timeout(self.store.limits().turn_cap, self.store.context(&[])).await;
+        let context = looked.map_err(|_| error::timed_out("the clean-up"))??;
         let entries = match std::fs::read_dir(self.store.dir()) {
             Ok(entries) => entries,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(report),
@@ -122,13 +137,21 @@ impl Turns {
         let checkpoints = repo.checkpoints();
         let held = checkpoints.iter().any(|id| live.contains(id));
         let limits = self.store.limits();
-        let idle = found.last_used.and_then(|used| self.clock.now().duration_since(used).ok()).is_some_and(|age| age > limits.retention);
-        let gone = work_tree.is_none_or(|tree| !tree.is_dir());
+        let unused = found.last_used.and_then(|used| self.clock.now().duration_since(used).ok());
+        let idle = unused.is_some_and(|age| age > limits.retention);
+        let gone = match work_tree {
+            None => true,
+            Some(tree) if unused.is_some_and(|age| age > GONE_AFTER) => {
+                let named = tree.clone();
+                let asked = self.store.looks().run(Look::Name, &tree, move || is_gone(&named));
+                matches!(timeout(limits.turn_cap, asked).await, Ok(Ok(true)))
+            }
+            Some(_) => false,
+        };
         // What a turn had no time to check is checked here.
         let damaged = !held && repo.unchecked.load(Ordering::Acquire) && repo.found_damaged(context, &lease).await;
         if !held && (gone || idle) || damaged {
-            let gone = Arc::clone(&repo);
-            blocking(move || gone.discard()).await??;
+            repo.discard_off(&lease).await?;
             report.removed.push(key);
             return Ok(());
         }

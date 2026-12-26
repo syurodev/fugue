@@ -53,9 +53,25 @@ async fn a_place_given_back_during_a_count_is_still_counted() {
     let records = host.transcripts.records();
     let (first, second) = (records.snapshot(&first).await.unwrap(), records.snapshot(&second).await.unwrap());
     let held = host.service.reserve(&first).await.unwrap();
+    // The storage thread is held, so the count cannot have read the store before the place is back.
+    let (inside, reached) = tokio::sync::oneshot::channel();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let store = Arc::clone(&host.data.store);
+    let holder = tokio::spawn(async move {
+        store
+            .call(move |_| {
+                inside.send(()).ok();
+                wait.recv().ok();
+                Ok(())
+            })
+            .await
+    });
+    reached.await.unwrap();
     let mut counting = Box::pin(host.service.reserve(&second));
     assert!(futures::poll!(counting.as_mut()).is_pending());
     drop(held);
+    drop(go);
     assert!(counting.await.is_err(), "both were given a place");
+    holder.await.unwrap().unwrap();
     host.stop().await;
 }
