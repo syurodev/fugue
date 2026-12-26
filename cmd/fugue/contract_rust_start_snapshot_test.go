@@ -196,7 +196,7 @@ func unlockedApp(t *testing.T, p *proc, s scratch, kind string) *http.Client {
 // next one changes the same files.
 func rewindTurnRepo(t *testing.T, repo string) {
 	t.Helper()
-	for name, content := range map[string]string{turnChanged: "one\n", turnIgnored: "TOKEN=before\n"} {
+	for name, content := range map[string]string{turnChanged: "one\n", turnIgnored: "TOKEN=before\n", turnDeleted: "was here\n"} {
 		if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
