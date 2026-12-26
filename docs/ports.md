@@ -647,6 +647,8 @@ Changed: ADR 0013.
   `park/credentials-crate`.
 - A put answers `updated_at` as stored, in whole milliseconds. The Go host answers it as its clock read it, finer than
   what a list then shows.
+- A subscriber of the `secrets` topic that comes back with cursor 0 after the journal lost its first changes is sent the
+  snapshot. Go catches it up without them.
 - Who may call is decided by the connection lease. As the Go host does, the Rust host refuses, at `Hello`, a peer it can
   tell is inside the process tree of a vendor: of a session, and also of a login, a check or a probe (FUG-621).
 
@@ -795,7 +797,8 @@ will retry." and Enter did nothing (fails); `GetCommandMenu` closed the slash me
 files with a message (fails).
 
 The allowlist also names `ReadLocalFile`, `ReadWorkspaceFile`, `WriteWorkspaceFile`, `SetOpenFiles`, `ReadTurnBaseline`, and
-methods of the task, work item, memory, UI action and language services; nothing in `desktop-gpui` calls them yet.
+methods of the task, work item, memory, UI action and language services; nothing in `desktop-gpui` calls them yet
+(`ListWorkItems` and `GetWorkItem` are served, see FUG-628).
 
 ## `internal/interaction`, approval cards and `internal/uiactions` to `core/` (FUG-623)
 
@@ -1087,14 +1090,48 @@ Go behaviour that is wrong and is not copied: the empty note, the two step id ca
 map order, the unbounded input above, a `HEAD` that is a pipe (the call never returns) and the outer
 repository's branch.
 
-Not ported: the pull request types, their reader and the `gh` runner (part 2), so a list item carries no
+Not ported: the pull request types, their reader and the `gh` runner (a later part), so a list item carries no
 pull requests; `ValidateLocalKey` and `ValidateItemKey`, which only team code calls; `SetBoardKeyPrefix`,
 which nothing calls; the unpaged `ListWorkItems`.
 
-**Not hosted yet.** No service, topic or observer uses the crate. The host has to: authorize every call;
-implement `RootChecker` over the workspace service with a bound on its wait, and `EventSink` for the
-`workitems` topic; keep the `command_id` record of a local creation; and call `read_git_branch` on a
-blocking thread.
+### The host of the work items (part 2)
+
+`fugue.workitems.v1.WorkItemService` without `RefreshWorkItems`, and the durable `workitems` topic.
+
+| | |
+| --- | --- |
+| Original | `internal/app/workitems_{service,link,roots,plans,topic}.go` and `internal/hostapi/workitems_{handler,proto}.go` |
+| Where | `core/crates/hostd/src/services/workitems`, with `services/workspace/items.rs` and `services/transcript/plan.rs` for what it reads of the two other services |
+| Vector tests | `cmd/fugue/contract_rust_workitems_test.go` runs the calls, refusals, topic and stored rows on both hosts. The rest is in `core/crates/hostd/src/tests/served/workitems_*.rs` |
+
+Every client of this machine (app, app in the background, TUI, CLI) may call, as the local principals of the Go host do.
+
+Served: `ListWorkItems`, `GetWorkItem`, `CreateLocalWorkItem`, `LinkWorkItem` (by id, local or Jira key, or browse URL),
+`DismissLink`, `SetWorkItemRoots`, `UpdateSteps`, `UpdateNote`, `SetLocalStatus`, `ArchiveWorkItem`, `RestoreWorkItem`.
+`GetWorkItem` shows the latest plan of each linked session from the stored transcript.
+
+Not served, because what fills it is not ported:
+
+- `RefreshWorkItems` is `unimplemented`, and no answer holds a pull request: `pr_reader_state` is unspecified and
+  `pr_reader_hint` empty, where the Go host says what it knows of `gh`. No `work_item_pr_updated` event is made.
+- No session observer: a link or a Jira item comes only from `LinkWorkItem`, and no snapshot is read from a tracker's tool
+  output. What the Go host stored is shown. `read_git_branch` has no caller.
+- Team links and proposals, and the calls of the task services.
+
+Differences from the Go host:
+
+- A creation that started runs to its end when its caller goes away, so that a retry is answered with its item. In the Go
+  host the request's cancellation can end it.
+- `GetWorkItem` puts its plans under one state of the vault and one set of masked values: when either changes while
+  they are read, the item and the plans are read again, three times at most, and then the answer carries no plan.
+  The Go host masks each plan with what it has at that moment.
+- A subscriber of the `workitems` topic that comes back with cursor 0 after the journal lost its first changes is sent
+  the snapshot. Go catches it up without them.
+- A root list past the store's bounds (256 names of 512 bytes, part 1) is refused before anything is added to the
+  workspace.
+
+Go behaviour that is wrong and is kept: `LinkWorkItem` makes the Jira item before it checks the link's target, so a refused
+target leaves the item; `SetWorkItemRoots` leaves the roots it added to the workspace when a later step fails.
 
 ## The Rust core on macOS: open files and what else differs (FUG-659)
 

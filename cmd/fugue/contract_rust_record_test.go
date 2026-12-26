@@ -59,6 +59,8 @@ type volatile struct {
 	// memory says that the case shows what the memory service makes, whose own
 	// times are then replaced.
 	memory bool
+	// workitems says that the case shows what the work item service makes.
+	workitems bool
 	// seen numbers incarnations and instants in the order they appear, so that
 	// two of them are equal for one host only if they are for the other.
 	seen map[string][]string
@@ -147,6 +149,11 @@ func (v *volatile) field(name string, value any) (any, bool) {
 func (v *volatile) stored(name string, value any, text string) (any, bool) {
 	if v.memory {
 		if out, ok := v.memoryValue(name, value, text); ok {
+			return out, true
+		}
+	}
+	if v.workitems {
+		if out, ok := v.workItemValue(name, value, text); ok {
 			return out, true
 		}
 	}

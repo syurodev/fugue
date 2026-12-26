@@ -10,6 +10,7 @@ mod content;
 mod encode;
 mod live;
 mod mask;
+mod plan;
 mod read;
 mod rows;
 mod runs;
@@ -39,6 +40,7 @@ use crate::events::EventHub;
 use crate::log::HostLogger;
 
 pub(crate) use mask::{Masker, Protected};
+pub(crate) use plan::Plan;
 pub(crate) use read::routes;
 
 /// The most delta publishers that run at once.

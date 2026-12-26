@@ -24,6 +24,7 @@ pub(crate) mod snapshots;
 pub(crate) mod transcript;
 pub(crate) mod vault;
 pub(crate) mod vendor;
+pub(crate) mod workitems;
 pub(crate) mod workspace;
 
 #[cfg(test)]
@@ -44,6 +45,7 @@ pub(crate) fn router(core: &Arc<Core>, app_state: &Arc<appstate::AppState>) -> R
     let router = vendor::routes(router, core, &core.vendors).map_err(|e| format!("route the vendor sessions: {e}"))?;
     let router = interaction::routes(router, core).map_err(|e| format!("route the approvals: {e}"))?;
     let router = memory::routes(router, core).map_err(|e| format!("route the workspace memory: {e}"))?;
+    let router = workitems::mount(router, core)?;
     sessiontools::routes(router, core).map_err(|e| format!("route the session tools: {e}"))
 }
 
