@@ -36,6 +36,8 @@ pub struct View {
     pub summary: String,
     pub detail: String,
     pub worker_id: String,
+    /// What the subagent that asks was started to do; empty for the lead.
+    pub worker_name: String,
     /// The workspace of the request's binding; empty when it names none.
     pub workspace_id: String,
     pub body: String,
@@ -81,6 +83,7 @@ impl View {
             session_id: binding.session_id.clone(),
             tool: binding.tool_name.clone(),
             worker_id: binding.worker_id.clone(),
+            worker_name: binding.worker_name.clone(),
             workspace_id: binding.workspace_id.clone(),
             kind: request.kind.as_str().to_string(),
             risk: request.risk.clone(),

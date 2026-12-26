@@ -49,6 +49,8 @@ pub const RESPONSE_BUDGET_BYTES: usize = 24 << 20;
 const TEXT_MAX_BYTES: usize = 2 << 10;
 /// The most bytes of the title and of labels.
 const SHORT_MAX_BYTES: usize = 128;
+/// The most bytes of a subagent's description in the label beside a title: it stays one line.
+const NAME_MAX_BYTES: usize = 48;
 /// The most bytes of an explanation and of an option label.
 const EXPLAIN_MAX_BYTES: usize = 256;
 

@@ -5,7 +5,8 @@ use fugue_platform::errcode::Code;
 use fugue_platform::redact::Secret;
 use fugue_transcript::{Item, ViewKind};
 use fugue_vendor_contract::{
-    sanitize_title, Activity, FactKind, FailureClass, Init, Observation, SessionState, SlashCommand, SubagentObservation, TurnEnd, Update,
+    sanitize_title, Activity, Asker, FactKind, FailureClass, Init, Observation, SessionState, SlashCommand, SubagentObservation, TurnEnd,
+    Update,
 };
 use fugue_vendorstore::Event;
 
@@ -29,6 +30,10 @@ impl Actor {
 
     pub(super) async fn observe(&mut self, observation: Observation) -> Result<(), Fault> {
         self.observe_account(&observation);
+        // Before anything that can fail or ask: an ended run's card may not be answered.
+        for agent_id in &observation.ended_agents {
+            self.live.agent_ended(agent_id, self.host.relay.as_ref());
+        }
         self.observe_activity(observation.activity, observation.subagent);
         let initial = observation.init.as_ref().map(|init| &init.slash_commands);
         self.sync_slash_commands(observation.commands.as_ref().or(initial)).await?;
@@ -46,7 +51,10 @@ impl Actor {
             self.host.transcripts.stream_item(&self.info.id, &partial.item_id, 0, ViewKind::Text, partial.kind, &partial.text);
         }
         if let Some(request) = observation.server_request {
-            self.ensure_vendor_turn(&request.turn_id).await?;
+            // A subagent's request opens no turn of the lead.
+            if request.asker == Asker::Lead {
+                self.ensure_vendor_turn(&request.turn_id).await?;
+            }
             self.ask(request);
         }
         if !observation.cancelled_request_id.is_empty() {

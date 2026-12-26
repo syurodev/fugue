@@ -100,7 +100,8 @@ records! {
         background: bool,
         model_id: String,
     }
-    SubagentContent { name: String, description: String, result: String }
+    /// `prompt` is what the subagent was told to do; an item stored before it was kept has none.
+    SubagentContent { name: String, description: String, result: String, prompt: String }
     CommandMetadata { source: String }
     CommandContent { name: String, args: Vec<String> }
     TeamProposalMetadata { proposal_id: String, agents: i64, decision: String }

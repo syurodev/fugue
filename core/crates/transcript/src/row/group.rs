@@ -127,9 +127,16 @@ fn fold_count(verb: &str, run: &[(&RowItem, &'static str)], specs: &HashMap<Stri
     named.len() + calls.iter().filter(|call| !paths.contains_key(*call)).count()
 }
 
+/// What a host settles a run with when its process is gone.
+const LOST: &str = "unknown";
+
 /// The first item's start to the last item's end when the host gave times, else the sum of the tool
-/// durations.
+/// durations. Zero when the end is not known: a run that was lost is settled by a later host, at
+/// its own time.
 pub(crate) fn worked_millis(items: &[&RowItem]) -> i64 {
+    if items.last().is_some_and(|item| item.meta.status == LOST) {
+        return 0;
+    }
     let start = items.first().and_then(|item| item.created_at);
     let end = items.last().and_then(|item| item.updated_at);
     if let Some(wall) = start.zip(end).map(|(start, end)| millis_between(start, end)).filter(|&wall| wall > 0) {

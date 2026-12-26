@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use fugue_transcript::Item;
 
-use crate::limits::{MAX_CHILDREN, MAX_RESUMABLE, MAX_RESUMABLE_BYTES, MAX_TRACKED_ITEMS};
+use crate::limits::{safe_id, MAX_CHILDREN, MAX_RESUMABLE, MAX_RESUMABLE_BYTES, MAX_TRACKED_ITEMS};
 use crate::tracked::Recent;
 
 #[derive(Default)]
@@ -22,8 +22,19 @@ pub(super) struct Run {
     pub(super) base_duration: i64,
 }
 
+/// A run as the CLI names it when it asks something: a subagent, or one nested in it.
+pub(super) struct Agent {
+    /// The tracked run that owns it.
+    pub(super) owner: String,
+    pub(super) description: String,
+}
+
 pub(super) struct Subagents {
     pub(super) runs: HashMap<String, Run>,
+    /// The vendor's id of each run that may still ask.
+    pub(super) agents: HashMap<String, Agent>,
+    /// The agents that ended since the host was last told.
+    pub(super) ended: Vec<String>,
     /// Nested subagent tool_use id to the subagent that owns it.
     pub(super) parents: HashMap<String, String>,
     pub(super) alias: HashMap<String, String>,
@@ -37,6 +48,8 @@ impl Default for Subagents {
     fn default() -> Self {
         Self {
             runs: HashMap::new(),
+            agents: HashMap::new(),
+            ended: Vec::new(),
             parents: HashMap::new(),
             alias: HashMap::new(),
             events: HashMap::new(),
@@ -94,10 +107,32 @@ impl Subagents {
         }
     }
 
+    /// Lets the run `agent_id` ask, for as long as the run `owner` is tracked.
+    pub(super) fn bind(&mut self, agent_id: &str, owner: &str, description: String) {
+        if agent_id.is_empty() || !safe_id(agent_id) || self.agents.len() >= MAX_TRACKED_ITEMS {
+            return;
+        }
+        self.agents.insert(agent_id.to_owned(), Agent { owner: owner.to_owned(), description });
+    }
+
+    pub(super) fn unbind(&mut self, agent_id: &str) {
+        if self.agents.remove(agent_id).is_some() {
+            self.ended.push(agent_id.to_owned());
+        }
+    }
+
     /// Removes a run with what it owned.
     pub(super) fn remove(&mut self, id: &str) -> Option<Run> {
         let run = self.runs.remove(id)?;
         self.owned -= run.children.len();
+        let ended = &mut self.ended;
+        self.agents.retain(|agent_id, agent| {
+            let stays = agent.owner != id;
+            if !stays {
+                ended.push(agent_id.clone());
+            }
+            stays
+        });
         Some(run)
     }
 

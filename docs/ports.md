@@ -724,6 +724,10 @@ Differences from the Go host:
   Go host steers into whatever runs when its turn comes, stopped or not.
 - A steered message the vendor took is stored as a row of that turn, as a sent one is; the Go host stores none. A message
   cancelled from the vendor's queue afterwards keeps its row (FUG-660, ADR 0018).
+- A request of a subagent the session knows and that still runs is asked of the user with or without a turn, and is bound
+  to that run, not to a turn (FUG-665, ADR 0018). The Go host refuses every request of a vendor while no turn is active.
+- Every request the Rust host refuses without asking the user writes one log line that says why, with nothing of the
+  request.
 - A tool call still pending or running when its process is gone (close, exit, failure, stop of the host, at the start of
   the host after a crash, and at the resume for what an earlier run left) is marked unknown, as runs of subagents and their
   calls are. The start of the host settles only sessions whose old process tree it confirmed gone, never one in doubt. A

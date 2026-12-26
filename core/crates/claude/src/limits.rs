@@ -42,6 +42,10 @@ pub(crate) const MAX_HOOK_OUTPUT: usize = 64 << 10;
 pub(crate) const MAX_PENDING_HOOK_BYTES: usize = 4 << 20;
 /// A subagent's description.
 pub(crate) const MAX_SUBAGENT_DESCRIPTION: usize = 4 << 10;
+/// What a subagent was told to do, as its item keeps it.
+pub(crate) const MAX_SUBAGENT_PROMPT: usize = 32 << 10;
+/// The description of the run that asks, as a card shows it.
+pub(crate) const MAX_ASKER_DESCRIPTION: usize = 160;
 /// Ended subagents kept for a resume, together.
 pub(crate) const MAX_RESUMABLE_BYTES: usize = 8 << 20;
 /// Nested calls owned by all subagent runs together.

@@ -2,6 +2,7 @@
 //! the turn being sent or running, and the stop. A Stop or a Close never queues behind a send, a
 //! snapshot or the work at the end of a turn (FUG-613).
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -99,6 +100,9 @@ pub(super) struct Gate {
     /// The turn of each cancel of queued messages that has not failed: that turn is being
     /// stopped, and takes no more. Its end is recorded as the vendor reports it.
     pub(super) withdrawn: Vec<String>,
+    /// The subagents that have asked and still run: the scope of each one's requests, and the
+    /// turn that started it.
+    pub(super) asking: HashMap<String, String>,
 }
 
 pub(super) struct Live {
@@ -188,12 +192,15 @@ impl Live {
                 None if gate.sending => {
                     gate.stop_requested = true;
                     self.cut.notify_waiters();
+                    drop(gate);
+                    self.drop_subagent_asks(relay);
                     return Ok(None);
                 }
                 None => return Err(turn_not_active()),
             }
         };
         relay.withdraw_turn(&self.session_id, &turn);
+        self.drop_subagent_asks(relay);
         Ok(Some(turn))
     }
 
@@ -218,12 +225,15 @@ impl Live {
                 None if gate.sending => {
                     gate.stop_requested = true;
                     self.cut.notify_waiters();
+                    drop(gate);
+                    self.drop_subagent_asks(relay);
                     return Ok(());
                 }
                 None => return Err(turn_not_active()),
             }
         };
         relay.cancel_turn(&self.session_id, &turn);
+        self.drop_subagent_asks(relay);
         self.stop_turn(turn);
         Ok(())
     }

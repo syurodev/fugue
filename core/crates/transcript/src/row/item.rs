@@ -47,6 +47,7 @@ records! {
         text: String,
         title: String,
         input: String,
+        prompt: String,
         link: String,
         #[cfg_attr(test, serde(deserialize_with = "crate::tests::files"))]
         files: Vec<FileSummary>,

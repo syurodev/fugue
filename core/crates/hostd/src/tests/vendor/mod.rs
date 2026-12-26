@@ -30,6 +30,7 @@ mod snapshots;
 mod spaces;
 mod steer;
 mod stop;
+mod subagent_asks;
 mod turns;
 
 use std::fs;

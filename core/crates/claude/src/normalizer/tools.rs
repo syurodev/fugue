@@ -9,7 +9,7 @@ use fugue_vendor_contract::Observation;
 
 use super::stream::{text_item_id, Kind2};
 use super::{records, updates, Frame, Normalizer};
-use crate::limits::{safe_id, MAX_BLOCKS, MAX_ID_BYTES, MAX_SUBAGENT_DESCRIPTION};
+use crate::limits::{safe_id, MAX_BLOCKS, MAX_ID_BYTES, MAX_SUBAGENT_DESCRIPTION, MAX_SUBAGENT_PROMPT};
 use crate::redact::cut;
 use crate::wire::{self, Obj, Read};
 
@@ -158,14 +158,16 @@ impl Normalizer {
     fn subagent_item(&mut self, block: &Block, raw_ref: String) -> Item {
         let read = || -> Read<_> {
             let input = Obj::parse(&block.input)?;
-            Ok((input.str("subagent_type")?, input.str("description")?, input.bool("run_in_background")?))
+            let (name, description) = (input.str("subagent_type")?, input.str("description")?);
+            Ok((name, description, input.bool("run_in_background")?, input.str("prompt")?))
         };
         // An unreadable input still records the subagent.
-        let (name, description, background) = read().unwrap_or_default();
+        let (name, description, background, prompt) = read().unwrap_or_default();
         let metadata = SubagentMetadata { status: PENDING.to_owned(), background, ..SubagentMetadata::default() };
         let redactor = self.redactor.as_ref();
         let (name, description) = (cut(redactor, &name, MAX_ID_BYTES), cut(redactor, &description, MAX_SUBAGENT_DESCRIPTION));
-        let content = SubagentContent { name, description, result: String::new() };
+        let prompt = cut(redactor, &prompt, MAX_SUBAGENT_PROMPT);
+        let content = SubagentContent { name, description, result: String::new(), prompt };
         self.item(block.id.clone(), self.current_turn(), raw_ref, Metadata::Subagent(metadata), Content::Subagent(content))
     }
 

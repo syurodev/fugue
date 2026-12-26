@@ -1,7 +1,9 @@
 //! Resume after a crash of the host, by what can be confirmed about the old process tree.
 
 use fugue_platform::errcode::Code;
-use fugue_vendorstore::{Event, Item as StoreItem, ItemMetadata, Session};
+use fugue_vendorstore::Session;
+#[cfg(target_os = "linux")]
+use fugue_vendorstore::{Event, Item as StoreItem, ItemMetadata};
 
 use super::*;
 
@@ -157,6 +159,7 @@ async fn what_a_vendor_left_in_its_group_is_not_a_client_after_a_restart() {
     host.stop().await;
 }
 
+#[cfg(target_os = "linux")]
 /// A command and a subagent's run, stored as running.
 async fn left_running(data: &Data, session: &str) {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
@@ -182,6 +185,7 @@ async fn left_running(data: &Data, session: &str) {
     records.append_batch(session, last, events).await.unwrap();
 }
 
+#[cfg(target_os = "linux")]
 async fn running_statuses(host: &Host, session: &str) -> Vec<String> {
     let items = host.transcripts.records().transcript(session, 0, 100).await.unwrap();
     items.into_iter().filter(|item| item.kind != "notice").map(|item| item.metadata.status).collect()

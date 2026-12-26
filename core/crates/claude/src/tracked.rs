@@ -77,7 +77,7 @@ impl<V> Recent<V> {
 fn size(item: &Item) -> usize {
     match &item.content {
         Some(Content::ToolCall(c)) => c.title.len() + c.input.len() + c.output.len(),
-        Some(Content::Subagent(c)) => c.name.len() + c.description.len() + c.result.len(),
+        Some(Content::Subagent(c)) => c.name.len() + c.description.len() + c.result.len() + c.prompt.len(),
         Some(Content::Plan(c)) => c.steps.iter().map(String::len).sum(),
         _ => 0,
     }

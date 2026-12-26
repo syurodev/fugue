@@ -194,6 +194,29 @@ impl std::fmt::Debug for RequestDetail {
     }
 }
 
+/// A subagent that asks: what it asks lives as long as its run, not as long as a turn.
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct SubagentAsker {
+    /// The vendor's id of the run.
+    pub agent_id: String,
+    /// The turn that started the subagent: a decision is recorded there.
+    pub turn_id: String,
+    /// What the run was started to do. Untrusted text, shown on the card.
+    pub description: String,
+}
+
+/// Who made a request of the vendor.
+#[derive(Clone, PartialEq, Eq, Default)]
+pub enum Asker {
+    /// The session's own agent: the request belongs to the running turn.
+    #[default]
+    Lead,
+    /// A subagent the session knows and that still runs.
+    Subagent(SubagentAsker),
+    /// A subagent nobody knows, or one that ended: the user is not asked.
+    UnknownSubagent,
+}
+
 /// A vendor request relayed to the user and answered by the session.
 #[derive(Clone, PartialEq, Eq)]
 #[allow(missing_docs)]
@@ -202,6 +225,7 @@ pub struct ServerRequest {
     pub turn_id: String,
     pub item_id: String,
     pub worker_id: String,
+    pub asker: Asker,
     pub method: String,
     pub kind: ServerRequestKind,
     pub summary: String,
@@ -243,7 +267,7 @@ pub struct SubagentObservation {
 }
 
 opaque!(Update, SlashCommand, Init, Partial, TurnEnd, Window, RateLimit, QuestionOption, QuestionItem, RequestOption);
-opaque!(ServerRequest, ControlResponse, Activity, SubagentObservation);
+opaque!(ServerRequest, ControlResponse, Activity, SubagentObservation, SubagentAsker, Asker);
 
 /// Everything one vendor event normalized into.
 #[derive(Clone, PartialEq, Default)]
@@ -261,6 +285,8 @@ pub struct Observation {
     pub control_response: Option<ControlResponse>,
     /// A server request the vendor withdrew itself.
     pub cancelled_request_id: String,
+    /// Subagents whose run ended, by the vendor's id: what they asked is void.
+    pub ended_agents: Vec<String>,
     /// A permission mode the vendor reported as in effect.
     pub permission_mode: String,
     /// A sanitised session title; empty means no change.

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use fugue_platform::errcode::Code;
-use fugue_vendor_contract::{CloseReason, ServerRequest};
+use fugue_vendor_contract::{Asker, CloseReason, ServerRequest, SubagentAsker};
 use fugue_vendorstore::{Event, Item, ItemMetadata};
 use futures::future::BoxFuture;
 use futures::FutureExt;
@@ -14,12 +14,39 @@ use super::actor::Actor;
 use super::failure::Failed;
 use super::line::Line;
 use super::live::{Change, Command, Live};
-use super::ports::{AnswerGate, Asking, Decided};
+use super::ports::{AnswerGate, Asking, Decided, RequestRelay};
 use crate::config::LogLevel;
 
 const DECIDED: &str = "ApprovalDecided";
 const APPROVAL: &str = "approval";
 const BY_USER: &str = "user";
+/// What a subagent asks is bound to the subagent, not to a turn: no turn has a name like this.
+const SUBAGENT: &str = "subagent:";
+
+impl Live {
+    /// The scope under which `asker` asks, open from now until its run ends or a Stop.
+    pub(super) fn asked_by(&self, asker: &SubagentAsker) -> String {
+        let scope = format!("{SUBAGENT}{}", asker.agent_id);
+        self.gate().asking.insert(scope.clone(), asker.turn_id.clone());
+        scope
+    }
+
+    /// The subagent's run ended: nothing it asked can be answered.
+    pub(super) fn agent_ended(&self, agent_id: &str, relay: &dyn RequestRelay) {
+        let scope = format!("{SUBAGENT}{agent_id}");
+        if self.gate().asking.remove(&scope).is_some() {
+            relay.withdraw_turn(&self.session_id, &scope);
+        }
+    }
+
+    /// A Stop of the session's work takes back what its subagents asked too.
+    pub(super) fn drop_subagent_asks(&self, relay: &dyn RequestRelay) {
+        let scopes: Vec<String> = self.gate().asking.drain().map(|(scope, _)| scope).collect();
+        for scope in scopes {
+            relay.withdraw_turn(&self.session_id, &scope);
+        }
+    }
+}
 
 impl AnswerGate for Live {
     fn open(&self, turn_id: &str) -> bool {
@@ -27,12 +54,27 @@ impl AnswerGate for Live {
             return false;
         }
         let gate = self.gate();
-        let stopping = gate.interrupted.as_deref() == Some(turn_id) || gate.withdrawn.iter().any(|marked| marked == turn_id);
+        let stops = |turn: &str| gate.interrupted.as_deref() == Some(turn) || gate.withdrawn.iter().any(|marked| marked == turn);
+        let stopping = if turn_id.starts_with(SUBAGENT) {
+            // Not of any turn: a turn that runs or ends changes nothing, a Stop under way does.
+            if !gate.asking.contains_key(turn_id) {
+                return false;
+            }
+            gate.interrupted.is_some() || gate.turn.as_deref().is_some_and(stops)
+        } else {
+            stops(turn_id)
+        };
         !gate.stop_requested && !stopping
     }
 
     fn record(&self, turn_id: String, decided: Decided) -> BoxFuture<'_, bool> {
-        async move { matches!(self.call(|reply| Command::Decided { turn: turn_id, decided, reply }).await, Some(Ok(()))) }.boxed()
+        // A subagent's decision stands in the turn that started it, with its other work.
+        let turn = if turn_id.starts_with(SUBAGENT) { self.gate().asking.get(&turn_id).cloned() } else { Some(turn_id) };
+        async move {
+            let Some(turn) = turn else { return false };
+            matches!(self.call(|reply| Command::Decided { turn, decided, reply }).await, Some(Ok(())))
+        }
+        .boxed()
     }
 
     fn undelivered(&self) {
@@ -51,11 +93,15 @@ impl AnswerGate for Live {
 }
 
 impl Actor {
-    /// Takes the vendor's request to the user. The turn is Fugue's running one, else the only
-    /// turn open; with neither, the relay refuses.
+    /// Takes the vendor's request to the user. A subagent's is bound to its run. The lead's is
+    /// bound to Fugue's running turn, else the only turn open; with neither, the relay refuses.
     pub(super) fn ask(&self, request: ServerRequest) {
         let only = || self.turns.iter().next().filter(|_| self.turns.len() == 1).cloned();
-        let turn_id = self.fugue_turn().or_else(only).unwrap_or_default();
+        let turn_id = match &request.asker {
+            Asker::Lead => self.fugue_turn().or_else(only).unwrap_or_default(),
+            Asker::Subagent(asker) => self.live.asked_by(asker),
+            Asker::UnknownSubagent => String::new(),
+        };
         self.host.relay.relay(Asking {
             session_id: self.info.id.clone(),
             workspace_id: self.info.workspace_id.clone(),

@@ -65,3 +65,40 @@ fn a_turn_the_vendor_started_names_no_duration() {
     let vendor = footer("vendor");
     assert!(vendor.contains("model-1") && !vendor.contains("47"), "{vendor}");
 }
+
+/// A call the next host settled after a crash says nothing about how long the turn worked
+/// (FUG-665).
+#[test]
+fn a_turn_whose_end_was_lost_names_no_duration() {
+    let start = std::time::SystemTime::UNIX_EPOCH;
+    let after = |millis| Some(start + std::time::Duration::from_millis(millis));
+    let footer = |status: &str| {
+        let mut said = item("m-1", Kind::AssistantMessage);
+        said.meta.model = "model-1".into();
+        said.view.text = "Running it.".into();
+        (said.created_at, said.updated_at) = (Some(start), after(47));
+        let mut call = item("toolu_1", Kind::ToolCall);
+        call.meta.tool = "Bash".into();
+        call.meta.status = status.into();
+        (call.created_at, call.updated_at) = (after(47), after(3_600_000));
+        printed(&[said, call])
+    };
+    assert!(footer("succeeded").contains("60m"), "{}", footer("succeeded"));
+    let lost = footer("unknown");
+    assert!(lost.contains("model-1") && !lost.contains("60m") && !lost.contains("Worked for"), "{lost}");
+}
+
+#[test]
+fn a_subagent_shows_what_it_was_told_to_do() {
+    let prompt = |prompt: &str| {
+        let mut run = item("toolu_a", Kind::Subagent);
+        run.view.input = "slow job".into();
+        run.view.prompt = prompt.into();
+        let items = [run];
+        let view = crate::subagent::extract_subagents(&items, 0);
+        view.runs.first().map(|run| run.prompt.clone()).unwrap()
+    };
+    assert_eq!(prompt("wait, then list the files"), "wait, then list the files");
+    // An item stored before the prompt was kept.
+    assert_eq!(prompt(""), "slow job");
+}
