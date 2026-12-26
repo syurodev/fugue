@@ -1,11 +1,11 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -30,40 +30,7 @@ const (
 	contractReply     = "contract reply"
 	contractHold      = "contract hold"
 	contractWorkspace = "contract-ws-1"
-	// flagHeldInit has the scripted vendor hold its init line back.
-	flagHeldInit = "contract-held-init-flag"
 )
-
-// contractHeldInit holds the init line of a session until its first prompt, and
-// reports whether it has answered line. A host reads that line beside the start
-// it answers, so whether an answer held the resume handle was a race on both
-// hosts. The handshake is then the answer to the initialize request, and a
-// resume, which knows no mode yet, asks for the recorded one.
-func contractHeldInit(held *bool, line string) bool {
-	if !*held {
-		return false
-	}
-	if !isControlRequestLine(line) {
-		*held = false
-		emitFailureUXLine(strings.TrimSuffix(fakeE2EInitLine, "\n"))
-		return false
-	}
-	var request contractControlRequest
-	if json.Unmarshal([]byte(line), &request) != nil {
-		return false
-	}
-	body := `{}`
-	switch request.Request.Subtype {
-	case "initialize":
-	case "set_permission_mode":
-		body = `{"mode":` + quoted(request.Request.Mode) + `}`
-	default:
-		return false
-	}
-	emitFailureUXLine(`{"type":"control_response","response":{"subtype":"success","request_id":` +
-		quoted(request.ID) + `,"response":` + body + `}}`)
-	return true
-}
 
 // contractVendorLine plays the lines of the contract cases. holding is set while
 // a turn waits for its interrupt.
@@ -135,7 +102,7 @@ func seedVendor(t *testing.T, dataDir string) {
 	// auth is not an argument of the fake: it would run the tests.
 	script := "#!/bin/sh\nif [ \"$1\" = auth ]; then exit 1; fi\nexec " + strconv.Quote(exe) + " \"$@\"\n"
 	testutil.WriteExecutable(t, filepath.Join(home, "b", "claude"), []byte(script))
-	if err := os.WriteFile(filepath.Join(home, flagHeldInit), nil, 0o600); err != nil {
+	if err := syscall.Mkfifo(filepath.Join(home, initReleasePipe), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -202,6 +169,7 @@ func runVendorSession(h *contractHost) {
 		h.t.Fatalf("the %s host started nothing: %v", h.kind, h.seen[len(h.seen)-1].Value)
 	}
 	contractCall(h, "start again", client.StartSession, startOf("start-1", vendorsv1.Vendor_VENDOR_CLAUDE, contractWorkspace))
+	h.releaseInit(client)
 	send := func(step, command, text string) {
 		contractCall(h, step, client.Send, &vendorsv1.SendRequest{CommandId: command, SessionId: id, Text: text})
 	}

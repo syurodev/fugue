@@ -1,0 +1,103 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+
+	"connectrpc.com/connect"
+
+	"github.com/syurodev/fugue/internal/platform/supervise"
+	"github.com/syurodev/fugue/internal/testutil"
+	vendorsv1 "github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1"
+	"github.com/syurodev/fugue/pkg/pb/fugue/vendors/v1/vendorsv1connect"
+)
+
+// initReleasePipe is the pipe beside the workspace at which a scripted vendor
+// holds its init line back.
+const initReleasePipe = "contract-init-release"
+
+// contractInit is the init line of one vendor process. A host reads that line
+// beside the start it answers, so an answer held the resume handle, and the
+// records of the first turn held the mode, or not, by timing on both hosts. A
+// held line is printed when the case releases it, and at the latest at the first
+// prompt. Until then the handshake is the answer to the initialize request.
+type contractInit struct {
+	once    sync.Once
+	printed atomic.Bool
+}
+
+func startContractInit(ctx context.Context) *contractInit {
+	i := &contractInit{}
+	if !flagged(initReleasePipe) {
+		i.print()
+		return i
+	}
+	supervise.Go(ctx, "test.init-release", func(context.Context) error {
+		// Opening a pipe to read waits for its writer, the case.
+		pipe, err := os.Open(besideWorkspace(initReleasePipe))
+		if err != nil {
+			return fmt.Errorf("open the release pipe: %w", err)
+		}
+		i.print()
+		return pipe.Close()
+	})
+	return i
+}
+
+func (i *contractInit) print() {
+	i.once.Do(func() {
+		i.printed.Store(true)
+		emitFailureUXLine(strings.TrimSuffix(fakeE2EInitLine, "\n"))
+	})
+}
+
+// answers reports whether it has answered line, which a held init line asks for:
+// the handshake, and the mode a resume, which knows none yet, asks to set.
+func (i *contractInit) answers(line string) bool {
+	if i.printed.Load() {
+		return false
+	}
+	if !isControlRequestLine(line) {
+		i.print()
+		return false
+	}
+	var request contractControlRequest
+	if json.Unmarshal([]byte(line), &request) != nil {
+		return false
+	}
+	body := `{}`
+	switch request.Request.Subtype {
+	case "initialize":
+	case "set_permission_mode":
+		body = `{"mode":` + quoted(request.Request.Mode) + `}`
+	default:
+		return false
+	}
+	emitFailureUXLine(`{"type":"control_response","response":{"subtype":"success","request_id":` +
+		quoted(request.ID) + `,"response":` + body + `}}`)
+	return true
+}
+
+// releaseInit has the vendor of the session just started print its init line,
+// and waits for the host to have taken it: what is asked next comes after it.
+func (h *contractHost) releaseInit(client vendorsv1connect.VendorServiceClient) {
+	h.t.Helper()
+	pipe := filepath.Join(filepath.Dir(h.dataDir), initReleasePipe)
+	testutil.Poll(h.t, "the vendor to wait for its release", func() bool {
+		// Without a reader yet, this fails at once instead of waiting.
+		f, err := os.OpenFile(filepath.Clean(pipe), os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		return err == nil && f.Close() == nil
+	})
+	testutil.Poll(h.t, "the session to be resumable", func() bool {
+		h.bounded()
+		res, err := client.ListSessions(h.context(), connect.NewRequest(&vendorsv1.ListSessionsRequest{}))
+		return err == nil && len(res.Msg.GetSessions()) == 1 && res.Msg.GetSessions()[0].GetResumable()
+	})
+}

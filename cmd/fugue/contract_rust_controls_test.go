@@ -151,6 +151,7 @@ func runVendorControls(h *contractHost) {
 	if id == "" {
 		h.t.Fatalf("the %s host started nothing: %v", h.kind, h.seen[len(h.seen)-1].Value)
 	}
+	h.releaseInit(client)
 	steer := func(step, command, text string) *vendorsv1.SteerResponse {
 		return contractCall(h, step, client.Steer, &vendorsv1.SteerRequest{CommandId: command, SessionId: id, Text: text})
 	}
