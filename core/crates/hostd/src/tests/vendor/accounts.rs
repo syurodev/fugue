@@ -5,7 +5,7 @@
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 
 use fugue_platform::errcode::Code;
-use fugue_vendor_contract::{AccountState, FailureClass, LoginState, Observation, TurnEnd};
+use fugue_vendor_contract::{AccountState, FailureClass, Init, LoginState, Observation, TurnEnd};
 use fugue_vendorstore::Session;
 
 use super::*;
@@ -116,7 +116,7 @@ async fn an_account_that_may_not_be_used_starts_nothing() {
 async fn a_session_of_another_vendor_is_no_session_of_a_claude_account() {
     let host = configured(&[]).await;
     let info = Session { id: "s".to_owned(), vendor: "codex".to_owned(), account_id: EXTRA.to_owned(), ..Session::default() };
-    let refused = host.service.account_for_launch(&info).await.unwrap_err();
+    let refused = host.service.account_for_launch(&info, &host.data.dir).await.unwrap_err();
     assert_eq!(refused.message(), failure::ACCOUNT_NOT_CONFIGURED);
     host.stop().await;
 }
@@ -158,30 +158,95 @@ async fn the_machines_own_login_is_never_refused() {
     }
 }
 
-/// A turn that ran to its end says the account is signed in; one that failed does not.
+fn ended(turn: &str, outcome: &str) -> Observation {
+    let end = TurnEnd { turn_id: turn.to_owned(), outcome: outcome.to_owned(), ..TurnEnd::default() };
+    Observation { turn_end: Some(end), ..Observation::default() }
+}
+
+/// Sends `text` and returns once the turn the vendor names `turn` has ended as `observations`
+/// say.
+async fn turn_of(host: &Host, session: &str, command: &str, observations: Vec<Observation>) {
+    let ends = |journal: Vec<fugue_vendorstore::RecordedEvent>| journal.iter().filter(|e| e.kind == "VendorTurnEnded").count();
+    let before = ends(host.journal(session).await);
+    host.send(command, session, command).await.unwrap();
+    for observation in observations {
+        host.vendor.emit(observation);
+    }
+    let seen = tokio::time::timeout(Duration::from_secs(30), async {
+        while ends(host.journal(session).await) == before {
+            tokio::task::yield_now().await;
+        }
+    });
+    assert!(seen.await.is_ok(), "{command}: the turn did not end");
+}
+
+/// A turn that ran to its end says the account is signed in. One that failed says nothing, and
+/// neither does one in which the sign-in was refused, however it ended.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_that_works_clears_needs_login() {
     let host = configured(&[]).await;
     let session = host.session().await;
-    let ended = |turn: &str, outcome: &str| {
-        let end = TurnEnd { turn_id: turn.to_owned(), outcome: outcome.to_owned(), ..TurnEnd::default() };
-        Observation { turn_end: Some(end), ..Observation::default() }
-    };
-    host.send("send-1", &session, "one").await.unwrap();
-    host.vendor.emit(Observation { auth_failed: true, ..Observation::default() });
-    host.vendor.emit(ended("turn-1", "failed"));
-    let first = host.until(&session, |event| event.kind == "VendorTurnEnded").await.sequence;
-    assert_eq!(own_state(&host), AccountState::NeedsLogin);
-    host.send("send-2", &session, "two").await.unwrap();
-    host.vendor.emit(ended("turn-2", "completed"));
-    host.until(&session, move |event| event.sequence > first && event.kind == "VendorTurnEnded").await;
+    let refused = || Observation { auth_failed: true, ..Observation::default() };
+    turn_of(&host, &session, "send-1", vec![refused(), ended("turn-1", "completed")]).await;
+    assert_eq!(own_state(&host), AccountState::NeedsLogin, "a refused sign-in in a turn that completed");
+    turn_of(&host, &session, "send-2", vec![ended("turn-2", "failed")]).await;
+    assert_eq!(own_state(&host), AccountState::NeedsLogin, "a turn that failed");
+    turn_of(&host, &session, "send-3", vec![ended("turn-3", "completed")]).await;
     assert_ne!(own_state(&host), AccountState::NeedsLogin);
     assert_eq!(host.accounts.account("claude", "default").unwrap().login, LoginState::LoggedIn);
     host.stop().await;
 }
 
-/// A key or a helper in the shared settings signs the CLI in without the account's own sign-in,
-/// and it would run on another account's key.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_of_one_account_says_nothing_of_another() {
+    let host = configured(&[("s-work", EXTRA)]).await;
+    host.accounts.observe_failure("claude", "default", FailureClass::Auth);
+    resume(&host, "resume-1", "s-work").await.unwrap();
+    turn_of(&host, "s-work", "send-1", vec![ended("turn-1", "completed")]).await;
+    assert_eq!(own_state(&host), AccountState::NeedsLogin);
+    host.stop().await;
+}
+
+/// A key or a helper of a project shows only from inside it, so the CLI is asked there.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_extra_account_is_checked_in_the_directory_of_its_session() {
+    let host = configured(&[("s-work", EXTRA)]).await;
+    resume(&host, "resume-1", "s-work").await.unwrap();
+    let cwd = host.vendor.specs.lock().unwrap()[0].cwd.clone();
+    assert_eq!(*host.vendor.probed_in.lock().unwrap(), vec![cwd.clone()]);
+    assert!(host.service.close_command("close-1", "s-work").await.unwrap());
+    *host.vendor.key_in.lock().unwrap() = Some(cwd);
+    let refused = resume(&host, "resume-2", "s-work").await.unwrap_err();
+    assert_eq!(refused.message(), failure::ACCOUNT_BORROWED);
+    let refused = host.send("send-1", "s-work", "hello").await.unwrap_err();
+    assert_eq!(refused.message(), failure::ACCOUNT_BORROWED, "resumed by a send");
+    assert!(started_homes(&host).len() == 1 && host.vendor.sent().is_empty());
+    host.stop().await;
+}
+
+/// The session says with its first turn what key it runs on: one of an extra account that names
+/// one is ended, one of the machine's own login goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_that_says_it_runs_on_a_key_is_ended_for_an_extra_account() {
+    let keyed = || Observation { init: Some(Init { on_key: true, ..Init::default() }), ..Observation::default() };
+    let host = configured(&[("s-work", EXTRA), ("s-own", "default")]).await;
+    resume(&host, "resume-1", "s-own").await.unwrap();
+    turn_of(&host, "s-own", "send-1", vec![keyed(), ended("turn-1", "completed")]).await;
+    assert_eq!(host.state("s-own").await, "ready");
+    assert!(host.service.close_command("close-1", "s-own").await.unwrap());
+
+    resume(&host, "resume-2", "s-work").await.unwrap();
+    turn_of(&host, "s-work", "send-2", vec![keyed()]).await;
+    host.until("s-work", |event| event.kind == "VendorSessionClosed").await;
+    let journal = host.journal("s-work").await;
+    let end = journal.iter().find(|event| event.kind == "VendorTurnEnded").unwrap();
+    assert_eq!((end.metadata.outcome.as_str(), end.metadata.failure_code.as_str()), ("failed", "auth"));
+    assert!(journal.iter().any(|event| event.metadata.item_kind == "notice"), "the user is told why");
+    assert_eq!(host.accounts.account("claude", EXTRA).unwrap().state, AccountState::NeedsLogin);
+    assert_eq!(host.vendor.closes.load(Ordering::SeqCst), 2);
+    host.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_extra_account_without_its_own_sign_in_starts_nothing() {
     let host = configured(&[("s-work", EXTRA)]).await;

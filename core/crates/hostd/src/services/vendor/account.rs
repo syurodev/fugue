@@ -6,7 +6,7 @@
 //! in the account's home, and only its status command is asked about it.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -220,17 +220,18 @@ impl VendorSessions {
     /// Sets up every configured account, so that each is listed from the start of the host. One
     /// limit holds for all of them: what is left is set up by its first use.
     pub(super) async fn sync_accounts(&self) -> Result<(), Unread> {
-        let configured = self.configured_accounts().await?;
         let all = async {
+            let configured = self.configured_accounts().await?;
             for account in configured.extra() {
                 // Reported where it failed; a use says so again to its caller.
                 let _ = self.add_account(&configured, account).await;
             }
+            Ok(())
         };
-        if tokio::time::timeout(HOME_LIMIT, all).await.is_err() {
+        tokio::time::timeout(HOME_LIMIT, all).await.unwrap_or_else(|_| {
             self.log(LogLevel::Warn, "the extra vendor accounts were not all set up in time");
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     /// The account and the home of its CLI, as it is configured and on disk now. Only that
@@ -258,11 +259,12 @@ impl VendorSessions {
         }
     }
 
-    /// What the CLI's status command says of the extra account in `home`, recorded on it.
-    async fn sign_in(&self, account: &str, home: &AccountHome) -> SignIn {
+    /// What the CLI's status command says of the extra account in `home`, run in the session's
+    /// directory `dir`, recorded on the account.
+    async fn sign_in(&self, account: &str, home: &AccountHome, dir: &Path) -> SignIn {
         let began = self.accounts.begin_check();
         let cancel = CancellationToken::new();
-        let mut probe = self.adapter.probe(home, &cancel);
+        let mut probe = self.adapter.probe_in(home, dir, &cancel);
         let probed = tokio::time::timeout(CHECK_LIMIT, &mut probe).await;
         if probed.is_err() {
             // Killed and awaited, not dropped.
@@ -281,13 +283,13 @@ impl VendorSessions {
         sign_in
     }
 
-    /// The home the vendor of `info` starts in, or why none starts.
+    /// The home the vendor of `info` starts in, in the directory `dir`, or why none starts.
     ///
     /// The machine's own login is never refused: its CLI reports a sign-in that is missing, as on
     /// the Go host, and a status that cannot be read must not stop every session. An extra account
     /// must be signed in with its own sign-in, and its CLI is asked at each start, as nothing else
     /// of this host checks or signs in such an account.
-    pub(super) async fn account_for_launch(&self, info: &Record) -> Result<AccountHome, Failed> {
+    pub(super) async fn account_for_launch(&self, info: &Record, dir: &Path) -> Result<AccountHome, Failed> {
         if info.vendor != CLAUDE {
             return Err(Unusable::Unknown.starting());
         }
@@ -295,7 +297,7 @@ impl VendorSessions {
         if account == DEFAULT_ACCOUNT_ID {
             return Ok(home);
         }
-        match self.sign_in(&account, &home).await {
+        match self.sign_in(&account, &home, dir).await {
             SignIn::Own => Ok(home),
             SignIn::Borrowed => Err(held(failure::ACCOUNT_BORROWED)),
             SignIn::Out => Err(held(failure::ACCOUNT_SIGNED_OUT)),

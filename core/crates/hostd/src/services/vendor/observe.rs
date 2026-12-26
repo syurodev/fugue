@@ -42,6 +42,9 @@ impl Actor {
         let initial = observation.init.as_ref().map(|init| &init.slash_commands);
         self.sync_slash_commands(observation.commands.as_ref().or(initial)).await?;
         self.persist_init(observation.init.as_ref()).await?;
+        if observation.init.as_ref().is_some_and(|init| init.on_key) && named(&self.info.account_id) != DEFAULT_ACCOUNT_ID {
+            return self.refuse_key().await;
+        }
         if !observation.permission_mode.is_empty() {
             self.sync_permission_mode().await?;
         }
@@ -209,7 +212,7 @@ impl Actor {
         Ok(())
     }
 
-    async fn persist_turn_end(&mut self, end: TurnEnd) -> Result<(), Fault> {
+    pub(super) async fn persist_turn_end(&mut self, end: TurnEnd) -> Result<(), Fault> {
         let (outcome, fact) = match end.outcome.as_str() {
             "completed" => ("completed", FactKind::TurnCompleted),
             "interrupted" => ("interrupted", FactKind::TurnInterrupted),

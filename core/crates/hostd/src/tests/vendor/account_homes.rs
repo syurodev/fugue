@@ -2,6 +2,7 @@
 //! one.
 
 use std::os::unix::fs::{symlink, PermissionsExt};
+use std::sync::atomic::Ordering;
 
 use fugue_platform::errcode::Code;
 use fugue_vendor_contract::{AccountHome, LoginState};
@@ -109,4 +110,51 @@ async fn a_home_left_open_is_closed_and_a_linked_credential_file_is_refused() {
     resume(&host, "resume-1", "s-work").await.unwrap();
     assert_eq!(fs::metadata(&home).unwrap().permissions().mode() & 0o777, 0o700);
     host.stop().await;
+}
+
+/// A second account that differs in letter case is added while a session runs: its home is now
+/// claimed by two, and the session takes no further message.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_session_whose_account_now_shares_a_home_takes_no_message() {
+    let host = configured(&[("s-work", EXTRA)]).await;
+    resume(&host, "resume-1", "s-work").await.unwrap();
+    host.send("send-1", "s-work", "first").await.unwrap();
+    host.vendor.configured.lock().unwrap().1.push("Work".to_owned());
+    let refused = host.send("send-2", "s-work", "second").await.unwrap_err();
+    assert_eq!(refused.message(), failure::ACCOUNT_CASE);
+    let message = ops::Message { session_id: "s-work".to_owned(), text: "steer".to_owned(), attachments: Vec::new() };
+    assert_eq!(host.service.steer_command("steer-1", message).await.unwrap_err().message(), failure::ACCOUNT_CASE);
+    assert_eq!((host.vendor.sent(), host.vendor.steered()), (vec!["first".to_owned()], Vec::new()));
+    host.stop().await;
+}
+
+/// One limit holds for the settings and for every home of the start, however many there are.
+// One thread: the paused clock needs it.
+#[tokio::test]
+async fn the_accounts_of_a_start_are_set_up_under_one_limit() {
+    for held_settings in [false, true] {
+        let host = configured(&[]).await;
+        host.vendor.configured.lock().unwrap().1.push("second".to_owned());
+        host.accounts.remove("claude", EXTRA).unwrap();
+        let homes = (!held_settings).then(|| host.service.hold_homes());
+        if held_settings {
+            host.vendor.settings_gate.hold();
+        }
+        let reads = host.vendor.settings_reads.load(Ordering::SeqCst);
+        let service = Arc::clone(&host.service);
+        let syncing = tokio::spawn(async move { service.sync_accounts().await.is_ok() });
+        while host.vendor.settings_reads.load(Ordering::SeqCst) == reads {
+            tokio::task::yield_now().await;
+        }
+        let time = freeze_time();
+        run_others().await;
+        tokio::time::advance(Duration::from_millis(10_100)).await;
+        run_others().await;
+        assert!(syncing.is_finished(), "held_settings={held_settings}");
+        drop((time, homes));
+        tokio::time::resume();
+        assert!(syncing.await.unwrap());
+        host.vendor.settings_gate.release();
+        host.stop().await;
+    }
 }

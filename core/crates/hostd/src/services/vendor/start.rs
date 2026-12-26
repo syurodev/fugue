@@ -190,7 +190,7 @@ impl VendorSessions {
         }
         // Under the slot and right before the vendor is given it: the account may have changed
         // since the request. The vault may have locked while the account was checked.
-        spec.home = self.account_for_launch(&info).await?;
+        spec.home = self.account_for_launch(&info, &spec.cwd).await?;
         if self.vault.snapshot().state != fugue_vault::State::Unlocked {
             return Err(vault_locked());
         }

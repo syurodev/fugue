@@ -67,7 +67,12 @@ impl SessionWorkspaces for Spaces {
 
 impl AccountSettings for Spaces {
     fn configured(self: Arc<Self>) -> BoxFuture<'static, std::result::Result<Configured, Unread>> {
-        let (enabled, claude) = self.vendor.configured.lock().unwrap().clone();
-        async move { Ok(Configured { enabled, claude }) }.boxed()
+        self.vendor.settings_reads.fetch_add(1, Ordering::SeqCst);
+        async move {
+            self.vendor.settings_gate.pass().await;
+            let (enabled, claude) = self.vendor.configured.lock().unwrap().clone();
+            Ok(Configured { enabled, claude })
+        }
+        .boxed()
     }
 }

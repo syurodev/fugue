@@ -16,6 +16,7 @@ mod delivery;
 mod end;
 mod fake;
 mod fake_controls;
+mod fake_events;
 mod faults;
 mod gate;
 mod held;

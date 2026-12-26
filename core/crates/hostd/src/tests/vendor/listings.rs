@@ -258,3 +258,20 @@ async fn resume_work(host: &Host) {
     let target = ops::Target { workspace_id: String::new(), root_name: String::new(), profile: start::Profile::default() };
     host.service.resume_command("resume-work", "s-work", target).await.unwrap();
 }
+
+/// Composer reads behind a home that hangs leave one look waiting, not one each.
+// One thread: a look that was started has run once every task had its turn.
+#[tokio::test]
+async fn composer_reads_leave_one_look_for_an_account_that_hangs() {
+    let host = seeded_work().await;
+    resume_work(&host).await;
+    let held = host.service.hold_homes();
+    let reads = host.vendor.settings_reads.load(Ordering::SeqCst);
+    for _ in 0..20 {
+        host.service.composer_state(&Check::default(), "s-work", None).await.unwrap();
+    }
+    run_others().await;
+    assert_eq!(host.vendor.settings_reads.load(Ordering::SeqCst) - reads, 1);
+    drop(held);
+    host.stop().await;
+}

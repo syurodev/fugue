@@ -2,6 +2,7 @@
 //! process is started and no model is asked.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -18,6 +19,7 @@ use futures::FutureExt;
 use tokio::sync::{mpsc, Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 
+use super::fake_events::FakeEvents;
 pub(super) use super::gate::Gate;
 
 /// What the fake vendor was asked and how it behaves; one per adapter.
@@ -115,6 +117,14 @@ pub(super) struct Vendor {
     pub(super) probe_canceled: AtomicBool,
     /// The listing of one home, where it is not `models`.
     pub(super) models_of: Mutex<HashMap<String, Vec<Model>>>,
+    /// The directory each probe of a session ran in.
+    pub(super) probed_in: Mutex<Vec<PathBuf>>,
+    /// A directory whose settings give the CLI a key.
+    pub(super) key_in: Mutex<Option<PathBuf>>,
+    /// How often the host read its account settings.
+    pub(super) settings_reads: AtomicUsize,
+    /// Holds a read of the account settings.
+    pub(super) settings_gate: Gate,
     /// The next model listing panics.
     pub(super) listing_panics: AtomicBool,
 }
@@ -231,6 +241,13 @@ impl Adapter for FakeAdapter {
         .boxed()
     }
 
+    fn probe_in<'a>(&'a self, home: &'a AccountHome, dir: &'a Path, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>> {
+        self.0.probed_in.lock().unwrap().push(dir.to_owned());
+        let keyed = self.0.key_in.lock().unwrap().as_deref() == Some(dir);
+        let probed = self.probe(home, cancel);
+        async move { probed.await.map(|probe| Probe { own_sign_in: probe.own_sign_in && !keyed, ..probe }) }.boxed()
+    }
+
     fn start<'a>(&'a self, spec: &'a StartSpec, spawning: Spawning) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {
         async move {
             let vendor = Arc::clone(&self.0);
@@ -256,33 +273,6 @@ impl Adapter for FakeAdapter {
                 gone: Semaphore::new(0),
             };
             Ok(Box::new(session) as Box<dyn Session>)
-        }
-        .boxed()
-    }
-}
-
-struct FakeEvents {
-    receiver: mpsc::UnboundedReceiver<Observation>,
-    vendor: Arc<Vendor>,
-    /// The live text handed out last: the host must have let go of it before asking again.
-    partial: Option<Arc<String>>,
-}
-
-impl Drop for FakeEvents {
-    fn drop(&mut self) {
-        self.vendor.events_dropped.store(true, Ordering::SeqCst);
-    }
-}
-
-impl Events for FakeEvents {
-    fn next(&mut self) -> BoxFuture<'_, Option<Observation>> {
-        async move {
-            if let Some(partial) = self.partial.take() {
-                assert_eq!(Arc::strong_count(&partial), 1, "the live text is still held by the host");
-            }
-            let observation = self.receiver.recv().await?;
-            self.partial = observation.partial.as_ref().map(|partial| Arc::clone(&partial.text));
-            Some(observation)
         }
         .boxed()
     }

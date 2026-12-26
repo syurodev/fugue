@@ -1,4 +1,5 @@
 use fugue_vendor_contract::{CommandResult, LoginState, Observation};
+use serde_json::json;
 
 use super::{read, Plain};
 use crate::*;
@@ -100,4 +101,19 @@ fn a_title_is_asked_once_and_again_after_no_answer() {
     assert_eq!(titles.answered(again.epoch + 1, Some("stale")), None);
     assert_eq!(titles.answered(again.epoch, Some("  Fix\nbuild ")).as_deref(), Some("Fix build"));
     assert!(Titler::new(true).prompt_sent("please fix the build").is_none());
+}
+
+/// A session on a key says so in `system/init`; `none` is the CLI's word for its own sign-in.
+#[test]
+fn an_init_that_names_a_key_says_so() {
+    let cases = [(None, false), (Some(json!("none")), false), (Some(json!("")), false)];
+    let keyed = ["ANTHROPIC_API_KEY", "apiKeyHelper"].map(|source| (Some(json!(source)), true));
+    for (source, on_key) in cases.into_iter().chain(keyed).chain([(Some(json!(1)), true)]) {
+        let mut frame = json!({"type":"system","subtype":"init","session_id":"s","model":"m"});
+        if let Some(source) = source {
+            frame["apiKeySource"] = source;
+        }
+        let init = super::normalizer().normalize(frame.to_string().as_bytes()).unwrap().init.unwrap();
+        assert_eq!(init.on_key, on_key, "{frame}");
+    }
 }

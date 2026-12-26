@@ -23,6 +23,7 @@ mod dirs;
 mod failure;
 mod finish;
 mod journal;
+mod keyed;
 mod line;
 mod live;
 mod lost;

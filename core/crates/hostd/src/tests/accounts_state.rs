@@ -63,6 +63,15 @@ impl Adapter for Fake {
         })
     }
 
+    fn probe_in<'a>(
+        &'a self,
+        home: &'a AccountHome,
+        _: &'a std::path::Path,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<Probe, Error>> {
+        self.probe(home, cancel)
+    }
+
     fn start<'a>(&'a self, _: &'a StartSpec, _: Spawning) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {
         Box::pin(async { Err(Error::new(Code::Internal, "a check starts no session")) })
     }

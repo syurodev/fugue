@@ -5,7 +5,7 @@
 //! One entry for each account that was asked for, and an account is one the configuration names,
 //! so the entries are bounded by the accounts.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -37,6 +37,8 @@ struct State {
 #[derive(Default)]
 pub(super) struct Listings {
     accounts: Arc<Mutex<HashMap<String, State>>>,
+    /// The accounts a read has a look under way for.
+    looking: Arc<Mutex<HashSet<String>>>,
 }
 
 /// The account one listing is of.
@@ -47,8 +49,8 @@ pub(super) struct Of<'a> {
     pub(super) home: AccountHome,
 }
 
-fn lock(accounts: &Mutex<HashMap<String, State>>) -> MutexGuard<'_, HashMap<String, State>> {
-    accounts.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock<T>(kept: &Mutex<T>) -> MutexGuard<'_, T> {
+    kept.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The reason the Host API gives for a listing that failed.
@@ -115,7 +117,25 @@ impl Drop for Flight {
     }
 }
 
+/// A look for the listing of one account that runs behind a read.
+struct Look {
+    looking: Arc<Mutex<HashSet<String>>>,
+    account: String,
+}
+
+impl Drop for Look {
+    fn drop(&mut self) {
+        lock(&self.looking).remove(&self.account);
+    }
+}
+
 impl Listings {
+    /// The one look of `account`, unless one runs.
+    fn look(&self, account: &str) -> Option<Look> {
+        let new = lock(&self.looking).insert(account.to_owned());
+        new.then(|| Look { looking: Arc::clone(&self.looking), account: account.to_owned() })
+    }
+
     /// The kept listing of `account` as it is, and whether it is still fresh.
     fn kept(&self, account: &str) -> (Option<Arc<Listing>>, bool) {
         match lock(&self.accounts).get(account).and_then(|state| state.listing.as_ref()) {
@@ -181,10 +201,11 @@ impl VendorSessions {
             return self.listing_for(account, Duration::ZERO).await;
         }
         let (kept, fresh) = self.listings.kept(account);
-        if !fresh {
-            let (service, account) = (Arc::clone(self), account.to_owned());
+        // One look at a time: a home that hangs must not gather a task for every read.
+        if let Some(look) = (!fresh).then(|| self.listings.look(account)).flatten() {
+            let service = Arc::clone(self);
             tokio::spawn(async move {
-                service.listing_for(&account, Duration::ZERO).await;
+                service.listing_for(&look.account, Duration::ZERO).await;
             });
         }
         kept

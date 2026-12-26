@@ -2,6 +2,7 @@
 //! process half of an adapter implements these (FUG-618 for Claude).
 
 use std::fmt;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -208,6 +209,9 @@ pub trait Adapter: Send + Sync {
     /// Runs the vendor's own version and login status commands. Cancelling `cancel` kills them at
     /// once and ends the call: await it rather than drop it, so that nothing outlives the caller.
     fn probe<'a>(&'a self, home: &'a AccountHome, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>>;
+    /// [`Adapter::probe`] run in `dir`, as a session started there would read its settings: a key
+    /// or a helper that a project gives shows only from inside it.
+    fn probe_in<'a>(&'a self, home: &'a AccountHome, dir: &'a Path, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>>;
     /// Spawns one session process. What `spawning` returns runs once the process exists, also
     /// when the start fails later; it does not run when nothing was spawned.
     fn start<'a>(&'a self, spec: &'a StartSpec, spawning: Spawning) -> BoxFuture<'a, Result<Box<dyn Session>, Error>>;
