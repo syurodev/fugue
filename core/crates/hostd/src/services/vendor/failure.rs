@@ -112,7 +112,7 @@ pub(super) const ACCOUNT_CASE: &str =
      started. Rename one in the host configuration, then restart the host.";
 pub(super) const ACCOUNT_BORROWED: &str =
     "The vendor does not say that this account is signed in with its own sign-in, so nothing was started. \
-     Sign the account in, and keep API keys and key helpers out of the shared vendor settings.";
+     Sign the account in, and keep API keys and key helpers out of the vendor settings, shared and of this project.";
 pub(super) const ACCOUNT_SIGNED_OUT: &str =
     "The account of this session is signed out, so nothing was started. Sign it in, then try again.";
 pub(super) const ACCOUNT_UNCHECKED: &str = "The sign-in of this session's account could not be checked, so nothing was started. Try again.";
