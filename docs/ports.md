@@ -1024,11 +1024,25 @@ Linux too, as Go does. A limit that cannot be raised is logged and not fatal.
 - A child's limit can only be set between `fork` and `exec`, which takes `unsafe` as well. A host that raised its limit
   therefore starts every child (vendors, their checks, git) through itself: `fugue-hostd __fugue-child <limit> <program>
   <name> <args>` lowers the limit and becomes the program, with the same process id. Every child is made by
-  `nofile::command`; a new place that starts one must use it.
-  - A program that cannot be executed no longer fails the spawn: the child says so on stderr and exits with 127.
+  `nofile::command`; `internal/arch` refuses `Command::new` anywhere else in `core/crates`, outside tests.
+  - A program that cannot be executed no longer fails the spawn: the child says so on stderr, with the number of
+    the error, and exits with 127 (`nofile::EXIT_NOT_STARTED`). Whoever reads an exit code takes that for a start
+    that failed. A vendor command, a model listing and the start of a session return the error of a failed
+    start (`Process::start_failure`, by the launcher's line, so a program's own 127 stays its answer). A login
+    has begun by then: its relayed output carries the line, and it fails with 127. git exits with 127 for
+    nothing of its own, so the snapshot takes the code alone; a check of a shadow repository then found nothing
+    and the repository is kept.
+  - `exec` of the standard library is `execvp`, which gives a file the kernel refuses to `/bin/sh`. On Linux the
+    launcher therefore refuses first a file that is neither a `#!` script, its interpreters followed, nor an ELF
+    of this machine with its program headers, and a name without a slash. So a format that only `binfmt_misc`
+    knows does not run as a child, an ELF of another architecture that it would emulate among them.
+  - On macOS `exec(3)` documents the same fallback to `/bin/sh`, and nothing is refused first: an empty file or
+    a script without `#!` is run by the shell there, where the Go host fails to start it. Not tried on a Mac.
   - Linux runs `/proc/self/exe`. macOS has no name for the running image, so it runs the file the host was started from:
     after an update that is the new one, and once the file is gone children start directly, under the raised limit.
 - `crates/workspace` opens the directories above a root only to pass through them: `O_PATH` on Linux, `O_SEARCH` on macOS,
   so a root below a directory that can be searched and not listed works on both.
 - A file system that folds case (macOS by default) makes `.GIT` the same directory as `.git`: git lists nothing in it, so
   a snapshot's count of names git refuses is one lower there. The test asks the file system and expects that count.
+  The walk for nested repositories asks it too: there a `.GIT` is a repository's `.git`, elsewhere it is a
+  directory that git reads like any other, and so does the walk.

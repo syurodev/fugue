@@ -16,11 +16,17 @@ use std::sync::OnceLock;
 
 use rustix::process::{getrlimit, setrlimit, Resource, Rlimit};
 
+#[cfg(any(target_os = "linux", target_os = "android"))]
+mod image;
+
 /// The first argument of this program when all it does is start a child.
 pub const LAUNCH_ARG: &str = "__fugue-child";
 
-/// What a shell answers for a program it could not start.
-const EXIT_NOT_STARTED: u8 = 127;
+/// What the launcher exits with when it could not run the program, as a shell does.
+pub const EXIT_NOT_STARTED: u8 = 127;
+
+/// How the one line begins that the launcher then writes to stderr.
+const NOT_STARTED: &str = "fugue: a child could not be started: ";
 
 /// `OPEN_MAX`, the soft limit that setrlimit(2) of macOS names as its most, whatever the hard one
 /// says. Go reads `kern.maxfilesperproc`, which needs `unsafe` here.
@@ -94,7 +100,8 @@ fn through(launcher: &Path, soft: u64, program: &OsStr, name: &OsStr) -> Command
 /// A command of `program`, which sees `name` as its own name, under the open file limit the host
 /// was started with. Every child of the host is made here; arguments, environment, directory and
 /// pipes are set on it as on any command. After [`raise_for_host`] a program that cannot be run is
-/// not an error of the spawn: the child says so and exits with 127.
+/// not an error of the spawn: the child says so and exits with [`EXIT_NOT_STARTED`]. Whoever reads
+/// an exit code of such a child takes that one for a start that failed ([`not_started`]).
 pub fn command(program: &OsStr, name: Option<&OsStr>) -> Command {
     made(RAISED.get(), program, name.unwrap_or(program))
 }
@@ -120,17 +127,33 @@ pub fn launch(mut args: impl Iterator<Item = OsString>) -> Option<ExitCode> {
         return None;
     }
     let failed = exec(args);
-    // The kind alone: an argument may hold anything.
-    let _ = writeln!(io::stderr(), "fugue: a child could not be started: {}", failed.kind());
+    // The kind and the number alone: an argument may hold anything.
+    let _ = writeln!(io::stderr(), "{NOT_STARTED}{} (os error {})", failed.kind(), failed.raw_os_error().unwrap_or_default());
     Some(ExitCode::from(EXIT_NOT_STARTED))
+}
+
+/// Why the launcher could not run the program, when that is how a child ended: `code` is its exit
+/// code and `stderr` what it wrote there. A program that answers 127 by itself is not taken for it.
+pub fn not_started(code: Option<i32>, stderr: &[u8]) -> Option<io::Error> {
+    if code != Some(i32::from(EXIT_NOT_STARTED)) {
+        return None;
+    }
+    let last = std::str::from_utf8(stderr.strip_suffix(b"\n")?.rsplit(|byte| *byte == b'\n').next()?).ok()?;
+    let number = last.strip_prefix(NOT_STARTED)?.rsplit_once("(os error ")?.1.strip_suffix(')')?;
+    Some(io::Error::from_raw_os_error(number.parse().ok()?))
 }
 
 /// Returns only why it failed.
 fn exec(mut args: impl Iterator<Item = OsString>) -> io::Error {
     let soft = args.next().and_then(|soft| soft.to_str()?.parse().ok());
     let (Some(soft), Some(program), Some(name)) = (soft, args.next(), args.next()) else {
-        return io::ErrorKind::InvalidInput.into();
+        return rustix::io::Errno::INVAL.into();
     };
+    // `execvp` below would give what is no program to the shell.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    if let Err(refused) = image::check(Path::new(&program)) {
+        return refused;
+    }
     let limit = getrlimit(Resource::Nofile);
     // As Go does, the child is started even if its limit cannot be set.
     let _ = setrlimit(Resource::Nofile, Rlimit { current: Some(soft), ..limit });

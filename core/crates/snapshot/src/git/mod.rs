@@ -256,6 +256,10 @@ impl Git {
             drained.map_err(|err| error::io("read from git", &err))?;
             let named = warnings?.split(|b| *b == b'\n').any(|line| line.starts_with(b"error:"));
             let code = running.exit_code().await?;
+            // A git that could not be run found nothing, and the repository must not be given up.
+            if code == Some(i32::from(nofile::EXIT_NOT_STARTED)) {
+                return Err(error::unavailable("git could not be started"));
+            }
             Ok(code.is_some_and(|code| code != 0) || (code.is_some() && named))
         };
         within(self.timeout, "git", checked).await
