@@ -22,6 +22,9 @@ mod peers;
 mod real_cli;
 mod resume;
 mod served;
+mod session_close;
+mod session_end;
+mod session_tools;
 mod snapshots;
 mod spaces;
 mod steer;
@@ -51,6 +54,7 @@ use crate::config::LogLevel;
 use crate::events::EventHub;
 use crate::log::HostLogger;
 use crate::services::interaction::Approvals;
+use crate::services::sessiontools::Bridge;
 use crate::services::transcript::{Masker, Ports as TranscriptPorts, Protected, Transcripts};
 use fake::{FakeAdapter, Vendor};
 use held::HeldSnapshots;
@@ -125,21 +129,34 @@ struct Host {
     forgotten: Vec<Forgotten>,
 }
 
+/// What a test changes in the host.
+#[derive(Default)]
+struct Parts {
+    /// The approvals in place of the refusal.
+    asking: bool,
+    relay: Option<Arc<dyn RequestRelay>>,
+    no_bridge: bool,
+}
+
 impl Host {
     async fn start() -> Self {
         Self::over(Data::new().await, Arc::default()).await
     }
 
     async fn over(data: Data, vendor: Arc<Vendor>) -> Self {
-        Self::build(data, vendor, false).await
+        Self::build(data, vendor, Parts::default()).await
     }
 
     /// A host with the approvals in place of the refusal.
     async fn asking() -> Self {
-        Self::build(Data::new().await, Arc::default(), true).await
+        Self::with(Parts { asking: true, ..Parts::default() }).await
     }
 
-    async fn build(data: Data, vendor: Arc<Vendor>, asking: bool) -> Self {
+    async fn with(parts: Parts) -> Self {
+        Self::build(Data::new().await, Arc::default(), parts).await
+    }
+
+    async fn build(data: Data, vendor: Arc<Vendor>, parts: Parts) -> Self {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let records =
             VendorStore::new(Arc::clone(&data.store), data.vault.clone(), Arc::clone(&clock), Arc::new(OsRandom), Config::default())
@@ -162,7 +179,9 @@ impl Host {
         let processes = ProcessHost::new(std::env::var_os("PATH").unwrap_or_default(), |_| {});
         let claude = AccountVendor { name: "claude".to_owned(), direct_quota: true };
         let accounts = Arc::new(Accounts::new(Arc::clone(&clock), &[claude]));
-        let approvals = asking.then(|| approvals::open(&data, &hub, &logger, mask));
+        let approvals = parts.asking.then(|| approvals::open(&data, &hub, &logger, mask));
+        let relay = parts.relay.unwrap_or_else(|| approvals.as_ref().map_or_else(|| Arc::new(RefuseAll) as _, Approvals::relay));
+        let bridge = Bridge { binary: "/fugue/fugue-mcp-bridge".to_owned(), socket: "/fugue/host.sock".to_owned() };
         let ports = Ports {
             vault: data.vault.clone(),
             transcripts: Arc::clone(&transcripts),
@@ -176,9 +195,10 @@ impl Host {
             }),
             ids,
             snapshots: Arc::clone(&snapshots) as Arc<dyn TurnSnapshots>,
-            relay: approvals.as_ref().map_or_else(|| Arc::new(RefuseAll) as Arc<dyn RequestRelay>, Approvals::relay),
+            relay,
             accounts: Arc::clone(&accounts),
             processes: processes.clone(),
+            bridge: (!parts.no_bridge).then_some(bridge),
             crash_point: None,
         };
         let service = VendorSessions::open(ports).await.unwrap();
