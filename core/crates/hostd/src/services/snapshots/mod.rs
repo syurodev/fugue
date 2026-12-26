@@ -3,11 +3,14 @@
 //! `ReadTurnBaseline` answers, and the clean-up. The engine decides what is recorded and bounds
 //! every step; this module only says where, when and what is never read.
 
+mod credentials;
+mod host;
 mod port;
 #[cfg(test)]
 mod tests;
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -23,6 +26,8 @@ use tokio_util::sync::CancellationToken;
 use crate::config::LogLevel;
 use crate::log::HostLogger;
 
+pub(crate) use host::for_host;
+
 /// The bound of one step around a turn. Below the session runtime's own cap of 10 s, so that a
 /// slow directory is left out of a turn that keeps the others, and the turn does not lose all.
 const TURN_CAP: Duration = Duration::from_secs(8);
@@ -33,42 +38,27 @@ const CLEAN_UP_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// how many of them work.
 const TASKS: usize = 64;
 
-/// Where under the home directory the user's own credentials lie. A session whose directory holds
-/// them, as a home directory does, records none of them.
-const CREDENTIALS: [&str; 9] = [
-    ".ssh",
-    ".gnupg",
-    ".aws",
-    ".config/gcloud",
-    ".config/gh/hosts.yml",
-    ".netrc",
-    ".git-credentials",
-    ".claude/.credentials.json",
-    ".codex/auth.json",
-];
-
 /// What the service is built from.
 pub(crate) struct Setup {
     pub(crate) data_dir: PathBuf,
     /// Directories of the host that no snapshot reads, next to the data directory.
     pub(crate) private_dirs: Vec<PathBuf>,
     pub(crate) env: HostEnv,
+    /// The environment of the host, for where programs keep their credentials.
+    pub(crate) vars: Vec<(OsString, OsString)>,
+    /// [`TURN_CAP`], shorter in a test.
+    pub(crate) turn_cap: Duration,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) ids: Arc<dyn IdGenerator>,
     pub(crate) logger: Arc<HostLogger>,
 }
 
-/// The priming of one session's directory.
-struct Warming {
-    task: Option<Task>,
-    /// Cancelled once the priming ended, however it ended.
-    done: CancellationToken,
-}
-
 pub(crate) struct Snapshots {
     turns: Arc<Turns>,
     logger: Arc<HostLogger>,
-    warming: Mutex<HashMap<String, Warming>>,
+    /// The priming of each session's directory.
+    warming: Mutex<HashMap<String, Task>>,
+    turn_cap: Duration,
     supervisor: Supervisor,
 }
 
@@ -82,10 +72,9 @@ impl Snapshots {
         }
         let mut protected = setup.private_dirs;
         protected.push(setup.data_dir.clone());
-        if let Some(home) = &setup.env.home {
-            protected.extend(CREDENTIALS.iter().map(|place| home.join(place)));
-        }
-        let limits = Limits { turn_cap: TURN_CAP, ..Limits::default() };
+        protected.extend(credentials::places(setup.env.home.as_deref(), &setup.vars));
+        let turn_cap = setup.turn_cap;
+        let limits = Limits { turn_cap, ..Limits::default() };
         let config = Config { dir: setup.data_dir.join("snapshots"), git, env: setup.env, limits, protected };
         let turns = Arc::new(Turns::new(Store::new(config), setup.ids, setup.clock));
         let logger = setup.logger;
@@ -95,7 +84,7 @@ impl Snapshots {
         let supervisor = Supervisor::new(&CancellationToken::new(), tasks, report);
         let (cleaned, log) = (Arc::clone(&turns), Arc::clone(&logger));
         supervisor.spawn("snapshots.clean-up", move |stop| clean_up(cleaned, log, stop))?;
-        Ok(Arc::new(Self { turns, logger, warming: Mutex::default(), supervisor }))
+        Ok(Arc::new(Self { turns, logger, warming: Mutex::default(), turn_cap, supervisor }))
     }
 
     /// What the file at `path` (canonical, absolute) held when the turn of this session that
@@ -109,7 +98,7 @@ impl Snapshots {
         self.supervisor.shutdown(deadline).await
     }
 
-    fn warming(&self) -> MutexGuard<'_, HashMap<String, Warming>> {
+    fn warming(&self) -> MutexGuard<'_, HashMap<String, Task>> {
         self.warming.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

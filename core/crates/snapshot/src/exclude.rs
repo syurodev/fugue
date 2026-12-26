@@ -2,7 +2,7 @@
 //! directories.
 
 use std::collections::HashSet;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
@@ -121,33 +121,85 @@ pub(crate) fn denied_unless_open(rel: &[u8], open: &HashSet<Vec<u8>>) -> bool {
     }
 }
 
-/// The directories no snapshot reads, whatever a work tree holds: the data directory above all.
+/// The places no snapshot reads, whatever a work tree holds: the data directory above all. It is
+/// made for one call, with the links as they are then.
 #[derive(Default)]
-pub(crate) struct Protected(Vec<PathBuf>);
+pub(crate) struct Protected {
+    places: Vec<PathBuf>,
+    /// The home directory, as written and as its links resolve.
+    homes: Vec<PathBuf>,
+    /// Where the links among the dot entries at the top of the home lead.
+    linked: Vec<PathBuf>,
+}
 
 impl Protected {
     /// Each directory as written and as its links resolve, also for one that does not exist yet.
-    pub(crate) fn new(dirs: &[PathBuf]) -> Self {
-        let mut all = Vec::with_capacity(dirs.len() * 2);
-        for dir in dirs {
-            all.push(dir.clone());
-            if let Some(real) = resolved(dir).filter(|real| real != dir) {
-                all.push(real);
-            }
-        }
-        Self(all)
+    /// It reads the file system.
+    pub(crate) fn new(dirs: &[PathBuf], home: Option<&Path>) -> Self {
+        let homes = home.map(|home| both(&[home.to_path_buf()])).unwrap_or_default();
+        Self { places: both(dirs), homes, linked: home.map(dot_links).unwrap_or_default() }
     }
 
-    /// Whether `path`, absolute, is one of them or inside one.
+    /// Whether `path`, absolute, is one of the places or inside one.
     pub(crate) fn covers(&self, path: &Path) -> bool {
-        self.0.iter().any(|dir| path.starts_with(dir))
+        self.places.iter().any(|dir| path.starts_with(dir))
     }
 
-    /// The protected directories below `tree`, relative to it.
-    pub(crate) fn below(&self, tree: &Path) -> Vec<Vec<u8>> {
-        let below = self.0.iter().filter_map(|dir| dir.strip_prefix(tree).ok());
-        below.map(|rel| rel.as_os_str().as_bytes().to_vec()).filter(|rel| !rel.is_empty()).collect()
+    /// The homes that are `root` or below it.
+    fn homes_in<'a>(&'a self, root: &'a Path) -> impl Iterator<Item = &'a PathBuf> {
+        self.homes.iter().filter(move |home| home.starts_with(root))
     }
+
+    /// Whether a snapshot of `root` leaves out `path`, inside it: one of the places or, when `root`
+    /// is a home directory or holds one, what is under a dot entry at the top of that home.
+    pub(crate) fn hides(&self, root: &Path, path: &Path) -> bool {
+        self.covers(path)
+            || self.homes_in(root).any(|home| {
+                let first = path.strip_prefix(home).ok().and_then(|rel| rel.components().next());
+                first.is_some_and(|name| is_dot(name.as_os_str()))
+                    || self.linked.iter().any(|to| !root.starts_with(to) && path.starts_with(to))
+            })
+    }
+
+    /// The patterns that keep git from naming what [`Protected::hides`] below `root`.
+    pub(crate) fn patterns(&self, root: &Path) -> Vec<OsString> {
+        let linked = self.homes_in(root).next().map(|_| self.linked.iter()).into_iter().flatten();
+        let below = self.places.iter().chain(linked).filter_map(|dir| dir.strip_prefix(root).ok());
+        let mut out: Vec<OsString> = below.map(|rel| rel.as_os_str().as_bytes()).filter(|rel| !rel.is_empty()).map(anchored_dir).collect();
+        for home in self.homes_in(root).filter_map(|home| home.strip_prefix(root).ok()) {
+            let mut pattern = anchored(home.as_os_str().as_bytes());
+            if !home.as_os_str().is_empty() {
+                pattern.push("/");
+            }
+            pattern.push(".*");
+            out.push(pattern);
+        }
+        out
+    }
+}
+
+fn is_dot(name: &OsStr) -> bool {
+    name.as_bytes().starts_with(b".")
+}
+
+fn both(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut all = Vec::with_capacity(dirs.len() * 2);
+    for dir in dirs {
+        all.push(dir.clone());
+        if let Some(real) = resolved(dir).filter(|real| real != dir) {
+            all.push(real);
+        }
+    }
+    all
+}
+
+/// The targets of the dot entries of `home` that are links.
+fn dot_links(home: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(home) else { return Vec::new() };
+    let links = entries
+        .filter_map(std::result::Result::ok)
+        .filter(|entry| is_dot(&entry.file_name()) && entry.file_type().is_ok_and(|kind| kind.is_symlink()));
+    links.filter_map(|entry| std::fs::canonicalize(entry.path()).ok()).collect()
 }
 
 /// `dir` with the links of its nearest existing parent resolved.
@@ -167,20 +219,27 @@ fn anchored(path: &[u8]) -> OsString {
         }
         out.push(b);
     }
-    out.push(b'/');
     OsString::from_vec(out)
 }
 
-/// The patterns handed to git's `-x`, in the order of the Go host, then the protected directories.
-/// The `open` directories are taken back from the deny list before the configured extras.
-pub(crate) fn patterns(extra: &[String], protected: &[Vec<u8>], open: &HashSet<Vec<u8>>) -> Vec<OsString> {
+/// [`anchored`], for a directory only.
+fn anchored_dir(path: &[u8]) -> OsString {
+    let mut out = anchored(path);
+    out.push("/");
+    out
+}
+
+/// The patterns handed to git's `-x`, in the order of the Go host, then `below`, the directories
+/// recorded on their own. The `open` directories are taken back from the deny list before the
+/// configured extras.
+pub(crate) fn patterns(extra: &[String], below: &[Vec<u8>], open: &HashSet<Vec<u8>>) -> Vec<OsString> {
     let dirs = DIRS.iter().map(|dir| OsString::from(format!("{dir}/")));
     let files = FILES.iter().map(OsString::from);
     let back = open.iter().filter(|dir| denied_name(last(dir))).map(|dir| {
         let mut pattern = OsString::from("!");
-        pattern.push(anchored(dir));
+        pattern.push(anchored_dir(dir));
         pattern
     });
     let extra = extra.iter().map(|raw| raw.trim()).filter(|raw| !raw.is_empty()).map(OsString::from);
-    dirs.chain(files).chain(back).chain(extra).chain(protected.iter().map(|path| anchored(path))).collect()
+    dirs.chain(files).chain(back).chain(extra).chain(below.iter().map(|path| anchored_dir(path))).collect()
 }

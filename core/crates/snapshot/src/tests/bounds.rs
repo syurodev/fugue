@@ -48,7 +48,7 @@ fn a_protected_directory_that_is_not_there_yet_is_known_by_its_real_path() {
     let temp = super::Temp::new();
     std::fs::create_dir(temp.0.join("real")).unwrap();
     symlink(temp.0.join("real"), temp.0.join("link")).unwrap();
-    let protected = Protected::new(&[temp.0.join("link/data/deeper")]);
+    let protected = Protected::new(&[temp.0.join("link/data/deeper")], None);
     assert!(protected.covers(&temp.0.join("real/data/deeper/f")));
 }
 

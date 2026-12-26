@@ -14,7 +14,9 @@ use fugue_vendor_contract::{transition, Activity, Events, Fact, FactKind, Sessio
 use fugue_vendorstore::{Event, Session as Record};
 use futures::FutureExt;
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 
+use super::deliver::SNAPSHOT_CAP;
 use super::failure::{public, vault_locked, Failed};
 use super::live::{Command, Live, Reply, Signal};
 use super::recover::Recorded;
@@ -88,6 +90,8 @@ pub(super) struct Actor {
     pub(super) closed_turns: HashSet<String>,
     /// The turn baseline of each open turn.
     pub(super) baselines: HashMap<String, Option<String>>,
+    /// Set when the session ends with turns open: their end snapshots share this one deadline.
+    pub(super) ends_by: Option<Instant>,
     pub(super) slash_commands: Vec<SlashCommand>,
     /// The title last written and one that waits for an unlocked vault; memory only.
     pub(super) title: String,
@@ -118,6 +122,7 @@ impl Actor {
             turns: BTreeSet::new(),
             closed_turns: HashSet::new(),
             baselines: HashMap::new(),
+            ends_by: None,
             slash_commands: Vec::new(),
             title: String::new(),
             pending_title: String::new(),
@@ -279,6 +284,11 @@ impl Actor {
         } else {
             Err(vault_locked())
         }
+    }
+
+    /// From here on the turns that end share one deadline for their snapshots.
+    pub(super) fn end_together(&mut self) {
+        self.ends_by.get_or_insert_with(|| Instant::now() + SNAPSHOT_CAP);
     }
 
     pub(super) fn fugue_turn(&self) -> Option<String> {

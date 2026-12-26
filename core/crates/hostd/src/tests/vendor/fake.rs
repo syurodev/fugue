@@ -1,7 +1,6 @@
 //! A vendor that does what a test tells it: the adapter, its session and its observations. No
 //! process is started and no model is asked.
 
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -9,7 +8,6 @@ use std::time::Duration;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::redact::Secret;
 use fugue_process::{Identity, Reason, StopProof, StopStatus};
-use fugue_snapshot::TurnEnd;
 use fugue_vendor_contract::{
     turn_not_running, AccountHome, Adapter, Capability, CloseReason, Controls, Decision, Events, ExitStatus, Input, Model, Observation,
     PeerOwner, Probe, Session, Spawning, StartSpec, TurnRef,
@@ -18,8 +16,6 @@ use futures::future::BoxFuture;
 use futures::FutureExt;
 use tokio::sync::{mpsc, Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
-
-use crate::services::vendor::TurnSnapshots;
 
 /// A step a test can hold: `entered` says the fake reached it, `release` lets it go on.
 #[derive(Default)]
@@ -44,7 +40,7 @@ impl Gate {
         self.release.notify_one();
     }
 
-    async fn pass(&self) {
+    pub(super) async fn pass(&self) {
         if self.held.load(Ordering::SeqCst) {
             self.entered.notify_one();
             self.release.notified().await;
@@ -367,29 +363,5 @@ impl Session for FakeSession {
 
     fn take_events(&self) -> Option<Box<dyn Events>> {
         self.events.lock().unwrap().take().map(|events| Box::new(events) as Box<dyn Events>)
-    }
-}
-
-/// Turn snapshots a test can hold, as a slow working directory would.
-#[derive(Default)]
-pub(super) struct HeldSnapshots {
-    pub(super) gate: Gate,
-}
-
-impl TurnSnapshots for HeldSnapshots {
-    fn begin<'a>(&'a self, _session: &'a str, _cwd: &'a Path) -> BoxFuture<'a, Option<String>> {
-        async {
-            self.gate.pass().await;
-            None
-        }
-        .boxed()
-    }
-
-    fn discard<'a>(&'a self, _session: &'a str, _baseline: Option<String>) -> BoxFuture<'a, ()> {
-        async {}.boxed()
-    }
-
-    fn end<'a>(&'a self, session: &'a str, turn: &'a str, baseline: Option<String>) -> BoxFuture<'a, TurnEnd> {
-        async move { crate::services::vendor::NoSnapshots.end(session, turn, baseline).await }.boxed()
     }
 }

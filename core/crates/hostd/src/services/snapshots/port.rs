@@ -3,24 +3,25 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use fugue_snapshot::{NestedBounds, Root, TurnEnd, Turns};
 use fugue_transcript::TURN_DIFF_UNAVAILABLE;
 use futures::future::BoxFuture;
 use futures::FutureExt;
-use tokio_util::sync::CancellationToken;
+use tokio::time::Instant;
 
-use super::{Snapshots, Warming, TURN_CAP};
+use super::Snapshots;
 use crate::config::LogLevel;
 use crate::services::vendor::TurnSnapshots;
 
 /// The session's directory and the repositories inside it, each a directory of its own, named in
-/// the changes by its place below. A search that fails or is late leaves the one directory; the
-/// engine then counts what it cannot see into, and the item says partial.
-async fn roots(turns: &Turns, cwd: &Path) -> Vec<Root> {
+/// the changes by its place below. A search that fails or is not done within `limit` leaves the
+/// one directory; the engine then counts what it cannot see into, and the item says partial.
+async fn roots(turns: &Turns, cwd: &Path, limit: Duration) -> Vec<Root> {
     let mut roots = vec![Root::single(cwd)];
     let search = turns.nested_repositories(cwd, NestedBounds::default());
-    let found = tokio::time::timeout(TURN_CAP / 4, search).await;
+    let found = tokio::time::timeout(limit, search).await;
     for path in found.ok().and_then(Result::ok).map(|found| found.paths).unwrap_or_default() {
         let Ok(below) = path.strip_prefix(cwd) else { continue };
         let label = below.to_string_lossy().into_owned();
@@ -30,16 +31,14 @@ async fn roots(turns: &Turns, cwd: &Path) -> Vec<Root> {
 }
 
 impl TurnSnapshots for Snapshots {
-    /// Primes the directory in the background, so that the first turn's start is incremental.
+    /// Primes the directory in the background, so that the first turn's start is incremental. A
+    /// turn that starts meanwhile meets it in the engine, directory by directory.
     fn attach(&self, session: &str, cwd: &Path) {
-        let done = CancellationToken::new();
-        // Dropped with the task, also with one that is never started.
-        let finished = done.clone().drop_guard();
         let (turns, logger, cwd) = (Arc::clone(&self.turns), Arc::clone(&self.logger), cwd.to_owned());
+        let search = self.turn_cap / 4;
         let task = self.supervisor.spawn("snapshots.warm", move |stop| async move {
-            let _finished = finished;
             let prime = async {
-                let roots = roots(&turns, &cwd).await;
+                let roots = roots(&turns, &cwd, search).await;
                 turns.warm(&roots).await
             };
             tokio::select! {
@@ -52,19 +51,19 @@ impl TurnSnapshots for Snapshots {
             }
             Ok(())
         });
-        self.warming().insert(session.to_owned(), Warming { task: task.ok(), done });
+        // Refused when too many sessions start at once: the first turn then reads it cold.
+        if let Ok(task) = task {
+            self.warming().insert(session.to_owned(), task);
+        }
     }
 
     fn begin<'a>(&'a self, session: &'a str, cwd: &'a Path) -> BoxFuture<'a, Option<String>> {
         async move {
-            // A turn that starts during the priming waits for it, under the caller's cap: the two
-            // never read the same cold directory side by side.
-            let warmed = self.warming().get(session).map(|warming| warming.done.clone());
-            if let Some(warmed) = warmed {
-                warmed.cancelled().await;
-            }
-            let roots = roots(&self.turns, cwd).await;
-            match self.turns.begin(session, &roots).await {
+            // One deadline for the search and the snapshot.
+            let deadline = Instant::now() + self.turn_cap;
+            let roots = roots(&self.turns, cwd, self.turn_cap / 4).await;
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.turns.begin_within(session, &roots, left).await {
                 Ok(id) => {
                     for left in self.turns.left_out(&id) {
                         // The reason names no path; the label would.
@@ -111,9 +110,9 @@ impl TurnSnapshots for Snapshots {
         .boxed()
     }
 
+    /// Stops the priming without waiting for it, and forgets what the session holds.
     fn release(&self, session: &str) {
-        let warming = self.warming().remove(session);
-        if let Some(task) = warming.and_then(|warming| warming.task) {
+        if let Some(task) = self.warming().remove(session) {
             task.stop();
         }
         self.turns.release_session(session);

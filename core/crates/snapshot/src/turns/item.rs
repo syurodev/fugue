@@ -6,6 +6,22 @@ use crate::diff::{Change, ChangeKind};
 
 /// The most files one item lists; its counts cover every change.
 pub const MAX_DIFF_FILES: usize = 2000;
+/// The most the list may take once encoded. The item's content has a limit of 1 MiB, and a list
+/// over it is lost whole; this leaves room for what masking adds.
+const MAX_LIST_BYTES: usize = 512 << 10;
+/// What one entry takes beside its path: the field names, the verb and two counts.
+const ENTRY_BYTES: usize = 96;
+
+/// What `path` takes in JSON, where a byte may become an escape of six.
+fn encoded(path: &str) -> usize {
+    let escaped = |c: char| match c {
+        '"' | '\\' => 2,
+        '<' | '>' | '&' | '\u{2028}' | '\u{2029}' => 6,
+        c if c < ' ' => 6,
+        c => c.len_utf8(),
+    };
+    ENTRY_BYTES + path.chars().map(escaped).sum::<usize>()
+}
 
 /// The metadata of a turn whose changes could not be read.
 pub(crate) fn unavailable() -> TurnDiffMetadata {
@@ -73,10 +89,18 @@ pub fn turn_diff_item(changes: &[Change], skipped: usize) -> (TurnDiffMetadata, 
         metadata.lines_added += change.added.max(0);
         metadata.lines_removed += change.removed.max(0);
     }
+    let mut room = MAX_LIST_BYTES;
     let files: Vec<TurnDiffFile> = changes
         .iter()
         .take(MAX_DIFF_FILES)
         .map(|c| TurnDiffFile { path: c.path_text(), change: verb(c.kind).to_owned(), added: c.added, removed: c.removed })
+        .take_while(|file| match room.checked_sub(encoded(&file.path)) {
+            Some(left) => {
+                room = left;
+                true
+            }
+            None => false,
+        })
         .collect();
     let skipped = skipped + changes.len() - files.len();
     if skipped > 0 {

@@ -1,10 +1,13 @@
 //! What the actor writes: events at the expected sequence and the transcript items.
 
+use fugue_snapshot::TurnEnd;
 use fugue_transcript::{Content, Item, Kind, Metadata};
 use fugue_vendor_contract::Activity;
 use fugue_vendorstore::Event;
+use tokio::time::{timeout_at, Instant};
 
 use super::actor::{Actor, Fault, SESSION_CLOSED, TURN_ENDED};
+use super::deliver::SNAPSHOT_CAP;
 use crate::config::LogLevel;
 
 impl Actor {
@@ -44,12 +47,29 @@ impl Actor {
     /// The turn's changes, then the notice of its secret scan, both before its end is appended.
     async fn record_turn_diff(&mut self, turn: &str) {
         let Some(baseline) = self.baselines.remove(turn) else { return };
-        let ended = self.host.snapshots.end(&self.info.id, turn, baseline).await;
+        let ended = self.end_snapshot(turn, baseline).await;
         let content = ended.content.map(Content::TurnDiff);
         self.record_of_turn(turn, Kind::TurnDiff, Metadata::TurnDiff(ended.metadata), content).await;
         if let Some((metadata, content)) = ended.notice {
             self.record_of_turn(turn, Kind::Notice, Metadata::Notice(metadata), Some(Content::Notice(content))).await;
         }
+    }
+
+    /// The difference of `turn`. None is taken while the host stops, which must not wait for it,
+    /// and one that is not there by its deadline is given up. Either way the baseline is released.
+    async fn end_snapshot(&self, turn: &str, baseline: Option<String>) -> TurnEnd {
+        let by = self.ends_by.unwrap_or_else(|| Instant::now() + SNAPSHOT_CAP);
+        let end = self.host.snapshots.end(&self.info.id, turn, baseline.clone());
+        tokio::select! {
+            biased;
+            () = self.live.host_stops() => {}
+            ended = timeout_at(by, end) => if let Ok(ended) = ended {
+                return ended;
+            },
+        }
+        self.log(LogLevel::Info, &format!("vendor turn end snapshot not taken turn_id={turn}"));
+        self.host.snapshots.discard(&self.info.id, baseline).await;
+        TurnEnd::unavailable()
     }
 
     /// Stores an item the turn's end does not wait on: a failure is logged.
@@ -84,7 +104,8 @@ impl Actor {
         })
     }
 
-    /// Takes the baseline of `turn`, waiting no longer than the cap.
+    /// Holds `turn` as open with the baseline it started from, and marks it for the overlap of
+    /// sessions.
     pub(super) fn track(&mut self, turn: &str, baseline: Option<String>) {
         self.turns.insert(turn.to_owned());
         self.baselines.insert(turn.to_owned(), baseline);

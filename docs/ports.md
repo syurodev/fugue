@@ -796,8 +796,8 @@ Stricter than the Go host, or different:
 - A turn takes a list of directories, worked on several at a time under one cap. Paths carry the
   directory's label when it has one. A directory that cannot be recorded makes the item partial.
 - Maintenance keeps no records: it keeps the refs of the snapshots the process holds, drops the others,
-  repacks and prunes what changed, and removes a shadow repository whose project is gone or that was
-  idle for the retention. One over its size ceiling once packed is kept and reported. The Go host never
+  repacks and prunes what changed, and removes a shadow repository that was idle for the retention, or
+  whose project is gone and that was not used for seven days. One over its size ceiling once packed is kept and reported. The Go host never
   calls its `Maintain`.
 - What is ignored or hidden, what `partial` means and how damage is mended differ as
   [ADR 0014](adr/0014-core-turn-snapshots-stricter.md) says.
@@ -819,14 +819,14 @@ with its item, its notice and the baselines before, after and when the session i
 | Need | Where |
 | --- | --- |
 | git, one engine over `<data>/snapshots` | Located once at start. Without a usable git the host runs and every turn says `unavailable` |
-| What is never read | The data directory, the socket and runtime directories, and the user's own credentials under the home directory (`.ssh`, `.gnupg`, `.aws`, `.config/gcloud`, `.config/gh/hosts.yml`, `.netrc`, `.git-credentials`, `.claude/.credentials.json`, `.codex/auth.json`) |
-| Directories of a turn | The session's root as the workspace service validated it, and the repositories inside it from `nested_repositories` (2 s; late means the root alone, and the item says `partial`) |
-| A session attaches (start, resume) | `warm` in the background; a turn that starts meanwhile waits for it under its own cap |
-| Before a turn's input, and a vendor's own turn | `begin`, within the runtime's 10 s; the engine's cap is 8 s, so a slow directory is left out and the rest is recorded |
+| What is never read | The data directory, the socket and runtime directories, the places of credentials that `services/snapshots/credentials.rs` lists or a variable such as `GNUPGHOME` names, and for a session in the home directory or above it every dot entry at the top of the home |
+| Directories of a turn | The session's root as the workspace service validated it, and the repositories inside it from `nested_repositories` (2 s of the turn's 8 s; late means the root alone, and the item says `partial`) |
+| A session attaches (start, resume) | `warm` in the background; a turn that starts meanwhile waits 2 s for a directory that is being primed, then leaves it out |
+| Before a turn's input, and a vendor's own turn | `begin`, within the runtime's 10 s; the search and the engine share 8 s, so a slow directory is left out and the rest is recorded. A stop or a close ends the wait |
 | A delivery that fails | `discard` |
 | The turn exists | `track` |
-| The turn ends | `end`, then the `turn_diff` item and the `possible_secret` notice, before the end is appended |
-| The session ends | The priming is stopped and `release_session` drops what it held, baselines included |
+| The turn ends | `end`, then the `turn_diff` item and the `possible_secret` notice, before the end is appended. While the host stops none is taken and the item says `unavailable`; the turns that end with their session share one cap |
+| The session ends | The priming is stopped, without waiting for it as the Go host does, and `release_session` drops what it held, baselines included |
 | `ReadTurnBaseline` | App only; the path is confined to the root like a read, then looked up in memory by session |
 | Clean-up | `maintain` a minute after start and every 24 h; counts and the keys of oversized shadows are logged |
 | Host stop | The sessions end their turns, then the priming and the clean-up are stopped |

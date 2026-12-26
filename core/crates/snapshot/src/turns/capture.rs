@@ -12,10 +12,13 @@ use tokio::time::{timeout_at, Instant};
 
 use super::{LeftOut, Pin, Root, Started, Turns};
 use crate::error::{self, Result};
-use crate::repo::{Captured, Context, Repo, Slot};
+use crate::looks::Look;
+use crate::repo::{project_key, Captured, Context, Repo, Slot};
 
 /// The turn caps the priming of a directory may take.
 pub(super) const WARM_CAPS: u32 = 6;
+/// The part of the turn cap a turn's start waits for a directory that is being primed.
+const PRIMING_SHARE: u32 = 4;
 
 /// What a snapshot is for, and by when it is wanted.
 #[derive(Clone, Copy)]
@@ -64,8 +67,10 @@ impl Turns {
             pin.missing.push(LeftOut { label, reason: err.to_string() });
             failure.get_or_insert(err);
         };
-        for root in roots {
-            match self.store.repo(&root.path) {
+        // All at once: a hung mount holds back its own directory only.
+        let found = join_all(roots.iter().map(|root| self.locate(context, &root.path, how))).await;
+        for (root, found) in roots.iter().zip(found) {
+            match found {
                 Ok(repo) => {
                     repo.holds.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
                     pin.holders.push(Arc::clone(&repo));
@@ -100,6 +105,30 @@ impl Turns {
         failure
     }
 
+    /// The repository of the directory `dir`, by the deadline of the call.
+    async fn locate(&self, context: &Context, dir: &Path, how: How) -> Result<Arc<Repo>> {
+        if matches!(how, How::Turn(_)) {
+            self.backoff.check(dir, self.clock.now())?;
+        }
+        let mut started = None;
+        let work = async {
+            let hold = self.store.looks().hold(Look::Name, dir).await?;
+            started = Some(Instant::now());
+            let named = dir.to_path_buf();
+            let job = tokio::task::spawn_blocking(move || {
+                let _hold = hold;
+                project_key(&named)
+            });
+            let (key, real) = job.await.map_err(|_| error::internal("work on the project stopped"))??;
+            self.store.repo_of(dir, key, real, &context.protected)
+        };
+        let found = timeout_at(how.deadline(), work).await.unwrap_or_else(|_| Err(error::timed_out("the project path")));
+        if let Err(err) = &found {
+            self.strike(err, started, dir);
+        }
+        found
+    }
+
     /// One snapshot, in its turn and by its deadline. A directory that used a whole cap is left
     /// alone for a while, so that it does not cost every turn that long. Waiting for the
     /// repository or for a place is not the directory being slow.
@@ -118,19 +147,34 @@ impl Turns {
             self.backoff.check(&repo.work_tree, self.clock.now())?;
         }
         let mut started = None;
+        let priming_wait = self.store.limits().turn_cap / PRIMING_SHARE;
         let work = async {
             let closed = |_| error::internal("the snapshots are closed");
-            let _own = own.acquire().await.map_err(closed)?;
-            let lease = repo.lock().await?;
+            let place = async {
+                let own = own.acquire().await.map_err(closed)?;
+                Ok::<_, Error>((own, repo.lock().await?))
+            };
+            // A turn's start waits a short while only for a directory that is being primed: one
+            // that does not answer must not cost the turn its whole cap.
+            let (_own, lease) = if matches!(how, How::Turn(_)) && slot == Slot::Before {
+                tokio::select! {
+                    biased;
+                    place = place => place?,
+                    () = repo.primed_for(priming_wait) => return Err(error::timed_out("the priming of the directory")),
+                }
+            } else {
+                place.await?
+            };
+            let _priming = matches!(how, How::Warm(_)).then(|| repo.priming());
             let _slot = self.slots.acquire().await.map_err(closed)?;
             started = Some(Instant::now());
             repo.capture_locked(context, &lease, id, slot, below).await
         };
         let captured = timeout_at(how.deadline(), work).await.unwrap_or_else(|_| Err(error::timed_out("the turn snapshot")));
-        match (&captured, how) {
-            (Ok(_), _) => self.backoff.clear(&repo.work_tree),
-            (Err(err), How::Turn(_)) => self.strike(err, started, &repo.work_tree),
-            (Err(_), How::Warm(_)) => {}
+        // A priming that used up its cap counts too: the next turn would meet the same.
+        match &captured {
+            Ok(_) => self.backoff.clear(&repo.work_tree),
+            Err(err) => self.strike(err, started, &repo.work_tree),
         }
         captured
     }

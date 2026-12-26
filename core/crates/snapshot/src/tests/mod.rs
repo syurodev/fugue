@@ -6,6 +6,7 @@ mod damage;
 mod edges;
 mod hostile;
 mod ignored;
+mod looks;
 mod missed;
 mod nested;
 // The vectors hold names that are not UTF-8, which only Linux file systems take.
@@ -13,6 +14,7 @@ mod nested;
 mod parity;
 mod parity_turns;
 mod review_engine;
+mod review_host;
 mod review_rules;
 mod review_small;
 mod stubs;

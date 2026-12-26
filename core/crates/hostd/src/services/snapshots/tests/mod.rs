@@ -1,5 +1,7 @@
 //! The service over a real git and a real engine, in directories of the test.
 
+mod review;
+
 use std::fs;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -10,9 +12,8 @@ use std::sync::Arc;
 use fugue_platform::clock::SystemClock;
 use fugue_platform::ids::Sequence;
 use fugue_snapshot::{BaselineStatus, HostEnv};
-use tokio_util::sync::CancellationToken;
 
-use super::{Setup, Snapshots, Warming};
+use super::{Setup, Snapshots, TURN_CAP};
 use crate::config::LogLevel;
 use crate::log::HostLogger;
 use crate::services::vendor::TurnSnapshots;
@@ -27,6 +28,11 @@ struct Host {
 impl Host {
     /// A host whose user's home is `<dir>/home` and whose data directory is `<dir>/data`.
     async fn start() -> Self {
+        Self::with(|_, _| {}).await
+    }
+
+    /// `adjust` sees the directory of the test before the service is built.
+    async fn with(adjust: impl FnOnce(&Path, &mut Setup)) -> Self {
         static DIRS: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!("fugue-hostd-ts-{}-{}", std::process::id(), DIRS.fetch_add(1, Ordering::Relaxed)));
         let _ = fs::remove_dir_all(&dir);
@@ -36,14 +42,17 @@ impl Host {
         let dir = fs::canonicalize(&dir).unwrap();
         let logger = Arc::new(HostLogger::open(&dir.join("data"), fugue_rpc::current_euid().unwrap(), LogLevel::Debug).unwrap());
         let env = HostEnv { path: std::env::var_os("PATH").unwrap_or_default(), home: Some(dir.join("home")), xdg_config_home: None };
-        let setup = Setup {
+        let mut setup = Setup {
             data_dir: dir.join("data"),
             private_dirs: Vec::new(),
             env,
+            vars: Vec::new(),
+            turn_cap: TURN_CAP,
             clock: Arc::new(SystemClock),
             ids: Arc::new(Sequence::new("snap")),
             logger,
         };
+        adjust(&dir, &mut setup);
         Self { snapshots: Snapshots::open(setup).await.unwrap(), dir }
     }
 
@@ -107,7 +116,7 @@ async fn a_turn_lists_its_changes_and_serves_the_start_until_the_session_ends() 
     host.snapshots.release(SESSION);
     assert_eq!(host.snapshots.baseline(SESSION, &repo.join("a.txt")).status, BaselineStatus::None);
     assert_eq!(host.snapshots.turns.held(), 0);
-    host.snapshots.close(super::TURN_CAP).await.unwrap();
+    host.snapshots.close(TURN_CAP).await.unwrap();
 }
 
 #[tokio::test]
@@ -136,6 +145,8 @@ async fn a_session_in_the_home_directory_records_no_credential() {
         ".claude/.credentials.json",
         ".codex/auth.json",
         ".config/gh/hosts.yml",
+        "Library/Keychains/login.keychain",
+        "snap/firefox/common/logins.json",
     ];
     for (at, name) in secrets.iter().enumerate() {
         write(&home.join(name), &format!("credential {at} before\n"));
@@ -167,25 +178,6 @@ async fn a_turn_that_adds_a_key_gets_a_notice_that_does_not_hold_it() {
     let (metadata, content) = ended.notice.unwrap();
     assert_eq!((metadata.code.as_str(), metadata.findings), ("possible_secret", 1));
     assert!(!content.text.contains(&key));
-}
-
-#[tokio::test]
-async fn a_start_waits_for_the_priming_of_its_session() {
-    let host = Host::start().await;
-    let repo = host.dir.join("repo");
-    write(&repo.join("a.txt"), "one\n");
-    let priming = CancellationToken::new();
-    host.snapshots.warming().insert(SESSION.to_owned(), Warming { task: None, done: priming.clone() });
-    let mut begin = host.snapshots.begin(SESSION, &repo);
-    // Asked first on every poll, it would be done first without the wait: the other session
-    // reads the same directory, behind it.
-    tokio::select! {
-        biased;
-        _ = &mut begin => panic!("the start did not wait for the priming"),
-        other = host.snapshots.begin("s-2", &repo) => assert!(other.is_some()),
-    }
-    priming.cancel();
-    assert!(begin.await.is_some());
 }
 
 #[tokio::test]

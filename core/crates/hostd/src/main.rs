@@ -26,7 +26,6 @@ use fugue_platform::errcode::Error;
 use fugue_platform::ids::{OsRandom, UuidV7};
 use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, RpcRouter, ShutdownHandle, UnixServerBuilder};
 use fugue_secretstore::SecretStore;
-use fugue_snapshot::HostEnv;
 use fugue_storage::Store;
 use fugue_vault::{SqlKeyringStore, Vault};
 use fugue_vendorstore::VendorStore;
@@ -37,7 +36,7 @@ use events::EventHub;
 use hooks::HostHooks;
 use log::HostLogger;
 use services::appstate::{self, AppState};
-use services::snapshots::{self, Snapshots};
+use services::snapshots;
 use services::workspace::{self, WorkspaceHost};
 use services::{accounts, host, memory, secrets, transcript, vault as vault_service, vendor, Core};
 use state::HostState;
@@ -111,24 +110,6 @@ fn runtime_dir(cfg: &Config) -> Result<PathBuf, String> {
         .ok_or_else(|| "cannot determine the runtime directory".to_string())
 }
 
-/// The turn snapshots, which keep the host's own directories out of every turn.
-async fn open_snapshots(cfg: &Config, data_dir: &Path, socket_path: &Path, logger: &Arc<HostLogger>) -> Result<Arc<Snapshots>, String> {
-    let runtime_dir = runtime_dir(cfg)?;
-    let mut private_dirs = cfg.private_dirs(socket_path, &runtime_dir);
-    private_dirs.push(runtime_dir.join("fugue"));
-    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
-    let setup = snapshots::Setup {
-        data_dir: data_dir.to_owned(),
-        private_dirs,
-        env: HostEnv::from_process(),
-        clock,
-        ids,
-        logger: Arc::clone(logger),
-    };
-    Snapshots::open(setup).await.map_err(|e| format!("open the turn snapshots: {e}"))
-}
-
 /// The workspace service. It fails on a directory or a global configuration that cannot be used,
 /// as the Go host does.
 fn open_workspaces(
@@ -199,7 +180,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         env: env.clone(),
     };
     let accounts = accounts::open(ports).map_err(|e| format!("open the vendor accounts: {e}"))?;
-    let snapshots = open_snapshots(&cfg, &data_dir, &socket_path, &logger).await?;
+    let snapshots = snapshots::for_host(&cfg, &data_dir, &socket_path, &runtime_dir(&cfg)?, &logger).await?;
     let workspaces = open_workspaces(&cfg, &data_dir, &socket_path, &store, &hub, &state, &logger)?;
     let held = Arc::clone(&snapshots);
     workspaces.serve_baselines(Arc::new(move |session, path| held.baseline(session, path)));
