@@ -6,7 +6,7 @@
 //! Not here: what fills an item from outside. No session observer links sessions to items, no
 //! pull request is read and nothing asks a tracker, so an answer holds what is stored.
 //!
-//! Callers: `main`.
+//! Callers: `services::router`.
 
 mod create;
 mod link;

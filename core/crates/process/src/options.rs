@@ -59,7 +59,7 @@ impl Default for StopTimeouts {
 pub struct Options {
     pub argv: Vec<OsString>,
     pub cwd: Option<PathBuf>,
-    /// The whole environment of the child: nothing is inherited.
+    /// The whole environment of the child: nothing is inherited. Not kept once the child runs.
     pub env: Env,
     /// Names the scope unit `fugue-vendor-<id>.scope`. Required when a scope is used.
     pub session_id: String,

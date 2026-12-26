@@ -981,13 +981,70 @@ behaviour that is wrong and is not copied:
 
 **The agent's memory tools are not served yet.** `fugue_memory::AgentTools` holds the four tools, their
 declarations, what they answer and the memory a session starts with, and is tested against the Go host's
-words; nothing calls it. The host has no session tool service: it mints no session token, serves no
-`SessionToolService`, and lets no bridge connect as a session. The host has to: mint a token at a vendor
-spawn and keep only its hash, revoke it when the session ends; set `session_token`, `bridge_binary`,
-`bridge_socket` and `bridge_pre_approved` of the start; accept the bridge's connection as that session,
-never as a client; serve `Attach`, `ListTools`, `CallTool` and `GetInstructions`; decide what `ToolName::plan`
-asks before a write, through the approvals (`services/interaction`); and pass `AgentSession` from the session record, never
-from a request.
+words; nothing calls it. The session tool service it needs is served since FUG-657 part 1, described next.
+The host still has to: list and run the four tools; answer the session's overview after the preamble; decide
+what `ToolName::plan` asks before a write, an unknown or empty approval mode counting as the strictest, and
+take the user's confirmation; and pass `AgentSession` from the session record, never from a request.
+
+## The session principal of `internal/app` and `internal/hostapi` to `core/crates/hostd` (FUG-657, part 1)
+
+`fugue.sessiontools.v1.SessionToolService` `Attach`, `ListTools`, `CallTool` and `GetInstructions`; the session
+token of a start and of a resume; and the `session_token`, `bridge_binary` and `bridge_socket` of the start.
+No tool is served yet: `ListTools` is empty, `CallTool` answers `not_found`, `GetInstructions` answers the Go
+host's fixed preamble (which already names the memory tools) and no overview, and no tool is pre-approved.
+`AcquireHeavySlot` answers `unimplemented`. No bridge calls it, but `fugue exclusive` inside a session does: a known
+gap, so against this host that command fails there and runs nothing.
+
+| | |
+| --- | --- |
+| Original | `internal/app/session_tokens.go`, the attach, list, instructions and call gates of `session_tools.go`, the token part of `vendor_service.go` and `vendor_sessions_start.go`, the session phase of `internal/hostapi/server.go` and `session_handler.go` |
+| Where | `core/crates/hostd/src/services/sessiontools`, the session phase in `state.rs`, the peer check in `services/vendor/owners.rs`, a close during a resume in `services/vendor/closing.rs`, the end of a connection in `core/crates/rpc` |
+| Stored format | None: only the SHA-256 of a live token is held, in memory |
+| Tests | The unit tests of `services/sessiontools` and `services/vendor/owners.rs`, `tests/vendor/session_tools.rs`, `tests/vendor/session_end.rs`, `tests/served/session_tools.rs` and `tests/served/principal.rs` (every routed RPC refuses a session). `cmd/fugue/contract_rust_sessiontools_test.go` runs the real `fugue-mcp-bridge` and the scripted vendor against `fugue-hostd` alone |
+
+Differences from the Go host:
+
+- `Attach` also checks who asks. The peer's process id has to belong to the tree of the very session the token names,
+  the one being spawned included. An unknown process id, a tree that cannot be read, another session's tree and the
+  tree an ended session left are refused, in the words of a wrong token. The Go host takes the token alone, from any
+  process of the user. The process id is the one the kernel gave when the connection was accepted.
+- A token belongs to one run of a session, and nothing brings it back. There is no pending state and no commit as
+  in the Go host: the token works from its mint, and a start that succeeds passes it on to the running session.
+  Until that install only the listing and the preamble answer: `CallTool` is refused (`failed_precondition`) for a
+  run that is not the installed, live one of its session. Every tool goes behind `SessionTools::tool_caller`.
+- A token ends before the host begins to stop its vendor (a close, a delivery past its limit, a failed actor, a
+  vendor that exited by itself), when its start fails, and when the host stops, after which none works.
+- A close that comes while a resume is under way, from the request for it (by itself or for a message) until its
+  session runs, is honoured, with and without the bridge: a vendor not started yet is not started, a started one is
+  stopped, the session stays closed and the resume is refused. A message counts from before its delivery claim is
+  read.
+- A resume that was refused and left its stop unproved changes no row, so the subscribers of `vendor-sessions` are
+  told by a live event the Go host does not have, `vendor_session.resume_changed` (`session_id`, `resumable`,
+  `resume_block`). It is not journaled and never enters catch-up; the list carries the same values.
+- The connections a token attached are closed when it ends; an answer being written has one second. One run holds at
+  most 8 of them, and a further `Attach` is refused. The Go host does neither.
+- A locked vault refuses all four calls. The Go host does not ask the vault here. The token is kept: an unlock makes
+  it work again.
+- The bridge is the program `fugue-mcp-bridge` beside the running host, by absolute path and never through `PATH`;
+  the Go host names itself. Without it a session starts with no token and no Fugue tools, and the host warns once, at
+  its start. Whatever packages `fugue-hostd` has to put the bridge beside it.
+- The token is 64 hexadecimal characters; the Go host's is 43 of base64. Neither is read by anyone but its host.
+
+Limits:
+
+- What the vendor writes is not searched for the token, as in the Go host: a tool that prints its environment puts it
+  into the transcript. It then opens nothing to a process outside the session's tree, and nothing once the session ended.
+- The host wipes its own copy of a token, not the bytes of the request that carried it, nor the environment of the
+  vendor process. The copy of that environment the host made for the spawn is dropped once the process runs, not wiped.
+- A bridge that left its session's tree, as described for `( setsid ... & )` above, is refused.
+- The cap is for each run. Many running sessions together are bounded only by the host's cap on connections.
+- While a vendor's own start fails, the adapter stops it before the host hears of the failure: the token works until
+  then, for the listing and the preamble alone.
+- A resume refused that way whose vendor cannot be confirmed stopped is remembered in memory alone: the close left the
+  row with a proved stop, which never turns `unknown` again. While the host runs, no further resume starts (with only
+  the leader confirmed gone, the user's Resume goes on, with the warning). **A restart of the host forgets it**: the
+  session resumes, and that process is no longer refused as a client. So the refusal asks the user to make sure the
+  process has ended before the restart.
 
 ## `internal/workitems` to `core/crates/workitems` (FUG-628, part 1)
 

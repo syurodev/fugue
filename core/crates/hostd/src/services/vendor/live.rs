@@ -14,6 +14,7 @@ use super::deliver::Claim;
 use super::failure::{turn_not_active, Failed};
 use super::line::Lines;
 use super::ports::{Decided, RequestRelay};
+use crate::services::sessiontools::{SessionBinding, TokenGrant};
 
 /// Commands queued for a session's actor; a caller beyond them waits.
 const COMMANDS: usize = 16;
@@ -113,12 +114,18 @@ pub(super) struct Live {
     cut: Notify,
     /// The lines in which the changes of this run are sent.
     pub(super) lines: Lines,
+    /// The token of this run's Fugue tools, when it has them.
+    grant: Option<TokenGrant>,
     /// True once the actor ended.
     done: watch::Sender<bool>,
 }
 
 impl Live {
-    pub(super) fn new(session_id: &str, session: Arc<dyn Session>) -> (Arc<Self>, mpsc::Receiver<Command>, mpsc::Receiver<Signal>) {
+    pub(super) fn new(
+        session_id: &str,
+        session: Arc<dyn Session>,
+        grant: Option<TokenGrant>,
+    ) -> (Arc<Self>, mpsc::Receiver<Command>, mpsc::Receiver<Signal>) {
         let (commands, inbox) = mpsc::channel(COMMANDS);
         let (signals, stops) = mpsc::channel(SIGNALS);
         let live = Self {
@@ -131,6 +138,7 @@ impl Live {
             host_stop: AtomicBool::new(false),
             cut: Notify::new(),
             lines: Lines::default(),
+            grant,
             done: watch::Sender::new(false),
         };
         (Arc::new(live), inbox, stops)
@@ -249,12 +257,25 @@ impl Live {
             }
             *close = Some(reason);
         }
+        self.revoke_token();
         self.cut.notify_waiters();
         let (session, signals) = (Arc::clone(&self.session), self.signals.clone());
         tokio::spawn(async move {
             let proof = session.close(reason).await;
             let _ = signals.send(Signal::Closed { reason, proof }).await;
         });
+    }
+
+    /// Ends this run's token; a later run of the session has its own.
+    pub(super) fn revoke_token(&self) {
+        if let Some(grant) = &self.grant {
+            grant.revoke();
+        }
+    }
+
+    /// Whether the binding came from the token of this very run.
+    pub(super) fn minted(&self, binding: &SessionBinding) -> bool {
+        self.grant.as_ref().is_some_and(|grant| grant.covers(binding))
     }
 
     pub(super) fn close_requested(&self) -> Option<CloseReason> {

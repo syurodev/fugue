@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use fugue_rpc::RpcRouter;
 use fugue_secretstore::SecretService;
 use fugue_storage::Store;
 use fugue_vault::Vault;
@@ -18,6 +19,7 @@ pub(crate) mod host;
 pub(crate) mod interaction;
 pub(crate) mod memory;
 pub(crate) mod secrets;
+pub(crate) mod sessiontools;
 pub(crate) mod snapshots;
 pub(crate) mod transcript;
 pub(crate) mod vault;
@@ -28,6 +30,24 @@ pub(crate) mod workspace;
 #[cfg(test)]
 #[path = "../tests/served/mod.rs"]
 mod served;
+
+/// Every RPC of the host. A service is routed here and nowhere else: the test of the session
+/// principal calls every method of this router.
+pub(crate) fn router(core: &Arc<Core>, app_state: &Arc<appstate::AppState>) -> Result<RpcRouter, String> {
+    let router = RpcRouter::new().with_default_message_limit(crate::REQUEST_MAX_BYTES);
+    let router = host::routes(router, core);
+    let router = vault::routes(router, core);
+    let router = transcript::routes(router, core, &core.transcripts);
+    let router = secrets::routes(router, core).map_err(|e| format!("route the secrets: {e}"))?;
+    let router = accounts::routes(router, core);
+    let router = workspace::routes(router, core, &core.workspaces).map_err(|e| format!("route the workspaces: {e}"))?;
+    let router = appstate::routes(router, core, app_state).map_err(|e| format!("route the app state: {e}"))?;
+    let router = vendor::routes(router, core, &core.vendors).map_err(|e| format!("route the vendor sessions: {e}"))?;
+    let router = interaction::routes(router, core).map_err(|e| format!("route the approvals: {e}"))?;
+    let router = memory::routes(router, core).map_err(|e| format!("route the workspace memory: {e}"))?;
+    let router = workitems::mount(router, core)?;
+    sessiontools::routes(router, core).map_err(|e| format!("route the session tools: {e}"))
+}
 
 /// What the services share. It lives as long as the host.
 pub(crate) struct Core {

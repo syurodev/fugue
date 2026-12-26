@@ -13,12 +13,15 @@ use fugue_vendor_contract::{CloseReason, Events, Session, Spawned, Spawning, Sta
 use fugue_vendorstore::Session as Record;
 
 use super::actor::Actor;
+use super::closing::Resuming;
 use super::failure::{self, public, safe, state_refused, unread, vault_locked, Failed};
+use super::finish::tree_gone;
 use super::live::{Command, Live};
 use super::recover::StopState;
 use super::view::View;
-use super::VendorSessions;
+use super::{Registry, VendorSessions};
 use crate::config::LogLevel;
+use crate::services::sessiontools::TokenGrant;
 
 pub(super) const CLAUDE: &str = "claude";
 /// The account and the role of a session this host starts.
@@ -41,7 +44,7 @@ pub(super) struct Profile {
 /// Why the actor is started.
 pub(super) enum Launch {
     Create,
-    Resume { leftover: bool, stored_turns: HashSet<String> },
+    Resume { resuming: Resuming, leftover: bool, stored_turns: HashSet<String> },
 }
 
 impl Profile {
@@ -112,7 +115,13 @@ impl VendorSessions {
     /// Checks every resume condition and starts a new process on the stored handle. Only a
     /// user's Resume (`explicit`) goes on when the old tree may not be gone entirely, and then
     /// with a warning.
-    pub(super) async fn resume(self: &Arc<Self>, info: Record, permission_mode: String, explicit: bool) -> Result<(), Failed> {
+    pub(super) async fn resume(
+        self: &Arc<Self>,
+        info: Record,
+        permission_mode: String,
+        explicit: bool,
+        resuming: Resuming,
+    ) -> Result<(), Failed> {
         if self.live(&info.id).is_some() {
             return Err(Failed::new(Code::VendorSessionState, "vendor session operation failed"));
         }
@@ -128,7 +137,7 @@ impl VendorSessions {
         let leftover = match self.stop_state(&info) {
             StopState::Clear => false,
             StopState::Leftover if explicit => true,
-            _ => return Err(Failed::user(Code::VendorSessionState, failure::RESUME_UNPROVED)),
+            _ => return Err(self.unproved(&info.id)),
         };
         if info.account_id != DEFAULT_ACCOUNT && !info.account_id.is_empty() {
             return Err(Failed::new(Code::VendorUnsupported, "accounts other than the default are not served yet"));
@@ -160,21 +169,43 @@ impl VendorSessions {
             Err(err) => self.log(LogLevel::Warn, &format!("resume: the stored subagents could not be read code={}", err.code())),
         }
         let stored_turns = spec.subagents.iter().map(|item| item.turn_id.clone()).collect();
-        self.launch(info, spec, Launch::Resume { leftover, stored_turns }).await
+        self.launch(info, spec, Launch::Resume { resuming, leftover, stored_turns }).await
     }
 
     /// Spawns the process, installs its actor and waits until the session is recorded ready.
-    async fn launch(self: &Arc<Self>, mut info: Record, spec: StartSpec, why: Launch) -> Result<(), Failed> {
+    async fn launch(self: &Arc<Self>, mut info: Record, mut spec: StartSpec, why: Launch) -> Result<(), Failed> {
         if self.vault.snapshot().state != fugue_vault::State::Unlocked {
             return Err(state_refused());
         }
         let _slot = self.reserve(&info).await?;
+        // Asked again under the slot: a resume refused since the first check may have left a
+        // process.
+        if let Launch::Resume { leftover, .. } = &why {
+            match self.stop_state(&info) {
+                StopState::Clear => {}
+                StopState::Leftover if *leftover => {}
+                _ => return Err(self.unproved(&info.id)),
+            }
+        }
+        // Works from here on, as the bridge attaches while the vendor still starts. Every way
+        // out of here before the session is installed drops the grant and so discards it.
+        let grant = match &self.bridge {
+            Some(bridge) => {
+                Some(bridge.equip(&self.tokens, &info.role, &mut spec).map_err(|err| Failed::new(err.code(), "mint the session token"))?)
+            }
+            None => None,
+        };
+        // After the mint: a close up to here is seen now, and a later one revokes the token and
+        // is seen at the install.
+        if closed_since(&self.registry(), &why) {
+            return Err(closed_while_starting());
+        }
         let registered = Arc::new(Mutex::new(None));
-        let (owners, key) = (Arc::clone(&self.owners), Arc::clone(&registered));
+        let (owners, key, id) = (Arc::clone(&self.owners), Arc::clone(&registered), info.id.clone());
         // Held from the spawn on, not over the probe before it: a peer check waits until the
         // processes are registered.
         let spawning: Spawning = Box::new(move || {
-            let held = owners.spawning();
+            let held = owners.spawning(&id);
             let spawned: Spawned = Box::new(move |owner| {
                 *key.lock().unwrap_or_else(PoisonError::into_inner) = Some(held.register(owner));
             });
@@ -200,6 +231,7 @@ impl VendorSessions {
             }
         };
         let Some(events) = session.take_events() else {
+            drop(grant);
             let _ = session.close(CloseReason::HostStop).await;
             settle(false);
             return Err(state_refused());
@@ -220,7 +252,7 @@ impl VendorSessions {
             Launch::Resume { .. } if !reported.is_empty() => info.permission_mode = reported,
             Launch::Resume { .. } => {}
         }
-        let live = self.install(info, spec.cwd, session, events, &why).await;
+        let live = self.install(info, spec.cwd, session, events, &why, grant).await;
         // Installed before it stops being pending, so that no peer check misses it.
         settle(live.is_ok());
         let live = live?;
@@ -239,19 +271,30 @@ impl VendorSessions {
         session: Arc<dyn Session>,
         events: Box<dyn Events>,
         why: &Launch,
+        grant: Option<TokenGrant>,
     ) -> Result<Arc<Live>, Failed> {
-        let (live, commands, signals) = Live::new(&info.id, Arc::clone(&session));
-        let installed = {
+        let (live, commands, signals) = Live::new(&info.id, Arc::clone(&session), grant);
+        let refused = {
             let mut registry = self.registry();
-            let free = !registry.closed && !registry.live.contains_key(&info.id);
-            if free {
+            if registry.closed || registry.live.contains_key(&info.id) {
+                Some((CloseReason::HostStop, Failed::new(Code::Unavailable, "the vendor session cannot be attached now")))
+            } else if closed_since(&registry, why) {
+                // A close asked while the vendor started: it found no run to stop. Asked under
+                // this lock, so that a later close finds the run.
+                Some((CloseReason::UserRequest, closed_while_starting()))
+            } else {
                 registry.live.insert(info.id.clone(), Arc::clone(&live));
+                None
             }
-            free
         };
-        if !installed {
-            let _ = session.close(CloseReason::HostStop).await;
-            return Err(Failed::new(Code::Unavailable, "the vendor session cannot be attached now"));
+        if let Some((reason, refused)) = refused {
+            // No actor: the one who closed has recorded it, and an actor would write over that
+            // with what was read before the start.
+            live.revoke_token();
+            if !tree_gone(&session.close(reason).await) {
+                self.hold_refused(&info).await;
+            }
+            return Err(refused);
         }
         // A new process: what was in doubt about the previous one no longer matters.
         self.forget_doubt(&info.id);
@@ -264,6 +307,15 @@ impl VendorSessions {
         tokio::spawn(actor.supervised(commands, signals, events));
         Ok(live)
     }
+}
+
+/// Whether the session of a resume was closed since it began.
+fn closed_since(registry: &Registry, why: &Launch) -> bool {
+    matches!(why, Launch::Resume { resuming, .. } if resuming.closed(registry))
+}
+
+fn closed_while_starting() -> Failed {
+    Failed::user(Code::VendorSessionState, failure::CLOSED_WHILE_STARTING)
 }
 
 /// The stored subagents as the resume's settle will leave them. The spec is built before the new

@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use connectrpc::ConnectRpcService;
+use futures::future::BoxFuture;
 use hyper::server::conn::{http1, http2};
 use hyper::service::{service_fn, Service};
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -111,11 +112,12 @@ struct Requests {
     write_blocked: Arc<AtomicBool>,
 }
 
-/// Serves `stream` until the peer leaves, `shutdown` turns true, or the handshake timeout finds it
-/// unused; the last two send GOAWAY first.
+/// Serves `stream` until the peer leaves, `shutdown` turns true, the handshake timeout finds it
+/// unused, or the owner ends it; all but the first send GOAWAY first.
 pub(crate) async fn serve(connection: Connection, mut stream: UnixStream) {
     let Connection { service, meta, mut shutdown, handshake_timeout, hooks, streams, budget } = connection;
     let deadline = Instant::now() + handshake_timeout;
+    let ended = hooks.ended(meta.id);
     let preface = tokio::select! {
         preface = tokio::time::timeout_at(deadline, read_preface(&mut stream)) => preface.ok().flatten(),
         _ = shutdown.wait_for(|stop| *stop) => None,
@@ -146,13 +148,13 @@ pub(crate) async fn serve(connection: Connection, mut stream: UnixStream) {
             .max_header_list_size(MAX_HEADER_LIST_BYTES)
             .initial_stream_window_size(STREAM_WINDOW_BYTES)
             .initial_connection_window_size(CONNECTION_WINDOW_BYTES);
-        drive(builder.serve_connection(io, service), deadline, &requests, leased, shutdown).await;
+        drive(builder.serve_connection(io, service), deadline, &requests, leased, ended, shutdown).await;
     } else {
         let mut builder = http1::Builder::new();
         // No per-head timeout: it would also cut an idle keep-alive connection that holds a
         // lease. `drive` bounds the first head.
         builder.timer(TokioTimer::new()).header_read_timeout(None).max_buf_size(MAX_HEADER_LIST_BYTES as usize);
-        drive(builder.serve_connection(io, service), deadline, &requests, leased, shutdown).await;
+        drive(builder.serve_connection(io, service), deadline, &requests, leased, ended, shutdown).await;
     }
 }
 
@@ -161,12 +163,13 @@ async fn drive(
     deadline: Instant,
     requests: &Requests,
     leased: impl Fn() -> bool,
+    mut ended: BoxFuture<'static, ()>,
     mut shutdown: watch::Receiver<bool>,
 ) {
     let handshake = tokio::time::sleep_until(deadline);
     tokio::pin!(connection, handshake);
     let mut awaiting_handshake = true;
-    let unused = loop {
+    let abandoned = loop {
         tokio::select! {
             // A connection error is the peer's: nothing to report and nothing to recover.
             _ = connection.as_mut() => return,
@@ -179,20 +182,22 @@ async fn drive(
                 }
                 awaiting_handshake = false;
             }
+            () = &mut ended => break true,
             // A dropped sender means the accept loop is gone: drain as well.
             _ = shutdown.wait_for(|stop| *stop) => break false,
         }
     };
     connection.as_mut().graceful_shutdown();
-    linger(connection, unused, requests).await;
+    linger(connection, abandoned, requests).await;
 }
 
 /// Waits for a connection told to go away. A peer that ignores GOAWAY keeps it open: drop it once
-/// it has nothing in flight and nothing left to write, and an unused one whatever it has.
+/// it has nothing in flight and nothing left to write, and an abandoned one (unused, or ended by
+/// its owner) after the grace whatever it has: an answer being written has that long.
 ///
 /// An answer with no body leaves the in-flight count before the connection has been polled to
 /// write it, so idle has to hold twice, and the connection is polled before the timer is looked at.
-async fn linger(mut connection: Pin<&mut impl Future>, unused: bool, requests: &Requests) {
+async fn linger(mut connection: Pin<&mut impl Future>, abandoned: bool, requests: &Requests) {
     let mut idle_before = false;
     loop {
         tokio::select! {
@@ -201,7 +206,7 @@ async fn linger(mut connection: Pin<&mut impl Future>, unused: bool, requests: &
             () = tokio::time::sleep(if idle_before { IDLE_RECHECK } else { IDLE_GRACE }) => {}
         }
         let idle = requests.in_flight.load(Ordering::Acquire) == 0 && !requests.write_blocked.load(Ordering::Acquire);
-        if unused || (idle && idle_before) {
+        if abandoned || (idle && idle_before) {
             return;
         }
         idle_before = idle;

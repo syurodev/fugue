@@ -1,6 +1,8 @@
+use fugue_platform::ids::OsRandom;
 use fugue_rpc::ErrorCode;
 
 use super::*;
+use crate::services::sessiontools::SessionTokens;
 
 #[test]
 fn hello_lease_lifecycle_and_counts() {
@@ -32,6 +34,59 @@ fn hello_lease_lifecycle_and_counts() {
     assert!(after_disconnect >= after_lease);
     assert_eq!(state.client_counts().total, 1);
     assert_eq!(state.require_leased(c1).unwrap_err().code(), ErrorCode::PermissionDenied);
+}
+
+#[test]
+fn the_session_principal_is_kept_apart_from_every_other() {
+    let (handle, _rx) = ShutdownHandle::new();
+    let state = HostState::for_test(handle);
+    let tokens = SessionTokens::new(Arc::new(OsRandom));
+    let (token, _grant) = tokens.mint("s-1", "assistant").unwrap();
+    let binding = tokens.verify(&token).unwrap();
+    let revoked = tokens.revocation(&binding).unwrap();
+    let [session, client, greeting, silent] = [1, 2, 3, 4].map(ConnectionId);
+    [session, client, greeting, silent].into_iter().for_each(|id| state.open_conn(id));
+    state.begin_hello(client).unwrap();
+    state.lease_hello(client, ClientKind::App).unwrap();
+    state.begin_hello(greeting).unwrap();
+
+    state.attach_session(session, binding.clone(), revoked.clone()).unwrap();
+    assert_eq!(state.session_binding(session).unwrap().session_id, "s-1");
+    for refused in [
+        state.require_leased(session).map(drop),
+        state.begin_hello(session),
+        state.lease_hello(session, ClientKind::App),
+        state.attach_session(session, binding.clone(), revoked.clone()),
+        state.attach_session(client, binding.clone(), revoked.clone()),
+        state.attach_session(greeting, binding, revoked),
+    ] {
+        assert_eq!(refused.unwrap_err().code(), ErrorCode::PermissionDenied);
+    }
+    assert_eq!(state.require_leased(session).unwrap_err().message(), "the session principal may not call this rpc");
+    for other in [client, greeting, silent, ConnectionId(9)] {
+        assert_eq!(state.session_binding(other).unwrap_err().code(), ErrorCode::PermissionDenied);
+    }
+    assert!(state.is_kept(session) && state.is_kept(client) && !state.is_kept(greeting) && !state.is_kept(silent));
+    assert_eq!(state.client_counts().total, 1, "a session is no client");
+
+    state.release_conn(session);
+    assert!(!state.is_kept(session));
+    assert!(state.session_binding(session).is_err());
+    assert_eq!(state.client_counts().total, 1);
+}
+
+#[test]
+fn a_released_connection_leaves_nothing_behind_for_its_end() {
+    let state = HostState::for_test(ShutdownHandle::new().0);
+    for conn in [1, 2].map(ConnectionId) {
+        drop(state.session_ended(conn));
+        state.open_conn(conn);
+    }
+    assert_eq!(state.ends_held(), 2);
+    state.release_conn(ConnectionId(1));
+    assert_eq!(state.ends_held(), 1);
+    state.release_conn(ConnectionId(2));
+    assert_eq!(state.ends_held(), 0);
 }
 
 #[test]

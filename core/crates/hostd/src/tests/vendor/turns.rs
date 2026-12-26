@@ -230,8 +230,8 @@ async fn half_resumed(host: &Host) -> (String, Arc<live::Live>) {
     let spawning: Spawning = Box::new(|| Box::new(|_| {}) as Spawned);
     let vendor: Box<dyn Session> = FakeAdapter(Arc::clone(&host.vendor)).start(&spec, spawning).await.unwrap();
     let events = vendor.take_events().unwrap();
-    let why = start::Launch::Resume { leftover: false, stored_turns: Default::default() };
-    let live = host.service.install(info, host.data.dir.join("repo"), Arc::from(vendor), events, &why).await.unwrap();
+    let why = start::Launch::Resume { resuming: host.service.resuming(&session), leftover: false, stored_turns: Default::default() };
+    let live = host.service.install(info, host.data.dir.join("repo"), Arc::from(vendor), events, &why, None).await.unwrap();
     (session, live)
 }
 

@@ -98,7 +98,7 @@ func startStubbornChild() {
 // publish writes a line into a file beside the workspace; a reader that finds
 // no newline yet reads again.
 func publish(name, content string) {
-	if err := os.WriteFile(besideWorkspace(name), []byte(content+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(besideWorkspace(name), []byte(content+"\n"), 0o600); err != nil { // #nosec G703 -- a name of this package, taken by its base
 		os.Exit(1)
 	}
 }
