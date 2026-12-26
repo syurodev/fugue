@@ -70,6 +70,11 @@ impl Owner {
 
     /// Runs one change under the lock and then sends what it queued.
     pub(crate) fn change<R>(&self, change: impl FnOnce(&mut State, Now) -> R) -> R {
+        self.change_then(change, |result| result)
+    }
+
+    /// [`Owner::change`], and `then` with the lock still held, after the events went out.
+    fn change_then<R, T>(&self, change: impl FnOnce(&mut State, Now) -> R, then: impl FnOnce(R) -> T) -> T {
         let mut state = self.state();
         let now = Now { wall: self.config.clock.now(), uptime: (self.config.uptime)() };
         state.prune(now);
@@ -81,7 +86,7 @@ impl Owner {
                 Out::Resolved(request_id, outcome) => Event::Resolved(Resolved { request_id, outcome: *outcome }),
             });
         }
-        result
+        then(result)
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -196,6 +201,19 @@ impl Owner {
             self.change(|state, now| state.pending().filter(|entry| !entry.overdue(now)).map(|entry| entry.ticket.clone()).collect());
         pending.sort_by(|a, b| (a.created_at, &a.request_id).cmp(&(b.created_at, &b.request_id)));
         pending
+    }
+
+    /// What waits, in no order, and `read` of what the event sink made of it, of one moment: the
+    /// lock is held over both, and every change so far was told before `read` runs, the end of a
+    /// request past its deadline too. `read` must not call the owner.
+    pub fn pending_with<T>(&self, read: impl FnOnce() -> T) -> (Vec<Ticket>, T) {
+        self.change_then(
+            |state, now| {
+                state.expire_overdue(now);
+                state.pending().map(|entry| entry.ticket.clone()).collect::<Vec<_>>()
+            },
+            |pending| (pending, read()),
+        )
     }
 
     /// How long until the nearest deadline of a waiting request or an unclaimed receipt, for the

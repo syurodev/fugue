@@ -30,6 +30,9 @@ pub(super) struct View {
     pub(super) workspace_id: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub(super) model: String,
+    /// The model as recorded, to decide with: `model` is masked on the way out.
+    #[serde(skip)]
+    pub(super) model_id: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub(super) effort: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -73,6 +76,7 @@ impl View {
             updated_at: info.updated_at.clone(),
             workspace_id: info.workspace_id.clone(),
             model: info.model.clone(),
+            model_id: info.model.clone(),
             effort: info.effort.clone(),
             permission_mode: info.permission_mode.clone(),
             root_name: info.workspace_root.clone(),

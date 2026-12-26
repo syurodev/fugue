@@ -31,6 +31,8 @@ const (
 	contractReply     = "contract reply"
 	contractHold      = "contract hold"
 	contractWorkspace = "contract-ws-1"
+	// The command id of the one interrupt a case sends.
+	contractStop = "stop-1"
 )
 
 // contractVendorLine plays the lines of the contract cases. holding is set while
@@ -194,7 +196,7 @@ func runVendorSession(h *contractHost) {
 	send("the same command for another message", "send-1", "other")
 	contractCall(h, "interrupt with no turn", client.Interrupt, &vendorsv1.InterruptRequest{CommandId: "stop-0", SessionId: id})
 	send("send and hold", "send-2", contractHold)
-	contractCall(h, "interrupt", client.Interrupt, &vendorsv1.InterruptRequest{CommandId: "stop-1", SessionId: id})
+	contractCall(h, "interrupt", client.Interrupt, &vendorsv1.InterruptRequest{CommandId: contractStop, SessionId: id})
 	h.awaitState(client, "ready")
 	contractCall(h, "list while live", client.ListSessions, &vendorsv1.ListSessionsRequest{})
 	h.readSession(conn, "live", id)

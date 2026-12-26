@@ -6,12 +6,15 @@ mod approval_delivery;
 mod approval_ends;
 mod approval_secrets;
 mod approvals;
+mod command_lists;
+mod composer;
 mod controls;
 mod delivery;
 mod end;
 mod fake;
 mod fake_controls;
 mod faults;
+mod gate;
 mod held;
 mod once;
 mod order;
@@ -19,6 +22,7 @@ mod peers;
 mod resume;
 mod served;
 mod snapshots;
+mod spaces;
 mod steer;
 mod stop;
 mod turns;
@@ -39,7 +43,7 @@ use fugue_storage::{db_error, Store};
 use fugue_vault::{SqlKeyringStore, Vault};
 use fugue_vendor_contract::{AccountVendor, Accounts};
 use fugue_vendorstore::{Config, RecordedEvent, VendorStore};
-use fugue_workspace::{RootSpec, Workspaces};
+use fugue_workspace::RootSpec;
 
 use super::*;
 use crate::config::LogLevel;
@@ -49,6 +53,7 @@ use crate::services::interaction::Approvals;
 use crate::services::transcript::{Masker, Ports as TranscriptPorts, Protected, Transcripts};
 use fake::{FakeAdapter, Vendor};
 use held::HeldSnapshots;
+use spaces::Spaces;
 
 const KEYRING: &str = include_str!("../../../../../../internal/vault/testdata/keyring-cheap.json");
 const PASSWORD: &str = "master-pw";
@@ -86,18 +91,11 @@ impl Data {
         vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
         let secrets = SecretStore::new(Arc::clone(&store), vault.clone(), Arc::clone(&clock), Arc::new(Sequence::new("secret")));
         secrets.put(Scope::global(), "token", "", Secret::new(SECRET.as_bytes().to_vec())).await.unwrap();
-        let spaces = Arc::new(workspaces(&dir));
+        let spaces = Arc::new(spaces::model(&dir));
         let repo = RootSpec { name: "repo".to_owned(), path: dir.join("repo").to_string_lossy().into_owned(), access: "rw".to_owned() };
         let workspace = store.call(move |conn| Ok(spaces.create(conn, "w", &[repo]).map(|created| created.id))).await.unwrap().unwrap();
         Self { dir, store, vault, workspace }
     }
-}
-
-fn workspaces(dir: &std::path::Path) -> Workspaces {
-    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
-    let env = [("HOME".into(), dir.join("home").into_os_string())];
-    boot::workspaces(&dir.join("data"), &env, clock, ids).unwrap()
 }
 
 /// One host over `data`; a second one over the same data is a restart.
@@ -153,13 +151,16 @@ impl Host {
         let accounts = Arc::new(Accounts::new(Arc::clone(&clock), &[claude]));
         let approvals = asking.then(|| approvals::open(&data, &hub, &logger, mask));
         let ports = Ports {
-            store: Arc::clone(&data.store),
             vault: data.vault.clone(),
             transcripts: Arc::clone(&transcripts),
             hub: Arc::clone(&hub),
             logger: Arc::clone(&logger),
             adapter: Arc::new(FakeAdapter(Arc::clone(&vendor))),
-            workspaces: Arc::new(workspaces(&data.dir)),
+            workspaces: Arc::new(Spaces {
+                vendor: Arc::clone(&vendor),
+                model: Arc::new(spaces::model(&data.dir)),
+                store: Arc::clone(&data.store),
+            }),
             ids,
             snapshots: Arc::clone(&snapshots) as Arc<dyn TurnSnapshots>,
             relay: approvals.as_ref().map_or_else(|| Arc::new(RefuseAll) as Arc<dyn RequestRelay>, Approvals::relay),
@@ -277,30 +278,4 @@ async fn run_others() {
 /// An event of `kind`.
 fn of(kind: &'static str) -> impl Fn(&RecordedEvent) -> bool {
     move |event| event.kind == kind
-}
-
-#[tokio::test]
-async fn a_session_start_records_nothing_of_the_configuration() {
-    let host = Host::start().await;
-    let row = || async {
-        let store = &host.data.store;
-        let read = |conn: &fugue_storage::rusqlite::Connection| {
-            conn.query_row("SELECT config_revision, config_hash, accepted_config_hash FROM workspaces", [], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
-            })
-            .map_err(|err| db_error("read the workspace", err))
-        };
-        store.call(move |conn| read(conn)).await.unwrap()
-    };
-    let before = row().await;
-    let file = host.data.dir.join("home/Fugue/workspaces").join(&host.data.workspace).join("fugue.toml");
-    // The files as a change of the service leaves them between its two writes.
-    let text = fs::read_to_string(&file).unwrap();
-    fs::write(&file, format!("{text}[policy]\nshell_allow = [\"ls *\"]\n")).unwrap();
-    assert!(host.service.start_command("start-1", "claude", host.target()).await.is_err());
-    assert_eq!(row().await, before);
-    // An edit that changes no policy applies, and is still the service's to record.
-    fs::write(&file, format!("{text}# later\n")).unwrap();
-    host.service.start_command("start-2", "claude", host.target()).await.unwrap();
-    assert_eq!(row().await, before);
 }

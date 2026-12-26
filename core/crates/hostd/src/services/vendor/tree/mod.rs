@@ -1,0 +1,87 @@
+//! `ListSessionTree`: one workspace's sidebar, with every status, title and status line decided
+//! here. The port of `session_tree.go`, `session_tree_rows.go` and `session_tree_build.go`; no
+//! team is run here, so the tree has branches and sessions, no leads and members.
+
+mod build;
+mod rows;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use fugue_platform::errcode::Code;
+use fugue_proto::generated::fugue::vendors::v1 as pb;
+use fugue_rpc::{RpcResult, RpcRouter};
+
+use super::failure::{public, Failed};
+use super::rpc::{answered, logged, REQUEST_MAX_BYTES, SERVICE};
+use super::VendorSessions;
+use crate::services::Core;
+
+/// The ids a client pins or has opened, and the filter it types.
+const MAX_IDS: usize = 256;
+const MAX_QUERY_BYTES: usize = 256;
+
+/// The requests that wait for the user, as the tree counts them.
+pub(crate) trait PendingRequests: Send + Sync {
+    /// The session of each open request and the sequence of the `interaction` topic, of one
+    /// moment.
+    fn pending(&self) -> (Vec<String>, u64);
+}
+
+impl VendorSessions {
+    pub(in crate::services::vendor) async fn session_tree(
+        &self,
+        requests: &dyn PendingRequests,
+        request: pb::ListSessionTreeRequest,
+    ) -> Result<pb::ListSessionTreeResponse, Failed> {
+        let ids = request.pinned_session_ids.len().max(request.seen_session_ids.len());
+        if ids > MAX_IDS || request.query.len() > MAX_QUERY_BYTES {
+            return Err(Failed::new(Code::InvalidArgument, "the session tree request is over its limits"));
+        }
+        if request.workspace_id.is_empty() {
+            return Err(Failed::new(Code::InvalidArgument, "workspace_id is required"));
+        }
+        // The sequence is that of this read, before anything the rows add to it.
+        let (records, sequence) = self.transcripts.records().session_list().await.map_err(|err| public(&err))?;
+        let mut views = Vec::new();
+        for record in records.iter().filter(|record| record.workspace_id == request.workspace_id) {
+            views.push(self.listed(record).await);
+        }
+        let (waiting, interaction_sequence) = requests.pending();
+        let mut counts: HashMap<String, u32> = HashMap::new();
+        for session in waiting {
+            *counts.entry(session).or_default() += 1;
+        }
+        let rows = rows::rows(views, &counts, jiff::Timestamp::now());
+        let tree = build::tree(rows, &request);
+        Ok(pb::ListSessionTreeResponse {
+            open: tree.open,
+            closed: tree.closed,
+            closed_count: tree.closed_count,
+            closed_remaining: tree.closed_remaining,
+            sequence: u64::try_from(sequence).unwrap_or_default(),
+            interaction_sequence,
+            ..Default::default()
+        })
+    }
+}
+
+pub(super) fn routes(
+    router: RpcRouter,
+    core: &Arc<Core>,
+    service: &Arc<VendorSessions>,
+    requests: Arc<dyn PendingRequests>,
+) -> RpcResult<RpcRouter> {
+    let (state, shared) = (Arc::clone(&core.state), Arc::clone(service));
+    router
+        .route_unary(SERVICE, "ListSessionTree", move |ctx, req: pb::ListSessionTreeRequest| {
+            let (state, service, requests) = (Arc::clone(&state), Arc::clone(&shared), Arc::clone(&requests));
+            async move {
+                let ids = logged("workspace_id", &req.workspace_id);
+                let caller = Arc::clone(&service);
+                let work = async move { service.session_tree(requests.as_ref(), req).await };
+                answered(state, caller, ctx, "session_tree", ids, work).await
+            }
+        })
+        .with_message_limit(SERVICE, "ListSessionTree", REQUEST_MAX_BYTES)
+}

@@ -7,7 +7,9 @@ use fugue_rpc::RpcError;
 use fugue_vendorstore::{refusal_of, Refusal};
 use fugue_workspace::{Error as WorkspaceError, Kind as Workspace};
 
+use super::Unread;
 use crate::errors::refusal;
+use crate::services::workspace::SILENT;
 
 const FAILED: &str = "the vendor session operation failed";
 const ACTOR_FAILED: &str = "vendor session operation failed";
@@ -151,6 +153,16 @@ pub(super) fn public(err: &Error) -> Failed {
     match code {
         Code::FailedPrecondition => state_refused(),
         code => Failed::new(code, FAILED),
+    }
+}
+
+/// What a client is told when the workspace service gave no answer: its own words for files
+/// that did not answer in time.
+pub(super) fn unread(err: &Unread) -> Failed {
+    match err {
+        // Nothing was started, so the same command id may try again.
+        Unread::Late => Failed { unsent: true, ..Failed::new(Code::DeadlineExceeded, SILENT) },
+        Unread::Refused(err) => workspace(err),
     }
 }
 

@@ -218,9 +218,8 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let app_state = AppState::open(Arc::clone(&store), Arc::clone(&hub), Arc::new(SystemClock))
         .map_err(|e| format!("register the app state topic: {e}"))?;
     let vendors = vendor::open(vendor::Host {
-        data_dir: &data_dir,
+        workspaces: &workspaces,
         crash_point: cfg.crash_point.clone(),
-        store: &store,
         vault: &vault,
         transcripts: &transcripts,
         hub: &hub,
@@ -228,6 +227,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         processes: accounts.processes().clone(),
         accounts: accounts.registry(),
         snapshots: Arc::clone(&snapshots) as _,
+        listing_dir: data_dir.join("vendor-listing"),
         approvals: &approvals,
         env,
     })

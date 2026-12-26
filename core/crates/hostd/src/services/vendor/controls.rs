@@ -186,6 +186,8 @@ impl VendorSessions {
         let admitted = self.admitted(session, place).await?;
         let switched = self.sending(&admitted)?.set_model(&model).await;
         switched.map_err(|err| self.control_failed("set_model", session, &err))?;
+        // Before the event of the change, which is what makes a client read the note again.
+        self.activity.set_effort_note(session, "", String::new());
         self.record(&admitted.live, Change::Model(model.clone())).await?;
         // Part of the switch that was made: no limit keeps it back.
         self.reset_effort_for(&admitted.live, session, &model).await;
@@ -201,7 +203,8 @@ impl VendorSessions {
         }
         let listing = self.listings.get(&self.adapter, &self.logger).await;
         let offered = self.offered_efforts(listing.as_deref(), model);
-        if composer::effort_reset_note(&info.effort, model, &offered).is_empty() {
+        let note = composer::effort_reset_note(&info.effort, model, &offered);
+        if note.is_empty() {
             return;
         }
         let reset = match self.controls(live) {
@@ -209,10 +212,11 @@ impl VendorSessions {
             Err(refused) => Err(refused),
         };
         let recorded = match reset {
-            Ok(applied) => self.record(live, Change::Effort(applied)).await,
+            Ok(level) => self.record(live, Change::Effort { level, note }).await,
             Err(refused) => Err(refused),
         };
         if let Err(refused) = recorded {
+            self.activity.set_effort_note(session, "", String::new());
             let line = format!("resetting the effort after a model change failed code={} session_id={session}", refused.code);
             self.log(LogLevel::Warn, &line);
         }
@@ -257,7 +261,7 @@ impl VendorSessions {
         }
         let applied = self.sending(&admitted)?.set_effort(effort).await;
         let applied = applied.map_err(|err| self.control_failed("set_effort", session, &err))?;
-        self.record(&admitted.live, Change::Effort(applied)).await?;
+        self.record(&admitted.live, Change::Effort { level: applied, note: String::new() }).await?;
         self.view(session).await
     }
 

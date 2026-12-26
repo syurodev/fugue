@@ -92,7 +92,8 @@ pub(super) struct Actor {
     pub(super) baselines: HashMap<String, Option<String>>,
     /// Set when the session ends with turns open: their end snapshots share this one deadline.
     pub(super) ends_by: Option<Instant>,
-    pub(super) slash_commands: Vec<SlashCommand>,
+    /// The list the vendor reported last; `None` until it reported one.
+    pub(super) slash_commands: Option<Vec<SlashCommand>>,
     /// The title last written and one that waits for an unlocked vault; memory only.
     pub(super) title: String,
     pub(super) pending_title: String,
@@ -123,7 +124,7 @@ impl Actor {
             closed_turns: HashSet::new(),
             baselines: HashMap::new(),
             ends_by: None,
-            slash_commands: Vec::new(),
+            slash_commands: None,
             title: String::new(),
             pending_title: String::new(),
             vault_interrupt: None,

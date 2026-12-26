@@ -28,7 +28,7 @@ use tokio::sync::{oneshot, Notify};
 use tokio_util::sync::CancellationToken;
 
 use super::transcript::Protected;
-use super::vendor::{go_json, RequestRelay};
+use super::vendor::{go_json, PendingRequests, RequestRelay};
 use crate::config::LogLevel;
 use crate::events::{self, EventHub, DEFAULT_RING_CAP};
 use crate::log::HostLogger;
@@ -216,6 +216,16 @@ impl Approvals {
     pub(crate) fn shutdown(&self) {
         self.stop.cancel();
         self.owner.shutdown();
+    }
+}
+
+/// What the session tree counts.
+impl PendingRequests for Approvals {
+    fn pending(&self) -> (Vec<String>, u64) {
+        // Read under the owner's lock, where its events are published: a count is never newer
+        // than the sequence given with it.
+        let (tickets, sequence) = self.owner.pending_with(|| self.hub.sequence(TOPIC));
+        (tickets.iter().map(|ticket| ticket.request.binding.session_id.clone()).collect(), sequence)
     }
 }
 

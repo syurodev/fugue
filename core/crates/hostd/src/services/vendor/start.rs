@@ -13,7 +13,7 @@ use fugue_vendor_contract::{CloseReason, Events, Session, Spawned, Spawning, Sta
 use fugue_vendorstore::Session as Record;
 
 use super::actor::Actor;
-use super::failure::{self, public, safe, state_refused, vault_locked, workspace as workspace_failure, Failed};
+use super::failure::{self, public, safe, state_refused, unread, vault_locked, Failed};
 use super::live::{Command, Live};
 use super::recover::StopState;
 use super::view::View;
@@ -67,21 +67,8 @@ impl VendorSessions {
         if self.vault.snapshot().state != fugue_vault::State::Unlocked {
             return Err(vault_locked());
         }
-        let (workspaces, id, mut name) = (Arc::clone(&self.workspaces), workspace.to_owned(), root.to_owned());
-        let selected = self
-            .store
-            .call(move |conn| {
-                Ok(workspaces.session_cwd(conn, &id, &name).and_then(|cwd| {
-                    if name.is_empty() {
-                        // An empty name was accepted, so there is exactly one root.
-                        name = workspaces.get(conn, &id)?.roots.first().map(|root| root.name.clone()).unwrap_or_default();
-                    }
-                    Ok((cwd, name))
-                }))
-            })
-            .await
-            .map_err(|err| public(&err))?;
-        selected.map_err(|err| workspace_failure(&err))
+        let selected = Arc::clone(&self.workspaces).directory(workspace.to_owned(), root.to_owned()).await;
+        selected.map_err(|err| unread(&err))
     }
 
     pub(super) async fn start(self: &Arc<Self>, workspace: &str, root: &str, profile: Profile) -> Result<View, Failed> {

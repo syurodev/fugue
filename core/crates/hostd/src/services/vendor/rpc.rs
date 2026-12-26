@@ -15,7 +15,7 @@ use super::failure::Failed;
 use super::ops::{Message, Target};
 use super::start::Profile;
 use super::view::View;
-use super::{rpc_controls, VendorSessions};
+use super::{composer, rpc_controls, tree, VendorSessions};
 use crate::errors::rpc_error;
 use crate::services::Core;
 use crate::state::HostState;
@@ -149,6 +149,9 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, service: &Arc<VendorSe
         let sessions = views.iter().map(session).collect();
         Ok(pb::ListSessionsResponse { sessions, sequence: u64::try_from(sequence).unwrap_or_default(), ..Default::default() })
     });
+    let router = composer::routes(router, core, service)?;
+    let approvals = Arc::clone(&core.approvals) as Arc<dyn tree::PendingRequests>;
+    let router = tree::routes(router, core, service, approvals)?;
     let mut router = rpc_controls::routes(router, core, service)?;
     for method in ["StartSession", "ResumeSession", "Interrupt", "CloseSession", "ListSessions"] {
         router = router.with_message_limit(SERVICE, method, REQUEST_MAX_BYTES)?;

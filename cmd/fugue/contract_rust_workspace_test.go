@@ -27,6 +27,7 @@ func workspaceCases() []contractCase {
 		{name: "workspaces through their life with the vault locked", seed: seedKeyring, run: runWorkspaceLife, gaps: tooLargeGap()},
 		{name: "the roots of a workspace", run: runWorkspaceRoots},
 		{name: "a change made outside the host", run: runWorkspaceOutsideEdit, gaps: policyDiffGaps()},
+		{name: "a change made outside the host and rejected", run: runWorkspaceReject, gaps: policyDiffGaps()[:1]},
 		{name: "a confirmation of changes nobody was sent", run: runBlindConfirm, gaps: blindConfirmGaps()},
 		{name: "the files of a root", run: runWorkspaceFiles, gaps: workspaceFileGaps()},
 		{name: "workspace calls a client may not make", run: runWorkspaceRefused},
@@ -271,6 +272,21 @@ func runWorkspaceOutsideEdit(h *contractHost) {
 	contractCall(h, "get a wrong change", r.client.GetWorkspace, &workspacev1.GetWorkspaceRequest{Id: w.GetId()})
 	contractCall(h, "confirm a wrong change", r.client.ConfirmWorkspaceConfig,
 		&workspacev1.ConfirmWorkspaceConfigRequest{Id: w.GetId(), ExpectedHash: pending.GetConfigHash()})
+}
+
+// runWorkspaceReject takes back a change of the policy made outside the host.
+func runWorkspaceReject(h *contractHost) {
+	r := startWorkspaces(h)
+	w := r.created()
+	h.editConfig(w.GetId(), "[policy]\nshell_allow = [\"make *\"]")
+	pending := r.pending(stepWaiting, w.GetId())
+	h.record("pending", r.events.next())
+	contractCall(h, "reject another version", r.client.RejectWorkspaceConfig,
+		&workspacev1.RejectWorkspaceConfigRequest{Id: w.GetId(), ExpectedHash: w.GetConfigHash()})
+	h.served(contractCall(h, "reject", r.client.RejectWorkspaceConfig,
+		&workspacev1.RejectWorkspaceConfigRequest{Id: w.GetId(), ExpectedHash: pending.GetConfigHash()}) == nil)
+	h.record("rejected", r.events.next())
+	contractCall(h, "get after the rejection", r.client.GetWorkspace, &workspacev1.GetWorkspaceRequest{Id: w.GetId()})
 }
 
 // runBlindConfirm confirms a change of the policy that no answer showed this

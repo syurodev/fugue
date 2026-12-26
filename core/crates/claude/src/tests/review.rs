@@ -316,6 +316,15 @@ fn a_changed_list_reads_no_more_terminal_names_than_the_cap() {
 }
 
 #[test]
+fn a_command_whose_name_does_not_read_as_written_is_not_listed() {
+    let mut n = masked();
+    let listed = ["one", "two\nrm", "\u{1b}[2Jthree", "fo\u{202e}ur", "five"];
+    feed(&mut n, &json!({"type":"system","subtype":"commands_changed","slash_commands":listed}));
+    let names: Vec<String> = n.slash_commands().into_iter().map(|c| c.name).collect();
+    assert_eq!(names, ["one", "five"]);
+}
+
+#[test]
 fn an_uppercase_frame_uuid_opens_no_vendor_turn() {
     let mut n = masked();
     n.begin_turn("turn-1");
@@ -325,4 +334,16 @@ fn an_uppercase_frame_uuid_opens_no_vendor_turn() {
     let observation = feed(&mut n, &frame);
     assert!(!observation.records.is_empty());
     assert!(observation.records.iter().all(|item| !item.turn_id.starts_with("vendor-")));
+}
+
+#[test]
+fn a_changed_command_list_is_reported_without_an_init() {
+    let mut n = masked();
+    let observation = feed(&mut n, &json!({"type":"system","subtype":"commands_changed","slash_commands":["keep"]}));
+    let names: Vec<String> = observation.commands.unwrap().into_iter().map(|c| c.name).collect();
+    assert_eq!(names, ["keep"]);
+    assert!(observation.init.is_none());
+    // A frame without a list reports none, which is not an empty one.
+    let silent = feed(&mut n, &json!({"type":"system","subtype":"commands_changed"}));
+    assert!(silent.commands.is_none());
 }
