@@ -199,3 +199,35 @@ async fn a_reading_the_vendor_does_not_answer_ends_and_holds_nothing_up() {
     tokio::time::resume();
     host.stop().await;
 }
+
+// One thread: the steps below rely on it.
+#[tokio::test]
+async fn queued_messages_are_cancelled_also_while_a_message_is_on_its_way() {
+    let host = Host::start().await;
+    let session = host.session().await;
+    let send = |command: &'static str| {
+        let (service, id) = (Arc::clone(&host.service), session.clone());
+        tokio::spawn(async move {
+            let message = ops::Message { session_id: id, text: "hello".to_owned(), attachments: Vec::new() };
+            service.send_command(command, message).await
+        })
+    };
+    // Not at the vendor yet: it is kept back.
+    host.snapshots.gate.hold();
+    let sending = send("send-1");
+    host.snapshots.gate.entered.notified().await;
+    let receipt = host.service.cancel_queued_command("c1", &session).await.unwrap();
+    assert!(receipt.cancelled.is_empty());
+    host.snapshots.gate.release();
+    assert_eq!(sending.await.unwrap().unwrap_err().code, Code::Canceled);
+    assert!(host.vendor.sent().is_empty() && host.vendor.controls().is_empty());
+    // With the vendor, which has not answered the send: its turn is the one stopped.
+    host.vendor.send_gate.hold();
+    let sending = send("send-2");
+    host.vendor.send_gate.entered.notified().await;
+    host.service.cancel_queued_command("c2", &session).await.unwrap();
+    assert_eq!(host.vendor.controls(), ["cancel queued turn-1"]);
+    host.vendor.send_gate.release();
+    sending.await.unwrap().unwrap();
+    host.stop().await;
+}
