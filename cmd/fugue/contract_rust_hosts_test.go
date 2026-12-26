@@ -39,6 +39,9 @@ func (s *scratch) deepDataDir(t *testing.T) {
 	s.setEnv(config.EnvDataDir, deep)
 }
 
+// fugueHome is the Fugue home newScratch made next to the data directory.
+func (s *scratch) fugueHome() string { return filepath.Join(filepath.Dir(s.dataDir), "f") }
+
 func (s *scratch) setEnv(name, value string) {
 	s.env = append(slices.DeleteFunc(s.env, func(entry string) bool {
 		return strings.HasPrefix(entry, name+"=")

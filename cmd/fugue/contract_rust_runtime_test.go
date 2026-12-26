@@ -86,7 +86,7 @@ func seedVendor(t *testing.T, dataDir string) {
 	paths := workspace.Paths{FugueHome: fugueHome, WorkspacesDir: filepath.Join(fugueHome, "workspaces"), DataDir: dataDir}
 	service := workspace.NewService(paths, db.DB(), secretsClock(), ids.NewSequence("contract-ws"))
 	made, err := service.CreateWorkspace(t.Context(), workspace.CreateWorkspaceRequest{
-		Name: "contract", HomeDir: filepath.Join(home, "h"), Roots: []workspace.RootSpec{{Name: "repo", Path: repo, Access: workspace.AccessReadWrite}},
+		Name: "contract", HomeDir: filepath.Join(home, "h"), Roots: []workspace.RootSpec{{Name: rootRepo, Path: repo, Access: workspace.AccessReadWrite}},
 	})
 	if err != nil {
 		t.Fatalf("CreateWorkspace: %v", err)

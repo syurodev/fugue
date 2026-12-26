@@ -3,8 +3,9 @@
 //! directory changes; without that a list is rebuilt after 30 s.
 
 use std::collections::HashMap;
-use std::os::fd::{AsFd, BorrowedFd};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use rustix::fs::FileType;
@@ -63,13 +64,19 @@ struct Entry {
     used: SystemTime,
 }
 
-/// The lists, by root directory and `files.exclude`.
+/// The lists, by root directory and `files.exclude`. The lock is never held while the file system
+/// is read, so [`FileIndex::invalidate`] and [`FileIndex::clear`] never wait for a walk.
 #[derive(Default)]
 pub struct FileIndex {
     entries: Mutex<HashMap<(String, Vec<String>), Entry>>,
+    /// Counts the drops, so that a list built while one was made is not kept.
+    dropped: AtomicU64,
     /// Lower only in tests.
     max_files: Option<usize>,
     max_entries: Option<usize>,
+    /// Run with the root between a walk and the keeping of its list.
+    #[cfg(test)]
+    walked: Option<fn(&FileIndex, &str)>,
 }
 
 impl FileIndex {
@@ -87,20 +94,45 @@ impl FileIndex {
         Self { max_entries: Some(max), ..Self::default() }
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_walked(walked: fn(&Self, &str)) -> Self {
+        Self { walked: Some(walked), ..Self::default() }
+    }
+
     /// Drops the lists of the roots that hold `dir`.
     pub fn invalidate(&self, dir: &std::path::Path) {
-        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut entries = self.entries();
+        self.dropped.fetch_add(1, Ordering::Relaxed);
         entries.retain(|(root, _), _| !dir.starts_with(root));
     }
 
     /// Drops every list, after a lost notification.
     pub fn clear(&self) {
-        self.entries.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        let mut entries = self.entries();
+        self.dropped.fetch_add(1, Ordering::Relaxed);
+        entries.clear();
+    }
+
+    fn entries(&self) -> MutexGuard<'_, HashMap<(String, Vec<String>), Entry>> {
+        self.entries.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The files of every root of the workspace ranked against `query`; an empty query lists the
     /// shallowest paths first.
     pub fn find(&self, service: &Workspaces, workspace: &Workspace, query: &str, limit: usize) -> Result<FindResult> {
+        self.find_until(service, workspace, query, limit, &AtomicBool::new(false))
+    }
+
+    /// [`FileIndex::find`] that gives up once `stop` is set, when nobody waits for the answer.
+    /// What it returns then is empty.
+    pub fn find_until(
+        &self,
+        service: &Workspaces,
+        workspace: &Workspace,
+        query: &str,
+        limit: usize,
+        stop: &AtomicBool,
+    ) -> Result<FindResult> {
         let limit = match limit.min(MAX_LIMIT) {
             0 => DEFAULT_LIMIT,
             limit => limit,
@@ -116,13 +148,19 @@ impl FileIndex {
             if workspace.invalid_roots.contains_key(&root.name) || crate::root::is_missing(root) {
                 continue;
             }
-            let list = self.list(service, &root.path, &workspace.config.files_exclude);
+            let Some(list) = self.list(service, &root.path, &workspace.config.files_exclude, stop) else {
+                return Ok(FindResult::default());
+            };
             out.truncated |= list.truncated;
             for (file, path) in list.files.iter().enumerate() {
                 if let Some(score) = score_path(path, &tokens) {
                     found.push((score, path.len(), at, Arc::clone(&list), file));
                 }
             }
+        }
+        // Also when every list was cached and no walk saw the flag.
+        if stop.load(Ordering::Relaxed) {
+            return Ok(FindResult::default());
         }
         found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)).then_with(|| a.3.files[a.4].cmp(&b.3.files[b.4])));
         out.matches = found
@@ -133,19 +171,30 @@ impl FileIndex {
         Ok(out)
     }
 
-    fn list(&self, service: &Workspaces, root: &str, exclude: &[String]) -> Arc<List> {
+    /// `None` when the walk was stopped.
+    fn list(&self, service: &Workspaces, root: &str, exclude: &[String], stop: &AtomicBool) -> Option<Arc<List>> {
         let key = (root.to_owned(), exclude.to_vec());
         let now = service.clock.now();
         let age = |since: SystemTime| now.duration_since(since).unwrap_or_default();
-        // Held while building, so that a list is built once.
-        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        entries.retain(|_, entry| age(entry.used) < IDLE_TTL);
-        if let Some(entry) = entries.get_mut(&key).filter(|entry| age(entry.built) < TTL) {
-            entry.used = now;
-            return Arc::clone(&entry.list);
+        let dropped = {
+            let mut entries = self.entries();
+            entries.retain(|_, entry| age(entry.used) < IDLE_TTL);
+            if let Some(entry) = entries.get_mut(&key).filter(|entry| age(entry.built) < TTL) {
+                entry.used = now;
+                return Some(Arc::clone(&entry.list));
+            }
+            self.dropped.load(Ordering::Relaxed)
+        };
+        let list = Arc::new(self.build(service, root, exclude, stop)?);
+        #[cfg(test)]
+        if let Some(walked) = self.walked {
+            walked(self, root);
         }
-        let list = Arc::new(self.build(service, root, exclude));
-        entries.insert(key, Entry { list: Arc::clone(&list), built: now, used: now });
+        let mut entries = self.entries();
+        // A directory may have changed while it was walked.
+        if self.dropped.load(Ordering::Relaxed) == dropped {
+            entries.insert(key, Entry { list: Arc::clone(&list), built: now, used: now });
+        }
         while entries.len() > MAX_LISTS {
             let oldest = entries.iter().min_by_key(|(key, entry)| (entry.used, (*key).clone())).map(|(key, _)| key.clone());
             match oldest {
@@ -153,40 +202,44 @@ impl FileIndex {
                 None => break,
             }
         }
-        list
+        Some(list)
     }
 
-    fn build(&self, service: &Workspaces, root: &str, exclude: &[String]) -> List {
+    fn build(&self, service: &Workspaces, root: &str, exclude: &[String], stop: &AtomicBool) -> Option<List> {
         let mut walk = Walker {
+            stop,
             list: List { files: Vec::new(), truncated: false },
             max_files: self.max_files.unwrap_or(MAX_FILES),
             max_entries: self.max_entries.unwrap_or(MAX_ENTRIES),
             seen: 0,
-            data: fsys::path_identity(&service.paths.data_dir),
+            unreadable: service.unreadable_dirs(),
         };
         let listable = fsys::open_canonical_dir(root.as_ref())
             .ok()
+            // A root may itself be below one of them.
+            .filter(|chain| chain.iter().all(|dir| fsys::identity_of(dir.as_fd()).is_ok_and(|id| !walk.unreadable.contains(&id))))
             .and_then(|mut chain| chain.pop())
             .and_then(|dir| fsys::open_dir_at(dir.as_fd(), ".".as_ref()).ok());
         if let Some(dir) = listable {
             walk.dir(dir.as_fd(), "", &Stack::new(exclude).with_dir(dir.as_fd(), ""), 0);
         }
-        walk.list
+        (!stop.load(Ordering::Relaxed)).then_some(walk.list)
     }
 }
 
-struct Walker {
+struct Walker<'a> {
+    stop: &'a AtomicBool,
     list: List,
     max_files: usize,
     max_entries: usize,
     seen: usize,
-    data: Option<Identity>,
+    unreadable: Vec<Identity>,
 }
 
-impl Walker {
+impl Walker<'_> {
     /// Depth first in name order. A symlink is neither followed nor listed.
     fn dir(&mut self, dir: BorrowedFd<'_>, relative: &str, stack: &Stack, depth: usize) {
-        if depth > MAX_DEPTH || fsys::identity_of(dir).ok() == self.data {
+        if depth > MAX_DEPTH || self.stop.load(Ordering::Relaxed) {
             return;
         }
         let mut names = Vec::new();
@@ -215,7 +268,9 @@ impl Walker {
             };
             match fsys::kind_of(&stat) {
                 FileType::Directory if self.seen < self.max_entries && !stack.ignored(&child, true) => {
-                    if let Ok(next) = fsys::open_dir_at(dir, name.as_ref()) {
+                    // Refused before anything of it is read, its `.gitignore` included.
+                    let readable = |next: &OwnedFd| fsys::identity_of(next.as_fd()).map_or(true, |id| !self.unreadable.contains(&id));
+                    if let Some(next) = fsys::open_dir_at(dir, name.as_ref()).ok().filter(readable) {
                         let stack = stack.with_dir(next.as_fd(), &child);
                         self.dir(next.as_fd(), &child, &stack, depth + 1);
                     }

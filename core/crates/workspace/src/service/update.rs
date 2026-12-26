@@ -1,10 +1,8 @@
 //! Changes of `fugue.toml` made through Fugue. Each names the version it was made against; the
 //! accepted copy is written before the record.
 
-use fugue_storage::rusqlite::Connection;
-
-use super::load::Inputs;
-use super::{store, Workspace, Workspaces};
+use super::load::{save, Inputs};
+use super::{Records, Workspace, Workspaces};
 use crate::config::{self, Layer, Patch, PolicyDiff, Tier};
 use crate::workspacemd::workspace_md;
 use crate::{Error, Kind, Result, Root};
@@ -29,14 +27,14 @@ pub(super) fn refuse_followed(accepted: &Layer, written: &[Root], resolved: &[Ro
 
 impl Workspaces {
     /// Replaces the configuration by `content`.
-    pub fn update_config(&self, db: &Connection, id: &str, content: &[u8], expected_hash: &str) -> Result<Workspace> {
+    pub fn update_config(&self, db: &impl Records, id: &str, content: &[u8], expected_hash: &str) -> Result<Workspace> {
         let inputs = self.inputs(db, id)?;
         check_expected(&inputs.disk, &inputs.record.config_hash, expected_hash)?;
         self.commit(db, inputs, content, true, None)
     }
 
     /// Sets single fields, keeping the comments and the order of the file.
-    pub fn patch_config(&self, db: &Connection, id: &str, expected_hash: &str, patches: &[Patch]) -> Result<Workspace> {
+    pub fn patch_config(&self, db: &impl Records, id: &str, expected_hash: &str, patches: &[Patch]) -> Result<Workspace> {
         let inputs = self.inputs(db, id)?;
         check_expected(&inputs.disk, &inputs.record.config_hash, expected_hash)?;
         self.refuse_pending(&inputs)?;
@@ -47,7 +45,7 @@ impl Workspaces {
     /// Accepts the edit made outside Fugue that waits for the user. `shown` is the
     /// [`Workspace::policy_diff`] the user agreed to: when a link has been retargeted since, the
     /// changes are no longer those, and nothing is accepted.
-    pub fn confirm_config(&self, db: &Connection, id: &str, expected_hash: &str, shown: &[PolicyDiff]) -> Result<Workspace> {
+    pub fn confirm_config(&self, db: &impl Records, id: &str, expected_hash: &str, shown: &[PolicyDiff]) -> Result<Workspace> {
         let inputs = self.inputs(db, id)?;
         check_expected(&inputs.disk, &inputs.record.config_hash, expected_hash)?;
         let mut layer = config::decode(Tier::Workspace, &inputs.disk, &self.home)?;
@@ -63,18 +61,20 @@ impl Workspaces {
     }
 
     /// Puts the accepted copy back. The policy does not change.
-    pub fn reject_config(&self, db: &Connection, id: &str, expected_hash: &str) -> Result<Workspace> {
-        let Inputs { mut record, disk, accepted_bytes, .. } = self.inputs(db, id)?;
+    pub fn reject_config(&self, db: &impl Records, id: &str, expected_hash: &str) -> Result<Workspace> {
+        let Inputs { mut record, disk, accepted, accepted_bytes, global } = self.inputs(db, id)?;
         check_expected(&disk, &record.config_hash, expected_hash)?;
         self.replace(&self.paths.workspace_dir(id), "fugue.toml", &accepted_bytes)?;
+        let was = record.clone();
         record.config_hash = record.accepted_hash.clone();
-        store::update(db, &record)?;
+        save(db, &was, &record)?;
+        self.tell_stored(db, &record, global.as_ref(), accepted, &accepted_bytes);
         self.get(db, id)
     }
 
     /// Checks `content`, writes it if it is not on disk yet, and records it as accepted.
-    fn commit(&self, db: &Connection, inputs: Inputs, content: &[u8], write: bool, checked: Option<Vec<Root>>) -> Result<Workspace> {
-        let Inputs { mut record, accepted, global, .. } = inputs;
+    fn commit(&self, db: &impl Records, inputs: Inputs, content: &[u8], write: bool, checked: Option<Vec<Root>>) -> Result<Workspace> {
+        let Inputs { mut record, accepted, accepted_bytes, global, .. } = inputs;
         let mut layer: Layer = config::decode(Tier::Workspace, content, &self.home)?;
         self.spell_roots(&mut layer);
         let roots = match checked {
@@ -103,15 +103,17 @@ impl Workspaces {
         }
         self.write_accepted(&record.id, content)?;
         let hash = config::hash(content);
+        let was = record.clone();
         record.config_revision += 1;
         record.config_hash = hash.clone();
         record.accepted_hash = hash;
         record.policy_revision += i64::from(widened);
-        store::update(db, &record)?;
-        // Before anything else can fail: the new policy is stored, so old grants must end.
+        self.save_accepted(db, &was, &record, &accepted_bytes)?;
+        // Before anything else is read or can fail: the new policy is stored, so old grants must end.
         if widened {
             (self.policy_changed)(&record.id);
         }
+        self.tell_stored(db, &record, global.as_ref(), layer, content);
         self.replace(&dir, "WORKSPACE.md", workspace_md(&record.id, &new.name, &roots).as_bytes())?;
         self.get(db, &record.id)
     }
@@ -119,13 +121,13 @@ impl Workspaces {
 
 impl Workspaces {
     /// `ask`, `allow` or `deny`: whether language servers may run.
-    pub fn language_consent(&self, db: &Connection, id: &str) -> Result<String> {
+    pub fn language_consent(&self, db: &impl Records, id: &str) -> Result<String> {
         Ok(self.get(db, id)?.config.policy.language_servers)
     }
 
     /// Records the user's choice. Refused while an edit waits, which the write would accept
     /// unseen.
-    pub fn set_language_consent(&self, db: &Connection, id: &str, allowed: bool) -> Result<()> {
+    pub fn set_language_consent(&self, db: &impl Records, id: &str, allowed: bool) -> Result<()> {
         let workspace = self.get(db, id)?;
         if workspace.pending_confirmation {
             return Err(Error::new(Kind::ConfigUnconfirmed, "confirm or reject the pending configuration change first"));

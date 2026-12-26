@@ -8,14 +8,25 @@ use crate::config::LogLevel;
 use crate::log::HostLogger;
 use crate::state::HostState;
 
+/// Told that a connection closed, after its lease is gone. It must not block.
+type Closed = Box<dyn Fn(ConnectionId) + Send + Sync>;
+
 pub struct HostHooks {
     state: Arc<HostState>,
     logger: Arc<HostLogger>,
+    closed: Vec<Closed>,
 }
 
 impl HostHooks {
     pub fn new(state: Arc<HostState>, logger: Arc<HostLogger>) -> Self {
-        Self { state, logger }
+        Self { state, logger, closed: Vec::new() }
+    }
+
+    /// Also tells `closed` of each connection that closes.
+    #[must_use]
+    pub fn on_closed(mut self, closed: impl Fn(ConnectionId) + Send + Sync + 'static) -> Self {
+        self.closed.push(Box::new(closed));
+        self
     }
 }
 
@@ -30,6 +41,7 @@ impl ConnectionHooks for HostHooks {
 
     fn closed(&self, id: ConnectionId) {
         self.state.release_conn(id);
+        self.closed.iter().for_each(|closed| closed(id));
     }
 
     fn refused(&self, reason: Refusal, count: u64) {
@@ -44,6 +56,8 @@ impl ConnectionHooks for HostHooks {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use fugue_rpc::{current_euid, ShutdownHandle};
 
     use super::*;
@@ -57,7 +71,10 @@ mod tests {
         let (handle, _rx) = ShutdownHandle::new();
         let state = HostState::for_test(handle);
         let logger = Arc::new(HostLogger::open(&dir, current_euid().unwrap(), LogLevel::Info).unwrap());
-        let hooks = HostHooks::new(Arc::clone(&state), Arc::clone(&logger));
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let (heard, leases) = (Arc::clone(&told), Arc::clone(&state));
+        let hooks = HostHooks::new(Arc::clone(&state), Arc::clone(&logger))
+            .on_closed(move |id| heard.lock().unwrap().push((id, leases.require_leased(id).is_ok())));
         let id = ConnectionId(1);
 
         hooks.accepted(id);
@@ -68,6 +85,7 @@ mod tests {
         hooks.closed(id);
         assert!(!hooks.is_leased(id));
         assert_eq!(state.client_counts().total, 0);
+        assert_eq!(*told.lock().unwrap(), [(id, false)], "told once, after the lease is gone");
 
         hooks.refused(Refusal::PeerUid, 3);
         let log = std::fs::read_to_string(logger.path()).unwrap();

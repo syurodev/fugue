@@ -101,7 +101,7 @@ pub(crate) trait DurableTopic: Send + Sync {
 /// Whether what an event carries may still leave the host.
 pub(crate) type Open = dyn Fn() -> bool + Send + Sync;
 
-type SnapshotFn = dyn Fn() -> Result<Vec<u8>, Error> + Send + Sync;
+type SnapshotFn = dyn Fn() -> BoxFuture<'static, Result<Vec<u8>, Error>> + Send + Sync;
 
 /// Where a client says it is in a topic.
 pub(crate) struct Cursor<'a> {
@@ -117,6 +117,8 @@ enum Source {
 
 struct Topic {
     source: Source,
+    /// Only the app client may subscribe.
+    app_only: bool,
     last_seq: u64,
     subscribers: Vec<Arc<Shared>>,
 }
@@ -148,7 +150,12 @@ impl EventHub {
     }
 
     pub(crate) fn register_durable(&self, name: &str, source: Arc<dyn DurableTopic>) -> Result<(), Error> {
-        self.register(name, Source::Durable(source))
+        self.register(name, Source::Durable(source), false)
+    }
+
+    /// [`EventHub::register_durable`] for a topic only the app client may subscribe to.
+    pub(crate) fn register_app_only_durable(&self, name: &str, source: Arc<dyn DurableTopic>) -> Result<(), Error> {
+        self.register(name, Source::Durable(source), true)
     }
 
     /// `snapshot` must read memory only. It is called without the hub lock, so an event published
@@ -159,15 +166,42 @@ impl EventHub {
         ring_cap: usize,
         snapshot: impl Fn() -> Result<Vec<u8>, Error> + Send + Sync + 'static,
     ) -> Result<(), Error> {
-        self.register(name, Source::Ephemeral { snapshot: Arc::new(snapshot), ring: VecDeque::new(), ring_bytes: 0, ring_cap })
+        self.register_ephemeral_async(name, ring_cap, move || Box::pin(std::future::ready(snapshot())))
     }
 
-    fn register(&self, name: &str, source: Source) -> Result<(), Error> {
+    /// [`EventHub::register_ephemeral`] for a snapshot that has to wait, on the store for one.
+    pub(crate) fn register_ephemeral_async(
+        &self,
+        name: &str,
+        ring_cap: usize,
+        snapshot: impl Fn() -> BoxFuture<'static, Result<Vec<u8>, Error>> + Send + Sync + 'static,
+    ) -> Result<(), Error> {
+        self.register(name, Source::Ephemeral { snapshot: Arc::new(snapshot), ring: VecDeque::new(), ring_bytes: 0, ring_cap }, false)
+    }
+
+    /// [`EventHub::register_ephemeral`] for a topic only the app client may subscribe to; it is
+    /// never visible without that rule.
+    pub(crate) fn register_app_only(
+        &self,
+        name: &str,
+        ring_cap: usize,
+        snapshot: impl Fn() -> Result<Vec<u8>, Error> + Send + Sync + 'static,
+    ) -> Result<(), Error> {
+        let snapshot: Arc<SnapshotFn> = Arc::new(move || Box::pin(std::future::ready(snapshot())));
+        self.register(name, Source::Ephemeral { snapshot, ring: VecDeque::new(), ring_bytes: 0, ring_cap }, true)
+    }
+
+    /// Whether only the app client may subscribe to the topic.
+    pub(crate) fn is_app_only(&self, name: &str) -> bool {
+        self.topics().by_name.get(name).is_some_and(|topic| topic.app_only)
+    }
+
+    fn register(&self, name: &str, source: Source, app_only: bool) -> Result<(), Error> {
         let mut topics = self.topics();
         if name.is_empty() || topics.by_name.contains_key(name) {
             return Err(Error::new(Code::Internal, "the event topic is not valid"));
         }
-        topics.by_name.insert(name.to_string(), Topic { source, last_seq: 0, subscribers: Vec::new() });
+        topics.by_name.insert(name.to_string(), Topic { source, app_only, last_seq: 0, subscribers: Vec::new() });
         Ok(())
     }
 
@@ -245,7 +279,7 @@ impl EventHub {
         match seed {
             Seed::Events { pending, from } => subscription.start(pending, None, from),
             Seed::Ephemeral { snapshot, seq } => {
-                let state = snapshot()?;
+                let state = snapshot().await?;
                 subscription.start(Vec::new(), Some(state), seq);
             }
             Seed::Durable { source, from } => {

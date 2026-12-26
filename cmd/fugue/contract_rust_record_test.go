@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -52,6 +53,9 @@ type volatile struct {
 	socket, version string
 	// since is when the case started; a host's instants lie between it and now.
 	since time.Time
+	// workspaces says that the case shows what the workspace and app state
+	// services make, whose ids and times are then replaced as well.
+	workspaces bool
 	// seen numbers incarnations and instants in the order they appear, so that
 	// two of them are equal for one host only if they are for the other.
 	seen map[string][]string
@@ -133,14 +137,20 @@ func (v *volatile) field(name string, value any) (any, bool) {
 	return v.stored(name, value, text)
 }
 
-// stored is the volatile values of what a host keeps: accounts, secrets and
-// sessions.
+// stored is the volatile values of what a host keeps: accounts, secrets, and
+// sessions or workspaces. A case of one of the last two has no rule of the other,
+// so that neither hides a difference in what the other shows.
 func (v *volatile) stored(name string, value any, text string) (any, bool) {
+	if v.workspaces {
+		if out, ok := v.workspaceField(name, value, text); ok {
+			return out, true
+		}
+	}
 	if out, ok := v.account(name, text); ok {
 		return out, true
 	}
-	if out, ok := v.secret(name, value, text); ok {
-		return out, true
+	if out, ok := v.secret(name, value, text); ok || v.workspaces {
+		return out, ok
 	}
 	return v.sessionField(name, value)
 }
@@ -181,6 +191,55 @@ func (v *volatile) account(name, text string) (any, bool) {
 	return nil, false
 }
 
+// underHome replaces the Fugue home in a directory of the effective
+// configuration, and the identifiers in what follows it.
+func (v *volatile) underHome(text string) (any, bool) {
+	// The data directory, which holds the socket, lies next to the home.
+	home := filepath.Join(filepath.Dir(filepath.Dir(v.socket)), "f")
+	rest, ok := strings.CutPrefix(text, home+"/")
+	if v.socket == "" || !ok {
+		return nil, false
+	}
+	parts := strings.Split(rest, "/")
+	for i, part := range parts {
+		if id, made := v.madeID(part); made {
+			parts[i] = fmt.Sprint(id)
+		}
+	}
+	return "<home>/" + strings.Join(parts, "/"), true
+}
+
+// workspaceField is the part of field for what the workspace and app state
+// services make. A name is matched in either of its spellings. Times of a
+// millisecond clock and of files are not numbered: two can fall on one tick on
+// one host and not on the other.
+func (v *volatile) workspaceField(name string, value any, text string) (any, bool) {
+	number, isNumber := value.(json.Number)
+	if isNumber {
+		text = number.String()
+	}
+	switch strings.ToLower(strings.ReplaceAll(name, "_", "")) {
+	case "id", "workspaceid":
+		return v.madeID(text)
+	case "createdat":
+		if isNumber {
+			return v.within("<millis>", text, time.UnixMilli)
+		}
+		return v.instant("time", text)
+	case "updatedat", "recordedat":
+		if isNumber {
+			return v.within("<millis>", text, time.UnixMilli)
+		}
+		at, err := time.Parse(time.RFC3339Nano, text)
+		return "<updated>", err == nil && strings.HasSuffix(text, "Z") && v.during(at)
+	case "workspacesdir", "scratchdir":
+		return v.underHome(text)
+	case "mtimens":
+		return v.within("<mtime>", text, func(n int64) time.Time { return time.Unix(0, n) })
+	}
+	return nil, false
+}
+
 // The fields of a session that differ between two runs of it.
 const (
 	keySessionID    = "session_id"
@@ -217,6 +276,32 @@ func (v *volatile) sessionField(name string, value any) (any, bool) {
 		return "<start token>", text != ""
 	}
 	return nil, false
+}
+
+// uuidV7 is the whole of an id as both hosts write one.
+var uuidV7 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+// madeID numbers a UUIDv7 made while the case ran. One a case chose itself, a
+// seeded one, which has an older time, and one that is not well formed stay.
+func (v *volatile) madeID(text string) (any, bool) {
+	if !uuidV7.MatchString(text) {
+		return nil, false
+	}
+	millis, err := strconv.ParseInt(text[:8]+text[9:13], 16, 64)
+	if err != nil || !v.during(time.UnixMilli(millis)) {
+		return nil, false
+	}
+	return v.ordinal("id", text), true
+}
+
+// within replaces a time written as a number, from the time of the case.
+func (v *volatile) within(marker, text string, at func(int64) time.Time) (any, bool) {
+	number, err := strconv.ParseInt(text, 10, 64)
+	return marker, err == nil && v.during(at(number))
+}
+
+func (v *volatile) during(at time.Time) bool {
+	return !at.Before(v.since) && !at.After(testutil.OSClock().Now())
 }
 
 var (
@@ -307,7 +392,7 @@ func (v *volatile) observed(text string) (any, bool) {
 // other, the epoch of the seeded rows included, stays.
 func (v *volatile) instant(what, text string) (any, bool) {
 	at, err := time.Parse(time.RFC3339Nano, text)
-	if err != nil || !strings.HasSuffix(text, "Z") || at.Before(v.since) || at.After(testutil.OSClock().Now()) {
+	if err != nil || !strings.HasSuffix(text, "Z") || !v.during(at) {
 		return nil, false
 	}
 	return v.ordinal(what, at.UTC().Format(time.RFC3339Nano)), true
@@ -334,18 +419,27 @@ func (v *volatile) normalise(name string, value any) any {
 		}
 		return out
 	case string:
-		// A raw value in the shape of a marker must not equal one.
-		if strings.HasPrefix(typed, "<") {
-			return "literal " + typed
-		}
-		if name == "state" || name == keyPayload {
-			if opened := v.opened(typed); opened != any(typed) {
-				return opened
-			}
-		}
-		return v.ids(typed)
+		return v.text(name, typed)
 	}
 	return value
+}
+
+// text is a string that no field rule replaced.
+func (v *volatile) text(name, text string) any {
+	// A raw value in the shape of a marker must not equal one.
+	if strings.HasPrefix(text, "<") {
+		return "literal " + text
+	}
+	if name == "state" || name == keyPayload {
+		if opened := v.opened(text); opened != any(text) {
+			return opened
+		}
+	}
+	// A workspace case names its ids by their fields: see madeID.
+	if v.workspaces {
+		return text
+	}
+	return v.ids(text)
 }
 
 func (v *volatile) opened(text string) any {

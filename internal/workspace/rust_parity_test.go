@@ -3,6 +3,7 @@ package workspace
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"os"
 	"path"
@@ -20,14 +21,15 @@ var _ = flag.Bool("update-rust-parity", false, "rewrite the vectors of the Rust 
 const rustParityFile = "../../core/crates/workspace/testdata/parity.json"
 
 type parityVectors struct {
-	Glob     []globVector   `json:"glob"`
-	Secret   []boolVector   `json:"secret"`
-	Ignore   []ignoreVector `json:"ignore"`
-	Score    []scoreVector  `json:"score"`
-	Language [][2]string    `json:"language"`
-	Format   []formatVector `json:"format"`
-	Config   []configVector `json:"config"`
-	Patch    []patchVector  `json:"patch"`
+	Glob     []globVector    `json:"glob"`
+	Secret   []boolVector    `json:"secret"`
+	Ignore   []ignoreVector  `json:"ignore"`
+	Score    []scoreVector   `json:"score"`
+	Language [][2]string     `json:"language"`
+	Format   []formatVector  `json:"format"`
+	Config   []configVector  `json:"config"`
+	Patch    []patchVector   `json:"patch"`
+	Written  []writtenVector `json:"written"`
 }
 
 type globVector struct {
@@ -70,6 +72,18 @@ type configVector struct {
 	TOML  string `json:"toml"`
 	Valid bool   `json:"valid"`
 	Model string `json:"model,omitempty"`
+	// Where the decoder puts the fault, as ValidateConfig answers it.
+	Key    string `json:"key,omitempty"`
+	Line   int    `json:"line,omitempty"`
+	Column int    `json:"column,omitempty"`
+}
+
+func located(v *configVector, err error) configVector {
+	var at *Error
+	if errors.As(err, &at) {
+		v.Key, v.Line, v.Column = at.Key, at.Line, at.Column
+	}
+	return *v
 }
 
 type patchInput struct {
@@ -85,21 +99,44 @@ type patchVector struct {
 	OK      bool         `json:"ok"`
 }
 
+// writtenVector is the fugue.toml of a name and its roots, as a new workspace
+// and a change of roots write it.
+type writtenVector struct {
+	Name  string `json:"name"`
+	Roots []Root `json:"roots,omitempty"`
+	Out   string `json:"out,omitempty"`
+}
+
+func writtenVectors(t *testing.T, in *parityInputs) []writtenVector {
+	t.Helper()
+	out := make([]writtenVector, 0, len(in.Written))
+	for _, c := range in.Written {
+		written, err := encodeConfigTOML(c.Name, c.Roots)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Out = string(written)
+		out = append(out, c)
+	}
+	return out
+}
+
 // parityInputs is the corpus the vectors are made of.
 type parityInputs struct {
-	Patterns    []string    `json:"patterns"`
-	Names       []string    `json:"names"`
-	Secrets     []string    `json:"secrets"`
-	IgnoreRules []string    `json:"ignore_rules"`
-	IgnorePaths []string    `json:"ignore_paths"`
-	Queries     []string    `json:"queries"`
-	ScorePaths  []string    `json:"score_paths"`
-	Languages   []string    `json:"languages"`
-	Formats     []string    `json:"formats"`
-	Workspace   []string    `json:"workspace"`
-	Global      []string    `json:"global"`
-	Session     []string    `json:"session"`
-	Patches     []patchCase `json:"patches"`
+	Patterns    []string        `json:"patterns"`
+	Names       []string        `json:"names"`
+	Secrets     []string        `json:"secrets"`
+	IgnoreRules []string        `json:"ignore_rules"`
+	IgnorePaths []string        `json:"ignore_paths"`
+	Queries     []string        `json:"queries"`
+	ScorePaths  []string        `json:"score_paths"`
+	Languages   []string        `json:"languages"`
+	Formats     []string        `json:"formats"`
+	Workspace   []string        `json:"workspace"`
+	Global      []string        `json:"global"`
+	Session     []string        `json:"session"`
+	Patches     []patchCase     `json:"patches"`
+	Written     []writtenVector `json:"written"`
 }
 
 type patchCase struct {
@@ -176,15 +213,15 @@ func configVectors(in *parityInputs) []configVector {
 	out := make([]configVector, 0, len(in.Workspace)+len(in.Global)+len(in.Session))
 	for _, s := range in.Workspace {
 		_, err := decodeTier3TOML("fugue.toml", []byte(s), "")
-		out = append(out, configVector{Tier: 3, TOML: s, Valid: err == nil})
+		out = append(out, located(&configVector{Tier: 3, TOML: s, Valid: err == nil}, err))
 	}
 	for _, s := range in.Global {
 		_, err := decodeTier2TOML("config.toml", []byte(s), "")
-		out = append(out, configVector{Tier: 2, TOML: s, Valid: err == nil})
+		out = append(out, located(&configVector{Tier: 2, TOML: s, Valid: err == nil}, err))
 	}
 	for _, s := range in.Session {
 		cfg, err := decodeTier4TOML("session.toml", []byte(s))
-		out = append(out, configVector{Tier: 4, TOML: s, Valid: err == nil, Model: derefStr(cfg.Model)})
+		out = append(out, located(&configVector{Tier: 4, TOML: s, Valid: err == nil, Model: derefStr(cfg.Model)}, err))
 	}
 	return out
 }
@@ -267,6 +304,7 @@ func TestRustParityVectorsAreCurrent(t *testing.T) {
 	if err := enc.Encode(parityVectors{
 		Glob: globVectors(in), Secret: secretVectors(in), Ignore: ignoreVectors(in), Score: scoreVectors(in),
 		Language: languageVectors(in), Format: formatVectors(in), Config: configVectors(in), Patch: patchVectors(t, in),
+		Written: writtenVectors(t, in),
 	}); err != nil {
 		t.Fatal(err)
 	}

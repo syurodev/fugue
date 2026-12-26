@@ -14,6 +14,7 @@ rustix = { workspace = true, features = ["fs", "process"] }
 serde_json.workspace = true
 sha2.workspace = true
 toml.workspace = true
+toml_edit.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
