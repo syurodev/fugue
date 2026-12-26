@@ -107,25 +107,9 @@ fn card(c: &ApprovalCard) -> Value {
         "TeamProposalNote": c.team_proposal_note})
 }
 
-/// The requests whose command the shell rules cannot read in one way (hidden or non-ASCII
-/// characters, redirections, too long): the Go host shows no risk, this one "Medium risk".
-/// Nothing else of their cards differs.
-const RAISED: [&str; 14] = [
-    "confirm_braille_blank",
-    "confirm_broken_json",
-    "confirm_emoji",
-    "confirm_hidden_json_escape",
-    "confirm_hidden_zero_width",
-    "confirm_homoglyph",
-    "confirm_lone_selector",
-    "confirm_lone_surrogate",
-    "confirm_long_command",
-    "confirm_long_text",
-    "confirm_not_an_object",
-    "confirm_overlay",
-    "confirm_rtl_command",
-    "confirm_tag_characters",
-];
+/// The requests whose program the shell picks or only looks like another, or that are no command
+/// at all: the Go host shows no risk, this one "Medium risk".
+const RAISED: [&str; 3] = ["confirm_homoglyph", "confirm_not_an_object", "confirm_overlay"];
 
 #[test]
 fn cards_are_the_go_hosts() {
@@ -133,11 +117,20 @@ fn cards_are_the_go_hosts() {
     assert!(cases.len() > 40, "{}", cases.len());
     let mut wrong = Vec::new();
     let mut raised = Vec::new();
+    let mut named = Vec::new();
     for case in cases {
         let (mut got, want) = (card(&build_card(&view(&case["view"]))), &case["card"]);
         if got["Risk"] != want["Risk"] && want["Risk"]["Level"] == "unknown" && got["Risk"]["Level"] == "medium" {
             raised.push(case["name"].as_str().unwrap_or_default());
             got["Risk"] = want["Risk"].clone();
+        }
+        // A vendor's own words follow ours where they differ; Go shows ours alone.
+        for at in 0..want["Actions"].as_array().map_or(0, Vec::len) {
+            let ours = format!("{} (", want["Actions"][at]["Label"].as_str().unwrap_or_default());
+            if got["Actions"][at]["Label"].as_str().is_some_and(|label| label.starts_with(&ours)) {
+                got["Actions"][at]["Label"] = want["Actions"][at]["Label"].clone();
+                named.push(case["name"].as_str().unwrap_or_default());
+            }
         }
         if got != *want {
             let fields: Vec<_> = want
@@ -152,6 +145,8 @@ fn cards_are_the_go_hosts() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert_eq!(raised, RAISED);
+    named.dedup();
+    assert_eq!(named, ["relayed_acp", "relayed_other_ids"]);
 }
 
 fn level(wire: &Value) -> Level {
@@ -194,6 +189,10 @@ fn no_character_is_shown_that_the_go_host_escapes() {
         if escaped[at] {
             assert!(needs_escape(c), "U+{at:04X} is escaped by Go and shown here");
         } else if needs_escape(c) {
+            // The empty note head and the Khitan filler are escaped here though they are old.
+            if matches!(c, '\u{1D159}' | '\u{16FE4}') {
+                continue;
+            }
             assert_eq!(
                 unicode_general_category::get_general_category(c),
                 unicode_general_category::GeneralCategory::Unassigned,

@@ -2,10 +2,12 @@
 //! mistake.
 
 mod grants;
+mod guards;
+mod limits;
 mod owner;
 mod parity;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -36,6 +38,8 @@ pub(crate) struct Host {
     pub(crate) clock: Arc<FakeClock>,
     pub(crate) unlocked: Arc<AtomicBool>,
     pub(crate) tags: Arc<Tags>,
+    /// Seconds since boot, apart from the wall clock.
+    pub(crate) uptime: Arc<AtomicU64>,
     events: Arc<Mutex<Vec<String>>>,
 }
 
@@ -46,8 +50,11 @@ impl Host {
         let tags = Arc::new(Tags::default());
         let events = Arc::new(Mutex::new(Vec::new()));
         let (vault, seen) = (Arc::clone(&unlocked), Arc::clone(&events));
+        let uptime = Arc::new(AtomicU64::new(100));
+        let since_boot = Arc::clone(&uptime);
         let owner = Owner::new(Config {
             clock: Arc::clone(&clock) as Arc<dyn Clock>,
+            uptime: Box::new(move || Duration::from_secs(since_boot.load(Ordering::SeqCst))),
             ids: Arc::new(Sequence::new("id")),
             incarnation: "host-1".to_string(),
             tags: Some(Arc::clone(&tags) as Arc<dyn TagPolicy>),
@@ -60,7 +67,7 @@ impl Host {
                 seen.lock().unwrap_or_else(PoisonError::into_inner).push(line);
             }),
         });
-        Self { owner, clock, unlocked, tags, events }
+        Self { owner, clock, unlocked, tags, uptime, events }
     }
 
     pub(crate) fn events(&self) -> Vec<String> {

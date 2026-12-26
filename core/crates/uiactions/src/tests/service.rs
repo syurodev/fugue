@@ -8,7 +8,8 @@ use fugue_platform::errcode::{Code as ErrorCode, Error};
 use fugue_platform::ids::Sequence;
 
 use crate::{
-    AuditEntry, Code, DraftValue, Field, FieldType, ItemError, Ports, Refusal, Request, Screen, Service, SessionInfo, Snapshot, Status,
+    AuditEntry, Code, DraftValue, Field, FieldType, ItemError, Kind, Ports, Refusal, Request, ResolveError, Screen, Service, SessionInfo,
+    Snapshot, Status,
 };
 
 struct Host {
@@ -53,7 +54,7 @@ impl Ports for Host {
         if self.broken_redactor.load(Ordering::SeqCst) {
             return Err(Error::new(ErrorCode::Internal, "redactor unavailable"));
         }
-        Ok(text.contains("sk-live") || text.contains("caf\u{e9}-key"))
+        Ok(text.contains("sk-live") || text.contains("caf\u{e9}-key") || text.contains("e\u{301}-raw"))
     }
 
     fn vault_locked(&self) -> bool {
@@ -205,4 +206,79 @@ fn a_module_with_one_bad_screen_registers_none() {
         assert!(service.registry().lookup("other.good").is_none());
     }
     assert_eq!(service.list_screens().len(), 2);
+}
+
+/// A screen with each rule a field can carry.
+fn ruled(service: &Service) {
+    let mut name = Field::new("name", FieldType::Text);
+    name.max_bytes = 4;
+    name.validate = Some(Arc::new(|value| value != "bad"));
+    let mut owner = Field::new("owner", FieldType::Ref);
+    owner.resolve = Some(Arc::new(|workspace, value| match (workspace, value) {
+        ("w1", "me") => Ok(()),
+        (_, "broken") => Err(ResolveError::Failed(Error::new(ErrorCode::Internal, "no store"))),
+        _ => Err(ResolveError::NotResolved),
+    }));
+    let mut form = Screen::new("rules", "form", "Rules");
+    form.fields = vec![name, owner];
+    let mut sealed = Screen::new("rules", "sealed", "Sealed");
+    sealed.needs_vault = true;
+    service.registry().register_module("rules", vec![form, sealed]).unwrap_or_else(|err| panic!("{err}"));
+}
+
+#[test]
+fn every_rule_of_a_field_refuses() {
+    let (service, host, _) = fixture();
+    ruled(&service);
+    let fill = |session: &str, name: &str, value: &str| service.prefill(session, "rules.form", draft(&[(name, value)]));
+    assert_eq!(rule(fill("a", "name", "abcde")), (Code::TooLarge, "name".to_string()));
+    assert_eq!(rule(fill("b", "name", "bad")), (Code::InvalidValue, "name".to_string()));
+    assert_eq!(rule(fill("c", "owner", "you")), (Code::InvalidValue, "owner".to_string()));
+    assert!(matches!(fill("d", "owner", "broken"), Err(Refusal::Failed(_))));
+    fill("e", "owner", "me").unwrap_or_else(|_| panic!("refused"));
+    // Only what was sent is the known secret; composing hides it.
+    assert_eq!(rule(fill("f", "name", "e\u{301}-raw")), (Code::SecretField, "name".to_string()));
+    for (session, hidden) in [("g", "a\u{3164}"), ("h", "a\u{115f}"), ("i", "a\u{34f}"), ("j", "a\u{2800}")] {
+        assert_eq!(rule(fill(session, "name", hidden)).0, Code::InvalidValue, "{hidden:?}");
+    }
+    assert_eq!(held(&host.published).len(), 1);
+}
+
+#[test]
+fn a_draft_has_a_size_in_fields_and_in_bytes() {
+    let (service, _, _) = fixture();
+    let many: BTreeMap<String, DraftValue> = (0..=crate::MAX_DRAFT_FIELDS).map(|n| (format!("f{n}"), DraftValue::Bool(true))).collect();
+    assert_eq!(rule(service.prefill("a", "things.form", many)).0, Code::TooLarge);
+    let long: BTreeMap<String, DraftValue> = (0..9).map(|n| (format!("f{n}"), DraftValue::Text("x".repeat(1000)))).collect();
+    assert_eq!(rule(service.prefill("b", "things.form", long)).0, Code::TooLarge);
+}
+
+#[test]
+fn an_item_id_is_short_and_clean() {
+    let (service, _, _) = fixture();
+    let long = "t".repeat(crate::MAX_ITEM_ID_BYTES + 1);
+    assert_eq!(rule(service.open("a", "things.form", &long)).0, Code::TooLarge);
+    assert_eq!(rule(service.open("b", "things.form", "t\u{202e}1")).0, Code::InvalidValue);
+}
+
+#[test]
+fn a_malformed_request_and_an_unknown_screen_are_recorded_without_the_agents_words() {
+    let (service, host, _) = fixture();
+    assert!(matches!(service.malformed("a", Kind::Open), Refusal::Rule { code: Code::InvalidValue, .. }));
+    assert_eq!(rule(service.open("a", "sk-live.screen", "")).0, Code::UnknownScreen);
+    assert_eq!(held(&host.audited).as_slice(), ["open  [] invalid_value", "open  [] unknown_screen"]);
+    // Both count against the session.
+    for _ in 2..crate::SESSION_LIMIT {
+        service.open("a", "things.list", "").unwrap_or_else(|_| panic!("refused"));
+    }
+    assert_eq!(rule(service.open("a", "things.list", "")).0, Code::RateLimited);
+}
+
+#[test]
+fn a_screen_that_needs_the_vault_is_not_opened_while_it_is_locked() {
+    let (service, host, _) = fixture();
+    ruled(&service);
+    host.locked.store(true, Ordering::SeqCst);
+    assert_eq!(rule(service.open("a", "rules.sealed", "")).0, Code::VaultLocked);
+    service.open("a", "things.list", "").unwrap_or_else(|_| panic!("refused"));
 }

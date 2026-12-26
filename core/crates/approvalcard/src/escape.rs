@@ -3,12 +3,15 @@
 
 use std::fmt::Write;
 
-use crate::unicode::{is_extended_pictographic, is_rtl, needs_escape, VS16, ZWJ};
+use crate::padding::is_padded;
+use crate::unicode::{is_extended_pictographic, is_mark, is_rtl, needs_escape, VS16, ZWJ};
 
 /// This many line breaks in one run of blanks push what follows out of sight.
 const BLANK_LINES: usize = 8;
 /// And this many blanks on one line.
 const BLANK_COLUMNS: usize = 80;
+/// More marks than this on one character are no writing.
+pub(crate) const MARKS_PER_CHARACTER: usize = 4;
 
 /// Escaped text and what was found in it, also past the cut.
 #[derive(Default)]
@@ -79,19 +82,47 @@ fn collapsed(run: &str) -> Option<String> {
     run.split('\n').any(|line| line.len() >= BLANK_COLUMNS).then(|| run.split('\n').map(blanks).collect::<Vec<_>>().join("\n"))
 }
 
-/// Escapes `text`, cut at `max` bytes on a character boundary and never inside an escape. With
-/// `rtl`, strong right-to-left characters are escaped too, so that a command stays in logical
-/// order on every client; those set `rtl`, not `hidden`.
+/// How one text is escaped.
+#[derive(Clone, Copy, Default)]
+struct Mode {
+    /// Strong right-to-left characters are escaped too, so that a command stays in logical order
+    /// on every client; those set `rtl`, not `hidden`.
+    rtl: bool,
+    /// The text is content, not escaped yet: a `\u{` it holds is told apart from an escape.
+    content: bool,
+    /// Nothing is read past the cut; the caller learns what is there from another pass.
+    stop_at_cut: bool,
+}
+
+/// Escapes `text`, cut at `max` bytes on a character boundary and never inside an escape.
 pub(crate) fn escape(text: &str, max: usize, rtl: bool) -> Escaped {
+    escape_as(text, max, Mode { rtl, content: true, stop_at_cut: false })
+}
+
+/// The start of a text whose flags another pass finds: it stops where the text is cut.
+pub(crate) fn escape_start(text: &str, max: usize) -> Escaped {
+    let mut out = escape_as(text, max, Mode { rtl: true, content: true, stop_at_cut: true });
+    out.hidden |= is_padded(text) || text.split(|c| !is_blank(c)).any(|run| collapsed(run).is_some());
+    out
+}
+
+/// For text that already holds escapes of this module: theirs are left as they are.
+pub(crate) fn escape_again(text: &str, max: usize, rtl: bool) -> Escaped {
+    escape_as(text, max, Mode { rtl, content: false, stop_at_cut: false })
+}
+
+fn escape_as(text: &str, max: usize, mode: Mode) -> Escaped {
     let mut out = Escaped::default();
     out.text.reserve(text.len().min(max));
+    out.hidden = mode.content && !mode.stop_at_cut && is_padded(text);
     let mut joining = Joining::default();
     let mut rest = text;
     let mut after_blank = false;
+    let mut marks = 0_usize;
     let mut scratch = String::new();
     while let Some(c) = rest.chars().next() {
         // Past the cut only the flags matter, and they can no longer change.
-        if out.truncated && out.hidden && (out.rtl || !rtl) {
+        if out.truncated && (mode.stop_at_cut || (out.hidden && (out.rtl || !mode.rtl))) {
             break;
         }
         if is_blank(c) && !after_blank {
@@ -100,6 +131,7 @@ pub(crate) fn escape(text: &str, max: usize, rtl: bool) -> Escaped {
                 out.hidden = true;
                 out.push(&shown, max);
                 joining = Joining::default();
+                marks = 0;
                 rest = &rest[length..];
                 continue;
             }
@@ -111,7 +143,15 @@ pub(crate) fn escape(text: &str, max: usize, rtl: bool) -> Escaped {
             out.push(piece, max);
             continue;
         }
-        let (hidden, reordering) = (needs_escape(c), rtl && !needs_escape(c) && is_rtl(c));
+        marks = if is_mark(c) { marks + 1 } else { 0 };
+        if mode.content && c == '\\' && after.starts_with("u{") {
+            out.push("\\u{5C}", max);
+            joining.follow(c, true);
+            continue;
+        }
+        // A tower of marks covers the lines around it.
+        let hidden = needs_escape(c) || marks > MARKS_PER_CHARACTER;
+        let reordering = mode.rtl && !hidden && is_rtl(c);
         out.hidden |= hidden;
         out.rtl |= reordering;
         joining.follow(c, !hidden && !reordering);
@@ -129,11 +169,20 @@ pub(crate) fn escape(text: &str, max: usize, rtl: bool) -> Escaped {
 
 /// [`escape`] for text that has no truncation flag on the card: a cut one ends in an ellipsis.
 pub(crate) fn escape_marked(text: &str, max: usize, rtl: bool) -> Escaped {
-    let escaped = escape(text, max, rtl);
+    marked(text, max, |text, max| escape(text, max, rtl))
+}
+
+/// [`escape_again`] with the ellipsis of [`escape_marked`].
+pub(crate) fn mark_again(text: &str, max: usize) -> Escaped {
+    marked(text, max, |text, max| escape_again(text, max, false))
+}
+
+fn marked(text: &str, max: usize, escape: impl Fn(&str, usize) -> Escaped) -> Escaped {
+    let escaped = escape(text, max);
     if !escaped.truncated {
         return escaped;
     }
-    let mut shorter = escape(text, max.saturating_sub('…'.len_utf8()), rtl);
+    let mut shorter = escape(text, max.saturating_sub('…'.len_utf8()));
     shorter.text.push('…');
     shorter
 }

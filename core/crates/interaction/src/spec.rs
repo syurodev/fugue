@@ -4,12 +4,14 @@
 use std::collections::HashSet;
 
 use fugue_platform::errcode::{Code, Error};
+use unicode_general_category::{get_general_category, GeneralCategory};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::policy::TagPolicy;
 use crate::types::{Binding, Choice, Kind, Outcome, Spec};
 use crate::{
     vendor_operation_key, MAX_GRANT_LABEL_BYTES, MAX_ID_BYTES, MAX_OPTIONS, MAX_PROMPT_BYTES, MAX_QUESTIONS, MAX_RELAYED_DETAIL_BYTES,
-    MAX_RISK_BYTES, MAX_SUMMARY_BYTES,
+    MAX_REQUEST_BYTES, MAX_RISK_BYTES, MAX_SUMMARY_BYTES,
 };
 
 fn invalid(message: impl Into<String>) -> Error {
@@ -32,6 +34,7 @@ pub(crate) fn validate(spec: &Spec, tags: Option<&dyn TagPolicy>) -> Result<(), 
     bounded(&spec.risk, MAX_RISK_BYTES, "risk")?;
     bounded(&spec.grant_scope_label, MAX_GRANT_LABEL_BYTES, "grant scope label")?;
     identifiers(spec)?;
+    bounded_total(spec)?;
     if !spec.detail.is_empty() && (!spec.relayed || spec.kind != Kind::Confirm) {
         return Err(invalid("interaction detail is allowed only on relayed confirm requests"));
     }
@@ -54,6 +57,27 @@ pub(crate) fn validate(spec: &Spec, tags: Option<&dyn TagPolicy>) -> Result<(), 
             questions(spec)
         }
     }
+}
+
+/// The parts have their own limits; together they have one too.
+fn bounded_total(spec: &Spec) -> Result<(), Error> {
+    if spec.bytes() > MAX_REQUEST_BYTES {
+        return Err(Error::new(Code::InteractionTextTooLarge, "interaction request exceeds its size limit"));
+    }
+    Ok(())
+}
+
+/// A label as a reader would compare it: without what cannot be seen, then composed, blanks
+/// collapsed. Case stays: `-v` and `-V` are two answers.
+fn label_key(label: &str) -> String {
+    let unseen = |c: char| {
+        (c.is_control() && !c.is_whitespace())
+            || get_general_category(c) == GeneralCategory::Format
+            || matches!(c, '\u{34F}' | '\u{115F}' | '\u{1160}' | '\u{17B4}' | '\u{17B5}' | '\u{2800}' | '\u{3164}' | '\u{FFA0}')
+            || matches!(c, '\u{180B}'..='\u{180F}' | '\u{FE00}'..='\u{FE0F}' | '\u{E0000}'..='\u{E0FFF}')
+    };
+    let seen: String = label.chars().filter(|c| !unseen(*c)).nfc().collect();
+    seen.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn identifiers(spec: &Spec) -> Result<(), Error> {
@@ -85,12 +109,18 @@ fn options(options: &[Choice], least: usize, what: &str) -> Result<(), Error> {
         return Err(invalid(format!("{what} interaction exceeds the option limit")));
     }
     let mut seen = HashSet::new();
+    let mut labels = HashSet::new();
     for option in options {
-        if option.id.is_empty() || option.label.is_empty() {
+        let label = label_key(&option.label);
+        if option.id.is_empty() || label.is_empty() {
             return Err(invalid(format!("{what} option requires both ID and label")));
         }
         if !seen.insert(&option.id) {
             return Err(invalid(format!("{what} options must have distinct IDs")));
+        }
+        // Two buttons that read the same leave the user to guess what a click does.
+        if !labels.insert(label) {
+            return Err(invalid(format!("{what} options must have distinct labels")));
         }
         // An id of a question option is the vendor's label as it wrote it.
         bounded(&option.id, MAX_PROMPT_BYTES, "option ID")?;

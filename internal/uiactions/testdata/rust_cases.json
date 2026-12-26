@@ -21,7 +21,12 @@
   "key",
   "material",
   "key__material",
-  "_secret_"
+  "_secret_",
+  "passwd",
+  "api_key",
+  "private_key",
+  "credential",
+  "key_path"
  ],
  "fields": [
   {

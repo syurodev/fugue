@@ -5,10 +5,10 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use crate::escape::{escape, Joining};
+use crate::escape::{escape, escape_again, escape_start, Joining, MARKS_PER_CHARACTER};
 use crate::json::{tokens, Token};
 use crate::model::CardPreview;
-use crate::unicode::{is_rtl, needs_escape};
+use crate::unicode::{is_mark, is_rtl, needs_escape};
 use crate::{FULL_INPUT_MAX_BYTES, PREVIEW_MAX_BYTES};
 
 /// The field of a tool input a card shows.
@@ -65,7 +65,8 @@ pub(crate) fn card_preview(detail: &str, body: &str) -> CardPreview {
     let input = display_input(detail);
     let mut preview = CardPreview { language: "text", ..CardPreview::default() };
     if let Some((key, value)) = &input.found {
-        let text = escape(value, PREVIEW_MAX_BYTES, true);
+        // The whole input, the value with it, is read below for what the card flags.
+        let text = escape_start(value, PREVIEW_MAX_BYTES);
         preview.hidden_field_count = input.fields - 1;
         if *key == "command" {
             preview.language = "sh";
@@ -102,7 +103,7 @@ fn full_input(preview: &mut CardPreview, source: &str, is_detail: bool) {
     preview.has_hidden_characters = out.hidden;
     preview.has_rtl_characters = out.rtl;
     preview.full_input_truncated = out.truncated;
-    if is_detail && !out.hidden && !out.rtl && !out.truncated {
+    if is_detail && out.text == source && !out.truncated {
         preview.full_input_is_detail = true;
     } else {
         preview.full_input = out.text;
@@ -116,7 +117,7 @@ fn json_full_input(preview: &mut CardPreview, detail: &str) -> bool {
     if !rendered.hidden && !rendered.rtl {
         return false;
     }
-    let out = escape(&rendered.text, FULL_INPUT_MAX_BYTES, true);
+    let out = escape_again(&rendered.text, FULL_INPUT_MAX_BYTES, true);
     preview.has_hidden_characters |= rendered.hidden || out.hidden;
     preview.has_rtl_characters |= rendered.rtl;
     preview.full_input = out.text;
@@ -136,6 +137,7 @@ impl Rendered {
     fn string(&mut self, value: &str) {
         let mut joining = Joining::default();
         let mut chars = value.chars();
+        let mut marks = 0_usize;
         self.text.push('"');
         while let Some(c) = chars.next() {
             if joining.allows(c, chars.clone().next()) {
@@ -143,6 +145,7 @@ impl Rendered {
                 continue;
             }
             joining = Joining::default();
+            marks = if is_mark(c) { marks + 1 } else { 0 };
             match c {
                 '"' | '\\' => {
                     self.text.push('\\');
@@ -150,8 +153,8 @@ impl Rendered {
                 }
                 '\n' => self.text.push_str("\\n"),
                 '\t' => self.text.push_str("\\t"),
-                c if needs_escape(c) || is_rtl(c) => {
-                    if needs_escape(c) {
+                c if needs_escape(c) || is_rtl(c) || marks > MARKS_PER_CHARACTER => {
+                    if needs_escape(c) || marks > MARKS_PER_CHARACTER {
                         self.hidden = true;
                     } else {
                         self.rtl = true;

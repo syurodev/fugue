@@ -5,6 +5,7 @@
 use fugue_shellrules::{inspect, Options, Rule};
 
 use crate::preview::display_input;
+use crate::reading;
 use crate::view::View;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -14,18 +15,37 @@ pub(crate) enum Level {
     High,
 }
 
-/// The level of a relayed confirm request.
+/// The level of a relayed confirm request: the higher of what its input and its summary say.
 pub(crate) fn relayed_level(view: &View) -> Level {
     let input = display_input(&view.detail);
-    match &input.found {
-        Some(("command", command)) => command_level(command).max(rules_level(command, &view.env_tag)),
+    let detail = match &input.found {
+        Some(("command", command)) => shell_level(command, &view.env_tag),
         Some((_, file_path)) => path_level(file_path),
-        None if !input.object && !view.detail.trim().is_empty() => {
-            command_level(&view.detail).max(rules_level(&view.detail, &view.env_tag))
-        }
-        None if view.detail.trim().is_empty() && !view.summary.trim().is_empty() => command_level(&view.summary),
+        None if !input.object && !view.detail.trim().is_empty() => shell_level(&view.detail, &view.env_tag),
         None => Level::Unknown,
+    };
+    detail.max(summary_level(view))
+}
+
+/// Without an input the summary is what is asked. Beside one it is a description, so only a high
+/// impact it names counts: prose is no command line.
+fn summary_level(view: &View) -> Level {
+    let summary = view.summary.trim();
+    // A vendor's summary may read `method: command`.
+    let after_method = summary.split_once(": ").filter(|(method, _)| !method.contains(char::is_whitespace));
+    let texts = [Some(summary), after_method.map(|(_, rest)| rest)];
+    let level = texts.into_iter().flatten().map(|text| shell_level(text, &view.env_tag)).max().unwrap_or(Level::Unknown);
+    if view.detail.trim().is_empty() || level == Level::High {
+        level
+    } else {
+        Level::Unknown
     }
+}
+
+/// The classifier of the Go host, raised by the shell rules and, for what they cannot read, by a
+/// lenient reading.
+pub(crate) fn shell_level(command: &str, env_tag: &str) -> Level {
+    command_level(command).max(rules_level(command, env_tag))
 }
 
 /// What the strict reading of the shell rules adds. Nothing is a workspace root here, so a
@@ -33,8 +53,7 @@ pub(crate) fn relayed_level(view: &View) -> Level {
 fn rules_level(command: &str, env_tag: &str) -> Level {
     match inspect(command, &Options { env_tag, ..Options::default() }).rule {
         Some(Rule::RemotePush | Rule::DownloadPipe | Rule::DeployInfra | Rule::DestructiveOutside | Rule::Privilege) => Level::High,
-        // Not read in one way: nothing says it is harmless.
-        Some(Rule::Unparsable | Rule::EnvAssignment) => Level::Medium,
+        Some(Rule::Unparsable | Rule::EnvAssignment) => reading::read(command),
         Some(Rule::EnvTag | Rule::WorkspaceAsk) | None => Level::Unknown,
     }
 }

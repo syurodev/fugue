@@ -704,7 +704,10 @@ version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
  "fugue-platform",
+ "rustix",
  "serde_json",
+ "unicode-general-category",
+ "unicode-normalization",
 ]
 
 [[package]]

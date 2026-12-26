@@ -1,10 +1,9 @@
 //! What ends requests and grants: the end of a session, a stopped turn, a withdrawn or
 //! invalidated request, a workspace configuration change, a vault lock and the host stopping.
 
-use std::time::SystemTime;
-
-use crate::owner::{Entry, Owner, State};
-use crate::types::{Binding, Outcome, Resolution, Ticket};
+use crate::owner::Owner;
+use crate::state::{Now, State};
+use crate::types::{Binding, Outcome, Ticket};
 use crate::{MAX_CANCELLED_TURNS, MAX_GRANTS};
 
 /// The exact scope of a session grant. A change of any part asks again.
@@ -60,39 +59,16 @@ impl Owner {
     /// Whether a session grant covers `binding` now.
     pub fn has_grant(&self, binding: &Binding) -> bool {
         let Some(key) = self.grant_key(binding) else { return false };
-        self.state().0.grants.contains(&key)
-    }
-
-    /// Ends one request for good. A pending one is cancelled. A vendor's is dropped, so that no
-    /// answer of it can be delivered; a receipt is dropped, so that nothing can run on it.
-    fn revoke(&self, state: &mut State, request_id: &str, now: SystemTime, turn_cancelled: bool) {
-        let Some(entry) = state.by_request.get_mut(request_id) else { return };
-        let mut cancelled = Resolution::new(Outcome::Cancelled, now);
-        cancelled.turn_cancelled = turn_cancelled;
-        self.resolve(entry, cancelled);
-        if entry.ticket.request.relayed {
-            state.forget(request_id);
-            return;
-        }
-        strip(entry);
-        let operation = &entry.ticket.request.operation_id;
-        if state.by_operation.get(operation).is_some_and(|newest| newest == request_id) {
-            state.by_operation.remove(operation);
-        }
-    }
-
-    fn revoke_matching(&self, state: &mut State, now: SystemTime, turn_cancelled: bool, matching: impl Fn(&Ticket) -> bool) {
-        for id in state.ids(matching) {
-            self.revoke(state, &id, now, turn_cancelled);
-        }
+        self.change(|state, _| state.grants.contains(&key))
     }
 
     /// The session ended, or was purged: nothing it asked or was granted remains.
     pub fn reset_session(&self, session_id: &str) {
-        let (mut state, now) = self.state();
-        state.cancelled_turns.retain(|(session, _)| session != session_id);
-        state.grants.retain(|key| key.session_id != session_id);
-        self.revoke_matching(&mut state, now, false, |ticket| ticket.request.binding.session_id == session_id);
+        self.change(|state, now| {
+            state.cancelled_turns.retain(|(session, _)| session != session_id);
+            state.grants.retain(|key| key.session_id != session_id);
+            revoke_matching(state, now, false, |ticket| ticket.request.binding.session_id == session_id);
+        });
     }
 
     /// The user stopped a turn. What it asked is cancelled, an answer it has not yet received is
@@ -101,17 +77,18 @@ impl Owner {
         if session_id.is_empty() || turn_id.is_empty() {
             return;
         }
-        let (mut state, now) = self.state();
-        let turn = (session_id.to_string(), turn_id.to_string());
-        if !state.cancelled_turns.contains(&turn) {
-            if state.cancelled_turns.len() >= MAX_CANCELLED_TURNS {
-                state.cancelled_turns.pop_front();
+        self.change(|state, now| {
+            let turn = (session_id.to_string(), turn_id.to_string());
+            if !state.cancelled_turns.contains(&turn) {
+                if state.cancelled_turns.len() >= MAX_CANCELLED_TURNS {
+                    state.cancelled_turns.pop_front();
+                }
+                state.cancelled_turns.push_back(turn);
             }
-            state.cancelled_turns.push_back(turn);
-        }
-        self.revoke_matching(&mut state, now, true, |ticket| {
-            let b = &ticket.request.binding;
-            b.session_id == session_id && b.turn_id == turn_id
+            revoke_matching(state, now, true, |ticket| {
+                let b = &ticket.request.binding;
+                b.session_id == session_id && b.turn_id == turn_id
+            });
         });
     }
 
@@ -120,55 +97,84 @@ impl Owner {
         if vendor_request_id.is_empty() {
             return;
         }
-        let (mut state, now) = self.state();
-        self.revoke_matching(&mut state, now, false, |ticket| {
-            let request = &ticket.request;
-            request.relayed && request.binding.session_id == session_id && request.binding.vendor_request_id == vendor_request_id
+        self.change(|state, now| {
+            revoke_matching(state, now, false, |ticket| {
+                let request = &ticket.request;
+                request.relayed && request.binding.session_id == session_id && request.binding.vendor_request_id == vendor_request_id
+            });
         });
     }
 
     /// The check of one of Fugue's tools was reset: its request and receipt are void.
     pub fn invalidate_operation(&self, operation_id: &str) {
-        let (mut state, now) = self.state();
-        if let Some(id) = state.by_operation.get(operation_id).cloned() {
-            self.revoke(&mut state, &id, now, false);
-        }
+        self.change(|state, now| {
+            if let Some(id) = state.by_operation.get(operation_id).cloned() {
+                revoke(state, &id, now, false);
+            }
+        });
     }
 
-    /// A workspace's configuration changed: its grants end, and a request still waiting records
-    /// none when it is answered.
+    /// A workspace's configuration changed: its grants end, a receipt given for a session is
+    /// void, and a request still waiting records no grant when it is answered.
     pub fn invalidate_workspace_grants(&self, workspace_id: &str) {
-        let (mut state, _) = self.state();
-        state.grants.retain(|key| key.workspace_id != workspace_id);
-        for entry in state.by_request.values_mut() {
-            if entry.ticket.request.binding.workspace_id == workspace_id {
-                entry.grant = None;
+        self.change(|state, now| {
+            state.grants.retain(|key| key.workspace_id != workspace_id);
+            for entry in state.by_request.values_mut() {
+                if entry.ticket.request.binding.workspace_id == workspace_id {
+                    entry.grant = None;
+                }
             }
-        }
+            let granted = state.ids(|ticket| {
+                ticket.request.binding.workspace_id == workspace_id
+                    && ticket.resolution.as_ref().is_some_and(|r| r.outcome == Outcome::AllowedSession && !r.receipt_id.is_empty())
+            });
+            for id in granted {
+                revoke(state, &id, now, false);
+            }
+        });
     }
 
     /// The vault locked: every grant and receipt ends, every waiting request is cancelled and no
     /// answer taken before the lock is delivered.
     pub fn on_vault_locked(&self) {
-        let (mut state, now) = self.state();
-        state.grants.clear();
-        self.revoke_matching(&mut state, now, false, |_| true);
+        self.change(|state, now| {
+            state.grants.clear();
+            revoke_matching(state, now, false, |_| true);
+        });
     }
 
     /// The host is stopping: like [`Owner::on_vault_locked`], and nothing new is asked.
     pub fn shutdown(&self) {
-        let (mut state, now) = self.state();
-        state.draining = true;
-        state.grants.clear();
-        self.revoke_matching(&mut state, now, false, |_| true);
+        self.change(|state, now| {
+            state.draining = true;
+            state.grants.clear();
+            revoke_matching(state, now, false, |_| true);
+        });
     }
 }
 
-/// Removes what a resolved request of Fugue's tools could still be used for.
-fn strip(entry: &mut Entry) {
+/// Ends one request for good. A vendor's is dropped, so that no answer of it can be delivered; a
+/// receipt is dropped, so that nothing can run on it.
+fn revoke(state: &mut State, request_id: &str, now: Now, turn_cancelled: bool) {
+    state.withdraw(request_id, now, turn_cancelled);
+    let Some(entry) = state.by_request.get_mut(request_id) else { return };
+    if entry.ticket.request.relayed {
+        state.forget(request_id);
+        return;
+    }
     entry.grant = None;
     if let Some(resolution) = &mut entry.ticket.resolution {
         resolution.receipt_id.clear();
         resolution.answers.clear();
+    }
+    let operation = &entry.ticket.request.operation_id;
+    if state.by_operation.get(operation).is_some_and(|newest| newest == request_id) {
+        state.by_operation.remove(operation);
+    }
+}
+
+fn revoke_matching(state: &mut State, now: Now, turn_cancelled: bool, matching: impl Fn(&Ticket) -> bool) {
+    for id in state.ids(matching) {
+        revoke(state, &id, now, turn_cancelled);
     }
 }

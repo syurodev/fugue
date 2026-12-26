@@ -5,8 +5,9 @@ use std::collections::HashSet;
 
 use fugue_platform::errcode::{Code, Error};
 
-use crate::owner::{expired, not_found, overdue, vault_locked, Owner};
+use crate::owner::{expired, not_found, vault_locked, Owner};
 use crate::spec::bounded;
+use crate::state::{Now, State};
 use crate::types::{Answer, Choice, Decision, Kind, Outcome, Question, Resolution, Spec, Ticket};
 use crate::{MAX_ANSWER_BYTES, MAX_NOTE_BYTES, MAX_OPTIONS, MAX_QUESTIONS, MAX_SECRET_ANSWER_BYTES};
 
@@ -20,20 +21,24 @@ impl Owner {
         if decision.incarnation != self.incarnation() {
             return Err(Error::new(Code::InteractionStaleIncarnation, "interaction request belongs to a previous incarnation"));
         }
-        let (mut state, now) = self.state();
-        let entry = state.by_request.get_mut(&decision.request_id).ok_or_else(not_found)?;
+        self.change(|state, now| self.record(state, now, decision))
+    }
+
+    fn record(&self, state: &mut State, now: Now, decision: Decision) -> Result<Ticket, Error> {
+        let id = decision.request_id.clone();
+        let entry = state.by_request.get(&id).ok_or_else(not_found)?;
         if entry.ticket.resolution.is_some() {
             return Err(Error::new(Code::InteractionAlreadyAnswered, "interaction request has already been answered"));
         }
-        if overdue(&entry.ticket.request, now) {
-            self.resolve(entry, Resolution::new(Outcome::Expired, now));
+        if entry.overdue(now) {
+            state.expire(&id, now);
             return Err(expired());
         }
         check_limits(&entry.ticket, &decision)?;
         if !self.vault_unlocked() && decision.outcome != Outcome::Denied {
             return Err(vault_locked());
         }
-        let mut resolution = Resolution::new(decision.outcome, now);
+        let mut resolution = Resolution::new(decision.outcome, now.wall);
         apply(&entry.ticket.request, decision, &mut resolution)?;
         // An approval of one of Fugue's own tools is good for one run of exactly what was shown.
         let allows = matches!(resolution.outcome, Outcome::AllowedOnce | Outcome::AllowedSession);
@@ -44,8 +49,8 @@ impl Owner {
         // The key is the one of the policy the user was asked under: after a change of that
         // policy nothing looks it up.
         let grant = entry.grant.clone().filter(|_| resolution.outcome == Outcome::AllowedSession);
-        self.resolve(entry, resolution);
-        let ticket = entry.ticket.clone().without_secrets();
+        state.resolve(&id, resolution);
+        let ticket = state.by_request.get(&id).ok_or_else(not_found)?.ticket.clone().without_secrets();
         if let Some(grant) = grant {
             state.grant(grant);
         }

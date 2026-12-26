@@ -43,10 +43,17 @@ fn names_and_values_are_judged_as_the_go_host_does() {
     let vectors: Value = serde_json::from_str(&source).unwrap_or_else(|err| panic!("parity.json: {err}"));
     let names = vectors["names"].as_array().map_or(&[][..], Vec::as_slice);
     assert!(!names.is_empty());
+    // Nothing the Go host calls a secret passes here, and these are refused here alone.
+    let mut stricter = Vec::new();
     for case in names {
         let name = case["name"].as_str().unwrap_or_default();
-        assert_eq!(is_secret_name(name), case["secret"] == true, "{name}");
+        if is_secret_name(name) && case["secret"] != true {
+            stricter.push(name);
+        } else {
+            assert_eq!(is_secret_name(name), case["secret"] == true, "{name}");
+        }
     }
+    assert_eq!(stricter, ["passwd", "api_key", "private_key", "credential"]);
     let values = vectors["values"].as_array().map_or(&[][..], Vec::as_slice);
     assert!(values.len() > 300);
     for case in values {

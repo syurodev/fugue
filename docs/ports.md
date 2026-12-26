@@ -584,7 +584,7 @@ resuming team tasks when a quota reopens.
 | Stored format | None: requests, grants and receipts live in memory |
 | Vector tests | Go writes what Rust replays: `interaction/testdata/answers.json` (`TestAnswerVectorsForTheRustPortAreCurrent`: code, message and outcome of answers sent through the Go service) and `decide.json` (`TestDecideTableForTheRustPortIsCurrent`), `approvalcard/testdata/parity.json` (`TestApprovalCardVectorsForTheRustPortAreCurrent`: whole cards, command and path risk, the escaped and right-to-left ranges and letter scripts over all of Unicode), `uiactions/testdata/parity.json` (`TestVectorsForTheRustPortAreCurrent`). The inputs are in `testdata/rust_*cases.json` of the Go packages `app` and `uiactions` |
 
-Changed: ADR 0014.
+Changed: ADR 0015.
 
 - These are libraries. No service of them is hosted: nothing in `fugue-hostd` can open a request yet, so
   `InteractionService`, `UiActionsService`, the `interaction` and `ui:<workspace>` topics, the expiry timer, the
@@ -592,4 +592,20 @@ Changed: ADR 0014.
 - Not wired to a vendor session: the `RequestRelay` of `crates/hostd` still refuses every vendor request.
 - No screen is registered; the Go host's `secrets.list` comes with the service that hosts it.
 - Team proposals and task questions, Codex and agy relays are not ported.
+
+The host that wires these (part 2 of FUG-623) keeps to the following:
+
+- Only the desktop app may answer and list (decided); the contract cases then need an `App` client. An MCP bridge or a
+  process of a vendor's tree may do neither.
+- `ensure` is called synchronously inside `relay()`. Register the waiter, then check `take_relayed` again: the answer may
+  have come in between. Act only when `ensure` returned true, and handle a ticket that is already resolved.
+- The event sink never calls the owner. Cards are built on a blocking thread from what `pending` copied out, never under
+  the owner's lock or on an async thread.
+- Every error, `NotFound` or unexpected outcome is a refusal, and the vendor is never left waiting. Only `allow` and
+  `allow_session` map to allow.
+- A stop and a vault lock are checked again between `take_relayed` and `resolve`.
+- A hook for the end of a session calls `reset_session`. `on_vault_locked` is registered through
+  `Vault::register_lock_guard`. `next_expiry` and `expire_due` are driven by the host. `shutdown` comes before the
+  sessions stop.
+- A grant scope key names one tool: two tools never share one.
 

@@ -1,7 +1,7 @@
 //! Purpose: the approval, selection and question requests of one host incarnation: what was
 //! asked, who decided what, the session grants and the one-use receipts. The Rust port of
 //! `internal/interaction`, stricter than it
-//! (docs/adr/0014-core-interactions-stricter.md). Everything is in memory; a restart or a vault
+//! (docs/adr/0015-core-interactions-stricter.md). Everything is in memory; a restart or a vault
 //! lock leaves nothing that could allow anything.
 //! Owner: interaction (FUG-623).
 //! Callers: `fugue-approvalcard` and the host services. The services authorize the caller: this
@@ -18,6 +18,7 @@ mod policy;
 mod receipt;
 mod session;
 mod spec;
+mod state;
 mod types;
 
 pub use key::{native_operation_key, vendor_operation_key};
@@ -28,6 +29,25 @@ pub use types::{Answer, Binding, Choice, Decision, Kind, Outcome, Question, Reso
 
 use std::time::Duration;
 
+/// The time since boot, suspended time included: the clock of [`Config::uptime`], which setting
+/// the wall clock does not move.
+pub fn since_boot() -> Duration {
+    #[cfg(target_os = "linux")]
+    let clock = rustix::time::ClockId::Boottime;
+    // On macOS the monotonic clock runs through sleep.
+    #[cfg(not(target_os = "linux"))]
+    let clock = rustix::time::ClockId::Monotonic;
+    let now = rustix::time::clock_gettime(clock);
+    Duration::new(now.tv_sec.unsigned_abs(), u32::try_from(now.tv_nsec).unwrap_or_default())
+}
+
+/// The most bytes of all the content of one request.
+pub const MAX_REQUEST_BYTES: usize = 512 * 1024;
+/// The most bytes of the content of all requests that wait. It keeps a list of them, with their
+/// cards, inside the response budget.
+pub const MAX_PENDING_BYTES: usize = 3 * 1024 * 1024;
+/// The most bytes of content kept in all; past it the oldest resolved request goes first.
+pub const MAX_KEPT_BYTES: usize = 16 * 1024 * 1024;
 /// The most bytes of the summary of a request.
 pub const MAX_SUMMARY_BYTES: usize = 2 * 1024;
 /// The most bytes of the tool input a relayed confirm carries.

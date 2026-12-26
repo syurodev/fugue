@@ -3,7 +3,8 @@
 
 use fugue_platform::errcode::{Code, Error};
 
-use crate::owner::{overdue, vault_locked, Owner};
+use crate::owner::{vault_locked, Owner};
+use crate::state::{Now, State};
 use crate::types::{Answer, Binding, Kind};
 
 /// What a claimed receipt carries.
@@ -24,7 +25,10 @@ impl Owner {
         if receipt_id.is_empty() {
             return Err(Error::new(Code::InvalidArgument, "receipt ID and expected binding are required"));
         }
-        let (mut state, now) = self.state();
+        self.change(|state, now| self.claim(state, now, receipt_id, kind, expected))
+    }
+
+    fn claim(&self, state: &mut State, now: Now, receipt_id: &str, kind: Kind, expected: &Binding) -> Result<Receipt, Error> {
         if !self.vault_unlocked() {
             return Err(vault_locked());
         }
@@ -34,7 +38,7 @@ impl Owner {
             .find(|entry| entry.ticket.resolution.as_ref().is_some_and(|resolution| resolution.receipt_id == receipt_id))
             .ok_or_else(|| Error::new(Code::NotFound, "interaction receipt not found"))?;
         let request = &entry.ticket.request;
-        if overdue(request, now) {
+        if entry.overdue(now) {
             return Err(Error::new(Code::DeadlineExceeded, "interaction receipt has expired"));
         }
         if request.kind != kind {

@@ -138,6 +138,29 @@ pub struct Spec {
 }
 
 impl Spec {
+    /// The content it holds.
+    pub(crate) fn bytes(&self) -> usize {
+        let options = |options: &[Choice]| options.iter().map(|o| o.id.len() + o.label.len() + o.description.len()).sum::<usize>();
+        let questions: usize = self.questions.iter().map(|q| q.id.len() + q.question.len() + q.header.len() + options(&q.options)).sum();
+        let b = &self.binding;
+        let binding = [
+            &b.session_id,
+            &b.workspace_id,
+            &b.invocation_id,
+            &b.attempt_id,
+            &b.tool_name,
+            &b.grant_scope_key,
+            &b.args_digest,
+            &b.target_revision,
+            &b.env_tag,
+            &b.turn_id,
+            &b.vendor_request_id,
+            &b.worker_id,
+        ];
+        let own = [&self.operation_id, &self.summary, &self.detail, &self.risk, &self.grant_scope_label, &self.body];
+        own.into_iter().chain(binding).map(String::len).sum::<usize>() + options(&self.options) + questions
+    }
+
     /// Whether both ask exactly the same. The deadline is not part of what is asked.
     pub(crate) fn same_request(&self, other: &Self) -> bool {
         self.kind == other.kind
@@ -171,6 +194,19 @@ pub struct Resolution {
 }
 
 impl Resolution {
+    /// The content it holds.
+    pub(crate) fn bytes(&self) -> usize {
+        let answers: usize = self
+            .answers
+            .iter()
+            .map(|a| {
+                let secret = a.secret_value.as_ref().map_or(0, |value| value.reveal().len());
+                a.question_id.len() + a.option_ids.iter().map(String::len).sum::<usize>() + a.text.len() + secret
+            })
+            .sum();
+        self.text.len() + self.selected_option.len() + answers
+    }
+
     pub(crate) fn new(outcome: Outcome, at: SystemTime) -> Self {
         Self {
             outcome,

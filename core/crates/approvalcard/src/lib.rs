@@ -1,7 +1,7 @@
 //! Purpose: the approval card of a pending request: which answers it offers, how loud each button
 //! is, its risk, and a display-safe preview of the input. A client only draws it. The Rust port
 //! of the `approval_card*.go` files of `internal/app`, stricter than them
-//! (docs/adr/0014-core-interactions-stricter.md).
+//! (docs/adr/0015-core-interactions-stricter.md).
 //! Owner: interaction (FUG-623).
 //! Callers: the interaction service of the host.
 //!
@@ -10,6 +10,10 @@
 //! the text read differently from what runs is shown as an escape and flagged; what is cut is
 //! said to be cut. Every action is built from what the request offers: the owner's own check of
 //! an answer does not depend on the card.
+//!
+//! Building a card of a large input takes milliseconds: a host builds cards on a blocking thread
+//! from what [`fugue_interaction::Owner::pending`] copied out, never under the owner's lock or on
+//! an async thread.
 
 mod actions;
 mod card;
@@ -17,11 +21,16 @@ mod escape;
 mod form;
 mod json;
 mod model;
+mod padding;
 mod preview;
+mod reading;
 mod risk;
+mod splitter;
 mod spoof;
 mod unicode;
+mod verbs;
 mod view;
+mod words;
 
 pub use card::{build_card, build_cards};
 pub use model::{ApprovalCard, CardAction, CardPreview, CardRisk, QuestionForm, QuestionFormOption, SecretForm};

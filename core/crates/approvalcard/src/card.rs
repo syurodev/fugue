@@ -3,7 +3,7 @@
 
 use fugue_interaction::MAX_NOTE_BYTES;
 
-use crate::escape::{escape, escape_marked, Escaped};
+use crate::escape::{escape, escape_marked, mark_again, Escaped};
 use crate::model::{ApprovalCard, CardRisk};
 use crate::risk::{relayed_level, Level};
 use crate::view::{View, ViewOption};
@@ -41,7 +41,7 @@ fn card_risk(risk: &str, env_tag: &str) -> CardRisk {
         }
     }
     parts.retain(|part| !part.is_empty());
-    CardRisk { level, tone, careful: level == "high" || unusual, label: escape_marked(&parts.join(" · "), SHORT_MAX_BYTES, false).text }
+    CardRisk { level, tone, careful: level == "high" || unusual, label: mark_again(&parts.join(" · "), SHORT_MAX_BYTES).text }
 }
 
 /// The label of a vendor's worker: only an id shaped like a UUID gets one, because the id is
@@ -118,7 +118,7 @@ fn options_size(options: &[ViewOption]) -> usize {
 }
 
 /// The long strings a request and its card put on the wire.
-fn wire_size(view: &View, card: &ApprovalCard) -> usize {
+pub(crate) fn wire_size(view: &View, card: &ApprovalCard) -> usize {
     let raw = view.detail.len() + view.body.len() + view.summary.len() + view.grant_scope_label.len() + options_size(&view.options);
     let asked: usize = view.questions.iter().map(|q| q.prompt.len() + q.header.len() + options_size(&q.options)).sum();
     let actions: usize = card.actions.iter().map(|a| a.label.len() + a.option_id.len() + a.explanation.len()).sum();

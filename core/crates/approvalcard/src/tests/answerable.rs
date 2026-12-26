@@ -15,6 +15,7 @@ fn choice(id: &str, description: &str) -> Choice {
 fn owner() -> Owner {
     Owner::new(Config {
         clock: Arc::new(SystemClock),
+        uptime: Box::new(fugue_interaction::since_boot),
         ids: Arc::new(Sequence::new("id")),
         incarnation: "host".to_string(),
         tags: None,

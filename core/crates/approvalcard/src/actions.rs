@@ -48,7 +48,9 @@ pub(crate) fn confirm_actions(view: &View, careful: bool, unknown_risk: bool, ca
     let mut actions = Vec::new();
     if relayed {
         for option in &view.options {
-            actions.push(relayed_action(option, card));
+            let kind = option_action(option);
+            let twin = view.options.iter().filter(|other| option_action(other) == kind).count() > 1;
+            actions.push(relayed_action(option, twin, card));
         }
         // Options that carry protocol kinds come from a vendor that takes no bare denial.
         let denies = actions.iter().any(|a| matches!(a.id.as_str(), "deny" | "deny_always"));
@@ -62,7 +64,7 @@ pub(crate) fn confirm_actions(view: &View, careful: bool, unknown_risk: bool, ca
         }
         if offered("allowed_session") {
             let mut granted = action("allow_session", "allowed_session");
-            granted.explanation = card.show(escape_marked(&view.grant_scope_label, EXPLAIN_MAX_BYTES, false));
+            granted.explanation = card.show(escape_marked(&view.grant_scope_label, EXPLAIN_MAX_BYTES, true));
             actions.push(granted);
         }
         if offered("denied") {
@@ -72,7 +74,7 @@ pub(crate) fn confirm_actions(view: &View, careful: bool, unknown_risk: bool, ca
     finish(actions, careful, wide_careful)
 }
 
-fn relayed_action(option: &ViewOption, card: &mut ApprovalCard) -> CardAction {
+fn relayed_action(option: &ViewOption, twin: bool, card: &mut ApprovalCard) -> CardAction {
     let kind = option_action(option);
     let mut shown = action(kind, "answered");
     shown.option_id = option.id.clone();
@@ -82,13 +84,31 @@ fn relayed_action(option: &ViewOption, card: &mut ApprovalCard) -> CardAction {
         shown.explanation = card.show(escape_marked(&option.description, EXPLAIN_MAX_BYTES, true));
     }
     if kind == "other" {
-        let mut label = escape_marked(&option.label, SHORT_MAX_BYTES, true);
-        if label.text.is_empty() {
-            label = escape_marked(&option.id, SHORT_MAX_BYTES, true);
+        let mut theirs = option.label.trim().to_string();
+        if theirs.is_empty() {
+            theirs = option.id.clone();
+        } else if takes_our_label(&theirs) {
+            theirs = format!("{theirs} ({})", option.id);
         }
-        shown.label = card.show(label);
+        shown.label = card.show(escape_marked(&theirs, SHORT_MAX_BYTES, true));
+    } else if twin && !option.label.trim().is_empty() || says_more(option, kind) {
+        // Two options of one kind, or one that asks for more than its kind says, read apart.
+        let both = format!("{} ({})", label(kind), option.label.trim());
+        shown.label = card.show(escape_marked(&both, SHORT_MAX_BYTES, true));
     }
     shown
+}
+
+/// Whether the vendor's words for a known option are other than ours and its id.
+fn says_more(option: &ViewOption, kind: &str) -> bool {
+    let theirs = option.label.trim().to_lowercase();
+    !theirs.is_empty() && theirs != label(kind).to_lowercase() && theirs != option.id.to_lowercase()
+}
+
+/// Whether an option of no known kind calls itself what a known one is called.
+fn takes_our_label(theirs: &str) -> bool {
+    let ours = ["allow_once", "allow_turn", "allow_session", "allow_always", "deny", "deny_always", "cancel"];
+    ours.iter().any(|kind| label(kind).eq_ignore_ascii_case(theirs))
 }
 
 fn rank(id: &str) -> u8 {

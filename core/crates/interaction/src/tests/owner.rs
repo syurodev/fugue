@@ -84,7 +84,7 @@ fn the_timer_finds_and_ends_the_nearest_deadline() {
     spec.expires_at = Some(host.clock_in(60));
     let ticket = host.open(spec);
     host.open(relayed("s1", "t1", "r2", "ls"));
-    assert_eq!(host.owner.next_expiry(), Some(host.clock_in(60)));
+    assert_eq!(host.owner.next_expiry(), Some(Duration::from_secs(60)));
     host.clock.advance(Duration::from_secs(61));
     host.owner.expire_due();
     assert_eq!(host.owner.next_expiry(), None);

@@ -4,10 +4,41 @@
 use unicode_script::Script;
 
 use crate::preview::display_input;
-use crate::unicode::{is_combining_overlay, is_rtl, is_token_char, letter_script};
+use crate::unicode::{is_ascii_double, is_combining_overlay, is_rtl, is_token_char, letter_script, looks_latin};
 use crate::view::{View, ViewOption};
 
+/// The word is at least two letters, each a Cyrillic or Greek one that reads as a Latin one.
+fn wholly_lookalike(word: &str) -> bool {
+    let mut letters = word.chars().filter(|c| c.is_alphabetic()).peekable();
+    letters.peek().is_some() && letters.clone().all(looks_latin) && letters.count() > 1
+}
+
+/// A word written wholly in Cyrillic or Greek letters that read as Latin ones: as the first word
+/// of a line, where a program stands, or anywhere in a text that has no other letter of those
+/// scripts, which Russian or Greek prose has.
+fn imitates_latin(text: &str) -> bool {
+    let foreign = |c: char| !c.is_ascii() && matches!(letter_script(c), Some(Script::Cyrillic | Script::Greek));
+    if text.is_ascii() {
+        return false;
+    }
+    let latin = text.chars().any(|c| c.is_ascii_alphabetic());
+    let first = |line: &str| line.split_whitespace().next().is_some_and(wholly_lookalike);
+    if latin && text.lines().any(first) {
+        return true;
+    }
+    if text.chars().any(|c| foreign(c) && !looks_latin(c)) {
+        return false;
+    }
+    text.split(|c: char| !is_token_char(c)).any(|word| {
+        let mut letters = word.chars().filter(|c| c.is_alphabetic()).peekable();
+        letters.peek().is_some() && letters.clone().all(looks_latin) && (latin || letters.count() > 1)
+    })
+}
+
 pub(crate) fn is_spoofed(text: &str) -> bool {
+    if text.chars().any(is_ascii_double) || imitates_latin(text) {
+        return true;
+    }
     let mut script = None;
     for c in text.chars() {
         let next = if c.is_ascii_alphabetic() {
@@ -38,7 +69,7 @@ pub(crate) fn is_spoofed(text: &str) -> bool {
 pub(crate) fn view_is_spoofed(view: &View) -> bool {
     let option = |o: &ViewOption| is_spoofed(&o.label) || is_spoofed(&o.description);
     let shown = || display_input(&view.detail).found.is_some_and(|(_, value)| is_spoofed(&value));
-    [&view.tool, &view.summary, &view.body].into_iter().any(|text| is_spoofed(text))
+    [&view.tool, &view.summary, &view.body, &view.grant_scope_label].into_iter().any(|text| is_spoofed(text))
         || (!view.detail.trim().is_empty() && (is_spoofed(&view.detail) || shown()))
         || view.options.iter().any(option)
         || view.questions.iter().any(|q| is_spoofed(&q.header) || is_spoofed(&q.prompt) || q.options.iter().any(option))
