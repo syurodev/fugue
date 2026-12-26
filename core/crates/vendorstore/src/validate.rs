@@ -27,6 +27,8 @@ const WAITING_REASONS: [&str; 3] = ["vault_locked", "quota", "capacity"];
 const OUTCOMES: [&str; 4] = ["completed", "interrupted", "failed", "unknown"];
 const APPROVAL_MODES: [&str; 4] = ["plan", "ask", "auto", "full"];
 const TOOL_STATUSES: [&str; 6] = ["pending", "running", "succeeded", "failed", "denied", "unknown"];
+/// Of a message steered into a turn: not yet taken by the vendor, or never to be.
+const MESSAGE_STATUSES: [&str; 2] = ["awaiting_vendor", "not_delivered"];
 const TURN_DIFF_STATUSES: [&str; 4] = ["complete", "partial", "unavailable", "expired"];
 const MAX_TITLE_CHARS: usize = 256;
 const MAX_PERMISSION_MODE_BYTES: usize = 64;
@@ -61,6 +63,8 @@ pub(crate) fn event(event: &mut Event) -> Result<(), Error> {
     if let Some(item) = &event.item {
         item_event(&event.kind, item)?;
     }
+    let movable = event.kind == "TranscriptItemUpdated" && event.item.as_ref().is_some_and(|item| item.kind == "user_message");
+    require(!event.moves || movable, "only an update of a user message moves it")?;
     permission_mode(&event.permission_mode)?;
     let fits = event.plaintexts().all(|data| data.len() <= MAX_PAYLOAD_PLAINTEXT_BYTES);
     require(fits, "payload limit exceeded")?;
@@ -125,7 +129,7 @@ fn item_event(kind: &str, item: &Item) -> Result<(), Error> {
 /// The metadata fields each item kind may set, besides the common ones.
 fn fields_of(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
-        "user_message" => &[],
+        "user_message" => &["status"],
         "assistant_message" => &["model", "task_id"],
         "reasoning" => &["reasoning_state", "task_id"],
         "tool_call" => &["tool", "status", "exit_code", "duration_millis", "worker_id", "task_id", "resumes"],
@@ -164,6 +168,7 @@ fn item_metadata(item: &Item) -> Result<(), Error> {
     let known = |statuses: &[&str]| status.is_empty() || statuses.contains(&status);
     require(item.kind != "turn_diff" || known(&TURN_DIFF_STATUSES), "invalid turn diff status")?;
     require(item.kind != "tool_call" || known(&TOOL_STATUSES), "invalid tool status")?;
+    require(item.kind != "user_message" || known(&MESSAGE_STATUSES), "invalid message status")?;
     require(metadata.original_content_bytes >= 0 && metadata.original_raw_bytes >= 0, "original bytes cannot be negative")?;
     require(
         metadata.content_truncated == (metadata.original_content_bytes > 0),

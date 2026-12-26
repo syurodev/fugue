@@ -15,6 +15,7 @@ mod read;
 mod rows;
 mod runs;
 mod topics;
+mod waiting;
 mod window;
 mod wire;
 mod wire_detail;

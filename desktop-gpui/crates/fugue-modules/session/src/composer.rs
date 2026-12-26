@@ -260,6 +260,7 @@ impl Composer {
         let held = !store.state().attached().is_empty() || !store.state().pastes().is_empty();
         let route = route(demo_send, !said.is_empty(), held);
         let echo = self.transcript.clone().filter(|_| route != Route::Store);
+        let steered = store.state().action() == Some(ComposerAction::Steer);
         if let (Route::Echo, Some(transcript)) = (&route, &echo) {
             transcript.update(cx, |transcript, cx| transcript.send(said, cx));
             self.input.update(cx, |input, cx| input.set_value("", window, cx));
@@ -268,6 +269,9 @@ impl Composer {
         }
         // Not cleared here: the input is emptied by `ComposerEvent::Clear` once the host accepts.
         let sent = self.store.update(cx, |store, cx| store.submit(&text, cx));
+        if let Some(transcript) = self.transcript.as_ref().filter(|_| sent) {
+            transcript.update(cx, |transcript, _| transcript.expect_steered(steered));
+        }
         if let Some(transcript) = echo.filter(|_| sent) {
             transcript.update(cx, |transcript, cx| transcript.send(said, cx));
         }

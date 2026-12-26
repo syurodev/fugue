@@ -2,9 +2,11 @@
 //! after a stop or a lock, and never sent again when the vendor may have it. No prompt is queued.
 
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
-use fugue_vendor_contract::{session_closed, turn_not_running, Attachment, CloseReason};
+use fugue_transcript::{AssistantMessageContent, AssistantMessageMetadata, Content, Item, Kind, Metadata};
+use fugue_vendor_contract::{session_closed, turn_not_running, Attachment, CloseReason, Observation, SteerReport};
 
 use super::live::{Command, Seen};
 use super::once::hold_store;
@@ -269,5 +271,117 @@ async fn a_cancel_that_may_have_reached_the_vendor_keeps_steers_out_of_its_turn(
     host.service.cancel_queued_command("cancel-1", &session).await.unwrap_err();
     assert_eq!(steer(&host, "steer-1", &session, "after it").await.unwrap_err().code, Code::Canceled);
     assert!(host.vendor.steered().is_empty());
+    host.stop().await;
+}
+
+/// An assistant text the vendor finished, under `turn`.
+fn wrote(session: &str, turn: &str, id: &str) -> Observation {
+    let item = Item {
+        id: id.to_owned(),
+        session_id: session.to_owned(),
+        turn_id: turn.to_owned(),
+        kind: Kind::AssistantMessage,
+        metadata: Some(Metadata::AssistantMessage(AssistantMessageMetadata::default())),
+        content: Some(Content::AssistantMessage(AssistantMessageContent { text: id.to_owned() })),
+        ..Default::default()
+    };
+    Observation { records: vec![item], ..Default::default() }
+}
+
+/// What the vendor says became of the message `token`.
+fn became(token: &str, taken: Option<&str>) -> Observation {
+    let report = SteerReport { token: token.to_owned(), taken: taken.map(str::to_owned) };
+    Observation { steer: Some(report), ..Default::default() }
+}
+
+/// The messages of the transcript in their order, each as `name turn status`; a message of the person by its text.
+async fn placed(host: &Host, session: &str) -> Vec<String> {
+    let records = host.transcripts.records();
+    let mut out = Vec::new();
+    for item in records.transcript(session, 0, 100).await.unwrap() {
+        let name = match item.kind.as_str() {
+            "assistant_message" => item.id.clone(),
+            "user_message" => {
+                let content = records.read_item(session, &item.id).await.unwrap().1.unwrap();
+                String::from_utf8(content.reveal().clone()).unwrap().split('"').nth(3).unwrap().to_owned()
+            }
+            _ => continue,
+        };
+        let turn = if item.turn_id.starts_with("vendor-") { "vendor" } else { item.turn_id.as_str() };
+        out.push(format!("{name} {turn} {}", item.metadata.status).trim_end().to_owned());
+    }
+    out
+}
+
+/// Until the vendor's last word is stored.
+async fn settled(host: &Host, session: &str, expected: &[&str]) {
+    let mut topic = host.hub.subscribe(&format!("transcript:{session}"), None).await.unwrap();
+    loop {
+        let seen = placed(host, session).await;
+        if seen == expected {
+            return;
+        }
+        let woken = tokio::time::timeout(Duration::from_secs(30), topic.next()).await;
+        assert!(woken.is_ok(), "{seen:?} is not {expected:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steered_message_waits_and_then_stands_where_the_vendor_took_it() {
+    let (host, session) = running().await;
+    steer(&host, "steer-1", &session, "more").await.unwrap();
+    assert_eq!(placed(&host, &session).await, ["hello turn-1", "more turn-1 awaiting_vendor"]);
+    host.vendor.emit(wrote(&session, "turn-1", "text"));
+    settled(&host, &session, &["hello turn-1", "more turn-1 awaiting_vendor", "text turn-1"]).await;
+    host.vendor.emit(became("steer-1", Some("turn-1")));
+    host.vendor.emit(wrote(&session, "turn-1", "after"));
+    settled(&host, &session, &["hello turn-1", "text turn-1", "more turn-1", "after turn-1"]).await;
+    // Said again, it moves nothing.
+    host.vendor.emit(became("steer-1", None));
+    host.vendor.emit(wrote(&session, "turn-1", "last"));
+    settled(&host, &session, &["hello turn-1", "text turn-1", "more turn-1", "after turn-1", "last turn-1"]).await;
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steer_taken_after_its_turn_stands_in_the_turn_that_answers_it() {
+    let (host, session) = running().await;
+    steer(&host, "steer-1", &session, "more").await.unwrap();
+    host.vendor.emit(wrote(&session, "turn-1", "story"));
+    host.vendor.emit(completed("turn-1"));
+    host.until(&session, of("VendorTurnEnded")).await;
+    let late = "vendor-11111111-1111-4111-8111-111111111111";
+    host.vendor.emit(became("steer-1", Some(late)));
+    host.vendor.emit(wrote(&session, late, "answer"));
+    settled(&host, &session, &["hello turn-1", "story turn-1", "more vendor", "answer vendor"]).await;
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steer_the_vendor_drops_or_never_takes_is_kept_as_not_delivered_at_the_end() {
+    let (host, session) = running().await;
+    steer(&host, "steer-1", &session, "dropped").await.unwrap();
+    steer(&host, "steer-2", &session, "closed on").await.unwrap();
+    host.vendor.emit(wrote(&session, "turn-1", "text"));
+    host.vendor.emit(became("steer-1", None));
+    let waits = "closed on turn-1 awaiting_vendor";
+    settled(&host, &session, &["hello turn-1", waits, "text turn-1", "dropped turn-1 not_delivered"]).await;
+    host.service.close_command("close-1", &session).await.unwrap();
+    let after = ["hello turn-1", "text turn-1", "dropped turn-1 not_delivered", "closed on turn-1 not_delivered"];
+    assert_eq!(placed(&host, &session).await, after);
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_steer_that_waited_when_the_host_died_is_not_delivered_after_the_resume() {
+    let (host, session) = running().await;
+    host.report_handle(&session).await;
+    steer(&host, "steer-1", &session, "more").await.unwrap();
+    host.vendor.emit(wrote(&session, "turn-1", "text"));
+    settled(&host, &session, &["hello turn-1", "more turn-1 awaiting_vendor", "text turn-1"]).await;
+    // The fake records no process, so the start of the next host settles nothing and the resume does.
+    let (host, _dead) = host.crashed().await;
+    host.service.resume_command("resume-1", &session, host.target()).await.unwrap();
+    settled(&host, &session, &["hello turn-1", "text turn-1", "more turn-1 not_delivered"]).await;
     host.stop().await;
 }

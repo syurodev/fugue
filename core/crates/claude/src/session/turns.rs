@@ -67,7 +67,7 @@ async fn send(shared: Arc<Shared>, input: Input) -> Result<TurnRef, Error> {
     Ok(TurnRef { id: turn })
 }
 
-async fn steer(shared: Arc<Shared>, turn: TurnRef, input: Input) -> Result<(), Error> {
+async fn steer(shared: Arc<Shared>, turn: TurnRef, input: Input) -> Result<String, Error> {
     let uuid = shared.new_id()?;
     let line = user_message(&uuid, &input.text, &input.attachments)?;
     let _one = shared.write.lock().await;
@@ -84,7 +84,8 @@ async fn steer(shared: Arc<Shared>, turn: TurnRef, input: Input) -> Result<(), E
     shared.process.write_line(&line).await.map_err(|error| {
         lock(&shared.normalizer).unregister_steer(&uuid);
         shared.write_error(error)
-    })
+    })?;
+    Ok(uuid)
 }
 
 impl Shared {
@@ -232,7 +233,7 @@ impl Session for ClaudeSession {
         Box::pin(detached(interrupt(Arc::clone(&self.shared), turn.clone())))
     }
 
-    fn steer<'a>(&'a self, turn: &'a TurnRef, input: Input) -> BoxFuture<'a, Result<(), Error>> {
+    fn steer<'a>(&'a self, turn: &'a TurnRef, input: Input) -> BoxFuture<'a, Result<String, Error>> {
         Box::pin(async move {
             check(&input)?;
             detached(steer(Arc::clone(&self.shared), turn.clone(), input)).await

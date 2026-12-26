@@ -48,6 +48,8 @@ struct Held {
 #[derive(Default)]
 pub(super) struct SessionLive {
     held: Mutex<Held>,
+    /// The ids of the messages the vendor has not taken yet.
+    pub(super) waiting: Mutex<Vec<String>>,
 }
 
 impl SessionLive {
@@ -330,7 +332,7 @@ fn millis(nanos: i64) -> i64 {
 fn stored_metadata(metadata: &Metadata) -> ItemMetadata {
     let mut m = ItemMetadata::default();
     match metadata {
-        Metadata::UserMessage(v) => m.origin = v.origin.clone(),
+        Metadata::UserMessage(v) => (m.origin, m.status) = (v.origin.clone(), v.status.clone()),
         Metadata::AssistantMessage(v) => (m.model, m.task_id) = (v.model_id.clone(), v.task_id.clone()),
         Metadata::Reasoning(v) => (m.reasoning_state, m.task_id) = (v.status.clone(), v.task_id.clone()),
         Metadata::ToolCall(v) => {

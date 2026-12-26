@@ -5,6 +5,7 @@ mod claim;
 mod crash;
 mod guards;
 mod isolation;
+mod moves;
 mod reads;
 mod safety;
 mod writer;

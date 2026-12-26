@@ -145,6 +145,7 @@ impl Transcripts {
             let live = self.live_items(session, &items).await?;
             items.extend(live);
         }
+        self.draw_waiting(session, &mut items, window.at_tail, locked).await?;
         let mut runs = Vec::new();
         for id in resumed_ids(&items) {
             match self.store.stored_item(session, &id).await {

@@ -65,8 +65,8 @@ macro_rules! records {
 pub(crate) use records;
 
 records! {
-    /// Who wrote a user message.
-    UserMessageMetadata { origin: String }
+    /// Who wrote a user message; `status` is empty, [`MESSAGE_WAITING`] or [`MESSAGE_NOT_DELIVERED`].
+    UserMessageMetadata { origin: String, status: String }
     UserMessageContent { text: String, attachments: Vec<String> }
     /// `task_id` links a subagent's child item to its subagent item, here and below.
     AssistantMessageMetadata { model_id: String, task_id: String }
@@ -198,7 +198,7 @@ macro_rules! plain_debug {
 }
 
 plain_debug!(
-    UserMessageMetadata { origin }
+    UserMessageMetadata { origin, status }
     AssistantMessageMetadata { model_id, task_id }
     ReasoningMetadata { status, task_id }
     ToolCallMetadata { tool_name, status, exit_code, duration, worker_id, task_id, resumes }
@@ -251,13 +251,20 @@ pub struct Item {
     pub content: Option<Content>,
 }
 
+/// A message steered into a turn that the vendor has not taken yet.
+pub const MESSAGE_WAITING: &str = "awaiting_vendor";
+/// A steered message the vendor never took.
+pub const MESSAGE_NOT_DELIVERED: &str = "not_delivered";
+
 fn one_of(value: &str, choices: &[&str]) -> bool {
     choices.contains(&value)
 }
 
 fn valid_metadata(metadata: &Metadata) -> bool {
     match metadata {
-        Metadata::UserMessage(v) => one_of(&v.origin, &["user", "lead", "fugue"]),
+        Metadata::UserMessage(v) => {
+            one_of(&v.origin, &["user", "lead", "fugue"]) && one_of(&v.status, &["", MESSAGE_WAITING, MESSAGE_NOT_DELIVERED])
+        }
         Metadata::AssistantMessage(_) | Metadata::Plan(_) | Metadata::Usage(_) | Metadata::Quota(_) => true,
         Metadata::Reasoning(v) => one_of(&v.status, &["plain", "summary", "redacted"]),
         Metadata::ToolCall(v) => one_of(&v.status, &["pending", "running", "succeeded", "failed", "denied", "unknown"]),

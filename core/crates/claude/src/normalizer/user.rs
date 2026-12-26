@@ -2,7 +2,7 @@
 //! echo and the output of a local slash command; and the compaction boundary they follow.
 
 use fugue_transcript::{Content, FileChangeContent, FileChangeMetadata, Item, Kind, Metadata, NoticeContent, NoticeMetadata};
-use fugue_vendor_contract::{Observation, Update};
+use fugue_vendor_contract::{Observation, SteerReport, Update};
 use serde_json::value::RawValue;
 
 use super::system::DENIED;
@@ -172,17 +172,51 @@ impl Normalizer {
             item.turn_id = turn;
             return records(vec![item]);
         }
+        self.steer_taken(env, uuid)
+    }
+
+    /// The turn the vendor takes a steered message of `target` in: that one, or one of its own when it is over.
+    fn taking_turn(&self, uuid: &str, target: &str) -> String {
+        if self.turn_finished.contains(target) && safe_id(uuid) {
+            format!("vendor-{uuid}")
+        } else {
+            target.to_owned()
+        }
+    }
+
+    /// The `started` of a steered message says where it stands. Its replay, which follows, says the rest.
+    pub(super) fn steer_started(&mut self, uuid: &str) -> Observation {
+        let Some(target) = self.steer_turns.get_mut(uuid).map(|turn| turn.clone()) else { return Observation::default() };
+        let report = SteerReport { token: uuid.to_owned(), taken: Some(self.taking_turn(uuid, &target)) };
+        Observation { steer: Some(report), ..Observation::default() }
+    }
+
+    /// The replay of a steered message: the vendor took it.
+    fn steer_taken(&mut self, env: &Envelope, uuid: &str) -> Observation {
         let Some(target) = self.steer_turns.take(uuid) else { return Observation::default() };
         let finished = self.turn_finished.contains(&target);
         if !self.steer_turns.values().any(|t| *t == target) {
             self.turn_finished.remove(&target);
         }
+        let report = |turn: String| Some(SteerReport { token: uuid.to_owned(), taken: Some(turn) });
         if !finished || !safe_id(uuid) {
-            return Observation::default();
+            return Observation { steer: report(target), ..Observation::default() };
         }
         self.vendor_turn = format!("vendor-{uuid}");
         let content = NoticeContent { text: "vendor opened separate turn for late steer".to_owned(), ..Default::default() };
-        records(vec![self.notice(env, INFO, "late_steer", content)])
+        let mut observation = records(vec![self.notice(env, INFO, "late_steer", content)]);
+        observation.steer = report(self.vendor_turn.clone());
+        observation
+    }
+
+    /// The vendor will never take a steered message it has not taken yet.
+    pub(super) fn steer_dropped(&mut self, uuid: &str) -> Observation {
+        let Some(target) = self.steer_turns.take(uuid) else { return Observation::default() };
+        if !self.steer_turns.values().any(|t| *t == target) {
+            self.turn_finished.remove(&target);
+        }
+        let report = SteerReport { token: uuid.to_owned(), taken: None };
+        Observation { steer: Some(report), ..Observation::default() }
     }
 
     /// Resolves the pending item of a tool_use id.

@@ -1,6 +1,7 @@
 //! What a process that is gone left not ended, and the journal of a session that has no actor.
 
 use fugue_platform::errcode::Error;
+use fugue_transcript::MESSAGE_NOT_DELIVERED;
 use fugue_vendorstore::Session as Record;
 use fugue_vendorstore::{Event, Item as StoreItem, StoredItem, VendorStore};
 
@@ -41,7 +42,28 @@ impl VendorSessions {
 pub(super) async fn lost_runs(records: &VendorStore, session: &str) -> Result<Vec<Event>, Error> {
     let mut items = records.unsettled_items(session).await?;
     items.extend(records.unsettled_calls(session).await?);
-    Ok(items.into_iter().map(lost_run).collect())
+    let mut events: Vec<Event> = items.into_iter().map(lost_run).collect();
+    // What was handed to the process and never taken goes to the end, as not delivered.
+    let waiting = records.waiting_messages(session).await?;
+    if !waiting.is_empty() {
+        let newest = records.session_turns(session).await?.pop().map(|turn| turn.id);
+        events.extend(waiting.into_iter().map(|message| {
+            let turn = newest.clone().unwrap_or_else(|| message.turn_id.clone());
+            moved_message(message, turn, MESSAGE_NOT_DELIVERED)
+        }));
+    }
+    Ok(events)
+}
+
+/// The event that takes a message out of its place and puts it where the event stands, under `turn`.
+pub(super) fn moved_message(stored: StoredItem, turn: String, status: &str) -> Event {
+    let mut metadata = stored.metadata;
+    status.clone_into(&mut metadata.status);
+    let mut updated = Event::new("TranscriptItemUpdated");
+    updated.moves = true;
+    updated.item =
+        Some(StoreItem { metadata, id: stored.id, turn_id: turn, kind: stored.kind, revision: stored.revision, content: None, raw: None });
+    updated
 }
 
 /// The event that marks unknown one run whose process is gone.

@@ -725,8 +725,9 @@ Differences from the Go host:
 
 - A steer goes only into the turn that was running when the call arrived, and none after the user asked to stop that turn. The
   Go host steers into whatever runs when its turn comes, stopped or not.
-- A steered message the vendor took is stored as a row of that turn, as a sent one is; the Go host stores none. A message
-  cancelled from the vendor's queue afterwards keeps its row (FUG-660, ADR 0018).
+- A steered message is stored as a row, as a sent one is; the Go host stores none. It stands where the CLI says it took it,
+  is `awaiting_vendor` and drawn last until then, and is `not_delivered` when the CLI never will take it (FUG-660, FUG-666,
+  ADR 0018).
 - A turn that the stop of the host cuts off ends `unknown`, also when the stop of the vendor's process was proved, so the
   banner says that it may not have finished. The close of the Go host records `interrupted` for a proved stop (FUG-666).
 - A tool call still pending or running when its process is gone (close, exit, failure, stop of the host, at the start of
