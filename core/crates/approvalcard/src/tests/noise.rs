@@ -19,7 +19,7 @@ const COMMANDS: &[(&str, Level)] = &[
     ("echo $HOME", Unknown),
     ("ls \"$PWD/src\"", Unknown),
     ("cat ${CONFIG_FILE}", Unknown),
-    ("grep -rn \"TODO\" --include=*.go .", Unknown),
+    ("grep -rn \"deprecated\" --include=*.go .", Unknown),
     ("CGO_ENABLED=0 go build ./cmd/fugue", Unknown),
     ("RUST_LOG=debug cargo run", Unknown),
     ("NODE_ENV=test npm test", Unknown),
