@@ -55,6 +55,11 @@ impl Failed {
         Self { capacity: Some(capacity), ..failed }
     }
 
+    /// The same refusal, of a call that reached nothing.
+    pub(super) fn untouched(self) -> Self {
+        Self { unsent: true, ..self }
+    }
+
     /// An error as it is, when its code and message are already the public ones.
     pub(super) fn keep(err: &Error) -> Self {
         let (code, message) = errcode::expose(err);
@@ -97,7 +102,22 @@ pub(super) const RESUME_NO_CWD: &str = "The working directory of this session no
 
 pub(super) const CLOSED_WHILE_STARTING: &str = "The session was closed while it was starting.";
 
-const USER_MESSAGES: [&str; 8] = [
+pub(super) const ACCOUNT_NOT_CONFIGURED: &str = "The account of this session is not configured on this host, so nothing was started. \
+     Configure it again, or start a new session.";
+pub(super) const ACCOUNT_REMOVED: &str = "The account of this session is no longer configured on this host, so nothing was sent. \
+     Configure it again, or close the session.";
+pub(super) const ACCOUNT_HOME: &str = "The folder of this session's account cannot be used, so nothing was started. See the host log.";
+pub(super) const ACCOUNT_CASE: &str =
+    "Extra accounts that differ only in letter case share one folder, so neither is used and nothing was \
+     started. Rename one in the host configuration, then restart the host.";
+pub(super) const ACCOUNT_BORROWED: &str =
+    "The vendor does not say that this account is signed in with its own sign-in, so nothing was started. \
+     Sign the account in, and keep API keys and key helpers out of the vendor settings, shared and of this project.";
+pub(super) const ACCOUNT_SIGNED_OUT: &str =
+    "The account of this session is signed out, so nothing was started. Sign it in, then try again.";
+pub(super) const ACCOUNT_UNCHECKED: &str = "The sign-in of this session's account could not be checked, so nothing was started. Try again.";
+
+const USER_MESSAGES: [&str; 15] = [
     NOTHING_SENT,
     RESUME_NOT_STOPPED,
     RESUME_NO_HANDLE,
@@ -106,6 +126,13 @@ const USER_MESSAGES: [&str; 8] = [
     RESUME_REFUSED_UNPROVED,
     RESUME_NO_CWD,
     CLOSED_WHILE_STARTING,
+    ACCOUNT_NOT_CONFIGURED,
+    ACCOUNT_REMOVED,
+    ACCOUNT_HOME,
+    ACCOUNT_CASE,
+    ACCOUNT_BORROWED,
+    ACCOUNT_SIGNED_OUT,
+    ACCOUNT_UNCHECKED,
 ];
 
 pub(super) fn not_live() -> Failed {

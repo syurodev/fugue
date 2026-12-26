@@ -372,6 +372,20 @@ fn folds_of_nodes_the_host_no_longer_lists_are_forgotten() {
 }
 
 #[test]
+fn a_folded_branch_stays_folded_over_a_read_that_holds_no_branch() {
+    let mut s = loaded();
+    s.toggle_fold("w1/b:main");
+    s.on_tree(95, "w1", Ok(SessionTree::default()));
+    s.on_tree(96, "w1", Ok(tree()));
+    assert!(s.collapsed.contains("w1/b:main"), "{:?}", s.collapsed);
+    // A tree with branches says which of them are gone.
+    let mut other = tree();
+    "b:other".clone_into(&mut other.open[0].key);
+    s.on_tree(97, "w1", Ok(other));
+    assert!(s.collapsed.is_empty(), "{:?}", s.collapsed);
+}
+
+#[test]
 fn the_rows_are_built_again_only_when_something_they_show_changed() {
     let mut s = loaded();
     let first = s.rows();

@@ -236,6 +236,22 @@ fn host(layer: &Layer, home: &str) -> Result<()> {
     Ok(())
 }
 
+/// The home of an extra account is a directory named for it, and a file system that ignores
+/// letter case gives two such ids one directory, and so one sign-in. A stored file that holds
+/// such ids still loads, so that the host starts: the accounts themselves are refused at use.
+/// The Go host accepts them.
+pub(super) fn accounts_apart(layer: &Layer) -> Result<()> {
+    for (vendor, ids) in &layer.host.extra_accounts {
+        let apart = |(at, id): (usize, &String)| ids[..at].iter().all(|other| other == id || !other.eq_ignore_ascii_case(id));
+        require(
+            ids.iter().enumerate().all(apart),
+            &format!("host.extra_accounts.{vendor}"),
+            "extra account IDs must differ in more than letter case",
+        )?;
+    }
+    Ok(())
+}
+
 pub(super) fn validate(tier: Tier, layer: &Layer, home: &str) -> Result<()> {
     if tier == Tier::Session {
         require(layer.model.as_deref().is_none_or(|m| !m.trim().is_empty()), "model", "session model override cannot be empty")?;

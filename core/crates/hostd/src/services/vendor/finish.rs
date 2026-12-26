@@ -191,7 +191,7 @@ impl Actor {
     }
 
     /// The close that was asked for.
-    async fn closed(&mut self, reason: CloseReason, proof: Result<StopProof, Error>) -> Result<(), Fault> {
+    pub(super) async fn closed(&mut self, reason: CloseReason, proof: Result<StopProof, Error>) -> Result<(), Fault> {
         self.note_stop(&proof);
         self.end_together();
         // Closed before its resume began: the store says closed already, and nothing ran.
@@ -200,12 +200,17 @@ impl Actor {
             return Ok(());
         }
         let proved = tree_gone(&proof);
+        // A turn the stop of the host cuts off may not have finished, which the banner of the
+        // session then says. A close the user asked for tells them nothing.
+        let (outcome, fact) = match proved && reason != CloseReason::HostStop {
+            true => ("interrupted", FactKind::TurnInterrupted),
+            false => ("unknown", FactKind::TurnUnknown),
+        };
         if let Some(turn) = self.fugue_turn() {
-            let (outcome, fact) = if proved { ("interrupted", FactKind::TurnInterrupted) } else { ("unknown", FactKind::TurnUnknown) };
             self.live.gate().turn = None;
             self.end_interrupted(&turn, outcome, fact).await?;
         }
-        self.end_open_turns(if proved { "interrupted" } else { "unknown" }).await?;
+        self.end_open_turns(outcome).await?;
         self.settle().await?;
         // A mode the CLI reported may still be queued behind the close: a resume must not set an older one.
         self.sync_permission_mode().await?;

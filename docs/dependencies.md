@@ -203,6 +203,9 @@ and adds `regex` `unicode-gencat` for the format characters of a branch name. No
 - `gix` and `git2` for the branch name: it is two small files.
 - `url` for browse addresses: `fugue-urlpolicy` already reads them as the Go host does.
 
+`crates/vendor-contract` (FUG-621) uses the workspace's `rustix` (`fs`): the home of an extra account is made, checked and
+closed to other users through directory handles that follow no link. Pending `gate-change-approved` for this use.
+
 Not taken for `crates/urlpolicy` and `crates/transcript` (FUG-619), which declare no crate of their own
 beyond `regex`, the workspace's `tokio`, `tokio-util` and, in tests, `serde` and `serde_json`:
 

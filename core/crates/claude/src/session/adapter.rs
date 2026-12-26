@@ -2,7 +2,8 @@
 
 use std::ffi::OsString;
 use std::os::unix::fs::DirBuilderExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,8 +12,9 @@ use fugue_platform::ids::IdGenerator;
 use fugue_process::{Options, Process, ProcessHost, ReadError};
 use fugue_transcript::Redactor;
 use fugue_vendor_contract::{
-    format_version, probe_login, resolve_binary, run_command, start_login, AccountHome, Adapter, Capability, Command, LoginRun, Model,
-    PeerOwner, Probe, Session, Spawned, Spawning, StartSpec, DEFAULT_LISTING_TIMEOUT, DEFAULT_PROBE_TIMEOUT, VERSION_OUTPUT_LIMIT,
+    format_version, probe_login, resolve_binary, run_command, start_login, AccountHome, Adapter, Capability, Command, CommandResult,
+    LoginRun, Model, PeerOwner, Probe, Session, Spawned, Spawning, StartSpec, DEFAULT_LISTING_TIMEOUT, DEFAULT_PROBE_TIMEOUT,
+    VERSION_OUTPUT_LIMIT,
 };
 use futures::future::BoxFuture;
 use tokio_util::sync::CancellationToken;
@@ -20,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 use super::launch::{listing_argv, probe_env, search_path};
 use super::running::Running;
 use super::start::ClaudeSession;
-use crate::{capability, classify_login, control_request, model_listing, ControlRequest, LOGIN_ARGS, LOGIN_STATUS_ARGS};
+use crate::{capability, classify_login, control_request, model_listing, own_sign_in, ControlRequest, LOGIN_ARGS, LOGIN_STATUS_ARGS};
 
 const NAME: &str = "claude";
 
@@ -83,49 +85,49 @@ impl ClaudeAdapter {
         Self { config: Arc::new(config), running: Arc::default() }
     }
 
-    fn resolve(&self) -> Result<PathBuf, Error> {
+    /// The CLI's file. A start asks for its place only and runs no status command: the host has
+    /// asked already for an extra account, and asks nothing for the machine's own login.
+    pub(super) fn resolve(&self) -> Result<PathBuf, Error> {
         let binary = if self.config.binary.as_os_str().is_empty() { PathBuf::from(NAME) } else { self.config.binary.clone() };
         resolve_binary(NAME, &binary, search_path(&self.config.host_env))
     }
 
-    pub(super) async fn start_binary(&self, home: &AccountHome) -> Result<PathBuf, Error> {
-        if self.config.binary.is_absolute() {
-            return self.resolve();
-        }
-        Ok(self.probe_home(home, &self.running.closing.child_token()).await?.path)
-    }
-
-    fn command(&self, path: PathBuf, args: &[&str], home: &AccountHome) -> Result<Command, Error> {
+    fn command(&self, path: PathBuf, args: &[&str], home: &AccountHome, dir: Option<&Path>) -> Result<Command, Error> {
         let id = self.config.ids.new_id().map_err(|_| Error::new(Code::Internal, "allocate a claude process identity"))?;
         Ok(Command {
             name: NAME,
             path,
             args: args.iter().map(OsString::from).collect(),
             env: probe_env(&self.config.host_env, home),
-            cwd: None,
+            cwd: dir.map(Path::to_owned),
             process_id: id,
             xdg_runtime_dir: self.config.xdg_runtime_dir.clone(),
         })
     }
 
-    async fn probe_home(&self, home: &AccountHome, cancel: &CancellationToken) -> Result<Probe, Error> {
+    async fn probe_home(&self, home: &AccountHome, dir: Option<&Path>, cancel: &CancellationToken) -> Result<Probe, Error> {
         let path = self.resolve()?;
-        let version = self.command(path.clone(), &["--version"], home)?;
+        let version = self.command(path.clone(), &["--version"], home, dir)?;
         let result = run_command(&self.config.processes, &version, VERSION_OUTPUT_LIMIT, DEFAULT_PROBE_TIMEOUT, cancel).await?;
         let version = if result.ran && result.exit_code == 0 { format_version(&result.stdout) } else { String::new() };
-        let status = self.command(path.clone(), &LOGIN_STATUS_ARGS, home)?;
-        let login = probe_login(&self.config.processes, &status, classify_login, cancel).await?;
-        Ok(Probe { path, version, login, capability: capability() })
+        let status = self.command(path.clone(), &LOGIN_STATUS_ARGS, home, dir)?;
+        let own = AtomicBool::new(false);
+        let classify = |result: &CommandResult| {
+            own.store(own_sign_in(result), Ordering::Relaxed);
+            classify_login(result)
+        };
+        let login = probe_login(&self.config.processes, &status, classify, cancel).await?;
+        Ok(Probe { path, version, login, own_sign_in: own.into_inner(), capability: capability() })
     }
 
     /// Runs `claude auth login`; the CLI prints its URL and takes a pasted code. Cancelling
     /// `cancel` while the binary is looked at kills that look, and nothing is started.
     pub async fn login(&self, home: &AccountHome, cancel: &CancellationToken) -> Result<LoginRun, Error> {
-        let path = if self.config.binary.is_absolute() { self.resolve()? } else { self.probe_home(home, cancel).await?.path };
+        let path = if self.config.binary.is_absolute() { self.resolve()? } else { self.probe_home(home, None, cancel).await?.path };
         if cancel.is_cancelled() {
             return Err(Error::new(Code::Canceled, "the claude login was canceled"));
         }
-        let command = self.command(path, &LOGIN_ARGS, home)?;
+        let command = self.command(path, &LOGIN_ARGS, home, None)?;
         start_login(&self.config.processes, &command).await
     }
 
@@ -188,7 +190,11 @@ impl ClaudeAdapter {
 
 impl Adapter for ClaudeAdapter {
     fn probe<'a>(&'a self, home: &'a AccountHome, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>> {
-        Box::pin(self.probe_home(home, cancel))
+        Box::pin(self.probe_home(home, None, cancel))
+    }
+
+    fn probe_in<'a>(&'a self, home: &'a AccountHome, dir: &'a Path, cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>> {
+        Box::pin(self.probe_home(home, Some(dir), cancel))
     }
 
     fn start<'a>(&'a self, spec: &'a StartSpec, spawning: Spawning) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {

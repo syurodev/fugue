@@ -190,6 +190,7 @@ impl Host {
             logger: &logger,
             processes: accounts.processes().clone(),
             accounts: accounts.registry(),
+            data_dir: dir.join("data"),
             snapshots: Arc::new(vendor::NoSnapshots),
             listing_dir: dir.join("data").join("vendor-listing"),
             env,

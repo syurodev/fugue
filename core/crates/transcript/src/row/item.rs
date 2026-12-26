@@ -86,6 +86,8 @@ pub(crate) const STATUS_WAITING: &str = "waiting";
 pub(crate) const STATUS_FAILED: &str = "failed";
 pub(crate) const STATUS_DENIED: &str = "denied";
 pub(crate) const STATUS_SUCCEEDED: &str = "succeeded";
+/// The process that ran it ended before saying how it went.
+pub(crate) const STATUS_UNKNOWN: &str = "unknown";
 pub(crate) const CODE_HOOK: &str = "hook";
 
 impl RowItem {
