@@ -603,8 +603,13 @@ Differences from the Go host:
 - A steer is claimed like a send, so its command id is delivered at most once also after a restart. The claim is released when
   the vendor adapter says nothing was written.
 - A permission mode, model or effort change is sent beside the session actor, after the vault was asked, and recorded only once
-  the vendor confirmed it. Changes of one session are sent and recorded one after another.
-- `CancelSessionQueued` does not wait for the actor, as an interrupt does not.
+  the vendor confirmed it. Mode, model, effort and MCP changes of one session are sent one after another, in the order their
+  calls arrived, and one whose caller stopped waiting before it could be sent is not sent. An MCP server that hangs on a
+  reconnect holds the line until the adapter gives it up (30 seconds); a mode change waiting behind it answers
+  `deadline_exceeded` after its own 5 seconds, with nothing sent. `StopSessionTask` and `BackgroundSessionTask` do not wait in
+  that line.
+- `CancelSessionQueued` does not wait for the actor, as an interrupt does not. During a send it stops the turn the vendor is
+  taking the message for, or keeps back a message the vendor does not have yet. No steer goes into the turn it stops.
 - A command id is delivered at most once, also after a restart (FUG-612). Before the vendor sees a message the store holds a
   claim for its command: sealed payload rows of the session, named by the digest of the command id, so the schema does not
   change, the Go host passes over them and purging the session removes them. A retry of a delivered command answers as the first
@@ -646,7 +651,8 @@ was still starting has no record to reap it by.
 A limit of both hosts: without a systemd scope a tree is known from the process table, as the leader's group and the
 descendants a read saw while their parent lived. A child that leaves the group and whose parent ends before a read, as in
 `( setsid sh -c '...' & )`, is not known: `Hello` accepts it, no stop or forced exit kills it, and a stop may report the tree
-gone while it runs.
+gone while it runs. A child accepted at `Hello` is a client like any other: it can also set the permission mode of a session,
+its own vendor's included, to `auto`.
 
 ## `internal/interaction`, approval cards and `internal/uiactions` to `core/` (FUG-623)
 
