@@ -25,6 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "fugue/transcript/v1/transcript.proto",
         "fugue/workspace/v1/workspace.proto",
         "fugue/appstate/v1/appstate.proto",
+        "fugue/interaction/v1/interaction.proto",
     ];
 
     for rel in &proto_files {

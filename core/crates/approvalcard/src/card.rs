@@ -107,7 +107,7 @@ pub fn build_card(view: &View) -> ApprovalCard {
         }
         let unknown = card_risk(&view.risk, "").level == "unknown";
         card.actions = actions::confirm_actions(view, card.risk.careful, unknown, &mut card);
-        card.preview = preview::card_preview(&view.detail, &view.body);
+        card.preview = preview::card_preview(&view.tool, &view.detail, &view.body);
         card.has_hidden_characters |= card.preview.has_hidden_characters;
         card.has_rtl_characters |= card.preview.has_rtl_characters;
     }

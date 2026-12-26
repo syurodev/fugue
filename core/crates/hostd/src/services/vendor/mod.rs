@@ -4,8 +4,9 @@
 //! through the transcript service and never a log.
 //!
 //! Served: the probe, start, send, steer, interrupt, close, resume, list, the session tree, the
-//! `vendor-sessions` topic, the live controls and the composer's reads. Turn snapshots and
-//! approvals are not, and a vendor's permission request is refused (FUG-622, FUG-623).
+//! `vendor-sessions` topic, the live controls, the composer's reads, and a vendor's permission
+//! requests and questions, taken to the user through `services::interaction`. Turn snapshots are
+//! not (FUG-622).
 
 mod activity;
 mod actor;
@@ -14,6 +15,7 @@ mod change;
 mod command;
 mod composer;
 mod controls;
+mod decided;
 mod deliver;
 mod dirs;
 mod failure;
@@ -68,8 +70,11 @@ use fugue_vendorstore::Session as Record;
 
 pub(crate) use boot::{open, Host, STOP_LIMIT};
 pub(crate) use dirs::{SessionWorkspaces, Unread};
-pub(crate) use ports::{NoSnapshots, RefuseAll, RequestRelay, TurnSnapshots};
+#[cfg(test)]
+pub(crate) use ports::RefuseAll;
+pub(crate) use ports::{AnswerGate, Asking, Decided, NoSnapshots, RequestRelay, TurnSnapshots};
 pub(crate) use rpc::routes;
+pub(crate) use view::go_json;
 
 use activity::Activities;
 use command::Commands;
@@ -177,6 +182,8 @@ impl VendorSessions {
     /// Stops every session, also one still starting, and waits up to `limit` for the processes
     /// to end and the sessions to be recorded. Nothing starts afterwards. Calls may overlap.
     pub(crate) async fn close(&self, limit: Duration) {
+        // Before the sessions stop: no request outlives them and nothing new is asked.
+        self.relay.shutdown();
         let sessions: Vec<Arc<Live>> = {
             let mut registry = self.registry();
             registry.closed = true;

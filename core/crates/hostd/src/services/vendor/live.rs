@@ -12,7 +12,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use super::deliver::Claim;
 use super::failure::{turn_not_active, Failed};
 use super::line::Lines;
-use super::ports::RequestRelay;
+use super::ports::{Decided, RequestRelay};
 
 /// Commands queued for a session's actor; a caller beyond them waits.
 const COMMANDS: usize = 16;
@@ -33,6 +33,12 @@ pub(super) enum Command {
     Send {
         input: Input,
         claim: Claim,
+        reply: Reply,
+    },
+    /// Records the user's answer to a request of the vendor.
+    Decided {
+        turn: String,
+        decided: Decided,
         reply: Reply,
     },
     Steer {
@@ -152,22 +158,27 @@ impl Live {
         gate.turn.clone().or_else(|| gate.sending.then(|| self.session.running_turn()).flatten().map(|turn| turn.id))
     }
 
-    /// Marks the running turn as one whose queued messages are being cancelled. `None` when the
-    /// message being sent is not at the vendor yet: it is then kept back.
-    pub(super) fn withdraw(&self) -> Result<Option<String>, Failed> {
-        let mut gate = self.gate();
-        match self.running_in(&gate) {
-            Some(turn) => {
-                gate.withdrawn.retain(|marked| *marked == turn);
-                gate.withdrawn.push(turn.clone());
-                Ok(Some(turn))
+    /// Marks the running turn as one whose queued messages are being cancelled, and ends what it
+    /// asked as a stop does. `None` when the message being sent is not at the vendor yet: it is
+    /// then kept back.
+    pub(super) fn withdraw(&self, relay: &dyn RequestRelay) -> Result<Option<String>, Failed> {
+        let turn = {
+            let mut gate = self.gate();
+            match self.running_in(&gate) {
+                Some(turn) => {
+                    gate.withdrawn.retain(|marked| *marked == turn);
+                    gate.withdrawn.push(turn.clone());
+                    turn
+                }
+                None if gate.sending => {
+                    gate.stop_requested = true;
+                    return Ok(None);
+                }
+                None => return Err(turn_not_active()),
             }
-            None if gate.sending => {
-                gate.stop_requested = true;
-                Ok(None)
-            }
-            None => Err(turn_not_active()),
-        }
+        };
+        relay.withdraw_turn(&self.session_id, &turn);
+        Ok(Some(turn))
     }
 
     /// The cancel never reached the vendor: its mark goes, and those of other cancels stay.

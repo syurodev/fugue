@@ -1,5 +1,5 @@
 //! The runtime as the host builds it: the Claude adapter over the host's environment, the
-//! workspace service for the working directory, and the seams of FUG-622 and FUG-623 closed.
+//! workspace service for the working directory, the approvals, and the seam of FUG-622 closed.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -14,9 +14,10 @@ use fugue_transcript::Redactor;
 use fugue_vault::Vault;
 use fugue_vendor_contract::Accounts;
 
-use super::{NoSnapshots, Ports, RefuseAll, SessionWorkspaces, VendorSessions};
+use super::{NoSnapshots, Ports, SessionWorkspaces, VendorSessions};
 use crate::events::EventHub;
 use crate::log::HostLogger;
+use crate::services::interaction::Approvals;
 use crate::services::transcript::Transcripts;
 use crate::services::workspace::WorkspaceHost;
 
@@ -39,6 +40,8 @@ pub(crate) struct Host<'a> {
     pub(crate) accounts: &'a Arc<Accounts>,
     /// Where a model listing runs: a directory with no project in it.
     pub(crate) listing_dir: PathBuf,
+    /// Where what a vendor asks goes.
+    pub(crate) approvals: &'a Arc<Approvals>,
     /// The environment of the host: the vendor's, and where the user's directories are.
     pub(crate) env: Vec<(OsString, OsString)>,
 }
@@ -64,7 +67,7 @@ fn adapter(
 
 /// Recovers what the previous host left and returns the runtime.
 pub(crate) async fn open(host: Host<'_>) -> Result<Arc<VendorSessions>, String> {
-    let Host { workspaces, crash_point, vault, transcripts, hub, logger, processes, accounts, listing_dir, env } = host;
+    let Host { workspaces, crash_point, vault, transcripts, hub, logger, processes, accounts, approvals, listing_dir, env } = host;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let ports = Ports {
@@ -77,7 +80,7 @@ pub(crate) async fn open(host: Host<'_>) -> Result<Arc<VendorSessions>, String> 
         processes,
         ids,
         snapshots: Arc::new(NoSnapshots),
-        relay: Arc::new(RefuseAll),
+        relay: approvals.relay(),
         accounts: Arc::clone(accounts),
         crash_point,
     };

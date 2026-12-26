@@ -4,17 +4,22 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use fugue_platform::errcode::Code;
 use fugue_platform::ids::Sequence;
 use fugue_platform::redact::Secret;
 use fugue_process::ProcessHost;
-use fugue_vendor_contract::{AccountHome, Adapter, CloseReason, Decision, Input, Observation, Session, StartSpec};
+use fugue_vendor_contract::{AccountHome, Adapter, Admit, CloseReason, Decision, Input, Observation, Session, StartSpec};
 
 use super::Plain;
 use crate::{ClaudeAdapter, ClaudeConfig, ClaudeEvents, ClaudeSession};
+
+/// Nothing holds the answer back.
+pub(super) fn admitted() -> Admit {
+    Box::new(|| true)
+}
 
 pub(super) struct Dir(pub(super) PathBuf);
 
@@ -140,19 +145,133 @@ async fn a_permission_request_waits_for_the_answer_and_takes_one() {
     assert!(!format!("{:?}", seen.last().unwrap()).contains("rm -rf"));
 
     let allow = Decision { allow: true, allow_session: true, ..Decision::default() };
-    assert_eq!(session.resolve("unknown", allow.clone()).await.unwrap_err().code(), Code::FailedPrecondition);
+    assert_eq!(session.resolve("unknown", allow.clone(), admitted()).await.unwrap_err().code(), Code::FailedPrecondition);
     // A round trip of the CLI after the request: nothing was answered by itself before it.
     session.mcp_status().await.unwrap();
     assert_eq!(written(&dir, "control_response"), 0);
 
-    session.resolve(&request.request_id, allow.clone()).await.unwrap();
+    session.resolve(&request.request_id, allow.clone(), admitted()).await.unwrap();
     until(&mut events, |o| o.turn_end.is_some()).await;
     assert_eq!(written(&dir, "control_response"), 1);
     // The session grant stays in the session, whatever the vendor suggested.
     assert_eq!(written(&dir, r#""destination":"session""#), 1);
     assert_eq!(written(&dir, "projectSettings"), 0);
-    let again = session.resolve(&request.request_id, allow).await.unwrap_err();
+    let again = session.resolve(&request.request_id, allow, admitted()).await.unwrap_err();
     assert_eq!(again.code(), Code::FailedPrecondition);
+    session.close(CloseReason::UserRequest).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_request_nobody_can_be_asked_about_is_refused_at_once() {
+    let dir = Dir::new();
+    let (session, mut events) = open(&dir, "elicit").await;
+    session.send(input("sign in")).await.unwrap();
+    until(&mut events, |o| o.records.iter().any(|r| r.id.starts_with("notice-"))).await;
+    // A round trip after it: the refusal is written by then.
+    while written(&dir, r#""request_id":"cli-9""#) == 0 {
+        session.mcp_status().await.unwrap();
+    }
+    assert_eq!(written(&dir, r#""subtype":"error""#), 1);
+    assert_eq!(session.resolve("cli-9", Decision::default(), admitted()).await.unwrap_err().code(), Code::FailedPrecondition);
+    session.close(CloseReason::UserRequest).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_answer_held_back_at_the_write_reaches_the_cli_as_a_failure() {
+    let dir = Dir::new();
+    let (session, mut events) = open(&dir, "ask").await;
+    session.send(input("clean up")).await.unwrap();
+    until(&mut events, |o| o.server_request.is_some()).await;
+    let allow = Decision { allow: true, allow_session: true, ..Decision::default() };
+    session.resolve("cli-1", allow, Box::new(|| false)).await.unwrap();
+    session.mcp_status().await.unwrap();
+    assert_eq!((written(&dir, r#""subtype":"error""#), written(&dir, r#""behavior":"allow""#)), (1, 0));
+    assert_eq!(session.permission_mode(), "");
+    session.close(CloseReason::UserRequest).await.unwrap();
+}
+
+/// The CLI changes its mode on the answer and says so only later, if at all.
+#[tokio::test]
+async fn a_grant_of_edits_changes_the_mode_the_session_reports() {
+    let dir = Dir::new();
+    let (session, mut events) = open(&dir, "ask-edits").await;
+    session.send(input("edit")).await.unwrap();
+    until(&mut events, |o| o.server_request.is_some()).await;
+    assert_ne!(session.permission_mode(), "acceptEdits");
+    let allow = Decision { allow: true, allow_session: true, ..Decision::default() };
+    session.resolve("cli-1", allow, admitted()).await.unwrap();
+    assert_eq!(session.permission_mode(), "acceptEdits");
+    session.close(CloseReason::UserRequest).await.unwrap();
+}
+
+/// The check is the last thing before the write: asked while the answer still waits for the lock,
+/// it would let through what changed during the wait.
+// One thread: the steps below rely on it.
+#[tokio::test]
+async fn an_answer_is_admitted_only_once_it_holds_the_write_lock() {
+    let dir = Dir::new();
+    let (session, mut events) = open(&dir, "ask").await;
+    session.send(input("clean up")).await.unwrap();
+    until(&mut events, |o| o.server_request.is_some()).await;
+    let held = session.write_lock().lock_owned().await;
+    let asked = Arc::new(AtomicBool::new(false));
+    let (seen, write) = (Arc::clone(&asked), session.write_lock());
+    let admit: Admit = Box::new(move || {
+        seen.store(true, Ordering::SeqCst);
+        write.try_lock().is_err()
+    });
+    let mut resolving = session.resolve("cli-1", Decision { allow: true, ..Decision::default() }, admit);
+    assert!(futures::poll!(resolving.as_mut()).is_pending());
+    // The task of the answer gets as far as it can: to the lock.
+    for _ in 0..64 {
+        tokio::task::yield_now().await;
+    }
+    assert!(!asked.load(Ordering::SeqCst), "asked before the lock was held");
+    drop(held);
+    resolving.await.unwrap();
+    assert!(asked.load(Ordering::SeqCst));
+    session.mcp_status().await.unwrap();
+    assert_eq!(written(&dir, r#""behavior":"allow""#), 1);
+    session.close(CloseReason::UserRequest).await.unwrap();
+}
+
+/// A request under an id in use cannot be told from the first by its answer.
+#[tokio::test]
+async fn an_id_used_again_is_refused_while_the_first_waits_and_after_its_answer() {
+    let dir = Dir::new();
+    let (session, mut events) = open(&dir, "again").await;
+    session.send(input("look")).await.unwrap();
+    let seen = until(&mut events, |o| !o.cancelled_request_id.is_empty()).await;
+    assert_eq!(seen.iter().filter(|o| o.server_request.is_some()).count(), 1);
+    // The first card ended with the refusal: its answer goes nowhere.
+    session.resolve("cli-1", Decision { allow: true, ..Decision::default() }, admitted()).await.unwrap();
+    session.mcp_status().await.unwrap();
+    assert_eq!((written(&dir, r#""subtype":"error""#), written(&dir, r#""behavior":"allow""#)), (1, 0));
+    session.close(CloseReason::UserRequest).await.unwrap();
+
+    let dir = Dir::new();
+    let (session, mut events) = open(&dir, "ask").await;
+    session.send(input("clean up")).await.unwrap();
+    until(&mut events, |o| o.server_request.is_some()).await;
+    session.resolve("cli-1", Decision::default(), admitted()).await.unwrap();
+    until(&mut events, |o| o.turn_end.is_some()).await;
+    session.send(input("again")).await.unwrap();
+    while written(&dir, r#""subtype":"error""#) == 0 {
+        session.mcp_status().await.unwrap();
+    }
+    assert_eq!(session.resolve("cli-1", Decision::default(), admitted()).await.unwrap_err().code(), Code::FailedPrecondition);
+    session.close(CloseReason::UserRequest).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_answer_to_a_withdrawn_request_writes_nothing_and_succeeds() {
+    let dir = Dir::new();
+    let (session, mut events) = open(&dir, "withdraw").await;
+    session.send(input("look")).await.unwrap();
+    until(&mut events, |o| !o.cancelled_request_id.is_empty()).await;
+    session.resolve("cli-1", Decision { allow: true, ..Decision::default() }, admitted()).await.unwrap();
+    session.mcp_status().await.unwrap();
+    assert_eq!(written(&dir, "control_response"), 0);
     session.close(CloseReason::UserRequest).await.unwrap();
 }
 
@@ -163,7 +282,7 @@ async fn an_answer_the_cli_never_echoes_is_reported() {
     session.send(input("clean up")).await.unwrap();
     until(&mut events, |o| o.server_request.is_some()).await;
     tokio::time::pause();
-    session.resolve("cli-1", Decision::default()).await.unwrap();
+    session.resolve("cli-1", Decision::default(), admitted()).await.unwrap();
     let seen = until(&mut events, |o| o.records.iter().any(|r| r.id.starts_with("notice-unacknowledged-"))).await;
     assert!(!seen.is_empty());
     tokio::time::resume();

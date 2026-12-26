@@ -23,6 +23,11 @@ read differently from what runs. The Go host is frozen.
   answers too.
 - An answer not delivered before the deadline of its request is dropped.
 - An answer without the host's incarnation is refused, also when it is empty.
+- Whether a decision may still be delivered is asked when its write is next, under the session's write lock: a stop,
+  a close, a turn that ended, a vault lock (undone or not) since the decision was taken hold it back.
+- A vendor request id is never open twice: used again while its request waits, in the same turn or another, both are
+  refused; used again after its answer, it is refused at once. Answering a request the vendor withdrew does nothing.
+  A decision that cannot be written to a session that runs closes the session, so that the vendor does not wait.
 - A workspace configuration change stops a request that still waits from recording a session grant, and ends the
   receipts a grant gave.
 - A deadline passes when either the wall clock or the time since boot (suspended time included) says so: setting the
@@ -41,8 +46,57 @@ read differently from what runs. The Go host is frozen.
 - An option whose label is blank, or reads as another's (invisible characters, composed form and blanks aside), is
   refused. An option chosen twice in one answer is refused.
 
+- Every request of the vendor that has a usable id is answered. One that nobody can be asked about (a dialog, a
+  subtype without a card such as an elicitation, an input over 256 KiB, a malformed body) is refused at arrival.
+- A tool that needs the person is a question only when its questions can be shown. Without them it is allowed or denied
+  like any other tool, with its whole input and no session grant, and the host refuses a question without questions.
+
+### A grant for the session
+
+"Allow for session" hands the vendor permission updates that then run with no card, so it grants what the card says
+and nothing else:
+
+- The vendor's suggestions are read into a closed type: rules that allow, added directories and the mode `acceptEdits`.
+  The destination is the session. What is sent is built from what was read; nothing is passed through.
+- Every effect is in the option's text, so it is part of what identifies the request and of the recorded decision.
+- What is offered is listed, and anything else is no session grant; allowing once stays:
+  - a whole tool only for `WebSearch` and one MCP tool named in full: a bare `Read`, `Glob`, `Grep` or `LS` reaches
+    every file of the machine;
+  - a `Bash` rule of one command without shell operators, whose program is named plainly and is not one `shellrules`
+    knows to run what it is given (shells, interpreters, wrappers, package runners; `.exe` and letter case aside).
+    `git:*`, `npm:*`, `cargo:*`, `make:*`, `docker`, `kubectl`, `go`, `yarn` and `pnpm` are offered although each can run
+    any command: the card shows the rule as written, and the user decides;
+  - a `WebFetch` rule of one host;
+  - a rule or directory of files that is not `/`, the home directory or above it (in any letter case), above the working
+    directory, or in `/proc`, `/dev` or `/sys`;
+  - words that fit untruncated.
+- `acceptEdits` is named by what the CLI does under it, not only "edits": it also runs its file commands (`mkdir`,
+  `touch`, `rm`, `rmdir`, `mv`, `cp`, `sed`) in the working directory and the added ones. An added directory is read,
+  and changed when edits are allowed.
+- The mode the grant set is recorded like any mode change. The line of mode changes is held from the moment the answer
+  is in until the grant is written, so a mode the user asks for after answering follows it. A hung answer holds back
+  nothing that could be sent: a change needs the same session actor and the same input of the CLI, and one that waits too
+  long gives up, says nothing was sent and can be asked again.
+- What was granted lives in the CLI's process. Neither a change of the workspace policy nor a vault lock takes it back,
+  and the adapter knows no request that does. Changing the permission mode ends the `acceptEdits` grant; rules and
+  directories end with the process, so the user closes the session and resumes it.
+
+### Defects of the Go host
+
+Found by the review of the port; it keeps them, being frozen.
+
+- It sends Claude's `permission_suggestions` back with only the destination forced, behind one fixed sentence: a
+  suggestion can turn the permission checks off, open any directory, allow all of `Bash` or remove a deny rule, and the
+  card shows none of it.
+- A tool that needs the person and has no readable questions (`ExitPlanMode`, a tool of an MCP server, a malformed
+  `AskUserQuestion`) becomes a question made of the tool's name, without the input, and every answer to it allows the
+  call, "no" included.
+- A request it cannot relay (over 32 KiB, an unknown subtype) gets a notice and no answer: the CLI waits for ever.
+
 ### Cards
 
+- The card of `ExitPlanMode` shows the plan itself, and above it what the plan asks to run without asking
+  (`allowedPrompts`), each entry readable. A card that cannot show the whole input says so, with its size.
 - A run of 8 or more line breaks, or of 80 or more blanks on a line, is written as `\u{A*500}` or `\u{20*400}`, spaces
   and tabs counted apart, and counts as a hidden character. So does layout that keeps content off the first screen: many near-empty or comment lines, one
   line again and again, wide gaps that add up to 80 columns. A long input of varied lines is not padding: it is shown in

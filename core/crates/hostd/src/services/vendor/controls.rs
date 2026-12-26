@@ -336,7 +336,7 @@ impl VendorSessions {
             let live = service.live(&id).ok_or_else(failure::not_live)?;
             let controls = service.controls(&live)?;
             // A message the vendor does not have yet is kept back, and nothing is queued.
-            let Some(turn) = live.withdraw()? else { return Ok(Done::Receipt(InterruptReceipt::default())) };
+            let Some(turn) = live.withdraw(service.relay.as_ref())? else { return Ok(Done::Receipt(InterruptReceipt::default())) };
             let receipt = controls.cancel_queued(&fugue_vendor_contract::TurnRef { id: turn.clone() }).await;
             receipt.map(Done::Receipt).map_err(|err| {
                 // Only a refusal made before anything was written takes the mark back: after a

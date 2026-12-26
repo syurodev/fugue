@@ -120,7 +120,7 @@ impl View {
 }
 
 /// Go's `encoding/json` also escapes these; they can only stand inside strings.
-pub(super) fn go_json(value: &impl Serialize) -> Vec<u8> {
+pub(crate) fn go_json(value: &impl Serialize) -> Vec<u8> {
     // Serializing these plain structs cannot fail.
     let text = serde_json::to_string(value).unwrap_or_default();
     let mut out = String::with_capacity(text.len());

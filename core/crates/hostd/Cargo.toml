@@ -9,7 +9,9 @@ name = "fugue-hostd"
 path = "src/main.rs"
 
 [dependencies]
+fugue-approvalcard.workspace = true
 fugue-claude.workspace = true
+fugue-interaction.workspace = true
 fugue-login.workspace = true
 fugue-memory.workspace = true
 fugue-platform.workspace = true

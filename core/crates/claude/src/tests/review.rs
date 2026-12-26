@@ -135,27 +135,20 @@ fn an_untracked_subagent_has_no_run() {
 #[test]
 fn the_request_detail_is_verbatim_and_never_printed() {
     let body = json!({"command": format!("echo {SECRET} && rm -rf /")});
-    let requests =
-        [json!({"subtype":"can_use_tool","tool_name":"Bash","input":body}), json!({"subtype":"request_user_dialog","dialog":body})];
-    for request in requests {
-        let o = feed(&mut masked(), &json!({"type":"control_request","request_id":"a","request":request}));
-        let card = o.server_request.as_ref().unwrap();
-        assert_eq!(card.detail.reveal(), body.to_string());
-        let printed = format!("{:?} {:?} {o:?}", card.detail, card);
-        assert!(!printed.contains(HALF), "{printed}");
-    }
+    let request = json!({"subtype":"can_use_tool","tool_name":"Bash","input":body});
+    let o = feed(&mut masked(), &json!({"type":"control_request","request_id":"a","request":request}));
+    let card = o.server_request.as_ref().unwrap();
+    assert_eq!(card.detail.reveal(), body.to_string());
+    let printed = format!("{:?} {:?} {o:?}", card.detail, card);
+    assert!(!printed.contains(HALF), "{printed}");
 }
 
 #[test]
 fn a_null_payload_is_relayed_as_written() {
-    for request in [
-        json!({"subtype":"can_use_tool","input":null,"permission_suggestions":null}),
-        json!({"subtype":"request_user_dialog","dialog":null}),
-    ] {
-        let card = feed(&mut masked(), &json!({"type":"control_request","request_id":"a","request":request})).server_request.unwrap();
-        assert_eq!(card.detail.reveal(), "null");
-        assert!(!card.options.contains(&"allow_session".to_owned()));
-    }
+    let request = json!({"subtype":"can_use_tool","input":null,"permission_suggestions":null});
+    let card = feed(&mut masked(), &json!({"type":"control_request","request_id":"a","request":request})).server_request.unwrap();
+    assert_eq!(card.detail.reveal(), "null");
+    assert!(!card.options.contains(&"allow_session".to_owned()));
 }
 
 fn assert_whole(context: &str, text: &str) {

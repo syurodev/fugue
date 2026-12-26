@@ -1,8 +1,6 @@
 //! What one vendor observation does to the journal, the transcript and the live state, in the
 //! order the Go host does it. The port of `vendor_session_observations.go`.
 
-use std::sync::Arc;
-
 use fugue_platform::errcode::Code;
 use fugue_platform::redact::Secret;
 use fugue_transcript::{Item, ViewKind};
@@ -49,7 +47,7 @@ impl Actor {
         }
         if let Some(request) = observation.server_request {
             self.ensure_vendor_turn(&request.turn_id).await?;
-            self.host.relay.relay(&self.info.id, request, Arc::clone(&self.live.session));
+            self.ask(request);
         }
         if !observation.cancelled_request_id.is_empty() {
             self.host.relay.cancel_request(&self.info.id, &observation.cancelled_request_id);

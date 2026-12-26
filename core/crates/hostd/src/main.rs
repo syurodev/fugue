@@ -23,9 +23,9 @@ use std::time::Duration;
 
 use fugue_platform::clock::{Clock, SystemClock};
 use fugue_platform::errcode::Error;
-use fugue_platform::ids::{OsRandom, UuidV7};
+use fugue_platform::ids::{IdGenerator, OsRandom, UuidV7};
 use fugue_rpc::{current_euid, verify_private_dir, BoundUnixServer, RpcRouter, ShutdownHandle, UnixServerBuilder};
-use fugue_secretstore::SecretStore;
+use fugue_secretstore::{SecretService, SecretStore};
 use fugue_storage::Store;
 use fugue_vault::{SqlKeyringStore, Vault};
 use fugue_vendorstore::VendorStore;
@@ -37,7 +37,7 @@ use hooks::HostHooks;
 use log::HostLogger;
 use services::appstate::{self, AppState};
 use services::workspace::{self, WorkspaceHost};
-use services::{accounts, host, memory, secrets, transcript, vault as vault_service, vendor, Core};
+use services::{accounts, host, interaction, memory, secrets, transcript, vault as vault_service, vendor, Core};
 use state::HostState;
 use stop::{abandon, close_store, watch_stop, STOP_DEADLINE};
 
@@ -92,27 +92,65 @@ async fn open_transcripts(
     vault: &Vault,
     hub: &Arc<EventHub>,
     logger: &Arc<HostLogger>,
-) -> Result<Arc<transcript::Transcripts>, String> {
+) -> Result<(Arc<transcript::Transcripts>, Arc<transcript::Protected>), String> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let records = VendorStore::new(Arc::clone(store), vault.clone(), Arc::clone(&clock), Arc::new(OsRandom), Default::default())
         .map_err(|e| format!("open the vendor store: {e}"))?;
     let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
     let mask = Arc::new(transcript::Protected::new(SecretStore::new(Arc::clone(store), vault.clone(), Arc::clone(&clock), ids)));
-    let ports = transcript::Ports { store: records, vault: vault.clone(), mask, clock, hub: Arc::clone(hub), logger: Arc::clone(logger) };
-    transcript::Transcripts::open(ports).await.map_err(|e| format!("open the transcripts: {e}"))
+    let ports = transcript::Ports {
+        store: records,
+        vault: vault.clone(),
+        mask: Arc::clone(&mask) as Arc<dyn transcript::Masker>,
+        clock,
+        hub: Arc::clone(hub),
+        logger: Arc::clone(logger),
+    };
+    let transcripts = transcript::Transcripts::open(ports).await.map_err(|e| format!("open the transcripts: {e}"))?;
+    Ok((transcripts, mask))
+}
+
+fn open_approvals(
+    store: &Arc<Store>,
+    vault: &Vault,
+    hub: &Arc<EventHub>,
+    logger: &Arc<HostLogger>,
+    secrets: &Arc<SecretService>,
+    redactor: Arc<transcript::Protected>,
+) -> Result<Arc<interaction::Approvals>, String> {
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let ids: Arc<dyn IdGenerator> = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
+    let ports = interaction::Ports {
+        hub: Arc::clone(hub),
+        logger: Arc::clone(logger),
+        vault: vault.clone(),
+        secrets: Arc::clone(secrets),
+        values: SecretStore::new(Arc::clone(store), vault.clone(), Arc::clone(&clock), Arc::clone(&ids)),
+        redactor,
+        clock,
+        ids,
+    };
+    interaction::Approvals::open(ports).map_err(|e| format!("open the approvals: {e}"))
+}
+
+/// Where this run of the host is configured and lives.
+struct Places<'a> {
+    cfg: &'a Config,
+    data_dir: &'a Path,
+    socket_path: &'a Path,
 }
 
 /// The workspace service. It fails on a directory or a global configuration that cannot be used,
 /// as the Go host does.
 fn open_workspaces(
-    cfg: &Config,
-    data_dir: &Path,
-    socket_path: &Path,
+    places: Places<'_>,
     store: &Arc<Store>,
     hub: &Arc<EventHub>,
     state: &Arc<HostState>,
     logger: &Arc<HostLogger>,
+    approvals: &Arc<interaction::Approvals>,
 ) -> Result<Arc<WorkspaceHost>, String> {
+    let Places { cfg, data_dir, socket_path } = places;
     let user_home = parse_abs_path("HOME", std::env::var("HOME").ok())
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "cannot determine the home directory; set HOME".to_string())?;
@@ -133,8 +171,7 @@ fn open_workspaces(
         ids,
         wait: workspace::WAIT,
         probe: Arc::new(|_| {}),
-        // The grants of the sessions are the session runtime's, which is not here yet.
-        policy_changed: Arc::new(|_| {}),
+        policy_changed: interaction::policy_hook(approvals),
     };
     let reports = Arc::clone(logger);
     let report = move |task: &'static str, err: &Error| reports.log(LogLevel::Warn, &format!("{task}: {err}"));
@@ -165,8 +202,9 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let state = HostState::new(shutdown_handle.clone(), Arc::clone(&hub));
     host_topic::register(&hub, &state).map_err(|e| format!("register the host topics: {e}"))?;
     // Before host.json: a host that cannot serve the transcripts never announces itself.
-    let transcripts = open_transcripts(&store, &vault, &hub, &logger).await?;
+    let (transcripts, redactor) = open_transcripts(&store, &vault, &hub, &logger).await?;
     let secrets = secrets::open(&store, &vault, &hub, &logger, transcripts.mask()).map_err(|e| format!("open the secrets: {e}"))?;
+    let approvals = open_approvals(&store, &vault, &hub, &logger, &secrets, redactor)?;
     let env: Vec<_> = std::env::vars_os().collect();
     let ports = accounts::Ports {
         state: Arc::clone(&state),
@@ -176,7 +214,8 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         env: env.clone(),
     };
     let accounts = accounts::open(ports).map_err(|e| format!("open the vendor accounts: {e}"))?;
-    let workspaces = open_workspaces(&cfg, &data_dir, &socket_path, &store, &hub, &state, &logger)?;
+    let workspaces =
+        open_workspaces(Places { cfg: &cfg, data_dir: &data_dir, socket_path: &socket_path }, &store, &hub, &state, &logger, &approvals)?;
     let app_state = AppState::open(Arc::clone(&store), Arc::clone(&hub), Arc::new(SystemClock))
         .map_err(|e| format!("register the app state topic: {e}"))?;
     let vendors = vendor::open(vendor::Host {
@@ -189,6 +228,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         processes: accounts.processes().clone(),
         accounts: accounts.registry(),
         listing_dir: data_dir.join("vendor-listing"),
+        approvals: &approvals,
         env,
     })
     .await?;
@@ -217,6 +257,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
         accounts,
         workspaces,
         vendors,
+        approvals,
         memory,
     });
     let router = RpcRouter::new().with_default_message_limit(REQUEST_MAX_BYTES);
@@ -228,6 +269,7 @@ async fn run_daemon(cfg: Config) -> Result<u8, String> {
     let router = workspace::routes(router, &core, &core.workspaces).map_err(|e| format!("route the workspaces: {e}"))?;
     let router = appstate::routes(router, &core, &app_state).map_err(|e| format!("route the app state: {e}"))?;
     let router = vendor::routes(router, &core, &core.vendors).map_err(|e| format!("route the vendor sessions: {e}"))?;
+    let router = interaction::routes(router, &core).map_err(|e| format!("route the approvals: {e}"))?;
     let router = memory::routes(router, &core).map_err(|e| format!("route the workspace memory: {e}"))?;
     let closed = Arc::clone(&core.workspaces);
     let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)).on_closed(move |id| closed.connection_closed(id)));
