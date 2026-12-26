@@ -1,6 +1,7 @@
 //! A workspace whose file system does not answer holds up itself only.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 
 use super::super::work::Lane;
 use super::gate::ANY;
@@ -327,7 +328,7 @@ async fn a_change_that_is_stored_is_announced_though_its_call_fails() {
     assert_ne!(patched.config_hash, workspace.config_hash);
 
     // A change that is not a command, which the other changes of roots and confirmations share.
-    fx.hang.seal(dir);
+    fx.hang.seal(dir.clone());
     let request = pb::RemoveRootRequest {
         id: workspace.id.clone(),
         name: "repo".to_owned(),
@@ -337,6 +338,8 @@ async fn a_change_that_is_stored_is_announced_though_its_call_fails() {
     assert!(Arc::clone(&fx.host).remove_root(caller, request).await.is_err());
     assert_eq!(next(&mut events).await.0, "root_removed");
     assert!(fx.host.watch.seen(&workspace.id).unwrap().roots.is_empty());
+    // Or the fixture cannot remove what is in it.
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 #[tokio::test]
