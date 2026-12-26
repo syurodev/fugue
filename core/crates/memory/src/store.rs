@@ -97,6 +97,15 @@ impl Memory {
     pub(crate) async fn open(&self, workspace_id: &str) -> Files {
         Files::new(self.parts.workspaces.open(workspace_id).await)
     }
+
+    /// [`Memory::open`] for what is about to be shown. With nothing anchored the workspace is left
+    /// alone: no file would be read, and opening it can wait for its file calls.
+    pub(crate) async fn open_if(&self, anchored: bool, workspace_id: &str) -> Files {
+        match anchored {
+            true => self.open(workspace_id).await,
+            false => Files::unopened(),
+        }
+    }
 }
 
 /// Runs work that reads files or takes long on a blocking thread.

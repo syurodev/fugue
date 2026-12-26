@@ -73,7 +73,8 @@ impl Memory {
         require(&[workspace_id], "workspace_id is required")?;
         let filter = ListFilter { workspace_id: workspace_id.to_owned(), validity: Some(Validity::Valid), ..ListFilter::default() };
         let packed = self.db(move |_, conn| Ok(pack(rows(conn, &filter)?, OVERVIEW_BUDGET_BYTES))).await?;
-        let mut files = self.open(workspace_id).await;
+        let anchored = packed.pinned.iter().chain(&packed.others).any(|row| !row.anchors.is_empty());
+        let mut files = self.open_if(anchored, workspace_id).await;
         // Only the entries that are shown have their files read.
         blocking(move || Overview {
             blocks: packed.pinned.into_iter().map(|row| block(files.entry(row))).collect(),

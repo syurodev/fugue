@@ -122,7 +122,8 @@ impl Memory {
                 limit::within(conn, most, |conn| candidates(conn, &input, &word_match, &trigram_match))
             })
             .await?;
-        let mut files = self.open(&workspace_id).await;
+        let anchored = found.values().any(|found| !found.row.anchors.is_empty());
+        let mut files = self.open_if(anchored, &workspace_id).await;
         let limit = if approximate { limit.min(APPROXIMATE_LIMIT) } else { limit };
         let approximate = approximate && !found.is_empty();
         blocking(move || {

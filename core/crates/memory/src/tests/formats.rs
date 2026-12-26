@@ -9,6 +9,7 @@ use crate::export::encode;
 use crate::import::decode;
 use crate::language::check_language;
 use crate::sql::EntryRow;
+use crate::yaml::emit::{mapping, Value as Yaml};
 use crate::Time;
 
 fn vectors<T: serde::de::DeserializeOwned>(text: &str) -> T {
@@ -102,6 +103,16 @@ fn the_encoder_writes_the_bytes_go_writes() {
         let rows: Vec<EntryRow> = case.entries.iter().map(row).collect();
         let file = encode(&case.workspace, now, &rows).unwrap_or_else(|err| panic!("encode: {err}"));
         assert_eq!(String::from_utf8_lossy(&file), case.file, "case {at}: {:?}", case.workspace);
+    }
+}
+
+/// Texts near a number or a time: each is quoted exactly when Go quotes it.
+#[test]
+fn a_text_like_a_number_is_quoted_as_go_quotes_it() {
+    let cases: Vec<[String; 2]> = vectors(include_str!("../../testdata/scalars.json"));
+    assert!(cases.len() > 3_000, "{}", cases.len());
+    for [text, written] in cases {
+        assert_eq!(mapping(&[("k", Yaml::Text(&text))]), written, "{text:?}");
     }
 }
 

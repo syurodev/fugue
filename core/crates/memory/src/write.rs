@@ -228,7 +228,7 @@ impl Memory {
                 Ok(row)
             })
             .await?;
-        let mut files = self.open(&row.workspace_id).await;
+        let mut files = self.open_if(!row.anchors.is_empty(), &row.workspace_id).await;
         blocking(move || files.entry(row)).await
     }
 

@@ -60,10 +60,9 @@ impl Memory {
                 Ok((rows(conn, &filter)?, foreign))
             })
             .await?;
-        let files = Files::new(Ok(self.parts.workspaces.open(workspace_id).await?));
-        let (memory, workspace_id) = (self.clone(), workspace_id.to_owned());
+        let (memory, id) = (self.clone(), workspace_id.to_owned());
         let (mut preview, local) = blocking(move || {
-            let mut target = Target::new(workspace_id, existing, foreign, most_valid);
+            let mut target = Target::new(id, existing, foreign, most_valid);
             let revisions: BTreeMap<String, u64> = target.by_id.values().map(|row| (row.id.clone(), row.revision)).collect();
             let mut valid: Vec<String> = target.valid_labels.values().cloned().collect();
             valid.sort();
@@ -94,9 +93,14 @@ impl Memory {
             Ok::<_, Failure>((preview, local))
         })
         .await??;
-        let anchors = local.iter().flat_map(|row| &row.anchors);
-        let names = anchors.map(|anchor| (anchor.root_name.clone(), anchor.rel_path.clone())).collect();
-        let mut files = files.read_within(names, self.parts.limits.file_time).await?;
+        let names = freshness::names(&local);
+        let mut files = match names.is_empty() {
+            true => Files::unopened(),
+            false => {
+                let files = Files::new(Ok(self.parts.workspaces.open(workspace_id).await?));
+                files.read_within(names, self.parts.limits.file_time).await?
+            }
+        };
         blocking(move || {
             let mut local = local.into_iter();
             for shown in preview.items.iter_mut().filter_map(|item| item.local.as_mut()) {

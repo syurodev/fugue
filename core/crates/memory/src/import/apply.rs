@@ -11,7 +11,7 @@ use super::{ApplyInput, ApplyResult, Choice, ImportChoice, ImportClass, Preview,
 use crate::checks::{check, Candidate, LABEL_CHARS};
 use crate::entry::{Anchor, Entry, Operation, Provenance, Validity};
 use crate::error::{coded, contains_secret, import_invalid, invalid, too_large, Failure};
-use crate::freshness::Files;
+use crate::freshness::{self, Files};
 use crate::sql::{self, EntryRow};
 use crate::store::{blocking, require, Memory};
 use crate::write::{anchor_names, ensure_label_free};
@@ -76,7 +76,12 @@ impl Memory {
                 Ok((written.into_iter().map(|(_, row)| row).collect::<Vec<_>>(), added, updated))
             })
             .await?;
+        // Read again: the answer says what the files are now, not what was hashed before the
+        // writes. They are made, so a file system that stops answering shows them as stale.
         let mut files = files;
+        files.forget();
+        let files = files.read_within(freshness::names(&rows), self.parts.limits.file_time).await;
+        let mut files = files.unwrap_or_else(|_| Files::unopened());
         let written = blocking(move || rows.into_iter().map(|row| files.entry(row)).collect()).await?;
         Ok(ApplyResult { written, added, updated, skipped })
     }

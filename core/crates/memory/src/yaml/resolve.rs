@@ -44,10 +44,17 @@ pub(super) fn is_plain_text(text: &str) -> bool {
         return false;
     }
     match text.as_bytes().first() {
-        Some(b'.') => !is_float(patterns, text),
+        Some(b'.') => !(separated_digits(text) && is_float(patterns, &text.replace('_', ""))),
         Some(b'0'..=b'9' | b'+' | b'-') => !(is_time(text) || is_number(patterns, &text.replace('_', ""))),
         _ => true,
     }
+}
+
+/// Whether every `_` stands between two digits, as Go's float reader wants it.
+fn separated_digits(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let digit = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_digit);
+    bytes.iter().enumerate().all(|(at, &byte)| byte != b'_' || (at > 0 && digit(at - 1) && digit(at + 1)))
 }
 
 fn is_float(patterns: &Patterns, text: &str) -> bool {
@@ -56,10 +63,15 @@ fn is_float(patterns: &Patterns, text: &str) -> bool {
 
 fn is_number(patterns: &Patterns, text: &str) -> bool {
     let based = [(&patterns.hex, 16), (&patterns.octal, 8), (&patterns.binary, 2)];
+    // What fits: any `u64` without a sign, else an `i64`. The sign may follow the base.
+    let most = match text.chars().find(|c| matches!(c, '+' | '-')) {
+        None => u64::MAX,
+        Some('-') => i64::MIN.unsigned_abs(),
+        Some(_) => i64::MAX.unsigned_abs(),
+    };
     let fits = based.iter().any(|(pattern, radix)| {
-        pattern.captures(text).and_then(|found| found.get(1)).is_some_and(|digits| {
-            u64::from_str_radix(digits.as_str(), *radix).is_ok_and(|value| value <= i64::MAX as u64 || text.starts_with('0'))
-        })
+        let digits = pattern.captures(text).and_then(|found| found.get(1));
+        digits.is_some_and(|digits| u64::from_str_radix(digits.as_str(), *radix).is_ok_and(|value| value <= most))
     });
     fits || is_float(patterns, text)
 }
@@ -88,6 +100,12 @@ fn time(text: &[u8]) -> Option<()> {
         _ => return None,
     };
     at.0 = &at.0[1..];
+    if !zoned {
+        // A space of Go's layout takes every space there is.
+        while at.0.first() == Some(&b' ') {
+            at.0 = &at.0[1..];
+        }
+    }
     let hour = at.number(1, 2)?;
     at.literal(b':')?;
     let minute = at.number(1, 2)?;

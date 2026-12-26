@@ -1,9 +1,13 @@
 package workspacememory
 
 import (
+	"math/big"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 type languageCase struct {
@@ -68,6 +72,83 @@ func trickyTexts() []string {
 		"line1\nline2", "line1\nline2\n", "line1\n\n", "\n", "\n\n", "\nlead", " lead\nx", "x\r\ny", "x\ry", "x \ny",
 		"x\n y", "x\n\ny", "x\t\ny", "- a\n- b", "emoji 😀\nline", "a\n```\nb", "Việt\nNam",
 	}
+}
+
+// numberLikeTexts are texts near what YAML reads as a number or a time: the
+// encoder quotes one exactly when it would be read as something else.
+func numberLikeTexts() []string {
+	texts := grown(".", "01_e+.", 4)
+	texts = append(texts, grown("", "01_.-+xbo", 3)...)
+	texts = append(texts, integerEdgeTexts()...)
+	texts = append(texts, dateTexts()...)
+	slices.Sort(texts)
+	return slices.Compact(texts)
+}
+
+// grown is text and every text of up to more letters of the alphabet after it.
+func grown(text, alphabet string, more int) []string {
+	texts := []string{text}
+	if more == 0 {
+		return texts
+	}
+	for _, c := range alphabet {
+		texts = append(texts, grown(text+string(c), alphabet, more-1)...)
+	}
+	return texts
+}
+
+// integerEdgeTexts are the edges of int64 and uint64, in every base, with each
+// place of a sign.
+func integerEdgeTexts() []string {
+	bases := map[int][]string{
+		2: {"0b", "0B", "0b-", "0b+"}, 8: {"0o", "0O", "0", "0o-", "0o+"}, 10: {""}, 16: {"0x", "0X", "0x-"},
+	}
+	var texts []string
+	for _, edge := range []string{"9223372036854775807", "9223372036854775808", "9223372036854775809", "18446744073709551615", "18446744073709551616"} {
+		value, _ := new(big.Int).SetString(edge, 10)
+		for radix, prefixes := range bases {
+			digits := value.Text(radix)
+			for _, start := range crossed([]string{"", "+", "-"}, prefixes) {
+				texts = append(texts, start+digits, start+digits[:1]+"_"+digits[1:])
+			}
+		}
+	}
+	return texts
+}
+
+// dateTexts are dates and times, in the spellings YAML 1.1 has and near them.
+func dateTexts() []string {
+	days := []string{"2026-01-02", "2026-1-2", "2026-02-29", "2_026-01-02"}
+	between := []string{"T", "t", " ", "  ", "   ", "_", "T ", " T"}
+	clocks := []string{"3:4:5", "23:59:59", "24:00:00", "3:4", "3:4:5.5", "3:4:5,5", " 3:4:5"}
+	zones := []string{"", "Z", " Z", "+07:00", "+7:00", "+0700", "-00:00"}
+	return crossed(crossed(crossed(days, between), clocks), zones)
+}
+
+// crossed is every head followed by every tail.
+func crossed(heads, tails []string) []string {
+	texts := make([]string, 0, len(heads)*len(tails))
+	for _, head := range heads {
+		for _, tail := range tails {
+			texts = append(texts, head+tail)
+		}
+	}
+	return texts
+}
+
+// Each text with what the encoder writes for it as the value of a field.
+func TestScalarVectorsForTheRustPortAreCurrent(t *testing.T) {
+	t.Parallel()
+	texts := numberLikeTexts()
+	cases := make([][2]string, 0, len(texts))
+	for _, text := range texts {
+		written, err := yaml.Marshal(map[string]string{"k": text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cases = append(cases, [2]string{text, string(written)})
+	}
+	checkRustVector(t, "scalars.json", cases)
 }
 
 type exportCase struct {

@@ -26,6 +26,16 @@ impl Files {
         Self { workspace: workspace.map_err(|err| err.code()), seen: HashMap::new() }
     }
 
+    /// Without a workspace: whatever is anchored is stale, and nothing is read.
+    pub(crate) fn unopened() -> Self {
+        Self { workspace: Err(Code::Internal), seen: HashMap::new() }
+    }
+
+    /// Drops what was read, so that the next look at a file reads it again.
+    pub(crate) fn forget(&mut self) {
+        self.seen.clear();
+    }
+
     /// Reads the files `names`, root and path, on a blocking thread that holds nothing else of the
     /// operation, and waits for all of them no longer than `limit`: a file system that stops
     /// answering keeps that thread, with the names and the workspace, and no more.
@@ -85,6 +95,12 @@ impl Files {
         let (anchor_statuses, freshness) = self.status(&row.anchors);
         entry(row, anchor_statuses, freshness)
     }
+}
+
+/// The files the rows are anchored to, by root and path.
+pub(crate) fn names<'a>(rows: impl IntoIterator<Item = &'a EntryRow>) -> Vec<(String, String)> {
+    let anchors = rows.into_iter().flat_map(|row| &row.anchors);
+    anchors.map(|anchor| (anchor.root_name.clone(), anchor.rel_path.clone())).collect()
 }
 
 /// The row as an entry, with what was found about its files.

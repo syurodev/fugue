@@ -48,6 +48,8 @@ file. Both hosts use the same tables and the same `fugue-memory/1` exchange file
   then it is `deadline_exceeded` and the place is free. The thread that is stuck keeps the names and one of
   the few file calls of the workspace until the file system answers. Go waits, and so does an apply of
   either host: one whose files never answer keeps its preview claimed.
+- After its writes an apply reads the anchored files once more, for its answer, and waits five seconds; then
+  what is anchored is shown as stale.
 - An apply whose workspace cannot be opened writes nothing, answers why and leaves the preview for another
   try. An anchor has an empty hash only when its own file cannot be read.
 - An expired preview is freed when it expires, by a timer that exists only while one waits. Go frees it at

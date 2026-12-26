@@ -50,7 +50,7 @@ impl Memory {
 
     async fn one(&self, read: impl FnOnce(&Connection) -> Result<EntryRow, Failure> + Send + 'static) -> Result<Entry, Failure> {
         let row = self.db(move |_, conn| read(conn)).await?;
-        let mut files = self.open(&row.workspace_id).await;
+        let mut files = self.open_if(!row.anchors.is_empty(), &row.workspace_id).await;
         blocking(move || files.entry(row)).await
     }
 
@@ -59,7 +59,7 @@ impl Memory {
         require(&[&filter.workspace_id], "workspace_id is required")?;
         let workspace_id = filter.workspace_id.clone();
         let rows = self.db(move |_, conn| rows(conn, &filter)).await?;
-        let mut files = self.open(&workspace_id).await;
+        let mut files = self.open_if(rows.iter().any(|row| !row.anchors.is_empty()), &workspace_id).await;
         blocking(move || rows.into_iter().map(|row| files.entry(row)).collect()).await
     }
 
