@@ -143,6 +143,8 @@ pub(super) struct Shared {
     pub(super) reader_done: CancellationToken,
     /// Cancelled once the tree is stopped and `proof` is set.
     pub(super) stopped: CancellationToken,
+    /// Cancelled when the stop must not wait for the vendor any more: the tree is killed.
+    pub(super) hurry: CancellationToken,
     pub(super) proof: Mutex<Option<StopProof>>,
     /// Where the stop order runs, whichever thread asks for it.
     pub(super) runtime: Handle,
@@ -174,6 +176,7 @@ impl Shared {
             closing: CancellationToken::new(),
             reader_done: CancellationToken::new(),
             stopped: CancellationToken::new(),
+            hurry: CancellationToken::new(),
             proof: Mutex::new(None),
             runtime,
         }

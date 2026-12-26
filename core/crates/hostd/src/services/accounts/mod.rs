@@ -74,6 +74,10 @@ fn variable<'a>(env: &'a [(OsString, OsString)], name: &str) -> &'a OsStr {
 fn process_host(env: &[(OsString, OsString)], logger: &Arc<HostLogger>) -> ProcessHost {
     let logger = Arc::clone(logger);
     ProcessHost::new(variable(env, "PATH").to_owned(), move |event| match event {
+        ProcessEvent::Exited { session_id, pid, exit_code, .. } if !session_id.is_empty() => {
+            let code = exit_code.unwrap_or(-1);
+            logger.log(LogLevel::Info, &format!("vendor process exited session_id={session_id} pid={pid} exit_code={code}"));
+        }
         ProcessEvent::Spawned { .. } | ProcessEvent::Exited { .. } => {}
         other => logger.log(LogLevel::Warn, &format!("vendor process: {other:?}")),
     })
@@ -104,9 +108,14 @@ pub(crate) fn open(ports: Ports) -> Result<Arc<VendorAccounts>, Error> {
 
 impl VendorAccounts {
     /// What is known of the accounts. A session reports its quota and failures here.
-    #[allow(dead_code)]
     pub(crate) fn registry(&self) -> &Arc<Accounts> {
         &self.registry
+    }
+
+    /// The processes of this host: sessions start theirs here too, so that one kill before a
+    /// forced exit reaches all of them.
+    pub(crate) fn processes(&self) -> &ProcessHost {
+        &self.processes
     }
 
     /// Stops every login and check and kills their processes, waiting until they are gone.

@@ -15,6 +15,7 @@ pub(crate) mod host;
 pub(crate) mod secrets;
 pub(crate) mod transcript;
 pub(crate) mod vault;
+pub(crate) mod vendor;
 
 #[cfg(test)]
 #[path = "../tests/served/mod.rs"]
@@ -31,4 +32,5 @@ pub(crate) struct Core {
     pub(crate) transcripts: Arc<transcript::Transcripts>,
     pub(crate) secrets: Arc<SecretService>,
     pub(crate) accounts: Arc<accounts::VendorAccounts>,
+    pub(crate) vendors: Arc<vendor::VendorSessions>,
 }

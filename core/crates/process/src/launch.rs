@@ -17,7 +17,7 @@ use crate::error::Kind;
 use crate::host::{ProbeKey, ProcessHost};
 use crate::options::Options;
 
-const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// What is executed.
 pub(crate) struct Launch {
@@ -112,20 +112,20 @@ fn cgroup_v2_mounted(root: &Path) -> bool {
 }
 
 /// Runs `systemd-run` on a small command. `None` is no answer; `Some(None)` a failure.
-async fn run_probe(systemd_run: &Path, env: &Env, rest: &[&str]) -> Option<Option<Vec<u8>>> {
+async fn run_probe(systemd_run: &Path, env: &Env, rest: &[&str], limit: Duration) -> Option<Option<Vec<u8>>> {
     let mut command = Command::new(systemd_run);
     command.args(["--user", "--scope", "--quiet", "--collect"]).args(rest).env_clear().envs(env.iter());
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
-    let output = tokio::time::timeout(PROBE_TIMEOUT, command.output()).await.ok()?;
+    let output = tokio::time::timeout(limit, command.output()).await.ok()?;
     Some(output.ok().filter(|output| output.status.success()).map(|output| output.stdout))
 }
 
-async fn ask(systemd_run: &Path, env: &Env) -> Option<Expansion> {
-    if run_probe(systemd_run, env, &[NO_EXPAND, "--", "true"]).await?.is_some() {
+async fn ask(systemd_run: &Path, env: &Env, limit: Duration) -> Option<Expansion> {
+    if run_probe(systemd_run, env, &[NO_EXPAND, "--", "true"], limit).await?.is_some() {
         return Some(Expansion::Refused);
     }
     // Whether it expands is asked, not guessed from a version.
-    let printed = run_probe(systemd_run, env, &["--", "/bin/echo", "$$"]).await??;
+    let printed = run_probe(systemd_run, env, &["--", "/bin/echo", "$$"], limit).await??;
     match printed.trim_ascii() {
         b"$" => Some(Expansion::Escaped),
         b"$$" => Some(Expansion::None),
@@ -145,7 +145,7 @@ pub(crate) async fn probe(host: &ProcessHost, systemd_run: &Path, cgroup_root: &
     if !cgroup_v2_mounted(cgroup_root) {
         return None;
     }
-    let answer = ask(&resolved, env).await?;
+    let answer = ask(&resolved, env, host.0.limits.probe).await?;
     host.remember(key, answer);
     Some(answer)
 }

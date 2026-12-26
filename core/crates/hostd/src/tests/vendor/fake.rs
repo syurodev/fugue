@@ -1,0 +1,315 @@
+//! A vendor that does what a test tells it: the adapter, its session and its observations. No
+//! process is started and no model is asked.
+
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use fugue_platform::errcode::{Code, Error};
+use fugue_platform::redact::Secret;
+use fugue_process::{Identity, Reason, StopProof, StopStatus};
+use fugue_transcript::{Content, TurnDiffMetadata};
+use fugue_vendor_contract::{
+    turn_not_running, AccountHome, Adapter, CloseReason, Decision, Events, ExitStatus, Input, Observation, PeerOwner, Probe, Session,
+    Spawning, StartSpec, TurnRef,
+};
+use futures::future::BoxFuture;
+use futures::FutureExt;
+use tokio::sync::{mpsc, Notify, Semaphore};
+use tokio_util::sync::CancellationToken;
+
+use crate::services::vendor::TurnSnapshots;
+
+/// A step a test can hold: `entered` says the fake reached it, `release` lets it go on.
+#[derive(Default)]
+pub(super) struct Gate {
+    held: AtomicBool,
+    pub(super) entered: Notify,
+    release: Notify,
+}
+
+impl Gate {
+    pub(super) fn hold(&self) {
+        self.held.store(true, Ordering::SeqCst);
+    }
+
+    pub(super) fn release(&self) {
+        self.held.store(false, Ordering::SeqCst);
+        self.release.notify_one();
+    }
+
+    async fn pass(&self) {
+        if self.held.load(Ordering::SeqCst) {
+            self.entered.notify_one();
+            self.release.notified().await;
+        }
+    }
+}
+
+/// What the fake vendor was asked and how it behaves; one per adapter.
+#[derive(Default)]
+pub(super) struct Vendor {
+    pub(super) sent: Mutex<Vec<String>>,
+    pub(super) specs: Mutex<Vec<StartSpec>>,
+    pub(super) decisions: Mutex<Vec<(String, bool, bool)>>,
+    pub(super) interrupts: AtomicUsize,
+    pub(super) interrupted: Notify,
+    pub(super) resolved: Notify,
+    /// Holds a start in its probe, before anything is spawned.
+    pub(super) probe_gate: Gate,
+    /// Holds a start at its spawn, before the process is registered.
+    pub(super) spawn_gate: Gate,
+    /// Holds a start after its process is registered.
+    pub(super) start_gate: Gate,
+    /// Holds a send after the vendor took the turn.
+    pub(super) send_gate: Gate,
+    /// The send fails with this text, as a vendor that quotes its wire output would.
+    pub(super) send_error: Mutex<Option<String>>,
+    /// The raw stderr the process left.
+    pub(super) stderr: Mutex<Vec<u8>>,
+    /// The observations of the newest session; dropping it ends the vendor's output.
+    pub(super) output: Mutex<Option<mpsc::UnboundedSender<Observation>>>,
+    /// Set once the host dropped its handle on the observations.
+    pub(super) events_dropped: AtomicBool,
+    /// The process id the next peer owner claims.
+    pub(super) pid: Mutex<i32>,
+    /// What a close proves, when it is not an empty tree.
+    pub(super) close_proof: Mutex<Option<StopProof>>,
+    /// Holds a close after the session stopped taking interrupts.
+    pub(super) close_gate: Gate,
+    /// The sessions closed so far.
+    pub(super) closes: AtomicUsize,
+    /// An interrupt fails as a vendor that does not stop.
+    pub(super) interrupt_fails: AtomicBool,
+    /// The next send panics.
+    pub(super) send_panics: AtomicBool,
+    /// The permission mode the sessions report.
+    pub(super) mode: Mutex<String>,
+    /// The next close panics.
+    pub(super) close_panics: AtomicBool,
+    /// The turns named so far.
+    pub(super) turns: AtomicUsize,
+}
+
+impl Vendor {
+    pub(super) fn sent(&self) -> Vec<String> {
+        self.sent.lock().unwrap().clone()
+    }
+
+    pub(super) fn emit(&self, observation: Observation) {
+        self.output.lock().unwrap().as_ref().unwrap().send(observation).unwrap();
+    }
+
+    /// The vendor process ends by itself.
+    pub(super) fn crash(&self) {
+        self.output.lock().unwrap().take();
+    }
+}
+
+pub(super) struct FakeAdapter(pub(super) Arc<Vendor>);
+
+struct Owner {
+    pid: i32,
+    /// The tree was read as empty.
+    empty: Arc<AtomicBool>,
+}
+
+impl PeerOwner for Owner {
+    fn identity(&self) -> Identity {
+        // No process: nothing may ever be reaped or signalled for it.
+        Identity { pid: 0, start_token: String::new(), scope_unit: String::new() }
+    }
+
+    fn owns_pid(&self, pid: i32) -> Result<bool, Error> {
+        Ok(pid == self.pid && !self.empty.load(Ordering::SeqCst))
+    }
+
+    fn tree_empty(&self) -> Result<bool, Error> {
+        Ok(self.empty.load(Ordering::SeqCst))
+    }
+}
+
+impl Adapter for FakeAdapter {
+    fn shutdown(&self, _kill_after: Duration) -> BoxFuture<'_, ()> {
+        async {}.boxed()
+    }
+
+    fn probe<'a>(&'a self, _home: &'a AccountHome, _cancel: &'a CancellationToken) -> BoxFuture<'a, Result<Probe, Error>> {
+        async { Ok(Probe::default()) }.boxed()
+    }
+
+    fn start<'a>(&'a self, spec: &'a StartSpec, spawning: Spawning) -> BoxFuture<'a, Result<Box<dyn Session>, Error>> {
+        async move {
+            let vendor = Arc::clone(&self.0);
+            vendor.specs.lock().unwrap().push(spec.clone());
+            vendor.probe_gate.pass().await;
+            let spawned = spawning();
+            vendor.spawn_gate.pass().await;
+            let empty = Arc::new(AtomicBool::new(false));
+            let owner = Arc::new(Owner { pid: *vendor.pid.lock().unwrap(), empty });
+            spawned(Arc::clone(&owner) as Arc<dyn PeerOwner>);
+            vendor.start_gate.pass().await;
+            let (output, receiver) = mpsc::unbounded_channel();
+            *vendor.output.lock().unwrap() = Some(output);
+            vendor.events_dropped.store(false, Ordering::SeqCst);
+            let events = FakeEvents { receiver, vendor: Arc::clone(&vendor), partial: None };
+            let session = FakeSession {
+                vendor,
+                owner,
+                closing: AtomicBool::new(false),
+                running: Mutex::default(),
+                events: Mutex::new(Some(events)),
+                // Closed by `close`, so that a held send ends with the process.
+                gone: Semaphore::new(0),
+            };
+            Ok(Box::new(session) as Box<dyn Session>)
+        }
+        .boxed()
+    }
+}
+
+struct FakeEvents {
+    receiver: mpsc::UnboundedReceiver<Observation>,
+    vendor: Arc<Vendor>,
+    /// The live text handed out last: the host must have let go of it before asking again.
+    partial: Option<Arc<String>>,
+}
+
+impl Drop for FakeEvents {
+    fn drop(&mut self) {
+        self.vendor.events_dropped.store(true, Ordering::SeqCst);
+    }
+}
+
+impl Events for FakeEvents {
+    fn next(&mut self) -> BoxFuture<'_, Option<Observation>> {
+        async move {
+            if let Some(partial) = self.partial.take() {
+                assert_eq!(Arc::strong_count(&partial), 1, "the live text is still held by the host");
+            }
+            let observation = self.receiver.recv().await?;
+            self.partial = observation.partial.as_ref().map(|partial| Arc::clone(&partial.text));
+            Some(observation)
+        }
+        .boxed()
+    }
+}
+
+struct FakeSession {
+    vendor: Arc<Vendor>,
+    owner: Arc<Owner>,
+    closing: AtomicBool,
+    running: Mutex<Option<String>>,
+    events: Mutex<Option<FakeEvents>>,
+    gone: Semaphore,
+}
+
+impl Session for FakeSession {
+    fn running_turn(&self) -> Option<TurnRef> {
+        self.running.lock().unwrap().clone().map(|id| TurnRef { id })
+    }
+
+    fn permission_mode(&self) -> String {
+        self.vendor.mode.lock().unwrap().clone()
+    }
+
+    fn exit_status(&self) -> ExitStatus {
+        ExitStatus { code: Some(7), stderr_tail: Secret::new(self.vendor.stderr.lock().unwrap().clone()) }
+    }
+
+    fn send(&self, input: Input) -> BoxFuture<'_, Result<TurnRef, Error>> {
+        async move {
+            self.vendor.sent.lock().unwrap().push(input.text);
+            assert!(!self.vendor.send_panics.swap(false, Ordering::SeqCst), "a send that panics");
+            if let Some(text) = self.vendor.send_error.lock().unwrap().clone() {
+                return Err(Error::new(Code::Internal, text));
+            }
+            let id = format!("turn-{}", self.vendor.turns.fetch_add(1, Ordering::SeqCst) + 1);
+            *self.running.lock().unwrap() = Some(id.clone());
+            tokio::select! {
+                () = self.vendor.send_gate.pass() => Ok(TurnRef { id }),
+                _ = self.gone.acquire() => Err(fugue_vendor_contract::session_closed()),
+            }
+        }
+        .boxed()
+    }
+
+    fn interrupt<'a>(&'a self, turn: &'a TurnRef) -> BoxFuture<'a, Result<(), Error>> {
+        async move {
+            self.vendor.interrupts.fetch_add(1, Ordering::SeqCst);
+            self.vendor.interrupted.notify_one();
+            if self.closing.load(Ordering::SeqCst) {
+                Err(fugue_vendor_contract::session_closed())
+            } else if self.vendor.interrupt_fails.load(Ordering::SeqCst) {
+                Err(Error::new(Code::Internal, "the vendor did not stop"))
+            } else if self.running.lock().unwrap().as_ref() == Some(&turn.id) {
+                Ok(())
+            } else {
+                Err(turn_not_running())
+            }
+        }
+        .boxed()
+    }
+
+    fn steer<'a>(&'a self, _turn: &'a TurnRef, _input: Input) -> BoxFuture<'a, Result<(), Error>> {
+        async { Ok(()) }.boxed()
+    }
+
+    fn resolve<'a>(&'a self, request_id: &'a str, decision: Decision) -> BoxFuture<'a, Result<(), Error>> {
+        async move {
+            self.vendor.decisions.lock().unwrap().push((request_id.to_owned(), decision.allow, decision.failed));
+            self.vendor.resolved.notify_one();
+            Ok(())
+        }
+        .boxed()
+    }
+
+    fn close(&self, _reason: CloseReason) -> BoxFuture<'_, Result<StopProof, Error>> {
+        async move {
+            self.closing.store(true, Ordering::SeqCst);
+            assert!(!self.vendor.close_panics.swap(false, Ordering::SeqCst), "a close that panics");
+            self.vendor.close_gate.pass().await;
+            self.gone.close();
+            self.vendor.output.lock().unwrap().take();
+            let proof =
+                self.vendor.close_proof.lock().unwrap().unwrap_or(StopProof { status: StopStatus::Proved, reason: Reason::CgroupEmpty });
+            self.owner.empty.store(proof.status == StopStatus::Proved, Ordering::SeqCst);
+            self.vendor.closes.fetch_add(1, Ordering::SeqCst);
+            Ok(proof)
+        }
+        .boxed()
+    }
+
+    fn peer_owner(&self) -> Arc<dyn PeerOwner> {
+        Arc::clone(&self.owner) as Arc<dyn PeerOwner>
+    }
+
+    fn take_events(&self) -> Option<Box<dyn Events>> {
+        self.events.lock().unwrap().take().map(|events| Box::new(events) as Box<dyn Events>)
+    }
+}
+
+/// Turn snapshots a test can hold, as a slow working directory would.
+#[derive(Default)]
+pub(super) struct HeldSnapshots {
+    pub(super) gate: Gate,
+}
+
+impl TurnSnapshots for HeldSnapshots {
+    fn begin<'a>(&'a self, _session: &'a str, _cwd: &'a Path) -> BoxFuture<'a, Option<String>> {
+        async {
+            self.gate.pass().await;
+            None
+        }
+        .boxed()
+    }
+
+    fn discard<'a>(&'a self, _session: &'a str, _baseline: Option<String>) -> BoxFuture<'a, ()> {
+        async {}.boxed()
+    }
+
+    fn end<'a>(&'a self, session: &'a str, turn: &'a str, baseline: Option<String>) -> BoxFuture<'a, (TurnDiffMetadata, Option<Content>)> {
+        async move { crate::services::vendor::NoSnapshots.end(session, turn, baseline).await }.boxed()
+    }
+}

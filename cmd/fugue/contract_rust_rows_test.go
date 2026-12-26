@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/syurodev/fugue/internal/storage"
@@ -128,4 +129,11 @@ func rowsNotIn(from, other []map[string]any) []map[string]any {
 		}
 	}
 	return out
+}
+
+// dropSealedRows leaves the vendor tables out of both readings.
+func dropSealedRows(before, after rowSet) {
+	for _, rows := range []rowSet{before, after} {
+		maps.DeleteFunc(rows, func(table string, _ []map[string]any) bool { return strings.HasPrefix(table, "vendor_") })
+	}
 }

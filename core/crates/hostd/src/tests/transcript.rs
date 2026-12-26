@@ -279,7 +279,7 @@ async fn a_lock_takes_the_text_back_from_queued_events() {
     service.publish_committed("s", at).await.unwrap();
     assert_eq!(durable.next().await.unwrap().kind, topics::STATE_EVENT);
 
-    service.stream_item("s", "said", 0, ViewKind::Text, Kind::AssistantMessage, "a draft with hunter2".to_owned());
+    service.stream_item("s", "said", 0, ViewKind::Text, Kind::AssistantMessage, "a draft with hunter2");
     let delta = deltas.next().await.unwrap();
     let delta = decode_message::<pb::TranscriptDelta>(&delta.payload).unwrap();
     assert_eq!(delta.view.text, "a draft with [redacted]");
@@ -338,3 +338,6 @@ fn content_is_written_as_go_writes_it() {
     }
     assert!(content::decode(Kind::UserMessage, br#"{"Text":1}"#).is_err());
 }
+
+#[path = "transcript_values.rs"]
+mod values;

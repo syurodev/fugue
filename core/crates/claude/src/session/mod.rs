@@ -11,6 +11,7 @@ mod controls;
 mod events;
 mod launch;
 mod reader;
+mod running;
 mod shared;
 mod start;
 mod turns;

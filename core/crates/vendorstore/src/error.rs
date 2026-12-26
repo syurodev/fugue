@@ -21,6 +21,8 @@ pub enum Refusal {
     PayloadLimit,
     /// The change journal no longer reaches back to the cursor: resynchronise from a snapshot.
     ChangeCursorTooOld,
+    /// The command was claimed for delivery before.
+    CommandClaimed,
 }
 
 impl Refusal {
@@ -37,6 +39,7 @@ impl Refusal {
             Self::ChangeCursorTooOld => {
                 (Code::FailedPrecondition, "the vendor session change cursor is older than the retained journal", "change_cursor_too_old")
             }
+            Self::CommandClaimed => (Code::FailedPrecondition, "the command was claimed before", "command_claimed"),
         }
     }
 

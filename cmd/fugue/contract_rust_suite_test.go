@@ -42,9 +42,10 @@ type contractCase struct {
 	seed func(t *testing.T, dataDir string)
 	run  func(h *contractHost)
 	gaps []contractGap
-	// seededTables marks a seed that already created the vendor tables, so the
-	// hosts change the same rows when they start.
-	seededTables bool
+	// stored reads the vendor tables as the Go store opens them. Their payloads
+	// are sealed with random keys and nonces, so such a case compares this view
+	// and leaves the raw vendor rows out.
+	stored func(t *testing.T, dataDir string) any
 }
 
 func contractCases() []contractCase {
@@ -58,24 +59,12 @@ func contractCases() []contractCase {
 	cases = append(cases, transcriptCases()...)
 	cases = append(cases, heavySlotCases()...)
 	cases = append(cases, clientCases()...)
+	cases = append(cases, vendorCases()...)
 	return append(cases, processCases()...)
 }
 
 // The rows a host changed while it started, and while the case ran.
 const stepStartupRows, stepCaseRows = "startup rows", "case rows"
-
-// startupGaps is the difference of every case: only the Go host sets up the
-// vendor tables when it starts.
-func startupGaps() []contractGap {
-	return []contractGap{{step: stepStartupRows, goWant: goStartupRows, rustWant: "[" + hostRows + "]"}}
-}
-
-// hostRows: the seeded exec_host row is replaced by the host's own.
-const hostRows = `{"table":"exec_host","removed":{"acquired_at":"1970-01-01T00:00:00Z","incarnation_id":"template-1",` +
-	`"lock_generation":1,"singleton":1}},{"table":"exec_host","added":{"acquired_at":"<acquired:1>",` +
-	`"incarnation_id":"<incarnation:1>","lock_generation":2,"singleton":1}}`
-
-const goStartupRows = "[" + hostRows + `,{"table":"sqlite_sequence","added":{"name":"vendor_session_changes","seq":0}}]`
 
 // contractHost is a running host of one case.
 type contractHost struct {
@@ -107,11 +96,7 @@ func TestHostServiceContractParity(t *testing.T) {
 			if t.Failed() {
 				return
 			}
-			gaps := c.gaps
-			if !c.seededTables {
-				gaps = append(startupGaps(), gaps...)
-			}
-			for _, problem := range contractDiff(seen[probeGoHost], seen[probeRustHost], gaps) {
+			for _, problem := range contractDiff(seen[probeGoHost], seen[probeRustHost], c.gaps) {
 				t.Error(problem)
 			}
 		})
@@ -142,7 +127,12 @@ func runContractCase(t *testing.T, kind string, c *contractCase) []observation {
 	served := storedRows(t, h.dataDir)
 	c.run(h)
 	h.stop()
-	h.record(stepCaseRows, rowChanges(t, served, storedRows(t, h.dataDir)))
+	after := storedRows(t, h.dataDir)
+	if c.stored != nil {
+		dropSealedRows(served, after)
+		h.record("stored sessions", c.stored(t, h.dataDir))
+	}
+	h.record(stepCaseRows, rowChanges(t, served, after))
 	// Recorded last, so that what the case showed numbers the incarnation.
 	h.record(stepStartupRows, rowChanges(t, seeded, served))
 	return h.seen

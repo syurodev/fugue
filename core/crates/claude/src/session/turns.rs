@@ -6,7 +6,8 @@ use std::time::Duration;
 use fugue_platform::errcode::{Code, Error};
 use fugue_process::StopProof;
 use fugue_vendor_contract::{
-    busy, require_native, turn_not_running, validate_input, CloseReason, Decision, Events, Input, PeerOwner, Session, TurnRef,
+    busy, require_native, turn_not_running, validate_input, CloseReason, Decision, Events, ExitStatus, Input, PeerOwner, Session,
+    SlashCommand, TurnRef,
 };
 use futures::future::BoxFuture;
 use tokio::time::Instant;
@@ -176,6 +177,23 @@ async fn watch_echo(shared: Arc<Shared>, request_id: String, echo: CancellationT
 }
 
 impl Session for ClaudeSession {
+    fn running_turn(&self) -> Option<TurnRef> {
+        let state = self.shared.state();
+        (state.phase == Phase::Running).then(|| TurnRef { id: state.turn.clone() })
+    }
+
+    fn permission_mode(&self) -> String {
+        ClaudeSession::permission_mode(self)
+    }
+
+    fn slash_commands(&self) -> Vec<SlashCommand> {
+        ClaudeSession::slash_commands(self)
+    }
+
+    fn exit_status(&self) -> ExitStatus {
+        ClaudeSession::exit_status(self)
+    }
+
     fn send(&self, input: Input) -> BoxFuture<'_, Result<TurnRef, Error>> {
         Box::pin(async move {
             check(&input)?;

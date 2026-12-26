@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use fugue_platform::errcode::Error;
 use fugue_secretstore::{Redactor as SecretRedactor, SecretStore};
@@ -31,6 +31,31 @@ pub(crate) trait Masker: Redactor + Send + Sync {
     /// decoded an escape (ADR 0010).
     fn again<'a>(&self, text: &'a str) -> Cow<'a, str> {
         self.redact(text)
+    }
+}
+
+/// The redactor of one publisher of live views. It notes the oldest generation anything was
+/// masked under since it was last asked, so that a view masked while a value changed is stale.
+pub(super) struct Noted {
+    mask: Arc<dyn Masker>,
+    oldest: AtomicU64,
+}
+
+impl Noted {
+    pub(super) fn new(mask: Arc<dyn Masker>) -> Self {
+        Self { mask, oldest: AtomicU64::new(u64::MAX) }
+    }
+
+    pub(super) fn take(&self) -> u64 {
+        self.oldest.swap(u64::MAX, Ordering::AcqRel).min(self.mask.generation())
+    }
+}
+
+impl Redactor for Noted {
+    fn redact<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        // Before the values are used.
+        self.oldest.fetch_min(self.mask.generation(), Ordering::AcqRel);
+        self.mask.redact(text)
     }
 }
 

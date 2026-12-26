@@ -27,7 +27,7 @@ use crate::events::EventHub;
 use crate::hooks::HostHooks;
 use crate::log::HostLogger;
 use crate::services::transcript::{Masker, Ports, Protected, Transcripts};
-use crate::services::{accounts, host, secrets, vault, Core};
+use crate::services::{accounts, host, secrets, vault, vendor, Core};
 use crate::state::HostState;
 
 mod accounts_rpc;
@@ -147,9 +147,23 @@ impl Host {
             hub: Arc::clone(&hub),
             logger: Arc::clone(&logger),
             redactor: transcripts.mask(),
-            env,
+            env: env.clone(),
         };
         let accounts = accounts::open(ports).unwrap();
+        let vendors = vendor::open(vendor::Host {
+            data_dir: &dir.join("data"),
+            crash_point: None,
+            store: &store,
+            vault: &vault_of_host,
+            transcripts: &transcripts,
+            hub: &hub,
+            logger: &logger,
+            processes: accounts.processes().clone(),
+            accounts: accounts.registry(),
+            env,
+        })
+        .await
+        .unwrap();
         let core = Arc::new(Core {
             state: Arc::clone(&state),
             logger: Arc::clone(&logger),
@@ -159,6 +173,7 @@ impl Host {
             transcripts,
             secrets,
             accounts,
+            vendors,
         });
         let router = RpcRouter::new().with_default_message_limit(crate::REQUEST_MAX_BYTES);
         let router = host::routes(router, &core);

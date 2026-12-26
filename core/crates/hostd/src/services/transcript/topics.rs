@@ -146,7 +146,6 @@ impl Transcripts {
     }
 
     /// Publishes one committed journal record on the session's durable topic.
-    #[allow(dead_code)]
     pub(crate) async fn publish_committed(&self, session: &str, at: i64) -> Result<(), Error> {
         if at < 1 {
             return Err(Error::new(Code::InvalidArgument, "transcript event sequence must be positive"));
@@ -159,13 +158,17 @@ impl Transcripts {
     }
 
     /// The event of a committed item. With a view it is sent only while the unlock that read it
-    /// lasts; after that it goes out without one.
-    pub(super) fn item_event(&self, item: &StoredItem, at: u64, view: Option<(super::content::View, Snapshot)>) -> Result<Event, Error> {
+    /// lasts and no protected value changed; after that it goes out without one.
+    pub(super) fn item_event(
+        &self,
+        item: &StoredItem,
+        at: u64,
+        view: Option<(super::content::View, (Snapshot, u64))>,
+    ) -> Result<Event, Error> {
         let bare = wire::item_event(item, at, None)?;
-        let Some((view, epoch)) = view else { return Ok(Event::new(ITEM_EVENT, bare).at(at)) };
-        let vault = self.vault.clone();
+        let Some((view, (epoch, masked))) = view else { return Ok(Event::new(ITEM_EVENT, bare).at(at)) };
         let full = wire::item_event(item, at, Some(view))?;
-        Ok(Event::new(ITEM_EVENT, full).at(at).guarded(Arc::new(move || vault.snapshot() == epoch), Some(bare.into())))
+        Ok(Event::new(ITEM_EVENT, full).at(at).guarded(self.sendable(epoch, masked), Some(bare.into())))
     }
 }
 

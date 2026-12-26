@@ -43,11 +43,16 @@ func playFakeVendor(args []string) bool {
 			os.Exit(1)
 		}
 		return true
+	case contractKnockArg:
+		contractKnock()
+		return true
 	case "-p":
+		linger := contractVendorStart()
 		if _, err := os.Stdout.WriteString(fakeE2EInitLine); err != nil {
 			os.Exit(1)
 		}
 		playFakeVendorTurns(args)
+		linger()
 		return true
 	case "auth":
 		return playFakeClaudeAuth(args)
@@ -62,8 +67,10 @@ func playFakeVendorTurns(args []string) {
 	scanner := bufio.NewScanner(os.Stdin)
 	reported := false
 	fake := &failureUXFake{args: args}
+	holding := false
 	for scanner.Scan() {
 		switch {
+		case contractVendorLine(scanner.Text(), &holding):
 		case isControlRequestLine(scanner.Text()):
 			// The host opens every Claude session with an initialize control
 			// request (FUG-123). The scripted vendor answers through the init

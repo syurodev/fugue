@@ -5,6 +5,7 @@ mod closing;
 mod contained;
 mod held;
 mod io;
+mod kill;
 mod monitor;
 mod parity;
 #[cfg(target_os = "linux")]

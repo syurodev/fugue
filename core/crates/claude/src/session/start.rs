@@ -5,10 +5,9 @@ use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_process::{Env, Identity, Interrupt, Options, Process, ProcessHost, StopProof};
-use fugue_vendor_contract::{handshake_timeout, ExitStatus, PeerOwner, Session, SlashCommand, Spawned, StartSpec};
+use fugue_vendor_contract::{handshake_timeout, ExitStatus, PeerOwner, Session, SlashCommand, Spawning, StartSpec};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
-use tokio_util::sync::CancellationToken;
 
 use super::adapter::ClaudeAdapter;
 use super::events::ClaudeEvents;
@@ -60,11 +59,13 @@ async fn spawn(host: &ProcessHost, options: Options) -> Result<Process, Error> {
 impl ClaudeSession {
     /// Spawns the CLI and waits for its handshake: the initialize answer or `system/init`,
     /// whichever comes first. On any failure the tree is stopped.
-    pub(super) async fn start(adapter: ClaudeAdapter, spec: StartSpec, spawned: Option<Spawned>) -> Result<Self, Error> {
+    pub(super) async fn start(adapter: ClaudeAdapter, spec: StartSpec, spawning: Option<Spawning>) -> Result<Self, Error> {
         if !spec.cwd.is_absolute() {
             return Err(Error::new(Code::InvalidArgument, "claude: the working directory must be absolute"));
         }
         let config = &adapter.config;
+        // Held until the session is listed: a shutdown waits for it and then stops it.
+        let admitted = adapter.running.admit().await?;
         let binary = adapter.start_binary(&spec.home).await?;
         let argv = session_argv(&binary, &spec)?;
         let env: Env = session_env(&config.host_env, &spec);
@@ -87,6 +88,7 @@ impl ClaudeSession {
             on_escalation: config.on_escalation.clone(),
             ..Options::default()
         };
+        let spawned = spawning.map(|spawning| spawning());
         let process = spawn(&config.processes, options).await?;
         let lines = process.take_stdout().ok_or_else(|| Error::new(Code::Internal, "claude stdout is not available"))?;
 
@@ -108,6 +110,7 @@ impl ClaudeSession {
         // Held from here on: every early return, and a dropped start, stops the tree.
         let events = ClaudeEvents::new(receive, Arc::downgrade(&shared));
         let session = Self { shared, events: Mutex::new(Some(events)) };
+        admitted.list(&session.shared);
         if let Some(spawned) = spawned {
             spawned(session.peer_owner());
         }
@@ -218,7 +221,7 @@ pub(super) fn begin_stop(shared: &Arc<Shared>) {
     let done = shared.stopped.clone().drop_guard();
     shared.runtime.clone().spawn(async move {
         shared.process.close_stdin().await;
-        let outcome = shared.process.stop(&CancellationToken::new()).await;
+        let outcome = shared.process.stop(&shared.hurry).await;
         *lock(&shared.proof) = Some(outcome.proof);
         shared.reader_done.cancelled().await;
         drop(done);

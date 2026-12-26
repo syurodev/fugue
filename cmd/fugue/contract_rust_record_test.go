@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -129,10 +130,19 @@ func (v *volatile) field(name string, value any) (any, bool) {
 	case keyVersion, keyVersionJSON:
 		return "<version>", text == v.version
 	}
+	return v.stored(name, value, text)
+}
+
+// stored is the volatile values of what a host keeps: accounts, secrets and
+// sessions.
+func (v *volatile) stored(name string, value any, text string) (any, bool) {
 	if out, ok := v.account(name, text); ok {
 		return out, true
 	}
-	return v.secret(name, value, text)
+	if out, ok := v.secret(name, value, text); ok {
+		return out, true
+	}
+	return v.sessionField(name, value)
 }
 
 // secret replaces the volatile values of the secret answers, topic and journal.
@@ -169,6 +179,58 @@ func (v *volatile) account(name, text string) (any, bool) {
 		return v.observed(text)
 	}
 	return nil, false
+}
+
+// The fields of a session that differ between two runs of it.
+const (
+	keySessionID    = "session_id"
+	keyTurnID       = "turn_id"
+	keyTimeLabel    = "timeLabel"
+	keyProcessPID   = "process_pid"
+	keyProcessToken = "process_start_token"
+)
+
+// sessionField is the volatile values of a vendor session: when it happened and
+// which process ran it. Its times are not numbered: one host may stamp two rows
+// in the same instant where the other does not. A time that account or secret
+// knows by its name is replaced there.
+func (v *volatile) sessionField(name string, value any) (any, bool) {
+	text, isText := value.(string)
+	if !isText {
+		text = ""
+	}
+	switch name {
+	case keyRecordedAt:
+		_, ok := v.instant("session", text)
+		return "<instant>", ok
+	case keyTimeLabel:
+		return "<time label>", clockLabel.MatchString(text)
+	case "footer":
+		// The model and how long the turn took.
+		return turnDuration.ReplaceAllString(text, "<duration>"), turnDuration.MatchString(text)
+	case "timeFull":
+		return "<full time>", fullTimeLabel.MatchString(text)
+	case keyProcessPID:
+		number, ok := value.(json.Number)
+		return "<vendor pid>", ok && number.String() != "0" && !strings.HasPrefix(number.String(), "-")
+	case keyProcessToken:
+		return "<start token>", text != ""
+	}
+	return nil, false
+}
+
+var (
+	turnDuration  = regexp.MustCompile(`\d+(ms|(\.\d)?s)$`)
+	clockLabel    = regexp.MustCompile(`^\d{2}:\d{2}$`)
+	fullTimeLabel = regexp.MustCompile(`^[A-Z][a-z]{2} \d{1,2}, \d{4}, \d{2}:\d{2}$`)
+	// hostID is the shape of an identity a host makes: a UUIDv7.
+	hostID = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}`)
+)
+
+// ids numbers the identities the host made, wherever one stands in text, so
+// that two places name the same one on one host only if they do on the other.
+func (v *volatile) ids(text string) string {
+	return hostID.ReplaceAllStringFunc(text, func(id string) string { return v.ordinal("id", id) })
 }
 
 // incarnation numbers a host's or a vault's incarnation. The one the database
@@ -277,8 +339,11 @@ func (v *volatile) normalise(name string, value any) any {
 			return "literal " + typed
 		}
 		if name == "state" || name == keyPayload {
-			return v.opened(typed)
+			if opened := v.opened(typed); opened != any(typed) {
+				return opened
+			}
 		}
+		return v.ids(typed)
 	}
 	return value
 }

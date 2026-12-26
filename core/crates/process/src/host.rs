@@ -17,6 +17,7 @@ use crate::launch::Expansion;
 use crate::leaders::Leaders;
 use crate::monitor::Monitor;
 use crate::process::Process;
+use crate::spawn::Limits;
 
 /// Two tasks per process (wait and stderr) and the sweep.
 const MAX_TASKS: usize = 1024;
@@ -78,6 +79,7 @@ pub(crate) struct Inner {
     pub closing: CancellationToken,
     /// The stops made for dropped handles, which the shutdown waits for.
     stops: TaskTracker,
+    pub limits: Limits,
 }
 
 /// The process supervision of one host.
@@ -99,7 +101,8 @@ impl ProcessHost {
         let monitor = Monitor::new(Arc::clone(&supervisor), warn, periodic);
         let (probes, leaders) = (Mutex::default(), Leaders::default());
         let (closing, stops) = (CancellationToken::new(), TaskTracker::new());
-        Self(Arc::new(Inner { supervisor, monitor, probes, search_path, report, leaders, closing, stops }))
+        let limits = Limits::default();
+        Self(Arc::new(Inner { supervisor, monitor, probes, search_path, report, leaders, closing, stops, limits }))
     }
 
     /// Cancelled by [`ProcessHost::shutdown`] and [`ProcessHost::kill_now`]. Once it is, every

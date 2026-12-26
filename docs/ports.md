@@ -409,6 +409,8 @@ Changed:
 - A tree is not gone while a read of the process table is not applied (FUG-589), and a tracked process that cannot be read
   counts as alive. A process being removed, with no thread and group `-1`, reads as exited. The periodic reread skips kernel
   threads, and macOS reads settled processes incrementally like Linux, asking for one pid at a time.
+- On Linux the periodic reread is skipped while no process was created since the last read of every process: it could find
+  nothing new. Stop and peer check still read the whole table each time.
 - `systemd-run` gets the checked binary path, `--collect`, and `--expand-environment=no`. One without that option is asked
   whether it expands, and `$` is written `$$` if it does. Only a successful probe is remembered.
 - The start token is read before anything can reap the child. A contained command that exits with 0 before its scope is seen
@@ -542,15 +544,13 @@ the Go host:
 - The values are read again after each change of a secret, before the change is answered (FUG-626, ADR 0013).
 - The vault is looked at again when a queued event is sent: a delta queued before a lock is dropped, and an item event goes
   out without its view. A lock also empties the catch-up ring of every delta topic.
+- The same holds for a change of a protected value (FUG-621): a live view masked before it is in no snapshot or row until
+  its item grows again, a queued or retained delta masked before it is dropped, and a queued item event goes out without its
+  view.
 - A resume of a durable topic that is more than 4000 events behind gets a snapshot, not the events.
 - A forced shutdown waits up to 500 ms for replies already written before it cuts their connections.
-- No vendor session runs in this host yet, so nothing calls the write path (recording items, streaming, registering the topics
-  of a new session); topics are registered for the sessions the store holds at start.
-- Required before this host runs vendor sessions: call `VendorStore::recover()` at start, before the first client is served.
-  The Go host does so (`initVendor`): after `RecoverTeams`, `Recover` detaches unfinished sessions and marks their open turns
-  unknown without replay, then the leftover process trees of the previous host are reaped and a session whose tree could not
-  be reaped is held. `fugue-hostd` calls none of it yet, so a stored session keeps the state it was left in.
-- Who may read is decided by the connection lease. The Go host also checks that the caller is not a vendor process.
+- Who may read is decided by the connection lease. A process the host can tell is inside a vendor's tree is refused at
+  `Hello` (FUG-621, whose section says what it cannot tell).
 
 ## Accounts, secrets and login of `internal/app` to `core/` (FUG-626)
 
@@ -568,12 +568,73 @@ Changed: ADR 0013.
   `park/credentials-crate`.
 - A put answers `updated_at` as stored, in whole milliseconds. The Go host answers it as its clock read it, finer than
   what a list then shows.
-- Who may call is decided by the connection lease. The Go host refuses, at `Hello`, a peer inside the process tree of a
-  vendor session. The Rust host must do so before it runs sessions (FUG-621 does it); until then it runs none.
+- Who may call is decided by the connection lease. As the Go host does, the Rust host refuses, at `Hello`, a peer it can
+  tell is inside the process tree of a vendor: of a session, and also of a login, a check or a probe (FUG-621).
 
 Not carried over, with the vendors and features that need them: the Codex and agy accounts and their logins, the quota
 command of a vendor that has one (agy), extra accounts, `account_picker.go` (which account a team task runs on) and
 resuming team tasks when a quota reopens.
+
+## The vendor session part of `internal/app` to `core/crates/hostd` (FUG-621, part 1)
+
+`fugue.vendors.v1.VendorService` `StartSession`, `ResumeSession`, `Send`, `Interrupt`, `CloseSession` and `ListSessions`, the
+`vendor-sessions` topic, the live transcript writer, recovery at start and the close of live sessions at stop. Every other method
+answers `unimplemented`.
+
+| | |
+| --- | --- |
+| Original | `internal/app/vendor_{service,sessions,runtime,session_actor,session_lifecycle,session_controls,session_observations}.go`, `vendor_pacer.go` and `session_topic.go` |
+| Vector tests | `cmd/fugue/contract_rust_runtime_test.go`: the same requests to both hosts with a scripted vendor, comparing answers, the topic, the transcript and the stored sessions, and a child of the vendor refused as a client while the session starts and while it runs. `contract_rust_vendor_proc_test.go`: a stopped `fugue-hostd` leaves the scripted vendor, which ignores the polite signals, dead. The rest is in `core/crates/hostd/src/tests/vendor` |
+
+Not served yet: `ProbeVendors`, `Steer`, the queue, the composer, the live controls (permission mode, model, effort, context),
+vendor commands, the idle detach, turn snapshots (`NoSnapshots` records that there is none), branch and worktree, accounts
+other than the machine's own login, approvals and questions (`RefuseAll` answers every request as failed). `ListSessions` has no
+team fields and no `available_permission_modes`.
+
+Differences from the Go host:
+
+- A command id is delivered at most once, also after a restart (FUG-612). Before the vendor sees a message the store holds a
+  claim for its command: sealed payload rows of the session, named by the digest of the command id, so the schema does not
+  change, the Go host passes over them and purging the session removes them. A retry of a delivered command answers as the first
+  did. A claim without the delivered mark (a crash or a vendor failure after the claim) answers `vendor.delivery_unknown`:
+  nothing is sent again. A message held back after its claim, by a vault lock or a stop, releases the claim with one more row
+  (payloads are never deleted), so the command can be sent again after a restart. The digest of a command covers the
+  attachments, and for a resume the permission mode: another digest under the same id is refused.
+- `Send` waits at most 25 seconds for a delivery. Past that it answers `deadline_exceeded` while the delivery goes on, as the
+  Go host does, and the client repeats the call with the same `command_id` to get the outcome, or `deadline_exceeded` again
+  while it still runs. Nothing more is promised. The 25 seconds include the start snapshot, which is cut off at 10 and whose
+  duration is logged (FUG-611). A delivery the vendor has not answered after two minutes stops the session.
+- An interrupt does not wait for the actor (FUG-613): a stop asked for while a message is being handed over keeps it back, or
+  reaches the vendor as soon as the turn has a name.
+- A session whose old process leader is confirmed gone, but not its tree, can be resumed by the user alone, and the transcript
+  gets a warning that a background command may still be working. An automatic resume and an unconfirmed leader are refused.
+- The live text of a delta is let go before the next frame is read, and the coalescer copies only what was appended.
+- The notice of a vendor that ended with an error is recorded also when no turn was running.
+- A close records `VendorProcessExited` and then `VendorSessionClosed`, and ends an open turn as interrupted when the tree is
+  proved gone, as unknown otherwise. The Go host has two paths that record it differently.
+- A turn of the vendor's own is taken in every state of a live session. The Go host ends a session that waits for the vault
+  when the vendor opens one.
+- A vault unlocked while the interrupted turn is still ending leaves the session ready. The Go host leaves it waiting.
+- After a session failed, a tree confirmed gone counts as proved, as at a close and an exit. The Go host asks for the stricter
+  proof there, which a host without scopes never has.
+- A vault lock leaves a detached session as it is. The Go host ends it, and with it the vendor that did not stop.
+- A vault locked while a session starts leaves the session waiting for the vault. The Go host ends it.
+- A close and an exit end the turns the vendor opened on its own. The Go host leaves them open until its next start.
+- A session title is masked again on the way out, so that a value protected after it was stored does not appear. The Go host
+  answers it as stored.
+- Once the vendor took a message, a failure to record it answers `vendor.delivery_unknown`, as does a command whose session
+  ended in the middle of its delivery. The Go host answers with the error it got.
+
+At a stop of the host the vendors are stopped as the drain starts, also one still in its handshake: stdin is closed and the stop
+order runs, and what is left after 5 seconds is killed. A second stop signal or the stop deadline kills every process tree the
+host spawned and can still tell, probes included, and ends the host at once, recording nothing: the next start's recovery does that. A host that
+is itself killed (`SIGKILL`, a crash) runs neither; the next start reaps the processes of the stored sessions, and a vendor that
+was still starting has no record to reap it by.
+
+A limit of both hosts: without a systemd scope a tree is known from the process table, as the leader's group and the
+descendants a read saw while their parent lived. A child that leaves the group and whose parent ends before a read, as in
+`( setsid sh -c '...' & )`, is not known: `Hello` accepts it, no stop or forced exit kills it, and a stop may report the tree
+gone while it runs.
 
 ## `internal/interaction`, approval cards and `internal/uiactions` to `core/` (FUG-623)
 
