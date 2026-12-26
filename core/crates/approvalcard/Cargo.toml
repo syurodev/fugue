@@ -1,0 +1,19 @@
+[package]
+name = "fugue-approvalcard"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+fugue-interaction.workspace = true
+fugue-shellrules.workspace = true
+unicode-bidi.workspace = true
+unicode-general-category.workspace = true
+unicode-script.workspace = true
+
+[dev-dependencies]
+fugue-platform.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
