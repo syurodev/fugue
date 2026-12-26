@@ -131,9 +131,10 @@ async fn a_process_that_removes_objects_holds_the_lock() {
     write(&fx.tree, "a", "1\n");
     let real = std::env::split_paths(&std::env::var_os("PATH").unwrap()).map(|dir| dir.join("git")).find(|git| git.is_file());
     let (program, seen) = (fx.temp.0.join("git"), fx.temp.0.join("seen"));
-    // Its standard input is the lock file of the repository it was given, and the open file that
-    // is locked: only through that one is a second lock granted while the host holds the first.
+    // The lock is taken, so another open of the lock file is refused, and its standard input is
+    // that file through the open one that is locked: only through it is the lock granted again.
     let held = "use Fcntl qw(:flock); my @in = stat(STDIN); my @lock = stat($ARGV[0]); \
+                open(my $other, q(<), $ARGV[0]) or exit 1; exit 1 if flock($other, LOCK_EX | LOCK_NB); \
                 exit(@lock && $in[0] == $lock[0] && $in[1] == $lock[1] && flock(STDIN, LOCK_EX | LOCK_NB) ? 0 : 1)";
     let body = format!(
         "case \"$*\" in\n*\\ prune\\ *) if perl -e '{held}' \"${{1#--git-dir=}}/fugue-lock\"; then echo held; else echo free; fi >>'{seen}';;\nesac\nexec '{}' \"$@\"",
